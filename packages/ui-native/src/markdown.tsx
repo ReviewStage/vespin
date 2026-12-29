@@ -67,6 +67,7 @@ import {
 import { LinkCard } from "./link-card.js";
 import { linkCardFacts } from "./link-card-model.js";
 import { useLinkStanding } from "./link-standings.js";
+import type { MessageQuotes } from "./linked-messages.js";
 import {
   COLUMN_ALIGN,
   type ColumnAlign,
@@ -91,6 +92,8 @@ import {
 import { MediaCaption } from "./media-caption.js";
 import { COLUMN_BOUNDS, type MediaSize } from "./media-frame.js";
 import { mediaRuns } from "./media-run-model.js";
+import { messageCardBlocks } from "./message-card-blocks-model.js";
+import { MessageLinkCard } from "./message-link-card.js";
 import { useMinuteWhile } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
 import { Picture, unreadWords } from "./picture.js";
@@ -285,6 +288,8 @@ interface Drawing {
   readonly listDepth?: number | undefined;
   readonly openMarked: ((id: string) => void) | undefined;
   readonly linkCards: ReadonlyMap<MarkdownBlock, MarkdownChip>;
+  readonly loneCards: boolean;
+  readonly quotes: MessageQuotes | undefined;
 }
 
 function chipHeard(chip: MarkdownChip, drawing: Drawing): string {
@@ -508,6 +513,44 @@ function MentionCard({
         onOpen={onPress}
       />
     </ContextMenu>
+  );
+}
+
+function MessageBlock({
+  block,
+  drawing,
+}: {
+  readonly block: Extract<MarkdownBlock, { kind: typeof MARKDOWN_BLOCK.MESSAGE }>;
+  readonly drawing: Drawing;
+}) {
+  const { quotes, openLink } = drawing;
+  const { target, alone } = block;
+
+  if (quotes === undefined) return null;
+
+  return (
+    <MessageLinkCard
+      target={target}
+      quotes={quotes}
+      gapAbove={alone === undefined ? PROSE_SIZE * NESTED_GAP * drawing.fontScale : 0}
+      fallback={
+        alone === undefined ? null : drawing.loneCards ? (
+          <MentionCard chip={alone} drawing={drawing} />
+        ) : (
+          <Line runs={[{ kind: MARKDOWN_RUN.CHIP, chip: alone }]} drawing={drawing} />
+        )
+      }
+      drawWords={(words) => (
+        <Markdown
+          words={words}
+          look={MARKDOWN_LOOK.CONVERSATION}
+          typed
+          onOpenLink={openLink}
+          width={drawing.lineWidth - CARD_SIZE.SIDES}
+        />
+      )}
+      onOpenLink={openLink}
+    />
   );
 }
 
@@ -1634,6 +1677,8 @@ function BlockView({
       );
     }
 
+    case MARKDOWN_BLOCK.MESSAGE:
+      return <MessageBlock block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.LIST:
       return <ListView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.QUOTE:
@@ -1703,6 +1748,8 @@ function BlockView({
 
 function gapOver(block: MarkdownBlock, before: MarkdownBlock | undefined, gap: number): number {
   if (before === undefined) return 0;
+
+  if (block.kind === MARKDOWN_BLOCK.MESSAGE && block.alone === undefined) return 0;
 
   if (block.kind === MARKDOWN_BLOCK.RULE || before.kind === MARKDOWN_BLOCK.RULE) {
     return BLOCK_GAP.RULE;
@@ -1800,6 +1847,7 @@ type MarkdownProps = {
   readonly marked?: readonly MarkedWords[] | undefined;
   readonly onOpenMarked?: ((id: string) => void) | undefined;
   readonly linkCards?: boolean | undefined;
+  readonly quotes?: MessageQuotes | undefined;
   readonly hugged?: boolean | undefined;
 };
 
@@ -1865,6 +1913,7 @@ export function Markdown({
   marked,
   onOpenMarked,
   linkCards = false,
+  quotes,
   hugged = false,
 }: MarkdownProps) {
   const colors = useColors();
@@ -1878,19 +1927,21 @@ export function Markdown({
     width,
   ]);
 
-  const blocks = useMemo(
-    () =>
-      keptMarkdownBlocks(words, {
-        repository,
-        typed,
-        quoteLines,
-        githubWords,
-        diagrams,
-        pictures: wordPictures,
-        marked,
-      }),
-    [words, repository, typed, quoteLines, githubWords, diagrams, wordPictures, marked],
-  );
+  const quoting = quotes !== undefined;
+
+  const blocks = useMemo(() => {
+    const kept = keptMarkdownBlocks(words, {
+      repository,
+      typed,
+      quoteLines,
+      githubWords,
+      diagrams,
+      pictures: wordPictures,
+      marked,
+    });
+
+    return quoting ? messageCardBlocks(kept) : kept;
+  }, [words, repository, typed, quoteLines, githubWords, diagrams, wordPictures, marked, quoting]);
 
   const cards = useMemo(() => linkCardsOf(blocks, linkCards), [blocks, linkCards]);
 
@@ -1936,6 +1987,8 @@ export function Markdown({
     viewPictures,
     openMarked: onOpenMarked,
     linkCards: cards,
+    loneCards: linkCards,
+    quotes,
   };
 
   const measure = (event: LayoutChangeEvent) => {
@@ -1945,12 +1998,17 @@ export function Markdown({
   };
 
   const last = blocks.at(-1);
+  const quoted = blocks.some(({ kind }) => kind === MARKDOWN_BLOCK.MESSAGE);
   const runsOn = last?.kind === MARKDOWN_BLOCK.PARAGRAPH && !cards.has(last);
 
   return (
     <PictureSetProvider>
       <View
-        style={hugged && (cards.size > 0 || !onlyWords(blocks)) ? { width: known } : undefined}
+        style={
+          quoted || (hugged && (cards.size > 0 || !onlyWords(blocks)))
+            ? { width: known }
+            : undefined
+        }
         onLayout={hugged && known !== undefined ? undefined : measure}
       >
         {diagrams ? (

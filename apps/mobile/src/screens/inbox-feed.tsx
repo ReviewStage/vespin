@@ -188,6 +188,7 @@ import {
   type RowMessageLinks,
   rowItem,
   rowMessageParts,
+  sharedQuotes,
 } from "./inbox-ask.js";
 import { InboxItemBox } from "./inbox-item-box.js";
 import type { useRemind } from "./inbox-remind.js";
@@ -424,6 +425,7 @@ function itemCardMessage(
         },
     at: shown.at,
     words: shown.words,
+    quotes: sharedQuotes(agentId, shown.id),
     ...messageFiles(shown, files, openElsewhere),
     drawnMedia: shown.drawn.length > 0,
     stamp: answer?.stamp,
@@ -1019,6 +1021,7 @@ function chatCardMessage(
         },
     at: message.createdAt,
     words: placed.words,
+    quotes: sharedQuotes(agentId, message.id),
     ...chatPictures(placed, refOf, retry),
     files: remainingFiles === 0 ? undefined : remainingFiles,
     ...answered.parts,

@@ -106,6 +106,7 @@ import { InlineHost } from "./inline-host.js";
 import { INTEGRATION_MARK_ASSET, INTEGRATION_MARK_TEMPLATE } from "./integration-marks.js";
 import { useKept } from "./kept.js";
 import { KeyboardDockScroll } from "./keyboard-dock.js";
+import type { MessageQuotes } from "./linked-messages.js";
 import { ROW_ACTION_TONE } from "./list-row.js";
 import {
   MARKDOWN_LOOK,
@@ -771,6 +772,7 @@ function ChannelSaid({
                         typed
                         hugged
                         linkCards
+                        quotes={chatQuotes(item, drawing)}
                         repository={drawing.repository}
                         onOpenLink={drawing.onOpenLink}
                         width={width}
@@ -1809,6 +1811,7 @@ export interface TranscriptWriters {
 }
 
 interface RowDrawing {
+  readonly agentId?: string | undefined;
   readonly repository: string | null | undefined;
   readonly column: number;
   readonly onOpenLink: (address: string) => void;
@@ -1868,6 +1871,22 @@ export interface EditedMessage {
   readonly by: string;
   readonly text: string;
   readonly editedAt: number;
+}
+
+const READERS_OWN: MessageQuotes = { live: true, holder: undefined };
+
+function chatQuotes(item: MessageItem, { agentId }: RowDrawing): MessageQuotes | undefined {
+  return agentId === undefined
+    ? undefined
+    : { live: false, holder: { agentId, messageId: item.place.row } };
+}
+
+function lineQuotes(item: SaidItem, { agentId }: RowDrawing): MessageQuotes | undefined {
+  if (agentId === undefined) return undefined;
+
+  return item.agentLine === undefined
+    ? READERS_OWN
+    : { live: true, holder: { agentId, messageId: item.agentLine } };
 }
 
 function editedAfter(item: MessageItem, by: string, drawing: RowDrawing) {
@@ -2336,6 +2355,7 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
                   <Markdown
                     words={words}
                     typed
+                    quotes={lineQuotes(item, drawing)}
                     repository={drawing.repository}
                     onOpenLink={drawing.onOpenLink}
                     width={bubbleWordsWidth(drawing.column)}
@@ -2444,6 +2464,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
                     words={item.drawn ?? item.words}
                     look={MARKDOWN_LOOK.CONVERSATION}
                     typed
+                    quotes={lineQuotes(item, drawing)}
                     hugged
                     repository={drawing.repository}
                     onOpenLink={drawing.onOpenLink}
@@ -2606,6 +2627,7 @@ function RowBody({
                   words={item.words}
                   quoteLines
                   hugged
+                  quotes={drawing.agentId === undefined ? undefined : READERS_OWN}
                   repository={drawing.repository}
                   onOpenLink={drawing.onOpenLink}
                   width={rowWidthOf(item, drawing)}

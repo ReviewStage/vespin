@@ -378,6 +378,13 @@ export { changesSubtitle } from "./line-counts.js";
 export { type LinkStandingOf, LinkStandingsProvider } from "./link-standings.js";
 
 export {
+  LINKED_MESSAGE,
+  type LinkedMessageRead,
+  LinkedMessagesProvider,
+  type MessageQuotes,
+} from "./linked-messages.js";
+
+export {
   ListRow,
   type LongPressGroup,
   LongPressMenu,

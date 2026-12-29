@@ -925,6 +925,7 @@ export function ManagerThread({
                   pictureSet.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
                 }
                 onOpenAddress={openInSafari}
+                agentId={id}
                 messageLink={messageLink}
                 messageMore={messageActs.more}
                 messageGroups={reminders.groups}

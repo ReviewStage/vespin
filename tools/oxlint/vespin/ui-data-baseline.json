@@ -21,6 +21,7 @@
   "apps/mobile/src/search/use-message-search.ts": 1,
   "apps/mobile/src/slack-config-token-section.tsx": 1,
   "apps/mobile/src/tasks/chip-marks.ts": 1,
+  "apps/mobile/src/tasks/linked-messages.ts": 1,
   "apps/mobile/src/tasks/use-found-task.ts": 1,
   "apps/mobile/src/tasks/use-history.ts": 1,
   "apps/mobile/src/use-mention-offer.ts": 2,

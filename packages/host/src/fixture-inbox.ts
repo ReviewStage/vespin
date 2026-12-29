@@ -45,6 +45,7 @@ import {
   INBOX_SCOPE_KIND,
   type MachineChangeParams,
   MEMORY_SAVE_FAILURE,
+  type MessagePreviewAnswerView,
 } from "@repo/features/agent-view";
 import {
   AGENT_ATTACHMENT_TYPE,
@@ -192,6 +193,7 @@ import {
 } from "@repo/features/manager-threads-live";
 import type { McpClient } from "@repo/features/mcp-client-wire";
 import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
+import { forwardedMessageLine, MESSAGE_PREVIEW_SOURCE } from "@repo/features/message-preview-wire";
 import {
   MESSAGE_SEARCH_FIELD,
   MESSAGE_SEARCH_KIND,
@@ -3881,6 +3883,69 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
 
 const UNTOUCHED_MANAGER_CHAT: AppManagerChat = { messages: [] };
 
+const DOCS_MANAGER_NAME = "Docs manager";
+
+const DOCS_PLAN_MESSAGE = "d0c5a1b2";
+
+function docsMessage(
+  seq: number,
+  id: string,
+  by: typeof DEAN | undefined,
+  text: string,
+): ManagerChatLiveMessage {
+  return {
+    id,
+    clientKey: `fixture-docs-manager-chat-${id}`,
+    seq,
+    authorKind: by === undefined ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: by?.userId ?? null,
+    authorName: by?.name ?? DOCS_MANAGER_NAME,
+    text,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: LANDED - DAY + seq * 10 * MINUTE,
+    editedAt: null,
+  };
+}
+
+const DOCS_MANAGER_CHAT: AppManagerChat = {
+  messages: [
+    docsMessage(
+      3,
+      "d0c5a1b4",
+      DEAN,
+      `Go with this plan:\n${forwardedMessageLine(
+        { agentId: AGENT.DOCS_MANAGER, messageId: DOCS_PLAN_MESSAGE },
+        FIXTURE_WORKSPACE_SLUG,
+      )}`,
+    ),
+    docsMessage(
+      2,
+      "d0c5a1b3",
+      DEAN,
+      `The release waits on two things, so hold the invites page.\n${forwardedMessageLine(
+        { agentId: AGENT.MANAGER, messageId: MANAGER_ASK_ROOT },
+        FIXTURE_WORKSPACE_SLUG,
+      )}`,
+    ),
+    docsMessage(
+      1,
+      DOCS_PLAN_MESSAGE,
+      undefined,
+      [
+        "The onboarding guide needs **three** changes:",
+        "- Replace the invite screenshots, which show the old dialog with no email check.",
+        "- Add a section on pending invites, with who sent each one and when it expires.",
+        "- Move the billing steps to their own page, since most new members never see them.",
+        "I can open one pull request for each, starting with the screenshots.",
+      ].join("\n\n"),
+    ),
+  ],
+};
+
 const MANAGER_LATER_TURN = "fixture-manager-turn-later";
 
 const MANAGER_CHAT: AppManagerChat = {
@@ -5376,6 +5441,7 @@ function stagedChatsAppState(state: AppStateSnapshot): AppStateSnapshot {
           ? fixtureSetupChat(CHIEF_OF_STAFF_CHAT, DEAN, SETUP_STARTED)
           : CHIEF_OF_STAFF_CHAT,
       },
+      [AGENT.DOCS_MANAGER]: { rows: DOCS_MANAGER_CHAT },
       [AGENT.ALERTS_MANAGER]: { rows: UNTOUCHED_MANAGER_CHAT },
       [FIXTURE_LIMITED_MANAGER_ID]: { rows: LIMITED_MANAGER_CHAT },
     },
@@ -5822,6 +5888,36 @@ const LATER_AGENT_NAME = "Build teammate invitations";
 const RELEASE_MANAGER_NAME = "Release manager";
 
 const CHIEF_OF_STAFF_NAME = "Chief of Staff";
+
+const PREVIEWED_CHATS: ReadonlyMap<
+  string,
+  { readonly chat: AppManagerChat; readonly name: string }
+> = new Map([
+  [AGENT.MANAGER, { chat: MANAGER_CHAT, name: RELEASE_MANAGER_NAME }],
+  [AGENT.DOCS_MANAGER, { chat: DOCS_MANAGER_CHAT, name: DOCS_MANAGER_NAME }],
+]);
+
+function fixtureMessagePreview(agentId: string, messageId: string): MessagePreviewAnswerView {
+  const held = PREVIEWED_CHATS.get(agentId);
+  const message = held?.chat.messages.find(({ id }) => id === messageId);
+
+  if (held === undefined || message === undefined) {
+    return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+  }
+
+  return {
+    preview: {
+      authorKind: message.authorKind,
+      ...(message.authorUserId === null ? undefined : { authorUserId: message.authorUserId }),
+      authorName: message.authorName,
+      at: message.createdAt,
+      sourceKind: MESSAGE_PREVIEW_SOURCE.CHAT,
+      sourceName: held.name,
+      agentName: held.name,
+      text: message.text,
+    },
+  };
+}
 
 const LATER_CHATS: ReadonlyMap<string, { readonly chat: AppManagerChat; readonly name: string }> =
   new Map([
@@ -7311,6 +7407,8 @@ function fixtureMessageSearch({
 }
 
 const ANSWERS: StagedAnswers = {
+  [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: ({ agentId, messageId }) =>
+    fixtureMessagePreview(agentId, messageId),
   [ACT_KIND.TASKS_LINK_PREVIEW]: ({ url }) =>
     LINK_PREVIEWS.get(url) ?? { refused: LINK_PREVIEW_REFUSAL.UNREAD },
   [ACT_KIND.AUTOMATIONS_CHANGE]: ({ automationId, change }) => {

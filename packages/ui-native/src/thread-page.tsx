@@ -104,6 +104,7 @@ import {
   PictureSetProvider,
 } from "./held-menu.js";
 import { HostedCard, HostedRoom, HostedViews } from "./hosted-views.js";
+import type { MessageQuotes } from "./linked-messages.js";
 import {
   MARKDOWN_LOOK,
   Markdown,
@@ -276,6 +277,7 @@ export type ThreadMessage = {
   readonly wordPictures?: Pick<ReadonlySet<string>, "has"> | undefined;
   readonly wordPicture?: ((name: string) => MarkdownWordPicture | undefined) | undefined;
   readonly pictureScope?: ((drawn: ReactNode) => ReactNode) | undefined;
+  readonly quotes?: MessageQuotes | undefined;
   readonly stamp?: { readonly words: string; readonly ahead: boolean } | undefined;
   readonly after?: readonly ThreadEvent[] | undefined;
   readonly answered?: ReactNode | undefined;
@@ -976,6 +978,7 @@ export type MessageParts = Pick<
   | "wordPictures"
   | "wordPicture"
   | "pictureScope"
+  | "quotes"
 >;
 
 type AnswerParts = Pick<MessageParts, "stamp" | "answered" | "values">;
@@ -1023,7 +1026,7 @@ export function MessageBody({
 }: {
   readonly message: Pick<
     MessageParts,
-    "words" | "typed" | "media" | "wordPictures" | "wordPicture" | "pictureScope"
+    "words" | "typed" | "media" | "wordPictures" | "wordPicture" | "pictureScope" | "quotes"
   >;
   readonly drawing: ThreadDrawing;
   readonly width?: number | undefined;
@@ -1061,6 +1064,7 @@ export function MessageBody({
           words={text}
           quoteLines
           linkCards
+          quotes={message.quotes}
           repository={drawing.repository}
           githubWords={drawing.githubWords}
           onOpenLink={drawing.onOpenLink}

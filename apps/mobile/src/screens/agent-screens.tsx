@@ -1792,6 +1792,7 @@ const AgentConversation = memo(function AgentConversation({
               }
               onOpenElsewhere={address === undefined ? undefined : () => openInSafari(address)}
               onOpenAddress={openInSafari}
+              agentId={id}
               messageLink={messageLink}
               messageMore={readOnly ? undefined : messageActs.more}
               messageGroups={reminders.groups}

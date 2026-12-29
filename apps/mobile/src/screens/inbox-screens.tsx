@@ -230,6 +230,7 @@ import {
   answeredParts,
   askCardMedia,
   HeldAskCard,
+  sharedQuotes,
   ThreadComposer,
   threadActs,
   threadAsking,
@@ -871,6 +872,7 @@ export function useThreadDrawn(
     return {
       ...message,
       typed: true,
+      quotes: sharedQuotes(item.agentId, message.id),
       settles: noteSaid.get(message.id),
       after: eventsOf(index),
       ...answeredParts(

@@ -511,6 +511,7 @@ export type TranscriptItem = {
       readonly sender: string | undefined;
       readonly senderAddress?: string | undefined;
       readonly received: boolean;
+      readonly agentLine?: string | undefined;
       readonly agent?: SaidAgent | undefined;
       readonly app?: boolean | undefined;
       readonly manager?: boolean | undefined;
@@ -1286,6 +1287,7 @@ function saidItem(
         : senderAddressOf(line.sentBy, reading),
     received: !own,
     agent: started || own ? undefined : saidAgentOf(line.sentBy),
+    agentLine: agentMessageOf(line) === undefined ? undefined : (line.clientId ?? line.id),
     given: givenTo(line.clientId ?? line.id, reading),
     app: line.sentBy?.kind === AGENT_SENDER.APP,
     from,
