@@ -12,8 +12,10 @@ import {
   inboxPreviewMarkdown,
 } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
 import type { MessageFileChip } from "@repo/features/message-files";
+import { mediaCommentReplyOf } from "@repo/features/transcript-lines";
 import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
@@ -98,6 +100,7 @@ import {
   mailStep,
 } from "./inbox-mail-model.js";
 import { INBOX_ZERO_VIEW, InboxZero } from "./inbox-zero.js";
+import { MediaCommentChip } from "./line-cards.js";
 import { clippedLineFiles, SentMessageWords } from "./skill-chip.js";
 import { useFeedTitle } from "./stored-title.js";
 import { AgentPlaceMentions, HolderPlaceMentions } from "./task-mentions.js";
@@ -257,17 +260,34 @@ function ThreadPreview({
   near: boolean;
 }): React.JSX.Element {
   const files = previewChips(chatFileChips(message), near);
+
+  const reply =
+    message.authorKind === MANAGER_CHAT_AUTHOR.AGENT
+      ? mediaCommentReplyOf(message.text)
+      : undefined;
+
   const writer = mailChatWriter(message, readerId);
 
   const said = filesMarked(
-    message.text.trim(),
+    (reply?.words ?? message.text).trim(),
     files.map((file) => file.name),
   );
 
   const words = writer === undefined ? said : `${writer}: ${said}`;
 
-  return (
+  const drawn = (
     <SentMessageWords agentId={message.agentId} files={files} words={words} clip={PREVIEW_CHARS} />
+  );
+
+  if (reply === undefined) return drawn;
+
+  return (
+    <span className="inline-flex items-baseline gap-tight-gap">
+      <span>
+        <MediaCommentChip reply={reply} agentId={message.agentId} near={near} />
+      </span>
+      {drawn}
+    </span>
   );
 }
 

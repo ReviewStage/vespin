@@ -268,6 +268,7 @@ import {
   type TaskListParts,
   type TasksView,
 } from "@repo/features/tasks-view";
+import { mediaCommentReplyText } from "@repo/features/transcript-lines";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
 import type { ViewChoiceWrite } from "@repo/features/view-choice-wire";
@@ -497,6 +498,7 @@ const ACCOUNT: AccountSnapshot = {
 const EXPIRED_THREAD = fixtureId(310);
 
 const DIALOG_THREAD = fixtureId(320);
+const DIALOG_PICTURE_NAME = "The invite dialog.png";
 
 const TASK = {
   INVITES: FIXTURE_IDS.TASK,
@@ -3567,7 +3569,7 @@ const MEDIA_THREADS: readonly DescriptionCommentThread[] = [
   {
     id: DIALOG_THREAD,
     scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
-    quote: "The invite dialog.png",
+    quote: DIALOG_PICTURE_NAME,
     media: {
       id: FIXTURE_DIALOG_PICTURE_ID,
       region: { x: 0.18, y: 0.22, width: 0.42, height: 0.3 },
@@ -3956,15 +3958,19 @@ const MANAGER_CHAT: AppManagerChat = {
       authorKind: MANAGER_CHAT_AUTHOR.AGENT,
       authorUserId: null,
       authorName: "Release manager",
-      text: `[a picture](${linkOf(
-        {
-          kind: LINK_DESTINATION.COMMENT,
-          agentId: AGENT.MANAGER,
-          mediaId: FIXTURE_DIALOG_PICTURE_ID,
-          threadId: DIALOG_THREAD,
-        },
-        FIXTURE_WORKSPACE_SLUG,
-      )})\n\nYes: the email field now says who already has an invite, and since when.`,
+      text: mediaCommentReplyText({
+        href: linkOf(
+          {
+            kind: LINK_DESTINATION.COMMENT,
+            agentId: AGENT.MANAGER,
+            mediaId: FIXTURE_DIALOG_PICTURE_ID,
+            threadId: DIALOG_THREAD,
+          },
+          FIXTURE_WORKSPACE_SLUG,
+        ),
+        quote: DIALOG_PICTURE_NAME,
+        words: "Yes: the email field now says who already has an invite, and since when.",
+      }),
       attachments: [],
       threadRoot: null,
       broadcast: false,
