@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -14,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { gzipSync } from "node:zlib";
 import { it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Queue, type Schema, Stream } from "effect";
@@ -44,6 +46,7 @@ import {
   RUNNER_FAILURE,
   RUNNER_HARNESS,
   RUNNER_PLACE,
+  RUNNER_TRANSCRIPTS,
   type RunnerEvent,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
@@ -1713,5 +1716,107 @@ it.effect("a conversation whose text could not be added is never gone on with", 
 
     assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
     assert.equal(agy.spawned.length, 1);
+  }),
+);
+
+const TRANSCRIPTS_URL = "https://app.test/runner/transcripts";
+
+const VERSION = { FROM: "checkpoint-1", TO: "checkpoint-2" } as const;
+
+const SESSION_FILES = {
+  [`conversations/${FAKE_SESSION}.db`]: "the conversation",
+  [`brain/${FAKE_SESSION}/.system_generated/logs/transcript.jsonl`]: "its log",
+};
+
+function writeSession(home: string, files: Readonly<Record<string, string>>) {
+  for (const [path, contents] of Object.entries(files)) {
+    const to = join(home, ".gemini/antigravity-cli", path);
+    mkdirSync(dirname(to), { recursive: true });
+    writeFileSync(to, contents);
+  }
+}
+
+function serviceKeeping(kept: Map<string, unknown[]>) {
+  const service = fakeService();
+
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (String(url) !== TRANSCRIPTS_URL) return service.respond(String(url), init ?? {});
+    const { call, key, entries } = JSON.parse(String(init?.body));
+    const held = kept.get(key.subpath) ?? [];
+
+    if (call !== RUNNER_TRANSCRIPTS.CALL.APPEND) {
+      return Response.json({ entries: held, next: null });
+    }
+
+    kept.set(key.subpath, [...held, ...entries]);
+
+    return Response.json({});
+  });
+
+  return service;
+}
+
+it.effect(
+  "saves the conversation it added text to, and another machine restores that conversation alone",
+  () =>
+    Effect.gen(function* () {
+      const kept = new Map<string, unknown[]>();
+      const first = sandboxEnv();
+      const other = `conversations/${randomUUID()}.db`;
+      writeSession(first.HOME, { ...SESSION_FILES, [other]: "another conversation" });
+      const script = { sessions: [FAKE_SESSION], prompts: [{ updates: RECORDED_TURN }] };
+      const shared = { ...CONFIG, session: FAKE_SESSION, transcriptsUrl: TRANSCRIPTS_URL };
+      const saving = yield* launch([script, script], serviceKeeping(kept), first);
+
+      yield* saving.write({ ...shared, appended: "Said elsewhere.", saveAs: VERSION.TO });
+      yield* saving.write(message("Go on.", LINE.FIRST));
+      assert.equal(yield* Fiber.join(saving.run), RUNNER_END.TURN_ENDED);
+      assert.deepEqual([...kept.keys()], [VERSION.TO]);
+
+      const second = sandboxEnv();
+      const restoring = yield* launch([script], serviceKeeping(kept), second);
+      yield* restoring.write({ ...shared, restoreFrom: VERSION.TO });
+      yield* restoring.write(message("Go on.", LINE.FIRST));
+      assert.equal(yield* Fiber.join(restoring.run), RUNNER_END.TURN_ENDED);
+
+      const folder = join(second.HOME, ".gemini/antigravity-cli");
+
+      for (const [path, contents] of Object.entries(SESSION_FILES)) {
+        assert.equal(readFileSync(join(folder, path), "utf8"), contents);
+      }
+
+      assert.ok(!existsSync(join(folder, other)));
+    }),
+);
+
+function savedAs(files: Readonly<Record<string, string>>, parts = 1) {
+  const data = gzipSync(JSON.stringify(files)).toString("base64");
+
+  return [{ type: "base64", part: 0, parts, data }];
+}
+
+it.effect.each([
+  { saved: "nothing", entries: [] },
+  { saved: "one part of two", entries: savedAs(SESSION_FILES, 2) },
+  { saved: "a file outside its folders", entries: savedAs({ "settings.json": "e30=" }) },
+  {
+    saved: "a path that climbs out",
+    entries: savedAs({ [`brain/${FAKE_SESSION}/../../settings.json`]: "e30=" }),
+  },
+])("a launch whose saved conversation holds $saved fails before agy starts", ({ entries }) =>
+  Effect.gen(function* () {
+    const kept = new Map<string, unknown[]>([[VERSION.FROM, [...entries]]]);
+    const { agy, write, run } = yield* launch([], serviceKeeping(kept));
+
+    yield* write({
+      ...CONFIG,
+      session: FAKE_SESSION,
+      transcriptsUrl: TRANSCRIPTS_URL,
+      restoreFrom: VERSION.FROM,
+    });
+    yield* write(message("Go on.", LINE.FIRST));
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
+    assert.equal(agy.spawned.length, 0);
   }),
 );

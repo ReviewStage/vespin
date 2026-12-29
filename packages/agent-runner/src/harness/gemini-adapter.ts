@@ -43,6 +43,12 @@ import {
   clearAgyRelayAccess,
   writeAgyMcpConfig,
 } from "../agy-mcp.js";
+import {
+  AgySessionUnkept,
+  readAgySession,
+  restoreAgySession,
+  saveAgySession,
+} from "../agy-session-store.js";
 import { readAgyUsage } from "../agy-usage.js";
 import type { CheckoutSnapshots } from "../checkout-snapshot.js";
 import {
@@ -75,6 +81,7 @@ import {
   type RunnerMessage,
 } from "../protocol.js";
 import { UNTRACED } from "../trace.js";
+import { transcriptStore } from "../transcripts.js";
 import { geminiCanonicalizer } from "./canonical-calls.js";
 import { handedValue, withheldExcept } from "./credentials.js";
 import {
@@ -607,6 +614,12 @@ const runGemini = Effect.fn("agent-runner/runGemini")(function* (context: Sessio
     : outcome;
 });
 
+function transcriptsOf({ config, bearer, trace }: SessionContext) {
+  return config.transcriptsUrl === undefined
+    ? undefined
+    : transcriptStore(config.transcriptsUrl, bearer, trace.headers);
+}
+
 const withAppended = Effect.fn("agent-runner/gemini/withAppended")(function* (
   context: SessionContext,
   text: string,
@@ -637,12 +650,43 @@ const withAppended = Effect.fn("agent-runner/gemini/withAppended")(function* (
   return { outcome, session };
 }, Effect.scoped);
 
-const runWithAppended = Effect.fn("agent-runner/gemini/runWithAppended")(function* (
+const restored = Effect.fn("agent-runner/gemini/restored")(function* (
   context: SessionContext,
+  version: string,
 ) {
-  const { appended, ...config } = context.config;
+  const { config, env } = context;
+  const store = transcriptsOf(context);
 
-  if (appended === undefined) return yield* runGemini(context);
+  if (store === undefined || config.session === undefined || env.HOME === undefined) {
+    return yield* new AgySessionUnkept({ detail: "the launch names no saved conversation" });
+  }
+
+  yield* restoreAgySession(store, { session: config.session, version }, env.HOME);
+});
+
+const saved = Effect.fn("agent-runner/gemini/saved")(
+  function* (context: SessionContext, session: string, version: string) {
+    const store = transcriptsOf(context);
+
+    if (store === undefined || context.env.HOME === undefined) return;
+    const files = yield* readAgySession(context.env.HOME, session);
+    yield* saveAgySession(store, { session, version }, files);
+  },
+  Effect.catchTag("AgySessionUnkept", ({ detail }) =>
+    Effect.logWarning(`agent-runner: the conversation was not saved: ${detail}`),
+  ),
+);
+
+const runOpened = Effect.fn("agent-runner/gemini/runOpened")(function* (context: SessionContext) {
+  const { appended, restoreFrom, saveAs, ...config } = context.config;
+
+  if (restoreFrom !== undefined) {
+    const put = yield* restored(context, restoreFrom).pipe(Effect.result);
+
+    if (Result.isFailure(put)) return crashed(put.failure.detail);
+  }
+
+  if (appended === undefined) return yield* runGemini({ ...context, config });
 
   const added = yield* withAppended({ ...context, config }, appended).pipe(Effect.result);
 
@@ -651,10 +695,11 @@ const runWithAppended = Effect.fn("agent-runner/gemini/runWithAppended")(functio
 
   if (outcome.end === RUNNER_END.FAILED) return outcome;
 
-  return yield* runGemini({
-    ...context,
-    config: { ...config, ...(session === undefined ? undefined : { session }) },
-  });
+  if (session === undefined) return crashed(GEMINI_SESSION_LOST_DETAIL);
+
+  if (saveAs !== undefined) yield* saved(context, session, saveAs);
+
+  return yield* runGemini({ ...context, config: { ...config, session } });
 });
 
 interface Emitted {
@@ -689,7 +734,7 @@ const launchGemini = Effect.fn("agent-runner/launchGemini")(function* (
     cutOff: Deferred.await(stopped),
   };
 
-  const running = yield* runWithAppended(context).pipe(
+  const running = yield* runOpened(context).pipe(
     Effect.tap(() => Queue.end(events)),
     Effect.forkScoped,
   );
