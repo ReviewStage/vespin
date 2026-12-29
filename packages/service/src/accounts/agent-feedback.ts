@@ -9,6 +9,7 @@ import {
   FEEDBACK_MEMBER_SIGNATURE_PURPOSE,
   type FeedbackSubmission,
   feedbackDelivery,
+  isReplyableEmail,
 } from "@repo/features/feedback";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Config, Effect, Option, Redacted } from "effect";
@@ -31,7 +32,7 @@ export const AGENT_FEEDBACK = {
 } as const;
 
 export type AgentFeedbackAnswer =
-  | { readonly kind: typeof AGENT_FEEDBACK.SENT }
+  | { readonly kind: typeof AGENT_FEEDBACK.SENT; readonly replyable: boolean }
   | { readonly kind: typeof AGENT_FEEDBACK.NO_ACCOUNT }
   | { readonly kind: typeof AGENT_FEEDBACK.UNDELIVERED; readonly reason: string };
 
@@ -63,9 +64,17 @@ const memberHeaders = (userId: string) =>
     },
   );
 
+export const FEEDBACK_UNREPLYABLE_NOTE =
+  "Sent, but the account's email cannot receive a reply and no `replyTo` was given.";
+
+interface AgentFeedbackNote {
+  readonly feedback: string;
+  readonly replyTo?: string | undefined;
+}
+
 export function sendAgentFeedback(
   userId: string,
-  feedback: string,
+  { feedback, replyTo }: AgentFeedbackNote,
   door: AgentFeedbackDoor,
 ): Effect.Effect<AgentFeedbackAnswer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
   return Effect.gen(function* () {
@@ -81,10 +90,15 @@ export function sendAgentFeedback(
     };
 
     if (credit.email.length <= FEEDBACK_LIMITS.EMAIL_MAX_LENGTH) submission.email = credit.email;
+
+    if (replyTo !== undefined) submission.replyTo = replyTo;
     const result = yield* feedbackDelivery().deliver(submission, yield* memberHeaders(userId));
 
     return result.delivered
-      ? { kind: AGENT_FEEDBACK.SENT }
+      ? {
+          kind: AGENT_FEEDBACK.SENT,
+          replyable: isReplyableEmail(replyTo ?? submission.email ?? ""),
+        }
       : { kind: AGENT_FEEDBACK.UNDELIVERED, reason: result.reason ?? "" };
   });
 }

@@ -1,5 +1,5 @@
 import { isRecord, isWireString, type UnparsedWireValue } from "@repo/wire";
-import { FEEDBACK_MESSAGE_MAX_CHARS } from "@repo/wire/account";
+import { FEEDBACK_MESSAGE_MAX_CHARS, feedbackReplyToSchema } from "@repo/wire/account";
 import { Option, Schema } from "effect";
 import { PICTURE_TYPE, type PictureType } from "../picture-wire.js";
 
@@ -46,6 +46,7 @@ export interface FeedbackSubmission {
   message: string;
   name?: string;
   email?: string;
+  replyTo?: string;
   images: readonly FeedbackImage[];
   experiment?: string;
   workspace?: FeedbackWorkspace;
@@ -96,6 +97,7 @@ const feedbackSubmissionSchema = Schema.Struct({
   ),
   name: Schema.optional(creditLineSchema(FEEDBACK_LIMITS.NAME_MAX_LENGTH)),
   email: Schema.optional(creditLineSchema(FEEDBACK_LIMITS.EMAIL_MAX_LENGTH)),
+  replyTo: Schema.optional(feedbackReplyToSchema),
   images: Schema.Array(feedbackImageSchema).check(Schema.isMaxLength(FEEDBACK_LIMITS.MAX_IMAGES)),
   experiment: Schema.optional(Schema.String.check(Schema.isPattern(EXPERIMENT_KEY_PATTERN))),
   workspace: Schema.optional(
@@ -113,13 +115,14 @@ export function feedbackSubmission(value: UnparsedWireValue): FeedbackSubmission
   const read = Option.getOrUndefined(readFeedbackSubmission(value));
 
   if (read === undefined) return undefined;
-  const { kind, message, name, email, images, experiment, workspace } = read;
+  const { kind, message, name, email, replyTo, images, experiment, workspace } = read;
 
   return {
     kind,
     message,
     ...(name ? { name } : undefined),
     ...(email ? { email } : undefined),
+    ...(replyTo === undefined ? undefined : { replyTo }),
     images: images.map((image) => ({ ...image, name: image.name.trim() })),
     ...(experiment === undefined ? undefined : { experiment }),
     ...(workspace === undefined ? undefined : { workspace: { ...workspace } }),

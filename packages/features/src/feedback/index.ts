@@ -1,3 +1,5 @@
+export { isReplyableEmail } from "@repo/wire/account";
+
 export {
   FEEDBACK_MEMBER_HEADER,
   FEEDBACK_MEMBER_SIGNATURE_PURPOSE,

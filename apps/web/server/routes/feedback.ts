@@ -7,6 +7,7 @@ import {
   type FeedbackImage,
   type FeedbackSubmission,
   feedbackSubmission,
+  isReplyableEmail,
 } from "@repo/features/feedback";
 import { sniffPictureType } from "@repo/features/image-signature";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -100,10 +101,6 @@ function carriesImageSignature({ base64, mediaType }: FeedbackImage): boolean {
   return sniffPictureType(Buffer.from(base64.slice(0, 64), "base64")) === mediaType;
 }
 
-function isReplyableEmail(email: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-}
-
 function emailBody(submission: FeedbackSubmission): string {
   const credit =
     submission.name || submission.email
@@ -114,7 +111,17 @@ function emailBody(submission: FeedbackSubmission): string {
     ? [`Workspace: ${submission.workspace.name} (${submission.workspace.id})`]
     : [];
 
-  return [submission.message, "", "—", credit, ...workspace, "Sent from the panel."].join("\n");
+  const replyTo = submission.replyTo ? [`Reply to: ${submission.replyTo} (unverified)`] : [];
+
+  return [
+    submission.message,
+    "",
+    "—",
+    credit,
+    ...replyTo,
+    ...workspace,
+    "Sent from the panel.",
+  ].join("\n");
 }
 
 function surveyResponse(submission: FeedbackSubmission, apiKey: string) {
@@ -140,6 +147,7 @@ function surveyResponse(submission: FeedbackSubmission, apiKey: string) {
       feedback_kind: submission.kind,
       feedback_name: submission.name ?? null,
       feedback_email: submission.email ?? null,
+      feedback_reply_to: submission.replyTo ?? null,
       feedback_experiment: submission.experiment ?? null,
       feedback_workspace_id: submission.workspace?.id ?? null,
       feedback_screenshot_count: submission.images.length,
@@ -223,14 +231,15 @@ async function deliverFeedback(request: Request): Promise<Response> {
   let response: Response;
 
   try {
-    const { email, images } = submission;
+    const { images } = submission;
+    const replyTo = submission.replyTo ?? submission.email;
 
     const mailBody = {
       from: sender,
       to: [destination],
       subject,
       text: emailBody(submission),
-      ...(email && isReplyableEmail(email) ? { reply_to: [email] } : undefined),
+      ...(replyTo && isReplyableEmail(replyTo) ? { reply_to: [replyTo] } : undefined),
       ...(images.length > 0
         ? {
             attachments: images.map((image, index) => ({
