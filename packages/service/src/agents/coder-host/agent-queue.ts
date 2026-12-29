@@ -400,14 +400,22 @@ const PAUSE_OF_TURN: ReadonlyMap<string, QueuePause> = new Map([
   [TURN_STATUS.FAILED, QUEUE_PAUSE.TURN_FAILED],
 ]);
 
-const waitingForkHandedOn = Effect.fn("web/waitingForkHandedOn")(function* (
+const nextForkHandedOn = Effect.fnUntraced(function* (
   settled: Agent & { readonly forkOf: string },
 ) {
-  if ((yield* forksAtWork(settled)).size >= CODER.FORKS_AT_ONCE) return;
+  if ((yield* forksAtWork(settled)).size >= CODER.FORKS_AT_ONCE) return false;
   const waiting = yield* longestWaitingFork(settled);
 
   if (Option.isSome(waiting)) yield* handOnQueue(routedSessions, waiting.value);
+
+  return Option.isSome(waiting);
 });
+
+const waitingForksHandedOn = (settled: Agent & { readonly forkOf: string }) =>
+  nextForkHandedOn(settled).pipe(
+    Effect.repeat({ while: (handedOn) => handedOn, times: CODER.FORKS_AT_ONCE }),
+    Effect.withSpan("web/waitingForksHandedOn"),
+  );
 
 export const queueAfterSettle = Effect.fn("web/queueAfterSettle")(function* (
   turn: Pick<SettledAgentTurn, "userId" | "conversationId" | "switchPending">,
@@ -425,7 +433,7 @@ export const queueAfterSettle = Effect.fn("web/queueAfterSettle")(function* (
   yield* queueAtTurnEnd(routedSessions, agent.value, step);
 
   if (!isFork(agent.value)) return;
-  yield* waitingForkHandedOn(agent.value).pipe(
+  yield* waitingForksHandedOn(agent.value).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("agent-queue: a waiting fork was not handed on", cause),
     ),
