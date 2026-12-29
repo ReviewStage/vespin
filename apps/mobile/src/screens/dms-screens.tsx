@@ -63,6 +63,8 @@ import {
   useDms,
   useDmsNow,
   useDmsOf,
+  useHoldShownBeside,
+  useShownBeside,
 } from "../agents/use-dms.js";
 import { AppReadyCount } from "../app-ready.js";
 import { HomeTurnWatch } from "../home-turn.js";
@@ -226,6 +228,7 @@ function sectionMenu(
 }
 
 type RevealHold = {
+  readonly shown: string | undefined;
   readonly held: RevealsHeld | undefined;
   readonly onHold: (managerIds: readonly string[]) => void;
 };
@@ -235,7 +238,7 @@ function drawnOpen(managerId: string, list: SidebarAgentList, dms: DmsShown, rev
     managerId,
     stored: dms.folds.managerOpen(managerId),
     nested: list.byManager.get(managerId) ?? NO_AGENTS,
-    shown: dms.shown,
+    shown: reveal.shown,
     held: reveal.held,
   });
 }
@@ -424,15 +427,18 @@ export const AgentListSections = memo(function AgentListSections() {
   const asking: AgentAsking = useAgentRowAsk();
   const askIcon = useSectionIconAsk();
   const { list } = dms;
+  const shown = useShownBeside();
+  const unread = useMemo(() => dms.unreadBeside(shown), [dms, shown]);
   const [held, setHeld] = useState<RevealsHeld | undefined>(undefined);
 
   useEffect(() => {
-    if (held !== undefined && held.shown !== dms.shown) setHeld(undefined);
-  }, [held, dms.shown]);
+    if (held !== undefined && held.shown !== shown) setHeld(undefined);
+  }, [held, shown]);
 
   const reveal: RevealHold = {
+    shown,
     held,
-    onHold: (managerIds) => setHeld((was) => withRevealsHeld(was, dms.shown, managerIds)),
+    onHold: (managerIds) => setHeld((was) => withRevealsHeld(was, shown, managerIds)),
   };
 
   return (
@@ -444,7 +450,7 @@ export const AgentListSections = memo(function AgentListSections() {
           nest={nest}
           line={{
             agent,
-            unread: dms.unread(agent),
+            unread: unread(agent),
             needsYou: dms.needsYou(agent.id),
           }}
           asking={asking}
@@ -654,8 +660,20 @@ export function DmsListScreen() {
   return useAppSidebar() ? <DmsPageScreen selection={selection} /> : <DmsStackScreen />;
 }
 
-export function AgentListProvider({ children }: { readonly children: ReactNode }) {
-  const held = useAgentListHeld(useShownAgent());
+function ShownBesideKeeper() {
+  const shown = useShownAgent();
+  useHoldShownBeside(useAppSidebar() ? shown : undefined);
 
-  return <AgentListContext value={held}>{children}</AgentListContext>;
+  return null;
+}
+
+export function AgentListProvider({ children }: { readonly children: ReactNode }) {
+  const held = useAgentListHeld();
+
+  return (
+    <AgentListContext value={held}>
+      <ShownBesideKeeper />
+      {children}
+    </AgentListContext>
+  );
 }

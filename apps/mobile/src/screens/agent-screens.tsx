@@ -283,6 +283,7 @@ import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import { useSplashKept } from "../splash.js";
 import { nativeMenu } from "../stack-bar-menu.js";
+import { useSteady } from "../steady.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab, useOnTab } from "../tab-route.js";
@@ -2078,10 +2079,8 @@ const AgentConversation = memo(function AgentConversation({
     },
   ];
 
-  const titleMenu = menuOfGroups(
-    title || MENU_WORDS.MORE,
-    GLYPH.MORE,
-    chat ? managerGroups() : agentGroups(),
+  const titleMenu = useSteady(
+    menuOfGroups(title || MENU_WORDS.MORE, GLYPH.MORE, chat ? managerGroups() : agentGroups()),
   );
 
   const drawerGroups = [
@@ -2166,15 +2165,9 @@ const AgentConversation = memo(function AgentConversation({
     },
   ];
 
-  const drawerMenu = drawerGroups.some((group) => group.items.length > 0)
-    ? menuOfGroups(MENU_WORDS.DETAILS, GLYPH.DRAWER, drawerGroups)
-    : undefined;
+  const drawerMenu = useSteady(menuOfGroups(MENU_WORDS.DETAILS, GLYPH.DRAWER, drawerGroups));
 
-  const barLook: AgentBarLook = {
-    drawer: drawerMenu,
-  };
-
-  const titleFace: StackTitleFace = {
+  const titleFace = useSteady<StackTitleFace>({
     face: shown?.face,
     harness: agent === undefined ? undefined : providerOf(agent.model),
     working:
@@ -2182,16 +2175,19 @@ const AgentConversation = memo(function AgentConversation({
       usageHold === undefined &&
       agentGlyphState(status) === GLYPH_STATE.WORKING,
     lock: shown === undefined ? undefined : managerLockWords(shown),
-  };
+  });
 
-  const barOptions = {
-    title,
-    headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-    headerTitle: () => (
-      <StackTitleMenu title={title} menu={titleMenu} face={titleFace} testId={TITLE_MENU_ID} />
-    ),
-    unstable_headerRightItems: () => agentBarItems(barLook),
-  };
+  const barOptions = useMemo(
+    () => ({
+      title,
+      headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
+      headerTitle: () => (
+        <StackTitleMenu title={title} menu={titleMenu} face={titleFace} testId={TITLE_MENU_ID} />
+      ),
+      unstable_headerRightItems: () => agentBarItems({ drawer: drawerMenu }),
+    }),
+    [title, colors, titleMenu, titleFace, drawerMenu],
+  );
 
   return (
     <>

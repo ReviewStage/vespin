@@ -21,6 +21,8 @@ export default function TabsLayout() {
         <KeptPlaces backBehavior="history" />
       </CallDockOver>
       <TabsKept />
+      <TabRouteKeeper />
+      <ChiefAsksKeeper />
       <ChatWarmup />
     </TouchWatch>
   );
@@ -30,14 +32,24 @@ function TabsKept() {
   useMemberPicturesFollow();
   useAccountFiles();
   useSidebarChoiceLapse();
-  useChiefAsks();
   useQuickActionRouting(hearChiefQuickAction);
-  const segments: readonly string[] = useSegments();
   useAppReadyFallback();
+
+  return null;
+}
+
+function TabRouteKeeper() {
+  const segments: readonly string[] = useSegments();
   const tab = iosTabOfGroup(tabGroupOf(segments));
   useTabSurfaceOpen(tab);
   useKeepStandingTab();
   useOpenKeptShare(tab !== undefined);
+
+  return null;
+}
+
+function ChiefAsksKeeper() {
+  useChiefAsks();
 
   return null;
 }

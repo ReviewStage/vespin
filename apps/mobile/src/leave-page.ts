@@ -1,4 +1,4 @@
-import { emptySecretsAndRelease } from "@repo/ui-native";
+import { emptySecretsAndRelease, fieldsStand } from "@repo/ui-native";
 import { useCallback, useEffect, useRef } from "react";
 
 export function useLeavePage(): (leave: () => void) => void {
@@ -13,6 +13,12 @@ export function useLeavePage(): (leave: () => void) => void {
   }, []);
 
   return useCallback((leave) => {
+    if (!fieldsStand()) {
+      leave();
+
+      return;
+    }
+
     void emptySecretsAndRelease().then(() => {
       if (standing.current) leave();
     });

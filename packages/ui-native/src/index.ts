@@ -274,7 +274,7 @@ export {
   feedFootOf,
 } from "./feed-card-model.js";
 
-export { emptySecretsAndRelease, releaseFields } from "./field-focus.js";
+export { emptySecretsAndRelease, fieldsStand, releaseFields } from "./field-focus.js";
 
 export { type FiringLook, firingLook } from "./firing-look.js";
 

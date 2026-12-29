@@ -104,7 +104,7 @@ export function enrollInFeature(flag: string, on: boolean): void {
   void follower?.enroll(flag, on);
 }
 
-export function useSessionReplay(): void {
+export function SessionReplayKeeper(): null {
   const account = useAppState(followedAccount);
   const stateRead = useAppState(selectRead);
   const sharing = useAppState(sharesUsageData);
@@ -126,4 +126,6 @@ export function useSessionReplay(): void {
   useEffect(() => {
     if (follower !== undefined) void follower.showScreen(screen);
   }, [screen]);
+
+  return null;
 }

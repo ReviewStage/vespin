@@ -268,6 +268,7 @@ import { TabColumns } from "../split-columns.js";
 import { SPLIT_TAB, useHandToSplit, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { StackBarLead } from "../stack-column-bar.js";
+import { useSteady } from "../steady.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
@@ -3851,6 +3852,27 @@ function numberedIn(id: string, workspace: string | undefined): boolean {
 
 const TASK_SURFACES = [SURFACE_KIND.TASK] as const;
 
+function TaskBar(bar: { readonly menu: BarMenu; readonly onNewAgent: () => void }) {
+  const { menu, onNewAgent } = useSteady(bar);
+
+  const items = useMemo(
+    () => [
+      stackBarMenu(menu, "menu"),
+      <Stack.Toolbar.Button
+        key="new-agent"
+        icon={glyphSymbol(GLYPH.AGENT)}
+        accessibilityLabel={WORDS.NEW_AGENT}
+        onPress={onNewAgent}
+      >
+        {WORDS.NEW_AGENT}
+      </Stack.Toolbar.Button>,
+    ],
+    [menu, onNewAgent],
+  );
+
+  return <Stack.Toolbar placement="right">{items}</Stack.Toolbar>;
+}
+
 export function TaskScreen() {
   const { id, workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const router = useRouter();
@@ -3917,34 +3939,30 @@ export function TaskScreen() {
     return () => cancelAnimationFrame(frame);
   }, [described, taskOpenDrawn]);
 
+  const title =
+    overview === undefined
+      ? ""
+      : headUnder
+        ? overview.task.name
+        : taskPath(overview.task, overview.workspace).join(PATH_PART);
+
+  const barOptions = useMemo(
+    () => ({
+      headerBackTitle: TASKS_TITLE,
+      title,
+      headerTitleStyle: headUnder
+        ? { ...BAR_TITLE.SCREEN, color: colors.TEXT }
+        : { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
+    }),
+    [title, headUnder, colors],
+  );
+
   return (
     <>
-      <Stack.Screen
-        options={{
-          headerBackTitle: TASKS_TITLE,
-          title:
-            overview === undefined
-              ? ""
-              : headUnder
-                ? overview.task.name
-                : taskPath(overview.task, overview.workspace).join(PATH_PART),
-          headerTitleStyle: headUnder
-            ? { ...BAR_TITLE.SCREEN, color: colors.TEXT }
-            : { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
-        }}
-      />
+      <Stack.Screen options={barOptions} />
       <InlineBar chrome={chrome}>
         {menu === undefined || overview === undefined ? null : (
-          <Stack.Toolbar placement="right">
-            {stackBarMenu(menu)}
-            <Stack.Toolbar.Button
-              icon={glyphSymbol(GLYPH.AGENT)}
-              accessibilityLabel={WORDS.NEW_AGENT}
-              onPress={() => newAgent(overview.task)}
-            >
-              {WORDS.NEW_AGENT}
-            </Stack.Toolbar.Button>
-          </Stack.Toolbar>
+          <TaskBar menu={menu} onNewAgent={() => newAgent(overview.task)} />
         )}
       </InlineBar>
       <InlineDock chrome={chrome}>
