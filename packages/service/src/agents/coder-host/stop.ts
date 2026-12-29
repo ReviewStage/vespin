@@ -24,7 +24,7 @@ import type { StoreWriter } from "@repo/database/models/writer";
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { Clock, DateTime, Effect, Exit, Result } from "effect";
+import { Clock, DateTime, Effect, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { TURN_FAILURE } from "../../core.js";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
@@ -350,11 +350,7 @@ function everySettled<A, E, R>(
       concurrency: AGENT_STOP_CONCURRENCY,
     });
 
-    const refused = stops.find(Exit.isFailure);
-
-    if (refused !== undefined) return yield* refused;
-
-    return stops.filter(Exit.isSuccess).map(({ value }) => value);
+    return yield* Effect.forEach(stops, (stopped) => stopped);
   });
 }
 
