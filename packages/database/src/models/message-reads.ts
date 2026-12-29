@@ -1265,6 +1265,7 @@ const findSettledForkTurns = SqlSchema.findAll({
             ownedBy(agentTable.userId, userId),
             ownedBy(turns.userId, userId),
             inArray(turns.status, [...TURN_TERMINAL]),
+            eq(turns.checkpointed, false),
             except.length === 0 ? undefined : notInArray(turns.id, [...except]),
           ),
         )
