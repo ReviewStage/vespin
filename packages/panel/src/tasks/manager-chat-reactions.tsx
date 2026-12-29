@@ -52,9 +52,11 @@ import { showToast } from "../toast.js";
 import { MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 import { slackEmojiQuery } from "./slack-emoji-read.js";
 
+export type ReactedMessage = Pick<ManagerChatLiveMessage, "id" | "reactions">;
+
 export type ChatReact = (press: ManagerChatReactionPress) => void;
 
-function reactedTo(message: ManagerChatLiveMessage, kind: string): boolean {
+function reactedTo(message: ReactedMessage, kind: string): boolean {
   return message.reactions?.some((each) => each.kind === kind && each.reacted) ?? false;
 }
 
@@ -73,8 +75,8 @@ export function useChatReact(agentId: string): ChatReact {
   );
 }
 
-function usePickedReaction(
-  message: ManagerChatLiveMessage | undefined,
+export function usePickedReaction(
+  message: ReactedMessage | undefined,
   react: ChatReact | undefined,
 ) {
   const client = useQueryClient();
@@ -171,7 +173,7 @@ function ReactionEmojiPicker({
   );
 }
 
-function AddReactionAction({
+export function AddReactionAction({
   open,
   onOpenChange,
   onEmoji,
@@ -210,7 +212,7 @@ function QuickReactionAction({
   react,
 }: {
   offered: ManagerChatReaction;
-  message: ManagerChatLiveMessage;
+  message: ReactedMessage;
   react: ChatReact;
 }): ReactNode {
   const { kind, emoji, press } = chatQuickReaction(offered, useEmojiTones().tones);
@@ -233,7 +235,7 @@ export function ReactMessageActions({
   picking,
   onPicking,
 }: {
-  message: ManagerChatLiveMessage;
+  message: ReactedMessage;
   react: ChatReact;
   picking: boolean;
   onPicking: (picking: boolean) => void;
@@ -256,7 +258,7 @@ export function ReactMessageActions({
 }
 
 export function useChatReactionMenu(
-  message: ManagerChatLiveMessage | undefined,
+  message: ReactedMessage | undefined,
   react: ChatReact | undefined,
 ): readonly MenuEntry[] {
   const picked = usePickedReaction(message, react);
@@ -338,7 +340,7 @@ export function ChatReactions({
   react,
   agent,
 }: {
-  message: ManagerChatLiveMessage;
+  message: ReactedMessage;
   react: ChatReact;
   agent?: ChatReactingAgent | undefined;
 }): ReactNode {

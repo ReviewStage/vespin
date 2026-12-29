@@ -5,6 +5,7 @@ import {
   READER_READ_THROUGH,
   readerMarkOn,
 } from "@repo/database/models/comment-thread-reads";
+import { COMMENT_REACTIONS } from "@repo/database/models/comment-thread-rows";
 import {
   attachment,
   descriptionComment,
@@ -12,9 +13,11 @@ import {
 } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { commentThreadRead } from "@repo/database/schemas/comment-thread-read";
+import { descriptionCommentReaction } from "@repo/database/schemas/description-comment-reaction";
 import {
   attachmentSync,
   commentThreadReadSync,
+  descriptionCommentReactionSync,
   descriptionCommentSync,
   descriptionCommentThreadSync,
 } from "@repo/database/sync/tables";
@@ -66,6 +69,7 @@ const ENTRY_COLUMNS = {
     words: descriptionComment.words,
     askedActor: descriptionComment.askedActor,
     askedAgentId: descriptionComment.askedAgentId,
+    reactions: COMMENT_REACTIONS,
   },
   instants: { createdAt: descriptionComment.createdAt, editedAt: descriptionComment.editedAt },
 } as const;
@@ -151,7 +155,10 @@ export function movedCommentKeys(moved: SyncMoved) {
       ...moved.keys(descriptionCommentThreadSync, descriptionCommentThread.id),
       ...moved.keys(commentThreadReadSync, commentThreadRead.threadId),
     ],
-    entries: moved.keys(descriptionCommentSync, descriptionComment.id),
+    entries: [
+      ...moved.keys(descriptionCommentSync, descriptionComment.id),
+      ...moved.keys(descriptionCommentReactionSync, descriptionCommentReaction.commentId),
+    ],
     files: moved.keys(attachmentSync, attachment.id),
   };
 }

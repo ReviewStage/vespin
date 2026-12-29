@@ -8,6 +8,7 @@ import { TOPIC } from "@repo/database/sync/notification";
 import {
   attachmentSync,
   commentThreadReadSync,
+  descriptionCommentReactionSync,
   descriptionCommentSync,
   descriptionCommentThreadSync,
   userSync,
@@ -82,6 +83,7 @@ export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
     descriptionCommentThreadSync,
     commentThreadReadSync,
     descriptionCommentSync,
+    descriptionCommentReactionSync,
     attachmentSync,
     userSync,
   ],
