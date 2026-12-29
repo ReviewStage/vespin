@@ -240,10 +240,15 @@ it.effect("a created Manager draws on the press, stands once made, and goes wher
     );
     assert.equal(sent.mock.calls[0]?.[0].id, KEY);
 
-    yield* Deferred.succeed(answer, { agent: { ...madeAs(KEY), title: "Release" } });
+    yield* Deferred.succeed(answer, {
+      agent: { ...madeAs(KEY), title: "Release", personalName: "Grace" },
+    });
     yield* Fiber.join(creating);
     yield* settled;
-    assert.deepEqual([row(KEY)?.title, row(KEY)?.pending], ["Release", undefined]);
+    assert.deepEqual(
+      [row(KEY)?.title, row(KEY)?.personalName, row(KEY)?.pending],
+      ["Release", "Grace", undefined],
+    );
 
     vi.spyOn(client, "changeManager").mockReturnValue(Effect.never);
     yield* Effect.forkChild(acts.AGENTS_MANAGER_CHANGE({ agentId: KEY, personalName: "" }));

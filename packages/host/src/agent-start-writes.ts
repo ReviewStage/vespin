@@ -93,6 +93,7 @@ function landedRow({ pending: _pending, ...row }: AgentRow, agent: AgentSummary)
     model: agent.model,
     effort: agent.effort,
     title: agent.title,
+    personalName: agent.personalName ?? null,
     createdAt: agent.createdAt,
   };
 }
