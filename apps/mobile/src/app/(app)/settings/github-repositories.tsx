@@ -3,13 +3,13 @@ import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-reposito
 import { REPOSITORY_CHOICE_WORDS } from "@repo/features/github-repository-choice";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { EmptyState, GLYPH, ListSection, LoadingRow, SegmentedRow } from "@repo/ui-native";
+import { ListSection, SegmentedRow } from "@repo/ui-native";
 
 import { useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { useHoldsGitHubToken } from "../../../github/github-repositories.js";
 import {
-  RepositoryChecklistSection,
+  RepositoryAccessSections,
   RepositoryChoiceScreen,
   useRepositoryChoice,
 } from "../../../github/repository-choice-screen.js";
@@ -37,7 +37,7 @@ export default function GitHubRepositoriesScreen() {
 
 function RepositoriesPage({ workspace }: { readonly workspace: Workspace }) {
   const choice = useRepositoryChoice(workspace.id);
-  const { listing, tokens, saving } = choice;
+  const { tokens } = choice;
   const holdsToken = useHoldsGitHubToken();
   const [picked, setPicked] = useState<GitHubAccess | undefined>(undefined);
   const onApp = managesWorkspace(workspace) && activeGitHubAccounts(workspace).length > 0;
@@ -49,12 +49,6 @@ function RepositoriesPage({ workspace }: { readonly workspace: Workspace }) {
     : onApp
       ? GITHUB_ACCESS.APP
       : GITHUB_ACCESS.TOKEN;
-
-  const tokenShown = access === GITHUB_ACCESS.TOKEN;
-  const failed = listing.failed || (tokenShown && tokens.failed);
-  const reading = listing.answer === undefined || (tokenShown && !tokens.read);
-  const list = choice.lists[access];
-  const listed = !(failed || reading) || (tokenShown && tokens.read && list.rows.length > 0);
 
   return (
     <RepositoryChoiceScreen choice={choice}>
@@ -72,34 +66,7 @@ function RepositoriesPage({ workspace }: { readonly workspace: Workspace }) {
               />
             </ListSection>
           ) : null}
-          {failed || reading ? (
-            <ListSection>
-              {failed ? (
-                <EmptyState
-                  title={REPOSITORY_CHOICE_WORDS.NOT_READ}
-                  symbol={GLYPH.FAILED}
-                  readFailed
-                  retry={() => {
-                    if (listing.failed) listing.retry();
-
-                    if (tokens.failed) tokens.retry();
-                  }}
-                />
-              ) : (
-                <LoadingRow words={REPOSITORY_CHOICE_WORDS.READING} />
-              )}
-            </ListSection>
-          ) : null}
-          {listed ? (
-            <RepositoryChecklistSection
-              list={list}
-              ownerShown
-              query={query}
-              refusal={saving.refusal}
-              disabled={saving.running}
-              onToggle={(names, checked) => choice.toggle(access, names, checked)}
-            />
-          ) : null}
+          <RepositoryAccessSections choice={choice} access={access} query={query} />
         </>
       )}
     </RepositoryChoiceScreen>

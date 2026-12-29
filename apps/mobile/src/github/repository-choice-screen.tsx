@@ -1,6 +1,7 @@
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import {
   NO_REPOSITORY_DRAFT,
+  ownedBy,
   REPOSITORY_CHOICE_WORDS,
   type RepositoryChecklist,
   repositoriesToggled,
@@ -13,8 +14,11 @@ import {
   ActionRow,
   CHOICE_MARK,
   ConfirmAsk,
+  EmptyState,
   FOOTER_TONE,
+  GLYPH,
   ListSection,
+  LoadingRow,
   type PickOption,
   PickRows,
   SCREEN_GROUND,
@@ -145,7 +149,60 @@ export function RepositoryChoiceScreen({
   );
 }
 
-export function RepositoryChecklistSection({
+export function RepositoryAccessSections({
+  choice,
+  access,
+  login,
+  query,
+}: {
+  readonly choice: RepositoryChoice;
+  readonly access: GitHubAccess;
+  readonly login?: string | undefined;
+  readonly query: string;
+}) {
+  const { listing, tokens, saving } = choice;
+  const tokenShown = access === GITHUB_ACCESS.TOKEN;
+  const failed = listing.failed || (tokenShown && tokens.failed);
+  const reading = listing.answer === undefined || (tokenShown && !tokens.read);
+  const every = choice.lists[access];
+  const list = login === undefined ? every : ownedBy(every, login);
+  const listed = !(failed || reading) || (tokenShown && tokens.read && list.rows.length > 0);
+
+  return (
+    <>
+      {failed || reading ? (
+        <ListSection>
+          {failed ? (
+            <EmptyState
+              title={REPOSITORY_CHOICE_WORDS.NOT_READ}
+              symbol={GLYPH.FAILED}
+              readFailed
+              retry={() => {
+                if (listing.failed) listing.retry();
+
+                if (tokens.failed) tokens.retry();
+              }}
+            />
+          ) : (
+            <LoadingRow words={REPOSITORY_CHOICE_WORDS.READING} />
+          )}
+        </ListSection>
+      ) : null}
+      {listed ? (
+        <RepositoryChecklistSection
+          list={list}
+          ownerShown={login === undefined}
+          query={query}
+          refusal={saving.refusal}
+          disabled={saving.running}
+          onToggle={(names, checked) => choice.toggle(access, names, checked)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function RepositoryChecklistSection({
   list,
   ownerShown,
   query,
