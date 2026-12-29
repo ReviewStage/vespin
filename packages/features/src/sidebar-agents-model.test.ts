@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent, MANAGER_ROLE } from "./agent-wire.js";
+import { managerDisplayName } from "./model-label.js";
 import {
   agentRowUnread,
   managerDrawnOpen,
@@ -97,6 +98,25 @@ it("stands each agent once: the Chief with only the agents it started, then Pinn
     underRelease: ["invites"],
     other: ["settled", "digest"],
   });
+});
+
+it("names each Manager's row by its personal name alone, or its title where it has none", () => {
+  const list = sidebarAgentList({
+    workspaceId: WORKSPACE_ID,
+    agents: [],
+    managers: [{ ...TRIAGE, personalName: "Alex" }, { ...DOCS, personalName: null }, RELEASE],
+    chief: { ...CHIEF, personalName: "Grace" },
+    pins: [],
+    sections: { sections: [], entries: [], agentEntries: [] },
+    sort: MANAGER_SORT.CREATED,
+    taskById: new Map(),
+    readerId: READER.userId,
+  });
+
+  expect({
+    chief: list.chief && managerDisplayName(list.chief),
+    managers: list.managers.map(managerDisplayName),
+  }).toEqual({ chief: "Grace", managers: ["Alex", "docs", "release"] });
 });
 
 const ON_TASK = listed("on-task", 9, { taskId: "task-1" });
