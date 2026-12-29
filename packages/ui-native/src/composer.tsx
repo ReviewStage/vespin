@@ -47,7 +47,6 @@ import { composerFieldInsets, pillStandsApart } from "./composer-model.js";
 import { type ComposerSend, type ComposerSendLater, pressSend } from "./composer-press.js";
 import { levelOfPower, WAVE_SAMPLE_MS } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
-import { DockSeat } from "./dock-guest.js";
 import { useSaySent } from "./dock-latest.js";
 import { FadingScroll } from "./fading-scroll.js";
 import {
@@ -742,7 +741,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
     if (door.current === null) return;
     focusedAsk.current = focusAsk;
     door.current.focus();
-  }, [focusAsk, door, dictating, props.givesSeat]);
+  }, [focusAsk, door, dictating]);
 
   const type = (next: string) => {
     const pasted = onLongPaste === undefined ? undefined : longPasteIn(shown.current, next);
@@ -848,6 +847,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           keySurface={pills?.keySurface}
           autoFocus={props.autoFocus === true}
           editable={props.editable !== false}
+          hidden={props.givesSeat === true}
           testID={testIds?.field ?? "composer-field"}
         />
       </HostedViews>
@@ -1137,12 +1137,11 @@ export function Composer(props: ComposerProps) {
   const swap = useMotion(DICTATION_SWAP, dictating);
   const row = oneLine || dictating ? null : <ComposerRow props={props} parts={parts} />;
 
-  if (props.givesSeat === true) return <DockSeat>{above}</DockSeat>;
-
   return (
     <GlassBar
       head={props.head}
       heads={props.pills !== undefined}
+      givesSeat={props.givesSeat === true}
       foot={box && !dictating ? row : undefined}
       above={above}
       modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}

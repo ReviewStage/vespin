@@ -29,8 +29,19 @@ export function useDockGuestFoot(bar: number): void {
   }, [setFoot, foot]);
 }
 
-export function DockGuestRoom() {
-  const height = useDockSpring(useDockGuest()?.room ?? 0, { native: false });
+export function useDockSeat(given: boolean): void {
+  const setSeated = useDockGuest()?.setSeated;
+
+  useLayoutEffect(() => {
+    if (!given) return undefined;
+    setSeated?.(true);
+
+    return () => setSeated?.(false);
+  }, [setSeated, given]);
+}
+
+export function DockGuestRoom({ room }: { readonly room: number }) {
+  const height = useDockSpring(room, { native: false });
 
   return <Animated.View pointerEvents="none" style={{ height }} />;
 }

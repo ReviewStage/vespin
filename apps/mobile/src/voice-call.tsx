@@ -73,6 +73,8 @@ interface PhoneVoiceCall {
   readonly call: StandingVoiceCall | undefined;
   readonly typing: boolean;
   readonly setTyping: (typing: boolean) => void;
+  readonly typeAsk: number;
+  readonly askType: () => void;
   readonly start: (into: VoiceCallInto) => void;
   readonly startWhenStarted: () => (into: VoiceCallInto | undefined) => void;
   readonly end: () => void;
@@ -85,6 +87,8 @@ const NO_CALL: PhoneVoiceCall = {
   call: undefined,
   typing: false,
   setTyping: () => undefined,
+  typeAsk: 0,
+  askType: () => undefined,
   start: () => undefined,
   startWhenStarted: () => () => undefined,
   end: () => undefined,
@@ -205,6 +209,7 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
 
   const [call, setCall] = useState<VoiceCallState | undefined>(undefined);
   const [typing, setTyping] = useState(false);
+  const [typeAsk, setTypeAsk] = useState(0);
 
   const [session] = useState<VoiceCallSession>(() =>
     voiceCallSession({
@@ -264,6 +269,8 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
     call: standing,
     typing,
     setTyping,
+    typeAsk,
+    askType: () => setTypeAsk((asks) => asks + 1),
     start: (into) => {
       if (!callable) return;
       buzz(BUZZ.LIGHT);
@@ -348,7 +355,7 @@ function StandingCallDock({
         speakerMuted: call.speakerMuted,
         onMicrophone: () => voice.setMicrophoneMuted(!call.microphoneMuted),
         onSpeaker: () => voice.setSpeakerMuted(!call.speakerMuted),
-        onType: () => voice.setTyping(true),
+        onType: voice.askType,
         onOpen: () => {
           lowerKeyboard();
           voice.setTyping(false);
@@ -373,17 +380,20 @@ export function CallDockOver({ children }: { readonly children: ReactNode }) {
 
 export interface CallSeat {
   readonly given: boolean;
-  readonly typing: boolean;
+  readonly focusAsk: number;
   readonly onFocusChange: (focused: boolean) => void;
 }
 
 export function useCallSeat(agentId: string, bare: boolean): CallSeat {
-  const { call, typing, setTyping } = useVoiceCall();
+  const { call, typing, setTyping, typeAsk } = useVoiceCall();
   const here = call?.agentId === agentId;
+  const [asks, setAsks] = useState({ seen: typeAsk, own: 0 });
+
+  if (typeAsk !== asks.seen) setAsks({ seen: typeAsk, own: here ? asks.own + 1 : asks.own });
 
   return {
     given: here && bare && !typing,
-    typing: here && typing,
+    focusAsk: asks.own,
     onFocusChange: (focused) => {
       if (here) setTyping(focused);
     },

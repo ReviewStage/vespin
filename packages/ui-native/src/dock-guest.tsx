@@ -10,14 +10,9 @@ import { Animated, StyleSheet, View } from "react-native";
 import { SafeAreaListener, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSizeScale, useTextScale } from "./accessibility.js";
 import { callDockLayout } from "./call-dock-model.js";
-import {
-  DOCK_GUEST_GAP,
-  DockGuestContext,
-  DockGuestRoom,
-  useDockGuest,
-} from "./dock-guest-room.js";
+import { DOCK_GUEST_GAP, DockGuestContext } from "./dock-guest-room.js";
 import { DOCK_RISE, useDockSpring } from "./dock-spring.js";
-import { DockedRow, DockRoom, useDockColumn } from "./glass-bar.js";
+import { DockRoom, useDockColumn } from "./glass-bar.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { SPACE_OFF_GRID } from "./tokens/space.js";
 
@@ -76,18 +71,6 @@ export function DockGuestPage({
       ) : null}
     </DockGuestContext>
   );
-}
-
-export function DockSeat({ children }: { readonly children: ReactNode }) {
-  const setSeated = useDockGuest()?.setSeated;
-
-  useLayoutEffect(() => {
-    setSeated?.(true);
-
-    return () => setSeated?.(false);
-  }, [setSeated]);
-
-  return <DockedRow under={<DockGuestRoom />}>{children}</DockedRow>;
 }
 
 function GuestOverPages({

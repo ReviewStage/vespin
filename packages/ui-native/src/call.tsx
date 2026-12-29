@@ -4,11 +4,11 @@ import {
   ProgressView,
   Spacer,
   Button as SwiftUIButton,
-  VStack,
   ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  Animation,
   accessibilityHidden,
   accessibilityHint,
   accessibilityIdentifier,
@@ -39,14 +39,14 @@ import { CALL_DOCK_EDGE, type CallDockLayout, callDockLayout } from "./call-dock
 import { roundFrame, roundMark, SubtleRoundButton } from "./composer.js";
 import { DOCK_SPRING } from "./dock-spring.js";
 import { font } from "./font.js";
-import { BAR_EDGE, BAR_GLASS, BAR_MARGIN } from "./glass-bar.js";
+import { BAR_GLASS, BAR_MARGIN } from "./glass-bar.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
 import { replayPrivate } from "./interactions.js";
 import { AgentTile } from "./marks.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
+import { BAR_LINE_HEIGHT, GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 export interface DockedCall {
@@ -66,9 +66,11 @@ export interface DockedCall {
 
 const OPEN_HINT = "Opens the agent on the call";
 
-const COMPOSER_HEIGHT = PRESS_SIZE + BAR_EDGE * 2;
-
 const FILL_WIDTH = frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" });
+
+const NAME_GOES = Animation.easeOut({ duration: 0.08 });
+
+const NAME_COMES = Animation.easeIn({ duration: 0.16 }).delay(0.2);
 
 const styles = StyleSheet.create({
   host: { width: "100%" },
@@ -143,6 +145,42 @@ function CallStatus({
   );
 }
 
+function CallName({
+  name,
+  seated,
+  floating,
+}: {
+  readonly name: string;
+  readonly seated: boolean;
+  readonly floating: CallDockLayout;
+}) {
+  const colors = useColors();
+  const still = useReduceMotion();
+  const round = useScaledSize(MARK_SIZE.ROUND_BUTTON);
+
+  return (
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "medium" }),
+        foregroundStyle(colors.TEXT),
+        lineLimit(1),
+        frame({ height: floating.name }),
+        replayPrivate(),
+        accessibilityHidden(true),
+        padding({
+          top: floating.lineTop - floating.name,
+          leading: round + GLYPH_GAP.ROW,
+          trailing: round + round + SPACE.S6,
+        }),
+        opacity(seated ? 0 : 1),
+        ...(still ? [] : [animation(seated ? NAME_GOES : NAME_COMES, seated)]),
+      ]}
+    >
+      {name}
+    </Text>
+  );
+}
+
 function CallLength({ startedAt }: { readonly startedAt: number }) {
   const colors = useColors();
 
@@ -182,16 +220,7 @@ function EndCall({ onPress }: { readonly onPress: () => void }) {
   );
 }
 
-function CallWho({
-  call,
-  seated,
-  layout,
-}: {
-  readonly call: DockedCall;
-  readonly seated: boolean;
-  readonly layout: CallDockLayout;
-}) {
-  const colors = useColors();
+function CallWho({ call, seated }: { readonly call: DockedCall; readonly seated: boolean }) {
   const seat = useScaledSize(MARK_SIZE.ROUND_BUTTON);
 
   return (
@@ -213,21 +242,7 @@ function CallWho({
         ]}
       >
         <AgentTile harness={call.harness} face={call.face} size={seat} />
-        {seated ? null : (
-          <VStack alignment="leading" spacing={0} modifiers={[FILL_WIDTH, replayPrivate()]}>
-            <Text
-              modifiers={[
-                font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "medium" }),
-                foregroundStyle(colors.TEXT),
-                lineLimit(1),
-                frame({ height: layout.name }),
-              ]}
-            >
-              {call.agentName}
-            </Text>
-            <Spacer modifiers={[frame({ height: layout.line })]} />
-          </VStack>
-        )}
+        {seated ? null : <Spacer />}
       </HStack>
     </SwiftUIButton>
   );
@@ -273,7 +288,7 @@ export function CallDock({
             opacity(drawn ? 1 : 0),
             padding({ horizontal: SPACE.S3 }),
             FILL_WIDTH,
-            frame({ height: drawn ? layout.height : COMPOSER_HEIGHT, alignment: "top" }),
+            frame({ height: drawn ? layout.height : BAR_LINE_HEIGHT, alignment: "top" }),
             ...BAR_GLASS,
             opacity(leaving ? 0 : 1),
             padding({ horizontal: BAR_MARGIN }),
@@ -282,6 +297,12 @@ export function CallDock({
             ...motion(LINE_ORDER.indexOf(call.line.kind)),
           ]}
         >
+          <CallName
+            key="name"
+            name={call.agentName}
+            seated={seated}
+            floating={callDockLayout(false, { fontScale, markScale })}
+          />
           <CallStatus key="status" line={call.line} seated={seated} layout={layout} />
           {layout.stacked ? (
             <HStack
@@ -289,7 +310,7 @@ export function CallDock({
               spacing={0}
               modifiers={[frame({ height: layout.press }), padding({ top: layout.whoTop })]}
             >
-              <CallWho call={call} seated={seated} layout={layout} />
+              <CallWho call={call} seated={seated} />
               {type}
               <Spacer />
               {call.startedAt === undefined ? null : <CallLength startedAt={call.startedAt} />}
@@ -312,7 +333,7 @@ export function CallDock({
               frame({ height: layout.height, alignment: "bottom" }),
             ]}
           >
-            {layout.stacked ? null : <CallWho call={call} seated={seated} layout={layout} />}
+            {layout.stacked ? null : <CallWho call={call} seated={seated} />}
             {layout.stacked ? null : type}
             <Spacer key="space" />
             {seated ? (

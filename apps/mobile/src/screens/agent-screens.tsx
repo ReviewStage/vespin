@@ -591,9 +591,8 @@ function AgentComposerBar({
     head,
     above: dock.above ?? undefined,
     saving: composer.saving,
-    focusAsk: composer.focusAsk,
+    focusAsk: composer.focusAsk + seat.focusAsk,
     givesSeat: seat.given,
-    autoFocus: seat.typing,
     pills: {
       ...composer.pills,
       onFocusChange: (focused: boolean) => {

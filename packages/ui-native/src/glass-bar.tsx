@@ -1,10 +1,13 @@
 import { Host, HStack, VStack } from "@expo/ui/swift-ui";
 import {
+  accessibilityHidden,
+  animation,
   defaultScrollAnchorForRole,
   frame,
   glassEffect,
   type ModifierConfig,
   onGeometryChange,
+  opacity,
   padding,
   scrollDisabled,
 } from "@expo/ui/swift-ui/modifiers";
@@ -26,14 +29,28 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { DockGuestRoom, useDockGuest, useDockGuestFoot } from "./dock-guest-room.js";
+import { useReduceMotion } from "./accessibility.js";
+import {
+  DOCK_GUEST_GAP,
+  DockGuestRoom,
+  useDockGuest,
+  useDockGuestFoot,
+  useDockSeat,
+} from "./dock-guest-room.js";
 import { DockLatestProvider } from "./dock-latest.js";
+import { DOCK_SPRING } from "./dock-spring.js";
 import { type MeasuredDockRoom, resolvedDockRoom } from "./glass-dock-model.js";
 import { HostedRoomInset } from "./hosted-views.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { useStackSideInset } from "./stack-side-inset.js";
-import { BAR_RADIUS, READING_WIDTH, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import {
+  BAR_LINE_HEIGHT,
+  BAR_RADIUS,
+  READING_WIDTH,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 
 const KEPT_ROOMS = new Map<unknown, number>();
 
@@ -195,11 +212,9 @@ function footEdges(told: boolean, sidesInset: boolean) {
 function DockedFoot({
   children,
   unsized,
-  under,
 }: {
   readonly children: ReactNode;
   readonly unsized: number;
-  readonly under?: ReactNode;
 }) {
   const inset = useContext(DockInset);
   const measure = useContext(DockMeasure);
@@ -221,20 +236,13 @@ function DockedFoot({
       style={told ? [styles.gap, { paddingBottom: SPACE_OFF_GRID.S2_5 + inset }] : styles.gap}
     >
       <View onLayout={onLayout}>{children}</View>
-      {under}
     </SafeAreaView>
   );
 }
 
-export function DockedRow({
-  children,
-  under,
-}: {
-  readonly children: ReactNode;
-  readonly under?: ReactNode;
-}) {
+export function DockedRow({ children }: { readonly children: ReactNode }) {
   return (
-    <DockedFoot unsized={-1} under={under}>
+    <DockedFoot unsized={-1}>
       {children === undefined ? null : (
         <Host
           matchContents={{ vertical: true }}
@@ -257,6 +265,7 @@ export function GlassBar({
   modifiers = [],
   motion = [],
   heads = false,
+  givesSeat = false,
 }: {
   readonly children: ReactNode;
   readonly foot?: ReactNode;
@@ -265,8 +274,11 @@ export function GlassBar({
   readonly modifiers?: readonly ModifierConfig[];
   readonly motion?: readonly ModifierConfig[];
   readonly heads?: boolean;
+  readonly givesSeat?: boolean;
 }) {
   const measureBar = useContext(DockBarMeasure);
+  const still = useReduceMotion();
+  useDockSeat(givesSeat);
 
   const glass = [
     frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
@@ -295,6 +307,9 @@ export function GlassBar({
       modifiers={[
         padding({ horizontal: BAR_MARGIN }),
         ...(measureBar === undefined ? [] : [onGeometryChange(({ height }) => measureBar(height))]),
+        opacity(givesSeat ? 0 : 1),
+        accessibilityHidden(givesSeat),
+        ...(still ? [] : [animation(DOCK_SPRING, givesSeat)]),
       ]}
     >
       {alone ? (
@@ -371,11 +386,15 @@ export function GlassDock({ children, bar }: DockProps) {
   const guest = useDockGuest();
   const seated = guest?.seated === true;
   const barRoom = resolvedDockRoom(KEPT_ROOMS, measuredRoom, kind, hasBar);
-  const room = barRoom + (guest?.room ?? 0);
+  const guestRoom = guest?.room ?? 0;
+  const barStands = barHeight === 0 ? BAR_LINE_HEIGHT : barHeight;
+  const seatRoom = seated ? Math.max(0, guestRoom - DOCK_GUEST_GAP - barStands) : 0;
+  const overRoom = seated ? 0 : guestRoom;
+  const room = barRoom + seatRoom + overRoom;
   useDockGuestFoot(seated ? 0 : barRoom - SPACE_OFF_GRID.S2_5);
 
   const measure = (measured: number) => {
-    if (!seated) KEPT_ROOMS.set(kind, measured);
+    KEPT_ROOMS.set(kind, measured);
     setMeasuredRoom((was) =>
       was !== undefined && was.kind === kind && was.room === measured
         ? was
@@ -400,8 +419,9 @@ export function GlassDock({ children, bar }: DockProps) {
           <View style={styles.docked} collapsable={false}>
             <DockInset value={inset}>
               <DockBarMeasure value={setBarHeight}>
-                {seated ? null : <DockGuestRoom />}
+                <DockGuestRoom room={overRoom} />
                 <DockColumn bar={bar} onRoom={measure} />
+                <DockGuestRoom room={seatRoom} />
               </DockBarMeasure>
             </DockInset>
           </View>

@@ -90,6 +90,7 @@ interface NativePillFieldProps {
   readonly placeholderInReplay?: boolean | undefined;
   readonly maxLines?: number | undefined;
   readonly editable?: boolean | undefined;
+  readonly accessibilityElementsHidden: boolean;
   readonly pastesPictures?: boolean | undefined;
   readonly testID?: string | undefined;
   readonly onWords: (event: NativeSyntheticEvent<NativeWords>) => void;
