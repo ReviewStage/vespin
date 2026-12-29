@@ -23,10 +23,11 @@ import {
   integrationAccountLabel,
 } from "@repo/features/integration-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { andList, readFailedWords } from "@repo/features/words";
+import { andList, readFailedWords, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   AccountWords,
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   CONFIRM_LOSS,
@@ -35,7 +36,6 @@ import {
   type InlineEditEnd,
   ProviderMark,
   RenamableName,
-  RetryButton,
   SETTINGS_ROW_CONTROLS,
   SETTINGS_ROW_STATE,
   SettingsLinkRow,
@@ -46,6 +46,7 @@ import {
   SpinnerRing,
   Stack,
   useConfirmDialog,
+  usePhoneSettingsRows,
 } from "@repo/ui";
 import { GLYPH, RefreshCwIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -304,7 +305,7 @@ function rowControl(
   { row, status, health, signIn }: RowStanding,
   grant: RowGrantControl,
   onRetryTools: () => void,
-  describedBy?: string,
+  { describedBy, reopens = true }: { describedBy?: string | undefined; reopens?: boolean } = {},
 ): ReactNode {
   const { name } = row;
   const connected = status === INTEGRATION_STATUS.CONNECTED;
@@ -314,17 +315,21 @@ function rowControl(
   if (waiting) {
     return (
       <>
-        <Button
-          variant={BUTTON_VARIANT.QUIET}
-          busy={grant.stage === ROW_GRANT.CONNECTING}
-          busyLabel="Reopening the sign-in"
-          disabled={grant.stage === ROW_GRANT.CANCELING}
-          onClick={grant.connect}
-        >
-          {SIGN_IN_ACTION.REOPEN}
-        </Button>
+        {reopens ? (
+          <Button
+            variant={BUTTON_VARIANT.OUTLINE}
+            size={BUTTON_SIZE.COMPACT}
+            busy={grant.stage === ROW_GRANT.CONNECTING}
+            busyLabel="Reopening the sign-in"
+            disabled={grant.stage === ROW_GRANT.CANCELING}
+            onClick={grant.connect}
+          >
+            {SIGN_IN_ACTION.REOPEN}
+          </Button>
+        ) : null}
         <Button
           variant={BUTTON_VARIANT.OUTLINE}
+          size={BUTTON_SIZE.COMPACT}
           busy={grant.stage === ROW_GRANT.CANCELING}
           busyLabel="Canceling the sign-in"
           disabled={grant.stage === ROW_GRANT.CONNECTING}
@@ -337,7 +342,11 @@ function rowControl(
   }
 
   if (connected && health.kind === CONNECTION_HEALTH.FAILED) {
-    return <RetryButton onRetry={onRetryTools} />;
+    return (
+      <Button variant={BUTTON_VARIANT.OUTLINE} size={BUTTON_SIZE.COMPACT} onClick={onRetryTools}>
+        {VERB.TRY_AGAIN}
+      </Button>
+    );
   }
 
   const granting = !(
@@ -351,6 +360,7 @@ function rowControl(
   return (
     <Button
       variant={BUTTON_VARIANT.OUTLINE}
+      size={BUTTON_SIZE.COMPACT}
       label={`${grantLabel(status, signIn)} ${name}`}
       aria-describedby={describedBy}
       busy={grant.busy}
@@ -490,7 +500,7 @@ export function IntegrationRow({
         actions={actions}
         {...(bySignIn ? { heading: ROW_LINE.GITHUB_SIGN_IN } : undefined)}
         row={{
-          controls: SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW,
+          controls: SETTINGS_ROW_CONTROLS.BESIDE,
           label,
           description: line === undefined ? undefined : <RowLineText line={line} />,
           error: refusedShown(
@@ -553,6 +563,7 @@ export function IntegrationLinkRow({
   onRetryTools: (server: string) => void;
   onOpen: () => void;
 }): React.JSX.Element {
+  const phone = usePhoneSettingsRows();
   const standings = rows.map((row) => standingOf(row, statuses, healthOf));
   const held = standings.filter((standing) => heldStatus(standing.status));
   const needing = standings.find((standing) => neededLine(standing) !== undefined);
@@ -586,16 +597,15 @@ export function IntegrationLinkRow({
       description={needed === undefined ? undefined : <RowLineText line={needed} owner={owner} />}
       error={refusedShown(grant.rejection, FAILURE_SURFACE.INTEGRATION_RECONNECT)}
       onOpen={onOpen}
+      controls={SETTINGS_ROW_CONTROLS.BESIDE}
       control={
         needing === undefined
           ? undefined
           : (ids) =>
-              rowControl(
-                needing,
-                grant,
-                () => onRetryTools(needing.row.connection),
-                ids["aria-describedby"],
-              )
+              rowControl(needing, grant, () => onRetryTools(needing.row.connection), {
+                describedBy: ids["aria-describedby"],
+                reopens: !phone,
+              })
       }
     />
   );
