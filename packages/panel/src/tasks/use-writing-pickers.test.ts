@@ -2,17 +2,17 @@
 
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { act, createElement, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
+import { customMcpServersQuery } from "../custom-mcp-reads.js";
 import type { MentionNode } from "../description-editor/contract.js";
 import type { IntegrationStatuses } from "../integration-statuses.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { handState, signedInAs, stateWith } from "../testing/app-state.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { useHandedWords } from "./box-words.js";
 import { MENTION_MENU_SIDE } from "./mention-picker.js";
 import type { TaskMentionsValue } from "./task-mentions.js";
@@ -120,25 +120,21 @@ async function writing(mentions: TaskMentionsValue | undefined): Promise<Mention
     {
       account: signedInAs(ADA).account,
       tasks: { ...idle.tasks, workspaces: [WORKSPACE], tasks: [TASK] },
-      [LIVE_READ.CUSTOM_MCP_SERVERS]: {
-        [WORKSPACE.id]: {
-          rows: {
-            servers: [
-              {
-                name: "wiki",
-                url: "https://wiki.example.com/mcp",
-                auth: CUSTOM_MCP_AUTH.NONE,
-                status: CUSTOM_MCP_STATUS.CONNECTED,
-                tools: 1,
-                createdAt: 1,
-              },
-            ],
-          },
-        },
-      },
     },
   );
   fakeActPort({});
+  testQueryClientNow().setQueryData(customMcpServersQuery(ADA.id, WORKSPACE.id).queryKey, {
+    servers: [
+      {
+        name: "wiki",
+        url: "https://wiki.example.com/mcp",
+        auth: CUSTOM_MCP_AUTH.NONE,
+        status: CUSTOM_MCP_STATUS.CONNECTED,
+        tools: 1,
+        createdAt: 1,
+      },
+    ],
+  });
 
   const chosen: MentionNode[] = [];
   root = createRoot(document.createElement("div"));

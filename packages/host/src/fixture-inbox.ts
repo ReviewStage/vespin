@@ -318,7 +318,7 @@ import {
   withStagedReaderThreads,
   withStagedThreads,
 } from "./fixture-chats.js";
-import { customMcpActAnswer, stagedCustomMcpServers } from "./fixture-custom-mcp.js";
+import { customMcpActAnswer } from "./fixture-custom-mcp.js";
 import {
   FIXTURE_DESCRIPTION_AGENT_ID,
   fixtureDescriptionAgent,
@@ -5542,14 +5542,6 @@ function stagedInboxAppState(
       },
       [TEAM_WORKSPACE.id]: { [WORKSPACE_OWN_MEMORIES]: { rows: [] } },
     },
-    [LIVE_READ.SENT]: {
-      [FIXTURE_IDS.WORKSPACE]: { rows: { messages: FIXTURE_SENT_MESSAGES } },
-      [TEAM_WORKSPACE.id]: { rows: { messages: [] } },
-    },
-    [LIVE_READ.CUSTOM_MCP_SERVERS]: {
-      [FIXTURE_IDS.WORKSPACE]: { rows: stagedCustomMcpServers() },
-      [TEAM_WORKSPACE.id]: { rows: stagedCustomMcpServers() },
-    },
     [LIVE_READ.MCP_CLIENTS]: {
       [DEAN.userId]: { rows: { serverUrl: "https://vespin.dev/api/mcp", clients: MCP_CLIENTS } },
     },
@@ -7345,7 +7337,6 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.DICTATION_TRANSCRIBE]: () => ({ text: DICTATED_WORDS }),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => CLOUD_ENVIRONMENT.SIZE,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => ({ vcpus }),
-  [ACT_KIND.WORKSPACE_ENVIRONMENT_LIST]: () => CLOUD_ENVIRONMENT.VARIABLES,
   [ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]: () => CLOUD_ENVIRONMENT.SETUP,
   [ACT_KIND.MACHINE_ASK_ANSWER]: ({ decision, note }) =>
     note === undefined ? { decision } : { decision, note },
@@ -7412,6 +7403,9 @@ const ANSWERS: StagedAnswers = {
 
     return { id };
   },
+  [ACT_KIND.SENT_LIST]: ({ workspaceId }) => ({
+    messages: workspaceId === FIXTURE_IDS.WORKSPACE ? FIXTURE_SENT_MESSAGES : [],
+  }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);
 

@@ -36,10 +36,9 @@ import {
   selectAccount,
   selectHeldChat,
 } from "@repo/host/app-state-reads";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { INBOX_WHOLE, inboxItemsOfFeed } from "@repo/host/inbox-rows";
 import { BUZZ, buzz, type DraftsSentAgentLook } from "@repo/ui-native";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { useFocusEffect } from "expo-router/react-navigation";
@@ -55,9 +54,7 @@ import {
 } from "../agents/composer-drafts.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useInboxRowsSource } from "../host/inbox-rows-context.js";
-import { useLiveFollow } from "../host/live-follow.js";
 import { appState, useAppState } from "../host/use-app-state.js";
-import { useHeld } from "../host/use-held.js";
 import {
   discardInboxDraft,
   heardLocalInboxDrafts,
@@ -243,25 +240,28 @@ export function useSentMessages(
   enabled: boolean,
 ): SentMessagesRead {
   const acts = useHostActs();
-  useLiveFollow(enabled ? workspaceId : undefined, (id) =>
-    acts[ACT_KIND.SENT_FOLLOW]({ workspaceId: id }),
-  );
+  const account = useAppState(selectAccount);
+  const accountId = account === undefined ? undefined : signedInAccountId(account);
 
-  const held = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        workspaceId === undefined ? undefined : state[LIVE_READ.SENT][workspaceId],
-      [workspaceId],
-    ),
-  );
+  const query = useQuery({
+    queryKey: ["sent", accountId, workspaceId],
+    queryFn: () => acts[ACT_KIND.SENT_LIST]({ workspaceId: workspaceId ?? "" }),
+    enabled: enabled && workspaceId !== undefined && accountId !== undefined,
+    refetchOnMount: "always",
+  });
 
-  const messages = heldValue(held)?.messages ?? NO_SENT;
-  const loading = held.standing === HELD_STANDING.NEVER;
-  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
+  const failed =
+    (query.data === undefined && query.isError) ||
+    (query.data !== undefined && "failure" in query.data);
+
+  const loading = query.data === undefined && !query.isError;
+
+  const messages =
+    query.data !== undefined && "messages" in query.data ? query.data.messages : NO_SENT;
 
   const retry = useCallback(async () => {
-    if (workspaceId !== undefined) await acts[ACT_KIND.SENT_RETRY]({ workspaceId });
-  }, [acts, workspaceId]);
+    await query.refetch();
+  }, [query]);
 
   return { messages, loading, failed, retry };
 }

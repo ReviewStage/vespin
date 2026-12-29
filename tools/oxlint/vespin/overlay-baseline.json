@@ -6,6 +6,7 @@
   "packages/panel/src/admin/admin-queries.ts": 1,
   "packages/panel/src/live-reads.ts": 1,
   "packages/panel/src/picture-query.ts": 1,
+  "packages/panel/src/settings/custom-mcp-servers.tsx": 1,
   "packages/panel/src/tasks/agent-changes-tab.tsx": 1,
   "packages/panel/src/tasks/agent-forward.tsx": 2,
   "packages/panel/src/tasks/mac-apps.ts": 1,

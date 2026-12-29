@@ -31,16 +31,15 @@ type WarmedActs = Pick<
       typeof TASKS_FOLLOWS &
       typeof WORKSPACE_FOLLOWS
   >,
-  | "CUSTOM_MCP_SERVERS_FOLLOW"
   | "HOSTS_FOLLOW"
   | "INSTALLED_SKILLS_FOLLOW"
   | "INTEGRATIONS_FOLLOW"
   | "MACHINES_FOLLOW"
   | "MCP_CLIENTS_FOLLOW"
   | "MEMORIES_FOLLOW"
+  | "AGENTS_MODELS_FOLLOW"
   | "PROVIDER_KEYS_FOLLOW"
   | "PULL_REQUESTS_PART_FOLLOW"
-  | "SENT_FOLLOW"
   | "TASKS_REPOSITORIES_FOLLOW"
   | "WORKSPACE_BILLING_FOLLOW"
   | "WORKSPACE_BILLING_USAGE_FOLLOW"
@@ -71,11 +70,11 @@ function settingsHolds(acts: WarmedActs, page: SettingsPage, workspaceId: string
         acts.WORKSPACE_INTEGRATIONS_FOLLOW.hold(workspace),
       ];
     case SETTINGS_PAGE.AGENTS:
-      return [acts.PROVIDER_KEYS_FOLLOW.hold(undefined)];
+      return [acts.PROVIDER_KEYS_FOLLOW.hold(undefined), acts.AGENTS_MODELS_FOLLOW.hold(undefined)];
     case SETTINGS_PAGE.CONNECTED_ACCOUNTS:
       return [
         acts.INTEGRATIONS_FOLLOW.hold(workspace),
-        acts.CUSTOM_MCP_SERVERS_FOLLOW.hold(workspace),
+        acts.WORKSPACE_INTEGRATIONS_FOLLOW.hold(workspace),
       ];
     case SETTINGS_PAGE.SKILLS:
       return [
@@ -115,8 +114,6 @@ function holdsOf(acts: WarmedActs, view: WarmView): readonly Hold[] {
       );
     }
 
-    case WARM_VIEW.SENT:
-      return [acts.SENT_FOLLOW.hold({ workspaceId: view.workspaceId })];
     case WARM_VIEW.SETTINGS:
       return settingsHolds(acts, view.page, view.workspaceId);
   }

@@ -34,7 +34,6 @@ import type {
   AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
 import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
-import type { CustomMcpServersAnswer } from "@repo/features/custom-mcp-wire";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type {
@@ -73,7 +72,6 @@ import type {
   RepositoryPullRequestViewedAnswerView,
   RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
-import type { SentListed } from "@repo/features/sent-wire";
 import type { SyncSwitch } from "@repo/features/sync-families";
 import type { SettledPageCursor } from "@repo/features/task-list-live";
 import type {
@@ -525,10 +523,6 @@ type AppShownAgents = Readonly<Record<string, AppHostRead<AgentPage>>>;
 
 export type AppIntegrations = Readonly<Record<string, AppHostRead<IntegrationStatusesAnswer>>>;
 
-type AppCustomMcpServers = Readonly<Record<string, AppHostRead<CustomMcpServersAnswer>>>;
-
-export type AppSentMessages = Readonly<Record<string, AppHostRead<SentListed>>>;
-
 export type AppMcpClients = Readonly<Record<string, AppHostRead<McpClientsAnswer>>>;
 
 export type AppIntegrationTools = Readonly<Record<string, AppHeldById<IntegrationToolsAnswer>>>;
@@ -773,8 +767,6 @@ export interface AppHostReads {
   [LIVE_READ.WORKSPACE_TOOLS]: WorkspaceToolsAnswer;
   [LIVE_READ.SHOWN_AGENTS]: AgentPage;
   [LIVE_READ.MCP_CLIENTS]: McpClientsAnswer;
-  [LIVE_READ.CUSTOM_MCP_SERVERS]: CustomMcpServersAnswer;
-  [LIVE_READ.SENT]: SentListed;
   [LIVE_READ.AUTOMATIONS]: readonly AutomationSummary[];
   [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: readonly AutomationWorkspaceRun[];
   [LIVE_READ.AUTOMATION_RUNS]: readonly AppAutomationRun[];
@@ -888,8 +880,6 @@ export interface AppState {
   [LIVE_READ.WORKSPACE_TOOLS]: AppWorkspaceTools;
   [LIVE_READ.SHOWN_AGENTS]: AppShownAgents;
   [LIVE_READ.MCP_CLIENTS]: AppMcpClients;
-  [LIVE_READ.CUSTOM_MCP_SERVERS]: AppCustomMcpServers;
-  [LIVE_READ.SENT]: AppSentMessages;
   [LIVE_READ.AUTOMATIONS]: AppHeldById<readonly AutomationSummary[]>;
   [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: AppHeldById<readonly AutomationWorkspaceRun[]>;
   [LIVE_READ.AUTOMATION_RUNS]: AppHeldById<readonly AppAutomationRun[]>;
@@ -1069,8 +1059,6 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.WORKSPACE_TOOLS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.SHOWN_AGENTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.MCP_CLIENTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
-  [LIVE_READ.CUSTOM_MCP_SERVERS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
-  [LIVE_READ.SENT]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.AUTOMATIONS]: {
     keys: READ_KEYS.ONE,
     on: KEYS_ON.SLICE,
@@ -1658,8 +1646,6 @@ export const NO_LIVE_READS = {
   [LIVE_READ.WORKSPACE_TOOLS]: NO_KEYS_HELD,
   [LIVE_READ.SHOWN_AGENTS]: NO_KEYS_HELD,
   [LIVE_READ.MCP_CLIENTS]: NO_KEYS_HELD,
-  [LIVE_READ.CUSTOM_MCP_SERVERS]: NO_KEYS_HELD,
-  [LIVE_READ.SENT]: NO_KEYS_HELD,
   [LIVE_READ.AUTOMATIONS]: NO_KEYS_HELD,
   [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: NO_KEYS_HELD,
   [LIVE_READ.AUTOMATION_RUNS]: NO_KEYS_HELD,

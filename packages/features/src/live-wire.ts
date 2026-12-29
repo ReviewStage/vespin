@@ -183,8 +183,6 @@ export const LIVE_READ = {
   WORKSPACE_TOOLS: "workspaceTools",
   SHOWN_AGENTS: "shownAgents",
   MCP_CLIENTS: "mcpClients",
-  CUSTOM_MCP_SERVERS: "customMcpServers",
-  SENT: "sent",
   AUTOMATIONS: "automations",
   AUTOMATION_WORKSPACE_RUNS: "automationWorkspaceRuns",
   AUTOMATION_RUNS: "automationRuns",

@@ -180,7 +180,7 @@ function pullRequestPart(part: PullRequestPart) {
   );
 }
 
-function workspaceScope(workspace: string): { readonly workspaceId?: string } {
+function repositoryScope(workspace: string): { readonly workspaceId?: string } {
   return workspace === EVERY_WORKSPACE ? {} : { workspaceId: workspace };
 }
 
@@ -455,12 +455,6 @@ const LIVE_ACTS = {
     ACT_KIND.MCP_CLIENTS_RETRY,
     noInput,
   ),
-  [LIVE_READ.CUSTOM_MCP_SERVERS]: followAndRetry(
-    ACT_KIND.CUSTOM_MCP_SERVERS_FOLLOW,
-    ACT_KIND.CUSTOM_MCP_SERVERS_RETRY,
-    ([workspace = ""]) => workspaceScope(String(workspace)),
-  ),
-  [LIVE_READ.SENT]: followAndRetry(ACT_KIND.SENT_FOLLOW, ACT_KIND.SENT_RETRY, workspaceIn),
   [LIVE_READ.MEMORIES]: followAndRetry(
     ACT_KIND.MEMORIES_FOLLOW,
     ACT_KIND.MEMORIES_RETRY,
@@ -472,7 +466,7 @@ const LIVE_ACTS = {
   [LIVE_READ.REPOSITORY_LISTS]: followAndRetry(
     ACT_KIND.TASKS_REPOSITORIES_FOLLOW,
     ACT_KIND.TASKS_REPOSITORIES_RETRY,
-    ([workspace = ""]) => workspaceScope(String(workspace)),
+    ([workspace = ""]) => repositoryScope(String(workspace)),
   ),
   [LIVE_READ.REPOSITORY_FILE]: followAndRetry(
     ACT_KIND.TASKS_FILE_FOLLOW,
@@ -1155,12 +1149,6 @@ export const workspaceToolsQuery = (agentId: string | undefined) =>
 
 export const mcpClientsQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.MCP_CLIENTS, accountIds(accountId));
-
-export const customMcpServersQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.CUSTOM_MCP_SERVERS, [workspaceId ?? EVERY_WORKSPACE]);
-
-export const sentQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.SENT, oneId(workspaceId));
 
 export const memoriesQuery = (workspaceId: string | undefined, managerId: string | undefined) =>
   liveReadQuery(

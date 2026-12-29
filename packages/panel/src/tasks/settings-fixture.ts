@@ -93,7 +93,6 @@ import {
   type AppProviderKeyList,
   type AppProviderKeys,
   type AppRepositoryLists,
-  type AppSentMessages,
   type AppStateSnapshot,
   type AppTokenRepositories,
   type AppWorkspaceIntegrations,
@@ -109,7 +108,6 @@ import {
   type PortActPayload,
   type PortActResult,
 } from "@repo/host/contract";
-import { stagedCustomMcpServers } from "@repo/host/fixture-custom-mcp";
 import { computerUseAppsStored, HOST_CAPABILITY } from "@repo/settings";
 import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
@@ -291,8 +289,11 @@ const PERSON_USAGE_KINDS: ReadonlySet<PortActKind> = new Set<PortActKind>([
   ACT_KIND.WORKSPACE_BILLING_ACTIVITY,
 ]);
 
+const EVERY_PROFILE_KINDS: ReadonlySet<PortActKind> = new Set<PortActKind>([ACT_KIND.SENT_LIST]);
+
 function answersAct(profile: string, kind: PortActKind): boolean {
   return (
+    EVERY_PROFILE_KINDS.has(kind) ||
     SIGNED_IN_PROFILES.has(profile) ||
     (profile === RUN_PROFILE.PERSON && PERSON_USAGE_KINDS.has(kind))
   );
@@ -1513,6 +1514,7 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: () => ({ connected: true, throughAgents: true as const }),
   [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: () => undefined,
   [ACT_KIND.SLACK_MEMBER_TOKEN_DISCONNECT]: () => ({ connected: false }),
+  [ACT_KIND.SENT_LIST]: () => ({ messages: STAGED_SENT }),
   [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({
     managers: stagedSlackManagers,
     channelNames: ["general", "releases", "review-manager"],
@@ -1528,7 +1530,6 @@ const ANSWERS: StagedAnswers = {
     url: null,
     failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,
   }),
-  [ACT_KIND.WORKSPACE_ENVIRONMENT_LIST]: () => ({ variables: acmeVariables }),
   [ACT_KIND.WORKSPACE_ENVIRONMENT_PUT]: ({ name, value }) =>
     variablesAnswer([
       ...acmeVariables.filter((variable) => variable.name !== name),
@@ -2053,10 +2054,6 @@ function beatsStaged(): AppDevicePresences {
   return stagedBeats;
 }
 
-const STAGED_SENT_READ: AppSentMessages = Object.fromEntries(
-  Object.values(WORKSPACE).map((workspaceId) => [workspaceId, { rows: { messages: STAGED_SENT } }]),
-);
-
 const STAGED_INTEGRATIONS_READ = {
   rows: {
     integrations: integrationStatuses(),
@@ -2073,7 +2070,6 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
   const held = {
     ...state,
     [LIVE_READ.WORKSPACE_MEMBERS]: HELD_MEMBERS,
-    [LIVE_READ.SENT]: STAGED_SENT_READ,
     ...(profile === RUN_PROFILE.INBOX ? { [LIVE_READ.PROVIDER_KEYS]: keysStaged() } : undefined),
   };
 
@@ -2102,7 +2098,6 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
     [LIVE_READ.ALLOWED_COMMANDS]: stagedAllowedCommands,
     [LIVE_READ.TOKEN_REPOSITORIES]: STAGED_TOKEN_REPOSITORIES,
     [LIVE_READ.MCP_CLIENTS]: STAGED_MCP_CLIENTS,
-    [LIVE_READ.CUSTOM_MCP_SERVERS]: { [WORKSPACE.STAGE]: { rows: stagedCustomMcpServers() } },
     [LIVE_READ.REPOSITORY_LISTS]: STAGED_REPOSITORIES,
     [LIVE_READ.WORKSPACE_BILLING]: { [WORKSPACE.STAGE]: { rows: STAGED_BILLING_STATUS } },
     [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: { [WORKSPACE.STAGE]: { rows: acmeSandboxSize } },

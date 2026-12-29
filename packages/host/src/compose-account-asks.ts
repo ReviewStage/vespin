@@ -27,7 +27,6 @@ import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { MACHINES_READ } from "@repo/features/machine-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import { CHATGPT_DEVICE_LOGIN, type ProviderKeysAnswer } from "@repo/features/provider-key-wire";
-import { type SentListed, sentListedSchema } from "@repo/features/sent-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import {
   declaredWrite,
@@ -247,7 +246,6 @@ interface FetchedReads {
   readonly tokenHold: AccountHeld;
   readonly commands: HeldFetch<string, AppAllowedCommandList>;
   readonly commandsHold: AccountHeld;
-  readonly sent: HeldFetch<string, SentListed>;
 }
 
 function deviceSettled(answer: ChatGptDevicePollAnswerView): boolean {
@@ -274,8 +272,6 @@ function keyListOf(answer: ProviderKeysAnswer): AppProviderKeyList {
     ...(answer.workspaceKeys === undefined ? undefined : { workspaceKeys: answer.workspaceKeys }),
   };
 }
-
-const KEPT_SENT = 4;
 
 const keptGitHubTokenSchema = Schema.Struct({ token: githubTokenAnswerSchema.fields.token });
 
@@ -501,29 +497,7 @@ function fetchedReads(
       ),
     });
 
-    const sent = yield* heldFetch<typeof LIVE_READ.SENT, string>({
-      kept: keptAsIs(dependencies.held, {
-        read: "sent",
-        version: 1,
-        entries: KEPT_SENT,
-        keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
-        schema: sentListedSchema,
-      }),
-      empty: NO_KEYS_HELD,
-      path: (workspaceId) => [workspaceId],
-      gate,
-      focus,
-      fetch: (workspaceId) =>
-        Effect.flatMap(asked(client.listSent({ workspaceId })), (answer) =>
-          "failure" in answer
-            ? unfetched(answer.cause)
-            : Effect.succeed(Option.some({ messages: answer.messages })),
-        ),
-      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.SENT_FOLLOW),
-    });
-
     return {
-      sent,
       presence,
       presenceHold: yield* accountHeld(presence, accountId),
       commands,
@@ -788,6 +762,7 @@ function actsOf(
     SLACK_CONFIG_TOKEN_READ: (read) => asked(client.readSlackConfigToken(read)),
     SLACK_CONFIG_TOKEN_SAVE: (save) => asked(client.saveSlackConfigToken(save)),
     SLACK_CONFIG_TOKEN_REMOVE: (removal) => asked(client.removeSlackConfigToken(removal)),
+    SENT_LIST: (read) => asked(client.listSent(read)),
     SLACK_MANAGER_APP_LIST: (read) => asked(client.listSlackManagerApps(read)),
     SLACK_MANAGER_APP_INSTALL_URL: (install) => asked(client.slackManagerAppInstallUrl(install)),
     SLACK_MANAGER_APP_RENAME: (rename) => asked(client.renameSlackManagerApp(rename)),
@@ -900,10 +875,6 @@ function actsOf(
       hold: () => fetched.commandsHold.hold,
       retry: () => retriedFor(dependencies.accountId, fetched.commands),
     },
-    SENT_FOLLOW: {
-      hold: ({ workspaceId }) => fetched.sent.hold(workspaceId),
-      retry: ({ workspaceId }) => fetched.sent.retry(workspaceId),
-    },
     MEMORIES_FOLLOW: {
       hold: ({ workspaceId, managerId }) =>
         memories.hold(new MemoriesKey({ workspaceId, managerId })),
@@ -935,17 +906,8 @@ export function composeAccountAsks(
       laterHold,
     } = follows;
 
-    const {
-      presence,
-      presenceHold,
-      keys,
-      keysHold,
-      token,
-      tokenHold,
-      commands,
-      commandsHold,
-      sent,
-    } = fetched;
+    const { presence, presenceHold, keys, keysHold, token, tokenHold, commands, commandsHold } =
+      fetched;
 
     return {
       methods: {},
@@ -961,7 +923,6 @@ export function composeAccountAsks(
         yield* keysHold.open;
         yield* tokenHold.open;
         yield* commandsHold.open;
-        yield* sent.open;
         yield* laterHold.open;
       }),
       reset: Effect.gen(function* () {
@@ -975,7 +936,6 @@ export function composeAccountAsks(
         yield* keys.end;
         yield* token.end;
         yield* commands.end;
-        yield* sent.end;
       }),
     };
   });

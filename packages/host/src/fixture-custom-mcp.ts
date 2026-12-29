@@ -102,6 +102,7 @@ type StagedAnswer<Kind extends PortActKind> = (
 type StagedAnswers = { readonly [Kind in PortActKind]?: StagedAnswer<Kind> };
 
 const CUSTOM_MCP_ANSWERS: StagedAnswers = {
+  [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => ({ servers: customMcpServers }),
   [ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: stagedCustomMcpAdd,
   [ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]: stagedCustomMcpUpdate,
   [ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: ({ name }) => {
@@ -119,10 +120,6 @@ const CUSTOM_MCP_ANSWERS: StagedAnswers = {
     return { servers: customMcpServers };
   },
 };
-
-export function stagedCustomMcpServers(): CustomMcpServersAnswer {
-  return { servers: customMcpServers };
-}
 
 export function customMcpActAnswer(
   kind: PortActKind,

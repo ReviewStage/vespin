@@ -1,18 +1,16 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import type { SentRow } from "@repo/features/sent-wire";
+import { PULL_REQUEST_PART } from "@repo/features/agent-view";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { SETTINGS_PAGE } from "@repo/settings";
 import { Clock, Duration, Effect, Exit, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, vi } from "vitest";
 import { settled, subject } from "./testing/agents-subject.js";
 import { viewWarming } from "./view-warming.js";
 import { WARM_VIEW, type WarmView } from "./warm-view.js";
 
 const WORKSPACE_ID = "workspace-acme";
 const SERVICE_TAKES = 300;
-const SENT: WarmView = { kind: WARM_VIEW.SENT, workspaceId: WORKSPACE_ID };
-const NO_ROWS: readonly SentRow[] = [];
 
 const pullRequest = (number: number): WarmView => ({
   kind: WARM_VIEW.PULL_REQUEST,
@@ -23,10 +21,6 @@ const pullRequest = (number: number): WarmView => ({
 
 const passes = (millis: number) =>
   Effect.andThen(settled, Effect.andThen(TestClock.adjust(Duration.millis(millis)), settled));
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 function countedFollows() {
   const standing = new Set<string>();
@@ -53,16 +47,15 @@ function countedFollows() {
     taken,
     standing,
     follows: {
-      CUSTOM_MCP_SERVERS_FOLLOW: follow("customServers"),
       HOSTS_FOLLOW: follow("hosts"),
       INSTALLED_SKILLS_FOLLOW: follow("skills"),
       INTEGRATIONS_FOLLOW: follow("integrations"),
       MACHINES_FOLLOW: follow("machines"),
       MCP_CLIENTS_FOLLOW: follow("mcpClients"),
       MEMORIES_FOLLOW: follow("memories"),
+      AGENTS_MODELS_FOLLOW: follow("models"),
       PROVIDER_KEYS_FOLLOW: follow("providerKeys"),
       PULL_REQUESTS_PART_FOLLOW: follow("pullRequest"),
-      SENT_FOLLOW: follow("sent"),
       TASKS_REPOSITORIES_FOLLOW: follow("repositories"),
       WORKSPACE_BILLING_FOLLOW: follow("billing"),
       WORKSPACE_BILLING_USAGE_FOLLOW: follow("billingUsage"),
@@ -82,32 +75,42 @@ const pullRequestsOf = (reads: Iterable<string>) => [
 
 const opened = (options: { readonly pointedFor: number | undefined }) =>
   Effect.gen(function* () {
-    const harness = yield* subject();
     let requests = 0;
 
-    vi.spyOn(harness.client, "listSent").mockImplementation(() =>
-      Effect.gen(function* () {
-        requests += 1;
-        yield* Effect.sleep(Duration.millis(SERVICE_TAKES));
+    const harness = yield* subject({
+      pullRequests: {
+        overviewConversation: () =>
+          Effect.gen(function* () {
+            requests += 1;
+            yield* Effect.sleep(Duration.millis(SERVICE_TAKES));
 
-        return { messages: NO_ROWS };
-      }),
-    );
+            return { pullRequest: { reviewers: [], conversation: [], earlier: 0 } };
+          }),
+      },
+    });
 
-    const { follows } = countedFollows();
-    const warming = yield* viewWarming({ ...follows, ...harness.acts });
+    const warming = yield* viewWarming({ ...countedFollows().follows, ...harness.acts });
 
     if (options.pointedFor !== undefined) {
-      yield* warming.point({ view: SENT });
+      yield* warming.point({ view: pullRequest(42) });
       yield* passes(options.pointedFor);
       yield* warming.point({});
     }
 
     const clickedAt = yield* Clock.currentTimeMillis;
-    yield* harness.acts.SENT_FOLLOW.hold({ workspaceId: WORKSPACE_ID });
+
+    yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold({
+      part: PULL_REQUEST_PART.CONVERSATION,
+      workspaceId: WORKSPACE_ID,
+      repository: "acme/relay",
+      number: 42,
+    });
     yield* settled;
 
-    const drawn = () => JSON.stringify(harness.sent().at(-1) ?? null).includes('"rows"');
+    const drawn = () =>
+      harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION).at(-1)?.[
+        WORKSPACE_ID
+      ]?.["acme/relay"]?.["42"]?.rows !== undefined;
 
     while (!drawn()) yield* passes(10);
 

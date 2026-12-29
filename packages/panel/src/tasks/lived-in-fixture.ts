@@ -391,12 +391,6 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
       },
     },
     [LIVE_READ.INTEGRATIONS]: healthyIntegrations(state[LIVE_READ.INTEGRATIONS]),
-    [LIVE_READ.CUSTOM_MCP_SERVERS]: Object.fromEntries(
-      LIVED_IN_WORKSPACES.map((workspace) => [workspace.id, { rows: { servers: [] } }]),
-    ),
-    [LIVE_READ.SENT]: Object.fromEntries(
-      LIVED_IN_WORKSPACES.map((workspace) => [workspace.id, { rows: { messages: [] } }]),
-    ),
     [LIVE_READ.WORKSPACE_INTEGRATIONS]: {
       ...state[LIVE_READ.WORKSPACE_INTEGRATIONS],
       [LIVED_IN_WORKSPACE_ID]: {

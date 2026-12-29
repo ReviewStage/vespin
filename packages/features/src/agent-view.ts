@@ -575,7 +575,7 @@ export const slackMemberTokenParamsSchema = slackMemberTokenRequestSchema;
 
 export type SlackMemberTokenParams = typeof slackMemberTokenParamsSchema.Type;
 
-const sentListAnswerViewSchema = answerView(sentContract.list);
+export const sentListAnswerViewSchema = answerView(sentContract.list);
 
 export type SentListAnswerView = typeof sentListAnswerViewSchema.Type;
 

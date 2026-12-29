@@ -51,5 +51,3 @@ export type SentRow = typeof sentRowSchema.Type;
 export const sentListedSchema = EffectSchema.Struct({
   messages: EffectSchema.Array(sentRowSchema),
 });
-
-export type SentListed = typeof sentListedSchema.Type;

@@ -111,7 +111,7 @@ function adminItems(doors: WorkspaceMenuDoors): MenuAction[] {
       label: WORKSPACE_SWITCHER_WORDS.ADMIN,
       icon: <ShieldUserIcon />,
       onSelect: doors.admin.onOpen,
-      intent: { onPointerEnter: doors.admin.onPreload },
+      onPoint: doors.admin.onPreload,
     },
   ];
 }

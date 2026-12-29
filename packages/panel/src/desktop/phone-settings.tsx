@@ -9,7 +9,6 @@ import {
   type SettingsView,
 } from "@repo/settings/settings-views";
 import {
-  type PressIntent,
   SETTINGS_ROW_DENSITY,
   SETTINGS_ROW_LEAD,
   SettingsLinkRow,
@@ -22,6 +21,7 @@ import type { ReactNode } from "react";
 import { ACTOR_SIZE } from "../actor-ref.js";
 import { useLinkItems, useOpenInTab } from "../copy-link-item.js";
 import { settingsPageOf, type shownSettingsPageGroups } from "../settings/pages.js";
+import type { PressIntent } from "../view-warming.js";
 import { ActionMenu } from "./action-menu.js";
 import { PhoneAccountRows } from "./phone-account.js";
 import { AccountAvatar } from "./sidebar-foot.js";

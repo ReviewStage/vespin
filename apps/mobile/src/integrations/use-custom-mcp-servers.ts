@@ -13,50 +13,54 @@ import {
 import { CUSTOM_MCP_CALL_FAILURE } from "@repo/features/custom-mcp-view";
 import type { CustomMcpAddFailure, CustomMcpServersAnswer } from "@repo/features/custom-mcp-wire";
 import { INTEGRATION_ROW_WORDS } from "@repo/features/integration-settings-words";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { BUZZ } from "@repo/ui-native";
-import { useCallback } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
-import { useHeld } from "../host/use-held.js";
-import { logRefused } from "../log-refused.js";
 import type { InPlace } from "../refusal-place.js";
 import { useWrite } from "../use-write.js";
 import type { SectionRead } from "../variables-section.js";
-import { heldSectionRead } from "../workspace-variables.js";
 import { useSignedInWorkspace } from "./signed-in-workspace.js";
+
+const QUERY_ROOT = "custom-mcp-servers";
 
 const SAVED_NOT_OPENED =
   "Your browser could not be opened to sign in. Open the server, then choose Sign in.";
 
-function useInWorkspace(): { readonly workspaceId: string } | undefined {
-  const { workspaceId } = useSignedInWorkspace();
+class ServersUnread extends Error {}
 
-  return workspaceId === undefined ? undefined : { workspaceId };
+function useServersKey() {
+  const { accountId, workspaceId } = useSignedInWorkspace();
+
+  return {
+    inWorkspace: workspaceId === undefined ? undefined : { workspaceId },
+    queryKey: [QUERY_ROOT, accountId, workspaceId] as const,
+  };
 }
 
 export function useCustomMcpServers(): SectionRead<CustomMcpServersAnswer> {
   const acts = useHostActs();
-  const { workspaceId } = useSignedInWorkspace();
+  const { inWorkspace, queryKey } = useServersKey();
 
-  useLiveFollow(workspaceId, (id) => acts[ACT_KIND.CUSTOM_MCP_SERVERS_FOLLOW]({ workspaceId: id }));
+  const read = useQuery({
+    queryKey,
+    queryFn: async () => {
+      const answer = await acts[ACT_KIND.CUSTOM_MCP_SERVERS_READ]({ ...inWorkspace });
 
-  const held = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        workspaceId === undefined ? undefined : state[LIVE_READ.CUSTOM_MCP_SERVERS][workspaceId],
-      [workspaceId],
-    ),
-  );
+      if ("failure" in answer) throw new ServersUnread(answer.failure);
 
-  return heldSectionRead(held, () => {
-    if (workspaceId === undefined) return;
-    acts[ACT_KIND.CUSTOM_MCP_SERVERS_RETRY]({ workspaceId }).catch(
-      logRefused("Reading your MCP servers again"),
-    );
+      return answer;
+    },
+    enabled: inWorkspace !== undefined,
+    retry: false,
+    refetchOnWindowFocus: true,
   });
+
+  return {
+    data: read.data,
+    failed: read.data === undefined && read.isError && !read.isFetching,
+    retry: () => void read.refetch(),
+  };
 }
 
 type SaveAnswer =
@@ -90,10 +94,13 @@ interface SaveSaying {
 export function useCustomMcpWrites() {
   const acts = useHostActs();
   const write = useWrite();
-  const inWorkspace = useInWorkspace();
+  const client = useQueryClient();
+  const { inWorkspace, queryKey } = useServersKey();
+  const readAgain = () => client.invalidateQueries({ queryKey });
 
-  const left = ({ release, leave }: PageExit) => {
+  const readThenLeave = async ({ release, leave }: PageExit) => {
     release();
+    await readAgain();
     leave();
   };
 
@@ -131,8 +138,8 @@ export function useCustomMcpWrites() {
 
     return write(
       () =>
-        send().then((answer) => {
-          if ("servers" in answer || notOpened(answer)) left(exit);
+        send().then(async (answer) => {
+          if ("servers" in answer || notOpened(answer)) await readThenLeave(exit);
 
           return answer;
         }),
@@ -163,23 +170,26 @@ export function useCustomMcpWrites() {
   };
 
   const signIn = (name: string, inPlace: InPlace) =>
-    write(() => acts[ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]({ name, ...inWorkspace }), {
-      refused: (answer) => {
-        if (notOpened(answer)) return INTEGRATION_ROW_WORDS.NOT_OPENED;
+    write(
+      () => acts[ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]({ name, ...inWorkspace }).finally(readAgain),
+      {
+        refused: (answer) => {
+          if (notOpened(answer)) return INTEGRATION_ROW_WORDS.NOT_OPENED;
 
-        if ("failure" in answer) return CUSTOM_MCP_WORDS.SIGN_IN_UNANSWERED;
+          if ("failure" in answer) return CUSTOM_MCP_WORDS.SIGN_IN_UNANSWERED;
 
-        return answer.started ? undefined : signInRefusal(answer.reason);
+          return answer.started ? undefined : signInRefusal(answer.reason);
+        },
+        unanswered: CUSTOM_MCP_WORDS.SIGN_IN_UNANSWERED,
+        inPlace,
       },
-      unanswered: CUSTOM_MCP_WORDS.SIGN_IN_UNANSWERED,
-      inPlace,
-    });
+    );
 
   const remove = (name: string, exit: PageExit, inPlace: InPlace) =>
     write(
       () =>
-        acts[ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE]({ name, ...inWorkspace }).then((answer) => {
-          if (!("failure" in answer)) left(exit);
+        acts[ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE]({ name, ...inWorkspace }).then(async (answer) => {
+          if (!("failure" in answer)) await readThenLeave(exit);
 
           return answer;
         }),

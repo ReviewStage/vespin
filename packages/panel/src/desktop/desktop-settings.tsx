@@ -28,7 +28,6 @@ import {
   NAV_CURRENT,
   NavItem,
   PROVIDER_MARK_SIZE,
-  type PressIntent,
   ProviderMark,
   ResizeEdge,
   ScrollArea,
@@ -70,7 +69,7 @@ import {
   settingsSearchStops,
 } from "../settings-search.js";
 import { hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
-import { warmedOnIntent } from "../view-warming.js";
+import { type PressIntent, warmedOnIntent } from "../view-warming.js";
 import { ActionMenu } from "./action-menu.js";
 import { awayPlaceOf } from "./back-place.js";
 import { HistoryButtons } from "./desktop-sidebar.js";

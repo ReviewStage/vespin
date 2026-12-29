@@ -19,7 +19,6 @@ import {
 import { cn } from "../../cn.js";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { joinRefs } from "../../join-refs.js";
-import type { PressIntent } from "../../press-intent.js";
 import { ReplayWords } from "../../session-replay-marks.js";
 import { UNDERLINE_BAR } from "../../underline-bar.js";
 import { type CountPart, CountParts } from "../choice/count-part.js";
@@ -474,7 +473,6 @@ export interface ChoiceItem<Value extends string> {
   readonly hint?: string | undefined;
   readonly disabled?: boolean | undefined;
   readonly replayMasked?: boolean | undefined;
-  readonly intent?: PressIntent | undefined;
 }
 
 interface ChoiceBarHintProps {
@@ -689,7 +687,6 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
             value={item.value}
             data-value={item.value}
             {...rovingItem()}
-            {...item.intent}
             tabIndex={-1}
             className={optionClass}
             disabled={disabled || item.disabled === true}
