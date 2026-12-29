@@ -427,6 +427,9 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     openPanel: () => {
       if (!config.packaged) stopRendererErrors = reportRendererErrors(config.report);
       configurePermissions();
+      session.defaultSession.protocol.handle(PAGE_SCHEME, (request) =>
+        run(pageResponse(request.url, host.tasksPage)),
+      );
       panels.open();
     },
     start: async () => {
@@ -454,9 +457,6 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       );
 
       if (runMode.observesProviders) askForNotifications();
-      session.defaultSession.protocol.handle(PAGE_SCHEME, (request) =>
-        run(pageResponse(request.url, host.tasksPage)),
-      );
 
       if (runMode.takesFocus) config.showMenuBar({ developerTools: true });
 
