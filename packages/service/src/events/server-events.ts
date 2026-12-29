@@ -373,6 +373,7 @@ export interface ServerEventProperties {
     outcome: Values<typeof SERVER_TURN_OUTCOME>;
     failure?: AgentFailure;
     duration: Values<typeof SERVER_TURN_DURATION>;
+    duration_ms: number;
     agent_kind: AgentKind;
   };
   [SERVER_EVENT.AGENT_STOP]: { agent_kind: AgentKind };
@@ -851,6 +852,7 @@ export function turnEndCounted(
             outcome,
             ...(failure === undefined ? undefined : { failure }),
             duration: turnDurationOf(turn.ranMs),
+            duration_ms: Math.max(0, Math.round(turn.ranMs)),
             agent_kind: agent.kind,
           },
         };

@@ -280,9 +280,28 @@ it.layer(getTestDB())("a failed turn's counted end", (it) => {
             outcome: SERVER_TURN_OUTCOME.FAILED,
             failure: expected,
             duration: SERVER_TURN_DURATION.UNDER_1M,
+            duration_ms: 0,
             agent_kind: AGENT_KIND.CODER,
           },
         },
+      ]);
+    }),
+  );
+
+  it.effect.each([
+    [90_000.6, 90_001, SERVER_TURN_DURATION.UNDER_5M],
+    [-1_500, 0, SERVER_TURN_DURATION.UNDER_1M],
+  ] as const)("counts %d ms run as %d whole ms beside its bucket", ([ranMs, ms, bucket]) =>
+    Effect.gen(function* () {
+      const analytics = recordingProductAnalytics();
+      const turn = yield* failedTurnOfAwayMember;
+
+      yield* Effect.flatMap(SettledTurnListener, (listener) =>
+        listener.heard({ ...turn, ranMs }),
+      ).pipe(Effect.provide(analytics.layer));
+
+      expect(analytics.recorded.map(({ properties }) => properties)).toEqual([
+        expect.objectContaining({ duration: bucket, duration_ms: ms }),
       ]);
     }),
   );
