@@ -96,7 +96,7 @@ async function forwarded(fields: Partial<FeedbackSubmission>, headers: Record<st
 }
 
 const MEMBER = "ada";
-const REPLY_TO = "ada@company.xn--fiqs8s";
+const REPLY_TO = "ada.o'neil+vespin@mail.company.xn--fiqs8s";
 
 const SIGNED = {
   [FEEDBACK_MEMBER_HEADER.ID]: MEMBER,
@@ -134,6 +134,7 @@ it.each([
   "ada@vespin.local",
   "ada..b@mail.com",
   "ada@-company.com",
+  "ada\u0000@mail.com",
   "ada@mail.com\nBcc: eve@mail.com",
 ])("refuses the replyTo %j", async (replyTo) => {
   const { status, mail } = await forwarded({ replyTo }, {});
