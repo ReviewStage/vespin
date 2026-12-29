@@ -8,7 +8,7 @@ faq:
   - q: Can two people steer the same coding agent?
     a: Yes, in Claude Tag, Grok Build, Devin, Amp, Capy, Superconductor, Warp, and Vespin. In GitHub Copilot's Slack app, anyone in the conversation can add input, but steering takes write access to every repository in the session. A shared Claude Code cloud session is a link for reading.
   - q: Whose plan pays when a teammate messages my agent?
-    a: It depends on the tool. Amp bills the thread's owner, and Vespin uses the plan of whoever started the agent. Grok Build bills the person who sent the message when the agent was started from a shared place like Slack. Claude Tag bills the organization for work in a channel.
+    a: Amp bills the thread's owner, and Vespin uses the plan of whoever started the agent. Grok Build bills the person who sent the message when the agent started from a shared place like Slack. Claude Tag bills the organization for work in a channel.
   - q: Which tools let a team run Claude Code and Codex together?
     a: Superconductor, Warp, and Vespin run both. GitHub Copilot can also hand work to Anthropic's and OpenAI's agents. In Warp Factories, running Claude Code and Codex takes the Scale or Enterprise plan.
   - q: Do we still need pull request review?
@@ -38,13 +38,13 @@ These prices cover different things. Some include model usage, some include clou
 
 ## Shared workspaces
 
-In a shared workspace, your teammate's agent is something you can open without asking for a link. Capy, Superconductor, and Vespin work this way, and Amp [shares threads in workspace projects by default](https://ampcode.com/docs/enterprise/workspace-thread-visibility-controls). Copilot's cloud sessions are [visible to anyone with access to the repository](https://docs.github.com/en/copilot/how-tos/copilot-on-github/use-copilot-agents/manage-and-track-agents).
+In a shared workspace, you can open a teammate's agent without asking for a link. Capy, Superconductor, and Vespin work this way, and Amp [shares threads in workspace projects by default](https://ampcode.com/docs/enterprise/workspace-thread-visibility-controls). Copilot's cloud sessions are [visible to anyone with access to the repository](https://docs.github.com/en/copilot/how-tos/copilot-on-github/use-copilot-agents/manage-and-track-agents).
 
 Claude Code's cloud sessions start private. You can [share one with your organization](https://code.claude.com/docs/en/share-sessions), and teammates who can access its repositories can read it, including messages added later. That's enough for showing someone what happened. For steering an agent together, Anthropic's docs [point you to Claude Tag](https://code.claude.com/docs/en/claude-projects).
 
 ## Slack and Slack-style threads
 
-If your team already lives in Slack, start there. With Claude Tag, a session [belongs to everyone in its thread](https://claude.com/docs/claude-tag/concepts/how-it-works), so a colleague can redirect it by replying. It replaced the older Claude Code app for Slack, and it isn't on Pro or Max.
+If your team already lives in Slack, start there. With Claude Tag, a session [belongs to everyone in its thread](https://claude.com/docs/claude-tag/concepts/how-it-works), so a teammate can redirect it by replying. It replaced the older Claude Code app for Slack, and it isn't on Pro or Max.
 
 Read the permissions before you add a bot to a busy channel. Copilot takes the whole thread as context, including messages from people who can't start a session themselves. ChatGPT can send a Slack request to Codex cloud, but its reply in the channel [doesn't give everyone there access to the task](https://learn.chatgpt.com/docs/third-party/slack).
 
