@@ -408,13 +408,13 @@ test.each([
   {
     agent: CHIEF,
     group: "Chief of Staff",
-    offered: ["Settings…"],
+    offered: ["Manager settings…"],
     refused: ["Rename", "Change face", "Archive", "Pin"],
   },
   {
     agent: RELEASE,
     group: "Managers",
-    offered: ["Settings…", "Pin", "Move to"],
+    offered: ["Manager settings…", "Pin", "Move to"],
     refused: ["Rename", "Change face"],
   },
 ])("a right-click on $agent.title in the top bar opens its sidebar row's menu", async (row) => {
@@ -426,7 +426,7 @@ test.each([
   );
 
   const fromRow = await rightClickMenu(pressed);
-  const fromTitle = await rightClickMenu(topBarTitle(agent));
+  const fromTitle = await rightClickMenu(topBarTitle(agent)?.querySelector("button"));
 
   expect(fromTitle).toEqual(fromRow);
   expect(fromTitle).toEqual(expect.arrayContaining(offered));

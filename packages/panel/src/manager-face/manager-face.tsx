@@ -16,6 +16,7 @@ export const MANAGER_FACE_SIZE = {
   ROW: "row",
   MESSAGE: "message",
   HEADER: "header",
+  PROFILE: "profile",
   WORDS: "words",
 } as const;
 
@@ -43,6 +44,7 @@ const SEAT_CLASS = {
   [MANAGER_FACE_SIZE.ROW]: "size-manager-face-row",
   [MANAGER_FACE_SIZE.MESSAGE]: "size-manager-face-message",
   [MANAGER_FACE_SIZE.HEADER]: "size-manager-face-header",
+  [MANAGER_FACE_SIZE.PROFILE]: "size-manager-face-profile",
   [MANAGER_FACE_SIZE.WORDS]: "size-words-glyph",
 } as const satisfies Record<ManagerFaceSize, string>;
 
