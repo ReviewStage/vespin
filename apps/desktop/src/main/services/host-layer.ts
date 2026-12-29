@@ -45,6 +45,7 @@ import type { DesktopConfig } from "./desktop-config";
 import { hostedConnection } from "./hosted-connection";
 import {
   accountDatabaseInUtilityProcess,
+  KeptStoreProcess,
   keptCollectionsInUtilityProcess,
 } from "./kept-collections";
 import { launchDrawn, watchLaunchGate } from "./launch-trace";
@@ -86,13 +87,12 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
       LocalDatabaseDriver,
       Effect.gen(function* () {
         const driver = yield* LocalDatabaseDriver;
+        const spawn = yield* KeptStoreProcess;
 
         return {
           ...driver,
-          collections: keptCollectionsInUtilityProcess(config.resourceDirectory),
-          account: accountDatabaseInUtilityProcess(config.resourceDirectory, () =>
-            Promise.resolve(accountDatabase),
-          ),
+          collections: keptCollectionsInUtilityProcess(spawn),
+          account: accountDatabaseInUtilityProcess(spawn, () => Promise.resolve(accountDatabase)),
         };
       }),
     ).pipe(Layer.provide(nodeSqliteDriverLayer)),
@@ -125,7 +125,11 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
 
 export function hostAssemblyLayerFor(
   dependencies: HostSeamDependencies,
-): Layer.Layer<HostAssemblyTag | ServiceReach, DuplicateGatewayMethod | DuplicateHostAct> {
+): Layer.Layer<
+  HostAssemblyTag | ServiceReach,
+  DuplicateGatewayMethod | DuplicateHostAct,
+  KeptStoreProcess
+> {
   const seams = hostSeamLayersFor(dependencies);
 
   const spawning = Layer.provideMerge(
