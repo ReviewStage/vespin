@@ -32,18 +32,18 @@ tags: [voice-call, manager-chat]
 - tapOn:
     id: "call-microphone"
 - assertNotVisible: "Muted"
-- assertNotVisible:
-    id: "composer-field"
+- assertVisible:
+    id: "call-speaker"
 - tapOn:
     id: "call-type"
 - extendedWaitUntil:
-    visible:
-      id: "composer-field"
+    notVisible:
+      id: "call-type"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - assertNotVisible:
-    id: "call-type"
+    id: "call-speaker"
 - takeScreenshot: voice-call-typing
 - tapOn:
     id: "call-open"
@@ -51,8 +51,8 @@ tags: [voice-call, manager-chat]
     visible:
       id: "call-type"
     timeout: 10000
-- assertNotVisible:
-    id: "composer-field"
+- assertVisible:
+    id: "call-speaker"
 - waitForAnimationToEnd:
     timeout: 5000
 - runFlow:
