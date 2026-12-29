@@ -4,6 +4,7 @@ import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
   CREDENTIAL_SAVE_KIND,
+  GEMINI_PLAN_LOGIN,
   KEY_REJECTION_STAGE,
   PASTED_KEY_REJECTION,
   PROVIDER_KEY_KIND,
@@ -801,6 +802,95 @@ test("a Gemini plan refreshes its usage from its menu and offers no usage cap", 
     }),
   );
 });
+
+test.each([
+  { place: "Settings", section: createElement(AgentAuthSection, { signedIn: true }) },
+  { place: "onboarding", section: createElement(AgentConnectSection) },
+])(
+  "an expired Gemini plan in $place drops its expired line while it signs in again, and shows it once canceled",
+  async ({ section }) => {
+    const plan = {
+      provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+      kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+      id: "gemini-plan",
+      position: 0,
+      hint: "Google AI",
+      addedAt: 1,
+      status: PROVIDER_KEY_STATUS.INVALID,
+      statusAt: 1,
+    };
+
+    const login = { loginId: "login-1", intervalSeconds: 3, expiresAt: Date.now() + 600_000 };
+    fakeActs({
+      act: ({ kind }: AnyAct): Promise<FakeActAnswer> => {
+        switch (kind) {
+          case ACT_KIND.GEMINI_PLAN_START:
+            return Promise.resolve({
+              status: FAKE_ANSWER.DONE,
+              value: { ...login, loginUrl: "https://accounts.google.com/o/oauth2/auth?state=abc" },
+            });
+          case ACT_KIND.GEMINI_PLAN_CODE:
+            return Promise.resolve({
+              status: FAKE_ANSWER.DONE,
+              value: { outcome: GEMINI_PLAN_LOGIN.SIGNING_IN },
+            });
+          case ACT_KIND.GEMINI_PLAN_WAIT:
+            return new Promise(() => {});
+          default:
+            return Promise.resolve({ status: FAKE_ANSWER.UNKNOWN_ACT });
+        }
+      },
+    });
+    handState(
+      {},
+      {
+        account: signedInAs(ACCOUNT).account,
+        [LIVE_READ.PROVIDER_KEYS]: {
+          [ACCOUNT.id]: inShown({ rows: { keys: [], subscriptions: [plan] } }),
+        },
+      },
+    );
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    act(() => root.render(withQueryClient(inShownWorkspace(section))));
+
+    const press = async (words: string) => {
+      const button = await vi.waitFor(() =>
+        requireElement(
+          [...container.querySelectorAll("button")].find((each) => each.textContent === words),
+          words,
+        ),
+      );
+
+      act(() => button.click());
+    };
+
+    await vi.waitFor(() => expect(container.textContent).toContain("Sign-in expired"));
+    await press("Reconnect");
+
+    const code = await act(() =>
+      vi.waitFor(() =>
+        requireElement(container.querySelector<HTMLInputElement>("input"), "the code field"),
+      ),
+    );
+
+    expect(container.textContent).not.toContain("Sign-in expired");
+    act(() => typeInto(code, "4/code"));
+    act(() => code.form?.requestSubmit());
+
+    await act(() =>
+      vi.waitFor(() => expect(container.textContent).toContain("Waiting for Gemini to sign in")),
+    );
+    expect(container.textContent).not.toContain("Sign-in expired");
+
+    await press("Cancel");
+    expect(container.textContent).toContain("Sign-in expired");
+    expect(container.textContent).not.toContain("Waiting for Gemini to sign in");
+  },
+);
 
 test("choosing Disconnect again after canceling removes the credential chosen last", async () => {
   const sent: AnyAct[] = [];

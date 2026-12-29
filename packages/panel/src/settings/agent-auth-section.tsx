@@ -81,6 +81,7 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  type ButtonSize,
   CONFIRM_LOSS,
   COPY_FIELD_PROMPT,
   COPY_FIELD_WIDTH,
@@ -837,9 +838,15 @@ type HarnessSteps = OpenSteps extends infer Each
     : never
   : never;
 
-function CancelPress({ onCancel }: { onCancel: () => void }): React.JSX.Element {
+function CancelPress({
+  size,
+  onCancel,
+}: {
+  size?: ButtonSize | undefined;
+  onCancel: () => void;
+}): React.JSX.Element {
   return (
-    <Button variant={BUTTON_VARIANT.QUIET} onClick={onCancel}>
+    <Button variant={BUTTON_VARIANT.OUTLINE} size={size} onClick={onCancel}>
       {WORDS.CANCEL}
     </Button>
   );
@@ -919,11 +926,13 @@ function AddPress({
 function PlanFix({
   provider,
   plan,
+  size,
   onOpen,
   onAddKey,
 }: {
   provider: PlanProvider;
   plan: SubscriptionKeySummary;
+  size?: ButtonSize | undefined;
   onOpen: () => void;
   onAddKey: () => void;
 }): React.JSX.Element | null {
@@ -931,14 +940,14 @@ function PlanFix({
 
   if (planFixAddsKey(provider, plan)) {
     return (
-      <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onAddKey}>
+      <Button variant={BUTTON_VARIANT.OUTLINE} size={size} onClick={onAddKey}>
         {WORDS.ADD_API_KEY}
       </Button>
     );
   }
 
   return (
-    <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onOpen}>
+    <Button variant={BUTTON_VARIANT.OUTLINE} size={size} onClick={onOpen}>
       {planFixWords(provider, plan)}
     </Button>
   );
@@ -1031,6 +1040,7 @@ function PlanRow({
   const door = useRef<HTMLButtonElement | null>(null);
   const stop = useStopAt(plan);
   const now = Date.now();
+  const reconnecting = open === STEPS.REPLACE && !standing(plan);
   const words = planLineWords(provider, stop.shown, now);
   const usage = standing(plan) ? planUsageMeters(stop.shown, now) : undefined;
   const offer = useResetCreditOffer(acts.chatGpt ? plan : undefined);
@@ -1094,32 +1104,34 @@ function PlanRow({
           />
         }
         description={
-          <>
-            {words === undefined ? null : <State ok={standing(plan)}>{words}</State>}
-            {usage !== undefined ? (
-              <SettingsRowUsage rows={usage.rows} heard={usage.updated} alignWith={alignWith} />
-            ) : usagePending ? (
-              <SettingsRowUsageSkeleton alignWith={alignWith} />
-            ) : null}
-            {offer === undefined ? null : (
-              <SettingsRowAction>
-                <Tooltip label={offer.words} card={<ResetCreditCard plan={plan} />}>
-                  <Button
-                    variant={BUTTON_VARIANT.OUTLINE}
-                    size={BUTTON_SIZE.COMPACT}
-                    busy={offer.busy}
-                    busyLabel={WORDS.USING_RESET}
-                    label={`${offer.words} on ${name}`}
-                    onClick={offer.use}
-                  >
-                    {offer.words}
-                  </Button>
-                </Tooltip>
-              </SettingsRowAction>
-            )}
-          </>
+          reconnecting ? undefined : (
+            <>
+              {words === undefined ? null : <State ok={standing(plan)}>{words}</State>}
+              {usage !== undefined ? (
+                <SettingsRowUsage rows={usage.rows} heard={usage.updated} alignWith={alignWith} />
+              ) : usagePending ? (
+                <SettingsRowUsageSkeleton alignWith={alignWith} />
+              ) : null}
+              {offer === undefined ? null : (
+                <SettingsRowAction>
+                  <Tooltip label={offer.words} card={<ResetCreditCard plan={plan} />}>
+                    <Button
+                      variant={BUTTON_VARIANT.OUTLINE}
+                      size={BUTTON_SIZE.COMPACT}
+                      busy={offer.busy}
+                      busyLabel={WORDS.USING_RESET}
+                      label={`${offer.words} on ${name}`}
+                      onClick={offer.use}
+                    >
+                      {offer.words}
+                    </Button>
+                  </Tooltip>
+                </SettingsRowAction>
+              )}
+            </>
+          )
         }
-        controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+        controls={SETTINGS_ROW_CONTROLS.BESIDE}
         reach={SETTINGS_ROW_REACH.MENU}
         end={
           plan.sending === true
@@ -1157,11 +1169,12 @@ function PlanRow({
       >
         {() =>
           open === STEPS.REPLACE ? (
-            <CancelPress onCancel={onClose} />
+            <CancelPress size={BUTTON_SIZE.COMPACT} onCancel={onClose} />
           ) : (
             <PlanFix
               provider={provider}
               plan={plan}
+              size={BUTTON_SIZE.COMPACT}
               onOpen={() => onOpen(STEPS.REPLACE)}
               onAddKey={onAddKey}
             />
@@ -1225,7 +1238,7 @@ function KeyRow({
         description={
           words === undefined ? undefined : <State ok={keyStanding(apiKey.status)}>{words}</State>
         }
-        controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+        controls={SETTINGS_ROW_CONTROLS.BESIDE}
         reach={SETTINGS_ROW_REACH.MENU}
         end={
           apiKey.sending === true
@@ -1268,9 +1281,13 @@ function KeyRow({
       >
         {() =>
           open === STEPS.REPLACE ? (
-            <CancelPress onCancel={onClose} />
+            <CancelPress size={BUTTON_SIZE.COMPACT} onCancel={onClose} />
           ) : keyStanding(apiKey.status) ? null : (
-            <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => onOpen(STEPS.REPLACE)}>
+            <Button
+              variant={BUTTON_VARIANT.OUTLINE}
+              size={BUTTON_SIZE.COMPACT}
+              onClick={() => onOpen(STEPS.REPLACE)}
+            >
               {WORDS.REPLACE_KEY}
             </Button>
           )
@@ -1311,12 +1328,14 @@ function FoldedLine({
   keys,
   credentials,
   names,
+  replacingId,
 }: {
   provider: SettingsProvider;
   plans: readonly SubscriptionKeySummary[];
   keys: readonly ProviderKeySummary[];
   credentials: readonly Credential[];
   names: ReadonlyMap<string, string>;
+  replacingId: string | undefined;
 }): React.JSX.Element {
   const now = useMinute();
   const several = credentials.length > 1;
@@ -1327,7 +1346,10 @@ function FoldedLine({
       {credentials.map((credential) => {
         const problem = credentialProblem(provider, credential, now);
 
-        if (problem === undefined) return null;
+        const reconnecting =
+          credential.id === replacingId && "plan" in credential && !standing(credential.plan);
+
+        if (problem === undefined || reconnecting) return null;
 
         return (
           <State
@@ -1363,7 +1385,11 @@ function FoldedFix({
 
   if ("key" in broken) {
     return (
-      <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => onOpen(broken.id)}>
+      <Button
+        variant={BUTTON_VARIANT.OUTLINE}
+        size={BUTTON_SIZE.COMPACT}
+        onClick={() => onOpen(broken.id)}
+      >
         {WORDS.REPLACE_KEY}
       </Button>
     );
@@ -1375,6 +1401,7 @@ function FoldedFix({
     <PlanFix
       provider={provider}
       plan={broken.plan}
+      size={BUTTON_SIZE.COMPACT}
       onOpen={() => onOpen(broken.id)}
       onAddKey={onAddKey}
     />
@@ -1585,6 +1612,7 @@ function HarnessCredentials({
                   keys={keys}
                   credentials={order.ordered}
                   names={names}
+                  replacingId={replacingId}
                 />
               ),
               end:
@@ -1608,7 +1636,7 @@ function HarnessCredentials({
                   : undefined,
             }
           : undefined)}
-        controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+        controls={SETTINGS_ROW_CONTROLS.BESIDE}
         reach={folded ? SETTINGS_ROW_REACH.MENU : SETTINGS_ROW_REACH.NONE}
         below={
           replacing !== undefined
@@ -1666,9 +1694,9 @@ function HarnessCredentials({
       >
         {() =>
           adding !== undefined ? (
-            <CancelPress onCancel={close(adding)} />
+            <CancelPress size={folded ? BUTTON_SIZE.COMPACT : undefined} onCancel={close(adding)} />
           ) : replacing !== undefined ? (
-            <CancelPress onCancel={close(STEPS.REPLACE)} />
+            <CancelPress size={BUTTON_SIZE.COMPACT} onCancel={close(STEPS.REPLACE)} />
           ) : folded ? (
             <FoldedFix
               provider={provider}
@@ -1702,7 +1730,7 @@ function HarnessCredentials({
                 leading={harness.rowMark}
                 label={name}
                 description={detail === undefined ? undefined : <State ok>{detail}</State>}
-                controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+                controls={SETTINGS_ROW_CONTROLS.BESIDE}
                 end={() => <AddConnection connection={connection} name={name} copying={copying} />}
               />
             ),
@@ -1963,7 +1991,7 @@ function WorkspaceKeyRow({
         description={
           words === undefined ? undefined : <State ok={keyStanding(apiKey.status)}>{words}</State>
         }
-        controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+        controls={SETTINGS_ROW_CONTROLS.BESIDE}
         reach={SETTINGS_ROW_REACH.MENU}
         end={
           !manages || apiKey.sending === true
@@ -2028,7 +2056,7 @@ function WorkspaceKeyAddRow({
     <SettingsRow
       leading={harness.rowMark}
       label={harness.name}
-      controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+      controls={SETTINGS_ROW_CONTROLS.BESIDE}
       below={() => (
         <CredentialConnectForm
           kind={workspaceKeyPaste(provider)}
@@ -2149,7 +2177,7 @@ function WorkspaceApiKeys({ workspace }: { workspace: Workspace }): React.JSX.El
             ) : workspaceKeys.length === 0 && adding === undefined ? (
               <SettingsRow
                 label={WORKSPACE_KEYS_WORDS.NONE}
-                controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+                controls={SETTINGS_ROW_CONTROLS.BESIDE}
               >
                 {() => addPress}
               </SettingsRow>
