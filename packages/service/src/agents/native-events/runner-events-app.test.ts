@@ -562,6 +562,7 @@ it.layer(SUITE)("the runner events route", (it) => {
             {
               outcome: SERVER_TURN_OUTCOME.COMPLETED,
               duration: SERVER_TURN_DURATION.UNDER_1M,
+              duration_ms: 0,
               agent_kind: AGENT_KIND.CODER,
             },
           ],
