@@ -60,8 +60,9 @@ export function agentName(agent: NamedAgent, models?: readonly CatalogModel[]): 
 
 export function managerDisplayName(
   agent: NamedAgent & { readonly personalName?: string | null | undefined },
+  models?: readonly CatalogModel[],
 ): string {
-  return agent.personalName?.trim() || agentName(agent);
+  return agent.personalName?.trim() || agentName(agent, models);
 }
 
 interface AutomationStarted extends Pick<NamedAgent, "automationName" | "automationOrigin"> {

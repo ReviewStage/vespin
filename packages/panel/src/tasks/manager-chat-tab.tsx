@@ -138,7 +138,6 @@ import { AgentEndRow } from "./agent-end-row.js";
 import { useCallRoute } from "./agent-machines.js";
 import {
   agentLines,
-  agentName,
   type ConnectFailure,
   macOwnerOf,
   providerOf,
@@ -221,6 +220,7 @@ import {
   useChatPlace,
   useThreadDoors,
 } from "./manager-chat-threads.js";
+import { useManagerNameOf } from "./manager-name.js";
 import { chatLaterSubject, type MessageLaters, useMessageLaters } from "./message-later.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { type ChatMade, useMessagesMade } from "./message-made.js";
@@ -1127,6 +1127,8 @@ function useManagerChatBox({
   cards: DelegationDoors["cards"];
   thread: string | undefined;
 }) {
+  const nameOf = useManagerNameOf();
+
   const transcript = useAgentTranscript({
     transcript: useMemo(() => ({ kind: TRANSCRIPT_KIND.AGENT, agentId: agent.id }), [agent.id]),
     shown,
@@ -1293,7 +1295,7 @@ function useManagerChatBox({
 
   const standing = tabTurnOf(agent, composer);
   const running = standing.working ? (standing.turnId ?? agent.turnId ?? undefined) : undefined;
-  const name = agentName(agent, control.models);
+  const name = nameOf(agent, control.models);
 
   const manager = useMemo(
     () => ({ agentId: agent.id, name, face: agent.face }),
