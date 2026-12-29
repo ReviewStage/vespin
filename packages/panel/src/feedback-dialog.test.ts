@@ -3,16 +3,35 @@
 import assert from "node:assert/strict";
 import { FEEDBACK_KIND, type FeedbackKind, type FeedbackSubmission } from "@repo/features/feedback";
 import { ACT_KIND } from "@repo/host/acts";
-import { pngBytes } from "@repo/wire/testing";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
+import { mount } from "@repo/ui/testing/mount";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement, useState } from "react";
-import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
 import { FeedbackDialog } from "./feedback-dialog.js";
 import { fakeActPort } from "./testing/app-bridge.js";
 import { settle, withQueryClient } from "./testing/copy-feedback.js";
 
+function button(label: string): HTMLButtonElement | null {
+  return document.querySelector(`button[aria-label="${label}"]`);
+}
+
+async function attach(name: string): Promise<void> {
+  const picker = document.querySelector<HTMLInputElement>('input[type="file"]');
+
+  if (picker === null) throw new Error("no file picker drawn");
+  Object.defineProperty(picker, "files", {
+    configurable: true,
+    value: [new File(["picture"], name, { type: "image/png" })],
+  });
+  act(() => {
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await vi.waitFor(() => expect(button(`Remove ${name}`)).not.toBeNull());
+}
+
 function box(label: string): HTMLTextAreaElement {
-  const field = document.body.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`);
+  const field = document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`);
   assert(field, `The ${label} box is not drawn.`);
 
   return field;
@@ -28,26 +47,41 @@ function typeInto(field: HTMLTextAreaElement, value: string): void {
   });
 }
 
-function pasteInto(field: HTMLTextAreaElement, file: File): void {
-  const event = new Event("paste", { bubbles: true, cancelable: true });
-  Object.defineProperty(event, "clipboardData", { value: { files: [file], getData: () => "" } });
-  act(() => {
-    field.dispatchEvent(event);
-  });
-}
-
 function press(name: string): void {
   const control = [
-    ...document.body.querySelectorAll<HTMLElement>('button, [role="radio"], [role="tab"]'),
+    ...document.querySelectorAll<HTMLElement>('button, [role="radio"], [role="tab"]'),
   ].find((each) => (each.getAttribute("aria-label") ?? each.textContent) === name);
 
   assert(control, `${name} is not drawn.`);
   act(() => control.click());
 }
 
-function screenshots(): number {
-  return document.body.querySelectorAll('[aria-label="Screenshots"] li').length;
-}
+test("an attached image opens in the viewer, and its remove button only removes it", async () => {
+  mount(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(FeedbackDialog, {
+        kind: FEEDBACK_KIND.FEEDBACK,
+        account: undefined,
+        onKind: () => {},
+        onClose: () => {},
+      }),
+    ),
+  );
+  await attach("first.png");
+  await attach("second.png");
+
+  act(() => button("Remove first.png")?.click());
+  expect(button("Open first.png")).toBeNull();
+  expect(document.querySelector(".attachment-viewer")).toBeNull();
+
+  act(() => button("Open second.png")?.click());
+  expect(document.querySelector('.attachment-viewer img[alt="second.png"]')).not.toBeNull();
+  expect(document.querySelector(`.attachment-viewer-title .${REPLAY_PRIVATE}`)?.textContent).toBe(
+    "second.png",
+  );
+});
 
 test("Feedback and Prompt share one draft, and sending it clears both", async () => {
   const sent: FeedbackSubmission[] = [];
@@ -73,23 +107,15 @@ test("Feedback and Prompt share one draft, and sending it clears both", async ()
     });
   }
 
-  const root = createRoot(document.body.appendChild(document.createElement("div")));
-  act(() => root.render(withQueryClient(createElement(Window))));
+  mount(withQueryClient(createElement(Window)));
   await settle();
 
   typeInto(box("Feedback"), "Add a dark theme");
-  pasteInto(
-    box("Feedback"),
-    new File([new Uint8Array(pngBytes(8, 8))], "shot.png", { type: "image/png" }),
-  );
-  await vi.waitFor(async () => {
-    await settle();
-    expect(screenshots()).toBe(1);
-  });
+  await attach("shot.png");
 
   press("Prompt");
   expect(box("Prompt").value).toBe("Add a dark theme");
-  expect(screenshots()).toBe(1);
+  expect(button("Remove shot.png")).not.toBeNull();
 
   typeInto(box("Prompt"), "Add a dark theme to Settings");
   press("Feedback");
@@ -108,10 +134,7 @@ test("Feedback and Prompt share one draft, and sending it clears both", async ()
 
   act(() => open(FEEDBACK_KIND.FEEDBACK));
   expect(box("Feedback").value).toBe("");
-  expect(screenshots()).toBe(0);
+  expect(button("Remove shot.png")).toBeNull();
   press("Prompt");
   expect(box("Prompt").value).toBe("");
-
-  act(() => root.unmount());
-  document.body.replaceChildren();
 });
