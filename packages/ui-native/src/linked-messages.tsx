@@ -12,14 +12,9 @@ export type LinkedMessageRead =
   | { readonly state: typeof LINKED_MESSAGE.REFUSED }
   | { readonly state: typeof LINKED_MESSAGE.SHOWN; readonly preview: MessagePreview };
 
-export interface MessageQuotes {
-  readonly live: boolean;
-  readonly holder: LinkedMessageKey | undefined;
-}
-
 export type UseLinkedMessage = (
   linked: LinkedMessageKey,
-  quotes: MessageQuotes,
+  holder: LinkedMessageKey,
 ) => LinkedMessageRead;
 
 const refused: UseLinkedMessage = () => ({ state: LINKED_MESSAGE.REFUSED });
@@ -38,9 +33,9 @@ export function LinkedMessagesProvider({
 
 export function useLinkedMessage(
   linked: LinkedMessageKey,
-  quotes: MessageQuotes,
+  holder: LinkedMessageKey,
 ): LinkedMessageRead {
   const useLinked = useContext(LinkedMessagesContext);
 
-  return useLinked(linked, quotes);
+  return useLinked(linked, holder);
 }

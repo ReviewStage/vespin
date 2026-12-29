@@ -1,7 +1,6 @@
 import { expect, test } from "vitest";
 import { LINK_DESTINATION } from "./link-grammar.js";
-import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
-import { messageCardSource, quoteRereadMs } from "./message-card-model.js";
+import { messageCardSource } from "./message-card-model.js";
 import { MESSAGE_PREVIEW_SOURCE } from "./message-preview-wire.js";
 
 const LINKED = { agentId: "agent-1", messageId: "message-1" };
@@ -25,25 +24,4 @@ test("a card names where its message is, as a chip once the preview says enough"
       label: "Merge it?",
     },
   });
-});
-
-test("a refused quote is read again three times, a shown one never", () => {
-  const refused = { failure: "not-found" };
-
-  expect([1, 3, 4].map((answers) => quoteRereadMs(refused, answers))).toEqual([
-    2_000,
-    2_000,
-    false,
-  ]);
-
-  const preview = {
-    ...CHAT,
-    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-    authorName: "Release",
-    at: 0,
-    text: "Merge it.",
-  };
-
-  expect(quoteRereadMs({ preview }, 1)).toBe(false);
-  expect(quoteRereadMs(undefined, 0)).toBe(false);
 });

@@ -284,6 +284,12 @@ export const selectListedThreads = (accountId: string) => (state: AppState) =>
     | RowsRead<typeof POOL_KIND.MANAGER_THREAD>
     | undefined;
 
+export const selectMessageQuotes = (holder: string) => (state: AppStateSnapshot) =>
+  // SAFETY: the pool lays a holder key's rows from that kind alone (`heldPoolRows`).
+  state[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE_QUOTES]?.[POOL_INDEX.HOLDER]?.[holder] as
+    | RowsRead<typeof POOL_KIND.MESSAGE_QUOTES>
+    | undefined;
+
 type ThreadsRead = AppHostRead<ManagerThreadsPageView>;
 
 function threadsReadOf(

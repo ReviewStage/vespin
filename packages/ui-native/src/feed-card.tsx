@@ -999,7 +999,7 @@ export interface FeedCardMessage {
   readonly wordPictures?: ThreadMessage["wordPictures"] | undefined;
   readonly wordPicture?: ThreadMessage["wordPicture"] | undefined;
   readonly pictureScope?: ThreadMessage["pictureScope"] | undefined;
-  readonly quotes?: ThreadMessage["quotes"] | undefined;
+  readonly quoteHolder?: ThreadMessage["quoteHolder"] | undefined;
   readonly drawnMedia?: boolean | undefined;
   readonly stamp?: ThreadMessage["stamp"] | undefined;
   readonly answered?: ThreadMessage["answered"] | undefined;
@@ -1136,7 +1136,7 @@ function FeedMessageRow({
                   wordPictures: message.wordPictures,
                   wordPicture: message.wordPicture,
                   pictureScope: message.pictureScope,
-                  quotes: message.quotes,
+                  quoteHolder: message.quoteHolder,
                 }}
                 drawing={drawing}
                 width={room}

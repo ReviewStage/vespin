@@ -381,7 +381,6 @@ export {
   LINKED_MESSAGE,
   type LinkedMessageRead,
   LinkedMessagesProvider,
-  type MessageQuotes,
 } from "./linked-messages.js";
 
 export {

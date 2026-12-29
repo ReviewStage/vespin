@@ -13,7 +13,7 @@ import { View } from "react-native";
 import { useChipMarkOf } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
 import { PlaceLinkChip } from "./entity-link-chip.js";
-import { LINKED_MESSAGE, type MessageQuotes, useLinkedMessage } from "./linked-messages.js";
+import { LINKED_MESSAGE, useLinkedMessage } from "./linked-messages.js";
 import { MessageQuoteCard, MessageQuoteCardSkeleton } from "./message-quote-card.js";
 import { AgentFace, NativeAvatar } from "./message-row.js";
 import { MARK_SIZE } from "./tokens/space.js";
@@ -68,7 +68,7 @@ function quotedWords({ text, pictures = [] }: MessagePreview): string {
 
 interface MessageLinkCardProps {
   readonly target: string;
-  readonly quotes: MessageQuotes;
+  readonly quoteHolder: LinkedMessageKey;
   readonly gapAbove: number;
   readonly fallback: ReactNode;
   readonly drawWords: (words: string) => ReactNode;
@@ -78,13 +78,13 @@ interface MessageLinkCardProps {
 function LinkedQuote({
   linked,
   target,
-  quotes,
+  quoteHolder,
   gapAbove,
   fallback,
   drawWords,
   onOpenLink,
 }: MessageLinkCardProps & { readonly linked: LinkedMessageKey }) {
-  const read = useLinkedMessage(linked, quotes);
+  const read = useLinkedMessage(linked, quoteHolder);
 
   if (read.state === LINKED_MESSAGE.REFUSED) return fallback;
 

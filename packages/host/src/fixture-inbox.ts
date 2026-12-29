@@ -45,7 +45,6 @@ import {
   INBOX_SCOPE_KIND,
   type MachineChangeParams,
   MEMORY_SAVE_FAILURE,
-  type MessagePreviewAnswerView,
 } from "@repo/features/agent-view";
 import {
   AGENT_ATTACHMENT_TYPE,
@@ -193,7 +192,12 @@ import {
 } from "@repo/features/manager-threads-live";
 import type { McpClient } from "@repo/features/mcp-client-wire";
 import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
-import { forwardedMessageLine, MESSAGE_PREVIEW_SOURCE } from "@repo/features/message-preview-wire";
+import {
+  forwardedMessageLine,
+  type LinkedMessageKey,
+  MESSAGE_PREVIEW_SOURCE,
+  messageLinksIn,
+} from "@repo/features/message-preview-wire";
 import {
   MESSAGE_SEARCH_FIELD,
   MESSAGE_SEARCH_KIND,
@@ -289,6 +293,7 @@ import { Array as Arr, Option, Schema, Struct } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
   type AppHeldById,
+  type AppHostRead,
   type AppInboxFound,
   type AppInboxItems,
   type AppInboxTask,
@@ -423,6 +428,8 @@ import {
   fixtureWorkerAgent,
   fixtureWorkerTranscript,
 } from "./fixture-worker-agent.js";
+import type { PooledMessageQuotes } from "./message-quotes-read.js";
+import { messageQuotesKeyOf, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { threadMarked, threadReminded } from "./thread-marks.js";
 
 export { FIXTURE_RECORDING_ID, fixtureManagerPlan } from "./fixture-agent-transcript.js";
@@ -5448,8 +5455,16 @@ function stagedChatsAppState(state: AppStateSnapshot): AppStateSnapshot {
     items,
   );
 
+  const quoted = {
+    ...chatted,
+    [LIVE_READ.POOL_ROWS]: {
+      ...chatted[LIVE_READ.POOL_ROWS],
+      [POOL_KIND.MESSAGE_QUOTES]: { [POOL_INDEX.HOLDER]: stagedMessageQuotes() },
+    },
+  };
+
   return withStagedReaderThreads(
-    chatted,
+    quoted,
     DEAN.userId,
     { rows: releaseManagerThreads(profile) },
     items,
@@ -5897,26 +5912,40 @@ const PREVIEWED_CHATS: ReadonlyMap<
   [AGENT.DOCS_MANAGER, { chat: DOCS_MANAGER_CHAT, name: DOCS_MANAGER_NAME }],
 ]);
 
-function fixtureMessagePreview(agentId: string, messageId: string): MessagePreviewAnswerView {
-  const held = PREVIEWED_CHATS.get(agentId);
-  const message = held?.chat.messages.find(({ id }) => id === messageId);
+function fixtureQuotesOf(linked: LinkedMessageKey): PooledMessageQuotes["quotes"] {
+  const held = PREVIEWED_CHATS.get(linked.agentId);
+  const message = held?.chat.messages.find(({ id }) => id === linked.messageId);
 
-  if (held === undefined || message === undefined) {
-    return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
-  }
+  if (held === undefined || message === undefined) return [];
 
-  return {
-    preview: {
-      authorKind: message.authorKind,
-      ...(message.authorUserId === null ? undefined : { authorUserId: message.authorUserId }),
-      authorName: message.authorName,
-      at: message.createdAt,
-      sourceKind: MESSAGE_PREVIEW_SOURCE.CHAT,
-      sourceName: held.name,
-      agentName: held.name,
-      text: message.text,
+  return [
+    {
+      ...linked,
+      preview: {
+        authorKind: message.authorKind,
+        ...(message.authorUserId === null ? undefined : { authorUserId: message.authorUserId }),
+        authorName: message.authorName,
+        at: message.createdAt,
+        sourceKind: MESSAGE_PREVIEW_SOURCE.CHAT,
+        sourceName: held.name,
+        agentName: held.name,
+        text: message.text,
+      },
     },
-  };
+  ];
+}
+
+function stagedMessageQuotes(): Readonly<
+  Record<string, AppHostRead<readonly PooledMessageQuotes[]>>
+> {
+  return Object.fromEntries(
+    DOCS_MANAGER_CHAT.messages.map(({ id, text }) => [
+      messageQuotesKeyOf({ agentId: AGENT.DOCS_MANAGER, messageId: id }).value,
+      {
+        rows: [{ id, holderMessageId: id, quotes: messageLinksIn(text).flatMap(fixtureQuotesOf) }],
+      },
+    ]),
+  );
 }
 
 const LATER_CHATS: ReadonlyMap<string, { readonly chat: AppManagerChat; readonly name: string }> =
@@ -7407,8 +7436,6 @@ function fixtureMessageSearch({
 }
 
 const ANSWERS: StagedAnswers = {
-  [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: ({ agentId, messageId }) =>
-    fixtureMessagePreview(agentId, messageId),
   [ACT_KIND.TASKS_LINK_PREVIEW]: ({ url }) =>
     LINK_PREVIEWS.get(url) ?? { refused: LINK_PREVIEW_REFUSAL.UNREAD },
   [ACT_KIND.AUTOMATIONS_CHANGE]: ({ automationId, change }) => {

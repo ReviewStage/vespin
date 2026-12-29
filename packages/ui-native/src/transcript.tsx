@@ -14,6 +14,7 @@ import {
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { MadeThing } from "@repo/features/message-made-model";
+import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import { type MessageReactionShown, reactionCountOf } from "@repo/features/message-reactions";
 import { persistentStatusWords } from "@repo/features/model-effort";
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
@@ -106,7 +107,6 @@ import { InlineHost } from "./inline-host.js";
 import { INTEGRATION_MARK_ASSET, INTEGRATION_MARK_TEMPLATE } from "./integration-marks.js";
 import { useKept } from "./kept.js";
 import { KeyboardDockScroll } from "./keyboard-dock.js";
-import type { MessageQuotes } from "./linked-messages.js";
 import { ROW_ACTION_TONE } from "./list-row.js";
 import {
   MARKDOWN_LOOK,
@@ -772,7 +772,7 @@ function ChannelSaid({
                         typed
                         hugged
                         linkCards
-                        quotes={chatQuotes(item, drawing)}
+                        quoteHolder={quoteHolderOf(drawing, item.place.row)}
                         repository={drawing.repository}
                         onOpenLink={drawing.onOpenLink}
                         width={width}
@@ -1873,20 +1873,11 @@ export interface EditedMessage {
   readonly editedAt: number;
 }
 
-const READERS_OWN: MessageQuotes = { live: true, holder: undefined };
-
-function chatQuotes(item: MessageItem, { agentId }: RowDrawing): MessageQuotes | undefined {
-  return agentId === undefined
-    ? undefined
-    : { live: false, holder: { agentId, messageId: item.place.row } };
-}
-
-function lineQuotes(item: SaidItem, { agentId }: RowDrawing): MessageQuotes | undefined {
-  if (agentId === undefined) return undefined;
-
-  return item.agentLine === undefined
-    ? READERS_OWN
-    : { live: true, holder: { agentId, messageId: item.agentLine } };
+function quoteHolderOf(
+  { agentId }: RowDrawing,
+  messageId: string | undefined,
+): LinkedMessageKey | undefined {
+  return agentId === undefined || messageId === undefined ? undefined : { agentId, messageId };
 }
 
 function editedAfter(item: MessageItem, by: string, drawing: RowDrawing) {
@@ -2355,7 +2346,7 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
                   <Markdown
                     words={words}
                     typed
-                    quotes={lineQuotes(item, drawing)}
+                    quoteHolder={quoteHolderOf(drawing, item.agentLine)}
                     repository={drawing.repository}
                     onOpenLink={drawing.onOpenLink}
                     width={bubbleWordsWidth(drawing.column)}
@@ -2464,7 +2455,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
                     words={item.drawn ?? item.words}
                     look={MARKDOWN_LOOK.CONVERSATION}
                     typed
-                    quotes={lineQuotes(item, drawing)}
+                    quoteHolder={quoteHolderOf(drawing, item.agentLine)}
                     hugged
                     repository={drawing.repository}
                     onOpenLink={drawing.onOpenLink}
@@ -2627,7 +2618,6 @@ function RowBody({
                   words={item.words}
                   quoteLines
                   hugged
-                  quotes={drawing.agentId === undefined ? undefined : READERS_OWN}
                   repository={drawing.repository}
                   onOpenLink={drawing.onOpenLink}
                   width={rowWidthOf(item, drawing)}

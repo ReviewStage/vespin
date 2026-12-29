@@ -4,6 +4,7 @@ import { CODE_ROW, type CodeRow, type FenceRow, fenceTitle } from "@repo/feature
 import { dateDistance, dateWhole, readerZone } from "@repo/features/date-mention";
 import { ENTITY_KIND, entityWordHeard } from "@repo/features/entity-kind";
 import type { LinkStanding } from "@repo/features/link-standing-model";
+import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import { heldChipName } from "@repo/features/place-chip-model";
 import type { RecordingMark } from "@repo/features/recording-wire";
 import { useRecyclingState } from "@shopify/flash-list";
@@ -67,7 +68,6 @@ import {
 import { LinkCard } from "./link-card.js";
 import { linkCardFacts } from "./link-card-model.js";
 import { useLinkStanding } from "./link-standings.js";
-import type { MessageQuotes } from "./linked-messages.js";
 import {
   COLUMN_ALIGN,
   type ColumnAlign,
@@ -289,7 +289,7 @@ interface Drawing {
   readonly openMarked: ((id: string) => void) | undefined;
   readonly linkCards: ReadonlyMap<MarkdownBlock, MarkdownChip>;
   readonly loneCards: boolean;
-  readonly quotes: MessageQuotes | undefined;
+  readonly quoteHolder: LinkedMessageKey | undefined;
 }
 
 function chipHeard(chip: MarkdownChip, drawing: Drawing): string {
@@ -523,15 +523,15 @@ function MessageBlock({
   readonly block: Extract<MarkdownBlock, { kind: typeof MARKDOWN_BLOCK.MESSAGE }>;
   readonly drawing: Drawing;
 }) {
-  const { quotes, openLink } = drawing;
+  const { quoteHolder, openLink } = drawing;
   const { target, alone } = block;
 
-  if (quotes === undefined) return null;
+  if (quoteHolder === undefined) return null;
 
   return (
     <MessageLinkCard
       target={target}
-      quotes={quotes}
+      quoteHolder={quoteHolder}
       gapAbove={alone === undefined ? PROSE_SIZE * NESTED_GAP * drawing.fontScale : 0}
       fallback={
         alone === undefined ? null : drawing.loneCards ? (
@@ -1847,7 +1847,7 @@ type MarkdownProps = {
   readonly marked?: readonly MarkedWords[] | undefined;
   readonly onOpenMarked?: ((id: string) => void) | undefined;
   readonly linkCards?: boolean | undefined;
-  readonly quotes?: MessageQuotes | undefined;
+  readonly quoteHolder?: LinkedMessageKey | undefined;
   readonly hugged?: boolean | undefined;
 };
 
@@ -1913,7 +1913,7 @@ export function Markdown({
   marked,
   onOpenMarked,
   linkCards = false,
-  quotes,
+  quoteHolder,
   hugged = false,
 }: MarkdownProps) {
   const colors = useColors();
@@ -1927,7 +1927,7 @@ export function Markdown({
     width,
   ]);
 
-  const quoting = quotes !== undefined;
+  const quoting = quoteHolder !== undefined;
 
   const blocks = useMemo(() => {
     const kept = keptMarkdownBlocks(words, {
@@ -1988,7 +1988,7 @@ export function Markdown({
     openMarked: onOpenMarked,
     linkCards: cards,
     loneCards: linkCards,
-    quotes,
+    quoteHolder,
   };
 
   const measure = (event: LayoutChangeEvent) => {

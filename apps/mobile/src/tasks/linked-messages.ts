@@ -1,59 +1,32 @@
-import { quoteRereadMs } from "@repo/features/message-card-model";
 import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
+import { messageQuoteOf } from "@repo/features/message-quotes-live";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccountId } from "@repo/host/app-state-reads";
-import { LINKED_MESSAGE, type LinkedMessageRead, type MessageQuotes } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+import { selectMessageQuotes } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { messageQuotesKeyOf } from "@repo/host/pool-rows";
+import { LINKED_MESSAGE, type LinkedMessageRead } from "@repo/ui-native";
+import { useMemo } from "react";
 import { useHostActs } from "../host/host-provider.js";
-import { useAppState } from "../host/use-app-state.js";
-
-const MESSAGE_PREVIEW_QUERY = "message-preview";
-
-function usePreview(
-  linked: LinkedMessageKey,
-  holder: LinkedMessageKey | undefined,
-  enabled: boolean,
-): LinkedMessageRead {
-  const acts = useHostActs();
-  const accountId = useAppState(selectAccountId);
-
-  const { data, isLoading } = useQuery({
-    queryKey: [
-      MESSAGE_PREVIEW_QUERY,
-      accountId,
-      linked.agentId,
-      linked.messageId,
-      holder?.agentId,
-      holder?.messageId,
-    ],
-    queryFn: () =>
-      acts[ACT_KIND.AGENTS_MESSAGE_PREVIEW]({
-        agentId: linked.agentId,
-        messageId: linked.messageId,
-        ...(holder === undefined
-          ? undefined
-          : { holderAgentId: holder.agentId, holderMessageId: holder.messageId }),
-      }),
-    enabled,
-    retry: false,
-    refetchInterval: ({ state }) =>
-      holder === undefined ? false : quoteRereadMs(state.data, state.dataUpdateCount),
-  });
-
-  if (enabled && isLoading) return { state: LINKED_MESSAGE.READING };
-
-  return enabled && data !== undefined && "preview" in data
-    ? { state: LINKED_MESSAGE.SHOWN, preview: data.preview }
-    : { state: LINKED_MESSAGE.REFUSED };
-}
+import { useLiveFollow } from "../host/live-follow.js";
+import { useHeld } from "../host/use-held.js";
 
 export function useLinkedMessage(
   linked: LinkedMessageKey,
-  { live, holder }: MessageQuotes,
+  { agentId, messageId }: LinkedMessageKey,
 ): LinkedMessageRead {
-  const own = usePreview(linked, undefined, live);
-  const refused = own.state === LINKED_MESSAGE.REFUSED;
-  const shared = usePreview(linked, holder, holder !== undefined && refused);
+  const acts = useHostActs();
+  const key = useMemo(() => messageQuotesKeyOf({ agentId, messageId }), [agentId, messageId]);
 
-  return refused ? shared : own;
+  useLiveFollow(key.value, () => acts[ACT_KIND.POOL_ROWS_FOLLOW](key));
+
+  const select = useMemo(() => selectMessageQuotes(key.value), [key]);
+  const read = useHeld(select);
+
+  if (read.standing === HELD_STANDING.NEVER) return { state: LINKED_MESSAGE.READING };
+
+  const preview = messageQuoteOf(heldValue(read) ?? [], linked);
+
+  return preview === undefined
+    ? { state: LINKED_MESSAGE.REFUSED }
+    : { state: LINKED_MESSAGE.SHOWN, preview };
 }

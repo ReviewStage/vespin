@@ -90,7 +90,6 @@ import {
   HeldAsk,
   HostedCard,
   type MessageParts,
-  type MessageQuotes,
   NativeCard,
   NativeUndeliveredReply,
   OpenAskCard,
@@ -469,10 +468,6 @@ export interface RowFiles {
   readonly scope?: ((drawn: ReactNode) => ReactNode) | undefined;
 }
 
-export function sharedQuotes(agentId: string, messageId: string): MessageQuotes {
-  return { live: false, holder: { agentId, messageId } };
-}
-
 export function rowMessageParts(
   item: InboxRow,
   thread: readonly InboxThreadMessage[],
@@ -525,7 +520,7 @@ export function rowMessageParts(
         typed: true,
         ...messageFiles(message, files.files, files.openElsewhere),
         pictureScope: files.scope,
-        quotes: sharedQuotes(item.agentId, message.id),
+        quoteHolder: { agentId: item.agentId, messageId: message.id },
         ...answeredParts({ stamp, values: message.values }, shownAnswer, card),
       },
     };

@@ -41,16 +41,3 @@ export function messageCardSource(
         },
       };
 }
-
-const QUOTE_REREAD = {
-  EVERY_MS: 2_000,
-  TIMES: 3,
-} as const;
-
-type PreviewRead = { readonly preview: MessagePreview } | { readonly failure: string };
-
-export function quoteRereadMs(answer: PreviewRead | undefined, answers: number): number | false {
-  return answer !== undefined && !("preview" in answer) && answers <= QUOTE_REREAD.TIMES
-    ? QUOTE_REREAD.EVERY_MS
-    : false;
-}

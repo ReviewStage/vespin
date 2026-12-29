@@ -1,5 +1,4 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { quoteRereadMs } from "@repo/features/message-card-model";
 import {
   type LinkedMessageKey,
   linkedMessageOf,
@@ -15,6 +14,11 @@ import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
 
 const PREVIEW_KEPT_MS = 60_000;
+
+const QUOTE_REREAD = {
+  EVERY_MS: 2_000,
+  TIMES: 3,
+} as const;
 
 export const LINKED_PREVIEW = {
   READING: "reading",
@@ -127,7 +131,12 @@ const messagePreviewQuery = (linked: LinkedMessageKey, holder: LinkedMessageKey 
     staleTime: PREVIEW_KEPT_MS,
     retry: false,
     refetchInterval: (query) =>
-      holder === undefined ? false : quoteRereadMs(query.state.data, query.state.dataUpdateCount),
+      holder !== undefined &&
+      query.state.data !== undefined &&
+      !("preview" in query.state.data) &&
+      query.state.dataUpdateCount <= QUOTE_REREAD.TIMES
+        ? QUOTE_REREAD.EVERY_MS
+        : false,
   });
 
 function useMessagePreview(
