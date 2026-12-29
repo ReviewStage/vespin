@@ -75,8 +75,11 @@ export function useSwipeAccessibility() {
   );
 }
 
+const LEAST_WORDS_SCALE = 0.5;
+
 const styles = StyleSheet.create({
-  pane: { flexDirection: "row" },
+  pane: { overflow: "hidden" },
+  acts: { flexDirection: "row" },
   leading: { justifyContent: "flex-end" },
   act: {
     width: SWIPE_ACTION_WIDTH,
@@ -114,47 +117,50 @@ function SwipePaneView({
   return (
     <View
       accessibilityElementsHidden={!shown}
-      style={[
-        styles.pane,
-        leading ? styles.leading : undefined,
-        { width, backgroundColor: fillOf(first) },
-      ]}
+      style={[styles.pane, { width, backgroundColor: fillOf(first) }]}
     >
-      {placed.map((action) => {
-        const ground = { backgroundColor: fillOf(action) };
+      <View style={[StyleSheet.absoluteFill, styles.acts, leading ? styles.leading : undefined]}>
+        {placed.map((action) => {
+          const ground = { backgroundColor: fillOf(action) };
 
-        const face = (
-          <>
-            {action.symbol === undefined ? null : (
-              <NativeGlyph glyph={action.symbol} size={glyph} color={ON_IDENTITY} />
-            )}
-            <NativeText numberOfLines={2} style={[styles.words, { color: ON_IDENTITY }]}>
-              {action.label}
-            </NativeText>
-          </>
-        );
+          const face = (
+            <>
+              {action.symbol === undefined ? null : (
+                <NativeGlyph glyph={action.symbol} size={glyph} color={ON_IDENTITY} />
+              )}
+              <NativeText
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={LEAST_WORDS_SCALE}
+                style={[styles.words, { color: ON_IDENTITY }]}
+              >
+                {action.label}
+              </NativeText>
+            </>
+          );
 
-        return isSubmenu(action) ? (
-          <MenuButton
-            key={action.label}
-            label={action.label}
-            groups={submenuGroups(action)}
-            style={[styles.act, ground]}
-          >
-            <View style={styles.face}>{face}</View>
-          </MenuButton>
-        ) : (
-          <Press
-            key={action.label}
-            onPress={() => onAct(action)}
-            accessibilityRole="button"
-            accessibilityLabel={action.label}
-            style={[styles.act, ground]}
-          >
-            {face}
-          </Press>
-        );
-      })}
+          return isSubmenu(action) ? (
+            <MenuButton
+              key={action.label}
+              label={action.label}
+              groups={submenuGroups(action)}
+              style={[styles.act, ground]}
+            >
+              <View style={styles.face}>{face}</View>
+            </MenuButton>
+          ) : (
+            <Press
+              key={action.label}
+              onPress={() => onAct(action)}
+              accessibilityRole="button"
+              accessibilityLabel={action.label}
+              style={[styles.act, ground]}
+            >
+              {face}
+            </Press>
+          );
+        })}
+      </View>
     </View>
   );
 }
