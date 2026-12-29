@@ -59,7 +59,7 @@ const registry = (layerFrom: (held: number) => BodyInit) =>
 const settled = (http: ReturnType<typeof registry>) =>
   Effect.gen(function* () {
     const folder = yield* temporaryDirectoryScoped();
-    const image = yield* agentImages({ folder, arch: DEVICE_ARCH.ARM64 });
+    const { image } = yield* agentImages({ folder, arch: DEVICE_ARCH.ARM64 });
     const first = yield* image(digestOf(INDEX));
 
     const last = yield* image(digestOf(INDEX)).pipe(
@@ -147,15 +147,16 @@ const cacheOf = (...images: readonly Image[]) =>
       return new Response(text.slice(held), { status: 206 });
     });
 
+    const reports: string[] = [];
     const folder = yield* temporaryDirectoryScoped();
     const blobs = path.join(folder, "blobs");
 
     const services = Layer.mergeAll(
       http.layer,
-      reporterLayer(() => undefined),
+      reporterLayer((line) => reports.push(line)),
     );
 
-    const image = yield* agentImages({ folder, arch: DEVICE_ARCH.ARM64 }).pipe(
+    const { image, prewarm } = yield* agentImages({ folder, arch: DEVICE_ARCH.ARM64 }).pipe(
       Effect.provide(services),
     );
 
@@ -186,7 +187,7 @@ const cacheOf = (...images: readonly Image[]) =>
       return layers.map(read);
     };
 
-    return { fileSystem, folder, blobs, image, saved, layersOf };
+    return { fileSystem, folder, blobs, http, texts, reports, image, prewarm, saved, layersOf };
   });
 
 const whole = (text: string) => ({ digest: digestOf(text), range: "bytes=0-" });
@@ -280,5 +281,111 @@ it.effect("saves two images asked for at once that share a layer", () =>
 
     expect(layersOf(first.digest)).toEqual(first.layers);
     expect(layersOf(next.digest)).toEqual(next.layers);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("downloads once for a pre-warm, its repeats, and an agent started meanwhile", () =>
+  Effect.gen(function* () {
+    const only = imageOf("system", "runner");
+    const next = imageOf("system", "runner 2");
+    const { http, image, prewarm, saved, layersOf } = yield* cacheOf(only, next);
+
+    yield* prewarm(only.digest);
+    yield* prewarm(only.digest);
+    expect(yield* image(only.digest)).toEqual({ state: AGENT_IMAGE.DOWNLOADING });
+
+    expect(yield* saved(only.digest)).toEqual([only.config, ...only.layers].map(whole));
+    expect(layersOf(only.digest)).toEqual(only.layers);
+    yield* prewarm(only.digest);
+    yield* saved(next.digest);
+
+    const indexReads = http.requests.filter(({ pathname }) => pathname.endsWith(only.digest));
+    expect(indexReads).toHaveLength(1);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("downloads again for the first agent started after a pre-warm failed", () =>
+  Effect.gen(function* () {
+    const only = imageOf("system");
+    const { http, texts, reports, prewarm, image, saved } = yield* cacheOf(only);
+    const [index = ""] = only.texts;
+
+    texts.set(only.digest, "unreachable");
+    yield* prewarm(only.digest);
+    yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
+      Effect.repeat({ while: () => reports.length === 0 }),
+    );
+    const before = http.requests.length;
+    yield* prewarm(only.digest);
+    expect(http.requests).toHaveLength(before);
+
+    texts.set(only.digest, index);
+    expect(yield* image(only.digest)).toEqual({ state: AGENT_IMAGE.DOWNLOADING });
+    yield* saved(only.digest);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("ends a pre-warm's download when its host stops", () =>
+  Effect.gen(function* () {
+    let reading = false;
+    let canceled = false;
+
+    const http = registry(
+      () =>
+        new ReadableStream({
+          pull: () => {
+            reading = true;
+
+            return new Promise(() => undefined);
+          },
+          cancel: () => {
+            canceled = true;
+          },
+        }),
+    );
+
+    const folder = yield* temporaryDirectoryScoped();
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const { prewarm } = yield* agentImages({ folder, arch: DEVICE_ARCH.ARM64 });
+        yield* prewarm(digestOf(INDEX));
+        yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
+          Effect.repeat({ until: () => reading }),
+        );
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          http.layer,
+          reporterLayer(() => undefined),
+        ),
+      ),
+    );
+
+    expect(canceled).toBe(true);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("downloads again an image a pre-warm saved and newer images replaced", () =>
+  Effect.gen(function* () {
+    const images = ["runner 1", "runner 2", "runner 3"].map((runner) => imageOf("system", runner));
+    const [first, second, third] = images;
+
+    if (!first || !second || !third) throw new Error("three images");
+
+    const { fileSystem, folder, image, prewarm, saved, layersOf } = yield* cacheOf(...images);
+
+    yield* prewarm(first.digest);
+    yield* saved(second.digest);
+    yield* saved(third.digest);
+    yield* fileSystem.exists(path.join(folder, `${first.digest.replace(":", "-")}.tar`)).pipe(
+      Effect.tap(() => Effect.promise(() => new Promise((resolve) => setImmediate(resolve)))),
+      Effect.repeat({ while: (kept) => kept }),
+    );
+
+    expect(yield* image(first.digest)).toEqual({ state: AGENT_IMAGE.DOWNLOADING });
+    yield* saved(first.digest);
+    expect(layersOf(first.digest)).toEqual(first.layers);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
