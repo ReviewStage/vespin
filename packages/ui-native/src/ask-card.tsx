@@ -9,7 +9,7 @@ import {
 import { FIELD_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
 import { Fragment, type ReactNode, useState } from "react";
-import { PlatformColor, StyleSheet, TextInput, View } from "react-native";
+import { PlatformColor, StyleSheet, TextInput, type TextStyle, View } from "react-native";
 import { useAccessibilitySize, useBoldText } from "./accessibility.js";
 import { NativeRecommendedTag } from "./ask-recommended-tag.js";
 import { RowDivider, TickMark } from "./ask-rows.js";
@@ -26,21 +26,23 @@ import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE, TEXT_FONT, TEXT_SIZE, TYPE_ROLE } from "./tokens/type.js";
 
-const HEAD = { SIZE: TEXT_SIZE.HEADLINE, LINE_HEIGHT: 22 } as const;
+const LINE_HEIGHT = { HEAD: 22, LABEL: 20, OPTION: 22 } as const;
+
+const INPUT_RAMP = { dynamicTypeRamp: TYPE_ROLE.ROW_TITLE } as const;
 
 const LINE_TALL = "\u200B";
 
 const styles = StyleSheet.create({
   acts: { flexDirection: "row", flexWrap: "wrap", gap: SPACE.S2 },
   head: { flexDirection: "row", alignItems: "flex-start", gap: GLYPH_GAP.ROW },
-  headGlyph: { flexDirection: "row", alignItems: "center" },
-  headType: { fontSize: HEAD.SIZE, lineHeight: HEAD.LINE_HEIGHT, fontWeight: "600" },
+  onLine: { flexDirection: "row", alignItems: "center" },
+  headType: { fontSize: TEXT_SIZE.HEADLINE, lineHeight: LINE_HEIGHT.HEAD, fontWeight: "600" },
   headWords: { flexGrow: 1, flexShrink: 1 },
   fields: { gap: SPACE.S5, marginBottom: -ROW_INSET.VERTICAL },
   typed: { gap: SPACE.S1, paddingVertical: ROW_INSET.VERTICAL },
   input: { padding: 0, fontFamily: TEXT_FONT, fontSize: ROLE_SIZE.ROW_TITLE, fontWeight: "400" },
   boldInput: { fontWeight: "500" },
-  label: { fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "500" },
+  label: { fontSize: ROLE_SIZE.ROW_LINE, lineHeight: LINE_HEIGHT.LABEL, fontWeight: "500" },
   optional: { fontWeight: "400" },
   optionsLabel: { paddingTop: ROW_INSET.VERTICAL },
   option: {
@@ -59,7 +61,9 @@ const styles = StyleSheet.create({
     rowGap: SPACE.S1,
   },
   stackedOption: { flexDirection: "column", flexWrap: "nowrap", alignItems: "stretch" },
-  optionWords: { flexGrow: 1, flexShrink: 1, fontSize: ROLE_SIZE.ROW_TITLE },
+  optionMark: { width: MARK_SIZE.LEAD, alignItems: "center" },
+  optionType: { fontSize: ROLE_SIZE.ROW_TITLE, lineHeight: LINE_HEIGHT.OPTION },
+  optionWords: { flexGrow: 1, flexShrink: 1 },
 });
 
 const OPEN_ASK_CARD_ID = "open-ask-card";
@@ -115,17 +119,33 @@ export function AskActs({ acts }: { readonly acts: readonly AskAct[] }) {
   );
 }
 
+function OnFirstLine({
+  ramp,
+  type,
+  children,
+}: {
+  readonly ramp: typeof TYPE_ROLE.ROW_LEAD | typeof TYPE_ROLE.ROW_TITLE;
+  readonly type: TextStyle;
+  readonly children: ReactNode;
+}) {
+  return (
+    <View style={styles.onLine}>
+      <Text dynamicTypeRamp={ramp} style={type} accessible={false}>
+        {LINE_TALL}
+      </Text>
+      {children}
+    </View>
+  );
+}
+
 function AskHeadWords({ glyph, words }: { readonly glyph: Glyph; readonly words: string }) {
   const colors = useColors();
 
   return (
     <View style={styles.head}>
-      <View style={styles.headGlyph}>
-        <Text dynamicTypeRamp={TYPE_ROLE.ROW_LEAD} style={styles.headType} accessible={false}>
-          {LINE_TALL}
-        </Text>
+      <OnFirstLine ramp={TYPE_ROLE.ROW_LEAD} type={styles.headType}>
         <NativeGlyph glyph={glyph} size={MARK_SIZE.GLYPH} color={colors.ACCENT} />
-      </View>
+      </OnFirstLine>
       <Text
         dynamicTypeRamp={TYPE_ROLE.ROW_LEAD}
         lineBreakStrategyIOS="standard"
@@ -217,6 +237,7 @@ function TypedFieldRow({
     <View style={styles.typed}>
       <FieldLabel label={field.label} optional={false} />
       <TextInput
+        {...INPUT_RAMP}
         defaultValue={opening}
         placeholder={field.required ? FIELD_WORDS.REQUIRED : FIELD_WORDS.OPTIONAL}
         placeholderTextColor={PlatformColor("placeholderText")}
@@ -253,15 +274,19 @@ function SelectOptionRow({
       accessibilityState={{ selected: picked }}
       style={styles.option}
     >
-      <TickMark all={picked ? ALL_STEPS.ALL : ALL_STEPS.NONE} />
+      <OnFirstLine ramp={TYPE_ROLE.ROW_TITLE} type={styles.optionType}>
+        <View style={styles.optionMark}>
+          <TickMark all={picked ? ALL_STEPS.ALL : ALL_STEPS.NONE} />
+        </View>
+      </OnFirstLine>
       <View style={[styles.optionBody, stacked ? styles.stackedOption : undefined]}>
         <Text
           dynamicTypeRamp={TYPE_ROLE.ROW_TITLE}
-          style={[styles.optionWords, { color: colors.TEXT }]}
+          style={[styles.optionType, styles.optionWords, { color: colors.TEXT }]}
         >
           {option}
         </Text>
-        {recommended ? <NativeRecommendedTag /> : null}
+        {recommended ? <NativeRecommendedTag ramp={TYPE_ROLE.ROW_LINE} /> : null}
       </View>
     </Press>
   );
