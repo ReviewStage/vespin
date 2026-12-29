@@ -30,7 +30,7 @@ import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import type { ModelChoice } from "@repo/features/models-wire";
+import { MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import {
   PROVIDER_KEY_STATUS,
@@ -705,6 +705,26 @@ function stagedKeys(
   };
 }
 
+function stagedModels(
+  held: AppStateSnapshot,
+  state: FixtureState,
+): AppStateSnapshot[typeof LIVE_READ.MODELS] {
+  const accountId = signedInAccountId(held.account);
+  const read = held[LIVE_READ.MODELS];
+
+  if (accountId === undefined || !PROVIDER_ACCOUNTS.has(state)) return read;
+
+  const unconnected = Object.entries(read[accountId] ?? {}).map(([workspaceId, answer]) => {
+    const models = answer.rows?.models.map((model) =>
+      model.provider === MODEL_PROVIDER.CURSOR ? { ...model, credentialMissing: true } : model,
+    );
+
+    return [workspaceId, models === undefined ? answer : { ...answer, rows: { models } }] as const;
+  });
+
+  return { ...read, [accountId]: Object.fromEntries(unconnected) };
+}
+
 function accountSettled<Row extends { readonly status: ProviderKeyStatus }>({
   sending,
   ...row
@@ -1209,6 +1229,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, scenario.updateNeeded === true),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, state),
+    [LIVE_READ.MODELS]: stagedModels(inbox, state),
     [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
     [LIVE_READ.GITHUB_TOKEN]: stagedGitHubToken(state, inbox),
   };

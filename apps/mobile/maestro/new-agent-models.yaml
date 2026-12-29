@@ -1,0 +1,72 @@
+appId: dev.vespin.ios
+tags: [agents]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
+- assertVisible: "Created"
+- scrollUntilVisible:
+    element: "New agent"
+    direction: DOWN
+- tapOn: "New agent"
+- assertVisible: "Ask to make changes"
+- waitForAnimationToEnd
+- tapOn: "Opus 5\\.6.*"
+- assertVisible: "Search models"
+- waitForAnimationToEnd
+- takeScreenshot: new-agent-models-top
+- runFlow:
+    when:
+      visible: "Done"
+    file: subflows/raise-sheet.yaml
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "More models"
+- assertVisible: "Search models"
+- takeScreenshot: new-agent-models-end
+- tapOn: "More models"
+- assertVisible: "Search models"
+- assertVisible: "Claude.*"
+- assertVisible: ".*Haiku 5.5"
+- waitForAnimationToEnd
+- takeScreenshot: new-agent-models-more
+- tapOn:
+    text: ".*Opus 5\\.6.*"
+    selected: true
+- assertVisible: "Model"
+- waitForAnimationToEnd
+- tapOn: "More models"
+- assertVisible: ".*Haiku 5.5"
+- waitForAnimationToEnd
+- tapOn: "Search models"
+- inputText: "hydrogen"
+- assertVisible: ".*Gemini 4 Hydrogen"
+- assertNotVisible: ".*Haiku 5.5"
+- waitForAnimationToEnd
+- takeScreenshot: new-agent-models-more-search
+- tapOn: ".*Gemini 4 Hydrogen"
+- assertVisible: "Model"
+- assertVisible: "Search models"
+- waitForAnimationToEnd
+- takeScreenshot: new-agent-models-picked
+- tapOn: "Search models"
+- inputText: "grok"
+- assertVisible: "Grok Build.*"
+- assertVisible: ".*Muse Spark 1.3"
+- assertNotVisible: "More models"
+- waitForAnimationToEnd
+- takeScreenshot: new-agent-models-search
+- tapOn: ".*Muse Spark 1.3"
+- assertVisible:
+    text: ".*Muse Spark 1.3.*"
+    selected: true

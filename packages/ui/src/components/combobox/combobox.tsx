@@ -1,6 +1,6 @@
 import { Predicate } from "effect";
 import type { ComponentPropsWithRef, ReactNode, Ref, RefObject } from "react";
-import { useId, useImperativeHandle, useLayoutEffect, useRef } from "react";
+import { Fragment, useId, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import { cn } from "../../cn.js";
 import { CheckIcon, ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { offsetWithin } from "../../offset-within.js";
@@ -20,6 +20,7 @@ import {
   COMBOBOX_ITEM_TALL,
   COMBOBOX_LIST,
 } from "../../shadcn/combobox.js";
+import { DROPDOWN_MENU_RULE } from "../../shadcn/dropdown-menu.js";
 import { ANNOUNCE, useAnnounce } from "../announcer/announcer.js";
 import { BUTTON_LIGHT, BUTTON_SIZE } from "../button/button.js";
 import { CHOICE_BOX_CORNER } from "../choice-list/choice-box.js";
@@ -84,6 +85,7 @@ export interface ComboboxOptionMore {
 }
 
 export interface ComboboxGroup {
+  readonly ruled?: boolean | undefined;
   readonly label?: string | undefined;
   readonly labelReplayMasked?: boolean | undefined;
   readonly options: readonly ComboboxOption[];
@@ -453,7 +455,16 @@ export function ComboboxList({
             </VirtualRows>
           );
 
-          if (group.label === undefined) return rows;
+          if (group.label === undefined) {
+            return group.ruled === true && start > 0 ? (
+              <Fragment key={start}>
+                <div className={cn("ui-combobox-rule", DROPDOWN_MENU_RULE)} aria-hidden="true" />
+                {rows}
+              </Fragment>
+            ) : (
+              rows
+            );
+          }
 
           return (
             // biome-ignore lint/a11y/useSemanticElements: a listbox's section is a group of options, which a <fieldset> of form controls is not.
