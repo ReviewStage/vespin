@@ -238,21 +238,28 @@ export function liveTaskOf(userId: string, since: Date): SQL {
   );
 }
 
-function liveAgentOf(db: ScopedQueries, userId: string, since: Date, few: boolean): SQL {
-  const live = liveTaskOf(userId, since);
-
-  return few
-    ? exists(db.selectTasks({ id: task.id }, and(eq(task.id, agentTable.taskId), live)))
-    : inArray(agentTable.taskId, db.selectTasks({ id: task.id }, live));
-}
-
-export function listedAgentOf(db: ScopedQueries, userId: string, since: Date, few: boolean): SQL {
+function listedAgentWhere(onLiveTask: SQL, since: Date): SQL {
   const onNoTask = and(
     isNull(agentTable.taskId),
     or(isNull(agentTable.archivedAt), gte(agentTable.archivedAt, since)),
   );
 
-  return or(liveAgentOf(db, userId, since, few), onNoTask) ?? sql`false`;
+  return or(onLiveTask, onNoTask) ?? sql`false`;
+}
+
+export function listedAgentOf(db: ScopedQueries, userId: string, since: Date): SQL {
+  const liveTasks = db.selectTasks({ id: task.id }, liveTaskOf(userId, since));
+
+  return listedAgentWhere(inArray(agentTable.taskId, liveTasks), since);
+}
+
+export function movedAgentListedOf(db: ScopedQueries, userId: string, since: Date): SQL {
+  const itsLiveTask = db.selectTasks(
+    { id: task.id },
+    and(eq(task.id, agentTable.taskId), liveTaskOf(userId, since)),
+  );
+
+  return listedAgentWhere(exists(itsLiveTask), since);
 }
 
 export function issuesStatement() {

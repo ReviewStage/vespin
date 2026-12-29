@@ -1199,14 +1199,6 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
             topics: () => [],
             named: () => [],
           },
-          amongMany: {
-            keys: (table) =>
-              table === agentSync
-                ? [...all.map(({ id }) => id), ...Array.from({ length: 100 }, () => randomUUID())]
-                : [],
-            topics: () => [],
-            named: () => [],
-          },
           chat: {
             keys: () => [],
             topics: (_table, kind) =>
@@ -1229,12 +1221,17 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         assert.ok(delta !== undefined, "the list answers deltas");
 
         const sentTo = (userId: string, moved: SyncMoved) =>
-          Effect.map(
-            runLive(
-              Option.getOrThrow(delta.statements({ userId, liveSince: since }, moved)).agents,
-            ),
-            (rows) => rows.map(({ id }) => String(id)).toSorted(),
-          );
+          Effect.gen(function* () {
+            const statements = Option.getOrThrow(
+              delta.statements({ userId, liveSince: since }, moved),
+            );
+
+            const rows = yield* Schema.decodeUnknownEffect(
+              Schema.Array(TASK_LIST_READ.parts.agents.row),
+            )(yield* runLive(statements.agents));
+
+            return rows.map(({ id }) => id).toSorted();
+          });
 
         const planned = yield* planOf(
           Option.getOrThrow(delta.statements({ userId: owner, liveSince: since }, ways.agent))
@@ -1242,7 +1239,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         );
 
         expect(planned, "a moved agent is looked up by its key").toMatch(
-          /Bitmap Index Scan on agent_pkey\b.*\n\s+Index Cond: \(id = ANY/,
+          /Index Scan using agent_pkey on agent\b.*\n\s+Index Cond: \(id = ANY \(\(InitPlan/,
         );
 
         const idsOf = (...agents: readonly { readonly id: string }[]) =>
@@ -1251,19 +1248,17 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         const expected = {
           [owner]: {
             agent: idsOf(working, beside, secret, manager),
-            amongMany: idsOf(working, beside, secret, manager),
             chat: idsOf(working, beside, secret, manager),
             task: idsOf(working, beside, secret),
             pin: idsOf(working, beside),
           },
           [teammate]: {
             agent: idsOf(working, beside),
-            amongMany: idsOf(working, beside),
             chat: idsOf(working, beside),
             task: idsOf(working, beside),
             pin: idsOf(working, beside),
           },
-          [outsider]: { agent: [], amongMany: [], chat: [], task: [], pin: [] },
+          [outsider]: { agent: [], chat: [], task: [], pin: [] },
         };
 
         for (const [reader, sent] of Object.entries(expected)) {

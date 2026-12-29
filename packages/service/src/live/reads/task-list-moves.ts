@@ -1,4 +1,4 @@
-import { liveKeysIn, livePageKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
+import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { memberQueries } from "@repo/database/core/scoped-db";
 import {
@@ -83,16 +83,19 @@ export function movedPlans(moved: SyncMoved): SQL {
   );
 }
 
-const FEW_AGENT_KEYS = 100;
+function waysAgentsMoved(moved: SyncMoved): readonly SQL[] {
+  const agents = moved.keys(agentSync, agentTable.id);
+  const members = moved.keys(userSync, user.id);
 
-function agentKeysOf(moved: SyncMoved) {
-  const pinned = moved.keys(agentPinSync, agentPin.agentId);
+  const ofPinnedAgent = sql`(${queryBuilder
+    .select({ taskId: agentTable.taskId })
+    .from(agentTable)
+    .where(liveKeysIn(agentTable.id, moved.keys(agentPinSync, agentPin.agentId)))})`;
 
-  return {
-    pinned,
-    agents: [
-      ...moved.keys(agentSync, agentTable.id),
-      ...pinned,
+  return [
+    liveKeysIn(agentTable.id, [
+      ...agents,
+      ...moved.keys(agentPinSync, agentPin.agentId),
       ...moved.keys(agentReadSync, agentRead.agentId),
       ...moved.keys(agentPullRequestSync, agentPullRequest.agentId),
       ...moved.topics(agentMilestoneSync, TOPIC.AGENT),
@@ -101,54 +104,37 @@ function agentKeysOf(moved: SyncMoved) {
       ...moved.topics(agentSandboxSync, TOPIC.AGENT),
       ...moved.topics(agentBootSync, TOPIC.AGENT),
       ...moved.topics(turnsSync, TOPIC.AGENT),
-    ],
-    conversations: [
+    ]),
+    liveKeysIn(agentTable.conversationId, [
       ...moved.topics(messagesSync, TOPIC.CONVERSATION),
       ...moved.topics(conversationsSync, TOPIC.CONVERSATION),
-    ],
-    tasks: [...moved.keys(taskSync, task.id), ...moved.keys(taskPinSync, taskPin.taskId)],
-    members: moved.keys(userSync, user.id),
-    devices: moved.keys(deviceSync, device.id),
-    runs: moved.keys(automationRunSync, automationRun.id),
-    workspaces: moved.keys(workspaceSandboxSizeSync, workspaceSandboxSize.organizationId),
-  };
+    ]),
+    liveKeysIn(agentTable.taskId, [
+      ...moved.keys(taskSync, task.id),
+      ...moved.keys(taskPinSync, taskPin.taskId),
+    ]),
+    sql`${agentTable.taskId} in ${ofPinnedAgent}`,
+    liveKeysIn(agentTable.userId, members),
+    liveKeysIn(sql`${agentTable.archivedBy} ->> 'userId'`, members),
+    liveKeysIn(agentTable.deviceId, moved.keys(deviceSync, device.id)),
+    liveKeysIn(agentTable.automationRunId, moved.keys(automationRunSync, automationRun.id)),
+    liveKeysIn(
+      agentTable.organizationId,
+      moved.keys(workspaceSandboxSizeSync, workspaceSandboxSize.organizationId),
+    ),
+  ];
 }
 
-export function movedAgentsAreFew(moved: SyncMoved): boolean {
-  const { pinned: _pinned, agents, conversations, tasks, ...eachOfManyAgents } = agentKeysOf(moved);
-
-  return (
-    agents.length + conversations.length + tasks.length <= FEW_AGENT_KEYS &&
-    Object.values(eachOfManyAgents).every((keys) => keys.length === 0)
+function agentsFoundBy(ways: readonly SQL[]): SQL {
+  const found = ways.map((way) =>
+    queryBuilder.select({ id: agentTable.id }).from(agentTable).where(way).getSQL(),
   );
+
+  return sql`${agentTable.id} = any(array(${sql.join(found, sql` union all `)}))`;
 }
 
-export function movedAgents(moved: SyncMoved, few = false): SQL {
-  const { pinned, agents, conversations, tasks, members, devices, runs, workspaces } =
-    agentKeysOf(moved);
-
-  const keysIn = few ? livePageKeysIn : liveKeysIn;
-
-  const ofPinnedAgent = sql`(${queryBuilder
-    .select({ taskId: agentTable.taskId })
-    .from(agentTable)
-    .where(liveKeysIn(agentTable.id, pinned))})`;
-
-  return (
-    or(
-      keysIn(agentTable.id, agents),
-      keysIn(agentTable.conversationId, conversations),
-      keysIn(agentTable.taskId, tasks),
-      few
-        ? sql`${agentTable.taskId} = any(array${ofPinnedAgent})`
-        : sql`${agentTable.taskId} in ${ofPinnedAgent}`,
-      keysIn(agentTable.userId, members),
-      keysIn(sql`${agentTable.archivedBy} ->> 'userId'`, members),
-      keysIn(agentTable.deviceId, devices),
-      keysIn(agentTable.automationRunId, runs),
-      keysIn(agentTable.organizationId, workspaces),
-    ) ?? sql`false`
-  );
+export function movedAgents(moved: SyncMoved): SQL {
+  return agentsFoundBy(waysAgentsMoved(moved));
 }
 
 export function withheldTasks(userId: string, moved: SyncMoved) {
@@ -233,8 +219,10 @@ function movedSubject(subject: TaskSubject, moved: SyncMoved): TaskSubject {
   return {
     tasks: and(subject.tasks, or(movedPlans(moved), liveKeysIn(task.id, touched))) ?? sql`false`,
     agents:
-      and(subject.agents, or(movedAgents(moved), liveKeysIn(agentTable.taskId, touched))) ??
-      sql`false`,
+      and(
+        subject.agents,
+        agentsFoundBy([...waysAgentsMoved(moved), liveKeysIn(agentTable.taskId, touched)]),
+      ) ?? sql`false`,
   };
 }
 
