@@ -412,14 +412,7 @@ function YourGitHub(): React.JSX.Element {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const token = <GitHubTokenRow key={accountId} accountId={accountId} />;
 
-  return (
-    <IntegrationProviderPage
-      provider={GITHUB}
-      underYou
-      apart={token}
-      unoffered={<SettingsSection>{token}</SettingsSection>}
-    />
-  );
+  return <IntegrationProviderPage provider={GITHUB} underYou apart={token} />;
 }
 
 function AppPage({

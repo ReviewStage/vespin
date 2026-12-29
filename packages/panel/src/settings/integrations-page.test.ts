@@ -639,22 +639,32 @@ function mountApp(
     role = WORKSPACE_ROLE.ADMIN,
     unoffered,
     github = INTEGRATION_STATUS.DISCONNECTED,
-  }: { role?: Workspace["role"]; unoffered?: boolean; github?: IntegrationStatus } = {},
+    unread = false,
+  }: {
+    role?: Workspace["role"];
+    unoffered?: boolean;
+    github?: IntegrationStatus;
+    unread?: boolean;
+  } = {},
   acts: Parameters<typeof fakeActPort>[0] = {},
 ) {
   handState({}, { [LIVE_READ.WORKSPACE_INTEGRATIONS]: { [WORKSPACE_ID]: { rows: TEAM_READS } } });
-  holdIntegrations(() => ({
-    rows: {
-      integrations: {
-        ...offeredWithoutSlack(),
-        [INTEGRATION_PROVIDER.GITHUB]: github,
-        ...(unoffered && {
-          [INTEGRATION_PROVIDER.LINEAR]: INTEGRATION_STATUS.UNAVAILABLE,
-          [INTEGRATION_PROVIDER.SENTRY]: INTEGRATION_STATUS.UNAVAILABLE,
-        }),
-      },
-    },
-  }));
+  holdIntegrations(() =>
+    unread
+      ? undefined
+      : {
+          rows: {
+            integrations: {
+              ...offeredWithoutSlack(),
+              [INTEGRATION_PROVIDER.GITHUB]: github,
+              ...(unoffered && {
+                [INTEGRATION_PROVIDER.LINEAR]: INTEGRATION_STATUS.UNAVAILABLE,
+                [INTEGRATION_PROVIDER.SENTRY]: INTEGRATION_STATUS.UNAVAILABLE,
+              }),
+            },
+          },
+        },
+  );
   fakeActPort({ ...fakeActPortCalls(), ...acts });
 
   const container = document.body.appendChild(document.createElement("div"));
@@ -695,21 +705,24 @@ test("GitHub, Linear, and Sentry show You, then Workspace, each connected from i
   }
 });
 
-test("GitHub's token stands under You whether the GitHub account is connected, not connected, or not offered", async () => {
-  for (const github of [
-    INTEGRATION_STATUS.CONNECTED,
-    INTEGRATION_STATUS.DISCONNECTED,
-    INTEGRATION_STATUS.UNAVAILABLE,
+test("GitHub's token stands under You whether the GitHub account is unread, connected, not connected, or not offered", async () => {
+  for (const { says, ...shown } of [
+    { unread: true, says: "You" },
+    { github: INTEGRATION_STATUS.CONNECTED, says: "GitHub account" },
+    { github: INTEGRATION_STATUS.DISCONNECTED, says: "GitHub account" },
+    { github: INTEGRATION_STATUS.UNAVAILABLE, says: "GitHub isn't available here." },
   ]) {
-    const container = mountApp(INTEGRATION_PROVIDER.GITHUB, { github });
+    const container = mountApp(INTEGRATION_PROVIDER.GITHUB, shown);
 
-    await vi.waitFor(() =>
+    await vi.waitFor(() => {
+      const you = sectionTitled(container, "You");
+
+      expect(you?.textContent).toContain(says);
       expect(
-        sectionTitled(container, "You")?.querySelector(
-          `[${SETTINGS_SEARCH_ANCHOR_ATTRIBUTE}="${GITHUB_TOKEN_LINK.section}"]`,
-        )?.textContent,
-      ).toContain("GitHub personal access token"),
-    );
+        you?.querySelector(`[${SETTINGS_SEARCH_ANCHOR_ATTRIBUTE}="${GITHUB_TOKEN_LINK.section}"]`)
+          ?.textContent,
+      ).toContain("GitHub personal access token");
+    });
   }
 });
 
