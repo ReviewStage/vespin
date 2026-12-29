@@ -17,18 +17,18 @@ faq:
     a: Push your branches and check them out in the new tool. For a cloud workspace, right-click it and choose **Transfer to local** first. **Settings → Account → Export data** downloads an archive of the rest. Conductor covers both in [its announcement](https://www.conductor.build/announcement).
 ---
 
-Conductor isn't shutting down. It joined Meta on November 4, 2026 and [announced a wind-down](https://www.conductor.build/changelog/0.93.0-conductor-is-joining-meta): the cloud would go off on November 20, and the Mac app would get updates until early 2027. On November 13 it shipped 0.94.2, ["Conductor is back"](https://www.conductor.build/changelog/0.94.2-conductor-is-back), and dropped the plan. The Mac app and Conductor Cloud have had [regular releases](https://www.conductor.build/changelog) since, and the [iPhone app](https://apps.apple.com/us/app/conductor-build/id6791228564) is still in the App Store.
+Conductor isn't shutting down. It joined Meta on November 4, 2026 and [announced a wind-down](https://www.conductor.build/changelog/0.93.0-conductor-is-joining-meta): Conductor Cloud would shut down on November 20, and the Mac app would get updates until early 2027. On November 13 it shipped 0.94.2, ["Conductor is back"](https://www.conductor.build/changelog/0.94.2-conductor-is-back), and dropped the plan. The Mac app and Conductor Cloud have had [regular releases](https://www.conductor.build/changelog) since, and the [iPhone app](https://apps.apple.com/us/app/conductor-build/id6791228564) is still in the App Store.
 
 So you don't have to switch. If you want to anyway, use Orca, Paseo, or T3 Code for an open-source app on your own machines, and Capy, Paradev, or Vespin for hosted cloud agents. We build Vespin.
 
-| Tool | Desktop app | Cloud agents | Price for the tool | License |
+| Tool | Desktop app | Cloud agents | Price | License |
 | --- | --- | --- | --- | --- |
 | [Conductor](https://www.conductor.build) | Mac | Yes, on Pro and up | Free app; no Pro price in its docs | None published |
 | [Orca](https://github.com/stablyai/orca) | Mac, Windows, Linux | In your own cloud account | Free | MIT |
-| [Paseo](https://github.com/getpaseo/paseo) | Mac, Windows, Linux | On servers you run | Free; hosted Hub Pro $15 per seat a month | Apache-2.0 |
+| [Paseo](https://github.com/getpaseo/paseo) | Mac, Windows, Linux | On servers you run | Free; hosted Hub Pro $15/seat/mo | Apache-2.0 |
 | [T3 Code](https://github.com/pingdotgg/t3code) | Mac, Windows, Linux | On servers you run | Free | MIT |
-| [Capy](https://capy.ai) | Mac, Windows, Linux | Yes, on paid plans | Free on your computers; from $20 a month per organization | Not open source |
-| [Paradev](https://github.com/ParadevAI/Paradev) | Mac; Linux experimental | Yes, on paid plans | Free locally; from $20 per user a month | MIT |
+| [Capy](https://capy.ai) | Mac, Windows, Linux | Yes, on paid plans | Free locally; from $20/mo per org | Not open source |
+| [Paradev](https://github.com/ParadevAI/Paradev) | Mac; Linux experimental | Yes, on paid plans | Free locally; from $20/user/mo | MIT |
 | [Vespin](https://github.com/ReviewStage/vespin) | Apple silicon Mac; web app elsewhere | Yes | Free | Apache-2.0 |
 
 We checked these on December 29, 2026. Prices are month to month and leave out what you pay for the model.
@@ -53,7 +53,7 @@ Orca, Paseo, and T3 Code all have iOS and Android apps, and all use the agents y
 
 [Capy](https://capy.ai) gives each cloud thread its own Linux VM. You pay [per organization, not per seat](https://capy.ai/pricing), and paid plans include some machine time and model usage, so adding people doesn't raise the base price. It also takes [your own Claude, ChatGPT, or Copilot plan](https://docs.capy.ai/models-and-pricing). It isn't open source.
 
-[Paradev](https://paradev.com) used to be called Superset. Like Conductor, it has a desktop app for local worktrees and [cloud workspaces on paid plans](https://paradev.com/pricing). Unlike Conductor, it's open source. There's no Windows app yet.
+[Paradev](https://paradev.com) (formerly Superset) pairs a desktop app for local worktrees with [cloud workspaces on paid plans](https://paradev.com/pricing), like Conductor, except it's open source. No Windows app yet.
 
 Vespin runs each cloud agent in its own sandbox, on your Claude, ChatGPT, or Google AI plan or an API key. It's free. Without an Apple silicon Mac you use the [web app](https://vespin.dev/app).
 
