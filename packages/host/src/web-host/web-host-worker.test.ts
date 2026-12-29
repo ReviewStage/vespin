@@ -6,7 +6,7 @@ import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { LIVE_POLL, LIVE_POLL_URL } from "@repo/features/live-wire";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
-import { HTTP_METHOD } from "@repo/wire";
+import { ACTION_RESULT_STATUS, HTTP_METHOD } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse } from "@repo/wire/testing";
 import { expose, type Remote, transfer, wrap } from "comlink";
 import { Schema } from "effect";
@@ -33,7 +33,7 @@ import {
   type WorkerTells,
 } from "./index.js";
 
-const ORIGIN = "https://vespin.example.test";
+let launches = 0;
 
 const SESSION = "/api/auth/get-session";
 
@@ -102,7 +102,16 @@ function channel(): MessageChannel {
   return made;
 }
 
-function launched({ session, early }: { session: Session; early: boolean }) {
+function launched({
+  session,
+  early,
+  full = false,
+}: {
+  session: Session;
+  early: boolean;
+  full?: boolean;
+}) {
+  const origin = `https://tab-${++launches}.example.test`;
   let standing = session;
   const asked: Asked[] = [];
   const failures: WorkerFailure[] = [];
@@ -112,7 +121,9 @@ function launched({ session, early }: { session: Session; early: boolean }) {
 
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const { method, url, headers } = new Request(input, init);
-    const { pathname, searchParams } = new URL(url);
+    const { pathname, searchParams, origin: asking } = new URL(url);
+
+    if (asking !== origin) return new Response(null, { status: 503 });
     asked.push({ method, pathname, headers });
 
     if (pathname === SESSION) return jsonResponse(sessionBody(standing));
@@ -166,7 +177,7 @@ function launched({ session, early }: { session: Session; early: boolean }) {
     reload: () => void reloads.push("reload"),
     askUpdate: ignored,
     focus: ignored,
-    notice: ignored,
+    notice: async () => false,
     badge: ignored,
     chime: ignored,
     count: ignored,
@@ -175,18 +186,28 @@ function launched({ session, early }: { session: Session; early: boolean }) {
     copyImage: ignored,
     copyRich: ignored,
     saveFile: () => true,
-    stored: (item) => putItem(storage, item),
+    stored: (item) => {
+      if (full) throw new DOMException("No room", "QuotaExceededError");
+      putItem(storage, item);
+    },
     failed: (failure) => void failures.push(failure),
   };
 
   expose(page, line.port1);
 
-  host.sessionRead(early ? JSON.stringify(sessionBody(session)) : undefined);
+  host.sessionRead(
+    early
+      ? {
+          status: session === undefined ? HTTP_STATUS.UNAUTHORIZED : HTTP_STATUS.OK,
+          body: session === undefined ? "" : JSON.stringify(sessionBody(session)),
+        }
+      : undefined,
+  );
   host.online(true);
   host.shown(true);
 
   const started = host.start(
-    { run: { origin: ORIGIN, appVersion: "1.2.3" }, stored: hostItemsIn(storage) },
+    { run: { origin, appVersion: "1.2.3" }, stored: hostItemsIn(storage) },
     transfer(acts.port2, [acts.port2]),
   );
 
@@ -265,6 +286,14 @@ describe("a tab's host in its worker", () => {
     assert.ok(tab.asked.every(({ headers }) => !headers.has("authorization")));
   });
 
+  it("takes the page's early refusal as signed out, and asks for no second one", async () => {
+    const tab = launched({ session: undefined, early: true });
+    const { state } = await tab.followed();
+
+    assert.deepEqual(state().account, { status: ACCOUNT_STATUS.SIGNED_OUT });
+    assert.equal(tab.asks(SESSION), 0);
+  });
+
   it("asks for the session itself where the page's early read got no answer", async () => {
     const tab = launched({ session: "ada", early: false });
     const { state } = await tab.followed();
@@ -321,6 +350,22 @@ describe("a tab's host in its worker", () => {
       ),
     ]);
     await vi.waitFor(() => assert.equal(turns(), true));
+  });
+
+  it("keeps the setting that stood where the page's storage refuses the write", async () => {
+    const tab = launched({ session: "ada", early: true, full: true });
+    const { state } = await tab.followed();
+    const turns = () => state().settings?.stored.turnNotifications;
+    const before = turns();
+
+    const answered = await tab.client[SETTINGS_ACT_KIND.SETTING_UPDATE]({
+      field: "turnNotifications",
+      value: false,
+    });
+
+    assert.equal(answered.status, ACTION_RESULT_STATUS.REJECTED);
+    assert.equal(turns(), before);
+    assert.equal(tab.storage.getItem(FILES_KEY), null);
   });
 
   it("signs out: the page reloads, and nothing of the account stays drawn or stored", async () => {

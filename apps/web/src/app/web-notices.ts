@@ -1,5 +1,6 @@
 import { FEED_BADGE, type FeedBadge } from "@repo/features/inbox-feed-model";
-import type { AgentNotice, AgentNoticeDoorsSurface } from "@repo/host/agent-notices";
+import type { AgentNoticeDoorsSurface } from "@repo/host/agent-notices";
+import type { PageNotice } from "@repo/host/web-host";
 import { playCompletionSound } from "@repo/panel/completion-sound";
 import { NOTIFICATIONS_STATUS, type NotificationsStatus } from "@repo/settings/settings-controls";
 
@@ -26,7 +27,7 @@ interface BadgeDoor {
 }
 
 export interface WebNoticeDoors extends Pick<AgentNoticeDoorsSurface, "badge" | "chime"> {
-  post: (notice: Omit<AgentNotice, "subject">) => void;
+  post: (notice: PageNotice) => Promise<boolean>;
   close: () => void;
 }
 
@@ -120,13 +121,17 @@ export async function askTabNotifications(): Promise<NotificationsStatus> {
   return tabNotificationsStatus();
 }
 
-const postNotice: WebNoticeDoors["post"] = (notice) => {
-  if (tabNotificationsStatus() !== NOTIFICATIONS_STATUS.ON) return;
-  const posted = new Notification(notice.title, { body: notice.body, silent: true });
-  posted.addEventListener("click", () => {
-    posted.close();
-    window.focus();
-    notice.onClick();
+const postNotice: WebNoticeDoors["post"] = async ({ title, body }) => {
+  if (tabNotificationsStatus() !== NOTIFICATIONS_STATUS.ON) return false;
+  const posted = new Notification(title, { body, silent: true });
+
+  return new Promise((resolve) => {
+    posted.addEventListener("close", () => resolve(false));
+    posted.addEventListener("click", () => {
+      resolve(true);
+      posted.close();
+      window.focus();
+    });
   });
 };
 

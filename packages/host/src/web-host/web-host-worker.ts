@@ -36,8 +36,13 @@ export interface HostWorker {
   readonly requestAppState: () => Promise<AppStateRead>;
 }
 
+export interface EarlyAnswer {
+  readonly status: number;
+  readonly body: string;
+}
+
 export interface HostWorkerTold extends Omit<PageTells, "filesChanged"> {
-  readonly sessionRead: (body: string | undefined) => void;
+  readonly sessionRead: (answer: EarlyAnswer | undefined) => void;
   readonly storedElsewhere: (item: StoredItem) => void;
   readonly pageTaskList: (ask: number) => void;
   readonly wantTaskListRows: (ask: number, wanted: TaskListRowsWanted) => void;
@@ -59,7 +64,7 @@ export function runWebHostWorker({ end, sessionPath, onUncaught }: WorkerLaunch)
   const page: Remote<HostPage & WorkerTells> = wrap(end);
   const heard = pageHeard();
   const pushes = new WindowPushes<typeof PAGE>();
-  const early = Promise.withResolvers<string | undefined>();
+  const early = Promise.withResolvers<EarlyAnswer | undefined>();
   let sessionTaken = false;
   let client: WebClientTag["Service"] | undefined;
   let takeStored: ((item: StoredItem) => void) | undefined;
@@ -106,12 +111,15 @@ export function runWebHostWorker({ end, sessionPath, onUncaught }: WorkerLaunch)
 
         if (!asksSession) return fetch(input, init);
         sessionTaken = true;
-        const body = await early.promise;
+        const answer = await early.promise;
 
-        return body === undefined ? fetch(input, init) : new Response(body);
+        if (answer === undefined) return fetch(input, init);
+        const { status, body } = answer;
+
+        return new Response(body === "" ? null : body, { status });
       };
 
-      const { storage, take } = mirroredStorage(stored, (item) => page.stored(item));
+      const { storage, take, landed } = mirroredStorage(stored, (item) => page.stored(item));
       takeStored = take;
 
       const served = Layer.effectDiscard(
@@ -137,6 +145,7 @@ export function runWebHostWorker({ end, sessionPath, onUncaught }: WorkerLaunch)
               page,
               heard,
               storage,
+              landed,
               httpClient: Layer.provide(
                 FetchHttpClient.layer,
                 Layer.succeed(FetchHttpClient.Fetch, fetchTakingSession),

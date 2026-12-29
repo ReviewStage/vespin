@@ -5,9 +5,10 @@ export {
 
 export { hostItemsIn, putItem, type StoredItem } from "./mirrored-storage.js";
 
-export { type HostPage, type PageTells, pageHeard } from "./page.js";
+export { type HostPage, type PageNotice, type PageTells, pageHeard } from "./page.js";
 
 export {
+  type EarlyAnswer,
   type HostWorker,
   type HostWorkerTold,
   runWebHostWorker,

@@ -16,7 +16,6 @@ import {
   type WindowPushes,
 } from "../act-port/index.js";
 import {
-  type AgentNotice,
   AgentNoticeDoors,
   type AgentNoticeDoorsSurface,
   type AgentNotices,
@@ -83,6 +82,7 @@ export interface WebHostOptions {
   readonly page: HostPage;
   readonly heard: PageHeard;
   readonly storage: Storage;
+  readonly landed?: () => Promise<void>;
   readonly httpClient: Layer.Layer<HttpClient.HttpClient>;
   readonly fork: (effect: Effect.Effect<void>) => void;
   readonly openPlace: (place: LinkDestination) => void;
@@ -229,20 +229,12 @@ function portDependencies(
   };
 }
 
-function noticeDoors(page: HostPage, heard: PageHeard): AgentNoticeDoorsSurface {
-  const clicks = new Map<number, AgentNotice["onClick"]>();
-  let posted = 0;
-
-  heard.noticeClicked.onTold((id) => {
-    clicks.get(id)?.();
-    clicks.delete(id);
-  });
-
+function noticeDoors(page: HostPage): AgentNoticeDoorsSurface {
   return {
     post: ({ title, body, onClick }) => {
-      const id = ++posted;
-      clicks.set(id, onClick);
-      void page.notice({ id, title, body });
+      void page.notice({ title, body }).then((clicked) => {
+        if (clicked) onClick();
+      });
     },
     badge: (badge) => void page.badge(badge),
     waitingCount: () => undefined,
@@ -335,7 +327,7 @@ const webClientLayer = (options: WebHostOptions) =>
         onPanelFocusChanged: heard.shown.onTold,
         report,
         remindsLater: true,
-      }).pipe(Effect.provideService(AgentNoticeDoors, noticeDoors(page, heard)));
+      }).pipe(Effect.provideService(AgentNoticeDoors, noticeDoors(page)));
 
       const reporter = crypto.randomUUID();
 
@@ -373,13 +365,13 @@ export function webHostLayer<Served>(
   options: WebHostOptions,
   served: Layer.Layer<Served, never, WebClientTag>,
 ): Layer.Layer<Served | HostTag, DuplicateGatewayMethod | DuplicateHostAct> {
-  const { page, heard, storage, httpClient, report } = options;
+  const { page, heard, storage, landed, httpClient, report } = options;
 
   const assembly = Layer.provide(
     hostAssemblyLayer([HOST_PLATFORM_CONCERN.TERMINALS]),
     Layer.mergeAll(
       Layer.provideMerge(hostKernelLayer, seamLayers(options)),
-      localStorageFileSystem(storage),
+      localStorageFileSystem(storage, landed),
       Path.layer,
       httpClient,
       Layer.provide(cookieAccountSourceLayer(cookieDoor(page, heard)), httpClient),

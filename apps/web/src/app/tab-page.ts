@@ -98,7 +98,7 @@ const told = Effect.fnUntraced(function* (tells: HostTold, storage: Storage) {
 });
 
 function tabHostPage(
-  { history, tells, signInLeft }: TabPageOptions,
+  { history, signInLeft }: TabPageOptions,
   leaves: PageLeave,
   tabs: ConnectTabs,
   doors: WebNoticeDoors,
@@ -118,8 +118,7 @@ function tabHostPage(
     reload: () => location.reload(),
     askUpdate: () => Effect.runSync(askUpdate()),
     focus: () => window.focus(),
-    notice: ({ id, title, body }) =>
-      doors.post({ title, body, onClick: () => tells.noticeClicked(id) }),
+    notice: doors.post,
     badge: doors.badge,
     chime: doors.chime,
     count: captureWebEvent,

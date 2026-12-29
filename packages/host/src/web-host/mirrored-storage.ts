@@ -17,18 +17,27 @@ export function putItem(storage: Storage, [key, value]: StoredItem): void {
 interface MirroredStorage {
   readonly storage: Storage;
   readonly take: (item: StoredItem) => void;
+  readonly landed: () => Promise<void>;
 }
 
 export function mirroredStorage(
   items: readonly StoredItem[],
-  written: (item: StoredItem) => void,
+  written: (item: StoredItem) => Promise<void>,
 ): MirroredStorage {
   const mirror = memoryStorage();
   const take = (item: StoredItem) => putItem(mirror, item);
 
+  let landing = Promise.resolve();
+
   const put = (item: StoredItem) => {
+    const [key, value] = item;
+    const before = mirror.getItem(key);
     take(item);
-    written(item);
+    landing = written(item).catch((cause: unknown) => {
+      if (mirror.getItem(key) === value) take([key, before]);
+      throw cause;
+    });
+    landing.catch(() => undefined);
   };
 
   for (const item of items) take(item);
@@ -47,5 +56,6 @@ export function mirroredStorage(
       setItem: (key, value) => put([key, value]),
     },
     take,
+    landed: () => landing,
   };
 }

@@ -12,8 +12,7 @@ import type { HostOperator } from "../host-operator.js";
 
 type Answered<Value> = Value | Promise<Value>;
 
-interface PageNotice {
-  readonly id: number;
+export interface PageNotice {
   readonly title: string;
   readonly body: string;
 }
@@ -27,7 +26,7 @@ export interface HostPage {
   readonly reload: () => Answered<void>;
   readonly askUpdate: () => Answered<void>;
   readonly focus: () => Answered<void>;
-  readonly notice: (notice: PageNotice) => Answered<void>;
+  readonly notice: (notice: PageNotice) => Promise<boolean>;
   readonly badge: (badge: FeedBadge) => Answered<void>;
   readonly chime: (sound: CompletionSound) => Answered<void>;
   readonly count: (event: ProductEvent) => Answered<void>;
@@ -52,7 +51,6 @@ export interface PageTells {
   readonly revisited: () => void;
   readonly filesChanged: () => void;
   readonly drawn: () => void;
-  readonly noticeClicked: (id: number) => void;
   readonly surfaceEvent: <Name extends ProductSurfaceEventName>(
     name: Name,
     properties: ProductEventPropertiesFor<Name>,
@@ -120,7 +118,6 @@ export function pageHeard() {
   const drawn = standing<true>();
   const revisited = heard<void>();
   const filesChanged = heard<void>();
-  const noticeClicked = heard<number>();
   const surfaceEvent = heard<SurfaceEvent>();
 
   const tells: PageTells = {
@@ -131,7 +128,6 @@ export function pageHeard() {
     revisited: () => revisited.tell(),
     filesChanged: () => filesChanged.tell(),
     drawn: () => drawn.tell(true),
-    noticeClicked: noticeClicked.tell,
     surfaceEvent: (name, properties) =>
       surfaceEvent.tell((host) => host.recordEvent(name, properties)),
   };
@@ -145,7 +141,6 @@ export function pageHeard() {
     drawn,
     revisited,
     filesChanged,
-    noticeClicked,
     surfaceEvent,
   };
 }

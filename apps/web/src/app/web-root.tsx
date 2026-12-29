@@ -2,6 +2,7 @@ import { CLIENT_PLATFORM, layerNamedOnService } from "@repo/features/client-iden
 import type { DuplicateGatewayMethod, DuplicateHostAct } from "@repo/host/effect";
 import { tabStorage } from "@repo/host/web-store";
 import { startMarkdownForLanding } from "@repo/panel/markdown-landing";
+import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import { createBrowserHistory, type RouterHistory } from "@tanstack/react-router";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -79,10 +80,18 @@ export async function mountWebApp(
   const composed =
     fixture === undefined && hostRunsInWorker(tabStorage())
       ? Layer.unwrap(
-          Effect.map(
-            Effect.promise(() => import("./worker-host")),
-            ({ composeWebInWorker }) =>
+          Effect.tryPromise(() => import("./worker-host")).pipe(
+            Effect.map(({ composeWebInWorker }) =>
               composeWebInWorker({ ...host, captureException: sentry.captureException }),
+            ),
+            Effect.catch((unloaded) =>
+              Effect.as(
+                reportUnexpected("the tab's worker host did not load", {
+                  cause: failureKind(unloaded),
+                }),
+                composeWeb(host),
+              ),
+            ),
           ),
         )
       : composeWeb(host);

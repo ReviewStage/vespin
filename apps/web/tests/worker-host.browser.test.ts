@@ -40,6 +40,14 @@ it("keeps the host on the page until the flag asks for its worker", () => {
   expect(hostRunsInWorker(storage)).toBe(false);
 });
 
+it("keeps the host on the page where the browser refuses to read its storage", () => {
+  const refuses = () => {
+    throw new DOMException("Denied", "SecurityError");
+  };
+
+  expect(hostRunsInWorker({ getItem: refuses })).toBe(false);
+});
+
 it.live("stands the host on the page, and ends the worker, where the worker does not load", () =>
   Effect.gen(function* () {
     const started: string[] = [];

@@ -2,6 +2,7 @@ import type { AppBridge } from "@repo/host/bridge";
 import type { ActPortClient } from "@repo/host/contract";
 import type { DuplicateGatewayMethod, DuplicateHostAct } from "@repo/host/effect";
 import {
+  type EarlyAnswer,
   type HostPage,
   type HostWorker,
   type HostWorkerTold,
@@ -12,9 +13,9 @@ import {
 } from "@repo/host/web-host";
 import { tabStorage } from "@repo/host/web-store";
 import { openPushStream } from "@repo/panel/app-bridge";
-import { reportUnexpected } from "@repo/runtime/effect";
+import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import { expose, type Remote, transfer, wrap } from "comlink";
-import { Effect, Exit, Layer, Scope } from "effect";
+import { Cause, Data, Effect, Exit, Layer, Scope } from "effect";
 import { EARLY_SESSION, fetchTakingEarlySession } from "./early-session";
 import { tabPage } from "./tab-page";
 import { composeWeb, signInLeft, type WebHost, type WebHostOptions, WebHostTag } from "./web-host";
@@ -24,13 +25,13 @@ export interface WorkerHostOptions extends WebHostOptions {
   readonly captureException: WebSentryReports["captureException"];
 }
 
-async function earlySessionBody(): Promise<string | undefined> {
+async function earlySession(): Promise<EarlyAnswer | undefined> {
   try {
     const answer = await fetchTakingEarlySession(new URL(EARLY_SESSION.PATH, location.origin), {
       credentials: "same-origin",
     });
 
-    return answer.ok ? await answer.text() : undefined;
+    return { status: answer.status, body: await answer.text() };
   } catch {
     return undefined;
   }
@@ -45,15 +46,17 @@ function errorOf({ name, message, stack }: WorkerFailure): Error {
   return error;
 }
 
+class WorkerUnloaded extends Data.TaggedError("WorkerUnloaded")<{ readonly message: string }> {}
+
 const openedWorker = Effect.acquireRelease(
   Effect.sync(() => new Worker(new URL("./host-worker.ts", import.meta.url), { type: "module" })),
   (worker) => Effect.sync(() => worker.terminate()),
 );
 
 const workerFailed = (worker: Worker) =>
-  Effect.callback<never, Error>((resume) => {
+  Effect.callback<never, WorkerUnloaded>((resume) => {
     const failed = (event: ErrorEvent) =>
-      resume(Effect.fail(new Error(event.message || "The host's worker did not load")));
+      resume(Effect.fail(new WorkerUnloaded({ message: event.message })));
 
     worker.addEventListener("error", failed);
 
@@ -79,7 +82,7 @@ const startedWorker = Effect.fnUntraced(function* (options: WorkerHostOptions) {
   expose(answered, worker);
 
   const acts = new MessageChannel();
-  void earlySessionBody().then(host.sessionRead);
+  void earlySession().then(host.sessionRead);
 
   yield* Effect.raceFirst(
     Effect.tryPromise(() =>
@@ -125,7 +128,9 @@ export function composeWebInWorker(
 
       if (Exit.isSuccess(started)) return Layer.succeed(WebHostTag, started.value);
       yield* Scope.close(scope, started);
-      yield* reportUnexpected("the tab's host did not start in its worker", {});
+      yield* reportUnexpected("the tab's host did not start in its worker", {
+        cause: failureKind(Cause.squash(started.cause)),
+      });
 
       return composeWeb(options);
     }),

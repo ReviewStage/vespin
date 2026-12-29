@@ -3,7 +3,11 @@ const HOST_THREAD_KEY = "app.host.thread";
 const WORKER = "worker";
 
 export function hostRunsInWorker(storage: Pick<Storage, "getItem">): boolean {
-  return storage.getItem(HOST_THREAD_KEY) === WORKER && "Worker" in globalThis;
+  try {
+    return storage.getItem(HOST_THREAD_KEY) === WORKER && "Worker" in globalThis;
+  } catch {
+    return false;
+  }
 }
 
 export function chooseHostInWorker(
