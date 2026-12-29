@@ -1,5 +1,5 @@
 diff --git a/dist/assets/opfs-worker.js b/dist/assets/opfs-worker.js
-index 555043d84589fee33e1a319d41cde352f65225fd..ae13577d59b5fc22fffd0c7d251a32db71644dc3 100644
+index 555043d84589fee33e1a319d41cde352f65225fd..1848269f9ae503fbf2ddb13cb4fd480124d73f13 100644
 --- a/dist/assets/opfs-worker.js
 +++ b/dist/assets/opfs-worker.js
 @@ -5101,6 +5101,23 @@
@@ -82,7 +82,7 @@ index 555043d84589fee33e1a319d41cde352f65225fd..ae13577d59b5fc22fffd0c7d251a32db
  		}
  	}
 diff --git a/dist/esm/opfs-database.js b/dist/esm/opfs-database.js
-index d50264c5abda539d7e6a3c2053846b6776a18dd7..381c0f6b5829ff0656364238f87d625a87656b27 100644
+index d50264c5abda539d7e6a3c2053846b6776a18dd7..816a1f3c4df435c04c201e73c44a56b354cbc155 100644
 --- a/dist/esm/opfs-database.js
 +++ b/dist/esm/opfs-database.js
 @@ -150,7 +150,7 @@ async function openOPFSWorkerDatabase({ wasmFileUrl, workerFileUrl }, databaseNa
@@ -94,3 +94,13 @@ index d50264c5abda539d7e6a3c2053846b6776a18dd7..381c0f6b5829ff0656364238f87d625a
  	};
  	const onError = () => {
  		disposeWorker(new PersistenceUnavailableError(`OPFS worker terminated unexpectedly`));
+@@ -158,7 +158,8 @@ async function openOPFSWorkerDatabase({ wasmFileUrl, workerFileUrl }, databaseNa
+ 	const onMessageError = () => {
+ 		disposeWorker(new PersistenceUnavailableError(`OPFS worker message serialization failed`));
+ 	};
+-	const onPageHide = () => {
++	const onPageHide = (event) => {
++		if (event.persisted) return;
+ 		disposeWorker(new DOMException(`The page is closing its SQLite connection`, `AbortError`));
+ 	};
+ 	worker.addEventListener(`message`, onMessage);
