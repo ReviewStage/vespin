@@ -1,7 +1,10 @@
 appId: dev.vespin.ios
 tags: [managers]
 ---
-- runFlow: subflows/docs-manager-settings.yaml
+- runFlow:
+    file: subflows/docs-manager-settings.yaml
+    env:
+      FLAG: "manager-personal-name"
 - extendedWaitUntil:
     visible:
       id: "manager-personal-name"
@@ -47,3 +50,30 @@ tags: [managers]
     timeout: 10000
 - assertNotVisible: "Robin"
 - tapOn: "Cancel"
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      flag: "manager-personal-name"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "New Manager"
+      ROW_ID: "none"
+- tapOn: "New Manager"
+- extendedWaitUntil:
+    visible: "Access"
+    timeout: 10000
+- inputText: "Launch captain"
+- tapOn:
+    id: "manager-personal-name"
+- inputText: "Robin"
+- waitForAnimationToEnd
+- takeScreenshot: managers-new-personal-name

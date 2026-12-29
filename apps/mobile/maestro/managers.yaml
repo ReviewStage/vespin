@@ -144,11 +144,8 @@ env:
     visible: "Access"
     timeout: 10000
 - inputText: "Launch captain"
-- tapOn:
+- assertNotVisible:
     id: "manager-personal-name"
-- inputText: "Robin"
-- waitForAnimationToEnd
-- takeScreenshot: managers-new-personal-name
 - tapOn:
     id: "manager-face"
 - extendedWaitUntil:

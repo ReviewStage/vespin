@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useCallback, useSyncExternalStore } from "react";
+import { launchFlagOn } from "./host/launch-arguments.js";
 import { replay } from "./session-replay.js";
 
 const EARLY_ACCESS_QUERY = "early-access-features";
@@ -35,8 +36,9 @@ export function useFeatureFlag(flag: string): boolean {
     [],
   );
 
-  return useSyncExternalStore(
-    subscribe,
-    () => replay?.isFeatureEnabled(flag, { sendFeatureFlagEvent: false }) === true,
+  return useSyncExternalStore(subscribe, () =>
+    replay === undefined
+      ? launchFlagOn(flag)
+      : replay.isFeatureEnabled(flag, { sendFeatureFlagEvent: false }) === true,
   );
 }

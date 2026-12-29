@@ -1,5 +1,6 @@
 import { AGENT_BOUNDS, AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import {
@@ -79,6 +80,7 @@ import { type ModelPaying, useStartPaying } from "../agents/use-agent-usage.js";
 import { useManagerUsage } from "../agents/use-manager-usage.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet } from "../close-sheet.js";
+import { useFeatureFlag } from "../early-access.js";
 import { useWorkspaces } from "../host/use-app-state.js";
 import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
 import { useHeldMembers, useListedMembers, useMemberPictures } from "../member-pictures.js";
@@ -220,6 +222,10 @@ function PersonalNameSection({
   readonly words: string;
   readonly onWords: (words: string) => void;
 }) {
+  const named = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME);
+
+  if (!named) return null;
+
   return (
     <ListSection title={WORDS.PERSONAL_NAME}>
       <WordsField
