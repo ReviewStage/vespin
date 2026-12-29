@@ -1,5 +1,6 @@
 import {
   holdsFileTooLarge,
+  INSTALLED_SKILL_LINK,
   INSTALLED_SKILL_MAIN_FILE,
   INSTALLED_SKILL_REFUSAL,
   INSTALLED_SKILL_SCOPE,
@@ -8,8 +9,8 @@ import {
   installedSkillScopeSchema,
   installedSkillSourceSchema,
 } from "@repo/features/installed-skill-wire";
-import { and, asc, eq, exists, or, type SQL, sql } from "drizzle-orm";
-import { Data, DateTime, Effect, Option, Schema } from "effect";
+import { and, asc, eq, exists, isNotNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { Data, DateTime, type Duration, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, inTransaction, queryBuilder } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
@@ -73,6 +74,7 @@ export interface NewInstalledSkill {
   readonly description: string;
   readonly userInvocable: boolean;
   readonly source: InstalledSkillSource;
+  readonly linkedThrough?: string;
   readonly files: readonly InstalledSkillFile[];
 }
 
@@ -139,6 +141,8 @@ export function offeredIn(userId: string, organizationId: string | null): SQL | 
   );
 }
 
+const OFFERS_CONTENT = sql`${installedSkill.source} ->> 'link' is distinct from ${INSTALLED_SKILL_LINK.MISSING}`;
+
 const OFFERED_ORDER = [
   sql`case when ${installedSkill.scope} = ${INSTALLED_SKILL_SCOPE.WORKSPACE} then 0 else 1 end`,
   asc(installedSkill.name),
@@ -187,6 +191,7 @@ const insertSkill = findRows({
     description: Schema.String,
     userInvocable: Schema.Boolean,
     source: installedSkillSourceSchema,
+    linkOrganizationId: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
   decode: INSTALLED_SKILL_ROW_DECODERS,
@@ -194,7 +199,12 @@ const insertSkill = findRows({
     Database.use((db) =>
       db
         .insert(installedSkill)
-        .values({ ...row, createdAt: now, updatedAt: now })
+        .values({
+          ...row,
+          linkCheckedAt: row.linkOrganizationId === null ? null : now,
+          createdAt: now,
+          updatedAt: now,
+        })
         .onConflictDoNothing()
         .returning(WRITTEN_SKILL_COLUMNS),
     ),
@@ -248,7 +258,7 @@ const findOffered = findRows({
       db
         .select(INSTALLED_SKILL_COLUMNS)
         .from(installedSkill)
-        .where(offeredIn(userId, organizationId))
+        .where(and(offeredIn(userId, organizationId), OFFERS_CONTENT))
         .orderBy(...OFFERED_ORDER),
     ),
 });
@@ -262,7 +272,7 @@ const findOfferedWithFiles = findRows({
         .select(SKILL_FILE_COLUMNS)
         .from(installedSkill)
         .leftJoin(installedSkillFile, eq(installedSkillFile.skillId, installedSkill.id))
-        .where(offeredIn(userId, organizationId))
+        .where(and(offeredIn(userId, organizationId), OFFERS_CONTENT))
         .orderBy(...OFFERED_ORDER, asc(installedSkill.id), asc(installedSkillFile.path)),
     ),
 });
@@ -333,7 +343,7 @@ const updateSkill = findRows({
     Database.use((db) =>
       db
         .update(installedSkill)
-        .set({ ...row, updatedAt: now })
+        .set({ ...row, linkOrganizationId: null, linkCheckedAt: null, updatedAt: now })
         .where(eq(installedSkill.id, id))
         .returning(WRITTEN_SKILL_COLUMNS),
     ),
@@ -427,6 +437,7 @@ export function installSkill(
           description: made.description,
           userInvocable: made.userInvocable,
           source: made.source,
+          linkOrganizationId: made.linkedThrough ?? null,
           now,
         });
 
@@ -439,7 +450,7 @@ export function installSkill(
   });
 }
 
-export type InstalledSkillChange = Omit<NewInstalledSkill, "owner">;
+export type InstalledSkillChange = Omit<NewInstalledSkill, "owner" | "linkedThrough">;
 
 export function updateInstalledSkill(
   db: MemberDatabase,
@@ -480,6 +491,140 @@ export function updateInstalledSkill(
       }),
     );
   });
+}
+
+const findLinked = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.NullOr(Schema.String) }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, organizationId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: installedSkill.id })
+        .from(installedSkill)
+        .where(and(offeredIn(userId, organizationId), isNotNull(installedSkill.linkOrganizationId)))
+        .limit(1),
+    ),
+});
+
+export function holdsSkillLinks(
+  db: MemberDatabase,
+  workspaceId: string | null,
+): TaskStoreEffect<boolean> {
+  return Effect.map(
+    findLinked({ userId: db.userId, organizationId: workspaceId }),
+    (rows) => rows.length > 0,
+  );
+}
+
+const claimLinks = findRows({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    organizationId: Schema.NullOr(Schema.String),
+    before: Schema.Date,
+    now: Schema.Date,
+  }),
+  decode: INSTALLED_SKILL_ROW_DECODERS,
+  execute: ({ userId, organizationId, before, now }) =>
+    Database.use((db) =>
+      db
+        .update(installedSkill)
+        .set({ linkCheckedAt: now })
+        .where(
+          and(
+            offeredIn(userId, organizationId),
+            isNotNull(installedSkill.linkOrganizationId),
+            lt(installedSkill.linkCheckedAt, before),
+          ),
+        )
+        .returning({
+          id: installedSkill.id,
+          scope: installedSkill.scope,
+          source: installedSkill.source,
+          linkOrganizationId: installedSkill.linkOrganizationId,
+        }),
+    ),
+});
+
+export type ClaimedSkillLink = RowOf<typeof claimLinks>;
+
+export function claimStaleSkillLinks(
+  db: MemberDatabase,
+  workspaceId: string | null,
+  staleAfter: Duration.Duration,
+): TaskStoreEffect<readonly ClaimedSkillLink[]> {
+  return Effect.gen(function* () {
+    const now = yield* DateTime.now;
+
+    return yield* claimLinks({
+      userId: db.userId,
+      organizationId: workspaceId,
+      before: DateTime.toDate(DateTime.subtractDuration(now, staleAfter)),
+      now: DateTime.toDate(now),
+    });
+  });
+}
+
+function linkReadBy(userId: string, id: string): SQL | undefined {
+  return and(
+    allowedTo(userId, INSTALLED_SKILL_ACCESS.READ, id),
+    isNotNull(installedSkill.linkOrganizationId),
+  );
+}
+
+const refreshLink = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    id: Schema.String,
+    description: Schema.String,
+    userInvocable: Schema.Boolean,
+    source: installedSkillSourceSchema,
+    now: Schema.Date,
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, id, now, ...row }) =>
+    Database.use((db) =>
+      db
+        .update(installedSkill)
+        .set({ ...row, updatedAt: now })
+        .where(linkReadBy(userId, id))
+        .returning({ id: installedSkill.id }),
+    ),
+});
+
+export function refreshSkillLink(
+  db: MemberDatabase,
+  id: string,
+  read: Omit<InstalledSkillChange, "name">,
+): TaskStoreEffect<void> {
+  const { files, ...row } = read;
+
+  return inTransaction(
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
+      const written = yield* refreshLink({ ...row, userId: db.userId, id, now });
+
+      if (written.length === 0) return;
+      yield* removeFiles({ skillId: id });
+      yield* insertFiles({ skillId: id, files });
+    }),
+  );
+}
+
+const loseLink = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
+  execute: ({ userId, id }) =>
+    Database.use((db) =>
+      db
+        .update(installedSkill)
+        .set({
+          source: sql`${installedSkill.source} || jsonb_build_object('link', ${INSTALLED_SKILL_LINK.MISSING}::text)`,
+        })
+        .where(and(linkReadBy(userId, id), OFFERS_CONTENT)),
+    ),
+});
+
+export function loseSkillLink(db: MemberDatabase, id: string): TaskStoreEffect<void> {
+  return loseLink({ userId: db.userId, id });
 }
 
 export function removeInstalledSkill(

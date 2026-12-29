@@ -7,7 +7,7 @@ import {
 } from "@repo/features/installed-skill-wire";
 import { sql } from "drizzle-orm";
 import { boolean, check, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import { bound, bytea, createdAt, literal, updatedAt } from "./_helpers.js";
+import { bound, bytea, createdAt, literal, timestamptz, updatedAt } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 
 const MAX_MAIN_FILE_BYTES = 64 * 1024;
@@ -28,6 +28,10 @@ export const installedSkill = pgTable(
     description: text("description").notNull(),
     userInvocable: boolean("user_invocable").notNull().default(true),
     source: jsonb("source").$type<InstalledSkillSource>().notNull(),
+    linkOrganizationId: text("link_organization_id").references(() => organization.id, {
+      onDelete: "cascade",
+    }),
+    linkCheckedAt: timestamptz("link_checked_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -41,6 +45,10 @@ export const installedSkill = pgTable(
     check(
       "installed_skill_scope_owner",
       sql`(${table.scope} = ${literal(INSTALLED_SKILL_SCOPE.PERSONAL)} and ${table.ownerUserId} is not null and ${table.organizationId} is null) or (${table.scope} = ${literal(INSTALLED_SKILL_SCOPE.WORKSPACE)} and ${table.organizationId} is not null and ${table.ownerUserId} is null)`,
+    ),
+    check(
+      "installed_skill_link",
+      sql`(${table.source} ->> 'link' is null) = (${table.linkOrganizationId} is null) and (${table.linkOrganizationId} is null) = (${table.linkCheckedAt} is null) and (${table.linkOrganizationId} is null or ${table.organizationId} is null or ${table.linkOrganizationId} = ${table.organizationId})`,
     ),
     check(
       "installed_skill_name_rule",

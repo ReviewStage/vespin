@@ -8,6 +8,10 @@ import type { ConversationTarget } from "@repo/database/models/writer";
 import { INSTALLED_SKILL_MAIN_FILE } from "@repo/features/installed-skill-wire";
 import { readSkillFile } from "@repo/features/skill-file";
 import { Effect, Option } from "effect";
+import {
+  type LinkedSkillServices,
+  refreshLinkedSkills,
+} from "../../installed-skills/linked-skills.js";
 
 export interface AgentSkill {
   readonly name: string;
@@ -42,14 +46,14 @@ function installedAgentSkill(skill: InstalledSkillWithFiles): AgentSkill | undef
 export const installedSkills = /* @__PURE__ */ Effect.fn("web/installedSkills")(function* (
   target: ConversationTarget,
   workspaceOf: WorkspaceOf,
-): Effect.fn.Return<readonly AgentSkill[], never, DatabaseServices> {
+): Effect.fn.Return<readonly AgentSkill[], never, LinkedSkillServices> {
   const read = Effect.gen(function* () {
     const workspace = yield* workspaceOf;
 
-    return yield* sessionInstalledSkills(
-      yield* memberDb(target.userId),
-      Option.getOrNull(workspace),
-    );
+    const db = yield* memberDb(target.userId);
+    yield* refreshLinkedSkills(db, Option.getOrNull(workspace));
+
+    return yield* sessionInstalledSkills(db, Option.getOrNull(workspace));
   });
 
   const installed = yield* read.pipe(

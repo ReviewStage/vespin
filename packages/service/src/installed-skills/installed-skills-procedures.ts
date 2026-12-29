@@ -4,9 +4,11 @@ import { accountMiddleware, hosted } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
 import {
   createSkill,
+  discoverSkills,
   draftSkillPaste,
   importSkill,
   installSkills,
+  linkSkills,
   listSkills,
   previewSkillPaste,
   readSkill,
@@ -44,6 +46,14 @@ export function installedSkillsProcedures(seams: InstalledSkillsProcedureSeams) 
         return yield* importSkill(db, input);
       },
     ),
+
+    discover: handle(hostedOperations["installedSkills.discover"], function* ({ input, db }) {
+      return yield* discoverSkills(db, input);
+    }),
+
+    link: handle(hostedOperations["installedSkills.link"], function* ({ input, db }) {
+      return yield* linkSkills(db, input);
+    }),
 
     draft: handle(hostedOperations["installedSkills.draft"], function* ({ input, db }) {
       return yield* draftSkillPaste(db, input);

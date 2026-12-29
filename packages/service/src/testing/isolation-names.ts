@@ -221,6 +221,7 @@ export const INPUT_VALUES = new Map<string, readonly WireValue[]>([
   ["experiment", WORKSPACE_EXPERIMENT_LIST],
   ["folder", ["~/words"]],
   ["installedSkills.importFolder.path", ["SKILL.md"]],
+  ["installedSkills.link.paths", [".agents/skills/words"]],
   [
     "installedSkills.importFolder.base64",
     [btoa("---\nname: words\ndescription: Writes words.\n---\n# Words\n")],

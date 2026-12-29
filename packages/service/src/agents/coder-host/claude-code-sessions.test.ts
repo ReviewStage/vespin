@@ -41,6 +41,7 @@ import { recordDeviceLoginLimit } from "@repo/database/models/device-login-limit
 import { registerDevice } from "@repo/database/models/device-store";
 import { hostSandboxNamed } from "@repo/database/models/host-sandboxes";
 import { recordHostVersion } from "@repo/database/models/host-store";
+import { installSkill } from "@repo/database/models/installed-skill-store";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import {
@@ -91,6 +92,11 @@ import {
   type DeviceCapability,
   deviceAgentLaunchSecretsSchema,
 } from "@repo/features/device-agent-wire";
+import {
+  INSTALLED_SKILL_LINK,
+  INSTALLED_SKILL_SCOPE,
+  INSTALLED_SKILL_SOURCE,
+} from "@repo/features/installed-skill-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
@@ -624,6 +630,65 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
         assert.equal(runs.filter((run) => digestRead(run.args)).length, 1);
         assert.deepEqual(api.commands[1]?.args, ["/opt/agent/agent-runner/agent-runner.mjs"]);
+      }),
+  );
+
+  it.effect(
+    "a skill linked while an agent's sandbox slept is written there on its next launch",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi({ pauses: true });
+        const { userId, agent } = yield* openAgent;
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+        const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Cut a release."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+        yield* settleRunnerLostTurns(
+          yield* storeWriter({ tools: CODER_TOOL_SET }),
+          agent.conversationId,
+          yield* Clock.currentTimeMillis,
+          TURN_FAILURE.MODEL,
+        );
+        api.idleStop();
+
+        yield* installSkill(yield* memberDb(userId), {
+          owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
+          name: "release",
+          description: "Ships it.",
+          userInvocable: true,
+          source: {
+            type: INSTALLED_SKILL_SOURCE.GITHUB,
+            owner: "octo-org",
+            repo: "relay",
+            path: ".agents/skills/release",
+            ref: "main",
+            sha: "a".repeat(40),
+            link: INSTALLED_SKILL_LINK.LIVE,
+          },
+          linkedThrough: agent.organizationId,
+          files: [{ path: "SKILL.md", bytes: new TextEncoder().encode("# Release\n") }],
+        });
+
+        const standing = RUNNER_FILES.map(
+          (file) => `${createHash("sha256").update(file.contents).digest("hex")}  ${file.name}`,
+        ).join("\n");
+
+        api.hooks.runStdout = (args) =>
+          args.join(" ").includes("sha256sum") ? standing : undefined;
+
+        const written = new Set<string>();
+
+        api.hooks.onWrite = (files) => {
+          for (const path of files.keys()) written.add(path);
+        };
+
+        yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "And the next."));
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        assert.equal(api.sandboxes.length, 1);
+        assert.ok(written.has("/tmp/agent-installed-skills/skills/release/SKILL.md"));
       }),
   );
 

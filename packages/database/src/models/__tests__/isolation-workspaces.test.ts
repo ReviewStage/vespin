@@ -11,7 +11,11 @@ import {
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
+import {
+  INSTALLED_SKILL_LINK,
+  INSTALLED_SKILL_SCOPE,
+  INSTALLED_SKILL_SOURCE,
+} from "@repo/features/installed-skill-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { SENTRY_TRIGGER_EVENT, TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
@@ -20,7 +24,7 @@ import {
   REPOSITORY_SCRIPT_KIND,
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { eq, sql } from "drizzle-orm";
-import { DateTime, Effect, Logger, Option, Redacted, Result } from "effect";
+import { DateTime, Duration, Effect, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
@@ -90,12 +94,15 @@ import {
 } from "../github-approval-request-store.js";
 import { githubMentionMember, githubMentionWorkspace } from "../github-mention-store.js";
 import {
+  claimStaleSkillLinks,
   type InstalledSkillFile,
   type InstalledSkillOwner,
   installSkill,
   listInstalledSkills,
+  loseSkillLink,
   type NewInstalledSkill,
   readInstalledSkill,
+  refreshSkillLink,
   removeInstalledSkill,
 } from "../installed-skill-store.js";
 import {
@@ -1286,6 +1293,73 @@ it.layer(getTestDB())(
             assert.equal(yield* removed(installer, id), true);
             assert.deepEqual(yield* namesSeen(teammate, workspace), []);
           }),
+      );
+
+      it.effect("a skill link is claimed, refreshed, and lost only by those it is offered to", () =>
+        Effect.gen(function* () {
+          const owner = yield* openAccount;
+          const teammate = yield* openAccount;
+          const outsider = yield* openAccount;
+          const workspace = yield* openWorkspace(owner);
+          const elsewhere = yield* openWorkspace(outsider);
+          yield* joinWorkspace(workspace, teammate, WORKSPACE_ROLE.MEMBER);
+
+          const link = (skillOwner: InstalledSkillOwner, name: string): NewInstalledSkill => ({
+            ...skill(skillOwner, name),
+            source: {
+              type: INSTALLED_SKILL_SOURCE.GITHUB,
+              owner: "octo-org",
+              repo: "relay",
+              path: `.agents/skills/${name}`,
+              ref: "main",
+              sha: "a".repeat(40),
+              link: INSTALLED_SKILL_LINK.LIVE,
+            },
+            linkedThrough: workspace,
+          });
+
+          const personal = yield* installed(owner, link(PERSONAL, "mine"));
+          const shared = yield* installed(owner, link(inWorkspace(workspace), "ours"));
+          yield* TestClock.adjust("2 minutes");
+
+          const claimed = (userId: string, workspaceId: string) =>
+            Effect.map(
+              asMember(userId, (db) => claimStaleSkillLinks(db, workspaceId, Duration.minutes(1))),
+              (rows) => rows.map((row) => row.id).toSorted(),
+            );
+
+          assert.deepEqual(yield* claimed(outsider, workspace), []);
+          assert.deepEqual(yield* claimed(outsider, elsewhere), []);
+          assert.deepEqual(yield* claimed(teammate, workspace), [shared]);
+          assert.deepEqual(yield* claimed(owner, workspace), [personal], "a claim is taken once");
+
+          const described = (id: string) =>
+            Effect.map(
+              asMember(owner, (db) => readInstalledSkill(db, id)),
+              (row) => Option.getOrThrow(row).description,
+            );
+
+          const refreshed = (userId: string, id: string) => {
+            const { owner: _, name: __, linkedThrough: ___, ...read } = link(PERSONAL, "mine");
+
+            return asMember(userId, (db) =>
+              refreshSkillLink(db, id, { ...read, description: `By ${userId}.` }),
+            );
+          };
+
+          yield* refreshed(outsider, shared);
+          yield* refreshed(teammate, personal);
+          yield* asMember(outsider, (db) => loseSkillLink(db, shared));
+          yield* asMember(teammate, (db) => loseSkillLink(db, personal));
+          assert.equal(yield* described(shared), "Does ours.");
+          assert.equal(yield* described(personal), "Does mine.");
+          assert.deepEqual(yield* namesSeen(owner, workspace), ["workspace:ours", "personal:mine"]);
+
+          yield* refreshed(teammate, shared);
+          assert.equal(yield* described(shared), `By ${teammate}.`);
+          yield* asMember(teammate, (db) => loseSkillLink(db, shared));
+          assert.deepEqual(yield* namesSeen(owner, workspace), ["personal:mine"]);
+        }),
       );
     });
 

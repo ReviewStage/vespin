@@ -34,6 +34,13 @@ export const macSkillOriginSchema = EffectSchema.Struct({
   ),
 });
 
+export const INSTALLED_SKILL_LINK = {
+  LIVE: "live",
+  MISSING: "missing",
+} as const;
+
+export const installedSkillLinkSchema = EffectSchema.Literals(Object.values(INSTALLED_SKILL_LINK));
+
 const installedSkillGithubSourceSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(INSTALLED_SKILL_SOURCE.GITHUB),
   owner: EffectSchema.String,
@@ -41,6 +48,7 @@ const installedSkillGithubSourceSchema = EffectSchema.Struct({
   path: EffectSchema.String,
   ref: EffectSchema.String,
   sha: EffectSchema.String,
+  link: EffectSchema.optionalKey(installedSkillLinkSchema),
 });
 
 const installedSkillTextSourceSchema = EffectSchema.Struct({
@@ -59,6 +67,7 @@ export const INSTALLED_SKILL_BOUNDS = {
   MAX_FILE_BYTES: 3_000_000,
   MAX_IMPORT_BYTES: 3_000_000,
   MAX_IMPORT_PATH_CHARS: 256,
+  MAX_LINKED_AT_ONCE: 100,
 } as const;
 
 export const INSTALLED_SKILL_REFUSAL = {

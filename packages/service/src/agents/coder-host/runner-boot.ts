@@ -35,7 +35,7 @@ import { launch, launchCredentials, noteFolded, prepared } from "./runner-launch
 import type { OpenedLine } from "./runner-lines.js";
 import type { RunnerMessage } from "./runner-message.js";
 import { type ResumedSession, resumedSessionOf, resumedSessionWhen } from "./runner-resume.js";
-import { nativeSkills } from "./skills.js";
+import { nativeSkills, relaunchedSkills } from "./skills.js";
 
 const repositorySetupsOf = (userId: string, agent: Agent) =>
   Effect.gen(function* () {
@@ -118,7 +118,20 @@ const installedSkillFiles = (target: ConversationTarget, agent: Agent, layout: M
 
   return upload === undefined
     ? Effect.succeed<readonly SandboxFile[]>([])
-    : Effect.map(nativeSkills(target, agent), (skills) => nativeSkillFiles(skills, upload));
+    : Effect.map(nativeSkills(target, agent), (skills) =>
+        skills.length === 0 ? [] : nativeSkillFiles(skills, upload),
+      );
+};
+
+const relaunchedSkillFiles = (target: ConversationTarget, agent: Agent, layout: MachineLayout) => {
+  const upload = layout.skillsUpload;
+
+  return upload === undefined
+    ? Effect.succeed<readonly SandboxFile[]>([])
+    : Effect.map(
+        relaunchedSkills(target, agent),
+        Option.match({ onNone: () => [], onSome: (skills) => nativeSkillFiles(skills, upload) }),
+      );
 };
 
 const discardedWhereAgentGone = (ctx: RunnerContext, agent: Agent, sessionId: string) =>
@@ -309,7 +322,9 @@ export const relaunched = <PE, PR>(
           Effect.flatMap(cloudSetupOf(ctx.userId, agent, kind), (setup) =>
             ctx.machine.checkOutMissing(running, target, agent, setup, place.setUpDue === true),
           ),
-          place.created ? installedSkillFiles(target, agent, layout) : Effect.succeed([]),
+          place.created
+            ? installedSkillFiles(target, agent, layout)
+            : relaunchedSkillFiles(target, agent, layout),
           resumedPath(place.created, wasUp),
         ),
       ).pipe(Effect.tapError(() => discardedWhereAgentGone(ctx, agent, sessionId)));

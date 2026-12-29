@@ -10,7 +10,7 @@ import {
   RUNNER_LINES,
   type RunnerTrace,
 } from "@repo/agent-runner/protocol";
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { StoreFailure } from "@repo/database/core/query";
 import { type Agent, recordAgentRunnerLaunch } from "@repo/database/models/agent-store";
 import {
   clearNativeRewindHanded,
@@ -340,7 +340,7 @@ export const launch = <AE, AR>(
   first: RunnerMessage | undefined,
   made: PreparedLaunch,
   alongside: Effect.Effect<void, AE, AR>,
-  skills: Effect.Effect<readonly SandboxFile[], StoreFailure, DatabaseServices>,
+  skills: Effect.Effect<readonly SandboxFile[], StoreFailure, CheckoutServices>,
   path: LaunchPath | undefined,
 ) =>
   Effect.gen(function* () {

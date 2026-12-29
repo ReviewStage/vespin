@@ -18,6 +18,7 @@ import type * as HttpClient from "effect/http/HttpClient";
 import { readRepositorySkills, skillFilePath } from "../agents/repository-skills.js";
 import { type GitHubApp, markRefusedToken } from "../github/github-app.js";
 import { GITHUB_API_FAILURE_TAGS, logGitHubReadFailure } from "../github/github-refusal.js";
+import { refreshLinkedSkills } from "../installed-skills/linked-skills.js";
 import { reachTaskRepository, refused } from "./task-file.js";
 
 function mergedSkills(
@@ -78,6 +79,16 @@ const readRepository = /* @__PURE__ */ Effect.fn("web/taskSkillsRead")(function*
   };
 });
 
+const readInstalled = /* @__PURE__ */ Effect.fnUntraced(function* (
+  member: string,
+  workspaceId: string,
+) {
+  const db = yield* memberDb(member);
+  yield* refreshLinkedSkills(db, workspaceId);
+
+  return yield* listInstalledSkills(db, workspaceId);
+});
+
 export function readTaskSkills(
   db: MemberDatabase,
   taskId: string,
@@ -127,9 +138,7 @@ export function readWorkspaceSkills(
 
     if ("refusal" in read) return read;
 
-    const offered = installed
-      ? yield* listInstalledSkills(yield* memberDb(member), workspaceId)
-      : [];
+    const offered = installed ? yield* readInstalled(member, workspaceId) : [];
 
     return {
       skills: {

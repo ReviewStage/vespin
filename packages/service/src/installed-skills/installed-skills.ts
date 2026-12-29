@@ -16,8 +16,10 @@ import { personalWorkspaceOf } from "@repo/database/models/workspace-store";
 import type {
   InstalledSkillContent,
   InstalledSkillCreateRequest,
+  InstalledSkillDiscoverRequest,
   InstalledSkillDraftRequest,
   InstalledSkillImportRequest,
+  InstalledSkillLinkRequest,
   InstalledSkillSummary,
 } from "@repo/features/installed-skill-route-wire";
 import {
@@ -44,6 +46,7 @@ import {
   pathUuid,
 } from "../http/http-effect.js";
 import { installedSkillsServed } from "../live/reads/installed-skills.js";
+import { discoverRepositorySkills, madeFromLinks } from "./linked-skills.js";
 import { madeFromMac } from "./skill-import.js";
 import {
   draftOfPaste,
@@ -261,6 +264,27 @@ export const importSkill = /* @__PURE__ */ Effect.fnUntraced(function* (
   const made = yield* madeFromMac(asked);
 
   return yield* installMade(db, workspace, asked.scope, [made]);
+});
+
+export const discoverSkills = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
+  asked: InstalledSkillDiscoverRequest,
+) {
+  const workspace = yield* memberWorkspace(db, asked.workspaceId);
+  yield* checkedScope(workspace, asked.scope);
+
+  return yield* discoverRepositorySkills(db.userId, { ...asked, workspaceId: workspace.id });
+});
+
+export const linkSkills = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
+  asked: InstalledSkillLinkRequest,
+) {
+  const workspace = yield* memberWorkspace(db, asked.workspaceId);
+  yield* checkedScope(workspace, asked.scope);
+  const made = yield* madeFromLinks(db.userId, { ...asked, workspaceId: workspace.id });
+
+  return yield* installMade(db, workspace, asked.scope, made);
 });
 
 export const draftSkillPaste = /* @__PURE__ */ Effect.fnUntraced(function* (

@@ -34,9 +34,11 @@ export interface RepositorySkill {
   readonly folder: string;
   readonly userInvocable: boolean;
   readonly markdown: string;
+  readonly bytes: Uint8Array;
 }
 
-function skillOf(root: SkillRoot, name: string, text: string): RepositorySkill | undefined {
+function skillOf(root: SkillRoot, name: string, bytes: Uint8Array): RepositorySkill | undefined {
+  const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
   const file = readSkillFile(text);
 
   if (file === undefined) return undefined;
@@ -53,6 +55,7 @@ function skillOf(root: SkillRoot, name: string, text: string): RepositorySkill |
     folder: `${root}/${name}`,
     userInvocable: file.keys.get(SKILL_KEY.USER_INVOCABLE)?.trim() !== "false",
     markdown: file.body,
+    bytes,
   };
 }
 
@@ -63,52 +66,63 @@ interface SkillFolder {
 
 function rootFolders(
   bearer: GitHubBearer,
-  repository: { readonly fullName: string; readonly defaultBranch: string },
+  repository: { readonly fullName: string },
+  ref: string,
   root: SkillRoot,
 ): Effect.Effect<readonly SkillFolder[], GitHubFailure> {
-  return Effect.map(
-    readRepositoryFolder(bearer, repository, repository.defaultBranch, root),
-    (folder) =>
-      folder.found
-        ? folder.entries
-            .filter((entry) => entry.type === GIT_ENTRY.TREE && SKILL_NAME_RULE.test(entry.name))
-            .map((entry) => ({ root, name: entry.name }))
-            .sort((a, b) => a.name.localeCompare(b.name))
-        : [],
+  return Effect.map(readRepositoryFolder(bearer, repository, ref, root), (folder) =>
+    folder.found
+      ? folder.entries
+          .filter((entry) => entry.type === GIT_ENTRY.TREE && SKILL_NAME_RULE.test(entry.name))
+          .map((entry) => ({ root, name: entry.name }))
+          .sort((a, b) => a.name.localeCompare(b.name))
+      : [],
   );
 }
 
 function readSkill(
   bearer: GitHubBearer,
-  repository: { readonly fullName: string; readonly defaultBranch: string },
+  repository: { readonly fullName: string },
+  ref: string,
   folder: SkillFolder,
 ): Effect.Effect<RepositorySkill | undefined, GitHubFailure> {
   const path = `${folder.root}/${folder.name}/${SKILL_FILE}`;
 
-  return Effect.map(
-    readRepositoryFile(bearer, repository, repository.defaultBranch, path),
-    (file) => {
-      if (!file.regular || file.content === undefined) return undefined;
+  return Effect.map(readRepositoryFile(bearer, repository, ref, path), (file) => {
+    if (!file.regular || file.content === undefined) return undefined;
 
-      if (file.bytes > REPOSITORY_SKILLS.MAX_FILE_BYTES) return undefined;
-      const text = new TextDecoder("utf-8", { fatal: false }).decode(file.content);
+    if (file.bytes > REPOSITORY_SKILLS.MAX_FILE_BYTES) return undefined;
 
-      return skillOf(folder.root, folder.name, text);
-    },
-  );
+    return skillOf(folder.root, folder.name, file.content);
+  });
 }
 
 export function skillFilePath(skill: Pick<RepositorySkill, "folder">): string {
   return `${skill.folder}/${SKILL_FILE}`;
 }
 
+export function readRepositorySkill(
+  bearer: GitHubBearer,
+  repository: { readonly fullName: string },
+  ref: string,
+  path: string,
+): Effect.Effect<RepositorySkill | undefined, GitHubFailure> {
+  const root = Object.values(SKILL_ROOT).find((each) => path.startsWith(`${each}/`));
+  const name = root === undefined ? "" : path.slice(root.length + 1);
+
+  if (root === undefined || !SKILL_NAME_RULE.test(name)) return Effect.succeed(undefined);
+
+  return readSkill(bearer, repository, ref, { root, name });
+}
+
 export function readRepositorySkills(
   bearer: GitHubBearer,
   repository: { readonly fullName: string; readonly defaultBranch: string },
+  ref: string = repository.defaultBranch,
 ): Effect.Effect<readonly RepositorySkill[], GitHubFailure> {
   return Effect.gen(function* () {
     const listed = yield* Effect.forEach(Object.values(SKILL_ROOT), (root) =>
-      rootFolders(bearer, repository, root),
+      rootFolders(bearer, repository, ref, root),
     );
 
     const folders = listed
@@ -116,9 +130,13 @@ export function readRepositorySkills(
       .sort((a, b) => a.name.localeCompare(b.name))
       .slice(0, REPOSITORY_SKILLS.MAX_READS);
 
-    const read = yield* Effect.forEach(folders, (folder) => readSkill(bearer, repository, folder), {
-      concurrency: REPOSITORY_SKILLS.READ_CONCURRENCY,
-    });
+    const read = yield* Effect.forEach(
+      folders,
+      (folder) => readSkill(bearer, repository, ref, folder),
+      {
+        concurrency: REPOSITORY_SKILLS.READ_CONCURRENCY,
+      },
+    );
 
     const byName = new Map<string, RepositorySkill>();
 

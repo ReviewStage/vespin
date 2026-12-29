@@ -71,7 +71,6 @@ export function nativeSkillFiles(
   skills: readonly AgentSkill[],
   upload: string,
 ): readonly SandboxFile[] {
-  if (skills.length === 0) return [];
   const root = `${upload}/${INSTALLED_SKILLS.SKILLS}`;
 
   const manifest: SandboxFile = {

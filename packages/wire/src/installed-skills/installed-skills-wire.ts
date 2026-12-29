@@ -13,6 +13,7 @@ import {
   INSTALLED_SKILL_REFUSAL,
   INSTALLED_SKILL_SCOPE,
   INSTALLED_SKILL_SOURCE,
+  installedSkillLinkSchema,
   installedSkillScopeSchema,
   installedSkillSourceSchema,
   macSkillOriginSchema,
@@ -172,7 +173,10 @@ const [installedSkillGithubSourceSchema, installedSkillTextSourceSchema] =
 
 export const installedSkillSourceReadSchema = readingUnknownAs(
   EffectSchema.Union([
-    installedSkillGithubSourceSchema,
+    EffectSchema.Struct({
+      ...installedSkillGithubSourceSchema.fields,
+      link: optionalReadingUnknown(installedSkillLinkSchema),
+    }),
     EffectSchema.Struct({
       ...installedSkillTextSourceSchema.fields,
       mac: optionalReadingUnknown(
@@ -235,6 +239,46 @@ export const installedSkillInstallRequestSchema = EffectSchema.Struct({
   name: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
   description: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
+
+const repositoryFullNameSchema = EffectSchema.String.check(
+  EffectSchema.isPattern(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u),
+);
+
+export const installedSkillDiscoverRequestSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.NonEmptyString,
+  scope: installedSkillScopeSchema,
+  repository: repositoryFullNameSchema,
+});
+
+export const installedSkillDiscoverAnswerSchema = EffectSchema.Struct({
+  repository: EffectSchema.String,
+  branch: EffectSchema.String,
+  sha: EffectSchema.String,
+  skills: EffectSchema.Array(
+    EffectSchema.Struct({
+      name: EffectSchema.String,
+      description: EffectSchema.String,
+      path: EffectSchema.String,
+    }),
+  ),
+});
+
+export const installedSkillLinkRequestSchema = EffectSchema.Struct({
+  ...installedSkillDiscoverRequestSchema.fields,
+  paths: EffectSchema.Array(
+    EffectSchema.String.check(
+      EffectSchema.isMinLength(1),
+      EffectSchema.isMaxLength(INSTALLED_SKILL_BOUNDS.MAX_IMPORT_PATH_CHARS),
+    ),
+  ).check(
+    EffectSchema.isMinLength(1),
+    EffectSchema.isMaxLength(INSTALLED_SKILL_BOUNDS.MAX_LINKED_AT_ONCE),
+  ),
+});
+
+export type InstalledSkillDiscoverRequest = typeof installedSkillDiscoverRequestSchema.Type;
+
+export type InstalledSkillLinkRequest = typeof installedSkillLinkRequestSchema.Type;
 
 const importedPathSchema = EffectSchema.String.check(
   EffectSchema.isMinLength(1),

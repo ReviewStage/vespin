@@ -181,7 +181,7 @@ export interface RunnerLaunch<A, E, R, EL, RL, ES = never, RS = never> {
   readonly name: MachineName;
   readonly runnerDigests?: RunnerDigests | undefined;
   readonly layout: Pick<MachineLayout, "cwd" | "checkoutPath">;
-  readonly skills?: Effect.Effect<readonly SandboxFile[], StoreFailure, DatabaseServices>;
+  readonly skills?: Effect.Effect<readonly SandboxFile[], StoreFailure, CheckoutServices>;
   readonly started?: Effect.Effect<void, ES, RS>;
   readonly ready: Effect.Effect<A, E, R>;
   readonly mark: RunnerMark;

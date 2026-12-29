@@ -14,11 +14,14 @@ import {
   INSTALLED_SKILL_PASTE_MAX_CHARS,
   installedSkillContentSchema,
   installedSkillCreateRequestSchema,
+  installedSkillDiscoverAnswerSchema,
+  installedSkillDiscoverRequestSchema,
   installedSkillDraftRequestSchema,
   installedSkillDraftSchema,
   installedSkillImportRequestSchema,
   installedSkillInstallAnswerSchema,
   installedSkillInstallRequestSchema,
+  installedSkillLinkRequestSchema,
   installedSkillListAnswerSchema,
   installedSkillPreviewRequestSchema,
   installedSkillPreviewSchema,
@@ -39,6 +42,8 @@ const pathIdSchema = EffectSchema.Struct({ id: EffectSchema.String });
 const CREATED_STATUS = 201;
 
 const SINCE = 36;
+
+const LINKS_SINCE = 40;
 
 export const installedSkillOperations = [
   query({
@@ -175,6 +180,39 @@ export const installedSkillOperations = [
     refuses: [
       HOSTED_API_ERROR.NOT_FOUND,
       HOSTED_API_ERROR.NOT_PERMITTED,
+      HOSTED_API_ERROR.SKILL_FILES_REFUSED,
+      HOSTED_API_ERROR.SKILL_NAME_TAKEN,
+    ],
+  }),
+  call({
+    name: "installedSkills.discover",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: LINKS_SINCE,
+    method: HTTP_METHOD.POST,
+    path: `${INSTALLED_SKILLS_PATH}/discover`,
+    input: exactInput(installedSkillDiscoverRequestSchema),
+    output: installedSkillDiscoverAnswerSchema,
+    bodyCapBytes: SMALL_BODY_BYTES,
+    refuses: [
+      HOSTED_API_ERROR.NOT_FOUND,
+      HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE,
+      HOSTED_API_ERROR.GITHUB_UNANSWERED,
+    ],
+  }),
+  mutation({
+    name: "installedSkills.link",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: LINKS_SINCE,
+    method: HTTP_METHOD.POST,
+    path: `${INSTALLED_SKILLS_PATH}/link`,
+    input: exactInput(installedSkillLinkRequestSchema),
+    output: installedSkillInstallAnswerSchema,
+    successStatus: CREATED_STATUS,
+    refuses: [
+      HOSTED_API_ERROR.NOT_FOUND,
+      HOSTED_API_ERROR.NOT_PERMITTED,
+      HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE,
+      HOSTED_API_ERROR.GITHUB_UNANSWERED,
       HOSTED_API_ERROR.SKILL_FILES_REFUSED,
       HOSTED_API_ERROR.SKILL_NAME_TAKEN,
     ],

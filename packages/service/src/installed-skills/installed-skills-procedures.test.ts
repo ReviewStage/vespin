@@ -4,6 +4,7 @@ import { gzipSync } from "node:zlib";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { sessionInstalledSkills } from "@repo/database/models/installed-skill-store";
+import { member as memberTable } from "@repo/database/schemas/auth";
 import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
 import {
   asMember,
@@ -16,6 +17,7 @@ import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, installedSkillPath } from "@repo
 import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import {
   installedSkillContentSchema,
+  installedSkillDiscoverAnswerSchema,
   installedSkillDraftSchema,
   installedSkillInstallAnswerSchema,
   installedSkillListAnswerSchema,
@@ -26,6 +28,7 @@ import {
 } from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_BOUNDS,
+  INSTALLED_SKILL_LINK,
   INSTALLED_SKILL_REFUSAL,
   INSTALLED_SKILL_SCOPE,
   INSTALLED_SKILL_SOURCE,
@@ -33,9 +36,12 @@ import {
 } from "@repo/features/installed-skill-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Clock, type Context, Effect, Layer, Result, type Schema } from "effect";
+import { and, eq } from "drizzle-orm";
+import { Clock, type Context, Effect, Layer, Option, Result, type Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
+import { installedSkills } from "../agents/agent-runtime/skills.js";
 import {
   recordingProductAnalytics,
   SERVER_EVENT,
@@ -44,6 +50,7 @@ import {
 import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
+import { readWorkspaceSkills } from "../tasks/task-skills.js";
 import { sessionOfBearer } from "../testing/bearer-session.js";
 import {
   connectWorkspaceGitHub,
@@ -163,8 +170,20 @@ function archiveOf(repository: FakeRepository, sha: string): Uint8Array<ArrayBuf
   return archive;
 }
 
-function treeOf(repository: FakeRepository, treeSha: string): Response {
+function foldersOf(repository: FakeRepository, sha: string, folder: string): Response {
+  const names = Object.keys(repository.commits.get(sha) ?? {}).flatMap((path) =>
+    path.startsWith(`${folder}/`) ? [path.slice(folder.length + 1).split("/")[0] ?? ""] : [],
+  );
+
+  const tree = [...new Set(names)].map((path) => ({ path, type: "tree", mode: "040000" }));
+
+  return tree.length === 0 ? notFound() : Response.json({ sha, tree, truncated: false });
+}
+
+function treeOf(repository: FakeRepository, treeSha: string, recursive: boolean): Response {
   const [sha = "", folder = ""] = treeSha.split(":");
+
+  if (!recursive) return foldersOf(repository, sha, folder);
   const files = Object.entries(repository.commits.get(sha) ?? {});
 
   const tree = files.flatMap(([path, text]) =>
@@ -229,7 +248,12 @@ function repositoryScript(repository: FakeRepository) {
 
     const tree = /^\/git\/trees\/(.+)$/u.exec(rest);
 
-    if (tree !== null) return treeOf(repository, decodeURIComponent(tree[1] ?? ""));
+    if (tree !== null)
+      return treeOf(
+        repository,
+        decodeURIComponent(tree[1] ?? ""),
+        url.searchParams.has("recursive"),
+      );
 
     const contents = /^\/contents\/(.+)$/u.exec(rest);
 
@@ -390,6 +414,27 @@ const storedText = (userId: string, id: string, path: string) =>
       return file === undefined ? undefined : new TextDecoder().decode(file.bytes);
     },
   );
+
+const loadedBy = (github: FakeGitHub, userId: string, workspaceId: string) =>
+  Effect.gen(function* () {
+    const { skills } = yield* Effect.map(
+      readWorkspaceSkills(workspaceId, null, userId, true),
+      (answer) => ("skills" in answer ? answer.skills : assert.fail(answer.refusal)),
+    );
+
+    const loaded = yield* installedSkills(
+      { userId, conversationId: "words" },
+      Effect.succeed(Option.some(workspaceId)),
+    );
+
+    assert.deepEqual(
+      skills.map(({ name, description }) => ({ name, description })),
+      loaded.map(({ name, description }) => ({ name, description })),
+      "the picker offers what a turn loads",
+    );
+
+    return loaded.map(({ name, markdown }) => ({ name, body: markdown.split("\n").at(-1) }));
+  }).pipe(Effect.provide(github.layer));
 
 it.layer(getTestDB())("the installed skills routes", (it) => {
   it.effect(
@@ -959,6 +1004,196 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
             JSON.stringify(climbing),
           );
         }
+      }),
+  );
+
+  it.effect(
+    "a linked skill follows its repository's default branch, keeps its last copy while GitHub is down, and is left out while it is gone",
+    () =>
+      Effect.gen(function* () {
+        const path = ".agents/skills/release";
+        const relay = fakeRepository("link-org", "relay", true);
+
+        const first = commitTo(relay, "main", {
+          [`${path}/SKILL.md`]: skillFile("release", "Ships it.", "One."),
+          ".claude/skills/triage/SKILL.md": skillFile("triage", "Sorts it."),
+        });
+
+        const installation = installationFor(relay);
+        const owner = yield* openGithubUser();
+        const member = yield* openGithubUser();
+        const outsider = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, member, WORKSPACE_ROLE.MEMBER);
+        const elsewhere = yield* openWorkspace(outsider);
+        yield* connectWorkspaceGitHub(workspace, installation);
+        let down = false;
+        const script = repositoryScript(relay);
+
+        const github = githubReaching([installation], undefined, {}, (sent) =>
+          down && sent.url.includes("/git/ref/")
+            ? new Response("{}", { status: 503 })
+            : script(sent),
+        );
+
+        const ask = yield* routes(github);
+        const place = { workspaceId: workspace, scope: INSTALLED_SKILL_SCOPE.WORKSPACE };
+        const named = { ...place, repository: "link-org/relay" };
+
+        const discovered = readAnswer(
+          installedSkillDiscoverAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(`${SKILLS}/discover`, member, install(named)),
+        );
+
+        assert.deepEqual(discovered, {
+          repository: "link-org/relay",
+          branch: "main",
+          sha: first,
+          skills: [
+            { name: "release", description: "Ships it.", path },
+            { name: "triage", description: "Sorts it.", path: ".claude/skills/triage" },
+          ],
+        });
+
+        for (const [action, extra] of [
+          ["discover", {}],
+          ["link", { paths: [path] }],
+        ] as const) {
+          assert.equal(
+            (yield* ask(`${SKILLS}/${action}`, outsider, install({ ...named, ...extra }))).status,
+            HOSTED_HTTP_STATUS.NOT_FOUND,
+          );
+
+          const unconnected = yield* ask(
+            `${SKILLS}/${action}`,
+            outsider,
+            install({ ...named, ...extra, workspaceId: elsewhere }),
+          );
+
+          assert.notEqual(unconnected.status, HOSTED_HTTP_STATUS.OK);
+          assert.notEqual(unconnected.status, 201);
+        }
+
+        const absent = yield* ask(
+          `${SKILLS}/link`,
+          member,
+          install({ ...named, paths: [path, ".agents/skills/none"] }),
+        );
+
+        assert.equal(absent.status, HOSTED_HTTP_STATUS.CONFLICT);
+        assert.deepEqual(yield* loadedBy(github, member, workspace), []);
+
+        const [linked] = readAnswer(
+          installedSkillInstallAnswerSchema,
+          201,
+          yield* ask(`${SKILLS}/link`, member, install({ ...named, paths: [path] })),
+        ).skills;
+
+        const source = {
+          type: INSTALLED_SKILL_SOURCE.GITHUB,
+          owner: "link-org",
+          repo: "relay",
+          path,
+          ref: "main",
+        };
+
+        assert.deepEqual(linked?.source, {
+          ...source,
+          sha: first,
+          link: INSTALLED_SKILL_LINK.LIVE,
+        });
+
+        const listedSource = Effect.map(
+          ask(`${SKILLS}?workspaceId=${workspace}`, owner),
+          (answer) =>
+            readAnswer(installedSkillListAnswerSchema, HOSTED_HTTP_STATUS.OK, answer).skills.map(
+              (skill) => skill.source,
+            ),
+        );
+
+        const second = commitTo(relay, "main", {
+          [`${path}/SKILL.md`]: skillFile("release", "Ships it well.", "Two."),
+        });
+
+        assert.deepEqual(yield* loadedBy(github, owner, workspace), [
+          { name: "release", body: "One." },
+        ]);
+        yield* TestClock.adjust("2 minutes");
+        assert.deepEqual(yield* loadedBy(github, owner, workspace), [
+          { name: "release", body: "Two." },
+        ]);
+        assert.deepEqual(yield* listedSource, [
+          { ...source, sha: second, link: INSTALLED_SKILL_LINK.LIVE },
+        ]);
+        assert.deepEqual(yield* loadedBy(github, outsider, workspace), []);
+
+        commitTo(relay, "main", { "README.md": "Nothing here." });
+        down = true;
+        yield* TestClock.adjust("2 minutes");
+        assert.deepEqual(yield* loadedBy(github, owner, workspace), [
+          { name: "release", body: "Two." },
+        ]);
+
+        down = false;
+        yield* TestClock.adjust("2 minutes");
+        assert.deepEqual(yield* loadedBy(github, owner, workspace), []);
+        assert.deepEqual(yield* listedSource, [
+          { ...source, sha: second, link: INSTALLED_SKILL_LINK.MISSING },
+        ]);
+
+        commitTo(relay, "main", {
+          [`${path}/SKILL.md`]: skillFile("release", "Ships it again.", "Three."),
+        });
+        yield* TestClock.adjust("2 minutes");
+        assert.deepEqual(yield* loadedBy(github, owner, workspace), [
+          { name: "release", body: "Three." },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "a personal link is its owner's alone, loads in every workspace they are in, and stops once they leave the one it is read through",
+    () =>
+      Effect.gen(function* () {
+        const path = ".claude/skills/review";
+        const vault = fakeRepository("personal-link-org", "vault", true);
+        commitTo(vault, "main", { [`${path}/SKILL.md`]: skillFile("review", "Reads it.", "One.") });
+        const installation = installationFor(vault);
+        const boss = yield* openGithubUser();
+        const linker = yield* openGithubUser();
+        const workspace = yield* openWorkspace(boss);
+        yield* joinWorkspace(workspace, linker, WORKSPACE_ROLE.MEMBER);
+        yield* connectWorkspaceGitHub(workspace, installation);
+        const own = yield* openWorkspace(linker);
+        const github = githubReaching([installation], undefined, {}, repositoryScript(vault));
+        const ask = yield* routes(github);
+
+        const answer = yield* ask(
+          `${SKILLS}/link`,
+          linker,
+          install({
+            workspaceId: workspace,
+            scope: INSTALLED_SKILL_SCOPE.PERSONAL,
+            repository: "personal-link-org/vault",
+            paths: [path],
+          }),
+        );
+
+        assert.equal(answer.status, 201, JSON.stringify(answer.body));
+        assert.deepEqual(yield* loadedBy(github, boss, workspace), []);
+
+        commitTo(vault, "main", { [`${path}/SKILL.md`]: skillFile("review", "Reads it.", "Two.") });
+        yield* TestClock.adjust("2 minutes");
+        assert.deepEqual(yield* loadedBy(github, linker, own), [{ name: "review", body: "Two." }]);
+
+        yield* Database.use((db) =>
+          db
+            .delete(memberTable)
+            .where(and(eq(memberTable.userId, linker), eq(memberTable.organizationId, workspace))),
+        );
+        yield* TestClock.adjust("2 minutes");
+        assert.deepEqual(yield* loadedBy(github, linker, own), []);
       }),
   );
 });

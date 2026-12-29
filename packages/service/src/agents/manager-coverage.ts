@@ -358,6 +358,8 @@ export const MANAGER_EXCLUSIONS = {
   },
   installedSkills: {
     importFolder: SCREEN_ONLY,
+    discover: NOT_YET_BUILT,
+    link: NOT_YET_BUILT,
     draft: SCREEN_ONLY,
     create: NOT_YET_BUILT,
     update: NOT_YET_BUILT,

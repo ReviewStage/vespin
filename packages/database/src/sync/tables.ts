@@ -957,6 +957,7 @@ export const installedSkillSync = defineSyncTable(installedSkill, {
     { kind: TOPIC.WORKSPACE_SKILLS, column: installedSkill.organizationId },
     { kind: TOPIC.ACCOUNT_SKILLS, column: installedSkill.ownerUserId },
   ],
+  ignore: [installedSkill.linkCheckedAt],
 });
 
 export const workspaceEnvironmentVariableSync = defineSyncTable(workspaceEnvironmentVariable, {
