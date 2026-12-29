@@ -1,5 +1,6 @@
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { Viewer } from "@repo/wire";
+import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
+import { isUuid, Viewer } from "@repo/wire";
 import {
   and,
   eq,
@@ -14,12 +15,15 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { attachmentReadableBy } from "../models/attachment-reach.js";
 import { automationReachedBy } from "../models/automation-store.js";
+import { inboxMessageReachableBy } from "../models/inbox-message-reach.js";
+import { agentLineNamed } from "../models/message-previews.js";
 import { PRIMARY_REPOSITORY } from "../models/primary-repository.js";
 import {
   AGENT_IS_PRIVATE,
   AGENT_PRIVATE_MANAGER_ID,
   type AgentReachColumns,
   agentReachableBy,
+  agentVisibleTo,
   itemVisibleTo,
   pageReadableBy,
   TASK_IS_PRIVATE,
@@ -38,7 +42,10 @@ import type {
 } from "../schemas/device-agent.js";
 import type { hostSandboxTable } from "../schemas/host-sandbox.js";
 import { inboxItem } from "../schemas/inbox.js";
+import { inboxMessage } from "../schemas/inbox-message.js";
+import { messageQuote } from "../schemas/message-quote.js";
 import type { pullRequestChapters } from "../schemas/pull-request-chapters.js";
+import { messages } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import type { workspaceRepository } from "../schemas/workspace-repository.js";
@@ -325,4 +332,50 @@ export function pageScope(viewer: Viewer): SQL {
 
 export function attachmentScope(viewer: Viewer): SQL {
   return scopeOf(viewer, attachmentReadableBy, () => REACHES_NOTHING);
+}
+
+function rowIdOf({ messageId }: LinkedMessageKey): string | null {
+  return isUuid(messageId) ? messageId : null;
+}
+
+function quoteHeldFor(userId: string, holder: LinkedMessageKey): SQL {
+  const { agentId, messageId } = holder;
+
+  const byMessage = exists(
+    queryBuilder
+      .select({ one: inboxMessage.id })
+      .from(inboxMessage)
+      .leftJoin(agentTable, eq(agentTable.id, inboxMessage.agentId))
+      .leftJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+      .where(
+        and(
+          inboxMessageReachableBy(userId, { agentId, chatId: messageId, rowId: rowIdOf(holder) }),
+          sql`${messageQuote.holderMessageId} in (${messageId}, ${inboxMessage.chatId})`,
+        ),
+      ),
+  );
+
+  const byAgentLine = exists(
+    queryBuilder
+      .select({ one: messages.id })
+      .from(messages)
+      .innerJoin(agentTable, eq(agentTable.conversationId, messages.conversationId))
+      .where(
+        and(
+          eq(messageQuote.holderMessageId, messageId),
+          agentLineNamed(holder),
+          agentVisibleTo(userId),
+        ),
+      ),
+  );
+
+  return sql`(${eq(messageQuote.holderAgentId, agentId)} and (${byMessage} or ${byAgentLine}))`;
+}
+
+export function messageQuoteScope(viewer: Viewer, holder: LinkedMessageKey): SQL {
+  return scopeOf(
+    viewer,
+    (userId) => quoteHeldFor(userId, holder),
+    () => REACHES_NOTHING,
+  );
 }

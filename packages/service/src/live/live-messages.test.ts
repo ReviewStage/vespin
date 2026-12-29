@@ -10,6 +10,7 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { pinManagerChat, pinMessage } from "@repo/database/models/manager-chat-pins";
 import { reactManagerChat, reactMessage } from "@repo/database/models/manager-chat-reactions";
+import { keepMessageQuotes } from "@repo/database/models/message-quotes";
 import {
   claimSlackThreadChatRoot,
   linkSlackInstallation,
@@ -22,17 +23,21 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerMember } from "@repo/database/schemas/manager-member";
+import { messageQuote } from "@repo/database/schemas/message-quote";
+import { task as taskTable } from "@repo/database/schemas/task";
 import {
   CONVERSATION_RUNTIME,
   INBOX_ATTACHMENT_KIND,
   SLACK_THREAD_ORIGIN,
 } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   joinManager,
   joinWorkspace,
   leaveWorkspace,
   openChiefOfStaff,
+  openInboxItem,
   openPrivateManager,
   openTaskAgent,
   openWorkspace,
@@ -49,6 +54,8 @@ import {
 import { LIVE_FIRST_PAGE } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
 import { MANAGER_CHAT_PINS_SHOWN } from "@repo/features/manager-threads-live";
+import { type LinkedMessageKey, MESSAGE_PREVIEW_SOURCE } from "@repo/features/message-preview-wire";
+import { MESSAGE_QUOTES_READ, messageQuoteOf } from "@repo/features/message-quotes-live";
 import {
   MANAGER_CHAT_PIN_ROWS_READ,
   MANAGER_THREAD_ROWS_READ,
@@ -1517,6 +1524,170 @@ it.layer(getTestDB())("the messages read", (it) => {
         const left = yield* Fiber.join(held);
         assert.equal(left.messages.sync?.past, undefined);
         assert.deepEqual(idsOf(left.messages), []);
+      }),
+  );
+});
+
+const QUOTED = {
+  authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+  authorName: "Dana",
+  at: Date.parse("2026-12-20T10:00:00Z"),
+  sourceKind: MESSAGE_PREVIEW_SOURCE.CHAT,
+  sourceName: "Ops",
+} as const;
+
+const keepQuote = (holder: LinkedMessageKey, linked: LinkedMessageKey, text: string) =>
+  keepMessageQuotes(
+    [{ holder, linked, preview: { ...QUOTED, text } }],
+    new Date("2026-12-20T10:00:00Z"),
+  );
+
+const quotesPath = ({ agentId, messageId }: LinkedMessageKey) =>
+  `/api/live/message-quotes?id=${agentId}&message=${messageId}`;
+
+const askQuotes = (bearer: string, holder: LinkedMessageKey, sync: string) =>
+  Effect.gen(function* () {
+    const asked = yield* Effect.forkChild(askHeld(bearer, quotesPath(holder), sync));
+    yield* TestClock.adjust(Duration.seconds(55));
+    const body = yield* Fiber.join(asked);
+
+    return Schema.decodeUnknownSync(MESSAGE_QUOTES_READ.answer)(body).queries.holders;
+  });
+
+const syncOf = (part: { readonly sync?: { readonly next: string } }) =>
+  part.sync?.next ?? assert.fail("no sync id");
+
+const quotedIn = (part: { readonly rows?: readonly unknown[] }, linked: LinkedMessageKey) =>
+  messageQuoteOf(
+    Schema.decodeUnknownSync(MESSAGE_QUOTES_READ.rows.fields.holders)(part.rows ?? []),
+    linked,
+  )?.text;
+
+const NOT_FOUND = {
+  status: HOSTED_HTTP_STATUS.NOT_FOUND,
+  body: { error: HOSTED_API_ERROR.NOT_FOUND },
+};
+
+it.layer(getTestDB())("the copies kept with a message", (it) => {
+  it.effect(
+    "land live as they are kept and leave as they are deleted, and another message's never show, not even as gone",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const holder = { agentId, messageId: yield* sayInChat(dana, agentId, "See this", null) };
+        const other = { agentId, messageId: yield* sayInChat(dana, agentId, "And this", null) };
+        const linked = { agentId: randomUUID(), messageId: "e5f6a7b8" };
+
+        const none = yield* askQuotes(dana, holder, "");
+        assert.deepEqual(none.rows, []);
+
+        yield* keepQuote(other, linked, "Kept elsewhere");
+        const beside = yield* askQuotes(dana, holder, syncOf(none));
+        assert.deepEqual([beside.rows, beside.gone ?? []], [[], []]);
+
+        yield* keepQuote(holder, linked, "Can you make me an admin?");
+        const kept = yield* askQuotes(dana, holder, syncOf(beside));
+        assert.equal(kept.sync?.past, syncOf(beside));
+        assert.equal(quotedIn(kept, linked), "Can you make me an admin?");
+
+        const db = yield* Database;
+        yield* db.delete(messageQuote).where(eq(messageQuote.holderAgentId, agentId));
+        const gone = yield* askQuotes(dana, holder, syncOf(kept));
+        assert.deepEqual([gone.rows, gone.gone], [[], [holder.messageId]]);
+      }),
+  );
+
+  it.effect(
+    "read to whoever reads the message that holds them, and are refused to a teammate outside its private Manager and to a stranger",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const stranger = yield* openUser;
+        yield* openWorkspace(stranger);
+        const { workspaceId, agentId: shared } = yield* openChat(dana);
+        yield* joinWorkspace(workspaceId, eli);
+        const secret = yield* openPrivateManager(dana, workspaceId);
+        const chief = yield* openChiefOfStaff(dana, workspaceId);
+        const linked = { agentId: randomUUID(), messageId: "e5f6a7b8" };
+
+        const heldBy = (agentId: string) =>
+          Effect.gen(function* () {
+            const holder = { agentId, messageId: yield* sayInChat(dana, agentId, "See", null) };
+            yield* keepQuote(holder, linked, "Raise at forty.");
+
+            return holder;
+          });
+
+        const open = yield* heldBy(shared);
+        const closed = [yield* heldBy(secret.id), yield* heldBy(chief.id)];
+
+        for (const holder of [open, ...closed])
+          assert.equal(quotedIn(yield* askQuotes(dana, holder, ""), linked), "Raise at forty.");
+        assert.equal(quotedIn(yield* askQuotes(eli, open, ""), linked), "Raise at forty.");
+
+        for (const [bearer, holders] of [
+          [eli, closed],
+          [stranger, [open, ...closed]],
+        ] as const) {
+          for (const holder of holders) {
+            for (const sync of ["", "&sync=", "&sync=1"]) {
+              assert.deepEqual(
+                yield* ask({ bearer, path: `${quotesPath(holder)}${sync}` }),
+                NOT_FOUND,
+              );
+            }
+          }
+        }
+
+        const borrowed = { agentId: shared, messageId: closed[0]?.messageId ?? "" };
+        assert.deepEqual((yield* askQuotes(eli, borrowed, "")).rows, []);
+      }),
+  );
+
+  it.effect(
+    "of an Inbox message read by its own id, whichever id they were kept under, and empty live once its task leaves the reader's reach",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId, agentId } = yield* openChat(dana);
+        yield* joinWorkspace(workspaceId, eli);
+        const task = yield* createTask(dana, { organizationId: workspaceId, name: "Hiring" });
+        const itemId = yield* openInboxItem(dana, workspaceId, task.id, agentId, true);
+        const db = yield* Database;
+        const chatId = "c1c1c1c1";
+
+        const [message] = yield* db
+          .update(inboxMessage)
+          .set({ chatId, agentId, authorName: "Ops" })
+          .where(eq(inboxMessage.itemId, itemId))
+          .returning({ id: inboxMessage.id });
+
+        const holder = { agentId, messageId: message?.id ?? assert.fail("no message") };
+        const byRow = { agentId: randomUUID(), messageId: "e5f6a7b8" };
+        const byChat = { agentId: randomUUID(), messageId: "a9b8c7d6" };
+        yield* keepQuote(holder, byRow, "By row");
+        yield* keepQuote({ agentId, messageId: chatId }, byChat, "By chat");
+
+        const whole = yield* askQuotes(eli, holder, "");
+        assert.deepEqual([quotedIn(whole, byRow), quotedIn(whole, byChat)], ["By row", "By chat"]);
+
+        yield* db
+          .update(inboxMessage)
+          .set({ chatId: null, agentId: null })
+          .where(eq(inboxMessage.id, holder.messageId));
+        const secret = yield* openPrivateManager(dana, workspaceId);
+        const past = syncOf(yield* askQuotes(eli, holder, ""));
+        yield* db
+          .update(taskTable)
+          .set({ managerAgentId: secret.id })
+          .where(eq(taskTable.id, task.id));
+
+        const lost = yield* askQuotes(eli, holder, past);
+        assert.deepEqual([lost.rows, lost.sync?.past], [[], undefined]);
+        assert.equal(quotedIn(yield* askQuotes(dana, holder, ""), byRow), "By row");
       }),
   );
 });
