@@ -581,3 +581,11 @@ tags: [inbox]
       - waitForAnimationToEnd:
           timeout: 5000
       - takeScreenshot: catch-up-manager-inbox-chip
+      - swipe:
+          start: 0%, 45%
+          end: 90%, 45%
+      - extendedWaitUntil:
+          notVisible:
+            id: "catch-up-card"
+          timeout: 10000
+      - assertVisible: "Inbox, \\d+ waiting"
