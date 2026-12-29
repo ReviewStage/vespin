@@ -232,7 +232,7 @@ export interface MessagesPool {
   readonly lay: (laid: LaidMessages) => Effect.Effect<void>;
   readonly stood: Effect.Effect<void>;
   readonly forget: Effect.Effect<void>;
-  readonly itemHeld: (itemId: string) => boolean;
+  readonly dropLocals: (ids: readonly string[]) => Effect.Effect<void>;
   readonly heldMoved: (heard: () => void) => () => void;
 }
 
@@ -2587,6 +2587,24 @@ export function messagesPool(
         ),
       );
 
+    const dropLocals: MessagesPool["dropLocals"] = (ids) =>
+      Effect.flatMap(standing, (held) =>
+        committed(
+          held,
+          Effect.gen(function* () {
+            const rows = yield* readOnce(() => idsQuery(held.collection, ids));
+
+            const gone = rows.flatMap((message) =>
+              local(message) && (message.itemId === null || !holds.items.has(message.itemId))
+                ? [message.id]
+                : [],
+            );
+
+            if (gone.length > 0) yield* placed(held, { rows: [], gone });
+          }),
+        ),
+      );
+
     const forget = Effect.flatMap(standing, (held) =>
       committed(
         held,
@@ -2609,7 +2627,7 @@ export function messagesPool(
       lay,
       stood: Effect.asVoid(standing),
       forget,
-      itemHeld: (itemId) => holds.items.has(itemId),
+      dropLocals,
       heldMoved: (heard) => {
         holdsHeard.add(heard);
 

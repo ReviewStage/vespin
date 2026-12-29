@@ -3,6 +3,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readAccountCredit } from "@repo/database/models/account-store";
 import {
+  agentFeedbackName,
   FEEDBACK_KIND,
   FEEDBACK_LIMITS,
   FEEDBACK_MEMBER_HEADER,
@@ -35,13 +36,6 @@ export type AgentFeedbackAnswer =
   | { readonly kind: typeof AGENT_FEEDBACK.SENT; readonly replyable: boolean }
   | { readonly kind: typeof AGENT_FEEDBACK.NO_ACCOUNT }
   | { readonly kind: typeof AGENT_FEEDBACK.UNDELIVERED; readonly reason: string };
-
-function agentSignature(name: string, door: AgentFeedbackDoor): string {
-  const mark = ` (agent via ${door})`;
-  const oneLine = name.replace(/\s+/g, " ").trim();
-
-  return `${oneLine.slice(0, FEEDBACK_LIMITS.NAME_MAX_LENGTH - mark.length)}${mark}`;
-}
 
 const memberHeaders = (userId: string) =>
   Effect.map(
@@ -85,7 +79,7 @@ export function sendAgentFeedback(
     const submission: FeedbackSubmission = {
       kind: FEEDBACK_KIND.FEEDBACK,
       message: feedback,
-      name: agentSignature(credit.name, door),
+      name: agentFeedbackName(credit.name, door),
       images: [],
     };
 
