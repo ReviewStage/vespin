@@ -288,9 +288,15 @@ const runInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
   input: SkillsInput & { readonly source: string },
   sandbox: InboxSandboxDoor,
 ) {
-  const { userId, organizationId: workspaceId } = manager;
+  const { organizationId: workspaceId } = manager;
   const scope = input.scope ?? INSTALLED_SKILL_SCOPE.PERSONAL;
-  const addressed = yield* setupAddresseeOf(manager, input.fromMessage, INSTALL_ROLE[scope]);
+  const role = INSTALL_ROLE[scope];
+  const asker = yield* setupAddresseeOf(manager, input.fromMessage);
+
+  if (Result.isFailure(asker)) return agentToolRejected(asker.failure);
+
+  const addressed =
+    role === undefined ? asker : yield* setupAddresseeOf(manager, input.fromMessage, role);
 
   if (Result.isFailure(addressed)) return agentToolRejected(addressed.failure);
   const addressee = addressed.success;
@@ -310,7 +316,11 @@ const runInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
   }
 
-  const preview = yield* sourcePreview(userId, workspaceId, input.source);
+  if (asker.success.userId !== addressee.userId) {
+    yield* sourcePreview(asker.success.userId, workspaceId, input.source);
+  }
+
+  const preview = yield* sourcePreview(addressee.userId, workspaceId, input.source);
 
   if (preview === undefined) return agentToolRejected(SKILLS_REFUSAL.NOT_GITHUB);
 

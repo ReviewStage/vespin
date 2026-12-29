@@ -46,7 +46,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
-import { member, organization } from "@repo/database/schemas/auth";
+import { account, member, organization } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
@@ -3388,6 +3388,18 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         ]) {
           expect(yield* openTo(adminOnly), adminOnly).toEqual({ asker: 0, owner: 1 });
         }
+
+        yield* db.delete(account).where(eq(account.userId, other));
+
+        for (const scope of Object.values(INSTALLED_SKILL_SCOPE)) {
+          expect(
+            yield* skills({ action: "install", source, scope }),
+            "a source only the owner reads makes no card for the member who asked",
+          ).toMatchObject({ reason: expect.stringContaining("the source could not be read") });
+        }
+
+        expect(yield* openTo(SKILL_SETUP_KEY.INSTALL_PERSONAL)).toEqual({ asker: 1, owner: 0 });
+        expect(yield* openTo(SKILL_SETUP_KEY.INSTALL_WORKSPACE)).toEqual({ asker: 0, owner: 1 });
 
         yield* db
           .update(member)
