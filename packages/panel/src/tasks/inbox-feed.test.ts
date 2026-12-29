@@ -51,6 +51,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { INBOX_VIEW } from "@repo/settings/inbox-view";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { LANDED, LANDED_ATTRIBUTE } from "@repo/ui/landed";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { Effect } from "effect";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
@@ -420,6 +421,12 @@ test("the feed keeps its order while it stands open, and lays it anew by latest 
     BUTTON.title,
     SUBJECT.title,
   ]);
+
+  const pill = document.querySelector(".ui-new-items");
+  expect(pill?.textContent, "the pill names the card the reply landed on").toContain(
+    "Weekly digest",
+  );
+  expect(pill?.closest(`.${REPLAY_PRIVATE}`), "replay masks that name").not.toBeNull();
 
   await visit(`/${ACME.slug}/settings`);
   await visit(`/${ACME.slug}/inbox`);

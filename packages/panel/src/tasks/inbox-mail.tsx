@@ -169,7 +169,7 @@ function senderName(
 
   const held = agents?.find((each) => each.id === card.item.agentId);
 
-  return held === undefined ? holderName(card.holder) : nameOf(held, models);
+  return held === undefined || held.title === null ? holderName(card.holder) : nameOf(held, models);
 }
 
 function SenderFace({
