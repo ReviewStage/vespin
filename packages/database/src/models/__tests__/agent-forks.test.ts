@@ -69,6 +69,7 @@ it.layer(getTestDB())("a Manager's forks", (it) => {
       const owner = yield* openAccount;
       const manager = yield* openManagerAgent(owner);
       const sibling = yield* openManagerAgent(owner);
+      const stranger = yield* openManagerAgent(yield* openAccount);
 
       const heardBy = (by: Agent, forkKey: string, clientId: string) =>
         Effect.map(forkHearing(by, { forkKey, clientId }), Option.getOrThrow);
@@ -102,6 +103,8 @@ it.layer(getTestDB())("a Manager's forks", (it) => {
       const next = yield* heardBy(manager, THREAD, randomUUID());
       expect(next).toMatchObject({ forkOf: manager.id, archivedAt: null });
       expect((yield* heardBy(sibling, THREAD, toFork)).forkOf).toBe(sibling.id);
+      expect((yield* heardBy(stranger, THREAD, toFork)).forkOf).toBe(stranger.id);
+      expect((yield* heardBy(stranger, THREAD, toManager)).forkOf).toBe(stranger.id);
     }),
   );
 

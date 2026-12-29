@@ -144,6 +144,7 @@ export function forkHearing(
       .innerJoin(messages, eq(messages.conversationId, agentTable.conversationId))
       .where(
         and(
+          eq(agentTable.userId, manager.userId),
           or(eq(agentTable.id, manager.id), eq(agentTable.forkOf, manager.id)),
           eq(messages.clientId, line.clientId),
         ),
