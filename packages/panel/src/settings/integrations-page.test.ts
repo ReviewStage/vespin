@@ -3,6 +3,7 @@
 import {
   INTEGRATION_PROVIDER,
   INTEGRATION_PROVIDER_LIST,
+  INTEGRATION_SIGN_IN_FAILURE,
   INTEGRATION_STATUS,
   type IntegrationProvider,
   type IntegrationStatus,
@@ -331,7 +332,14 @@ test("an account's name beside its sign-in status stays out of session replay", 
           provider,
           connection: `${provider}-2`,
           label: "Personal",
-          status: INTEGRATION_STATUS.PENDING,
+          status: INTEGRATION_STATUS.DISCONNECTED,
+        },
+      ],
+      signInFailures: [
+        {
+          provider,
+          connection: `${provider}-2`,
+          reason: INTEGRATION_SIGN_IN_FAILURE.CANCELED,
         },
       ],
     },
@@ -463,7 +471,7 @@ function named(container: HTMLElement, words: string): HTMLElement | undefined {
   );
 }
 
-test("the list offers no Connect, and an app's page connects it from the header", async () => {
+test("the list marks an expired app and offers no button, and an app's page connects it from the header", async () => {
   const provider = INTEGRATION_PROVIDER.NOTION;
   const connect = vi.fn(() => Promise.resolve({ opened: true as const }));
   handState({});
@@ -485,8 +493,18 @@ test("the list offers no Connect, and an app's page connects it from the header"
   const root = createRoot(container);
   act(() => root.render(withQueryClient(createElement(IntegrationsSection, { signedIn: true }))));
 
-  await vi.waitFor(() => expect(named(container, "Reconnect")).toBeDefined());
+  const marked = await vi.waitFor(() => {
+    const mark = container.querySelector(".ui-settings-attention-mark");
+    expect(mark?.textContent).toBe("(Sign-in expired)");
+
+    return mark?.closest(".ui-settings-row");
+  });
+
+  expect(marked?.textContent).toContain("Linear");
+  const described = marked?.querySelector("button")?.getAttribute("aria-describedby") ?? "";
+  expect(document.getElementById(described)?.textContent).toBe("(Sign-in expired)");
   expect(container.textContent).toContain("Notion");
+  expect(named(container, "Reconnect")).toBeUndefined();
   expect(named(container, "Connect")).toBeUndefined();
 
   const page = createElement(IntegrationProviderPage, { provider });
@@ -505,7 +523,7 @@ test("the list offers no Connect, and an app's page connects it from the header"
   act(() => root.unmount());
 });
 
-test("on a phone, a waiting sign-in offers Cancel in the list and Reopen on the app's page", async () => {
+test("a waiting sign-in reads Connecting in the list, and the app's page reopens or cancels it", async () => {
   const provider = INTEGRATION_PROVIDER.NOTION;
   handState({});
   holdIntegrations(() => ({
@@ -533,7 +551,9 @@ test("on a phone, a waiting sign-in offers Cancel in the list and Reopen on the 
     );
 
   show();
-  await vi.waitFor(() => expect(named(container, "Cancel")).toBeDefined());
+  await vi.waitFor(() => expect(container.textContent).toContain("Connecting"));
+  expect(container.textContent).not.toContain("Waiting for");
+  expect(named(container, "Cancel")).toBeUndefined();
   expect(named(container, "Reopen")).toBeUndefined();
 
   show(provider);

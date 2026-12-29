@@ -247,6 +247,25 @@ export function CommentsToggle({
   );
 }
 
+export const COMMENT_MARK_CLASS = "description-comment-mark";
+
+export const KEEPS_THREAD_OPEN = [
+  ".comment-card",
+  `.${COMMENT_MARK_CLASS}`,
+  ".comment-count",
+  ".comment-bubble",
+  ".comment-block-button",
+  '[role="menu"]',
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+].join(", ");
+
+const KEEPS_PAGE_CARD_OPEN = `${KEEPS_THREAD_OPEN}, .page-comment-pin`;
+
+export function keepsPageCardOpen(target: Node): boolean {
+  return target instanceof Element && target.closest(KEEPS_PAGE_CARD_OPEN) !== null;
+}
+
 export function holdsFiles(starting: RefObject<HTMLElement | null>): boolean {
   return starting.current?.querySelector('[data-held="true"]') != null;
 }

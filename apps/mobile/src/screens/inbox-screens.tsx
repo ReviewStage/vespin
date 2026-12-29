@@ -24,7 +24,6 @@ import {
   waitingOnWords,
 } from "@repo/features/inbox-feed-model";
 import {
-  holderName,
   holderRepository,
   holderTask,
   holderWorkspaceId,
@@ -90,7 +89,7 @@ import {
 import { rootOfThreadRead } from "@repo/features/manager-chat-thread-read";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { MANAGER_VIEW, MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
-import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
+import { providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { storedTitle } from "@repo/features/plain-words";
@@ -155,9 +154,11 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ManagerNames } from "../agents/manager-names.js";
 import { type ManagerViews, ManagerViewsSwitch } from "../agents/manager-views.js";
 import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import { useManagerChatThread, useShownAgent } from "../agents/use-agent.js";
+import { useManagerNames } from "../agents/use-manager-names.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { useInboxRawText } from "../agents/use-raw-text.js";
 import { AppReadyCount } from "../app-ready.js";
@@ -317,6 +318,7 @@ export function InboxItemRow({
   listed: { holder, item },
   ...acts
 }: InboxRowActs & { readonly listed: InboxListed<InboxAnyHolder> }) {
+  const managerNames = useManagerNames();
   const task = holderTask(holder);
 
   return (
@@ -325,7 +327,7 @@ export function InboxItemRow({
       holder={holder}
       taskId={task?.id}
       workspaceId={holderWorkspaceId(holder)}
-      taskName={holderName(holder)}
+      taskName={managerNames.holderNameOf(holder)}
       taskStatus={task?.status}
       managerFace={"agent" in holder ? holder.agent.face : undefined}
       {...acts}
@@ -548,18 +550,21 @@ function sameInboxRow(
 
 const InboxRow = memo(InboxRowView, sameInboxRow);
 
-function agentLabelOf(agent: ListedAgent | undefined): {
+function agentLabelOf(
+  agent: ListedAgent | undefined,
+  managerNames: ManagerNames,
+): {
   readonly name: string;
   readonly harness: ModelProvider | undefined;
   readonly face: ManagerFace | undefined;
 } {
   return agent === undefined
     ? { name: UNLISTED_AGENT, harness: undefined, face: undefined }
-    : { name: agentNameOf(agent), harness: providerOf(agent.model), face: agent.face };
+    : { name: managerNames.nameOf(agent), harness: providerOf(agent.model), face: agent.face };
 }
 
 export function useAgentLabel(agentId: string): ReturnType<typeof agentLabelOf> {
-  return agentLabelOf(useAgentRow(agentId));
+  return agentLabelOf(useAgentRow(agentId), useManagerNames());
 }
 
 const THREAD_ROUTE = "inbox/[id]";
@@ -633,7 +638,14 @@ export function useThreadDrawn(
   const title = storedTitle(item.title, useTitleLinkNames(item.title));
   const task = holderTask(holder);
   const openLink = useOpenLink(workspaceId);
-  const { name: agentName, harness, face: agentFace } = agentLabelOf(useShownAgent(item.agentId));
+  const managerNames = useManagerNames();
+
+  const {
+    name: agentName,
+    harness,
+    face: agentFace,
+  } = agentLabelOf(useShownAgent(item.agentId), managerNames);
+
   const pictureOf = useMemberPictures();
   const agentMark = useChipMarkOf()({ kind: ENTITY_KIND.AGENT, agentId: item.agentId });
 
@@ -1126,7 +1138,8 @@ function ThreadDetail({
           openAgent,
         ];
 
-  const path = task === undefined ? [holderName(holder)] : [task.name, agentName];
+  const managerNames = useManagerNames();
+  const path = task === undefined ? [managerNames.holderNameOf(holder)] : [task.name, agentName];
 
   const compactMenu: BarMenu = {
     label: menu.label,
@@ -1174,7 +1187,7 @@ function ThreadDetail({
       <Stack.Screen options={barOptions} />
       {pathInBar ? null : (
         <StackSubtitle
-          words={task === undefined ? holderName(holder) : task.name}
+          words={task === undefined ? managerNames.holderNameOf(holder) : task.name}
           leading={regular}
         />
       )}

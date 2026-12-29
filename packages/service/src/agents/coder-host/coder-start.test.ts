@@ -127,7 +127,7 @@ const SUITE = Layer.merge(getTestDB(), sandboxes.layer);
 const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_REPOSITORY = `${RELAY.owner}/${RELAY.name}`;
 
-const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 23 }, (_, index) => ({
+const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 24 }, (_, index) => ({
   id: 8_000 + index,
   login: RELAY.owner,
   accountId: 80_000 + index,
@@ -526,6 +526,31 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           "an untouched template Manager stores its template key and still introduces its charge",
         );
       }),
+  );
+
+  it.effect("Managers made with no face picked each wear an icon of their own", () =>
+    Effect.gen(function* () {
+      const { owner, workspaceId } = yield* openConnectedWorkspace;
+      const { agentSessions } = fakeAgentSessions();
+
+      const faces = yield* Effect.forEach(["Billing", "Releases", "Docs"], (name) =>
+        Effect.gen(function* () {
+          const made = yield* startManager(agentSessions, owner, {
+            idempotencyKey: randomUUID(),
+            workspaceId,
+            name,
+            runsOn: { machine: AGENT_MACHINE.VERCEL },
+            model: AGENT_DEFAULT_CHOICE.model,
+            effort: "high",
+          }).pipe(Effect.provide(services));
+
+          return Option.getOrThrow(yield* readAgent(owner, made.agent.id)).face;
+        }),
+      );
+
+      assert.ok(faces.every((face) => face?.glyph !== undefined));
+      assert.equal(new Set(faces.map((face) => `${face?.color} ${face?.glyph}`)).size, 3);
+    }),
   );
 
   it.effect(

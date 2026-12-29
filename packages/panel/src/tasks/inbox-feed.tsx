@@ -212,7 +212,7 @@ import { showToast } from "../toast.js";
 import { useWindowLooked } from "../use-page-visible.js";
 import { type FindRow, type FindRowsHandle, useVirtualFind } from "../virtual-find.js";
 import { TryAgainPress } from "./agent-end-row.js";
-import { agentName, providerOf } from "./agent-model.js";
+import { providerOf } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import { type AgentSubject, lineSubject } from "./agent-ref.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
@@ -276,6 +276,7 @@ import type { ThreadOpening } from "./manager-chat-tab.js";
 import { threadDeleteOffer, useChatThreadDelete } from "./manager-chat-thread-delete.js";
 import { ChatSlackMark, THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
+import { type ManagerNameOf, useManagerNameOf } from "./manager-name.js";
 import {
   chatLaterSubject,
   type DueLaterClear,
@@ -639,8 +640,9 @@ function listedSubject(
   agent: ListedAgent,
   models: AgentsControl["models"],
   readerId: string | undefined,
+  nameOf: ManagerNameOf,
 ): AgentSubject {
-  return { ...lineSubject(agent, models, readerId), agent };
+  return { ...lineSubject(agent, models, readerId, nameOf), agent };
 }
 
 interface RunEntry {
@@ -1133,6 +1135,7 @@ function TaskThreadBody({
   inbox: TaskInboxControl | undefined;
   skills: SkillSource | undefined;
 }): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   const readerId = tasks.me;
   const reader = useReaderAuthor(readerId);
   const { agents: listed } = useTaskListCollections();
@@ -1141,8 +1144,9 @@ function TaskThreadBody({
   const holdingTask = holderTask(holder);
 
   const writer: ItemWriter = {
-    subject: agentRow === undefined ? undefined : listedSubject(agentRow, agents.models, readerId),
-    name: agentRow === undefined ? holderName(holder) : agentName(agentRow, agents.models),
+    subject:
+      agentRow === undefined ? undefined : listedSubject(agentRow, agents.models, readerId, nameOf),
+    name: agentRow === undefined ? holderName(holder) : nameOf(agentRow, agents.models),
     face: "agent" in holder ? holder.agent.face : undefined,
     models: agents.models,
     onOpen: () =>
@@ -1718,6 +1722,7 @@ function ThreadMessageLine({
   later: MessageLater | undefined;
   continues: boolean;
 }): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   const byManager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
 
   const resolve = useMessageResolve(message.id);
@@ -1742,8 +1747,9 @@ function ThreadMessageLine({
   const writer: FeedWriter = byManager
     ? {
         kind: FEED_WRITER.AGENT,
-        subject: manager === undefined ? undefined : listedSubject(manager, models, readerId),
-        name: message.authorName,
+        subject:
+          manager === undefined ? undefined : listedSubject(manager, models, readerId, nameOf),
+        name: manager === undefined ? message.authorName : nameOf(manager, models),
         face: thread.managerFace ?? undefined,
         models,
         onOpen: onOpenManager,
@@ -1773,7 +1779,7 @@ function ThreadMessageLine({
             message={message}
             manager={{
               agentId: thread.agentId,
-              name: manager === undefined ? thread.root.authorName : agentName(manager, models),
+              name: manager === undefined ? thread.root.authorName : nameOf(manager, models),
             }}
             readerId={readerId}
           />
@@ -1923,6 +1929,7 @@ function ManagerThreadCard({
   alone?: boolean | undefined;
   pinned?: CardPinned | undefined;
 }): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   const { tasks, agents, acts } = doors;
   const readerId = tasks.me;
   const current = useCurrentCard(entry.key);
@@ -2014,7 +2021,7 @@ function ManagerThreadCard({
   };
 
   const managerName =
-    manager === undefined ? thread.root.authorName : agentName(manager, agents.models);
+    manager === undefined ? thread.root.authorName : nameOf(manager, agents.models);
 
   const scope = useRef<HTMLDivElement>(null);
   const pictures = useAgentPictureDoor(thread.agentId);
@@ -2159,7 +2166,7 @@ function ManagerThreadCard({
                       subject:
                         manager === undefined
                           ? undefined
-                          : listedSubject(manager, agents.models, readerId),
+                          : listedSubject(manager, agents.models, readerId, nameOf),
                       name: managerName,
                       face: thread.managerFace ?? undefined,
                       models: agents.models,
@@ -2241,7 +2248,7 @@ function ManagerThreadCard({
   );
 
   const place =
-    thread.managerTitle ?? (manager === undefined ? "" : agentName(manager, agents.models));
+    manager === undefined ? (thread.managerTitle ?? "") : nameOf(manager, agents.models);
 
   usePlaceName(entry.key, place);
 
@@ -2307,9 +2314,10 @@ function LimitedAgentMessage({
   doors: CardDoors;
   entry: FeedAgentFailed<ListedAgent>;
 }): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   const { tasks, agents, acts } = doors;
   const task = useNamedTask(agent.taskId ?? undefined, tasks.typedNames);
-  const label = agentName(agent, agents.models);
+  const label = nameOf(agent, agents.models);
 
   const open = () => {
     readEntry(entry, acts);
@@ -2332,7 +2340,7 @@ function LimitedAgentMessage({
       messageId={agent.id}
       writer={{
         kind: FEED_WRITER.AGENT,
-        subject: listedSubject(agent, agents.models, tasks.me),
+        subject: listedSubject(agent, agents.models, tasks.me, nameOf),
         name: label,
         face: undefined,
         models: agents.models,
@@ -2399,11 +2407,12 @@ function AgentFailedCard({
   entry: FeedAgentFailed<ListedAgent>;
   doors: CardDoors;
 }): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   const { tasks, agents, acts } = doors;
   const { agent } = entry;
   const current = useCurrentCard(entry.key);
   const task = useNamedTask(agent.taskId ?? undefined, tasks.typedNames);
-  const label = agentName(agent, agents.models);
+  const label = nameOf(agent, agents.models);
   usePlaceName(entry.key, task?.name ?? label);
 
   const open = () => {
@@ -2444,7 +2453,7 @@ function AgentFailedCard({
         messageId={agent.id}
         writer={{
           kind: FEED_WRITER.AGENT,
-          subject: listedSubject(agent, agents.models, tasks.me),
+          subject: listedSubject(agent, agents.models, tasks.me, nameOf),
           name: label,
           face: undefined,
           models: agents.models,
@@ -3171,6 +3180,8 @@ function feedFindRow(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   whole: ReadonlyMap<string, InboxItem>,
   models: AgentsControl["models"],
+  managerOf: (agentId: string) => ListedAgent | undefined,
+  nameOf: ManagerNameOf,
 ): FindRow {
   const words = (() => {
     switch (entry.kind) {
@@ -3178,17 +3189,18 @@ function feedFindRow(
         return [itemFindWords(entry.holder, entry.item, whole.get(entry.item.id))];
 
       case FEED_ENTRY.MANAGER_THREAD: {
-        const { root, replies, managerTitle } = entry.thread;
+        const { agentId, root, replies, managerTitle } = entry.thread;
+        const manager = managerOf(agentId);
 
         return [
-          managerTitle ?? "",
+          manager === undefined ? (managerTitle ?? "") : nameOf(manager, models),
           feedEntryTitle(entry) ?? "",
           ...[root, ...replies].map((each) => each.text),
         ];
       }
 
       case FEED_ENTRY.AGENT_FAILED:
-        return [agentName(entry.agent, models), FEED_WORDS.AGENT_FAILED];
+        return [nameOf(entry.agent, models), FEED_WORDS.AGENT_FAILED];
       default:
         return absurd<readonly string[]>(entry);
     }
@@ -3406,8 +3418,10 @@ function OpenedFeed({
   layings,
   openSlot,
 }: OpenedFeedProps & { openSlot: InboxOpenSlot }): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   const now = useMinute();
   const readerId = tasks.me;
+  const { agents: listed } = useTaskListCollections();
 
   const [laying, setLaying] = useState(() => feedLaying(layings, session, focus, session.place));
 
@@ -3559,10 +3573,10 @@ function OpenedFeed({
     () =>
       finding && findable
         ? openCards(laidOut, ALL_SECTIONS_OPEN).map((entry) =>
-            feedFindRow(entry, whole, agents.models),
+            feedFindRow(entry, whole, agents.models, (agentId) => listed.get(agentId), nameOf),
           )
         : NO_FIND_ROWS,
-    [finding, findable, laidOut, whole, agents.models],
+    [finding, findable, laidOut, whole, agents.models, listed, nameOf],
   );
 
   useVirtualFind({ root: stream, rows: findRows, handle: findHandle, findable });
@@ -3771,13 +3785,15 @@ function OpenedFeed({
           onShow={newAbove.onShow}
         />
         {below[0] === undefined ? null : (
-          <NewItemsPill
-            toward={NEW_ITEMS_TOWARD.DOWN}
-            count={repliesTo(below)}
-            more={moreIn(below)}
-            subject={belowName}
-            onShow={() => showChanged(below[0])}
-          />
+          <ReplayPrivate>
+            <NewItemsPill
+              toward={NEW_ITEMS_TOWARD.DOWN}
+              count={repliesTo(below)}
+              more={moreIn(below)}
+              subject={belowName}
+              onShow={() => showChanged(below[0])}
+            />
+          </ReplayPrivate>
         )}
         <KeysSheet
           open={triage.sheet}

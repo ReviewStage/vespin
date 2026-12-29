@@ -111,7 +111,6 @@ const WORDS = {
   ADD_CODEX_PLAN: "Sign in with ChatGPT",
   ADD_GEMINI_PLAN: GEMINI_PLAN_LOGIN_WORDS.SIGN_IN,
   READING: "Loading your keys",
-  NO_CAP: "None",
 } as const;
 
 const AGENT_KEY_ROUTE = {
@@ -403,12 +402,18 @@ function PlanSection({
       (cause: unknown) => console.error("ChatGPT's usage page did not open.", cause),
     );
 
+  const openCap = () =>
+    router.push({ pathname: AGENT_KEY_ROUTE.USAGE_CAP, params: { subscriptionId: plan.id } });
+
   const menu: readonly MenuRowAct[] = [
     ...(readsPlanUsage(plan.kind) && !usage.busy
       ? [{ label: CREDENTIAL_WORDS.REFRESH_USAGE, symbol: GLYPH.USAGE, onPress: usage.refresh }]
       : []),
     ...(renamed
       ? [{ label: CREDENTIAL_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: () => onRename(name) }]
+      : []),
+    ...(stopsAtUsage(plan.kind)
+      ? [{ label: CREDENTIAL_WORDS.USAGE_CAP_TITLE, symbol: GLYPH.OPTIONS, onPress: openCap }]
       : []),
     ...(replace === undefined ? [] : [{ label: replace, symbol: GLYPH.RETRY, onPress: reconnect }]),
     ...(chatGpt
@@ -456,20 +461,13 @@ function PlanSection({
       ) : usage.pending ? (
         <LoadingRow words={loadingWords("plan usage")} ground={ROW_GROUND.SYSTEM} />
       ) : null}
-      {settled && stopsAtUsage(plan.kind) ? (
+      {settled && stopsAtUsage(plan.kind) && plan.stopAtPercent !== undefined ? (
         <PushRow
           ground={ROW_GROUND.SYSTEM}
           label={CREDENTIAL_WORDS.USAGE_CAP_TITLE}
-          detail={
-            plan.stopAtPercent === undefined ? WORDS.NO_CAP : percentWords(plan.stopAtPercent)
-          }
+          detail={percentWords(plan.stopAtPercent)}
           goes={PUSH_ROW_GOES.PAGE}
-          onPress={() =>
-            router.push({
-              pathname: AGENT_KEY_ROUTE.USAGE_CAP,
-              params: { subscriptionId: plan.id },
-            })
-          }
+          onPress={openCap}
         />
       ) : null}
       {reset === undefined ? null : (

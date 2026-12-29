@@ -25,11 +25,11 @@ import {
 } from "@repo/features/inbox-wire";
 import type { ChatAnswerShown } from "@repo/features/manager-chat-ask";
 import { storedTitle } from "@repo/features/plain-words";
-import { Predicate } from "effect";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
-import { ANSWER_FIELD, type AnswerField, type AnswerFieldKind } from "./ask-card.js";
+import { ANSWER_FIELD, type AnswerFieldKind, drawnValue } from "./answer-field-model.js";
+import type { AnswerField } from "./ask-card.js";
 import { AnsweredFields, StepList } from "./ask-rows.js";
 import { CHOICE_LIST_LOOK, type Choice, ChoiceList, type ChoiceListLook } from "./choice-list.js";
 import { CHOICE_MEDIA, type ChoiceMedia } from "./choice-media.js";
@@ -142,19 +142,15 @@ export function cardFields(
   fields: readonly InboxField[],
   draft: InboxDraft,
 ): readonly AnswerField[] {
-  return fields.map((field) => {
-    const value = fieldValueOf(draft, field.label);
-
-    return {
-      kind: FIELD_KIND[field.type],
-      label: field.label,
-      required: field.required === true,
-      value: Predicate.isBoolean(value) ? value : value === undefined ? "" : String(value),
-      options: field.options,
-      recommended: field.recommended,
-      maxLength: INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS,
-    };
-  });
+  return fields.map((field) => ({
+    kind: FIELD_KIND[field.type],
+    label: field.label,
+    required: field.required === true,
+    value: drawnValue(fieldValueOf(draft, field.label)),
+    options: field.options,
+    recommended: field.recommended,
+    maxLength: INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS,
+  }));
 }
 
 export function doSteps(ask: InboxDoAsk, title: string): readonly string[] {

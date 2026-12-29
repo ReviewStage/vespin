@@ -87,6 +87,7 @@ import {
   readMessageById,
   turnPeopleOf,
   turnSendersOf,
+  turnSlackWritersOf,
 } from "../message-reads.js";
 import { nativeCallKeyOf } from "../native-call-keys.js";
 import {
@@ -438,6 +439,14 @@ it.layer(getTestDB())(
             ],
             [],
           );
+          assert.deepEqual(
+            yield* turnSlackWritersOf(
+              { userId: other.userId, conversationId: owner.conversationId },
+              turnId,
+            ),
+            [],
+          );
+          assert.deepEqual(yield* turnSlackWritersOf(owner, turnId), [{ linked: false }]);
           const open = yield* openRunningTurn(owner, []);
           assert.deepEqual(
             yield* openTurnIdsOf({ userId: other.userId, conversationId: owner.conversationId }),

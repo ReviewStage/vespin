@@ -1,5 +1,0 @@
-@layer components {
-  .ui-resources-name[data-overflow="true"] {
-    mask-image: linear-gradient(to left, transparent, #000 var(--ui-label-fade));
-  }
-}

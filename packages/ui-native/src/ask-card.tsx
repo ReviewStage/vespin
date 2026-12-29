@@ -11,6 +11,7 @@ import { Predicate } from "effect";
 import { type ComponentRef, Fragment, type ReactNode, useContext, useRef, useState } from "react";
 import { PlatformColor, StyleSheet, TextInput, type TextStyle, View } from "react-native";
 import { useAccessibilitySize, useBoldText } from "./accessibility.js";
+import { ANSWER_FIELD, type AnswerFieldKind, fieldWords } from "./answer-field-model.js";
 import { NativeRecommendedTag } from "./ask-recommended-tag.js";
 import { RowDivider, TickMark } from "./ask-rows.js";
 import { BUTTON_LOOK } from "./button.js";
@@ -84,15 +85,6 @@ const DECIMAL_PAD = {
   keyboardType: "decimal-pad",
   inputAccessoryViewButtonLabel: KEYBOARD_DONE,
 } as const;
-
-export const ANSWER_FIELD = {
-  TEXT: "text",
-  NUMBER: "number",
-  SELECT: "select",
-  BOOLEAN: "boolean",
-} as const;
-
-export type AnswerFieldKind = (typeof ANSWER_FIELD)[keyof typeof ANSWER_FIELD];
 
 export type AnswerField = {
   readonly kind: AnswerFieldKind;
@@ -232,9 +224,10 @@ function TypedFieldRow({
 }) {
   const colors = useColors();
   const bold = useBoldText();
-  const [opening] = useState(Predicate.isString(field.value) ? field.value : "");
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const holder = useContext(TypedFieldContext);
+  const drafted = Predicate.isString(field.value) ? field.value : "";
+  const [typed, setTyped] = useState(drafted);
 
   return (
     <View style={styles.typed}>
@@ -245,11 +238,14 @@ function TypedFieldRow({
         onPressIn={holder?.onPressIn}
         onFocus={() => holder?.onFocus(input.current)}
         onBlur={holder?.onBlur}
-        defaultValue={opening}
+        value={fieldWords(field.kind, typed, drafted)}
         placeholder={field.required ? FIELD_WORDS.REQUIRED : FIELD_WORDS.OPTIONAL}
         placeholderTextColor={PlatformColor("placeholderText")}
         maxLength={field.maxLength}
-        onChangeText={onChange}
+        onChangeText={(words) => {
+          setTyped(words);
+          onChange(words);
+        }}
         accessibilityLabel={field.label}
         testID={`answer-field-${field.label}`}
         style={[styles.input, bold ? styles.boldInput : undefined, { color: colors.TEXT }]}

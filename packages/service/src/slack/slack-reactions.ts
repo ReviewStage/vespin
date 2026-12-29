@@ -3,6 +3,7 @@ import { reactManagerChat } from "@repo/database/models/manager-chat-reactions";
 import {
   slackChatMessagesAt,
   slackHeardMessagesAt,
+  slackTeamWorkspaces,
 } from "@repo/database/models/slack-installation-store";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { slackNameParts } from "@repo/features/slack-emoji";
@@ -12,6 +13,7 @@ import { DateTime, Effect, Option, Predicate, Result, Schema } from "effect";
 import { reactionNamed } from "../agents/reaction-emoji.js";
 import { SlackBot, type SlackWorkspaceBot } from "./slack-bot.js";
 import { memberIn } from "./slack-member.js";
+import { slackThreadBot } from "./slack-thread-bot.js";
 
 const SLACK_REACTION_EVENT = {
   ADDED: "reaction_added",
@@ -26,7 +28,6 @@ const REACTION_DROP = {
   FROM_BOT: "from_bot",
   NOT_MESSAGE: "not_message",
   WRONG_TEAM: "wrong_team",
-  SHARED_BOT: "shared_bot",
 } as const;
 
 type ReactionDrop = (typeof REACTION_DROP)[keyof typeof REACTION_DROP];
@@ -95,11 +96,10 @@ function reactionOf(callback: ReactionEvent, retried: boolean): SlackReaction | 
   };
 }
 
-const chatIdsAt = Effect.fnUntraced(function* (
+const chatMessagesAt = Effect.fnUntraced(function* (
   organizationId: string,
   channel: string,
   ts: string,
-  managerId: string,
 ) {
   const [posted, heard] = yield* Effect.all(
     [
@@ -109,11 +109,14 @@ const chatIdsAt = Effect.fnUntraced(function* (
     { concurrency: "unbounded" },
   );
 
-  return new Set(
-    [...posted, ...heard].flatMap(({ agentId, chatId }) =>
-      agentId === managerId && chatId !== null ? [chatId] : [],
-    ),
-  );
+  const chatIds = new Map<string, Set<string>>();
+
+  for (const { agentId, chatId } of [...posted, ...heard]) {
+    if (chatId === null) continue;
+    chatIds.set(agentId, (chatIds.get(agentId) ?? new Set()).add(chatId));
+  }
+
+  return chatIds;
 });
 
 const mirrorToManagerChat = Effect.fnUntraced(function* (
@@ -153,15 +156,44 @@ const handManagerAppReaction = Effect.fnUntraced(function* (
   const manager = yield* readChosenIdHolder(managerId);
 
   if (Option.isNone(manager)) return;
-  const bot = yield* slack.forAgent(manager.value);
 
-  if (!bot.connected) return;
+  const { bot, sharedThread } = yield* slackThreadBot(slack, manager.value, {
+    channelId: reacted.channel,
+    ts: reacted.ts,
+  });
+
+  if (!bot.connected || Option.isSome(sharedThread)) return;
 
   const { organizationId } = manager.value;
-  const chatIds = yield* chatIdsAt(organizationId, reacted.channel, reacted.ts, managerId);
+  const messages = yield* chatMessagesAt(organizationId, reacted.channel, reacted.ts);
+  const chatIds = messages.get(managerId);
 
-  if (chatIds.size === 0) return;
+  if (chatIds === undefined) return;
   yield* mirrorToManagerChat(bot, organizationId, reacted, managerId, chatIds);
+});
+
+const handSharedBotReaction = Effect.fnUntraced(function* (reacted: SlackReaction) {
+  const slack = yield* SlackBot;
+
+  if (!slack.configured) return;
+
+  for (const organizationId of yield* slackTeamWorkspaces(reacted.teamId)) {
+    const messages = yield* chatMessagesAt(organizationId, reacted.channel, reacted.ts);
+
+    for (const [agentId, chatIds] of messages) {
+      const manager = yield* readChosenIdHolder(agentId);
+
+      if (Option.isNone(manager)) continue;
+
+      const { bot, sharedThread } = yield* slackThreadBot(slack, manager.value, {
+        channelId: reacted.channel,
+        ts: reacted.ts,
+      });
+
+      if (!bot.connected || Option.isNone(sharedThread)) continue;
+      yield* mirrorToManagerChat(bot, organizationId, reacted, agentId, chatIds);
+    }
+  }
 });
 
 export function slackReactionInbound(payload: UnparsedWireValue, retried: boolean) {
@@ -170,10 +202,9 @@ export function slackReactionInbound(payload: UnparsedWireValue, retried: boolea
   if (Result.isFailure(callback)) return undefined;
   const reacted = reactionOf(callback.success, retried);
 
-  return {
-    heard: heardLine(Predicate.isString(reacted) ? reacted : REACTION_DROP.SHARED_BOT),
-    work: undefined,
-  };
+  if (Predicate.isString(reacted)) return { heard: heardLine(reacted), work: undefined };
+
+  return { heard: heardLine("acted"), work: handSharedBotReaction(reacted) };
 }
 
 export function slackManagerReactionInbound(

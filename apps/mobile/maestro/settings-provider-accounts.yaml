@@ -162,11 +162,20 @@ tags: [settings, account]
     centerElement: true
 - waitForAnimationToEnd
 - assertVisible: "Updated 2h ago"
+- assertNotVisible: "Usage cap"
 - takeScreenshot: settings-provider-accounts-codex
 - longPressOn: "ChatGPT Pro"
 - waitForAnimationToEnd
 - assertVisible: "Disconnect"
+- assertVisible: "Usage cap"
 - takeScreenshot: settings-provider-accounts-menu
+- tapOn: "Usage cap"
+- waitForAnimationToEnd
+- assertVisible: "Cap this plan"
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- longPressOn: "ChatGPT Pro"
+- waitForAnimationToEnd
 - runFlow: subflows/dismiss.yaml
 - assertNotVisible: "Disconnect"
 - swipe:
