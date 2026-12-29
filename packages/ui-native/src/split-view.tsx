@@ -72,7 +72,6 @@ import {
   PrivateMark,
   TaskStatusMark,
 } from "./marks.js";
-import { ReplayPrivate } from "./replay-private.js";
 import type { MenuLead } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { titleMenuWidth } from "./title-menu-model.js";
@@ -510,24 +509,6 @@ function PathTitle({
         />
       ))}
     </Menu>
-  );
-}
-
-export function StackPathTitle({
-  path,
-  status,
-}: {
-  readonly path: readonly string[];
-  readonly status: TaskStatus;
-}) {
-  const hostStyle = useTitleMenuHostStyle();
-
-  return (
-    <ReplayPrivate>
-      <Host matchContents={{ vertical: true }} alignment="center" style={hostStyle}>
-        <PathTitle path={path} status={status} />
-      </Host>
-    </ReplayPrivate>
   );
 }
 
