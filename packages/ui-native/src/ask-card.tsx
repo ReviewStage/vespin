@@ -10,7 +10,7 @@ import { FIELD_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
 import { Fragment, type ReactNode, useState } from "react";
 import { PlatformColor, StyleSheet, TextInput, View } from "react-native";
-import { useBoldText } from "./accessibility.js";
+import { useAccessibilitySize, useBoldText } from "./accessibility.js";
 import { NativeRecommendedTag } from "./ask-recommended-tag.js";
 import { RowDivider, TickMark } from "./ask-rows.js";
 import { BUTTON_LOOK } from "./button.js";
@@ -58,6 +58,7 @@ const styles = StyleSheet.create({
     columnGap: SPACE.S2,
     rowGap: SPACE.S1,
   },
+  stackedOption: { flexDirection: "column", flexWrap: "nowrap", alignItems: "stretch" },
   optionWords: { flexGrow: 1, flexShrink: 1, fontSize: ROLE_SIZE.ROW_TITLE },
 });
 
@@ -242,6 +243,7 @@ function SelectOptionRow({
   readonly onPress: () => void;
 }) {
   const colors = useColors();
+  const stacked = useAccessibilitySize();
 
   return (
     <Press
@@ -252,7 +254,7 @@ function SelectOptionRow({
       style={styles.option}
     >
       <TickMark all={picked ? ALL_STEPS.ALL : ALL_STEPS.NONE} />
-      <View style={styles.optionBody}>
+      <View style={[styles.optionBody, stacked ? styles.stackedOption : undefined]}>
         <Text
           dynamicTypeRamp={TYPE_ROLE.ROW_TITLE}
           style={[styles.optionWords, { color: colors.TEXT }]}

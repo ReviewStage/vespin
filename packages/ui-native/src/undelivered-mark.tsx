@@ -9,6 +9,7 @@ import {
 import { UNDELIVERED_WORDS } from "@repo/features/inbox-undelivered";
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
+import { useAccessibilitySize } from "./accessibility.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage, glyphSymbol } from "./glyph.js";
 import { glyphBox } from "./glyph-box-model.js";
@@ -30,6 +31,7 @@ const styles = StyleSheet.create({
   label: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.COMPACT },
   words: { fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "500" },
   reply: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S2_5 },
+  stackedReply: { alignItems: "flex-start", gap: SPACE_OFF_GRID.S2_5 },
   replyWords: { flexGrow: 1, flexShrink: 1, fontSize: ROLE_SIZE.ROW_LINE },
 });
 
@@ -177,12 +179,13 @@ export function NativeUndeliveredReply({
   readonly line: UndeliveredLine;
 }) {
   const colors = useColors();
+  const stacked = useAccessibilitySize();
 
   return (
-    <View style={styles.reply}>
+    <View style={stacked ? styles.stackedReply : styles.reply}>
       <NativeText
         dynamicTypeRamp={TYPE_ROLE.ROW_LINE}
-        numberOfLines={1}
+        numberOfLines={stacked ? undefined : 1}
         style={[styles.replyWords, { color: colors.TEXT_MUTED }]}
       >
         {words}
