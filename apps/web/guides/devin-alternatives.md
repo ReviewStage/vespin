@@ -17,7 +17,7 @@ faq:
     a: Grok Build and OpenHands Cloud work with both, and so does Devin. Codex cloud works with GitHub and GitLab. Claude Code on the web, Capy, and Vespin are built around GitHub.
 ---
 
-If you already pay for Claude or ChatGPT, use the cloud agent that comes with it. If you want to host everything yourself, use OpenHands. If you want several vendors' agents on your own subscriptions, look at Capy and Vespin. If your team already works in Cursor, its cloud agents are now part of Grok Build.
+If you already pay for Claude or ChatGPT, use the cloud agent that comes with it. If you want to host everything yourself, use OpenHands. If you want models from several vendors on your own subscriptions, look at Capy and Vespin. If your team already works in Cursor, its cloud agents are now part of Grok Build.
 
 We build Vespin, so we're biased. Prices and features link to each company's own pages, and we checked them on December 29, 2026.
 
