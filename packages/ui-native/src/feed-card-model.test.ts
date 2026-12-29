@@ -6,6 +6,7 @@ import {
   feedCardMessageHasMedia,
   feedCardMessageWords,
   feedCardSlice,
+  feedPlaceHeld,
   feedRowsDrawn,
   offsetClearOfKeyboard,
 } from "./feed-card-model.js";
@@ -234,6 +235,16 @@ test("feedCardMessageHasMedia detects media, inline word pictures, drawn media, 
       words: "Look:\n![Preview](https://vespin.dev/personal/inbox/item-1/attachments/pic-1)",
     }),
   ).toBe(true);
+});
+
+it("keeps the feed's rows mounted as a focused field starts holding the feed's place", () => {
+  const before = feedPlaceHeld(false);
+  const after = feedPlaceHeld(true);
+
+  expect(before.maintainVisibleContentPosition.disabled).toBe(true);
+  expect(after.maintainVisibleContentPosition.disabled).toBe(false);
+  expect(before.overrideProps.maintainVisibleContentPosition).toBeDefined();
+  expect(after.overrideProps).toBe(before.overrideProps);
 });
 
 describe("a card's box held clear of the keyboard", () => {

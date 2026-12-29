@@ -26,7 +26,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion, useScaledSize } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
-import { feedRowsDrawn, offsetClearOfKeyboard } from "./feed-card-model.js";
+import { feedPlaceHeld, feedRowsDrawn, offsetClearOfKeyboard } from "./feed-card-model.js";
 import { FeedRowsContext, OUT_OF_SIGHT, useFeedSight } from "./feed-rows.js";
 import { type FieldRow, FieldRowContext } from "./field-row.js";
 import { useDockRoom } from "./glass-bar.js";
@@ -60,10 +60,6 @@ import { ROLE_SIZE } from "./tokens/type.js";
 const CARD_GAP = SPACE.S4;
 
 const FIRST_SCREEN_CARD_HEIGHT = 400;
-
-const HOLDING_PLACE = { disabled: false } as const;
-
-const AT_TOP = { disabled: true } as const;
 
 const styles = StyleSheet.create({
   list: { flex: 1 },
@@ -576,7 +572,7 @@ export function FeedList<Entry>({
                   }
                   contentContainerStyle={[styles.content, { paddingBottom: SPACE.S5 + dock }]}
                   contentInsetAdjustmentBehavior="automatic"
-                  maintainVisibleContentPosition={away || holds ? HOLDING_PLACE : AT_TOP}
+                  {...feedPlaceHeld(away || holds)}
                   automaticallyAdjustKeyboardInsets
                   keyboardDismissMode="interactive"
                   keyboardShouldPersistTaps="always"
