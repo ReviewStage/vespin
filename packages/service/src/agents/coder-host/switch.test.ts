@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { RUNNER_END, RUNNER_EVENT } from "@repo/agent-runner/protocol";
+import { INPUT_LINE, RUNNER_END, RUNNER_EVENT } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
@@ -35,6 +35,7 @@ import {
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -43,12 +44,14 @@ import {
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
+  ACTION_RESULT_STATUS,
   isRecord,
   isWireArray,
   MESSAGE_ROLE,
   SANDBOX_PROVIDER,
   TURN_ORIGIN,
   TURN_STATUS,
+  valueFromJsonText,
   type WireRecord,
 } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -63,7 +66,12 @@ import { USER_ROLE } from "../../admin/admin-access.js";
 import { HOSTED_API_ERROR, type HostedApiError, TURN_FAILURE } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
-import { modelCatalogOf, providerModelOf } from "../../providers/model-catalog.js";
+import {
+  modelCatalogOf,
+  type OfferedModel,
+  providerModelOf,
+} from "../../providers/model-catalog.js";
+import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { text, transcriptRow } from "../../testing/agents-app-support.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
@@ -79,7 +87,7 @@ import {
 } from "../../testing/runner-rig.js";
 import { runnerSandboxApi } from "../../testing/runner-sandbox-fake.js";
 import { agentChoiceWritten } from "../agent-change.js";
-import { AGENT_CALLER, runListModels } from "../agent-tools.js";
+import { AGENT_CALLER, runListModels, runUpdateAgent } from "../agent-tools.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { AgentImage } from "./agent-image.js";
 import { sendClaimed } from "./agent-queue.js";
@@ -103,6 +111,16 @@ const GEMINI = "google/gemini-4-neon";
 
 const PROMPT = "Fix the invitations.";
 const NEXT = "Start with the emails.";
+
+const SELF_OFFERED: readonly OfferedModel[] = [
+  {
+    id: CLAUDE,
+    name: "Claude Opus 5.5",
+    provider: MODEL_PROVIDER.ANTHROPIC,
+    efforts: ["low", "high"],
+  },
+  { id: GPT, name: "GPT-6.1 Sol", provider: MODEL_PROVIDER.OPENAI, efforts: ["high"] },
+];
 
 const clockMoving = TestClock.adjust(Duration.seconds(1)).pipe(
   Effect.andThen(TestClock.withLive(Effect.sleep(Duration.millis(10)))),
@@ -652,6 +670,175 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         row.kept,
       );
     }),
+  );
+
+  const SELF_NAMED = [
+    { name: "a coding agent leaving agentId out", manager: false, named: false },
+    { name: "a coding agent naming its own agentId", manager: false, named: true },
+    { name: "a Manager leaving agentId out", manager: true, named: false },
+    { name: "a Manager naming its own agentId", manager: true, named: true },
+  ];
+
+  const selfAtWork = (row: (typeof SELF_NAMED)[number]) =>
+    Effect.gen(function* () {
+      const { userId, agent } = yield* accountWith({
+        keys: EVERY_KEY,
+        model: CLAUDE,
+        manager: row.manager,
+      });
+
+      const harnesses = yield* harnessesOf(userId);
+      const post = yield* eventsRoute(harnesses.sessions);
+      const sent = yield* writtenLine(agent, PROMPT);
+      const opened = yield* harnesses.claude.open(sent);
+      assert.ok("sessionId" in opened, JSON.stringify(opened));
+      yield* harnesses.claude.deliverTurn(opened.sessionId, agent.conversationId);
+      const [command] = harnesses.api.commands;
+      assert.ok(command !== undefined);
+      const launch = yield* sandboxLaunch(userId, command);
+
+      const started = numbered(launch.firstSequence, [
+        { type: RUNNER_EVENT.ACCEPTED, uuid: sent.lineId },
+        { type: "system", subtype: "init", ...CLAUDE_TOP },
+      ]);
+
+      harnesses.sequence.next = launch.firstSequence + started.length;
+      assert.equal(yield* post(launch, started), 200);
+
+      const kept = keptAfterResponse();
+      const agentSessions = yield* routedSessions(userId).pipe(Effect.provide(harnesses.reached));
+      const writer = storeWriter({ tools: CODER_TOOL_SET });
+
+      const updatesItself = (changes: WireRecord) =>
+        runUpdateAgent(
+          {
+            caller: { kind: AGENT_CALLER.AGENT, agent },
+            agentSessions,
+            agentSessionsAs: () => agentSessions,
+            writer,
+            clientKey: randomUUID(),
+          },
+          { ...(row.named ? { agentId: agent.id } : undefined), ...changes },
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              harnesses.reached,
+              kept.layer,
+              modelCatalogOf(SELF_OFFERED),
+              NO_GITHUB,
+              Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT),
+              Layer.succeed(SlackBot, slackBotOver(undefined)),
+            ),
+          ),
+          Effect.tap(() => Effect.repeat(kept.run, { times: 3 })),
+        );
+
+      const linesSince = Effect.map(
+        runnerLinesPast(userId, agent.id, { launch: launch.firstSequence, after: 0, limit: 50 }),
+        (lines) => lines.map((line) => valueFromJsonText(line.text)).filter(isRecord),
+      );
+
+      const latest = Effect.map(latestTurnsOfReached([agent.conversationId]), (read) =>
+        read.get(agent.conversationId),
+      );
+
+      const turnEnds = post(
+        launch,
+        numbered(launch.firstSequence + started.length, [
+          { type: "result", subtype: "success", is_error: false, ...CLAUDE_TOP },
+          { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+        ]),
+      );
+
+      const steered = Effect.flatMap(agentNow(agent), (now) =>
+        steerAgentWritten(agentSessions, writer, userId, now, {
+          text: NEXT,
+          clientKey: randomUUID(),
+          sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+        }),
+      ).pipe(Effect.provide(harnesses.reached));
+
+      return { userId, agent, harnesses, updatesItself, linesSince, latest, turnEnds, steered };
+    });
+
+  it.effect.each(SELF_NAMED)(
+    "$name moves itself mid-turn to another effort of its provider, its runner told and its turn left running",
+    (row) =>
+      Effect.gen(function* () {
+        const self = yield* selfAtWork(row);
+        const before = yield* self.linesSince;
+
+        const answer = yield* self.updatesItself({ model: CLAUDE, effort: "low" });
+
+        const told = (yield* self.linesSince).slice(before.length);
+        const now = yield* agentNow(self.agent);
+        const turn = yield* self.latest;
+
+        assert.deepEqual(
+          {
+            status: answer.status,
+            note: answer.note,
+            chosen: [now.model, now.effort],
+            told: told.map(({ type, effort }) => ({ type, effort })),
+            turn: [turn?.status, turn?.settledAt],
+            launches: self.harnesses.api.commands.length,
+          },
+          {
+            status: ACTION_RESULT_STATUS.ACCEPTED,
+            note: undefined,
+            chosen: [CLAUDE, "low"],
+            told: [{ type: INPUT_LINE.MODEL, effort: "low" }],
+            turn: [TURN_STATUS.RUNNING, null],
+            launches: 1,
+          },
+        );
+      }),
+  );
+
+  it.effect.each(SELF_NAMED)(
+    "$name moves itself mid-turn to another provider's model, told it starts next turn, its turn left to end on the old harness and the next opened on the new",
+    (row) =>
+      Effect.gen(function* () {
+        const self = yield* selfAtWork(row);
+        const { userId, agent } = self;
+        const before = yield* self.linesSince;
+
+        const answer = yield* self.updatesItself({ model: GPT, effort: "high", title: "Emails" });
+
+        const answered = isRecord(answer.agent) ? answer.agent : {};
+        const waiting = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+        const during = yield* self.latest;
+
+        assert.deepEqual(
+          {
+            answered: [answered.title, answered.model],
+            nextTurn: String(answer.note).includes("next turn"),
+            standing: [(yield* agentNow(agent)).model, waiting.runtime],
+            waits: waiting.pendingSwitch !== null,
+            told: (yield* self.linesSince).slice(before.length),
+            turn: [during?.status, during?.settledAt],
+          },
+          {
+            answered: ["Emails", GPT],
+            nextTurn: true,
+            standing: [CLAUDE, CONVERSATION_RUNTIME.CLAUDE_CODE],
+            waits: true,
+            told: [],
+            turn: [TURN_STATUS.RUNNING, null],
+          },
+        );
+
+        assert.equal(yield* self.turnEnds, 200);
+        const ended = yield* self.latest;
+        assert.equal(ended?.status, TURN_STATUS.SETTLED);
+        assert.equal((yield* self.steered).outcome, STEER_OUTCOME.SENT);
+        const moved = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+
+        assert.deepEqual(
+          [(yield* agentNow(agent)).model, moved.runtime, moved.pendingSwitch],
+          [GPT, CONVERSATION_RUNTIME.CODEX, null],
+        );
+      }),
   );
 
   it.effect.each([

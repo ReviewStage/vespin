@@ -470,7 +470,7 @@ export const agentOperations = [
       agentTool: {
         name: "update_agent",
         description:
-          "Change an agent of your workspace by its id, as the developer's own menu, model chip, and composer would, for the developer you work for: rename it, move it to another model, effort, and context window from its next step, the window named wherever the model's list_models contextWindows are not empty, pin it, or replace the MCP servers switched off for it, or change a Manager's face or instructions as its Settings would (read another Manager's standing instructions first with read_agent and includeInstructions: true); the changes land together or not at all. Change a teammate's agent still in use only where the developer asked for it. A rejected model or effort lists the choices. Then say which agent you changed and how.",
+          "Change yourself, with agentId left out, or another agent of your workspace by its id, as the developer's own menu, model chip, and composer would, for the developer you work for: rename it, move it to another model, effort, and context window from its next step (another provider's model from its next turn), the window named wherever the model's list_models contextWindows are not empty, pin it, or replace the MCP servers switched off for it, or change a Manager's face or instructions as its Settings would (read another Manager's standing instructions first with read_agent and includeInstructions: true); the changes land together or not at all. Change a teammate's agent still in use only where the developer asked for it. A rejected model or effort lists the choices. Then say which agent you changed and how.",
       },
       cli: {
         command: ["agent", "update"],
