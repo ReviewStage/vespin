@@ -199,7 +199,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           PR: ${{ github.event.pull_request.number }}
-          PATHS: ^(apps/web/|packages/(brand|demo|features|host|panel|settings|sync|ui|wire)/|pnpm-lock\.yaml$|\.github/(actions/|workflows/ci\.yml$))
+          PATHS: ^(apps/web/|packages/(brand|demo|features|host|panel|runtime|settings|sync|ui|wire)/|pnpm-lock\.yaml$|\.github/(actions/|workflows/ci\.yml$))
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         if: steps.changed.outputs.run == 'true'
       - uses: ./.github/actions/setup
