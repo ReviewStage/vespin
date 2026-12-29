@@ -1,8 +1,9 @@
-import { and, asc, eq, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lt, ne, notExists, or, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { sandboxPoolTable } from "../schemas/sandbox-pool.js";
+import { workspaceSeedTable } from "../schemas/workspace-seed.js";
 
 type PoolEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -90,9 +91,13 @@ const deleteOne = SqlSchema.void({
 });
 
 const deleteStale = SqlSchema.findAll({
-  Request: Schema.Struct({ ...PoolSchema.fields, buildingBefore: Schema.Date }),
+  Request: Schema.Struct({
+    ...PoolSchema.fields,
+    buildingBefore: Schema.Date,
+    seededBefore: Schema.Date,
+  }),
   Result: Schema.Struct({ sandboxName: Schema.NullOr(Schema.String) }),
-  execute: ({ buildingBefore, ...pool }) =>
+  execute: ({ buildingBefore, seededBefore, ...pool }) =>
     Database.use((db) =>
       db
         .delete(sandboxPoolTable)
@@ -107,6 +112,21 @@ const deleteStale = SqlSchema.findAll({
               and(
                 isNotNull(sandboxPoolTable.sandboxName),
                 ne(sandboxPoolTable.snapshotId, pool.snapshotId),
+                or(
+                  lt(sandboxPoolTable.createdAt, seededBefore),
+                  notExists(
+                    db
+                      .select({ snapshotId: workspaceSeedTable.snapshotId })
+                      .from(workspaceSeedTable)
+                      .where(
+                        and(
+                          eq(workspaceSeedTable.provider, sandboxPoolTable.provider),
+                          eq(workspaceSeedTable.namespace, sandboxPoolTable.namespace),
+                          eq(workspaceSeedTable.snapshotId, sandboxPoolTable.snapshotId),
+                        ),
+                      ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -154,9 +174,9 @@ export function dropSandboxInPool(id: string): PoolEffect<void> {
 
 export function dropStaleSandboxesInPool(
   current: SandboxPool,
-  buildingBefore: Date,
+  { buildingBefore, seededBefore }: { readonly buildingBefore: Date; readonly seededBefore: Date },
 ): PoolEffect<readonly (string | null)[]> {
-  return Effect.map(deleteStale({ ...current, buildingBefore }), (rows) =>
+  return Effect.map(deleteStale({ ...current, buildingBefore, seededBefore }), (rows) =>
     rows.map(({ sandboxName }) => sandboxName),
   );
 }

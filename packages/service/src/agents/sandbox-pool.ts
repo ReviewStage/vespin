@@ -36,6 +36,8 @@ const POOL_TAGS = { purpose: "sandbox-pool" } as const;
 
 const BUILDING_LIMIT = Duration.minutes(3);
 
+const SEEDED_KEPT = Duration.hours(4);
+
 const IMAGE_UNREAD = "the agents' image could not be read";
 
 class PoolSlotLost extends Data.TaggedError("PoolSlotLost") {}
@@ -204,12 +206,12 @@ export const reconcileSandboxPool = Effect.fnUntraced(function* () {
 
   if (Option.isNone(base)) return 0;
   const pool = { ...homeOf(api), snapshotId: base.value.snapshotId };
-  const now = yield* DateTime.nowAsDate;
+  const now = yield* DateTime.now;
 
-  const dropped = yield* dropStaleSandboxesInPool(
-    pool,
-    new Date(now.getTime() - Duration.toMillis(BUILDING_LIMIT)),
-  );
+  const dropped = yield* dropStaleSandboxesInPool(pool, {
+    buildingBefore: DateTime.toDateUtc(DateTime.subtractDuration(now, BUILDING_LIMIT)),
+    seededBefore: DateTime.toDateUtc(DateTime.subtractDuration(now, SEEDED_KEPT)),
+  });
 
   yield* Effect.forEach(
     dropped.filter((name) => name !== null),
