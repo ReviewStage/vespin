@@ -3028,6 +3028,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             { ...managerCall(manager), clientKey: randomUUID() },
             unparsedWire({
               name: "Release desk",
+              personalName: "Ada",
               instructions: "Own the desktop and iOS releases.",
               model: AGENT_DEFAULT_CHOICE.model,
               effort: AGENT_DEFAULT_CHOICE.effort,
@@ -3056,14 +3057,12 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         assert.ok(asked.type === INBOX_ASK.SETUP);
 
+        const proposal = setupProposalOf(asked);
+        assert.ok(proposal?.kind === SETUP_PROPOSAL_KIND.MANAGER);
+
         assert.deepEqual(
-          [asked.key, asked.title, asked.detail, setupProposalOf(asked)?.kind],
-          [
-            PROPOSAL_SETUP_KEY.MANAGER,
-            "New Manager: Release desk",
-            undefined,
-            SETUP_PROPOSAL_KIND.MANAGER,
-          ],
+          [asked.key, asked.title, asked.detail, proposal.request.personalName],
+          [PROPOSAL_SETUP_KEY.MANAGER, "New Manager: Release desk", undefined, "Ada"],
         );
       }),
   );
