@@ -7,11 +7,9 @@ import {
   type FeedbackImage,
   type FeedbackSubmission,
   feedbackSubmission,
-  isAgentFeedback,
   isReplyableEmail,
 } from "@repo/features/feedback";
 import { sniffPictureType } from "@repo/features/image-signature";
-import { LINK_HOME } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { Route } from "@repo/service/route";
 import { HTTP_METHOD, type UnparsedWireValue } from "@repo/wire";
@@ -103,30 +101,7 @@ function carriesImageSignature({ base64, mediaType }: FeedbackImage): boolean {
   return sniffPictureType(Buffer.from(base64.slice(0, 64), "base64")) === mediaType;
 }
 
-const FEEDBACK_SOURCE = {
-  HOSTED: LINK_HOME.HOST,
-  SELF_HOSTED: "self-hosted",
-  UNVERIFIED: "unverified",
-} as const;
-
-type FeedbackSource = (typeof FEEDBACK_SOURCE)[keyof typeof FEEDBACK_SOURCE];
-
-function feedbackSource(
-  request: Request,
-  member: string | undefined,
-  submission: FeedbackSubmission,
-): FeedbackSource {
-  if (member !== undefined) return FEEDBACK_SOURCE.HOSTED;
-
-  const selfHosted =
-    request.headers.has(FEEDBACK_MEMBER_HEADER.SIGNATURE) ||
-    isAgentFeedback(submission) ||
-    (submission.email !== undefined && !isReplyableEmail(submission.email));
-
-  return selfHosted ? FEEDBACK_SOURCE.SELF_HOSTED : FEEDBACK_SOURCE.UNVERIFIED;
-}
-
-function emailBody(submission: FeedbackSubmission, source: FeedbackSource): string {
+function emailBody(submission: FeedbackSubmission): string {
   const credit =
     submission.name || submission.email
       ? `From: ${[submission.name, submission.email].filter(Boolean).join(" — ")}`
@@ -137,7 +112,6 @@ function emailBody(submission: FeedbackSubmission, source: FeedbackSource): stri
     : [];
 
   const replyTo = submission.replyTo ? [`Reply to: ${submission.replyTo} (unverified)`] : [];
-  const sentBy = isAgentFeedback(submission) ? "an agent" : "the panel";
 
   return [
     submission.message,
@@ -146,12 +120,11 @@ function emailBody(submission: FeedbackSubmission, source: FeedbackSource): stri
     credit,
     ...replyTo,
     ...workspace,
-    `Source: ${source}`,
-    `Sent from ${sentBy}.`,
+    "Sent from the panel.",
   ].join("\n");
 }
 
-function surveyResponse(submission: FeedbackSubmission, source: FeedbackSource, apiKey: string) {
+function surveyResponse(submission: FeedbackSubmission, apiKey: string) {
   const submissionId = crypto.randomUUID();
 
   return {
@@ -175,7 +148,6 @@ function surveyResponse(submission: FeedbackSubmission, source: FeedbackSource, 
       feedback_name: submission.name ?? null,
       feedback_email: submission.email ?? null,
       feedback_reply_to: submission.replyTo ?? null,
-      feedback_source: source,
       feedback_experiment: submission.experiment ?? null,
       feedback_workspace_id: submission.workspace?.id ?? null,
       feedback_screenshot_count: submission.images.length,
@@ -186,10 +158,7 @@ function surveyResponse(submission: FeedbackSubmission, source: FeedbackSource, 
   };
 }
 
-async function recordSurveyResponse(
-  submission: FeedbackSubmission,
-  source: FeedbackSource,
-): Promise<void> {
+async function recordSurveyResponse(submission: FeedbackSubmission): Promise<void> {
   const apiKey = process.env.POSTHOG_PROJECT_API_KEY?.trim();
 
   if (!apiKey) return;
@@ -199,7 +168,7 @@ async function recordSurveyResponse(
     const response = await fetch(new URL(POSTHOG_CAPTURE_PATH, host), {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(surveyResponse(submission, source, apiKey)),
+      body: JSON.stringify(surveyResponse(submission, apiKey)),
       signal: AbortSignal.timeout(POSTHOG_TIMEOUT_MS),
     });
 
@@ -251,19 +220,13 @@ async function deliverFeedback(request: Request): Promise<Response> {
     return refused(400, "Malformed submission.");
   }
 
-  const source = feedbackSource(request, member, submission);
   const signature = submission.name ?? submission.email;
 
   const topic = submission.experiment
     ? `${SUBJECT_LINE[submission.kind]} on the ${submission.experiment} experiment`
     : SUBJECT_LINE[submission.kind];
 
-  const credited = signature ? `${topic} from ${signature}` : topic;
-
-  const subject =
-    source === FEEDBACK_SOURCE.SELF_HOSTED
-      ? `[${FEEDBACK_SOURCE.SELF_HOSTED}] ${credited}`
-      : credited;
+  const subject = signature ? `${topic} from ${signature}` : topic;
 
   let response: Response;
 
@@ -275,7 +238,7 @@ async function deliverFeedback(request: Request): Promise<Response> {
       from: sender,
       to: [destination],
       subject,
-      text: emailBody(submission, source),
+      text: emailBody(submission),
       ...(replyTo && isReplyableEmail(replyTo) ? { reply_to: [replyTo] } : undefined),
       ...(images.length > 0
         ? {
@@ -308,7 +271,7 @@ async function deliverFeedback(request: Request): Promise<Response> {
     return refused(502, "The mail service refused this submission.");
   }
 
-  await recordSurveyResponse(submission, source);
+  await recordSurveyResponse(submission);
 
   return Response.json({ delivered: true });
 }

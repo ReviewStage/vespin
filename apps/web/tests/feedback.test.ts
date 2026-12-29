@@ -1,6 +1,5 @@
 import { createHmac } from "node:crypto";
 import {
-  agentFeedbackName,
   FEEDBACK_IMAGE_TYPE,
   FEEDBACK_KIND,
   FEEDBACK_MEMBER_HEADER,
@@ -74,19 +73,8 @@ it("mails an image whose bytes match its type and refuses one whose bytes do not
   });
 });
 
-const SURVEY_KEY = "phc_test";
-
-function signedBy(key: string, member: string) {
-  return {
-    [FEEDBACK_MEMBER_HEADER.ID]: member,
-    [FEEDBACK_MEMBER_HEADER.SIGNATURE]: createHmac("sha256", key)
-      .update(`${FEEDBACK_MEMBER_SIGNATURE_PURPOSE}\n${member}`)
-      .digest("hex"),
-  };
-}
-
 async function forwarded(fields: Partial<FeedbackSubmission>, headers: Record<string, string>) {
-  vi.stubEnv("POSTHOG_PROJECT_API_KEY", SURVEY_KEY);
+  vi.stubEnv("POSTHOG_PROJECT_API_KEY", "phc_test");
   const sent = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}"));
 
   const response = await feedback.fetch(
@@ -107,66 +95,36 @@ async function forwarded(fields: Partial<FeedbackSubmission>, headers: Record<st
   return { status: response.status, mail, survey };
 }
 
-const AGENT = agentFeedbackName("Ada", "MCP");
+const MEMBER = "ada";
 const REPLY_TO = "ada@company.com";
 
+const SIGNED = {
+  [FEEDBACK_MEMBER_HEADER.ID]: MEMBER,
+  [FEEDBACK_MEMBER_HEADER.SIGNATURE]: createHmac("sha256", "test")
+    .update(`${FEEDBACK_MEMBER_SIGNATURE_PURPOSE}\n${MEMBER}`)
+    .digest("hex"),
+};
+
 it.each([
-  {
-    from: "an agent whose signature verifies",
-    fields: { name: AGENT, email: "ada@mail.com" },
-    headers: signedBy("test", "ada"),
-    source: "vespin.dev",
-  },
-  {
-    from: "an agent signed with another instance's key",
-    fields: { name: AGENT, email: "ada@mail.com" },
-    headers: signedBy("another", "ada"),
-    source: "self-hosted",
-  },
-  {
-    from: "an unsigned agent",
-    fields: { name: AGENT, email: "ada@mail.com" },
-    headers: {},
-    source: "self-hosted",
-  },
-  {
-    from: "a panel whose account cannot receive mail",
-    fields: { name: "Ada", email: "ada@vespin.local" },
-    headers: {},
-    source: "self-hosted",
-  },
-  {
-    from: "any other panel",
-    fields: { name: "Ada", email: "ada@mail.com" },
-    headers: {},
-    source: "unverified",
-  },
-])("names $source as the source of feedback from $from", async ({ fields, headers, source }) => {
-  const { mail, survey } = await forwarded(fields, headers);
-
-  const sentBy = fields.name === AGENT ? "an agent" : "the panel";
-  expect(mail.text.endsWith(`\nSource: ${source}\nSent from ${sentBy}.`)).toBe(true);
-  expect(mail.subject.startsWith("[self-hosted] ")).toBe(source === "self-hosted");
-  expect(survey.properties.feedback_source).toBe(source);
-});
-
-it("answers to replyTo while the account named and the source stay as they were", async () => {
-  const account = { name: AGENT, email: "ada@vespin.local" };
-  const without = await forwarded(account, {});
-  expect(without.mail).not.toHaveProperty("reply_to");
+  { note: "an unsigned", email: "ada@vespin.local", headers: {}, without: undefined },
+  { note: "a member's signed", email: "ada@mail.com", headers: SIGNED, without: ["ada@mail.com"] },
+])("answers $note note at its replyTo and still names its account", async (sender) => {
+  const account = { name: "Ada", email: sender.email };
+  const without = await forwarded(account, sender.headers);
+  expect(without.mail.reply_to).toEqual(sender.without);
+  expect(without.mail.text).not.toContain("Reply to:");
   expect(without.survey.properties.feedback_reply_to).toBeNull();
   vi.restoreAllMocks();
 
-  const given = await forwarded({ ...account, replyTo: REPLY_TO }, {});
+  const given = await forwarded({ ...account, replyTo: REPLY_TO }, sender.headers);
   expect(given.mail.reply_to).toEqual([REPLY_TO]);
   expect(given.mail.subject).toBe(without.mail.subject);
   expect(given.mail.text).toContain(
-    `From: ${AGENT} — ada@vespin.local\nReply to: ${REPLY_TO} (unverified)\nSource: self-hosted\n`,
+    `From: Ada — ${sender.email}\nReply to: ${REPLY_TO} (unverified)\n`,
   );
   expect(given.survey.properties).toMatchObject({
-    feedback_email: "ada@vespin.local",
+    feedback_email: sender.email,
     feedback_reply_to: REPLY_TO,
-    feedback_source: "self-hosted",
   });
 });
 
