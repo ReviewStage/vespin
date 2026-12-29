@@ -3,13 +3,11 @@ import { offersStop, turnUnderWay } from "@repo/features/agent-status";
 import {
   AGENT_KIND,
   AGENT_STATUS,
-  type AgentRuntime,
   type AgentStatus,
   type AgentSummary,
   type AgentSwitchReach,
 } from "@repo/features/agent-wire";
-import { providerOf } from "@repo/features/model-label";
-import type { CatalogModel, ModelProvider } from "@repo/features/models-wire";
+import type { CatalogModel } from "@repo/features/models-wire";
 import { type ReactNode, useCallback, useMemo, useRef } from "react";
 import type { Actor } from "../actor-model.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
@@ -27,18 +25,11 @@ import { type AgentModelControl, useAgentModel } from "./use-agent-model.js";
 import { useAgentServers } from "./use-agent-servers.js";
 import type { AgentsControl } from "./use-agents.js";
 
-export interface AgentSpender {
-  readonly provider: ModelProvider | undefined;
-  readonly runtime: AgentRuntime | undefined;
-  readonly manager: boolean;
-}
-
 export interface AgentBox {
   readonly agentId: string;
   readonly status: AgentStatus;
   readonly stoppable: boolean;
   readonly steers: boolean;
-  readonly spender: AgentSpender | undefined;
   readonly model: AgentModelControl | undefined;
   readonly models: readonly CatalogModel[] | undefined;
   readonly modelsFailed: boolean;
@@ -72,7 +63,7 @@ export function threadReplyBox(box: AgentBox): AgentBox {
   };
 }
 
-export function useAgentOwner(
+function useAgentOwner(
   agent: Pick<AgentSummary, "startedBy"> | undefined,
   me: string | undefined,
 ): Actor | undefined {
@@ -112,17 +103,6 @@ export function useAgentBox(input: {
   );
 
   const manager = agent?.kind === AGENT_KIND.MANAGER;
-  const modelId = model?.choice.model;
-  const modelRuntime = model?.runtime;
-
-  const spender = useMemo(
-    () =>
-      modelId === undefined
-        ? undefined
-        : { provider: providerOf(modelId), runtime: modelRuntime, manager },
-    [modelId, modelRuntime, manager],
-  );
-
   const permissions = useAgentPermissionMode({ agent, write: agents.onPermissionMode });
   const mode = manager ? undefined : permissions;
   const managerMode = manager ? permissions : undefined;
@@ -191,7 +171,6 @@ export function useAgentBox(input: {
       status,
       stoppable,
       steers,
-      spender,
       model,
       models,
       modelsFailed: agents.modelsFailed,
@@ -211,7 +190,6 @@ export function useAgentBox(input: {
       status,
       stoppable,
       steers,
-      spender,
       model,
       models,
       agents.modelsFailed,

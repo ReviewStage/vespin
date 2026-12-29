@@ -85,17 +85,6 @@ export function fullestPercent(plan: SubscriptionKeySummary, now: number): numbe
   return used.length === 0 ? undefined : Math.max(...used);
 }
 
-export function fullestLimitWords(plan: SubscriptionKeySummary): string | undefined {
-  const [fullest] = planWindows(plan).toSorted((a, b) => b.usedPercent - a.usedPercent);
-
-  if (fullest === undefined) return undefined;
-  const { windowMins, model, usedPercent } = fullest;
-  const length = windowMins === undefined ? "" : `${lengthLabel(windowMins).toLowerCase()} `;
-  const on = model === undefined ? "" : `${model} `;
-
-  return `${percentWords(usedPercent)} of ${length}${on}limit`;
-}
-
 export function usageHeardSince(
   answer: Pick<ProviderKeysAnswer, "subscriptions">,
   plan: Pick<SubscriptionKeySummary, "id" | "usageHeardAt">,

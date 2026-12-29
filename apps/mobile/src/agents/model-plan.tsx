@@ -89,7 +89,6 @@ export function ModelPlanSection({
         harness={payer.mark === PAYER_MARK.PLAN ? provider : undefined}
         symbol={payer.mark === PAYER_MARK.MAC ? GLYPH.MAC : GLYPH.KEY}
         words={payer.whose}
-        line={payer.cost}
       />
       {meters === undefined ? null : <PlanMeterRows rows={meters.rows} now={now} />}
       {managesUsage ? (
