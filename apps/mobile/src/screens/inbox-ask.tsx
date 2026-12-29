@@ -63,7 +63,6 @@ import { setupThreadCard } from "@repo/features/setup-card-model";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ANSWER_FIELD,
-  type AnswerFieldKind,
   AnswerFields,
   ARCHIVED_SEND_LABEL,
   ASK_GLYPH,
@@ -99,9 +98,9 @@ import {
   SteppedBack,
   type ThreadAsking,
   type ThreadMessage,
+  typedValue,
   type UndeliveredLine,
 } from "@repo/ui-native";
-import { Predicate } from "effect";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import type { AnswerEditing } from "../agents/use-agent-composer.js";
@@ -129,20 +128,6 @@ import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
 
 const THREAD_MORE = { label: "More", symbol: GLYPH.MORE } as const;
-
-function typedValue(
-  kind: AnswerFieldKind,
-  typed: string | boolean,
-): string | number | boolean | undefined {
-  if (Predicate.isBoolean(typed)) return typed;
-
-  if (typed.trim() === "") return undefined;
-
-  if (kind !== ANSWER_FIELD.NUMBER) return typed;
-  const number = Number(typed.trim().replace(",", "."));
-
-  return Number.isFinite(number) ? number : typed;
-}
 
 function askFileKind(mediaType: string) {
   if (isVideoType(mediaType)) return INBOX_MEDIA.VIDEO;
