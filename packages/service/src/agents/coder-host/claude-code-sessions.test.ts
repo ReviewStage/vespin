@@ -639,9 +639,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       Effect.gen(function* () {
         const api = runnerSandboxApi({ pauses: true });
         const { userId, agent } = yield* openAgent;
+
         const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
           Effect.provide(services(api)),
         );
+
         const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Cut a release."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* runnerTook(agent.id);

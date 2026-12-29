@@ -43,29 +43,14 @@ function installedAgentSkill(skill: InstalledSkillWithFiles): AgentSkill | undef
   return { ...offered, files: Object.fromEntries(siblings.map((file) => [file.path, file.bytes])) };
 }
 
-export const installedSkills = /* @__PURE__ */ Effect.fn("web/installedSkills")(function* (
+export const readInstalledSkills = /* @__PURE__ */ Effect.fn("web/installedSkills")(function* (
   target: ConversationTarget,
   workspaceOf: WorkspaceOf,
-): Effect.fn.Return<readonly AgentSkill[], never, LinkedSkillServices> {
-  const read = Effect.gen(function* () {
-    const workspace = yield* workspaceOf;
-
-    const db = yield* memberDb(target.userId);
-    yield* refreshLinkedSkills(db, Option.getOrNull(workspace));
-
-    return yield* sessionInstalledSkills(db, Option.getOrNull(workspace));
-  });
-
-  const installed = yield* read.pipe(
-    Effect.catch((failure) =>
-      Effect.as(
-        Effect.logWarning(
-          `The installed skills of conversation ${target.conversationId} were not read: ${failure._tag}`,
-        ),
-        [],
-      ),
-    ),
-  );
+): Effect.fn.Return<readonly AgentSkill[], StoreFailure, LinkedSkillServices> {
+  const workspace = Option.getOrNull(yield* workspaceOf);
+  const db = yield* memberDb(target.userId);
+  yield* refreshLinkedSkills(db, workspace);
+  const installed = yield* sessionInstalledSkills(db, workspace);
 
   const skills: AgentSkill[] = [];
 
@@ -83,6 +68,21 @@ export const installedSkills = /* @__PURE__ */ Effect.fn("web/installedSkills")(
 
   return skills;
 });
+
+export function skillsUnread(target: ConversationTarget, failure: StoreFailure) {
+  return Effect.logWarning(
+    `The installed skills of conversation ${target.conversationId} were not read: ${failure._tag}`,
+  );
+}
+
+export function installedSkills(
+  target: ConversationTarget,
+  workspaceOf: WorkspaceOf,
+): Effect.Effect<readonly AgentSkill[], never, LinkedSkillServices> {
+  return Effect.catch(readInstalledSkills(target, workspaceOf), (failure) =>
+    Effect.as(skillsUnread(target, failure), []),
+  );
+}
 
 export function mergedSkills(sources: readonly (readonly AgentSkill[])[]): readonly AgentSkill[] {
   const offered = new Map<string, AgentSkill>();

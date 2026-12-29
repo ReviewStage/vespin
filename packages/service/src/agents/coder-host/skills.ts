@@ -5,7 +5,13 @@ import type { ConversationTarget } from "@repo/database/models/writer";
 import { Effect, Option } from "effect";
 import { ownAgentWorkspace } from "../../github/workspace-repository.js";
 import type { LinkedSkillServices } from "../../installed-skills/linked-skills.js";
-import { type AgentSkill, installedSkills, mergedSkills } from "../agent-runtime/skills.js";
+import {
+  type AgentSkill,
+  installedSkills,
+  mergedSkills,
+  readInstalledSkills,
+  skillsUnread,
+} from "../agent-runtime/skills.js";
 
 export function nativeSkills(
   target: ConversationTarget,
@@ -16,15 +22,16 @@ export function nativeSkills(
   );
 }
 
-export const relaunchedSkills = /* @__PURE__ */ Effect.fnUntraced(function* (
+export function relaunchedSkills(
   target: ConversationTarget,
   agent: Agent,
-) {
-  const workspace = yield* ownAgentWorkspace(target.userId, agent);
-  const linked = yield* holdsSkillLinks(
-    yield* memberDb(target.userId),
-    Option.getOrNull(workspace),
-  );
+): Effect.Effect<Option.Option<readonly AgentSkill[]>, never, LinkedSkillServices> {
+  return Effect.gen(function* () {
+    const workspaceOf = ownAgentWorkspace(target.userId, agent);
+    const db = yield* memberDb(target.userId);
 
-  return linked ? Option.some(yield* nativeSkills(target, agent)) : Option.none();
-});
+    if (!(yield* holdsSkillLinks(db, Option.getOrNull(yield* workspaceOf)))) return Option.none();
+
+    return Option.some(mergedSkills([yield* readInstalledSkills(target, workspaceOf)]));
+  }).pipe(Effect.catch((failure) => Effect.as(skillsUnread(target, failure), Option.none())));
+}
