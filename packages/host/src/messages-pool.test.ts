@@ -2874,6 +2874,65 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.effect.each([
+  {
+    name: "its synced row lands under its own id",
+    seq: 4,
+    meanwhile: (follow: Landing["follow"]) =>
+      follow.messages.lay({
+        messages: [{ ...LANDED_ROW, id: TAKEN_KEY }],
+        files: [],
+        goneMessages: [],
+        goneFiles: [],
+        at: undefined,
+      }),
+  },
+  {
+    name: "a pane opens its item",
+    seq: UNSEQUENCED,
+    meanwhile: (follow: Landing["follow"]) =>
+      Effect.andThen(
+        chatDrawn(follow, POOL_INDEX.ITEM, LANDED_ITEM),
+        Effect.repeat(follow.sealed, { until: ({ key }) => key.kind === THREAD_KEY.ITEM }),
+      ),
+  },
+])(
+  "a reply the service took stays on the device when $name while the outbox waits to drop it",
+  ({ seq, meanwhile }) =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const dropped = yield* Deferred.make<void>();
+
+      const landing = outboxLanded({
+        pool: follow.pool,
+        messages: {
+          ...follow.messages,
+          dropLocals: (ids) =>
+            meanwhile(follow).pipe(
+              Effect.andThen(follow.messages.dropLocals(ids)),
+              Effect.andThen(Deferred.succeed(dropped, undefined)),
+            ),
+        },
+        answeredInto: () => undefined,
+        moved: [],
+      });
+
+      const chat = yield* chatDrawn(follow);
+      yield* outboxOf(follow, inboxAnswers(), landing);
+
+      yield* Queue.offer(chat.messaged, { item: { ...ITEM, id: LANDED_ITEM } });
+      yield* inboxReply(follow, chat)({ itemId: LANDED_ITEM, clientKey: TAKEN_KEY, text: "Taken" });
+      yield* Deferred.await(dropped);
+
+      const kept = yield* rowsOf(yield* follow.pool.collection(MESSAGE), ITEM_HOME);
+      assert.deepEqual(
+        kept.map((row) => [row.id, row.seq]),
+        [[TAKEN_KEY, seq]],
+      );
+      yield* follow.close;
+    }).pipe(Effect.scoped),
+);
+
 function startsOn(
   follow: Effect.Success<ReturnType<typeof scripted>>,
   answers: Queue.Queue<AgentInboxMessagedView>,
