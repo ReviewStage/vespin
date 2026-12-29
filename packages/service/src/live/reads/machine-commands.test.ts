@@ -6,6 +6,7 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import {
   claimMachineCommand,
   queueMachineCommand,
+  settleMachineCommand,
 } from "@repo/database/models/machine-command-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
@@ -82,7 +83,7 @@ const SHELL_ONLY = [MACHINE_COMMAND_KIND.SHELL];
 
 it.layer(getTestDB())("the account's Mac commands' live read", (it) => {
   it.effect(
-    "the live statement delivers the account's unclaimed commands of the kinds named, the earliest first, and one claimed by its id leaves it, claimed once and by its own account alone",
+    "the live statement delivers the account's unanswered commands of the kinds named, one is claimed once and by its own account alone, and it leaves once answered",
     () =>
       Effect.gen(function* () {
         const { owner, other } = yield* openAccounts;
@@ -116,6 +117,13 @@ it.layer(getTestDB())("the account's Mac commands' live read", (it) => {
           yield* claimMachineCommand(yield* memberDb(owner), second.id, since, SHELL_ONLY),
           Option.none(),
         );
+        assert.deepEqual(
+          (yield* liveCommandsOf(owner, SHELL_ONLY)).map(({ id }) => id).toSorted(),
+          [first.id, second.id].toSorted(),
+          "a claimed command stays while it runs",
+        );
+
+        yield* settleMachineCommand(yield* memberDb(owner), second.id, { refused: "Not run." });
         assert.deepEqual(yield* liveCommandsOf(owner, SHELL_ONLY), [first]);
       }),
   );
