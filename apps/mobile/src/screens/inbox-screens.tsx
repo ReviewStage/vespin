@@ -24,7 +24,7 @@ import {
   waitingOnWords,
 } from "@repo/features/inbox-feed-model";
 import {
-  holderName,
+  holderDisplayName,
   holderRepository,
   holderTask,
   holderWorkspaceId,
@@ -90,7 +90,7 @@ import {
 import { rootOfThreadRead } from "@repo/features/manager-chat-thread-read";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { MANAGER_VIEW, MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
-import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
+import { managerDisplayName, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { storedTitle } from "@repo/features/plain-words";
@@ -327,7 +327,7 @@ export function InboxItemRow({
       holder={holder}
       taskId={task?.id}
       workspaceId={holderWorkspaceId(holder)}
-      taskName={holderName(holder)}
+      taskName={holderDisplayName(holder)}
       taskStatus={task?.status}
       managerFace={"agent" in holder ? holder.agent.face : undefined}
       {...acts}
@@ -557,7 +557,7 @@ function agentLabelOf(agent: ListedAgent | undefined): {
 } {
   return agent === undefined
     ? { name: UNLISTED_AGENT, harness: undefined, face: undefined }
-    : { name: agentNameOf(agent), harness: providerOf(agent.model), face: agent.face };
+    : { name: managerDisplayName(agent), harness: providerOf(agent.model), face: agent.face };
 }
 
 export function useAgentLabel(agentId: string): ReturnType<typeof agentLabelOf> {
@@ -1142,7 +1142,7 @@ function ThreadDetail({
           openAgent,
         ];
 
-  const path = task === undefined ? [holderName(holder)] : [task.name, agentName];
+  const path = task === undefined ? [holderDisplayName(holder)] : [task.name, agentName];
 
   const compactMenu: BarMenu = {
     label: menu.label,
@@ -1223,7 +1223,7 @@ function ThreadDetail({
       <Stack.Screen options={barOptions} />
       {pathInBar ? null : (
         <StackSubtitle
-          words={task === undefined ? holderName(holder) : task.name}
+          words={task === undefined ? holderDisplayName(holder) : task.name}
           leading={regular}
         />
       )}

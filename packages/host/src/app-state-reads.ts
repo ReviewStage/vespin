@@ -921,6 +921,7 @@ export function holderAgentOf(agent: ListedAgent): InboxHolderAgent {
   const named: InboxHolderAgent = {
     id: agent.id,
     name: agentName(agent),
+    ...(agent.personalName == null ? undefined : { personalName: agent.personalName }),
     model: agent.model,
     workspaceId: agent.workspaceId,
     repository: agent.repository,
