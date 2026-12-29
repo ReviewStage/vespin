@@ -1,5 +1,7 @@
 import { TURN_STATUS } from "@repo/wire";
-import { and, eq, isNotNull, isNull, or, type SQLWrapper } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { queryBuilder } from "../core/query.js";
+import { literal } from "../schemas/_helpers.js";
 import { turns } from "../schemas/storage.js";
 
 interface TurnColumns {
@@ -21,9 +23,18 @@ export function unstartedTurn() {
 
 export function startedTurn(table: TurnColumns = turns) {
   return or(
-    eq(table.status, TURN_STATUS.RUNNING),
-    and(eq(table.status, TURN_STATUS.PAUSED), isNotNull(table.startedAt)),
+    eq(table.status, literal(TURN_STATUS.RUNNING)),
+    and(eq(table.status, literal(TURN_STATUS.PAUSED)), isNotNull(table.startedAt)),
   );
+}
+
+export function hasStartedTurn(conversationId: SQLWrapper): SQL {
+  const started = queryBuilder
+    .select({ conversationId: turns.conversationId })
+    .from(turns)
+    .where(startedTurn());
+
+  return sql`${conversationId} = any(array(${started}))`;
 }
 
 export function turnUnstarted(turn: TurnStanding): boolean {
