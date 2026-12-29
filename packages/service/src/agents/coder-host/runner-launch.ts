@@ -11,6 +11,7 @@ import {
   type RunnerTrace,
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { isFork } from "@repo/database/models/agent-forks";
 import { type Agent, recordAgentRunnerLaunch } from "@repo/database/models/agent-store";
 import {
   clearNativeRewindHanded,
@@ -69,6 +70,7 @@ import {
   launchGitHubCredential,
   repositoryCredentialOf,
 } from "./checkout.js";
+import { forkLaunchOf } from "./fork-launch.js";
 import { permissionModeOf } from "./permission-mode.js";
 import type { HarnessLaunch, PaidLaunch, RunnerContext } from "./runner-context.js";
 import { filesWritten, waitingFilesWritten } from "./runner-files.js";
@@ -239,6 +241,11 @@ export const prepared = <FE, FR>(
           .config(agent, layout, resumed.resume, firstSequence, rewindBefore)
           .pipe(Effect.withSpan("web/runnerConfig"));
 
+        const forked =
+          isFork(agent) && resumed.resume === undefined
+            ? yield* forkLaunchOf(ctx, agent.forkOf)
+            : undefined;
+
         yield* recordNativePromptHeld(target, held, resumed.resume === undefined);
 
         const warmForMs = !runsInSandbox(agent)
@@ -252,11 +259,13 @@ export const prepared = <FE, FR>(
         return {
           config: {
             ...config,
+            ...forked,
             ...(layout.checkoutPath === layout.cwd ? undefined : { checkout: layout.checkoutPath }),
             eventsUrl: named(config.eventsUrl),
             picturesUrl: named(ctx.options.picturesUrl),
             ...("tokenUrl" in config ? { tokenUrl: named(config.tokenUrl) } : undefined),
-            ...(resumed.fromDisk !== true && !HARNESS_SPEC[ctx.harness.harness].sessions.inPlace
+            ...(forked !== undefined ||
+            (resumed.fromDisk !== true && !HARNESS_SPEC[ctx.harness.harness].sessions.inPlace)
               ? { transcriptsUrl: named(ctx.options.transcriptsUrl) }
               : undefined),
             ...(resumed.fork === true ? { fork: true } : undefined),

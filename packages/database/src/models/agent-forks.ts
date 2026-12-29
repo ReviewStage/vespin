@@ -131,6 +131,12 @@ export function forkUnder(manager: Agent, forkKey: string): AgentStoreEffect<Opt
   );
 }
 
+export function isFork<Forked extends Pick<Agent, "forkOf">>(
+  agent: Forked,
+): agent is Forked & { readonly forkOf: string } {
+  return agent.forkOf !== null && agent.forkOf !== undefined;
+}
+
 export function managerIdOf(agent: Pick<Agent, "id" | "forkOf">): string {
   return agent.forkOf ?? agent.id;
 }
@@ -144,13 +150,13 @@ export function runnerAgentOf(target: ConversationTarget): AgentStoreEffect<Opti
     const own = yield* readAgentOfConversation(target.userId, target.conversationId);
 
     if (Option.isNone(own)) return own;
-    const { forkOf } = own.value;
+    const fork = own.value;
 
-    if (forkOf === null || forkOf === undefined) return own;
+    if (!isFork(fork)) return own;
 
-    return Option.map(yield* readAgent(target.userId, forkOf), (manager) => ({
+    return Option.map(yield* readAgent(target.userId, fork.forkOf), (manager) => ({
       ...manager,
-      ...Struct.pick(own.value, RUNS_APART),
+      ...Struct.pick(fork, RUNS_APART),
     }));
   });
 }

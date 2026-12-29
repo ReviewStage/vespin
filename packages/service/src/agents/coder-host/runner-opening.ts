@@ -1,6 +1,6 @@
 import type { ContentBlock } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { asManager } from "@repo/database/models/agent-forks";
+import { asManager, isFork } from "@repo/database/models/agent-forks";
 import { sessionSourceMissed } from "@repo/database/models/agent-session-sandboxes";
 import type { Agent } from "@repo/database/models/agent-store";
 import { firstWaitingRunnerLine, notedRunnerLine } from "@repo/database/models/runner-line-store";
@@ -150,7 +150,7 @@ export const openedLine = <R = never>(
     const replay =
       switched !== undefined
         ? yield* switchReplay(ctx, agent, switched, beside, sent)
-        : replayed
+        : replayed && !isFork(agent)
           ? yield* restartReplay(ctx, agent, beside, sent.line.uuid)
           : undefined;
 
@@ -184,7 +184,7 @@ export const openedLine = <R = never>(
     };
   });
 
-const replayFit = (ctx: RunnerContext, agent: Agent, beside: number) => ({
+export const replayFit = (ctx: RunnerContext, agent: Agent, beside: number) => ({
   windowTokens: replayWindowTokens(
     contextWindowOf([], agent.model, agent.contextWindow),
     ctx.harness.harness,
