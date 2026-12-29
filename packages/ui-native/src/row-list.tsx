@@ -33,6 +33,7 @@ import { useRowInset } from "./layout-margin.js";
 import { type ListFilters, ListScopeRows } from "./list-scopes.js";
 import { SectionItemView, useSectionItems } from "./list-section.js";
 import { type ListNarrowing, NewAbovePill, SCROLLING, useNewAbove } from "./new-above.js";
+import { ReadingSidesContext, readingSides } from "./reading-width.js";
 import { RecycledRow } from "./recycled-row.js";
 import { ListOpeningProvider } from "./row-host.js";
 import { ROW_LIST_ITEM, type RowListItem } from "./row-list-items-model.js";
@@ -52,7 +53,7 @@ import type { ListSectionProps } from "./section-look.js";
 import type { BarMenu } from "./split-view.js";
 import { OpenSwipeProvider } from "./swipe-row.js";
 import { useColors } from "./tokens/colors.js";
-import { READING_WIDTH, SPACE } from "./tokens/space.js";
+import { LAYOUT_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 
 const NO_NARROWING: ListNarrowing = [];
 
@@ -74,7 +75,7 @@ const NO_GROUND = "transparent";
 
 const styles = StyleSheet.create({
   content: { flexGrow: 1 },
-  column: { width: "100%", maxWidth: READING_WIDTH, alignSelf: "center" },
+  column: { width: "100%", alignSelf: "center" },
   pill: { position: "absolute", left: 0, right: 0, alignItems: "center" },
 });
 
@@ -261,8 +262,11 @@ export function RowList({
   const [placed, setPlaced] = useState(false);
   const { items, onFold } = useSectionItems(children, look === LIST_LOOK.PLAIN);
   const grouped = look === LIST_LOOK.DETAIL;
-  const column = Math.min(width, READING_WIDTH);
+  const most = READING_WIDTH + (grouped ? inset.margin + inset.margin : 0);
+  const column = Math.min(width, most);
+
   const ground = grouped ? colors.GROUPED : colors.GROUND;
+  const seenThrough = clear || look === LIST_LOOK.SIDEBAR;
 
   const landed = useNewAbove(
     newAbove?.keys,
@@ -335,6 +339,7 @@ export function RowList({
         <View
           style={[
             styles.column,
+            { maxWidth: most },
             target === "StickyHeader" ? { backgroundColor: ground } : undefined,
           ]}
         >
@@ -342,14 +347,14 @@ export function RowList({
         </View>
       </RecycledRow>
     ),
-    [onFold, ground],
+    [onFold, ground, most],
   );
 
   const holds = holdsRows || (newAbove !== undefined && away);
 
   return (
     <SafeAreaListener
-      style={{ backgroundColor: clear ? NO_GROUND : ground }}
+      style={{ backgroundColor: seenThrough ? NO_GROUND : ground }}
       onChange={({ insets: { bottom } }) => setInsetAlready(bottom)}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
     >
@@ -361,73 +366,75 @@ export function RowList({
           searched={searched}
           width={grouped ? column - inset.margin - inset.margin : column}
         >
-          <FeedRowsContext value={feed}>
-            <RowListScrollContext value={scroll}>
-              <OpenSwipeProvider value={openSwipe}>
-                <ListOpeningProvider value={!placed}>
-                  <FlashList
-                    ref={list}
-                    data={items}
-                    keyExtractor={itemKey}
-                    getItemType={itemPool}
-                    renderItem={draw}
-                    stickyHeaderIndices={heads}
-                    stickyHeaderConfig={{ offset: top }}
-                    ListHeaderComponent={
-                      <View style={styles.column}>
-                        {lead}
-                        <ListScopeRows
-                          scopes={scopes}
-                          scopesMenu={scopesMenu}
-                          narrowing={narrowing}
-                          filters={filters}
-                        />
-                      </View>
-                    }
-                    ListFooterComponent={
-                      empty === undefined || empty === null ? undefined : (
-                        <EmptyRow>{empty}</EmptyRow>
-                      )
-                    }
-                    contentContainerStyle={[
-                      styles.content,
-                      { paddingBottom: dock + (grouped ? SPACE.S5 : 0) },
-                    ]}
-                    contentInsetAdjustmentBehavior="automatic"
-                    maintainVisibleContentPosition={holds ? HOLDING_PLACE : AT_TOP}
-                    scrollToOverflowEnabled
-                    contentInset={{ bottom: keyboard }}
-                    scrollIndicatorInsets={{ bottom: keyboard }}
-                    keyboardDismissMode="interactive"
-                    keyboardShouldPersistTaps="handled"
-                    refreshControl={refresher}
-                    scrollEventThrottle={64}
-                    onLoad={() => {
-                      setPlaced(true);
-                      lookAround();
-                    }}
-                    onContentSizeChange={lookAround}
-                    onScroll={scrolled}
-                    onScrollBeginDrag={(event) => {
-                      openSwipe.current?.();
-                      openSwipe.current = undefined;
-                      heard(SCROLLING.INTERACTING, scrolled(event));
-                    }}
-                    onScrollEndDrag={(event) =>
-                      heard(
-                        (event.nativeEvent.velocity?.y ?? 0) === 0
-                          ? SCROLLING.IDLE
-                          : SCROLLING.DECELERATING,
-                        scrolled(event),
-                      )
-                    }
-                    onMomentumScrollEnd={(event) => heard(SCROLLING.IDLE, scrolled(event))}
-                    onScrollToTop={(event) => heard(SCROLLING.IDLE, scrolled(event))}
-                  />
-                </ListOpeningProvider>
-              </OpenSwipeProvider>
-            </RowListScrollContext>
-          </FeedRowsContext>
+          <ReadingSidesContext value={readingSides(width)}>
+            <FeedRowsContext value={feed}>
+              <RowListScrollContext value={scroll}>
+                <OpenSwipeProvider value={openSwipe}>
+                  <ListOpeningProvider value={!placed}>
+                    <FlashList
+                      ref={list}
+                      data={items}
+                      keyExtractor={itemKey}
+                      getItemType={itemPool}
+                      renderItem={draw}
+                      stickyHeaderIndices={heads}
+                      stickyHeaderConfig={{ offset: top }}
+                      ListHeaderComponent={
+                        <View style={[styles.column, { maxWidth: most }]}>
+                          {lead}
+                          <ListScopeRows
+                            scopes={scopes}
+                            scopesMenu={scopesMenu}
+                            narrowing={narrowing}
+                            filters={filters}
+                          />
+                        </View>
+                      }
+                      ListFooterComponent={
+                        empty === undefined || empty === null ? undefined : (
+                          <EmptyRow>{empty}</EmptyRow>
+                        )
+                      }
+                      contentContainerStyle={[
+                        styles.content,
+                        { paddingBottom: dock + (grouped ? SPACE.S5 : 0) },
+                      ]}
+                      contentInsetAdjustmentBehavior="automatic"
+                      maintainVisibleContentPosition={holds ? HOLDING_PLACE : AT_TOP}
+                      scrollToOverflowEnabled
+                      contentInset={{ bottom: keyboard }}
+                      scrollIndicatorInsets={{ bottom: keyboard }}
+                      keyboardDismissMode="interactive"
+                      keyboardShouldPersistTaps="handled"
+                      refreshControl={refresher}
+                      scrollEventThrottle={64}
+                      onLoad={() => {
+                        setPlaced(true);
+                        lookAround();
+                      }}
+                      onContentSizeChange={lookAround}
+                      onScroll={scrolled}
+                      onScrollBeginDrag={(event) => {
+                        openSwipe.current?.();
+                        openSwipe.current = undefined;
+                        heard(SCROLLING.INTERACTING, scrolled(event));
+                      }}
+                      onScrollEndDrag={(event) =>
+                        heard(
+                          (event.nativeEvent.velocity?.y ?? 0) === 0
+                            ? SCROLLING.IDLE
+                            : SCROLLING.DECELERATING,
+                          scrolled(event),
+                        )
+                      }
+                      onMomentumScrollEnd={(event) => heard(SCROLLING.IDLE, scrolled(event))}
+                      onScrollToTop={(event) => heard(SCROLLING.IDLE, scrolled(event))}
+                    />
+                  </ListOpeningProvider>
+                </OpenSwipeProvider>
+              </RowListScrollContext>
+            </FeedRowsContext>
+          </ReadingSidesContext>
         </RowContexts>
       )}
       {newAbove === undefined || landed.count === 0 ? null : (
@@ -443,15 +450,18 @@ export function RowList({
 
 export function SidebarRule() {
   const colors = useColors();
-  const inset = useRowInset();
 
   return (
     <View
       style={{
-        height: StyleSheet.hairlineWidth,
-        marginHorizontal: inset.margin,
-        backgroundColor: colors.CHIP_EDGE_STRONG,
+        height: LAYOUT_SIZE.SIDEBAR.ROW,
+        justifyContent: "center",
+        marginHorizontal: LAYOUT_SIZE.SIDEBAR.AGENT_INSET,
       }}
-    />
+    >
+      <View
+        style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.CHIP_EDGE_STRONG }}
+      />
+    </View>
   );
 }

@@ -26,6 +26,7 @@ import { NativeFoldCaret, RowWords } from "./native-row-parts.js";
 import { NativeText } from "./native-text.js";
 import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
 import { Press, RowPress } from "./press.js";
+import { useReadingSides } from "./reading-width.js";
 import { useRecycledRowState } from "./recycled-row.js";
 import { ROW_DROP_TAKES, RowDragDrop } from "./row-drag-drop.js";
 import { ROW_LIST_ITEM, type RowListItem, rowListItems } from "./row-list-items-model.js";
@@ -86,6 +87,7 @@ const styles = StyleSheet.create({
   target: { minWidth: PRESS_SIZE, minHeight: PRESS_SIZE },
   spacer: { flexGrow: 1 },
   overlaid: { marginVertical: -SPACE_OFF_GRID.S5_5 },
+  sidebarEnds: { marginVertical: ROW_INSET.VERTICAL },
   headGap: { height: LAYOUT_SIZE.SECTION_PART.HEAD_GAP },
   divider: { height: StyleSheet.hairlineWidth },
   card: { overflow: "hidden" },
@@ -194,6 +196,7 @@ function HeadTitle({
 
 function HeadAdd({ add }: { readonly add: SectionAdd }) {
   const colors = useColors();
+  const standing = useContext(RowSystemLookContext) ? styles.centered : styles.end;
   const size = useScaledSize(MARK_SIZE.GLYPH);
   const [only, ...rest] = add.acts;
 
@@ -207,7 +210,7 @@ function HeadAdd({ add }: { readonly add: SectionAdd }) {
         onPress={only.onPress}
         accessibilityRole="button"
         accessibilityLabel={only.label}
-        style={[styles.end, styles.target]}
+        style={[standing, styles.target]}
       >
         {glyph}
       </Press>
@@ -218,18 +221,19 @@ function HeadAdd({ add }: { readonly add: SectionAdd }) {
 
   return (
     <MenuButton label={add.label} groups={[acts]}>
-      <View style={[styles.end, styles.target]}>{glyph}</View>
+      <View style={[standing, styles.target]}>{glyph}</View>
     </MenuButton>
   );
 }
 
 function HeadOptions({ options }: { readonly options: SectionOptions }) {
   const colors = useColors();
+  const standing = useContext(RowSystemLookContext) ? styles.centered : styles.end;
   const size = useScaledSize(MARK_SIZE.GLYPH);
 
   return (
     <MenuButton label={options.label} groups={options.groups}>
-      <View style={[styles.end, styles.target]}>
+      <View style={[standing, styles.target]}>
         <NativeGlyph glyph={options.symbol} size={size} color={colors.TEXT_MUTED} />
       </View>
     </MenuButton>
@@ -329,11 +333,13 @@ function SectionHead({
 
   const start = grouped
     ? inset.margin + SPACE.S5
-    : leadColumn !== undefined
-      ? inset.margin + leadColumn.gutter
-      : home
-        ? inset.margin
-        : inset.lead;
+    : system
+      ? LAYOUT_SIZE.SIDEBAR.INSET
+      : leadColumn !== undefined
+        ? inset.margin + leadColumn.gutter
+        : home
+          ? inset.margin
+          : inset.lead;
 
   const figures =
     home || (progress === undefined && count === undefined) ? null : (
@@ -357,7 +363,12 @@ function SectionHead({
 
   const ends =
     words === undefined && options === undefined && add === undefined ? null : (
-      <View style={[styles.line, loneAdd && !stacked ? styles.overlaid : undefined]}>
+      <View
+        style={[
+          styles.line,
+          system ? styles.sidebarEnds : loneAdd && !stacked ? styles.overlaid : undefined,
+        ]}
+      >
         {words === undefined ? null : <HeadWords act={words} />}
         {options === undefined ? null : <HeadOptions options={options} />}
         {add === undefined ? null : <HeadAdd add={add} />}
@@ -379,7 +390,11 @@ function SectionHead({
           stacked ? { gap: SPACE.S1 } : styles.line,
           { paddingVertical: HEAD_VERTICAL[look] },
           stacked ? undefined : { gap: GLYPH_GAP.REGULAR },
-          home ? { minHeight: LAYOUT_SIZE.SECTION_PART.HEAD_HEIGHT } : undefined,
+          home
+            ? {
+                minHeight: system ? LAYOUT_SIZE.SIDEBAR.HEAD : LAYOUT_SIZE.SECTION_PART.HEAD_HEIGHT,
+              }
+            : undefined,
           stacked && home ? { justifyContent: "center" } : undefined,
         ]}
       >
@@ -403,21 +418,27 @@ function SectionHead({
     </HeadPress>
   );
 
+  const sides = useReadingSides();
   const divided = parted && look === SECTION_LOOK.GROUP;
 
   const above = grouped
     ? SPACE_OFF_GRID.S1_5
-    : divided
-      ? SPACE_OFF_GRID.S5_5
-      : parted && home && !system
-        ? SPACE.S4
-        : 0;
+    : system
+      ? LAYOUT_SIZE.SIDEBAR.SECTION_GAP
+      : divided
+        ? SPACE_OFF_GRID.S5_5
+        : parted && home
+          ? SPACE.S4
+          : 0;
 
   const drawn = (
     <View
       style={[
         stacked ? undefined : styles.line,
-        { paddingLeft: start, paddingRight: grouped ? start : inset.margin },
+        {
+          paddingLeft: start,
+          paddingRight: grouped ? start : system ? LAYOUT_SIZE.SIDEBAR.HEAD_END : inset.margin,
+        },
       ]}
     >
       <View style={stacked ? undefined : styles.grows}>{pressed}</View>
@@ -427,7 +448,11 @@ function SectionHead({
 
   return (
     <View style={{ paddingTop: above }}>
-      {divided ? <View style={[styles.divider, { backgroundColor: colors.CHIP_EDGE }]} /> : null}
+      {divided ? (
+        <View
+          style={[styles.divider, { marginHorizontal: -sides, backgroundColor: colors.CHIP_EDGE }]}
+        />
+      ) : null}
       <RowDragDrop
         takes={ROW_DROP_TAKES.LINK}
         onDrop={
@@ -533,6 +558,7 @@ type SectionItem = RowListItem<ListSectionProps>;
 function SectionRow({ item, leads }: { readonly item: SectionItem; readonly leads: boolean }) {
   const inset = useRowInset();
   const grouped = useContext(RowGroupedContext);
+  const system = useContext(RowSystemLookContext);
   const { section, first, last, parted, onAtEnd } = item;
   const drawn = item.draw();
   const row = onAtEnd === undefined ? drawn : <RunEnd onAtEnd={onAtEnd}>{drawn}</RunEnd>;
@@ -540,6 +566,14 @@ function SectionRow({ item, leads }: { readonly item: SectionItem; readonly lead
   if (section === undefined) return row;
 
   const unheaded = first && section.props.title === undefined;
+
+  if (system) {
+    return (
+      <View style={{ paddingTop: unheaded && !leads ? LAYOUT_SIZE.SIDEBAR.SECTION_GAP : 0 }}>
+        {row}
+      </View>
+    );
+  }
 
   if (!grouped) {
     return (

@@ -26,6 +26,7 @@ import { SwipeRow } from "./swipe-row.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 import {
   CARD_SIZE,
+  LAYOUT_SIZE,
   LEAD_COLUMN,
   type LeadColumn,
   RADIUS,
@@ -38,7 +39,7 @@ const NO_ACTS: LongPressGroup = [];
 
 const styles = StyleSheet.create({
   row: { justifyContent: "center" },
-  fill: { position: "absolute" },
+  fill: { position: "absolute", top: 0, bottom: 0 },
   rule: { position: "absolute", bottom: 0, height: CARD_SIZE.EDGE },
 });
 
@@ -51,13 +52,31 @@ export interface RowPlace {
   readonly sidebarVertical?: number | undefined;
 }
 
+function RowFill({ across, corner }: { readonly across: number; readonly corner: number }) {
+  const colors = useColors();
+
+  return (
+    <View
+      style={[
+        styles.fill,
+        {
+          left: across,
+          right: across,
+          borderRadius: corner,
+          backgroundColor: colors.SELECTED,
+        },
+      ]}
+    />
+  );
+}
+
 export function RowGround({
   vertical = ROW_INSET.VERTICAL,
   indent = 0,
   dot = true,
   column = LEAD_COLUMN.ROW,
   rule = true,
-  sidebarVertical = ROW_INSET.VERTICAL,
+  sidebarVertical,
   filled = false,
   children,
 }: RowPlace & { readonly filled?: boolean | undefined; readonly children: ReactNode }) {
@@ -69,40 +88,40 @@ export function RowGround({
 
   const cardVertical = vertical === ROW_INSET.VERTICAL ? ROW_INSET.CARD_VERTICAL : vertical;
 
-  const place = system
-    ? { paddingHorizontal: inset.margin, paddingVertical: sidebarVertical }
-    : grouped
-      ? {
-          paddingHorizontal: ROW_INSET.CARD_HORIZONTAL,
-          paddingVertical: cardVertical,
-          backgroundColor: filled ? colors.SELECTED : colors.RAISED,
-        }
-      : {
-          paddingLeft: dot ? inset.dotted : inset.margin + column.gutter,
-          paddingRight: inset.margin,
-          paddingVertical: vertical,
-        };
+  if (system) {
+    const reach = ROW_INSET.FILL - inset.margin;
 
-  const ruled = rule && !filled && !system;
+    const across =
+      sidebarVertical === undefined ? LAYOUT_SIZE.SIDEBAR.INSET : LAYOUT_SIZE.SIDEBAR.AGENT_INSET;
+
+    return (
+      <View style={[styles.row, { minHeight: LAYOUT_SIZE.SIDEBAR.ROW, paddingHorizontal: across }]}>
+        <View style={{ paddingVertical: sidebarVertical ?? ROW_INSET.VERTICAL }}>
+          {filled ? <RowFill across={reach} corner={RADIUS.L} /> : null}
+          {children}
+        </View>
+      </View>
+    );
+  }
+
+  const place = grouped
+    ? {
+        paddingHorizontal: ROW_INSET.CARD_HORIZONTAL,
+        paddingVertical: cardVertical,
+        backgroundColor: filled ? colors.SELECTED : colors.RAISED,
+      }
+    : {
+        paddingLeft: dot ? inset.dotted : inset.margin + column.gutter,
+        paddingRight: inset.margin,
+        paddingVertical: vertical,
+      };
+
+  const ruled = rule && !filled;
 
   return (
-    <View style={{ paddingTop: apart && !system && !grouped ? SPACE.S4 : 0 }}>
-      <View style={[styles.row, place, { minHeight: system ? 0 : ROW_MIN_HEIGHT }]}>
-        {filled && !grouped ? (
-          <View
-            style={[
-              styles.fill,
-              {
-                top: 0,
-                bottom: 0,
-                left: ROW_INSET.FILL,
-                right: ROW_INSET.FILL,
-                borderRadius: system ? RADIUS.L : RADIUS.M,
-                backgroundColor: colors.SELECTED,
-              },
-            ]}
-          />
-        ) : null}
+    <View style={{ paddingTop: apart && !grouped ? SPACE.S4 : 0 }}>
+      <View style={[styles.row, place, { minHeight: ROW_MIN_HEIGHT }]}>
+        {filled && !grouped ? <RowFill across={ROW_INSET.FILL} corner={RADIUS.M} /> : null}
         {children}
       </View>
       {ruled ? (

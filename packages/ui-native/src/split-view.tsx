@@ -677,9 +677,10 @@ export function SidebarColumn({
   readonly foot: ReactNode;
 }) {
   const colors = useColors();
+  const { bottom } = useSafeAreaInsets();
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, paddingBottom: bottom }}>
       {view}
       <InlineHost matchContents={{ vertical: true }}>
         <Group modifiers={[tint(colors.TEXT)]}>{foot}</Group>

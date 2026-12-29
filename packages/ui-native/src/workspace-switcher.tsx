@@ -31,11 +31,10 @@ import { GLYPH, type Glyph, glyphImage, letterTileGlyph } from "./glyph.js";
 import { actContent, menuActContent } from "./glyph-label.js";
 import { cornerDot } from "./interactions.js";
 import { Island } from "./island.js";
-import { useRowInset } from "./layout-margin.js";
 import { TILE_DOT_SCALE } from "./mark-look.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, ROW_INSET, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, LAYOUT_SIZE, LEAD_COLUMN, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 import { tileHue } from "./workspace-tile-model.js";
@@ -243,10 +242,14 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher(props: Workspac
 export const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow(
   props: WorkspaceSwitcherProps,
 ) {
-  const inset = useRowInset();
-
   return (
-    <View style={{ paddingHorizontal: inset.margin, paddingVertical: ROW_INSET.VERTICAL }}>
+    <View
+      style={{
+        minHeight: LAYOUT_SIZE.SIDEBAR.ROW,
+        justifyContent: "center",
+        paddingHorizontal: LAYOUT_SIZE.SIDEBAR.INSET,
+      }}
+    >
       <Island>
         <WorkspaceSwitcherItem {...props} look={SWITCHER_LOOK.NAMED} />
       </Island>
