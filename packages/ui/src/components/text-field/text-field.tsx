@@ -41,6 +41,7 @@ export type TextFieldSize = (typeof TEXT_FIELD_SIZE)[keyof typeof TEXT_FIELD_SIZ
 
 export const TEXT_FIELD_WIDTH = {
   FILL: "fill",
+  FIT: "fit",
   NUMBER: "number",
 } as const;
 

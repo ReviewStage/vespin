@@ -185,7 +185,7 @@ export default function FeedbackScreen() {
       return;
     }
 
-    const draft = { message, images: screenshotsOf(pictures), signed };
+    const draft = { message, images: screenshotsOf(pictures) };
     const sent = new Set(pictures.attached.map((picture) => picture.id));
     const detach = pictures.detach;
     out.current = true;
@@ -195,7 +195,7 @@ export default function FeedbackScreen() {
     void write(
       () =>
         acts[ACT_KIND.FEEDBACK_SEND]({
-          submission: draftSubmission(kind, draft, signature, {
+          submission: draftSubmission(kind, draft, signed ? signature : undefined, {
             experiment,
             workspace: requestWorkspace,
           }),

@@ -1,3 +1,4 @@
+import { isReplyableEmail } from "@repo/wire/account";
 import { PRODUCT_NAME } from "../product-name.js";
 import {
   FEEDBACK_KIND,
@@ -13,6 +14,12 @@ export const FEEDBACK_WORDS = {
   KIND: "Kind of note",
   SIGN: "Include my name and email",
   UNSIGNED: "Sent without your name or email",
+  FROM: "From",
+  NAME: "Name",
+  NAME_PLACEHOLDER: "Your name",
+  EMAIL: "Reply email",
+  EMAIL_PLACEHOLDER: "Add reply email",
+  EMAIL_INVALID: "Enter an address that can receive email.",
   ATTACH: "Attach screenshots",
   SEND: "Send",
   SENDING: "Sending",
@@ -52,10 +59,9 @@ export const FEEDBACK_KIND_CHOICES = [
 export interface FeedbackDraft {
   readonly message: string;
   readonly images: readonly FeedbackImage[];
-  readonly signed: boolean;
 }
 
-export const FRESH_FEEDBACK_DRAFT: FeedbackDraft = { message: "", images: [], signed: true };
+export const FRESH_FEEDBACK_DRAFT: FeedbackDraft = { message: "", images: [] };
 
 export interface FeedbackSignature {
   readonly name?: string;
@@ -68,6 +74,49 @@ export function feedbackSignature(
   if (account === undefined) return undefined;
 
   return { ...(account.name ? { name: account.name } : undefined), email: account.email };
+}
+
+export interface FeedbackCredit {
+  readonly name?: string | undefined;
+  readonly email?: string | undefined;
+  readonly replyTo?: string | undefined;
+}
+
+export interface FeedbackSender {
+  readonly name: string;
+  readonly email: string;
+}
+
+export function accountSender(signature: FeedbackSignature | undefined): FeedbackSender {
+  const email = signature?.email ?? "";
+
+  return { name: signature?.name ?? "", email: isReplyableEmail(email) ? email : "" };
+}
+
+export function senderEmailInvalid({ email }: FeedbackSender): boolean {
+  const typed = email.trim();
+
+  return typed !== "" && !isReplyableEmail(typed);
+}
+
+export function senderCredit(
+  sender: FeedbackSender,
+  signature: FeedbackSignature | undefined,
+): FeedbackCredit | undefined {
+  const name = oneLine(sender.name);
+  const email = sender.email.trim();
+
+  if (name === "" && email === "") return undefined;
+
+  const prefilled = accountSender(signature).email;
+  const accountCannotTakeMail = prefilled === "";
+  const kept = email === prefilled;
+
+  return {
+    name,
+    email: kept || accountCannotTakeMail ? signature?.email : undefined,
+    replyTo: kept ? undefined : email,
+  };
 }
 
 function oneLine(words: string): string {
@@ -102,17 +151,17 @@ interface FeedbackContext {
 export function draftSubmission(
   kind: FeedbackKind,
   draft: FeedbackDraft,
-  signature: FeedbackSignature | undefined,
+  credit: FeedbackCredit | undefined,
   context: FeedbackContext = {},
 ): FeedbackSubmission {
-  const credit = draft.signed ? signature : undefined;
   const { experiment, workspace } = context;
 
   return {
     kind,
     message: draft.message.trim(),
     ...(credit?.name ? { name: credit.name } : undefined),
-    ...(credit ? { email: credit.email } : undefined),
+    ...(credit?.email ? { email: credit.email } : undefined),
+    ...(credit?.replyTo ? { replyTo: credit.replyTo } : undefined),
     images: draft.images,
     ...(experiment === undefined ? undefined : { experiment }),
     ...(credit === undefined || workspace === undefined

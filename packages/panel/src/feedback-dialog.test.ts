@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { FEEDBACK_KIND, type FeedbackKind, type FeedbackSubmission } from "@repo/features/feedback";
+import { ACCOUNT_PROVIDER, ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
+import {
+  FEEDBACK_KIND,
+  FEEDBACK_WORDS,
+  type FeedbackKind,
+  type FeedbackSubmission,
+} from "@repo/features/feedback";
 import { ACT_KIND } from "@repo/host/acts";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { mount } from "@repo/ui/testing/mount";
@@ -37,12 +43,16 @@ function box(label: string): HTMLTextAreaElement {
   return field;
 }
 
-function typeInto(field: HTMLTextAreaElement, value: string): void {
+function line(label: string): HTMLInputElement {
+  const field = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+  assert(field, `The ${label} field is not drawn.`);
+
+  return field;
+}
+
+function typeInto(field: HTMLTextAreaElement | HTMLInputElement, value: string): void {
   act(() => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
-      field,
-      value,
-    );
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set?.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
@@ -137,4 +147,159 @@ test("Feedback and Prompt share one draft, and sending it clears both", async ()
   expect(button("Remove shot.png")).toBeNull();
   press("Prompt");
   expect(box("Prompt").value).toBe("");
+});
+
+function signedIn(email: string): AccountSnapshot {
+  return {
+    status: ACCOUNT_STATUS.SIGNED_IN,
+    id: "user-1",
+    name: "Jamie Rivera",
+    email,
+    provider: ACCOUNT_PROVIDER.GITHUB,
+  };
+}
+
+const REGULAR = signedIn("jamie@example.com");
+const UNROUTABLE = signedIn("dev@local");
+
+async function openFor(
+  account: AccountSnapshot | undefined,
+  kind: FeedbackKind = FEEDBACK_KIND.FEEDBACK,
+) {
+  const sent: FeedbackSubmission[] = [];
+  fakeActPort({
+    [ACT_KIND.FEEDBACK_SEND]: async ({ submission }) => {
+      sent.push(submission);
+
+      return { delivered: true };
+    },
+  });
+
+  mount(
+    withQueryClient(
+      createElement(FeedbackDialog, {
+        kind,
+        account,
+        workspace: { id: "workspace-1", name: "Relay" },
+        onKind: () => {},
+        onClose: () => {},
+      }),
+    ),
+  );
+  await settle();
+  const message = document.querySelector("textarea");
+  assert(message, "The message box is not drawn.");
+  typeInto(message, "A note");
+
+  return sent;
+}
+
+async function sendNote(): Promise<void> {
+  press("Send");
+  await settle();
+}
+
+function senderOf({ name, email, replyTo }: FeedbackSubmission) {
+  return { name, email, replyTo };
+}
+
+const NOBODY = { name: undefined, email: undefined, replyTo: undefined };
+
+test.each([
+  {
+    who: "a regular account is prefilled and sent as it stands",
+    account: REGULAR,
+    prefilled: ["Jamie Rivera", "jamie@example.com"],
+    typed: {},
+    credited: { name: "Jamie Rivera", email: "jamie@example.com", replyTo: undefined },
+  },
+  {
+    who: "a regular account's changed address is sent in place of the account's",
+    account: REGULAR,
+    prefilled: ["Jamie Rivera", "jamie@example.com"],
+    typed: { email: " jamie@example.org " },
+    credited: { name: "Jamie Rivera", email: undefined, replyTo: "jamie@example.org" },
+  },
+  {
+    who: "an account that cannot take mail is asked for an address, and keeps its own without one",
+    account: UNROUTABLE,
+    prefilled: ["Jamie Rivera", ""],
+    typed: {},
+    credited: { name: "Jamie Rivera", email: "dev@local", replyTo: undefined },
+  },
+  {
+    who: "an account that cannot take mail sends the address typed beside its own",
+    account: UNROUTABLE,
+    prefilled: ["Jamie Rivera", ""],
+    typed: { email: "jamie@example.com" },
+    credited: { name: "Jamie Rivera", email: "dev@local", replyTo: "jamie@example.com" },
+  },
+  {
+    who: "someone signed out sends no name or address unless they type one",
+    account: undefined,
+    prefilled: ["", ""],
+    typed: {},
+    credited: NOBODY,
+  },
+  {
+    who: "someone signed out sends the name and address they typed",
+    account: undefined,
+    prefilled: ["", ""],
+    typed: { name: "Jamie", email: "jamie@example.com" },
+    credited: { name: "Jamie", email: undefined, replyTo: "jamie@example.com" },
+  },
+  {
+    who: "clearing a regular account's name and address sends neither",
+    account: REGULAR,
+    prefilled: ["Jamie Rivera", "jamie@example.com"],
+    typed: { name: "", email: "" },
+    credited: NOBODY,
+  },
+  {
+    who: "clearing the name of an account that cannot take mail sends neither",
+    account: UNROUTABLE,
+    prefilled: ["Jamie Rivera", ""],
+    typed: { name: "" },
+    credited: NOBODY,
+  },
+])("$who", async ({ account, prefilled, typed, credited }) => {
+  const sent = await openFor(account);
+  expect([line(FEEDBACK_WORDS.NAME).value, line(FEEDBACK_WORDS.EMAIL).value]).toEqual(prefilled);
+
+  if (typed.name !== undefined) typeInto(line(FEEDBACK_WORDS.NAME), typed.name);
+
+  if (typed.email !== undefined) typeInto(line(FEEDBACK_WORDS.EMAIL), typed.email);
+  await sendNote();
+
+  expect(sent.map(senderOf)).toEqual([credited]);
+});
+
+test("an address that cannot take mail holds the note until it is mended", async () => {
+  const sent = await openFor(UNROUTABLE);
+  const email = line(FEEDBACK_WORDS.EMAIL);
+  typeInto(email, "jamie@example");
+  expect(email.getAttribute("aria-invalid")).toBeNull();
+
+  await sendNote();
+  expect(sent).toEqual([]);
+  expect(document.activeElement).toBe(email);
+  expect(email.getAttribute("aria-invalid")).toBe("true");
+  expect(document.body.textContent).toContain(FEEDBACK_WORDS.EMAIL_INVALID);
+
+  typeInto(email, "jamie@example.com");
+  expect(email.getAttribute("aria-invalid")).toBeNull();
+  await sendNote();
+  expect(sent.map(({ replyTo }) => replyTo)).toEqual(["jamie@example.com"]);
+});
+
+test("a connection request names its workspace only while it is signed", async () => {
+  const sent = await openFor(REGULAR, FEEDBACK_KIND.CONNECTION);
+  expect(document.body.textContent).toContain("Relay workspace");
+
+  typeInto(line(FEEDBACK_WORDS.NAME), "");
+  typeInto(line(FEEDBACK_WORDS.EMAIL), "");
+  expect(document.body.textContent).not.toContain("Relay workspace");
+
+  await sendNote();
+  expect(sent.map(({ workspace }) => workspace)).toEqual([undefined]);
 });

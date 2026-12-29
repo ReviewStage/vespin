@@ -28,6 +28,16 @@
     width: var(--ui-space-96);
   }
 
+  .ui-tf[data-width="fit"] {
+    width: auto;
+    max-width: 100%;
+  }
+
+  .ui-tf[data-width="fit"] .ui-tf__input {
+    flex: 1 1 auto;
+    field-sizing: content;
+  }
+
   .ui-tf__box {
     display: flex;
     align-items: center;
