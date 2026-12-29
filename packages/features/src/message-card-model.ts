@@ -5,7 +5,7 @@ import {
   type MessagePreview,
 } from "./message-preview-wire.js";
 
-export const MESSAGE_SOURCE_WORDS = {
+const MESSAGE_SOURCE_WORDS = {
   CHAT: (manager: string) => `Chat with ${manager}`,
   THREAD: (thread: string) => `Thread: ${thread}`,
   CHAT_WITH: "Chat with",
