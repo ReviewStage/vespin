@@ -202,6 +202,7 @@ export interface ComposerPills {
   readonly files?: ReadonlySet<string> | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
   readonly thumbnails?: ReadonlyMap<string, string> | undefined;
+  readonly videos?: ReadonlyMap<string, string> | undefined;
   readonly onPicturePress?: ((name: string) => void) | undefined;
   readonly offer?: FieldOffer | undefined;
   readonly keySurface?: ProductKeySurface | undefined;
@@ -833,6 +834,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           onChange={type}
           files={pills?.files}
           thumbnails={pills?.thumbnails}
+          videos={pills?.videos}
           onPicturePress={pills?.onPicturePress}
           onPastePictures={props.onDropPictures}
           placeholder={placeholder}

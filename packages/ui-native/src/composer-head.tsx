@@ -47,6 +47,7 @@ export type AttachedPicture = {
   readonly id: string;
   readonly name: string;
   readonly address?: string | undefined;
+  readonly video?: string | undefined;
   readonly detail?: string | undefined;
 };
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   chipMoves,
   composerThumbnails,
+  composerVideos,
   createPicturePathCache,
   localFileAddress,
   NO_CHIPS_SEEN,
@@ -136,6 +137,32 @@ describe("composerThumbnails", () => {
     expect(localFileAddress("data:image/jpeg;base64,abc")).toBeUndefined();
     expect(localFileAddress("https://example.com/pictures/1")).toBeUndefined();
     expect(localFileAddress(undefined)).toBeUndefined();
+  });
+});
+
+describe("composerVideos", () => {
+  it("names a video's written file and never lists it as a picture", () => {
+    const video = "data:video/mp4;base64,abc";
+
+    const attached = [
+      { id: "v1", name: "clip.mp4", video },
+      { id: "v2", name: "unwritten.mp4", video },
+      { id: "v3", name: "replaced.mp4", video },
+      { id: "p1", name: "Picture 1", address: "data:image/png;base64,abc" },
+    ];
+
+    const written = new Map([
+      ["v1", { address: video, file: "file:///cache/held-1.mp4" }],
+      ["v3", { address: "data:video/mp4;base64,old", file: "file:///cache/held-3.mp4" }],
+      ["p1", { address: "data:image/png;base64,abc", file: "file:///cache/held-p.png" }],
+    ]);
+
+    expect(composerVideos(attached, written)).toEqual(
+      new Map([["clip.mp4", "file:///cache/held-1.mp4"]]),
+    );
+    expect(composerThumbnails({ attached, written })).toEqual(
+      new Map([["Picture 1", "file:///cache/held-p.png"]]),
+    );
   });
 });
 
