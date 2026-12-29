@@ -71,6 +71,7 @@ export const TurnHandedSchema = Schema.Struct({
   task: Schema.optionalKey(Schema.String),
   spoken: Schema.optionalKey(Schema.Boolean),
   reactedAt: Schema.optionalKey(Schema.Number),
+  threadsHeardAt: Schema.optionalKey(Schema.Number),
   resized: Schema.optionalKey(SandboxResizedSchema),
   moved: Schema.optionalKey(AgentMovedSchema),
   switched: Schema.optionalKey(AgentSwitchedSchema),
@@ -155,6 +156,9 @@ export function handedToFreshSession(handed: TurnHanded): TurnHanded {
 export function handedAfterCompaction(handed: TurnHanded): TurnHanded {
   return {
     ...(handed.spoken === true ? { spoken: true } : undefined),
+    ...(handed.threadsHeardAt === undefined
+      ? undefined
+      : { threadsHeardAt: handed.threadsHeardAt }),
     ...(handed.reactedAt === undefined ? undefined : { reactedAt: handed.reactedAt }),
     ...(handed.resized === undefined ? undefined : { resized: handed.resized }),
     ...(handed.moved === undefined ? undefined : { moved: handed.moved }),
