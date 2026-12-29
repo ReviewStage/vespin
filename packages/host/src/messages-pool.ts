@@ -2600,7 +2600,7 @@ export function messagesPool(
                 : [],
             );
 
-            if (gone.length > 0) yield* laid(held, { rows: [], gone });
+            if (gone.length > 0) yield* placed(held, { rows: [], gone });
           }),
         ),
       );
