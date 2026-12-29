@@ -39,7 +39,7 @@ import {
 } from "../agent-tools.js";
 import { viewerOf } from "../answer-reach.js";
 import { calledId } from "../called-id.js";
-import { PROPOSE_INPUT, proposalCardPosted } from "../proposal-cards.js";
+import { PROPOSE_INPUT, proposalAddresseeOf, proposalCardPosted } from "../proposal-cards.js";
 import { assigneeIdOf, memberLinkWrittenSchema } from "../task-assignee.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { causeOfCall } from "./from-message.js";
@@ -317,7 +317,10 @@ export function runCreateOrProposeManager(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const userId = callerUserId(call.caller);
+      const addressed = yield* proposalAddresseeOf(call, made.fromMessage);
+
+      if (Result.isFailure(addressed)) return agentToolRejected(addressed.failure);
+      const { userId } = addressed.success;
       const choice = yield* managerChoiceOf(userId, callerWorkspaceId(call.caller), made);
 
       if (Result.isFailure(choice)) return agentToolRejected(choice.failure);
@@ -345,8 +348,8 @@ export function runCreateOrProposeManager(
         ...(sharedWith === undefined ? undefined : { privateTo: sharedWith }),
       };
 
-      return yield* proposalCardPosted(call, sandbox, {
-        subject: calledId(userId, call.clientKey),
+      return yield* proposalCardPosted(call, addressed.success, sandbox, {
+        subject: calledId(callerUserId(call.caller), call.clientKey),
         name: made.name,
         detail:
           sharedWith === undefined

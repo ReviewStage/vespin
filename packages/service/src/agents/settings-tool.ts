@@ -68,11 +68,17 @@ import { readOpenSetupAsks } from "../inbox/inbox-store.js";
 import { githubIntegrationStatus } from "../integrations/github-integration.js";
 import { accountIntegrationConnect } from "../integrations/integration-connect.js";
 import { readIntegrationConnections } from "../integrations/integration-store.js";
-import { type AgentCall, agentToolRejected, callerAgent } from "./agent-tools.js";
+import {
+  type AgentCall,
+  agentToolRejected,
+  callerAgent,
+  FROM_MESSAGE_INPUT,
+} from "./agent-tools.js";
 import { soleAskerOf } from "./coder-host/from-message.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
 import { turnThreadOf } from "./coder-host/manager-chat-row.js";
 import { type ChatSend, sentToUser } from "./coder-host/send-to-user-tool.js";
+import { type SetupAddressee, setupAddresseeOf } from "./setup-addressee.js";
 import { workspaceStepOf, writtenMention } from "./written-mentions.js";
 
 const SETTINGS_ACTION = {
@@ -119,6 +125,7 @@ const SETTINGS_INPUT = Schema.Struct({
         "generic line, naming the integration and saying what you will do once it is connected.",
     ),
   ),
+  fromMessage: FROM_MESSAGE_INPUT,
 });
 
 const readInput = Schema.decodeUnknownResult(SETTINGS_INPUT);
@@ -182,6 +189,10 @@ const SETTINGS_REFUSAL = {
 } as const;
 
 const WAITING = "The card waits on their click; their answer reaches you as a message.";
+
+const STAND_IN_WAITING =
+  "The member who asked lacks the workspace role this takes, so the card went to the member `to` " +
+  "names, and waits on their click; their answer reaches you as a message.";
 
 function settingRow(setting: TieredSetting) {
   return {
@@ -326,6 +337,7 @@ export function setupTitle(words: string): string {
 
 export function setupCardPosted(
   call: AgentCall,
+  addressee: SetupAddressee,
   ask: InboxSetupAsk,
   text: string,
   sandbox: InboxSandboxDoor,
@@ -338,26 +350,40 @@ export function setupCardPosted(
     const thread = yield* hostedStoreOrUnavailable(turnThreadOf(manager));
 
     const step = yield* hostedStoreOrUnavailable(
-      workspaceStepOf(manager.userId, manager.organizationId),
+      workspaceStepOf(addressee.userId, manager.organizationId),
     );
+
+    const to = writtenMention(
+      { kind: MENTION_KIND.PERSON, userId: addressee.userId },
+      "member",
+      step,
+    );
+
+    const { fromMessage } = addressee;
 
     const send: ChatSend = {
       text,
       title: ask.title,
       ask,
       intent: MANAGER_CHAT_INTENT.ASK,
-      to: writtenMention({ kind: MENTION_KIND.PERSON, userId: manager.userId }, "member", step),
+      to,
+      ...(fromMessage === undefined ? undefined : { fromMessage }),
       ...(thread === undefined ? undefined : { thread }),
     };
 
     const posted = yield* sentToUser(call, send, unparsedWire(send), sandbox);
 
-    return posted.ask === undefined ? posted : { ...posted, waiting: WAITING };
+    if (posted.ask === undefined) return posted;
+
+    return addressee.standsIn
+      ? { ...posted, to, waiting: STAND_IN_WAITING }
+      : { ...posted, waiting: WAITING };
   });
 }
 
 function cardPosted(
   call: AgentCall,
+  addressee: SetupAddressee,
   workspaceId: string,
   setting: TieredSetting,
   sandbox: InboxSandboxDoor,
@@ -366,7 +392,7 @@ function cardPosted(
 ) {
   const { ask, text } = cardOf(setting, workspaceId, change, reason);
 
-  return setupCardPosted(call, ask, text, sandbox);
+  return setupCardPosted(call, addressee, ask, text, sandbox);
 }
 
 function connected(reach: SettingReach, setting: TieredSetting) {
@@ -416,6 +442,7 @@ function changeTier(
 
 const machineCommandsSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   call: AgentCall,
+  addressee: SetupAddressee,
   reach: SettingReach,
   setting: TieredSetting,
   value: SettingValue | undefined,
@@ -447,6 +474,7 @@ const machineCommandsSet = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return yield* setupCardPosted(
     call,
+    addressee,
     {
       type: INBOX_ASK.SETUP,
       card: SETUP_CARD.CONFIRM,
@@ -463,6 +491,7 @@ const machineCommandsSet = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   call: AgentCall,
+  addressee: SetupAddressee,
   reach: SettingReach,
   setting: TieredSetting,
   value: SettingValue | undefined,
@@ -509,11 +538,19 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
       };
     }
 
-    return yield* cardPosted(call, reach.workspaceId, setting, sandbox, undefined, reason);
+    return yield* cardPosted(
+      call,
+      addressee,
+      reach.workspaceId,
+      setting,
+      sandbox,
+      undefined,
+      reason,
+    );
   }
 
   if (setting.key === SETTINGS_SEARCH_ROW.MACHINE_COMMANDS) {
-    return yield* machineCommandsSet(call, reach, setting, value, sandbox, machine);
+    return yield* machineCommandsSet(call, addressee, reach, setting, value, sandbox, machine);
   }
 
   if (
@@ -536,7 +573,7 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   const change = { from, to: value };
 
   if (changeTier(setting, change) === SETTING_TIER.ASK) {
-    return yield* cardPosted(call, reach.workspaceId, setting, sandbox, change);
+    return yield* cardPosted(call, addressee, reach.workspaceId, setting, sandbox, change);
   }
 
   yield* settingWrite(reach, setting, value);
@@ -592,6 +629,11 @@ const runGet = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
+const CARD_TIERS: ReadonlySet<SettingTier> = new Set([
+  SETTING_TIER.ASK,
+  SETTING_TIER.CLICK_ELSEWHERE,
+]);
+
 export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: InboxSandboxDoor) {
   const read = readInput(input);
   const agent = callerAgent(call.caller);
@@ -623,12 +665,20 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
   }
 
   const answered = Effect.gen(function* () {
+    const addressed =
+      action === SETTINGS_ACTION.SET && CARD_TIERS.has(setting.tier)
+        ? yield* setupAddresseeOf(agent, read.success.fromMessage, setting.role)
+        : Result.succeed<SetupAddressee>({ userId: agent.userId, standsIn: false });
+
+    if (Result.isFailure(addressed)) return agentToolRejected(addressed.failure);
+    const addressee = addressed.success;
+
     const reach = {
-      db: yield* memberDb(agent.userId),
+      db: yield* memberDb(addressee.userId),
       workspaceId: agent.organizationId,
     };
 
-    const offered = yield* offeredSettings(agent.userId);
+    const offered = yield* offeredSettings(addressee.userId);
 
     if (!offered(setting)) {
       return cantHere(setting, `${setting.label} is not offered to this account.`);
@@ -640,7 +690,7 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
 
     return action === SETTINGS_ACTION.GET
       ? yield* runGet(reach, setting)
-      : yield* runSet(call, reach, setting, value, sandbox, read.success);
+      : yield* runSet(call, addressee, reach, setting, value, sandbox, read.success);
   });
 
   return Effect.catch(answered, (refusal) =>
