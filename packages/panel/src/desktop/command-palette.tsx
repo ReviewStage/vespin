@@ -69,12 +69,12 @@ import type {
 import type { AppInboxTask } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldRead, heldValue, standingHolds } from "@repo/host/held-read";
 import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
+import type { SettingsSearchEntry } from "@repo/settings/settings-sections";
 import {
   SETTINGS_PAGE_LIST,
   type SettingsSubPage,
   type SettingsView,
   settingsPageFormerTitles,
-  settingsSubNamed,
 } from "@repo/settings/settings-views";
 import {
   APP_COMMAND,
@@ -1573,7 +1573,7 @@ function settingsPageRows(
 
 function settingRows(
   rows: SettingsSearchInput | undefined,
-  land: (page: SettingsView, id: string) => void,
+  land: (entry: SettingsSearchEntry) => void,
 ): readonly PaletteRow[] {
   if (rows === undefined) return [];
 
@@ -1584,7 +1584,7 @@ function settingRows(
     detailShown: true,
     terms: [entry.label],
     keywords: entry.haystack,
-    onChoose: () => land(entry.page, entry.id),
+    onChoose: () => land(entry),
   }));
 }
 
@@ -1951,9 +1951,9 @@ const PaletteBody = memo(function PaletteBody({
     [choose, onTabChange, placeLeave],
   );
 
-  const land = (page: SettingsView, id: string) =>
+  const land = ({ page, sub, id }: SettingsSearchEntry) =>
     choose(() => {
-      settings.onViewChange(page, settingsSubNamed(page, id));
+      settings.onViewChange(page, sub);
       landing.current?.();
       landing.current = landOnSettingsRow(id);
     });

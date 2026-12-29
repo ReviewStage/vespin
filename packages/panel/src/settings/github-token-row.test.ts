@@ -1,13 +1,11 @@
 // @vitest-environment jsdom
 
-import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { CALL_FAULT } from "@repo/features";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { GITHUB_TOKEN_STATUS, type GitHubTokenSummary } from "@repo/features/github-token-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { dayText } from "@repo/features/time-format";
-import { SETTINGS_SEARCH_ANCHOR_ATTRIBUTE } from "@repo/settings/settings-anchors";
 import { GITHUB_TOKEN_LINK } from "@repo/settings/settings-views";
 import { settingsView } from "@repo/settings/testing";
 import { mountRoot } from "@repo/ui/testing/mount";
@@ -22,36 +20,25 @@ import {
   withQueryClient,
   writeAppState,
 } from "../testing/copy-feedback.js";
-import { GitPage } from "./git-page.js";
+import { GitHubTokenRow } from "./github-token-row.js";
 
 const ADA_FACE = { id: "user-ada", email: "ada@example.com", name: "Ada" } as const;
 
-const ADA = {
-  status: ACCOUNT_STATUS.SIGNED_IN,
-  ...ADA_FACE,
-  provider: ACCOUNT_PROVIDER.GITHUB,
-} as const;
-
 const VIEW = { settings: settingsView(), accountDrawn: true, capabilities: [] } as const;
 
-function mountPage() {
-  return mountRoot(withQueryClient(createElement(GitPage, { view: VIEW, account: ADA })));
+function mountRow() {
+  return mountRoot(withQueryClient(createElement(GitHubTokenRow, { accountId: ADA_FACE.id })));
 }
 
-test("a search for the GitHub token lands on its row in Git, where links to it lead", async () => {
+test("a search for the GitHub token lands on its row on GitHub's page, where links to it lead", async () => {
   writeAppState(signedInAs(ADA_FACE));
   const found = searchSettings(settingsSearchCorpus(VIEW), "personal access token");
-  const { container } = mountPage();
-  await settleQueries();
 
-  const held = found?.groups.flatMap(({ page, items }) => items.map(({ id }) => ({ page, id })));
-  const { page, section } = GITHUB_TOKEN_LINK;
+  const held = found?.groups.flatMap(({ page, items }) =>
+    items.map(({ sub, id }) => ({ page, sub, section: id })),
+  );
 
-  expect(held).toContainEqual({ page, id: section });
-
-  expect(
-    container.querySelector(`[${SETTINGS_SEARCH_ANCHOR_ATTRIBUTE}="${section}"]`)?.textContent,
-  ).toContain("GitHub personal access token");
+  expect(held).toContainEqual(GITHUB_TOKEN_LINK);
 });
 
 test("a GitHub token read the connection dropped is logged as unanswered, not raised as an issue", async () => {
@@ -83,7 +70,7 @@ test("a GitHub token read the connection dropped is logged as unanswered, not ra
     testQueryClientNow(),
   );
 
-  const { container } = mountPage();
+  const { container } = mountRow();
   await settleQueries();
 
   expect(container.textContent).toContain("Couldn't load the token.");
@@ -114,7 +101,7 @@ test("a GitHub token past its expiry says it expired", async () => {
   const expiresAt = Date.now() - 86_400_000;
   writeToken(expiresAt);
 
-  const { container } = mountPage();
+  const { container } = mountRow();
   await settleQueries();
 
   expect(container.textContent).toContain(`Expired ${dayText(expiresAt)}`);
@@ -126,7 +113,7 @@ const addButton = (container: ParentNode) =>
 test("the Add dialog closes for a token saved elsewhere, and stays closed once that token goes", async () => {
   const dialog = () => document.querySelector('[role="dialog"]');
   writeToken(undefined);
-  const { container } = mountPage();
+  const { container } = mountRow();
   await settleQueries();
 
   await act(async () => addButton(container)?.click());

@@ -14,6 +14,8 @@ import { SLACK_MANAGER_APP_ROW_STATE } from "@repo/features/slack-manager-app-wi
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { SETTINGS_SEARCH_ANCHOR_ATTRIBUTE } from "@repo/settings/settings-anchors";
+import { GITHUB_TOKEN_LINK } from "@repo/settings/settings-views";
 import { SETTINGS_ROWS_LOOK, SettingsPageColumn, SettingsRowsLookProvider } from "@repo/ui";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, createElement } from "react";
@@ -635,23 +637,36 @@ function mountApp(
   sub: IntegrationProvider | undefined,
   {
     role = WORKSPACE_ROLE.ADMIN,
-    github = null,
+    installed = null,
     unoffered,
-  }: { role?: Workspace["role"]; github?: Workspace["github"]; unoffered?: boolean } = {},
+    github = INTEGRATION_STATUS.DISCONNECTED,
+    unread = false,
+  }: {
+    role?: Workspace["role"];
+    installed?: Workspace["github"];
+    unoffered?: boolean;
+    github?: IntegrationStatus;
+    unread?: boolean;
+  } = {},
   acts: Parameters<typeof fakeActPort>[0] = {},
 ) {
   handState({}, { [LIVE_READ.WORKSPACE_INTEGRATIONS]: { [WORKSPACE_ID]: { rows: TEAM_READS } } });
-  holdIntegrations(() => ({
-    rows: {
-      integrations: {
-        ...offeredWithoutSlack(),
-        ...(unoffered && {
-          [INTEGRATION_PROVIDER.LINEAR]: INTEGRATION_STATUS.UNAVAILABLE,
-          [INTEGRATION_PROVIDER.SENTRY]: INTEGRATION_STATUS.UNAVAILABLE,
-        }),
-      },
-    },
-  }));
+  holdIntegrations(() =>
+    unread
+      ? undefined
+      : {
+          rows: {
+            integrations: {
+              ...offeredWithoutSlack(),
+              [INTEGRATION_PROVIDER.GITHUB]: github,
+              ...(unoffered && {
+                [INTEGRATION_PROVIDER.LINEAR]: INTEGRATION_STATUS.UNAVAILABLE,
+                [INTEGRATION_PROVIDER.SENTRY]: INTEGRATION_STATUS.UNAVAILABLE,
+              }),
+            },
+          },
+        },
+  );
   fakeActPort({ ...fakeActPortCalls(), ...acts });
 
   const container = document.body.appendChild(document.createElement("div"));
@@ -659,7 +674,7 @@ function mountApp(
 
   const page = createElement(IntegrationsSection, {
     signedIn: true,
-    workspace: { ...WORKSPACE, role, github },
+    workspace: { ...WORKSPACE, role, github: installed },
     sub,
   });
 
@@ -689,6 +704,27 @@ test("GitHub, Linear, and Sentry show You, then Workspace, each connected from i
       "You",
       "Workspace",
     ]);
+  }
+});
+
+test("GitHub's token stands under You whether the GitHub account is unread, connected, not connected, or not offered", async () => {
+  for (const { says, ...shown } of [
+    { unread: true, says: "You" },
+    { github: INTEGRATION_STATUS.CONNECTED, says: "GitHub account" },
+    { github: INTEGRATION_STATUS.DISCONNECTED, says: "GitHub account" },
+    { github: INTEGRATION_STATUS.UNAVAILABLE, says: "GitHub isn't available here." },
+  ]) {
+    const container = mountApp(INTEGRATION_PROVIDER.GITHUB, shown);
+
+    await vi.waitFor(() => {
+      const you = sectionTitled(container, "You");
+
+      expect(you?.textContent).toContain(says);
+      expect(
+        you?.querySelector(`[${SETTINGS_SEARCH_ANCHOR_ATTRIBUTE}="${GITHUB_TOKEN_LINK.section}"]`)
+          ?.textContent,
+      ).toContain("GitHub personal access token");
+    });
   }
 });
 
@@ -773,7 +809,7 @@ test("the list keeps Linear and Sentry for a member offered only the workspace's
 });
 
 test("an app only the workspace has connected is listed under Connected, and the rest are not", async () => {
-  const container = mountApp(undefined, { github: { login: "acme", active: true } });
+  const container = mountApp(undefined, { installed: { login: "acme", active: true } });
 
   await vi.waitFor(() =>
     expect(sectionTitled(container, "Connected")?.textContent).toBe("ConnectedGitHubLinear"),
