@@ -133,6 +133,7 @@ it.each([
   "not an address",
   "ada@vespin.local",
   "ada..b@mail.com",
+  "ada@-company.com",
   "ada@mail.com\nBcc: eve@mail.com",
 ])("refuses the replyTo %j", async (replyTo) => {
   const { status, mail } = await forwarded({ replyTo }, {});

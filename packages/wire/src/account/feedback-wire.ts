@@ -6,7 +6,7 @@ export const FEEDBACK_MESSAGE_MAX_CHARS = 8_000;
 const REPLY_TO_MAX_CHARS = 254;
 
 const EMAIL_WITH_DOMAIN =
-  /^[^\s@.,;:<>()[\]"\\]+(?:\.[^\s@.,;:<>()[\]"\\]+)*@(?:[\p{L}\p{N}-]+\.)+(\p{L}[\p{L}\p{N}-]*[\p{L}\p{N}])$/u;
+  /^[^\s@.,;:<>()[\]"\\]+(?:\.[^\s@.,;:<>()[\]"\\]+)*@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+(\p{L}[\p{L}\p{N}-]*[\p{L}\p{N}])$/u;
 
 const UNROUTED_TOP_LEVEL_DOMAINS: ReadonlySet<string> = new Set([
   "arpa",
