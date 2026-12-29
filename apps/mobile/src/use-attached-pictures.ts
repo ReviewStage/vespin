@@ -449,7 +449,8 @@ function takeRead(
   bounds: PictureBounds,
 ): FilesTaken {
   const still = new Set(waiting.map(({ id }) => id));
-  const usedNames = new Set([...held, ...waiting].map(({ name }) => name));
+  const heldNames = new Set(held.map(({ name }) => name));
+  const usedNames = new Set([...heldNames, ...waiting.map(({ name }) => name)]);
 
   const read = reserved.flatMap(({ id, name }, index): readonly (HeldPicture | string)[] => {
     const picture = contents[index];
@@ -461,7 +462,9 @@ function takeRead(
     if ("refusal" in picture) return [picture.refusal];
 
     const finalName =
-      isPictureName(name) && picture.name !== undefined && picture.name.trim() !== ""
+      (isPictureName(name) || heldNames.has(name)) &&
+      picture.name !== undefined &&
+      picture.name.trim() !== ""
         ? uniqueAttachmentName(picture.name, usedNames)
         : name;
 
