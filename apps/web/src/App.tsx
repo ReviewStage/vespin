@@ -12,6 +12,7 @@ import {
   WaveformIcon,
 } from "@repo/ui";
 import { KanbanIcon, LightbulbIcon, ServerIcon, TargetIcon } from "@repo/ui/icons";
+import { HomeFaq } from "./HomeFaq";
 import {
   LANDING_SCENE,
   LandingBackedBy,
@@ -147,6 +148,7 @@ export function App(): React.JSX.Element {
         scene={LANDING_SCENE.DEVICES}
       />
       <LandingMore title="And much more." items={MORE_FEATURES} />
+      <HomeFaq />
     </LandingPage>
   );
 }
