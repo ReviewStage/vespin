@@ -12,7 +12,6 @@ import { requesterOfCall } from "./coder-host/from-message.js";
 
 export interface SetupAddressee {
   readonly userId: string;
-  readonly standsIn: boolean;
   readonly fromMessage?: string | undefined;
 }
 
@@ -67,7 +66,6 @@ export const setupAddresseeOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const addressed = (userId: string): SetupAddressee => ({
     userId,
-    standsIn: role !== undefined && requester !== undefined && userId !== requester,
     fromMessage,
   });
 

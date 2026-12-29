@@ -66,11 +66,10 @@ const demoted = (userId: string, workspaceId: string) =>
   );
 
 const addressed = (manager: Agent, role?: typeof ADMIN | typeof OWNER, fromMessage?: string) =>
-  Effect.map(setupAddresseeOf(manager, fromMessage, role), (found) => {
-    const { userId, standsIn } = Result.getOrThrow(found);
-
-    return { userId, standsIn };
-  });
+  Effect.map(
+    setupAddresseeOf(manager, fromMessage, role),
+    (found) => Result.getOrThrow(found).userId,
+  );
 
 it.layer(getTestDB())("who a setup card is addressed to", (it) => {
   it.effect("the admin who asked takes the card, whichever role below owner it needs", () =>
@@ -79,9 +78,9 @@ it.layer(getTestDB())("who a setup card is addressed to", (it) => {
       const admin = yield* joined(ADMIN);
       yield* askedBy(manager, admin);
 
-      expect(yield* addressed(manager)).toEqual({ userId: admin, standsIn: false });
-      expect(yield* addressed(manager, ADMIN)).toEqual({ userId: admin, standsIn: false });
-      expect(yield* addressed(manager, OWNER)).toEqual({ userId: creator, standsIn: true });
+      expect(yield* addressed(manager)).toBe(admin);
+      expect(yield* addressed(manager, ADMIN)).toBe(admin);
+      expect(yield* addressed(manager, OWNER)).toBe(creator);
     }),
   );
 
@@ -94,8 +93,8 @@ it.layer(getTestDB())("who a setup card is addressed to", (it) => {
         yield* joined(MEMBER);
         yield* askedBy(manager, asker);
 
-        expect(yield* addressed(manager)).toEqual({ userId: asker, standsIn: false });
-        expect(yield* addressed(manager, ADMIN)).toEqual({ userId: creator, standsIn: true });
+        expect(yield* addressed(manager)).toBe(asker);
+        expect(yield* addressed(manager, ADMIN)).toBe(creator);
 
         yield* demoted(creator, workspaceId);
         expect(yield* Effect.flip(setupAddresseeOf(manager, undefined, ADMIN))).toEqual(
@@ -103,7 +102,7 @@ it.layer(getTestDB())("who a setup card is addressed to", (it) => {
         );
 
         const admin = yield* joined(ADMIN);
-        expect(yield* addressed(manager, ADMIN)).toEqual({ userId: admin, standsIn: true });
+        expect(yield* addressed(manager, ADMIN)).toBe(admin);
       }),
   );
 
@@ -113,12 +112,12 @@ it.layer(getTestDB())("who a setup card is addressed to", (it) => {
       const admin = yield* joined(ADMIN);
       yield* askedBy(manager);
 
-      expect(yield* addressed(manager)).toEqual({ userId: creator, standsIn: false });
-      expect(yield* addressed(manager, ADMIN)).toEqual({ userId: creator, standsIn: false });
+      expect(yield* addressed(manager)).toBe(creator);
+      expect(yield* addressed(manager, ADMIN)).toBe(creator);
 
       yield* demoted(creator, workspaceId);
-      expect(yield* addressed(manager)).toEqual({ userId: creator, standsIn: false });
-      expect(yield* addressed(manager, ADMIN)).toEqual({ userId: admin, standsIn: false });
+      expect(yield* addressed(manager)).toBe(creator);
+      expect(yield* addressed(manager, ADMIN)).toBe(admin);
     }),
   );
 
@@ -131,14 +130,14 @@ it.layer(getTestDB())("who a setup card is addressed to", (it) => {
         yield* openWorkspace(outsider);
         yield* askedBy(manager, outsider);
 
-        expect((yield* addressed(manager)).userId).toBe(creator);
-        expect((yield* addressed(manager, ADMIN)).userId).toBe(creator);
+        expect(yield* addressed(manager)).toBe(creator);
+        expect(yield* addressed(manager, ADMIN)).toBe(creator);
 
         const { id } = yield* openPrivateManager(creator, workspaceId);
         const kept = Option.getOrThrow(yield* readAgent(creator, id));
         const admin = yield* joined(ADMIN);
         yield* askedBy(kept, admin);
-        expect((yield* addressed(kept)).userId).toBe(creator);
+        expect(yield* addressed(kept)).toBe(creator);
 
         yield* demoted(creator, workspaceId);
         expect(yield* Effect.flip(setupAddresseeOf(kept, undefined, ADMIN))).toEqual(
@@ -146,7 +145,7 @@ it.layer(getTestDB())("who a setup card is addressed to", (it) => {
         );
 
         yield* joinManager(kept.id, admin);
-        expect((yield* addressed(kept, ADMIN)).userId).toBe(admin);
+        expect(yield* addressed(kept, ADMIN)).toBe(admin);
       }),
   );
 
@@ -159,7 +158,7 @@ it.layer(getTestDB())("who a setup card is addressed to", (it) => {
       const unnamed = yield* setupAddresseeOf(manager, undefined);
 
       expect(Result.isFailure(unnamed) && unnamed.failure).toContain(`${first}, ${second}`);
-      expect((yield* addressed(manager, undefined, second)).userId).toBe(two);
+      expect(yield* addressed(manager, undefined, second)).toBe(two);
     }),
   );
 });

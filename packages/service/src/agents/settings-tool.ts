@@ -190,9 +190,9 @@ const SETTINGS_REFUSAL = {
 
 const WAITING = "The card waits on their click; their answer reaches you as a message.";
 
-const STAND_IN_WAITING =
-  "The member who asked lacks the workspace role this takes, so the card went to the member `to` " +
-  "names, and waits on their click; their answer reaches you as a message.";
+const ADDRESSED_WAITING =
+  "The card waits on the click of the member `to` names, who may not be the one who asked; " +
+  "their answer reaches you as a message.";
 
 function settingRow(setting: TieredSetting) {
   return {
@@ -375,9 +375,7 @@ export function setupCardPosted(
 
     if (posted.ask === undefined) return posted;
 
-    return addressee.standsIn
-      ? { ...posted, to, waiting: STAND_IN_WAITING }
-      : { ...posted, waiting: WAITING };
+    return { ...posted, to, waiting: ADDRESSED_WAITING };
   });
 }
 
@@ -668,7 +666,7 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
     const addressed =
       action === SETTINGS_ACTION.SET && CARD_TIERS.has(setting.tier)
         ? yield* setupAddresseeOf(agent, read.success.fromMessage, setting.role)
-        : Result.succeed<SetupAddressee>({ userId: agent.userId, standsIn: false });
+        : Result.succeed<SetupAddressee>({ userId: agent.userId });
 
     if (Result.isFailure(addressed)) return agentToolRejected(addressed.failure);
     const addressee = addressed.success;

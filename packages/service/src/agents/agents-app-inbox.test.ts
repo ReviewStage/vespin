@@ -3399,6 +3399,20 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           asker: 1,
           owner: 1,
         });
+
+        yield* db
+          .update(member)
+          .set({ role: WORKSPACE_ROLE.MEMBER })
+          .where(and(eq(member.userId, owner), eq(member.organizationId, organizationId)));
+
+        const unasked = yield* setup({
+          action: "add",
+          subject: "environment",
+          fromMessage: "none",
+        });
+
+        accepted(unasked);
+        expect(unasked).toMatchObject({ to: expect.stringContaining(other) });
       }),
   );
 
