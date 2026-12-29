@@ -28,7 +28,13 @@ import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
 import type { LivePage } from "../live-pages.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { serve } from "../serve.js";
-import { movedAgents, movedPlans, withheldAgents, withheldTasks } from "./task-list-moves.js";
+import {
+  movedAgents,
+  movedAgentsAreFew,
+  movedPlans,
+  withheldAgents,
+  withheldTasks,
+} from "./task-list-moves.js";
 import {
   agentsStatement,
   HELD_COLUMNS,
@@ -51,6 +57,7 @@ export const tasksServed = serve(
   (db, { userId, served, moved, page }) =>
     (ordered) => {
       const liveSince = ordered ? undefined : instantParam(served.liveSince);
+      const few = moved !== undefined && movedAgentsAreFew(moved);
 
       return {
         tasks: tasksStatement(
@@ -68,8 +75,8 @@ export const tasksServed = serve(
           and(
             liveSince === undefined
               ? isNotNull(agentTable.taskId)
-              : listedAgentOf(db, userId, liveSince),
-            moved === undefined ? undefined : movedAgents(moved),
+              : listedAgentOf(db, userId, liveSince, few),
+            moved === undefined ? undefined : movedAgents(moved, few),
             page === undefined ? undefined : agentsOfPage(page),
           ),
           liveSince === undefined ? HELD_COLUMNS : undefined,

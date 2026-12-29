@@ -238,17 +238,21 @@ export function liveTaskOf(userId: string, since: Date): SQL {
   );
 }
 
-function liveAgentOf(db: ScopedQueries, userId: string, since: Date): SQL {
-  return inArray(agentTable.taskId, db.selectTasks({ id: task.id }, liveTaskOf(userId, since)));
+function liveAgentOf(db: ScopedQueries, userId: string, since: Date, few: boolean): SQL {
+  const live = liveTaskOf(userId, since);
+
+  return few
+    ? exists(db.selectTasks({ id: task.id }, and(eq(task.id, agentTable.taskId), live)))
+    : inArray(agentTable.taskId, db.selectTasks({ id: task.id }, live));
 }
 
-export function listedAgentOf(db: ScopedQueries, userId: string, since: Date): SQL {
+export function listedAgentOf(db: ScopedQueries, userId: string, since: Date, few: boolean): SQL {
   const onNoTask = and(
     isNull(agentTable.taskId),
     or(isNull(agentTable.archivedAt), gte(agentTable.archivedAt, since)),
   );
 
-  return or(liveAgentOf(db, userId, since), onNoTask) ?? sql`false`;
+  return or(liveAgentOf(db, userId, since, few), onNoTask) ?? sql`false`;
 }
 
 export function issuesStatement() {

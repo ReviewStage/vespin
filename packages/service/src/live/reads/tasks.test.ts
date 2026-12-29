@@ -34,7 +34,7 @@ import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
-import { agentSync, taskSync } from "@repo/database/sync/tables";
+import { agentPinSync, agentSync, taskSync } from "@repo/database/sync/tables";
 import {
   DEVICE_LAYOUT,
   getTestDB,
@@ -43,7 +43,9 @@ import {
   openedPullRequest,
   openManagerAgent,
   openPrivateManager,
+  openPrivateTask,
   openWorkspace,
+  planOf,
   startTask,
   takeChatLine,
   updateTask,
@@ -106,7 +108,7 @@ import {
   type TurnStatus,
 } from "@repo/wire";
 import { eq, sql } from "drizzle-orm";
-import { Clock, Effect, Option, Schema } from "effect";
+import { Clock, Effect, Record as EffectRecord, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { agentSummary, summaryAccounts, summaryDevices } from "../../agents/coder-host/status.js";
 import {
@@ -1162,6 +1164,116 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           ].toSorted((a, b) => a.id.localeCompare(b.id)),
           "the child and both its parents are sent, each counted anew",
         );
+      }),
+  );
+
+  it.effect(
+    "send past a sync id the moved agents the whole list holds, by agent, chat, task, or pin, and to no one who reads none of them",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const owner = yield* openUser;
+        const teammate = yield* openUser;
+        const outsider = yield* openUser;
+        yield* openWorkspace(outsider);
+        const open = yield* startTask(owner, { name: "Teammate invitations" });
+        yield* joinWorkspace(open.workspaceId, teammate);
+        const past = yield* startTask(owner, { name: "Billing export" });
+        const manager = yield* openPrivateManager(owner, open.workspaceId);
+        const hidden = yield* openPrivateTask(owner, open.workspaceId, manager.id, "Invoice audit");
+        const working = yield* openAgent(owner, { taskId: open.id }, 40_000);
+        const beside = yield* openAgent(owner, { taskId: open.id }, 30_000);
+        const settled = yield* openAgent(owner, { taskId: past.id }, 20_000);
+        const secret = yield* openAgent(owner, { taskId: hidden.id }, 10_000);
+        yield* db
+          .update(task)
+          .set({ status: TASK_STATUS.DONE, updatedAt: new Date(NOW - 60_000) })
+          .where(eq(task.id, past.id));
+
+        const all = [working, beside, settled, secret, manager];
+        const since = String(NOW);
+
+        const ways = {
+          agent: {
+            keys: (table) => (table === agentSync ? all.map(({ id }) => id) : []),
+            topics: () => [],
+            named: () => [],
+          },
+          amongMany: {
+            keys: (table) =>
+              table === agentSync
+                ? [...all.map(({ id }) => id), ...Array.from({ length: 100 }, () => randomUUID())]
+                : [],
+            topics: () => [],
+            named: () => [],
+          },
+          chat: {
+            keys: () => [],
+            topics: (_table, kind) =>
+              kind === TOPIC.CONVERSATION ? all.map(({ conversationId }) => conversationId) : [],
+            named: () => [],
+          },
+          task: {
+            keys: (table) => (table === taskSync ? [open.id, past.id, hidden.id] : []),
+            topics: () => [],
+            named: () => [],
+          },
+          pin: {
+            keys: (table) => (table === agentPinSync ? [working.id] : []),
+            topics: () => [],
+            named: () => [],
+          },
+        } satisfies Record<string, SyncMoved>;
+
+        const { delta } = tasksRead;
+        assert.ok(delta !== undefined, "the list answers deltas");
+
+        const sentTo = (userId: string, moved: SyncMoved) =>
+          Effect.map(
+            runLive(
+              Option.getOrThrow(delta.statements({ userId, liveSince: since }, moved)).agents,
+            ),
+            (rows) => rows.map(({ id }) => String(id)).toSorted(),
+          );
+
+        const planned = yield* planOf(
+          Option.getOrThrow(delta.statements({ userId: owner, liveSince: since }, ways.agent))
+            .agents.sql,
+        );
+
+        expect(planned, "a moved agent is looked up by its key").toMatch(
+          /Bitmap Index Scan on agent_pkey\b.*\n\s+Index Cond: \(id = ANY/,
+        );
+
+        const idsOf = (...agents: readonly { readonly id: string }[]) =>
+          agents.map(({ id }) => id).toSorted();
+
+        const expected = {
+          [owner]: {
+            agent: idsOf(working, beside, secret, manager),
+            amongMany: idsOf(working, beside, secret, manager),
+            chat: idsOf(working, beside, secret, manager),
+            task: idsOf(working, beside, secret),
+            pin: idsOf(working, beside),
+          },
+          [teammate]: {
+            agent: idsOf(working, beside),
+            amongMany: idsOf(working, beside),
+            chat: idsOf(working, beside),
+            task: idsOf(working, beside),
+            pin: idsOf(working, beside),
+          },
+          [outsider]: { agent: [], amongMany: [], chat: [], task: [], pin: [] },
+        };
+
+        for (const [reader, sent] of Object.entries(expected)) {
+          const held = (yield* liveRowsOf(reader, since)).agents.map(({ id }) => id);
+          assert.deepEqual(held.toSorted(), sent.agent, "the whole list holds the same agents");
+          assert.deepEqual(
+            yield* Effect.all(EffectRecord.map(ways, (moved) => sentTo(reader, moved))),
+            sent,
+          );
+        }
       }),
   );
 
