@@ -1,6 +1,5 @@
 import { appProcesses, readProcessTable } from "@repo/host";
 import { MAC_PROCESS_KIND } from "@repo/host/contract";
-import { RESOURCE_SORT, type ResourceRow } from "@repo/ui";
 import { expect, it } from "vitest";
 import { macResourcesView } from "./mac-resources-view.js";
 
@@ -25,32 +24,54 @@ function view(commands: readonly number[]) {
     commands: new Set(commands),
   });
 
-  return macResourcesView(processes, RESOURCE_SORT.CPU);
+  return macResourcesView(processes);
 }
 
-const listed = (rows: readonly ResourceRow[] = []) =>
-  rows.map(({ name, depth, cpu }) => [name, depth, cpu]);
-
-it("keeps agents' commands out of the app's headline and rows, in a section with its own totals", () => {
-  const { cpu, memory, rows, commands, text } = view([20, 30]);
-
-  expect({ cpu, memory }).toEqual({ cpu: "15.5%", memory: "526 MB" });
-  expect(listed(rows)).toEqual([
-    ["Renderer", 0, "10.0%"],
-    ["Main", 0, "5.0%"],
-    ["zsh", 1, "0.5%"],
+const listed = (commands: readonly number[]) =>
+  view(commands).groups.map(({ name, cpu, memory, rows }) => [
+    [name, cpu, memory],
+    ...rows.map((row) => [row.name, row.cpu, row.memory]),
   ]);
-  expect(commands).toMatchObject({ name: "Agent commands", cpu: "151.0%", memory: "46 MB" });
-  expect(listed(commands?.rows)).toEqual([
-    ["zsh", 0, "0.0%"],
-    ["python3", 1, "1.0%"],
-    ["ffmpeg", 2, "100.0%"],
-    ["zsh", 0, "0.0%"],
-    ["node", 1, "50.0%"],
+
+const VESPIN = [
+  ["Vespin", "15.5%", "526 MB"],
+  ["Window", "10.0%", "315 MB"],
+  ["Background", "5.0%", "210 MB"],
+  ["Graphics", "0.0%", "0 B"],
+  ["Helpers", "0.5%", "2.1 MB"],
+];
+
+it("totals Vespin apart from agents' commands, and copies the whole process tree", () => {
+  expect(listed([20, 30])).toEqual([
+    VESPIN,
+    [
+      ["Agent commands", "151.0%", "46 MB"],
+      ["ffmpeg", "100.0%", "21 MB"],
+      ["node", "50.0%", "10 MB"],
+      ["python3", "1.0%", "10 MB"],
+      ["zsh", "0.0%", "2.1 MB"],
+      ["zsh", "0.0%", "2.1 MB"],
+    ],
   ]);
-  expect(text).toContain("\nAgent commands 151.0% 46 MB\nzsh 0.0%");
+
+  expect(
+    view([20, 30])
+      .text.split("\n")
+      .map((line) => line.split(" (pid")[0]),
+  ).toEqual([
+    "Vespin 15.5% 526 MB",
+    "Renderer 10.0% 315 MB",
+    "Main 5.0% 210 MB",
+    "zsh 0.5% 2.1 MB",
+    "Agent commands 151.0% 46 MB",
+    "zsh 0.0% 2.1 MB",
+    "python3 1.0% 10 MB",
+    "ffmpeg 100.0% 21 MB",
+    "zsh 0.0% 2.1 MB",
+    "node 50.0% 10 MB",
+  ]);
 });
 
-it("shows no Agent commands section while none run", () => {
-  expect(view([]).commands).toBeUndefined();
+it("shows no Agent commands while none run", () => {
+  expect(view([]).groups.map((group) => group.name)).toEqual(["Vespin"]);
 });

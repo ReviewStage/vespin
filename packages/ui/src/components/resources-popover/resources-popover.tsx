@@ -1,5 +1,4 @@
 import { useRef } from "react";
-import { cssCustomProperties } from "../../css.js";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import {
@@ -10,47 +9,25 @@ import {
   TableHeader,
   TableRow,
 } from "../../shadcn/table.js";
-import { SORT_DIRECTION, type SortDirection } from "../../sort-direction.js";
-import { useClipped } from "../../use-clipped.js";
 import { COPY_LOOK, CopyButton } from "../copy-button/copy-button.js";
-import { SortHeading } from "../data-table/sort-heading.js";
-import { Fact, Facts } from "../facts/facts.js";
 import { NOTE_LINE_LOOK, NoteLine } from "../note-line/note-line.js";
+import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
 import { PopoverIconButton } from "../popover-icon-button/popover-icon-button.js";
 import { PopoverCardHead } from "../popover-panel/popover-panel.js";
-
-export const RESOURCE_SORT = {
-  NAME: "name",
-  CPU: "cpu",
-  MEMORY: "memory",
-} as const;
-
-export type ResourceSort = (typeof RESOURCE_SORT)[keyof typeof RESOURCE_SORT];
-
-const SORT_WAY: Record<ResourceSort, SortDirection> = {
-  [RESOURCE_SORT.NAME]: SORT_DIRECTION.ASCENDING,
-  [RESOURCE_SORT.CPU]: SORT_DIRECTION.DESCENDING,
-  [RESOURCE_SORT.MEMORY]: SORT_DIRECTION.DESCENDING,
-};
+import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 export interface ResourceRow {
   readonly key: string;
   readonly name: string;
-  readonly depth: number;
   readonly cpu: string;
   readonly memory: string;
 }
 
-export interface ResourceSection {
+export interface ResourceGroup {
   readonly name: string;
   readonly cpu: string;
   readonly memory: string;
   readonly rows: readonly ResourceRow[];
-}
-
-export interface ResourceFact {
-  readonly label: string;
-  readonly value: string;
 }
 
 export interface ResourceHeadings {
@@ -60,113 +37,43 @@ export interface ResourceHeadings {
 }
 
 const CARD =
-  "ui-resources-card flex min-h-0 w-popover-wide flex-col focus-visible:outline-none gap-block-gap overflow-y-auto overscroll-contain p-card-inset-snug text-caption";
+  "ui-resources-card flex min-h-0 w-popover-regular flex-col focus-visible:outline-none gap-block-gap overflow-y-auto overscroll-contain p-card-inset-snug text-caption";
 
-const CELL = "px-control-gap py-tight-gap first:ps-0 last:pe-0";
+const CELL = "px-0 pt-ui-6 pb-0 align-baseline text-inherit";
 
-const FIGURE = `${CELL} text-end tabular-nums`;
+const NAME = `${CELL} w-full max-w-0`;
 
-const NAME = `${CELL} w-full max-w-0 overflow-hidden`;
+const FIGURE = `${CELL} ps-ui-20 text-end tabular-nums`;
 
-const NESTED = "ui-resources-name block overflow-hidden ps-resource-nest";
+const GROUP =
+  "not-first-of-type:border-t not-first-of-type:border-border not-first-of-type:[&>tr:first-child>*]:pt-ui-12 not-last:[&>tr:last-child>*]:pb-ui-12";
 
-function ResourceName({ name, depth }: { name: string; depth: number }): React.JSX.Element {
-  const [measured, clipped] = useClipped(name);
-
+function ResourceGroupRows({ group }: { group: ResourceGroup }): React.JSX.Element {
   return (
-    <span
-      ref={measured}
-      className={`${NESTED} ${REPLAY_PRIVATE}`}
-      data-overflow={clipped ? "true" : undefined}
-      style={cssCustomProperties({ "--resource-depth": depth })}
-    >
-      {name}
-    </span>
-  );
-}
-
-function Heading({
-  column,
-  sort,
-  onSort,
-  figure,
-  children,
-}: {
-  column: ResourceSort;
-  sort: ResourceSort;
-  onSort: (sort: ResourceSort) => void;
-  figure: boolean;
-  children: string;
-}): React.JSX.Element {
-  const direction = column === sort ? SORT_WAY[column] : undefined;
-
-  return (
-    <TableHead className={figure ? FIGURE : NAME} aria-sort={direction}>
-      <SortHeading direction={direction} onPress={() => onSort(column)}>
-        {children}
-      </SortHeading>
-    </TableHead>
-  );
-}
-
-function ResourceRows({ rows }: { rows: readonly ResourceRow[] }): React.JSX.Element[] {
-  return rows.map((row) => (
-    <TableRow key={row.key} className="border-0">
-      <TableCell className={NAME}>
-        <ResourceName name={row.name} depth={row.depth} />
-      </TableCell>
-      <TableCell className={FIGURE}>{row.cpu}</TableCell>
-      <TableCell className={FIGURE}>{row.memory}</TableCell>
-    </TableRow>
-  ));
-}
-
-function ResourcesTable({
-  label,
-  headings,
-  sort,
-  onSort,
-  rows,
-  section,
-}: {
-  label: string;
-  headings: ResourceHeadings;
-  sort: ResourceSort;
-  onSort: (sort: ResourceSort) => void;
-  rows: readonly ResourceRow[];
-  section: ResourceSection | undefined;
-}): React.JSX.Element {
-  return (
-    <Table aria-label={label}>
-      <TableHeader>
-        <TableRow>
-          <Heading column={RESOURCE_SORT.NAME} sort={sort} onSort={onSort} figure={false}>
-            {headings.name}
-          </Heading>
-          <Heading column={RESOURCE_SORT.CPU} sort={sort} onSort={onSort} figure>
-            {headings.cpu}
-          </Heading>
-          <Heading column={RESOURCE_SORT.MEMORY} sort={sort} onSort={onSort} figure>
-            {headings.memory}
-          </Heading>
+    <TableBody className={GROUP}>
+      <TableRow className="border-0 text-section font-section">
+        <TableHead scope="rowgroup" className={NAME}>
+          {group.name}
+        </TableHead>
+        <TableCell className={FIGURE}>{group.cpu}</TableCell>
+        <TableCell className={FIGURE}>{group.memory}</TableCell>
+      </TableRow>
+      {group.rows.map((row) => (
+        <TableRow key={row.key} className="border-0 text-caption text-muted-foreground">
+          <TableCell className={NAME}>
+            <ClippedLine
+              className={`${REPLAY_PRIVATE} block`}
+              as={ONE_LINE_ELEMENT.SPAN}
+              end={ONE_LINE_END.FADE}
+            >
+              {row.name}
+            </ClippedLine>
+          </TableCell>
+          <TableCell className={FIGURE}>{row.cpu}</TableCell>
+          <TableCell className={FIGURE}>{row.memory}</TableCell>
         </TableRow>
-      </TableHeader>
-      <TableBody>
-        <ResourceRows rows={rows} />
-      </TableBody>
-      {section === undefined ? null : (
-        <TableBody className="border-t border-border">
-          <TableRow className="border-0 text-muted-foreground">
-            <TableHead scope="rowgroup" className={`${NAME} text-muted-foreground`}>
-              {section.name}
-            </TableHead>
-            <TableCell className={FIGURE}>{section.cpu}</TableCell>
-            <TableCell className={FIGURE}>{section.memory}</TableCell>
-          </TableRow>
-          <ResourceRows rows={section.rows} />
-        </TableBody>
-      )}
-    </Table>
+      ))}
+    </TableBody>
   );
 }
 
@@ -174,24 +81,16 @@ export function ResourcesPopover({
   label,
   open,
   onOpenChange,
-  facts,
   headings,
-  sort,
-  onSort,
-  rows,
-  section,
+  groups,
   empty,
   copy,
 }: {
   label: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  facts: readonly ResourceFact[];
   headings: ResourceHeadings;
-  sort: ResourceSort;
-  onSort: (sort: ResourceSort) => void;
-  rows: readonly ResourceRow[] | undefined;
-  section?: ResourceSection | undefined;
+  groups: readonly ResourceGroup[];
   empty: string;
   copy: { text: string; what: string; run: (text: string) => Promise<void> };
 }): React.JSX.Element {
@@ -217,30 +116,28 @@ export function ResourcesPopover({
               text={copy.text}
               what={copy.what}
               copy={copy.run}
-              disabled={rows === undefined || rows.length === 0}
+              disabled={groups.length === 0}
             />
           }
         />
 
-        <Facts>
-          {facts.map((fact) => (
-            <Fact key={fact.label} label={fact.label}>
-              {fact.value}
-            </Fact>
-          ))}
-        </Facts>
-
-        {rows === undefined || rows.length === 0 ? (
+        {groups.length === 0 ? (
           <NoteLine look={NOTE_LINE_LOOK.LIST}>{empty}</NoteLine>
         ) : (
-          <ResourcesTable
-            label={label}
-            headings={headings}
-            sort={sort}
-            onSort={onSort}
-            rows={rows}
-            section={section}
-          />
+          <Table aria-label={label}>
+            <TableHeader>
+              <TableRow className="border-0 text-caption text-soft-foreground">
+                <TableHead className={`${NAME} pt-0`}>
+                  <VisuallyHidden>{headings.name}</VisuallyHidden>
+                </TableHead>
+                <TableHead className={`${FIGURE} pt-0`}>{headings.cpu}</TableHead>
+                <TableHead className={`${FIGURE} pt-0`}>{headings.memory}</TableHead>
+              </TableRow>
+            </TableHeader>
+            {groups.map((group) => (
+              <ResourceGroupRows key={group.name} group={group} />
+            ))}
+          </Table>
         )}
       </div>
     </PopoverIconButton>

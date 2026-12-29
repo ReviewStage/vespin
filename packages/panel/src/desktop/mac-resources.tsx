@@ -1,7 +1,7 @@
 import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
-import { RESOURCE_SORT, type ResourceFact, type ResourceSort, ResourcesPopover } from "@repo/ui";
+import { ResourcesPopover } from "@repo/ui";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Duration } from "effect";
 import { useMemo, useState } from "react";
@@ -16,7 +16,6 @@ const WORDS = {
   CPU: "CPU",
   MEMORY: "Memory",
   NAME: "Name",
-  MEM: "Mem",
   READING: loadingWords("this Mac's processes"),
   COPY_WHAT: "processes",
 } as const;
@@ -35,32 +34,19 @@ function macResourcesQuery(open: boolean) {
 
 function MacResources(): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  const [sort, setSort] = useState<ResourceSort>(RESOURCE_SORT.MEMORY);
   const { data } = useQuery(macResourcesQuery(open));
 
-  const view = useMemo(
-    () => (data === undefined ? undefined : macResourcesView(data.processes, sort)),
-    [data, sort],
-  );
-
-  const facts: readonly ResourceFact[] = [
-    { label: WORDS.CPU, value: view?.cpu ?? "—" },
-    { label: WORDS.MEMORY, value: view?.memory ?? "—" },
-  ];
+  const view = useMemo(() => macResourcesView(data?.processes ?? []), [data]);
 
   return (
     <ResourcesPopover
       label={WORDS.TITLE}
       open={open}
       onOpenChange={setOpen}
-      facts={facts}
-      headings={{ name: WORDS.NAME, cpu: WORDS.CPU, memory: WORDS.MEM }}
-      sort={sort}
-      onSort={setSort}
-      rows={view?.rows}
-      section={view?.commands}
+      headings={{ name: WORDS.NAME, cpu: WORDS.CPU, memory: WORDS.MEMORY }}
+      groups={view.groups}
       empty={WORDS.READING}
-      copy={{ text: view?.text ?? "", what: WORDS.COPY_WHAT, run: copyThroughShell }}
+      copy={{ text: view.text, what: WORDS.COPY_WHAT, run: copyThroughShell }}
     />
   );
 }

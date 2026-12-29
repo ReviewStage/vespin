@@ -1,56 +1,48 @@
-import {
-  RESOURCE_SORT,
-  type ResourceFact,
-  type ResourceRow,
-  type ResourceSection,
-  type ResourceSort,
-  ResourcesPopover,
-} from "@repo/ui";
+import { PRODUCT_NAME } from "@repo/features/product-name";
+import { type ResourceGroup, ResourcesPopover } from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-const FACTS: readonly ResourceFact[] = [
-  { label: "CPU", value: "16.1%" },
-  { label: "Memory", value: "1.5 GB" },
+const GROUPS: readonly ResourceGroup[] = [
+  {
+    name: PRODUCT_NAME,
+    cpu: "11.7%",
+    memory: "632 MB",
+    rows: [
+      { key: "window", name: "Window", cpu: "6.4%", memory: "336 MB" },
+      { key: "background", name: "Background", cpu: "3.2%", memory: "204 MB" },
+      { key: "graphics", name: "Graphics", cpu: "2.1%", memory: "55 MB" },
+      { key: "helpers", name: "Helpers", cpu: "0.0%", memory: "37 MB" },
+    ],
+  },
+  {
+    name: "Agent commands",
+    cpu: "212.7%",
+    memory: "92 MB",
+    rows: [
+      { key: "1", name: "ffmpeg", cpu: "101.5%", memory: "18 MB" },
+      { key: "2", name: "ffmpeg", cpu: "98.2%", memory: "18 MB" },
+      { key: "3", name: "node", cpu: "12.6%", memory: "44 MB" },
+      { key: "4", name: "python3", cpu: "0.4%", memory: "8 MB" },
+      { key: "5", name: "zsh", cpu: "0.0%", memory: "2 MB" },
+      { key: "6", name: "zsh", cpu: "0.0%", memory: "2 MB" },
+    ],
+  },
 ];
-
-const ROWS: readonly ResourceRow[] = [
-  { key: "1", name: "Renderer", depth: 0, cpu: "2.3%", memory: "1.1 GB" },
-  { key: "2", name: "Main", depth: 0, cpu: "3.2%", memory: "195 MB" },
-  { key: "3", name: "zsh", depth: 1, cpu: "0.0%", memory: "2.1 MB" },
-  { key: "4", name: "node", depth: 2, cpu: "10.2%", memory: "42 MB" },
-  { key: "5", name: "Host", depth: 0, cpu: "0.4%", memory: "164 MB" },
-  { key: "6", name: "Network Service", depth: 0, cpu: "0.0%", memory: "14 MB" },
-];
-
-const COMMANDS: ResourceSection = {
-  name: "Agent commands",
-  cpu: "142.5%",
-  memory: "548 MB",
-  rows: [
-    { key: "7", name: "zsh", depth: 0, cpu: "0.0%", memory: "2.1 MB" },
-    { key: "8", name: "ffmpeg", depth: 1, cpu: "142.5%", memory: "546 MB" },
-  ],
-};
 
 function OpenResources(): React.JSX.Element {
   const [open, setOpen] = useState(true);
-  const [sort, setSort] = useState<ResourceSort>(RESOURCE_SORT.MEMORY);
 
   return (
     <ResourcesPopover
       label="Resources"
       open={open}
       onOpenChange={setOpen}
-      facts={FACTS}
-      headings={{ name: "Name", cpu: "CPU", memory: "Mem" }}
-      sort={sort}
-      onSort={setSort}
-      rows={ROWS}
-      section={COMMANDS}
+      headings={{ name: "Name", cpu: "CPU", memory: "Memory" }}
+      groups={GROUPS}
       empty="Loading this Mac's processes"
-      copy={{ text: "Renderer 2.3% 1.1 GB", what: "processes", run: async () => undefined }}
+      copy={{ text: `${PRODUCT_NAME} 11.7% 632 MB`, what: "processes", run: async () => undefined }}
     />
   );
 }
