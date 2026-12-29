@@ -530,7 +530,7 @@ export function composerDrafts(storage: DraftStorage): ComposerDrafts {
   const restedByOwner = new Map<Owner, Store<readonly KeptDraft[]>>();
   const filesReadByOwner = new Map<Owner, Set<string>>();
   const syncedByOwner = new Map<Owner, readonly StoredDraft[]>();
-  const filesUnkept = new Set<string>();
+  const filesUnkeptByOwner = new Map<Owner, Set<string>>();
   const heldBeside: HeldBeside[] = [];
   const ownerStore = new Store<Owner>(null);
   let signedInAs: string | undefined;
@@ -609,6 +609,8 @@ export function composerDrafts(storage: DraftStorage): ComposerDrafts {
   const keepFilesOf = (owner: Owner, was: readonly KeptDraft[], now: readonly KeptDraft[]) => {
     if (owner === null) return;
     const touched = filesReadByOwner.get(owner);
+    const unkept = filesUnkeptByOwner.get(owner) ?? new Set<string>();
+    filesUnkeptByOwner.set(owner, unkept);
     const before = new Set(was);
     const after = new Set(now);
 
@@ -644,8 +646,8 @@ export function composerDrafts(storage: DraftStorage): ComposerDrafts {
       };
 
       void files.keep(owner, kept).then((wrote) => {
-        if (wrote) filesUnkept.delete(text);
-        else filesUnkept.add(text);
+        if (wrote) unkept.delete(text);
+        else unkept.add(text);
       });
     }
   };
@@ -657,7 +659,8 @@ export function composerDrafts(storage: DraftStorage): ComposerDrafts {
     first: boolean,
   ) => {
     const held = draftsOf(owner).state;
-    const ours = (place: string) => touched.has(place) || filesUnkept.has(place);
+    const unkept = filesUnkeptByOwner.get(owner);
+    const ours = (place: string) => touched.has(place) || unkept?.has(place) === true;
     const listed = new Set(entries.map((entry) => entry.place));
 
     const gone = held.flatMap(({ place }) => {
@@ -837,6 +840,7 @@ export function composerDrafts(storage: DraftStorage): ComposerDrafts {
 
   const forgetSignedOut = (accountId: string) => {
     filesReadByOwner.delete(accountId);
+    filesUnkeptByOwner.delete(accountId);
     void files.forget(accountId);
 
     if (!storage.wordsOutliveSignOut) {

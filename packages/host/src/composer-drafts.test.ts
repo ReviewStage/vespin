@@ -9,6 +9,7 @@ import {
   type DraftStorage,
   draftIn,
   EMPTY_DRAFT,
+  encodeDraftPlace,
   type KeptDraftFiles,
   type StoredDraft,
 } from "./composer-drafts.js";
@@ -231,4 +232,31 @@ it("lets the draft with the oldest time go past the cap, whatever order they wer
   const times = drafts.drafts.state.map((draft) => draft.updatedAt);
   expect(times).toHaveLength(200);
   expect(times).not.toContain(1);
+});
+
+it("shows an account its kept files where another account's could not be kept", async () => {
+  const kept = device();
+  const storage = kept.storage(true);
+
+  const drafts = composerDrafts({
+    ...storage,
+    files: {
+      ...storage.files,
+      keep: async (owner, entry) =>
+        owner === "account-a" ? false : storage.files.keep(owner, entry),
+    },
+  });
+
+  await storage.files.keep("account-b", {
+    place: encodeDraftPlace(place),
+    alone: true,
+    files: [picture],
+  });
+  drafts.own({ id: "account-a" });
+  drafts.update(place, () => ({ ...EMPTY_DRAFT, attachments: [picture] }));
+  await settled();
+  drafts.own({ id: "account-b" });
+  await settled();
+
+  expect(draftIn(drafts.drafts.state, place).attachments).toEqual([picture]);
 });
