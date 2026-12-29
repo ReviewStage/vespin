@@ -8,7 +8,7 @@ faq:
   - q: Is a subscription cheaper than an API key?
     a: It depends on how much you run. A plan has a fixed price and usage limits, and an API key bills every token. In Claude Code, `/usage` estimates what a session would cost at API prices. Multiply that by the sessions you run in a month and compare it with the price of a plan.
   - q: Can a coding agent spend money after my plan runs out?
-    a: Yes, if you allowed it. Claude usage credits, ChatGPT credits, and Antigravity's AI credit overages all pay for work past the included limits. An API key you've added as a backup bills too.
+    a: Yes, if you turned on extra usage or added a backup API key. Claude usage credits, ChatGPT credits, and Antigravity's AI credit overages all pay for work past the included limits.
   - q: Do spending caps stop an agent right away?
     a: Not always. OpenAI says recorded spend can slightly exceed a hard limit, and Google warns of about 10 minutes of overage on a Gemini project cap. Vespin checks a plan's cap when a turn starts, so a turn already running can go past it.
   - q: Does Vespin charge for tokens?
@@ -32,15 +32,15 @@ We build Vespin, one of the workspaces compared below.
 
 Dollar figures on a plan are estimates. Claude Code works out its session cost [from token counts at list price](https://code.claude.com/docs/en/costs), and Anthropic says that figure isn't your bill on Pro, Max, or Ultra.
 
-Check which one an agent is signed in with. If `ANTHROPIC_API_KEY` is set in your shell, Claude Code [uses the key instead of your plan](https://code.claude.com/docs/en/authentication) once you approve it, and `claude -p` uses it without asking.
+Check whether an agent is using your plan or an API key. If `ANTHROPIC_API_KEY` is set in your shell, Claude Code [uses the key instead of your plan](https://code.claude.com/docs/en/authentication) once you approve it, and `claude -p` uses it without asking.
 
-For a team budget, Anthropic reports an average of [about $13 per developer per active day](https://code.claude.com/docs/en/costs) across enterprise deployments of Claude Code, and under $30 for 90% of users. Several agents running at once will cost more than one.
+For a team budget, Anthropic reports an average of [about $13 per developer per active day](https://code.claude.com/docs/en/costs) across enterprise deployments of Claude Code, and under $30 for 90% of users. Parallel agents burn through that faster.
 
 ## Claude Code
 
 Run `/usage`. On a plan it shows your limits and [what used them](https://code.claude.com/docs/en/costs#plan-usage-breakdown), split by skills, subagents, plugins, and MCP servers. That breakdown comes from sessions on the machine you're using, so it misses your other devices.
 
-Work past a plan's limits is paid for with usage credits, if you've turned them on. Pro, Max, and Ultra subscribers can set a monthly spend limit for them in [Claude's usage settings](https://claude.ai/settings/usage). Team and Enterprise owners can set [limits for the organization and for each member](https://support.claude.com/en/articles/12005970-manage-usage-credits-for-team-and-seat-based-enterprise-plans).
+Usage credits cover work past your plan's limits if you turn them on. Pro, Max, and Ultra subscribers can set a monthly spend limit for them in [Claude's usage settings](https://claude.ai/settings/usage). Team and Enterprise owners can set [limits for the organization and for each member](https://support.claude.com/en/articles/12005970-manage-usage-credits-for-team-and-seat-based-enterprise-plans).
 
 On an API key, set a [monthly limit for the organization or a workspace](https://platform.claude.com/docs/en/build-with-claude/workspaces) in the Claude Console. For one scripted run, `claude -p --max-budget-usd 5` stops once [estimated spend reaches $5](https://code.claude.com/docs/en/cli-reference). It can go slightly over.
 
@@ -50,11 +50,11 @@ Run `/status` in Codex CLI for your remaining limits, or open the [usage dashboa
 
 ChatGPT Business owners and admins can set [monthly credit limits by seat type or member](https://help.openai.com/en/articles/20001155-managing-credits-and-spend-controls-in-chatgpt-business). There's no limit by default. Automatic reload has a separate monthly cap, and leaving it blank means unlimited reloads.
 
-An API key is billed at API prices, outside your ChatGPT plan. OpenAI lets you set a [monthly limit on an organization, a project, or a single key](https://developers.openai.com/api/docs/guides/spend-limits). Turn on the hard limit, because an alert only notifies you.
+API keys bill separately from your ChatGPT plan. Set a [monthly limit on an organization, a project, or a single key](https://developers.openai.com/api/docs/guides/spend-limits), and turn on the hard limit because an alert only notifies you.
 
 ## Antigravity
 
-Run `/usage` in Antigravity CLI, or `agy usage --json` from a script. Both show [what's left for each group of models and when it resets](https://antigravity.google/docs/cli/commands/usage). Neither covers a Gemini API key, whose usage is in [Google AI Studio](https://aistudio.google.com/usage).
+Run `/usage` in Antigravity CLI, or `agy usage --json` from a script. Both show [what's left for each group of models and when it resets](https://antigravity.google/docs/cli/commands/usage). Neither covers Gemini API keys; check those in [Google AI Studio](https://aistudio.google.com/usage).
 
 On paid Google AI Pro and Ultra plans, [AI credit overages](https://antigravity.google/docs/plans) decide what happens at the limit. With overages on, Antigravity spends your AI credits. With them off, requests wait for the reset. The setting is **Use AI Credits** in `/config`.
 
