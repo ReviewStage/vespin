@@ -34,13 +34,16 @@ import {
   ConfirmDialog,
   RunAgentsIcon,
   SETTINGS_ROW_INDENT,
+  SettingsActionRow,
   SettingsRow,
   SettingsRowMark,
   SettingsRowsFold,
   SettingsSection,
+  TEXT_TONE,
   TerminalIcon,
   TrashIcon,
   useConfirmDialog,
+  usePhoneSettingsRows,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -273,6 +276,17 @@ export function MachineRemoveRow({
   onRemove: () => void;
   locked: boolean;
 }): React.JSX.Element {
+  if (usePhoneSettingsRows()) {
+    return (
+      <SettingsActionRow
+        label={MACHINES_WORDS.REMOVE_MACHINE}
+        tone={TEXT_TONE.DANGER}
+        disabled={locked}
+        onPress={onRemove}
+      />
+    );
+  }
+
   return (
     <SettingsRow
       indent={SETTINGS_ROW_INDENT.MARK}
