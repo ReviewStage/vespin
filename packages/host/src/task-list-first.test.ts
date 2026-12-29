@@ -185,7 +185,7 @@ for (const { name, moves, first, without } of FIRST_AFTER) {
 it.effect("tasks opened past the live list, each newer than it, leave its newest first drawn", () =>
   Effect.gen(function* () {
     const file = join(yield* temporaryDirectoryScoped("first-tasks-"), "collections.sqlite");
-    const cold = Array.from({ length: 60 }, (_, n) => planAt(200 + n));
+    const cold = Array.from({ length: 60 }, (_, n) => planAt(200 + n, { updatedAt: 2_000 + n }));
 
     yield* launched(file, (list) =>
       Effect.andThen(
