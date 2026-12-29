@@ -9,6 +9,7 @@ import {
   rolloutSubpathContained,
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { savedSessionsHome } from "@repo/database/models/agent-forks";
 import {
   appendSessionEntries,
   deleteSessionEntries,
@@ -54,6 +55,12 @@ function keptWhereRestored(call: RunnerTranscriptCall): boolean {
     subpath === undefined ||
     rolloutSubpathContained(subpath)
   );
+}
+
+function projectOf(call: RunnerTranscriptCall): string {
+  return call.call === RUNNER_TRANSCRIPTS.CALL.LIST_SESSIONS
+    ? call.projectKey
+    : call.key.projectKey;
 }
 
 const answerOf = Effect.fn("web/runnerTranscriptAnswer")(function* (
@@ -129,8 +136,13 @@ const runnerTranscriptsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTranscrip
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     }
 
+    const home =
+      projectOf(call.value) === RUNNER_TRANSCRIPTS.AGY_PROJECT
+        ? yield* hostedStoreOrUnavailable(savedSessionsHome(target))
+        : target;
+
     const answer = yield* hostedStoreOrUnavailable(
-      answerOf(target.userId, target.conversationId, call.value),
+      answerOf(home.userId, home.conversationId, call.value),
     );
 
     return hostedJsonResponse(HOSTED_HTTP_STATUS.OK, answer);

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -12,6 +13,7 @@ import {
   readAgent,
   readAgentOfConversation,
 } from "./agent-store.js";
+import type { ConversationTarget } from "./writer.js";
 
 type AgentColumns = typeof agentTable.$inferSelect;
 
@@ -133,4 +135,29 @@ export function actingAgentOf(target: {
       conversationId,
     }));
   });
+}
+
+const forkManager = alias(agentTable, "fork_manager");
+
+export function savedSessionsHome(
+  target: ConversationTarget,
+): AgentStoreEffect<ConversationTarget> {
+  return Effect.map(
+    Database.use((db) =>
+      db
+        .select({ conversationId: forkManager.conversationId })
+        .from(agentTable)
+        .innerJoin(
+          forkManager,
+          and(eq(forkManager.id, agentTable.forkOf), eq(forkManager.userId, target.userId)),
+        )
+        .where(
+          and(
+            eq(agentTable.conversationId, target.conversationId),
+            eq(agentTable.userId, target.userId),
+          ),
+        ),
+    ),
+    ([home]) => ({ ...target, ...home }),
+  );
 }
