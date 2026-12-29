@@ -969,7 +969,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
     },
     {
       kind: "no quota summary",
-      usageError: "Error: no quota summary is available for this account",
+      usageError: "Error: no quota summary is available for this account: private-link",
     },
     {
       kind: "quota request failed with 403",
