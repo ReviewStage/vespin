@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { LIVE_POLL_URL } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
@@ -62,7 +63,12 @@ function sealed(
 }
 
 function followed(
-  answerOf: (sync: string) => ReturnType<typeof sealed> | { readonly failure: string } | undefined,
+  answerOf: (
+    sync: string,
+  ) =>
+    | ReturnType<typeof sealed>
+    | { readonly failure: string; readonly cause?: FailureFacts }
+    | undefined,
 ) {
   return Effect.gen(function* () {
     const pool = yield* entityPool();
@@ -150,6 +156,20 @@ it.effect("a holder the reader cannot open is refused, with no copies", () =>
 
       expect(reads.at(-1)).toMatchObject({ failed: true });
       expect(reads.at(-1)?.rows).toBeUndefined();
+    }),
+  ),
+);
+
+it.effect("a read that could not be answered says why", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const cause: FailureFacts = { _tag: FAILURE_FACT.LIVE_BROKEN, reason: "the service is down" };
+      const { reads } = yield* followed(() => ({
+        failure: AGENT_CALL_FAILURE.UPSTREAM_ERROR,
+        cause,
+      }));
+
+      expect(reads.at(-1)).toMatchObject({ failed: true, cause });
     }),
   ),
 );

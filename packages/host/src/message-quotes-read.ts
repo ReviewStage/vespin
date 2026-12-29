@@ -70,7 +70,7 @@ export function followMessageQuotes(
         if (read === undefined) {
           return denied
             ? answers.refused(refusedFacts(AGENT_CALL_FAILURE.NOT_FOUND, cause))
-            : answers.unanswered();
+            : answers.unanswered(cause);
         }
 
         answers.answered(read.map(pooledOf));
