@@ -29,7 +29,7 @@ So you don't have to switch. If you want to anyway, use Orca, Paseo, or T3 Code 
 | [T3 Code](https://github.com/pingdotgg/t3code) | Mac, Windows, Linux | On servers you run | Free | MIT |
 | [Capy](https://capy.ai) | Mac, Windows, Linux | Yes, on paid plans | Free locally; from $20/mo per org | Not open source |
 | [Paradev](https://github.com/ParadevAI/Paradev) | Mac; Linux experimental | Yes, on paid plans | Free locally; from $20/user/mo | MIT |
-| [Vespin](https://github.com/ReviewStage/vespin) | Apple silicon Mac; web app elsewhere | Yes | Free | Apache-2.0 |
+| [Vespin](https://github.com/ReviewStage/vespin) | Apple silicon Mac; web and iOS | Yes | Free | Apache-2.0 |
 
 We checked these on December 29, 2026. Prices are month to month and leave out what you pay for the model.
 
@@ -55,11 +55,11 @@ Orca, Paseo, and T3 Code all have iOS and Android apps, and all use the agents y
 
 [Paradev](https://paradev.com) (formerly Superset) pairs a desktop app for local worktrees with [cloud workspaces on paid plans](https://paradev.com/pricing), like Conductor, except it's open source. No Windows app yet.
 
-Vespin runs each cloud agent in its own sandbox, on your Claude, ChatGPT, or Google AI plan or an API key. It's free. Without an Apple silicon Mac you use the [web app](https://vespin.dev/app).
+Vespin runs each cloud agent in its own sandbox, on your Claude, ChatGPT, or Google AI plan or an API key. It's free. There's a Mac app for Apple silicon, an iOS app, and a [web app](https://vespin.dev/app).
 
 ## Starting agents from Slack
 
-[Orca Bots](https://orca.dev/docs/bots) run on one person's computer. Teammates you add can ask a bot for work, but it [runs with your access](https://orca.dev/docs/bots/security), so be careful who you add.
+[Orca Bots](https://orca.dev/docs/bots) run on one person's computer. Teammates you add can ask a bot for work, and it [runs with your access](https://orca.dev/docs/bots/security).
 
 [Paseo Hub](https://paseo.sh/hub) starts agents on your team's machines from Slack, Linear, GitHub, or Discord. Hosting it yourself is free.
 
