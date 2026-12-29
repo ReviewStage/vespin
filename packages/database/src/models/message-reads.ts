@@ -6,6 +6,7 @@ import {
   type SchemaPath,
   type SchemaRead,
   type SchemaRefusal,
+  TURN_TERMINAL,
   TURN_UNFINISHED,
   unparsedWire,
   type WireBoundaryInput,
@@ -32,6 +33,7 @@ import {
   lte,
   max,
   not,
+  notInArray,
   or,
   type SQL,
   type SQLWrapper,
@@ -49,6 +51,7 @@ import {
   type StoreFailure,
 } from "../core/query.js";
 import { findRows, type RowOf, type SelectedRow } from "../core/rows.js";
+import { agentTable } from "../schemas/agent.js";
 import {
   conversations,
   messages,
@@ -336,6 +339,31 @@ export function listTurnOpeners(
       selected.toSorted((first, second) => first.seq - second.seq),
       tools,
     ),
+  );
+}
+
+const findTurnMessages = findRows({
+  Request: Schema.Struct({ userId: Schema.String, turnIds: Schema.Array(Schema.String) }),
+  decode: MESSAGE_ROW_DECODERS,
+  execute: ({ userId, turnIds }) =>
+    Database.use((db) =>
+      db
+        .select(MESSAGE_FIELDS)
+        .from(messages)
+        .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
+        .where(and(ownedBy(messages.userId, userId), inArray(messages.turnId, [...turnIds])))
+        .orderBy(asc(messages.conversationId), asc(messages.seq)),
+    ),
+});
+
+export function listTurnMessages(
+  { userId, turnIds }: { readonly userId: string; readonly turnIds: readonly string[] },
+  tools: ToolSet,
+): Effect.Effect<MessageListRead, StoreFailure, DatabaseServices> {
+  if (turnIds.length === 0) return Effect.succeed({ ok: true, value: [] });
+
+  return Effect.flatMap(findTurnMessages({ userId, turnIds }), (selected) =>
+    readSelected(selected, tools),
   );
 }
 
@@ -1206,6 +1234,51 @@ export function turnsNamed(
   turnIds: readonly string[],
 ): Effect.Effect<readonly StoredTurnRecord[], StoreFailure, DatabaseServices> {
   return turnIds.length === 0 ? Effect.succeed([]) : findTurnsNamed({ userId, turnIds });
+}
+
+const findSettledForkTurns = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    except: Schema.Array(Schema.String),
+  }),
+  Result: Schema.Struct({
+    id: Schema.String,
+    conversationId: Schema.String,
+    forkKey: Schema.String,
+    status: Schema.Literals(TURN_TERMINAL),
+  }),
+  execute: ({ userId, agentId, except }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: turns.id,
+          conversationId: turns.conversationId,
+          forkKey: agentTable.forkKey,
+          status: turns.status,
+        })
+        .from(turns)
+        .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
+        .where(
+          and(
+            eq(agentTable.forkOf, agentId),
+            ownedBy(agentTable.userId, userId),
+            ownedBy(turns.userId, userId),
+            inArray(turns.status, [...TURN_TERMINAL]),
+            except.length === 0 ? undefined : notInArray(turns.id, [...except]),
+          ),
+        )
+        .orderBy(asc(TURN_CHANGED_AT), asc(turns.id)),
+    ),
+});
+
+export type SettledForkTurn = Effect.Success<ReturnType<typeof findSettledForkTurns>>[number];
+
+export function settledForkTurnsOf(
+  manager: { readonly id: string; readonly userId: string },
+  except: readonly string[],
+): Effect.Effect<readonly SettledForkTurn[], StoreFailure, DatabaseServices> {
+  return findSettledForkTurns({ userId: manager.userId, agentId: manager.id, except });
 }
 
 const findTurnQueuedAt = SqlSchema.findOneOption({
