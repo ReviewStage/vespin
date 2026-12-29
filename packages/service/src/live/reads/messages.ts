@@ -522,7 +522,7 @@ export function movedMessageWays(moved: SyncMoved): readonly SQL[] {
   ].filter((way) => way !== undefined);
 }
 
-export function movedMessages(moved: SyncMoved): SQL {
+function movedMessages(moved: SyncMoved): SQL {
   return or(...movedMessageWays(moved)) ?? sql`false`;
 }
 
