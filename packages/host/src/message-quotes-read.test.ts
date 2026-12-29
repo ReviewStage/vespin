@@ -164,6 +164,7 @@ it.effect("a read that could not be answered says why", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const cause: FailureFacts = { _tag: FAILURE_FACT.LIVE_BROKEN, reason: "the service is down" };
+
       const { reads } = yield* followed(() => ({
         failure: AGENT_CALL_FAILURE.UPSTREAM_ERROR,
         cause,
