@@ -1,6 +1,7 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { type CallAgentLine, callAgentLine } from "@repo/features/call-agent-line";
+import { iosAgentRoute } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -19,22 +20,15 @@ import {
   type VoiceCallState,
   voiceCallSession,
 } from "@repo/features/voice-call-session";
-import { callLineWords } from "@repo/features/voice-call-words";
+import { callLine } from "@repo/features/voice-call-words";
 import type { VoiceCallStage } from "@repo/features/voice-wire";
 import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAppSettingsView, selectTranscript } from "@repo/host/app-state-reads";
 import { PLANS_AND_KEYS_TITLE } from "@repo/settings/settings-views";
-import {
-  alertFailure,
-  BUZZ,
-  buzz,
-  COMPOSER_CALL,
-  type ComposerCall,
-  type StandingCallCard,
-} from "@repo/ui-native";
-import { useRouter } from "expo-router";
+import { alertFailure, BUZZ, buzz, CallDock, DockGuestHost, useAnnounced } from "@repo/ui-native";
+import { usePathname, useRouter } from "expo-router";
 import {
   createContext,
   type ReactNode,
@@ -46,10 +40,13 @@ import {
 } from "react";
 import type { MediaStream } from "react-native-webrtc";
 import { reportShownFailure } from "./crash-reports.js";
+import { fixtureCall } from "./host/fixture-call.js";
 import { useHostActs, useHostFollow } from "./host/host-provider.js";
 import { appState, useAppState } from "./host/use-app-state.js";
 import { useCallLiveActivity } from "./live-activity/call-activity.js";
-import { useAgentRow, useTaskRow } from "./tasks/task-windows.js";
+import { lowerKeyboard } from "./native-interactions-module.js";
+import { useOnTab } from "./tab-route.js";
+import { useAgentRow } from "./tasks/task-windows.js";
 import { voiceAudioModule } from "./voice-audio-module.js";
 
 const VOICE_CALL_NOTE = {
@@ -68,13 +65,16 @@ interface StandingVoiceCall extends VoiceCallState {
   readonly agentName: string;
   readonly provider: ModelProvider | undefined;
   readonly face: ManagerFace | undefined;
-  readonly taskName: string | undefined;
   readonly agent: CallAgentLine | undefined;
 }
 
 interface PhoneVoiceCall {
   readonly offered: boolean;
   readonly call: StandingVoiceCall | undefined;
+  readonly typing: boolean;
+  readonly setTyping: (typing: boolean) => void;
+  readonly typeAsk: number;
+  readonly askType: () => void;
   readonly start: (into: VoiceCallInto) => void;
   readonly startWhenStarted: () => (into: VoiceCallInto | undefined) => void;
   readonly end: () => void;
@@ -85,6 +85,10 @@ interface PhoneVoiceCall {
 const NO_CALL: PhoneVoiceCall = {
   offered: false,
   call: undefined,
+  typing: false,
+  setTyping: () => undefined,
+  typeAsk: 0,
+  askType: () => undefined,
   start: () => undefined,
   startWhenStarted: () => () => undefined,
   end: () => undefined,
@@ -179,7 +183,6 @@ async function connect(events: VoiceCallPeerEvents): Promise<VoiceCallConnected>
 function useStandingFacts(call: VoiceCallState | undefined) {
   const agentId = call?.agentId ?? "";
   const agent = useAgentRow(call?.agentId);
-  const taskName = useTaskRow(call?.taskId ?? undefined)?.name;
 
   const selectRows = useMemo(
     () => selectTranscript({ kind: TRANSCRIPT_KIND.AGENT, agentId }),
@@ -192,7 +195,6 @@ function useStandingFacts(call: VoiceCallState | undefined) {
     agentName: agent === undefined ? UNNAMED_AGENT : agentName(agent),
     provider: agent === undefined ? undefined : providerOf(agent.model),
     face: agent?.face,
-    taskName,
     agent: callAgentLine(agent?.status, messages ?? []),
   };
 }
@@ -206,6 +208,8 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
   const callable = useAppState(selectCallable) ?? false;
 
   const [call, setCall] = useState<VoiceCallState | undefined>(undefined);
+  const [typing, setTyping] = useState(false);
+  const [typeAsk, setTypeAsk] = useState(0);
 
   const [session] = useState<VoiceCallSession>(() =>
     voiceCallSession({
@@ -223,8 +227,14 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
 
         return voiceCallRefused(answer, starter);
       },
+      ...fixtureCall,
       now: () => Date.now(),
-      onChange: setCall,
+      onChange: (next) => {
+        setCall(next);
+
+        if (next === undefined) setTyping(false);
+      },
+      onLive: () => buzz(BUZZ.SUCCESS),
       onFailure: (failure, cause, words) => {
         reportShownFailure(voiceCallFailureReport(failure, cause, appState.now()));
         buzz(BUZZ.ERROR);
@@ -257,16 +267,20 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
   const value: PhoneVoiceCall = {
     offered: callable,
     call: standing,
+    typing,
+    setTyping,
+    typeAsk,
+    askType: () => setTypeAsk((asks) => asks + 1),
     start: (into) => {
       if (!callable) return;
-      buzz(BUZZ.MEDIUM);
+      buzz(BUZZ.LIGHT);
       session.start(into);
     },
     startWhenStarted: () => {
       let land: (into: VoiceCallInto | undefined) => void = () => undefined;
 
       if (!callable) return land;
-      buzz(BUZZ.MEDIUM);
+      buzz(BUZZ.LIGHT);
       session.startLanding(
         new Promise((resolve) => {
           land = resolve;
@@ -300,31 +314,89 @@ export function useCallStands(): boolean {
   return useVoiceCall().call !== undefined;
 }
 
-export function useStandingCallCard(
-  shown?: string | undefined,
-): { readonly card: StandingCallCard; readonly open: () => void } | undefined {
-  const voice = useVoiceCall();
+function useOpenCall(agentId: string): () => void {
   const router = useRouter();
-  const { call } = voice;
+  const pathname = usePathname();
+  const onTab = useOnTab();
+  const chat = iosAgentRoute(agentId);
 
-  if (call === undefined || call.agentId === shown) return undefined;
+  return () => {
+    if (pathname === chat) return;
 
-  return {
-    card: {
-      agentName: call.agentName,
-      harness: call.provider,
-      face: call.face,
-      taskName: call.taskName,
-      line: callLineWords(call.stage, call.agent),
-      presses: {
+    if (pathname.startsWith(`${chat}/`)) router.dismissTo(onTab(chat));
+    else router.push(onTab(chat));
+  };
+}
+
+function StandingCallDock({
+  call,
+  seated,
+  leaving,
+}: {
+  readonly call: StandingVoiceCall;
+  readonly seated: boolean;
+  readonly leaving: boolean;
+}) {
+  const voice = useVoiceCall();
+  const open = useOpenCall(call.agentId);
+  useAnnounced(callLine(call, undefined).words, true);
+
+  return (
+    <CallDock
+      seated={seated}
+      leaving={leaving}
+      call={{
+        agentName: call.agentName,
+        harness: call.provider,
+        face: call.face,
+        line: callLine(call, call.agent),
+        startedAt: call.startedAt,
         microphoneMuted: call.microphoneMuted,
         speakerMuted: call.speakerMuted,
         onMicrophone: () => voice.setMicrophoneMuted(!call.microphoneMuted),
         onSpeaker: () => voice.setSpeakerMuted(!call.speakerMuted),
+        onType: voice.askType,
+        onOpen: () => {
+          lowerKeyboard();
+          voice.setTyping(false);
+          open();
+        },
         onEnd: voice.end,
-      },
+      }}
+    />
+  );
+}
+
+export function CallDockOver({ children }: { readonly children: ReactNode }) {
+  return (
+    <DockGuestHost
+      guest={useVoiceCall().call}
+      drawGuest={(call, at) => <StandingCallDock call={call} {...at} />}
+    >
+      {children}
+    </DockGuestHost>
+  );
+}
+
+export interface CallSeat {
+  readonly given: boolean;
+  readonly focusAsk: number;
+  readonly onFocusChange: (focused: boolean) => void;
+}
+
+export function useCallSeat(agentId: string, bare: boolean): CallSeat {
+  const { call, typing, setTyping, typeAsk } = useVoiceCall();
+  const here = call?.agentId === agentId;
+  const [asks, setAsks] = useState({ seen: typeAsk, own: 0 });
+
+  if (typeAsk !== asks.seen) setAsks({ seen: typeAsk, own: here ? asks.own + 1 : asks.own });
+
+  return {
+    given: here && bare && !typing,
+    focusAsk: asks.own,
+    onFocusChange: (focused) => {
+      if (here) setTyping(focused);
     },
-    open: () => router.push({ pathname: "/agents/[id]", params: { id: call.agentId } }),
   };
 }
 
@@ -335,7 +407,7 @@ const SWITCH_QUESTION = {
 } as const;
 
 export interface AgentTalk {
-  readonly call: ComposerCall | undefined;
+  readonly onTalk: (() => void) | undefined;
   readonly stage: VoiceCallStage | undefined;
   readonly switching: {
     readonly title: string;
@@ -378,35 +450,16 @@ export function useAgentTalk(
 
   const stage = call?.agentId === agentId ? call.stage : undefined;
 
-  if (!voice.offered || taskId === undefined) return { call: undefined, stage, switching };
-
-  if (call !== undefined && call.agentId === agentId) {
-    return {
-      stage,
-      call: {
-        kind: COMPOSER_CALL.ON_CALL,
-        presses: {
-          microphoneMuted: call.microphoneMuted,
-          speakerMuted: call.speakerMuted,
-          onMicrophone: () => voice.setMicrophoneMuted(!call.microphoneMuted),
-          onSpeaker: () => voice.setSpeakerMuted(!call.speakerMuted),
-          onEnd: voice.end,
-        },
-      },
-      switching,
-    };
-  }
+  if (!voice.offered || taskId === undefined || call?.agentId === agentId)
+    return { onTalk: undefined, stage, switching };
 
   return {
-    call: {
-      kind: COMPOSER_CALL.TALK,
-      onTalk: () => {
-        const now = standing.current;
+    onTalk: () => {
+      const now = standing.current;
 
-        if (now === undefined) return start();
+      if (now === undefined) return start();
 
-        if (now.agentId !== agentId) setAsking(true);
-      },
+      if (now.agentId !== agentId) setAsking(true);
     },
     stage,
     switching,

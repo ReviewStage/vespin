@@ -80,14 +80,7 @@ export {
   StatusChip,
 } from "./button.js";
 
-export {
-  CallAccessory,
-  CallCardRow,
-  type CallPresses,
-  COMPOSER_CALL,
-  type ComposerCall,
-  type StandingCallCard,
-} from "./call.js";
+export { CallDock, type DockedCall } from "./call.js";
 
 export { Card } from "./card.js";
 
@@ -206,6 +199,8 @@ export { DIFF_SPLIT_WIDTH, type DiffLineTarget, DiffView } from "./diff-view.js"
 export { diffLineText } from "./diff-view-model.js";
 
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
+
+export { DockGuestHost, DockGuestPage } from "./dock-guest.js";
 
 export {
   DockedPane,
