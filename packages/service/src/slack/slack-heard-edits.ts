@@ -37,7 +37,7 @@ export interface SlackEdited {
 export type SlackEditScope = { readonly team: true } | { readonly managerId: string };
 
 function slackEditWords(edited: SlackEdited): string {
-  const opening = `A member edited their message in the Slack thread you were started from, channel \`${edited.channel}\`, message \`${edited.ts}\`. Treat the new wording as what they meant.`;
+  const opening = `A member edited their message in your Slack thread, channel \`${edited.channel}\`, message \`${edited.ts}\`. Treat the new wording as what they meant.`;
 
   const before =
     edited.before === undefined ? [] : ["Before:", edited.before.slice(0, EDIT_WORDS_CHARS.BEFORE)];

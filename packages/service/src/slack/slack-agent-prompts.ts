@@ -133,14 +133,14 @@ export function followUpPrompt(
   permalink: Option.Option<string>,
 ): string {
   const where = Option.match(permalink, {
-    onNone: () => "the Slack thread",
-    onSome: (link) => `the Slack thread (${link})`,
+    onNone: () => "your Slack thread",
+    onSome: (link) => `your Slack thread (${link})`,
   });
 
   return [
     addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2),
     "---",
-    `A member wrote this in ${where} you were started from, ${messageAt(addressed)}. ${SLACK_REPLY_REMINDER}`,
+    `A member wrote this in ${where}, ${messageAt(addressed)}. ${SLACK_REPLY_REMINDER}`,
   ].join("\n\n");
 }
 

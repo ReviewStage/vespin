@@ -3360,9 +3360,10 @@ it.layer(SUITE)("our Slack route", (it) => {
         const words = yield* conversationWords(agent.conversationId);
 
         assert.equal(words.length, 2);
+        assert.match(words[0] ?? "", /A member wrote this in your Slack thread[ ,]/u);
         assert.equal(
           words[1],
-          "A member edited their message in the Slack thread you were started from, channel `C0001`, message `1700000022.000200`. Treat the new wording as what they meant.\n\nBefore:\n\nfix the login flake\n\nAfter:\n\nfix the signup flake",
+          "A member edited their message in your Slack thread, channel `C0001`, message `1700000022.000200`. Treat the new wording as what they meant.\n\nBefore:\n\nfix the login flake\n\nAfter:\n\nfix the signup flake",
         );
       });
     },
