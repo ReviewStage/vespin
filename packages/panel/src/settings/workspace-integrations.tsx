@@ -34,12 +34,10 @@ import {
   ErrorLine,
   GAP,
   Inline,
-  MARK_PROVIDER,
-  NoticeCard,
-  ProviderMark,
   SettingsGroup,
   SettingsRow,
   SettingsSection,
+  useMenu,
 } from "@repo/ui";
 import { ExternalLinkIcon, GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -48,6 +46,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAtOnce } from "../confirm-act.js";
+import { ActionMenu } from "../desktop/action-menu.js";
 import { refusedShown } from "../failure-report.js";
 import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { useHeldElsewhere } from "../onboarding/setup-github.js";
@@ -66,6 +65,8 @@ import {
 } from "./workspace-token-repositories.js";
 
 const GITHUB_APP = "GitHub App";
+
+const CONNECTING = "Connecting";
 
 type ConnectedService = Exclude<WorkspaceService, typeof INTEGRATION_PROVIDER.SLACK>;
 
@@ -115,53 +116,73 @@ function useGitHubConnect(workspaceId: string) {
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
-function HeldElsewhereNotice({
+function GitHubConnectMenu({
   workspace,
-  held,
+  movable,
+  opening,
 }: {
   workspace: Workspace;
-  held: GitHubHeldElsewhere;
+  movable: readonly GitHubHeldElsewhere[];
+  opening: Connect;
 }): React.JSX.Element {
   const { mutateAsync } = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_MOVE));
-  const logins = andList(held.logins);
+  const menu = useMenu(true);
+  const [asked, setAsked] = useState<GitHubHeldElsewhere>();
 
   const move = useConfirmAtOnce(
     {
-      send: () =>
-        mutateAsync({ workspaceId: workspace.id, sourceWorkspaceId: held.workspaceId }).then(
-          () => undefined,
-        ),
+      send: async () => {
+        if (asked === undefined) return;
+        await mutateAsync({ workspaceId: workspace.id, sourceWorkspaceId: asked.workspaceId });
+      },
       failed: refusedWith,
     },
     { surface: FAILURE_SURFACE.WORKSPACE_GITHUB, answered: () => ANSWER_ACCEPTED },
   );
 
+  const moves = movable.map((held) => ({
+    label: `Move ${andList(held.logins)} here`,
+    replayMasked: true,
+    detail: `From ${held.name}`,
+    detailMasked: true,
+    icon: <GLYPH.MOVE />,
+    onSelect: () => {
+      setAsked(held);
+      move.ask();
+    },
+  }));
+
+  const another = {
+    label: "Connect another account",
+    icon: <ExternalLinkIcon />,
+    onSelect: opening.connect,
+  };
+
   return (
     <>
-      <NoticeCard
-        glyph={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
-        title={
-          <>
-            <ReplayPrivate>{logins}</ReplayPrivate>
-            {held.logins.length === 1 ? " is" : " are"} connected to another workspace
-          </>
-        }
-        line={<ReplayPrivate>{held.name}</ReplayPrivate>}
-        actions={
-          held.canMove ? (
-            <Button variant={BUTTON_VARIANT.OUTLINE} onClick={move.ask}>
-              Move here
-            </Button>
-          ) : undefined
-        }
-      />
+      <Button
+        variant={BUTTON_VARIANT.OUTLINE}
+        busy={opening.running}
+        busyLabel={CONNECTING}
+        {...menu.trigger()}
+      >
+        {WORKSPACE_SERVICE_WORDS.CONNECT}
+      </Button>
+      {menu.drawn === undefined ? null : (
+        <ActionMenu
+          label={`${WORKSPACE_SERVICE_WORDS.CONNECT} ${GITHUB_APP}`}
+          menu={menu.drawn}
+          groups={[moves, [another]]}
+          onClose={menu.close}
+        />
+      )}
       <ConfirmDialog
         open
         confirm={move}
         question={{
-          title: `Move ${logins} to ${workspace.name}?`,
+          title: `Move ${andList(asked?.logins ?? [])} to ${workspace.name}?`,
           titleReplayMasked: true,
-          body: `Its repositories and webhooks move from ${held.name}.`,
+          body: `Its repositories and webhooks move from ${asked?.name ?? ""}.`,
           bodyReplayMasked: true,
           verb: "Move",
           running: GITHUB_HELD_WORDS.MOVING,
@@ -180,7 +201,7 @@ function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Elem
   const [editing, setEditing] = useState(false);
   const connected = connections.length > 0;
   const manages = managesWorkspace(workspace);
-  const heldElsewhere = useHeldElsewhere(workspace.id);
+  const movable = useHeldElsewhere(workspace.id).filter((held) => held.canMove);
   const edits = useEditsRepositories(workspace.id, connected, repositories);
 
   const owns =
@@ -210,10 +231,12 @@ function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Elem
                 >
                   Manage on GitHub
                 </Button>
+              ) : movable.length > 0 ? (
+                <GitHubConnectMenu workspace={workspace} movable={movable} opening={opening} />
               ) : (
                 <ConnectButton
                   running={opening.running}
-                  busyLabel="Connecting"
+                  busyLabel={CONNECTING}
                   onConnect={opening.connect}
                 />
               )
@@ -223,11 +246,6 @@ function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Elem
       ) : connected ? null : (
         <SettingsSection empty={githubApprovalLine(workspace) ?? NO_ACCOUNT} />
       )}
-      {manages && !connected
-        ? heldElsewhere.map((held) => (
-            <HeldElsewhereNotice key={held.workspaceId} workspace={workspace} held={held} />
-          ))
-        : null}
       {editing ? (
         <GitHubRepositoriesEditor
           workspaceId={workspace.id}

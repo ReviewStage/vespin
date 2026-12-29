@@ -470,9 +470,15 @@ test("GitHub settings move an account here once confirmed, and stop offering it 
 
   const root = mountWorkspaces([source, target], settings(target));
   await vi.waitFor(() =>
-    expect(document.body.textContent).toContain("ada is connected to another workspacePersonal"),
+    expect(document.querySelector('button[aria-haspopup="menu"]')?.textContent).toBe("Connect"),
   );
-  await press("Move here");
+  await press("Connect");
+  await vi.waitFor(() =>
+    expect(
+      [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent),
+    ).toEqual(["Move ada hereFrom Personal", "Connect another account"]),
+  );
+  await act(async () => document.querySelector<HTMLElement>('[role="menuitem"]')?.click());
   expect(sent).toEqual([]);
   await press("Move");
   await vi.waitFor(() =>
@@ -482,7 +488,9 @@ test("GitHub settings move an account here once confirmed, and stop offering it 
   const connected = { ...target, github: { login: "acme-org", active: true } };
   await act(async () => root.render(withQueryClient(settings(connected))));
   expect(document.body.textContent).toContain("Manage on GitHub");
-  expect(document.body.textContent).not.toContain("connected to another workspace");
+  expect(
+    [...document.querySelectorAll("button")].map((button) => button.textContent),
+  ).not.toContain("Connect");
 });
 
 test("the account card names both workspaces and moves the connection in one click", async () => {
