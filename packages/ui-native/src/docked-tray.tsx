@@ -35,7 +35,7 @@ import { useScaledSize } from "./accessibility.js";
 import { useDockGuestFoot } from "./dock-guest-room.js";
 import { trayBodyContentWidth, trayBodyMaxHeight, trayColumnWidth } from "./docked-tray-model.js";
 import { font } from "./font.js";
-import { useClearOfDock, useDockRoom } from "./glass-bar.js";
+import { DockBarMeasure, useClearOfDock, useDockRoom } from "./glass-bar.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { PictureSetProvider } from "./held-menu.js";
@@ -56,6 +56,8 @@ import {
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const TOGGLE_TEST_ID = "page-ask-tray-toggle";
+
+const BODY_FOOT = SPACE.S3;
 
 const FOLD_WORDS = {
   MORE: "Show more",
@@ -104,6 +106,7 @@ export function DockedPane({
 }) {
   const colors = useColors();
   const [metrics, setMetrics] = useState<DockedTrayMetrics>(DEFAULT_METRICS);
+  const [fieldHeight, setFieldHeight] = useState(0);
   const [trayHeight, setTrayHeight] = useState(0);
   const clear = useClearOfDock();
   const room = useDockRoom();
@@ -112,6 +115,7 @@ export function DockedPane({
   return (
     <KeyboardDockArea
       bottomEdge={false}
+      dismissPadding={fieldHeight === 0 ? 0 : fieldHeight + BODY_FOOT}
       style={[styles.pane, { backgroundColor: colors.GROUND }]}
       onOverlap={(event) => {
         setMetrics({
@@ -128,7 +132,9 @@ export function DockedPane({
           collapsable={false}
           onLayout={(event) => setTrayHeight(event.nativeEvent.layout.height)}
         >
-          <DockedTrayMetricsContext value={metrics}>{dock}</DockedTrayMetricsContext>
+          <DockedTrayMetricsContext value={metrics}>
+            <DockBarMeasure value={setFieldHeight}>{dock}</DockBarMeasure>
+          </DockedTrayMetricsContext>
         </View>
       )}
     </KeyboardDockArea>
@@ -373,7 +379,7 @@ export function DockedTray({
                     alignment="leading"
                     spacing={SPACE.S3}
                     modifiers={[
-                      padding({ horizontal: SPACE.S4, top: SPACE.S3, bottom: SPACE.S3 }),
+                      padding({ horizontal: SPACE.S4, top: SPACE.S3, bottom: BODY_FOOT }),
                       frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
                       onGeometryChange(({ height }) => {
                         if (height > 0) setBodyTall(height);
