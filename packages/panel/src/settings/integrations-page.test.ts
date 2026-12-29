@@ -113,7 +113,7 @@ function sectionTitled(container: HTMLElement, title: string): HTMLElement | und
   );
 }
 
-test("Slack's page has Workspace, You, and the Managers in and not in Slack, with one Connect account", async () => {
+test("Slack's page has Workspace, You, and the Managers in and not in Slack, with one Connect on your row", async () => {
   const connect = vi.fn(() => Promise.resolve({ opened: true as const }));
 
   const container = mountSlack(INTEGRATION_STATUS.DISCONNECTED, {
@@ -137,10 +137,10 @@ test("Slack's page has Workspace, You, and the Managers in and not in Slack, wit
     "Add to Slack",
   ]);
 
-  expect(named(container, "Connect")).toBeUndefined();
-  const button = named(container, "Connect account");
-  expect(button?.closest("header")).not.toBeNull();
-  await act(async () => button?.click());
+  const you = sectionTitled(container, "You");
+  expect(you?.textContent).toBe("YouSlack accountConnect");
+  expect(named(container, "Connect account")).toBeUndefined();
+  await act(async () => named(container, "Connect")?.click());
   expect(connect).toHaveBeenCalledOnce();
 });
 
@@ -153,11 +153,11 @@ test("a Slack connected for replies alone stays listed and can be disconnected",
   });
 
   await vi.waitFor(() =>
-    expect(sectionTitled(container, "Accounts")?.textContent).toContain("Acme Slack"),
+    expect(sectionTitled(container, "You")?.textContent).toContain("Acme Slack"),
   );
-  expect(named(container, "Connect account")).toBeDefined();
+  expect(named(container, "Connect")).toBeDefined();
 
-  const more = sectionTitled(container, "Accounts")?.querySelector<HTMLElement>(
+  const more = sectionTitled(container, "You")?.querySelector<HTMLElement>(
     'button[aria-haspopup="menu"]',
   );
 
@@ -278,8 +278,8 @@ test("a member not offered the Slack integration still links their account to th
     [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: connect,
   });
 
-  await vi.waitFor(() => expect(named(container, "Connect account")).toBeDefined());
-  await act(async () => named(container, "Connect account")?.click());
+  await vi.waitFor(() => expect(named(container, "Connect")).toBeDefined());
+  await act(async () => named(container, "Connect")?.click());
 
   expect(connect).toHaveBeenCalledOnce();
 });
@@ -292,7 +292,7 @@ test("agents connected to another Slack team leave a Connect for the workspace's
   });
 
   await vi.waitFor(() =>
-    expect(sectionTitled(container, "Accounts")?.textContent).toContain("Acme Slack"),
+    expect(sectionTitled(container, "You")?.textContent).toContain("Acme Slack"),
   );
   await act(async () => named(container, "Connect")?.click());
 
@@ -312,8 +312,8 @@ test("why an account could not connect stays out of session replay", async () =>
     [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: () => Promise.reject(new Error("Unreached")),
   });
 
-  await vi.waitFor(() => expect(named(container, "Connect account")).toBeDefined());
-  await act(async () => named(container, "Connect account")?.click());
+  await vi.waitFor(() => expect(named(container, "Connect")).toBeDefined());
+  await act(async () => named(container, "Connect")?.click());
   await vi.waitFor(() => expect(container.textContent).toContain(ACT_UNREACHED_WORDS));
 
   for (const masked of container.querySelectorAll(`.${REPLAY_PRIVATE}`)) masked.remove();
