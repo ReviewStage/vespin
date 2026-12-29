@@ -232,6 +232,7 @@ function CallWho({ call, seated }: { readonly call: DockedCall; readonly seated:
         accessibilityValue(call.line.words),
         accessibilityHint(OPEN_HINT),
         accessibilityIdentifier("call-open"),
+        replayPrivate(),
       ]}
     >
       <HStack
