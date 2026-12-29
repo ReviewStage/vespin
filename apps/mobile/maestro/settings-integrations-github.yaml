@@ -118,7 +118,7 @@ tags: [settings, integrations]
     text: "Move .* here.*"
     index: 0
 - assertVisible: "Move .* to Bramble.*"
-- assertVisible: "Stage loses its repositories."
+- assertVisible: "Stage workspace loses its repositories."
 - waitForAnimationToEnd
 - takeScreenshot: settings-integration-github-move
 - runFlow:
