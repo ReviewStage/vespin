@@ -286,7 +286,7 @@ export const releasedAtNextSweep = (
   recordAgentSandboxesUnused(agentId, unusedSince(now)).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(
-        `an archived run agent's sandbox was not marked for release: ${failureKind(failure)}`,
+        `an archived agent's sandbox was not marked for release: ${failureKind(failure)}`,
       ),
     ),
   );

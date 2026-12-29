@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, isNull, or } from "drizzle-orm";
+import { AGENT_ARCHIVER } from "@repo/features/agent-wire";
+import { TURN_UNFINISHED } from "@repo/wire";
+import { and, eq, exists, inArray, isNull, lte, notExists, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentRepository } from "../schemas/agent-repository.js";
-import { conversations, messages, standingLine } from "../schemas/storage.js";
+import { conversations, messages, standingLine, turns } from "../schemas/storage.js";
 import {
   type Agent,
   type AgentStoreEffect,
@@ -14,6 +16,8 @@ import {
   readAgentOfConversation,
 } from "./agent-store.js";
 import type { ConversationTarget } from "./writer.js";
+
+const forkManager = alias(agentTable, "fork_manager");
 
 type AgentColumns = typeof agentTable.$inferSelect;
 
@@ -101,19 +105,24 @@ const insertFork = Effect.fnUntraced(function* (manager: Agent, forkKey: string)
   return id;
 });
 
+const lockManagerForks = Effect.fnUntraced(function* (conversationId: string) {
+  const db = yield* Database;
+  yield* db
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .for("update");
+});
+
 export function forkUnder(manager: Agent, forkKey: string): AgentStoreEffect<Option.Option<Agent>> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db
-          .select({ id: conversations.id })
-          .from(conversations)
-          .where(eq(conversations.id, manager.conversationId))
-          .for("update");
+        yield* lockManagerForks(manager.conversationId);
 
         const [live] = yield* db
-          .select({ id: agentTable.id })
+          .select({ id: agentTable.id, conversationId: agentTable.conversationId })
           .from(agentTable)
           .where(
             and(
@@ -123,9 +132,79 @@ export function forkUnder(manager: Agent, forkKey: string): AgentStoreEffect<Opt
             ),
           );
 
+        if (live !== undefined) {
+          yield* db
+            .update(conversations)
+            .set({ lastActivityAt: yield* DateTime.nowAsDate })
+            .where(eq(conversations.id, live.conversationId));
+        }
+
         const id = live?.id ?? (yield* insertFork(manager, forkKey));
 
         return id === undefined ? Option.none() : yield* readAgent(manager.userId, id);
+      }),
+    ),
+  );
+}
+
+const RETIRED_REASON = "Idle";
+
+export function retireIdleFork(
+  fork: { readonly userId: string; readonly agentId: string },
+  quietSince: Date,
+): AgentStoreEffect<boolean> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        const db = yield* Database;
+
+        const [manager] = yield* db
+          .select({ conversationId: forkManager.conversationId })
+          .from(agentTable)
+          .innerJoin(forkManager, eq(forkManager.id, agentTable.forkOf))
+          .where(and(eq(agentTable.id, fork.agentId), eq(agentTable.userId, fork.userId)));
+
+        if (manager === undefined) return false;
+        yield* lockManagerForks(manager.conversationId);
+
+        const retired = yield* db
+          .update(agentTable)
+          .set({
+            archivedAt: yield* DateTime.nowAsDate,
+            archivedBy: { by: AGENT_ARCHIVER.APP, userId: fork.userId, reason: RETIRED_REASON },
+          })
+          .where(
+            and(
+              eq(agentTable.id, fork.agentId),
+              eq(agentTable.userId, fork.userId),
+              isNull(agentTable.archivedAt),
+              exists(
+                db
+                  .select({ id: conversations.id })
+                  .from(conversations)
+                  .where(
+                    and(
+                      eq(conversations.id, agentTable.conversationId),
+                      lte(conversations.lastActivityAt, quietSince),
+                    ),
+                  ),
+              ),
+              notExists(
+                db
+                  .select({ id: turns.id })
+                  .from(turns)
+                  .where(
+                    and(
+                      eq(turns.conversationId, agentTable.conversationId),
+                      inArray(turns.status, [...TURN_UNFINISHED]),
+                    ),
+                  ),
+              ),
+            ),
+          )
+          .returning({ id: agentTable.id });
+
+        return retired.length > 0;
       }),
     ),
   );
@@ -206,8 +285,6 @@ export function actingAgentOf(target: {
     }));
   });
 }
-
-const forkManager = alias(agentTable, "fork_manager");
 
 export function savedSessionsHome(
   target: ConversationTarget,

@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import { RUNNER_END } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
+import { forkUnder } from "@repo/database/models/agent-forks";
 import {
   claimAgentRunnerLease,
   releaseAgentRunnerLease,
@@ -15,12 +16,17 @@ import {
 import {
   type Agent,
   latestTurnsOfReached,
+  readAgent,
   runnerLaunchOf,
 } from "@repo/database/models/agent-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { holdQueuedTurns, holdTurn, releaseWaitedTurn } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
-import { AGENT_SANDBOX_BEAT_KIND, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
+import {
+  AGENT_SANDBOX_BEAT_KIND,
+  AGENT_SANDBOX_STATE,
+  agentSandboxTable,
+} from "@repo/database/schemas/agent-sandbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { madeManagerInPlace } from "@repo/database/testing";
@@ -37,8 +43,8 @@ import {
 import { MEMORY_SNAPSHOT_STATUS, memorySandboxEntry } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER, TURN_ORIGIN, type TurnOpenStatus } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
-import { Clock, Deferred, Duration, Effect, Fiber, Layer, Option } from "effect";
+import { and, eq } from "drizzle-orm";
+import { Clock, Deferred, Duration, Effect, Fiber, Layer, Option, Schema } from "effect";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
@@ -71,12 +77,7 @@ import {
   writtenLine,
 } from "../../testing/claude-code-sessions-rig.js";
 import { requestOf } from "../../testing/host-mac-fake.js";
-import {
-  launchRead,
-  readClaudeCodeConfig,
-  runnerSandboxApi,
-  runnerTook,
-} from "../../testing/runner-sandbox-fake.js";
+import { launchRead, runnerSandboxApi, runnerTook } from "../../testing/runner-sandbox-fake.js";
 import {
   dueSandboxesChecked,
   sandboxChecksDue,
@@ -85,6 +86,7 @@ import {
 import { sandboxesMovedTo } from "../../workspace-sandbox-size/workspace-sandbox-size.js";
 import { withRecordedSandbox } from "../agent-sandbox-open.js";
 import { homeOf } from "../sandbox-home.js";
+import { SANDBOX_RELEASE } from "../sandbox-release-bounds.js";
 import { recordedSandboxBeat, touchAgentSandbox } from "../sandbox-use.js";
 import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import {
@@ -102,12 +104,17 @@ const hearingDueChecks = (armed: DueCheck[]) =>
     heard: (check) => Effect.sync(() => void armed.push(check)),
   });
 
-const idledAs = (kind: AgentKind, fromMember: boolean) =>
+const readWarmth = Schema.decodeUnknownSync(
+  Schema.Struct({ warmForMs: Schema.optionalKey(Schema.Number) }),
+);
+
+const idledAs = (kind: AgentKind, fromMember: boolean, forked = false) =>
   Effect.gen(function* () {
     const api = runnerSandboxApi();
-    const { userId, agent } = yield* openAgent;
+    const { userId, agent: own } = yield* openAgent;
 
-    if (kind === AGENT_KIND.MANAGER) yield* madeManagerInPlace(agent.id);
+    if (kind === AGENT_KIND.MANAGER) yield* madeManagerInPlace(own.id);
+    const agent = forked ? Option.getOrThrow(yield* forkUnder(own, "thread:a")) : own;
     const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
     const sent = yield* writtenLine(agent, "Look over what changed today.");
     const opened = yield* deliveredOpen(sessions, sent);
@@ -148,7 +155,7 @@ const idledAs = (kind: AgentKind, fromMember: boolean) =>
 
     const runner = api.commands.find((command) => command.command === "node");
     assert.ok(runner !== undefined);
-    const { config } = yield* launchRead(runner, readClaudeCodeConfig);
+    const { config } = yield* launchRead(runner, readWarmth);
     const target = { userId, conversationId: agent.conversationId };
 
     const idled = yield* runnerIdled({ target, sessionId: opened.sessionId, sequence: 1 }).pipe(
@@ -224,6 +231,74 @@ it.layer(SUITE)("putting away a coding agent's sandbox on Claude Code", (it) => 
         assert.equal(ended, RUNNER_ENDED.LEFT);
         assert.equal(api.memory.state.stopped.length, 1);
       }),
+  );
+
+  it.effect("a Manager's fork whose sandbox stops before it is idle stays live", () =>
+    Effect.gen(function* () {
+      const { api, target, agent, sessionId } = yield* idledAs(AGENT_KIND.MANAGER, false, true);
+      yield* TestClock.adjust(Duration.minutes(5));
+
+      yield* runnerEnded({
+        target,
+        sessionId,
+        sequence: 2,
+        reason: RUNNER_END.IDLED,
+        launch: yield* runnerLaunchOf(agent.id),
+      }).pipe(Effect.provide(services(api)));
+
+      const read = Option.getOrThrow(yield* readAgent(target.userId, agent.id));
+      assert.equal(api.memory.state.stopped.length, 1);
+      assert.equal(read.archivedAt, null);
+    }),
+  );
+
+  it.effect("a Manager's fork stays warm for ten minutes, then retires with its sandbox", () =>
+    Effect.gen(function* () {
+      const { api, target, agent, sessionId, idled, warmForMs } = yield* idledAs(
+        AGENT_KIND.MANAGER,
+        false,
+        true,
+      );
+
+      const archivedAt = Effect.map(
+        readAgent(target.userId, agent.id),
+        (read) => Option.getOrThrow(read).archivedAt,
+      );
+
+      yield* TestClock.adjust(Duration.minutes(9));
+      yield* dueSandboxesChecked.pipe(Effect.provide(api.layer));
+      const whileWarm = { archivedAt: yield* archivedAt, stopped: api.memory.state.stopped.length };
+      yield* TestClock.adjust(Duration.minutes(1));
+
+      yield* runnerEnded({
+        target,
+        sessionId,
+        sequence: 2,
+        reason: RUNNER_END.IDLED,
+        launch: yield* runnerLaunchOf(agent.id),
+      }).pipe(Effect.provide(services(api)));
+
+      const now = yield* Clock.currentTimeMillis;
+
+      const [sandbox] = yield* Database.use((db) =>
+        db
+          .select({ usedAt: agentSandboxTable.usedAt })
+          .from(agentSandboxTable)
+          .where(
+            and(
+              eq(agentSandboxTable.agentId, agent.id),
+              eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
+            ),
+          ),
+      );
+
+      assert.equal(warmForMs, Duration.toMillis(Duration.minutes(10)));
+      assert.equal(idled, false);
+      assert.deepEqual(whileWarm, { archivedAt: null, stopped: 0 });
+      assert.equal(api.memory.state.stopped.length, 1);
+      assert.notEqual(yield* archivedAt, null);
+      assert.equal(sandbox?.usedAt.getTime(), now - Duration.toMillis(SANDBOX_RELEASE.UNUSED_FOR));
+    }),
   );
 
   it.effect.each([
