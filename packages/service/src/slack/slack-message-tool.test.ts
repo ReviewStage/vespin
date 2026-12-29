@@ -645,13 +645,20 @@ it.layer(getTestDB())("send_slack_message's chat line", (it) => {
         return slackWithChannel(method, args);
       };
 
-      yield* runSendSlackMessage(
-        { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: randomUUID() },
-        unparsedWire({ text: "Shipped.", ...place }),
-        () => Promise.reject(new Error("the sandbox was opened")),
-      ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)));
+      const send = (agent: Agent) =>
+        runSendSlackMessage(
+          { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+          unparsedWire({ text: "Shipped.", ...place }),
+          () => Promise.reject(new Error("the sandbox was opened")),
+        ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)));
+
+      yield* send(manager);
+      const stranger = yield* send(yield* openAgent(AGENT_KIND.MANAGER));
 
       expect(posts).toEqual([[place.channel, place.thread]]);
+      expect(stranger.status, "another member's Manager can't reach that DM").toBe(
+        ACTION_RESULT_STATUS.REJECTED,
+      );
     }),
   );
 
@@ -1155,6 +1162,43 @@ it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
         expect(looked).toHaveLength(21);
         expect(plain).toMatchObject({ text: "No one reacted." });
         expect(plain).not.toHaveProperty("reactions");
+      }),
+  );
+
+  it.effect(
+    "a Manager whose own app is gone reads no private thread it holds through the shared bot",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openAgent(AGENT_KIND.MANAGER);
+        const threadTs = "1700000000.000005";
+        yield* recordSlackAgentThread({
+          organizationId: manager.organizationId,
+          channelId: PRIVATE_CHANNEL,
+          threadTs,
+          agentId: manager.id,
+          userId: manager.userId,
+          origin: SLACK_THREAD_ORIGIN.MANAGER_APP,
+        });
+        const shared = slackBotOver(slackWithPrivateChannel);
+
+        const read = yield* runReadSlack(
+          { caller: { kind: AGENT_CALLER.AGENT, agent: manager } },
+          unparsedWire({ channel: PRIVATE_CHANNEL, thread: threadTs }),
+        ).pipe(
+          Effect.provideService(SlackBot, {
+            ...shared,
+            forAgent: (agent) =>
+              Effect.map(shared.forWorkspace(agent.organizationId), (bot) => ({
+                ...bot,
+                connected: false,
+              })),
+          }),
+        );
+
+        expect(read).toMatchObject({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: SLACK_REACH_REFUSAL.PRIVATE_CHANNEL,
+        });
       }),
   );
 

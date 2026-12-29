@@ -107,9 +107,13 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
 > {
   const place = { agentId: reach.agent.id, channelId: named };
 
+  const throughSharedBot = reach.agent.kind === AGENT_KIND.MANAGER && !reach.ownApp;
+
   const held =
     use === SLACK_USE.READ
-      ? threadTs !== undefined && (yield* holdsSlackThreadIn({ ...place, threadTs }))
+      ? threadTs !== undefined &&
+        !throughSharedBot &&
+        (yield* holdsSlackThreadIn({ ...place, threadTs }))
       : yield* holdsSlackThreadIn({ ...place, threadTs: null });
 
   if (held) return Result.succeed({ id: named });
