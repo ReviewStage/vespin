@@ -189,9 +189,8 @@ export const claimPooledSandbox = Effect.fnUntraced(function* <E, R>(
 
 export const reconcileSandboxPool = Effect.fnUntraced(function* () {
   const registry = yield* SandboxRegistry;
-  const size = yield* poolSize;
 
-  if (size <= 0 || !registry.cloudProviders.includes(SANDBOX_PROVIDER.INSTABOX)) return 0;
+  if (!registry.cloudProviders.includes(SANDBOX_PROVIDER.INSTABOX)) return 0;
   const api = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
 
   const { hash } = yield* Effect.flatMap(AgentImage, (image) => image.provision).pipe(
@@ -204,11 +203,11 @@ export const reconcileSandboxPool = Effect.fnUntraced(function* () {
     vcpus: api.defaultVcpus,
   });
 
-  if (Option.isNone(base)) return 0;
-  const pool = { ...homeOf(api), snapshotId: base.value.snapshotId };
+  const baseSnapshotId = Option.getOrUndefined(base)?.snapshotId;
   const now = yield* DateTime.now;
 
-  const dropped = yield* dropStaleSandboxesInPool(pool, {
+  const dropped = yield* dropStaleSandboxesInPool(homeOf(api), {
+    baseSnapshotId,
     buildingBefore: DateTime.toDateUtc(DateTime.subtractDuration(now, BUILDING_LIMIT)),
     seededBefore: DateTime.toDateUtc(DateTime.subtractDuration(now, SEEDED_KEPT)),
   });
@@ -218,7 +217,12 @@ export const reconcileSandboxPool = Effect.fnUntraced(function* () {
     (name) => pooledDeleted(api, name),
     { discard: true },
   );
-  yield* afterResponse("a sandbox pool's fill", filled(api, pool, size));
+  const size = yield* poolSize;
+
+  if (size > 0 && baseSnapshotId !== undefined) {
+    const pool = { ...homeOf(api), snapshotId: baseSnapshotId };
+    yield* afterResponse("a sandbox pool's fill", filled(api, pool, size));
+  }
 
   return dropped.length;
 });
