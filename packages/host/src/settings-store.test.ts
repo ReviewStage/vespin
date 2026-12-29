@@ -382,9 +382,7 @@ test("tokens an older build sealed are moved into the vault on the first read, s
 
   const opensNothing: SecretCipher = {
     ...testCipher(),
-    decrypt: () => {
-      throw new Error("The old key is gone.");
-    },
+    decrypt: () => Effect.fail(new EncryptedStorageUnavailable()),
   };
 
   assert.deepEqual(
@@ -584,3 +582,37 @@ it.effect("two stores on one file, as two browser tabs are, each keep the other'
     assert.equal(reopened.zoom, 150);
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
+
+test("the saved tokens are opened once, and dropped with their account", async (t) => {
+  const directory = await temporaryDirectory(t, "settings-");
+  const sealed = testCipher();
+  const opened: string[] = [];
+
+  const store = storeIn(directory, {
+    cipher: {
+      ...sealed,
+      decrypt: (cipherText) =>
+        Effect.tap(sealed.decrypt(cipherText), (plain) =>
+          Effect.sync(() => {
+            opened.push(plain);
+          }),
+        ),
+    },
+  });
+
+  const other = { ...TEST_ACCOUNT, id: "other", email: "other@example.com", accessToken: "other" };
+  await store.setAccount(TEST_ACCOUNT);
+  assert.deepEqual(await store.readAccount(), TEST_ACCOUNT);
+  assert.deepEqual(await store.readAccount(), TEST_ACCOUNT);
+  assert.equal(opened.length, 1);
+
+  await store.setAccount(other);
+  assert.deepEqual(await store.readAccount(), other);
+  assert.equal(opened.length, 2);
+
+  await store.clearAccount();
+  assert.equal(await store.readAccount(), undefined);
+  await store.setAccount(TEST_ACCOUNT);
+  assert.deepEqual(await store.readAccount(), TEST_ACCOUNT);
+  assert.equal(opened.length, 3);
+});
