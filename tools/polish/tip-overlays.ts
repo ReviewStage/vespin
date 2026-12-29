@@ -1,8 +1,7 @@
-import { createRequire } from "node:module";
-import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { MARK_PROVIDER, ProviderMark } from "../../packages/ui/src/marks/provider-mark.tsx";
 import type { Box } from "./driver.ts";
-import { WEB_ROOT } from "./see-fixture.ts";
 
 const KEYCAP_SIZE = 32;
 const OVERLAY_INSET = 18;
@@ -67,12 +66,6 @@ export function keycapScript(key: string, lit: boolean): string {
 }
 
 function slackMark(): string {
-  const require = createRequire(path.join(WEB_ROOT, "package.json"));
-  // SAFETY: the web client's own package resolves this name, and its types are the installed package's.
-  const { createElement } = require("react") as typeof import("react");
-  // SAFETY: the web client's own package resolves this name, and its types are the installed package's.
-  const { renderToStaticMarkup } = require("react-dom/server") as typeof import("react-dom/server");
-
   return renderToStaticMarkup(createElement(ProviderMark, { provider: MARK_PROVIDER.SLACK }));
 }
 
