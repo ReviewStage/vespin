@@ -15,35 +15,35 @@ faq:
     a: Not for two or three unrelated tasks. Start those yourself and skip the extra tokens. A manager helps when one area keeps producing work, or when one change has to be split across repositories.
 ---
 
-Give every task its own thread or issue, keep all your agents in one list, and send every question to one place. On one machine, `claude agents` does most of that. Once the work spans a team or several vendors' agents, you need a tracker, a coordinating agent, or a shared workspace.
+When you run coding agents across a few repositories, the hard part stops being the code and becomes tracking what's running and what's waiting on you. For a couple of agents on your own machine, `claude agents` or a local app is enough. Once a team is involved or you're running agents from different vendors across several repositories, you need a tracker, a coordinating agent, or a shared workspace.
 
-We build Vespin, one of the tools below. If you run three agents at your desk, you don't need it.
+We build Vespin (covered at the end), but if you're running three agents at your desk, you don't need it.
 
 ## Claude Code's agent view
 
-Run `claude agents` and you get [one list of your background sessions](https://code.claude.com/docs/en/agent-view), from every project on your machine. Sessions that need input or review sit above the ones still working. Press `Space` to read a session's question and answer it there. Press `Ctrl+S` to group the list by directory.
+Run `claude agents` for [one list of your background sessions](https://code.claude.com/docs/en/agent-view) across every project on your machine. Sessions that need input or review sit above the ones still working. Press `Space` to read a session's question and answer it there, or `Ctrl+S` to group by directory.
 
-It only lists Claude Code, it's still a research preview, and the sessions stop when your machine shuts down.
+It only works with Claude Code, it's still in research preview, and sessions stop if your machine shuts down.
 
-If you also run Codex or another agent, use a local app that lists them together. We compare those in [the parallel agents guide](run-coding-agents-in-parallel.md#apps-that-run-agents-on-your-machine). One of them, [Conductor](https://www.conductor.build/docs/guides/repositories/linking-multiple-directories), can link workspaces from different repositories, so one agent can work in both.
+If you also run Codex or another agent, use a local app that lists them together. We compare those in [the parallel agents guide](run-coding-agents-in-parallel.md#apps-that-run-agents-on-your-machine). One of them, [Conductor](https://www.conductor.build/docs/guides/repositories/linking-multiple-directories), can link workspaces from different repositories so one agent can work in both.
 
 ## Linear or GitHub
 
-If your team already lives in Linear, [assign issues to agents there](https://linear.app/docs/agents-in-linear). Agents show up in the same views as everyone else, and you can filter a view by delegate to see only their work. Linear also has [its own cloud coding agent](https://linear.app/docs/linear-cloud-coding-agent). Each of its coding environments has one primary repository.
+If your team already lives in Linear, [assign issues to agents there](https://linear.app/docs/agents-in-linear). Agents show up in the same views as everyone else, and you can filter by delegate to see only their work. Linear also has [its own cloud coding agent](https://linear.app/docs/linear-cloud-coding-agent), with one primary repository per environment.
 
 GitHub's [agents panel](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/manage-agents) lists Copilot sessions across your repositories. A Copilot session on GitHub Actions [can only change one repository](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent). One in a cloud sandbox can work across repositories in the same organization.
 
-Trackers work well when you can write the whole task down first. They're slower when you and the agent need to go back and forth.
+Trackers work well when you can spec out the whole task up front. They're slow when you need to go back and forth with the agent.
 
 ## Slack threads
 
-One thread per task keeps conversations apart, and your team can read along without opening another app.
+One thread per task keeps things separated, and the rest of your team can follow along without opening another app.
 
-Tag [Devin](https://docs.devin.ai/integrations/slack) in Slack and it answers in the thread. You can also sync a session with a thread, so messages go both ways. [Claude Tag](https://claude.com/docs/claude-tag/overview) works from Slack threads too, but only on Claude's Team and Enterprise plans.
+Tag [Devin](https://docs.devin.ai/integrations/slack) in Slack and it answers in the thread. You can also sync a session with a thread so messages go both ways. [Claude Tag](https://claude.com/docs/claude-tag/overview) works from Slack threads too, but only on Claude's Team and Enterprise plans.
 
-The trouble starts when you have a lot of threads. In a channel, a question that blocks an agent sits next to every progress update, and you have to open threads to find it. Devin can also give a session its own channel with a working, blocked, or done status, if your workspace has code channels enabled.
+This breaks down once you have a lot of active threads. In a regular channel, a blocking question looks the same as a status update, so you end up clicking through threads to see what's stuck. Devin partially solves this with code channels, giving a session its own channel with a working, blocked, or done status if your workspace enables them.
 
-## An agent that runs the other agents
+## An agent that runs other agents
 
 You send work to one agent, and it starts the others and reports back.
 
@@ -51,7 +51,7 @@ You send work to one agent, and it starts the others and reports back.
 
 Devin can start [managed Devins](https://docs.devin.ai/work-with-devin/advanced-capabilities), each in its own VM. The session that started them wakes up when one finishes or needs input.
 
-The coordinator spends tokens too, and its summary can be wrong. Read the pull requests.
+The coordinator burns tokens too, and its summaries aren't always right. Still read the pull requests.
 
 ## One agent, several repositories
 
@@ -74,20 +74,20 @@ We checked all of this on December 29, 2026.
 
 ## How Vespin does it
 
-[Vespin](https://vespin.dev) is a Slack-style workspace with a decision inbox. It runs Claude Code, Codex, Antigravity, and Grok Build in cloud sandboxes or on your own machines.
+[Vespin](https://vespin.dev) is a Slack-style workspace and decision inbox with a Chief of Staff that delegates your work to a team of agents. It runs Claude Code, Codex, Antigravity, and Grok Build in cloud sandboxes or on your own machines.
 
-You talk to your Chief of Staff, an agent only you can open. It hands work to coding agents, or to [managers](https://vespin.dev/docs/managers), which are long-lived agents that each own an area such as releases or the backend. A manager remembers what it learns about its area and starts coding agents of its own. You can reply in a thread on any message in its chat, so five topics don't turn into one long scroll.
+You talk to your Chief of Staff, an agent only you can open. It hands work to coding agents, or to [managers](https://vespin.dev/docs/managers), which are long-lived agents that each own an area like releases or the backend. A manager remembers what it learns about its area and starts coding agents of its own. You can reply in a thread on any message in its chat so five topics don't turn into one long scroll.
 
-[Tasks aren't tied to a repository](https://vespin.dev/docs/tasks). A cloud agent gets a checkout of every repository your workspace connects, and opens one pull request in each one it changes.
+[Tasks aren't tied to a repository](https://vespin.dev/docs/tasks). A cloud agent gets a checkout of every repository your workspace connects and opens one pull request in each one it changes.
 
-When an agent needs you, it posts a decision, a to-do, a form, or a question to [the inbox](https://vespin.dev/docs/inbox). A coding agent that a manager started asks the manager first. Anyone in your workspace can answer an ask, so a teammate can unblock your agent while you're out.
+When an agent needs you, it posts a decision, a to-do, a form, or a question to [the inbox](https://vespin.dev/docs/inbox). A coding agent started by a manager asks the manager first. Anyone in your workspace can answer an ask, so a teammate can unblock your agent while you're out.
 
-Some things it doesn't do. It works with GitHub, not GitLab or Bitbucket. You can't filter the task list by repository, so group it by manager instead. You can mark a task as blocked by another, but that won't stop an agent from starting on it.
+What it doesn't do: it only connects to GitHub (no GitLab or Bitbucket), you can't filter the task list by repository (you group by manager instead), and marking a task as blocked won't stop an agent from starting on it.
 
-It's open source under Apache-2.0, and the hosted version is free for now. You bring your own plan or API key, and managers use it up too.
+Vespin is Apache-2.0, and the hosted version is free for now. You bring your own subscriptions or API keys, and managers count toward your usage too.
 
 ## What we'd pick
 
-Start with agent view if you only use Claude Code on one machine. If your team already works in Linear, GitHub, or Slack, run agents from there before you add another app. For one long project on your own, with Claude only, use Claude Projects.
+Start with agent view if you only use Claude Code on one machine. If your team already works in Linear, GitHub, or Slack, run agents from there before adding another app. For one long project on your own with Claude only, use Claude Projects.
 
 Vespin makes sense when you run agents from more than one vendor across several repositories, and more than one person has to answer them.
