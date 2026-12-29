@@ -4,6 +4,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { APPROVAL_STATUS } from "@repo/features/agent-approval-wire";
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import {
+  AGENT_BOUNDS,
   AGENT_KIND,
   AGENT_MACHINE,
   AGENT_PAYER,
@@ -18,7 +19,7 @@ import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-ru
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { TURN_STATUS } from "@repo/wire";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { Clock, DateTime, Effect, Option, Result } from "effect";
+import { Clock, DateTime, Effect, Exit, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
@@ -94,10 +95,12 @@ import {
   recordAgentRunnerToken,
   recordConversationRuntime,
   recordNativeHanded,
+  renameAgentCommitted,
   taskNamesOf,
   updateAgentBranch,
   updateAgentTargetDevice,
   updateManagerInstructionsCommitted,
+  updateManagerPersonalNameCommitted,
 } from "../agent-store.js";
 import {
   readRoundState,
@@ -285,6 +288,88 @@ it.layer(getTestDB())(
                   standing: ["You own billing and refunds.", "Keep my week."],
                 },
               );
+            }),
+        );
+      });
+
+      describe("a Manager's personal name", () => {
+        it.effect(
+          "starts unset, is kept trimmed beside the title, and clears on null or blank",
+          () =>
+            Effect.gen(function* () {
+              const owner = yield* openAccount;
+              const manager = yield* openManagerAgent(owner);
+              const db = yield* memberDb(owner);
+              yield* renameAgentCommitted(db, manager.id, "Release manager");
+
+              const kept = (personalName: string | null) =>
+                Effect.gen(function* () {
+                  yield* updateManagerPersonalNameCommitted({
+                    db,
+                    agentId: manager.id,
+                    personalName,
+                  });
+                  const read = Option.getOrThrow(yield* readAgent(owner, manager.id));
+
+                  return [read.title, read.personalName];
+                });
+
+              const longest = "a".repeat(AGENT_BOUNDS.MAX_TITLE_CHARS);
+
+              assert.equal(manager.personalName, null);
+              assert.deepEqual(yield* kept("  Ada "), ["Release manager", "Ada"]);
+              assert.deepEqual(yield* kept("Grace"), ["Release manager", "Grace"]);
+              assert.deepEqual(yield* kept(null), ["Release manager", null]);
+              assert.deepEqual(yield* kept(` ${longest} `), ["Release manager", longest]);
+              assert.ok(Exit.isFailure(yield* Effect.exit(kept(`${longest}a`))));
+              assert.deepEqual(yield* kept("   "), ["Release manager", null]);
+            }),
+        );
+
+        it.effect(
+          "a teammate changes a Manager's, while an account outside the workspace neither reads nor changes it, a teammate never another member's Chief of Staff's, and a coding agent takes none",
+          () =>
+            Effect.gen(function* () {
+              const starter = yield* openAccount;
+              const teammate = yield* openAccount;
+              const outsider = yield* openAccount;
+              const workspace = yield* openWorkspace(starter);
+              yield* joinWorkspace(workspace, teammate);
+              yield* openWorkspace(outsider);
+              const manager = yield* openManagerAgent(starter, workspace);
+              const chief = yield* openChiefOfStaff(starter, workspace);
+              const coder = yield* workspaceAgent(starter, workspace);
+
+              const wrote = (userId: string, agentId: string, personalName: string | null) =>
+                Effect.map(
+                  Effect.flatMap(memberDb(userId), (db) =>
+                    updateManagerPersonalNameCommitted({ db, agentId, personalName }),
+                  ),
+                  Option.isSome,
+                );
+
+              const read = (userId: string, agentId: string) =>
+                Effect.map(
+                  readAgent(userId, agentId),
+                  Option.map((agent) => agent.personalName),
+                );
+
+              assert.deepEqual(
+                [
+                  yield* wrote(teammate, manager.id, "Ada"),
+                  yield* wrote(starter, chief.id, "Grace"),
+                  yield* wrote(outsider, manager.id, "Taken"),
+                  yield* wrote(outsider, manager.id, null),
+                  yield* wrote(teammate, chief.id, "Taken"),
+                  yield* wrote(starter, coder.agentId, "Taken"),
+                ],
+                [true, true, false, false, false, false],
+              );
+              assert.deepEqual(yield* read(starter, manager.id), Option.some("Ada"));
+              assert.deepEqual(yield* read(starter, chief.id), Option.some("Grace"));
+              assert.deepEqual(yield* read(starter, coder.agentId), Option.some(null));
+              assert.deepEqual(yield* read(outsider, manager.id), Option.none());
+              assert.deepEqual(yield* read(teammate, chief.id), Option.none());
             }),
         );
       });

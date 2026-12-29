@@ -6,6 +6,7 @@ import {
 import {
   AGENT_ARCHIVER,
   AGENT_AUTHOR,
+  AGENT_BOUNDS,
   AGENT_BRIEF,
   AGENT_KIND,
   AGENT_MACHINE,
@@ -323,6 +324,7 @@ const AGENT_COLUMNS = {
   startBranch: PRIMARY_BASE_BRANCH,
   cwd: agentTable.cwd,
   title: agentTable.title,
+  personalName: agentTable.personalName,
   archivedAt: agentTable.archivedAt,
   archivedBy: agentTable.archivedBy,
   disabledServers: agentTable.disabledServers,
@@ -473,6 +475,7 @@ type AgentRow = SelectedRow<typeof AGENT_COLUMNS, typeof AGENT_ROW_DECODERS>;
 
 type AgentOptionalColumn =
   | "source"
+  | "personalName"
   | "face"
   | "managerRole"
   | "managerTemplate"
@@ -832,6 +835,26 @@ const updateManagerFaceRow = findRowOption({
     db
       .updateAgents(
         { face: drawableManagerFace(face) },
+        and(ownedAgent(agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
+      )
+      .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
+});
+
+const ManagerPersonalNameSchema = Schema.Struct({
+  db: MemberDatabaseSchema,
+  agentId: Schema.String,
+  personalName: Schema.NullOr(
+    Schema.String.check(Schema.isMaxLength(AGENT_BOUNDS.MAX_TITLE_CHARS)),
+  ),
+});
+
+const updateManagerPersonalNameRow = findRowOption({
+  Request: ManagerPersonalNameSchema,
+  decode: AGENT_ROW_DECODERS,
+  execute: ({ db, agentId, personalName }) =>
+    db
+      .updateAgents(
+        { personalName },
         and(ownedAgent(agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
       )
       .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
@@ -3367,6 +3390,20 @@ export function updateManagerFaceCommitted(
 ): AgentStoreEffect<Option.Option<AgentCommitted>> {
   return Effect.map(
     updateManagerFaceRow({ db, agentId, face }),
+    Option.map(({ txid, ...agent }) => ({ agent, txid })),
+  );
+}
+
+export function updateManagerPersonalNameCommitted(
+  write: typeof ManagerPersonalNameSchema.Type,
+): AgentStoreEffect<Option.Option<AgentCommitted>> {
+  const trimmed = write.personalName?.trim() ?? "";
+
+  return Effect.map(
+    updateManagerPersonalNameRow({
+      ...write,
+      personalName: trimmed.length === 0 ? null : trimmed,
+    }),
     Option.map(({ txid, ...agent }) => ({ agent, txid })),
   );
 }
