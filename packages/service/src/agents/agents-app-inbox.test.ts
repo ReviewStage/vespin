@@ -228,7 +228,7 @@ import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
 import { AUTOMATION_TOOL_REFUSAL, runSaveOrProposeAutomation } from "./automation-tools.js";
 import { withdrawAsk } from "./coder-host/inbox.js";
 import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
-import { runCreateOrProposeManager } from "./coder-host/manager-create.js";
+import { CREATE_MANAGER_REFUSAL, runCreateOrProposeManager } from "./coder-host/manager-create.js";
 import { NativeAgentSessions } from "./coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { runSettings } from "./settings-tool.js";
@@ -3061,20 +3061,32 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           },
         );
 
-        const managerProposed = yield* run(
-          runCreateOrProposeManager(
-            { ...managerCall(manager), clientKey: randomUUID() },
-            unparsedWire({
-              name: "Release desk",
-              personalName: "Ada",
-              instructions: "Own the desktop and iOS releases.",
-              model: AGENT_DEFAULT_CHOICE.model,
-              effort: AGENT_DEFAULT_CHOICE.effort,
-              propose: true,
-            }),
-            () => assert.fail("the sandbox was opened"),
-          ),
+        const studio = randomUUID();
+        yield* registerDevice(owner, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
+
+        const proposedOn = (deviceId: string) =>
+          run(
+            runCreateOrProposeManager(
+              { ...managerCall(manager), clientKey: randomUUID() },
+              unparsedWire({
+                name: "Release desk",
+                personalName: "Ada",
+                instructions: "Own the desktop and iOS releases.",
+                model: AGENT_DEFAULT_CHOICE.model,
+                effort: AGENT_DEFAULT_CHOICE.effort,
+                runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
+                propose: true,
+              }),
+              () => assert.fail("the sandbox was opened"),
+            ),
+          );
+
+        assert.equal(
+          (yield* proposedOn(randomUUID())).reason,
+          CREATE_MANAGER_REFUSAL.NOT_OWN_DEVICE,
         );
+
+        const managerProposed = yield* proposedOn(studio);
 
         assert.equal(
           managerProposed.status,
@@ -3102,6 +3114,10 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           [asked.key, asked.title, asked.detail, proposal.request.personalName],
           [PROPOSAL_SETUP_KEY.MANAGER, "New Manager: Release desk", undefined, "Ada"],
         );
+        assert.deepEqual(proposal.request.runsOn, {
+          machine: AGENT_MACHINE.DEVICE,
+          deviceId: studio,
+        });
       }),
   );
 
