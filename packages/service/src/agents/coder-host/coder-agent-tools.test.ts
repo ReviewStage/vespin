@@ -10,6 +10,7 @@ import {
   archiveAgentCommitted,
   createAgent,
   fillAgentTitle,
+  latestTurnsOfReached,
   readAgent,
   readAgentOfConversation,
   updateManagerInstructionsCommitted,
@@ -24,7 +25,11 @@ import {
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
 import { saveGitHubToken } from "@repo/database/models/github-token-store";
-import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
+import {
+  queryManagerChat,
+  writeManagerChatMessage,
+} from "@repo/database/models/manager-chat-messages";
+import { reactManagerChat } from "@repo/database/models/manager-chat-reactions";
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import {
   listMemories,
@@ -86,6 +91,7 @@ import {
   AGENT_STATUS,
   agentMessageReplyLine,
   agentMessageWords,
+  CONTEXT_WINDOW,
   FROM_MESSAGE_HOW,
   LISTED_AGENT_STATUS,
   MANAGER_ROLE,
@@ -102,12 +108,14 @@ import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
   chiefOfStaffStarterInstructions,
   MANAGER_TEMPLATE_DRAFT,
 } from "@repo/features/manager-templates";
 import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
+import { agentName } from "@repo/features/model-label";
 import { MODEL_PROVIDER, PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
@@ -145,9 +153,11 @@ import {
   sessionKey,
   TOOL_CALL_SETTLEMENT,
   TURN_ORIGIN,
+  TURN_STATUS,
   TURN_TRIGGER,
   type WireRecord,
 } from "../../core.js";
+import { DiscordServer, discordServerOver } from "../../discord/discord-server.js";
 import {
   recordingProductAnalytics,
   SERVER_AUTOMATION_CHANGE_ACTION,
@@ -252,6 +262,7 @@ const CALLER_TITLE = "Invite expiry";
 const OPUS = "anthropic/claude-opus-5.5";
 const OPUS_FAST = "anthropic/claude-opus-5.5-fast";
 const SOL = "openai/gpt-6.1-sol";
+const COMPOSER = "cursor/composer-2.5";
 const ASTRA = "openai/gpt-6.3-astra";
 const IN_THE_CLOUD = { machine: AGENT_MACHINE.VERCEL } as const;
 
@@ -516,6 +527,7 @@ const UNREACHED = Layer.mergeAll(
   LOCAL_AGENT_ENVIRONMENT,
   Layer.succeed(SlackBot, slackBotOver(undefined)),
   Layer.succeed(SlackApp, slackAppService(undefined, [])),
+  Layer.succeed(DiscordServer, discordServerOver(undefined)),
   Layer.succeed(LinearApp, linearAppService(undefined, [])),
 );
 
@@ -640,7 +652,10 @@ async function turnOn(agent: StartedAgent, ended: boolean): Promise<string> {
   return turnId;
 }
 
-async function answeredTurnOn(agent: StartedAgent, answer: AssistantMessageBuilder): Promise<void> {
+async function answeredTurnOn(
+  agent: ConversationTarget,
+  answer: AssistantMessageBuilder,
+): Promise<void> {
   const target = { userId: agent.userId, conversationId: agent.conversationId };
   const turnId = randomUUID();
   const turn = { conversationId: sessionKey(target.conversationId), turnId };
@@ -3278,12 +3293,124 @@ test("react_to_agent puts the receiver's reaction on the message message_agent a
     await database.run(readAgent(agents.teammates.userId, agents.teammates.id)),
   );
 
+  const wrote = new AssistantMessageBuilder();
+  wrote.stepStart();
+  wrote.toolCall(
+    { callId: "call-1", name: AGENT_TOOL.MESSAGE_AGENT, argumentsJson: "{}" },
+    unparsedWire({ agentId: agents.teammates.id, text: NOTE }),
+  );
+  wrote.toolResult("call-1", {
+    state: TOOL_CALL_SETTLEMENT.OUTPUT_AVAILABLE,
+    output: unparsedWire({ status: ACTION_RESULT_STATUS.ACCEPTED, messageId: sent.messageId }),
+  });
+  wrote.stepStart();
+  wrote.text("Sent.");
+  await answeredTurnOn(agents.caller, wrote);
+
+  const shown = [{ name: "thumbsup", count: 1, users: [agentName(receiver)] }];
+  const senders = await react(AGENT_TOOL.READ_AGENT, { agentId: agents.caller.id });
+  const receivers = await react(AGENT_TOOL.READ_AGENT, { agentId: agents.teammates.id });
+
+  assert.deepEqual(
+    tailOf(senders).map((entry) => entry.reactions),
+    [shown, undefined],
+  );
+  assert.deepEqual(tailOf(receivers).at(-1)?.reactions, shown);
+
   const preview = agentLinePreviewOf(receiver, reacted);
 
   assert.deepEqual([preview.text, preview.authorAgentId], [NOTE, agents.caller.id]);
   assert.deepEqual(
     await react(AGENT_TOOL.REACT_TO_AGENT, { agentId: agents.otherWorkspaces.id, name: "eyes" }),
     { status: ACTION_RESULT_STATUS.REJECTED, reason: REACT_TO_AGENT_REFUSAL.NO_MESSAGE },
+  );
+});
+
+test("read_agent shows the reactions in a Manager's chat on the call that sent the message and the line that asked", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentId = await idOfAgent(manager);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.teammates, agentSessions.services);
+
+  await database.run(
+    writer.writeAwaitingLine(
+      manager,
+      {
+        text: "Is it out?",
+        clientKey: randomUUID(),
+        sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
+      },
+      Effect.succeed(true),
+    ),
+  );
+
+  const [asked] = tailOf(await call(AGENT_TOOL.READ_AGENT, { agentId }));
+  assert.ok(asked !== undefined && isWireString(asked.lineId));
+  assert.equal("reactions" in asked, false);
+  const { lineId } = asked;
+
+  const chatted = async (chatId: string, authorKind: ManagerChatAuthor, line: string | null) => {
+    const byMember = authorKind === MANAGER_CHAT_AUTHOR.PERSON;
+
+    await database.run(
+      Effect.flatMap(memberDb(owner), (db) =>
+        writeManagerChatMessage(db, {
+          agentId,
+          id: chatId,
+          clientKey: randomUUID(),
+          authorKind,
+          authorUserId: byMember ? owner : null,
+          authorName: "Test User",
+          text: "Is it out?",
+          attachments: [],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: line,
+          now: new Date(NOW),
+        }),
+      ),
+    );
+    await database.run(
+      reactManagerChat(owner, {
+        agentId,
+        messageId: chatId,
+        by: byMember ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
+        kind: "eyes",
+        emoji: "👀",
+        reacted: true,
+        now: new Date(NOW),
+      }),
+    );
+  };
+
+  await chatted("b2b2b2b2", MANAGER_CHAT_AUTHOR.PERSON, lineId);
+  await chatted("c3c3c3c3", MANAGER_CHAT_AUTHOR.AGENT, null);
+
+  const answer = new AssistantMessageBuilder();
+  answer.stepStart();
+  answer.toolCall(
+    { callId: "call-send", name: AGENT_TOOL.SEND_TO_USER, argumentsJson: "{}" },
+    unparsedWire({ text: "It is." }),
+  );
+  answer.toolResult("call-send", {
+    state: TOOL_CALL_SETTLEMENT.OUTPUT_AVAILABLE,
+    output: unparsedWire({ status: ACTION_RESULT_STATUS.ACCEPTED, message_id: "c3c3c3c3" }),
+  });
+  await answeredTurnOn(manager, answer);
+
+  const read = await call(AGENT_TOOL.READ_AGENT, { agentId });
+
+  const stored = Option.getOrThrow(await database.run(readAgent(owner, agentId)));
+
+  assert.deepEqual(
+    tailOf(read).map((entry) => entry.reactions),
+    [
+      [{ name: "eyes", count: 1, users: [agentName(stored)] }],
+      [{ name: "eyes", count: 1, users: ["Test User"] }],
+    ],
   );
 });
 
@@ -3611,7 +3738,7 @@ test("show_media from a Manager keeps the picture and answers its id with no cha
   ]);
 });
 
-test("read_page reads a page a teammate showed on another task of the caller's workspace, its newest version or one named, its HTML cut on a line to the bound, and nothing of another workspace's, a version never written, or a call naming no version", async () => {
+test("read_page reads a page a teammate showed on another task of the caller's workspace, which read_task lists on its pages, its newest version or one named, its HTML cut on a line to the bound, and nothing of another workspace's, a version never written, or a call naming no version", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -3650,6 +3777,16 @@ test("read_page reads a page a teammate showed on another task of the caller's w
   );
 
   const page = (answer: WireRecord) => (isRecord(answer.page) ? answer.page : {});
+
+  expect((await call(AGENT_TOOL.READ_TASK, { taskId: tasks.billing })).pages).toEqual([
+    {
+      id: shown.id,
+      title: "Seats by month",
+      newestVersion: 2,
+      shownBy: { agentId: agents.teammates.id, name: expect.any(String) },
+    },
+  ]);
+  expect((await call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations })).pages).toEqual([]);
 
   const newest = await call(AGENT_TOOL.READ_PAGE, { pageId: shown.id, version: "newest" });
   assert.equal(newest.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(newest));
@@ -3954,6 +4091,7 @@ test("update_agent renames a teammate's agent on the retired runtime, moves it t
   assert.equal((await stored()).title, null);
 
   for (const input of [
+    {},
     { agentId: teammates.id },
     { agentId: teammates.id, model: SOL },
     { agentId: teammates.id, contextWindow: "long" },
@@ -4042,6 +4180,64 @@ test("update_agent moves an agent onto persistent effort where its model offers 
 
   expect([stored.model, stored.effort]).toEqual([ASTRA, PERSISTENT_EFFORT.EFFORT]);
 });
+
+test.each([
+  { name: "leaving agentId out", named: false },
+  { name: "naming its own agentId", named: true },
+])(
+  "an agent $name moves itself mid-turn to another context window of its model, its turn left running",
+  async ({ named }) => {
+    const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+    const agentSessions = await fakeCoderSessions(workspaceId);
+
+    const self = await claimed(agents.caller.userId, {
+      ...AGENT_CHOICE,
+      model: COMPOSER,
+      idempotencyKey: randomUUID(),
+      taskId: tasks.invitations,
+      descriptionSnapshot: "# Teammate invitations",
+      prompt: null,
+      runtime: CONVERSATION_RUNTIME.CURSOR,
+    });
+
+    await turnOn(self, false);
+
+    const offered: readonly OfferedModel[] = [
+      {
+        id: COMPOSER,
+        name: "Composer 2.5",
+        provider: MODEL_PROVIDER.CURSOR,
+        efforts: ["low", "high"],
+        contextWindows: { standardTokens: 200_000, longTokens: 1_000_000 },
+      },
+    ];
+
+    const call = await peerCaller(hostOf(), self, agentSessions.services, modelCatalogOf(offered));
+
+    const changed = await call(AGENT_TOOL.UPDATE_AGENT, {
+      ...(named ? { agentId: self.id } : undefined),
+      model: COMPOSER,
+      effort: "low",
+      contextWindow: CONTEXT_WINDOW.STANDARD,
+    });
+
+    expect(changed).toMatchObject({
+      status: ACTION_RESULT_STATUS.ACCEPTED,
+      agent: { id: self.id, effort: "low", contextWindow: CONTEXT_WINDOW.STANDARD },
+    });
+    expect(changed).not.toHaveProperty("note");
+
+    const stored = Option.getOrThrow(await database.run(readAgent(self.userId, self.id)));
+    expect([stored.effort, stored.contextWindow]).toEqual(["low", CONTEXT_WINDOW.STANDARD]);
+
+    const turn = (await database.run(latestTurnsOfReached([self.conversationId]))).get(
+      self.conversationId,
+    );
+
+    expect([turn?.status, turn?.settledAt]).toEqual([TURN_STATUS.RUNNING, null]);
+    expect(agentSessions.sent).toEqual([]);
+  },
+);
 
 async function retiredAgentOn(userId: string, taskId: string): Promise<StartedAgent> {
   return claimed(userId, {
@@ -5753,7 +5949,7 @@ test("what an agent on a private task makes stays under its private Manager, and
   expect(JSON.stringify(recalled)).toContain("The lead is Zed.");
 });
 
-test("a Chief of Staff makes a private Manager for its member and those it names, listed and read as private, while a shared or private Manager makes none", async () => {
+test("a Chief of Staff makes a private Manager for its member and those it names, listed and read as private, while a shared or private Manager makes none, and privateTo, the input's old name, limits access just the same", async () => {
   const { workspaceId, agents, alice, manager, caller } = await openSides();
   const bob = agents.teammates.userId;
   const outsider = await database.createUser();
@@ -5782,9 +5978,12 @@ test("a Chief of Staff makes a private Manager for its member and those it names
   const both = { isPrivate: true, members: [alice, bob].sort() };
   const mention = `[@Bob](https://vespin.dev/acme/person/${bob})`;
 
-  expect(await membersOf({ privateTo: [] })).toEqual({ isPrivate: true, members: [alice] });
-  expect(await membersOf({ privateTo: [mention, alice] })).toEqual(both);
-  expect(await membersOf({ privateTo: [bob, mention] })).toEqual(both);
+  for (const input of ["sharedWith", "privateTo"]) {
+    expect(await membersOf({ [input]: [] })).toEqual({ isPrivate: true, members: [alice] });
+    expect(await membersOf({ [input]: [mention, alice] })).toEqual(both);
+    expect(await membersOf({ [input]: [bob, mention] })).toEqual(both);
+  }
+
   expect(await membersOf({})).toEqual({ isPrivate: false, members: [] });
 
   const listed = await chief(AGENT_TOOL.LIST_AGENTS, { manager: true });
@@ -5795,15 +5994,20 @@ test("a Chief of Staff makes a private Manager for its member and those it names
   const refused = async (call: typeof chief, input: Readonly<Record<string, WireBoundaryInput>>) =>
     (await make(call, input)).reason;
 
-  expect(await refused(chief, { privateTo: [outsider] })).toBe(
+  expect(await refused(chief, { sharedWith: [outsider] })).toBe(
     CREATE_MANAGER_REFUSAL.NOT_IN_WORKSPACE,
+  );
+  expect(await refused(chief, { sharedWith: [bob], privateTo: [] })).toContain(
+    "takes no `privateTo`",
   );
 
   const deputy = await caller(shared);
 
   for (const input of [
+    { sharedWith: [] },
+    { sharedWith: [bob] },
+    { sharedWith: [bob], propose: true },
     { privateTo: [] },
-    { privateTo: [bob] },
     { privateTo: [bob], propose: true },
   ]) {
     expect(await refused(deputy, input)).toBe(CREATE_MANAGER_REFUSAL.SHARED_CALLER);
@@ -5814,7 +6018,7 @@ test("a Chief of Staff makes a private Manager for its member and those it names
   expect(await database.run(claimRuntimeSession(own, session, new Date(NOW)))).toBe(true);
   const insider = await caller({ ...own, sessionId: session });
 
-  for (const input of [{}, { privateTo: [] }]) {
+  for (const input of [{}, { sharedWith: [] }]) {
     expect((await make(insider, input)).status).toBe(ACTION_RESULT_STATUS.REJECTED);
   }
 });
@@ -5852,25 +6056,86 @@ test("a Chief of Staff hands work to its member's private and shared Managers al
   });
 });
 
-test("a Chief of Staff renames itself through update_agent and stays one, but never a teammate's", async () => {
-  const { workspaceId, agents, alice, caller } = await openSides();
-  const chief = await managerOn(alice, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF);
-  const theirs = await managerOn(agents.teammates.userId, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF);
-  const deputy = await caller(chief);
-  const agentId = await idOfAgent(chief);
+test.each([
+  { name: "leaving agentId out", named: false },
+  { name: "naming its own agentId", named: true },
+])(
+  "a Chief of Staff $name renames itself through update_agent and stays one, but never a teammate's",
+  async ({ named }) => {
+    const { workspaceId, agents, alice, caller } = await openSides();
+    const chief = await managerOn(alice, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF);
+    const { userId } = agents.teammates;
+    const theirs = await managerOn(userId, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF);
+    const deputy = await caller(chief);
+    const agentId = await idOfAgent(chief);
 
-  const renamed = await deputy(AGENT_TOOL.UPDATE_AGENT, { agentId, title: "Friday" });
-  expect(renamed.status, JSON.stringify(renamed)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+    const renamed = await deputy(AGENT_TOOL.UPDATE_AGENT, {
+      ...(named ? { agentId } : undefined),
+      title: "Friday",
+    });
 
-  const after = Option.getOrThrow(await database.run(readAgent(alice, agentId)));
-  expect([after.title, after.managerRole]).toEqual(["Friday", MANAGER_ROLE.CHIEF_OF_STAFF]);
+    expect(renamed.status, JSON.stringify(renamed)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
 
-  expect(
-    await deputy(AGENT_TOOL.UPDATE_AGENT, { agentId: await idOfAgent(theirs), title: "Taken" }),
-  ).toEqual({ status: ACTION_RESULT_STATUS.REJECTED, reason: AGENT_TOOL_REFUSAL.NO_AGENT });
-});
+    const after = Option.getOrThrow(await database.run(readAgent(alice, agentId)));
+    expect([after.title, after.managerRole]).toEqual(["Friday", MANAGER_ROLE.CHIEF_OF_STAFF]);
 
-test("list_tasks, read_task, read_page, and update_task's blocks never name a task its starter reached on their own GitHub token to an agent whose transcript every teammate reads, while an agent on it reads it and its repository's other tasks", async () => {
+    expect(
+      await deputy(AGENT_TOOL.UPDATE_AGENT, { agentId: await idOfAgent(theirs), title: "Taken" }),
+    ).toEqual({ status: ACTION_RESULT_STATUS.REJECTED, reason: AGENT_TOOL_REFUSAL.NO_AGENT });
+  },
+);
+
+test.each([
+  { name: "leaving agentId out", named: false },
+  { name: "naming its own agentId", named: true },
+])(
+  "an agent $name changes its own title, pin, and servers through update_agent, a Manager its face and instructions too, which a coding agent is refused",
+  async ({ named }) => {
+    const { workspaceId, agents, alice, caller } = await openSides();
+    const manager = await managerOn(alice, workspaceId);
+    const face = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL };
+    const settings = { title: "Emails", pinned: true, disabledServers: ["notion"] };
+    const managed = { face, instructions: "Keep replies short." };
+
+    const updatesItself = async (
+      self: CallingAgent,
+      changes: Readonly<Record<string, WireBoundaryInput>>,
+    ) => {
+      const agentId = await idOfAgent(self);
+      const call = await caller(self);
+
+      const answer = await call(AGENT_TOOL.UPDATE_AGENT, {
+        ...(named ? { agentId } : undefined),
+        ...changes,
+      });
+
+      return { answer, after: Option.getOrThrow(await database.run(readAgent(alice, agentId))) };
+    };
+
+    const coder = await updatesItself(agents.caller, settings);
+    expect(coder.answer).toMatchObject({
+      status: ACTION_RESULT_STATUS.ACCEPTED,
+      agent: { id: agents.caller.id, ...settings },
+    });
+    expect(coder.after).toMatchObject({ title: "Emails", disabledServers: ["notion"] });
+
+    const refused = await updatesItself(agents.caller, { ...managed, title: "Not this" });
+    expect(refused.answer).toEqual({
+      status: ACTION_RESULT_STATUS.REJECTED,
+      reason: UPDATE_AGENT_REFUSAL.NOT_A_MANAGER,
+    });
+    expect(refused.after.title).toBe("Emails");
+
+    const lead = await updatesItself(manager, { ...settings, ...managed });
+    expect(lead.answer).toMatchObject({
+      status: ACTION_RESULT_STATUS.ACCEPTED,
+      agent: { ...settings, ...managed },
+    });
+    expect(lead.after).toMatchObject({ title: "Emails", disabledServers: ["notion"], ...managed });
+  },
+);
+
+test("list_tasks, read_task, read_page, and update_task's blocks never name a task its starter reached on their own GitHub token to an agent whose transcript every teammate reads, nor the agent on it that showed a page elsewhere, while an agent on it reads it and its repository's other tasks", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const alice = agents.caller.userId;
@@ -5912,16 +6177,31 @@ test("list_tasks, read_task, read_page, and update_task's blocks never name a ta
   assert.ok(isRecord(read.task), JSON.stringify(read));
   assert.deepEqual(listedIds(read.task, "blockedBy"), [tasks.billing]);
 
+  const abroad = Option.getOrThrow(
+    await database.run(
+      writePage(
+        alice,
+        taskPageOwner(tasks.invitations),
+        { title: "Invites", html: "<p>Invite</p>" },
+        { kind: PAGE_SHOWER.AGENT, agentId: hidden.agent.id },
+      ),
+    ),
+  );
+
+  const pagesRead = await call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations });
+  expect(pagesRead.pages).toEqual([
+    { id: abroad.id, title: "Invites", newestVersion: 1, shownBy: null },
+  ]);
+
   const sibling = await openTokenTask(alice, workspaceId, "acme/private");
   const inside = await peerCaller(hostOf(), hidden.agent, agentSessions.services);
   const insideListed = listedIds(await inside(AGENT_TOOL.LIST_TASKS, {}), "tasks");
 
   assert.ok(insideListed.includes(hidden.taskId) && insideListed.includes(sibling.taskId));
   assert.ok(!insideListed.includes(elsewhere.taskId));
-  assert.equal(
-    (await inside(AGENT_TOOL.READ_TASK, { taskId: hidden.taskId })).status,
-    ACTION_RESULT_STATUS.ACCEPTED,
-  );
+  const insideRead = await inside(AGENT_TOOL.READ_TASK, { taskId: hidden.taskId });
+  assert.equal(insideRead.status, ACTION_RESULT_STATUS.ACCEPTED);
+  expect(insideRead.pages).toMatchObject([{ id: shown.id, shownBy: { agentId: hidden.agent.id } }]);
 });
 
 test("read_agent returns a Manager's resolved standing instructions only when includeInstructions is true, and omits them for coding agents", async () => {

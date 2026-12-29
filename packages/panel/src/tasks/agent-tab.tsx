@@ -165,7 +165,6 @@ import {
 } from "@repo/features/voice-call-lines";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { replyFromWords } from "@repo/features/words";
-import type { AppTranscriptGap } from "@repo/host/app-state";
 import {
   ANNOUNCE,
   CodeBlock,
@@ -220,7 +219,7 @@ import {
   type WireValue,
 } from "@repo/wire";
 import { type AgentMovedMark, TOOL_PART_STATE } from "@repo/wire/ui-messages";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { WebhookIcon, ZapIcon } from "lucide-react";
 import {
   createContext,
@@ -235,7 +234,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { readFailedWith } from "../act.js";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import {
   ActorLine,
@@ -367,7 +365,6 @@ import {
   SuggestionLineHead,
   ThreadLineHead,
 } from "./line-cards.js";
-import { LogGap } from "./log-gap.js";
 import { useMachineAskHeld } from "./machine-ask-waiting.js";
 import { MachineCallCard } from "./machine-refusal-card.js";
 import { CHIP_OR_LINK_FRAME, ChipOrLink, linkChip } from "./mention-chip.js";
@@ -1249,7 +1246,7 @@ function AgentPartView({
     case AGENT_PART.TEXT:
       return (
         <div {...{ [REPLY_SCOPE]: "" }}>
-          <TranscriptWords text={part.text} streaming={moving} />
+          <TranscriptWords text={part.text} streaming={moving} citations />
         </div>
       );
     case AGENT_PART.REASONING:
@@ -2502,46 +2499,6 @@ function transcriptPlacing(
   return { todos, first, opening, placed, writing, calls, delegated };
 }
 
-function gapsOverOf(
-  messages: readonly AgentTranscriptMessage[],
-  gaps: readonly AppTranscriptGap[] | undefined,
-): ReadonlyMap<string, AppTranscriptGap> {
-  return new Map(
-    (gaps ?? []).flatMap((gap) => {
-      const past = messages[messages.findIndex((message) => message.id === gap.below) + 1];
-
-      return past === undefined ? [] : [[past.id, gap] as const];
-    }),
-  );
-}
-
-function TranscriptGapOver({
-  gap,
-  agentId,
-  onGap,
-}: {
-  gap: AppTranscriptGap | undefined;
-  agentId: string | undefined;
-  onGap: ((gap: AppTranscriptGap) => Promise<object>) | undefined;
-}): ReactNode {
-  const read = useMutation({
-    mutationFn: (gap: AppTranscriptGap) => onGap?.(gap) ?? Promise.resolve({}),
-  });
-
-  if (gap === undefined || onGap === undefined) return null;
-
-  return (
-    <LogGap
-      at={gap.before}
-      onRead={() => read.mutate(gap)}
-      reading={read.isPending}
-      failed={read.isError || (read.data !== undefined && "failure" in read.data)}
-      failedWith={readFailedWith(read)}
-      agentId={agentId}
-    />
-  );
-}
-
 function AgentTranscriptView({
   messages,
   standingCalls = NO_STANDING_CALLS,
@@ -2567,8 +2524,6 @@ function AgentTranscriptView({
   loadingOlder = false,
   olderFailed = false,
   olderFailedWith,
-  gaps,
-  onGap,
   fromStart,
   overEnd,
   earlierOmitted = false,
@@ -2616,8 +2571,6 @@ function AgentTranscriptView({
   loadingOlder?: boolean;
   olderFailed?: boolean;
   olderFailedWith?: unknown;
-  gaps?: readonly AppTranscriptGap[] | undefined;
-  onGap?: ((gap: AppTranscriptGap) => Promise<object>) | undefined;
   fromStart: boolean;
   overEnd?: number | undefined;
   earlierOmitted?: boolean;
@@ -2811,8 +2764,6 @@ function AgentTranscriptView({
     sameRailLines,
   );
 
-  const gapsOver = useMemo(() => gapsOverOf(messages, gaps), [messages, gaps]);
-
   if (messages.length > 0) {
     const { todos, first, opening, placed, writing, calls, delegated } = placing;
 
@@ -2925,13 +2876,6 @@ function AgentTranscriptView({
 
                     return (
                       <>
-                        {heads ? (
-                          <TranscriptGapOver
-                            gap={gapsOver.get(message.id)}
-                            agentId={agentId}
-                            onGap={onGap}
-                          />
-                        ) : null}
                         {heads ? (
                           <CallStarts spans={calls.opens.get(message.id)} callerOf={callerOf} />
                         ) : null}
@@ -3223,6 +3167,7 @@ function AgentTabView({
   const editorNow = { agentId: agent.id, keywords, skills };
   const editorProps = useRef(editorNow);
   const [appsRoom, setAppsRoom] = useState(0);
+  const [chipsRoom, setChipsRoom] = useState(0);
   const [modelAsked, setModelAsked] = useState(0);
   editorProps.current = editorNow;
   const editor = useCallback(() => editorProps.current, []);
@@ -3445,7 +3390,7 @@ function AgentTabView({
   );
 
   return (
-    <AgentTabFrame ref={tab} label={name} drops>
+    <AgentTabFrame ref={tab} label={name} drops chips={chipsRoom > 0}>
       <CallPlaceProvider owner={macOwner} route={callRoute}>
         <AgentPicturesProvider value={pictures}>
           <ComputerAppsProvider value={computerApps}>
@@ -3534,10 +3479,8 @@ function AgentTabView({
                                 loadingOlder={transcript.loadingOlder}
                                 olderFailed={transcript.olderFailed}
                                 olderFailedWith={transcript.olderFailedWith}
-                                gaps={transcript.gaps}
-                                onGap={transcript.readGap}
                                 fromStart={transcript.pages > 0 && !transcript.hasOlder}
-                                overEnd={appsRoom}
+                                overEnd={appsRoom + chipsRoom}
                                 bringIn={bringIn}
                                 showApproval={showApproval}
                                 approvals={mode === undefined || readOnly ? undefined : approvals}
@@ -3554,7 +3497,7 @@ function AgentTabView({
           </ComputerAppsProvider>
         </AgentPicturesProvider>
       </CallPlaceProvider>
-      <AgentTabFoot>
+      <AgentTabFoot chipsRoom={chipsRoom}>
         <TodosDock docked={todosDocked} />
         {phone ? null : (
           <>
@@ -3589,6 +3532,7 @@ function AgentTabView({
               }
               threads={threads}
               pullRequests={{ docked, doors: publishedDoors }}
+              onRoom={setChipsRoom}
               queue={
                 readOnly
                   ? undefined
@@ -3983,8 +3927,6 @@ export function AgentSubagentTab({
                 loadingOlder={transcript.loadingOlder}
                 olderFailed={transcript.olderFailed}
                 olderFailedWith={transcript.olderFailedWith}
-                gaps={transcript.gaps}
-                onGap={transcript.readGap}
                 fromStart
               />
             </WholePartsProvider>

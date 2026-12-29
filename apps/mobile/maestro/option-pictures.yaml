@@ -31,6 +31,18 @@ env:
 - assertNotVisible: "Could not open that. Try again."
 - waitForAnimationToEnd
 - takeScreenshot: option-picture-viewer
+- assertVisible:
+    id: "picture-viewer-scrubber-item-0"
+    selected: true
+- swipe:
+    direction: LEFT
+- assertVisible:
+    id: "picture-viewer-scrubber-item-1"
+    selected: true
+- waitForAnimationToEnd
+- assertVisible: "Two states of the dock"
+- assertVisible: "The dock at rest"
+- takeScreenshot: option-picture-viewer-next-option
 - tapOn:
     id: "picture-viewer-close"
 - waitForAnimationToEnd

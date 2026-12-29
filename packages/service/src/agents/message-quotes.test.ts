@@ -14,6 +14,7 @@ import {
   joinWorkspace,
   openAccount,
   openAgentOnOwnTask,
+  openChiefOfStaff,
   openManagerAgent,
   openPrivateManager,
   openPrivateTask,
@@ -30,23 +31,27 @@ import { Effect, Option } from "effect";
 import { agentViewer } from "./answer-reach.js";
 import { keepForwardedCopies, keepQuotesOfSend, readMessageAs } from "./message-quotes.js";
 
-const HOLDER = "a1a1a1a1";
 const LINKED = "b2b2b2b2";
 
-it.layer(getTestDB())("a link to a private Manager's message", (it) => {
-  it.effect("keeps its words in that Manager's own chat and in no other", () =>
+it.layer(getTestDB())("a link to a message only some members open", (it) => {
+  it.effect("keeps its words in its own chat and in no other", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;
       const workspace = yield* openWorkspace(owner);
-      const source = yield* openPrivateManager(owner, workspace);
+      const secret = yield* openPrivateManager(owner, workspace);
+      const chief = yield* openChiefOfStaff(owner, workspace);
       const otherPrivate = yield* openPrivateManager(owner, workspace);
       const shared = yield* openManagerAgent(owner, workspace);
-      yield* takeChatLine(source, { member: owner, chatId: LINKED, turnId: null });
 
-      const keptIn = (place: typeof shared) =>
+      yield* Effect.forEach([secret, chief], (source) =>
+        takeChatLine(source, { member: owner, chatId: LINKED, turnId: null }),
+      );
+
+      const keptIn = (source: { readonly id: string }) => (place: typeof shared) =>
         Effect.gen(function* () {
-          yield* takeChatLine(place, { member: owner, chatId: HOLDER, turnId: null });
-          const holder = { agentId: place.id, messageId: HOLDER };
+          const messageId = randomUUID().slice(0, 8);
+          yield* takeChatLine(place, { member: owner, chatId: messageId, turnId: null });
+          const holder = { agentId: place.id, messageId };
 
           yield* keepQuotesOfSend({
             senderUserId: owner,
@@ -61,7 +66,14 @@ it.layer(getTestDB())("a link to a private Manager's message", (it) => {
           return Option.isSome(yield* readMessageQuote(owner, { holder, linked }));
         });
 
-      expect(yield* Effect.forEach([source, otherPrivate, shared], keptIn)).toEqual([
+      expect(yield* Effect.forEach([secret, otherPrivate, shared, chief], keptIn(secret))).toEqual([
+        true,
+        false,
+        false,
+        false,
+      ]);
+
+      expect(yield* Effect.forEach([chief, secret, shared], keptIn(chief))).toEqual([
         true,
         false,
         false,

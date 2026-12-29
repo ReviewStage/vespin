@@ -20,7 +20,7 @@ import { movedBeside, nestsOf } from "./nested-rows.js";
 import { RowPlaced, useRowMoveKeys, useRowPlaces } from "./row-moves.js";
 import { type SidebarTasksControl, useSidebarOpen } from "./sidebar-open.js";
 import { SidebarRun, type SidebarRunsPlace } from "./sidebar-run.js";
-import { useRunRowDrag } from "./use-row-drag.js";
+import { type DropWrite, useRunRowDrag } from "./use-row-drag.js";
 
 const AGENTS_OF = "Agents of";
 
@@ -364,8 +364,8 @@ export function AgentRun({
   shown: boolean;
   runs: SidebarRunsPlace;
   drops: boolean;
-  onMove: ((from: number, to: number) => void) | undefined;
-  onDropOut: ((agent: ListedAgent, zone: string, at: number) => void) | undefined;
+  onMove: ((from: number, to: number) => DropWrite) | undefined;
+  onDropOut: ((agent: ListedAgent, zone: string, at: number) => DropWrite) | undefined;
   onCarried?: ((carried: boolean) => void) | undefined;
   folded?: boolean | undefined;
 }): React.JSX.Element {
@@ -385,8 +385,9 @@ export function AgentRun({
     const fromTop = agentId === undefined ? undefined : topAt.get(agentId);
     const toTop = by === undefined ? undefined : topAt.get(by.agent.id);
 
-    if (onMove !== undefined && fromTop !== undefined && toTop !== undefined)
-      onMove(fromTop, toTop);
+    return onMove === undefined || fromTop === undefined || toTop === undefined
+      ? undefined
+      : onMove(fromTop, toTop);
   };
 
   const move =
@@ -403,9 +404,9 @@ export function AgentRun({
           : (from, zone, at) => {
               const entry = pressed.current[from];
 
-              if (entry !== undefined && !isPendingManager(entry.agent)) {
-                onDropOut(entry.agent, zone, at);
-              }
+              return entry === undefined || isPendingManager(entry.agent)
+                ? undefined
+                : onDropOut(entry.agent, zone, at);
             },
       onCarried,
     },

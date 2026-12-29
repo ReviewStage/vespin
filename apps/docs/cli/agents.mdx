@@ -112,7 +112,7 @@ vespin agent list --started-by me --task-status in-progress
 vespin agent list --offset 50
 ```
 
-Each Manager in the workspace's list shows what it owns, the first line of its instructions. A private Manager reads `Manager (private)`, and has `isPrivate` in the JSON. A task's agents come on one page, unfiltered.
+Each Manager in the workspace's list shows what it owns, the first line of its instructions. A Manager with limited access reads `Manager (limited access)`, and has `isPrivate` in the JSON. A task's agents come on one page, unfiltered.
 
 ## vespin agent view
 
@@ -134,7 +134,7 @@ vespin agent view <id>
 vespin agent view <id> --json
 ```
 
-For a Manager, it also says whether it is private.
+For a Manager, it also says whether its access is limited.
 
 ## vespin agent logs
 

@@ -131,6 +131,8 @@ export const LINEAGE_SIZE = {
 
 export const PRESS_SIZE = 44;
 
+export const BAR_LINE_HEIGHT = PRESS_SIZE + SPACE_OFF_GRID.S0_5 * 2;
+
 export const ROW_MIN_HEIGHT = PRESS_SIZE;
 
 export const LAYOUT_MARGIN = {
@@ -153,6 +155,7 @@ export const LAYOUT_SIZE = {
   FOLD_FADE: 44,
   FEED_FOOT: { HEIGHT: 36, RADIUS: 18 },
   MEDIA: { WIDTH: 280, HEIGHT: 360 },
+  MEDIA_TILE: 200,
   MODEL_POPOVER: { WIDTH: 375, HEIGHT: 600 },
   TABLE_COLUMN: { MIN: 48, MAX: 260 },
   MESSAGE: {

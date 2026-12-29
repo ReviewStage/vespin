@@ -153,6 +153,7 @@ export interface SessionReplayShell {
   readonly importRecorder: BundleImporter<unknown>;
   readonly importClient?: BundleImporter<ReplayClient>;
   readonly consentName?: string;
+  readonly flagsLoaded?: (flags: readonly string[]) => void;
   readonly loaded?: (posthog: Pick<PostHog, "get_property" | "register">) => void;
 }
 
@@ -443,6 +444,9 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
     posthog.resetPersonPropertiesForFlags(false);
     run(posthog, bootstrap, importRecorder);
     installFlagClient(posthog);
+    posthog.onFeatureFlags((flags, _variants, context) => {
+      if (context?.errorsLoading !== true) shell.flagsLoaded?.(flags);
+    });
   };
 
   const load = (key: string, importRecorder: BundleImporter<unknown>): void => {

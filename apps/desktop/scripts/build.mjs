@@ -256,48 +256,18 @@ const rendererBuild = build({
   },
 });
 
-const SQLITE_PACKAGE = path.join(
-  appRoot,
-  "../../packages/host/node_modules/@tanstack/browser-db-sqlite-persistence/dist",
-);
-
-const SQLITE_FILES = [
-  { module: /esm[\\/]opfs-worker\.js$/, from: "assets/opfs-worker.js", to: "opfs-worker.js" },
-  { module: /_tanstack-wa-sqlite-wasm-url\.js$/, from: "wa-sqlite.wasm", to: "wa-sqlite.wasm" },
-];
-
-const sqliteFilesBeside = {
-  name: "sqlite-files-beside",
-  setup(build) {
-    for (const { module, to } of SQLITE_FILES) {
-      build.onLoad({ filter: module }, () => ({
-        contents: `export default new URL(${JSON.stringify(to)}, import.meta.url).href;`,
-        loader: "js",
-      }));
-    }
-  },
+const PROCESS_DEFINES = {
+  ...NODE_BUNDLE_DEFINES,
+  PACKAGED_SENTRY_DSN: JSON.stringify(process.env.SENTRY_DSN ?? ""),
+  PACKAGED_SENTRY_RELEASE: JSON.stringify(sentryRelease),
+  PACKAGED_BUILD_COMMIT: JSON.stringify(buildCommit()),
+  ...signingModeDefine(process.env),
+  ...projectKeyDefine(process.env),
+  ...appFlavorDefine(process.env),
 };
-
-const rendererClientWorkerBuild = build({
-  entryPoints: {
-    "renderer-client-worker": path.join(appRoot, "src/renderer/renderer-client/worker.ts"),
-  },
-  outdir: path.join(outputRoot, "renderer"),
-  bundle: true,
-  platform: "browser",
-  format: "esm",
-  target: "chrome140",
-  minify: true,
-  conditions: ["production"],
-  plugins: [panelRedirects, sqliteFilesBeside],
-  sourcemap: "external",
-  logLevel: "info",
-  define: panelDefines(highlightWorkerText),
-});
 
 await Promise.all([
   rendererBuild,
-  rendererClientWorkerBuild,
   build({
     entryPoints: [path.join(appRoot, "src/main/index.ts")],
     outfile: path.join(outputRoot, "main.js"),
@@ -308,15 +278,22 @@ await Promise.all([
     external: ["electron"],
     minify: true,
     define: {
-      ...NODE_BUNDLE_DEFINES,
-      PACKAGED_SENTRY_DSN: JSON.stringify(process.env.SENTRY_DSN ?? ""),
-      PACKAGED_SENTRY_RELEASE: JSON.stringify(sentryRelease),
+      ...PROCESS_DEFINES,
       STALL_WATCH_WORKER: JSON.stringify(stallWatchWorkerText),
-      PACKAGED_BUILD_COMMIT: JSON.stringify(buildCommit()),
-      ...signingModeDefine(process.env),
-      ...projectKeyDefine(process.env),
-      ...appFlavorDefine(process.env),
     },
+    sourcemap: "external",
+    logLevel: "info",
+  }),
+  build({
+    entryPoints: [path.join(appRoot, "src/utility/desktop-host.ts")],
+    outfile: path.join(outputRoot, "desktop-host.js"),
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node22",
+    external: ["electron"],
+    minify: true,
+    define: PROCESS_DEFINES,
     sourcemap: "external",
     logLevel: "info",
   }),
@@ -345,11 +322,14 @@ await Promise.all([
     logLevel: "info",
   }),
   build({
-    entryPoints: [path.join(appRoot, "src/utility/task-code.ts")],
-    outfile: path.join(outputRoot, "task-code.js"),
+    entryPoints: { "task-code": path.join(appRoot, "src/utility/task-code.ts") },
+    outdir: outputRoot,
+    outExtension: { ".js": ".mjs" },
+    chunkNames: "task-code/[name]-[hash]",
     bundle: true,
     platform: "node",
-    format: "cjs",
+    format: "esm",
+    splitting: true,
     target: "node22",
     external: ["electron"],
     define: NODE_BUNDLE_DEFINES,
@@ -408,29 +388,13 @@ await Promise.all(
   ),
 );
 
-const PAGE_WORKERS = "worker-src blob:";
-const panelDocument = await fs.readFile(path.join(appRoot, "src/renderer/index.html"), "utf8");
-
-if (panelDocument.split(PAGE_WORKERS).length !== 2) {
-  throw new Error(`index.html must allow workers once, as ${PAGE_WORKERS}`);
-}
-
-await fs.writeFile(
-  path.join(outputRoot, "renderer", "renderer-client.html"),
-  panelDocument.replace(PAGE_WORKERS, "worker-src 'self' blob:"),
-);
-
-await Promise.all(
-  SQLITE_FILES.map(({ from, to }) =>
-    fs.copyFile(path.join(SQLITE_PACKAGE, from), path.join(outputRoot, "renderer", to)),
-  ),
-);
-
 assertProductionBundles([
   "main.js",
+  "desktop-host.js",
   "kept-collections.js",
   "mirror-match.js",
-  "task-code.js",
+  "task-code.mjs",
+  "task-code",
   "preload.js",
   "introduction-preload.js",
   "renderer",

@@ -9,13 +9,15 @@ import { IosAppSection } from "./ios-app-section.js";
 
 const TESTFLIGHT_URL = "https://testflight.apple.com/join/GFCeHZ9K";
 
-test("the iOS row draws a QR code and opens TestFlight directly", () => {
+test("the iOS row draws a QR code and opens TestFlight from its one link", () => {
   const opened: string[] = [];
   fakeAppPlatform({ openWeb: (url) => opened.push(url) });
   const container = mount(withQueryClient(createElement(IosAppSection)));
+  const presses = container.querySelectorAll<HTMLElement>("a, button");
   const link = container.querySelector("a");
 
   expect(container.querySelector("svg > title")?.textContent).toBe("TestFlight QR code");
+  expect(Array.from(presses, (press) => press.textContent)).toEqual(["TestFlight"]);
   expect(link?.href).toBe(TESTFLIGHT_URL);
 
   act(() => link?.click());

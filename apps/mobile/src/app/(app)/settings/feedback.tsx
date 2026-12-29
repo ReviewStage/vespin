@@ -37,12 +37,12 @@ import {
   useColors,
   WordsField,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useAppState } from "../../../host/use-app-state.js";
 import {
   type AttachedPictures,
   type PictureBounds,
@@ -61,6 +61,7 @@ const FEEDBACK_PICTURES: PictureBounds = {
   totalBytes: FEEDBACK_LIMITS.MAX_IMAGES * FEEDBACK_LIMITS.IMAGE_MAX_BYTES,
   quality: 0.5,
   full: FEEDBACK_WORDS.FULL,
+  mediaTypes: ["images"],
 };
 
 function counted(message: string): string | undefined {
@@ -110,7 +111,7 @@ export default function FeedbackScreen() {
 
   const pinned = experiment !== undefined || asked === FEEDBACK_KIND.CONNECTION;
   const title = screenTitle(asked, experimentName);
-  const { data: listed } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const listed = useAppState(selectWorkspaces);
   const { chosen } = useChosenWorkspace(listed ?? NO_WORKSPACES);
 
   const [openedIn, setOpenedIn] = useState<FeedbackWorkspace | undefined>(() =>
@@ -124,7 +125,7 @@ export default function FeedbackScreen() {
   const requestWorkspace = asked === FEEDBACK_KIND.CONNECTION ? openedIn : undefined;
   const acts = useHostActs();
   const write = useWrite();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
 
   const signature = feedbackSignature(
     account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined,

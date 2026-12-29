@@ -5,6 +5,7 @@ import { browserTabsPlaceSchema } from "./agent-browser-tab-wire.js";
 import { agentAtWork } from "./agent-status.js";
 import { agentAgentAnswerSchema } from "./agent-view.js";
 import { type ListedAgent, listedAgentSchema, localAgentRefusalSchema } from "./agent-wire.js";
+import { codeLinesSchema } from "./code-lines.js";
 import { operationsContract } from "./contract/operations.js";
 import {
   descriptionAttachmentTypeSchema,
@@ -118,18 +119,6 @@ export const HOST_LIVE = {
 } as const;
 
 export type HeldTask = { readonly task: Task } | { readonly gone: true };
-
-const codeTokenSchema = EffectSchema.Struct({
-  text: EffectSchema.String,
-  color: EffectSchema.optionalKey(EffectSchema.String),
-  lightColor: EffectSchema.optionalKey(EffectSchema.String),
-});
-
-export type CodeToken = typeof codeTokenSchema.Type;
-
-export const codeLinesSchema = EffectSchema.Array(EffectSchema.Array(codeTokenSchema));
-
-export type CodeLines = typeof codeLinesSchema.Type;
 
 const tasksViewSchema = EffectSchema.Struct({
   taskAgentPins: EffectSchema.optionalKey(EffectSchema.Array(taskAgentPinSchema)),
@@ -939,6 +928,7 @@ export const tasksCommentActParamsSchema = EffectSchema.Struct({
   taskId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
   threadId: EffectSchema.NonEmptyString,
   action: descriptionCommentActionRequestSchema,
+  emoji: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type TasksCommentActParams = typeof tasksCommentActParamsSchema.Type;

@@ -11,8 +11,6 @@ import {
   continuationsOf,
   type LineSent,
   lineSendersOf,
-  type NativeRoute,
-  nativeRouteOfReached,
   RUNNING_TURN_STATUSES,
   readAgent,
   readAgentByKey,
@@ -62,7 +60,7 @@ import {
 } from "@repo/features/agent-runtime-models";
 import { modesOf, runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import { agentAtWork } from "@repo/features/agent-status";
-import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_TOOL, isChatSendTool } from "@repo/features/agent-tools";
 import {
   AGENT_ARCHIVER,
   AGENT_BOUNDS,
@@ -143,8 +141,12 @@ import {
   HOSTED_API_ERROR,
   isRecord,
   isStoredToolPart,
+  isWireString,
   MESSAGE_ROLE,
+  type StoredToolPart,
   type StoredUIMessage,
+  storedToolName,
+  TOOL_PART_STATE,
   type UnparsedWireValue,
   type WireRecord,
   wireUuidSchema,
@@ -223,8 +225,10 @@ import {
   stoppedAgent,
   standingsOf as turnStandingsOf,
 } from "./coder-host/stop.js";
+import { movableModels } from "./coder-host/switch.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { runsOnHostVm } from "./machine/in-sandbox.js";
+import { shownReactions, transcriptReactions } from "./reactions-shown.js";
 import { deploymentSandboxDeletes } from "./session-sandboxes.js";
 import type { AgentSessions } from "./sessions/agent-sessions.js";
 import {
@@ -636,8 +640,9 @@ const LIST_MODELS_INPUT = Schema.Struct({
   agentId: Schema.optionalKey(
     describeWire(
       wireUuidSchema,
-      `An agent of your workspace, by the id ${AGENT_TOOL.LIST_AGENTS} answered, to list what it ` +
-        `may move to with ${AGENT_TOOL.UPDATE_AGENT}; leave it out for what a start takes.`,
+      `An agent of your workspace, by the id ${AGENT_TOOL.LIST_AGENTS} answered, or your own ` +
+        `agentId, to list what it may move to with ${AGENT_TOOL.UPDATE_AGENT}; leave it out for ` +
+        "what a start takes.",
     ),
   ),
 });
@@ -936,8 +941,8 @@ export const LIST_AGENTS_TOOL = {
   description:
     "List your workspace's agents, whoever started them, but you: each with its id, title, model, " +
     "effort, status and why where it failed, branch, what it last did, its task, and whether it is " +
-    "archived or private (seen only by its private Manager's members). The agent that started you " +
-    "and those you started come first, then those on your task, then the rest, newest first, " +
+    "archived or has limited access (isPrivate: not everyone in the workspace can open it). The " +
+    "agent that started you and those you started come first, then those on your task, then the rest, newest first, " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page. ` +
     `${PAUSED_STATUS_WORDS}. ` +
     "failed covers a session that ended for good, which no message reaches: start a new agent from it, " +
@@ -1005,9 +1010,9 @@ export const LIST_MODELS_TOOL = {
     "and the member's default, with the window it runs on, which the app's own Starts and " +
     `${AGENT_TOOL.START_AGENT} without model run on. ` +
     "Call it before you name a model, an effort, or a context window, which you name only where the " +
-    `developer asked for one or their instructions or memory name it. Name an agentId to list instead what that agent may move to with ` +
-    `${AGENT_TOOL.UPDATE_AGENT}: its own provider's models alone, and only the speeds and ` +
-    "context windows its harness takes.",
+    `developer asked for one or their instructions or memory name it. Name an agentId, your own included, to list instead what that agent may move to with ` +
+    `${AGENT_TOOL.UPDATE_AGENT}: any provider's its machine, permission mode, and payer allow, ` +
+    "with only the speeds and context windows each one's harness takes.",
   inputSchema: LIST_MODELS_INPUT,
 } as const;
 
@@ -1073,18 +1078,24 @@ export const READ_PAGE_TOOL = {
   inputSchema: READ_PAGE_INPUT,
 } as const;
 
+const UPDATE_CHANGES_WORDS =
+  `a title of at most ${AGENT_BOUNDS.MAX_TITLE_CHARS} characters (empty clears it), a model with ` +
+  "its effort, both or neither, a contextWindow only with them, pinned, disabledServers as " +
+  "connection names, or a Manager's face or instructions";
+
 export const UPDATE_AGENT_REFUSAL = {
   UNREADABLE:
+    `Not changed: name at least one change: ${UPDATE_CHANGES_WORDS}. Leave agentId out to change ` +
+    `yourself, or name another agent by the id ${AGENT_TOOL.LIST_AGENTS} answered; archive one ` +
+    `with ${AGENT_TOOL.ARCHIVE_AGENT}.`,
+  UNREADABLE_BY_MEMBER:
     `Not changed: name the agent by the id ${AGENT_TOOL.LIST_AGENTS} answered and at least one ` +
-    `change: a title of at most ${AGENT_BOUNDS.MAX_TITLE_CHARS} characters (empty clears ` +
-    "it), a model with its effort, both or neither, a contextWindow only with them, pinned, " +
-    "disabledServers as connection names, or a Manager's face or instructions; archive it with " +
-    `${AGENT_TOOL.ARCHIVE_AGENT}.`,
+    `change: ${UPDATE_CHANGES_WORDS}.`,
   UNAVAILABLE: "Not changed: the models could not be read just now. The call may be made again.",
   NOT_A_MANAGER:
     "Not changed: only a Manager wears a face or keeps instructions, and that agent is a coding agent; leave face and instructions out.",
   SWITCH_BUSY:
-    "Not changed: that agent is working, or its goal runs, so it cannot move to another provider's model now; try again once it is idle.",
+    "Not changed: a goal is running, so the agent cannot move to another provider's model; try again once the goal ends.",
   SWITCH_MODE:
     "Not changed: that model's harness does not take the agent's permission mode; change its mode first.",
   SWITCH_MAC:
@@ -1162,8 +1173,17 @@ function updateNamesAChange(update: {
   return changes.some((field) => field !== undefined);
 }
 
+const SWITCH_NOTE =
+  "The switch to another provider's model takes effect on the agent's next turn; a turn under way finishes on the old model.";
+
 const UPDATE_AGENT_INPUT = Schema.Struct({
-  agentId: AGENT_ID,
+  agentId: Schema.optionalKey(
+    describeWire(
+      wireUuidSchema,
+      `The agent's id, from ${AGENT_TOOL.LIST_AGENTS} or a message from it; leave it out to ` +
+        "change yourself.",
+    ),
+  ),
   title: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isMaxLength(AGENT_BOUNDS.MAX_TITLE_CHARS)),
@@ -1174,8 +1194,9 @@ const UPDATE_AGENT_INPUT = Schema.Struct({
   model: Schema.optionalKey(
     describeWire(
       modelChoiceSchema.fields.model,
-      `The model it runs on from its next step, by its catalog id as ${AGENT_TOOL.LIST_MODELS} ` +
-        "answers it; given with the effort or not at all.",
+      "The model it runs on from its next step, or from its next turn if it is another provider's, " +
+        `by its catalog id as ${AGENT_TOOL.LIST_MODELS} answers it; given with the effort or not ` +
+        "at all.",
     ),
   ),
   effort: Schema.optionalKey(
@@ -1229,9 +1250,10 @@ const readUpdateAsked = Schema.decodeUnknownResult(UPDATE_AGENT_INPUT);
 export const UPDATE_AGENT_TOOL = {
   name: AGENT_TOOL.UPDATE_AGENT,
   description:
-    "Change an agent of your workspace by its id, as the developer's own menu, model chip, and " +
-    "composer would, for the developer you work for: rename it, move it to another model, effort, " +
-    "and context window from its next step, the window named wherever the model's " +
+    "Change yourself, with agentId left out, or another agent of your workspace by its id, as the " +
+    "developer's own menu, model chip, and composer would, for the developer you work for: rename " +
+    "it, move it to another model, effort, and context window from its next step (another " +
+    "provider's model from its next turn), the window named wherever the model's " +
     `${AGENT_TOOL.LIST_MODELS} contextWindows are not empty, pin it, or replace the MCP servers ` +
     "switched off for it, or change a Manager's face or instructions as its Settings would " +
     `(read another Manager's standing instructions first with ${AGENT_TOOL.READ_AGENT} and ` +
@@ -1396,6 +1418,25 @@ function heldWords(agent: Agent, turn: AgentLatestTurn | undefined): string | un
 interface EntryWords {
   readonly text: string;
   readonly callId?: string;
+  readonly sentId?: string | undefined;
+}
+
+function sentIdOf(part: StoredToolPart): string | undefined {
+  if (part.state !== TOOL_PART_STATE.OUTPUT_AVAILABLE) return undefined;
+  const tool = storedToolName(part);
+  // SAFETY: a stored part's output is the JSON the row carried, and each field read from it is checked.
+  const output = part.output as UnparsedWireValue;
+
+  if (!isRecord(output)) return undefined;
+
+  const id =
+    tool === AGENT_TOOL.MESSAGE_AGENT
+      ? output.messageId
+      : isChatSendTool(tool)
+        ? output.message_id
+        : undefined;
+
+  return isWireString(id) ? id : undefined;
 }
 
 function journalEntriesOf(journal: StoredUIMessage): EntryWords[] {
@@ -1404,7 +1445,9 @@ function journalEntriesOf(journal: StoredUIMessage): EntryWords[] {
       return [{ text: `${ENTRY_WORDS.SAID}: ${part.text.trim()}` }];
     }
 
-    if (isStoredToolPart(part)) return [{ text: callEntry(part), callId: part.toolCallId }];
+    if (isStoredToolPart(part)) {
+      return [{ text: callEntry(part), callId: part.toolCallId, sentId: sentIdOf(part) }];
+    }
 
     if (part.type === USAGE_LIMIT_PART) {
       return Option.match(decodeUsageLimit(part.data), {
@@ -1624,9 +1667,6 @@ export const callerWorkspace = (
 
     return Option.fromUndefinedOr(joined?.id);
   });
-
-const agentRouteOf = (agent: Agent) =>
-  Effect.map(nativeRouteOfReached(agent.conversationId), Option.getOrUndefined);
 
 const agentReachedAs = (caller: AgentCaller, agentId: string, selfId: string | undefined) =>
   Effect.gen(function* () {
@@ -1951,6 +1991,7 @@ export interface PageEntry {
   readonly lineId: string | undefined;
   readonly text: string;
   readonly callId: string | undefined;
+  readonly reactedAs: readonly string[];
 }
 
 export interface PageRead {
@@ -1973,12 +2014,18 @@ function pageEntriesOf(
   sent: LineSent | undefined,
   way: PageWay,
 ): PageEntry[] {
-  const entries = rowEntriesOf(record, sent).map(({ text, callId }, entry) => ({
+  const entries = rowEntriesOf(record, sent).map(({ text, callId, sentId }, entry) => ({
     place: { seq: record.seq, entry },
     messageId: record.message.role === MESSAGE_ROLE.ASSISTANT ? record.id : undefined,
     lineId: record.message.role === MESSAGE_ROLE.USER ? record.id : undefined,
     text: cutText(text, AGENT_TOOL_BOUNDS.AGENT_ENTRY_CHARS),
     callId,
+    reactedAs:
+      record.message.role === MESSAGE_ROLE.USER
+        ? [record.id, record.clientId]
+        : sentId === undefined
+          ? []
+          : [sentId],
   }));
 
   return way === PAGE_WAY.BACK ? entries.reverse() : entries;
@@ -2084,11 +2131,25 @@ export function pageAnswer(
   };
 }
 
-function readAgentEntry({ messageId, lineId, text }: PageEntry): WireRecord {
+const callerDb = (caller: AgentCaller) => {
+  const agent = callerAgent(caller);
+
+  return viewerDb(
+    agent === undefined
+      ? Viewer.cases.Member.make({ userId: callerUserId(caller) })
+      : agentViewer(agent),
+  );
+};
+
+function readAgentEntry(
+  { messageId, lineId, text, reactedAs }: PageEntry,
+  reactions: Effect.Success<ReturnType<typeof transcriptReactions>>,
+): WireRecord {
   return {
     ...(messageId === undefined ? undefined : { messageId }),
     ...(lineId === undefined ? undefined : { lineId }),
     text,
+    ...shownReactions(reactedAs.flatMap((id) => reactions.get(id) ?? [])),
   };
 }
 
@@ -2182,6 +2243,13 @@ export function runReadAgent(
 
       if (read === undefined) return agentToolRejected(AGENT_TOOL_REFUSAL.UNREADABLE_TRANSCRIPT);
 
+      const reactions = yield* transcriptReactions(
+        yield* callerDb(call.caller),
+        callerUserId(call.caller),
+        agent,
+        read.entries.flatMap((entry) => entry.reactedAs),
+      );
+
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
         agent: reading,
@@ -2197,7 +2265,7 @@ export function runReadAgent(
               },
             }),
         ...(queue === undefined ? undefined : { queue }),
-        ...pageAnswer(page, read, readAgentEntry),
+        ...pageAnswer(page, read, (entry) => readAgentEntry(entry, reactions)),
       };
     }),
   );
@@ -3314,17 +3382,24 @@ export function runUpdateAgent(
   call: AgentCall,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, AgentToolServices | HostedEnvironment | SlackBot> {
+  const { caller } = call;
+  const self = callerAgent(caller);
+
+  const unreadable =
+    self === undefined
+      ? UPDATE_AGENT_REFUSAL.UNREADABLE_BY_MEMBER
+      : UPDATE_AGENT_REFUSAL.UNREADABLE;
+
   const asked = readUpdateAsked(input);
 
   if (Result.isFailure(asked)) {
-    return Effect.succeed(agentToolRejected(UPDATE_AGENT_REFUSAL.UNREADABLE));
+    return Effect.succeed(agentToolRejected(unreadable));
   }
 
-  const { agentId, title, model, effort, contextWindow, pinned, disabledServers, face } =
-    asked.success;
+  const { title, model, effort, contextWindow, pinned, disabledServers, face } = asked.success;
+  const { agentId = self?.id, instructions } = asked.success;
 
-  const { instructions } = asked.success;
-  const { caller } = call;
+  if (agentId === undefined) return Effect.succeed(agentToolRejected(unreadable));
 
   return orStoreRefusal(
     Effect.gen(function* () {
@@ -3436,6 +3511,7 @@ export function runUpdateAgent(
             : { face: agent.face == null ? null : { ...agent.face } }),
           ...(instructions === undefined ? undefined : { instructions: agent.instructions ?? "" }),
         },
+        ...(route?.kind === CHOICE_ROUTE.SWITCH ? { note: SWITCH_NOTE } : undefined),
       };
     }),
   );
@@ -3566,10 +3642,25 @@ const contextWindowsListed = (windows: ContextWindows | undefined) =>
         },
       ];
 
+const startableModels = (userId: string, offered: readonly OfferedModel[]) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+
+    const macs = pickableMacs(yield* macOffers(userId)).filter(
+      (mac) => mac.setup === undefined && (mac.seenAt ?? 0) >= now - MAC_PRESENCE.FRESH_MS,
+    );
+
+    return offered.filter(
+      (model) =>
+        model.credentialMissing !== true ||
+        macs.some((mac) => mac.providers.includes(model.provider)),
+    );
+  });
+
 const modelsListed = (
   userId: string,
   workspaceId: string,
-  route: NativeRoute | undefined,
+  agent: Agent | undefined,
   persistent = false,
 ) =>
   Effect.gen(function* () {
@@ -3578,19 +3669,10 @@ const modelsListed = (
     if (Result.isFailure(read)) return agentToolRejected(LIST_MODELS_REFUSAL.UNAVAILABLE);
     const { choices, payers } = read.success;
     const { offered, defaultChoice } = choices;
-    const now = yield* Clock.currentTimeMillis;
 
-    const macs = pickableMacs(yield* macOffers(userId)).filter(
-      (mac) => mac.setup === undefined && (mac.seenAt ?? 0) >= now - MAC_PRESENCE.FRESH_MS,
-    );
-
-    const runnable = offered.filter(
-      (model) =>
-        model.credentialMissing !== true ||
-        macs.some((mac) => mac.providers.includes(model.provider)),
-    );
-
-    const listed = runtimeModels(runnable, route?.runtime, route?.payer);
+    const listed = yield* agent === undefined
+      ? startableModels(userId, offered)
+      : movableModels(agent, offered);
 
     return {
       status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -3629,16 +3711,16 @@ export function runListModels(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      let route: NativeRoute | undefined;
+      let agent: Agent | undefined;
 
       if (agentId !== undefined) {
         const found = yield* workspaceAgentOf(caller, agentId);
 
         if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
-        route = yield* agentRouteOf(found.value.agent);
+        agent = found.value.agent;
       }
 
-      return yield* modelsListed(callerUserId(caller), callerWorkspaceId(caller), route, true);
+      return yield* modelsListed(callerUserId(caller), callerWorkspaceId(caller), agent, true);
     }),
   );
 }

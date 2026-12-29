@@ -1,6 +1,6 @@
 {
   "name": "@repo/mobile",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "private": true,
   "description": "Vespin's iOS app: an Expo shell over the shared client host, drawn SwiftUI-first through @expo/ui",
   "main": "index.ts",
@@ -37,8 +37,10 @@
     "@repo/settings": "workspace:*",
     "@repo/ui-native": "workspace:*",
     "@sentry/react-native": "8.28.0",
+    "@tanstack/pacer-lite": "catalog:",
     "@tanstack/react-db": "catalog:",
     "@tanstack/react-query": "catalog:",
+    "@tanstack/react-store": "catalog:",
     "effect": "catalog:",
     "expo": "catalog:",
     "expo-audio": "58.0.12",

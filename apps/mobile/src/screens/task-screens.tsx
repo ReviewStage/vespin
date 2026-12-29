@@ -56,6 +56,7 @@ import {
   LIST_SHOWS,
   type ListShows,
 } from "@repo/features/list-read-model";
+import { managerLockWords } from "@repo/features/manager-members-view";
 import { managerCardCounts } from "@repo/features/manager-overview-model";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import { ORIGIN_ROOT, taskRequesterOf } from "@repo/features/origin-trail-model";
@@ -132,7 +133,7 @@ import {
 import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff, managerChatUnread } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectInboxReader } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   AddRow,
@@ -222,20 +223,22 @@ import {
   WordsRow,
   WordsRowSkeleton,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import {
   type ComponentProps,
+  memo,
   type ReactElement,
   type ReactNode,
+  useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { useAgentPinned, useDrawnAgentPins } from "../agents/agent-pins-drawn.js";
+import { useAgentPinned, useAgentPins } from "../agents/agent-pins.js";
 import { layOnAgent, useWorkspaceChief } from "../agents/chief-ask.js";
 import { managerMenu, useOpenManagerSettings } from "../agents/manager-menu.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
@@ -243,8 +246,8 @@ import { useArchiveAsk } from "../agents/use-agent-actions.js";
 import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers.js";
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { useTasksOpened } from "../agents/use-tasks-opened.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
+import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useKeeping } from "../keeping.js";
@@ -267,6 +270,7 @@ import { TabColumns } from "../split-columns.js";
 import { SPLIT_TAB, useHandToSplit, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { StackBarLead } from "../stack-column-bar.js";
+import { useSteady } from "../steady.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
@@ -820,17 +824,19 @@ function taskPath(task: TaskSummary, workspace: Workspace | undefined): readonly
   );
 }
 
-export function TaskListRow({
+export const TaskListRow = memo(function TaskListRow({
   task,
   listing,
   depth,
-  fold,
+  open,
+  onToggle,
   keyed,
 }: {
   readonly task: TaskSummary;
   readonly listing: TasksListing;
   readonly depth?: number | undefined;
-  readonly fold?: RowFold | undefined;
+  readonly open?: boolean | undefined;
+  readonly onToggle?: ((taskId: string) => void) | undefined;
   readonly keyed: boolean;
 }) {
   const look = listing.lookOf(task);
@@ -863,10 +869,14 @@ export function TaskListRow({
             )
       }
       depth={depth}
-      fold={fold}
+      fold={
+        open === undefined || onToggle === undefined
+          ? undefined
+          : { open, onToggle: () => onToggle(task.id) }
+      }
     />
   );
-}
+});
 
 export function TaskRows({
   tasks,
@@ -987,7 +997,8 @@ function FoldedRows({
           listing={listing}
           keyed={false}
           depth={depth}
-          fold={hasChildren ? { open, onToggle: () => toggle(task.id) } : undefined}
+          open={hasChildren ? open : undefined}
+          onToggle={toggle}
         />
       )}
     </RowForEach>
@@ -1350,7 +1361,7 @@ function notRead(shows: ListShows, onRefresh: () => Promise<void>): ReactElement
 }
 
 function useHomeGroups(tree: TaskTree, managers: readonly ListedAgent[]): HomeGroups<ListedAgent> {
-  const pins = useDrawnAgentPins();
+  const pins = useAgentPins();
 
   return useMemo(() => homeGroups({ tree, managers, pins }), [tree, managers, pins]);
 }
@@ -1777,14 +1788,17 @@ function useHistoryDoor(): (task: TaskSummary) => void {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
 
-  return (task) => router.push({ pathname: onOwnTab(HISTORY_ROUTE), params: { id: task.id } });
+  return useCallback(
+    (task) => router.push({ pathname: onOwnTab(HISTORY_ROUTE), params: { id: task.id } }),
+    [router, onOwnTab],
+  );
 }
 
 export function useTaskRowDoors(): TaskRowDoors {
   const history = useHistoryDoor();
   const moveDoor = useMoveTaskDoor();
 
-  return { history, moveDoor };
+  return useMemo(() => ({ history, moveDoor }), [history, moveDoor]);
 }
 
 function heldWords(agent: Pick<ListedAgent, "turn">): string | undefined {
@@ -2041,7 +2055,7 @@ function useRelatedRowsListing(
   );
 
   const placing = useTaskPlacing(workspace?.id);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const { setStatus, workingAgents, rename, setPriority, setAssignee, relations } = overview;
 
   return useMemo(
@@ -2446,7 +2460,7 @@ function managerPin(
     label: pinned ? WORDS.UNPIN : WORDS.PIN,
     symbol: pinned ? GLYPH.UNPIN : GLYPH.PIN,
     tone: ROW_ACTION_TONE.PIN,
-    onPress: () => acts.pin(agent.id, !pinned, agent.taskId),
+    onPress: () => acts.pin(agent.id, !pinned),
   };
 }
 
@@ -2454,7 +2468,7 @@ function useAgentRowParts(agent: ListedAgent, name: string, asking: AgentAsking 
   const agentActs = useAgentRowActs();
   const asker = useRowAsker();
   const keeping = useKeeping();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const linkStep = linkWorkspaceStep(agent.workspaceId, workspaces);
   const openSettings = useOpenManagerSettings();
   const pinned = useAgentPinned(agent.id);
@@ -2527,8 +2541,8 @@ function useManagerPreviewFacts(agent: ListedAgent, name: string) {
   );
 
   const waiting = useInboxWaiting(agent.workspaceId).byAgent.get(agent.id) ?? 0;
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const readerId = useAppState(selectInboxReader);
+  const workspaces = useWorkspaces();
   const shared = (workspaces.find((each) => each.id === agent.workspaceId)?.memberCount ?? 1) > 1;
 
   const counts = useMemo(
@@ -2612,7 +2626,7 @@ export function ManagerTaskRow({
         badged: among === MANAGER_ROW_AMONG.OTHERS,
         face,
         working: state === GLYPH_STATE.WORKING,
-        isPrivate: agent.isPrivate,
+        lock: managerLockWords(agent),
       }}
       unread={unread}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
@@ -2744,7 +2758,7 @@ function AgentLineRow({
         badged: false,
         harness,
         working: state === GLYPH_STATE.WORKING,
-        isPrivate: agent.isPrivate,
+        lock: managerLockWords(agent),
       }}
       unread={unread}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
@@ -2776,7 +2790,7 @@ function AgentLineRow({
   );
 }
 
-export function TaskAgentRow({
+export const TaskAgentRow = memo(function TaskAgentRow({
   line,
   task,
   named = false,
@@ -2852,7 +2866,7 @@ export function TaskAgentRow({
       })}
     />
   );
-}
+});
 
 type AgentNest = {
   readonly depth: number;
@@ -2978,7 +2992,7 @@ function OverviewPages({ overview }: { readonly overview: TaskOverview }) {
   const onOwnTab = useOnOwnTab();
   const keeping = useKeeping();
   const { task, pages } = overview;
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const linkStep = linkWorkspaceStep(task.workspaceId, workspaces);
 
   if (pages.length === 0) return null;
@@ -3850,6 +3864,27 @@ function numberedIn(id: string, workspace: string | undefined): boolean {
 
 const TASK_SURFACES = [SURFACE_KIND.TASK] as const;
 
+function TaskBar(bar: { readonly menu: BarMenu; readonly onNewAgent: () => void }) {
+  const { menu, onNewAgent } = useSteady(bar);
+
+  const items = useMemo(
+    () => [
+      stackBarMenu(menu, "menu"),
+      <Stack.Toolbar.Button
+        key="new-agent"
+        icon={glyphSymbol(GLYPH.AGENT)}
+        accessibilityLabel={WORDS.NEW_AGENT}
+        onPress={onNewAgent}
+      >
+        {WORDS.NEW_AGENT}
+      </Stack.Toolbar.Button>,
+    ],
+    [menu, onNewAgent],
+  );
+
+  return <Stack.Toolbar placement="right">{items}</Stack.Toolbar>;
+}
+
 export function TaskScreen() {
   const { id, workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const router = useRouter();
@@ -3916,34 +3951,30 @@ export function TaskScreen() {
     return () => cancelAnimationFrame(frame);
   }, [described, taskOpenDrawn]);
 
+  const title =
+    overview === undefined
+      ? ""
+      : headUnder
+        ? overview.task.name
+        : taskPath(overview.task, overview.workspace).join(PATH_PART);
+
+  const barOptions = useMemo(
+    () => ({
+      headerBackTitle: TASKS_TITLE,
+      title,
+      headerTitleStyle: headUnder
+        ? { ...BAR_TITLE.SCREEN, color: colors.TEXT }
+        : { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
+    }),
+    [title, headUnder, colors],
+  );
+
   return (
     <>
-      <Stack.Screen
-        options={{
-          headerBackTitle: TASKS_TITLE,
-          title:
-            overview === undefined
-              ? ""
-              : headUnder
-                ? overview.task.name
-                : taskPath(overview.task, overview.workspace).join(PATH_PART),
-          headerTitleStyle: headUnder
-            ? { ...BAR_TITLE.SCREEN, color: colors.TEXT }
-            : { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
-        }}
-      />
+      <Stack.Screen options={barOptions} />
       <InlineBar chrome={chrome}>
         {menu === undefined || overview === undefined ? null : (
-          <Stack.Toolbar placement="right">
-            {stackBarMenu(menu)}
-            <Stack.Toolbar.Button
-              icon={glyphSymbol(GLYPH.AGENT)}
-              accessibilityLabel={WORDS.NEW_AGENT}
-              onPress={() => newAgent(overview.task)}
-            >
-              {WORDS.NEW_AGENT}
-            </Stack.Toolbar.Button>
-          </Stack.Toolbar>
+          <TaskBar menu={menu} onNewAgent={() => newAgent(overview.task)} />
         )}
       </InlineBar>
       <InlineDock chrome={chrome}>

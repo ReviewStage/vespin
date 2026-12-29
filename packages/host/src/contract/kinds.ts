@@ -391,6 +391,10 @@ const PORT_FORWARD_ACT_KIND = {
   PORT_SHARE_SET: "portForward.share",
 } as const;
 
+export const VIEW_ACT_KIND = {
+  VIEW_WARM: "view.warm",
+} as const;
+
 export const POOL_ACT_KIND = {
   POOL_ROWS_FOLLOW: "pool.rowsFollow",
   POOL_ROWS_OLDER: "pool.rowsOlder",
@@ -468,7 +472,6 @@ export const WORKSPACE_ACT_KIND = {
   WORKSPACE_TOKEN_REPOSITORIES_RETRY: "workspace.tokenRepositoriesRetry",
   WORKSPACE_TOKEN_REPOSITORIES_SET: "workspace.tokenRepositoriesSet",
   WORKSPACE_APP_REPOSITORIES_SET: "workspace.appRepositoriesSet",
-  WORKSPACE_ENVIRONMENT_LIST: "workspace.environmentList",
   WORKSPACE_ENVIRONMENT_PUT: "workspace.environmentPut",
   WORKSPACE_ENVIRONMENT_DELETE: "workspace.environmentDelete",
   WORKSPACE_ENVIRONMENT_SAVE: "workspace.environmentSave",
@@ -544,6 +547,7 @@ export const PORT_ACT_KIND = {
   ...MAC_SHELL_ACT_KIND,
   ...MAC_TERMINAL_ACT_KIND,
   ...POOL_ACT_KIND,
+  ...VIEW_ACT_KIND,
   ...PORT_FORWARD_ACT_KIND,
   ...PULL_REQUEST_ACT_KIND,
   ...SETTINGS_ACT_KIND,
@@ -784,6 +788,8 @@ export const PORT_ACT_USE = {
 
   CLI_INSTALL: ACT_USE.WRITE,
 
+  VIEW_WARM: ACT_USE.FETCH,
+
   POOL_ROWS_FOLLOW: ACT_USE.READ,
   POOL_ROWS_OLDER: ACT_USE.WRITE,
   POOL_ROWS_RETRY: ACT_USE.READ,
@@ -1010,7 +1016,6 @@ export const PORT_ACT_USE = {
   WORKSPACE_TOKEN_REPOSITORIES_RETRY: ACT_USE.READ,
   WORKSPACE_TOKEN_REPOSITORIES_SET: ACT_USE.WRITE,
   WORKSPACE_APP_REPOSITORIES_SET: ACT_USE.WRITE,
-  WORKSPACE_ENVIRONMENT_LIST: ACT_USE.FETCH,
   WORKSPACE_ENVIRONMENT_PUT: ACT_USE.WRITE,
   WORKSPACE_ENVIRONMENT_DELETE: ACT_USE.WRITE,
   WORKSPACE_ENVIRONMENT_SAVE: ACT_USE.WRITE,
@@ -1067,31 +1072,3 @@ export const PLATFORM_PORT_ACT_KIND = {
 
 export type PlatformPortActKind =
   (typeof PLATFORM_PORT_ACT_KIND)[keyof typeof PLATFORM_PORT_ACT_KIND];
-
-export const ACT_PORT = {
-  REQUEST: "app:act-port",
-  CHANNEL: "app:act-port",
-} as const;
-
-export interface ActPortMessage<Port, Source> {
-  readonly data: unknown;
-  readonly source: Source | null;
-  readonly ports: readonly Port[];
-}
-
-export function actPortForwarder<Port, Source>(
-  self: Source,
-  forward: (port: Port) => void,
-  request: string = ACT_PORT.REQUEST,
-): (message: ActPortMessage<Port, Source>) => void {
-  let forwarded = false;
-
-  return (message) => {
-    if (forwarded || message.source !== self || message.data !== request) return;
-    const [port] = message.ports;
-
-    if (port === undefined) return;
-    forwarded = true;
-    forward(port);
-  };
-}

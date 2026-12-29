@@ -1,3 +1,4 @@
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -7,22 +8,18 @@ import {
   slackMemberLine,
   slackMemberThroughAgents,
 } from "@repo/features/slack-member-token-view";
+import { WORKSPACE_SERVICE_OPENING } from "@repo/features/workspace-services";
 import { ACT_KIND } from "@repo/host/acts";
-import { BUTTON_VARIANT, Button, SettingsRow } from "@repo/ui";
+import { BUTTON_VARIANT, Button, RetryButton } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
-import { replayMaskedError } from "./marks.js";
-import { SLACK_MARK, useSignedInAccountId } from "./slack-config-token.js";
-
-const WORDS = {
-  RETRY: "Retry",
-  OPENING: "Opening Slack",
-  DISCONNECTING: "Disconnecting",
-} as const;
+import { MenuRow } from "./menu-row.js";
+import { useSignedInAccountId } from "./slack-config-token.js";
 
 function slackMemberTokenQuery(workspaceId: string, accountId: string | undefined) {
   return {
@@ -60,18 +57,27 @@ export function useSlackMemberConnect(workspaceId: string) {
   };
 }
 
+export type SlackMemberConnect = ReturnType<typeof useSlackMemberConnect>;
+
+export function slackRepliesApart(
+  { connected, throughAgents, failed }: SlackMemberConnect,
+  agentsConnected: boolean,
+): boolean {
+  return (
+    failed || (connected === true && !throughAgents) || (connected === false && agentsConnected)
+  );
+}
+
 export function SlackMemberTokenRow({
   workspaceId,
-  label,
-  place,
+  teamName,
+  member,
 }: {
   workspaceId: string;
-  label: string;
-  place: string;
+  teamName: string;
+  member: SlackMemberConnect;
 }): React.JSX.Element {
-  const { connected, throughAgents, line, failed, opening, connect, reread } =
-    useSlackMemberConnect(workspaceId);
-
+  const { connected, throughAgents, line, failed, opening, connect, reread } = member;
   const leaving = useAsyncAction(rejectionWords);
 
   const { mutateAsync: sendDisconnect } = useMutation({
@@ -88,57 +94,41 @@ export function SlackMemberTokenRow({
     });
 
   return (
-    <SettingsRow
-      leading={SLACK_MARK}
-      label={<ReplayPrivate>{label}</ReplayPrivate>}
-      description={
-        <>
-          <ReplayPrivate>{place}</ReplayPrivate>
-          {` · ${line ?? ""}`}
-        </>
+    <MenuRow
+      thing={teamName}
+      actions={
+        connected === true && !throughAgents
+          ? [
+              {
+                label: SLACK_MEMBER_TOKEN_WORDS.DISCONNECT,
+                icon: <GLYPH.DISCONNECT />,
+                danger: true,
+                disabled: leaving.running,
+                onSelect: disconnect,
+              },
+            ]
+          : []
       }
-      error={replayMaskedError(
-        refusedShown(
+      row={{
+        label: <ReplayPrivate>{teamName}</ReplayPrivate>,
+        description: line,
+        error: refusedShown(
           opening.refusal ?? leaving.refusal,
           FAILURE_SURFACE.WORKSPACE_SLACK_MEMBER_TOKEN,
         ),
-      )}
-    >
-      {() => {
-        if (connected === undefined) {
-          return failed ? (
-            <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => void reread()}>
-              {WORDS.RETRY}
-            </Button>
-          ) : null;
-        }
-
-        if (!connected) {
-          return (
-            <Button
-              variant={BUTTON_VARIANT.OUTLINE}
-              busy={opening.running}
-              busyLabel={WORDS.OPENING}
-              onClick={connect}
-            >
-              {SLACK_MEMBER_TOKEN_WORDS.CONNECT}
-            </Button>
-          );
-        }
-
-        if (throughAgents) return null;
-
-        return (
+        control: failed ? (
+          <RetryButton onRetry={() => void reread()} />
+        ) : connected === false ? (
           <Button
             variant={BUTTON_VARIANT.OUTLINE}
-            busy={leaving.running}
-            busyLabel={WORDS.DISCONNECTING}
-            onClick={disconnect}
+            busy={opening.running}
+            busyLabel={WORKSPACE_SERVICE_OPENING[INTEGRATION_PROVIDER.SLACK]}
+            onClick={connect}
           >
-            {SLACK_MEMBER_TOKEN_WORDS.DISCONNECT}
+            {SLACK_MEMBER_TOKEN_WORDS.CONNECT}
           </Button>
-        );
+        ) : undefined,
       }}
-    </SettingsRow>
+    />
   );
 }

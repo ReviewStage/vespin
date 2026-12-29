@@ -38,8 +38,8 @@ import {
   useState,
 } from "react";
 import { cachedPicture, cachedPlayed } from "./cached-media.js";
-import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
+import { useAppState } from "./host/use-app-state.js";
 import { knownPictureFile, pictureFile, warmPictureFile } from "./picture-files.js";
 import { usePictureShownCount } from "./picture-shown.js";
 
@@ -159,7 +159,7 @@ const NO_SCOPE: PictureScope = { owner: PICTURE_OWNER.AGENT, ownerId: "" };
 const PicturesDoor = createContext<PicturesHeld | undefined>(undefined);
 
 function useAccountId(): string | undefined {
-  return useQuery({ ...appStateQuery, select: selectAccountId }).data;
+  return useAppState(selectAccountId);
 }
 
 function usePictureById(pictureId: string | undefined): PictureSource | null | undefined {

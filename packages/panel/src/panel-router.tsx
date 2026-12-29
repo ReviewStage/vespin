@@ -1,5 +1,9 @@
 import type { PANEL_PATH } from "@repo/features/link-home";
-import { SETTINGS_VIEW, settingsPageFoldedInto } from "@repo/settings/settings-views";
+import {
+  SETTINGS_VIEW,
+  settingsPageFoldedInto,
+  settingsSubPageFoldedInto,
+} from "@repo/settings/settings-views";
 import { ScrollPlacesContext } from "@repo/ui";
 import { ReloadState } from "@repo/ui/error-boundary";
 import { loadMarkdown, markdownLoaded } from "@repo/ui/markdown-load";
@@ -400,6 +404,8 @@ const automationRoute = createRoute({
 
 const automationIndexRoute = createRoute({ getParentRoute: () => automationRoute, path: "/" });
 
+const automationEditRoute = createRoute({ getParentRoute: () => automationRoute, path: "edit" });
+
 const automationRunsRoute = createRoute({ getParentRoute: () => automationRoute, path: "runs" });
 
 const automationRunRoute = createRoute({
@@ -481,7 +487,7 @@ const settingsSubPageRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "$page/$sub",
   beforeLoad: ({ params }) => {
-    const folded = settingsPageFoldedInto(params.page);
+    const folded = settingsSubPageFoldedInto(params.page, params.sub);
 
     if (folded !== undefined) {
       throw redirect({
@@ -562,7 +568,7 @@ const appSettingsSubPageRoute = createRoute({
   getParentRoute: () => appSettingsRoute,
   path: "$page/$sub",
   beforeLoad: ({ params }) => {
-    const folded = settingsPageFoldedInto(params.page);
+    const folded = settingsSubPageFoldedInto(params.page, params.sub);
 
     if (folded !== undefined) {
       throw redirect({
@@ -625,6 +631,7 @@ const routeTree = rootRoute.addChildren([
         ]),
         automationRoute.addChildren([
           automationIndexRoute,
+          automationEditRoute,
           automationRunsRoute,
           automationRunRoute,
         ]),

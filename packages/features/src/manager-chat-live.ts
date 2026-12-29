@@ -18,7 +18,7 @@ import { LIVE_USER_QUERY } from "./live-wire.js";
 import { recordingComparisonSchema, recordingMarksReadSchema } from "./recording-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
-import type { SlackEmoji, SlackEmojiIndex } from "./slack-emoji.js";
+import { type SlackEmoji, type SlackEmojiIndex, slackNameParts } from "./slack-emoji.js";
 import { writeViaRowFields } from "./write-via.js";
 
 export {
@@ -134,9 +134,10 @@ export function withReaction(
 
 function reactionOf(index: SlackEmojiIndex, found: SlackEmoji | undefined): SlackEmoji | undefined {
   if (found === undefined) return undefined;
-  const offered = REACTION_ORDER.find((kind) => index.byName(kind)?.emoji === found.emoji);
+  const { base, suffix } = slackNameParts(found.name);
+  const offered = REACTION_ORDER.find((kind) => index.byName(kind)?.name === base);
 
-  return { emoji: found.emoji, name: offered ?? found.name };
+  return { emoji: found.emoji, name: `${offered ?? base}${suffix}` };
 }
 
 export function reactionOfName(index: SlackEmojiIndex, name: string): SlackEmoji | undefined {

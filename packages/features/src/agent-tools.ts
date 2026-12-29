@@ -78,6 +78,8 @@ export const AGENT_TOOL = {
   LIST_SLACK_CHANNELS: "list_slack_channels",
   READ_SLACK: "read_slack",
   REACT_SLACK: "react_slack",
+  LIST_DISCORD_CHANNELS: "list_discord_channels",
+  READ_DISCORD: "read_discord",
   DRAFT_MCP_SERVER: "draft_mcp_server",
   SEND_FEEDBACK: "send_feedback",
   SCHEDULE_WAKEUP: "schedule_wakeup",

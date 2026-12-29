@@ -1,8 +1,17 @@
+import { MARKDOWN_RUN, type MarkdownRun } from "./markdown-model.js";
 import { LINE_HEIGHT_SCALE } from "./tokens/type.js";
 
 const TEXT_FACE = { ASCENT: 1.005, DESCENT: 0.295 } as const;
 
 const FALLBACK_DESCENT = 2.8;
+
+const WIDEST = { SHARE: 0.78, LEAST: 120 } as const;
+
+const NO_BREAK = "\u2060";
+
+const OPENS_ONTO_CHIP = /[([{"'“‘]$/u;
+
+const CLOSES_AFTER_CHIP = /^[,)\]}.:;!?"'”’]/u;
 
 export interface InlineChip {
   readonly lineSize: number;
@@ -34,4 +43,23 @@ export function inlineChipDrop(chip: InlineChip): number {
     TEXT_FACE.DESCENT * labelSize * fontScale;
 
   return labelBaselineOverFoot - footBelowBaseline;
+}
+
+export function inlineChipMaxWidth(lineWidth: number): number {
+  return Math.min(lineWidth, Math.max(lineWidth * WIDEST.SHARE, WIDEST.LEAST));
+}
+
+function drawsChip(run: MarkdownRun | undefined): boolean {
+  return run?.kind === MARKDOWN_RUN.CHIP || run?.kind === MARKDOWN_RUN.PICTURE;
+}
+
+export function wordsBesideChips(
+  text: string,
+  before: MarkdownRun | undefined,
+  after: MarkdownRun | undefined,
+): string {
+  const lead = drawsChip(before) && CLOSES_AFTER_CHIP.test(text) ? NO_BREAK : "";
+  const tail = drawsChip(after) && OPENS_ONTO_CHIP.test(text) ? NO_BREAK : "";
+
+  return `${lead}${text}${tail}`;
 }

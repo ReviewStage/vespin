@@ -584,7 +584,7 @@ const viewCommand = Command.make("view", { agent: agentArgument }, ({ agent: id 
         `${agent.title ?? agent.model}`,
         ...columns([
           ["Status", agent.status],
-          ...(closedToSome(agent) ? [["Visibility", "private"]] : []),
+          ...(closedToSome(agent) ? [["Access", "limited access"]] : []),
           ["Model", `${agent.model} (${agent.effort})`],
           ["Repository", agent.repository ?? "none"],
           ["Sandbox branch", agent.branch ?? "none"],

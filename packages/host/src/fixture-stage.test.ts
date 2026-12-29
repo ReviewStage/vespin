@@ -1,14 +1,20 @@
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { describe, expect, test } from "vitest";
 import { type AppStateSnapshot, RUN_PROFILE } from "./app-state.js";
 import {
   selectAgentDefault,
+  selectHeldChat,
   selectHeldChatThread,
   selectModels,
   selectThreadRoot,
 } from "./app-state-reads.js";
 import { initialAppState } from "./client/app-state-store.js";
-import { inboxAppState, managerThreadGapAppState } from "./fixture-inbox.js";
+import {
+  inboxAppState,
+  managerThreadGapAppState,
+  pullRequestChipsAppState,
+} from "./fixture-inbox.js";
 import {
   applyFixtureStage,
   FIXTURE_IDS,
@@ -60,12 +66,43 @@ test("a reply linked below the apart thread's first page names that thread's roo
     0,
   );
 
-  const root = selectThreadRoot(FIXTURE_IDS.MANAGER, linked)(state);
+  const root = selectThreadRoot(FIXTURE_IDS.MANAGER, linked)(state) ?? linked;
   const thread = selectHeldChatThread(FIXTURE_IDS.MANAGER, root)(state)?.rows;
 
   expect(root).not.toBe(linked);
   expect(thread?.root?.id).toBe(root);
   expect(thread?.messages).toHaveLength(12);
+});
+
+test("a staged root sums up its replies as the service does, and counts one said later", () => {
+  const rootOf = (state: AppStateSnapshot) =>
+    selectHeldChat(FIXTURE_IDS.MANAGER)(state)?.rows?.messages.find(({ id }) => id === "7b2d40e8");
+
+  const state = inboxSnapshot();
+  const thread = selectHeldChatThread(FIXTURE_IDS.MANAGER, "7b2d40e8")(state)?.rows;
+  const [answer, ask, question] = thread?.messages ?? [];
+
+  expect(answer?.answers).toBeDefined();
+  expect(rootOf(state)?.thread).toEqual({
+    count: 2,
+    lastAt: ask?.createdAt,
+    repliers: [
+      {
+        kind: MANAGER_CHAT_AUTHOR.PERSON,
+        userId: question?.authorUserId,
+        name: question?.authorName,
+        firstAt: question?.createdAt,
+      },
+      { kind: MANAGER_CHAT_AUTHOR.AGENT, name: ask?.authorName, firstAt: ask?.createdAt },
+    ],
+    asked: [ask?.id],
+  });
+  expect(thread?.root).toEqual(rootOf(state));
+
+  const later = pullRequestChipsAppState(state, true);
+
+  expect(rootOf(later)?.thread?.count).toBe(3);
+  expect(rootOf(later)?.thread?.lastAt).toBeGreaterThan(ask?.createdAt ?? 0);
 });
 
 describe("fixtureStageNamed", () => {

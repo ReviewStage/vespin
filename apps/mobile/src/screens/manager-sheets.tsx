@@ -17,7 +17,6 @@ import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
 import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { PERMISSION_MODE_WORDS } from "@repo/settings";
 import {
   Avatar,
@@ -46,7 +45,7 @@ import {
   WordsField,
   WorkspaceTile,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { useToneMemory } from "../agents/emoji-tones.js";
@@ -65,7 +64,7 @@ import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useManagerUsage } from "../agents/use-manager-usage.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet } from "../close-sheet.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
 import { useHeldMembers, useListedMembers, useMemberPictures } from "../member-pictures.js";
 import { SheetBar } from "../sheet-bar.js";
@@ -265,7 +264,7 @@ export function NewManagerScreen() {
 function ProposedNewManager({ proposal }: { readonly proposal: string }) {
   const proposed = useProposedManager(proposal);
   const leave = useCloseSheet();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const workspace = workspaces.find((each) => each.id === proposed?.workspaceId);
 
   if (proposed === undefined || workspace === undefined) {
@@ -599,7 +598,15 @@ export function ManagerSettingsScreen() {
                 )}
               </ListSection>
               <ListSection footer={WORDS.FIXED_AFTER_CREATE}>
-                <RepositoriesRow agentId={agentId} repositories={repositories} />
+                {repositories.failed ? (
+                  <FailedReadRow
+                    label={readFailedWords("the repositories")}
+                    act={TRY_AGAIN_WORDS}
+                    onPress={repositories.retry}
+                  />
+                ) : (
+                  <RepositoriesRow agentId={agentId} repositories={repositories.repositories} />
+                )}
                 <ValueRow label={WORDS.MACHINE} value={agent.mac?.name ?? WORDS.CLOUD} />
               </ListSection>
               {agent.workspaceId === undefined ? null : (
@@ -682,7 +689,7 @@ export function ManagerFaceScreen() {
 export function ManagerRepositoriesScreen() {
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
   const agent = useAgentRow(agentId);
-  const repositories = useAgentRepositories(agentId, agent?.repository);
+  const { repositories } = useAgentRepositories(agentId, agent?.repository);
 
   return (
     <>

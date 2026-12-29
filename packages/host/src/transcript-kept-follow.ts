@@ -16,13 +16,15 @@ function reachedStart(laid: AppTranscript | undefined, oldest: number): boolean 
   return laid !== undefined && laid.before === undefined && laid.messages[0]?.seq === oldest;
 }
 
-function keptLaid(held: HeldTranscript, kept: KeptTranscript): Effect.Effect<void> {
-  if (!kept.landed) return Effect.void;
+export function transcriptOfKept(
+  laid: AppTranscript | undefined,
+  kept: KeptTranscript,
+): AppTranscript | undefined {
+  if (!kept.landed) return undefined;
   const word = kept.head === undefined ? undefined : { word: { ...kept.head, caughtUp: true } };
   const oldest = kept.messages[0]?.seq;
 
-  if (oldest === undefined) return held.answered({ messages: [], pages: 1, ...word });
-  const laid = held.rows();
+  if (oldest === undefined) return { messages: [], pages: 1, ...word };
   const stood = laid === undefined ? undefined : logOf(laid);
 
   const page = reachedStart(laid, oldest)
@@ -36,14 +38,20 @@ function keptLaid(held: HeldTranscript, kept: KeptTranscript): Effect.Effect<voi
     moved: movedLater,
   });
 
-  return held.answered({
+  return {
     messages: log.rows,
     pages: 1,
     ...(log.before === undefined ? undefined : { before: log.before }),
     ...(log.starts === undefined ? undefined : { starts: log.starts }),
     ...(log.gaps === undefined ? undefined : { gaps: log.gaps }),
     ...word,
-  });
+  };
+}
+
+function keptLaid(held: HeldTranscript, kept: KeptTranscript): Effect.Effect<void> {
+  const transcript = transcriptOfKept(held.rows(), kept);
+
+  return transcript === undefined ? Effect.void : held.answered(transcript);
 }
 
 export function followKeptTranscript(

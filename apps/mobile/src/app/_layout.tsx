@@ -4,6 +4,7 @@ import {
   type BrandColors,
   ChipMarkProvider,
   ChipNamesProvider,
+  EmojiTonesProvider,
   KeepingProvider,
   KeyHeardContext,
   LinkStandingsProvider,
@@ -14,6 +15,7 @@ import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
 import { StyleSheet, useColorScheme, View } from "react-native";
+import { useToneMemory } from "../agents/emoji-tones.js";
 import { AppTheme } from "../app-theme.js";
 import { withTapTraces } from "../crash-reports.js";
 import { timeFirstFrame } from "../first-frame.js";
@@ -25,7 +27,7 @@ import { noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
-import { useListStandsAside } from "../place-standing.js";
+import { ListAsideKeeper, useListStandsAside } from "../place-standing.js";
 import { forgetRetiredSettings } from "../retired-settings.js";
 import { notePick } from "../row-picks.js";
 import { AppSidebarPane } from "../screens/app-sidebar-pane.js";
@@ -37,12 +39,12 @@ import { useAppSidebar } from "../sidebar-shown.js";
 import { holdSplash } from "../splash.js";
 import {
   keepSplitHost,
+  PushedPageKeeper,
   SplitSidebarProvider,
   showPickedPage,
   useColumnWidths,
   usePlacesStanding,
   useSheetCovers,
-  useShowPushedPage,
   useSplitSidebar,
 } from "../split-columns.js";
 import { useAskedAppIcon, useChipMarks } from "../tasks/chip-marks.js";
@@ -117,7 +119,6 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
   const sidebar = useSplitSidebar(listAside);
   const inspector = useInspectorProps();
   const widths = useColumnWidths(listAside);
-  useShowPushedPage();
 
   useEffect(() => {
     if (!placesStand) showPickedPage();
@@ -135,6 +136,8 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
 
   return (
     <SplitSidebarProvider sidebar={sidebar}>
+      <PushedPageKeeper />
+      <ListAsideKeeper />
       <SplitView
         ref={keepSplitHost}
         onDisplayModeWillChange={sidebar.props.onDisplayModeWillChange}
@@ -180,6 +183,10 @@ function ChipMarks({ children }: { readonly children: ReactNode }) {
   return <ChipMarkProvider markOf={useChipMarks()}>{children}</ChipMarkProvider>;
 }
 
+function EmojiTones({ children }: { readonly children: ReactNode }) {
+  return <EmojiTonesProvider memory={useToneMemory()}>{children}</EmojiTonesProvider>;
+}
+
 function KeptScreens() {
   useLayoutEffect(() => noteLaunchPhase(LAUNCH_PHASE.COMMITTED), []);
   useEffect(timeFirstFrame, []);
@@ -191,13 +198,15 @@ function KeptScreens() {
           <ChipNamesProvider useNames={useChipNames}>
             <RowPickContext value={notePick}>
               <KeyHeardContext value={noteKey}>
-                <MentionSourceProvider>
-                  <AgentListProvider>
-                    <InboxFeedProvider>
-                      <AppFrame />
-                    </InboxFeedProvider>
-                  </AgentListProvider>
-                </MentionSourceProvider>
+                <EmojiTones>
+                  <MentionSourceProvider>
+                    <AgentListProvider>
+                      <InboxFeedProvider>
+                        <AppFrame />
+                      </InboxFeedProvider>
+                    </AgentListProvider>
+                  </MentionSourceProvider>
+                </EmojiTones>
               </KeyHeardContext>
             </RowPickContext>
           </ChipNamesProvider>

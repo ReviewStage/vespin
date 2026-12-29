@@ -10,7 +10,6 @@ import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ActionRow,
   type ConnectionLine,
@@ -23,11 +22,11 @@ import {
   LoadingRow,
   useAsyncAction,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useWorkspaceRepositories, type WorkspaceRepositories } from "../tasks/use-start.js";
 import { refusalOf, useWrite } from "../use-write.js";
@@ -146,7 +145,7 @@ function HeldElsewhereSection({
 }
 
 export function HeldElsewhereSections({ workspaceId }: { readonly workspaceId: string }) {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
 
   return githubHeldElsewhere(workspaces, workspaceId).map((held) => (
     <HeldElsewhereSection key={held.workspaceId} workspaceId={workspaceId} held={held} />

@@ -27,7 +27,7 @@ function chips(container: HTMLElement): readonly HTMLButtonElement[] {
   return [...container.querySelectorAll<HTMLButtonElement>("ul button")];
 }
 
-const QUIET = { approvals: undefined, threads: undefined } as const;
+const QUIET = { approvals: undefined, threads: undefined, onRoom: () => undefined } as const;
 
 const PULL_REQUEST = {
   number: 42,

@@ -1,7 +1,7 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAppSettingsView, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAppSettingsView } from "@repo/host/app-state-reads";
 import {
   APP_SETTING_SCHEMA,
   joinedTeamOf,
@@ -35,22 +35,17 @@ import {
   WorkspaceRow,
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
-import { useQuery } from "@tanstack/react-query";
+
 import { Redirect, Stack, useNavigation, useRouter } from "expo-router";
 import { useFocusEffect } from "expo-router/react-navigation";
 import { type ReactNode, useCallback, useEffect, useEffectEvent, useState } from "react";
-import { agentConnected, ProvidersSection, useAgentKeys } from "../agent-keys/agent-keys.js";
+import { agentConnected, SetupProvidersSection, useAgentKeys } from "../agent-keys/agent-keys.js";
 import { askChief, forgetChiefAsk } from "../agents/chief-ask.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { GitHubSection } from "../github/github-connection.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import {
-  SETUP_PROVIDER_ROUTE,
-  SETUP_STEP_ROUTE,
-  type SetupPlaceRead,
-  useSetupPlace,
-} from "../setup/setup-place.js";
+import { useAppState, useWorkspaces } from "../host/use-app-state.js";
+import { SETUP_STEP_ROUTE, type SetupPlaceRead, useSetupPlace } from "../setup/setup-place.js";
 import { useSurvey } from "../setup/use-survey.js";
 import { useSignOut } from "../sign-out.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
@@ -96,7 +91,7 @@ interface StepPress {
 }
 
 function useSetupWorkspace(read: SetupPlaceRead) {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen, choose } = useChosenWorkspace(workspaces);
   const personal = workspaces.find((workspace) => workspace.personal === true)?.id;
   const { audience, team } = read.place;
@@ -220,7 +215,7 @@ function WelcomeStep({ read, at, forward }: StepProps) {
 
 function JoiningStep({ read, at, forward }: StepProps) {
   const { joined } = useSetupWorkspace(read);
-  const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
+  const photos = useAppState(selectPhotos);
   const inviter = joined?.invitedBy?.name;
 
   return (
@@ -335,7 +330,7 @@ function SurveyStep({ read, at, forward }: StepProps) {
 function TeamStep({ read, at, forward }: StepProps) {
   const { workspaces, choose } = useSetupWorkspace(read);
   const { team } = read.place;
-  const placeRead = useQuery({ ...appStateQuery, select: selectAppSettingsView }).data?.accountRead;
+  const placeRead = useAppState(selectAppSettingsView)?.accountRead;
 
   const form = useNewWorkspaceForm((workspaceId) => {
     read.move({ team: workspaceId });
@@ -397,7 +392,7 @@ function AgentStep({ read, at, forward }: StepProps) {
         disabled: !connected,
       }}
     >
-      <ProvidersSection route={SETUP_PROVIDER_ROUTE} bareUntilConnected />
+      <SetupProvidersSection />
     </StepFrame>
   );
 }

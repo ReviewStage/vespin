@@ -135,6 +135,7 @@ export const RUN_PROFILE = {
   INBOX_MANAGER_TOP: "inbox-manager-top",
   INBOX_MANAGER_ASKED: "inbox-manager-asked",
   INBOX_MANAGER_LIMIT: "inbox-manager-limit",
+  INBOX_MANAGER_WORKING: "inbox-manager-working",
   INBOX_ASKS: "inbox-asks",
   INBOX_DEVICE_MESSAGES: "inbox-device-messages",
   TASKS_OPEN: "tasks-open",
@@ -186,7 +187,6 @@ export interface AppRunFacts {
   captureMode: boolean;
   fixtureMode: boolean;
   accountRequired: boolean;
-  switchHeld?: true;
 }
 
 export interface AppAudioSlice {
@@ -1715,7 +1715,9 @@ export function isAppStateDelivery(value: UnparsedWireValue): boolean {
   return Result.isSuccess(readAppStateDelivery(value));
 }
 
-export function sharesUsageData(state: Pick<AppState, "settings">): boolean | undefined {
+export function sharesUsageData(state: {
+  readonly settings?: AppSettings | undefined;
+}): boolean | undefined {
   return state.settings === undefined ? undefined : state.settings.stored.usageData === true;
 }
 

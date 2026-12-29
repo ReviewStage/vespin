@@ -21,7 +21,8 @@ import { fakeAppPlatform } from "../testing/app-platform.js";
 import { handState } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { tasksControl } from "../testing/tasks-control.js";
-import { SetupSteps, useSetupGate } from "./setup-steps.js";
+import { useSetupGate } from "./setup-gate.js";
+import { SetupSteps } from "./setup-steps.js";
 
 const ACCOUNT_A = "account-ada";
 const ACCOUNT_B = "account-grace";

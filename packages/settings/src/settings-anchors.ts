@@ -43,7 +43,7 @@ export const SETTINGS_SEARCH_ROW = {
   CLI_SIGN_IN: "cli-sign-in",
   ADD_HOSTS: "add-hosts",
   HOSTS: "hosts-list",
-  SKILLS_PERSONAL: "skills-personal",
+  SKILLS_WORKSPACE: "skills-workspace",
   WORKSPACE_RENAME: "workspace-rename",
   WORKSPACE_SLUG: "workspace-slug",
   EXPERIMENTS_ACCOUNT: "experiments-account",

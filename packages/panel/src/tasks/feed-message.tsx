@@ -239,6 +239,10 @@ function inboxRaw(agentId: string, message: InboxMessage): RawOffer {
     text: message.text,
     ask: message,
     versions: { agentId, message: { id: message.id, editedAt: null } },
+    createdBy:
+      message.author === INBOX_MESSAGE_AUTHOR.AGENT
+        ? { agentId, messageId: message.id }
+        : undefined,
   };
 }
 

@@ -55,6 +55,7 @@ import {
 } from "./live-activity-wire.js";
 import { machineAskAnswerRequestSchema } from "./machine-ask-wire.js";
 import {
+  MANAGER_CHAT_AUTHOR,
   managerChatEditRequestSchema,
   managerChatPinRequestSchema,
   managerChatReactRequestSchema,
@@ -578,7 +579,10 @@ export const sentListAnswerViewSchema = answerView(sentContract.list);
 
 export type SentListAnswerView = typeof sentListAnswerViewSchema.Type;
 
-export const sentListParamsSchema = sentRequestSchema;
+export const sentListParamsSchema = EffectSchema.Struct({
+  ...sentRequestSchema.fields,
+  kept: EffectSchema.optionalKey(EffectSchema.Boolean),
+});
 
 export type SentListParams = typeof sentListParamsSchema.Type;
 
@@ -831,9 +835,19 @@ export const managerChatVersionsAnswerViewSchema = answerView(messagesContract.c
 export const chatSentParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,
+  author: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(MANAGER_CHAT_AUTHOR))),
 });
 
-export const chatSentAnswerViewSchema = answerView(messagesContract.chatSent);
+const chatSentAnswerViewSchema = answerView(messagesContract.chatSent);
+
+const chatCreatingCallAnswerViewSchema = answerView(messagesContract.chatCreatingCall);
+
+export const chatSentOrCalledAnswerViewSchema = EffectSchema.Union([
+  chatSentAnswerViewSchema,
+  chatCreatingCallAnswerViewSchema,
+]);
+
+export type ChatCreatingCallAnswerView = typeof chatCreatingCallAnswerViewSchema.Type;
 
 export const managerChatSuggestAnswerViewSchema = answerView(messagesContract.chatSuggest);
 
@@ -1049,6 +1063,8 @@ export const agentApprovalAnswerParamsSchema = EffectSchema.Struct({
   approvalId: EffectSchema.NonEmptyString,
   ...approvalAnswerRequestSchema.fields,
 });
+
+export type AgentApprovalAnswerParams = typeof agentApprovalAnswerParamsSchema.Type;
 
 export const agentArchiveParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,

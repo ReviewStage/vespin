@@ -85,7 +85,7 @@ const AUTOMATION_REASON_LABEL = {
   [AUTOMATION_RUN_REASON.DAILY_CAP]: "Daily cap reached",
   [AUTOMATION_RUN_REASON.TASK_UNREACHABLE]: "Task unreachable",
   [AUTOMATION_RUN_REASON.CREATOR_LEFT]: "Creator left workspace",
-  [AUTOMATION_RUN_REASON.MANAGER_UNREACHABLE]: "Creator not in private Manager",
+  [AUTOMATION_RUN_REASON.MANAGER_UNREACHABLE]: "Creator lacks access to manager",
   [AUTOMATION_RUN_REASON.NO_REPOSITORY]: "No repository",
   [AUTOMATION_RUN_REASON.REPOSITORY_UNREACHABLE]: "Repository unreachable",
   [AUTOMATION_RUN_REASON.GITHUB_SIGN_IN]: "GitHub sign-in expired",

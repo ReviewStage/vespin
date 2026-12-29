@@ -8,13 +8,7 @@ import { parseArgs } from "node:util";
 import { Worker } from "node:worker_threads";
 import { loadPlaywright } from "../../polish/playwright.ts";
 import { builtPage } from "../web-launch/build-page.ts";
-import {
-  accountAt,
-  type FirstSync,
-  type MainProcessAsk,
-  REPLICA,
-  type Replica,
-} from "./account.ts";
+import { accountAt, type FirstSync, type MainProcessAsk } from "./account.ts";
 import type { ServiceOptions, ServiceReady } from "./service.ts";
 
 const AGREES_WITHIN = 0.1;
@@ -145,11 +139,7 @@ function serviceStarted(dist: string): Promise<ServiceReady & { stop: () => Prom
   });
 }
 
-async function inWindow(
-  playwright: Playwright,
-  origin: string,
-  replica: Replica,
-): Promise<FirstSync> {
+async function inWindow(playwright: Playwright, origin: string): Promise<FirstSync> {
   const profile = mkdtempSync(path.join(tmpdir(), "first-sync-window-"));
   const context = await playwright.chromium.launchPersistentContext(profile, { headless: true });
 
@@ -158,24 +148,18 @@ async function inWindow(
     await page.goto(origin);
     await page.waitForFunction('"firstSync" in window');
 
-    return await page.evaluate<FirstSync>(
-      `window.firstSync(${JSON.stringify(size)}, ${JSON.stringify(replica)})`,
-    );
+    return await page.evaluate<FirstSync>(`window.firstSync(${JSON.stringify(size)})`);
   } finally {
     await context.close();
     rmSync(profile, { recursive: true, force: true });
   }
 }
 
-function inMainProcess(entry: string, origin: string, replica: Replica): Promise<FirstSync> {
+function inMainProcess(entry: string, origin: string): Promise<FirstSync> {
   return new Promise((resolve, reject) => {
-    const child = fork(
-      entry,
-      [JSON.stringify({ origin, replica, size } satisfies MainProcessAsk)],
-      {
-        timeout: RUN_TIMEOUT_MS,
-      },
-    );
+    const child = fork(entry, [JSON.stringify({ origin, size } satisfies MainProcessAsk)], {
+      timeout: RUN_TIMEOUT_MS,
+    });
 
     let synced: FirstSync | undefined;
 
@@ -193,7 +177,6 @@ function inMainProcess(entry: string, origin: string, replica: Replica): Promise
 
 interface Cell {
   readonly placement: PlacementName;
-  readonly replica: Replica;
   readonly runs: FirstSync[][];
 }
 
@@ -204,7 +187,7 @@ function mediansOf(launches: readonly FirstSync[]) {
   ) as Record<(typeof METRICS)[number][0], number>;
 }
 
-function summaryOf({ placement, replica, runs }: Cell) {
+function summaryOf({ placement, runs }: Cell) {
   const eachRun = runs.map(mediansOf);
 
   const spread = Object.fromEntries(
@@ -217,7 +200,6 @@ function summaryOf({ placement, replica, runs }: Cell) {
 
   return {
     placement,
-    replica,
     overall: mediansOf(runs.flat()),
     eachRun,
     spread,
@@ -243,9 +225,10 @@ try {
     `${size.tasks} tasks, ${size.agents} agents, ${size.inboxOpen + size.inboxSettled} Inbox threads: ${service.pages} pages, ${(service.bytes / 1e6).toFixed(1)} MB`,
   );
 
-  const cells: readonly Cell[] = Object.values(REPLICA).flatMap((replica) =>
-    Object.values(PLACEMENT).map((placement) => ({ placement, replica, runs: [] })),
-  );
+  const cells: readonly Cell[] = Object.values(PLACEMENT).map((placement) => ({
+    placement,
+    runs: [],
+  }));
 
   for (let run = 0; run < RUNS; run += 1) {
     for (const cell of cells) cell.runs.push([]);
@@ -254,12 +237,12 @@ try {
       for (const cell of cells) {
         const synced =
           cell.placement === PLACEMENT.WINDOW
-            ? await inWindow(playwright, service.origin, cell.replica)
-            : await inMainProcess(mainProcess, service.origin, cell.replica);
+            ? await inWindow(playwright, service.origin)
+            : await inMainProcess(mainProcess, service.origin);
 
         cell.runs[run]?.push(synced);
         say(
-          `run ${run + 1}.${launch + 1} ${cell.placement}, ${cell.replica}: list ${synced.firstListMs.toFixed(0)} ms, sync ${synced.firstSyncMs.toFixed(0)} ms, longest block ${synced.longestBlockMs.toFixed(0)} ms`,
+          `run ${run + 1}.${launch + 1} ${cell.placement}: list ${synced.firstListMs.toFixed(0)} ms, sync ${synced.firstSyncMs.toFixed(0)} ms, longest block ${synced.longestBlockMs.toFixed(0)} ms`,
         );
       }
     }
@@ -268,8 +251,8 @@ try {
   await service.stop();
   const summaries = cells.map(summaryOf);
 
-  for (const { placement, replica, overall, spread, agrees, stalls } of summaries) {
-    say(`\n${placement}, replica ${replica}`);
+  for (const { placement, overall, spread, agrees, stalls } of summaries) {
+    say(`\n${placement}`);
 
     for (const [metric, words] of METRICS) {
       say(`  ${words.padEnd(32)}${overall[metric].toFixed(0).padStart(8)}`);

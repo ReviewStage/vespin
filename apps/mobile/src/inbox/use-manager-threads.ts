@@ -2,11 +2,11 @@ import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId, selectReaderThreads } from "@repo/host/app-state-reads";
 import { type HeldStanding, heldValue } from "@repo/host/held-read";
-import { useQuery } from "@tanstack/react-query";
+
 import { useCallback } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
 import {
   type ManagerThreadsPaged,
@@ -24,7 +24,7 @@ export interface ManagerThreadsHeld {
 
 export function useManagerThreads(on = true): ManagerThreadsHeld {
   const acts = useHostActs();
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
 
   useLiveFollow(on ? accountId : undefined, (value) =>
     acts[ACT_KIND.POOL_ROWS_FOLLOW](threadRowsKey(value)),

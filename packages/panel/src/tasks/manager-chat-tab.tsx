@@ -226,7 +226,7 @@ import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-
 import { type ChatMade, useMessagesMade } from "./message-made.js";
 import { MessageMadeChips } from "./message-made-chips.js";
 import { PhoneDock } from "./phone-dock.js";
-import { threadIn, useReaderThreads, useReaderThreadsPage } from "./reader-threads.js";
+import { threadIn, useReaderThreads } from "./reader-threads.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
@@ -253,6 +253,7 @@ import {
 import { useAgentEndDoors } from "./use-agent-end-doors.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
+import { useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
 
 const THREAD_SURFACES = [SURFACE_KIND.THREAD] as const;
 
@@ -709,7 +710,6 @@ function sendingLinesOf(
 const CHAT_ROW = {
   INTRO: "intro",
   DAY: "day",
-  SETUP: "setup",
   MESSAGE: "message",
   ANSWER: "answer",
   RESOLVED: "resolved",
@@ -723,7 +723,6 @@ const CHAT_ROW = {
 type ChatRow =
   | { readonly kind: typeof CHAT_ROW.INTRO; readonly key: string }
   | { readonly kind: typeof CHAT_ROW.DAY; readonly key: string; readonly at: number }
-  | { readonly kind: typeof CHAT_ROW.SETUP; readonly key: string }
   | { readonly kind: typeof CHAT_ROW.MESSAGE; readonly key: string; readonly line: ManagerChatLine }
   | {
       readonly kind: typeof CHAT_ROW.ANSWER;
@@ -764,8 +763,6 @@ const RUN_BREAKING: ReadonlySet<ChatRow["kind"]> = new Set([
 ]);
 
 const NO_ROWS: readonly ChatRow[] = [];
-
-const SETUP_KEY = "setup";
 
 const INTRO_KEY = "intro";
 
@@ -842,7 +839,6 @@ function withDayRows(rows: readonly ChatRow[]): readonly ChatRow[] {
 
 function chatRowsOf(
   start: boolean,
-  setup: boolean,
   lines: readonly ManagerChatLine[],
   headed: Set<string>,
   sent: readonly ChatRow[],
@@ -850,24 +846,7 @@ function chatRowsOf(
   const laid = messageRowsOf(lines, headed);
   const intro = start ? [{ kind: CHAT_ROW.INTRO, key: INTRO_KEY } as const] : [];
 
-  if (!setup || !start) return [...intro, ...withDayRows([...laid, ...sent])];
-
-  const opening = laid.findIndex(
-    (row) =>
-      row.kind !== CHAT_ROW.MESSAGE || row.line.message.authorKind === MANAGER_CHAT_AUTHOR.PERSON,
-  );
-
-  const at = opening === -1 ? laid.length : opening;
-
-  return [
-    ...intro,
-    ...withDayRows([
-      ...laid.slice(0, at),
-      { kind: CHAT_ROW.SETUP, key: SETUP_KEY } as const,
-      ...laid.slice(at),
-      ...sent,
-    ]),
-  ];
+  return [...intro, ...withDayRows([...laid, ...sent])];
 }
 
 function ThreadGap({
@@ -1054,7 +1033,6 @@ function findRowOf(row: ChatRow): FindRow {
     row.kind === CHAT_ROW.RULE ||
     row.kind === CHAT_ROW.INTRO ||
     row.kind === CHAT_ROW.DAY ||
-    row.kind === CHAT_ROW.SETUP ||
     row.kind === CHAT_ROW.GAP ||
     row.kind === CHAT_ROW.QUIET
   )
@@ -1383,14 +1361,18 @@ function useManagerChatBox({
     ],
   );
 
+  const wholeParts = useWholePartDoor(agent.id);
+
   const workOf = (line: ManagerChatLine): ReactNode | null =>
     line.work === undefined ? null : (
-      <TurnWorkRows
-        parts={view.work.get(line.work) ?? []}
-        moving={false}
-        delegation={delegation}
-        reactions={transcript.reactions}
-      />
+      <WholePartsProvider value={wholeParts}>
+        <TurnWorkRows
+          parts={view.work.get(line.work) ?? []}
+          moving={false}
+          delegation={delegation}
+          reactions={transcript.reactions}
+        />
+      </WholePartsProvider>
     );
 
   const drawLine = (line: ManagerChatLine, drawn: ChatDoors): ReactNode =>
@@ -1488,6 +1470,73 @@ function useManagerChatBox({
   };
 }
 
+function useManagerTurnLine(
+  agent: AgentSummary,
+  {
+    standing,
+    name,
+    view,
+    delegation,
+    transcript,
+    approvals,
+    starter,
+  }: Pick<
+    ReturnType<typeof useManagerChatBox>,
+    "standing" | "name" | "view" | "delegation" | "transcript" | "approvals" | "starter"
+  >,
+): ReactNode | undefined {
+  const toggle = useLiveWorkToggle(
+    standing.working ? (standing.turnId ?? agent.turnId ?? undefined) : undefined,
+  );
+
+  const wholeParts = useWholePartDoor(agent.id);
+  const bootLine = bootLineOf(transcript.boot, undefined);
+
+  if (bootLine !== undefined) {
+    return (
+      <AgentBootLine
+        line={bootLine}
+        machine={agent.machine ?? AGENT_MACHINE.VERCEL}
+        host={agent.mac}
+        retry={starter === undefined ? agent.id : undefined}
+      />
+    );
+  }
+
+  const phase =
+    standing.phase === WORKING_PHASE.STARTING || standing.phase === WORKING_PHASE.WORKING
+      ? undefined
+      : workingLineWords(standing.phase);
+
+  const paused = standing.heldForDevice || standing.usageHold !== undefined;
+
+  const line = managerWorkingLine(view, {
+    working: standing.working && (!paused || view.live.length > 0),
+    name,
+    waiting: approvals.waiting,
+    phase,
+  });
+
+  return line === undefined ? undefined : (
+    <ChatWorkingLine
+      line={line}
+      paused={paused}
+      face={agent.face}
+      toggle={toggle}
+      work={() => (
+        <WholePartsProvider value={wholeParts}>
+          <TurnWorkRows
+            parts={view.live}
+            moving={!paused}
+            delegation={delegation}
+            reactions={transcript.reactions}
+          />
+        </WholePartsProvider>
+      )}
+    />
+  );
+}
+
 export function ManagerChatTab(
   props: ComponentProps<typeof ManagerChatTabBody>,
 ): React.JSX.Element {
@@ -1526,10 +1575,11 @@ function ManagerChatTabBody({
     heldNewest: chat !== undefined,
     rows: chat?.messages.length ?? 0,
   });
-  const { ends, marks, standing, name, view, delegation, drawLine, callRoute } = chatBox;
+  const { ends, marks, standing, name, view, drawLine, callRoute } = chatBox;
   const { members, former } = useMemberDirectory();
   const macOwner = useKept(macOwnerOf(agent.startedBy, members, control.me, former), sameFields);
   const [appsRoom, setAppsRoom] = useState(0);
+  const [chipsRoom, setChipsRoom] = useState(0);
   const [modelAsked, setModelAsked] = useState(0);
 
   const dockLines = useMemo(
@@ -1543,9 +1593,7 @@ function ManagerChatTabBody({
 
   const appsDocked = useAppsDocked(dockLines, standing.working);
 
-  const liveWork = useLiveWorkToggle(
-    standing.working ? (standing.turnId ?? agent.turnId ?? undefined) : undefined,
-  );
+  const turnLine = useManagerTurnLine(agent, chatBox);
 
   const { mutate: readOlder, isPending: olderOut, variables: olderAsked } = older;
 
@@ -1654,18 +1702,31 @@ function ManagerChatTabBody({
   const phone = usePhoneRoom();
 
   const headed = useRef(new Set<string>());
-  const readerThreads = useReaderThreadsPage(control.me)?.threads;
+  const heldThreads = useReaderThreads(control.me);
+  const readerThreads = heldValue(heldThreads)?.threads;
+  const threadsUnread = heldThreads.standing === HELD_STANDING.NEVER;
 
-  const written = !chiefChatFresh(
-    view.messages,
-    chatBox.sending.filter((message) => message.refused === undefined).length,
-    readerThreads?.filter((thread) => thread.agentId === agent.id).length,
-  );
+  const fresh = (threads: number | undefined): boolean =>
+    chiefChatFresh(
+      view.messages,
+      chatBox.sending.filter((message) => message.refused === undefined).length,
+      threads,
+    );
+
+  const threadCount = readerThreads?.filter((thread) => thread.agentId === agent.id).length;
+  const written = !fresh(threadCount);
 
   const demo = useAppStateSlice(selectDemoRun) === true;
-  const start = useChiefStart(agent, control.models, written, chief && !demo);
+  const start = useChiefStart(agent, control.models, control.modelsFailed, written, chief && !demo);
 
   const setup = !demo && start.shown !== CHIEF_START_SHOWN.NONE;
+
+  const readingStart =
+    chief &&
+    !demo &&
+    before === undefined &&
+    (threadsUnread || start.reading) &&
+    fresh(threadCount ?? 0);
 
   const seeksStart = chief && shown && !written && !olderFailed && !olderOut;
 
@@ -1677,12 +1738,11 @@ function ManagerChatTabBody({
     () =>
       chatRowsOf(
         before === undefined,
-        setup,
         view.top,
         headed.current,
         sendingRowsOf(composer.sent, view.sending.channel),
       ),
-    [before, setup, view.top, composer.sent, view.sending],
+    [before, view.top, composer.sent, view.sending],
   );
 
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
@@ -1782,28 +1842,8 @@ function ManagerChatTabBody({
       }),
   });
 
-  const phase =
-    standing.phase === WORKING_PHASE.STARTING || standing.phase === WORKING_PHASE.WORKING
-      ? undefined
-      : workingLineWords(standing.phase);
-
-  const paused = standing.heldForDevice || standing.usageHold !== undefined;
-
-  const turnLine = managerWorkingLine(view, {
-    working: standing.working && (!paused || view.live.length > 0),
-    name,
-    waiting: approvals.waiting,
-    phase,
-  });
-
-  const bootLine = bootLineOf(transcript.boot, undefined);
-  const workingLine = bootLine === undefined ? turnLine : undefined;
-
   const trailing =
-    workingLine === undefined &&
-    bootLine === undefined &&
-    asks.length === 0 &&
-    ended === undefined ? null : (
+    turnLine === undefined && asks.length === 0 && ended === undefined ? null : (
       <>
         {asks.length === 0 ? null : (
           <ApprovalsProvider asks={asks}>
@@ -1814,30 +1854,7 @@ function ManagerChatTabBody({
             </div>
           </ApprovalsProvider>
         )}
-        {bootLine === undefined ? null : (
-          <AgentBootLine
-            line={bootLine}
-            machine={agent.machine ?? AGENT_MACHINE.VERCEL}
-            host={agent.mac}
-            retry={starter === undefined ? agent.id : undefined}
-          />
-        )}
-        {workingLine === undefined ? null : (
-          <ChatWorkingLine
-            line={workingLine}
-            paused={paused}
-            face={agent.face}
-            toggle={liveWork}
-            work={() => (
-              <TurnWorkRows
-                parts={view.live}
-                moving={!paused}
-                delegation={delegation}
-                reactions={transcript.reactions}
-              />
-            )}
-          />
-        )}
+        {turnLine}
         {ended === undefined ? null : (
           <div className="agent-end flex flex-col items-start gap-control-gap">
             {ended === undefined ? null : (
@@ -1860,12 +1877,22 @@ function ManagerChatTabBody({
     );
 
   const drawRow = (row: ChatRow): ReactNode => {
-    if (row.kind === CHAT_ROW.INTRO) return <ManagerChatIntro name={name} face={agent.face} />;
+    if (row.kind === CHAT_ROW.INTRO) {
+      return (
+        <ManagerChatIntro
+          name={name}
+          face={agent.face}
+          chief={chief}
+          setup={
+            setup ? (
+              <ChiefStartCard agentId={agent.id} taskId={agent.taskId ?? null} start={start} />
+            ) : undefined
+          }
+        />
+      );
+    }
 
     if (row.kind === CHAT_ROW.DAY) return <ChatDayRule at={row.at} />;
-
-    if (row.kind === CHAT_ROW.SETUP)
-      return <ChiefStartCard agentId={agent.id} taskId={agent.taskId ?? null} start={start} />;
 
     if (row.kind === CHAT_ROW.SENDING) {
       return <SendingLine line={row.line} place={row.place} readerId={control.me} />;
@@ -1904,7 +1931,7 @@ function ManagerChatTabBody({
       );
     }
 
-    if (chat === undefined) return <ManagerChatSkeleton />;
+    if (chat === undefined || readingStart) return <ManagerChatSkeleton />;
 
     return (
       <Conversation
@@ -1912,7 +1939,7 @@ function ManagerChatTabBody({
         onNearTop={onNearTop}
         older={before !== undefined}
         place={place}
-        overEnd={appsRoom}
+        overEnd={appsRoom + chipsRoom}
       >
         {olderFailed && onOlder !== undefined ? (
           <OlderReadFailed failedWith={older.failedWith} agentId={agent.id} onRetry={onOlder} />
@@ -1947,12 +1974,12 @@ function ManagerChatTabBody({
   })();
 
   return (
-    <AgentTabFrame label={name} drops>
+    <AgentTabFrame label={name} drops chips={chipsRoom > 0}>
       <AgentPicturesProvider value={pictures}>
         <TranscriptAgent value={agent.id}>
           <UndeliveredLines value={marks}>
             {log}
-            <AgentTabFoot>
+            <AgentTabFoot chipsRoom={chipsRoom}>
               {phone ? (
                 <PhoneDock
                   approvals={{
@@ -1965,6 +1992,7 @@ function ManagerChatTabBody({
                       }),
                   }}
                   threads={threads}
+                  onRoom={setChipsRoom}
                 />
               ) : (
                 <ThreadsDock threads={threads} />
@@ -2127,9 +2155,11 @@ function ManagerThreadTabBody({
   onGone,
   place,
   opened,
+  chatBeside,
   takesFocus = true,
 }: Omit<ManagerChatTabDoors, "threads"> & {
   root: string;
+  chatBeside: boolean;
   opened?: ThreadOpening | undefined;
   onGone?: (() => void) | undefined;
   place?: ConversationPlace | undefined;
@@ -2139,6 +2169,7 @@ function ManagerThreadTabBody({
   const { failure, threadPage, threadFailure, chat } = chatBox;
   const { threadOlder, threadOlderAsk } = chatBox;
   const { composer, box, pictures, marks, view, drawLine, doors } = chatBox;
+  const turnLine = useManagerTurnLine(agent, chatBox);
 
   useMessagesOpenSpan({
     shown,
@@ -2291,8 +2322,7 @@ function ManagerThreadTabBody({
     if (row.kind === CHAT_ROW.RULE)
       return <ThreadAskRule agentId={agent.id} count={row.count} messages={threadIds} />;
 
-    if (row.kind === CHAT_ROW.SETUP || row.kind === CHAT_ROW.INTRO || row.kind === CHAT_ROW.DAY)
-      return null;
+    if (row.kind === CHAT_ROW.INTRO || row.kind === CHAT_ROW.DAY) return null;
 
     if (row.kind === CHAT_ROW.GAP)
       return (
@@ -2350,6 +2380,17 @@ function ManagerThreadTabBody({
     threadFailure === undefined &&
     (rootLine?.message.thread?.count ?? 0) > 0;
 
+  const trailing = (
+    <>
+      {repliesLoading ? (
+        <div className="flex justify-center py-ui-8">
+          <Spinner label={THREAD_WORDS.READING} />
+        </div>
+      ) : null}
+      {chatBeside ? null : turnLine}
+    </>
+  );
+
   const askScope = logDrawn ? list : NO_SCOPE;
 
   const log =
@@ -2387,14 +2428,14 @@ function ManagerThreadTabBody({
             {(at) => {
               const row = rows[at];
 
-              return row === undefined ? null : drawRow(row);
+              return row === undefined ? null : (
+                <>
+                  {drawRow(row)}
+                  {at === rows.length - 1 ? trailing : null}
+                </>
+              );
             }}
           </ConversationRows>
-          {repliesLoading ? (
-            <div className="flex justify-center py-ui-8">
-              <Spinner label={THREAD_WORDS.READING} />
-            </div>
-          ) : null}
           <div ref={setAskAt} className="manager-thread-ask" />
         </ConversationContent>
         <ConversationScrollButton />
@@ -2447,6 +2488,7 @@ export function ManagerThreadBox({
   replyScope,
   landed,
   runBefore,
+  alone,
 }: {
   agent: AgentSummary;
   control: AgentsControl;
@@ -2456,6 +2498,7 @@ export function ManagerThreadBox({
   replyScope: RefObject<HTMLElement | null>;
   landed: ReadonlySet<string>;
   runBefore: ChatRunMark | undefined;
+  alone: boolean;
 }): ReactNode {
   const chatBox = useManagerChatBox({
     agent,
@@ -2465,6 +2508,8 @@ export function ManagerThreadBox({
     onOpenTarget: undefined,
     cards: undefined,
   });
+
+  const turnLine = useManagerTurnLine(agent, chatBox);
 
   const going = chatBox.composer.sent.filter((line) => !landed.has(line.clientKey));
   const goingKeys = new Set(going.map((line) => line.clientKey));
@@ -2486,6 +2531,7 @@ export function ManagerThreadBox({
           />
         ))}
         <ThreadHeldReplies messages={messages} />
+        {alone ? turnLine : null}
         <div data-place-part="box">
           <ChatThreadBox
             messages={messages}

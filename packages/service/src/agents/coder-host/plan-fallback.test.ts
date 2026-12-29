@@ -11,6 +11,7 @@ import {
   readAgentRouting,
 } from "@repo/database/models/agent-store";
 import { appendSessionEntries } from "@repo/database/models/claude-session-entries";
+import { conversationUsageOf } from "@repo/database/models/conversation-usage";
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
 import { recordHostVersion } from "@repo/database/models/host-store";
@@ -755,6 +756,55 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
 
         assert.deepEqual([turn?.status, agentFailureOf(turn)], [TURN_STATUS.SETTLED, undefined]);
       }),
+  );
+
+  it.effect("keeps the tokens its plan paid for apart from those of the key it goes on with", () =>
+    Effect.gen(function* () {
+      const harness = CONVERSATION_RUNTIME.CLAUDE_CODE;
+      const spec = HARNESS[harness];
+      const run = yield* accountWith(harness, false, FALLBACK.API_KEY);
+      const post = yield* eventsRoute(reaching(run.userId, run.sessions));
+      const sent = yield* writtenLine(run.agent, "Fix the invitations.");
+      const opened = yield* run.sessions.open(sent);
+      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+      yield* run.sessions.deliverTurn(opened.sessionId, run.agent.conversationId);
+      const [first] = yield* run.launches;
+      assert.ok(first !== undefined);
+      const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
+
+      const spending = (events: readonly unknown[], inputTokens: number) =>
+        events.map((event) =>
+          Predicate.hasProperty(event, "type") && event.type === "result"
+            ? { ...event, usage: { input_tokens: inputTokens, output_tokens: 1 } }
+            : event,
+        );
+
+      const limited = numbered(
+        first.firstSequence,
+        spending(spec.limited(sent.lineId, resetsAt), 1_000),
+      );
+
+      run.sequence.next = first.firstSequence + limited.length;
+      assert.equal(yield* post(first, limited), 200);
+      const [, second] = yield* run.launches;
+      assert.ok(second !== undefined);
+      const finished = numbered(second.firstSequence, spending(spec.finished(sent.lineId), 20));
+      assert.equal(yield* post(second, finished), 200);
+
+      const { whole, shares } = yield* conversationUsageOf(run.userId, run.agent.conversationId);
+
+      assert.deepEqual(
+        [whole.turns, whole.inputTokens, shares.map((share) => [share.payer, share.inputTokens])],
+        [
+          1,
+          1_020,
+          [
+            [spec.planPayer, 1_000],
+            [AGENT_PAYER.API_KEY, 20],
+          ],
+        ],
+      );
+    }),
   );
 
   it.effect("fails at once where the reset it names has passed", () =>

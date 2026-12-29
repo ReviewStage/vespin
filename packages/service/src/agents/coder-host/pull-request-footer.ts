@@ -257,6 +257,10 @@ export function withFooter(body: string, footer: string | undefined, maxChars: n
   return footed.length > maxChars ? body : footed;
 }
 
+export function footerNamesAgent(body: string, agentId: string): boolean {
+  return STANDING_FOOTER.exec(body)?.[0].includes(`/agent/${agentId})`) ?? false;
+}
+
 export function withoutFooter(body: string): string {
   const found = STANDING_FOOTER.exec(body);
 

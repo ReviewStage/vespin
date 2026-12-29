@@ -172,7 +172,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       keep: (owner, other) =>
         Effect.gen(function* () {
           yield* writeAccountPreferences(yield* memberDb(owner), {
-            experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true },
+            experiments: { [EXPERIMENT.INBOX_VIEWS]: true },
           });
           yield* writeAccountPreferences(yield* memberDb(other), { preferences: {} });
 
@@ -183,7 +183,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           Effect.flatMap(memberDb(account), (db) => readAccountPreferences(db)),
           (row) => row?.experiments,
         ),
-      asOwner: { [EXPERIMENT.SUGGESTED_REPLIES]: true },
+      asOwner: { [EXPERIMENT.INBOX_VIEWS]: true },
       asOther: {},
     },
     {

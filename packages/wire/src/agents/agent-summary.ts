@@ -225,6 +225,7 @@ export const agentSummarySchema = EffectSchema.Struct({
       }),
     ),
   ),
+  pending: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 export type AgentSummary = typeof agentSummarySchema.Type;

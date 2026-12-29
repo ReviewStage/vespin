@@ -253,7 +253,7 @@ export function sampleWindowMemory(
 }
 
 export function sampleProcessCpu(
-  workingAgents: () => number,
+  workingAgents: Effect.Effect<number>,
   summarized: (summary: CpuSummary) => void,
 ): Effect.Effect<void> {
   return Effect.flatMap(AppProcesses, (processes) => {
@@ -287,7 +287,9 @@ export function sampleProcessCpu(
       agentRungs = new Map();
     };
 
-    const sample = Effect.flatMap(Clock.currentTimeMillis, (at) =>
+    const reading = Effect.all([Clock.currentTimeMillis, workingAgents]);
+
+    const sample = Effect.flatMap(reading, ([at, working]) =>
       Effect.sync(() => {
         const cpuSeconds = new Map<number, number>();
         const byKind = new Map<ProcessKind, number>();
@@ -313,7 +315,7 @@ export function sampleProcessCpu(
           }
 
           count(windowStates, windowStateNow(processes));
-          count(agentRungs, workingAgentsRung(workingAgents()));
+          count(agentRungs, workingAgentsRung(working));
         }
 
         last = { at, cpuSeconds };

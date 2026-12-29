@@ -1262,6 +1262,25 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         expect(yield* wakeCompleted("success")).toBe(1);
         expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
 
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Act on the review of #41 and its checks",
+        });
+
+        expect(yield* wakeCompleted("success")).toBe(1);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        expect(yield* wakeCompleted("success")).toBe(1);
+
+        const notice =
+          "Your scheduled wakeup was canceled because checks finished. If you still wait on anything else, call `schedule_wakeup` again.";
+
+        const told = (yield* agentQueueNow(agent.id)).messages.map(({ text }) =>
+          text.includes(notice),
+        );
+
+        expect(told).toEqual([true, true, false]);
+
         pull.autoMerge = true;
         pull.conclusion = "failure";
         expect(yield* wakeCompleted("failure")).toBe(1);
@@ -1736,6 +1755,18 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           prompt: "Check CI on PR #41",
         });
 
+        expect(
+          yield* wakeAgents(routedSessions, mergedWake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          ),
+        ).toBe(1);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Check CI on PR #41",
+        });
+
         const closedWake = yield* endWake(false);
 
         if (closedWake === undefined) throw new Error("expected closed wake");
@@ -1745,6 +1776,18 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           ),
         ).toBe(1);
         expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        const reasons = (yield* agentQueueNow(agent.id)).messages.map(
+          ({ text }) => /Your scheduled wakeup was canceled because ([^.]+)\./u.exec(text)?.[1],
+        );
+
+        expect(reasons).toEqual([
+          "a check failed",
+          undefined,
+          undefined,
+          "the pull request merged",
+          "the pull request closed",
+        ]);
       }),
   );
 

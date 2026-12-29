@@ -1,4 +1,5 @@
 import type { ProductEvent } from "@repo/features/analytics";
+import type { FeatureFlag } from "@repo/features/feature-flags";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import {
@@ -6,7 +7,7 @@ import {
   sessionReplayBootstrap,
   sharesUsageData,
 } from "@repo/host/app-state";
-import { useQuery } from "@tanstack/react-query";
+
 import { Option, Schema } from "effect";
 import Constants from "expo-constants";
 import { useSegments } from "expo-router";
@@ -14,8 +15,8 @@ import PostHog from "posthog-react-native";
 import { useEffect } from "react";
 import { reportReplayFailure } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
-import { appStateQuery } from "./host/app-state-query.js";
 import { launchFixtureProfile, launchStubsAuthServer } from "./host/launch-arguments.js";
+import { useAppState } from "./host/use-app-state.js";
 import {
   type FollowedAccount,
   recordsReplay,
@@ -73,11 +74,20 @@ function replayClient(): PostHog | undefined {
 
 export const replay = replayClient();
 
+export async function flagEnabledAtLaunch(flag: FeatureFlag): Promise<boolean> {
+  if (replay === undefined) return false;
+  await replay.ready();
+
+  return replay.isFeatureEnabled(flag, { sendFeatureFlagEvent: false }) === true;
+}
+
 function followedAccount(state: AppStateSnapshot): FollowedAccount | undefined {
   const { flags, permitted, accountId } = sessionReplayBootstrap(state, sharesUsageData(state));
 
   return flags && accountId !== undefined ? { accountId, sharing: permitted } : undefined;
 }
+
+const selectRead = (_state: AppStateSnapshot) => true;
 
 const UNVERSIONED = "0.0.0";
 
@@ -94,9 +104,10 @@ export function enrollInFeature(flag: string, on: boolean): void {
   void follower?.enroll(flag, on);
 }
 
-export function useSessionReplay(): void {
-  const { data: account, isSuccess } = useQuery({ ...appStateQuery, select: followedAccount });
-  const { data: sharing } = useQuery({ ...appStateQuery, select: sharesUsageData });
+export function SessionReplayKeeper(): null {
+  const account = useAppState(followedAccount);
+  const stateRead = useAppState(selectRead);
+  const sharing = useAppState(sharesUsageData);
   const workspaceId = useTasksWorkspace()?.id;
   const screen = screenNameOf(useSegments());
 
@@ -105,8 +116,8 @@ export function useSessionReplay(): void {
   }, [sharing]);
 
   useEffect(() => {
-    if (follower !== undefined && isSuccess) void follower.follow(account);
-  }, [account, isSuccess]);
+    if (follower !== undefined && stateRead === true) void follower.follow(account);
+  }, [account, stateRead]);
 
   useEffect(() => {
     if (follower !== undefined) void follower.showWorkspace(workspaceId);
@@ -115,4 +126,6 @@ export function useSessionReplay(): void {
   useEffect(() => {
     if (follower !== undefined) void follower.showScreen(screen);
   }, [screen]);
+
+  return null;
 }

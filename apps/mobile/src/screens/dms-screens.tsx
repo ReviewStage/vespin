@@ -17,6 +17,7 @@ import type { TaskSection } from "@repo/features/task-section-wire";
 import { NEW_SECTION, SECTION_ICON_ACT } from "@repo/features/task-sections-model";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { MANAGER_SORT, MANAGER_SORT_WORDS } from "@repo/features/workspace-managers-model";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import {
   AgentTree,
@@ -26,7 +27,6 @@ import {
   askForWords,
   type BarMenu,
   BUTTON_LOOK,
-  CallAccessory,
   EmptyState,
   GLYPH,
   glyphIcon,
@@ -45,7 +45,7 @@ import {
   TRY_AGAIN_WORDS,
   WORDS_KIND,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, usePathname, useRouter } from "expo-router";
 import {
   memo,
@@ -63,10 +63,12 @@ import {
   useDms,
   useDmsNow,
   useDmsOf,
+  useHoldShownBeside,
+  useShownBeside,
 } from "../agents/use-dms.js";
 import { AppReadyCount } from "../app-ready.js";
 import { HomeTurnWatch } from "../home-turn.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { NEW_MANAGER_ROUTE } from "../inbox/proposal-edit-route.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useKeptWorkspaceName } from "../kept-workspace-name.js";
@@ -87,7 +89,6 @@ import { useAgentRow } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useHomeTiles } from "../tasks/use-home-tiles.js";
 import { type TaskPlacing, useTaskPlacing } from "../tasks/use-tasks.js";
-import { useStandingCallCard } from "../voice-call.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { AgentConversationPage } from "./agent-screens.js";
 import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
@@ -227,6 +228,7 @@ function sectionMenu(
 }
 
 type RevealHold = {
+  readonly shown: string | undefined;
   readonly held: RevealsHeld | undefined;
   readonly onHold: (managerIds: readonly string[]) => void;
 };
@@ -236,7 +238,7 @@ function drawnOpen(managerId: string, list: SidebarAgentList, dms: DmsShown, rev
     managerId,
     stored: dms.folds.managerOpen(managerId),
     nested: list.byManager.get(managerId) ?? NO_AGENTS,
-    shown: dms.shown,
+    shown: reveal.shown,
     held: reveal.held,
   });
 }
@@ -425,15 +427,18 @@ export const AgentListSections = memo(function AgentListSections() {
   const asking: AgentAsking = useAgentRowAsk();
   const askIcon = useSectionIconAsk();
   const { list } = dms;
+  const shown = useShownBeside();
+  const unread = useMemo(() => dms.unreadBeside(shown), [dms, shown]);
   const [held, setHeld] = useState<RevealsHeld | undefined>(undefined);
 
   useEffect(() => {
-    if (held !== undefined && held.shown !== dms.shown) setHeld(undefined);
-  }, [held, dms.shown]);
+    if (held !== undefined && held.shown !== shown) setHeld(undefined);
+  }, [held, shown]);
 
   const reveal: RevealHold = {
+    shown,
     held,
-    onHold: (managerIds) => setHeld((was) => withRevealsHeld(was, dms.shown, managerIds)),
+    onHold: (managerIds) => setHeld((was) => withRevealsHeld(was, shown, managerIds)),
   };
 
   return (
@@ -445,7 +450,7 @@ export const AgentListSections = memo(function AgentListSections() {
           nest={nest}
           line={{
             agent,
-            unread: dms.unread(agent),
+            unread: unread(agent),
             needsYou: dms.needsYou(agent.id),
           }}
           asking={asking}
@@ -495,12 +500,11 @@ function agentsEmpty(
   );
 }
 
+const selectListKept = (state: AppStateSnapshot) =>
+  state.tasks.listKept === true || taskListStanding(state.tasks) === HELD_STANDING.KEPT;
+
 function AgentsListReady({ shows }: { readonly shows: ListShows }) {
-  const { data: kept = false } = useQuery({
-    ...appStateQuery,
-    select: (state) =>
-      state.tasks.listKept === true || taskListStanding(state.tasks) === HELD_STANDING.KEPT,
-  });
+  const kept = useAppState(selectListKept) ?? false;
 
   return (
     <AppReadyCount
@@ -583,18 +587,9 @@ const HomeBar = memo(function HomeBar() {
 });
 
 function DmsStackScreen() {
-  const standingCall = useStandingCallCard();
-
   return (
     <>
       <HomeBar />
-      {standingCall === undefined ? null : (
-        <Stack.Toolbar placement="bottom">
-          <Stack.Toolbar.View>
-            <CallAccessory call={standingCall.card} onOpen={standingCall.open} />
-          </Stack.Toolbar.View>
-        </Stack.Toolbar>
-      )}
       <Screen>
         <DmsRows />
       </Screen>
@@ -665,8 +660,20 @@ export function DmsListScreen() {
   return useAppSidebar() ? <DmsPageScreen selection={selection} /> : <DmsStackScreen />;
 }
 
-export function AgentListProvider({ children }: { readonly children: ReactNode }) {
-  const held = useAgentListHeld(useShownAgent());
+function ShownBesideKeeper() {
+  const shown = useShownAgent();
+  useHoldShownBeside(useAppSidebar() ? shown : undefined);
 
-  return <AgentListContext value={held}>{children}</AgentListContext>;
+  return null;
+}
+
+export function AgentListProvider({ children }: { readonly children: ReactNode }) {
+  const held = useAgentListHeld();
+
+  return (
+    <AgentListContext value={held}>
+      <ShownBesideKeeper />
+      {children}
+    </AgentListContext>
+  );
 }

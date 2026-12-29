@@ -19,11 +19,11 @@ import {
   type MessageReminded,
   useMinute,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { type ReactNode, useCallback, useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
 import { type LaterMenu, useLaterPick } from "../screens/inbox-remind.js";
@@ -90,7 +90,7 @@ export interface Later {
 
 function useAccountLater() {
   const acts = useHostActs();
-  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 
   useLiveFollow(accountId, () => acts[ACT_KIND.LATER_FOLLOW]());

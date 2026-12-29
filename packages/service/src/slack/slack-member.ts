@@ -8,7 +8,7 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { eq } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { SlackBot, type SlackBotFailure, type SlackWorkspaceBot } from "./slack-bot.js";
 
@@ -54,27 +54,46 @@ export const memberIn = Effect.fnUntraced(function* (
   return found;
 });
 
-export const agentHears = Effect.fn("web/slackAgentHears")(function* (
+export const HEARING = {
+  HEARD: "heard",
+  NOT_SHARED: "not_shared",
+  NO_MEMBER: "no_member",
+  UNREAD: "unread",
+  CLOSED: "closed",
+} as const;
+
+export type Hearing = (typeof HEARING)[keyof typeof HEARING];
+
+export const agentHearing = Effect.fn("web/slackAgentHearing")(function* (
   agentId: string,
   person: SlackPerson | undefined,
-): Effect.fn.Return<boolean, StoreFailure, SlackBot | DatabaseServices> {
+): Effect.fn.Return<Hearing, StoreFailure, SlackBot | DatabaseServices> {
   const agent = yield* readChosenIdHolder(agentId);
 
-  if (Option.isNone(agent)) return false;
+  if (Option.isNone(agent)) return HEARING.CLOSED;
 
-  if (!agent.value.isPrivate) return true;
+  if (!agent.value.isPrivate) return HEARING.HEARD;
 
-  if (person === undefined) return false;
+  if (person === undefined) return HEARING.CLOSED;
   const { organizationId } = agent.value;
   const bot = yield* (yield* SlackBot).forAgent(agent.value);
 
-  if (!bot.connected) return false;
+  if (!bot.connected) return HEARING.CLOSED;
 
-  const member = yield* memberIn(bot, bot.userEmail(person.slackUserId), organizationId, person);
+  const email = yield* Effect.cached(bot.userEmail(person.slackUserId));
+  const member = yield* memberIn(bot, email, organizationId, person);
 
-  if (Option.isNone(member)) return false;
+  if (Option.isNone(member)) {
+    return Result.isFailure(yield* Effect.result(email)) ? HEARING.UNREAD : HEARING.NO_MEMBER;
+  }
 
   const db = yield* memberDb(member.value);
 
-  return Option.isSome(yield* findReachedAgent({ db, agentId }));
+  return Option.isSome(yield* findReachedAgent({ db, agentId }))
+    ? HEARING.HEARD
+    : HEARING.NOT_SHARED;
 });
+
+export function agentHears(agentId: string, person: SlackPerson) {
+  return Effect.map(agentHearing(agentId, person), (hearing) => hearing === HEARING.HEARD);
+}

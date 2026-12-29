@@ -23,6 +23,7 @@ import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
+import { descriptionCommentReaction } from "../schemas/description-comment-reaction.js";
 import { descriptionCommentVersion } from "../schemas/description-comment-version.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import {
@@ -195,8 +196,22 @@ export type StoredDescriptionCommentStart = WithStoredFiles<
   AgentAttachment["mediaType"]
 >;
 
+type DescriptionCommentReactRequest = Extract<
+  DescriptionCommentActionRequest,
+  { readonly action: typeof DESCRIPTION_COMMENT_ACTION.REACT }
+>;
+
+type DescriptionCommentReactWrite = DescriptionCommentReactRequest & {
+  readonly emoji: string;
+};
+
+export type DescriptionCommentActionWrite =
+  | Exclude<DescriptionCommentActionRequest, DescriptionCommentReactRequest>
+  | DescriptionCommentReactWrite
+  | DescriptionCommentAskRequest;
+
 export type StoredDescriptionCommentAction = WithStoredFiles<
-  DescriptionCommentActionRequest | DescriptionCommentAskRequest,
+  DescriptionCommentActionWrite,
   AgentAttachment["mediaType"]
 >;
 
@@ -649,6 +664,35 @@ function commentVersionKept(entry: EntryRow, words: string, now: Date): TaskStor
   );
 }
 
+function reacted(
+  threadId: string,
+  userId: string,
+  { entry: commentId, kind, emoji, reacted: gives }: DescriptionCommentReactWrite,
+  now: Date,
+): TaskStoreEffect<string | undefined> {
+  return Effect.map(
+    Database.use((db) =>
+      gives
+        ? db
+            .insert(descriptionCommentReaction)
+            .values({ commentId, threadId, userId, kind, emoji, createdAt: now })
+            .onConflictDoNothing()
+            .returning({ txid: CURRENT_TXID })
+        : db
+            .delete(descriptionCommentReaction)
+            .where(
+              and(
+                eq(descriptionCommentReaction.commentId, commentId),
+                eq(descriptionCommentReaction.userId, userId),
+                eq(descriptionCommentReaction.kind, kind),
+              ),
+            )
+            .returning({ txid: CURRENT_TXID }),
+    ),
+    ([row]) => row?.txid,
+  );
+}
+
 export function actedOn(
   place: EntryPlace,
   writer: DescriptionCommentWriterRef,
@@ -683,6 +727,18 @@ export function actedOn(
 
       case DESCRIPTION_COMMENT_ACTION.ASK:
         return yield* askedOf(place, thread, writer, request, now);
+      case DESCRIPTION_COMMENT_ACTION.REACT: {
+        const entry = entries.find((each) => each.id === request.entry);
+
+        if (entry === undefined || entry.kind !== DESCRIPTION_COMMENT_ENTRY.COMMENT) {
+          return refused(DESCRIPTION_COMMENT_REFUSAL.NO_ENTRY);
+        }
+
+        const txid = yield* reacted(threadId, writer.userId, request, now);
+
+        return yield* answered(writer, home, threadId, txid);
+      }
+
       case DESCRIPTION_COMMENT_ACTION.EDIT:
       case DESCRIPTION_COMMENT_ACTION.DELETE: {
         const entry = entries.find((each) => each.id === request.entry);

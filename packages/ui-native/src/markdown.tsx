@@ -4,14 +4,13 @@ import { CODE_ROW, type CodeRow, type FenceRow, fenceTitle } from "@repo/feature
 import { dateDistance, dateWhole, readerZone } from "@repo/features/date-mention";
 import { ENTITY_KIND, entityWordHeard } from "@repo/features/entity-kind";
 import type { LinkStanding } from "@repo/features/link-standing-model";
-import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { heldChipName } from "@repo/features/place-chip-model";
 import type { RecordingMark } from "@repo/features/recording-wire";
+import { useRecyclingState } from "@shopify/flash-list";
 import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
 import {
   type ComponentRef,
-  Fragment,
   type ReactElement,
   type ReactNode,
   useCallback,
@@ -23,7 +22,8 @@ import {
 } from "react";
 import {
   type AccessibilityActionEvent,
-  ActivityIndicator,
+  type HostInstance,
+  type LayoutChangeEvent,
   PixelRatio,
   ScrollView,
   type ScrollViewInstance,
@@ -56,30 +56,23 @@ import { DraftCard } from "./draft-card.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { FileChip } from "./file-chip.js";
 import { ALERT_GLYPH, GLYPH, glyphSymbol } from "./glyph.js";
-import {
-  HeldMenu,
-  PictureSetProvider,
-  useCopyWords,
-  useKeptActs,
-  useLeadActs,
-  usePicturesView,
-  usePictureView,
-} from "./held-menu.js";
-import { inlineChipDrop } from "./inline-chip-model.js";
+import { PictureSetProvider, useCopyWords, usePicturesView, usePictureView } from "./held-menu.js";
+import { inlineChipDrop, inlineChipMaxWidth, wordsBesideChips } from "./inline-chip-model.js";
 import {
   INLINE_CODE_PAD,
   INLINE_CODE_PAD_TRIM,
   INLINE_CODE_SCALE,
   inlineCodeWords,
 } from "./inline-code-model.js";
-import { KEPT_KIND, type Kept } from "./keep-model.js";
 import { LinkCard } from "./link-card.js";
 import { linkCardFacts } from "./link-card-model.js";
 import { useLinkStanding } from "./link-standings.js";
 import {
   COLUMN_ALIGN,
   type ColumnAlign,
+  columnWidths,
   heardLine,
+  keptMarkdownBlocks,
   LINK_TARGET,
   type LinkTarget,
   lineLinkCard,
@@ -92,16 +85,16 @@ import {
   type MarkdownLook,
   type MarkdownRun,
   type MarkedWords,
-  markdownBlocks,
   onlyWords,
   proseType,
 } from "./markdown-model.js";
-import { MediaBox } from "./media-box.js";
 import { MediaCaption } from "./media-caption.js";
-import { MediaFailed } from "./media-failed.js";
-import { COLUMN_BOUNDS, type MediaBounds, type MediaSize, mediaFrame } from "./media-frame.js";
+import { COLUMN_BOUNDS, type MediaSize } from "./media-frame.js";
+import { mediaRuns } from "./media-run-model.js";
 import { useMinuteWhile } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
+import { Picture, unreadWords } from "./picture.js";
+import { PictureSet, type SetPicture } from "./picture-set.js";
 import {
   LoaderImage,
   PICTURE_FIT,
@@ -132,7 +125,7 @@ import {
   ROLE_SIZE,
   TEXT_SIZE,
 } from "./tokens/type.js";
-import { Video } from "./video.js";
+import { standsAlone, Video } from "./video.js";
 
 const HEADING_LOOK: Readonly<Record<1 | 2 | 3 | 4 | 5 | 6, TextStyle>> = {
   1: { fontSize: TEXT_SIZE.TITLE_3, fontWeight: "600" },
@@ -238,7 +231,6 @@ const styles = StyleSheet.create({
     paddingLeft: SPACE.S1,
     paddingRight: SPACE_OFF_GRID.S1_5,
   },
-  picture: { width: "100%", borderRadius: RADIUS_OFF_GRID.BLOCK },
   captioned: { gap: SPACE.S1 },
   pending: { alignItems: "center", justifyContent: "center" },
   pictureChip: { paddingLeft: SPACE_OFF_GRID.S0_5, borderWidth: StyleSheet.hairlineWidth },
@@ -395,12 +387,14 @@ function useDrawnChip(chip: MarkdownChip, drawing: Drawing) {
 
   const date = chip.of?.kind === ENTITY_KIND.DATE ? chip.of : undefined;
   const now = useMinuteWhile(date !== undefined);
-  const zone = readerZone();
 
   const cardPreview = useHoldPreview(
     date === undefined
       ? named.card?.preview(name)
-      : datePreview({ whole: dateWhole(date, zone), distance: dateDistance(date, now, zone) }),
+      : datePreview({
+          whole: dateWhole(date, readerZone()),
+          distance: dateDistance(date, now, readerZone()),
+        }),
     onPress ?? NOTHING_OPENS,
   );
 
@@ -470,7 +464,7 @@ function MentionChip({
           style={[
             styles.chip,
             {
-              maxWidth: drawing.lineWidth,
+              maxWidth: inlineChipMaxWidth(drawing.lineWidth),
               backgroundColor: colors.FILL_STRONG,
             },
           ]}
@@ -563,7 +557,7 @@ function PictureChip({ name, drawing }: { readonly name: string; readonly drawin
           styles.chip,
           styles.pictureChip,
           {
-            maxWidth: drawing.lineWidth,
+            maxWidth: inlineChipMaxWidth(drawing.lineWidth),
             backgroundColor: colors.FILL_STRONG,
             borderColor: colors.CHIP_EDGE,
           },
@@ -611,7 +605,9 @@ function Runs({
   readonly runs: readonly MarkdownRun[];
   readonly drawing: Drawing;
 }) {
-  return runs.map((run, at) => <RunView key={at} run={run} drawing={drawing} />);
+  return runs.map((run, at) => (
+    <RunView key={at} run={run} before={runs[at - 1]} after={runs[at + 1]} drawing={drawing} />
+  ));
 }
 
 interface MarkedLook {
@@ -633,7 +629,17 @@ function markedLook(marked: string | undefined, drawing: Drawing, struck = false
   };
 }
 
-function RunView({ run, drawing }: { readonly run: MarkdownRun; readonly drawing: Drawing }) {
+function RunView({
+  run,
+  before,
+  after,
+  drawing,
+}: {
+  readonly run: MarkdownRun;
+  readonly before: MarkdownRun | undefined;
+  readonly after: MarkdownRun | undefined;
+  readonly drawing: Drawing;
+}) {
   const { colors } = drawing;
 
   switch (run.kind) {
@@ -642,7 +648,7 @@ function RunView({ run, drawing }: { readonly run: MarkdownRun; readonly drawing
 
       return (
         <Text style={[wordStyle(run), look.style]} onPress={look.onPress}>
-          {run.text}
+          {wordsBesideChips(run.text, before, after)}
         </Text>
       );
     }
@@ -1181,33 +1187,37 @@ function SidewaysScroll({
   );
 }
 
+function cellKey(row: number, column: number): string {
+  return `${row} ${column}`;
+}
+
 type TableViewProps = {
   readonly block: Extract<MarkdownBlock, { kind: typeof MARKDOWN_BLOCK.TABLE }>;
   readonly drawing: Drawing;
 };
 
-function RecycledTableView({ block, drawing }: TableViewProps) {
-  const row = useRecycledRow();
-
-  return (
-    <Fragment key={row}>
-      <TableView key={drawing.fontScale} block={block} drawing={drawing} />
-    </Fragment>
-  );
-}
+const NO_WIDTHS: readonly number[] = [];
 
 function TableView({ block, drawing }: TableViewProps) {
   const { colors, fontScale } = drawing;
-  const [widths, setWidths] = useState<readonly number[]>([]);
+  const cells = useRef(new Map<string, HostInstance>());
 
-  const measured = (column: number, width: number) =>
-    setWidths((held) => {
-      if ((held[column] ?? 0) >= width) return held;
-      const wider = [...held];
-      wider[column] = width;
+  const [widths, setWidths] = useRecycledRowState<readonly number[]>(NO_WIDTHS, [block, fontScale]);
 
-      return wider;
-    });
+  useLayoutEffect(() => {
+    if (widths !== NO_WIDTHS) return;
+
+    setWidths(
+      columnWidths(
+        block.rows.map((row, rowAt) =>
+          row.map(
+            (_, columnAt) =>
+              cells.current.get(cellKey(rowAt, columnAt))?.getBoundingClientRect().width ?? 0,
+          ),
+        ),
+      ),
+    );
+  }, [block, widths, setWidths]);
 
   return (
     <View style={[styles.table, { borderColor: colors.CHIP_EDGE }]}>
@@ -1226,7 +1236,13 @@ function TableView({ block, drawing }: TableViewProps) {
               {row.map((cell, columnAt) => (
                 <View
                   key={columnAt}
-                  onLayout={(event) => measured(columnAt, event.nativeEvent.layout.width)}
+                  ref={(cell: HostInstance | null) => {
+                    const key = cellKey(rowAt, columnAt);
+
+                    if (cell === null) cells.current.delete(key);
+                    else cells.current.set(key, cell);
+                  }}
+                  collapsable={false}
                   style={[
                     styles.cell,
                     {
@@ -1388,110 +1404,10 @@ export function DiffExcerpt({ rows }: { readonly rows: readonly ExcerptRow[] }) 
   );
 }
 
-function unreadWords(alt: string): string {
-  return MEDIA_READ_WORDS.UNLOADED(alt.trim() === "" ? "this picture" : alt);
-}
-
-type PictureProps = {
-  readonly source: PictureRef | null | undefined;
-  readonly alt: string;
-  readonly caption?: string | undefined;
-  readonly tileAspect?: number | undefined;
-  readonly onRetry?: (() => void) | undefined;
-  readonly fill?: boolean | undefined;
-  readonly size?: MediaSize | undefined;
-  readonly bounds?: MediaBounds | undefined;
-};
-
 export function Quote({ children }: { readonly children: ReactNode }) {
   const colors = useColors();
 
   return <View style={[styles.quote, { borderColor: colors.CHIP_EDGE }]}>{children}</View>;
-}
-
-export function Picture({
-  source: ref,
-  alt,
-  caption,
-  tileAspect,
-  onRetry,
-  fill = false,
-  size,
-  bounds,
-}: PictureProps) {
-  const colors = useColors();
-  const source = usePictureRef(ref);
-  const heard = alt === "" ? "Picture" : alt;
-
-  const uri = source == null ? source : pictureUri(source);
-
-  const [natural, setNatural] = useRecycledRowState<MediaSize | undefined>(undefined, [uri]);
-
-  const kept: Kept | undefined =
-    uri == null ? undefined : { kind: KEPT_KIND.PICTURE, source: uri, name: heard };
-
-  const acts = useKeptActs(kept);
-  const lead = useLeadActs();
-  const drawn = useRef<ComponentRef<typeof View>>(null);
-  const show = usePictureView(uri, heard, drawn, caption === "" ? undefined : caption);
-
-  const known = source === null ? undefined : (size ?? natural);
-  const frame = tileAspect === undefined ? mediaFrame(known, bounds) : undefined;
-
-  const well = [
-    styles.picture,
-    { aspectRatio: tileAspect ?? frame?.aspectRatio, backgroundColor: colors.WELL },
-  ];
-
-  if (source === undefined) {
-    return (
-      <MediaBox frame={frame}>
-        <View style={[well, styles.pending]} accessible accessibilityLabel={heard}>
-          <ActivityIndicator color={colors.TEXT_MUTED} />
-        </View>
-      </MediaBox>
-    );
-  }
-
-  if (source === null) {
-    return (
-      <MediaBox frame={frame}>
-        <HeldMenu acts={lead}>
-          <MediaFailed
-            line={MEDIA_READ_WORDS.PICTURE_FAILED}
-            heard={unreadWords(alt)}
-            onRetry={onRetry}
-            style={well}
-          />
-        </HeldMenu>
-      </MediaBox>
-    );
-  }
-
-  return (
-    <MediaBox frame={frame}>
-      <HeldMenu acts={acts}>
-        <Press
-          onPress={show}
-          disabled={source == null}
-          accessibilityRole="imagebutton"
-          accessibilityLabel={heard}
-          accessibilityHint="Opens full screen"
-          testID="markdown-picture"
-        >
-          <LoaderImage
-            drawn={drawn}
-            source={source}
-            fit={fill ? PICTURE_FIT.COVER : PICTURE_FIT.CONTAIN}
-            onSize={(width, height) => {
-              if (width > 0 && height > 0) setNatural({ width, height });
-            }}
-            style={well}
-          />
-        </Press>
-      </HeldMenu>
-    </MediaBox>
-  );
 }
 
 const UNNAMED_FILE = "Attachment";
@@ -1554,6 +1470,35 @@ function PictureBlock({
       onRetry={video.onRetry}
     />
   );
+}
+
+function stripMedia(block: MarkdownBlock, drawing: Drawing): Omit<SetPicture, "key"> | undefined {
+  if (block.kind !== MARKDOWN_BLOCK.PICTURE) return undefined;
+  const { source, alt, caption } = block;
+
+  if (drawing.fileAt(source) !== undefined) return undefined;
+  const video = drawing.videoAt(source);
+
+  if (video === undefined) {
+    const retry = drawing.onRetryPicture;
+
+    return {
+      source: drawing.pictureSource(source),
+      alt,
+      caption,
+      onRetry: retry === undefined ? undefined : () => retry(source),
+    };
+  }
+
+  if (video.audio === true || standsAlone(video.marks)) return undefined;
+
+  return {
+    source: video.source,
+    alt: alt.trim() === "" ? video.label : alt,
+    caption,
+    video: { onOpenElsewhere: video.onOpenElsewhere },
+    onRetry: video.onRetry,
+  };
 }
 
 function CaptionedMedia({
@@ -1704,7 +1649,7 @@ function BlockView({
     case MARKDOWN_BLOCK.ALERT:
       return <AlertView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.TABLE:
-      return <RecycledTableView block={block} drawing={drawing} />;
+      return <TableView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.CODE:
       return (
         <CodeView
@@ -1779,19 +1724,41 @@ function Blocks({
   readonly onFirstLine?: OnFirstLine;
   readonly after?: MarkdownAfter | undefined;
 }): ReactNode {
-  return blocks.map((block, at) => (
-    <View
-      key={at}
-      style={{ marginTop: PROSE_SIZE * gapOver(block, blocks[at - 1], gap) * drawing.fontScale }}
-    >
-      <BlockView
-        block={block}
-        drawing={drawing}
-        onFirstLine={at === 0 ? onFirstLine : undefined}
-        after={at === blocks.length - 1 ? after : undefined}
-      />
-    </View>
-  ));
+  const runs = mediaRuns(
+    [...blocks.entries()],
+    ([, block]) => stripMedia(block, drawing) !== undefined,
+  );
+
+  return runs.map((run) => {
+    const [first] = run;
+
+    if (first === undefined) return null;
+    const [at, block] = first;
+
+    return (
+      <View
+        key={at}
+        style={{ marginTop: PROSE_SIZE * gapOver(block, blocks[at - 1], gap) * drawing.fontScale }}
+      >
+        {run.length > 1 ? (
+          <PictureSet
+            pictures={run.flatMap(([place, each]) => {
+              const media = stripMedia(each, drawing);
+
+              return media === undefined ? [] : [{ ...media, key: String(place) }];
+            })}
+          />
+        ) : (
+          <BlockView
+            block={block}
+            drawing={drawing}
+            onFirstLine={at === 0 ? onFirstLine : undefined}
+            after={at === blocks.length - 1 ? after : undefined}
+          />
+        )}
+      </View>
+    );
+  });
 }
 
 export { MARKDOWN_LOOK } from "./markdown-model.js";
@@ -1904,14 +1871,17 @@ export function Markdown({
   const { fontScale, width } = useWindowDimensions();
   const markOf = useChipMarkOf();
   const viewPictures = usePicturesView();
-  const [measured, setMeasured] = useRecycledRowState<number | undefined>(undefined, [width]);
+  const row = useRecycledRow();
+
+  const [measured, setMeasured] = useRecyclingState<number | undefined>(undefined, [
+    known ?? row,
+    width,
+  ]);
 
   const blocks = useMemo(
     () =>
-      markdownBlocks(words, {
+      keptMarkdownBlocks(words, {
         repository,
-        now: Date.now(),
-        zone: readerZone(),
         typed,
         quoteLines,
         githubWords,
@@ -1968,6 +1938,12 @@ export function Markdown({
     linkCards: cards,
   };
 
+  const measure = (event: LayoutChangeEvent) => {
+    const laid = event.nativeEvent.layout.width;
+
+    if (laid > 0 && laid !== drawing.lineWidth) setMeasured(laid);
+  };
+
   const last = blocks.at(-1);
   const runsOn = last?.kind === MARKDOWN_BLOCK.PARAGRAPH && !cards.has(last);
 
@@ -1975,11 +1951,7 @@ export function Markdown({
     <PictureSetProvider>
       <View
         style={hugged && (cards.size > 0 || !onlyWords(blocks)) ? { width: known } : undefined}
-        onLayout={(event) => {
-          const laid = event.nativeEvent.layout.width;
-
-          if (laid > 0) setMeasured(laid);
-        }}
+        onLayout={hugged && known !== undefined ? undefined : measure}
       >
         {diagrams ? (
           <DiagramRenderer>

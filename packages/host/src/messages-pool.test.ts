@@ -13,6 +13,8 @@ import type {
   ManagerChatPinParams,
   ManagerChatReactAnswerView,
   ManagerChatReactParams,
+  ManagerChatThreadDeleteAnswerView,
+  ManagerChatThreadDeleteParams,
 } from "@repo/features/agent-view";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
@@ -819,6 +821,70 @@ it.effect(
     }),
 );
 
+it.effect(
+  "an ask answered in a thread keeps its item when the Manager threads read lays the thread's rows over it",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"), {
+        kind: THREAD_KEY.CHAT,
+        agentId: AGENT,
+        root: "chat-m-20",
+      });
+
+      const root = messageRow("m-20", 20);
+      const row = messageRow("m-21", 21, { itemId: "item-1", threadRoot: "chat-m-20" });
+      const { item = null } = askOf("m-21", 21, INBOX_STATUS.ANSWERED, "item-1", "chat-m-21");
+
+      yield* follow.answered({ rows: [root, row], asks: [{ ...row, item }], next: "21" });
+      yield* follow.sealed;
+
+      yield* follow.messages.lay({
+        messages: [
+          root,
+          row,
+          messageRow("answer-1", 22, { itemId: "item-1", threadRoot: "chat-m-20" }),
+        ],
+        files: [],
+        goneMessages: [],
+        goneFiles: [],
+        at: undefined,
+      });
+
+      assert.deepEqual(yield* standingsOf(follow), [
+        ["answer-1", null, []],
+        ["m-21", INBOX_STATUS.ANSWERED, []],
+      ]);
+      yield* follow.close;
+    }),
+);
+
+it.effect("an earlier page gives an ask the device keeps without its item that item", () =>
+  Effect.gen(function* () {
+    const follow = yield* scripted(join(yield* folder, "pool.sqlite"), TOP);
+    const row = messageRow("m-19", 19, { itemId: "item-1" });
+    const { item = null } = askOf("m-19", 19, INBOX_STATUS.ANSWERED, "item-1", "chat-m-19");
+
+    yield* follow.messages.lay({
+      messages: [row],
+      files: [],
+      goneMessages: [],
+      goneFiles: [],
+      at: undefined,
+    });
+    yield* follow.answered({
+      rows: Array.from({ length: 51 }, (_, at) => messageRow(`m-${at + 20}`, at + 20)),
+      next: "70",
+    });
+    yield* follow.sealed;
+
+    const paging = yield* Effect.forkChild(follow.messages.older(POOL_INDEX.CHAT, AGENT));
+    yield* follow.paged({ rows: [row], asks: [{ ...row, item }], next: "70" });
+    yield* Fiber.join(paging);
+    assert.deepEqual(yield* standingsOf(follow), [["m-19", INBOX_STATUS.ANSWERED, []]]);
+    yield* follow.close;
+  }),
+);
+
 it.effect("an earlier page never lays an older copy of an ask over a newer one", () =>
   Effect.gen(function* () {
     const follow = yield* scripted(join(yield* folder, "pool.sqlite"), TOP);
@@ -1286,6 +1352,7 @@ function chatDrawn(
     const edits = yield* Queue.unbounded<ManagerChatEditAnswerView>();
     const reacts = yield* Queue.unbounded<ManagerChatReactAnswerView>();
     const pins = yield* Queue.unbounded<ManagerChatPinAnswerView>();
+    const threadDeletes = yield* Queue.unbounded<ManagerChatThreadDeleteAnswerView>();
     const pressed: string[] = [];
 
     const press =
@@ -1314,12 +1381,28 @@ function chatDrawn(
         pins,
         ({ messageId, pinned }: ManagerChatPinParams) => `pin:${messageId}:${pinned}`,
       ),
+      deleteThread: press(
+        threadDeletes,
+        ({ messageId }: ManagerChatThreadDeleteParams) => `deleteThread:${messageId}`,
+      ),
       sender: () => ({ userId: "member-a", name: "A member" }),
       now: () => 100,
       stood: follow.messages.stood,
     });
 
-    return { frames, until, answers, messaged, asks, edits, reacts, pins, pressed, writes };
+    return {
+      frames,
+      until,
+      answers,
+      messaged,
+      asks,
+      edits,
+      reacts,
+      pins,
+      threadDeletes,
+      pressed,
+      writes,
+    };
   });
 }
 
@@ -1420,6 +1503,48 @@ it.effect(
       yield* Fiber.interrupt(open);
 
       assert.deepEqual(yield* keptOf(follow, [SENT_KEY]), [SENT_KEY]);
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a deleted thread leaves the chat with its replies on the press, comes back where refused, and stays gone once taken",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const chat = yield* chatDrawn(follow);
+      const root = messageRow("root", 1);
+      const reply = messageRow("reply", 2, { threadRoot: root.chatId });
+      const other = messageRow("other", 3);
+      yield* follow.answered({ rows: [root, reply, other], next: "1" });
+      yield* chat.until((rows) => rows.length === 2);
+
+      const press = chat.writes.threadDeleted({
+        agentId: AGENT,
+        messageId: root.chatId ?? "",
+        clientKey: "delete-key",
+      });
+
+      const standing = () =>
+        ["root", "reply", "other"].filter((id) => follow.pool.row(MESSAGE, id) !== undefined);
+
+      const before = standing();
+      const deleting = yield* Effect.forkChild(press);
+      yield* chat.until((rows) => rows.length === 1);
+      const pressed = standing();
+      yield* Queue.offer(chat.threadDeletes, { failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
+      yield* Fiber.join(deleting);
+      yield* chat.until((rows) => rows.length === 2);
+      const refused = standing();
+      const again = yield* Effect.forkChild(press);
+      yield* chat.until((rows) => rows.length === 1);
+      yield* Queue.offer(chat.threadDeletes, { deleted: true });
+      yield* Fiber.join(again);
+
+      assert.deepEqual(
+        { pressed, refused, taken: standing() },
+        { pressed: ["other"], refused: before, taken: ["other"] },
+      );
       yield* follow.close;
     }),
 );
@@ -2749,6 +2874,7 @@ it.effect(
         edit: unused,
         react: unused,
         pin: unused,
+        deleteThread: unused,
         sender: () => ({ userId: "member-a", name: "A member" }),
         now: () => 100,
         stood: after.messages.stood,

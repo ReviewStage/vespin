@@ -12,9 +12,9 @@ import { providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { SubscriptionKeySummary } from "@repo/features/provider-key-wire";
 import { selectInboxReader } from "@repo/host/app-state-reads";
-import { useQuery } from "@tanstack/react-query";
+
 import { useAgentKeys } from "../agent-keys/agent-keys.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeldTranscript } from "./use-agent.js";
 
 export interface AgentUsageShown {
@@ -29,7 +29,7 @@ export function useAgentUsage(
   agent: ListedAgent | undefined,
 ): AgentUsageShown | undefined {
   const word = useHeldTranscript(agentId)?.rows?.word;
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const teammate = teammateStarter(agent?.startedBy, readerId);
   const own = readerId !== undefined && agent?.startedBy?.userId === readerId;
   const subscriptions = useAgentKeys(own, agent?.workspaceId).answer?.subscriptions;

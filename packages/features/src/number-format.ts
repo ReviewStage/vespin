@@ -1,8 +1,12 @@
+import { madeOnUse } from "./made-on-use.js";
+
 const LOCALE = "en-US";
 
-const COUNT = new Intl.NumberFormat(LOCALE);
+const COUNT = madeOnUse(() => new Intl.NumberFormat(LOCALE));
 
-const COMPACT = new Intl.NumberFormat(LOCALE, { notation: "compact", maximumFractionDigits: 1 });
+const COMPACT = madeOnUse(
+  () => new Intl.NumberFormat(LOCALE, { notation: "compact", maximumFractionDigits: 1 }),
+);
 
 const KILOBYTE = 1_000;
 const MEGABYTE = 1_000 * KILOBYTE;
@@ -12,27 +16,33 @@ const WHOLE_FROM = 10;
 
 const WHOLE_DOLLARS_FROM = 1_000;
 
-const CENTS = new Intl.NumberFormat(LOCALE, {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
+const CENTS = madeOnUse(
+  () =>
+    new Intl.NumberFormat(LOCALE, {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }),
+);
 
-const DOLLARS = new Intl.NumberFormat(LOCALE, {
-  style: "currency",
-  currency: "USD",
-  maximumFractionDigits: 0,
-});
+const DOLLARS = madeOnUse(
+  () =>
+    new Intl.NumberFormat(LOCALE, {
+      style: "currency",
+      currency: "USD",
+      maximumFractionDigits: 0,
+    }),
+);
 
 const NO_SHARE = "—";
 
 export function formatCount(value: number): string {
-  return COUNT.format(value);
+  return COUNT().format(value);
 }
 
 export function formatCompact(value: number): string {
-  return COMPACT.format(value);
+  return COMPACT().format(value);
 }
 
 export function formatBytes(bytes: number): string {
@@ -61,5 +71,5 @@ export function formatPercent(fraction: number | null, places = 0): string {
 export function formatUsd(value: number): string {
   if (value > 0 && value < 0.005) return "<$0.01";
 
-  return Math.abs(value) >= WHOLE_DOLLARS_FROM ? DOLLARS.format(value) : CENTS.format(value);
+  return Math.abs(value) >= WHOLE_DOLLARS_FROM ? DOLLARS().format(value) : CENTS().format(value);
 }

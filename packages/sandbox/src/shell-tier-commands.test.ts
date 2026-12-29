@@ -154,6 +154,34 @@ it.effect(
 );
 
 it.effect(
+  "the shell outside sudo never takes the home or name of the user a command runs as",
+  (context) =>
+    Effect.gen(function* () {
+      const root = yield* boxRoot(context);
+      writeFileSync(join(root, "sudo"), SUDO_LOGGING, { mode: 0o755 });
+      const calls: RecordedExec[] = [];
+      const { service } = shellTierSandbox(root, calls);
+      const opened = yield* service.create(CREATE_ASK);
+      const kept = { PATH: `${root}:${process.env.PATH ?? ""}`, TOKEN: SECRET };
+
+      const id = yield* service.start(opened, {
+        command: "sh",
+        args: ["-c", 'printf "%s" "$TOKEN" >&2'],
+        cwd: root,
+        env: { ...kept, HOME: "/home/agent", USER: "agent", LOGNAME: "agent" },
+        user: "agent",
+      });
+
+      yield* service.commandExit(opened, id, EXIT_READ);
+
+      expect(yield* service.commandStderrTail(opened, id)).toBe(SECRET);
+      expect(
+        calls.flatMap(({ options }) => (options?.env === undefined ? [] : [options.env])),
+      ).toEqual([kept]);
+    }),
+);
+
+it.effect(
   "a detached command another service instance started takes stdin and answers its exit",
   (context) =>
     Effect.gen(function* () {

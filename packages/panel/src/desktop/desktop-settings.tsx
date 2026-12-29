@@ -1,9 +1,10 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { integrationNamed } from "@repo/features/integration-search";
-import { INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
+import { INTEGRATION_PROVIDER_LIST, INTEGRATION_PURPOSE } from "@repo/features/integration-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { Workspace } from "@repo/features/workspace-wire";
+import { WARM_VIEW } from "@repo/host/warm-view";
 import { SETTINGS_VIEW_COUNTED_AS } from "@repo/settings";
 import {
   isRepositorySubPage,
@@ -26,9 +27,12 @@ import {
   LAYOUT_ELEMENT,
   NAV_CURRENT,
   NavItem,
+  PROVIDER_MARK_SIZE,
+  ProviderMark,
   ResizeEdge,
   ScrollArea,
   SettingsPage,
+  SettingsRowsLookProvider,
   Stack,
   TEXT_ELEMENT,
   TEXT_VARIANT,
@@ -65,6 +69,7 @@ import {
   settingsSearchStops,
 } from "../settings-search.js";
 import { hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { type PressIntent, warmedOnIntent } from "../view-warming.js";
 import { ActionMenu } from "./action-menu.js";
 import { awayPlaceOf } from "./back-place.js";
 import { HistoryButtons } from "./desktop-sidebar.js";
@@ -73,7 +78,7 @@ import { OfflineMark, OfflineStrip } from "./offline-mark.js";
 import { PhoneHead } from "./phone-head.js";
 import { PAGE_ACTIONS, PhoneSettingsHome } from "./phone-settings.js";
 import { PLACE_LIST_TITLE, PLACE_PAGE } from "./place-columns.js";
-import { SettingsClose, settingsLook } from "./settings-sheet.js";
+import { SettingsClose, settingsLook, settingsRowsLook } from "./settings-sheet.js";
 import type { SidebarCollapse } from "./sidebar-collapse.js";
 import { WorkspaceTile } from "./workspace-tile.js";
 
@@ -92,12 +97,12 @@ function SettingsPageRow({
   view,
   current,
   onOpen,
-  onPreload,
+  intent,
 }: {
   view: SettingsView;
   current: boolean;
   onOpen: () => void;
-  onPreload: (() => void) | undefined;
+  intent: PressIntent | undefined;
 }): React.JSX.Element {
   const page = settingsPageOf(view);
   const menu = useMenu(true);
@@ -110,7 +115,7 @@ function SettingsPageRow({
         icon={page.icon}
         current={current ? NAV_CURRENT.PAGE : undefined}
         roving
-        onPointerEnter={onPreload}
+        {...intent}
         onClick={onOpen}
         onOpenInTab={openInTab}
         contextMenu={links.length === 0 ? undefined : menu.contextMenu()}
@@ -264,6 +269,11 @@ export function DesktopSettings({
 
   const { sub, onSubChange } = settings;
 
+  const app =
+    settings.view === SETTINGS_VIEW.CONNECTED_ACCOUNTS
+      ? INTEGRATION_PROVIDER_LIST.find((each) => each === sub)
+      : undefined;
+
   const named =
     sub === undefined && settings.view === SETTINGS_VIEW.WORKSPACE && listed !== undefined;
 
@@ -271,6 +281,15 @@ export function DesktopSettings({
   const title = sub !== undefined ? settingsSubTitle(sub) : named ? listed.name : shown.title;
   const billing = useBillingShown(listed);
   const preloadUsage = useUsagePreload(listed);
+
+  const intentOf = (view: SettingsView): PressIntent | undefined => {
+    if (listed === undefined) return undefined;
+
+    return view === SETTINGS_VIEW.USAGE
+      ? { onPointerEnter: preloadUsage }
+      : warmedOnIntent({ kind: WARM_VIEW.SETTINGS, page: view, workspaceId: listed.id });
+  };
+
   const { data: features } = useEarlyAccessFeatures();
   const rows = settingsRowsInput({ ...settings, billing, features });
 
@@ -400,7 +419,7 @@ export function DesktopSettings({
                     account={settings.account}
                     listed={listed}
                     groups={groups}
-                    doors={{ onOpen: open, onPreloadUsage: preloadUsage }}
+                    doors={{ onOpen: open, intentOf }}
                   />
                 ) : (
                   groups.map(({ group, pages }) => (
@@ -412,7 +431,7 @@ export function DesktopSettings({
                             view={view}
                             current={view === settings.view}
                             onOpen={() => open(view)}
-                            onPreload={view === SETTINGS_VIEW.USAGE ? preloadUsage : undefined}
+                            intent={intentOf(view)}
                           />
                         ))}
                       </Stack>
@@ -437,11 +456,18 @@ export function DesktopSettings({
           key={sub ?? settings.view}
           subject={sub ?? settings.view}
           title={title}
+          mark={
+            app === undefined ? undefined : (
+              <ProviderMark provider={app} size={PROVIDER_MARK_SIZE.TILE} />
+            )
+          }
           titleReplayMasked={masked}
           description={
-            sub === undefined && settings.view === SETTINGS_VIEW.CONNECTED_ACCOUNTS
-              ? "Apps your agents can use."
-              : undefined
+            app !== undefined
+              ? INTEGRATION_PURPOSE[app]
+              : sub === undefined && settings.view === SETTINGS_VIEW.CONNECTED_ACCOUNTS
+                ? "Apps your agents can use."
+                : undefined
           }
           lead={
             sub !== undefined && onSubChange !== undefined ? (
@@ -452,10 +478,15 @@ export function DesktopSettings({
           }
           look={onList === undefined ? TOOLBAR_LOOK.WINDOW : TOOLBAR_LOOK.PHONE}
         >
-          <SettingsPanel
-            {...settings}
-            integrationsFilter={{ query: integrationsQuery, onQueryChange: setIntegrationsQuery }}
-          />
+          <SettingsRowsLookProvider value={settingsRowsLook(room)}>
+            <SettingsPanel
+              {...settings}
+              integrationsFilter={{
+                query: integrationsQuery,
+                onQueryChange: setIntegrationsQuery,
+              }}
+            />
+          </SettingsRowsLookProvider>
         </SettingsPage>
       </section>
     </div>

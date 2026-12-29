@@ -25,7 +25,11 @@ export interface DescriptionCommentsControl {
   readonly onRetry: () => void;
   readonly notes: ReadonlyMap<string, string>;
   readonly start: (start: DescriptionCommentStart) => Promise<CommentStarted>;
-  readonly act: (threadId: string, action: DescriptionCommentActionRequest) => Promise<boolean>;
+  readonly act: (
+    threadId: string,
+    action: DescriptionCommentActionRequest,
+    emoji?: string,
+  ) => Promise<boolean>;
   readonly look?: (threadId: string, readMark: ReadMark) => void;
 }
 

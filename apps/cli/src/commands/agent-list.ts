@@ -22,7 +22,7 @@ const MEMBER_ME = "me";
 
 const MANAGER_WORD = "Manager";
 
-const PRIVATE_MANAGER_WORD = "Manager (private)";
+const LIMITED_MANAGER_WORD = "Manager (limited access)";
 
 export interface AgentListFilters {
   readonly kind: Option.Option<AgentListKind>;
@@ -99,7 +99,7 @@ function present<A>(key: string, value: Option.Option<A>) {
 function kindWord(agent: AgentSummary): string {
   if (agent.kind !== AGENT_KIND.MANAGER) return "";
 
-  return closedToSome(agent) ? PRIVATE_MANAGER_WORD : MANAGER_WORD;
+  return closedToSome(agent) ? LIMITED_MANAGER_WORD : MANAGER_WORD;
 }
 
 function listedLines(agents: readonly (AgentSummary & { readonly owns?: string })[]): string[] {

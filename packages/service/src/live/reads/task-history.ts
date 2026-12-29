@@ -1,6 +1,7 @@
 import { liveKeysIn } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import type { ScopedQueries } from "@repo/database/core/scoped-db";
+import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { oauthClient, user } from "@repo/database/schemas/auth";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
@@ -37,6 +38,7 @@ function newestSeqs(taskId: string, before: number | undefined): SQL {
 
 function revisionsStatement(
   db: ScopedQueries,
+  userId: string,
   taskId: string,
   { ordered, narrowed }: { readonly ordered: boolean; readonly narrowed: SQL },
 ) {
@@ -73,7 +75,10 @@ function revisionsStatement(
           selection,
           and(eq(descriptionRevision.taskId, taskId), narrowed),
         )
-        .leftJoin(agentTable, eq(agentTable.id, descriptionRevision.agentId))
+        .leftJoin(
+          agentTable,
+          and(eq(agentTable.id, descriptionRevision.agentId), agentVisibleTo(userId)),
+        )
         .leftJoin(user, eq(user.id, descriptionRevision.userId))
         .leftJoin(
           restored,
@@ -88,9 +93,9 @@ function revisionsStatement(
 export const taskHistoryServed = serve(
   hostedOperations["tasks.descriptionRevisions"],
   TASK_HISTORY_READ,
-  (db, { input: { id, before }, moved }) =>
+  (db, { userId, input: { id, before }, moved }) =>
     (ordered) => ({
-      revisions: revisionsStatement(db, id, {
+      revisions: revisionsStatement(db, userId, id, {
         ordered,
         narrowed:
           moved === undefined

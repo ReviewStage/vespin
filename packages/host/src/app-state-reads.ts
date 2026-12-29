@@ -31,7 +31,7 @@ import type { ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
 import type { TaskSummary } from "@repo/features/task-wire";
-import type { TaskListParts } from "@repo/features/tasks-view";
+import type { TaskListParts, TasksView } from "@repo/features/tasks-view";
 import { HOST_LIVE, TASKS_READ } from "@repo/features/tasks-view";
 import { formatInstant } from "@repo/features/time-format";
 import { type HostCapability, PULL_REQUEST_OPEN } from "@repo/settings";
@@ -200,7 +200,41 @@ export function sameAccount(
 
 export const selectAudio = (state: AppStateSnapshot) => state.audio;
 
-export const selectTasks = (state: AppStateSnapshot) => state.tasks;
+export type TasksStanding = Omit<
+  TasksView,
+  | "coldReads"
+  | "github"
+  | "live"
+  | "pendingTasks"
+  | "repositoryPins"
+  | "taskSections"
+  | "workspacesStatus"
+>;
+
+export const selectTasksStanding = (state: AppStateSnapshot): TasksStanding => {
+  const {
+    coldReads: _cold,
+    github: _github,
+    live: _live,
+    pendingTasks: _pending,
+    repositoryPins: _repositories,
+    taskSections: _sections,
+    workspacesStatus: _workspaces,
+    ...standing
+  } = state.tasks;
+
+  return standing;
+};
+
+export const selectPendingTasks = (state: AppStateSnapshot) => state.tasks.pendingTasks;
+
+export const selectUnseenAgents = (state: AppStateSnapshot) => state.agents.unseen;
+
+export function selectUnseenAmong(
+  agentIds: ReadonlySet<string>,
+): (state: AppStateSnapshot) => readonly string[] {
+  return (state) => state.agents.unseen.filter((agentId) => agentIds.has(agentId));
+}
 
 export const selectInbox = (state: AppStateSnapshot) => state.inbox;
 export const selectInboxWaiting = (state: AppStateSnapshot) => state.inbox.waiting;
@@ -338,6 +372,13 @@ export interface SupportAccessStanding {
   readonly grantable: boolean;
   readonly words: string | undefined;
 }
+
+export const selectSupportAccessInputs = (
+  state: AppStateSnapshot,
+): Pick<AppStateSnapshot, "access" | "account"> => ({
+  access: state.access,
+  account: state.account,
+});
 
 export function supportAccessStanding(
   state: Pick<AppStateSnapshot, "access" | "account">,
@@ -886,6 +927,7 @@ export function holderAgentOf(agent: ListedAgent): InboxHolderAgent {
     ...(agent.kind === undefined ? undefined : { kind: agent.kind }),
     ...(agent.face === undefined ? undefined : { face: agent.face }),
     ...(agent.isPrivate === true ? { isPrivate: true } : undefined),
+    ...(agent.managerRole === undefined ? undefined : { managerRole: agent.managerRole }),
   };
 
   namedAgents.set(agent, named);
@@ -1175,10 +1217,10 @@ export function selectHeldChatThread(
 export function selectThreadRoot(
   agentId: string,
   message: string,
-): (state: AppStateSnapshot) => string {
+): (state: AppStateSnapshot) => string | undefined {
   const thread = selectHeldChatThread(agentId, message);
 
-  return (state) => thread(state)?.rows?.root?.threadRoot ?? message;
+  return (state) => thread(state)?.rows?.root?.threadRoot ?? undefined;
 }
 
 export function heldChatThreads(
@@ -1190,17 +1232,16 @@ export function heldChatThreads(
   );
 }
 
-export function selectModels(
-  workspaceId: string | undefined,
-): (state: AppStateSnapshot) => AppHostRead<ModelsAnswer> | undefined {
-  return (state) => {
-    const accountId = signedInAccountId(state.account);
+export const selectModels = keyedSelect(
+  (workspaceId: string | undefined) =>
+    (state: AppStateSnapshot): AppHostRead<ModelsAnswer> | undefined => {
+      const accountId = signedInAccountId(state.account);
 
-    return accountId === undefined || workspaceId === undefined
-      ? undefined
-      : state[LIVE_READ.MODELS][accountId]?.[workspaceId];
-  };
-}
+      return accountId === undefined || workspaceId === undefined
+        ? undefined
+        : state[LIVE_READ.MODELS][accountId]?.[workspaceId];
+    },
+);
 
 export function selectProviderKeys(
   workspaceId: string | undefined,
@@ -1274,23 +1315,22 @@ export function selectAgentPinned(agentId: string): (state: AppStateSnapshot) =>
   return (state) => (state.tasks.taskAgentPins ?? []).some((pin) => pin.agentId === agentId);
 }
 
-export function selectAgentDefault(
-  workspaceId: string | undefined,
-): (state: AppStateSnapshot) => ModelChoice | undefined {
-  return (state) => {
-    const accountId = signedInAccountId(state.account);
+export const selectAgentDefault = keyedSelect(
+  (workspaceId: string | undefined) =>
+    (state: AppStateSnapshot): ModelChoice | undefined => {
+      const accountId = signedInAccountId(state.account);
 
-    if (accountId === undefined || workspaceId === undefined) return undefined;
-    const preferences = state[LIVE_READ.ACCOUNT_PREFERENCES][accountId]?.[workspaceId];
+      if (accountId === undefined || workspaceId === undefined) return undefined;
+      const preferences = state[LIVE_READ.ACCOUNT_PREFERENCES][accountId]?.[workspaceId];
 
-    if (preferences?.rows === undefined && preferences?.failed !== true) return undefined;
+      if (preferences?.rows === undefined && preferences?.failed !== true) return undefined;
 
-    return agentDefaultOf(
-      preferences?.rows?.agent,
-      state[LIVE_READ.MODELS][accountId]?.[workspaceId] ?? {},
-    );
-  };
-}
+      return agentDefaultOf(
+        preferences?.rows?.agent,
+        state[LIVE_READ.MODELS][accountId]?.[workspaceId] ?? {},
+      );
+    },
+);
 
 export function selectRepositoryList(
   scope: string,

@@ -1,5 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { selectAccount, selectAppSettingsView, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccount, selectAppSettingsView } from "@repo/host/app-state-reads";
 import {
   type SetupPlace,
   type SetupStep,
@@ -10,9 +10,9 @@ import {
   setupSteps,
 } from "@repo/settings";
 import { heldValue, useHeldValue } from "@repo/ui-native/held-value";
-import { useQuery } from "@tanstack/react-query";
+
 import { Option, Schema } from "effect";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 
 export interface SetupPlaceStorage {
   readonly read: () => string | null;
@@ -76,11 +76,11 @@ export function createSetupPlaceStore(storage: SetupPlaceStorage): SetupPlaceSto
   }
 
   function useSetupPlace(): SetupPlaceRead {
-    const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+    const account = useAppState(selectAccount);
     const accountId = signedInAccountId(account);
     const local = useStoredPlace(accountId);
-    const stored = useQuery({ ...appStateQuery, select: selectAppSettingsView }).data?.setupPlace;
-    const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+    const stored = useAppState(selectAppSettingsView)?.setupPlace;
+    const workspaces = useWorkspaces();
 
     const place = setupPlaceOf(local ?? setupPlaceFrom(stored), workspaces);
 

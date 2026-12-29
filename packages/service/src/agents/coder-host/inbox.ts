@@ -150,10 +150,11 @@ export function askWords(words: string): string {
 
 export function pictureWords(kept: { readonly pdf: boolean }): string {
   return (
-    `Embed media as ![alt](<path> "caption"), where <path> is a sandbox path, a ${AGENT_TOOL.SHOW_MEDIA} id (all 36 characters), the id of a picture in your conversation, or a ${AGENT_TOOL.READ_TASK} picture address (never an Inbox thread's): ` +
-    `PNG/JPEG/WebP ≤${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}WebM/MP4 video or WAV/MP3/M4A/AAC/Ogg audio ≤${MAX_VIDEO_MB} MB` +
+    `Embed media you refer to: ![alt](<path> "caption"). Picture labels go in captions, never between embeds; adjacent lines sit side by side. ` +
+    `<path> is a sandbox path, ${AGENT_TOOL.SHOW_MEDIA} id (all 36 characters), conversation picture id, or ${AGENT_TOOL.READ_TASK} picture address (never an Inbox thread's): ` +
+    `PNG/JPEG/WebP ≤${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}WebM/MP4/WAV/MP3/M4A/AAC/Ogg ≤${MAX_VIDEO_MB} MB` +
     (kept.pdf ? `, or PDF ≤${MAX_PDF_MB} MB` : "") +
-    `; at most ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} a message. An embed that does not resolve refuses the whole call. `
+    `; max ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} a message. Unresolved embeds refuse the call. `
   );
 }
 
@@ -170,7 +171,7 @@ const postThreadWords = ({ slackOn }: PostThreadStanding) =>
   "A link alone on its own line shows as a card, never beside its mention; " +
   `a blob link at a full 40-character commit on GitHub, ending #L<start>-L<end>, shows that code, at most ${INBOX_BOUNDS.MAX_CODE_LINES} lines. ` +
   pictureWords({ pdf: true }) +
-  "Embed any picture you refer to, since the reader never sees your transcript. " +
+  "The reader never sees your transcript. " +
   askWords("body") +
   "A post without ask is a note or a reply, and opens a settled thread again. " +
   "Every answer reaches you as a message. " +
@@ -381,7 +382,7 @@ export const INBOX_REFUSAL = {
     `name them in to. Work that needs someone else, hand to a shared Manager with ${AGENT_TOOL.MESSAGE_AGENT}, which asks them.`,
   CHAT_UNSEEN: `Not posted: the member you addressed cannot see your chat; name a member of your workspace who can, by a mention ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers.`,
   NOT_MANAGER_MEMBER:
-    "Not posted: only your private Manager's members can see what you post, and the member you addressed is none of them; name one who is.",
+    "Not posted: only the people who can open your Manager can see what you post, and the member you addressed is none of them; name one who is.",
   NO_AGENT: "Not done: this conversation is no agent's.",
   UNAVAILABLE: "Not done: the service could not reach its store.",
 } as const;

@@ -76,7 +76,7 @@ export interface SectionDialogs {
     writes: readonly TaskSectionWrite[],
   ) => void;
   sections: TaskSections;
-  write: (writes: readonly TaskSectionWrite[]) => void;
+  write: (writes: readonly TaskSectionWrite[]) => Promise<void> | undefined;
   dialog: React.JSX.Element;
 }
 

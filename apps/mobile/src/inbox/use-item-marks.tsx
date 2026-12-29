@@ -2,20 +2,14 @@ import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import { type ItemMarked, selectItemMarks, selectSyncApplied } from "@repo/host/app-state-reads";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
-import {
-  type ChatReactionPicking,
-  ChatReactionPickSheet,
-  chatReactionGroups,
-  chatReactionPills,
-  type LongPressGroup,
-  type ReactionPill,
-} from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import type { ChatReactionPicking } from "@repo/ui-native";
+
+import { useCallback, useMemo } from "react";
 import { useChatReact } from "../agents/use-chat-react.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { type ReactionOffering, useReactionOffers } from "../agents/use-reaction-offers.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollows } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 
 const NO_ITEMS: readonly string[] = [];
 
@@ -28,7 +22,7 @@ export interface ItemMarks {
 
 export function useItemMarks(itemIds: readonly string[], agentId: string): ItemMarks {
   const acts = useHostActs();
-  const { data: applied } = useQuery({ ...appStateQuery, select: SELECT_MESSAGES_APPLIED });
+  const applied = useAppState(SELECT_MESSAGES_APPLIED);
   const followed = applied === true ? itemIds : NO_ITEMS;
 
   useLiveFollows(followed, (itemId) =>
@@ -40,7 +34,7 @@ export function useItemMarks(itemIds: readonly string[], agentId: string): ItemM
   );
 
   const select = useMemo(() => selectItemMarks(followed), [followed]);
-  const { data: marked } = useQuery({ ...appStateQuery, select });
+  const marked = useAppState(select);
   const reacting = useChatReact(agentId);
 
   const drawn = useMemo(() => {
@@ -64,44 +58,9 @@ export function useItemMarks(itemIds: readonly string[], agentId: string): ItemM
   return useMemo(() => ({ marksOf, react: reacting.react }), [marksOf, reacting.react]);
 }
 
-interface ItemReactionOffers {
-  readonly reactions: readonly ReactionPill[] | undefined;
-  readonly groups: readonly LongPressGroup[];
-}
-
-const NO_OFFERS: ItemReactionOffers = { reactions: undefined, groups: [] };
-
-export interface ItemReactions {
-  readonly offersOf: (messageId: string) => ItemReactionOffers;
-  readonly sheet: ReactNode;
-}
-
-export function useItemReactions(itemId: string, agentId: string): ItemReactions {
+export function useItemReactions(itemId: string, agentId: string): ReactionOffering {
   const itemIds = useMemo(() => [itemId], [itemId]);
   const { marksOf, react } = useItemMarks(itemIds, agentId);
-  const [picking, setPicking] = useState<string | undefined>(undefined);
-  const [opened, setOpened] = useState(false);
-  const picked = picking === undefined ? undefined : marksOf(picking);
 
-  if (picked !== undefined && !opened) setOpened(true);
-
-  const offersOf = useCallback(
-    (messageId: string): ItemReactionOffers => {
-      const marked = marksOf(messageId);
-
-      return marked === undefined
-        ? NO_OFFERS
-        : {
-            reactions: chatReactionPills(marked, react),
-            groups: chatReactionGroups(marked, react, () => setPicking(messageId)),
-          };
-    },
-    [marksOf, react],
-  );
-
-  const sheet = opened ? (
-    <ChatReactionPickSheet picking={picked} react={react} onDone={() => setPicking(undefined)} />
-  ) : null;
-
-  return { offersOf, sheet };
+  return useReactionOffers(marksOf, react);
 }

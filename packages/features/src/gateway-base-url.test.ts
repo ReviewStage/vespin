@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { GATEWAY_REACH, gatewayReach, gatewayThroughHost } from "./gateway-base-url.js";
+import {
+  GATEWAY_BASE_URL_STATE,
+  GATEWAY_REACH,
+  gatewayBaseUrlWritten,
+  gatewayReach,
+  gatewayThroughHost,
+  sentBaseUrl,
+} from "./gateway-base-url.js";
+import { GATEWAY_BASE_URL_MAX_CHARS } from "./provider-key-wire.js";
 
 describe("gatewayReach", () => {
   it.each([
@@ -33,5 +41,27 @@ describe("gatewayThroughHost", () => {
     ["a lookalike name", "http://proxy.ts.net.example.com", false],
   ])("%s is %s", (_, url, through) => {
     expect(gatewayThroughHost(url)).toBe(through);
+  });
+});
+
+describe("gatewayBaseUrlWritten", () => {
+  it.each([
+    ["an untouched field", "https://gateway.example.com", false, undefined],
+    ["an emptied field", "  ", true, null],
+    ["an address", " https://gateway.example.com/v1/ ", true, "https://gateway.example.com/v1"],
+  ])("sends %s", (_, written, touched, sent) => {
+    expect(sentBaseUrl(gatewayBaseUrlWritten(written, touched))).toBe(sent);
+  });
+
+  it.each([
+    ["no scheme", "gateway.example.com"],
+    ["another scheme", "ftp://gateway.example.com"],
+    ["a password", "https://dana:pass@gateway.example.com"],
+    [
+      "too long an address",
+      `https://gateway.example.com/${"a".repeat(GATEWAY_BASE_URL_MAX_CHARS)}`,
+    ],
+  ])("refuses %s", (_, written) => {
+    expect(gatewayBaseUrlWritten(written, true).state).toBe(GATEWAY_BASE_URL_STATE.INVALID);
   });
 });

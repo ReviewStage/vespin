@@ -47,8 +47,9 @@ deployment still serves, and Drizzle names every declared column in an insert:
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in |
 | `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET` | The GitHub App ([setup](../../../packages/service/docs/setup.md#github-app)) |
 | `PROVIDER_KEY_ENCRYPTION_KEYS` | Key ring that seals stored secrets ([setup](../../../packages/service/docs/setup.md#key-ring)) |
-| `TITLE_ANTHROPIC_API_KEY` | Generates task and agent titles |
-| `VOICE_OPENAI_API_KEY` | Opens every voice call and transcribes every dictation on Vespin's own OpenAI key; unset turns both off |
+| `TITLE_OPENAI_API_KEY` | Generates task, agent, and Inbox thread titles on Vespin's own OpenAI key; unset uses `SUGGESTIONS_OPENAI_API_KEY` |
+| `VOICE_OPENAI_API_KEY` | Opens every voice call on Vespin's own OpenAI key; unset turns calls off |
+| `DICTATION_OPENAI_API_KEY` | Transcribes every dictation on Vespin's own OpenAI key; unset uses `VOICE_OPENAI_API_KEY`, and with neither dictation is off |
 | `SUGGESTIONS_OPENAI_API_KEY` | Suggests the next reply in a Manager's thread on Vespin's own OpenAI key; unset turns suggestions off |
 | `CRON_SECRET` | Authenticates scheduled jobs |
 | `APP_DEPLOYMENT_ORIGIN` | Overrides the origin agent runners report to |

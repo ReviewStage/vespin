@@ -14,12 +14,6 @@ const LISTED = [
     name: "Inbox views",
     description: "Add the prototype Mail view beside Focus and Feed in the Inbox's view menu.",
   },
-  {
-    flagKey: FEATURE_FLAG.SUGGESTED_REPLIES,
-    name: "Suggested replies",
-    description:
-      "After a Manager replies in a thread, suggest your likely next reply as gray text in the reply box. Press Tab to accept it.",
-  },
 ];
 
 const FEATURES: EarlyAccessFeature[] = LISTED.map((feature) => ({

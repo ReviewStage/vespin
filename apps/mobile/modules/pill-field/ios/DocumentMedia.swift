@@ -5,12 +5,6 @@ import ImageIO
 import SDWebImage
 import UIKit
 
-struct MediaRunRecord: Record {
-  @Field var source: String = ""
-  @Field var address: String = ""
-  @Field var alt: String = ""
-}
-
 struct MediaRecord: Record {
   @Field var address: String = ""
   @Field var kind: String = MediaKind.reading.rawValue
@@ -39,10 +33,10 @@ struct MediaRun: Equatable {
   let address: String
   let alt: String
 
-  init(_ record: MediaRunRecord) {
-    source = record.source
-    address = record.address
-    alt = record.alt
+  init(_ media: [String: Any]) {
+    source = media["source"] as? String ?? ""
+    address = media["address"] as? String ?? ""
+    alt = media["alt"] as? String ?? ""
   }
 }
 

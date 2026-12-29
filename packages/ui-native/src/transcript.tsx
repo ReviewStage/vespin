@@ -2,6 +2,7 @@ import { CUT_PART_WORDS, THOUGHT_LINE } from "@repo/features/agent-parts";
 import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wire";
 import { CHAT_PIECE } from "@repo/features/chat-picture-places";
 import { CHAT_SIDE } from "@repo/features/chat-place";
+import type { EmojiToneOf } from "@repo/features/emoji-model";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
@@ -66,7 +67,8 @@ import {
   chatRunOf,
 } from "./chat-bubble.js";
 import { chatMessageMenu } from "./chat-message-menu-model.js";
-import { ChatReactionPickSheet, chatReactionGroups } from "./chat-reaction-offers.js";
+import { ChatReactionPickSheet } from "./chat-reaction-offers.js";
+import { chatReactionGroups } from "./chat-reaction-offers-model.js";
 import { ChipMarkView, MarkImage, useChipMarkOf } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
 import {
@@ -76,6 +78,7 @@ import {
   useOfferAsk,
   useOfferLatest,
 } from "./dock-latest.js";
+import { useEmojiTones } from "./emoji-tones.js";
 import { EmptyState, type EmptyStateProps, TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { GitHubLineCard } from "./github-line-card.js";
@@ -99,7 +102,6 @@ import {
   useCopyWords,
   useMessageGround,
 } from "./held-menu.js";
-import { HostedRoom } from "./hosted-views.js";
 import { InlineHost } from "./inline-host.js";
 import { INTEGRATION_MARK_ASSET, INTEGRATION_MARK_TEMPLATE } from "./integration-marks.js";
 import { useKept } from "./kept.js";
@@ -109,12 +111,12 @@ import {
   MARKDOWN_LOOK,
   Markdown,
   type MarkdownWordPicture,
-  Picture,
   QUOTE_INSET,
   Quote,
 } from "./markdown.js";
 import { MediaCaption } from "./media-caption.js";
 import { MEDIA_BOUNDS } from "./media-frame.js";
+import { mediaRuns } from "./media-run-model.js";
 import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import {
   AgentFace,
@@ -128,6 +130,7 @@ import {
 import { NativeButton } from "./native-button.js";
 import { NativeWorkingFace, NativeWorkingMark } from "./native-marks.js";
 import { NativeText as Text, useTextRamp } from "./native-text.js";
+import { Picture } from "./picture.js";
 import { PictureSet } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { usePlaceholderDrawn } from "./placeholder-scope.js";
@@ -138,7 +141,6 @@ import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
 import { readingSides } from "./reading-width.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
-import { ListOpeningProvider, RowHost } from "./row-host.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { chatAnswerParts, type OptionMediaDoors } from "./settled-ask.js";
 import { useStackSideInset } from "./stack-side-inset.js";
@@ -190,19 +192,14 @@ import { ANCHOR_REACH, rowInView, SCROLL_EVENT } from "./transcript-scroll-model
 import { TurnEndLine } from "./turn-end-line.js";
 import { NativeUndeliveredMark } from "./undelivered-mark.js";
 import type { UndeliveredLine } from "./undelivered-menu-model.js";
-import { Video } from "./video.js";
+import { standsAlone, Video } from "./video.js";
 import { WaitingContent } from "./waiting-content.js";
 
 const SENT_BY_YOU = "You";
 
 const DEPTH_INSET = SPACE_OFF_GRID.S4_5;
 
-const AUTOSCROLL_SHARE = 0.1;
-
-const FOLLOWING_END = {
-  autoscrollToBottomThreshold: AUTOSCROLL_SHARE,
-  animateAutoScrollToBottom: false,
-} as const;
+const DOCK_HOLDS_END = { disabled: true } as const;
 
 const HOLDING_PLACE = { disabled: false } as const;
 
@@ -427,6 +424,7 @@ function rowWidthOf(item: TranscriptItem, drawing: RowDrawing): number {
 function reactionGroups(
   item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>,
   drawing: RowDrawing,
+  tones: EmojiToneOf,
 ): readonly LongPressGroup[] {
   const { reactions } = item;
   const react = drawing.onReact;
@@ -434,7 +432,7 @@ function reactionGroups(
 
   if (reactions === undefined || react === undefined || pick === undefined) return [];
 
-  return chatReactionGroups({ messageId: item.place.row, reactions }, react, pick);
+  return chatReactionGroups({ messageId: item.place.row, reactions }, react, tones, pick);
 }
 
 function ChatReactionChips({
@@ -521,12 +519,14 @@ function InboxReplyBody({
   reply,
   at,
   width,
+  more,
   groups,
   drawing,
 }: {
   readonly reply: MessageParts;
   readonly at: number | undefined;
   readonly width: number;
+  readonly more: readonly HeldAct[];
   readonly groups: readonly LongPressGroup[];
   readonly drawing: RowDrawing;
 }) {
@@ -537,7 +537,7 @@ function InboxReplyBody({
         words={reply.words}
         at={at}
         link={undefined}
-        more={[]}
+        more={more}
         groups={groups}
         width={width}
       >
@@ -554,6 +554,13 @@ function InboxReplyBody({
   );
 }
 
+function joinsStrip(shown: ShownMedia): boolean {
+  return (
+    shown.kind === SHOWN_MEDIA.PICTURE ||
+    (shown.kind === SHOWN_MEDIA.VIDEO && !standsAlone(shown.marks))
+  );
+}
+
 function ShownRun({
   media,
   drawing,
@@ -561,33 +568,43 @@ function ShownRun({
   readonly media: readonly ShownMedia[];
   readonly drawing: RowDrawing;
 }) {
-  if (
-    media.length > 1 &&
-    media.every((shown) => shown.kind === SHOWN_MEDIA.PICTURE && shown.caption === "")
-  ) {
-    return (
-      <PictureSet
-        pictures={media.map((shown, index) => ({
-          key: shown.id ?? String(index),
-          source: shownSource(drawing, shown),
-          alt: shown.label,
-          onRetry: shownRetry(drawing, shown),
-        }))}
-      />
-    );
-  }
+  return mediaRuns(media, joinsStrip).map((run, index) => {
+    const [first] = run;
 
-  return media.map((shown, index) => (
-    <View key={shown.id ?? index} style={styles.shown}>
-      <ShownMediaView
-        shown={shown}
-        source={shownSource(drawing, shown)}
-        onOpenElsewhere={drawing.onOpenElsewhere}
-        onRetry={shownRetry(drawing, shown)}
-      />
-      <MediaCaption caption={shown.caption} />
-    </View>
-  ));
+    if (first === undefined) return null;
+    const key = first.id ?? index;
+
+    if (run.length > 1) {
+      return (
+        <PictureSet
+          key={key}
+          pictures={run.map((shown, at) => ({
+            key: shown.id ?? String(at),
+            source: shownSource(drawing, shown),
+            alt: shown.label,
+            caption: shown.caption,
+            video:
+              shown.kind === SHOWN_MEDIA.VIDEO
+                ? { onOpenElsewhere: drawing.onOpenElsewhere }
+                : undefined,
+            onRetry: shownRetry(drawing, shown),
+          }))}
+        />
+      );
+    }
+
+    return (
+      <View key={key} style={styles.shown}>
+        <ShownMediaView
+          shown={first}
+          source={shownSource(drawing, first)}
+          onOpenElsewhere={drawing.onOpenElsewhere}
+          onRetry={shownRetry(drawing, first)}
+        />
+        <MediaCaption caption={first.caption} />
+      </View>
+    );
+  });
 }
 
 function slackMarkOf(slack: SlackMark | undefined, drawing: RowDrawing) {
@@ -626,12 +643,13 @@ function ChannelSaid({
   const waiting = undelivered === undefined && drawing.waiting?.(item.place.row);
   const undeliveredUnder = <UndeliveredUnder line={undelivered} />;
   const wordsShown = !wordless && inboxReply === undefined;
+  const { tones } = useEmojiTones();
 
   const menu = chatMessageMenu({
     reply: thread === undefined || open === undefined ? undefined : () => open(thread.root),
     work: workDoor(item, drawing),
     acts: drawing.messageMore?.(item),
-    reactions: reactionGroups(item, drawing),
+    reactions: reactionGroups(item, drawing, tones),
     later: drawing.messageGroups?.(item),
   });
 
@@ -714,6 +732,7 @@ function ChannelSaid({
           reply={inboxReply}
           at={item.at}
           width={width}
+          more={drawing.messageMore?.(item) ?? []}
           groups={reacting}
           drawing={drawing}
         />
@@ -765,11 +784,7 @@ function ChannelSaid({
               </MessageMenu>
             );
           })}
-      {chatAsk === undefined || chatAsk === null ? null : (
-        <OwnPresses>
-          <HostedRoom width={width}>{chatAsk}</HostedRoom>
-        </OwnPresses>
-      )}
+      {chatAsk === undefined || chatAsk === null ? null : <OwnPresses>{chatAsk}</OwnPresses>}
       <ChatReactionChips item={item} drawing={drawing} />
       {drawing.messageMade === undefined || drawing.workspaceStepOf === undefined ? null : (
         <OwnPresses>
@@ -1019,7 +1034,7 @@ function AskInCallPlace({
 
   return (
     <View ref={place} style={[styles.row, rowInset(item, drawing)]}>
-      <RowHost>{children}</RowHost>
+      {children}
     </View>
   );
 }
@@ -3024,7 +3039,7 @@ const Landed = createContext<LandedRow | undefined>(undefined);
 
 const RowLifts = createContext<Lifts>(new Map());
 
-function TranscriptCell({
+const TranscriptCell = memo(function TranscriptCell({
   item,
   drawing,
   topmost,
@@ -3054,7 +3069,7 @@ function TranscriptCell({
       </PictureSetProvider>
     </RecycledRow>
   );
-}
+});
 
 function revealedIndex(items: readonly TranscriptItem[], reveal: TranscriptReveal): number {
   if ("callId" in reveal) {
@@ -3190,6 +3205,7 @@ export function AgentTranscript({
     holdEnd,
     holdRow,
     keepPlace,
+    keepPlaceAsContentMoves,
     settleReveal,
     revealRow,
     rowTop,
@@ -3378,10 +3394,13 @@ export function AgentTranscript({
     lookForAsk();
   }, [askingId, items, lookForAsk]);
 
-  const onContentSize = useCallback(() => {
-    keepPlace();
-    lookForAsk();
-  }, [keepPlace, lookForAsk]);
+  const onContentSize = useCallback(
+    (_width: number, height: number) => {
+      keepPlaceAsContentMoves(height, endsAt.current);
+      lookForAsk();
+    },
+    [keepPlaceAsContentMoves, lookForAsk],
+  );
 
   const onLoad = useCallback(() => {
     keepPlace();
@@ -3405,7 +3424,8 @@ export function AgentTranscript({
       scrolledTo.current = event.nativeEvent.contentOffset.y;
       endsAt.current = fromEnd(event.nativeEvent);
       setAway(endsAt.current > LATEST_REACH);
-      lookForAsk();
+
+      if (askIndexNow.current !== undefined) lookForAsk();
       const pages = olderNow.current;
 
       if (isFollowingEnd() || pages === undefined || pages.reading || pages.failed) return;
@@ -3431,6 +3451,34 @@ export function AgentTranscript({
       });
     },
     [intend],
+  );
+
+  const onMomentumEnd = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      onScrollSettled(event);
+      focusSentTo();
+    },
+    [onScrollSettled, focusSentTo],
+  );
+
+  const listHead = useMemo(
+    () => (
+      <>
+        {head}
+        {older === undefined ? null : <OlderRow older={older} />}
+      </>
+    ),
+    [head, older],
+  );
+
+  const content = useMemo(
+    () => [
+      styles.content,
+      hasRows ? undefined : styles.emptyContent,
+      { paddingLeft: sides, paddingRight: sides },
+      bar === undefined ? undefined : { paddingTop: bar + CONTENT_EDGE },
+    ],
+    [hasRows, sides, bar],
   );
 
   const [landed, setLanded] = useState<LandedRow | undefined>(undefined);
@@ -3507,67 +3555,53 @@ export function AgentTranscript({
         {measured ? (
           <GapReach value={gapReach}>
             <Landed value={landed}>
-              <ListOpeningProvider value={!placed}>
-                <RowLifts value={arrivals.lifts}>
-                  <KeyboardDockScroll
-                    follows={followsEnd}
-                    arrivals={arrivals.count}
-                    style={styles.list}
-                  >
-                    <FlashList
-                      key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
-                      ref={list}
-                      style={hasRows && !placed ? styles.unplaced : undefined}
-                      data={items}
-                      keyExtractor={itemKey}
-                      getItemType={transcriptItemType}
-                      renderItem={renderItem}
-                      ListHeaderComponent={
-                        <>
-                          {head}
-                          {older === undefined ? null : <OlderRow older={older} />}
-                        </>
-                      }
-                      ListEmptyComponent={
-                        empty === undefined || hasRows ? undefined : (
-                          <InlineHost style={styles.emptyHost}>
-                            <EmptyState {...empty} />
-                          </InlineHost>
-                        )
-                      }
-                      contentContainerStyle={[
-                        styles.content,
-                        hasRows ? undefined : styles.emptyContent,
-                        { paddingLeft: sides, paddingRight: sides },
-                        bar === undefined ? undefined : { paddingTop: bar + CONTENT_EDGE },
-                      ]}
-                      contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
-                      initialScrollIndex={
-                        !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
-                      }
-                      initialScrollIndexParams={
-                        revealOpening >= 0
-                          ? { viewOffset: -revealTop }
-                          : { viewOffset: OPEN_PAST_NEWEST }
-                      }
-                      maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
-                      keyboardDismissMode="interactive"
-                      onScroll={onScroll}
-                      onScrollBeginDrag={onScrollBegin}
-                      onContentSizeChange={onContentSize}
-                      onLoad={onLoad}
-                      onScrollEndDrag={onDragEnd}
-                      onMomentumScrollEnd={(event) => {
-                        onScrollSettled(event);
-                        focusSentTo();
-                      }}
-                      scrollEventThrottle={64}
-                      onViewableItemsChanged={onShown}
-                      accessibilityLabel="Transcript"
-                    />
-                  </KeyboardDockScroll>
-                </RowLifts>
-              </ListOpeningProvider>
+              <RowLifts value={arrivals.lifts}>
+                <KeyboardDockScroll
+                  follows={followsEnd}
+                  arrivals={arrivals.count}
+                  style={styles.list}
+                >
+                  <FlashList
+                    key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
+                    ref={list}
+                    style={hasRows && !placed ? styles.unplaced : undefined}
+                    data={items}
+                    keyExtractor={itemKey}
+                    getItemType={transcriptItemType}
+                    renderItem={renderItem}
+                    ListHeaderComponent={listHead}
+                    ListEmptyComponent={
+                      empty === undefined || hasRows ? undefined : (
+                        <InlineHost style={styles.emptyHost}>
+                          <EmptyState {...empty} />
+                        </InlineHost>
+                      )
+                    }
+                    contentContainerStyle={content}
+                    contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
+                    initialScrollIndex={
+                      !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
+                    }
+                    initialScrollIndexParams={
+                      revealOpening >= 0
+                        ? { viewOffset: -revealTop }
+                        : { viewOffset: OPEN_PAST_NEWEST }
+                    }
+                    maintainVisibleContentPosition={followsEnd ? DOCK_HOLDS_END : HOLDING_PLACE}
+                    keyboardDismissMode="interactive"
+                    keyboardShouldPersistTaps="handled"
+                    onScroll={onScroll}
+                    onScrollBeginDrag={onScrollBegin}
+                    onContentSizeChange={onContentSize}
+                    onLoad={onLoad}
+                    onScrollEndDrag={onDragEnd}
+                    onMomentumScrollEnd={onMomentumEnd}
+                    scrollEventThrottle={64}
+                    onViewableItemsChanged={onShown}
+                    accessibilityLabel="Transcript"
+                  />
+                </KeyboardDockScroll>
+              </RowLifts>
             </Landed>
           </GapReach>
         ) : null}

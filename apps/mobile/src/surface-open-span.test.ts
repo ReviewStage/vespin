@@ -14,7 +14,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { appStateQuery } from "./host/app-state-query.js";
+import { appState } from "./host/use-app-state.js";
 import { noteOpen, notePick } from "./row-picks.js";
 import {
   type SurfaceOpenMark,
@@ -114,9 +114,9 @@ it.each<{ readonly applied: readonly SyncSwitch[]; readonly switched: boolean }>
   async ({ applied, switched }) => {
     const client = new QueryClient();
 
-    // SAFETY: the hook reads only the applied switches of the document.
+    // SAFETY: the store and the hook read only the run and the applied switches of the document.
     const applies = (syncApplied: readonly SyncSwitch[]) =>
-      client.setQueryData(appStateQuery.queryKey, { syncApplied } as AppStateSnapshot);
+      appState.write({ run: { fixtureMode: false }, syncApplied } as AppStateSnapshot);
 
     applies([]);
     const screen = screenOn(client);

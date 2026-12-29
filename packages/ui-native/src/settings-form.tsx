@@ -64,6 +64,7 @@ import { AppIconMark } from "./app-icon-mark.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { type CodeLanguage, useCodeRuns } from "./code-runs.js";
 import { codePieces } from "./code-runs-model.js";
+import { DockEndRoom } from "./dock-end-room.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
@@ -84,6 +85,7 @@ import {
   useKeptInsetSelection,
   useOnHomeColumn,
 } from "./list-row.js";
+import { LoadingGrace } from "./loading-grace.js";
 import {
   Avatar,
   ConnectAppMark,
@@ -294,6 +296,7 @@ export function SettingsForm({
       ]}
     >
       {children}
+      <DockEndRoom />
     </Form>
   );
 }
@@ -538,6 +541,7 @@ export function PictureRow({
 
 type ToggleRowProps = {
   readonly label: string;
+  readonly symbol?: Glyph | undefined;
   readonly mark?: IntegrationMarkAsset | undefined;
   readonly detail?: string | undefined;
   readonly on: boolean;
@@ -554,6 +558,7 @@ interface ToggleRowLink {
 
 export function ToggleRow({
   label,
+  symbol,
   mark,
   detail,
   on,
@@ -564,6 +569,25 @@ export function ToggleRow({
 }: ToggleRowProps) {
   const colors = useColors();
   const ground = listRowBackground(colors.RAISED);
+  const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
+  const words = <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>;
+
+  const named =
+    symbol === undefined ? (
+      words
+    ) : (
+      <HStack spacing={SPACE_OFF_GRID.S2_5}>
+        <RowLead>
+          <Image
+            {...glyphImage(symbol)}
+            size={leadSize}
+            color={colors.TEXT_MUTED}
+            modifiers={[accessibilityHidden()]}
+          />
+        </RowLead>
+        {words}
+      </HStack>
+    );
 
   const toggle = (
     <Toggle
@@ -577,7 +601,7 @@ export function ToggleRow({
       ]}
     >
       {mark === undefined ? (
-        <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>
+        named
       ) : (
         <ConnectionBody
           lead={<ConnectionMark mark={mark} />}
@@ -655,15 +679,17 @@ export const LOADING_ROW_LOOK = {
 
 type LoadingRowLook = (typeof LOADING_ROW_LOOK)[keyof typeof LOADING_ROW_LOOK];
 
-export function LoadingRow({
-  words,
-  look = LOADING_ROW_LOOK.BARE,
-  ground = ROW_GROUND.RAISED,
-}: {
+interface LoadingRowProps {
   readonly ground?: RowGround | undefined;
   readonly words: string;
   readonly look?: LoadingRowLook | undefined;
-}) {
+}
+
+function LoadingRowMark({
+  words,
+  look = LOADING_ROW_LOOK.BARE,
+  ground = ROW_GROUND.RAISED,
+}: LoadingRowProps) {
   const colors = useColors();
 
   if (look === LOADING_ROW_LOOK.LIST_END) {
@@ -698,6 +724,14 @@ export function LoadingRow({
       <ProgressView modifiers={[tint(colors.TEXT_MUTED)]} />
       <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{words}</Text>
     </HStack>
+  );
+}
+
+export function LoadingRow(props: LoadingRowProps) {
+  return (
+    <LoadingGrace>
+      <LoadingRowMark {...props} />
+    </LoadingGrace>
   );
 }
 
@@ -946,6 +980,7 @@ type ActionRowProps = {
   readonly detail?: string | undefined;
   readonly centered?: boolean | undefined;
   readonly onPress: () => void;
+  readonly testId?: string | undefined;
 };
 
 export function ActionRow({
@@ -958,6 +993,7 @@ export function ActionRow({
   centered = false,
   ground = ROW_GROUND.RAISED,
   onPress,
+  testId,
 }: ActionRowProps) {
   const colors = useColors();
   const role = destructive ? "destructive" : "default";
@@ -967,6 +1003,7 @@ export function ActionRow({
     disabled(off),
     accessibilityLabel(heard),
     ...(detail === undefined ? [] : [accessibilityValue(detail)]),
+    ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
   ];
 
   if (centered) {

@@ -98,7 +98,7 @@ export function sendTraceOf(
   return { sentryTrace, ...(Predicate.isString(baggage) ? { baggage } : undefined) };
 }
 
-export const SENTRY_LOOP_STALL_ATTRIBUTE = "main.loop_stall_ms";
+const SENTRY_LOOP_STALL_ATTRIBUTE = "main.loop_stall_ms";
 
 const HTTP_CLIENT_OP = "http.client";
 

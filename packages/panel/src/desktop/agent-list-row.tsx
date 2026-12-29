@@ -8,6 +8,7 @@ import {
 } from "@repo/features/agent-wire";
 import { openerOf } from "@repo/features/link-standing-model";
 import { machineAsksByAgent } from "@repo/features/machine-ask-live";
+import { managerLockWords } from "@repo/features/manager-members-view";
 import {
   STARTED_STANDING,
   type StartedAgentsStanding,
@@ -15,12 +16,10 @@ import {
   startedShown,
 } from "@repo/features/task-agents-model";
 import { isManager, managerChatUnread } from "@repo/features/workspace-managers-model";
-import { selectAgentPinned } from "@repo/host/app-state-reads";
 import {
   BUTTON_SIZE,
   IconButton,
   InlineEdit,
-  type InlineEditHandle,
   LIST_DENSITY,
   LIST_ROW_ACTIONS,
   LIST_ROW_CURRENT,
@@ -40,7 +39,7 @@ import {
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
-import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
 import { useMachineAsks } from "../machine-asks.js";
 import { failedUnderMark } from "../state-glyph.js";
@@ -63,23 +62,14 @@ import { RunsOnPlace } from "../tasks/runs-on.js";
 import { AgentGlyph, agentEndMark } from "../tasks/tab-look.js";
 import { UsageHoldMark } from "../tasks/usage-hold.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
-import { useAgentPinWrite } from "../tasks/use-pin-writes.js";
 import { useTaskUnread } from "../tasks/use-task-looks.js";
 import { Time } from "../time.js";
-import { selectFixtureStaged, selectSignedIn, useAppStateSlice } from "../use-app-state.js";
+import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
-import { type MenuEntry, rowMenu } from "./action-menu.js";
-import {
-  agentRowMenuGroups,
-  FACE_IN,
-  pinEntries,
-  placeable,
-  rowDoors,
-  useAgentActions,
-} from "./agent-actions.js";
-import { RecentManagerFaceWell } from "./manager-face-recent.js";
+import { rowMenu } from "./action-menu.js";
+import { useAgentActions } from "./agent-actions.js";
+import { useAgentRowMenu } from "./agent-row-menu.js";
 import { useRowPlace, withRowMoves } from "./row-moves.js";
-import { moveToSectionEntry, type SectionDialogs, useSectionDialogs } from "./section-dialogs.js";
 import { useFocusedRowKeys } from "./task-actions.js";
 import { SIDEBAR_ROW_TIME } from "./task-card.js";
 import { TASK_ROW_CELL, TaskRow, type TaskRowCell, TaskRowGlyph } from "./task-row.js";
@@ -103,18 +93,6 @@ export const AGENT_ROW_CELLS = [
 ] as const satisfies readonly TaskRowCell[];
 
 const AGENT_THING = "Agent";
-
-function sectionEntry(
-  agent: AgentSummary & Partial<Pick<ListedAgent, "workspaceId">>,
-  pinned: boolean,
-  sections: { readonly dialogs: SectionDialogs; readonly name: string },
-): MenuEntry | undefined {
-  const { workspaceId } = agent;
-
-  if (workspaceId === undefined || !placeable(agent) || pinned) return undefined;
-
-  return moveToSectionEntry({ agentId: agent.id }, workspaceId, sections.dialogs, sections.name);
-}
 
 export function AgentListRow({
   agent,
@@ -174,7 +152,6 @@ export function AgentListRow({
     label: name,
     shown,
     terminals: {},
-    faceIn: FACE_IN.EDITOR,
   });
 
   const staged = useAppStateSlice(selectFixtureStaged) === true;
@@ -187,11 +164,7 @@ export function AgentListRow({
 
   const taskUnread = useTaskUnread(sidebarTask, staged);
 
-  const selectPinned = useMemo(() => selectAgentPinned(agent.id), [agent.id]);
-  const pinned = useAppStateSlice(selectPinned) === true;
-  const onPin = useAgentPinWrite();
-  const signedIn = useAppStateSlice(selectSignedIn) !== undefined;
-  const sections = useSectionDialogs({ signedIn }, shown);
+  const agentMenu = useAgentRowMenu(agent, actions, { name, shown });
   const rowPlace = useRowPlace();
 
   const asked = machineAsksByAgent(useMachineAsks()).get(agent.id) ?? 0;
@@ -207,12 +180,7 @@ export function AgentListRow({
     item.current = held?.parentElement ?? null;
   }, []);
 
-  const rowSubject = useFocusedRowKeys(
-    item,
-    actions.subject,
-    undefined,
-    placeable(agent) ? () => onPin(agent.id, !pinned) : undefined,
-  );
+  const rowSubject = useFocusedRowKeys(item, actions.subject, undefined, agentMenu.onTogglePin);
 
   const menuSubject = look === AGENT_ROW_LOOK.SIDEBAR ? rowSubject : actions.subject;
 
@@ -229,7 +197,6 @@ export function AgentListRow({
 
   const drop = takesDrops ? { over: dropTarget.over, ...dropTarget.target } : undefined;
 
-  const { face } = actions;
   const [startingAgent, setStartingAgent] = useState(false);
   const demo = useInDemo();
 
@@ -242,28 +209,7 @@ export function AgentListRow({
         }
       : undefined;
 
-  const edit = useRef<InlineEditHandle | null>(null);
-  const well = useRef<HTMLButtonElement | null>(null);
-  const [within] = useState<readonly RefObject<HTMLElement | null>[]>(() => [well]);
-
-  const glyph =
-    editing && face !== undefined ? (
-      <RecentManagerFaceWell
-        ref={well}
-        face={agent.face}
-        open={face.picking}
-        onOpenChange={(open, away) => {
-          face.onPicking(open);
-
-          if (away) edit.current?.leave();
-        }}
-        onChange={face.onPick}
-        size={BUTTON_SIZE.COMPACT}
-        finalFocus={() => edit.current?.field()}
-      />
-    ) : (
-      <AgentGlyph agent={agent} showsManagerWork={look === AGENT_ROW_LOOK.SIDEBAR} />
-    );
+  const glyph = <AgentGlyph agent={agent} showsManagerWork={look === AGENT_ROW_LOOK.SIDEBAR} />;
 
   const waiting = <WaitingCount count={waits + asked} />;
 
@@ -280,6 +226,7 @@ export function AgentListRow({
     pullRequest === undefined ? null : (
       <PullRequestChip
         pullRequest={pullRequest}
+        workspaceId={agent.workspaceId}
         numbered={look !== AGENT_ROW_LOOK.SIDEBAR}
         card={
           <PullRequestCard
@@ -315,9 +262,6 @@ export function AgentListRow({
       label="Agent name"
       maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
       editing
-      holding={face?.picking === true}
-      within={within}
-      ref={edit}
       onEnd={(end) => {
         endedByKey(end.byKey);
         rename.end(end.value);
@@ -331,18 +275,7 @@ export function AgentListRow({
     ? undefined
     : chosen !== undefined
       ? chosenRowMenu(AGENT_THING, chosen, shown)
-      : rowMenu(
-          AGENT_THING,
-          withRowMoves(
-            agentRowMenuGroups(rowDoors(actions.doors), {
-              subject: menuSubject,
-              pin: pinEntries(agent, pinned, onPin, menuSubject),
-              section: sectionEntry(agent, pinned, { dialogs: sections, name }),
-            }),
-            rowPlace,
-          ),
-          shown,
-        );
+      : rowMenu(AGENT_THING, withRowMoves(agentMenu.groups(menuSubject), rowPlace), shown);
 
   const unread = taskUnread ?? (!staged && (!current || markedUnread) && managerChatUnread(agent));
 
@@ -356,10 +289,9 @@ export function AgentListRow({
           density={LIST_DENSITY.DENSE}
           ink={LIST_ROW_INK.SIDEBAR}
           leading={glyph}
-          leadingControl={editing && face !== undefined}
           title={
             editor ?? (
-              <PrivateName isPrivate={agent.isPrivate}>
+              <PrivateName lock={managerLockWords(agent)}>
                 <OneLine words={name}>
                   <ReplayPrivate>{name}</ReplayPrivate>
                 </OneLine>
@@ -421,7 +353,7 @@ export function AgentListRow({
             onClose={() => setStartingAgent(false)}
           />
         )}
-        {sections.dialog}
+        {agentMenu.dialog}
       </>
     ) : (
       <TaskRow
@@ -462,7 +394,7 @@ export function AgentListRow({
         drop={drop}
       >
         {actions.dialog}
-        {sections.dialog}
+        {agentMenu.dialog}
       </TaskRow>
     );
 

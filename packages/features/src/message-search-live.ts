@@ -101,7 +101,7 @@ export const MESSAGE_SEARCH_READ = liveRead({
   },
 });
 
-export const messageSearchParamsSchema = Schema.Struct({
+const messageSearchParamsSchema = Schema.Struct({
   query: Schema.String.check(Schema.isMaxLength(MESSAGE_SEARCH_QUERY_BOUNDS.MAX_CHARS)),
   filters: Schema.optionalKey(Schema.String),
   sort: Schema.optionalKey(Schema.Literals(Object.values(MESSAGE_SEARCH_SORT))),
@@ -109,6 +109,11 @@ export const messageSearchParamsSchema = Schema.Struct({
 });
 
 export type MessageSearchParams = typeof messageSearchParamsSchema.Type;
+
+export const messageSearchActParamsSchema = Schema.Struct({
+  ...messageSearchParamsSchema.fields,
+  kept: Schema.optionalKey(Schema.Boolean),
+});
 
 export const messageSearchActAnswerSchema = Schema.Union([
   Schema.Struct({ failure: Schema.Literal(AGENT_CALL_FAILURE.UNANSWERED) }),

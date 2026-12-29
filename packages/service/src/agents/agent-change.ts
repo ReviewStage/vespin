@@ -298,7 +298,12 @@ export const agentChoiceWritten = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const switched = yield* switchedAgent(db.userId, agent, choice, resumedWithQueue(agent));
 
-  return yield* changedAgent(db, switched, changes);
+  const { model, effort, contextWindow } = switched;
+
+  return Option.map(yield* changedAgent(db, switched, changes), (written) => ({
+    ...written,
+    agent: { ...written.agent, model, effort, contextWindow },
+  }));
 });
 
 export function hostedChange<A, R>(
