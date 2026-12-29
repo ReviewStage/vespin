@@ -7,6 +7,7 @@ import {
   serverRows,
 } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS } from "@repo/features/feedback";
+import { activeGitHubAccounts } from "@repo/features/github-held-elsewhere";
 import { type ConnectionHealth, connectionHealth } from "@repo/features/integration-health";
 import {
   DISCORD_ROW_WORDS,
@@ -23,7 +24,10 @@ import {
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
+import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import {
+  WORKSPACE_SERVICES,
+  workspaceServiceAccounts,
   workspaceServiceFromWire,
   workspaceServiceOffered,
 } from "@repo/features/workspace-services";
@@ -185,6 +189,23 @@ function useListedStatuses(workspaceId: string | undefined): IntegrationStatuses
   };
 }
 
+function workspaceConnectedProviders(
+  workspace: Workspace | undefined,
+  integrations: WorkspaceIntegrations | undefined,
+): ReadonlySet<IntegrationProvider> {
+  const services =
+    integrations === undefined
+      ? []
+      : WORKSPACE_SERVICES.filter(
+          (service) => workspaceServiceAccounts(service, integrations).length > 0,
+        );
+
+  const github =
+    workspace !== undefined && activeGitHubAccounts(workspace).length > 0 ? [GITHUB] : [];
+
+  return new Set([...github, ...services]);
+}
+
 function DiscordRow({ tokens }: { tokens: readonly string[] }): React.JSX.Element {
   return (
     <SettingsRow
@@ -220,13 +241,14 @@ function beforeDiscord(own: readonly ServerRow[]): boolean {
 
 function IntegrationRows({
   filter,
-  workspaceId,
+  workspace,
   onOpen,
 }: {
   filter: IntegrationsFilter;
-  workspaceId: string | undefined;
+  workspace: Workspace | undefined;
   onOpen: (provider: SettingsSubPage) => void;
 }): React.JSX.Element {
+  const workspaceId = workspace?.id;
   const statuses = useListedStatuses(workspaceId);
   const { held } = useLiveRead(workspaceIntegrationsQuery(workspaceId));
 
@@ -265,11 +287,18 @@ function IntegrationRows({
 
   const tokens = searchTokens(query);
 
+  const integrations = heldValue(held);
+
   const discordShown =
-    heldValue(held)?.discordConnected === true &&
+    integrations?.discordConnected === true &&
     matchesTokens([DISCORD_ROW_WORDS.NAME, DISCORD_ROW_WORDS.KEYWORDS], tokens);
 
-  const providers = foundProviderGroups(rows, query);
+  const providers = foundProviderGroups(
+    rows,
+    query,
+    workspaceConnectedProviders(workspace, integrations),
+  );
+
   const found = discordShown ? withConnectedGroup(providers) : providers;
 
   return (
@@ -398,7 +427,7 @@ function SearchedRows({
   return (
     <>
       <FilterField filter={shown} />
-      <IntegrationRows filter={shown} workspaceId={workspace?.id} onOpen={onOpen} />
+      <IntegrationRows filter={shown} workspace={workspace} onOpen={onOpen} />
       <ConnectionRequestLine workspace={workspace} />
       <CustomMcpServersSection key={workspace?.id} workspaceId={workspace?.id} />
     </>

@@ -199,7 +199,10 @@ export interface ProviderGroup {
   readonly providers: readonly (readonly ServerRow[])[];
 }
 
-function providerGroups(rows: readonly ServerRow[]): readonly ProviderGroup[] {
+function providerGroups(
+  rows: readonly ServerRow[],
+  workspaceConnected: ReadonlySet<IntegrationProvider>,
+): readonly ProviderGroup[] {
   const byProvider = new Map<IntegrationProvider, ServerRow[]>();
 
   for (const row of rows) {
@@ -210,7 +213,9 @@ function providerGroups(rows: readonly ServerRow[]): readonly ProviderGroup[] {
   }
 
   const headingOf = (own: readonly ServerRow[]) =>
-    own.some((row) => sectionOf(row) === SERVER_SECTION.CONNECTED)
+    own.some(
+      (row) => workspaceConnected.has(row.provider) || sectionOf(row) === SERVER_SECTION.CONNECTED,
+    )
       ? SERVER_SECTION.CONNECTED
       : own[0] === undefined
         ? undefined
@@ -274,9 +279,12 @@ export function searchServers(rows: readonly ServerRow[], query: string): readon
   );
 }
 
+const NONE_CONNECTED: ReadonlySet<IntegrationProvider> = new Set();
+
 export function foundProviderGroups(
   rows: readonly ServerRow[],
   query: string,
+  workspaceConnected: ReadonlySet<IntegrationProvider> = NONE_CONNECTED,
 ): readonly ProviderGroup[] {
   const found = new Set(searchServers(rows, query).map((row) => row.provider));
 
@@ -286,6 +294,7 @@ export function foundProviderGroups(
       .toSorted((one, other) =>
         INTEGRATION_NAME[one.provider].localeCompare(INTEGRATION_NAME[other.provider], "en"),
       ),
+    workspaceConnected,
   );
 }
 

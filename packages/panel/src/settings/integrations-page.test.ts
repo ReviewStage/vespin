@@ -303,7 +303,7 @@ test("the list still opens Slack for a member not offered the Slack integration"
   const container = mountSlack(INTEGRATION_STATUS.UNAVAILABLE, {}, undefined, "list");
 
   await vi.waitFor(() =>
-    expect(sectionTitled(container, "Not connected")?.textContent).toContain("Slack"),
+    expect(sectionTitled(container, "Connected")?.textContent).toContain("Slack"),
   );
 });
 
@@ -635,8 +635,9 @@ function mountApp(
   sub: IntegrationProvider | undefined,
   {
     role = WORKSPACE_ROLE.ADMIN,
+    github = null,
     unoffered,
-  }: { role?: Workspace["role"]; unoffered?: boolean } = {},
+  }: { role?: Workspace["role"]; github?: Workspace["github"]; unoffered?: boolean } = {},
   acts: Parameters<typeof fakeActPort>[0] = {},
 ) {
   handState({}, { [LIVE_READ.WORKSPACE_INTEGRATIONS]: { [WORKSPACE_ID]: { rows: TEAM_READS } } });
@@ -658,7 +659,7 @@ function mountApp(
 
   const page = createElement(IntegrationsSection, {
     signedIn: true,
-    workspace: { ...WORKSPACE, role },
+    workspace: { ...WORKSPACE, role, github },
     sub,
   });
 
@@ -769,4 +770,17 @@ test("the list keeps Linear and Sentry for a member offered only the workspace's
 
   await vi.waitFor(() => expect(container.textContent).toContain("Linear"));
   expect(container.textContent).toContain("Sentry");
+});
+
+test("an app only the workspace has connected is listed under Connected, and the rest are not", async () => {
+  const container = mountApp(undefined, { github: { login: "acme", active: true } });
+
+  await vi.waitFor(() =>
+    expect(sectionTitled(container, "Connected")?.textContent).toBe("ConnectedGitHubLinear"),
+  );
+
+  const rest = sectionTitled(container, "Not connected")?.textContent;
+  expect(rest).toContain("Sentry");
+  expect(rest).not.toContain("Linear");
+  expect(rest).not.toContain("GitHub");
 });
