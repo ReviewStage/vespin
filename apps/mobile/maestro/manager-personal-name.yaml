@@ -1,0 +1,47 @@
+appId: dev.vespin.ios
+tags: [managers]
+---
+- runFlow: subflows/docs-manager-settings.yaml
+- extendedWaitUntil:
+    visible:
+      id: "manager-personal-name"
+    timeout: 10000
+- assertVisible: "Docs manager"
+- waitForAnimationToEnd
+- takeScreenshot: manager-personal-name-empty
+- tapOn:
+    id: "manager-personal-name"
+- inputText: "Robin"
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible:
+      id: "agent-title-menu"
+    timeout: 10000
+- tapOn:
+    id: "agent-title-menu"
+- tapOn: "Settings…"
+- extendedWaitUntil:
+    visible:
+      id: "manager-personal-name"
+      text: "Robin"
+    timeout: 10000
+- assertVisible: "Docs manager"
+- waitForAnimationToEnd
+- takeScreenshot: manager-personal-name-saved
+- tapOn:
+    id: "manager-personal-name"
+- eraseText: 10
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible:
+      id: "agent-title-menu"
+    timeout: 10000
+- tapOn:
+    id: "agent-title-menu"
+- tapOn: "Settings…"
+- extendedWaitUntil:
+    visible:
+      id: "manager-personal-name"
+    timeout: 10000
+- assertNotVisible: "Robin"
+- tapOn: "Cancel"

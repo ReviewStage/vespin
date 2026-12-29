@@ -39,6 +39,7 @@ const ACT_FAILED = {
   ARCHIVE: ARCHIVE_FAILED,
   COPY: "The link could not be copied.",
   INSTRUCTIONS: "The instructions were not saved.",
+  PERSONAL_NAME: "The personal name was not saved.",
 } as const;
 
 const ARCHIVE_AT_REST = { title: archiveStopWords(false).title, act: "Archive agent" } as const;
@@ -156,6 +157,7 @@ export interface AgentActions {
   readonly rename: (title: string) => void;
   readonly changeFace: (face: ManagerFace) => void;
   readonly changeInstructions: (instructions: string) => void;
+  readonly changePersonalName: (personalName: string | null) => void;
   readonly pin: () => void;
   readonly stop: () => void;
   readonly archiveAsk: ArchiveAsk;
@@ -237,6 +239,11 @@ export function useAgentActions(agentId: string, address: string | undefined): A
         () => acts[ACT_KIND.AGENTS_MANAGER_CHANGE]({ agentId, instructions }),
         ACT_FAILED.INSTRUCTIONS,
         () => void queryClient.invalidateQueries({ queryKey: [AGENT_INSTRUCTIONS_QUERY] }),
+      ),
+    changePersonalName: (personalName) =>
+      send(
+        () => acts[ACT_KIND.AGENTS_MANAGER_CHANGE]({ agentId, personalName }),
+        ACT_FAILED.PERSONAL_NAME,
       ),
     pin: () => {
       const standing = agentPinnedNow(agentId);
