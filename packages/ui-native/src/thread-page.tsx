@@ -330,7 +330,9 @@ export function ThreadPage(props: ThreadPageProps) {
       head={
         <>
           <ThreadHead title={title} quoted={quoted} standing={standing} gone={gone} />
-          {excerpt === undefined ? null : <View style={styles.excerpt}>{excerpt}</View>}
+          {excerpt === undefined ? null : (
+            <ReplayPrivate style={styles.excerpt}>{excerpt}</ReplayPrivate>
+          )}
         </>
       }
       foot={
