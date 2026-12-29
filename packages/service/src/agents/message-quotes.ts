@@ -362,7 +362,9 @@ const quoteOf = Effect.fnUntraced(function* (
 
   if (Option.isNone(linked)) return yield* coderQuoteOf(send, holder, source, key);
 
-  if (!send.showLinked && !readByEveryReaderOfHolder(send.place, key, linked.value)) {
+  const copyAllowed = send.showLinked && !isChiefOfStaff(source);
+
+  if (!copyAllowed && !readByEveryReaderOfHolder(send.place, key, linked.value)) {
     return Option.none<MessageQuoteWrite>();
   }
 
