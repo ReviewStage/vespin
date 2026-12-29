@@ -47,7 +47,6 @@ import {
   POPOVER_ALIGN,
   RenamableName,
   SETTINGS_ORDER_HANDLE,
-  SETTINGS_ROW_CONTROLS,
   SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
   SettingsOrderedRows,
@@ -961,31 +960,34 @@ function RunActionRow({
                 <CodePreview code={savedCommand} lines={previewLines} />
               </ReplayPrivate>
             ),
-          controls: SETTINGS_ROW_CONTROLS.BESIDE,
-          control: editing ? (
-            <EditActions
-              leave={added === undefined ? "Discard" : "Cancel"}
-              saving={busy}
-              canSave={canSave}
-              onLeave={discard}
-              onSave={save}
-            />
-          ) : undefined,
           fold: {
             label: label === "" ? "Command" : `${label}'s command`,
             defaultOpen: added !== undefined,
             body: (
-              <ScriptEditor
-                label="Command"
-                value={command}
-                onChange={setEdited}
-                placeholder="pnpm dev"
-                editable={manages}
-                busy={busy}
-                changed={changed}
-                onSave={saveKey}
-                onLeave={editing && !busy ? discard : undefined}
-              />
+              <Stack gap={GAP.CONTROL}>
+                <ScriptEditor
+                  label="Command"
+                  value={command}
+                  onChange={setEdited}
+                  placeholder="pnpm dev"
+                  editable={manages}
+                  busy={busy}
+                  changed={changed}
+                  onSave={saveKey}
+                  onLeave={editing && !busy ? discard : undefined}
+                />
+                {editing ? (
+                  <Inline justify={JUSTIFY.END}>
+                    <EditActions
+                      leave={added === undefined ? "Discard" : "Cancel"}
+                      saving={busy}
+                      canSave={canSave}
+                      onLeave={discard}
+                      onSave={save}
+                    />
+                  </Inline>
+                ) : null}
+              </Stack>
             ),
           },
         }}
