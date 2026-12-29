@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { AGENT_QUEUE_BOUNDS } from "@repo/features/agent-queue-wire";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS, Viewer } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Option } from "effect";
@@ -180,6 +181,20 @@ it.layer(getTestDB())("a Manager's forks", (it) => {
 
       expect(yield* read(owner, manager.id)).toEqual([[working.id], Option.some(waiting.id)]);
       expect(yield* read(owner, other.id)).toEqual([[], Option.none()]);
+
+      const claimed = (ago: number) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis;
+          yield* db
+            .update(queuedMessage)
+            .set({ claimedAt: new Date(now - ago) })
+            .where(eq(queuedMessage.agentId, waiting.id));
+
+          return Option.isSome(yield* longestWaitingFork({ userId: owner, forkOf: manager.id }));
+        });
+
+      expect(yield* claimed(0)).toBe(false);
+      expect(yield* claimed(AGENT_QUEUE_BOUNDS.CLAIM_MS)).toBe(true);
       expect(yield* read(stranger, manager.id)).toEqual([[], Option.none()]);
     }),
   );

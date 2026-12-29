@@ -10,6 +10,7 @@ import { agentTable } from "../schemas/agent.js";
 import { agentQueue, queuedMessage } from "../schemas/agent-queue.js";
 import { agentRepository } from "../schemas/agent-repository.js";
 import { conversations, messages, standingLine, turns } from "../schemas/storage.js";
+import { unclaimedAt } from "./agent-queue-store.js";
 import {
   type Agent,
   type AgentStoreEffect,
@@ -196,7 +197,7 @@ export function longestWaitingFork(fork: ForkOfManager): AgentStoreEffect<Option
       .where(
         and(
           siblingsOf(fork),
-          isNull(queuedMessage.claimedAt),
+          unclaimedAt(yield* DateTime.nowAsDate),
           isNull(agentQueue.pausedBecause),
           notExists(turnsIn(db, TURN_UNFINISHED)),
         ),
