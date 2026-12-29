@@ -2125,19 +2125,14 @@ function withinWindow(reader: AccountItemsReader): SQL {
 
 export function accountSettledFrom(db: MemberDatabase): InboxStoreEffect<number> {
   const activity = sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt})`;
-  const key = sql<number>`floor(extract(epoch from ${activity}) * 1000)::float8`;
   const carried = unreadCarriedFor(db.userId, UNREAD_CARRIED.WAITING_ON_READER);
 
   const read = db
-    .selectInboxItems(
-      { key },
-      and(
-        ne(inboxItem.status, INBOX_STATUS.OPEN),
-        isNull(remindAtFor(db.userId)),
-        sql`not coalesce(${carried}, false)`,
-      ),
+    .selectNewestInboxItems(
+      { at: activity, among: SETTLED },
+      (at) => sql<number>`floor(extract(epoch from ${at}) * 1000)::float8`,
+      and(isNull(remindAtFor(db.userId)), sql`not coalesce(${carried}, false)`),
     )
-    .orderBy(desc(key))
     .offset(INBOX_RECENT.SETTLED_COUNT - 1)
     .limit(1);
 

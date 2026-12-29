@@ -3,7 +3,19 @@ import { AUTOMATION_SCOPE } from "@repo/features/automation-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_ROLE, type Workspace, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { Viewer } from "@repo/wire";
-import { and, eq, exists, inArray, isNotNull, isNull, notInArray, or, type SQL } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { PgUpdateSetSource, SelectedFields } from "drizzle-orm/pg-core";
 import { Data, Effect, Option } from "effect";
 import { SERVED_EXPERIMENT_ROWS } from "../models/workspace-experiment-store.js";
@@ -415,7 +427,37 @@ class WorkspaceRoleRequired extends Data.TaggedError("WorkspaceRoleRequired")<{
 
 type WorkspaceRefused = WorkspaceUnreached | WorkspaceRoleRequired;
 
-export interface MemberDatabase extends AccountDatabase {
+interface NewestInboxItems {
+  readonly at: SQL;
+  readonly among: SQL;
+}
+
+const SORTED_AT = sql`${inboxItem}.sorted_at`;
+
+const KEEPS_CHECKS_OUT_OF_SORT = sql`offset 0`;
+
+function itemsSortedBeforeChecks(member: Viewer, { at, among }: NewestInboxItems): SQL {
+  return sql`(select ${inboxItem}.*, ${at} as sorted_at from ${inboxItem} where ${workspaceScope(member, inboxItem.organizationId)} and ${among} order by sorted_at desc ${KEEPS_CHECKS_OUT_OF_SORT}) as ${inboxItem}`;
+}
+
+function memberReads(db: DatabaseClient, userId: string) {
+  const member = Viewer.cases.Member.make({ userId });
+
+  return {
+    selectNewestInboxItems: <Key>(
+      newest: NewestInboxItems,
+      keyOf: (at: SQL) => SQL<Key>,
+      where?: SQL,
+    ) =>
+      db
+        .select({ key: keyOf(SORTED_AT) })
+        .from(itemsSortedBeforeChecks(member, newest))
+        .where(and(itemScope(member), where))
+        .orderBy(desc(SORTED_AT)),
+  };
+}
+
+export interface MemberDatabase extends AccountDatabase, ReturnType<typeof memberReads> {
   readonly deviceId?: never;
   readonly requireRole: <Role extends WorkspaceRole>(
     workspaceId: string,
@@ -453,7 +495,10 @@ const HOLDS_ROLE = {
   [WORKSPACE_ROLE.OWNER]: (workspace) => workspace.role === WORKSPACE_ROLE.OWNER,
 } as const satisfies Record<WorkspaceRole, (workspace: Workspace) => boolean>;
 
-function memberDatabase(scoped: ScopedDatabase, userId: string): MemberDatabase {
+function memberDatabase(
+  scoped: ScopedDatabase & ReturnType<typeof memberReads>,
+  userId: string,
+): MemberDatabase {
   const db: MemberDatabase = {
     ...scoped,
     userId,
@@ -487,7 +532,10 @@ export function scopedDb(db: DatabaseClient) {
   return {
     for: scoped,
     forMember: (userId: string): MemberDatabase =>
-      memberDatabase(scoped(Viewer.cases.Member.make({ userId })), userId),
+      memberDatabase(
+        { ...scoped(Viewer.cases.Member.make({ userId })), ...memberReads(db, userId) },
+        userId,
+      ),
     forDevice: (caller: { readonly userId: string; readonly deviceId: string }): DeviceDatabase => {
       const { userId, deviceId } = caller;
 
