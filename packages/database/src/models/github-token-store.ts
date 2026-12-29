@@ -207,12 +207,16 @@ const SealedTokensSchema = Schema.Struct({
 });
 
 export const writeSealedTokens = SqlSchema.void({
-  Request: SealedTokensSchema,
+  Request: Schema.Struct({
+    ...SealedTokensSchema.fields,
+    login: Schema.optionalKey(Schema.String),
+  }),
   execute: (sealed) =>
     Database.use((db) =>
       db
         .update(account)
         .set({
+          login: sealed.login,
           accessToken: sealed.accessToken,
           refreshToken: sealed.refreshToken,
           accessTokenExpiresAt: sealed.accessTokenExpiresAt,

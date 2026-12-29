@@ -873,7 +873,7 @@ const keepInstallerTokens = /* @__PURE__ */ Effect.fn("web/githubKeepInstallerTo
           ...sealed,
         });
       } else {
-        yield* writeSealedTokens({ id: own.id, ...sealed });
+        yield* writeSealedTokens({ id: own.id, login: githubUser.login, ...sealed });
       }
 
       return true;
