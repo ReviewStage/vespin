@@ -75,7 +75,8 @@
           "memory",
           "skills",
           "pull-requests",
-          "permissions"
+          "permissions",
+          "usage"
         ]
       },
       {

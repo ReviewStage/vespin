@@ -381,7 +381,7 @@ vespin agent stop <id>
 
 ## vespin agent update
 
-Change an agent, one change a call: rename it, move it to another model, pin or unpin it, archive it or bring it back, or switch its MCP servers off
+Change an agent, one change a call: rename it, set a Manager's personal name, move it to another model, pin or unpin it, archive it or bring it back, or switch its MCP servers off
 
 ```sh
 vespin agent update [flags] <agent>
@@ -391,6 +391,7 @@ vespin agent update [flags] <agent>
 | --- | --- |
 | `agent string` | The agent's id |
 | `--title string` | Rename it; empty clears the title, so the model's name shows |
+| `--personal-name string` | Set a Manager's personal name; empty clears it |
 | `--model string` | Move it to this model from its next step, with `--effort` |
 | `--effort string` | The reasoning effort, with `--model` |
 | `--pin` | Pin it in your sidebar; the pin is yours alone |
@@ -403,6 +404,9 @@ vespin agent update [flags] <agent>
 ```sh
 # Rename it
 vespin agent update <id> --title "Fix the login"
+
+# Give a Manager a personal name
+vespin agent update <id> --personal-name Ada
 
 # Move it to another model from its next step
 vespin agent update <id> --model anthropic/claude-opus-5.6 --effort high

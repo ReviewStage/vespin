@@ -3,7 +3,10 @@ import { expect, test } from "vitest";
 import { inboxRowOf } from "./inbox-digest.js";
 import {
   ANSWER_TONE,
+  agentHolder,
   agentThreadsLine,
+  holderDisplayName,
+  holderName,
   INBOX_EVENT_WORDS,
   INBOX_SHOW,
   inboxList,
@@ -43,6 +46,23 @@ function notice(revision: number): InboxItem {
     updatedAt: 1,
   };
 }
+
+test("a Manager's inbox row shows its personal name, or its title where it has none", () => {
+  const holder = (personalName?: string | null) =>
+    agentHolder({
+      id: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+      name: "Performance",
+      personalName,
+      model: "anthropic/claude-opus-5.5",
+      workspaceId: "workspace-1",
+      repository: null,
+    });
+
+  expect(holderDisplayName(holder("Alex"))).toBe("Alex");
+  expect(holderName(holder("Alex"))).toBe("Performance");
+  expect(holderDisplayName(holder(null))).toBe("Performance");
+  expect(holderDisplayName(holder())).toBe("Performance");
+});
 
 const EMPTY = { note: "", attachments: [] };
 

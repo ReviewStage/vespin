@@ -960,6 +960,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         )
       : {
           ...unavailableConcern(HOST_PLATFORM_CONCERN.MACHINE_COMMANDS),
+          commandPids: () => [],
           acts: {
             MACHINE_COMMAND_ANSWER: () => Effect.void,
             COMPUTER_USE_STATUS: () =>
@@ -1411,6 +1412,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       shownWorkspace: settings.shownWorkspace,
       workspaceShown: settings.workspaceShown,
       agentsListed: tasks.agentsListed,
+      commandPids: machineCommands.commandPids,
     };
 
     return assembly;

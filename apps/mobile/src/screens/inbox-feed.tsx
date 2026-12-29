@@ -23,7 +23,7 @@ import {
   threadReminderDue,
 } from "@repo/features/inbox-feed-model";
 import {
-  holderName,
+  holderDisplayName,
   holderRepository,
   holderTask,
   holderWorkspaceId,
@@ -77,7 +77,7 @@ import {
   type ManagerThreadView,
   threadClientKeys,
 } from "@repo/features/manager-threads-live";
-import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
+import { managerDisplayName, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import {
   cardNewFrom,
@@ -444,7 +444,7 @@ function TaskThreadCard({
   const { holder, item } = entry;
   const writerOpen = useWriterOpen();
   const agent = useShownAgent(item.agentId);
-  const agentName = agent === undefined ? UNLISTED_AGENT : agentNameOf(agent);
+  const agentName = agent === undefined ? UNLISTED_AGENT : managerDisplayName(agent);
   const harness = agent === undefined ? undefined : providerOf(agent.model);
   const { readerId, pictureOf, onOpenItem, onOpenLink, opened } = doors;
   const links = useRowLinkNames(item);
@@ -866,7 +866,7 @@ function TaskThreadCard({
     >
       <FeedCard
         title={storedTitle(item.title, links)}
-        place={holderName(holder)}
+        place={holderDisplayName(holder)}
         mark={holderMark(holder)}
         settled={feedEntryMark(entry, doors.readerId, Date.now())?.reason}
         unread={entry.unread}
@@ -1106,7 +1106,8 @@ function ManagerThreadCard({
     [entry.thread, chat?.messages, threadRead],
   );
 
-  const name = read.managerTitle ?? UNNAMED_MANAGER;
+  const name =
+    manager === undefined ? (read.managerTitle ?? UNNAMED_MANAGER) : managerDisplayName(manager);
 
   const held = useMemo(
     () => [...read.askedEarlier, ...read.replies].toSorted((one, other) => one.seq - other.seq),
@@ -1686,7 +1687,7 @@ function AgentFailedCard({
 
   return (
     <FeedNotice
-      title={task?.name ?? agentNameOf(agent)}
+      title={task?.name ?? managerDisplayName(agent)}
       agent={{ face: agent.face ?? undefined, harness: providerOf(agent.model) }}
       words={INBOX_FEED_WORDS.AGENT_FAILED}
       at={entry.failedAt}

@@ -11,6 +11,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Option, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { SlackBot, type SlackBotFailure, type SlackWorkspaceBot } from "./slack-bot.js";
+import { slackThreadBot } from "./slack-thread-bot.js";
 
 export interface SlackPerson {
   readonly teamId: string;
@@ -21,6 +22,10 @@ const findReachedAgent = SqlSchema.findOneOption({
   Request: Schema.Struct({ db: MemberDatabaseSchema, agentId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
   execute: ({ db, agentId }) => db.selectAgents({ id: agentTable.id }, eq(agentTable.id, agentId)),
+});
+
+export const memberOpensAgent = Effect.fnUntraced(function* (userId: string, agentId: string) {
+  return Option.isSome(yield* findReachedAgent({ db: yield* memberDb(userId), agentId }));
 });
 
 export const memberIn = Effect.fnUntraced(function* (
@@ -76,7 +81,7 @@ export const agentHearing = Effect.fn("web/slackAgentHearing")(function* (
 
   if (person === undefined) return HEARING.CLOSED;
   const { organizationId } = agent.value;
-  const bot = yield* (yield* SlackBot).forAgent(agent.value);
+  const { bot } = yield* slackThreadBot(yield* SlackBot, agent.value, undefined);
 
   if (!bot.connected) return HEARING.CLOSED;
 
@@ -87,11 +92,7 @@ export const agentHearing = Effect.fn("web/slackAgentHearing")(function* (
     return Result.isFailure(yield* Effect.result(email)) ? HEARING.UNREAD : HEARING.NO_MEMBER;
   }
 
-  const db = yield* memberDb(member.value);
-
-  return Option.isSome(yield* findReachedAgent({ db, agentId }))
-    ? HEARING.HEARD
-    : HEARING.NOT_SHARED;
+  return (yield* memberOpensAgent(member.value, agentId)) ? HEARING.HEARD : HEARING.NOT_SHARED;
 });
 
 export function agentHears(agentId: string, person: SlackPerson) {

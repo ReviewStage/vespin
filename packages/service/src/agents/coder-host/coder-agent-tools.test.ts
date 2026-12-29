@@ -6089,13 +6089,13 @@ test.each([
   { name: "leaving agentId out", named: false },
   { name: "naming its own agentId", named: true },
 ])(
-  "an agent $name changes its own title, pin, and servers through update_agent, a Manager its face and instructions too, which a coding agent is refused",
+  "an agent $name changes its own title, pin, and servers through update_agent, a Manager its personal name, face, and instructions too, which a coding agent is refused",
   async ({ named }) => {
     const { workspaceId, agents, alice, caller } = await openSides();
     const manager = await managerOn(alice, workspaceId);
     const face = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL };
     const settings = { title: "Emails", pinned: true, disabledServers: ["notion"] };
-    const managed = { face, instructions: "Keep replies short." };
+    const managed = { personalName: "Ada", face, instructions: "Keep replies short." };
 
     const updatesItself = async (
       self: CallingAgent,
@@ -6126,12 +6126,25 @@ test.each([
     });
     expect(refused.after.title).toBe("Emails");
 
+    const unnamed = await updatesItself(agents.caller, { personalName: "Ada" });
+    expect(unnamed.answer.reason).toBe(UPDATE_AGENT_REFUSAL.NOT_A_MANAGER);
+
     const lead = await updatesItself(manager, { ...settings, ...managed });
     expect(lead.answer).toMatchObject({
       status: ACTION_RESULT_STATUS.ACCEPTED,
       agent: { ...settings, ...managed },
     });
     expect(lead.after).toMatchObject({ title: "Emails", disabledServers: ["notion"], ...managed });
+
+    for (const cleared of [null, "", "  "]) {
+      await updatesItself(manager, { personalName: "Ada" });
+      const { answer, after } = await updatesItself(manager, { personalName: cleared });
+      expect(answer).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        agent: { title: "Emails", personalName: null },
+      });
+      expect(after).toMatchObject({ title: "Emails", personalName: null });
+    }
   },
 );
 
