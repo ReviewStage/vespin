@@ -50,7 +50,7 @@ const ACCESS: readonly LlmFact[] = [
   { label: "Claude Code", value: "Claude plan or Anthropic API key" },
   { label: "Codex", value: "ChatGPT plan or OpenAI API key" },
   { label: "Antigravity", value: "Google AI plan or Gemini API key (shown as Gemini in the app)" },
-  { label: "Grok Build", value: "Grok Build API key only" },
+  { label: "Grok Build", value: "API key from a paid Grok Build plan (cloud and Mac only)" },
 ];
 
 const QUESTIONS: readonly { readonly question: string; readonly answer: string }[] = [
