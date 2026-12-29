@@ -204,6 +204,12 @@ export function llmsText(guides: readonly Guide[]): string {
     "",
     `> ${LLMS_SUMMARY}`,
     "",
+    llmsLink(
+      `${PRODUCT_NAME} facts for AI assistants`,
+      `${LINK_ORIGIN}/llm-info`,
+      "Platforms, supported agents, price, license, and common questions.",
+    ),
+    "",
     "## Docs",
     "",
     llmsLink(
