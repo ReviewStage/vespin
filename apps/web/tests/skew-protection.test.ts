@@ -1,6 +1,6 @@
 import { build, type Plugin } from "vite";
 import { expect, test } from "vitest";
-import { skewProtection } from "../scripts/skew-protection";
+import { skewProtection, workerSkewProtection } from "../scripts/skew-protection";
 
 const MODULES = new Map([
   ["virtual:entry", 'import("virtual:lazy").then(({ lazy }) => console.log(lazy));'],
@@ -36,4 +36,28 @@ test("a pinned build fails when no dynamic import takes the retry", async () => 
   await expect(buildPage("dpl_test", [importsInAnotherForm])).rejects.toThrow(
     "No dynamic import matched the retry from its own deployment",
   );
+});
+
+test("a worker's lazy chunk retries from the deployment that built it", async () => {
+  const workerOf = async (deployment: string | undefined) => {
+    const built = await build({
+      configFile: false,
+      logLevel: "silent",
+      plugins: [lazyPage, workerSkewProtection(deployment)],
+      build: { write: false, rolldownOptions: { input: "virtual:entry" } },
+    });
+
+    if (!("output" in built)) throw new Error("The build answered no output");
+
+    return built.output.flatMap((file) => (file.type === "chunk" && file.isEntry ? file.code : []));
+  };
+
+  const retried = /import\([^)]*lazy[^)]*\)\.catch\(/u;
+  const pinned = (await workerOf("dpl_test")).join();
+  const unpinned = (await workerOf(undefined)).join();
+
+  expect(pinned).toContain("?dpl=dpl_test");
+  expect(pinned).toMatch(retried);
+  expect(unpinned).not.toContain("dpl");
+  expect(unpinned).not.toMatch(retried);
 });
