@@ -716,7 +716,7 @@ export const AUTOMATION_RUNS_ON = Schema.Union([
   DEVICE_BY_NAME,
 ]);
 
-const START_RUNS_ON = Schema.Union([...agentRunsOnRequestSchema.members, DEVICE_BY_NAME]);
+export const START_RUNS_ON = Schema.Union([...agentRunsOnRequestSchema.members, DEVICE_BY_NAME]);
 
 const START_FROM_AGENT_ID = describeWire(
   wireUuidSchema,
@@ -2587,7 +2587,7 @@ function startValuesOf(
   });
 }
 
-const runsOnOfStart = Effect.fnUntraced(function* (
+export const runsOnOfStart = Effect.fnUntraced(function* (
   userId: string,
   runsOn: typeof START_RUNS_ON.Type | undefined,
 ): Effect.fn.Return<

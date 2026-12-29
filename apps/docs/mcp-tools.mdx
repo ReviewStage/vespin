@@ -369,6 +369,7 @@ Before you make a Manager, a task, or an agent, look for one that already fits: 
 | `instructions` | string | Its standing instructions, carried on its every turn: what it owns and how it works; left out, the template's, or none. An empty string makes it with none, the template's included. (up to 20000 characters) |
 | `model` | string | The model it runs on, by its catalog id, as list_models lists it; left out with effort, the member's default model and effort. (1 to 200 characters) |
 | `effort` | string | The reasoning effort, as the model lists it; given with the model or not at all. (1 to 200 characters) |
+| `runsOn` | object | Where it runs: vercel is the cloud, and device one of the member's own machines, by its name or id, which must be online. list_machines lists them. Left out, the cloud. |
 | `sharedWith` | array of string | Limits its access: the account ids of the workspace members who can open it beside the member, as list_workspace_members answered them; empty for the member alone. Left out, everyone in the workspace can open it. (up to 100 items) |
 
 ### list_manager_members
