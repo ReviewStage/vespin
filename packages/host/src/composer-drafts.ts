@@ -743,10 +743,16 @@ export function composerDrafts(storage: DraftStorage): ComposerDrafts {
     const standing = readBeside(readDrafts(owner), held);
     const writing = unstoredOver(standing);
     unstoredByOwner.delete(owner);
-    hold(
-      owner,
-      writing.length === 0 ? standing : writeDrafts(owner, withUnstored(standing, held, writing)),
-    );
+
+    if (writing.length === 0) {
+      hold(owner, standing);
+    } else {
+      const laid = withUnstored(standing, held, writing);
+      const kept = writeDrafts(owner, laid);
+      keepFilesOf(owner, laid, kept);
+      hold(owner, kept);
+    }
+
     settle(owner);
   };
 

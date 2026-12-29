@@ -87,26 +87,30 @@ function draftsRead(accountId: string, words: readonly KeptDraftWords[]): readon
   const wordsAt = new Map(words.map((kept) => [composerDraftPlaceKey(kept.place), kept]));
   const filesAt = new Map(files.map((kept) => [composerDraftPlaceKey(kept.place), kept]));
 
-  return [...new Set([...filesAt.keys(), ...wordsAt.keys()])].flatMap((key) => {
-    const worded = wordsAt.get(key);
-    const filed = filesAt.get(key);
-    const kept = worded ?? filed;
+  const drafts = [...new Set([...filesAt.keys(), ...wordsAt.keys()])].flatMap(
+    (key): readonly (StoredDraft & { readonly updatedAt: number })[] => {
+      const worded = wordsAt.get(key);
+      const filed = filesAt.get(key);
+      const kept = worded ?? filed;
 
-    if (kept === undefined) return [];
+      if (kept === undefined) return [];
 
-    return [
-      {
-        ...picksRead(worded),
-        accountId,
-        place: kept.place,
-        text: withLocalAttachmentMarkers(
-          worded?.text ?? "",
-          (filed?.files ?? []).map((file) => file.name),
-        ),
-        updatedAt: Math.max(worded?.updatedAt ?? 0, filed?.updatedAt ?? 0),
-      },
-    ];
-  });
+      return [
+        {
+          ...picksRead(worded),
+          accountId,
+          place: kept.place,
+          text: withLocalAttachmentMarkers(
+            worded?.text ?? "",
+            (filed?.files ?? []).map((file) => file.name),
+          ),
+          updatedAt: Math.max(worded?.updatedAt ?? 0, filed?.updatedAt ?? 0),
+        },
+      ];
+    },
+  );
+
+  return drafts.toSorted((one, other) => one.updatedAt - other.updatedAt);
 }
 
 function picksRead(

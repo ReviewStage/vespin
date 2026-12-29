@@ -379,3 +379,27 @@ it("marks a picture kept without its words, leaving the draft's time as it was",
   forgetDraftsAccount();
   expect(draftStores().files.read()).toEqual([]);
 });
+
+it("lets the oldest draft go, pictures too, once the device holds more than it keeps", async () => {
+  const device = deviceInMemory();
+  const file = { name: "Picture 1", mediaType: "image/png", data: "iVBORw0KGgo=" } as const;
+
+  for (let at = 200; at >= 1; at -= 1) {
+    const place = agentDraftPlace(`agent-${String(at)}`, undefined);
+    const key = `agent:agent-${String(at)}`;
+    device.words.write(key, { place, text: "Kept", choices: [], values: [], updatedAt: at });
+
+    if (at === 1 || at === 200) device.files.write(key, { place, files: [file], updatedAt: at });
+  }
+
+  signIn(device);
+  keepDraft("agent-new", undefined, { words: "Newest" });
+  await Promise.resolve();
+
+  const after = await relaunched(device);
+  expect(after.localAgentDrafts()).toHaveLength(200);
+  expect(after.keptDraft("agent-1", undefined)).toBeUndefined();
+  expect(after.keptPictures("agent-200", undefined, pictureOf)).toHaveLength(1);
+  expect(device.files.read().map((kept) => kept.place.agentId)).toEqual(["agent-200"]);
+  forgetDraftsAccount();
+});
