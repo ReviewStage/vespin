@@ -9,6 +9,7 @@ import { AUTOMATION_TARGET, type AutomationSummary } from "@repo/features/automa
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { FailureFacts } from "@repo/features/failure-facts";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { MANAGER_USAGE_WORDS, managerUsage } from "@repo/features/manager-usage-view";
 import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
@@ -40,6 +41,7 @@ import {
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
+  TextField,
 } from "@repo/ui";
 import { GLYPH, PlusIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -49,6 +51,7 @@ import { useRef, useState } from "react";
 import { useAutomationsOpen } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { readFailedShown, refusedShown, unreadShown } from "../failure-report.js";
+import { useFeatureFlag } from "../feature-flags.js";
 import { PromptEditor } from "../prompt-editor.js";
 import { renameWrite } from "../rename-write.js";
 import { ManagerSlackAppRow } from "../settings/manager-slack-app-row.js";
@@ -78,7 +81,11 @@ import { ManagerVariablesSection } from "./manager-variables-section.js";
 import { useAutomations } from "./use-automations.js";
 
 const WORDS = {
-  NAME: "Manager name",
+  MANAGER_NAME: "Manager name",
+  TITLE: "Title",
+  NAME: "Name",
+  NAME_PLACEHOLDER: "Optional",
+  NAME_FAILED: "The name was not saved.",
   MACHINE: "Machine",
   MODEL: "Model",
   INSTRUCTIONS: "Instructions",
@@ -136,8 +143,10 @@ const PROFILE_PENCIL =
 function ManagerProfile({
   agent,
   agents,
+  label,
 }: {
   agent: SettingsManager;
+  label: string;
   agents: Pick<AgentsControl, "rename" | "onFace">;
 }): React.JSX.Element {
   const name = agent.title ?? "";
@@ -166,7 +175,7 @@ function ManagerProfile({
           <div className={rename.editing ? PROFILE_FIELD : PROFILE_REST}>
             <RenamableName
               value={rename.asked ?? name}
-              label={WORDS.NAME}
+              label={label}
               editing={rename.editing}
               maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
               onBegin={rename.begin}
@@ -189,6 +198,84 @@ function ManagerProfile({
         )}
       />
     </div>
+  );
+}
+
+function PersonalNameRow({
+  agent,
+  agents,
+}: {
+  agent: SettingsManager;
+  agents: Pick<AgentsControl, "onPersonalName">;
+}): React.JSX.Element {
+  const standing = agent.personalName ?? "";
+  const [typed, setTyped] = useState<string | undefined>(undefined);
+  const [saves, setSaves] = useState(0);
+  const [refused, setRefused] = useState(false);
+  const sending = useRef<string | undefined>(undefined);
+
+  const type = (next: string | undefined) => {
+    setTyped(next);
+    setRefused(false);
+  };
+
+  const save = () => {
+    if (typed === undefined) return;
+    const next = typed.trim();
+
+    if (next === sending.current) return;
+
+    if (next === standing) {
+      type(undefined);
+
+      return;
+    }
+
+    sending.current = next;
+    setRefused(false);
+    void agents.onPersonalName(agent.id, next === "" ? null : next).then((answer) => {
+      if (sending.current !== next) return;
+      sending.current = undefined;
+
+      if ("failure" in answer) {
+        setRefused(true);
+
+        return;
+      }
+
+      setTyped((current) => (current?.trim() === next ? undefined : current));
+      setSaves((count) => count + 1);
+    });
+  };
+
+  return (
+    <SettingsRow
+      label={WORDS.NAME}
+      adornment={<SavedTick saves={saves} />}
+      error={refusedShown(
+        refused ? WORDS.NAME_FAILED : undefined,
+        FAILURE_SURFACE.MANAGER_SETTINGS,
+        { agentId: agent.id },
+      )}
+    >
+      {(control) => (
+        <ReplayPrivate>
+          <TextField
+            label={WORDS.NAME}
+            describedBy={control["aria-describedby"]}
+            invalid={control["aria-invalid"]}
+            placeholder={WORDS.NAME_PLACEHOLDER}
+            spellCheck={false}
+            maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
+            value={typed ?? standing}
+            onChange={type}
+            onEnter={save}
+            onBlur={save}
+            onEscape={typed === undefined ? undefined : () => type(undefined)}
+          />
+        </ReplayPrivate>
+      )}
+    </SettingsRow>
   );
 }
 
@@ -462,11 +549,17 @@ function GeneralSection({
   const archived = agent.archivedAt !== undefined;
   const box = useAgentBox({ agentId: agent.id, agent, agents });
   const { archive, deletion } = acts;
+  const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME) === true;
 
   return (
     <>
-      <ManagerProfile agent={agent} agents={agents} />
+      <ManagerProfile
+        agent={agent}
+        agents={agents}
+        label={personalNames ? WORDS.TITLE : WORDS.MANAGER_NAME}
+      />
       <SettingsSection>
+        {personalNames ? <PersonalNameRow agent={agent} agents={agents} /> : null}
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} box={box} />
         <PermissionsRow agent={agent} box={box} />

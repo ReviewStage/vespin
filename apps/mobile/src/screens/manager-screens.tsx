@@ -11,7 +11,6 @@ import {
   managerOverview,
   managerOverviewStanding,
 } from "@repo/features/manager-overview-model";
-import { agentName } from "@repo/features/model-label";
 import type { PersonAgent } from "@repo/features/person-page-model";
 import {
   loadingWords,
@@ -41,6 +40,7 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useMemo, useState } from "react";
 import { type ManagerViews, managerViewsItem } from "../agents/manager-views.js";
 import { useShownAgentRead } from "../agents/use-agent.js";
+import { useManagerNames } from "../agents/use-manager-names.js";
 import { useAppState } from "../host/use-app-state.js";
 import { useInboxGroupsIn, useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
@@ -351,6 +351,7 @@ function ManagerOverviewList({
 export function ManagerOverviewScreen() {
   const { id = "", workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const colors = useColors();
+  const managerNames = useManagerNames();
   const { agent: manager } = useShownAgentRead(id);
 
   return (
@@ -358,7 +359,9 @@ export function ManagerOverviewScreen() {
       <Stack.Screen
         options={{
           title: OVERVIEW_WORDS.TITLE,
-          ...(manager === undefined ? undefined : { headerBackTitle: agentName(manager) }),
+          ...(manager === undefined
+            ? undefined
+            : { headerBackTitle: managerNames.nameOf(manager) }),
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />

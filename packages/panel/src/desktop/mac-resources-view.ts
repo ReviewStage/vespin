@@ -1,6 +1,7 @@
 import { formatBytes } from "@repo/features/number-format";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { MAC_PROCESS_KIND, type MacProcess, type MacProcessKind } from "@repo/host/contract";
-import { RESOURCE_SORT, type ResourceRow, type ResourceSort } from "@repo/ui";
+import type { ResourceGroup, ResourceRow } from "@repo/ui";
 
 const KIND_NAME: Partial<Record<MacProcessKind, string>> = {
   [MAC_PROCESS_KIND.MAIN]: "Main",
@@ -9,33 +10,34 @@ const KIND_NAME: Partial<Record<MacProcessKind, string>> = {
   [MAC_PROCESS_KIND.HOST]: "Host",
 };
 
+const VESPIN_PARTS: readonly { name: string; kinds: readonly MacProcessKind[] }[] = [
+  { name: "Window", kinds: [MAC_PROCESS_KIND.RENDERER] },
+  { name: "Background", kinds: [MAC_PROCESS_KIND.MAIN, MAC_PROCESS_KIND.HOST] },
+  { name: "Graphics", kinds: [MAC_PROCESS_KIND.GPU] },
+  { name: "Helpers", kinds: [MAC_PROCESS_KIND.UTILITY, MAC_PROCESS_KIND.CHILD] },
+];
+
 export interface MacResourcesView {
-  readonly rows: readonly ResourceRow[];
-  readonly cpu: string;
-  readonly memory: string;
+  readonly groups: readonly ResourceGroup[];
   readonly text: string;
 }
 
-function cpuWords(percent: number): string {
-  return `${percent.toFixed(1)}%`;
+function figures(processes: readonly MacProcess[]) {
+  return {
+    cpu: `${processes.reduce((sum, each) => sum + each.cpu, 0).toFixed(1)}%`,
+    memory: formatBytes(processes.reduce((sum, each) => sum + each.memory, 0)),
+  };
 }
 
-function compare(sort: ResourceSort): (a: MacProcess, b: MacProcess) => number {
-  if (sort === RESOURCE_SORT.NAME) return (a, b) => nameOf(a).localeCompare(nameOf(b));
-
-  if (sort === RESOURCE_SORT.CPU) return (a, b) => b.cpu - a.cpu;
-
-  return (a, b) => b.memory - a.memory;
-}
-
-function nameOf(each: MacProcess): string {
-  return KIND_NAME[each.kind] ?? each.name;
-}
-
-export function macResourcesView(
+function group(
+  name: string,
   processes: readonly MacProcess[],
-  sort: ResourceSort,
-): MacResourcesView {
+  rows: readonly ResourceRow[],
+): ResourceGroup {
+  return { name, ...figures(processes), rows };
+}
+
+function treeLines(processes: readonly MacProcess[]): string[] {
   const answered = new Set(processes.map((each) => each.pid));
   const children = new Map<number | undefined, MacProcess[]>();
 
@@ -47,31 +49,63 @@ export function macResourcesView(
     else siblings.push(each);
   }
 
-  const order = compare(sort);
-  const rows: ResourceRow[] = [];
   const lines: string[] = [];
 
-  const walk = (parent: number | undefined, depth: number) => {
-    for (const each of [...(children.get(parent) ?? [])].sort(order)) {
-      const row = {
-        key: String(each.pid),
-        name: nameOf(each),
-        depth,
-        cpu: cpuWords(each.cpu),
-        memory: formatBytes(each.memory),
-      };
+  const walk = (parent: number | undefined) => {
+    const siblings = children.get(parent) ?? [];
 
-      rows.push(row);
+    for (const each of [...siblings].sort((a, b) => b.memory - a.memory)) {
+      const { cpu, memory } = figures([each]);
+      const name = KIND_NAME[each.kind] ?? each.name;
+
       lines.push(
-        `${row.name} ${row.cpu} ${row.memory} (pid=${each.pid} ppid=${each.ppid} cmd=${each.command})`,
+        `${name} ${cpu} ${memory} (pid=${each.pid} ppid=${each.ppid} cmd=${each.command})`,
       );
-      walk(each.pid, depth + 1);
+      walk(each.pid);
     }
   };
 
-  walk(undefined, 0);
-  const cpu = cpuWords(processes.reduce((sum, each) => sum + each.cpu, 0));
-  const memory = formatBytes(processes.reduce((sum, each) => sum + each.memory, 0));
+  walk(undefined);
 
-  return { rows, cpu, memory, text: [`CPU ${cpu} Memory ${memory}`, ...lines].join("\n") };
+  return lines;
+}
+
+export function macResourcesView(processes: readonly MacProcess[]): MacResourcesView {
+  if (processes.length === 0) return { groups: [], text: "" };
+
+  const own = processes.filter((each) => each.kind !== MAC_PROCESS_KIND.COMMAND);
+  const commands = processes.filter((each) => each.kind === MAC_PROCESS_KIND.COMMAND);
+
+  const vespin = group(
+    PRODUCT_NAME,
+    own,
+    VESPIN_PARTS.map(({ name, kinds }) => ({
+      key: name,
+      name,
+      ...figures(own.filter((each) => kinds.includes(each.kind))),
+    })),
+  );
+
+  const agents = group(
+    "Agent commands",
+    commands,
+    [...commands]
+      .sort((a, b) => b.cpu - a.cpu)
+      .map((each) => ({ key: String(each.pid), name: each.name, ...figures([each]) })),
+  );
+
+  const sections = [
+    { group: vespin, processes: own },
+    ...(commands.length === 0 ? [] : [{ group: agents, processes: commands }]),
+  ];
+
+  return {
+    groups: sections.map((each) => each.group),
+    text: sections
+      .flatMap(({ group: { name, cpu, memory }, processes: listed }) => [
+        `${name} ${cpu} ${memory}`,
+        ...treeLines(listed),
+      ])
+      .join("\n"),
+  };
 }

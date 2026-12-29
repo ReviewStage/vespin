@@ -9,7 +9,6 @@ import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import { threadLineMessage } from "@repo/features/manager-chat-thread-read";
 import type { ManagerChatLine, ManagerChatView } from "@repo/features/manager-chat-view";
 import { type ManagerFace, sameManagerFace } from "@repo/features/manager-face";
-import { agentName } from "@repo/features/model-label";
 import type { ModelChoice } from "@repo/features/models-wire";
 import {
   type NewLine,
@@ -51,6 +50,7 @@ import { runsOnOf } from "../tasks/use-start.js";
 import { appActive, hearAppState } from "../use-on-screen.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useManagerSort } from "./manager-sort.js";
+import { useManagerNames } from "./use-manager-names.js";
 
 const NO_MANAGERS: readonly ListedAgent[] = [];
 
@@ -476,7 +476,8 @@ export function useChatFaces(
 ): ChatFaces | undefined {
   const memberOf = useMemberFaces(manager?.workspaceId);
   const face = useKept(manager?.face, shareAppState);
-  const managerName = manager === undefined ? undefined : agentName(manager);
+  const managerNames = useManagerNames();
+  const managerName = manager === undefined ? undefined : managerNames.nameOf(manager);
   const readerName = readerId === undefined ? undefined : memberOf(readerId)?.name;
 
   return useMemo(

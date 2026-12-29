@@ -1,0 +1,40 @@
+---
+title: "Usage"
+description: "Track tokens and estimated cost, and cap your plans"
+---
+
+**Settings › Usage** shows the tokens your agents use and what they'd cost at API prices. Owners and admins see the whole workspace. Members see their own usage.
+
+Pick up to 90 days at a time. Days are in UTC, and a turn counts on the day it ends.
+
+The provider filter doesn't change **Coding agents started**, **Pull requests merged**, or **Cloud sandbox hours**. **Activity** always shows the past year for all providers. Under **Breakdown**, **Agent** lists the top five by tokens.
+
+## Estimated API value
+
+**Est. API value** prices tokens at public API list rates, on plans and API keys alike. Vespin doesn't bill you for it. Models without a list price show **—** and are left out of totals.
+
+For one agent's cost, click the ring in its message box.
+
+## Plan limits
+
+**Settings › Agents** shows how much of each Claude, Codex, and Google AI plan you've used, and when its limits reset. To update the numbers, choose **Refresh usage** from the plan's menu.
+
+If your Codex plan has a reset available, **Use reset** clears its 5-hour and weekly limits. You can't undo it.
+
+## Cap a plan
+
+A cap keeps part of a Claude or Codex plan for your own work. Google AI plans and API keys can't be capped.
+
+1. In **Settings › Agents**, choose **Usage cap…** from the plan's menu.
+2. Turn on **Cap this plan** and set **Stop at**.
+3. Click **Save**.
+
+The cap applies to both the 5-hour and weekly limits. When either reaches it, new turns use the next plan or API key in your list. If none has room, the turn waits for a reset.
+
+<Warning>
+  Turns that move to an API key are billed to that key.
+</Warning>
+
+A turn already running can go past the cap. Agents on [your machines](/machines) use that machine's own sign-in first, which has no cap.
+
+Without a cap, agents can use the whole plan, plus any usage credits you've turned on.

@@ -49,6 +49,7 @@ import { providerOf } from "./agent-model.js";
 import { AgentMarkRef, type AgentSubject, lineSubject } from "./agent-ref.js";
 import { TaskChipCard } from "./chip-cards.js";
 import { HOME_ROW_META } from "./home-row.js";
+import { type ManagerNameOf, useManagerNameOf } from "./manager-name.js";
 import { ReadAgentModel } from "./mentioned-agent-card.js";
 import { PrivateName } from "./private-name.js";
 import { ReminderDue } from "./reminder-mark.js";
@@ -76,8 +77,9 @@ function itemSubject(
   listed: ListedAgent | undefined,
   models: readonly CatalogModel[] | undefined,
   readerId: string | undefined,
+  nameOf: ManagerNameOf,
 ): AgentSubject | undefined {
-  return listed === undefined ? undefined : lineSubject(listed, models, readerId);
+  return listed === undefined ? undefined : lineSubject(listed, models, readerId, nameOf);
 }
 
 function ItemMark({
@@ -91,7 +93,8 @@ function ItemMark({
   readerId: string | undefined;
   plain?: boolean;
 }): React.JSX.Element {
-  const subject = itemSubject(useTaskAgent(agentId), models, readerId);
+  const nameOf = useManagerNameOf();
+  const subject = itemSubject(useTaskAgent(agentId), models, readerId, nameOf);
 
   if (subject === undefined) {
     return (
@@ -162,7 +165,8 @@ export function InboxItemCard({
   const { holder, item } = listed;
   const { needsYou, starter } = useInboxStanding(listed, readerId);
   const listedAgent = useTaskAgent(item.agentId);
-  const subject = itemSubject(listedAgent, models, readerId);
+  const nameOf = useManagerNameOf();
+  const subject = itemSubject(listedAgent, models, readerId, nameOf);
   const working = listedAgent !== undefined && agentWorking(listedAgent);
 
   return (
