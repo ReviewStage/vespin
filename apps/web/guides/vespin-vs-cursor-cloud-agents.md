@@ -29,7 +29,7 @@ We build Vespin. Every Cursor fact below was checked against its docs on Decembe
 | Price | [From $30 a month](https://grok.com/pricing) | Free for now, model not included |
 | Cloud machine | [A VM per agent](https://docs.grok.com/build/agents-window/cloud-agent), Linux, with [macOS](https://docs.grok.com/build/agents-window/cloud-agent/macos) and [Windows](https://docs.grok.com/build/agents-window/cloud-agent/windows) in beta | A Linux sandbox per agent |
 | Your own machine | [Runs the tools; the agent loop stays in Cursor's cloud](https://docs.grok.com/build/agents-window/cloud-agent/self-hosted) | [Runs the agent itself](/docs/machines) |
-| Start work from | [Desktop, web, iOS, Android, Slack, Linear, GitHub, Bitbucket, API](https://docs.grok.com/build/agents-window/cloud-agent) | Mac app, web, iOS beta, Slack, CLI |
+| Start work from | [Desktop, web, iOS, Android, Slack, Linear, GitHub, Bitbucket, API](https://docs.grok.com/build/agents-window/cloud-agent) | Mac app, web, iOS, Slack, CLI |
 | Code hosts | [GitHub, GitLab, Bitbucket Cloud, Azure DevOps](https://docs.grok.com/build/agents-window/cloud-agent) | GitHub |
 | Source | Hosted service | [Apache-2.0](https://github.com/ReviewStage/vespin) |
 
@@ -43,7 +43,7 @@ Vespin runs the native Claude Code, Codex, and Antigravity harnesses directly. C
 
 Cloud agents start on Cursor's Premium plan at [$30 a month](https://grok.com/pricing). Free and Plus don't include them. Teams pay [$30, $100, or $200 per seat](https://docs.grok.com/build/agents-window/account/teams/pricing). Each paid plan has a weekly pool for Grok and Composer. Claude, GPT, and Gemini aren't in the pool, so you pay API list price for them from the first request.
 
-Cursor's desktop app takes [your own API key](https://docs.grok.com/build/agents-window/help/models-and-usage/api-keys). Its cloud agents didn't, per an [August 2026 Cursor forum reply](https://forum.cursor.com/t/why-is-byok-not-available-on-cloud-agents/167358).
+Grok Build lets you [add your own API keys](https://docs.grok.com/build/agents-window/help/models-and-usage/api-keys), though its docs don't say whether they work in cloud agents, and Teams and Enterprise plans still charge the Grok Build Token Rate on eligible third-party models.
 
 Vespin's hosted version is free for now. You [connect a Claude, ChatGPT, or Google AI plan, or paste an API key](/docs/install), and the vendor bills you for the model. If you already pay for Claude Max, your cloud agents use that. If you don't pay for any of them, Cursor's single bill is simpler.
 
@@ -59,7 +59,7 @@ When an agent is blocked or needs sign-off, it sends a decision, to-do, or quest
 
 Both let you use a Mac or a Linux server. With Cursor, the checkout and local credentials stay on your machine, while planning and inference run in its cloud. The worker [sends up what the agent needs](https://docs.grok.com/build/agents-window/cloud-agent/self-hosted#what-leaves-your-network), such as file contents and terminal output. Teams can also put machines in a shared [pool](https://docs.grok.com/build/agents-window/cloud-agent/self-hosted/pool), which Vespin doesn't have.
 
-With Vespin, the agent runs on your machine and talks to its model from there. Transcripts still sync to Vespin so you can steer from web or iOS. An Apple silicon Mac, or a Linux server with KVM, gives each agent its own VM. Other machines give each agent a folder with its own worktree. Grok Build agents don't run on Linux machines you add.
+With Vespin, the agent runs on your machine and talks to its model from there. Transcripts still sync to Vespin so you can steer from web or iOS. An Apple silicon Mac, or a Linux server with KVM, gives each agent its own VM. Other machines give each agent a folder with its own worktree.
 
 ## When Cursor fits better
 
