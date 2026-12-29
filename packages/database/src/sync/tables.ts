@@ -351,7 +351,7 @@ export const agentMessageReactionSync = defineSyncTable(agentMessageReaction, {
   ],
 });
 
-export const messageQuoteSync = defineSyncTable(messageQuote, {
+const messageQuoteSync = defineSyncTable(messageQuote, {
   topics: [{ kind: TOPIC.AGENT, column: messageQuote.holderAgentId }],
   log: LOG.EVERY,
 });
