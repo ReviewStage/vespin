@@ -320,6 +320,7 @@ tags: [inbox]
 - scrollUntilVisible:
     element: "dig .short TXT.*"
     direction: DOWN
+    visibilityPercentage: 40
     timeout: 10000
 - swipe:
     from:
