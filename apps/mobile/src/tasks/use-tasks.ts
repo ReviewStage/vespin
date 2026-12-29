@@ -104,6 +104,7 @@ import { useMenuPhotos } from "../menu-photos.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { useOnScreen } from "../use-on-screen.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
+import { sectionNow, sectionsNow, selectReadSections } from "./sections-now.js";
 import { useSubTaskReads } from "./sub-task-reads.js";
 import {
   useAgentPullRequestsOnTasks,
@@ -223,19 +224,11 @@ export interface TaskPlacing {
     | undefined;
 }
 
-const selectReadSections = (snapshot: AppStateSnapshot) =>
-  snapshot.tasks.taskSections ?? NO_TASK_SECTIONS;
-
 export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
   const acts = useHostActs();
   const write = useWrite();
 
   const state = useAppState(selectReadSections) ?? NO_TASK_SECTIONS;
-
-  const current = useRef(state);
-  useEffect(() => {
-    current.current = state;
-  }, [state]);
 
   return useMemo(() => {
     const sendSections = (
@@ -254,11 +247,8 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       });
     };
 
-    const standing = (section: TaskSection) =>
-      current.current.sections.find((each) => each.id === section.id) ?? section;
-
     const renameSection = (section: TaskSection, title: string) => {
-      const now = standing(section);
+      const now = sectionNow(section);
       const named = title.trim() === "" ? now.title : title.trim();
 
       if (named === now.title) return;
@@ -266,7 +256,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
     };
 
     const setSectionIcon = (section: TaskSection, icon: TaskSectionIcon | null) => {
-      const now = standing(section);
+      const now = sectionNow(section);
 
       void sendSections(
         [{ kind: TASK_SECTION_WRITE.EDIT, id: now.id, title: now.title, icon }],
@@ -285,10 +275,10 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
     };
 
     const deleteSection = (section: TaskSection) => {
-      const before = current.current;
+      const before = sectionsNow();
 
       const withdraw = registerShakeUndo(SHAKE_UNDO_ACTION.DELETE_SECTION, () => {
-        void sendSections(undeleteWrites(before, current.current, section, Date.now()), section.id);
+        void sendSections(undeleteWrites(before, sectionsNow(), section, Date.now()), section.id);
       });
 
       void sendSections(
@@ -304,7 +294,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       const [first, ...rest] =
         sectionId === null
           ? unplaceAllWrites([taskId])
-          : placeWrites(sectionOrder(state, sectionId), taskId, sectionId, 0, Date.now());
+          : placeWrites(sectionOrder(sectionsNow(), sectionId), taskId, sectionId, 0, Date.now());
 
       if (first === undefined) return;
       const alone = rest.every((each) => "taskId" in each && each.taskId === taskId);

@@ -1,4 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { type ViewChoiceWriteParams, viewChoiceWriteParamsSchema } from "@repo/features/agent-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
   VIEW_CHOICE_MOVE_UP,
@@ -17,7 +18,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createStore, type Store, useSelector } from "@tanstack/react-store";
-import { Option } from "effect";
+import { Option, Schema } from "effect";
 import { useEffect, useMemo, useState } from "react";
 import { actMutation, pressMutation } from "./act-mutations.js";
 import { viewChoicesQuery } from "./live-reads.js";
@@ -30,8 +31,16 @@ export interface ViewChoiceControl<Key extends ViewChoiceKey> {
   readonly choose: (value: ViewChoiceValue<Key> | null, quietly?: boolean) => Promise<boolean>;
 }
 
-const CHOICE_PRESS = pressMutation(ACT_KIND.VIEW_CHOICE_WRITE, {
-  words: () => "Couldn't keep that choice.",
+const choiceWriteKey = (accountId: string | undefined) => [ACT_KIND.VIEW_CHOICE_WRITE, accountId];
+
+const choicePress = (accountId: string | undefined) => ({
+  ...pressMutation(ACT_KIND.VIEW_CHOICE_WRITE, { words: () => "Couldn't keep that choice." }),
+  mutationKey: choiceWriteKey(accountId),
+});
+
+const quietChoice = (accountId: string | undefined) => ({
+  ...actMutation(ACT_KIND.VIEW_CHOICE_WRITE),
+  mutationKey: choiceWriteKey(accountId),
 });
 
 const NO_CHOICES: readonly ViewChoiceLiveRow[] = [];
@@ -61,8 +70,35 @@ function windowStore<S>(
   return made;
 }
 
-function rowsIn(client: QueryClient, accountId: string): readonly ViewChoiceLiveRow[] | undefined {
-  return client.getQueryData(viewChoicesQuery(accountId).queryKey);
+const isChoiceWrite = Schema.is(viewChoiceWriteParamsSchema);
+
+function lastSent(
+  client: QueryClient,
+  accountId: string,
+  key: ViewChoiceKey,
+  place: string | null,
+): ViewChoiceWriteParams | undefined {
+  return client
+    .getMutationCache()
+    .findAll({ mutationKey: choiceWriteKey(accountId), status: "pending" })
+    .map(({ state }) => state.variables)
+    .filter(isChoiceWrite)
+    .findLast((write) => write.key === key && write.workspaceId === place);
+}
+
+function rowsStanding(
+  client: QueryClient,
+  accountId: string,
+  key: ViewChoiceKey,
+  place: string | null,
+): readonly ViewChoiceLiveRow[] {
+  const rows = client.getQueryData(viewChoicesQuery(accountId).queryKey) ?? NO_CHOICES;
+  const sent = lastSent(client, accountId, key, place);
+
+  if (sent === undefined) return rows;
+  const others = rows.filter((row) => row.key !== key || row.workspaceId !== place);
+
+  return sent.value === null ? others : [...others, { ...sent, value: sent.value }];
 }
 
 function drawnNow<Key extends ViewChoiceKey>(
@@ -71,7 +107,7 @@ function drawnNow<Key extends ViewChoiceKey>(
   key: Key,
   place: string | null,
 ): Option.Option<ViewChoiceValue<Key>> {
-  return viewChoiceOf(rowsIn(client, accountId) ?? NO_CHOICES, key, place);
+  return viewChoiceOf(rowsStanding(client, accountId, key, place), key, place);
 }
 
 async function keepChoice<Key extends ViewChoiceKey>(
@@ -82,7 +118,7 @@ async function keepChoice<Key extends ViewChoiceKey>(
   chosen: ViewChoiceValue<Key> | null,
   send: (write: ViewChoiceWrite) => Promise<boolean>,
 ): Promise<boolean> {
-  const rows = rowsIn(client, accountId) ?? NO_CHOICES;
+  const rows = rowsStanding(client, accountId, key, place);
   const write = viewChoiceChosen(rows, key, place, chosen, crypto.randomUUID());
 
   return write === undefined || send(write);
@@ -94,8 +130,8 @@ export function useViewChoice<Key extends ViewChoiceKey>(
 ): ViewChoiceControl<Key> {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const read = useQuery(viewChoicesQuery(workspaceId === undefined ? undefined : accountId));
-  const writing = useMutation(CHOICE_PRESS);
-  const writingQuietly = useMutation(actMutation(ACT_KIND.VIEW_CHOICE_WRITE));
+  const writing = useMutation(choicePress(accountId));
+  const writingQuietly = useMutation(quietChoice(accountId));
   const rows = read.data ?? NO_CHOICES;
 
   const client = useQueryClient();
@@ -250,7 +286,7 @@ export function useAccountChoice<Key extends ViewChoiceKey>(
 
   const waiting = windowStore<Waiting>(WAITING, client, () => new Map());
   const waitingNow = useSelector(waiting, (all) => waitingIn(all, accountId, key, where));
-  const writing = useMutation(CHOICE_PRESS);
+  const writing = useMutation(choicePress(accountId));
 
   useKeptMovedUp(key, onAccount, choice, left, forgetLeft);
 

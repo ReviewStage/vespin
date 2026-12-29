@@ -804,6 +804,8 @@ export function repositoryPullRequestParts(
       stoodIn: viewedStateIn,
       standsAs: (mark) => (mark.viewed ? FILE_VIEWED_STATE.VIEWED : FILE_VIEWED_STATE.UNVIEWED),
       laid: viewedMarkLaid,
+      repeated: (mark, latest) =>
+        latest.viewed === mark.viewed ? { ...mark, viewed: !mark.viewed } : mark,
     }));
 
     let moves = 0;

@@ -1,6 +1,6 @@
 import type { TaskAgentPin } from "@repo/features/task-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { useAppState } from "../host/use-app-state.js";
+import { appState, useAppState } from "../host/use-app-state.js";
 
 const NO_PINS: readonly TaskAgentPin[] = [];
 
@@ -14,4 +14,10 @@ export function useAgentPins(): readonly TaskAgentPin[] {
 
 export function useAgentPinned(agentId: string): boolean {
   return useAgentPins().some((pin) => pin.agentId === agentId);
+}
+
+export function agentPinnedNow(agentId: string): boolean {
+  const state = appState.now();
+
+  return state !== undefined && selectAgentPins(state).some((pin) => pin.agentId === agentId);
 }

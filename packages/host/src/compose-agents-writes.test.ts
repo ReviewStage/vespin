@@ -565,6 +565,52 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a file marked viewed twice before a window heard of the first press is marked, then unmarked",
+  () =>
+    Effect.gen(function* () {
+      const file = { path: "src/relay.ts", state: FILE_VIEWED_STATE.UNVIEWED };
+      const sent: string[] = [];
+
+      const harness = yield* subject({
+        pullRequests: {
+          viewed: () => Effect.succeed({ ...DONE, files: [file] }),
+          action: (_key, request) =>
+            Effect.sync(() => {
+              sent.push(request.action);
+
+              return DONE;
+            }),
+        },
+      });
+
+      yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold({
+        part: PULL_REQUEST_PART.VIEWED,
+        ...PULL_REQUEST,
+      });
+      yield* settled;
+
+      const mark = harness.acts.PULL_REQUESTS_ACTION({
+        ...PULL_REQUEST,
+        request: { action: PULL_REQUEST_ACTION.MARK_FILE_VIEWED, path: file.path },
+      });
+
+      yield* Effect.all([mark, mark], { concurrency: "unbounded" });
+
+      const rows = harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1)?.[
+        WORKSPACE_ID
+      ]?.["acme/relay"]?.["42"]?.rows;
+
+      assert.deepEqual(
+        { sent, files: rows !== undefined && "files" in rows ? rows.files : undefined },
+        {
+          sent: [PULL_REQUEST_ACTION.MARK_FILE_VIEWED, PULL_REQUEST_ACTION.UNMARK_FILE_VIEWED],
+          files: [file],
+        },
+      );
+    }),
+);
+
 it.effect.each([
   { to: "a coding agent", act: "AGENTS_MESSAGE" },
   { to: "a Manager's chat", act: "AGENTS_CHAT_SEND" },

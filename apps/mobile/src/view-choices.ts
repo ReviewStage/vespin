@@ -20,7 +20,7 @@ import { useCallback, useEffect, useMemo } from "react";
 import { Settings } from "react-native";
 import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
-import { useAppState } from "./host/use-app-state.js";
+import { appState, useAppState } from "./host/use-app-state.js";
 import { useHeld } from "./host/use-held.js";
 import { useWrite } from "./use-write.js";
 
@@ -96,7 +96,12 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   const choose = (chosen: ViewChoiceValue<Key> | null): Promise<boolean> => {
     if (workspaceId === undefined || accountId === undefined) return Promise.resolve(false);
 
-    const made = viewChoiceChosen(rows, key, workspaceId, chosen, randomUUID());
+    const state = appState.now();
+
+    const read = state === undefined ? undefined : heldChoices(accountId)(state);
+    const standing = read?.rows ?? NO_CHOICES;
+
+    const made = viewChoiceChosen(standing, key, workspaceId, chosen, randomUUID());
 
     if (made === undefined) return Promise.resolve(true);
 

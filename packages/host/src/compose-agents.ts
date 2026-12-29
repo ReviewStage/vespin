@@ -2166,7 +2166,15 @@ function composed(
       if (mark === undefined) return asked(pullRequests.action(key, request));
 
       return repositoryParts.viewedMarked(key, mark, {
-        send: () => asked(pullRequests.action(key, request)),
+        send: ({ path, viewed }) =>
+          asked(
+            pullRequests.action(key, {
+              action: viewed
+                ? PULL_REQUEST_ACTION.MARK_FILE_VIEWED
+                : PULL_REQUEST_ACTION.UNMARK_FILE_VIEWED,
+              path,
+            }),
+          ),
         took: actionDone,
       });
     },
