@@ -5155,6 +5155,12 @@ const INTEGRATIONS: IntegrationStatusesAnswer = {
   } as IntegrationStatusesAnswer["integrations"],
   accounts: [
     {
+      provider: INTEGRATION_PROVIDER.GITHUB,
+      connection: "github",
+      label: DEAN_LOGIN,
+      status: INTEGRATION_STATUS.CONNECTED,
+    },
+    {
       provider: INTEGRATION_PROVIDER.LINEAR,
       connection: "linear",
       status: INTEGRATION_STATUS.CONNECTED,
@@ -6875,12 +6881,7 @@ function membersMoved(
 const serversOfManager = new Map<string, readonly string[]>([
   [
     AGENT.MANAGER,
-    [
-      INTEGRATION_PROVIDER.GITHUB,
-      ...(INTEGRATIONS.accounts ?? []).map((each) => each.connection),
-      "docs-search",
-      "team-wiki",
-    ],
+    [...(INTEGRATIONS.accounts ?? []).map((each) => each.connection), "docs-search", "team-wiki"],
   ],
   [AGENT.DOCS_MANAGER, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR]],
   [AGENT.TRIAGE_MANAGER, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR]],

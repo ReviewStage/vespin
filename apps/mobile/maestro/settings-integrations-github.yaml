@@ -15,10 +15,11 @@ tags: [settings, integrations]
     element: "Integrations"
 - tapOn: "Integrations"
 - waitForAnimationToEnd
-- tapOn: "GitHub"
+- tapOn: "GitHub(, .*)?"
 - waitForAnimationToEnd
 - assertVisible: "You"
 - assertVisible: "GitHub account"
+- assertVisible: "dastratakos"
 - assertVisible: "GitHub App"
 - assertVisible: "Manage on GitHub"
 - assertVisible: "ReviewStage(, .*)?"
