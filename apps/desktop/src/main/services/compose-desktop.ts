@@ -62,6 +62,7 @@ import { askBeforeLeaving } from "../window/quit-dialog";
 import type { DesktopConfig } from "./desktop-config";
 import { hostAssemblyLayerFor } from "./host-layer";
 import { hostedConnection } from "./hosted-connection";
+import { keptStoreProcessLayer } from "./kept-collections";
 import { createKeychainService } from "./keychain-service";
 import { createNativeNode, type NativeNode } from "./native-node";
 import { colorCodeInUtilityProcess } from "./task-code-coloring";
@@ -447,6 +448,7 @@ export function composeDesktop(
     Layer.provideMerge(assembly),
     Layer.provideMerge(hostAssembly),
     Layer.provide(Layer.effect(DesktopPostHog, openPostHog(config, init))),
+    Layer.provide(keptStoreProcessLayer(config)),
     Layer.provideMerge(effectServiceLayer(keychain, config.report)),
     Layer.provideMerge(mainErrorReporting),
   );
