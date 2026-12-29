@@ -27,4 +27,7 @@ caching. Do not commit clip binaries under `packages/panel/src/tips/clips/`.
    tsx tools/polish/upload-tip-clips.ts command-palette
    ```
 
+   `slack-managers` is a motion graphic, not a recording. Its composition is
+   `tools/polish/tip-motion.ts`, and the same command renders it with HyperFrames.
+
 3. Commit the updated `packages/panel/src/tips/tip-clips.ts` manifest.

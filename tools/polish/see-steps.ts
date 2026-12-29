@@ -8,11 +8,8 @@ interface WithinScope {
 interface ParsedTarget {
   readonly role: string;
   readonly name: string;
-  readonly exact?: true;
   readonly within?: WithinScope;
 }
-
-const EXACT_NAME = /^"(.+)"$/u;
 
 function parseWithin(raw: string): WithinScope {
   const trimmed = raw.trim();
@@ -51,11 +48,9 @@ function parseTarget(raw: string): ParsedTarget {
     throw new Error(`Invalid target "${raw}": expected <role>:<name>`);
   }
 
-  const exactName = EXACT_NAME.exec(name)?.[1];
-
   return {
     role,
-    ...(exactName === undefined ? { name } : { name: exactName, exact: true }),
+    name,
     ...(withinPart === undefined ? undefined : { within: parseWithin(withinPart) }),
   };
 }

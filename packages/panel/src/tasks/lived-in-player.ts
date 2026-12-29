@@ -293,8 +293,6 @@ function say(stage: Stage, step: Extract<BeatStep, { readonly kind: typeof BEAT_
     at: storyNow(),
     text: step.text,
     clientKey,
-    from: step.from,
-    slack: step.slack,
     ...(root === undefined ? undefined : { replyTo: root }),
     ...(step.pictures === undefined ? undefined : { attachments: attachmentsOf(step.pictures) }),
   });
@@ -442,19 +440,6 @@ export function playChat(agentId: string, text: string, clientKey: string): void
   addLine(agentId, line);
   const beat = chatBeat(agentId, text);
   play(beat?.plays ?? offScriptChat(offScriptReply(agentId, text)), { agentId, root: line });
-}
-
-const opened = new Set<string>();
-
-export function playOpened(agentId: string): void {
-  if (opened.has(agentId)) return;
-  opened.add(agentId);
-
-  const beat = LIVED_IN_PLAYING.beats.find(
-    ({ when }) => when.kind === BEAT_TRIGGER.OPENED && livedInChatAgentId(when.agent) === agentId,
-  );
-
-  if (beat !== undefined) play(beat.plays, { agentId });
 }
 
 export function playInboxAnswer(item: InboxItem, chose: readonly string[]): void {

@@ -90,8 +90,7 @@ steps:
   press <keys>
   type <text>
   wait-for-text <text>
-  scroll <role> <pixels>
-A name matches any part of a control's name; "quote it" to match it whole.`;
+  scroll <role> <pixels>`;
 
 function say(line: string): void {
   process.stdout.write(`${line}\n`);

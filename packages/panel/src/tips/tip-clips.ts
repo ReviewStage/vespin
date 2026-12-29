@@ -52,10 +52,10 @@ export const TIP_CLIP: Readonly<Partial<Record<Tip, ThemedTipClip>>> = {
   },
   [TIP.SLACK_MANAGERS]: {
     light: cdnClip(
-      "slack-managers.light.93fa076c9a73.mp4",
-      "slack-managers.light.8a1df3539a51.webp",
+      "slack-managers.light.e3ee4a4e9b40.mp4",
+      "slack-managers.light.c2b8239edff4.webp",
     ),
-    dark: cdnClip("slack-managers.dark.dd65c5580bb2.mp4", "slack-managers.dark.473f2bbdfbf7.webp"),
+    dark: cdnClip("slack-managers.dark.b809a6dd35e9.mp4", "slack-managers.dark.b95895bb5efc.webp"),
   },
 };
 

@@ -172,7 +172,7 @@ export interface PlaywrightBrowser {
 }
 
 export interface Playwright {
-  chromium: { launch(): Promise<PlaywrightBrowser> };
+  chromium: { executablePath(): string; launch(): Promise<PlaywrightBrowser> };
 }
 
 export interface Served {

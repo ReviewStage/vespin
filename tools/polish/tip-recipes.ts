@@ -1,4 +1,6 @@
 import { RUN_PROFILE, type RunProfile } from "../../packages/host/src/app-state.ts";
+import type { Theme } from "./driver.ts";
+import { slackManagersMotion } from "./tip-motion.ts";
 
 export interface TipFocus {
   readonly width: number;
@@ -6,17 +8,25 @@ export interface TipFocus {
   readonly top: number;
 }
 
-export interface TipRecipe {
+export interface RecordedTip {
   readonly id: string;
   readonly profile: RunProfile;
   readonly setup?: readonly string[];
   readonly steps: readonly string[];
   readonly keycaps?: readonly string[];
-  readonly slackChannel?: string;
   readonly crop: string;
   readonly focus: TipFocus;
   readonly seconds: number;
 }
+
+export interface MotionTip {
+  readonly id: string;
+  readonly compose: (theme: Theme, seconds: number) => string;
+  readonly posterSeconds: number;
+  readonly seconds: number;
+}
+
+export type TipRecipe = RecordedTip | MotionTip;
 
 export const TIP_RECIPES: readonly TipRecipe[] = [
   {
@@ -84,17 +94,9 @@ export const TIP_RECIPES: readonly TipRecipe[] = [
   },
   {
     id: "slack-managers",
-    profile: RUN_PROFILE.LIVED_IN,
-    setup: ['click button:"Infra & costs"', "hover tab:Messages"],
-    steps: [
-      "wait-for-text why is CI slow today",
-      "wait-for-text CI is back to normal",
-      "hover textbox:Message to the agent",
-    ],
-    crop: '[role="textbox"][aria-label="Message to the agent"]',
-    slackChannel: "#eng",
-    focus: { width: 420, left: -8, top: -272 },
-    seconds: 7,
+    compose: slackManagersMotion,
+    posterSeconds: 2.48,
+    seconds: 6.5,
   },
 ];
 
