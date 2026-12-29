@@ -506,24 +506,24 @@ function markedByIdOf(moved: SyncMoved): SQL {
   ]);
 }
 
-export function movedMessages(moved: SyncMoved): SQL {
-  const messages = liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id));
-
+export function movedMessageWays(moved: SyncMoved): readonly SQL[] {
   const marked = [
     ...moved.keys(managerChatReactionSync, managerChatReaction.messageId),
     ...moved.keys(managerChatPinSync, managerChatPin.messageId),
     ...moved.keys(slackAgentThreadSync, slackAgentThread.chatRoot),
   ];
 
-  return (
-    or(
-      messages,
-      markedByIdOf(moved),
-      liveKeysIn(inboxMessage.chatId, marked),
-      markedByManagerOf(renamedManagersOf(moved)),
-      namedMemberOf(moved.keys(userSync, user.id)),
-    ) ?? sql`false`
-  );
+  return [
+    liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id)),
+    markedByIdOf(moved),
+    liveKeysIn(inboxMessage.chatId, marked),
+    markedByManagerOf(renamedManagersOf(moved)),
+    namedMemberOf(moved.keys(userSync, user.id)),
+  ].filter((way) => way !== undefined);
+}
+
+export function movedMessages(moved: SyncMoved): SQL {
+  return or(...movedMessageWays(moved)) ?? sql`false`;
 }
 
 function byMessageIndex(where: SQL | undefined): SQL {
