@@ -68,6 +68,7 @@ import {
   TurnUsageColumnSchema,
 } from "./columns.js";
 import { claimExpiredBefore } from "./dispatch-claim.js";
+import { forkCheckpointStands } from "./fork-checkpoints.js";
 import { HANDED_SWITCH_KEY } from "./handed-switch.js";
 import { holdsPart, partsOf } from "./message-parts.js";
 import { ownedBy } from "./owned-by.js";
@@ -1265,7 +1266,7 @@ const findSettledForkTurns = SqlSchema.findAll({
             ownedBy(agentTable.userId, userId),
             ownedBy(turns.userId, userId),
             inArray(turns.status, [...TURN_TERMINAL]),
-            eq(turns.checkpointed, false),
+            or(eq(turns.checkpointed, false), not(forkCheckpointStands(agentId))),
             except.length === 0 ? undefined : notInArray(turns.id, [...except]),
           ),
         )

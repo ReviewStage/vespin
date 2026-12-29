@@ -10,10 +10,15 @@ import { turns } from "../../schemas/storage.js";
 import { getTestDB, openAccount, openManagerAgent } from "../../testing/index.js";
 import { forkUnder } from "../agent-forks.js";
 import type { Agent } from "../agent-store.js";
-import { appendSessionEntries, listSessionEntrySessions } from "../claude-session-entries.js";
+import {
+  appendSessionEntries,
+  deleteSessionEntries,
+  listSessionEntrySessions,
+} from "../claude-session-entries.js";
 import {
   beginForkCheckpoint,
   currentForkCheckpoint,
+  deleteUnusedForkCheckpoints,
   publishForkCheckpoint,
 } from "../fork-checkpoints.js";
 import { settledForkTurnsOf } from "../message-reads.js";
@@ -93,6 +98,7 @@ it.layer(getTestDB())("a Manager's checkpoints", (it) => {
       yield* publishForkCheckpoint(manager, first);
       const second = yield* saved(manager, first.version, []);
       yield* publishForkCheckpoint(manager, second);
+      yield* deleteUnusedForkCheckpoints(manager);
       expect(yield* versionsHeld(manager)).toEqual(
         new Set([first.version, lost.version, second.version]),
       );
@@ -100,8 +106,32 @@ it.layer(getTestDB())("a Manager's checkpoints", (it) => {
       yield* TestClock.adjust("2 hours");
       const third = yield* saved(manager, second.version, []);
       yield* publishForkCheckpoint(manager, third);
+      yield* deleteUnusedForkCheckpoints(manager);
       expect(yield* versionsHeld(manager)).toEqual(new Set([second.version, third.version]));
     }),
+  );
+
+  it.effect(
+    "one whose session was deleted no longer stands, and the log lists its turns again",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManagerAgent(yield* openAccount);
+        const fork = Option.getOrThrow(yield* forkUnder(manager, "thread:a"));
+        const turn = yield* settledTurn(fork);
+        const first = yield* saved(manager, null, [turn]);
+        yield* publishForkCheckpoint(manager, first);
+        yield* deleteSessionEntries(manager.userId, manager.conversationId, {
+          projectKey: RUNNER_TRANSCRIPTS.AGY_PROJECT,
+          sessionId: first.version,
+        });
+
+        expect(Option.isNone(yield* currentForkCheckpoint(manager))).toBe(true);
+        expect((yield* settledForkTurnsOf(manager, [])).map(({ id }) => id)).toEqual([turn]);
+
+        const rebuilt = yield* saved(manager, null, [turn]);
+        expect(yield* publishForkCheckpoint(manager, rebuilt)).toBe(true);
+        expect(Option.getOrThrow(yield* currentForkCheckpoint(manager))).toEqual(rebuilt);
+      }),
   );
 
   it.effect("another Manager's is neither read nor published", () =>

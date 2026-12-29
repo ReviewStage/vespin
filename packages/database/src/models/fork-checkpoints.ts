@@ -1,8 +1,22 @@
 import { RUNNER_TRANSCRIPTS } from "@repo/agent-runner/protocol";
-import { and, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import { DateTime, Duration, Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { agentTable } from "../schemas/agent.js";
+import { claudeSessionEntries } from "../schemas/claude-session-entry.js";
 import { forkCheckpointTable } from "../schemas/fork-checkpoint.js";
 import { conversations, turns } from "../schemas/storage.js";
 import type { Agent } from "./agent-store.js";
@@ -24,6 +38,29 @@ const isCurrent = and(
   isNull(forkCheckpointTable.endedAt),
 );
 
+const sessionKept = exists(
+  new QueryBuilder()
+    .select({ one: claudeSessionEntries.id })
+    .from(claudeSessionEntries)
+    .innerJoin(agentTable, eq(agentTable.conversationId, claudeSessionEntries.conversationId))
+    .where(
+      and(
+        eq(agentTable.id, forkCheckpointTable.managerId),
+        eq(claudeSessionEntries.projectKey, RUNNER_TRANSCRIPTS.AGY_PROJECT),
+        eq(claudeSessionEntries.sessionId, sql`${forkCheckpointTable.version}::text`),
+      ),
+    ),
+);
+
+export function forkCheckpointStands(managerId: string | SQLWrapper) {
+  return exists(
+    new QueryBuilder()
+      .select({ one: forkCheckpointTable.version })
+      .from(forkCheckpointTable)
+      .where(and(eq(forkCheckpointTable.managerId, managerId), isCurrent, sessionKept)),
+  );
+}
+
 export function currentForkCheckpoint(
   manager: Pick<Agent, "id">,
 ): CheckpointEffect<Option.Option<ForkCheckpoint>> {
@@ -32,7 +69,7 @@ export function currentForkCheckpoint(
       db
         .select({ version: forkCheckpointTable.version, session: forkCheckpointTable.session })
         .from(forkCheckpointTable)
-        .where(and(eq(forkCheckpointTable.managerId, manager.id), isCurrent)),
+        .where(and(eq(forkCheckpointTable.managerId, manager.id), isCurrent, sessionKept)),
     ),
     ([row]) =>
       row === undefined || row.session === null
@@ -63,7 +100,9 @@ export function beginForkCheckpoint(
   );
 }
 
-const deleteUnused = Effect.fnUntraced(function* (manager: CheckpointManager) {
+export const deleteUnusedForkCheckpoints = Effect.fnUntraced(function* (
+  manager: CheckpointManager,
+): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
   const db = yield* Database;
   const now = yield* DateTime.now;
   const before = DateTime.toDate(DateTime.subtractDuration(now, KEPT_AFTER_USE));
@@ -153,5 +192,5 @@ export function publishForkCheckpoint(
         return true;
       }),
     ),
-  ).pipe(Effect.tap((published) => (published ? deleteUnused(manager) : Effect.void)));
+  );
 }
