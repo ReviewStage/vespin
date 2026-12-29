@@ -214,3 +214,21 @@ it("folds an answer into its chat thread's draft at the later of their times, no
     { place: { thread: "thread-a" }, text: "Yes\nAfter lunch", updatedAt: 5 },
   ]);
 });
+
+it("lets the draft with the oldest time go past the cap, whatever order they were stored in", () => {
+  const drafts = composerDrafts(device().storage(false));
+  drafts.own({ id: "account-a" });
+
+  for (const at of [...Array.from({ length: 199 }, (_, index) => index + 2), 1, 201]) {
+    drafts.update({ ...place, agentId: `agent-${String(at)}` }, () => ({
+      ...EMPTY_DRAFT,
+      text: "Kept",
+      updatedAt: at,
+    }));
+    drafts.store();
+  }
+
+  const times = drafts.drafts.state.map((draft) => draft.updatedAt);
+  expect(times).toHaveLength(200);
+  expect(times).not.toContain(1);
+});

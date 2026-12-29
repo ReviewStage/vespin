@@ -174,9 +174,12 @@ export function holdDraft(
     revision: number | undefined,
   ) => { readonly answer: InboxAnswer; readonly revision: number | undefined },
 ): void {
-  const { answer, revision } = change(inboxAnswerOf(item), draftAt(place).revision);
+  const now = inboxAnswerOf(item);
+  const { answer, revision } = change(now, draftAt(place).revision);
   const { draft, ...held } = answer;
   changeInboxSends(item.id, () => held);
+
+  if (draft === now.draft) return;
   editDraft(place, (was) => {
     const { note: text, attachments, choices, values, steps, press } = draft;
 

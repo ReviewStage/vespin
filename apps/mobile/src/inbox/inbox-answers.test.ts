@@ -262,3 +262,19 @@ it("answers a chat thread's ask in the thread's own draft, its picks standing on
   expect(inboxAnswerOf({ ...item, revision: 2 }).draft).toMatchObject({ note: "Yes", choices: [] });
   expect(inboxAnswerOf({ ...item, status: INBOX_STATUS.ANSWERED }).draft.choices).toEqual([]);
 });
+
+it("leaves picks made on a newer revision alone when an older one's send only changes its note", () => {
+  const thread = { ...agentDraftPlace(item.agentId, undefined), thread: "thread-a" };
+  const newer = { ...item, revision: 2 };
+
+  holdDraft(newer, thread, (was) => ({
+    answer: { ...was, draft: { ...was.draft, note: "Yes", choices: ["Friday"] } },
+    revision: 2,
+  }));
+  holdDraft(item, thread, (was) => ({ answer: { ...was, note: "Not resolved." }, revision: 1 }));
+
+  expect(inboxAnswerOf(newer)).toMatchObject({
+    note: "Not resolved.",
+    draft: { note: "Yes", choices: ["Friday"] },
+  });
+});

@@ -588,7 +588,9 @@ export function composerDrafts(storage: DraftStorage): ComposerDrafts {
       standing.some((entry) => storedAs(owner, draft, entry)) ? [] : [entryOf(owner, draft)],
     );
 
-    const entries = [...standing, ...written].slice(-MAX_KEPT);
+    const entries = [...standing, ...written]
+      .toSorted((one, other) => (one.updatedAt ?? 0) - (other.updatedAt ?? 0))
+      .slice(-MAX_KEPT);
 
     if (writeStored(entries)) syncedByOwner.set(owner, words.read());
 
