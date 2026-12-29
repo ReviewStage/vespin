@@ -116,3 +116,169 @@ it.effect("fails an image whose layer is not the bytes its digest names", () =>
     expect(names.filter((name) => name.endsWith(".tar") || name.endsWith(".partial"))).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+const imageOf = (...layers: readonly string[]) => {
+  const config = JSON.stringify({ layers });
+  const manifest = JSON.stringify({ config: blobOf(config), layers: layers.map(blobOf) });
+
+  const index = JSON.stringify({
+    manifests: [{ digest: digestOf(manifest), platform: { os: "linux", architecture: "arm64" } }],
+  });
+
+  return { digest: digestOf(index), config, layers, texts: [index, manifest, config, ...layers] };
+};
+
+type Image = ReturnType<typeof imageOf>;
+
+const savedName = (text: string) => digestOf(text).replace(":", "-");
+
+const cacheOf = (...images: readonly Image[]) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const texts = new Map(images.flatMap((image) => image.texts).map((t) => [digestOf(t), t]));
+
+    const http = recordingHttpClient(({ pathname, headers }) => {
+      if (pathname === "/token") return jsonResponse({ token: "anonymous" });
+      const text = texts.get(pathname.slice(pathname.lastIndexOf("/") + 1)) ?? "";
+
+      if (pathname.includes("/manifests/")) return new Response(text);
+      const held = Number(/^bytes=(\d+)-$/u.exec(headers.get("range") ?? "")?.[1]);
+
+      return new Response(text.slice(held), { status: 206 });
+    });
+
+    const folder = yield* temporaryDirectoryScoped();
+    const blobs = path.join(folder, "blobs");
+
+    const services = Layer.mergeAll(
+      http.layer,
+      reporterLayer(() => undefined),
+    );
+
+    const image = yield* agentImages({ folder, arch: DEVICE_ARCH.ARM64 }).pipe(
+      Effect.provide(services),
+    );
+
+    const saved = Effect.fnUntraced(function* (digest: string) {
+      const before = http.requests.length;
+
+      const last = yield* image(digest).pipe(
+        Effect.tap(() => Effect.promise(() => new Promise((resolve) => setImmediate(resolve)))),
+        Effect.repeat({ while: ({ state }) => state === AGENT_IMAGE.DOWNLOADING }),
+      );
+
+      expect(last.state).toBe(AGENT_IMAGE.READY);
+
+      return http.requests
+        .slice(before)
+        .filter(({ pathname }) => pathname.includes("/blobs/"))
+        .map(({ pathname, headers }) => ({
+          digest: pathname.slice(pathname.lastIndexOf("/") + 1),
+          range: headers.get("range"),
+        }));
+    });
+
+    const layersOf = (digest: string) => {
+      const archive = path.join(folder, `${digest.replace(":", "-")}.tar`);
+      const read = (member: string) => execFileSync("tar", ["-xOf", archive, member]).toString();
+      const layers: readonly string[] = JSON.parse(read("manifest.json"))[0].Layers;
+
+      return layers.map(read);
+    };
+
+    return { fileSystem, folder, blobs, image, saved, layersOf };
+  });
+
+const whole = (text: string) => ({ digest: digestOf(text), range: "bytes=0-" });
+
+it.effect("fetches only the layers an updated image changed", () =>
+  Effect.gen(function* () {
+    const first = imageOf("system", "tools", "runner 1");
+    const next = imageOf("system", "tools", "runner 2");
+    const { saved, layersOf } = yield* cacheOf(first, next);
+
+    yield* saved(first.digest);
+
+    expect(yield* saved(next.digest)).toEqual([whole(next.config), whole("runner 2")]);
+    expect(layersOf(next.digest)).toEqual(next.layers);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("fetches again a kept layer that no longer matches its digest", () =>
+  Effect.gen(function* () {
+    const first = imageOf("system", "runner 1");
+    const next = imageOf("system", "runner 2");
+    const { fileSystem, blobs, saved, layersOf } = yield* cacheOf(first, next);
+
+    yield* saved(first.digest);
+    yield* fileSystem.writeFileString(path.join(blobs, savedName("system")), "sys\0em");
+
+    expect(yield* saved(next.digest)).toEqual([
+      whole(next.config),
+      whole("system"),
+      whole("runner 2"),
+    ]);
+    expect(layersOf(next.digest)).toEqual(next.layers);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("finishes a layer an earlier run left partly downloaded", () =>
+  Effect.gen(function* () {
+    const only = imageOf("system");
+    const { fileSystem, blobs, saved, layersOf } = yield* cacheOf(only);
+
+    yield* fileSystem.makeDirectory(blobs);
+    yield* fileSystem.writeFileString(path.join(blobs, `${savedName("system")}.partial`), "sys");
+
+    expect(yield* saved(only.digest)).toEqual([
+      whole(only.config),
+      { digest: digestOf("system"), range: "bytes=3-" },
+    ]);
+    expect(layersOf(only.digest)).toEqual(only.layers);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("keeps only the layers of the newest two images", () =>
+  Effect.gen(function* () {
+    const images = ["runner 1", "runner 2", "runner 3"].map((runner) => imageOf("system", runner));
+    const [first, second, third] = images;
+
+    if (!first || !second || !third) throw new Error("three images");
+
+    const { fileSystem, folder, blobs, saved } = yield* cacheOf(...images);
+
+    yield* saved(first.digest);
+    yield* fileSystem.writeFileString(path.join(blobs, `${savedName("dropped")}.partial`), "dro");
+    yield* saved(second.digest);
+    yield* saved(third.digest);
+
+    expect((yield* fileSystem.readDirectory(blobs)).sort()).toEqual(
+      ["system", second.config, "runner 2", third.config, "runner 3"].map(savedName).sort(),
+    );
+
+    const kept = [second, third].map(({ digest }) => digest.replace(":", "-"));
+    const names = ["blobs", ...kept, ...kept.map((name) => `${name}.tar`)].sort();
+
+    const left = yield* fileSystem.readDirectory(folder).pipe(
+      Effect.tap(() => Effect.promise(() => new Promise((resolve) => setImmediate(resolve)))),
+      Effect.repeat({ while: (found) => found.length > names.length }),
+    );
+
+    expect(left.sort()).toEqual(names);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("saves two images asked for at once that share a layer", () =>
+  Effect.gen(function* () {
+    const first = imageOf("system", "runner 1");
+    const next = imageOf("system", "runner 2");
+    const { image, saved, layersOf } = yield* cacheOf(first, next);
+
+    yield* image(first.digest);
+    yield* saved(next.digest);
+    yield* saved(first.digest);
+
+    expect(layersOf(first.digest)).toEqual(first.layers);
+    expect(layersOf(next.digest)).toEqual(next.layers);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
