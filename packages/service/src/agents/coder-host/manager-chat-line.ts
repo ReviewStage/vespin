@@ -210,9 +210,9 @@ function chatWordsOf(metadata: AwaitingLineMetadata | undefined): string | undef
 export const chatOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Agent,
-  line: Pick<SteerLine, "sender" | "metadata" | "adopts">,
+  line: Pick<SteerLine, "clientKey" | "sender" | "metadata" | "adopts">,
   threadRoot?: string,
-  id: string = mintedChatId(),
+  id: string = keyedChatId(line.clientKey),
 ) {
   if (agent.kind !== AGENT_KIND.MANAGER || !isPersonsOwn(line)) return undefined;
   const root = yield* threadRootOf(userId, agent.id, threadRoot);
