@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, readChosenIdHolder } from "@repo/database/models/agent-store";
+import { chiefOfStaffOf } from "@repo/database/models/chief-of-staff";
 import {
   claimSlackThreadTurn,
   currentSlackThread,
@@ -33,8 +34,13 @@ import {
   type SlackAddressed,
   threadOf,
 } from "./slack-addressed.js";
-import { earlierInThread, sendToAgent, startFromSlack } from "./slack-agent-sends.js";
-import { SlackBot, type SlackMessageContent, type SlackTeammate } from "./slack-bot.js";
+import { earlierInThread, sendToAgent } from "./slack-agent-sends.js";
+import {
+  SlackBot,
+  type SlackMessageContent,
+  type SlackTeammate,
+  type SlackWorkspaceBot,
+} from "./slack-bot.js";
 import { type EventCallback, EventCallbackSchema } from "./slack-event-callback.js";
 import { actOnSlackEdit, type SlackEditScope } from "./slack-heard-edits.js";
 import { slackManagerTitle } from "./slack-manager-app-manifest.js";
@@ -52,6 +58,7 @@ type SlackRoute = (typeof SLACK_ROUTE)[keyof typeof SLACK_ROUTE];
 
 export const SLACK_REPLY = {
   NO_MEMBER: `I couldn't find you in a ${PRODUCT_NAME} workspace connected to this Slack. Connect your Slack account in ${PRODUCT_NAME}'s Settings › Integrations, then write to me again.`,
+  NO_CHIEF_OF_STAFF: `Open ${PRODUCT_NAME} to finish setting up, then write to me again.`,
   UNREAD_TEAMMATE: `I couldn't reach Slack to check who you are, so I didn't act on that. Please write to me again in a minute.`,
   NOT_TEAMMATE: `I only take work from full members of this Slack workspace, so I didn't act on that.`,
 } as const;
@@ -76,6 +83,40 @@ const heldByManager = (agentId: string) =>
     readChosenIdHolder(agentId),
     Option.exists((agent) => agent.kind === AGENT_KIND.MANAGER),
   );
+
+const sendToChiefOfStaff = Effect.fnUntraced(function* (
+  bot: SlackWorkspaceBot,
+  addressed: SlackAddressed,
+  organizationId: string,
+  userId: string,
+) {
+  const { channel, threadTs } = addressed;
+  const thread = threadOf(addressed);
+  const chiefOfStaff = yield* chiefOfStaffOf({ userId, workspaceId: organizationId });
+
+  if (Option.isNone(chiefOfStaff)) {
+    yield* told(bot, channel, thread, plainReply(SLACK_REPLY.NO_CHIEF_OF_STAFF));
+
+    return;
+  }
+
+  const agentId = chiefOfStaff.value;
+
+  const earlier =
+    threadTs === undefined
+      ? []
+      : earlierInThread(yield* bot.threadMessages(channel, thread), addressed);
+
+  yield* recordSlackAgentThread({
+    organizationId,
+    channelId: channel,
+    threadTs: thread,
+    agentId,
+    userId,
+    origin: SLACK_THREAD_ORIGIN.START,
+  });
+  yield* sendToAgent(bot, addressed, organizationId, userId, agentId, earlier);
+});
 
 const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
   const slack = yield* SlackBot;
@@ -141,7 +182,7 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
     const member = yield* memberIn(bot, email, organizationId, addressed);
 
     if (Option.isNone(member)) continue;
-    yield* startFromSlack(bot, addressed, organizationId, member.value);
+    yield* sendToChiefOfStaff(bot, addressed, organizationId, member.value);
 
     return;
   }
