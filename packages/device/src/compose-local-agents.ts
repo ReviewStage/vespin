@@ -233,6 +233,7 @@ export interface LocalAgentsDependencies {
   switchedOn: Stream.Stream<boolean>;
   client: LocalAgentClient;
   update?: LocalAgentsUpdate | undefined;
+  imagePinned?: ((digest: string) => Effect.Effect<void>) | undefined;
   working?: SubscriptionRef.SubscriptionRef<boolean> | undefined;
 }
 
@@ -340,6 +341,12 @@ export function composeLocalAgents(
     const beat = Effect.flatMap(
       dependencies.update?.beating ?? Effect.succeed(undefined),
       (updating) => asked(client.beat(deviceId, updating)),
+    ).pipe(
+      Effect.tap((answer) =>
+        answer?.image === undefined || dependencies.imagePinned === undefined
+          ? Effect.void
+          : dependencies.imagePinned(answer.image),
+      ),
     );
 
     const timedBeat = <A>(beat: Effect.Effect<A | undefined>) =>

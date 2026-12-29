@@ -334,10 +334,23 @@ export const agentImages = Effect.fnUntraced(function* (options: AgentImagesOpti
       ),
     );
 
-  return Effect.fnUntraced(function* (digest: string): Effect.fn.Return<AgentImage> {
-    const archive = path.join(options.folder, `${nameOf(digest)}${ARCHIVE.EXTENSION}`);
+  const archiveOf = (digest: string) =>
+    path.join(options.folder, `${nameOf(digest)}${ARCHIVE.EXTENSION}`);
 
-    if (yield* Effect.orElseSucceed(fileSystem.exists(archive), () => false)) {
+  const isSaved = (archive: string) =>
+    Effect.orElseSucceed(fileSystem.exists(archive), () => false);
+
+  const started = Effect.fnUntraced(function* (
+    digest: string,
+    download: Effect.Effect<boolean, never, AgentImagesServices>,
+  ) {
+    downloads.set(digest, yield* Effect.provideContext(Effect.forkScoped(download), services));
+  });
+
+  const image = Effect.fnUntraced(function* (digest: string): Effect.fn.Return<AgentImage> {
+    const archive = archiveOf(digest);
+
+    if (yield* isSaved(archive)) {
       downloads.delete(digest);
 
       return { state: AGENT_IMAGE.READY, archive };
@@ -346,10 +359,7 @@ export const agentImages = Effect.fnUntraced(function* (options: AgentImagesOpti
     const download = downloads.get(digest);
 
     if (download === undefined) {
-      downloads.set(
-        digest,
-        yield* Effect.provideContext(Effect.forkScoped(downloaded(digest, archive)), services),
-      );
+      yield* started(digest, downloaded(digest, archive));
 
       return { state: AGENT_IMAGE.DOWNLOADING };
     }
@@ -361,4 +371,28 @@ export const agentImages = Effect.fnUntraced(function* (options: AgentImagesOpti
       ? { state: AGENT_IMAGE.READY, archive }
       : { state: AGENT_IMAGE.FAILED };
   });
+
+  const forgottenIfFailed = (
+    digest: string,
+    download: Effect.Effect<boolean, never, AgentImagesServices>,
+  ) =>
+    Effect.tap(download, (saved) =>
+      Effect.sync(() => {
+        if (!saved) downloads.delete(digest);
+      }),
+    );
+
+  let prewarmed: string | undefined;
+
+  const prewarm = Effect.fnUntraced(function* (digest: string) {
+    if (digest === prewarmed) return;
+    prewarmed = digest;
+    const archive = archiveOf(digest);
+
+    if ((yield* isSaved(archive)) || downloads.has(digest)) return;
+
+    yield* started(digest, forgottenIfFailed(digest, downloaded(digest, archive)));
+  });
+
+  return { image, prewarm };
 });

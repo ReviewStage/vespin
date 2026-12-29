@@ -272,7 +272,7 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
 
         assert.equal(registered, true);
         assert.equal(takenOver, false, "an id another account holds is not moved");
-        assert.equal(beatenByOther, false);
+        assert.deepEqual(beatenByOther, Option.none());
         assert.deepEqual(yield* devicesSeenSince(yield* memberDb(other), since), []);
         assert.deepEqual(
           (yield* devicesSeenSince(yield* memberDb(owner), since)).map((device) => device.name),

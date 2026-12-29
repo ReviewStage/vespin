@@ -353,6 +353,94 @@ describe("a host's daemon", () => {
   );
 });
 
+describe("a host's pre-warm of its agent image", () => {
+  const IMAGE = `sha256:${"ab".repeat(32)}`;
+
+  const imageReads = (image: () => string | undefined) =>
+    Effect.gen(function* () {
+      const { home, stateRoot } = yield* box;
+      const { layer } = world(home, []);
+      const places = smolvmPlaces(stateRoot);
+
+      const http = recordingHttpClient(({ pathname }) => {
+        if (pathname === "/token") return jsonResponse({ token: "anonymous" });
+
+        if (pathname.startsWith("/v2/")) return new Response(new ReadableStream());
+
+        if (pathname !== HOSTED_SERVICE_PATH.DEVICE_AGENT_PRESENCE) {
+          return jsonResponse({ done: true });
+        }
+
+        const named = image();
+
+        return jsonResponse({
+          done: true,
+          openLaunches: [],
+          ...(named === undefined ? undefined : { image: named }),
+        });
+      });
+
+      yield* writeHostDevice(stateRoot, DEVICE);
+      yield* hostDaemon({
+        stateRoot,
+        pid: process.pid,
+        device: DEVICE,
+        version: VERSION,
+        platform: platformOn(FRA_01, stateRoot),
+        vms: Effect.succeed({
+          socket: places.socket,
+          decider: ENV_KEPT_DECIDER,
+          seeds: places.cacheDisks,
+          images: places.images,
+          serve: Stream.empty,
+        }),
+      }).pipe(Effect.provide(Layer.merge(layer, http.layer)), Effect.forkScoped);
+
+      const beats = () =>
+        at(http.requests, "POST", HOSTED_SERVICE_PATH.DEVICE_AGENT_PRESENCE).length;
+
+      const beaten = Effect.gen(function* () {
+        const before = beats();
+        yield* elapsed(Duration.minutes(1));
+        yield* settled(() => beats() > before);
+      });
+
+      const reads = () =>
+        http.requests
+          .map(({ pathname }) => pathname)
+          .filter((pathname) => pathname.startsWith("/v2/"));
+
+      return { beaten, reads };
+    });
+
+  const MANIFEST_READ = `/v2/reviewstage/agent-image/manifests/${IMAGE}`;
+
+  it.effect("starts once its first beat names the image, and only once over later beats", () =>
+    Effect.gen(function* () {
+      const { beaten, reads } = yield* imageReads(() => IMAGE);
+
+      yield* beaten;
+      yield* settled(() => reads().length > 0);
+      yield* beaten;
+      expect(reads()).toEqual([MANIFEST_READ]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect("reads nothing while its agents are switched off, and starts once switched on", () =>
+    Effect.gen(function* () {
+      let named: string | undefined;
+      const { beaten, reads } = yield* imageReads(() => named);
+
+      yield* beaten;
+      expect(reads()).toEqual([]);
+      named = IMAGE;
+      yield* beaten;
+      yield* settled(() => reads().length > 0);
+      expect(reads()).toEqual([MANIFEST_READ]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
+  );
+});
+
 describe("a host's connect with a code", () => {
   const pairingService = (statuses: HostPairingPollStatus[]) =>
     recordingHttpClient((request) => {
