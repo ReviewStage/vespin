@@ -20,7 +20,7 @@ import {
 import { markThreadUnread } from "@repo/database/models/thread-reads";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
-import { user } from "@repo/database/schemas/auth";
+import { member, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
@@ -914,6 +914,89 @@ it.layer(getTestDB())("the messages read", (it) => {
         [[], [...rootMessageIds, replyMessageId].toSorted(), [replyMessageId]],
       );
     }),
+  );
+
+  it.effect(
+    "a hold no thread moved in ends with no rows, its sync id moved on and no statement run, and a removed reply and a lost workspace still answer after it",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const ben = yield* openUser;
+        const eli = yield* openUser;
+        const { agentId, workspaceId } = yield* openChat(dana);
+        yield* joinWorkspace(workspaceId, ben);
+        const root = yield* sayInChat(dana, agentId, "Cut the release?", null);
+        const reply = yield* sayInChat(ben, agentId, "Tonight", root);
+        yield* sayInChat(ben, agentId, "After the last fix", root);
+
+        const whole = yield* askThreadRows(ben, "");
+        const rootMessageIds = threadRowsOf(whole.threads).map((row) => row.rootMessageId);
+
+        const replyMessageId = messageRowsOf(whole.messages).find(
+          (row) => row.chatId === reply,
+        )?.id;
+
+        assert.ok(rootMessageIds.length === 1 && replyMessageId !== undefined);
+
+        const nothingPast = (answer: typeof whole, past: string) => {
+          assert.deepEqual(
+            Object.values(answer).map(({ rows, gone, sync }) => [rows, gone, sync?.past]),
+            Object.values(answer).map(() => [[], undefined, past]),
+          );
+          const next = answer.threads.sync?.next;
+          assert.ok(next !== undefined && Number(next) > Number(past), "the sync id moved on");
+
+          return next;
+        };
+
+        const sql = yield* SqlClient.SqlClient;
+        const partsRead: string[] = [];
+
+        const counted = new Proxy(sql, {
+          get: (client, key: keyof SqlClient.SqlClient) =>
+            key === "unsafe"
+              ? (statement: string, params?: readonly unknown[]) => {
+                  if (statement.includes("live_statement")) partsRead.push(statement);
+
+                  return client.unsafe(statement, params);
+                }
+              : client[key],
+        });
+
+        const started = whole.threads.sync?.next ?? assert.fail("no sync id");
+        yield* startTask(eli, { name: "Another workspace's task" });
+
+        const quiet = nothingPast(
+          yield* askMovedThreadRows(ben, started).pipe(
+            Effect.provideService(SqlClient.SqlClient, counted),
+          ),
+          started,
+        );
+
+        assert.deepEqual(partsRead, []);
+
+        yield* startTask(dana, { name: "Teammate invitations" });
+        const tasked = nothingPast(yield* askMovedThreadRows(ben, quiet), quiet);
+
+        const db = yield* Database;
+        yield* db
+          .delete(inboxMessage)
+          .where(and(eq(inboxMessage.agentId, agentId), eq(inboxMessage.chatId, reply)));
+
+        const removed = yield* askMovedThreadRows(ben, tasked);
+        assert.deepEqual(removed.messages.gone, [replyMessageId]);
+
+        yield* db
+          .delete(member)
+          .where(and(eq(member.organizationId, workspaceId), eq(member.userId, ben)));
+
+        const left = yield* askMovedThreadRows(ben, removed.threads.sync?.next ?? "");
+        assert.deepEqual(
+          Object.values(left).map(({ rows, sync }) => [rows, sync?.past]),
+          Object.values(left).map(() => [[], undefined]),
+          "a read that lost its workspace is answered whole, with nothing",
+        );
+      }),
   );
 
   it.effect(
