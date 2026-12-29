@@ -1,7 +1,13 @@
 import { and, asc, eq, isNotNull, isNull, lt, ne, notExists, or, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseClient,
+  type DatabaseServices,
+  type StoreFailure,
+} from "../core/query.js";
+import { baseSnapshotTable } from "../schemas/base-snapshot.js";
 import { sandboxPoolTable } from "../schemas/sandbox-pool.js";
 import { workspaceSeedTable } from "../schemas/workspace-seed.js";
 
@@ -15,7 +21,9 @@ const PoolSchema = Schema.Struct({
 
 export type SandboxPool = typeof PoolSchema.Type;
 
-const inHome = ({ provider, namespace }: Omit<SandboxPool, "snapshotId">) =>
+type SandboxPoolHome = Omit<SandboxPool, "snapshotId">;
+
+const inHome = ({ provider, namespace }: SandboxPoolHome) =>
   and(eq(sandboxPoolTable.provider, provider), eq(sandboxPoolTable.namespace, namespace));
 
 const inPool = (pool: SandboxPool) =>
@@ -90,20 +98,35 @@ const deleteOne = SqlSchema.void({
     Database.use((db) => db.delete(sandboxPoolTable).where(eq(sandboxPoolTable.id, id))),
 });
 
+const ofNoBase = (db: DatabaseClient) =>
+  notExists(
+    db
+      .select({ snapshotId: baseSnapshotTable.snapshotId })
+      .from(baseSnapshotTable)
+      .where(
+        and(
+          eq(baseSnapshotTable.provider, sandboxPoolTable.provider),
+          eq(baseSnapshotTable.snapshotId, sandboxPoolTable.snapshotId),
+        ),
+      ),
+  );
+
 const deleteStale = SqlSchema.findAll({
   Request: Schema.Struct({
-    ...PoolSchema.fields,
+    provider: Schema.String,
+    namespace: Schema.String,
+    baseSnapshotId: Schema.UndefinedOr(Schema.String),
     buildingBefore: Schema.Date,
     seededBefore: Schema.Date,
   }),
   Result: Schema.Struct({ sandboxName: Schema.NullOr(Schema.String) }),
-  execute: ({ buildingBefore, seededBefore, ...pool }) =>
+  execute: ({ baseSnapshotId, buildingBefore, seededBefore, ...home }) =>
     Database.use((db) =>
       db
         .delete(sandboxPoolTable)
         .where(
           and(
-            inHome(pool),
+            inHome(home),
             or(
               and(
                 isNull(sandboxPoolTable.sandboxName),
@@ -111,7 +134,9 @@ const deleteStale = SqlSchema.findAll({
               ),
               and(
                 isNotNull(sandboxPoolTable.sandboxName),
-                ne(sandboxPoolTable.snapshotId, pool.snapshotId),
+                baseSnapshotId === undefined
+                  ? ofNoBase(db)
+                  : ne(sandboxPoolTable.snapshotId, baseSnapshotId),
                 or(
                   lt(sandboxPoolTable.createdAt, seededBefore),
                   notExists(
@@ -173,10 +198,14 @@ export function dropSandboxInPool(id: string): PoolEffect<void> {
 }
 
 export function dropStaleSandboxesInPool(
-  current: SandboxPool,
-  { buildingBefore, seededBefore }: { readonly buildingBefore: Date; readonly seededBefore: Date },
+  home: SandboxPoolHome,
+  stale: {
+    readonly baseSnapshotId: string | undefined;
+    readonly buildingBefore: Date;
+    readonly seededBefore: Date;
+  },
 ): PoolEffect<readonly (string | null)[]> {
-  return Effect.map(deleteStale({ ...current, buildingBefore, seededBefore }), (rows) =>
+  return Effect.map(deleteStale({ ...home, ...stale }), (rows) =>
     rows.map(({ sandboxName }) => sandboxName),
   );
 }

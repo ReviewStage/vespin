@@ -1,6 +1,10 @@
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { baseSnapshotBuilt, claimBaseSnapshotBuild } from "@repo/database/models/base-snapshots";
+import {
+  baseSnapshotBuilt,
+  baseSnapshotExpired,
+  claimBaseSnapshotBuild,
+} from "@repo/database/models/base-snapshots";
 import { forgetWorkspaceSeed, recordWorkspaceSeed } from "@repo/database/models/workspace-seeds";
 import { sandboxPoolTable, sandboxReleaseTombstoneTable } from "@repo/database/schemas";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
@@ -60,11 +64,11 @@ const opened = (pool: Pool, label: string, environment: Record<string, string> =
     ({ name }) => name,
   );
 
-const swept = ({ registry }: Pool) =>
+const swept = ({ registry }: Pool, size = "3") =>
   reconcileSandboxPool().pipe(
     Effect.provideService(SandboxRegistry, registry),
     Effect.provideService(AgentImage, fixtureAgentImage()),
-    deployedAs({ ...PRODUCTION, SANDBOX_POOL_SIZE: "3" }),
+    deployedAs({ ...PRODUCTION, SANDBOX_POOL_SIZE: size }),
   );
 
 const rowsOf = ({ api }: Pool) =>
@@ -356,5 +360,50 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
       expect([claimed, ...pool.state.deleted].filter((each) => each === name)).toHaveLength(1);
       expect(yield* seededNames(pool)).toEqual([]);
     }),
+  );
+
+  const crashedFill = (pool: Pool, snapshotId: string) =>
+    Effect.flatMap(DateTime.nowAsDate, (createdAt) =>
+      Database.use((db) =>
+        db.insert(sandboxPoolTable).values({
+          provider: pool.api.provider,
+          namespace: pool.api.namespace,
+          snapshotId,
+          createdAt,
+        }),
+      ),
+    );
+
+  it.effect.each([
+    { when: "the base pool's size is 0", size: "0", ready: true },
+    { when: "no base is ready", size: "3", ready: false },
+  ])(
+    "while $when the reconcile still drops stale seeded boxes and stuck places, and starts none",
+    ({ size, ready }) =>
+      Effect.gen(function* () {
+        const pool = instabox();
+        yield* baseReady(pool);
+        yield* swept(pool);
+        const bases = yield* rowsOf(pool);
+        const old = yield* seededBox(pool, "seed_old");
+        yield* crashedFill(pool, "seed_stuck");
+        yield* TestClock.adjust(Duration.minutes(241));
+        const replaced = yield* seededBox(pool, "seed_replaced");
+        yield* replaced.recorded("seed_next");
+        const current = yield* seededBox(pool, "seed_current");
+        const { provider, namespace } = pool.api;
+
+        if (!ready) {
+          const now = yield* DateTime.nowAsDate;
+          yield* baseSnapshotExpired({ provider, namespace }, pool.snapshotId, now);
+        }
+
+        const made = pool.state.made.length;
+        expect(yield* swept(pool, size)).toBe(3);
+        expect(new Set(pool.state.deleted)).toEqual(new Set([old.name, replaced.name]));
+        expect(yield* seededNames(pool)).toEqual([current.name]);
+        expect(yield* rowsOf(pool)).toEqual(expect.arrayContaining(bases));
+        expect(pool.state.made).toHaveLength(made);
+      }),
   );
 });
