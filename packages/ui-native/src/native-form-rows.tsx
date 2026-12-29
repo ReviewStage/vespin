@@ -3,24 +3,26 @@ import {
   type AutomationRunStanding,
 } from "@repo/features/automation-list-model";
 import type { ManagerFace } from "@repo/features/manager-face";
+import type { ModelProvider } from "@repo/features/models-wire";
 import { type ReactNode, useContext } from "react";
 import { ActivityIndicator, StyleSheet, useColorScheme, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { addressWords } from "./address-words-model.js";
 import { type CodeLanguage, useCodeRuns } from "./code-runs.js";
 import { codePieces } from "./code-runs-model.js";
-import type { Glyph } from "./glyph.js";
+import { GLYPH, type Glyph } from "./glyph.js";
+import { HarnessPhoto } from "./harness-photo.js";
 import { type IntegrationMarkAsset, TEMPLATE_MARK_ASSETS } from "./integration-marks.js";
 import { NativeAvatar, NativeManagerFace } from "./message-row.js";
 import { NativeGlyph } from "./native-glyph.js";
-import { NativeWorkingMark } from "./native-marks.js";
+import { NativeMachineMark, NativeWorkingMark } from "./native-marks.js";
 import { NativeRowFrame, RowGround } from "./native-row-frame.js";
 import { NativeFailedMark } from "./native-row-marks.js";
 import { NativeAssetMark, NativeGoesMark, NativeRailWell, RowWords } from "./native-row-parts.js";
 import { NativeText } from "./native-text.js";
 import { PUSH_ROW_GOES } from "./push-row-goes.js";
 import { ROW_HEAD_LOOK, useOnHomeColumn } from "./row-look.js";
-import type { LongPressGroup, RowAction } from "./row-menu-model.js";
+import { type LongPressGroup, ROW_ACTION_TONE, type RowAction } from "./row-menu-model.js";
 import { RowGroupedContext } from "./row-open.js";
 import { useColors } from "./tokens/colors.js";
 import {
@@ -32,6 +34,7 @@ import {
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
+import type { StatusTone } from "./tokens/status-tone.js";
 import { SYNTAX_COLORS } from "./tokens/syntax-colors.js";
 import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 
@@ -41,6 +44,7 @@ const styles = StyleSheet.create({
   lead: { alignItems: "center", justifyContent: "center" },
   marked: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.COMPACT },
   script: { gap: SPACE.S1 },
+  note: { gap: SPACE.S1 },
   loading: { alignItems: "center" },
 });
 
@@ -76,6 +80,49 @@ export type ScriptRowProps = {
   readonly script: string;
   readonly language?: CodeLanguage | undefined;
 };
+
+export const NOTE_REMOVE = { SYMBOL: GLYPH.DELETE, ROLE: "destructive" } as const;
+
+const NOTE_EDIT_SYMBOL = GLYPH.RENAME;
+
+type NoteAct = { readonly label: string; readonly onPress: () => void };
+
+type NoteStatus = { readonly tone: StatusTone; readonly words: string };
+
+export type NoteRowProps = {
+  readonly code?: boolean;
+  readonly symbol?: Glyph | undefined;
+  readonly status?: NoteStatus | undefined;
+  readonly harness?: ModelProvider | undefined;
+  readonly mark?: IntegrationMarkAsset | undefined;
+  readonly words: string;
+  readonly detail?: string | undefined;
+  readonly line?: string | undefined;
+  readonly onPress?: (() => void) | undefined;
+  readonly edit?: NoteAct | undefined;
+  readonly remove?: NoteAct | undefined;
+  readonly acts?: readonly Omit<RowAction, "tone">[] | undefined;
+};
+
+export function noteRowMenu({
+  edit,
+  remove,
+  acts = [],
+}: Pick<NoteRowProps, "edit" | "remove" | "acts">): readonly LongPressGroup[] {
+  return [
+    [
+      ...(edit === undefined
+        ? []
+        : [{ ...edit, symbol: NOTE_EDIT_SYMBOL, tone: ROW_ACTION_TONE.NEUTRAL }]),
+      ...acts.map((act) => ({ ...act, tone: ROW_ACTION_TONE.NEUTRAL })),
+      ...(remove === undefined ? [] : [noteRemoval(remove)]),
+    ],
+  ];
+}
+
+function noteRemoval(remove: NoteAct): RowAction {
+  return { ...remove, symbol: NOTE_REMOVE.SYMBOL, tone: ROW_ACTION_TONE.DESTRUCTIVE };
+}
 
 export function automationLastLine({
   manager,
@@ -276,6 +323,85 @@ export function NativeAutomationRow({
               </View>
             )
           }
+        />
+      }
+    />
+  );
+}
+
+function NoteLead({
+  symbol,
+  status,
+  harness,
+  mark,
+}: Pick<NoteRowProps, "symbol" | "status" | "harness" | "mark">) {
+  const colors = useColors();
+  const size = useScaledSize(LEAD_COLUMN.FORM.mark);
+
+  if (harness !== undefined)
+    return <HarnessPhoto harness={harness} size={size} ink={colors.TEXT} />;
+
+  if (mark !== undefined) return <NativeAssetMark asset={mark} size={size} ink={colors.TEXT} />;
+
+  if (symbol === undefined) return null;
+
+  return status === undefined ? (
+    <NativeGlyph glyph={symbol} size={size} color={colors.TEXT_MUTED} />
+  ) : (
+    <NativeMachineMark glyph={symbol} tone={status.tone} size={size} />
+  );
+}
+
+export function NativeNoteRow({
+  code = false,
+  symbol,
+  status,
+  harness,
+  mark,
+  words,
+  detail,
+  line,
+  onPress,
+  edit,
+  remove,
+  acts,
+}: NoteRowProps) {
+  const colors = useColors();
+  const { lead: width, frame } = useFormPlace(LEAD_COLUMN.FORM);
+  const pressed = onPress ?? edit?.onPress;
+  const marked = harness !== undefined || mark !== undefined || symbol !== undefined;
+
+  return (
+    <NativeRowFrame
+      {...frame}
+      onPress={pressed}
+      trailingActions={remove === undefined ? [] : [noteRemoval(remove)]}
+      menu={noteRowMenu({ edit, remove, acts })}
+      heard={{ label: words, value: [detail, line ?? status?.words] }}
+      row={
+        <FormRowBody
+          goes={pressed !== undefined}
+          lead={
+            marked ? (
+              <View style={[styles.lead, { width }]}>
+                <NoteLead symbol={symbol} status={status} harness={harness} mark={mark} />
+              </View>
+            ) : null
+          }
+          words={
+            <View style={styles.note}>
+              <RowWords
+                size={code ? ROLE_SIZE.ROW_LINE : ROLE_SIZE.ROW_TITLE}
+                ink={colors.TEXT}
+                style={code ? { fontFamily: MONOSPACE_FONT } : undefined}
+              >
+                {words}
+              </RowWords>
+              {detail === undefined ? null : <RowWords ink={colors.TEXT_BODY}>{detail}</RowWords>}
+              {line === undefined ? null : <RowWords ink={colors.TEXT_MUTED}>{line}</RowWords>}
+            </View>
+          }
+          end={null}
         />
       }
     />

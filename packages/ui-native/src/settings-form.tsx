@@ -86,7 +86,11 @@ import {
   NativeAutomationRow,
   NativeLoadingRow,
   NativeMemberRow,
+  NativeNoteRow,
   NativeScriptRow,
+  NOTE_REMOVE,
+  type NoteRowProps,
+  noteRowMenu,
   type ScriptRowProps,
 } from "./native-form-rows.js";
 import { useServiceReached } from "./offline-read-model.js";
@@ -107,7 +111,7 @@ import { FOOTER_TONE } from "./section-look.js";
 import { useSheetFit } from "./sheet-fit.js";
 import { actionButton, choiceContent, LongPressMenu } from "./swift-row.js";
 import { Text } from "./text.js";
-import { type BrandColors, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
+import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
   LEAD_COLUMN,
@@ -1466,35 +1470,11 @@ export function MenuRow({
   );
 }
 
-const NOTE_REMOVE = { SYMBOL: GLYPH.DELETE, ROLE: "destructive" } as const;
+type FormNoteRowProps = NoteRowProps & { readonly ground?: RowGround | undefined };
 
-const NOTE_EDIT_SYMBOL = GLYPH.RENAME;
+const NO_NOTE_ACTS: NonNullable<NoteRowProps["acts"]> = [];
 
-type NoteAct = { readonly label: string; readonly onPress: () => void };
-
-type NoteStatus = { readonly tone: StatusTone; readonly words: string };
-
-type NoteRowAct = Omit<RowAction, "tone">;
-
-type NoteRowProps = {
-  readonly ground?: RowGround | undefined;
-  readonly code?: boolean;
-  readonly symbol?: Glyph | undefined;
-  readonly status?: NoteStatus | undefined;
-  readonly harness?: ModelProvider | undefined;
-  readonly mark?: IntegrationMarkAsset | undefined;
-  readonly words: string;
-  readonly detail?: string | undefined;
-  readonly line?: string | undefined;
-  readonly onPress?: (() => void) | undefined;
-  readonly edit?: NoteAct | undefined;
-  readonly remove?: NoteAct | undefined;
-  readonly acts?: readonly NoteRowAct[] | undefined;
-};
-
-const NO_NOTE_ACTS: readonly NoteRowAct[] = [];
-
-export function NoteRow({
+function FormNoteRow({
   code = false,
   symbol,
   status,
@@ -1508,7 +1488,7 @@ export function NoteRow({
   remove,
   ground = ROW_GROUND.RAISED,
   acts = NO_NOTE_ACTS,
-}: NoteRowProps) {
+}: FormNoteRowProps) {
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
@@ -1585,37 +1565,7 @@ export function NoteRow({
     return <HStack modifiers={placed}>{drawn}</HStack>;
   }
 
-  const menu = (
-    <LongPressMenu
-      groups={[
-        [
-          ...(edit === undefined
-            ? []
-            : [
-                {
-                  label: edit.label,
-                  symbol: NOTE_EDIT_SYMBOL,
-                  tone: ROW_ACTION_TONE.NEUTRAL,
-                  onPress: edit.onPress,
-                },
-              ]),
-          ...acts.map((act) => ({ ...act, tone: ROW_ACTION_TONE.NEUTRAL })),
-          ...(remove === undefined
-            ? []
-            : [
-                {
-                  label: remove.label,
-                  symbol: NOTE_REMOVE.SYMBOL,
-                  tone: ROW_ACTION_TONE.DESTRUCTIVE,
-                  onPress: remove.onPress,
-                },
-              ]),
-        ],
-      ]}
-    >
-      {drawn}
-    </LongPressMenu>
-  );
+  const menu = <LongPressMenu groups={noteRowMenu({ edit, remove, acts })}>{drawn}</LongPressMenu>;
 
   if (remove === undefined) return <HStack modifiers={placed}>{menu}</HStack>;
 
@@ -1632,6 +1582,10 @@ export function NoteRow({
       </SwipeActions.Actions>
     </SwipeActions>
   );
+}
+
+export function NoteRow(props: FormNoteRowProps) {
+  return useContext(InRowListContext) ? <NativeNoteRow {...props} /> : <FormNoteRow {...props} />;
 }
 
 function SwipeRemove({
