@@ -24,11 +24,15 @@ export const THREAD_OLDER_KEY = "thread-older";
 
 const THREAD_REPLIES_KEY = "thread-replies";
 
-type Said = Omit<Parameters<typeof threadRuns>[0][number], "after">;
-
 interface Happened {
   readonly key: string;
 }
+
+function eventKey({ key }: Happened): string {
+  return `${THREAD_ITEM.EVENT}:${key}`;
+}
+
+type Said = Omit<Parameters<typeof threadRuns>[0][number], "after">;
 
 export type ThreadItem<Message, Event> = { readonly key: string; readonly gap: number } & (
   | {
@@ -91,7 +95,8 @@ export function threadItems<Message extends Said, Event extends Happened>({
           opens: index === 0,
         } as const,
         ...(message.after ?? []).map(
-          (event) => ({ kind: THREAD_ITEM.EVENT, key: event.key, gap: SPACE.S4, event }) as const,
+          (event) =>
+            ({ kind: THREAD_ITEM.EVENT, key: eventKey(event), gap: SPACE.S4, event }) as const,
         ),
       ]),
       ...(!asksAtEnd && first !== undefined && first === askingId ? [ask] : []),
@@ -106,7 +111,7 @@ export function threadItems<Message extends Said, Event extends Happened>({
 
   return [
     ...opening.map(
-      (event) => ({ kind: THREAD_ITEM.EVENT, key: event.key, gap: PAGE_GAP, event }) as const,
+      (event) => ({ kind: THREAD_ITEM.EVENT, key: eventKey(event), gap: PAGE_GAP, event }) as const,
     ),
     ...said,
     ...(asksAtEnd && askingId !== undefined ? [ask] : []),

@@ -88,11 +88,19 @@ test("what happened after a message stands under it", () => {
   const messages = [said("a", ada, 0, [resolved]), said("b", ada, 1)];
 
   expect(keys(threadItems({ ...BASE, opening: [{ key: "opened" }], messages }))).toEqual([
-    "opened",
+    "event:opened",
     "a",
-    "resolved",
+    "event:resolved",
     "b",
   ]);
+});
+
+test("a message and what became of its ask, which share an id, are rows of their own", () => {
+  const messages = [said("ask", fable, 0, [{ key: "ask" }]), said("reply", fable, 1)];
+  const rows = keys(threadItems({ ...BASE, messages }));
+
+  expect(rows).toHaveLength(3);
+  expect(new Set(rows).size).toBe(rows.length);
 });
 
 test("a message's head is heard as one line, its time in full", () => {
