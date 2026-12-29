@@ -8,6 +8,7 @@ import {
   feedCardSlice,
   feedPlaceHeld,
   feedRowsDrawn,
+  offsetBackAtEnd,
   offsetClearOfKeyboard,
 } from "./feed-card-model.js";
 
@@ -265,5 +266,22 @@ describe("a card's box held clear of the keyboard", () => {
     expect(
       offsetClearOfKeyboard({ ...seen, keyboard: 0, row: { top: 700, bottom: 1300 } }),
     ).toBeUndefined();
+  });
+});
+
+describe("a feed as the keyboard leaves", () => {
+  const seen = { height: 800, top: 116, bottom: 34 };
+
+  it("comes back to its end when the keyboard's room had let it past", () => {
+    expect(offsetBackAtEnd({ ...seen, content: 2000, offset: 1500 })).toBe(1234);
+  });
+
+  it("comes back to its top when its cards are shorter than the screen", () => {
+    expect(offsetBackAtEnd({ ...seen, content: 400, offset: 0 })).toBe(-116);
+  });
+
+  it("stays where it is anywhere before its end", () => {
+    expect(offsetBackAtEnd({ ...seen, content: 2000, offset: 1234 })).toBeUndefined();
+    expect(offsetBackAtEnd({ ...seen, content: 400, offset: -116 })).toBeUndefined();
   });
 });

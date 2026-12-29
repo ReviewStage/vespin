@@ -196,3 +196,21 @@ export function offsetClearOfKeyboard({
 
   return keyboard <= 0 || covered <= 0 ? undefined : offset + covered;
 }
+
+export function offsetBackAtEnd({
+  offset,
+  height,
+  content,
+  top,
+  bottom,
+}: {
+  readonly offset: number;
+  readonly height: number;
+  readonly content: number;
+  readonly top: number;
+  readonly bottom: number;
+}): number | undefined {
+  const end = Math.max(-top, content + bottom - height);
+
+  return offset > end ? end : undefined;
+}

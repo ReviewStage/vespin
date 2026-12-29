@@ -26,7 +26,12 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion, useScaledSize } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
-import { feedPlaceHeld, feedRowsDrawn, offsetClearOfKeyboard } from "./feed-card-model.js";
+import {
+  feedPlaceHeld,
+  feedRowsDrawn,
+  offsetBackAtEnd,
+  offsetClearOfKeyboard,
+} from "./feed-card-model.js";
 import { FeedRowsContext, OUT_OF_SIGHT, useFeedSight } from "./feed-rows.js";
 import { type FieldRow, FieldRowContext } from "./field-row.js";
 import { useDockRoom } from "./glass-bar.js";
@@ -269,6 +274,7 @@ function useRowHeldAboveKeyboard(
   place: (key: string) => { readonly top: number; readonly bottom: number } | undefined,
   view: () => { readonly offset: number; readonly height: number } | undefined,
   scrollTo: (offset: number) => void,
+  backAtEnd: () => void,
 ) {
   const box = useRef<HostInstance>(null);
   const listBottom = useRef<number | undefined>(undefined);
@@ -310,13 +316,14 @@ function useRowHeldAboveKeyboard(
 
     const hidden = Keyboard.addListener("keyboardWillHide", () => {
       keyboard.current = 0;
+      backAtEnd();
     });
 
     return () => {
       shown.remove();
       hidden.remove();
     };
-  }, [clear]);
+  }, [clear, backAtEnd]);
 
   return { box, onLayout, clear };
 }
@@ -465,7 +472,19 @@ export function FeedList<Entry>({
     [reduceMotion],
   );
 
-  const field = useRowHeldAboveKeyboard(holding?.key, placeOf, view, scrollTo);
+  const contentHeight = useRef(0);
+
+  const backAtEnd = useCallback(() => {
+    const at = view();
+
+    if (at === undefined) return;
+    const content = contentHeight.current;
+    const offset = offsetBackAtEnd({ ...at, content, top, bottom: insets.bottom });
+
+    if (offset !== undefined) scrollTo(offset);
+  }, [view, scrollTo, top, insets.bottom]);
+
+  const field = useRowHeldAboveKeyboard(holding?.key, placeOf, view, scrollTo, backAtEnd);
   const { drawn } = landed;
   const drawnBefore = useRef(drawn);
 
@@ -489,7 +508,8 @@ export function FeedList<Entry>({
     lookAround();
   };
 
-  const onContentSize = () => {
+  const onContentSize = (_width: number, height: number) => {
+    contentHeight.current = height;
     lookAround();
     field.clear();
   };
