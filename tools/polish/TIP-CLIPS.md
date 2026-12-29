@@ -28,6 +28,7 @@ caching. Do not commit clip binaries under `packages/panel/src/tips/clips/`.
    ```
 
    `slack-managers` is a motion graphic, not a recording. Its composition is
-   `tools/polish/tip-motion.ts`, and the same command renders it with HyperFrames.
+   `tools/polish/tip-motion.tsx`: the app's own message components and stylesheet,
+   rendered with HyperFrames by the same command.
 
 3. Commit the updated `packages/panel/src/tips/tip-clips.ts` manifest.

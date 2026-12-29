@@ -1,6 +1,13 @@
 import { RUN_PROFILE, type RunProfile } from "../../packages/host/src/app-state.ts";
 import type { Theme } from "./driver.ts";
-import { slackManagersMotion } from "./tip-motion.ts";
+import { TIP_CLIP } from "./tip-clip-budget.ts";
+
+export const MOTION_ZOOM = 2;
+
+export const MOTION_FRAME = {
+  WIDTH: TIP_CLIP.WIDTH * MOTION_ZOOM,
+  HEIGHT: TIP_CLIP.HEIGHT * MOTION_ZOOM,
+} as const;
 
 export interface TipFocus {
   readonly width: number;
@@ -21,7 +28,7 @@ export interface RecordedTip {
 
 export interface MotionTip {
   readonly id: string;
-  readonly compose: (theme: Theme, seconds: number) => string;
+  readonly compose: (theme: Theme, seconds: number, styles: string) => Promise<string>;
   readonly posterSeconds: number;
   readonly seconds: number;
 }
@@ -94,9 +101,13 @@ export const TIP_RECIPES: readonly TipRecipe[] = [
   },
   {
     id: "slack-managers",
-    compose: slackManagersMotion,
-    posterSeconds: 2.48,
-    seconds: 6.5,
+    compose: async (theme, seconds, styles) => {
+      const { slackManagersMotion } = await import("./tip-motion.tsx");
+
+      return slackManagersMotion(theme, seconds, styles);
+    },
+    posterSeconds: 6.1,
+    seconds: 7,
   },
 ];
 

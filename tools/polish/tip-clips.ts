@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -32,8 +40,8 @@ import {
   tipClipProblems,
 } from "./tip-clip-budget.ts";
 import { KEYCAP_LIT_MS, keycapScript, keycapsScript } from "./tip-keycaps.ts";
-import { MOTION_FRAME } from "./tip-motion.ts";
 import {
+  MOTION_FRAME,
   type MotionTip,
   type RecordedTip,
   recipesNamed,
@@ -260,11 +268,35 @@ async function record(
   }
 }
 
-function renderMotion(recipe: MotionTip, theme: Theme, workDir: string): Take {
+async function appStyles(base: string): Promise<string> {
+  const answer = await fetch(new URL("src/app/app.css?direct", base), {
+    headers: { accept: "text/css" },
+  });
+
+  if (!answer.ok) throw new Error(`The web client's stylesheet answered ${answer.status}`);
+  const styles = await answer.text();
+
+  return styles.replace(/url\(["']?\/@fs(\/[^"')]+)["']?\)/gu, (_, file: string) => {
+    const type = path.extname(file) === ".woff2" ? "font/woff2" : "image/png";
+
+    return `url("data:${type};base64,${readFileSync(file, "base64")}")`;
+  });
+}
+
+async function renderMotion(
+  recipe: MotionTip,
+  base: string,
+  theme: Theme,
+  workDir: string,
+): Promise<Take> {
   const project = path.join(workDir, `${recipe.id}.${theme}`);
   const video = path.join(workDir, `${recipe.id}.${theme}.motion.mp4`);
   mkdirSync(project);
-  writeFileSync(path.join(project, "index.html"), recipe.compose(theme, recipe.seconds));
+
+  writeFileSync(
+    path.join(project, "index.html"),
+    await recipe.compose(theme, recipe.seconds, await appStyles(base)),
+  );
 
   const run = spawnSync(
     "pnpm",
@@ -273,7 +305,6 @@ function renderMotion(recipe: MotionTip, theme: Theme, workDir: string): Take {
       HYPERFRAMES,
       "render",
       project,
-      "--strict",
       "--quiet",
       "--quality",
       "high",
@@ -444,7 +475,7 @@ async function main(): Promise<void> {
       for (const theme of THEMES) {
         const take =
           "compose" in recipe
-            ? renderMotion(recipe, theme, workDir)
+            ? await renderMotion(recipe, web.base, theme, workDir)
             : await record(browser, web.base, recipe, theme, workDir);
 
         written.push(...cut(take, recipe, theme, workDir));
