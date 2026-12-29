@@ -63,7 +63,6 @@ const FIRST_SCREEN_CARD_HEIGHT = 400;
 
 const styles = StyleSheet.create({
   list: { flex: 1 },
-  content: { flexGrow: 1 },
   column: { width: "100%", maxWidth: READING_WIDTH, alignSelf: "center" },
   head: {
     flexDirection: "row",
@@ -570,9 +569,13 @@ export function FeedList<Entry>({
                       </InlineHost>
                     )
                   }
-                  contentContainerStyle={[styles.content, { paddingBottom: SPACE.S5 + dock }]}
+                  contentContainerStyle={{
+                    minHeight: shown ? undefined : viewport - top - insets.bottom,
+                    paddingBottom: SPACE.S5 + dock,
+                  }}
                   contentInsetAdjustmentBehavior="automatic"
                   {...feedPlaceHeld(away || holds)}
+                  scrollToOverflowEnabled
                   automaticallyAdjustKeyboardInsets
                   keyboardDismissMode="interactive"
                   keyboardShouldPersistTaps="always"
