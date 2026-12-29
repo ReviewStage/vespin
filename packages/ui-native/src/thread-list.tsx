@@ -1,6 +1,7 @@
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import {
   type ReactElement,
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -9,10 +10,13 @@ import {
   useState,
 } from "react";
 import {
+  type HostInstance,
+  Keyboard,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type StyleProp,
   StyleSheet,
+  useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
@@ -43,7 +47,8 @@ import type { ThreadEvent, ThreadMessage } from "./thread-message.js";
 import { useColors } from "./tokens/colors.js";
 import { SPACE } from "./tokens/space.js";
 import { scrolledFromEnd, useTranscriptScroll } from "./transcript-scroll.js";
-import { rowInView, SCROLL_EVENT } from "./transcript-scroll-model.js";
+import { offsetShowing, rowBelowView, rowInView, SCROLL_EVENT } from "./transcript-scroll-model.js";
+import { TypedFieldContext, type TypedFieldHolder } from "./typed-field.js";
 
 const CONTENT_EDGE = SPACE.S3;
 
@@ -81,6 +86,98 @@ function rowKey(row: ThreadRow): string {
 
 function rowKind(row: ThreadRow): string {
   return row.kind;
+}
+
+function useTypedFieldHeld({
+  scrolledTo,
+  isFollowingEnd,
+  holdRow,
+  endHold,
+  scrollTo,
+  top,
+  foot,
+}: {
+  readonly scrolledTo: RefObject<number>;
+  readonly isFollowingEnd: () => boolean;
+  readonly holdRow: (key: string, scrolledTo?: number) => void;
+  readonly endHold: (key: string) => void;
+  readonly scrollTo: (offset: number) => void;
+  readonly top: number;
+  readonly foot: number;
+}) {
+  const box = useRef<HostInstance>(null);
+  const field = useRef<HostInstance>(null);
+  const keyboard = useRef(0);
+  const holds = useRef(false);
+  const { height: windowHeight } = useWindowDimensions();
+
+  const show = useCallback(() => {
+    const typing = field.current;
+
+    if (typing === null || keyboard.current === 0) return;
+
+    box.current?.measureInWindow((_boxX, boxTop, _boxWidth, boxHeight) =>
+      typing.measureInWindow((_x, y, _width, height) => {
+        const offset = offsetShowing(
+          { top: y, bottom: y + height },
+          {
+            top: boxTop + top,
+            bottom: Math.min(boxTop + boxHeight, windowHeight - keyboard.current) - foot,
+          },
+          scrolledTo.current,
+          SPACE.S2,
+        );
+
+        if (offset === undefined) return;
+
+        if (holds.current) holdRow(THREAD_ASK_KEY, offset);
+        scrollTo(offset);
+      }),
+    );
+  }, [foot, holdRow, scrollTo, scrolledTo, top, windowHeight]);
+
+  useEffect(() => {
+    show();
+
+    const shown = Keyboard.addListener("keyboardWillShow", ({ endCoordinates }) => {
+      keyboard.current = endCoordinates.height;
+      show();
+    });
+
+    const hidden = Keyboard.addListener("keyboardWillHide", () => {
+      keyboard.current = 0;
+
+      if (holds.current) endHold(THREAD_ASK_KEY);
+      holds.current = false;
+    });
+
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, [show, endHold]);
+
+  const holder = useMemo((): TypedFieldHolder => {
+    const hold = () => {
+      if (!isFollowingEnd()) return;
+      holds.current = true;
+      holdRow(THREAD_ASK_KEY);
+    };
+
+    return {
+      onPressIn: hold,
+      onFocus: (typing) => {
+        hold();
+        field.current = typing;
+        show();
+      },
+      onBlur: () => {
+        field.current = null;
+      },
+    };
+  }, [holdRow, isFollowingEnd, show]);
+
+  return { box, holder, show };
 }
 
 export function ThreadList({
@@ -133,6 +230,17 @@ export function ThreadList({
   }));
 
   const openedAt = opened.at === undefined ? -1 : keys.indexOf(opened.at);
+  const rowsNow = useRef(rows);
+
+  useLayoutEffect(() => {
+    rowsNow.current = rows;
+  }, [rows]);
+
+  const leadOf = useCallback(
+    (key: string) => rowsNow.current.find((row) => row.key === key)?.gap ?? 0,
+    [],
+  );
+
   const revealTop = (bar ?? 0) + CONTENT_EDGE;
   const restingFoot = useRef<number>(footRoom);
 
@@ -141,6 +249,7 @@ export function ThreadList({
     keys,
     opensAtEnd: opened.end,
     revealTop,
+    leadOf,
     restingFoot,
     reduceMotion,
   });
@@ -173,6 +282,7 @@ export function ThreadList({
         return undefined;
 
       return {
+        key,
         index,
         top,
         height: layout.height,
@@ -201,6 +311,43 @@ export function ThreadList({
     [boundsOf, isFollowingEnd, scrolledTo],
   );
 
+  const fromEnd = useRef(0);
+
+  const lookAway = useCallback(() => {
+    const newest = rowsNow.current.findLast(({ kind }) => kind === THREAD_ITEM.MESSAGE);
+    const bounds = newest === undefined ? undefined : boundsOf(newest.key);
+
+    const below =
+      bounds !== undefined &&
+      rowBelowView(
+        { top: bounds.top + leadOf(bounds.key) },
+        { height: bounds.window, foot: coveredNow.current },
+        scrolledTo.current,
+      );
+
+    setAway(fromEnd.current > LATEST_REACH || (below && !isFollowingEnd()));
+  }, [boundsOf, leadOf, isFollowingEnd, scrolledTo]);
+
+  const endHold = useCallback(
+    (key: string) => intend({ kind: SCROLL_EVENT.HOLD_ENDED, key }),
+    [intend],
+  );
+
+  const scrollTo = useCallback(
+    (offset: number) => list.current?.scrollToOffset({ offset, animated: !reduceMotion }),
+    [reduceMotion],
+  );
+
+  const typed = useTypedFieldHeld({
+    scrolledTo,
+    isFollowingEnd,
+    holdRow,
+    endHold,
+    scrollTo,
+    top: bar ?? 0,
+    foot: docked ? dock : 0,
+  });
+
   const olderNow = useRef(onOlderShown);
   const olderTold = useRef<(() => void) | undefined>(undefined);
 
@@ -209,6 +356,7 @@ export function ThreadList({
   }, [onOlderShown]);
 
   const look = useCallback(() => {
+    lookAway();
     setAskShown(
       !keysNow.current.includes(THREAD_ASK_KEY) || inView(THREAD_ASK_KEY, ASK_SEEN_REACH),
     );
@@ -218,7 +366,7 @@ export function ThreadList({
     if (olderTold.current === older) return;
     olderTold.current = older;
     older?.();
-  }, [inView]);
+  }, [inView, lookAway]);
 
   useEffect(() => {
     if (placed) look();
@@ -309,7 +457,7 @@ export function ThreadList({
 
   const onScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     scrolledTo.current = nativeEvent.contentOffset.y;
-    setAway(scrolledFromEnd(nativeEvent) > LATEST_REACH);
+    fromEnd.current = scrolledFromEnd(nativeEvent);
     look();
   };
 
@@ -370,7 +518,9 @@ export function ThreadList({
               ? rows.length - 1
               : undefined
       }
-      initialScrollIndexParams={{ viewOffset: openedAt >= 0 ? -revealTop : PAST_END }}
+      initialScrollIndexParams={{
+        viewOffset: openedAt >= 0 ? (rows[openedAt]?.gap ?? 0) - revealTop : PAST_END,
+      }}
       maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
@@ -389,26 +539,30 @@ export function ThreadList({
 
   return (
     <PictureSetProvider>
-      <SafeAreaView
-        edges={docked && !sidesInset ? SIDE_EDGES : NO_EDGES}
-        style={[styles.fill, clear ? undefined : { backgroundColor: colors.GROUND }, style]}
-      >
-        <View
-          style={styles.fill}
-          onLayout={({ nativeEvent }) => {
-            setWidth(nativeEvent.layout.width);
-            holdEnd();
-          }}
+      <TypedFieldContext value={typed.holder}>
+        <SafeAreaView
+          edges={docked && !sidesInset ? SIDE_EDGES : NO_EDGES}
+          style={[styles.fill, clear ? undefined : { backgroundColor: colors.GROUND }, style]}
         >
-          {docked ? (
-            <KeyboardDockScroll follows={followsEnd} arrivals={NO_ARRIVALS} style={styles.fill}>
-              {drawn}
-            </KeyboardDockScroll>
-          ) : (
-            drawn
-          )}
-        </View>
-      </SafeAreaView>
+          <View
+            ref={typed.box}
+            style={styles.fill}
+            onLayout={({ nativeEvent }) => {
+              setWidth(nativeEvent.layout.width);
+              holdEnd();
+              typed.show();
+            }}
+          >
+            {docked ? (
+              <KeyboardDockScroll follows={followsEnd} arrivals={NO_ARRIVALS} style={styles.fill}>
+                {drawn}
+              </KeyboardDockScroll>
+            ) : (
+              drawn
+            )}
+          </View>
+        </SafeAreaView>
+      </TypedFieldContext>
     </PictureSetProvider>
   );
 }

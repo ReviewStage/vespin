@@ -3,7 +3,9 @@ import {
   ANCHOR_REACH,
   dockPinsEnd,
   nextIntent,
+  offsetShowing,
   openedIntent,
+  rowBelowView,
   rowInView,
   SCROLL_EVENT,
   SCROLL_INTENT,
@@ -115,4 +117,30 @@ describe("who pins the end as a followed transcript's content changes height", (
   ])("leaves it to the transcript as content %s", (_, content, seen) => {
     expect(dockPinsEnd(content, seen)).toBe(false);
   });
+});
+
+describe("a field typed in inside a thread", () => {
+  it("ends its hold on the end, unless the reader has moved on since", () => {
+    const ended = { kind: SCROLL_EVENT.HOLD_ENDED, key: "call" } as const;
+    expect(nextIntent(heldRow, ended)).toEqual({ kind: SCROLL_INTENT.FOLLOW_END });
+
+    const left = letGo(nextIntent(heldRow, { kind: SCROLL_EVENT.READER_DRAGGED }), FAR, false);
+    expect(nextIntent(left, ended)).toEqual({ kind: SCROLL_INTENT.FREE });
+  });
+
+  it("moves only as far as shows the field between the bar and the keyboard", () => {
+    const view = { top: 116, bottom: 466 };
+
+    expect(offsetShowing({ top: 330, bottom: 360 }, view, 50, 8)).toBeUndefined();
+    expect(offsetShowing({ top: 720, bottom: 750 }, view, 50, 8)).toBe(342);
+    expect(offsetShowing({ top: 20, bottom: 50 }, view, 300, 8)).toBe(196);
+    expect(offsetShowing({ top: 200, bottom: 900 }, view, 50, 8)).toBe(126);
+  });
+});
+
+it("counts a row as below the view once it starts past the composer", () => {
+  const view = { height: 874, foot: 93 };
+
+  expect(rowBelowView({ top: 1_000 }, view, 219)).toBe(true);
+  expect(rowBelowView({ top: 1_000 }, view, 220)).toBe(false);
 });

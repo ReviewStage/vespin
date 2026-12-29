@@ -19,11 +19,14 @@ export function scrolledFromEnd({
   return contentSize.height + contentInset.bottom - (contentOffset.y + layoutMeasurement.height);
 }
 
+const NO_LEAD = () => 0;
+
 export function useTranscriptScroll<Item>({
   list,
   keys,
   opensAtEnd,
   revealTop,
+  leadOf = NO_LEAD,
   restingFoot,
   reduceMotion,
 }: {
@@ -31,6 +34,7 @@ export function useTranscriptScroll<Item>({
   readonly keys: readonly string[];
   readonly opensAtEnd: boolean;
   readonly revealTop: number;
+  readonly leadOf?: ((key: string) => number) | undefined;
   readonly restingFoot: RefObject<number>;
   readonly reduceMotion: boolean;
 }) {
@@ -108,11 +112,11 @@ export function useTranscriptScroll<Item>({
         return undefined;
       const rowsEnd = newest.y + first + newest.height - windowHeight;
       const end = rowsEnd + restingFoot.current;
-      const underBar = top - revealTopNow.current;
+      const underBar = top + leadOf(key) - revealTopNow.current;
 
       return { offset: Math.max(0, Math.min(underBar, end)), atEnd: underBar >= end, rowsEnd };
     },
-    [list, rowTop, restingFoot],
+    [list, rowTop, leadOf, restingFoot],
   );
 
   const keepRevealed = useCallback(
@@ -175,25 +179,26 @@ export function useTranscriptScroll<Item>({
       const key = keysNow.current[index];
       const revealed = key === undefined ? undefined : revealedOffset(key);
 
-      if (revealed === undefined) return;
+      if (key === undefined || revealed === undefined) return;
+      const viewOffset = leadOf(key) - revealTopNow.current;
       const animated = !reduceMotion;
       const scrollToIndexStopsShort = revealed.offset > revealed.rowsEnd;
 
       if (scrollToIndexStopsShort)
         list.current?.scrollToOffset({ offset: revealed.offset, animated });
-      else void list.current?.scrollToIndex({ index, viewOffset: -revealTopNow.current, animated });
+      else void list.current?.scrollToIndex({ index, viewOffset, animated });
     },
-    [list, revealedOffset, reduceMotion],
+    [list, leadOf, revealedOffset, reduceMotion],
   );
 
   const holdRow = useCallback(
-    (key: string) => {
+    (key: string, from = scrolledTo.current) => {
       const top = rowTop(key);
 
       intend({
         kind: SCROLL_EVENT.ROW_HELD,
         key,
-        at: top === undefined ? undefined : top - scrolledTo.current,
+        at: top === undefined ? undefined : top - from,
       });
     },
     [intend, rowTop],
