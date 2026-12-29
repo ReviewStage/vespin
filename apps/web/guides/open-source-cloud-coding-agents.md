@@ -49,11 +49,11 @@ Roomote takes a task from Slack, Teams, Discord, Telegram, or its web app and op
 
 Open-Inspect is built for a single team. You start sessions from the web, Slack, GitHub, Linear, or a webhook, and multiple people can share a session. [Setup](https://github.com/open-inspect/background-agents/blob/main/docs/GETTING_STARTED.md) uses Terraform and accounts with Cloudflare and a sandbox provider. There's an [AWS version](https://github.com/open-inspect/background-agents/blob/main/docs/AWS_BRING_UP.md) of the control plane as well. It assumes everyone in the deployment trusts each other, so it isn't multi-tenant.
 
-Robin (formerly Open SWE) is LangChain's coding agent. It writes code, reviews pull requests, and watches CI. It's the hardest one here to run without the vendor. As published, it needs [Managed Deep Agents](https://docs.langchain.com/langsmith/python/managed-deep-agents-overview), and its web UI is a page in LangSmith. The README warns of breaking changes and says the project isn't taking issues or outside contributions. Treat it as code to fork.
+Robin (formerly Open SWE) is LangChain's coding agent. It writes code, reviews pull requests, and watches CI. As published, it requires [Managed Deep Agents](https://docs.langchain.com/langsmith/python/managed-deep-agents-overview), and its web UI is a page in LangSmith. The README notes it is under active development with breaking changes, isn't accepting issues or external contributions, and recommends forking if you want to adapt it to your own runtime.
 
 ## Use a hosted service with open code
 
-Vespin is a Slack-style workspace and decision inbox for coding agents (Mac app and [web app](https://vespin.dev/app)). You message your Chief of Staff, and it delegates the work to other agents. When an agent needs a decision or a review, it posts to your inbox.
+Vespin is a Slack-style workspace and decision inbox for coding agents (macOS, [web](https://vespin.dev/app), and iOS). You message your Chief of Staff, and it delegates the work to other agents. When an agent needs a decision or a review, it posts to your inbox.
 
 Each cloud agent runs in its own sandbox that we manage. You bring your own Claude, ChatGPT, or Google AI subscription or API key. Vespin is free and we don't mark up model usage. You can also connect [your own Mac or Linux server](https://vespin.dev/docs/machines) and run agents there.
 
