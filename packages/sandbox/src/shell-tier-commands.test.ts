@@ -50,6 +50,13 @@ const SUDO_LOGGING = [
   'exec "$@"',
 ].join("\n");
 
+const MKDIR_ON_FULL_DISK = [
+  "#!/bin/sh",
+  '[ "$1" = -p ] && exec /bin/mkdir "$@"',
+  'echo "mkdir: cannot create directory: No space left on device" >&2',
+  "exit 1",
+].join("\n");
+
 function filesUnder(folder: string): readonly string[] {
   return readdirSync(folder).flatMap((name) => {
     const path = join(folder, name);
@@ -120,6 +127,27 @@ it.effect(
         { exit: 3, stderr: SAID_BACK, secretWritten: false },
       );
     }),
+);
+
+it.effect("a command a full disk kept from starting says the disk is full", (context) =>
+  Effect.gen(function* () {
+    const root = yield* boxRoot(context);
+    writeFileSync(join(root, "mkdir"), MKDIR_ON_FULL_DISK, { mode: 0o755 });
+    const { service } = shellTierSandbox(root);
+    const opened = yield* service.create(CREATE_ASK);
+
+    const failure = yield* Effect.flip(
+      service.start(opened, {
+        command: "true",
+        args: [],
+        env: { PATH: `${root}:${process.env.PATH ?? ""}` },
+        sudo: false,
+      }),
+    );
+
+    expect(failure.message).toContain("No space left on device");
+    expect(failure.message).not.toContain("job-exists");
+  }),
 );
 
 it.effect(

@@ -156,7 +156,11 @@ const LAUNCH_STOPPED_DETAIL = "the agent's host settled its launch unstarted at 
 
 const LAUNCH_UNSTARTED_DETAIL = ", because of ";
 
-const DISK_FULL_WORDS: readonly string[] = ["ENOSPC", "no space left on device"];
+const DISK_FULL_WORDS: readonly string[] = [
+  "ENOSPC",
+  "no space left on device",
+  "No space left on device",
+];
 
 const CURSOR_SIGNED_OUT_DETAIL_BEFORE_RENAME = CURSOR_SIGNED_OUT_DETAIL.replace(
   "Grok Build",
