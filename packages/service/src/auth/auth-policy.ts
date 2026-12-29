@@ -4,6 +4,7 @@ import { DESKTOP_SESSION_CLIENT_ID } from "@repo/features/desktop-session-wire";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { EXCESS_KEYS } from "@repo/wire";
 import type { AdminOptions } from "better-auth/plugins";
+import type { GithubOptions } from "better-auth/social-providers";
 import { Option, Schema } from "effect";
 import { USER_ROLE } from "../admin/admin-access.js";
 import { MEMBER_MCP_SCOPE } from "../member-mcp/resource.js";
@@ -51,11 +52,14 @@ export const CLIENT_ADDRESS_HEADERS = ["x-real-ip", "x-forwarded-for"] as const;
 
 export const GITHUB_SIGN_IN = {
   disableDefaultScope: true,
-} as const;
+  mapProfileToUser: ({ login }) => ({ login }),
+  getAccountFields: (_tokens, userInfo) => ("login" in userInfo ? { login: userInfo.login } : null),
+} as const satisfies Partial<GithubOptions>;
 
 export const ACCOUNT_TOKEN_STORAGE = {
   encryptOAuthTokens: true,
   updateAccountOnSignIn: true,
+  additionalFields: { login: { type: "string", required: false } },
   accountLinking: { enabled: true, allowDifferentEmails: true },
 } as const;
 
