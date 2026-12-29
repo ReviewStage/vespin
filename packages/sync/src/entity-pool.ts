@@ -69,6 +69,7 @@ export interface FirstWindow extends HeldWindow {
 
 export interface RestoredBehind<Row> {
   readonly leads?: (row: Row) => boolean;
+  readonly newest?: NewestRows<keyof Row & string>;
   readonly with?: (held: readonly string[]) => readonly string[];
 }
 
@@ -828,7 +829,7 @@ function patchedAndDrawn<Row extends object, Change>(
   deleted: readonly string[],
 ): Effect.Effect<readonly string[]> {
   return Effect.suspend(() => {
-    const written = rows.synced.patch(upserted, deleted);
+    const written = rows.synced.patch(upserted, deleted, relistedMark(rows, upserted));
     unreported(rows, written);
 
     return Effect.as(redrawn(holdersOf(rows.reads, written), written), written);
@@ -1127,35 +1128,84 @@ function inHeldOrder<Row, Change>(
     .map(({ row }) => row);
 }
 
+function leadsIn<Row, Change>(read: PoolRead<Row, Change>, row: Row): boolean {
+  const leads = behindOf(read)?.leads;
+
+  return leads === undefined ? read.ranks?.(row) === Number.NEGATIVE_INFINITY : leads(row);
+}
+
+function leadsFirst<Row, Change>(read: PoolRead<Row, Change>, rows: readonly Row[]): boolean {
+  const trails = rows.findIndex((row) => !leadsIn(read, row));
+
+  return trails === -1 || !rows.slice(trails).some((row) => leadsIn(read, row));
+}
+
+function heldListed<Row>(reads: HeldReads, kept: KeptRead<Row>, keys: readonly string[]) {
+  const workspace = kept.workspace ?? NO_WORKSPACE;
+
+  return { ...reads, [kept.name]: { ...reads[kept.name], [workspace]: keys } };
+}
+
+function relistedMark<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  upserted: ReadonlyMap<string, Row>,
+): readonly CollectionMark[] {
+  if (!rows.synced.kept) return [];
+  const standing = heldReads(rows.synced);
+  let reads = standing;
+
+  for (const { read } of rows.reads) {
+    const kept = read.restores === undefined ? undefined : keptOf(read.kept);
+    const keys = kept === undefined ? undefined : heldKeys(rows.synced, kept);
+
+    if (kept === undefined || keys === undefined) continue;
+    const listed = new Set(keys);
+
+    const turned = [...upserted].filter(([key, row]) => {
+      const was = rows.synced.row(key);
+
+      return listed.has(key) && was !== undefined && leadsIn(read, was) !== leadsIn(read, row);
+    });
+
+    if (turned.length === 0) continue;
+    const moved = new Set(turned.map(([key]) => key));
+
+    const turnedTo = (leading: boolean) =>
+      turned.flatMap(([key, row]) => (leadsIn(read, row) === leading ? [key] : []));
+
+    reads = heldListed(reads, kept, [
+      ...turnedTo(true),
+      ...keys.filter((key) => !moved.has(key)),
+      ...turnedTo(false),
+    ]);
+  }
+
+  return reads === standing ? [] : [{ name: HELD_MARK, value: reads }];
+}
+
 function heldMark<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   kept: KeptRead<Row>,
   read: PoolRead<Row, Change>,
   next: ReadonlySet<string>,
-  taken: ReadonlyMap<string, Row>,
-  at: bigint | undefined,
+  current: (key: string) => Row | undefined,
 ): readonly CollectionMark[] {
-  const current = (key: string): Row | undefined => {
-    const takenAt = rows.takenAt.get(key);
-    const stale = at !== undefined && takenAt !== undefined && takenAt > at;
-
-    return (stale ? undefined : taken.get(key)) ?? rows.synced.row(key);
-  };
-
   const held = [...next].flatMap((key) => current(key) ?? []);
-  const keys = cut(kept, inHeldOrder(read, held)).map((row) => rows.kind.key(row));
   const was = heldKeys(rows.synced, kept);
 
-  if (was?.length === keys.length && keys.every((key, place) => was[place] === key)) return [];
-  const reads = heldReads(rows.synced);
-  const workspace = kept.workspace ?? NO_WORKSPACE;
+  const newestReadFromRows = behindOf(read)?.newest !== undefined;
 
-  return [
-    {
-      name: HELD_MARK,
-      value: { ...reads, [kept.name]: { ...reads[kept.name], [workspace]: keys } },
-    },
-  ];
+  if (newestReadFromRows && was?.length === held.length) {
+    const standing = was.flatMap((key) => (next.has(key) ? (current(key) ?? []) : []));
+
+    if (standing.length === held.length && leadsFirst(read, standing)) return [];
+  }
+
+  const keys = cut(kept, inHeldOrder(read, held)).map((row) => rows.kind.key(row));
+
+  if (was?.length === keys.length && keys.every((key, place) => was[place] === key)) return [];
+
+  return [{ name: HELD_MARK, value: heldListed(heldReads(rows.synced), kept, keys) }];
 }
 
 function keyedBy<Row extends object, Change>(
@@ -1381,6 +1431,7 @@ interface RestoreSource<Row> {
     loaded: ReadonlyMap<string, Row>,
     part: readonly string[],
   ) => Effect.Effect<void>;
+  readonly newest: Effect.Effect<readonly string[] | undefined> | undefined;
   readonly whole: Effect.Effect<void>;
   readonly inParts: boolean;
 }
@@ -1476,7 +1527,11 @@ function restoredBehind<Row extends object, Change>(
       return yield* Effect.as(whole, Effect.void);
     }
 
-    const named = [...new Set(behind.with?.(keys) ?? [])].filter(
+    const newest = source.newest === undefined ? [] : yield* source.newest;
+
+    if (newest === undefined) return yield* Effect.as(whole, Effect.void);
+
+    const named = [...new Set([...(behind.with?.(keys) ?? []), ...newest])].filter(
       (key) => known.has(key) && !taken.has(key),
     );
 
@@ -1501,6 +1556,29 @@ function pickedOf<Row>(
       return row === undefined ? [] : [[key, row] as const];
     }),
   );
+}
+
+function newestIn<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  held: ReadonlySet<string>,
+  { by, limit }: NewestRows<keyof Row & string>,
+  asked = limit,
+): Effect.Effect<readonly string[] | undefined> {
+  const orderBy: LoadSubsetOptions["orderBy"] = [
+    {
+      expression: new IR.PropRef([by]),
+      compareOptions: { direction: "desc", nulls: "first", stringSort: "lexical" },
+    },
+  ];
+
+  return Effect.flatMap(rows.synced.read({ orderBy, limit: asked }), (loaded) => {
+    if (loaded === undefined) return Effect.undefined;
+    const found = [...loaded.keys()].filter((key) => held.has(key));
+
+    return found.length >= limit || loaded.size < asked
+      ? Effect.succeed(found.slice(0, limit))
+      : newestIn(rows, held, { by, limit }, asked * 2);
+  });
 }
 
 function keptRestored<Row extends object, Change>(
@@ -1529,6 +1607,8 @@ function keptRestored<Row extends object, Change>(
           ? Effect.map(placedWhole(rows, keys), (loaded) => pickedOf(loaded, part))
           : rows.synced.read(byKeys(part)),
       placed: (loaded, part) => Effect.sync(() => adoptedIn(rows, holding, keys, loaded, part)),
+      newest:
+        behind.newest === undefined ? undefined : newestIn(rows, new Set(keys), behind.newest),
       whole: Effect.asVoid(restoredWhole),
       inParts: byKeys !== undefined,
     },
@@ -1605,6 +1685,7 @@ function storedRestored<Row extends object, Change>(
           keys,
           read,
           placed: (loaded) => placedFromStore(rows, holding, loaded),
+          newest: undefined,
           whole: Effect.flatMap(store.loaded(name), (load) => {
             const loaded = load?.rows.every(fits) === true ? load.rows : undefined;
 
@@ -1729,10 +1810,17 @@ function stood<Row extends object, Change>(
               return new Set([...holding.held, ...keyed.keys()].filter((key) => !left.has(key)));
             };
 
+            const current = (key: string): Row | undefined => {
+              const takenAt = rows.takenAt.get(key);
+              const stale = at !== undefined && takenAt !== undefined && takenAt > at;
+
+              return (stale ? undefined : taken.get(key)) ?? rows.synced.row(key);
+            };
+
             const marks = [
               ...cursorMark(rows.synced, keptRead, how),
               ...(rows.synced.kept && restoring !== undefined
-                ? heldMark(rows, restoring, read, heldNext(), taken, at)
+                ? heldMark(rows, restoring, read, heldNext(), current)
                 : []),
             ];
 

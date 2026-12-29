@@ -3,7 +3,7 @@ import { createLiveQueryCollection } from "@tanstack/db";
 import { heldApart } from "./task-list-archived.js";
 import type { AgentRow, PlanRow } from "./task-list-rows.js";
 
-const FIRST_TASKS = 24;
+export const FIRST_TASKS = 24;
 
 const FIRST_AGENTS = 48;
 
@@ -40,5 +40,5 @@ export function firstPlans(
 }
 
 export function leadingAgent(agent: AgentRow): boolean {
-  return !heldApart(agent);
+  return agent.pinnedAt !== null || !heldApart(agent);
 }

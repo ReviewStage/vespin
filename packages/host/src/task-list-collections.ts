@@ -37,7 +37,13 @@ import { drawnAtEdges, drawnPerTick } from "./live-collection.js";
 import { confirmationOf, type SyncStanding, syncIdOf, type TxWait } from "./live-follow.js";
 import { archivedAgents, heldApart, mergedByStart } from "./task-list-archived.js";
 import { taskListContinuations } from "./task-list-continuations.js";
-import { firstPlans, leadingAgent, newestAgents, newestPlans } from "./task-list-first.js";
+import {
+  FIRST_TASKS,
+  firstPlans,
+  leadingAgent,
+  newestAgents,
+  newestPlans,
+} from "./task-list-first.js";
 import { taskListPullRequests } from "./task-list-pull-requests.js";
 import type { AgentRow, PastGrace, PlanRow } from "./task-list-rows.js";
 import { planTallies } from "./task-list-tallies.js";
@@ -298,12 +304,6 @@ export function taskListCollections(
         return ticks.drawn;
       });
 
-    const pinnedTask = (row: PlanRow) =>
-      row.pinnedAt !== null ||
-      [...(agentsOfTask.get(row.id) ?? [])].some(
-        (id) => (agents.row(id)?.pinnedAt ?? null) !== null,
-      );
-
     const agentsDrawn = (keys: readonly string[]) => {
       const rows = new Map(keys.map((key) => [key, agents.row(key) ?? coldAgentDrawn(key)]));
 
@@ -373,8 +373,11 @@ export function taskListCollections(
       adopts: () => true,
       kept: KEPT_LIST.TASK_LIST_PLANS,
       owns: true,
-      ranks: (row) => (pinnedTask(row) ? Number.NEGATIVE_INFINITY : -row.updatedAt),
-      restores: { with: (held) => firstPlans(held, agents.rows()) },
+      ranks: (row) => (row.pinnedAt !== null ? Number.NEGATIVE_INFINITY : -row.updatedAt),
+      restores: {
+        newest: { by: "updatedAt", limit: FIRST_TASKS },
+        with: (held) => firstPlans(held, agents.rows()),
+      },
     });
 
     let keptCold: ReadonlySet<string> = new Set();
