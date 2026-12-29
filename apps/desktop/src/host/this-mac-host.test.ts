@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { it } from "@effect/vitest";
-import { ThisMacHost } from "@repo/host/effect";
+import { THIS_MAC_AGENT_STATUS, ThisMacHost } from "@repo/host/effect";
 import { Effect } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { afterEach, expect, vi } from "vitest";
@@ -51,13 +51,21 @@ it.effect("copies the Preview's smolVM engine under the Preview's own state root
 
     const host = yield* ThisMacHost.pipe(
       Effect.provide(
-        thisMacHostLayer({
-          stateRoot: home,
-          appVersion: "1.0.0",
-          packaged: true,
-          host: PREVIEW_HOST,
-          appName: "Vespin Preview",
-        }),
+        thisMacHostLayer(
+          {
+            stateRoot: home,
+            appVersion: "1.0.0",
+            packaged: true,
+            host: PREVIEW_HOST,
+            appName: "Vespin Preview",
+            translated: false,
+          },
+          {
+            status: () => Effect.succeed(THIS_MAC_AGENT_STATUS.NOT_REGISTERED),
+            set: () => Effect.void,
+            inApplications: Effect.succeed(true),
+          },
+        ),
       ),
     );
 

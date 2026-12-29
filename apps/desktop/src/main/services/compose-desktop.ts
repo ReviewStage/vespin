@@ -1,41 +1,17 @@
 import os from "node:os";
 import path from "node:path";
-import { init, type PostHog } from "@posthog/electron/main";
+import { init } from "@posthog/electron/main";
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { hostVmsWorking, smolvmPlaces } from "@repo/device/daemon";
 import { keptNotificationsAnswer } from "@repo/device/node";
-import { PRODUCT_EVENT, productSessionCountBucket } from "@repo/features/analytics";
-import { CLI_RELEASE } from "@repo/features/cli-release";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
-import { workingAgentCount } from "@repo/features/tasks-view";
-import { AgentNoticeDoors, type AgentNotices } from "@repo/host/agent-notices";
 import { sharesUsageData } from "@repo/host/app-state";
-import {
-  AppStateStore,
-  createOperatorClient,
-  initialAppState,
-  linkClientNotices,
-  linkNetworkWatch,
-  type OperatorClient,
-  publishAppStateChanges,
-} from "@repo/host/client";
-import { type ComputerUseStatus, PUSH } from "@repo/host/contract";
-import type { HostAssembly } from "@repo/host/effect";
-import {
-  ALL_CLIENT_CAPABILITIES,
-  type DuplicateGatewayMethod,
-  type DuplicateHostAct,
-  HostAssemblyTag,
-  type HostTag,
-  hostCapabilities,
-  hostStandingLayer,
-  layersInOrder,
-} from "@repo/host/effect";
+import { PUSH } from "@repo/host/contract";
+import { layersInOrder } from "@repo/host/effect";
 import {
   confirmingHold,
   type DesktopQuit,
   LEAVE,
-  type Leave,
   leaveGate,
   leaveQuestion,
   reloadGate,
@@ -43,139 +19,105 @@ import {
   unsavedWorkHolders,
 } from "@repo/host/quit";
 import { effectServiceLayer, serviceLayer } from "@repo/host/service-layer";
-import type { ColorCode } from "@repo/host/task-code-remote";
-import { APP_SETTING_SCHEMA, HOST_CAPABILITY } from "@repo/settings";
+import { APP_SETTING_SCHEMA } from "@repo/settings";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
-import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
-import { app, BrowserWindow, net, systemPreferences, type WebContents } from "electron";
-import type { RendererClient } from "../../renderer-client";
+import * as Sentry from "@sentry/electron/main";
+import { Context, Effect, Layer, Stream } from "effect";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  MessageChannelMain,
+  net,
+  systemPreferences,
+  type WebContents,
+} from "electron";
+import type { HostFacts } from "../../host/host-contract";
+import { followAccountInReports } from "../../process-sentry";
 import { flagEnabledAtLaunch, followAccountInPostHog, openPostHog } from "../feature-flags";
 import { registerDesktopIpc } from "../ipc/register-desktop-ipc";
+import { reloadLinedWindows } from "../ipc/window-lines";
 import { moveToApplications } from "../move-to-applications";
+import { nativeDirectory } from "../native/native-helper";
 import { takeQuietRelaunch } from "../quiet-relaunch";
-import { rendererClientLaunch } from "../renderer-client-launch";
 import { createElectronUpdaterEngine } from "../update-installer";
 import { advertiseHandoff, type Handoff, handoff } from "../window/handoff";
 import { type MenuOffers, menuOffers } from "../window/menu-offers";
 import { electronNoticeDoors } from "../window/notice-doors";
 import { askBeforeLeaving } from "../window/quit-dialog";
+import { askReloadPanel } from "../window/reload-dialog";
+import { windowPushes } from "../window/window-pushes";
 import type { DesktopConfig } from "./desktop-config";
-import { hostAssemblyLayerFor } from "./host-layer";
-import { hostedConnection } from "./hosted-connection";
-import { keptStoreProcessLayer } from "./kept-collections";
-import { createKeychainService } from "./keychain-service";
+import { type HostLink, hostInMain, hostInUtilityProcess, hostLink } from "./desktop-host-link";
+import { keychain } from "./keychain-service";
+import { watchLaunchGate } from "./launch-trace";
+import { mainLoopStalls } from "./main-loop-stalls";
 import { createNativeNode, type NativeNode } from "./native-node";
-import { colorCodeInUtilityProcess } from "./task-code-coloring";
+import { initialShellSlices, ShellStore } from "./shell-store";
 import {
   createTelemetryService,
-  followAccountInReports,
   followUsageDataInReports,
   mainErrorReporting,
+  mainSentryTracer,
   type TelemetryService,
 } from "./telemetry-service";
 import { createUpdateServiceHost, type UpdateServiceHost } from "./update-service-host";
+import { utilityScripts } from "./utility-scripts";
 import { createWindowService, type WindowService } from "./window-service";
-
-function desktopClientCapabilities(fixtureMode: boolean) {
-  return ALL_CLIENT_CAPABILITIES.filter(
-    (capability) =>
-      capability !== HOST_CAPABILITY.CLI_INSTALL || fixtureMode || CLI_RELEASE !== undefined,
-  );
-}
 
 export interface DesktopServices {
   readonly config: DesktopConfig;
-  readonly state: AppStateStore;
+  readonly state: ShellStore;
   readonly telemetry: TelemetryService;
   readonly native: NativeNode;
   readonly updates: UpdateServiceHost;
-  readonly operator: OperatorClient;
   readonly windows: WindowService;
-  readonly notices: AgentNotices;
-  readonly colorCode: ColorCode;
+  readonly host: HostLink;
   readonly run: <A>(effect: Effect.Effect<A>) => Promise<A>;
   readonly services: Context.Context<never>;
   readonly unsavedWork: UnsavedWorkHolders<WebContents>;
   readonly menuOffers: MenuOffers;
   readonly handoff: Handoff;
-  readonly callService: HostAssembly["callService"];
-  readonly rendererClient: RendererClient | undefined;
-  readonly switchHeldBy: number;
   readonly tellOnline: (online: boolean) => void;
-  readonly askBeforeLeaving: (leave: Leave) => Promise<boolean>;
-  readonly computerPermissions: () => Promise<ComputerUseStatus["permissions"] | undefined>;
 }
 
 export class DesktopTag extends Context.Service<DesktopTag, DesktopServices>()(
   "@repo/desktop/Desktop",
 ) {}
 
-class DesktopPostHog extends Context.Service<DesktopPostHog, PostHog | undefined>()(
-  "@repo/desktop/PostHog",
-) {}
-
-function countSwitchHeld({ switchHeldBy, telemetry }: DesktopServices): void {
-  if (switchHeldBy === 0) return;
-  telemetry.recordProductEvent(PRODUCT_EVENT.CLIENT_SWITCH_HELD, {
-    queued_writes: productSessionCountBucket(switchHeldBy),
-  });
-}
-
-const launchSteps = (services: DesktopServices): Layer.Layer<HostTag, never, HostAssemblyTag> => {
-  const { config, state, telemetry, native, operator, updates, windows } = services;
+const launchSteps = (services: DesktopServices): Layer.Layer<never> => {
+  const { config, state, telemetry, native, updates, windows, host } = services;
   const { report } = config;
-  const channels = Layer.effectDiscard(Effect.sync(() => registerDesktopIpc(services)));
 
-  const machine = layersInOrder([
-    effectServiceLayer(telemetry, report),
-    serviceLayer(native, report),
-  ]).pipe(Layer.provideMerge(channels));
-
-  const stateBroadcast = Layer.effectDiscard(
-    publishAppStateChanges(
-      state,
-      () =>
-        Effect.andThen(
-          windows.applyAppearance(),
-          Effect.sync(() => {
-            windows.publishAppState();
-            config.showMenuBar({ capabilities: state.snapshot().run.capabilities });
-          }),
-        ),
-      report,
-    ),
-  );
-
-  const throughWindows = layersInOrder([
-    effectServiceLayer(operator, report),
-    Layer.effectDiscard(Effect.sync(() => updates.start())),
-    Layer.effectDiscard(Effect.sync(() => countSwitchHeld(services))),
-    serviceLayer(windows, report),
-  ]).pipe(Layer.provideMerge(hostStandingLayer), Layer.provideMerge(machine));
-
-  return stateBroadcast.pipe(Layer.provideMerge(throughWindows));
-};
-
-export function composeDesktop(
-  config: DesktopConfig,
-  quit: DesktopQuit,
-): Layer.Layer<DesktopTag | HostTag, DuplicateGatewayMethod | DuplicateHostAct> {
-  const keychain = createKeychainService();
-
-  const hostAssembly = Layer.unwrap(
-    Effect.map(DesktopPostHog, (posthog) =>
-      hostAssemblyLayerFor({
-        config,
-        cipher: keychain.cipher,
-        accountDatabase: flagEnabledAtLaunch(posthog, FEATURE_FLAG.ACCOUNT_DATABASE, config),
+  const appearance = Stream.runForEach(state.changes, ({ run }) =>
+    Effect.andThen(
+      windows.applyAppearance(),
+      Effect.sync(() => {
+        if (run !== undefined) config.showMenuBar({ capabilities: run.capabilities });
       }),
     ),
   );
 
+  return layersInOrder([
+    Layer.effectDiscard(Effect.sync(() => registerDesktopIpc(services))),
+    effectServiceLayer(telemetry, report),
+    serviceLayer(native, report),
+    Layer.effectDiscard(
+      Effect.andThen(
+        host.stood,
+        Effect.addFinalizer(() => host.stop),
+      ),
+    ),
+    Layer.effectDiscard(Effect.sync(() => updates.start())),
+    serviceLayer(windows, report),
+    Layer.effectDiscard(Effect.forkScoped(appearance)),
+  ]);
+};
+
+export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.Layer<DesktopTag> {
   const assembly = Layer.effect(
     DesktopTag,
     Effect.gen(function* () {
-      const host = yield* HostAssemblyTag;
       const services: Context.Context<never> = yield* Effect.context();
 
       const run = <A>(effect: Effect.Effect<A>): Promise<A> =>
@@ -194,29 +136,20 @@ export function composeDesktop(
         report: config.report,
       });
 
-      const posthog = yield* DesktopPostHog;
+      const posthog = yield* openPostHog(config, init);
 
-      const { client: rendererClient, heldBy: switchHeldBy } = yield* rendererClientLaunch(
-        {
-          enabled: flagEnabledAtLaunch(posthog, FEATURE_FLAG.DESKTOP_RENDERER_CLIENT, config),
-          hostedServiceBaseUrl: config.hostedServiceBaseUrl,
-        },
-        host.queuedWrites,
-      );
+      let link: HostLink | undefined;
 
-      const initial = initialAppState(
-        config,
-        updateEngine !== undefined,
-        hostCapabilities(host.concerns, desktopClientCapabilities(config.launch.fixtureMode)),
-      );
+      const askHost: HostLink["tell"] = (say) => link?.tell(say);
 
-      const state = new AppStateStore(
-        {
-          ...initial,
-          run: { ...initial.run, ...(switchHeldBy > 0 && { switchHeld: true }) },
-          notifications: { status: notificationsAnswer.status() },
-        },
+      const state = new ShellStore(
+        initialShellSlices({
+          appVersion: config.appVersion,
+          installSupported: updateEngine !== undefined,
+          notifications: notificationsAnswer.status(),
+        }),
         services,
+        (moved) => askHost((host) => host.shell(moved)),
       );
 
       const notificationsAnswered = (status: NotificationsStatus) => {
@@ -227,24 +160,20 @@ export function composeDesktop(
         }
       };
 
-      yield* followAccountInReports(state);
+      yield* followAccountInReports(Sentry, state.changes);
       yield* followUsageDataInReports(state);
 
       if (posthog !== undefined) {
-        const workspaceShown = yield* host.workspaceShown;
-
         yield* Effect.forkScoped(
           followAccountInPostHog(
             posthog,
             config,
-            Stream.merge(state.changes, workspaceShown).pipe(
-              Stream.mapEffect(() =>
-                Effect.map(host.shownWorkspace(), (workspaceId) => ({
-                  accountId: signedInAccountId(state.snapshot().account),
-                  sharing: sharesUsageData(state.snapshot()),
-                  workspaceId,
-                })),
-              ),
+            state.changes.pipe(
+              Stream.map((held) => ({
+                accountId: signedInAccountId(held.account),
+                sharing: sharesUsageData(held),
+                workspaceId: held.workspaceId,
+              })),
             ),
           ),
         );
@@ -252,25 +181,30 @@ export function composeDesktop(
 
       const native = createNativeNode({ config, state });
 
-      const operator = createOperatorClient({
-        report: config.report,
-        gateway: host.gateway,
-        acts: host.acts,
-        state,
-      });
-
       const telemetry = createTelemetryService({
         config,
         recordEvent: (name, properties) => {
-          void run(operator.host.recordEvent(name, properties));
+          askHost((host) => host.recordEvent({ name, properties }));
         },
-        workingAgents: () => workingAgentCount(host.agentsListed()),
+        workingAgents: Effect.orElseSucceed(
+          Effect.tryPromise(async () => link?.answers().workingAgents() ?? 0),
+          () => 0,
+        ),
       });
 
       const windows = createWindowService({
         config,
         state,
-        operator,
+        host: {
+          fullScreen: (id, fullScreen) => askHost((host) => host.windowMoved({ id, fullScreen })),
+          woke: (woken) => askHost((host) => host.woke(woken)),
+          tasksPage: (page) =>
+            Effect.promise(async () => {
+              if (link === undefined) throw new Error("The host is not open yet");
+
+              return link.answers().tasksPage(page);
+            }),
+        },
         run,
         launchStanding: quit.launchStanding,
         notificationsAnswered,
@@ -278,10 +212,13 @@ export function composeDesktop(
           config.platform !== "darwin" ||
           systemPreferences.getMediaAccessStatus("screen") === "granted",
         quietLaunch: takeQuietRelaunch(config.stateRoot, config.appVersion, config.report),
-        rendererClient,
       });
 
-      const colorCode = yield* colorCodeInUtilityProcess(config.resourceDirectory);
+      windowPushes.through({
+        push: (windowId, event) => askHost((host) => host.push({ windowId, event })),
+        held: (id, held) => askHost((host) => host.windowMoved({ id, held })),
+      });
+
       const unsavedWork = unsavedWorkHolders<WebContents>((sender) => sender.isDestroyed());
       const offers = menuOffers(config.showMenuBar);
       yield* Effect.acquireRelease(
@@ -298,12 +235,21 @@ export function composeDesktop(
         (stop) => Effect.sync(stop),
       );
 
+      let focused = false;
+      let online = net.isOnline();
+
       const handedOff = handoff((activity) => {
         if (config.platform === "darwin") advertiseHandoff(activity);
       });
 
       yield* Effect.acquireRelease(
-        Effect.sync(() => windows.onPanelFocusChanged(() => handedOff.focusMoved())),
+        Effect.sync(() =>
+          windows.onPanelFocusChanged((next) => {
+            focused = next;
+            handedOff.focusMoved();
+            askHost((host) => host.focused(next));
+          }),
+        ),
         (stop) => Effect.sync(stop),
       );
       const atStake = () => ({ unsavedWork: unsavedWork.holding() });
@@ -341,35 +287,6 @@ export function composeDesktop(
         panels: windows.panels,
         report: config.report,
       });
-
-      const notices = yield* linkClientNotices({
-        state,
-        host: operator.host,
-        acts: operator.acts,
-        accountInboxFollow: host.accountInboxFollow,
-        taskList: host.taskListMoves,
-        presenter: {
-          openMachineCommandAsk: () => windows.panels.focusExpanded(),
-          openPlace: (place) => {
-            windows.panels.focusExpanded();
-            windows.panels.broadcast(PUSH.SHOW_LINK, { workspace: "", place });
-          },
-        },
-        onPanelFocusChanged: windows.onPanelFocusChanged,
-        report: config.report,
-        remindsLater: true,
-      }).pipe(Effect.provideService(AgentNoticeDoors, noticeDoors));
-
-      const online = yield* SubscriptionRef.make(net.isOnline());
-
-      if (config.runMode.sendsNetwork) {
-        yield* linkNetworkWatch({
-          state,
-          online: SubscriptionRef.changes(online),
-          regained: operator.host.tasksRegained(),
-          report: config.report,
-        });
-      }
 
       let vmsRunning = false;
 
@@ -410,46 +327,111 @@ export function composeDesktop(
         moveToApplications,
       });
 
+      const facts: HostFacts = {
+        stateRoot: config.stateRoot,
+        ...(config.instance !== undefined && { instance: config.instance }),
+        runMode: config.runMode,
+        appVersion: config.appVersion,
+        ...(config.commit !== undefined && { commit: config.commit }),
+        packaged: config.packaged,
+        flavor: config.flavor,
+        platform: config.platform,
+        resourceDirectory: config.resourceDirectory,
+        hostedServiceBaseUrl: config.hostedServiceBaseUrl,
+        launch: config.launch,
+        nativeDirectory: nativeDirectory(),
+        translated: app.runningUnderARM64Translation,
+        installSupported: updateEngine !== undefined,
+        accountDatabase: flagEnabledAtLaunch(posthog, FEATURE_FLAG.ACCOUNT_DATABASE, config),
+      };
+
+      const inMain = hostInMain({
+        scripts: utilityScripts(config.resourceDirectory),
+        loopStalls: mainLoopStalls,
+        tracer: mainSentryTracer,
+        errorReporting: mainErrorReporting,
+        followReports: () => Effect.void,
+      });
+
+      const host = yield* hostLink({
+        ...(flagEnabledAtLaunch(posthog, FEATURE_FLAG.DESKTOP_HOST_PROCESS, config)
+          ? { run: hostInUtilityProcess(config.resourceDirectory), runAtFailedLaunch: inMain }
+          : { run: inMain }),
+        channel: () => new MessageChannelMain(),
+        now: Date.now,
+        opening: () => ({ facts, shell: state.slices(), online, focused }),
+        main: {
+          ...keychain,
+          report: ({ message, attributes }) => config.report(message, attributes),
+          openExternal: config.openExternal,
+          loginItemStatus: (serviceName) =>
+            app.getLoginItemSettings({ type: "agentService", serviceName }).status,
+          setLoginItem: (item) => app.setLoginItemSettings({ type: "agentService", ...item }),
+          inApplications: () => config.platform === "darwin" && app.isInApplicationsFolder(),
+          postNotice: ({ id, title, body }) => {
+            const ended = (clicked: boolean) => () =>
+              askHost((answers) => answers.noticeEnded({ id, clicked }));
+
+            noticeDoors.post({ title, body, onClick: ended(true), onGone: ended(false) });
+          },
+          badge: noticeDoors.badge,
+          chime: noticeDoors.chime,
+          focusPanels: () => windows.panels.focusExpanded(),
+          showPlace: (place) => {
+            windows.panels.focusExpanded();
+            windows.panels.broadcast(PUSH.SHOW_LINK, { workspace: "", place });
+          },
+          askBeforeSignOut: () => askFirst(LEAVE.SIGN_OUT),
+          openAtLogin: windows.applyLoginItem,
+          follow: (moved) => state.follow(moved),
+          gatePassed: watchLaunchGate,
+        },
+        onLost: (lost) => {
+          config.report(lost.message);
+          Sentry.captureException(lost);
+        },
+        onRestarted: () => reloadLinedWindows(),
+        onGaveUp: () => {
+          const window = windows.panels.primaryPanel();
+
+          if (window === undefined) {
+            config.quit();
+
+            return;
+          }
+
+          void askReloadPanel(window, { app, dialog }).then((again) => {
+            if (again) host.restart();
+            else config.quit();
+          });
+        },
+      });
+
+      link = host;
+
       return {
         config,
         state,
         telemetry,
         native,
         updates,
-        operator,
         windows,
-        notices,
-        colorCode,
+        host,
         run,
         services,
         unsavedWork,
         menuOffers: offers,
         handoff: handedOff,
-        callService: host.callService,
-        rendererClient,
-        switchHeldBy,
         tellOnline: (found) => {
-          hostedConnection.networkSaid(found);
-          void run(SubscriptionRef.set(online, found));
+          online = found;
+          askHost((answers) => answers.online(found));
         },
-        askBeforeLeaving: askFirst,
-        computerPermissions: () =>
-          run(
-            host.acts.COMPUTER_USE_STATUS({}).pipe(
-              Effect.map((status) => status.permissions),
-              Effect.orElseSucceed(() => undefined),
-            ),
-          ),
       };
     }),
   );
 
   return Layer.unwrap(Effect.map(DesktopTag, launchSteps)).pipe(
     Layer.provideMerge(assembly),
-    Layer.provideMerge(hostAssembly),
-    Layer.provide(Layer.effect(DesktopPostHog, openPostHog(config, init))),
-    Layer.provide(keptStoreProcessLayer(config)),
-    Layer.provideMerge(effectServiceLayer(keychain, config.report)),
     Layer.provideMerge(mainErrorReporting),
   );
 }

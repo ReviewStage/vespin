@@ -6,7 +6,6 @@ import {
   type ProductUpdateFailure,
   type RecordProductEvent,
 } from "@repo/features/analytics";
-import type { AppStateStore } from "@repo/host/client";
 import {
   type IdleRestartReading,
   INSTALL_MODE,
@@ -27,6 +26,7 @@ import { type UpdateMenuAct, updateMenuAct } from "../app-menu";
 import { awayWatch } from "../native/away-watch";
 import { markQuietRelaunch } from "../quiet-relaunch";
 import type { DesktopConfig } from "./desktop-config";
+import type { ShellStore } from "./shell-store";
 
 export interface UpdateServiceHost {
   start: () => void;
@@ -61,7 +61,7 @@ interface UpdateServiceHostDependencies {
   askBeforeRestart: () => Promise<boolean>;
   relaunch: () => void;
   idleRestart: () => Omit<IdleRestartReading, "windowFocused" | "screenLocked" | "idleMs">;
-  state: Pick<AppStateStore, "update">;
+  state: Pick<ShellStore, "update">;
   showSettings: () => void;
   moveToApplications: () => void;
 }

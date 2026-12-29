@@ -14,11 +14,15 @@ import { DEVICE_ARCH } from "@repo/features/device-agent-wire";
 import { HOST_INSTALL_PATH } from "@repo/features/host-release";
 import type { AppFlavorHost } from "@repo/host/app-flavor";
 import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
-import { THIS_MAC_AGENT_STATUS, ThisMacHost, type ThisMacHostSeam } from "@repo/host/effect";
+import {
+  THIS_MAC_AGENT_STATUS,
+  type ThisMacAgentStatus,
+  ThisMacHost,
+  type ThisMacHostSeam,
+} from "@repo/host/effect";
 import { Duration, Effect, Layer, Option, Result, Schedule, Stream } from "effect";
 import { ChildProcess } from "effect/process";
-import { app } from "electron";
-import { printed } from "./cli-install";
+import { printed } from "../main/native/cli-install";
 
 const LAUNCH_AGENTS = ["Library", "LaunchAgents"] as const;
 
@@ -89,15 +93,18 @@ interface ThisMacHostFacts {
   readonly packaged: boolean;
   readonly host: AppFlavorHost;
   readonly appName: string;
+  readonly translated: boolean;
 }
 
-function launchAgentService(label: string) {
-  return { type: "agentService", serviceName: `${label}.plist` } as const;
+export interface LoginItems {
+  readonly status: (serviceName: string) => Effect.Effect<ThisMacAgentStatus>;
+  readonly set: (serviceName: string, openAtLogin: boolean) => Effect.Effect<void>;
+  readonly inApplications: Effect.Effect<boolean>;
 }
 
-function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
-  const service = launchAgentService(facts.host.label);
-  const smolvmService = launchAgentService(facts.host.smolvmLabel);
+function thisMacHost(facts: ThisMacHostFacts, loginItems: LoginItems): ThisMacHostSeam {
+  const service = `${facts.host.label}.plist`;
+  const smolvmService = `${facts.host.smolvmLabel}.plist`;
   const standaloneLabel = facts.host.standaloneLabel;
   const domain = `gui/${process.getuid?.() ?? 0}`;
   const standalone = `${domain}/${standaloneLabel}`;
@@ -106,9 +113,9 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
   const launcher = path.join(path.dirname(process.resourcesPath), ...LAUNCHER);
   const daemonRun = `${path.join(process.resourcesPath, DAEMON_RUN.script)} ${DAEMON_RUN.args}`;
 
-  const status = Effect.sync(() => app.getLoginItemSettings(service).status);
+  const status = loginItems.status(service);
 
-  const smolvmStatus = Effect.sync(() => app.getLoginItemSettings(smolvmService).status);
+  const smolvmStatus = loginItems.status(smolvmService);
 
   const standsRegistered = (now: string) =>
     now === THIS_MAC_AGENT_STATUS.ENABLED || now === THIS_MAC_AGENT_STATUS.REQUIRES_APPROVAL;
@@ -125,7 +132,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
     });
 
   const smolvmUnregistered = Effect.gen(function* () {
-    yield* Effect.sync(() => app.setLoginItemSettings({ ...smolvmService, openAtLogin: false }));
+    yield* loginItems.set(smolvmService, false);
     yield* Effect.ignore(Effect.try(() => rmSync(smolvmRegisteredFile, { force: true })));
     const now = yield* smolvmStatus;
 
@@ -156,8 +163,8 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
       (yield* smolvmRegisteredHere(command))
     )
       return Result.succeed<void>(undefined);
-    yield* Effect.sync(() => app.setLoginItemSettings({ ...smolvmService, openAtLogin: false }));
-    yield* Effect.sync(() => app.setLoginItemSettings({ ...smolvmService, openAtLogin: true }));
+    yield* loginItems.set(smolvmService, false);
+    yield* loginItems.set(smolvmService, true);
     const now = yield* smolvmStatus;
 
     if (!standsRegistered(now)) return Result.fail(`macOS did not register smolVM: ${now}`);
@@ -226,14 +233,10 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
     stateRoot: hostStateRoot,
     home: os.homedir(),
     launcher,
-    runsHost:
-      process.platform === "darwin" &&
-      (process.arch === "arm64" || app.runningUnderARM64Translation),
+    runsHost: process.platform === "darwin" && (process.arch === "arm64" || facts.translated),
     registers: facts.packaged && buildCarriesDeveloperIdSigning(),
     appName: facts.appName,
-    inApplications: Effect.sync(
-      () => process.platform === "darwin" && app.isInApplicationsFolder(),
-    ),
+    inApplications: loginItems.inApplications,
     machine,
     usage: machineUsageSampler({
       cpus: () => os.cpus(),
@@ -256,7 +259,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
       const smolvm = yield* smolvmRegistered;
 
       if (Result.isFailure(smolvm)) return smolvm;
-      yield* Effect.sync(() => app.setLoginItemSettings({ ...service, openAtLogin: true }));
+      yield* loginItems.set(service, true);
       const now = yield* status;
 
       if (!standsRegistered(now)) return Result.fail(`macOS did not register it: ${now}`);
@@ -265,7 +268,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
       return Result.succeed<void>(undefined);
     }),
     unregister: Effect.gen(function* () {
-      yield* Effect.sync(() => app.setLoginItemSettings({ ...service, openAtLogin: false }));
+      yield* loginItems.set(service, false);
       yield* Effect.ignore(Effect.try(() => rmSync(registeredFile, { force: true })));
       const now = yield* status;
 
@@ -294,6 +297,6 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
   };
 }
 
-export function thisMacHostLayer(facts: ThisMacHostFacts) {
-  return Layer.sync(ThisMacHost, () => thisMacHost(facts));
+export function thisMacHostLayer(facts: ThisMacHostFacts, loginItems: LoginItems) {
+  return Layer.sync(ThisMacHost, () => thisMacHost(facts, loginItems));
 }

@@ -1,7 +1,6 @@
 import { PerformanceObserver, constants as perfConstants, performance } from "node:perf_hooks";
 import { getHeapStatistics } from "node:v8";
 import { Worker } from "node:worker_threads";
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   PRODUCT_EVENT,
   productSessionCountBucket,
@@ -10,7 +9,6 @@ import {
 import type { FeedbackResult, FeedbackSubmission } from "@repo/features/feedback";
 import { feedbackDeliveryFromEnvironment } from "@repo/features/feedback";
 import { followConnections, spanWithConnection } from "@repo/features/node";
-import { sentryUser } from "@repo/features/sentry-account";
 import {
   eventWithoutAccessTokens,
   SPANS_NAMING_ACCESS_TOKENS,
@@ -23,7 +21,6 @@ import { sentryTracesSampler, spanWithLoopStall } from "@repo/features/sentry-tr
 import { usageDataTransportOptions } from "@repo/features/sentry-usage-data";
 import { LOOP_TICK_MS, type RunMode, sentryReportingEnabled } from "@repo/host";
 import { sharesUsageData } from "@repo/host/app-state";
-import type { AppStateStore } from "@repo/host/client";
 import type { EffectDesktopService } from "@repo/host/desktop-service";
 import type { ReportAttributes } from "@repo/host/effect";
 import {
@@ -42,19 +39,9 @@ import {
 import type { SentryEnvironment } from "@repo/host/sentry-environment";
 import { sendLineToSentry } from "@repo/host/sentry-line";
 import * as Sentry from "@sentry/electron/main";
-import {
-  Data,
-  Effect,
-  Exit,
-  type Layer,
-  Option,
-  Predicate,
-  Schedule,
-  Scope,
-  Stream,
-  Tracer,
-} from "effect";
+import { Effect, Exit, type Layer, Predicate, Schedule, Scope, Stream, type Tracer } from "effect";
 import { powerMonitor } from "electron";
+import { sentryTracer } from "../../process-sentry";
 import {
   type CpuSummary,
   sampleProcessCpu,
@@ -64,6 +51,7 @@ import {
 } from "../window/renderer-health";
 import type { DesktopConfig } from "./desktop-config";
 import { mainLoopStalls, mainLoopTick, mainTicks, startMainLoopStalls } from "./main-loop-stalls";
+import type { ShellStore } from "./shell-store";
 
 const CRASH_REPORT_FLUSH_MS = 2_000;
 
@@ -74,8 +62,6 @@ const STALL_GC_SETTLE_MS = 250;
 const STALL_NATIVE_SETTLE_MS = 30_000;
 
 const NATIVE_CALL_GRAPH_FILE = "main-thread.sample.txt";
-
-const SpanStatus = Data.taggedEnum<Tracer.SpanStatus>();
 
 declare const PACKAGED_SENTRY_DSN: string;
 
@@ -116,85 +102,7 @@ export function reportThisMacToSentry(message: string, attributes?: ReportAttrib
   sendLineToSentry(Sentry, message, attributes);
 }
 
-const SPAN_STATUS_ERROR = 2;
-
-const KEPT_ATTRIBUTE_PREFIXES = ["agent.", "mirror."] as const;
-
-function isKeptKey(key: string): boolean {
-  return KEPT_ATTRIBUTE_PREFIXES.some((prefix) => key.startsWith(prefix));
-}
-
-function isKeptValue(value: unknown): value is string | number | boolean {
-  return Predicate.isString(value) || Predicate.isNumber(value) || Predicate.isBoolean(value);
-}
-
-class MainSentrySpan implements Tracer.Span {
-  readonly _tag = "Span";
-  readonly name: string;
-  readonly parent: Option.Option<Tracer.AnySpan>;
-  readonly annotations: Tracer.Span["annotations"];
-  readonly links: Tracer.SpanLink[];
-  readonly kind: Tracer.SpanKind;
-  readonly sampled: boolean;
-  readonly attributes = new Map<string, unknown>();
-  status: Tracer.SpanStatus;
-
-  constructor(
-    readonly sentry: Sentry.Span,
-    options: Parameters<Tracer.Tracer["span"]>[0],
-  ) {
-    this.name = options.name;
-    this.parent = options.parent;
-    this.annotations = options.annotations;
-    this.links = options.links;
-    this.kind = options.kind;
-    this.sampled = sentry.isRecording();
-    this.status = SpanStatus.Started({ startTime: options.startTime });
-  }
-
-  get spanId(): string {
-    return this.sentry.spanContext().spanId;
-  }
-
-  get traceId(): string {
-    return this.sentry.spanContext().traceId;
-  }
-
-  end(endTime: bigint, exit: Exit.Exit<unknown, unknown>): void {
-    if (Exit.isFailure(exit)) this.sentry.setStatus({ code: SPAN_STATUS_ERROR });
-    this.sentry.end(Number(endTime / 1_000_000n));
-    this.status = SpanStatus.Ended({ startTime: this.status.startTime, endTime, exit });
-  }
-
-  readonly attribute: Tracer.Span["attribute"] = (key, value) => {
-    this.attributes.set(key, value);
-
-    if (isKeptKey(key) && isKeptValue(value)) this.sentry.setAttribute(key, value);
-  };
-
-  event(): void {}
-
-  addLinks(links: readonly Tracer.SpanLink[]): void {
-    for (const link of links) this.links.push(link);
-  }
-}
-
-export const mainSentryTracer: Tracer.Tracer = Tracer.make({
-  span: (options) => {
-    const parent = Option.getOrUndefined(options.parent);
-
-    const start = () =>
-      Sentry.startInactiveSpan({
-        name: options.name,
-        startTime: Number(options.startTime / 1_000_000n),
-        parentSpan: parent instanceof MainSentrySpan ? parent.sentry : null,
-      });
-
-    const sentry = parent instanceof MainSentrySpan ? start() : Sentry.startNewTrace(start);
-
-    return new MainSentrySpan(sentry, options);
-  },
-});
+export const mainSentryTracer: Tracer.Tracer = sentryTracer(Sentry);
 
 export const mainSentry: SentryCapture = {
   captureException: Sentry.captureException,
@@ -203,22 +111,8 @@ export const mainSentry: SentryCapture = {
 
 export const mainErrorReporting: Layer.Layer<never> = sentryReporterLayer(mainSentry);
 
-export function followAccountInReports(
-  state: AppStateStore,
-): Effect.Effect<void, never, Scope.Scope> {
-  return Effect.asVoid(
-    Effect.forkScoped(
-      state.changes.pipe(
-        Stream.map((document) => signedInAccountId(document.account)),
-        Stream.changes,
-        Stream.runForEach((accountId) => Effect.sync(() => Sentry.setUser(sentryUser(accountId)))),
-      ),
-    ),
-  );
-}
-
 export function followUsageDataInReports(
-  state: AppStateStore,
+  state: ShellStore,
 ): Effect.Effect<void, never, Scope.Scope> {
   return Effect.asVoid(
     Effect.forkScoped(
@@ -387,6 +281,7 @@ function watchCollections(collections: MainCollections): PerformanceObserver {
 }
 
 function watchMainStalls(
+  seen: () => void,
   report: (stall: MainStall, collected: CollectedWithin) => void,
   scope: Scope.Scope,
 ): Effect.Effect<void> {
@@ -435,6 +330,7 @@ function watchMainStalls(
       }
 
       if (sleeps.sleptWithin(message.stall)) return;
+      seen();
       settleIn(message.stall, message.sampling ? STALL_NATIVE_SETTLE_MS : STALL_GC_SETTLE_MS);
     });
     worker.on("error", () => undefined);
@@ -470,7 +366,7 @@ export interface TelemetryService extends EffectDesktopService {
 interface TelemetryServiceDependencies {
   config: DesktopConfig;
   recordEvent: RecordProductEvent;
-  workingAgents: () => number;
+  workingAgents: Effect.Effect<number>;
 }
 
 export function createTelemetryService(
@@ -480,6 +376,13 @@ export function createTelemetryService(
   const feedbackDelivery = feedbackDeliveryFromEnvironment();
 
   const sampling = Scope.makeUnsafe();
+  let agentsWorking = 0;
+
+  const workingAgents = Effect.tap(dependencies.workingAgents, (count) =>
+    Effect.sync(() => {
+      agentsWorking = count;
+    }),
+  );
 
   return {
     name: "telemetry",
@@ -506,7 +409,7 @@ export function createTelemetryService(
           Effect.forkIn(sampleWindowMemory(noteWorkingSetCrossing), sampling),
         ),
         Effect.forkIn(
-          sampleProcessCpu(dependencies.workingAgents, (summary) =>
+          sampleProcessCpu(workingAgents, (summary) =>
             reportCpuSummary(summary, config.appVersion),
           ),
           sampling,
@@ -515,13 +418,9 @@ export function createTelemetryService(
         Effect.andThen(
           config.runMode.sendsNetwork
             ? watchMainStalls(
+                () => void Effect.runFork(workingAgents),
                 (stall, collected) =>
-                  reportMainStall(
-                    stall,
-                    collected,
-                    config.appVersion,
-                    dependencies.workingAgents(),
-                  ),
+                  reportMainStall(stall, collected, config.appVersion, agentsWorking),
                 sampling,
               )
             : Effect.void,

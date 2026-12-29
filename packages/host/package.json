@@ -86,7 +86,7 @@
     "./testing/recording-emit": "./src/testing/recording-emit.js",
     "./window-focus": "./src/window-focus.js",
     "./device-concerns": "./src/device-concerns.js",
-    "./shell-client": "./src/shell-client/index.js",
+    "./port-table": "./src/port-table.js",
     "./web-host": "./src/web-host/index.js",
     "./web-store": "./src/web-store/index.js",
     "./web-kept-sqlite": "./src/web-store/web-kept-sqlite.js"

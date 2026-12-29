@@ -1,4 +1,3 @@
-import { NOTICE_KIND } from "@repo/host/agent-notices";
 import { expect, test } from "vitest";
 import { electronNoticeDoors } from "./notice-doors";
 
@@ -27,10 +26,10 @@ test("a command ask is posted silent, since the chime is its one sound", () => {
   });
 
   doors.post({
-    subject: { kind: NOTICE_KIND.MACHINE_COMMAND_ASK, askId: "ask-1" },
     title: "Run a command on your Mac?",
     body: "An agent is waiting.",
     onClick: () => undefined,
+    onGone: () => undefined,
   });
 
   expect(silent).toEqual([true]);

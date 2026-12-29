@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import type { MacShell, MacShellSignal } from "@repo/host/act-port";
 import type * as NodePty from "node-pty";
-import { nativeHelperPath } from "./native-helper";
 
 const FALLBACK_SHELL = "/bin/zsh";
 
@@ -22,11 +21,14 @@ function failureCode(cause: unknown): string {
 
 let nodePty: typeof NodePty | null | undefined;
 
-function loadedNodePty(): typeof NodePty | null {
+function loadedNodePty(nativeDirectory: string): typeof NodePty | null {
   if (nodePty !== undefined) return nodePty;
 
   try {
-    const loaded: typeof NodePty = createRequire(__filename)(nativeHelperPath("node-pty"));
+    const loaded: typeof NodePty = createRequire(__filename)(
+      path.join(nativeDirectory, "node-pty"),
+    );
+
     nodePty = loaded;
   } catch (cause) {
     console.error(`node-pty did not load (${failureCode(cause)}), so no shell opens on this Mac.`);
@@ -73,12 +75,13 @@ function groupAlive(group: number): boolean {
 }
 
 export function spawnMacShell(
+  nativeDirectory: string,
   folder: string,
   cols: number,
   rows: number,
   command?: string,
 ): MacShell | undefined {
-  const pty = loadedNodePty();
+  const pty = loadedNodePty(nativeDirectory);
 
   if (pty === null || !isFolder(folder)) return undefined;
   const shell = process.env.SHELL || os.userInfo().shell || FALLBACK_SHELL;

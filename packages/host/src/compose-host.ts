@@ -153,7 +153,6 @@ import { heldPoolRows, heldPoolThreads, heldPoolTurns, type TasksHeld } from "./
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
-import { serviceCalls } from "./service-calls.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -1369,13 +1368,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         const signedInId = signedInAccountId(yield* Effect.orDie(settings.store.accountSnapshot()));
 
         return signedInId === undefined ? 0 : yield* queuedWritesKept(backend, signedInId);
-      }),
-      callService: serviceCalls({
-        http,
-        serviceBaseUrl: kernel.hostedServiceBaseUrl,
-        credential: account.credential,
-        sessionCredential: account.sessionCredential,
-        accountId,
       }),
       shownWorkspace: settings.shownWorkspace,
       workspaceShown: settings.workspaceShown,
