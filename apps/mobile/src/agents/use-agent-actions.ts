@@ -39,7 +39,7 @@ const ACT_FAILED = {
   ARCHIVE: ARCHIVE_FAILED,
   COPY: "The link could not be copied.",
   INSTRUCTIONS: "The instructions were not saved.",
-  PERSONAL_NAME: "The personal name was not saved.",
+  PERSONAL_NAME: "The name was not saved.",
 } as const;
 
 const ARCHIVE_AT_REST = { title: archiveStopWords(false).title, act: "Archive agent" } as const;

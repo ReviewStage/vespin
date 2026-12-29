@@ -92,9 +92,9 @@ import { ManagerSlackAppSection } from "./manager-slack-app-section.js";
 const WORDS = {
   NEW_MANAGER: "New Manager",
   SETTINGS: "Manager settings",
-  NAME: "Name",
-  NAME_PLACEHOLDER: "Release captain",
-  PERSONAL_NAME: "Personal name",
+  TITLE: "Title",
+  TITLE_PLACEHOLDER: "Release captain",
+  PERSONAL_NAME: "Name",
   FACE: "Face",
   FACE_UNPICKED: "Picked for you",
   FACE_PICKED_FOR_YOU: "One no other Manager here wears is picked for you, unless you choose one.",
@@ -127,7 +127,7 @@ const ENVIRONMENT_ROUTE = "/manager-settings/environment";
 
 const REPOSITORIES_ROW_ID = "manager-repositories";
 
-const NAME_FIELD_ID = "manager-name";
+const TITLE_FIELD_ID = "manager-title";
 
 const PERSONAL_NAME_FIELD_ID = "manager-personal-name";
 
@@ -414,7 +414,7 @@ function NewManagerForm({
       <Screen>
         <SettingsForm privateContent>
           <ListSection
-            title={WORDS.NAME}
+            title={WORDS.TITLE}
             footer={
               making.refusal ??
               (asked?.instructions === undefined ? undefined : WORDS.PROPOSED_INSTRUCTIONS)
@@ -423,14 +423,14 @@ function NewManagerForm({
           >
             <WordsField
               look={WORDS_LOOK.LINE}
-              placeholder={WORDS.NAME_PLACEHOLDER}
+              placeholder={WORDS.TITLE_PLACEHOLDER}
               initialWords={asked?.name}
               onWords={(words) => {
                 setName(words);
                 changed();
               }}
               autoFocus={asked === undefined}
-              testId={NAME_FIELD_ID}
+              testId={TITLE_FIELD_ID}
             />
           </ListSection>
           <PersonalNameSection
@@ -625,14 +625,14 @@ export function ManagerSettingsScreen() {
             </ListSection>
           ) : (
             <>
-              <ListSection title={WORDS.NAME}>
+              <ListSection title={WORDS.TITLE}>
                 <WordsField
                   look={WORDS_LOOK.LINE}
-                  placeholder={WORDS.NAME_PLACEHOLDER}
+                  placeholder={WORDS.TITLE_PLACEHOLDER}
                   initialWords={named}
                   words={name}
                   onWords={setName}
-                  testId={NAME_FIELD_ID}
+                  testId={TITLE_FIELD_ID}
                 />
               </ListSection>
               <PersonalNameSection

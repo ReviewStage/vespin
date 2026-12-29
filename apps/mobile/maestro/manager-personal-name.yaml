@@ -6,7 +6,9 @@ tags: [managers]
     visible:
       id: "manager-personal-name"
     timeout: 10000
+- assertVisible: "Title"
 - assertVisible: "Docs manager"
+- assertVisible: "Name"
 - waitForAnimationToEnd
 - takeScreenshot: manager-personal-name-empty
 - tapOn:
