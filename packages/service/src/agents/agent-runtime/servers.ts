@@ -1,9 +1,7 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
-import {
-  readAgentHeaderOfConversation,
-  readAgentOfConversation,
-} from "@repo/database/models/agent-store";
+import { actingAgentOf } from "@repo/database/models/agent-forks";
+import { readAgentHeaderOfConversation } from "@repo/database/models/agent-store";
 import {
   type CustomMcpOwner,
   listConnectedCustomMcpServers,
@@ -175,8 +173,7 @@ export function turnServers(
 ): Effect.Effect<HandedServers, never, DatabaseServices | IntegrationConnect | GitHubApp> {
   return Effect.gen(function* () {
     const { caller } = admitted;
-    const { userId, conversationId } = admitted.target;
-    const agent = yield* readAgentOfConversation(userId, conversationId);
+    const agent = yield* actingAgentOf(admitted.target);
 
     if (Option.isNone(agent)) return NO_SERVERS;
 

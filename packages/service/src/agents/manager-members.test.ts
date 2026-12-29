@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { forkUnder } from "@repo/database/models/agent-forks";
 import { createAutomation } from "@repo/database/models/automation-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { addTaskBlock } from "@repo/database/models/task-block-store";
@@ -488,6 +489,10 @@ it.layer(services)("a Manager's connections", (it) => {
 
             return handed.toSorted();
           });
+
+        const fork = Option.getOrThrow(yield* forkUnder(chosen, "thread:a"));
+        const forked = yield* standingFor(starter, fork);
+        expect(forked.connections.map((each) => each.connectionName)).toEqual(["notion"]);
 
         for (const { id } of [unchosen, chosen])
           yield* managerMadePrivateAsked(yield* memberDb(teammate), id);

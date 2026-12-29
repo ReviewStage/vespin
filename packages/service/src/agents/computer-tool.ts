@@ -1,12 +1,12 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { desktopDriverOf } from "@repo/database/models/agent-desktop-drivers";
+import { actingAgentOf } from "@repo/database/models/agent-forks";
 import {
   appendRecordingMark,
   clearRecordingSession,
   startRecordingSession,
   takeRecordingSessionMarks,
 } from "@repo/database/models/agent-recording-sessions";
-import { readAgentHeaderOfConversation } from "@repo/database/models/agent-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
@@ -1258,9 +1258,7 @@ export function runComputerTool(
     if (Result.isFailure(route)) return machineCommandNotRun(COMPUTER_TOOL_REFUSAL.UNAVAILABLE);
 
     const agent = yield* Effect.option(
-      readAgentHeaderOfConversation(target.userId, target.conversationId).pipe(
-        Effect.tapError(logStoreFailure),
-      ),
+      actingAgentOf(target).pipe(Effect.tapError(logStoreFailure)),
     );
 
     const agentId = Option.getOrUndefined(Option.flatten(agent))?.id;

@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { readAgentHeaderOfConversation } from "@repo/database/models/agent-store";
+import { actingAgentOf } from "@repo/database/models/agent-forks";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
 import { Effect, Option } from "effect";
 import type { UnparsedWireValue } from "../../core.js";
@@ -32,10 +32,7 @@ export function runAgentInbox(
   call: InboxCall,
 ): Effect.Effect<InboxToolResult, never, DatabaseServices> {
   return Effect.gen(function* () {
-    const found = yield* readAgentHeaderOfConversation(
-      admitted.target.userId,
-      admitted.target.conversationId,
-    );
+    const found = yield* actingAgentOf(admitted.target);
 
     if (Option.isNone(found)) return inboxRejected(INBOX_REFUSAL.NO_AGENT);
     const { id: agentId, taskId, organizationId } = found.value;

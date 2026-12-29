@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { MemberDatabase } from "@repo/database/core/scoped-db";
-import { readAgentHeaderOfConversation } from "@repo/database/models/agent-store";
+import { actingAgentOf } from "@repo/database/models/agent-forks";
 import { MACHINE_LISTENER_FRESH_MS } from "@repo/database/models/device-store";
 import {
   claimMachineCommand,
@@ -447,9 +447,7 @@ export function runOnMacTool(
     if (Result.isFailure(route)) return machineCommandNotRun(MACHINE_COMMAND_REFUSAL.UNAVAILABLE);
 
     const agent = yield* Effect.option(
-      readAgentHeaderOfConversation(target.userId, target.conversationId).pipe(
-        Effect.tapError(logStoreFailure),
-      ),
+      actingAgentOf(target).pipe(Effect.tapError(logStoreFailure)),
     );
 
     const agentId = Option.getOrUndefined(Option.flatten(agent))?.id;
