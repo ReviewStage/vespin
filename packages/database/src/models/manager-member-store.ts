@@ -1,5 +1,17 @@
 import { AGENT_KIND, AGENT_MACHINE, type AgentKind, MANAGER_ROLE } from "@repo/features/agent-wire";
-import { and, asc, eq, exists, inArray, isNotNull, not, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  not,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import {
@@ -53,6 +65,7 @@ export interface ManagerDeparture {
 
 export const SHARED_MANAGER = and(
   eq(agentTable.kind, AGENT_KIND.MANAGER),
+  isNull(agentTable.forkOf),
   sql`${agentTable.managerRole} is distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF}`,
 );
 

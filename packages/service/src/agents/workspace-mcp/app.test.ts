@@ -6,6 +6,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { forkUnder } from "@repo/database/models/agent-forks";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
@@ -820,6 +821,41 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         assert.ok(schema?.properties?.thread);
         assert.equal(schema.properties.thread_ts, undefined);
       }),
+  );
+
+  it.effect("a Manager's fork calls tools as its Manager, and no tool lists the fork", () =>
+    Effect.gen(function* () {
+      const fetch = yield* standing;
+      const { userId } = yield* agentWithBearer;
+      const manager = yield* openManagerAgent(userId);
+      const fork = Option.getOrThrow(yield* forkUnder(manager, "thread:a"));
+      const bearer = randomBytes(32).toString("base64url");
+      yield* recordAgentRunnerToken(userId, fork.id, runnerTokenDigest(bearer));
+      const client = yield* connected(fetch, bearer);
+
+      const sent = yield* Effect.promise(() =>
+        client.callTool({
+          name: AGENT_TOOL.SEND_TO_USER,
+          arguments: { text: "From a fork.", intent: "quiet", thread: "new" },
+        }),
+      );
+
+      const listed = yield* Effect.promise(() =>
+        client.callTool({ name: AGENT_TOOL.LIST_AGENTS, arguments: {} }),
+      );
+
+      yield* Effect.promise(() => client.close());
+      const db = yield* memberDb(userId);
+      const lines = yield* readManagerChatPage(db, manager.id, { limit: 10 });
+
+      assert.equal(sent.isError, false, JSON.stringify(sent));
+      assert.deepEqual(
+        lines.map((line) => line.text),
+        ["From a fork."],
+      );
+      assert.equal(listed.isError, false, JSON.stringify(listed));
+      assert.ok(!JSON.stringify(listed).includes(fork.id));
+    }),
   );
 
   it.effect("send_slack_message with thread_ts is refused by name and posts nothing to Slack", () =>

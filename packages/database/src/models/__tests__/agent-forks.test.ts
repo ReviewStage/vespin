@@ -1,0 +1,122 @@
+import { it } from "@effect/vitest";
+import { Viewer } from "@repo/wire";
+import { eq } from "drizzle-orm";
+import { Effect, Option } from "effect";
+import { expect } from "vitest";
+import { Database } from "../../core/query.js";
+import { memberDb, scopedDb } from "../../core/scoped-db.js";
+import { agentTable } from "../../schemas/agent.js";
+import {
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openChiefOfStaff,
+  openManagerAgent,
+  openPrivateManager,
+  openWorkspace,
+} from "../../testing/index.js";
+import { actingAgentOf, forkUnder } from "../agent-forks.js";
+import { readAgent, readVisibleAgent } from "../agent-store.js";
+import { managersOwnedBy } from "../manager-member-store.js";
+import { visibleManagerIds } from "../workspace-store.js";
+
+const THREAD = "thread:a";
+
+const shownTo = (userId: string) =>
+  Effect.gen(function* () {
+    const db = yield* memberDb(userId);
+    const scoped = yield* db.selectAgents({ id: agentTable.id });
+
+    return new Set([...scoped.map(({ id }) => id), ...(yield* visibleManagerIds(userId))]);
+  });
+
+it.layer(getTestDB())("a Manager's forks", (it) => {
+  it.effect("a key's live fork is taken up again, and a retired one is replaced", () =>
+    Effect.gen(function* () {
+      const manager = yield* openManagerAgent(yield* openAccount);
+      const first = Option.getOrThrow(yield* forkUnder(manager, THREAD));
+      const other = Option.getOrThrow(yield* forkUnder(manager, "task:b"));
+
+      expect(first).toMatchObject({
+        forkOf: manager.id,
+        kind: manager.kind,
+        model: manager.model,
+        effort: manager.effort,
+        archivedAt: null,
+      });
+      expect(new Set([manager, first, other].map((each) => each.conversationId)).size).toBe(3);
+      expect(Option.getOrThrow(yield* forkUnder(manager, THREAD)).id).toBe(first.id);
+
+      yield* Database.use((db) =>
+        db.update(agentTable).set({ archivedAt: new Date() }).where(eq(agentTable.id, first.id)),
+      );
+      expect(Option.getOrThrow(yield* forkUnder(manager, THREAD)).id).not.toBe(first.id);
+    }),
+  );
+
+  it.effect("a Chief of Staff, one to a member, forks as well", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const chief = yield* openChiefOfStaff(owner, yield* openWorkspace(owner));
+
+      expect(Option.isSome(yield* forkUnder(chief, THREAD))).toBe(true);
+    }),
+  );
+
+  it.effect("no member is shown a fork, and only its owner's runner reaches it", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const teammate = yield* openAccount;
+      const workspace = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspace, teammate);
+      const open = yield* openManagerAgent(owner, workspace);
+      const shut = yield* openPrivateManager(owner, workspace);
+
+      for (const manager of [open, shut]) {
+        const fork = Option.getOrThrow(yield* forkUnder(manager, THREAD));
+
+        for (const reader of [owner, teammate]) {
+          expect(yield* shownTo(reader)).not.toContain(fork.id);
+          expect(Option.isNone(yield* readVisibleAgent(reader, fork.id))).toBe(true);
+        }
+
+        expect(yield* shownTo(owner)).toContain(manager.id);
+        expect(Option.isSome(yield* readAgent(owner, fork.id))).toBe(true);
+        expect(Option.isNone(yield* readAgent(teammate, fork.id))).toBe(true);
+        expect(yield* managersOwnedBy(workspace, owner)).not.toContainEqual({ id: fork.id });
+
+        const runner = scopedDb(yield* Database).for(
+          Viewer.cases.Runner.make({ userId: owner, conversationId: fork.conversationId }),
+        );
+
+        expect(yield* runner.selectAgents({ id: agentTable.id })).toEqual([{ id: fork.id }]);
+      }
+    }),
+  );
+
+  it.effect(
+    "a fork acts as its Manager in its own conversation, and any other agent as itself",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const manager = yield* openPrivateManager(owner, yield* openWorkspace(owner));
+        const fork = Option.getOrThrow(yield* forkUnder(manager, THREAD));
+        const stranger = yield* openAccount;
+
+        expect(Option.getOrThrow(yield* actingAgentOf(fork))).toMatchObject({
+          id: manager.id,
+          privateManagerId: manager.id,
+          conversationId: fork.conversationId,
+        });
+        expect(Option.getOrThrow(yield* actingAgentOf(manager))).toMatchObject({
+          id: manager.id,
+          conversationId: manager.conversationId,
+        });
+        expect(
+          Option.isNone(
+            yield* actingAgentOf({ userId: stranger, conversationId: fork.conversationId }),
+          ),
+        ).toBe(true);
+      }),
+  );
+});

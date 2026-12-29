@@ -1,10 +1,10 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { actingAgentOf } from "@repo/database/models/agent-forks";
 import {
   type Agent,
   type AgentStoreEffect,
   hasHomeRepository,
   readAgent,
-  readAgentOfConversation,
 } from "@repo/database/models/agent-store";
 import { slackBotHeld } from "@repo/database/models/slack-installation-store";
 import { workspaceOf } from "@repo/database/models/workspace-store";
@@ -201,9 +201,5 @@ export function standingOf(
   admitted: AdmittedConversation,
   asked?: readonly ToolGate[],
 ): AgentStoreEffect<AgentStanding> {
-  const { userId, conversationId } = admitted.target;
-
-  return Effect.flatMap(readAgentOfConversation(userId, conversationId), (agent) =>
-    standingOfAgent(agent, asked),
-  );
+  return Effect.flatMap(actingAgentOf(admitted.target), (agent) => standingOfAgent(agent, asked));
 }

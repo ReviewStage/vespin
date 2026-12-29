@@ -706,6 +706,7 @@ export interface AgentReachColumns {
   readonly organizationId: SQLWrapper;
   readonly managerRole: SQLWrapper;
   readonly servesUserId: SQLWrapper;
+  readonly forkOf: SQLWrapper;
 }
 
 function agentSeenThroughGitHubBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
@@ -803,7 +804,7 @@ export function agentReadableBy(
   userId: string | SQLWrapper,
   agent: AgentReachColumns = agentTable,
 ): SQL {
-  const ownReadable = sql`(${agent.kind} <> ${AGENT_KIND.MANAGER} or ${agent.servesUserId} = ${userId} or ${everyoneOpens(agent.id)} or ${memberOfManager(userId, agent.id)})`;
+  const ownReadable = sql`(${agent.kind} <> ${AGENT_KIND.MANAGER} or ${agent.servesUserId} = ${userId} or ${everyoneOpens(agent.id)} or ${memberOfManager(userId, agent.id)} or (${agent.forkOf} is not null and ${agent.userId} = ${userId}))`;
 
   const taskReadable = exists(
     queryBuilder
@@ -824,7 +825,7 @@ export function agentReachableBy(userId: string, agent: AgentReachColumns = agen
 }
 
 export function agentVisibleTo(userId: string): SQL {
-  return sql`(${agentReachableBy(userId)} and ${agentTaskReachedBy(userId)})`;
+  return sql`(${isNull(agentTable.forkOf)} and ${agentReachableBy(userId)} and ${agentTaskReachedBy(userId)})`;
 }
 
 function agentTaskReachedBy(userId: string): SQL {

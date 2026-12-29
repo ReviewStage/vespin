@@ -64,7 +64,7 @@ export const deletedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 > {
   const { userId, agent } = yield* deletableAgentById(db, id);
   const retiring = yield* retiringReach(userId);
-  const forks = yield* hostedStoreOrUnavailable(listForks(db, agent));
+  const forks = yield* hostedStoreOrUnavailable(listForks(agent));
   yield* everyStoppedForGood(writer, userId, [agent, ...forks]);
 
   return yield* deletedStopped(db, agent, retiring);

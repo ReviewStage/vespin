@@ -1,0 +1,136 @@
+import { randomUUID } from "node:crypto";
+import { and, eq, isNull } from "drizzle-orm";
+import { DateTime, Effect, Option } from "effect";
+import { SqlClient } from "effect/sql";
+import { Database } from "../core/query.js";
+import { agentTable } from "../schemas/agent.js";
+import { agentRepository } from "../schemas/agent-repository.js";
+import { conversations } from "../schemas/storage.js";
+import {
+  type Agent,
+  type AgentStoreEffect,
+  readAgent,
+  readAgentOfConversation,
+} from "./agent-store.js";
+
+type AgentColumns = typeof agentTable.$inferSelect;
+
+const STARTS_WITHOUT = {
+  automationId: null,
+  automationRunId: null,
+  automationOrigin: null,
+  startedFrom: null,
+  source: null,
+  startedByAgentId: null,
+  fromMessage: null,
+  lastStep: null,
+  compactedAt: null,
+  publishedRead: null,
+  saidAt: null,
+  notice: null,
+  face: null,
+  managerRole: null,
+  servesUserId: null,
+  archivedAt: null,
+  archivedBy: null,
+  runnerTokenHash: null,
+  runnerLaunch: 0,
+  runnerLaunchedAt: null,
+} satisfies Partial<AgentColumns>;
+
+const insertFork = Effect.fnUntraced(function* (manager: Agent, forkKey: string) {
+  const db = yield* Database;
+  const now = yield* DateTime.nowAsDate;
+  const id = randomUUID();
+  const conversationId = randomUUID();
+
+  const [row] = yield* db
+    .select({ agent: agentTable, kind: conversations.kind, runtime: conversations.runtime })
+    .from(agentTable)
+    .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
+    .where(eq(agentTable.id, manager.id));
+
+  if (row === undefined) return undefined;
+  const { agent, kind, runtime } = row;
+
+  yield* db.insert(conversations).values({
+    id: conversationId,
+    userId: agent.userId,
+    kind,
+    runtime,
+    createdAt: now,
+    lastActivityAt: now,
+  });
+  yield* db.insert(agentTable).values({
+    ...agent,
+    ...STARTS_WITHOUT,
+    id,
+    conversationId,
+    forkOf: agent.id,
+    forkKey,
+    idempotencyKey: `fork:${id}`,
+    createdAt: now,
+  });
+
+  const repositories = yield* db
+    .select()
+    .from(agentRepository)
+    .where(eq(agentRepository.agentId, agent.id));
+
+  if (repositories.length > 0) {
+    yield* db
+      .insert(agentRepository)
+      .values(repositories.map((repository) => ({ ...repository, agentId: id })));
+  }
+
+  return id;
+});
+
+export function forkUnder(manager: Agent, forkKey: string): AgentStoreEffect<Option.Option<Agent>> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        const db = yield* Database;
+        yield* db
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(eq(conversations.id, manager.conversationId))
+          .for("update");
+
+        const [live] = yield* db
+          .select({ id: agentTable.id })
+          .from(agentTable)
+          .where(
+            and(
+              eq(agentTable.forkOf, manager.id),
+              eq(agentTable.forkKey, forkKey),
+              isNull(agentTable.archivedAt),
+            ),
+          );
+
+        const id = live?.id ?? (yield* insertFork(manager, forkKey));
+
+        return id === undefined ? Option.none() : yield* readAgent(manager.userId, id);
+      }),
+    ),
+  );
+}
+
+export function actingAgentOf(target: {
+  readonly userId: string;
+  readonly conversationId: string;
+}): AgentStoreEffect<Option.Option<Agent>> {
+  const { userId, conversationId } = target;
+
+  return Effect.gen(function* () {
+    const own = yield* readAgentOfConversation(userId, conversationId);
+    const forkOf = Option.getOrUndefined(own)?.forkOf ?? null;
+
+    if (forkOf === null) return own;
+
+    return Option.map(yield* readAgent(userId, forkOf), (manager) => ({
+      ...manager,
+      conversationId,
+    }));
+  });
+}

@@ -213,8 +213,12 @@ export function taskScope(viewer: Viewer): SQL {
   return scopeOf(viewer, taskReachableBy, taskAnswered);
 }
 
+function shownAgentReachedBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
+  return sql`(${isNull(agent.forkOf)} and ${agentReachableBy(userId, agent)})`;
+}
+
 export function agentScope(viewer: Viewer): SQL {
-  return scopeOf(viewer, (userId) => agentReachableBy(userId), agentAnswered, {
+  return scopeOf(viewer, (userId) => shownAgentReachedBy(userId), agentAnswered, {
     runner: ({ conversationId, userId }) =>
       and(eq(agentTable.conversationId, conversationId), agentReachableBy(userId)),
     device: ({ userId }) => and(eq(agentTable.userId, userId), agentReachableBy(userId)),
@@ -224,7 +228,7 @@ export function agentScope(viewer: Viewer): SQL {
 export function joinedAgentScope(viewer: Viewer, agent: AgentReachColumns): SQL {
   return scopeOf(
     viewer,
-    (userId) => agentReachableBy(userId, agent),
+    (userId) => shownAgentReachedBy(userId, agent),
     () => REACHES_NOTHING,
   );
 }
