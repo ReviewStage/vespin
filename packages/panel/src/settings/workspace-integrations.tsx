@@ -11,7 +11,6 @@ import {
   LINEAR_CONNECTED_LINE,
   WORKSPACE_SERVICE_OPENING,
   WORKSPACE_SERVICE_WORDS,
-  type WorkspaceServiceQuestion,
   workspaceServiceDisconnectQuestion,
 } from "@repo/features/workspace-services";
 import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
@@ -20,6 +19,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import type { SettingsSubPage } from "@repo/settings/settings-views";
 import {
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   type ButtonSize,
@@ -28,12 +28,14 @@ import {
   GAP,
   Inline,
   ProviderMark,
+  SETTINGS_ROW_CONTROLS,
   SettingsLinkRow,
   SettingsRow,
   SettingsRowMark,
   SettingsSection,
+  usePhoneSettingsRows,
 } from "@repo/ui";
-import { ExternalLinkIcon } from "@repo/ui/icons";
+import { ExternalLinkIcon, GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useMutation } from "@tanstack/react-query";
@@ -46,6 +48,7 @@ import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { HeldElsewhereNotices } from "../onboarding/setup-github.js";
 import { GitHubRepositoriesEditor, useEditsRepositories } from "./github-repositories-editor.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
+import { MenuRow } from "./menu-row.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 import { GitHubAccountRows } from "./workspace-github-accounts.js";
 import {
@@ -107,6 +110,10 @@ export function ConnectButton({
   );
 }
 
+function useConnectSize(): ButtonSize | undefined {
+  return usePhoneSettingsRows() ? BUTTON_SIZE.COMPACT : undefined;
+}
+
 export interface Connect {
   readonly running: boolean;
   readonly refusal: string | undefined;
@@ -138,6 +145,7 @@ function GitHubLinkRow({
 }): React.JSX.Element {
   const connections = activeGitHubAccounts(workspace);
   const opening = useGitHubConnect(workspace.id);
+  const size = useConnectSize();
   const offered = managesWorkspace(workspace) && connections.length === 0;
 
   return (
@@ -147,10 +155,12 @@ function GitHubLinkRow({
       description={githubApprovalLine(workspace)}
       error={replayMaskedError(refusedShown(opening.refusal, FAILURE_SURFACE.WORKSPACE_GITHUB))}
       onOpen={onOpen}
+      controls={SETTINGS_ROW_CONTROLS.BESIDE}
       control={
         offered
           ? () => (
               <ConnectButton
+                size={size}
                 running={opening.running}
                 busyLabel="Connecting"
                 onConnect={opening.connect}
@@ -256,16 +266,22 @@ type DisconnectKind =
   | typeof ACT_KIND.WORKSPACE_SENTRY_DISCONNECT
   | typeof ACT_KIND.WORKSPACE_LINEAR_DISCONNECT;
 
-function ServiceDisconnect<Kind extends DisconnectKind>({
+function ConnectedServiceRow<Kind extends DisconnectKind>({
+  workspace,
+  service,
+  account,
+  description,
   kind,
   variables,
   surface,
-  words,
 }: {
+  workspace: Workspace;
+  service: typeof INTEGRATION_PROVIDER.SENTRY | typeof INTEGRATION_PROVIDER.LINEAR;
+  account: string | undefined;
+  description?: string;
   kind: Kind;
   variables: ActVariables<Kind>;
   surface: FailureSurface;
-  words: WorkspaceServiceQuestion;
 }): React.JSX.Element {
   const { mutateAsync: sendDisconnect } = useMutation(actMutation(kind));
 
@@ -274,24 +290,39 @@ function ServiceDisconnect<Kind extends DisconnectKind>({
     { surface, answered: () => ANSWER_ACCEPTED },
   );
 
+  const actions = managesWorkspace(workspace)
+    ? [
+        {
+          label: WORKSPACE_SERVICE_WORDS.DISCONNECT,
+          icon: <GLYPH.DISCONNECT />,
+          danger: true,
+          onSelect: disconnect.ask,
+        },
+      ]
+    : [];
+
   return (
     <>
-      <Button
-        variant={BUTTON_VARIANT.DANGER_OUTLINE}
-        busy={disconnect.busy}
-        busyLabel={WORKSPACE_SERVICE_WORDS.DISCONNECTING}
-        onClick={disconnect.ask}
-      >
-        {WORKSPACE_SERVICE_WORDS.DISCONNECT}
-      </Button>
+      <MenuRow
+        thing={account ?? INTEGRATION_NAME[service]}
+        actions={actions}
+        row={{
+          leading: MARK[service],
+          label:
+            account === undefined ? (
+              INTEGRATION_NAME[service]
+            ) : (
+              <ReplayPrivate>{account}</ReplayPrivate>
+            ),
+          description,
+        }}
+      />
       <ConfirmDialog
         open
         confirm={disconnect}
         question={{
-          title: words.title,
+          ...workspaceServiceDisconnectQuestion(service, workspace.name),
           titleReplayMasked: true,
-          body: words.body,
-          verb: words.verb,
           running: WORKSPACE_SERVICE_WORDS.DISCONNECTING,
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
         }}
@@ -308,6 +339,7 @@ function useSentryConnect(workspaceId: string) {
 
 function SentryConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const installing = useSentryConnect(workspace.id);
+  const size = useConnectSize();
   const manages = managesWorkspace(workspace);
 
   return (
@@ -319,6 +351,7 @@ function SentryConnectRow({ workspace }: { workspace: Workspace }): React.JSX.El
       {() =>
         manages ? (
           <ConnectButton
+            size={size}
             running={installing.running}
             busyLabel={WORKSPACE_SERVICE_OPENING[INTEGRATION_PROVIDER.SENTRY]}
             onConnect={installing.connect}
@@ -364,39 +397,18 @@ function SentryPage({
     );
   }
 
-  const manages = managesWorkspace(workspace);
-
   return (
     <SettingsSection>
       {sentry.installations.map((installation) => (
-        <SettingsRow
+        <ConnectedServiceRow
           key={installation.installationId}
-          leading={MARK[INTEGRATION_PROVIDER.SENTRY]}
-          label={
-            installation.account === undefined ? (
-              INTEGRATION_NAME[INTEGRATION_PROVIDER.SENTRY]
-            ) : (
-              <ReplayPrivate>{installation.account}</ReplayPrivate>
-            )
-          }
-        >
-          {() =>
-            manages ? (
-              <ServiceDisconnect
-                kind={ACT_KIND.WORKSPACE_SENTRY_DISCONNECT}
-                variables={{
-                  workspaceId: workspace.id,
-                  installationId: installation.installationId,
-                }}
-                surface={FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT}
-                words={workspaceServiceDisconnectQuestion(
-                  INTEGRATION_PROVIDER.SENTRY,
-                  workspace.name,
-                )}
-              />
-            ) : null
-          }
-        </SettingsRow>
+          workspace={workspace}
+          service={INTEGRATION_PROVIDER.SENTRY}
+          account={installation.account}
+          kind={ACT_KIND.WORKSPACE_SENTRY_DISCONNECT}
+          variables={{ workspaceId: workspace.id, installationId: installation.installationId }}
+          surface={FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT}
+        />
       ))}
     </SettingsSection>
   );
@@ -410,6 +422,7 @@ function useLinearConnect(workspaceId: string) {
 
 function LinearConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const installing = useLinearConnect(workspace.id);
+  const size = useConnectSize();
   const manages = managesWorkspace(workspace);
 
   return (
@@ -421,6 +434,7 @@ function LinearConnectRow({ workspace }: { workspace: Workspace }): React.JSX.El
       {() =>
         manages ? (
           <ConnectButton
+            size={size}
             running={installing.running}
             busyLabel={WORKSPACE_SERVICE_OPENING[INTEGRATION_PROVIDER.LINEAR]}
             onConnect={installing.connect}
@@ -466,40 +480,19 @@ function LinearPage({
     );
   }
 
-  const manages = managesWorkspace(workspace);
-
   return (
     <SettingsSection>
       {linear.organizations.map((organization) => (
-        <SettingsRow
+        <ConnectedServiceRow
           key={organization.organizationId}
-          leading={MARK[INTEGRATION_PROVIDER.LINEAR]}
-          label={
-            organization.name === undefined ? (
-              INTEGRATION_NAME[INTEGRATION_PROVIDER.LINEAR]
-            ) : (
-              <ReplayPrivate>{organization.name}</ReplayPrivate>
-            )
-          }
+          workspace={workspace}
+          service={INTEGRATION_PROVIDER.LINEAR}
+          account={organization.name}
           description={LINEAR_CONNECTED_LINE}
-        >
-          {() =>
-            manages ? (
-              <ServiceDisconnect
-                kind={ACT_KIND.WORKSPACE_LINEAR_DISCONNECT}
-                variables={{
-                  workspaceId: workspace.id,
-                  organizationId: organization.organizationId,
-                }}
-                surface={FAILURE_SURFACE.WORKSPACE_LINEAR_DISCONNECT}
-                words={workspaceServiceDisconnectQuestion(
-                  INTEGRATION_PROVIDER.LINEAR,
-                  workspace.name,
-                )}
-              />
-            ) : null
-          }
-        </SettingsRow>
+          kind={ACT_KIND.WORKSPACE_LINEAR_DISCONNECT}
+          variables={{ workspaceId: workspace.id, organizationId: organization.organizationId }}
+          surface={FAILURE_SURFACE.WORKSPACE_LINEAR_DISCONNECT}
+        />
       ))}
     </SettingsSection>
   );
