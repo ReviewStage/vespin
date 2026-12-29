@@ -372,16 +372,6 @@ export const agentImages = Effect.fnUntraced(function* (options: AgentImagesOpti
       : { state: AGENT_IMAGE.FAILED };
   });
 
-  const forgottenIfFailed = (
-    digest: string,
-    download: Effect.Effect<boolean, never, AgentImagesServices>,
-  ) =>
-    Effect.tap(download, (saved) =>
-      Effect.sync(() => {
-        if (!saved) downloads.delete(digest);
-      }),
-    );
-
   let prewarmed: string | undefined;
 
   const prewarm = Effect.fnUntraced(function* (digest: string) {
@@ -391,7 +381,13 @@ export const agentImages = Effect.fnUntraced(function* (options: AgentImagesOpti
 
     if ((yield* isSaved(archive)) || downloads.has(digest)) return;
 
-    yield* started(digest, forgottenIfFailed(digest, downloaded(digest, archive)));
+    yield* started(
+      digest,
+      Effect.ensuring(
+        downloaded(digest, archive),
+        Effect.sync(() => downloads.delete(digest)),
+      ),
+    );
   });
 
   return { image, prewarm };

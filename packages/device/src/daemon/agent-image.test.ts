@@ -328,7 +328,7 @@ it.effect("downloads again for the first agent started after a pre-warm failed",
 it.effect("ends a pre-warm's download when its host stops", () =>
   Effect.gen(function* () {
     let reading = false;
-    let cancelled = false;
+    let canceled = false;
 
     const http = registry(
       () =>
@@ -339,7 +339,7 @@ it.effect("ends a pre-warm's download when its host stops", () =>
             return new Promise(() => undefined);
           },
           cancel: () => {
-            cancelled = true;
+            canceled = true;
           },
         }),
     );
@@ -363,6 +363,29 @@ it.effect("ends a pre-warm's download when its host stops", () =>
       ),
     );
 
-    expect(cancelled).toBe(true);
+    expect(canceled).toBe(true);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("downloads again an image a pre-warm saved and newer images replaced", () =>
+  Effect.gen(function* () {
+    const images = ["runner 1", "runner 2", "runner 3"].map((runner) => imageOf("system", runner));
+    const [first, second, third] = images;
+
+    if (!first || !second || !third) throw new Error("three images");
+
+    const { fileSystem, folder, image, prewarm, saved, layersOf } = yield* cacheOf(...images);
+
+    yield* prewarm(first.digest);
+    yield* saved(second.digest);
+    yield* saved(third.digest);
+    yield* fileSystem.exists(path.join(folder, `${first.digest.replace(":", "-")}.tar`)).pipe(
+      Effect.tap(() => Effect.promise(() => new Promise((resolve) => setImmediate(resolve)))),
+      Effect.repeat({ while: (kept) => kept }),
+    );
+
+    expect(yield* image(first.digest)).toEqual({ state: AGENT_IMAGE.DOWNLOADING });
+    yield* saved(first.digest);
+    expect(layersOf(first.digest)).toEqual(first.layers);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
