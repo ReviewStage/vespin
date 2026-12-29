@@ -239,13 +239,17 @@ function jpgNameOf(name: string): string {
   return dot > 0 ? `${name.slice(0, dot)}.jpg` : `${name}.jpg`;
 }
 
+function videoNameOf(asset: ImagePickerAsset): string | undefined {
+  return asset.type === "video" ? (asset.fileName ?? undefined) : undefined;
+}
+
 async function pickedAsset(asset: ImagePickerAsset, bounds: PictureBounds): Promise<FileRead> {
   if (asset.type === "video") {
     const file = new File(asset.uri);
 
     return readPickedVideo(
       {
-        name: asset.fileName ?? undefined,
+        name: videoNameOf(asset),
         mimeType: asset.mimeType,
         size: asset.fileSize ?? file.size,
         base64: () => file.base64(),
@@ -362,6 +366,7 @@ export interface AttachedPictures {
 }
 
 interface ChosenFile {
+  readonly name?: string | undefined;
   readonly address?: string | undefined;
   readonly read: () => Promise<FileRead>;
 }
@@ -387,7 +392,7 @@ const ATTACH_SOURCE = {
 
       return {
         files: (picked.assets ?? []).map((asset) => ({
-          address: asset.type === "video" ? undefined : asset.uri,
+          ...(asset.type === "video" ? { name: videoNameOf(asset) } : { address: asset.uri }),
           read: () => pickedAsset(asset, bounds),
         })),
       };
@@ -406,7 +411,10 @@ const ATTACH_SOURCE = {
       });
 
       return {
-        files: (picked.assets ?? []).map((asset) => ({ read: () => pickedAsset(asset, bounds) })),
+        files: (picked.assets ?? []).map((asset) => ({
+          name: videoNameOf(asset),
+          read: () => pickedAsset(asset, bounds),
+        })),
       };
     },
   },
@@ -418,7 +426,10 @@ const ATTACH_SOURCE = {
       for (const extra of picked.slice(room)) deleteSaved(extra.uri);
 
       return {
-        files: picked.slice(0, room).map((file) => ({ read: () => readPickedFile(file, bounds) })),
+        files: picked.slice(0, room).map((file) => ({
+          name: isImageType(agentAttachmentTypeOf(file.mimeType)) ? undefined : file.name,
+          read: () => readPickedFile(file, bounds),
+        })),
       };
     },
   },
@@ -450,7 +461,7 @@ function takeRead(
     if ("refusal" in picture) return [picture.refusal];
 
     const finalName =
-      picture.name !== undefined && picture.name.trim() !== ""
+      isPictureName(name) && picture.name !== undefined && picture.name.trim() !== ""
         ? uniqueAttachmentName(picture.name, usedNames)
         : name;
 
@@ -521,8 +532,7 @@ interface PendingPictures {
   readonly waiting: () => readonly PendingPicture[];
   readonly reserve: (
     taken: readonly string[],
-    count: number,
-    addresses?: readonly (string | undefined)[],
+    chosen: readonly Pick<ChosenFile, "name" | "address">[],
   ) => readonly PendingPicture[];
   readonly settle: (ids: readonly string[]) => void;
 }
@@ -557,13 +567,23 @@ function usePendingPictures(scope?: string): PendingPictures {
   return {
     pending,
     waiting: () => waiting.current,
-    reserve: (taken, count, addresses) => {
-      const ids = Array.from({ length: count }, () => randomUUID());
+    reserve: (taken, chosen) => {
+      const used = new Set([...taken, ...waiting.current.map(({ name }) => name)]);
+      const names = [...used];
+
+      const ownNames = chosen.map(({ name }) => {
+        if (name === undefined || name.trim() === "") return undefined;
+        const own = uniqueAttachmentName(name, used);
+        used.add(own);
+
+        return own;
+      });
 
       const reserved = reservedPictures(
-        [...taken, ...waiting.current.map(({ name }) => name)],
-        ids,
-        addresses,
+        names,
+        chosen.map(() => randomUUID()),
+        chosen.map(({ address }) => address),
+        ownNames,
       );
 
       hold([...waiting.current, ...reserved.map((each) => ({ ...each, scope }))]);
@@ -600,11 +620,10 @@ export function useAttaching(input: {
   const reservations = usePendingPictures(scope);
   const [reads, setReads] = useState(0);
 
-  const reserve = (count: number, addresses?: readonly (string | undefined)[]) =>
+  const reserve = (chosen: readonly Pick<ChosenFile, "name" | "address">[]) =>
     reservations.reserve(
       held().map(({ name }) => name),
-      count,
-      addresses,
+      chosen,
     );
 
   const add = (contents: ReadContents, reserved: readonly PendingPicture[], unreadable = 0) => {
@@ -654,12 +673,7 @@ export function useAttaching(input: {
 
         if (files.length === 0) return;
 
-        const reserved = reserve(
-          files.length,
-          files.map(({ address }) => address),
-        );
-
-        return readInto(Promise.all(files.map(({ read }) => read())), reserved);
+        return readInto(Promise.all(files.map(({ read }) => read())), reserve(files));
       })
       .catch((cause: unknown) => {
         console.error(source.failed, cause);
@@ -678,9 +692,13 @@ export function useAttaching(input: {
     },
     drop: (dropped) =>
       takeDropped(dropped, setReads, ({ uris, unreadable }) =>
-        readInto(readDropped(uris, bounds), reserve(uris.length, uris), unreadable),
+        readInto(
+          readDropped(uris, bounds),
+          reserve(uris.map((address) => ({ address }))),
+          unreadable,
+        ),
       ).catch((cause: unknown) => console.error("The dropped pictures were not read.", cause)),
-    adopt: (contents) => add(contents, reserve(contents.length)),
+    adopt: (contents) => add(contents, reserve(contents.map(() => ({})))),
     letGo: (id) => reservations.settle([id]),
   };
 }

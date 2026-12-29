@@ -933,9 +933,10 @@ export function useAgentComposer(
     },
     sendable: pictures.files !== undefined || rewriting?.line.answer !== undefined,
     sendHeld:
-      rewriting?.line.answer !== undefined &&
-      rewriting.draft !== undefined &&
-      !answerEditSaves(rewriting.line.answer.edit, rewriting.draft, words.trim()),
+      pictures.reading ||
+      (rewriting?.line.answer !== undefined &&
+        rewriting.draft !== undefined &&
+        !answerEditSaves(rewriting.line.answer.edit, rewriting.draft, words.trim())),
     send,
     attach: takesFiles ? pictures.attach : undefined,
     dropPictures: takesFiles ? pictures.drop : undefined,
