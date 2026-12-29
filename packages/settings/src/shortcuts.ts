@@ -60,6 +60,7 @@ export const APP_COMMAND = {
   NEXT_INBOX_ITEM: "next-inbox-item",
   EXIT_AGENT_THREADS: "exit-agent-threads",
   CLOSE_THREAD: "close-thread",
+  CLOSE_COMMENT: "close-comment",
   REPLY_TO_SELECTION: "reply-to-selection",
   INBOX_SHORTCUTS: "inbox-shortcuts",
   SET_STATUS: "set-status",
@@ -470,6 +471,10 @@ export const APP_SHORTCUTS = {
     label: "Close thread",
     chord: { key: SHORTCUT_KEY.ESCAPE, bare: true },
   },
+  [APP_COMMAND.CLOSE_COMMENT]: {
+    label: "Close comment",
+    chord: { key: SHORTCUT_KEY.ESCAPE, bare: true },
+  },
   [APP_COMMAND.PREVIOUS_INBOX_ITEM]: {
     label: "Previous inbox item",
     chord: { key: SHORTCUT_KEY.K, plain: true },
@@ -793,6 +798,7 @@ export const APP_SHORTCUT_GROUPS = [
       APP_COMMAND.DELETE,
       APP_COMMAND.EXIT_AGENT_THREADS,
       APP_COMMAND.CLOSE_THREAD,
+      APP_COMMAND.CLOSE_COMMENT,
     ],
   },
   {

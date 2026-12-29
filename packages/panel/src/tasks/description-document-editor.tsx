@@ -28,6 +28,7 @@ import {
   type DescriptionEditorPlacement,
   type EditorAnchor,
   type EditorAnchors,
+  FINISH,
   type PictureLanding,
   PLACEMENT_END,
   type PlacedPicture,
@@ -35,6 +36,7 @@ import {
 } from "../description-editor/contract.js";
 import { descriptionFiles, offersDescriptionFiles } from "../picture-files.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
+import { useCommentFocus } from "./comment-focus.js";
 import { openThread, useDescriptionCommentsControl } from "./description-comments-control.js";
 import { UNIT_ATTRIBUTED_CLASS } from "./description-unit-look.js";
 import { useEditorPictures } from "./editor-pictures.js";
@@ -1113,6 +1115,7 @@ export function DescriptionDocumentEditor({
     },
     [],
   );
+  const { onActive } = useCommentFocus();
   const comments = useDescriptionCommentsControl();
   const openThreads = comments === undefined ? [] : comments.threads.filter(openThread);
 
@@ -1195,7 +1198,11 @@ export function DescriptionDocumentEditor({
       className={markdownClass("description-unit")}
       roomClassName={EDITOR_ROOM_CLASS}
       onDraft={doors.onDraft}
-      onFinish={doors.onFinish}
+      onFinish={(section, how) => {
+        doors.onFinish(section);
+
+        if (how === FINISH.ESCAPE) onActive(undefined);
+      }}
       onLeave={doors.onLeave}
       handle={handle}
       room={room}

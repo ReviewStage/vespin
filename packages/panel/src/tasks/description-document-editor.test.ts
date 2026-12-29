@@ -38,6 +38,7 @@ import { landedBundles, onSideBundles } from "../testing/side-bundles.js";
 import { newestToastAction, newestToastSays } from "../testing/toast.js";
 import { letGoOfWords, WordsOwner } from "../testing/words-owner.js";
 import { ToastHost } from "../toast-host.js";
+import { CommentFocusScope, useCommentFocus } from "./comment-focus.js";
 import { DescriptionBody } from "./description-body.js";
 import {
   type DescriptionCommentsControl,
@@ -275,7 +276,7 @@ function mount(
     roots.splice(roots.indexOf(root), 1);
   };
 
-  return { container, sent, renamed, render, renderPage, unmount };
+  return { container, sent, renamed, draw, render, renderPage, unmount };
 }
 
 type TaskEdit = (taskId: string, request: DescriptionEditRequest) => Promise<TasksEditAnswer>;
@@ -576,6 +577,38 @@ test("words the device could not keep while a save waits are kept again on the n
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("one Escape in the description closes the comment card open beside it", () => {
+  let active: string | undefined;
+
+  function OpenCard(): null {
+    active = useCommentFocus().active;
+
+    return null;
+  }
+
+  const { container, draw } = mount();
+  draw(
+    createElement(CommentFocusScope, {
+      reveal: { thread: "thread-1", ask: 1 },
+      children: createElement(
+        Fragment,
+        null,
+        createElement(OpenCard),
+        createElement(DescriptionBody, {
+          task: DOCUMENT_TASK,
+          edit: descriptionEditMutation(DOCUMENT_TASK.id, () => Promise.resolve({ saved: true })),
+          onRename: () => Promise.resolve(true),
+        }),
+      ),
+    }),
+  );
+  act(() => block(container, "Goal").click());
+  expect(active).toBe("thread-1");
+
+  act(() => open().onFinish(0, FINISH.ESCAPE));
+  expect(active).toBeUndefined();
 });
 
 test("words handed over and not yet saved are sent when the developer leaves the description", async () => {
