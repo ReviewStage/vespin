@@ -85,7 +85,13 @@ const KIND_SLOT = {
   [FEEDBACK_KIND.CONNECTION]: DRAFT_SLOT.CONNECTION,
 } satisfies Record<FeedbackKind, DraftSlot>;
 
-type DialogDraft = FeedbackDraft & Partial<FeedbackSender>;
+interface EditedSender extends FeedbackSender {
+  readonly accountId: string | undefined;
+}
+
+interface DialogDraft extends FeedbackDraft {
+  readonly editedSender?: EditedSender | undefined;
+}
 
 type FeedbackDrafts = Readonly<Record<DraftSlot, DialogDraft>>;
 
@@ -314,11 +320,12 @@ export function FeedbackDialog({
 
   const draft = drafts[slot ?? DRAFT_SLOT.NOTE];
 
-  const senderOf = ({ name, email }: DialogDraft): FeedbackSender => {
-    const standing = accountSender(signature);
+  const accountId = account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.id : undefined;
 
-    return { name: name ?? standing.name, email: email ?? standing.email };
-  };
+  const senderOf = ({ editedSender }: DialogDraft): FeedbackSender =>
+    editedSender !== undefined && editedSender.accountId === accountId
+      ? { name: editedSender.name, email: editedSender.email }
+      : accountSender(signature);
 
   const writeDraft = (of: DraftSlot, next: DialogDraft) => {
     setDrafts({ ...latestDrafts(), [of]: next });
@@ -466,7 +473,7 @@ export function FeedbackDialog({
           busy={busy}
           onChange={(next) => {
             if (next.email !== undefined) setEmailLeft(false);
-            changeDraft(next);
+            changeDraft({ editedSender: { ...sender, ...next, accountId } });
           }}
           onEmailLeft={() => setEmailLeft(true)}
           onSend={() => void send()}

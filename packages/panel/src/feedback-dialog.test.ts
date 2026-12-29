@@ -149,11 +149,11 @@ test("Feedback and Prompt share one draft, and sending it clears both", async ()
   expect(box("Prompt").value).toBe("");
 });
 
-function signedIn(email: string): AccountSnapshot {
+function signedIn(email: string, id = "user-1", name = "Jamie Rivera"): AccountSnapshot {
   return {
     status: ACCOUNT_STATUS.SIGNED_IN,
-    id: "user-1",
-    name: "Jamie Rivera",
+    id,
+    name,
     email,
     provider: ACCOUNT_PROVIDER.GITHUB,
   };
@@ -272,6 +272,45 @@ test.each([
   await sendNote();
 
   expect(sent.map(senderOf)).toEqual([credited]);
+});
+
+test("another account signing in keeps the message but not the last sender's edits", async () => {
+  const sent: FeedbackSubmission[] = [];
+  fakeActPort({
+    [ACT_KIND.FEEDBACK_SEND]: async ({ submission }) => {
+      sent.push(submission);
+
+      return { delivered: true };
+    },
+  });
+
+  let signIn: (account: AccountSnapshot) => void = () => undefined;
+
+  function Window() {
+    const [account, setAccount] = useState(REGULAR);
+    signIn = setAccount;
+
+    return createElement(FeedbackDialog, {
+      kind: FEEDBACK_KIND.FEEDBACK,
+      account,
+      onKind: () => {},
+      onClose: () => {},
+    });
+  }
+
+  mount(withQueryClient(createElement(Window)));
+  await settle();
+  typeInto(box("Feedback"), "A note");
+  typeInto(line(FEEDBACK_WORDS.NAME), "J.");
+  typeInto(line(FEEDBACK_WORDS.EMAIL), "jamie@example.org");
+
+  act(() => signIn(signedIn("sam@example.com", "user-2", "Sam Lee")));
+  await sendNote();
+
+  expect(sent).toMatchObject([{ message: "A note" }]);
+  expect(sent.map(senderOf)).toEqual([
+    { name: "Sam Lee", email: "sam@example.com", replyTo: undefined },
+  ]);
 });
 
 test("an address that cannot take mail holds the note until it is mended", async () => {
