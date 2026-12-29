@@ -1119,7 +1119,7 @@ export function AttachmentViewer({
                         id={titleId}
                         className={`ui-toolbar-title max-w-full ${TITLE_CLASS}`}
                       >
-                        <OneLine>
+                        <OneLine words={file.name}>
                           <ReplayPrivate>{file.name}</ReplayPrivate>
                         </OneLine>
                       </Text>
@@ -1181,7 +1181,7 @@ export function AttachmentViewer({
                     id={titleId}
                     className={TITLE_CLASS}
                   >
-                    <OneLine>
+                    <OneLine words={file.name}>
                       <ReplayPrivate>{file.name}</ReplayPrivate>
                     </OneLine>
                   </Text>
