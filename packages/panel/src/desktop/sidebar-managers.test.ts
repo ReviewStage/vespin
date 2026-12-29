@@ -556,7 +556,7 @@ test.each([
     if (template === null) throw new Error("No Backend Engineer template.");
     await click(template);
 
-    const inputLabelled = (label: string) => {
+    const inputLabeled = (label: string) => {
       const control = [...document.querySelectorAll("label")].find(
         (each) => each.textContent === label,
       )?.control;
@@ -565,16 +565,16 @@ test.each([
     };
 
     if (personalNames) {
-      const name = inputLabelled("Name");
-      expect(inputLabelled("Title")?.value).toBe("Backend Engineer");
+      const name = inputLabeled("Name");
+      expect(inputLabeled("Title")?.value).toBe("Backend Engineer");
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
       await act(async () => {
         setter?.call(name, " Robin ");
         name?.dispatchEvent(new Event("input", { bubbles: true }));
       });
     } else {
-      expect(inputLabelled("Name")?.value).toBe("Backend Engineer");
-      expect(inputLabelled("Title")).toBeUndefined();
+      expect(inputLabeled("Name")?.value).toBe("Backend Engineer");
+      expect(inputLabeled("Title")).toBeUndefined();
     }
 
     const create = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
