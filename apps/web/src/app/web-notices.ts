@@ -1,6 +1,5 @@
 import { FEED_BADGE, type FeedBadge } from "@repo/features/inbox-feed-model";
-import type { AgentNoticeDoorsSurface } from "@repo/host/agent-notices";
-import { linkClientNotices } from "@repo/host/client";
+import type { AgentNotice, AgentNoticeDoorsSurface } from "@repo/host/agent-notices";
 import { playCompletionSound } from "@repo/panel/completion-sound";
 import { NOTIFICATIONS_STATUS, type NotificationsStatus } from "@repo/settings/settings-controls";
 
@@ -26,7 +25,8 @@ interface BadgeDoor {
   readonly close: () => void;
 }
 
-export interface WebNoticeDoors extends AgentNoticeDoorsSurface {
+export interface WebNoticeDoors extends Pick<AgentNoticeDoorsSurface, "badge" | "chime"> {
+  post: (notice: Omit<AgentNotice, "subject">) => void;
   close: () => void;
 }
 
@@ -120,7 +120,7 @@ export async function askTabNotifications(): Promise<NotificationsStatus> {
   return tabNotificationsStatus();
 }
 
-const postNotice: AgentNoticeDoorsSurface["post"] = (notice) => {
+const postNotice: WebNoticeDoors["post"] = (notice) => {
   if (tabNotificationsStatus() !== NOTIFICATIONS_STATUS.ON) return;
   const posted = new Notification(notice.title, { body: notice.body, silent: true });
   posted.addEventListener("click", () => {
@@ -136,21 +136,7 @@ export function webNoticeDoors(): WebNoticeDoors {
   return {
     post: postNotice,
     badge: badge.set,
-    waitingCount: () => undefined,
     chime: playCompletionSound,
     close: badge.close,
   };
-}
-
-type TabNoticesDependencies = Omit<
-  Parameters<typeof linkClientNotices>[0],
-  "onPanelFocusChanged" | "remindsLater"
->;
-
-export function linkTabNotices(dependencies: TabNoticesDependencies) {
-  return linkClientNotices({
-    ...dependencies,
-    onPanelFocusChanged: onTabShownChanged,
-    remindsLater: true,
-  });
 }
