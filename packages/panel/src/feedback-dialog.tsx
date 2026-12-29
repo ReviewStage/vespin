@@ -26,8 +26,6 @@ import { pasteCutWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { feedbackTitle } from "@repo/settings/experimental-page";
 import {
-  AVATAR_SIZE,
-  Avatar,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChoiceBar,
@@ -44,9 +42,7 @@ import {
   Separator,
   TEXT_AREA_LOOK,
   TEXT_ELEMENT,
-  TEXT_FIELD_SIZE,
   TEXT_FIELD_TYPE,
-  TEXT_FIELD_WIDTH,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
@@ -158,9 +154,11 @@ function composerNote(rejection: Rejection | undefined, cut: boolean): ComposerN
     : undefined;
 }
 
-function SenderRow({
+const SENDER_FIELDS =
+  "grid grid-cols-2 items-start gap-ui-8 room-narrow:grid-cols-1 [--ui-tf-faint:var(--ui-tf-muted)] [--ui-tf-shadow-hover:var(--ui-tf-shadow)] [--ui-tf-shadow:inset_0_0_0_1px_var(--ui-color-chip-edge-strong)] [--ui-tf-surface:light-dark(var(--ui-color-surface),var(--ui-color-chip-selected))]";
+
+function SenderFields({
   sender,
-  account,
   workspace,
   emailRefused,
   emailField,
@@ -170,7 +168,6 @@ function SenderRow({
   onSend,
 }: {
   sender: FeedbackSender;
-  account: AccountSnapshot | undefined;
   workspace: FeedbackWorkspace | undefined;
   emailRefused: boolean;
   emailField: React.Ref<HTMLInputElement>;
@@ -180,77 +177,56 @@ function SenderRow({
   onSend: () => void;
 }): React.JSX.Element {
   const errorId = useId();
-  const signedIn = account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined;
-  const shownName = sender.name.trim() || sender.email.trim();
+  const signed = sender.name.trim() !== "" || sender.email.trim() !== "";
 
   return (
     <ReplayPrivate>
-      <div className="feedback-dialog-from flex min-w-0 items-start gap-ui-12 text-body pointer-coarse:text-touch">
-        <span className="flex-none text-muted-foreground">{FEEDBACK_WORDS.FROM}</span>
-        <div className="flex min-w-0 flex-1 items-start gap-ui-8">
-          <span className="flex h-lh flex-none items-center">
-            <Avatar
-              name={shownName}
-              id={signedIn?.id ?? FEEDBACK_WORDS.FROM}
-              src={shownName === "" ? undefined : signedIn?.pictureUrl}
-              size={AVATAR_SIZE.INLINE}
-              decorative
+      <div className="flex min-w-0 flex-col gap-ui-8">
+        <div className={SENDER_FIELDS}>
+          <TextField
+            label={FEEDBACK_WORDS.NAME}
+            placeholder={FEEDBACK_WORDS.NAME_PLACEHOLDER}
+            maxLength={FEEDBACK_LIMITS.NAME_MAX_LENGTH}
+            autoCorrect={false}
+            spellCheck={false}
+            disabled={busy}
+            value={sender.name}
+            onChange={(name) => onChange({ name })}
+            onEnter={onSend}
+          />
+          <div className="flex min-w-0 flex-col gap-tight-gap">
+            <TextField
+              ref={emailField}
+              label={FEEDBACK_WORDS.EMAIL}
+              type={TEXT_FIELD_TYPE.EMAIL}
+              placeholder={FEEDBACK_WORDS.EMAIL_PLACEHOLDER}
+              maxLength={FEEDBACK_LIMITS.EMAIL_MAX_LENGTH}
+              autoCorrect={false}
+              spellCheck={false}
+              disabled={busy}
+              invalid={emailRefused}
+              describedBy={emailRefused ? errorId : undefined}
+              value={sender.email}
+              onChange={(email) => onChange({ email })}
+              onBlur={onEmailLeft}
+              onEnter={onSend}
             />
-          </span>
-          <div className="flex min-w-0 flex-1 flex-col gap-tight-gap">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-ui-8">
-              <div className="flex min-h-lh min-w-0 items-center">
-                <TextField
-                  label={FEEDBACK_WORDS.NAME}
-                  size={TEXT_FIELD_SIZE.INLINE}
-                  width={TEXT_FIELD_WIDTH.FIT}
-                  placeholder={FEEDBACK_WORDS.NAME_PLACEHOLDER}
-                  maxLength={FEEDBACK_LIMITS.NAME_MAX_LENGTH}
-                  autoCorrect={false}
-                  spellCheck={false}
-                  disabled={busy}
-                  value={sender.name}
-                  onChange={(name) => onChange({ name })}
-                  onEnter={onSend}
-                />
-              </div>
-              <div className="flex min-h-lh min-w-0 grow items-center text-muted-foreground">
-                <TextField
-                  ref={emailField}
-                  label={FEEDBACK_WORDS.EMAIL}
-                  type={TEXT_FIELD_TYPE.EMAIL}
-                  size={TEXT_FIELD_SIZE.INLINE}
-                  width={TEXT_FIELD_WIDTH.FIT}
-                  placeholder={FEEDBACK_WORDS.EMAIL_PLACEHOLDER}
-                  maxLength={FEEDBACK_LIMITS.EMAIL_MAX_LENGTH}
-                  autoCorrect={false}
-                  spellCheck={false}
-                  disabled={busy}
-                  invalid={emailRefused}
-                  describedBy={emailRefused ? errorId : undefined}
-                  value={sender.email}
-                  onChange={(email) => onChange({ email })}
-                  onBlur={onEmailLeft}
-                  onEnter={onSend}
-                />
-              </div>
-              {workspace === undefined || shownName === "" ? null : (
-                <Text
-                  as={TEXT_ELEMENT.SPAN}
-                  variant={TEXT_VARIANT.CAPTION}
-                  tone={TEXT_TONE.MUTED}
-                  truncate
-                >
-                  {`${workspace.name} workspace`}
-                </Text>
-              )}
-            </div>
             <ErrorLine
               id={errorId}
               error={inputProblem(emailRefused ? FEEDBACK_WORDS.EMAIL_INVALID : undefined)}
             />
           </div>
         </div>
+        {workspace === undefined || !signed ? null : (
+          <Text
+            as={TEXT_ELEMENT.SPAN}
+            variant={TEXT_VARIANT.CAPTION}
+            tone={TEXT_TONE.MUTED}
+            truncate
+          >
+            {`${workspace.name} workspace`}
+          </Text>
+        )}
       </div>
     </ReplayPrivate>
   );
@@ -464,9 +440,8 @@ export function FeedbackDialog({
             />
           ) : null}
         </div>
-        <SenderRow
+        <SenderFields
           sender={sender}
-          account={account}
           workspace={shown.kind === FEEDBACK_KIND.CONNECTION ? workspace : undefined}
           emailRefused={emailLeft && senderEmailInvalid(sender)}
           emailField={emailField}
