@@ -179,6 +179,7 @@ export const turns = pgTable(
     descriptionNotesTaken: integer("description_notes_taken").notNull().default(0),
     files: jsonb("files").$type<TurnFilesSummaryView>(),
     payer: text("payer").$type<AgentPayer>(),
+    checkpointed: boolean("checkpointed").notNull().default(false),
   },
   (table) => [
     index("turns_by_user").on(table.userId),

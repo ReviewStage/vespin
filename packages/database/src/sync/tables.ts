@@ -1032,7 +1032,7 @@ export const turnsSync = defineSyncTable(turns, {
       ],
     },
   ],
-  ignore: [turns.descriptionNotesTaken],
+  ignore: [turns.descriptionNotesTaken, turns.checkpointed],
   log: LOG.EVERY,
 });
 
