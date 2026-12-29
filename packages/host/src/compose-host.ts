@@ -36,6 +36,7 @@ import { HostedInstalledSkillClient } from "@repo/features/installed-skill-clien
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
+import { MESSAGE_QUOTES_READ } from "@repo/features/message-quotes-live";
 import { MANAGER_THREAD_ROWS_READ, MESSAGES_READ } from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
 import { SYNC_SWITCHES, type SyncSwitch } from "@repo/features/sync-families";
@@ -639,6 +640,18 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           Effect.flatMap(Deferred.await(taskHolds), (held) => held.history(taskId)),
       },
       repliesHeld: poolThreads.repliesHeld,
+      quotes: {
+        seal: ({ agentId, messageId }, poll, userId, after, sync) =>
+          served(
+            agentClient.liveRead(
+              MESSAGE_QUOTES_READ,
+              { id: agentId, message: messageId, userId, sync },
+              poll ? { after } : undefined,
+            ),
+          ),
+        accountId,
+        gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
+      },
       accountId,
       gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
       tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_ROWS_FOLLOW),
