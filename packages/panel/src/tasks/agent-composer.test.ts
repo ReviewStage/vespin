@@ -200,7 +200,7 @@ test("a phone's box rests on one line until its field is focused, and again once
     ),
   );
 
-  const resting = () => container.querySelector("form")?.hasAttribute("data-resting");
+  const resting = () => container.querySelector(".prompt-input")?.hasAttribute("data-resting");
 
   const field = composerEditor(container);
 

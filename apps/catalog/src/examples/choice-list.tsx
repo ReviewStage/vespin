@@ -243,7 +243,6 @@ function Held({
   select,
   disabled = false,
   look,
-  numbered,
   flow,
   density,
 }: {
@@ -253,7 +252,6 @@ function Held({
   select?: ChoiceSelect;
   disabled?: boolean;
   look?: ChoiceLook;
-  numbered?: boolean;
   flow?: ChoiceFlow;
   density?: ChoiceDensity;
 }): React.JSX.Element {
@@ -266,7 +264,6 @@ function Held({
       value={value}
       select={select}
       look={look}
-      numbered={numbered}
       flow={flow}
       density={density}
       clearable
@@ -290,21 +287,14 @@ function ChoiceLists(): React.JSX.Element {
           select={CHOICE_SELECT.MANY}
         />
       </CatalogSection>
-      <CatalogSection id="choice-list-marked" title="Marked and numbered">
-        <Held
-          legend="Retries"
-          options={RETRIES}
-          start={["three"]}
-          look={CHOICE_LOOK.MARKED}
-          numbered
-        />
+      <CatalogSection id="choice-list-marked" title="Marked">
+        <Held legend="Retries" options={RETRIES} start={["three"]} look={CHOICE_LOOK.MARKED} />
         <Held
           legend="Channels"
           options={CHANNELS}
           start={["email", "pager"]}
           select={CHOICE_SELECT.MANY}
           look={CHOICE_LOOK.MARKED}
-          numbered
         />
       </CatalogSection>
       <CatalogSection id="choice-list-across" title="Across, toned">
@@ -314,7 +304,6 @@ function ChoiceLists(): React.JSX.Element {
           start={["approve"]}
           look={CHOICE_LOOK.MARKED}
           flow={CHOICE_FLOW.ACROSS}
-          numbered
         />
       </CatalogSection>
       <CatalogSection id="choice-list-pill" title="Pills">
@@ -373,15 +362,6 @@ function ChoiceLists(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="choice-list-disabled" title="Unavailable while sending">
         <Held legend="Retries" options={RETRIES} start={["once"]} disabled />
-      </CatalogSection>
-      <CatalogSection id="choice-list-settled" title="Settled">
-        <ChoiceList
-          legend="What was offered"
-          options={RETRIES}
-          value={["once"]}
-          settled
-          pickedNote="Your pick"
-        />
       </CatalogSection>
       <CatalogSection id="choice-list-select-all" title="Select all, some ticked">
         <SelectAllSteps />

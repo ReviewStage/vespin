@@ -4,12 +4,12 @@ export const REPLAY_PRIVATE = "ph-mask";
 
 export const REPLAY_LEFT_OUT = "ph-no-capture";
 
-const IGNORED_INPUT = "ph-ignore-input";
+export const REPLAY_IGNORED_INPUT = "ph-ignore-input";
 
 const WITHHELD = ".session-replay-withheld";
 
 export function ignoredByReplay(input: HTMLInputElement | null): void {
-  input?.classList.add(IGNORED_INPUT);
+  input?.classList.add(REPLAY_IGNORED_INPUT);
 }
 
 export function writeWithheldSheet(sheet: CSSStyleSheet, rules: string): void {

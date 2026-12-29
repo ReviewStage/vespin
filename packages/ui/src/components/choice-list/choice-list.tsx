@@ -52,8 +52,6 @@ export const CHOICE_FLOW = {
 
 export type ChoiceFlow = (typeof CHOICE_FLOW)[keyof typeof CHOICE_FLOW];
 
-export const CHOICE_NUMBERED_ROWS = 9;
-
 const LIST = "ui-choice-list min-w-0 m-0 p-0 [border:0] list-none";
 
 const LIST_LOOK = {
@@ -134,15 +132,6 @@ export interface ChoiceOption<Value extends string> {
   replayMasked?: boolean | undefined;
 }
 
-interface ChoiceListBase<Value extends string> {
-  legend: string;
-  options: readonly ChoiceOption<Value>[];
-  value: readonly Value[];
-  words?: WordsDrawer | undefined;
-}
-
-export type WordsDrawer = (written: string) => ReactNode;
-
 const NESTED_CONTROL = "a[href], button, [role='button'], [role='link']";
 
 function throughNested(event: React.SyntheticEvent<HTMLElement>): boolean {
@@ -151,8 +140,10 @@ function throughNested(event: React.SyntheticEvent<HTMLElement>): boolean {
   return target instanceof Element && target.closest(NESTED_CONTROL) !== currentTarget;
 }
 
-export interface ChoiceListOpen<Value extends string> extends ChoiceListBase<Value> {
-  settled?: false | undefined;
+interface ChoiceListProps<Value extends string> {
+  legend: string;
+  options: readonly ChoiceOption<Value>[];
+  value: readonly Value[];
   select?: ChoiceSelect | undefined;
   clearable?: boolean | undefined;
   disabled?: boolean | undefined;
@@ -164,15 +155,9 @@ export interface ChoiceListOpen<Value extends string> extends ChoiceListBase<Val
   look?: ChoiceLook | undefined;
   density?: ChoiceDensity | undefined;
   flush?: boolean | undefined;
-  numbered?: boolean | undefined;
   flow?: ChoiceFlow | undefined;
   focusRef?: React.RefObject<HTMLButtonElement | null> | undefined;
   onChange: (value: readonly Value[]) => void;
-}
-
-export interface ChoiceListSettled<Value extends string> extends ChoiceListBase<Value> {
-  settled: true;
-  pickedNote: ReactNode;
 }
 
 function PickedCheck({ className }: { className: string }): React.JSX.Element {
@@ -206,7 +191,7 @@ function PillLead({ radio, checked }: { radio: boolean; checked: boolean }): Rea
 }
 
 function afterPress<Value extends string>(
-  props: ChoiceListOpen<Value>,
+  props: ChoiceListProps<Value>,
   pressed: Value,
 ): readonly Value[] | undefined {
   const { value, select = CHOICE_SELECT.ONE } = props;
@@ -229,27 +214,15 @@ function labelFlex(option: ChoiceOption<string>, look: ChoiceLook | undefined): 
   return look === CHOICE_LOOK.CARD ? "flex-[1_1_6em]" : "flex-[1_1_10em]";
 }
 
-function asWritten(written: string): ReactNode {
-  return written;
-}
-
 function ChoiceWords({
   option,
   look,
   compact = false,
-  after,
-  number,
-  words = asWritten,
 }: {
   option: ChoiceOption<string>;
   look?: ChoiceLook | undefined;
   compact?: boolean;
-  after?: ReactNode;
-  number?: number | undefined;
-  words?: WordsDrawer | undefined;
 }): React.JSX.Element {
-  const hung = after ?? option.after;
-
   return (
     <span className={cn("ui-choice-words flex flex-auto flex-col gap-0.5 min-w-0")}>
       <span className="ui-choice-head flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
@@ -259,7 +232,7 @@ function ChoiceWords({
             labelFlex(option, look),
           )}
         >
-          <ReplayWords masked={option.replayMasked}>{words(option.label)}</ReplayWords>
+          <ReplayWords masked={option.replayMasked}>{option.label}</ReplayWords>
           {!compact || option.state === undefined || option.state === null ? null : (
             <>
               <span className="sr-only">{"\u00a0"}</span>
@@ -268,25 +241,17 @@ function ChoiceWords({
               </span>
             </>
           )}
-          {hung === undefined || hung === null ? null : (
-            <span className="ui-choice-after ms-icon-gap inline-flex align-baseline">{hung}</span>
+          {option.after === undefined || option.after === null ? null : (
+            <span className="ui-choice-after ms-icon-gap inline-flex align-baseline">
+              {option.after}
+            </span>
           )}
         </span>
-        {option.badge === undefined && number === undefined ? null : (
+        {option.badge === undefined ? null : (
           <span className="ui-choice-end inline-flex flex-none items-center gap-2">
-            {option.badge === undefined ? null : (
-              <span className="ui-choice-badge text-muted-foreground text-caption leading-body whitespace-nowrap">
-                {option.badge}
-              </span>
-            )}
-            {number === undefined ? null : (
-              <span
-                className="ui-choice-number min-w-[1ch] text-muted-foreground text-caption leading-body tabular-nums text-center"
-                aria-hidden="true"
-              >
-                {number}
-              </span>
-            )}
+            <span className="ui-choice-badge text-muted-foreground text-caption leading-body whitespace-nowrap">
+              {option.badge}
+            </span>
           </span>
         )}
       </span>
@@ -295,7 +260,7 @@ function ChoiceWords({
       )}
       {option.detail === undefined ? null : (
         <span className="ui-choice-detail text-caption">
-          <ReplayWords masked={option.replayMasked}>{words(option.detail)}</ReplayWords>
+          <ReplayWords masked={option.replayMasked}>{option.detail}</ReplayWords>
         </span>
       )}
     </span>
@@ -341,16 +306,12 @@ function RowInside({
   checked,
   look,
   compact = false,
-  number,
-  words,
 }: {
   radio: boolean;
   option: ChoiceOption<string>;
   checked: boolean;
   look: ChoiceLook;
   compact?: boolean;
-  number: number | undefined;
-  words: WordsDrawer | undefined;
 }): React.JSX.Element {
   return (
     <>
@@ -368,7 +329,7 @@ function RowInside({
           {option.mark}
         </span>
       )}
-      <ChoiceWords option={option} look={look} compact={compact} number={number} words={words} />
+      <ChoiceWords option={option} look={look} compact={compact} />
     </>
   );
 }
@@ -389,9 +350,7 @@ function ChoiceRow({
   compact = false,
   flush,
   across,
-  number,
   focusRef,
-  words,
   onPress,
 }: {
   radio: boolean;
@@ -405,9 +364,7 @@ function ChoiceRow({
   compact?: boolean;
   flush: boolean;
   across: boolean;
-  number: number | undefined;
   focusRef: React.RefObject<HTMLButtonElement | null> | undefined;
-  words: WordsDrawer | undefined;
   onPress: () => void;
 }): React.JSX.Element {
   const card = held(look);
@@ -432,7 +389,6 @@ function ChoiceRow({
     disabled,
     readOnly,
     "aria-disabled": readOnly || undefined,
-    "aria-keyshortcuts": number === undefined ? undefined : String(number),
     onClick: (event: React.MouseEvent<HTMLElement> & { preventBaseUIHandler: () => void }) => {
       event.preventBaseUIHandler();
 
@@ -448,15 +404,7 @@ function ChoiceRow({
   } as const;
 
   const inside = (
-    <RowInside
-      radio={radio}
-      option={option}
-      checked={checked}
-      look={look}
-      compact={compact}
-      number={number}
-      words={words}
-    />
+    <RowInside radio={radio} option={option} checked={checked} look={look} compact={compact} />
   );
 
   const row = radio ? (
@@ -500,7 +448,7 @@ function listClass(look: ChoiceLook, flow: ChoiceFlow): string {
   return cn(LIST, LIST_LOOK[look], down ? "flex-col" : "flex-row");
 }
 
-function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.JSX.Element {
+export function ChoiceList<Value extends string>(props: ChoiceListProps<Value>): React.JSX.Element {
   const {
     legend,
     options,
@@ -512,12 +460,10 @@ function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.
     required,
     busy,
     focusRef,
-    words,
     select = CHOICE_SELECT.ONE,
     look = CHOICE_LOOK.PLAIN,
     density = CHOICE_DENSITY.REGULAR,
     flush = false,
-    numbered = false,
     flow = CHOICE_FLOW.DOWN,
   } = props;
 
@@ -553,7 +499,7 @@ function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.
     if (!still) roving.onKeyDown(event);
   };
 
-  const rows = options.map((option, index) => (
+  const rows = options.map((option) => (
     <ChoiceRow
       key={option.value}
       radio={one}
@@ -567,9 +513,7 @@ function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.
       compact={density === CHOICE_DENSITY.COMPACT}
       flush={flush}
       across={flow === CHOICE_FLOW.ACROSS}
-      number={numbered && index < CHOICE_NUMBERED_ROWS ? index + 1 : undefined}
       focusRef={option === landing ? focusRef : undefined}
-      words={words}
       onPress={() => press(option.value)}
     />
   ));
@@ -615,53 +559,4 @@ function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.
       {rows}
     </RadioGroup>
   );
-}
-
-function SettledChoices<Value extends string>({
-  legend,
-  options,
-  value,
-  pickedNote,
-  words,
-}: ChoiceListSettled<Value>): React.JSX.Element {
-  return (
-    <ul aria-label={legend} className={listClass(CHOICE_LOOK.PLAIN, CHOICE_FLOW.DOWN)}>
-      {options.map((option) => {
-        const picked = value.includes(option.value);
-
-        return (
-          <li key={option.value} className={ROW} data-picked={picked}>
-            {option.mark === undefined ? null : (
-              <span
-                className={cn(
-                  "ui-choice-mark inline-flex flex-none",
-                  option.replayMasked === true && REPLAY_PRIVATE,
-                )}
-              >
-                {option.mark}
-              </span>
-            )}
-            <ChoiceWords
-              option={option}
-              words={words}
-              after={
-                picked ? (
-                  <span className="ui-choice-picked ml-2 text-muted-foreground text-caption leading-body font-caption whitespace-nowrap">
-                    <PickedCheck className="mr-0.5" />
-                    {pickedNote}
-                  </span>
-                ) : null
-              }
-            />
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-export function ChoiceList<Value extends string>(
-  props: ChoiceListOpen<Value> | ChoiceListSettled<Value>,
-): React.JSX.Element {
-  return props.settled === true ? <SettledChoices {...props} /> : <OpenChoices {...props} />;
 }

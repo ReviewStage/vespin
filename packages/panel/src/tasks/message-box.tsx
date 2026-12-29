@@ -668,7 +668,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   idle,
   notes,
   ...frame
-}: Omit<HTMLAttributes<HTMLFormElement>, "onSubmit" | "className" | "children"> & {
+}: Omit<HTMLAttributes<HTMLElement>, "onSubmit" | "className" | "children"> & {
   box: MessageBoxControl<Uploaded>;
   look?: ComposerLook | undefined;
   className?: string | undefined;
@@ -740,8 +740,8 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
       look={look}
       dropping={files.drop.over}
       onSubmit={options.onSubmit}
+      head={head}
     >
-      {head}
       <ComposerBody>
         <BoxField
           box={box}

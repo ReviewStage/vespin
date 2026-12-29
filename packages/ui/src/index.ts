@@ -578,6 +578,8 @@ export * from "./scroll-kept.js";
 
 export * from "./shadcn/attachment.js";
 
+export * from "./shadcn/questionnaire.js";
+
 export * from "./shortcut-keys.js";
 
 export * from "./status-tone.js";

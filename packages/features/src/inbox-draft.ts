@@ -22,7 +22,6 @@ import {
   type InboxFormValue,
   type InboxItem,
   type InboxMessage,
-  type InboxReadAsk,
   type InboxReplyKind,
   inboxAnswersRefusal,
   openAskOf,
@@ -336,17 +335,6 @@ export function editedAnswers(asking: InboxAsking, draft: InboxDraft): InboxAnsw
   return inboxAnswersRefusal(asking.ask, answers, draft.note, draft.attachments) === undefined
     ? answers
     : undefined;
-}
-
-export function askNumberedPick(
-  ask: InboxReadAsk,
-  draft: InboxDraft,
-  number: number,
-): InboxDraft | undefined {
-  if (!knownAsk(ask) || ask.type !== INBOX_ASK.DECIDE) return undefined;
-  const option = ask.options[number - 1];
-
-  return option === undefined ? undefined : withChoice(ask, draft, option.label);
 }
 
 export interface InboxThreadSend {

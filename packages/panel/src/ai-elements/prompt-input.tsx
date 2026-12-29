@@ -1,5 +1,5 @@
-import { COMPOSER_ELEMENT, ComposerFrame, type ComposerLook, cn } from "@repo/ui";
-import type { FormEventHandler, HTMLAttributes, ReactNode, Ref } from "react";
+import { ComposerFrame, type ComposerLook, cn } from "@repo/ui";
+import type { HTMLAttributes, ReactNode, Ref } from "react";
 
 const PROMPT_INPUT_CLASS = "prompt-input flex w-full flex-col";
 
@@ -8,7 +8,7 @@ function pillMarks(pill: boolean, resting: boolean) {
 }
 
 export type PromptInputProps = Omit<
-  HTMLAttributes<HTMLFormElement>,
+  HTMLAttributes<HTMLElement>,
   "onSubmit" | "className" | "children"
 > & {
   onSubmit: () => void;
@@ -18,6 +18,7 @@ export type PromptInputProps = Omit<
   dropping?: boolean | undefined;
   pill?: boolean | undefined;
   resting?: boolean | undefined;
+  head?: ReactNode;
   children: ReactNode;
 };
 
@@ -28,25 +29,29 @@ export function PromptInput({
   dropping = false,
   pill = false,
   resting = false,
+  head,
   children,
   ...props
 }: PromptInputProps): ReactNode {
-  const handleSubmit: FormEventHandler<HTMLElement> = (event) => {
-    event.preventDefault();
-    onSubmit();
-  };
-
   return (
     <ComposerFrame
-      as={COMPOSER_ELEMENT.FORM}
       className={cn(PROMPT_INPUT_CLASS, className)}
       look={look}
       dropping={dropping}
-      onSubmit={handleSubmit}
       {...pillMarks(pill, resting)}
       {...props}
     >
-      {children}
+      {head}
+      <form
+        className="contents"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit();
+        }}
+      >
+        {children}
+      </form>
     </ComposerFrame>
   );
 }
