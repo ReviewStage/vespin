@@ -3,7 +3,7 @@ import { chooseFailureNote } from "@repo/features/agent-refusal-words";
 import { runtimeModelRule, runtimeModels, switchModels } from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
-import { modelsRunOn } from "@repo/features/model-connect";
+import { connectedModels, modelsRunOn } from "@repo/features/model-connect";
 import { choiceAtModel, effortDescription, effortLabel } from "@repo/features/model-effort";
 import { modelLabel, providerOf } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
@@ -125,7 +125,11 @@ export function useAgentModelPick(
   const model = agent === undefined ? undefined : readModelChoice(catalog, agent.model).base;
 
   const models = useMemo(
-    () => withRunning(modelOptions(offered, model), runningOption(model, catalog)),
+    () =>
+      withRunning(
+        modelOptions(connectedModels(offered, model), model),
+        runningOption(model, catalog),
+      ),
     [offered, model, catalog],
   );
 

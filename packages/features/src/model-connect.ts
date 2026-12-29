@@ -52,6 +52,13 @@ export function modelsRunOn(
   return models.map((model) => (runsThere(model) ? { ...model, credentialMissing: false } : model));
 }
 
+export function connectedModels(
+  models: readonly CatalogModel[],
+  chosen: string | undefined,
+): readonly CatalogModel[] {
+  return models.filter((model) => model.credentialMissing !== true || model.id === chosen);
+}
+
 export function unrunnableChoice(
   models: readonly CatalogModel[],
   choice: ModelChoice,

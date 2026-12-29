@@ -479,7 +479,6 @@ function ModelMenuRow({
   readonly onModel: (model: string) => void;
   readonly disabled?: boolean | undefined;
 }) {
-  const connect = useOpenPlansAndKeys();
   const now = useMinute();
 
   return (
@@ -487,12 +486,7 @@ function ModelMenuRow({
       label={WORDS.MODEL}
       options={menuModelOptions(models, paying, now)}
       picked={model}
-      onPick={(id) => {
-        const picked = models.find((option) => option.id === id);
-
-        if (picked?.disabled === true) connect();
-        else onModel(id);
-      }}
+      onPick={onModel}
       disabled={disabled}
     />
   );

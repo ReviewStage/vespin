@@ -171,11 +171,6 @@ export function menuModelOptions(
 ): readonly PickOption[] {
   return models.map((model) => ({
     ...model,
-    act:
-      model.disabled === true
-        ? connectWords(model.provider)
-        : keys === undefined
-          ? undefined
-          : providerOutOfRoomWords(keys, model.provider, now),
+    act: keys === undefined ? undefined : providerOutOfRoomWords(keys, model.provider, now),
   }));
 }

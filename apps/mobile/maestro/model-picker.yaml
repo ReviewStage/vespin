@@ -38,11 +38,9 @@ tags: [agents, managers, account]
 - runFlow:
     file: subflows/model-sheet.yaml
     env:
-      ELEMENT: "Grok Build, Connect"
-- runFlow:
-    file: subflows/model-sheet.yaml
-    env:
       ELEMENT: "Effort"
+- assertNotVisible: "Grok Build.*"
+- assertNotVisible: "Composer 2.5"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-options
 - runFlow:
@@ -57,6 +55,11 @@ tags: [agents, managers, account]
       ELEMENT: "Speed"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-codex
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Search models"
+      DIRECTION: "UP"
 - tapOn: "Search models"
 - inputText: "GPT"
 - assertVisible: ".*GPT-6.1 Sol"
@@ -66,13 +69,15 @@ tags: [agents, managers, account]
 - takeScreenshot: model-picker-search
 - eraseText
 - inputText: "Composer"
-- assertVisible: "Grok Build, Connect"
-- tapOn: "Grok Build, Connect"
+- assertVisible: "No models match"
+- eraseText
+- inputText: "Opus"
+- tapOn: "Claude, \\d+%"
 - extendedWaitUntil:
     visible: "Plans & API keys"
     timeout: 10000
 - waitForAnimationToEnd
-- takeScreenshot: model-picker-connect
+- takeScreenshot: model-picker-usage
 - launchApp:
     clearState: true
     arguments:
@@ -107,3 +112,4 @@ tags: [agents, managers, account]
 - takeScreenshot: model-picker-manager-menu
 - assertVisible: ".*At its limit.*"
 - assertNotVisible: ".*back at.*"
+- assertNotVisible: "Composer 2.5.*"

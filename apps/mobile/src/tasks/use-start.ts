@@ -9,7 +9,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
 import { machineName } from "@repo/features/machine-name";
-import { modelsRunOn } from "@repo/features/model-connect";
+import { connectedModels, modelsRunOn } from "@repo/features/model-connect";
 import {
   choiceAtModel,
   effortDescription,
@@ -184,7 +184,10 @@ export function useModelPick(
 
   const shown = picked ?? fallback;
   const model = shown === undefined ? undefined : readModelChoice(catalog, shown.model).base;
-  const models = useMemo(() => modelOptions(catalog, model), [catalog, model]);
+  const models = useMemo(
+    () => modelOptions(connectedModels(catalog, model), model),
+    [catalog, model],
+  );
   const speeds = shown === undefined ? undefined : speedRead(catalog, shown.model);
 
   const pickAt = (id: string) => {
