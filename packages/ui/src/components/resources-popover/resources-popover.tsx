@@ -125,8 +125,8 @@ export function ResourcesPopover({
           <NoteLine look={NOTE_LINE_LOOK.LIST}>{empty}</NoteLine>
         ) : (
           <Table aria-label={label}>
-            <TableHeader>
-              <TableRow className="border-0 text-caption text-soft-foreground">
+            <TableHeader className="[&_tr]:border-0">
+              <TableRow className="text-caption text-soft-foreground">
                 <TableHead className={`${NAME} pt-0`}>
                   <VisuallyHidden>{headings.name}</VisuallyHidden>
                 </TableHead>
