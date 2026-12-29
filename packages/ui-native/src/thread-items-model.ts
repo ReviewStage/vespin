@@ -1,3 +1,7 @@
+import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
+import { PENDING_WORD } from "@repo/features/pending-review";
+import { sinceHeard } from "@repo/features/time-format";
+import { type WriteVia, writeViaWords } from "@repo/features/write-via";
 import { newLineFrom, threadRuns } from "./thread-group-model.js";
 import { SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 
@@ -107,4 +111,28 @@ export function threadItems<Message extends Said, Event extends Happened>({
     ...said,
     ...(asksAtEnd && askingId !== undefined ? [ask] : []),
   ];
+}
+
+export function messageHeadHeard(
+  {
+    writer,
+    settles,
+    pending,
+    at,
+  }: {
+    readonly writer: {
+      readonly name: string;
+      readonly agent: boolean;
+      readonly via?: WriteVia | undefined;
+    };
+    readonly settles?: SettledSaid | undefined;
+    readonly pending?: boolean | undefined;
+    readonly at: number;
+  },
+  now: number,
+): string {
+  const who = `${writer.name}${writeViaWords(writer.agent ? undefined : writer.via)}`;
+  const did = settles === undefined ? who : `${who} ${SETTLED_DID[settles]}`;
+
+  return [did, ...(pending === true ? [PENDING_WORD] : []), sinceHeard(at, now)].join(", ");
 }

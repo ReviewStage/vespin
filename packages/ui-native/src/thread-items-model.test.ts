@@ -1,5 +1,10 @@
 import { expect, test } from "vitest";
-import { THREAD_ITEM, type ThreadItem, threadItems } from "./thread-items-model.js";
+import {
+  messageHeadHeard,
+  THREAD_ITEM,
+  type ThreadItem,
+  threadItems,
+} from "./thread-items-model.js";
 
 const MINUTE = 60_000;
 
@@ -88,4 +93,11 @@ test("what happened after a message stands under it", () => {
     "resolved",
     "b",
   ]);
+});
+
+test("a message's head is heard as one line, its time in full", () => {
+  const now = 300 * MINUTE;
+
+  expect(messageHeadHeard({ writer: ada, at: 0 }, now)).toBe("Ada, 5 hours ago");
+  expect(messageHeadHeard({ writer: ada, at: now, pending: true }, now)).toBe("Ada, Pending, now");
 });

@@ -46,6 +46,7 @@ import { ReactionPillChips } from "./reaction-chips.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import { ReplayPrivate } from "./replay-private.js";
 import type { LongPressGroup } from "./row-menu-model.js";
+import { messageHeadHeard } from "./thread-items-model.js";
 import { useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
@@ -496,6 +497,7 @@ export function ThreadMessageRow({
   return (
     <MessageRow
       name={writer.name}
+      heard={messageHeadHeard(message, Date.now())}
       face={<WriterFace writer={writer} />}
       opens={opens}
       gap={0}

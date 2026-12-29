@@ -12,9 +12,11 @@ import {
   Image as Photo,
   PixelRatio,
   Text as RawText,
+  type StyleProp,
   StyleSheet,
   useColorScheme,
   View,
+  type ViewStyle,
 } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
 import { GLYPH, glyphSymbol } from "./glyph.js";
@@ -77,6 +79,7 @@ const styles = StyleSheet.create({
   },
   oneLine: { flexWrap: "nowrap", alignItems: "center" },
   stackedHead: { alignItems: "flex-start" },
+  heardHead: { alignSelf: "flex-start" },
   name: { flexShrink: 1, fontWeight: "800" },
   sender: { flexShrink: 1 },
   subjectSender: { flexShrink: 0 },
@@ -317,6 +320,46 @@ export function SenderPress({
   );
 }
 
+function MessageHead({
+  heard,
+  style,
+  testId,
+  onOpen,
+  children,
+}: {
+  readonly heard: string | undefined;
+  readonly style: StyleProp<ViewStyle>;
+  readonly testId: string | undefined;
+  readonly onOpen: (() => void) | undefined;
+  readonly children: ReactNode;
+}) {
+  if (heard === undefined) return <View style={style}>{children}</View>;
+
+  return onOpen === undefined ? (
+    <View
+      accessible
+      accessibilityRole="header"
+      accessibilityLabel={heard}
+      style={[style, styles.heardHead]}
+    >
+      {children}
+    </View>
+  ) : (
+    <Press
+      testID={testId}
+      accessibilityRole="header"
+      accessibilityLabel={heard}
+      accessibilityHint={SENDER_HINT}
+      hitSlop={NAME_REACH}
+      style={[style, styles.heardHead]}
+      onPress={onOpen}
+      onLongPress={HOLD_OPENS_NOTHING}
+    >
+      {children}
+    </Press>
+  );
+}
+
 function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   return (
     <View style={styles.reminder}>
@@ -327,6 +370,7 @@ function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
 
 export function MessageRow({
   name,
+  heard,
   face,
   opens,
   address,
@@ -345,6 +389,7 @@ export function MessageRow({
   children,
 }: {
   readonly name: string;
+  readonly heard?: string | undefined;
   readonly face: ReactNode;
   readonly opens: boolean;
   readonly onOpen?: (() => void) | undefined;
@@ -384,7 +429,10 @@ export function MessageRow({
       </View>
       <View style={styles.body}>
         {opens ? (
-          <View
+          <MessageHead
+            heard={heard}
+            testId={senderTestId}
+            onOpen={onOpenSender}
             style={[
               stacked ? styles.stackedHead : styles.head,
               subject === undefined || stacked ? null : styles.oneLine,
@@ -395,7 +443,7 @@ export function MessageRow({
                 name={name}
                 address={address}
                 onOpenLink={onOpenLink}
-                onOpen={onOpenSender}
+                onOpen={heard === undefined ? onOpenSender : undefined}
                 testId={senderTestId}
               >
                 <ReplayPrivate style={styles.sender}>
@@ -422,7 +470,7 @@ export function MessageRow({
               </Text>
             )}
             {mark}
-          </View>
+          </MessageHead>
         ) : null}
         <WaitingContent waiting={waiting} style={styles.content}>
           {children}
