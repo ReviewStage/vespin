@@ -30,8 +30,6 @@ const ROW_CLASS =
 const MARK_CLASS =
   "inline-flex w-channel-avatar flex-none justify-center [&_svg]:size-caption-glyph";
 
-const GROUPED_CLASS = "ml-channel-text min-w-0 pl-ui-16";
-
 const REOPEN_CLASS =
   "flex-none opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/resolved:opacity-100 focus-within:opacity-100 no-hover:opacity-100";
 
@@ -65,15 +63,17 @@ export function ResolvedThreadRow({
 
   const name = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT ? managerName : actorName(sender);
 
-  const row = (
+  return (
     <div className={ROW_CLASS} data-message-id={message.id} data-open={open ? "" : undefined}>
       <LineButton aria-expanded={open} onClick={onOpen}>
-        {grouped ? null : (
-          <span className={MARK_CLASS}>
-            <GLYPH.RESOLVED aria-hidden="true" />
-            <VisuallyHidden>{CHAT_THREAD_RESOLVE_WORDS.RESOLVED}</VisuallyHidden>
-          </span>
-        )}
+        <span className={MARK_CLASS}>
+          {grouped ? null : (
+            <>
+              <GLYPH.RESOLVED aria-hidden="true" />
+              <VisuallyHidden>{CHAT_THREAD_RESOLVE_WORDS.RESOLVED}</VisuallyHidden>
+            </>
+          )}
+        </span>
         <OneLine className="min-w-0">
           <ReplayPrivate>
             {`${name}: ${plainWords(markersAsNames(chatMessageBodyText(message, asks)))}`}
@@ -88,8 +88,6 @@ export function ResolvedThreadRow({
       </span>
     </div>
   );
-
-  return grouped ? <div className={GROUPED_CLASS}>{row}</div> : row;
 }
 
 export function ResolvedThreadsFold({
