@@ -21,7 +21,7 @@ import { type StoredUIMessage, TOOL_PART_STATE, toolPartType } from "@repo/wire/
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { expect } from "vitest";
-import { forkExchangesOf, forkExchangesSince } from "./fork-exchange.js";
+import { forkExchangesOf, forkExchangesSince, threadsAnswering } from "./fork-exchange.js";
 import { FORK_KEY, type ForkKey } from "./fork-key.js";
 import { handedAfterCompaction, type TurnHanded } from "./turn-context.js";
 import { coderTurnMessage } from "./turn-message.js";
@@ -157,54 +157,88 @@ it.layer(getTestDB())("the exchanges a Manager's forks finished", (it) => {
     }),
   );
 
-  it.effect("a live fork is told once, at its next turn, what the other threads finished", () =>
-    Effect.gen(function* () {
-      const manager = yield* openManagerAgent(yield* openAccount);
-      const sibling = yield* openManagerAgent(manager.userId, manager.organizationId);
-      const fork = yield* openFork(manager, THREAD);
-      const other = yield* openFork(manager, FORK_KEY.task("task-1"));
-      const elsewhere = yield* openFork(sibling, THREAD);
+  it.effect(
+    "a live fork is told what other threads finished, once, and what they are answering",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManagerAgent(yield* openAccount);
+        const sibling = yield* openManagerAgent(manager.userId, manager.organizationId);
+        const fork = yield* openFork(manager, THREAD);
+        const other = yield* openFork(manager, FORK_KEY.task("task-1"));
+        const elsewhere = yield* openFork(sibling, THREAD);
 
-      const told = (agent: Agent, handed: TurnHanded, now: number, fresh = false) =>
-        coderTurnMessage(
-          {
-            caller: agent.userId,
-            target: { userId: agent.userId, conversationId: agent.conversationId },
-            runtimeSessionId: undefined,
-            timeZone: undefined,
-          },
-          agent,
-          { turnId: randomUUID(), words: "Go on.", fresh },
-          handed,
-          now,
+        const told = (agent: Agent, handed: TurnHanded, now: number, fresh = false) =>
+          coderTurnMessage(
+            {
+              caller: agent.userId,
+              target: { userId: agent.userId, conversationId: agent.conversationId },
+              runtimeSessionId: undefined,
+              timeZone: undefined,
+            },
+            agent,
+            { turnId: randomUUID(), words: "Go on.", fresh },
+            handed,
+            now,
+          );
+
+        const said = (agent: Agent, settledAt: number, words: string) =>
+          exchanged(agent, TURN_STATUS.SETTLED, settledAt, words, []);
+
+        const live = asManager(fork);
+        yield* said(other, 10, "Before it launched");
+        const opening = yield* told(live, {}, 20, true);
+        expect(opening.text).not.toContain("<other_thread");
+
+        const stopped = yield* said(other, 30, "Merge it");
+        yield* Database.use((db) =>
+          db
+            .update(turns)
+            .set({ cancelRequestedAt: new Date(36) })
+            .where(eq(turns.id, stopped)),
         );
+        yield* said(other, 33, "Then deploy it");
+        yield* said(fork, 31, "Its own words");
+        yield* said(elsewhere, 32, "Another Manager's");
+        const next = yield* told(live, handedAfterCompaction(opening.handed), 40);
+        expect(next.text?.match(/<other_thread/g)).toHaveLength(2);
+        expect(next.text).toContain("Merge it");
+        expect(next.text).toContain("Then deploy it");
 
-      const said = (agent: Agent, settledAt: number, words: string) =>
-        exchanged(agent, TURN_STATUS.SETTLED, settledAt, words, []);
+        expect((yield* told(live, next.handed, 50)).text).not.toContain("<other_thread");
 
-      const live = asManager(fork);
-      yield* said(other, 10, "Before it launched");
-      const opening = yield* told(live, {}, 20, true);
-      expect(opening.text).not.toContain("<other_thread");
+        const running = yield* exchanged(other, TURN_STATUS.RUNNING, 60, "Ship it", []);
+        yield* Database.use((db) =>
+          db.insert(messages).values({
+            userId: other.userId,
+            conversationId: other.conversationId,
+            turnId: running,
+            seq: 122,
+            clientId: randomUUID(),
+            role: MESSAGE_ROLE.USER,
+            parts: [{ type: "text", text: "Also this" }],
+            metadata: { channel: MESSAGE_CHANNEL.TYPED },
+            placedAt: new Date(61),
+            finishedAt: new Date(61),
+          }),
+        );
+        const stopping = yield* openFork(manager, FORK_KEY.task("task-2"));
+        const canceled = yield* exchanged(stopping, TURN_STATUS.RUNNING, 60, "Stopped", []);
+        yield* Database.use((db) =>
+          db
+            .update(turns)
+            .set({ cancelRequestedAt: new Date(61) })
+            .where(eq(turns.id, canceled)),
+        );
+        yield* exchanged(fork, TURN_STATUS.RUNNING, 60, "This one", []);
+        yield* exchanged(elsewhere, TURN_STATUS.RUNNING, 60, "Another Manager's", []);
 
-      const stopped = yield* said(other, 30, "Merge it");
-      yield* Database.use((db) =>
-        db
-          .update(turns)
-          .set({ cancelRequestedAt: new Date(36) })
-          .where(eq(turns.id, stopped)),
-      );
-      yield* said(other, 33, "Then deploy it");
-      yield* said(fork, 31, "Its own words");
-      yield* said(elsewhere, 32, "Another Manager's");
-      const next = yield* told(live, handedAfterCompaction(opening.handed), 40);
-      expect(next.text?.match(/<other_thread/g)).toHaveLength(2);
-      expect(next.text).toContain("Merge it");
-      expect(next.text).toContain("Then deploy it");
+        for (const fresh of [true, false]) {
+          const beside = yield* told(live, next.handed, 70, fresh);
+          expect(beside.text?.match(/^- .+$/gm)).toEqual(['- task:task-1: "Ship it"']);
+        }
 
-      expect((yield* told(live, next.handed, 50)).text).not.toContain("<other_thread");
-      expect((yield* told(manager, opening.handed, 50)).text).not.toContain("<other_thread");
-    }),
+        expect((yield* told(manager, opening.handed, 50)).text).not.toContain("<other_thread");
+      }),
   );
 
   it.effect("no other Manager and no other account reads them", () =>
@@ -225,6 +259,14 @@ it.layer(getTestDB())("the exchanges a Manager's forks finished", (it) => {
 
       expect(yield* sinceFor(stranger)).toEqual([]);
       expect(yield* sinceFor(manager.userId)).toHaveLength(1);
+
+      yield* exchanged(fork, TURN_STATUS.RUNNING, 20, "Private", []);
+
+      const answeringFor = (userId: string) =>
+        threadsAnswering({ id: manager.id, userId }, manager.conversationId);
+
+      expect(yield* answeringFor(stranger)).toBeUndefined();
+      expect(yield* answeringFor(manager.userId)).toContain("Private");
       expect(yield* forkExchangesOf(manager, [])).toHaveLength(1);
     }),
   );

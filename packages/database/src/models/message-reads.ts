@@ -6,6 +6,7 @@ import {
   type SchemaPath,
   type SchemaRead,
   type SchemaRefusal,
+  TURN_OPEN,
   TURN_TERMINAL,
   TURN_UNFINISHED,
   unparsedWire,
@@ -1304,6 +1305,48 @@ export function forkTurnsSettledSince(
   heard: typeof ForkHeardSchema.Type,
 ): Effect.Effect<readonly SettledForkTurn[], StoreFailure, DatabaseServices> {
   return findSettledForkTurns({ userId: manager.userId, agentId: manager.id, except: [], heard });
+}
+
+const findOpenForkTurns = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    besides: Schema.String,
+  }),
+  Result: Schema.Struct({
+    id: Schema.String,
+    conversationId: Schema.String,
+    forkKey: Schema.String,
+  }),
+  execute: ({ userId, agentId, besides }) =>
+    Database.use((db) =>
+      db
+        .select({ id: turns.id, conversationId: turns.conversationId, forkKey: agentTable.forkKey })
+        .from(turns)
+        .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
+        .where(
+          and(
+            eq(agentTable.forkOf, agentId),
+            ownedBy(agentTable.userId, userId),
+            ownedBy(turns.userId, userId),
+            inArray(turns.status, [...TURN_OPEN]),
+            isNull(turns.cancelRequestedAt),
+            ne(turns.conversationId, besides),
+          ),
+        )
+        .orderBy(asc(turns.queuedAt), asc(turns.id)),
+    ),
+});
+
+export function openForkTurnsOf(
+  manager: { readonly id: string; readonly userId: string },
+  besides: string,
+): Effect.Effect<
+  readonly { readonly id: string; readonly conversationId: string; readonly forkKey: string }[],
+  StoreFailure,
+  DatabaseServices
+> {
+  return findOpenForkTurns({ userId: manager.userId, agentId: manager.id, besides });
 }
 
 const findTurnQueuedAt = SqlSchema.findOneOption({

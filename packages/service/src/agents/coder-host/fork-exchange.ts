@@ -3,6 +3,8 @@ import { type Agent, type LineSent, lineSendersOf } from "@repo/database/models/
 import {
   forkTurnsSettledSince,
   listTurnMessages,
+  listTurnOpeners,
+  openForkTurnsOf,
   readRecords,
   type SettledForkTurn,
   type StoredMessageRecord,
@@ -23,10 +25,14 @@ import { CODER_TOOL_SET } from "./tool-set.js";
 
 const MAX_FAILURE_CHARS = 300;
 
+const MAX_ANSWERING_CHARS = 200;
+
 const EXCHANGE_WORDS = {
   FINISHED: "You finished this in another thread. It is handled: do not answer it again.",
   CUT_OFF:
     "You were cut off in another thread before you finished this. Check what went through before you go on with it.",
+  ANSWERING:
+    "You are answering these in other threads right now, each in a session of its own. Leave each to its thread:",
   NO_ANSWER: "no result yet, and may have gone through",
 } as const;
 
@@ -153,4 +159,36 @@ export const forkExchangesSince = (
       until: new Date(Math.max(heard.until.getTime(), ...settledTimes)),
       exchanges: yield* exchangesIn(manager.userId, settled),
     };
+  });
+
+export const threadsAnswering = (
+  manager: Pick<Agent, "id" | "userId">,
+  besides: string,
+): ExchangeRead<string | undefined> =>
+  Effect.gen(function* () {
+    const open = yield* openForkTurnsOf(manager, besides);
+
+    if (open.length === 0) return undefined;
+
+    const openers = yield* Effect.forEach(
+      open,
+      ({ id, conversationId }) =>
+        Effect.flatMap(
+          listTurnOpeners(manager.userId, conversationId, CODER_TOOL_SET, [id]),
+          readRecords,
+        ),
+      { concurrency: "unbounded" },
+    );
+
+    const asked = new Map(
+      openers.flat().map(({ turnId, message }) => [turnId, lineWords(message.parts)]),
+    );
+
+    const lines = open.map(({ id, forkKey }) => {
+      const words = cutText(asked.get(id) ?? "", MAX_ANSWERING_CHARS);
+
+      return words === "" ? `- ${forkKey}` : `- ${forkKey}: ${JSON.stringify(words)}`;
+    });
+
+    return [EXCHANGE_WORDS.ANSWERING, ...lines].join("\n");
   });
