@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { DateTime, Effect, Option } from "effect";
+import { DateTime, Effect, Option, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
@@ -39,6 +39,19 @@ const STARTS_WITHOUT = {
   runnerLaunch: 0,
   runnerLaunchedAt: null,
 } satisfies Partial<AgentColumns>;
+
+const RUNS_APART = [
+  "id",
+  "conversationId",
+  "forkOf",
+  "startedFrom",
+  "createdAt",
+  "archivedAt",
+  "archivedBy",
+  "machine",
+  "deviceId",
+  "sandboxProvider",
+] as const satisfies readonly (keyof Agent)[];
 
 const insertFork = Effect.fnUntraced(function* (manager: Agent, forkKey: string) {
   const db = yield* Database;
@@ -116,6 +129,30 @@ export function forkUnder(manager: Agent, forkKey: string): AgentStoreEffect<Opt
       }),
     ),
   );
+}
+
+export function managerIdOf(agent: Pick<Agent, "id" | "forkOf">): string {
+  return agent.forkOf ?? agent.id;
+}
+
+export function asManager(agent: Agent): Agent {
+  return { ...agent, id: managerIdOf(agent) };
+}
+
+export function runnerAgentOf(target: ConversationTarget): AgentStoreEffect<Option.Option<Agent>> {
+  return Effect.gen(function* () {
+    const own = yield* readAgentOfConversation(target.userId, target.conversationId);
+
+    if (Option.isNone(own)) return own;
+    const { forkOf } = own.value;
+
+    if (forkOf === null || forkOf === undefined) return own;
+
+    return Option.map(yield* readAgent(target.userId, forkOf), (manager) => ({
+      ...manager,
+      ...Struct.pick(own.value, RUNS_APART),
+    }));
+  });
 }
 
 export function actingAgentOf(target: {

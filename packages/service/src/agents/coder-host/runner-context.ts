@@ -4,7 +4,8 @@ import type {
   IntegrationServer,
   RunnerConfig,
 } from "@repo/agent-runner/protocol";
-import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
+import { runnerAgentOf } from "@repo/database/models/agent-forks";
+import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Context, Effect, Option } from "effect";
 import type { HostedEnvironment } from "../../environment.js";
@@ -95,7 +96,7 @@ export const withCallerServices =
     );
 
 export const agentOf = (ctx: RunnerContext, conversationId: string) =>
-  Effect.flatMap(readAgentOfConversation(ctx.userId, conversationId), (agent) =>
+  Effect.flatMap(runnerAgentOf({ userId: ctx.userId, conversationId }), (agent) =>
     Option.isSome(agent)
       ? Effect.succeed(agent.value)
       : Effect.fail(new LaunchRefused({ reason: "no agent" })),

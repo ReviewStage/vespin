@@ -1,5 +1,6 @@
 import type { ContentBlock } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { asManager } from "@repo/database/models/agent-forks";
 import { sessionSourceMissed } from "@repo/database/models/agent-session-sandboxes";
 import type { Agent } from "@repo/database/models/agent-store";
 import { firstWaitingRunnerLine, notedRunnerLine } from "@repo/database/models/runner-line-store";
@@ -141,7 +142,7 @@ export const openedLine = <R = never>(
       fresh: fresh && Option.isNone(pending),
     };
 
-    const opened = yield* coderTurnMessage(admitted, agent, turn, handed, now, prompt);
+    const opened = yield* coderTurnMessage(admitted, asManager(agent), turn, handed, now, prompt);
 
     const switched = fresh ? handed.switched : undefined;
     const beside = besideBytes(opened.text, content);
