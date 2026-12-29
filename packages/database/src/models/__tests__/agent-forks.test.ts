@@ -1,11 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Viewer } from "@repo/wire";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE, Viewer } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { memberDb, scopedDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
+import { messages } from "../../schemas/storage.js";
 import {
   getTestDB,
   joinWorkspace,
@@ -15,7 +17,8 @@ import {
   openPrivateManager,
   openWorkspace,
 } from "../../testing/index.js";
-import { actingAgentOf, asManager, forkUnder, runnerAgentOf } from "../agent-forks.js";
+import { actingAgentOf, asManager, forkHearing, forkUnder, runnerAgentOf } from "../agent-forks.js";
+import type { Agent } from "../agent-store.js";
 import { deleteAgent, listForks, readAgent, readVisibleAgent } from "../agent-store.js";
 import { addManagerMember, handOverManager, managersOwnedBy } from "../manager-member-store.js";
 import { agentReachableBy, visibleManagerIds } from "../workspace-store.js";
@@ -58,6 +61,60 @@ it.layer(getTestDB())("a Manager's forks", (it) => {
         db.update(agentTable).set({ archivedAt: new Date() }).where(eq(agentTable.id, first.id)),
       );
       expect(Option.getOrThrow(yield* forkUnder(manager, THREAD)).id).not.toBe(first.id);
+    }),
+  );
+
+  it.effect("a line sent again goes to whoever has it, a retired fork or the Manager", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const manager = yield* openManagerAgent(owner);
+      const sibling = yield* openManagerAgent(owner);
+      const stranger = yield* openManagerAgent(yield* openAccount);
+
+      const heardBy = (by: Agent, forkKey: string, clientId: string) =>
+        Effect.map(forkHearing(by, { forkKey, clientId }), Option.getOrThrow);
+
+      const holds = ({ userId, conversationId }: Agent, clientId: string) =>
+        Database.use((db) =>
+          db.insert(messages).values({
+            userId,
+            conversationId,
+            seq: 1,
+            clientId,
+            role: MESSAGE_ROLE.USER,
+            parts: [{ type: "text", text: "Who is invited?" }],
+            metadata: { channel: MESSAGE_CHANNEL.TYPED },
+            placedAt: new Date(0),
+            finishedAt: new Date(0),
+          }),
+        );
+
+      const [toFork, toManager] = [randomUUID(), randomUUID()];
+      const fork = yield* heardBy(manager, THREAD, toFork);
+      yield* holds(fork, toFork);
+      yield* holds(manager, toManager);
+      yield* Database.use((db) =>
+        db.update(agentTable).set({ archivedAt: new Date() }).where(eq(agentTable.id, fork.id)),
+      );
+
+      expect((yield* heardBy(manager, "thread:b", toFork)).id).toBe(fork.id);
+      expect((yield* heardBy(manager, "thread:b", toManager)).id).toBe(manager.id);
+
+      const withdrawn = randomUUID();
+      yield* holds(sibling, withdrawn);
+      yield* Database.use((db) =>
+        db
+          .update(messages)
+          .set({ withdrawnAt: new Date(0) })
+          .where(eq(messages.clientId, withdrawn)),
+      );
+      expect((yield* heardBy(sibling, THREAD, withdrawn)).forkOf).toBe(sibling.id);
+
+      const next = yield* heardBy(manager, THREAD, randomUUID());
+      expect(next).toMatchObject({ forkOf: manager.id, archivedAt: null });
+      expect((yield* heardBy(sibling, THREAD, toFork)).forkOf).toBe(sibling.id);
+      expect((yield* heardBy(stranger, THREAD, toFork)).forkOf).toBe(stranger.id);
+      expect((yield* heardBy(stranger, THREAD, toManager)).forkOf).toBe(stranger.id);
     }),
   );
 
