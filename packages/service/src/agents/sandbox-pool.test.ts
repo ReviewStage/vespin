@@ -1,6 +1,7 @@
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { baseSnapshotBuilt, claimBaseSnapshotBuild } from "@repo/database/models/base-snapshots";
+import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { forgetWorkspaceSeed, recordWorkspaceSeed } from "@repo/database/models/workspace-seeds";
 import { sandboxPoolTable, sandboxReleaseTombstoneTable } from "@repo/database/schemas";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
@@ -355,6 +356,45 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
       expect(statusOf(pool, claimed)).toBe("running");
       expect([claimed, ...pool.state.deleted].filter((each) => each === name)).toHaveLength(1);
       expect(yield* seededNames(pool)).toEqual([]);
+    }),
+  );
+
+  it.effect("a minute that opened over ten sandboxes holds every refill back until it passes", () =>
+    Effect.gen(function* () {
+      const pool = instabox();
+      yield* baseReady(pool);
+      yield* TestClock.adjust(Duration.minutes(2));
+      const organizationId = yield* openWorkspace(yield* openAccount);
+
+      const recorded = (count: number) =>
+        Effect.forEach(
+          Array.from({ length: count }, (_, at) => `${pool.api.namespace}${count}-${at}`),
+          (sandboxName) =>
+            Effect.flatMap(DateTime.nowAsDate, (createdAt) =>
+              recordSandboxOwner({
+                sandboxName,
+                organizationId,
+                agentId: null,
+                userId: null,
+                createdAt,
+              }),
+            ),
+          { discard: true },
+        );
+
+      yield* recorded(10);
+      yield* opened(pool, "tenth");
+      const [ready] = yield* rowsOf(pool);
+      expect(yield* rowsOf(pool)).toHaveLength(1);
+
+      yield* recorded(1);
+      expect(yield* opened(pool, "eleventh")).toBe(ready?.sandboxName);
+      yield* swept(pool);
+      expect(yield* rowsOf(pool)).toEqual([]);
+
+      yield* TestClock.adjust(Duration.seconds(61));
+      yield* swept(pool);
+      expect(yield* rowsOf(pool)).toHaveLength(3);
     }),
   );
 });

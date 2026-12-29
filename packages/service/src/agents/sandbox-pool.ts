@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readyBaseSnapshotFor } from "@repo/database/models/base-snapshots";
+import { sandboxesOpenedSince } from "@repo/database/models/sandbox-owners";
 import {
   beginSandboxInPool,
   claimSandboxInPool,
@@ -37,6 +38,8 @@ const POOL_TAGS = { purpose: "sandbox-pool" } as const;
 const BUILDING_LIMIT = Duration.minutes(3);
 
 const SEEDED_KEPT = Duration.hours(4);
+
+const QUIET_MINUTE = { SPAN: Duration.minutes(1), MOST_OPENED: 10 } as const;
 
 const IMAGE_UNREAD = "the agents' image could not be read";
 
@@ -90,8 +93,23 @@ const slotFilled = (api: SandboxService, pool: SandboxPool, id: string) =>
     ),
   );
 
-const slotBegun = (pool: SandboxPool, size: number) =>
-  Effect.flatMap(DateTime.nowAsDate, (now) => beginSandboxInPool(pool, size, now));
+const slotBegun = Effect.fnUntraced(function* (pool: SandboxPool, size: number) {
+  const now = yield* DateTime.now;
+
+  const opened = yield* sandboxesOpenedSince(
+    DateTime.toDateUtc(DateTime.subtractDuration(now, QUIET_MINUTE.SPAN)),
+  );
+
+  if (opened > QUIET_MINUTE.MOST_OPENED) {
+    yield* Effect.logInfo("a sandbox pool's refill was held back in a busy minute").pipe(
+      Effect.annotateLogs({ opened }),
+    );
+
+    return Option.none<string>();
+  }
+
+  return yield* beginSandboxInPool(pool, size, DateTime.toDateUtc(now));
+});
 
 const refilled = Effect.fnUntraced(function* (
   api: SandboxService,
