@@ -116,12 +116,14 @@ export function growingMarkdownTree(text: string): Root {
   if (markdownTreeKept(text) || !blocksReadAlone) return keptMarkdownTree(text);
   const before = growing.find((words) => text.startsWith(words) && markdownTreeKept(words));
   const held = before === undefined ? undefined : KEPT.trees.get(before);
-  growing = [text, ...growing.filter((words) => words !== before)].slice(0, GROWING_MOST);
 
   const tree =
     before === undefined || held === undefined ? markdownTree(text) : grownTree(before, held, text);
 
   keepMarkdownTree(text, tree);
+
+  const others = growing.filter((words) => words !== before && markdownTreeKept(words));
+  growing = [text, ...others].slice(0, GROWING_MOST);
 
   return tree;
 }
