@@ -6,6 +6,7 @@ import {
   minimumScaleFactor,
 } from "@expo/ui/swift-ui/modifiers";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
+import type { TextProps } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
 import { font } from "./font.js";
 import { NativeText } from "./native-text.js";
@@ -64,14 +65,17 @@ export function RecommendedTag({
 
 export function NativeRecommendedTag({
   look = RECOMMENDED_TAG_LOOK.ROW,
+  ramp,
 }: {
   readonly look?: RecommendedTagLook | undefined;
+  readonly ramp?: TextProps["dynamicTypeRamp"];
 }) {
   const colors = useColors();
   const fits = useAccessibilitySize();
 
   return (
     <NativeText
+      {...(ramp === undefined ? undefined : { dynamicTypeRamp: ramp })}
       numberOfLines={1}
       adjustsFontSizeToFit={fits}
       minimumFontScale={ACCESSIBILITY_SMALLEST}

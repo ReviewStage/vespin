@@ -71,7 +71,6 @@ import {
   archivedChip,
   type BarAction,
   type BarMenu,
-  Card,
   CHOICE_LIST_LOOK,
   ChoiceList,
   type ChoiceListLook,
@@ -91,6 +90,8 @@ import {
   HeldAsk,
   HostedCard,
   type MessageParts,
+  NativeCard,
+  NativeUndeliveredReply,
   OpenAskCard,
   type OptionMediaDoors,
   SettledAskCard,
@@ -98,7 +99,6 @@ import {
   SteppedBack,
   type ThreadAsking,
   type ThreadMessage,
-  UndeliveredReply as UndeliveredAnswer,
   type UndeliveredLine,
 } from "@repo/ui-native";
 import { Predicate } from "effect";
@@ -272,7 +272,11 @@ export function threadAsking(
   return {
     messageId: asking.message.id,
     head,
-    card: <ThreadAskCard item={item} answer={answer} doors={doors} seen={seen} />,
+    card: (
+      <HostedCard>
+        <ThreadAskCard item={item} answer={answer} doors={doors} seen={seen} />
+      </HostedCard>
+    ),
   };
 }
 
@@ -290,9 +294,9 @@ export function ThreadAskInChat({
   if (!controlsStand(listed.item)) return null;
 
   return (
-    <Card>
+    <NativeCard>
       <ThreadAskCard item={listed.item} answer={answer} doors={doors} seen={undefined} />
-    </Card>
+    </NativeCard>
   );
 }
 
@@ -330,48 +334,44 @@ function AskControls({
     const picks = sends ? [] : draft.choices;
 
     return (
-      <HostedCard>
-        <ChoiceList
-          choices={ask.options.map((option) =>
-            "source" in doors
-              ? cardChoice(option, doors)
-              : { label: option.label, detail: option.detail },
-          )}
-          recommended={recommended}
-          picked={picks}
-          multiple={ask.multiple === true}
-          title={inPlace !== undefined && ask.multiple === true ? askHeadWords(ask) : undefined}
-          look={inPlace !== undefined ? CHOICE_LIST_LOOK.BUTTONS : CHOICE_LIST_LOOK.ROWS}
-          onChange={pick}
-          repository={doors.repository}
-          onOpenLink={doors.openLink}
-          none={
-            cards
-              ? {
-                  label: NONE_OF_THESE,
-                  picked: picksNone(draft),
-                  onPress: () => onDraft(withNoneOfThese(draft)),
-                }
-              : undefined
-          }
-        />
-      </HostedCard>
+      <ChoiceList
+        choices={ask.options.map((option) =>
+          "source" in doors
+            ? cardChoice(option, doors)
+            : { label: option.label, detail: option.detail },
+        )}
+        recommended={recommended}
+        picked={picks}
+        multiple={ask.multiple === true}
+        title={inPlace !== undefined && ask.multiple === true ? askHeadWords(ask) : undefined}
+        look={inPlace !== undefined ? CHOICE_LIST_LOOK.BUTTONS : CHOICE_LIST_LOOK.ROWS}
+        onChange={pick}
+        repository={doors.repository}
+        onOpenLink={doors.openLink}
+        none={
+          cards
+            ? {
+                label: NONE_OF_THESE,
+                picked: picksNone(draft),
+                onPress: () => onDraft(withNoneOfThese(draft)),
+              }
+            : undefined
+        }
+      />
     );
   }
 
   if (ask.type === INBOX_ASK.DO) {
     return (
-      <HostedCard>
-        <StepList
-          steps={doSteps(ask, title)}
-          ticked={shownTicks(ask, draft)}
-          all={allStepsTicked(ask, draft)}
-          onToggle={(at) => onDraft(withTick(ask, draft, at))}
-          onAll={() => onDraft(withAllSteps(ask, draft))}
-          repository={doors.repository}
-          onOpenLink={doors.openLink}
-        />
-      </HostedCard>
+      <StepList
+        steps={doSteps(ask, title)}
+        ticked={shownTicks(ask, draft)}
+        all={allStepsTicked(ask, draft)}
+        onToggle={(at) => onDraft(withTick(ask, draft, at))}
+        onAll={() => onDraft(withAllSteps(ask, draft))}
+        repository={doors.repository}
+        onOpenLink={doors.openLink}
+      />
     );
   }
 
@@ -415,7 +415,11 @@ function AnswerEditControls({ answering }: { readonly answering: AnswerEditing }
 }
 
 export function answerEditHead(answering: AnswerEditing | undefined): ReactNode | undefined {
-  return answering === undefined ? undefined : <AnswerEditControls answering={answering} />;
+  return answering === undefined ? undefined : (
+    <HostedCard>
+      <AnswerEditControls answering={answering} />
+    </HostedCard>
+  );
 }
 
 interface AnsweredParts {
@@ -638,7 +642,7 @@ export function InPlaceAsk({
         const { onEdit } = acts;
 
         return (
-          <UndeliveredAnswer
+          <NativeUndeliveredReply
             key={line.key}
             words={undeliveredWords(line, { id: openAskOf(item.thread ?? [])?.message.id, ask })}
             line={{
@@ -853,7 +857,9 @@ export function ThreadComposer({
   const head = composerHead({
     lead: replies,
     controls: asks ? (
-      <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} />
+      <HostedCard>
+        <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} />
+      </HostedCard>
     ) : undefined,
     note: said,
   });
