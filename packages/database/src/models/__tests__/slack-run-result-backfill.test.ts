@@ -28,6 +28,7 @@ it.layer(getTestDB())("the Slack run result origin backfill", (it) => {
       const userId = yield* openAccount;
       const organizationId = yield* openWorkspace(userId);
       const agent = yield* openManagerAgent(userId, organizationId);
+
       const thread = {
         organizationId,
         channelId: CHANNEL,
