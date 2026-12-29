@@ -2,6 +2,7 @@ import type { AgentInboxMessagedView, ManagerChatRefusal } from "@repo/features/
 import type { UploadedAttachment } from "@repo/features/agent-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
+import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import { LIVE_SIGNED_OUT, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import {
   MESSAGES_PAGE,
@@ -127,9 +128,15 @@ export type MessageChange = FieldChange<PooledMessage> | SentChange;
 
 const MESSAGE_FIELDS = fieldKind<PooledMessage>((message) => message.id);
 
+function turnedDown({ refused }: Pick<PooledMessage, "refused">): boolean {
+  return refused !== undefined && writeUntakenOf(refused.cause) === WRITE_UNTAKEN.REFUSED;
+}
+
 function sentOver(sent: PooledMessage, row: PooledMessage | undefined) {
   if (row === undefined) return sent;
   const local = row.seq === UNSEQUENCED;
+
+  if (!local && turnedDown(sent)) return sent;
   const delivered = local ? sent.delivered : row.delivered;
   const takenAt = local ? sent.takenAt : row.takenAt;
 
@@ -258,6 +265,7 @@ interface DrawnWindow {
 }
 
 interface Stood {
+  readonly pool: EntityPool;
   readonly collection: RowCollection<PooledMessage, string>;
   readonly rows: HeldRows<PooledMessage>;
   marks: MessageMarks;
@@ -996,6 +1004,15 @@ function itemsQuery(collection: RowCollection<PooledMessage, string>, itemIds: r
   });
 }
 
+function idsQuery(collection: RowCollection<PooledMessage, string>, ids: readonly string[]) {
+  return createLiveQueryCollection({
+    query: (q) =>
+      q.from({ message: collection }).where(({ message }) => inArray(message.id, [...ids])),
+    startSync: true,
+    gcTime: 0,
+  });
+}
+
 function itemIdsOf(rows: readonly PooledMessage[]): readonly string[] {
   return [...new Set(rows.flatMap((message) => (message.itemId === null ? [] : [message.itemId])))];
 }
@@ -1364,25 +1381,60 @@ interface Laying {
   readonly marks?: MessageMarks;
 }
 
+function placed(
+  stood: Stood,
+  { rows, gone }: Landing,
+  { at, marks = stood.marks }: Pick<Laying, "at" | "marks"> = {},
+): Effect.Effect<void> {
+  return whileLanding(
+    stood,
+    Effect.suspend(() => {
+      stood.marks = marks;
+
+      return stood.rows.answer(rows, {
+        gone,
+        ...(at === undefined ? undefined : { at }),
+        cursor: marks,
+      });
+    }),
+    rows.length > 0 || gone.length > 0,
+  );
+}
+
+function refusedKept(stood: Stood, landing: Landing): Effect.Effect<Landing> {
+  const { rows, gone } = landing;
+  const ids = [...gone, ...rows.flatMap(({ id, clientKey }) => (id === clientKey ? [id] : []))];
+
+  if (ids.length === 0) return Effect.succeed(landing);
+
+  return Effect.map(
+    readOnce(() => idsQuery(stood.collection, ids)),
+    (held) => {
+      const refused = new Set(
+        held
+          .map((message) => stood.pool.row(MESSAGE, message.id) ?? message)
+          .flatMap((message) => (local(message) && turnedDown(message) ? [message.id] : [])),
+      );
+
+      return refused.size === 0
+        ? landing
+        : {
+            ...landing,
+            rows: rows.filter(({ id }) => !refused.has(id)),
+            gone: gone.filter((id) => !refused.has(id)),
+          };
+    },
+  );
+}
+
 function laid(
   stood: Stood,
   landing: Landing,
-  { asked = [], how = ASKED_HOW.DELTA, at, marks = stood.marks }: Laying = {},
+  { asked = [], how = ASKED_HOW.DELTA, ...laying }: Laying = {},
 ): Effect.Effect<void> {
-  return Effect.flatMap(askedLanding(stood, landing, asked, how), ({ rows, gone }) =>
-    whileLanding(
-      stood,
-      Effect.suspend(() => {
-        stood.marks = marks;
-
-        return stood.rows.answer(rows, {
-          gone,
-          ...(at === undefined ? undefined : { at }),
-          cursor: marks,
-        });
-      }),
-      rows.length > 0 || gone.length > 0,
-    ),
+  return askedLanding(stood, landing, asked, how).pipe(
+    Effect.flatMap((answered) => refusedKept(stood, answered)),
+    Effect.flatMap((kept) => placed(stood, kept, laying)),
   );
 }
 
@@ -1483,7 +1535,7 @@ function capped(
         }
       }
 
-      yield* laid(stood, { rows: [], gone: out.gone }, { marks });
+      yield* placed(stood, { rows: [], gone: out.gone }, { marks });
       owed.delete(id);
     }),
   );
@@ -1497,7 +1549,7 @@ function refused(stood: Stood, key: ThreadKey): Effect.Effect<boolean> {
       const held = yield* readOnce(() => homeQuery(stood.collection, key));
       const gone = held.map((message) => message.id);
 
-      yield* laid(stood, { rows: [], gone }, { marks: homeForgotten(stood.marks, key) });
+      yield* placed(stood, { rows: [], gone }, { marks: homeForgotten(stood.marks, key) });
 
       return false;
     }),
@@ -2010,6 +2062,7 @@ export function messagesPool(
         );
 
         stood = {
+          pool,
           collection,
           rows,
           marks: Option.getOrElse(decodeMarks(rows.stored), () => NO_MARKS),
@@ -2540,7 +2593,7 @@ export function messagesPool(
         Effect.gen(function* () {
           const gone = (yield* readOnce(() => everyQuery(held.collection))).map(({ id }) => id);
 
-          yield* laid(held, { rows: [], gone }, { marks: NO_MARKS });
+          yield* placed(held, { rows: [], gone }, { marks: NO_MARKS });
         }),
       ),
     );
