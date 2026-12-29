@@ -19,10 +19,10 @@ export {
   type AgentTreeTop,
 } from "./agent-tree.js";
 
+export { ANSWER_FIELD, typedValue } from "./answer-field-model.js";
+
 export {
-  ANSWER_FIELD,
   type AnswerField,
-  type AnswerFieldKind,
   AnswerFields,
   ASK_GLYPH,
   type AskAct,
