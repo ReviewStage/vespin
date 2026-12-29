@@ -23,7 +23,6 @@ import {
   threadReminderDue,
 } from "@repo/features/inbox-feed-model";
 import {
-  holderDisplayName,
   holderRepository,
   holderTask,
   holderWorkspaceId,
@@ -77,7 +76,7 @@ import {
   type ManagerThreadView,
   threadClientKeys,
 } from "@repo/features/manager-threads-live";
-import { managerDisplayName, providerOf } from "@repo/features/model-label";
+import { providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import {
   cardNewFrom,
@@ -147,6 +146,7 @@ import {
   useShownAgent,
   useThreadPaged,
 } from "../agents/use-agent.js";
+import { useManagerNames } from "../agents/use-manager-names.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useAppState } from "../host/use-app-state.js";
 import { useChosenInboxItemThread } from "../inbox/inbox-groups.js";
@@ -444,7 +444,8 @@ function TaskThreadCard({
   const { holder, item } = entry;
   const writerOpen = useWriterOpen();
   const agent = useShownAgent(item.agentId);
-  const agentName = agent === undefined ? UNLISTED_AGENT : managerDisplayName(agent);
+  const managerNames = useManagerNames();
+  const agentName = agent === undefined ? UNLISTED_AGENT : managerNames.nameOf(agent);
   const harness = agent === undefined ? undefined : providerOf(agent.model);
   const { readerId, pictureOf, onOpenItem, onOpenLink, opened } = doors;
   const links = useRowLinkNames(item);
@@ -866,7 +867,7 @@ function TaskThreadCard({
     >
       <FeedCard
         title={storedTitle(item.title, links)}
-        place={holderDisplayName(holder)}
+        place={managerNames.holderNameOf(holder)}
         mark={holderMark(holder)}
         settled={feedEntryMark(entry, doors.readerId, Date.now())?.reason}
         unread={entry.unread}
@@ -1106,8 +1107,10 @@ function ManagerThreadCard({
     [entry.thread, chat?.messages, threadRead],
   );
 
+  const managerNames = useManagerNames();
+
   const name =
-    manager === undefined ? (read.managerTitle ?? UNNAMED_MANAGER) : managerDisplayName(manager);
+    manager === undefined ? (read.managerTitle ?? UNNAMED_MANAGER) : managerNames.nameOf(manager);
 
   const held = useMemo(
     () => [...read.askedEarlier, ...read.replies].toSorted((one, other) => one.seq - other.seq),
@@ -1682,12 +1685,13 @@ function AgentFailedCard({
 }) {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
+  const managerNames = useManagerNames();
   const { agent } = entry;
   const task = useTaskRow(agent.taskId ?? undefined);
 
   return (
     <FeedNotice
-      title={task?.name ?? managerDisplayName(agent)}
+      title={task?.name ?? managerNames.nameOf(agent)}
       agent={{ face: agent.face ?? undefined, harness: providerOf(agent.model) }}
       words={INBOX_FEED_WORDS.AGENT_FAILED}
       at={entry.failedAt}

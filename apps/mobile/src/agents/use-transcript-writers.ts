@@ -1,10 +1,10 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { managerDisplayName } from "@repo/features/model-label";
 import { shareAppState } from "@repo/host/app-state-reads";
 import { type TranscriptWriters, useKept } from "@repo/ui-native";
 import { useMemo } from "react";
 import { useMemberFaces } from "../member-pictures.js";
 import { useAgentRowsOf } from "../tasks/task-windows.js";
+import { useManagerNames } from "./use-manager-names.js";
 
 export function useTranscriptWriters({
   workspaceId,
@@ -14,6 +14,7 @@ export function useTranscriptWriters({
   readonly senders: readonly string[];
 }): TranscriptWriters {
   const memberOf = useMemberFaces(workspaceId);
+  const managerNames = useManagerNames();
   const sending = useAgentRowsOf(senders);
 
   const sendingShown = useKept(
@@ -22,9 +23,9 @@ export function useTranscriptWriters({
         sending.map((agent) => ({
           id: agent.id,
           face: agent.face ?? undefined,
-          name: agent.kind === AGENT_KIND.MANAGER ? managerDisplayName(agent) : undefined,
+          name: agent.kind === AGENT_KIND.MANAGER ? managerNames.nameOf(agent) : undefined,
         })),
-      [sending],
+      [sending, managerNames],
     ),
     shareAppState,
   );

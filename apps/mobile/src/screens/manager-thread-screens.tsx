@@ -26,7 +26,6 @@ import {
 } from "@repo/features/manager-chat-thread-read";
 import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-view";
 import { messageReactionsOf } from "@repo/features/message-reactions";
-import { managerDisplayName } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { isAgentGone } from "@repo/features/shown-agent-read";
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
@@ -119,6 +118,7 @@ import {
   useManagerAskRows,
 } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
+import { useManagerNames } from "../agents/use-manager-names.js";
 import { useChatFaces, useManagerThreadLooks, useThreadNewLine } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
@@ -344,10 +344,11 @@ export function ManagerThread({
   const onUnarchive = useUnarchive(id, shown);
   const readerId = useAppState(selectInboxReader);
   const kept = heldValue(useManagerChat(id, true));
+  const managerNames = useManagerNames();
   const chatFaces = useChatFaces(shown, readerId);
 
   const managerName =
-    chatFaces?.managerName ?? (shown === undefined ? "" : managerDisplayName(shown));
+    chatFaces?.managerName ?? (shown === undefined ? "" : managerNames.nameOf(shown));
 
   const askMessage = askNamed ?? message;
   const askId = askMessage ?? named;

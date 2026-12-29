@@ -58,7 +58,7 @@ import {
 } from "@repo/features/list-read-model";
 import { managerLockWords } from "@repo/features/manager-members-view";
 import { managerCardCounts } from "@repo/features/manager-overview-model";
-import { agentName, managerDisplayName, modelLabel, providerOf } from "@repo/features/model-label";
+import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import { ORIGIN_ROOT, taskRequesterOf } from "@repo/features/origin-trail-model";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -243,6 +243,7 @@ import { layOnAgent, useWorkspaceChief } from "../agents/chief-ask.js";
 import { managerMenu, useOpenManagerSettings } from "../agents/manager-menu.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
+import { useManagerNames } from "../agents/use-manager-names.js";
 import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers.js";
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { useTasksOpened } from "../agents/use-tasks-opened.js";
@@ -2600,7 +2601,8 @@ export function ManagerTaskRow({
   readonly unread?: boolean | undefined;
   readonly nest?: AgentTreeNest | undefined;
 }) {
-  const name = managerDisplayName(agent);
+  const managerNames = useManagerNames();
+  const name = managerNames.nameOf(agent);
   const state = shownGlyphState(agent);
   const { link, acts } = useAgentRowParts(agent, name, asking);
   const preview = useManagerPreviewFacts(agent, name);
@@ -2660,7 +2662,8 @@ function PendingManagerRow({
   readonly agent: ListedAgent;
   readonly nest: AgentTreeNest;
 }) {
-  const name = managerDisplayName(agent);
+  const managerNames = useManagerNames();
+  const name = managerNames.nameOf(agent);
 
   return (
     <TaskRow
@@ -2717,7 +2720,8 @@ function AgentLineRow({
 }) {
   const { agent, needsYou, unread } = line;
   const openPullRequest = useOpenPullRequest();
-  const name = managerDisplayName(agent);
+  const managerNames = useManagerNames();
+  const name = managerNames.nameOf(agent);
   const harness = providerOf(agent.model);
   const state = shownGlyphState(agent);
   const step = useHeldAgentStep(agent.id, agent.status);
@@ -2808,7 +2812,8 @@ export const TaskAgentRow = memo(function TaskAgentRow({
   const openPullRequest = useOpenPullRequest();
   const { agent, waiting, pullRequest } = line;
   const step = useHeldAgentStep(agent.id, agent.status);
-  const name = managerDisplayName(agent);
+  const managerNames = useManagerNames();
+  const name = managerNames.nameOf(agent);
   const harness = providerOf(agent.model);
   const runsOn = agentRunsOnWords(agent);
   const { acts } = useAgentRowParts(agent, name, asking);
