@@ -514,9 +514,9 @@ test("off a phone, a Manager's title is no button, and its bar keeps the actions
   expect(menuWords()).toEqual([
     "Copy link",
     "Copy transcript",
-    "Rename",
-    "Change face",
     "Archive",
+    "Pin",
+    "Move to",
     "Permanently delete",
   ]);
 });
@@ -793,6 +793,7 @@ test("a Manager's thread on its own ends on the Manager's working line, and one 
 
   expect(threadLines()).toHaveLength(1);
   expect(threadLines()[0]?.textContent).toContain("is working…");
+  expect(threadLines()[0]?.closest(".agent-log-row")?.textContent).toContain(THREAD_REPLY.text);
 
   act(() => container.querySelector<HTMLElement>('[aria-label="Collapse thread"]')?.click());
   await settleFrames();

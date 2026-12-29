@@ -12,6 +12,7 @@ public final class VoiceAudioModule: Module {
       configuration.mode = AVAudioSession.Mode.voiceChat.rawValue
       configuration.categoryOptions = [.defaultToSpeaker, .allowBluetoothHFP]
       RTCAudioSessionConfiguration.setWebRTC(configuration)
+      try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true)
     }
   }
 }

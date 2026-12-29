@@ -77,13 +77,6 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
 
   if (stay.agentId !== agentId) setStay(openedChatStay(agentId, mark));
 
-  const markUnreadNow = chatMarkUnread(mark);
-  const [awaitingUnread, setAwaitingUnread] = useState<string | undefined>(undefined);
-
-  if (awaitingUnread !== undefined && (markUnreadNow || awaitingUnread !== agentId)) {
-    setAwaitingUnread(undefined);
-  }
-
   const looks = useMemo(
     () => readMarkStay((agentId, readMark) => markAgentRead({ agentId, readMark })),
     [markAgentRead],
@@ -146,11 +139,8 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
       const letGo = looks.holdUnread(agentId);
       markedUnreadStore.setState(() => agentId);
       setStay(unreadChatStay(agentId, message.createdAt));
-      setAwaitingUnread(agentId);
 
       const refused = () => {
-        setAwaitingUnread((awaiting) => (awaiting === agentId ? undefined : awaiting));
-
         if (visit.current !== during) return;
         setStay((standing) => (standing.agentId === agentId ? before : standing));
 
@@ -180,7 +170,7 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
   return {
     newAfter: current ? stay.newAfter : undefined,
     newOverOwn: current && stay.newOverOwn,
-    unread: markUnreadNow || awaitingUnread === agentId,
+    unread: chatMarkUnread(mark),
     markUnread: agentId === undefined ? undefined : markUnread,
   };
 }

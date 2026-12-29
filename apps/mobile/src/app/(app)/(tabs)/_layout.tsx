@@ -12,12 +12,17 @@ import { useSidebarChoiceLapse } from "../../../sidebar-shown.js";
 import { useTabSurfaceOpen } from "../../../surface-open.js";
 import { tabGroupOf, useKeepStandingTab } from "../../../tab-route.js";
 import { TouchWatch } from "../../../touch-quiet.js";
+import { CallDockOver } from "../../../voice-call.js";
 
 export default function TabsLayout() {
   return (
     <TouchWatch>
-      <KeptPlaces backBehavior="history" />
+      <CallDockOver>
+        <KeptPlaces backBehavior="history" />
+      </CallDockOver>
       <TabsKept />
+      <TabRouteKeeper />
+      <ChiefAsksKeeper />
       <ChatWarmup />
     </TouchWatch>
   );
@@ -27,14 +32,24 @@ function TabsKept() {
   useMemberPicturesFollow();
   useAccountFiles();
   useSidebarChoiceLapse();
-  useChiefAsks();
   useQuickActionRouting(hearChiefQuickAction);
-  const segments: readonly string[] = useSegments();
   useAppReadyFallback();
+
+  return null;
+}
+
+function TabRouteKeeper() {
+  const segments: readonly string[] = useSegments();
   const tab = iosTabOfGroup(tabGroupOf(segments));
   useTabSurfaceOpen(tab);
   useKeepStandingTab();
   useOpenKeptShare(tab !== undefined);
+
+  return null;
+}
+
+function ChiefAsksKeeper() {
+  useChiefAsks();
 
   return null;
 }

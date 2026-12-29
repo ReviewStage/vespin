@@ -191,8 +191,6 @@ export { SETUP_AUDIENCE_CHOICES, SETUP_WORDS } from "./setup-words.js";
 
 export { SOUND_WHEN, SOUND_WHEN_LIST, type SoundWhen } from "./sound-when.js";
 
-export { syncFamiliesOn } from "./sync-families.js";
-
 export { THEME, type Theme } from "./theme.js";
 
 export { voiceSamplePath } from "./voice-choice.js";

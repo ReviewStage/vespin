@@ -204,6 +204,7 @@ export const installedSkillSummarySchema = EffectSchema.Struct({
   manageable: EffectSchema.Boolean,
   createdAt: EffectSchema.Number,
   updatedAt: EffectSchema.Number,
+  pending: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 export type InstalledSkillSummary = typeof installedSkillSummarySchema.Type;

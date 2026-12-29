@@ -253,13 +253,6 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),
-  WORKSPACE_ENVIRONMENT_LIST: hostAct({
-    input: tasksWorkspaceParamsSchema,
-    output: workspaceEnvironmentAnswerSchema,
-    refusal: "Could not read that workspace's environment on this system.",
-    panelOnly: true,
-    door: ACT.READ,
-  }),
   WORKSPACE_ENVIRONMENT_PUT: hostAct({
     input: workspaceVariablePutRequestSchema,
     output: workspaceEnvironmentAnswerSchema,

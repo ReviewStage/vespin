@@ -1,5 +1,4 @@
 import { it } from "@effect/vitest";
-import { KEEPS_EVERY_KIND } from "@repo/host/local-database";
 import { storeFreeFor, usableOpfsDisk, webLocalStore } from "@repo/host/web-store";
 import { Effect } from "effect";
 import { assert } from "vitest";
@@ -22,7 +21,7 @@ const keptTurnsAfterOpen = (accountId: string, taken: readonly Turn[]) =>
         disk,
       });
 
-      const opened = yield* store.open(accountId, KEEPS_EVERY_KIND);
+      const opened = yield* store.open(accountId);
 
       return yield* keptTurnIds(yield* opened.collections, taken);
     }),

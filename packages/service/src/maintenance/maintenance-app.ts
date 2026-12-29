@@ -3,6 +3,7 @@ import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
 import { keepRunningSandboxesUp } from "../agents/coder-host/reconcile.js";
+import { AutomationCadence } from "../automations/automation-cadence.js";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { effectPassthrough, hostedNotFoundRoute } from "../http/http-effect.js";
@@ -37,6 +38,7 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     keepSandboxesUp: keepRunningSandboxesUp,
     nudgeQuietTasks: (now, late) =>
       Effect.provideService(nudgeQuietTasks(now, late), HttpClient.HttpClient, http),
+    fireDueAutomations: (yield* AutomationCadence).fireDue,
   });
 });
 

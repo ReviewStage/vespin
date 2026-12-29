@@ -8,7 +8,16 @@ import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { GATEWAY_EVENT } from "@repo/gateway";
 import { APP_SETTING_DEFAULTS } from "@repo/settings";
-import { Duration, Effect, FiberSet, Queue, type Scope, Stream, SubscriptionRef } from "effect";
+import {
+  Clock,
+  Duration,
+  Effect,
+  FiberSet,
+  Queue,
+  type Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import {
   AgentNoticeDoors,
   type AgentNotices,
@@ -31,6 +40,7 @@ import type { HostActTable } from "../host-acts.js";
 import type { HostOperator } from "../host-operator.js";
 import type { ListMove } from "../list-moves.js";
 import { POOL_INDEX, POOL_KIND } from "../pool-rows.js";
+import { returnWatch } from "../return-watch.js";
 import type { TaskListMoved } from "../task-list-moved.js";
 import type { AppStateStore } from "./app-state-store.js";
 
@@ -265,7 +275,9 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
 
   const doors = yield* AgentNoticeDoors;
   const fork = yield* FiberSet.makeRuntime();
+  const clock = yield* Clock.Clock;
   let focused = false;
+  const returned = returnWatch(!focused, () => clock.currentTimeMillisUnsafe());
   const tasks = new Map<string, TaskSummary>();
 
   const forkReported = (refresh: Effect.Effect<void>, what: string): void => {
@@ -393,7 +405,7 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
       onPanelFocusChanged((next) => {
         focused = next;
 
-        if (focused) forkReported(host.workspacesRefresh(), "the workspaces refresh");
+        if (returned(!focused)) forkReported(host.workspacesRefresh(), "the workspaces refresh");
       }),
     ),
     (unsubscribe) => Effect.sync(unsubscribe),

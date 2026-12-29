@@ -134,7 +134,6 @@ export function settingsSubTitle(sub: SettingsSubPage): string {
 const SETTINGS_SUB_PAGES: Partial<Record<SettingsView, readonly SettingsSubPage[]>> = {
   [SETTINGS_VIEW.WORKSPACE]: [
     INTEGRATION_PROVIDER.GITHUB,
-    INTEGRATION_PROVIDER.SLACK,
     INTEGRATION_PROVIDER.SENTRY,
     INTEGRATION_PROVIDER.LINEAR,
   ],
@@ -150,6 +149,29 @@ export function settingsSubNamed(
   if (page === SETTINGS_VIEW.ENVIRONMENT) return isRepositorySubPage(sub) ? sub : undefined;
 
   return SETTINGS_SUB_PAGES[page]?.find((each) => each === sub);
+}
+
+export function settingsSubPageFoldedInto(page: string, sub: string): SettingsView | undefined {
+  if (page === SETTINGS_VIEW.WORKSPACE && sub === INTEGRATION_PROVIDER.SLACK) {
+    return SETTINGS_VIEW.CONNECTED_ACCOUNTS;
+  }
+
+  return settingsPageFoldedInto(page);
+}
+
+export function settingsPlaceNamed(
+  page: string | undefined,
+  sub: string | undefined,
+): Pick<SettingsLink, "page" | "sub"> | undefined {
+  const folded =
+    page === undefined || sub === undefined ? undefined : settingsSubPageFoldedInto(page, sub);
+
+  const view = folded ?? settingsViewNamed(page);
+
+  if (view === undefined) return undefined;
+  const named = settingsSubNamed(view, sub);
+
+  return named === undefined ? { page: view } : { page: view, sub: named };
 }
 
 export const SETTINGS_PAGE_GROUP = {
@@ -209,9 +231,14 @@ export const SETTINGS_PAGE_GROUPS: readonly {
 
 export const FEEDBACK_ROW = "feedback";
 
-export type DeviceSettingsRow = SettingsView | typeof FEEDBACK_ROW;
+export const PLANS_AND_KEYS_ROW = "plans-and-keys";
+
+export const PLANS_AND_KEYS_TITLE = "Plans & API keys";
+
+export type DeviceSettingsRow = SettingsView | typeof FEEDBACK_ROW | typeof PLANS_AND_KEYS_ROW;
 
 const DEVICE_ROWS_AFTER: Partial<Record<SettingsView, readonly DeviceSettingsRow[]>> = {
+  [SETTINGS_VIEW.AGENTS]: [PLANS_AND_KEYS_ROW],
   [SETTINGS_VIEW.ABOUT]: [FEEDBACK_ROW],
 };
 

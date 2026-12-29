@@ -82,6 +82,7 @@ export interface LiveSocketOptions {
   readonly credential: CallCredential;
   readonly serviceBaseUrl: string;
   readonly client: ClientIdentity;
+  readonly stale: Stream.Stream<void>;
 }
 
 function isLiveRead(
@@ -125,6 +126,7 @@ export function liveSocketClient(
     const serviceOrigin = new URL(options.serviceBaseUrl).origin;
     const address = `${socketOrigin}${LIVE_SOCKET.PATH}?${new URLSearchParams(clientHeaders(options.client))}`;
     const scope = yield* Effect.scope;
+    const standings = new Set<StandingSocket>();
     let connection: Connection = NO_CONNECTION;
     let nextId = 0;
 
@@ -132,6 +134,7 @@ export function liveSocketClient(
       Effect.gen(function* () {
         if (standing.ended) return;
         standing.ended = true;
+        standings.delete(standing);
 
         if (connection.kind === CONNECTION.OPEN && connection.standing === standing) {
           connection = NO_CONNECTION;
@@ -184,6 +187,7 @@ export function liveSocketClient(
         ended: false,
       };
 
+      standings.add(standing);
       yield* Effect.forkIn(read(standing), scope);
 
       return standing;
@@ -196,27 +200,34 @@ export function liveSocketClient(
         ? standing
         : undefined;
 
-    const openNext = Effect.gen(function* () {
-      const opened = yield* open;
+    const openNext = (opening: Connection) =>
+      Effect.gen(function* () {
+        const opened = yield* open;
 
-      if (opened !== undefined) {
-        connection = { kind: CONNECTION.OPEN, standing: opened };
+        if (connection !== opening) {
+          if (opened !== undefined) yield* end(opened);
 
-        return;
-      }
+          return;
+        }
 
-      const now = yield* Clock.currentTimeMillis;
-      connection = {
-        kind: CONNECTION.HTTP,
-        until: now + Duration.toMillis(LIVE_SOCKET_BOUNDS.HTTP_AFTER_FAILED_OPEN),
-      };
-    }).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          if (connection.kind === CONNECTION.OPENING) connection = NO_CONNECTION;
-        }),
-      ),
-    );
+        if (opened !== undefined) {
+          connection = { kind: CONNECTION.OPEN, standing: opened };
+
+          return;
+        }
+
+        const now = yield* Clock.currentTimeMillis;
+        connection = {
+          kind: CONNECTION.HTTP,
+          until: now + Duration.toMillis(LIVE_SOCKET_BOUNDS.HTTP_AFTER_FAILED_OPEN),
+        };
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (connection === opening) connection = NO_CONNECTION;
+          }),
+        ),
+      );
 
     const socketFor = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
@@ -247,15 +258,26 @@ export function liveSocketClient(
         }
       }
 
-      connection = { kind: CONNECTION.OPENING, rotated };
+      const opening: Connection = { kind: CONNECTION.OPENING, rotated };
+      connection = opening;
 
       const drained =
         rotated === undefined ? Effect.void : Effect.delay(end(rotated), LIVE_SOCKET_BOUNDS.DRAIN);
 
-      yield* Effect.forkIn(Effect.andThen(openNext, drained), scope);
+      yield* Effect.forkIn(Effect.andThen(openNext(opening), drained), scope);
 
       return askable(rotated, now);
     });
+
+    const reopen = Effect.gen(function* () {
+      const wanted = connection.kind !== CONNECTION.NONE;
+      connection = NO_CONNECTION;
+      yield* Effect.forEach([...standings], end, { discard: true });
+
+      if (wanted) yield* socketFor;
+    });
+
+    yield* Effect.forkScoped(Stream.runForEach(options.stale, () => reopen));
 
     const ask = (standing: StandingSocket, url: URL) =>
       Effect.gen(function* () {

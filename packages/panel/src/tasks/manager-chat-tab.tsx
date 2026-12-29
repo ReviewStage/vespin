@@ -2380,6 +2380,17 @@ function ManagerThreadTabBody({
     threadFailure === undefined &&
     (rootLine?.message.thread?.count ?? 0) > 0;
 
+  const trailing = (
+    <>
+      {repliesLoading ? (
+        <div className="flex justify-center py-ui-8">
+          <Spinner label={THREAD_WORDS.READING} />
+        </div>
+      ) : null}
+      {chatBeside ? null : turnLine}
+    </>
+  );
+
   const askScope = logDrawn ? list : NO_SCOPE;
 
   const log =
@@ -2417,15 +2428,14 @@ function ManagerThreadTabBody({
             {(at) => {
               const row = rows[at];
 
-              return row === undefined ? null : drawRow(row);
+              return row === undefined ? null : (
+                <>
+                  {drawRow(row)}
+                  {at === rows.length - 1 ? trailing : null}
+                </>
+              );
             }}
           </ConversationRows>
-          {repliesLoading ? (
-            <div className="flex justify-center py-ui-8">
-              <Spinner label={THREAD_WORDS.READING} />
-            </div>
-          ) : null}
-          {chatBeside ? null : turnLine}
           <div ref={setAskAt} className="manager-thread-ask" />
         </ConversationContent>
         <ConversationScrollButton />

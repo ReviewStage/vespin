@@ -5,9 +5,12 @@ import {
   type EmojiChoice,
   type EmojiGroup,
   emojiGroups,
+  emojiInKeptTone,
+  emojiVariants,
   findEmoji,
 } from "@repo/features/emoji-model";
 import { useMemo, useState } from "react";
+import { useEmojiTones } from "./emoji-tones.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { ICON_PICKER_LOOK, IconPickerSheet } from "./icon-picker.js";
 
@@ -84,6 +87,7 @@ export function IconPickerEmojiSheet({
   readonly onPick: (emoji: string) => void;
   readonly onDismiss: () => void;
 }) {
+  const { tones, keep } = useEmojiTones();
   const [query, setQuery] = useState("");
   const [opened, setOpened] = useState(presented);
 
@@ -107,14 +111,22 @@ export function IconPickerEmojiSheet({
         key: group.name,
         name: group.name,
         glyph: groupGlyph(group),
-        choices: group.emojis.map((one) => ({
-          key: one.emoji,
-          label: one.name,
-          look: { kind: ICON_PICKER_LOOK.EMOJI, emoji: one.emoji },
-          picked: ringed.has(bareEmoji(one.emoji)),
-        })),
+        choices: group.emojis.map((one) => {
+          const emoji = emojiInKeptTone(one, tones);
+
+          return {
+            key: one.emoji,
+            label: one.name,
+            look: { kind: ICON_PICKER_LOOK.EMOJI, emoji },
+            picked: ringed.has(bareEmoji(emoji)),
+            variants: emojiVariants(one),
+          };
+        }),
       }))}
-      onPick={(_group, key) => onPick(key)}
+      onPick={(_group, key, variant) => {
+        if (variant !== undefined) keep({ emoji: key, tone: variant.tone });
+        onPick(variant?.emoji ?? key);
+      }}
     />
   );
 }

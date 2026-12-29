@@ -3,6 +3,7 @@ import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import {
   BAR_TITLE,
   type BarAction,
+  DockGuestPage,
   glyphSymbol,
   MarksInFront,
   StackSideInset,
@@ -13,7 +14,7 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { Stack, useIsFocused } from "expo-router";
-import type { ReactElement, ReactNode } from "react";
+import { type ComponentProps, type ReactElement, type ReactNode, useCallback } from "react";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { standsAsDetailRoot } from "./menu-commands/window-back.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
@@ -80,15 +81,24 @@ function leadingItem(act: BarAction, tint: string) {
   return { ...item, icon: { type: "sfSymbol" as const, name: glyphSymbol(act.symbol) } };
 }
 
+type StackScreenOptions = Extract<
+  NonNullable<ComponentProps<typeof Stack>["screenOptions"]>,
+  (...args: never[]) => object
+>;
+
 type ScreenLayoutProps = {
   readonly options: { readonly headerLargeTitleEnabled?: boolean | undefined };
   readonly children: ReactElement;
 };
 
 function TabScreen({ children }: { readonly children: ReactNode }): ReactElement {
+  const inFront = useIsFocused();
+
   return (
-    <MarksInFront inFront={useIsFocused()}>
-      <StackSideInset>{children}</StackSideInset>
+    <MarksInFront inFront={inFront}>
+      <StackSideInset>
+        <DockGuestPage inFront={inFront}>{children}</DockGuestPage>
+      </StackSideInset>
     </MarksInFront>
   );
 }
@@ -117,39 +127,44 @@ export function TabStack() {
   const pagesLead = useShowSidebarAct();
   const { left, right } = useSafeAreaInsets();
 
+  const screenOptions = useCallback<StackScreenOptions>(
+    ({ route }) => ({
+      title: rootTitle(route.name, regular, appSidebar),
+      headerUserInterfaceStyle: scheme,
+      headerTintColor: colors.TEXT,
+      headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
+      headerBackButtonDisplayMode: "minimal",
+      headerShadowVisible: false,
+      contentStyle: { backgroundColor: colors.GROUND, paddingLeft: left, paddingRight: right },
+      ...(drawsLargeTitle(route.name, appSidebar) && {
+        headerLargeTitleEnabled: true,
+        headerLargeTitleStyle: { color: colors.TEXT },
+        headerLargeTitleShadowVisible: false,
+      }),
+      ...(SPLIT_ROOTS.has(route.name) && !compact && !appSidebar && { headerShown: false }),
+      ...(compact &&
+        hidesTabs(route.name) && {
+          unstable_nativeProps: { hidesBottomBarWhenPushed: true },
+        }),
+      ...(pagesLead !== undefined &&
+        !TAB_ROOTS.has(route.name) && {
+          headerBackVisible: true,
+          unstable_headerLeftItems: () => [leadingItem(pagesLead, colors.TEXT)],
+        }),
+      ...(standsAsDetailRoot(route, appSidebar && !compact) && {
+        headerBackVisible: false,
+        gestureEnabled: false,
+      }),
+    }),
+    [regular, compact, appSidebar, scheme, colors, left, right, pagesLead],
+  );
+
   const stack = (
     <Stack
       UNSTABLE_router={deduplicatePushRouter}
       activityEnabled={COVERED_SCREENS_REST}
       screenLayout={appSidebar ? leadingTitleLayout : insetLayout}
-      screenOptions={({ route }) => ({
-        title: rootTitle(route.name, regular, appSidebar),
-        headerUserInterfaceStyle: scheme,
-        headerTintColor: colors.TEXT,
-        headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-        headerBackButtonDisplayMode: "minimal",
-        headerShadowVisible: false,
-        contentStyle: { backgroundColor: colors.GROUND, paddingLeft: left, paddingRight: right },
-        ...(drawsLargeTitle(route.name, appSidebar) && {
-          headerLargeTitleEnabled: true,
-          headerLargeTitleStyle: { color: colors.TEXT },
-          headerLargeTitleShadowVisible: false,
-        }),
-        ...(SPLIT_ROOTS.has(route.name) && !compact && !appSidebar && { headerShown: false }),
-        ...(compact &&
-          hidesTabs(route.name) && {
-            unstable_nativeProps: { hidesBottomBarWhenPushed: true },
-          }),
-        ...(pagesLead !== undefined &&
-          !TAB_ROOTS.has(route.name) && {
-            headerBackVisible: true,
-            unstable_headerLeftItems: () => [leadingItem(pagesLead, colors.TEXT)],
-          }),
-        ...(standsAsDetailRoot(route, appSidebar && !compact) && {
-          headerBackVisible: false,
-          gestureEnabled: false,
-        }),
-      })}
+      screenOptions={screenOptions}
     >
       {agentRouteBar(agentBarReads)}
       {threadRouteBar()}

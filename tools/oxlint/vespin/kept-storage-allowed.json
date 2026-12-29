@@ -4,7 +4,7 @@
   "packages/host/src/web-store/local-storage-file-system.ts": "The host's own files in a browser tab: data the host keeps, no view choice.",
   "apps/web/src/app/web-host.ts": "That a sign-in left the tab for the provider, kept for its session so the page it comes back to counts it once: a counter's memory, no view choice.",
   "apps/web/src/connect-return.ts": "The connect flow's handoff on its return: credential handling, kept for the tab's life.",
-  "packages/panel/src/composer-drafts.ts": "The words a person had typed and not sent: a draft, never a view choice.",
+  "packages/host/src/browser-drafts/browser-text.ts": "The words and review lines a person had typed and not sent: drafts, never a view choice.",
   "packages/panel/src/expired-server-toasts.ts": "The expired integration connections whose sign-in toast was dismissed: a notice's memory, no view choice.",
   "packages/panel/src/last-sign-in.ts": "The provider last signed in with, offered first at the next sign-in: credential handling.",
   "packages/panel/src/tasks/shown-page.tsx": "Each inline page version's last measured height, so a transcript row drawn again stands at it rather than jumping: a measurement's cache, no view choice.",

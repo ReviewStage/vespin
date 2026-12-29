@@ -103,13 +103,10 @@ import {
   type BarMenuAction,
   type BarMenuGroup,
   BUTTON_LOOK,
-  CallCardRow,
   CHOICE_MARK,
   ChipMarkProvider,
   ChipPullRequestsProvider,
-  COMPOSER_CALL,
   Composer,
-  type ComposerCall,
   type ComposerDictation,
   type ComposerMenu,
   ConfirmAsk,
@@ -282,9 +279,11 @@ import { rigBusyRender } from "../rig-busy-render.js";
 import { notePick } from "../row-picks.js";
 import { FocusedPlaceholderScope, useScreenOpenSpan } from "../screen-open.js";
 import { useNoteOpened } from "../search/recent-opened.js";
+import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import { useSplashKept } from "../splash.js";
 import { nativeMenu } from "../stack-bar-menu.js";
+import { useSteady } from "../steady.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab, useOnTab } from "../tab-route.js";
@@ -296,7 +295,7 @@ import { useChatThreadPanel, useInspectorThread, useOpenChatThread } from "../th
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
-import { useAgentTalk, useStandingCallCard } from "../voice-call.js";
+import { useAgentTalk, useCallSeat } from "../voice-call.js";
 import { answerEditHead } from "./inbox-ask.js";
 import { AgentFeedBar, AgentInboxList } from "./inbox-screens.js";
 import { ManagerPinsList } from "./manager-pins-screens.js";
@@ -498,13 +497,13 @@ function CardMergeAsk({
 }
 
 function AgentComposerBar({
+  id,
   composer,
   approvals,
   onShowWaiting,
   addMenu,
   note,
-  call,
-  otherCall,
+  onTalk,
   trailing,
   dictation,
   threads,
@@ -515,15 +514,15 @@ function AgentComposerBar({
   onUnarchive,
   firstAsk,
 }: {
+  readonly id: string;
   readonly composer: AgentComposer;
   readonly approvals: Pick<AgentApprovals, "waiting" | "banner">;
   readonly onShowWaiting: (() => void) | undefined;
   readonly addMenu: ComposerMenu | undefined;
   readonly note: string | undefined;
-  readonly call: ComposerCall | undefined;
-  readonly otherCall: ReturnType<typeof useStandingCallCard>;
+  readonly onTalk: (() => void) | undefined;
   readonly trailing: ReactNode;
-  readonly dictation: ComposerDictation;
+  readonly dictation: ComposerDictation | undefined;
   readonly threads: AgentThreadsDock | undefined;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
@@ -549,11 +548,8 @@ function AgentComposerBar({
   });
 
   const lead =
-    otherCall === undefined && dock.held === undefined && !denies ? undefined : (
+    dock.held === undefined && !denies ? undefined : (
       <>
-        {otherCall === undefined ? null : (
-          <CallCardRow call={otherCall.card} onOpen={otherCall.open} />
-        )}
         {dock.held}
         {denies ? <HeadNote words={DENIES_WAITING} /> : null}
       </>
@@ -565,6 +561,14 @@ function AgentComposerBar({
     onCancelEdit: composer.cancelMessageEdit,
     note,
   });
+
+  const seat = useCallSeat(
+    id,
+    head === undefined &&
+      composer.saving === undefined &&
+      composer.words.trim() === "" &&
+      !composer.sendable,
+  );
 
   const props = {
     placeholder: firstAsk ?? composer.placeholder,
@@ -584,13 +588,19 @@ function AgentComposerBar({
     onDropPictures: composer.dropPictures,
     onLongPaste: composer.pasteText,
     onStop: composer.stop,
-    stopping: composer.stopping,
-    call: onUnarchive === undefined ? call : undefined,
+    onTalk: onUnarchive === undefined ? onTalk : undefined,
     head,
     above: dock.above ?? undefined,
     saving: composer.saving,
-    focusAsk: composer.focusAsk,
-    pills: composer.pills,
+    focusAsk: composer.focusAsk + seat.focusAsk,
+    givesSeat: seat.given,
+    pills: {
+      ...composer.pills,
+      onFocusChange: (focused: boolean) => {
+        composer.pills.onFocusChange?.(focused);
+        seat.onFocusChange(focused);
+      },
+    },
   };
 
   return <Composer {...props} />;
@@ -610,8 +620,7 @@ function AgentComposerArea({
   approvals,
   onShowWaiting,
   note,
-  call,
-  otherCall,
+  onTalk,
   trailing,
   openModels,
   onOpenInbox,
@@ -633,8 +642,7 @@ function AgentComposerArea({
   readonly approvals: Pick<AgentApprovals, "waiting" | "banner">;
   readonly onShowWaiting: (() => void) | undefined;
   readonly note: string | undefined;
-  readonly call: ComposerCall | undefined;
-  readonly otherCall: ReturnType<typeof useStandingCallCard>;
+  readonly onTalk: (() => void) | undefined;
   readonly trailing: ReactNode;
   readonly openModels: (() => void) | undefined;
   readonly onOpenInbox: () => void;
@@ -675,13 +683,13 @@ function AgentComposerArea({
   return (
     <>
       <AgentComposerBar
+        id={id}
         composer={composer}
         approvals={approvals}
         onShowWaiting={onShowWaiting}
         addMenu={attachMenu(composer.attach)}
         note={said}
-        call={call}
-        otherCall={otherCall}
+        onTalk={onTalk}
         trailing={trailing}
         dictation={dictated.dictation}
         pullRequest={pullRequest}
@@ -857,6 +865,7 @@ const AgentConversation = memo(function AgentConversation({
   useRigAgentLoad();
   const splashGo = useSplashKept();
   const router = useRouter();
+  const openAppSettings = useOpenSettings();
   const onOwnTab = useOnOwnTab();
   const onTab = useOnTab();
   const heldRoute = useHeldRoute();
@@ -1498,7 +1507,6 @@ const AgentConversation = memo(function AgentConversation({
   const blank = shown?.brief === AGENT_BRIEF.BLANK && origin === undefined;
   const callStands = (calls?.length ?? 0) > 0;
   const emptyLine = blank ? blankAgentLine(callStands, talk.stage) : TRANSCRIPT_WORDS.EMPTY;
-  const otherCall = useStandingCallCard(id);
 
   const chatMessages = useKept(
     useMemo(
@@ -1522,7 +1530,7 @@ const AgentConversation = memo(function AgentConversation({
     transcript,
     readerId,
     composer,
-    calling: talk.call?.kind === COMPOSER_CALL.ON_CALL,
+    calling: talk.stage !== undefined,
     chatMessages,
     markUnread: chatMark.markUnread,
     resolveOf,
@@ -1683,7 +1691,7 @@ const AgentConversation = memo(function AgentConversation({
     offersPress: !archived && !readOnly,
     loaded: (transcript?.pages ?? 0) > 0,
     onContinue: continueAgent,
-    onOpenKeys: () => router.push("/settings/agents"),
+    onOpenKeys: () => openAppSettings(SETTINGS_ROUTE.PLANS_AND_KEYS),
   });
 
   const endRows = useMemo(() => withEndLine(rows, endLine.end), [rows, endLine.end]);
@@ -1733,8 +1741,7 @@ const AgentConversation = memo(function AgentConversation({
           );
         }}
         note={note}
-        call={talk.call}
-        otherCall={otherCall}
+        onTalk={talk.onTalk}
         trailing={box.trailing}
         openModels={box.openModels}
         archived={archived}
@@ -1982,7 +1989,6 @@ const AgentConversation = memo(function AgentConversation({
       agent,
       archived,
       pinned: actions.pinned,
-      stopping: actions.stopping,
       onSettings: () => openSettings(agent),
       onPin: actions.pin,
       usage:
@@ -2073,10 +2079,8 @@ const AgentConversation = memo(function AgentConversation({
     },
   ];
 
-  const titleMenu = menuOfGroups(
-    title || MENU_WORDS.MORE,
-    GLYPH.MORE,
-    chat ? managerGroups() : agentGroups(),
+  const titleMenu = useSteady(
+    menuOfGroups(title || MENU_WORDS.MORE, GLYPH.MORE, chat ? managerGroups() : agentGroups()),
   );
 
   const drawerGroups = [
@@ -2161,15 +2165,9 @@ const AgentConversation = memo(function AgentConversation({
     },
   ];
 
-  const drawerMenu = drawerGroups.some((group) => group.items.length > 0)
-    ? menuOfGroups(MENU_WORDS.DETAILS, GLYPH.DRAWER, drawerGroups)
-    : undefined;
+  const drawerMenu = useSteady(menuOfGroups(MENU_WORDS.DETAILS, GLYPH.DRAWER, drawerGroups));
 
-  const barLook: AgentBarLook = {
-    drawer: drawerMenu,
-  };
-
-  const titleFace: StackTitleFace = {
+  const titleFace = useSteady<StackTitleFace>({
     face: shown?.face,
     harness: agent === undefined ? undefined : providerOf(agent.model),
     working:
@@ -2177,16 +2175,19 @@ const AgentConversation = memo(function AgentConversation({
       usageHold === undefined &&
       agentGlyphState(status) === GLYPH_STATE.WORKING,
     lock: shown === undefined ? undefined : managerLockWords(shown),
-  };
+  });
 
-  const barOptions = {
-    title,
-    headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-    headerTitle: () => (
-      <StackTitleMenu title={title} menu={titleMenu} face={titleFace} testId={TITLE_MENU_ID} />
-    ),
-    unstable_headerRightItems: () => agentBarItems(barLook),
-  };
+  const barOptions = useMemo(
+    () => ({
+      title,
+      headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
+      headerTitle: () => (
+        <StackTitleMenu title={title} menu={titleMenu} face={titleFace} testId={TITLE_MENU_ID} />
+      ),
+      unstable_headerRightItems: () => agentBarItems({ drawer: drawerMenu }),
+    }),
+    [title, colors, titleMenu, titleFace, drawerMenu],
+  );
 
   return (
     <>

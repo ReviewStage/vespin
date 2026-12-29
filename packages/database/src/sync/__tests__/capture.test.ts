@@ -279,7 +279,9 @@ it.layer(getTestDB())("a Manager chat's capture", (it) => {
 
         assert.ok(
           (yield* loggedRows("inbox_message", replied.txids)).some(
-            (row) => JSON.stringify(row.key) === JSON.stringify([{ id: root?.id }]),
+            (row) =>
+              JSON.stringify(row.key) ===
+              JSON.stringify([{ id: root?.id, chat_id: "a1a1a1a1", thread_root: null }]),
           ),
           "a reply logs its root's summary, in the reply's own transaction",
         );

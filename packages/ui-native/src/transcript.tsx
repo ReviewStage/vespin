@@ -2,6 +2,7 @@ import { CUT_PART_WORDS, THOUGHT_LINE } from "@repo/features/agent-parts";
 import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wire";
 import { CHAT_PIECE } from "@repo/features/chat-picture-places";
 import { CHAT_SIDE } from "@repo/features/chat-place";
+import type { EmojiToneOf } from "@repo/features/emoji-model";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
@@ -76,6 +77,7 @@ import {
   useOfferAsk,
   useOfferLatest,
 } from "./dock-latest.js";
+import { useEmojiTones } from "./emoji-tones.js";
 import { EmptyState, type EmptyStateProps, TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { GitHubLineCard } from "./github-line-card.js";
@@ -423,6 +425,7 @@ function rowWidthOf(item: TranscriptItem, drawing: RowDrawing): number {
 function reactionGroups(
   item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>,
   drawing: RowDrawing,
+  tones: EmojiToneOf,
 ): readonly LongPressGroup[] {
   const { reactions } = item;
   const react = drawing.onReact;
@@ -430,7 +433,7 @@ function reactionGroups(
 
   if (reactions === undefined || react === undefined || pick === undefined) return [];
 
-  return chatReactionGroups({ messageId: item.place.row, reactions }, react, pick);
+  return chatReactionGroups({ messageId: item.place.row, reactions }, react, tones, pick);
 }
 
 function ChatReactionChips({
@@ -641,12 +644,13 @@ function ChannelSaid({
   const waiting = undelivered === undefined && drawing.waiting?.(item.place.row);
   const undeliveredUnder = <UndeliveredUnder line={undelivered} />;
   const wordsShown = !wordless && inboxReply === undefined;
+  const { tones } = useEmojiTones();
 
   const menu = chatMessageMenu({
     reply: thread === undefined || open === undefined ? undefined : () => open(thread.root),
     work: workDoor(item, drawing),
     acts: drawing.messageMore?.(item),
-    reactions: reactionGroups(item, drawing),
+    reactions: reactionGroups(item, drawing, tones),
     later: drawing.messageGroups?.(item),
   });
 

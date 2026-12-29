@@ -17,9 +17,7 @@ import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { keptRowsNow } from "./kept-rows-now.js";
 import { heardWords, type KeptWords, keptWordsInMemory, keptWordsOnceOpen } from "./kept-words.js";
 import {
-  KEEPS_EVERY_KIND,
   KEPT_KINDS,
-  type KeepsKind,
   type KeptCollections,
   type KeptKinds,
   type KeptStoreSize,
@@ -28,10 +26,12 @@ import {
 } from "./local-database.js";
 import type {
   LocalDrafts,
-  LocalOutbox,
   LocalQueueReadFailed,
+  LocalQueues,
   LocalRefused,
 } from "./local-queues.js";
+
+export type { LocalQueues } from "./local-queues.js";
 
 const LOCAL_DATABASE_REPORT = {
   OPEN_FAILED: "host.localDatabase.openFailed",
@@ -51,12 +51,6 @@ export interface RefusedMessages {
   readonly restored: (account: string, kept: readonly unknown[]) => Effect.Effect<void>;
 }
 
-export interface LocalQueues {
-  readonly outbox: LocalOutbox;
-  readonly refused: LocalRefused;
-  readonly drafts: LocalDrafts;
-}
-
 type LocalStoreFailure = LocalDatabaseFailed | LocalQueueReadFailed;
 
 export interface LocalStoreOpened extends OpenReplica<LocalStoreFailure> {
@@ -71,7 +65,7 @@ export interface LocalStoreOpened extends OpenReplica<LocalStoreFailure> {
 
 export const KEEPS_INBOX = {
   ALWAYS: "always",
-  ON_SWITCH: "on-switch",
+  ONCE_OPENED: "once-opened",
   NEVER: "never",
 } as const;
 
@@ -84,12 +78,12 @@ export function keepsInboxOf(kept: KeptKinds | undefined): KeepsInbox {
 
   return kept !== undefined &&
     INBOX_KINDS.every((kind) => kind.stored !== undefined && keepsKind(kept, kind.stored))
-    ? KEEPS_INBOX.ON_SWITCH
+    ? KEEPS_INBOX.ONCE_OPENED
     : KEEPS_INBOX.NEVER;
 }
 
-export function inboxKeepingOf(keeps: KeepsInbox, switchedOn: boolean): InboxKeeping {
-  return keeps === KEEPS_INBOX.ALWAYS || (keeps === KEEPS_INBOX.ON_SWITCH && switchedOn)
+export function inboxKeepingOf(keeps: KeepsInbox, opened: boolean): InboxKeeping {
+  return keeps === KEEPS_INBOX.ALWAYS || (keeps === KEEPS_INBOX.ONCE_OPENED && opened)
     ? INBOX_KEEPING.LEAN
     : INBOX_KEEPING.WHOLE;
 }
@@ -97,7 +91,6 @@ export function inboxKeepingOf(keeps: KeepsInbox, switchedOn: boolean): InboxKee
 export interface LocalStoreBackendSeam extends ReplicaStorage<LocalStoreFailure> {
   readonly open: (
     accountId: string,
-    keeps: KeepsKind,
   ) => Effect.Effect<LocalStoreOpened, LocalDatabaseFailed, Scope.Scope>;
   readonly forget: (accountId: string) => Effect.Effect<void, LocalDatabaseFailed>;
   readonly keepsInbox: KeepsInbox;
@@ -111,7 +104,6 @@ export interface LocalOpening {
   readonly drawn?: Effect.Effect<void>;
   readonly sized?: (size: KeptStoreSize) => Effect.Effect<void>;
   readonly warm?: Effect.Effect<void>;
-  readonly keeps?: KeepsKind;
 }
 
 interface Opened {
@@ -192,7 +184,7 @@ export const queuedWritesKept = (
 ): Effect.Effect<number | undefined> =>
   Effect.scoped(
     Effect.flatMap(
-      backend.open(accountId, KEEPS_EVERY_KIND),
+      backend.open(accountId),
       ({ queues }) => queues?.outbox.restored ?? Effect.succeed([]),
     ),
   ).pipe(
@@ -288,12 +280,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
   const open = (
     accountId: string,
     refused: RefusedMessages,
-    {
-      drawn = Effect.void,
-      sized = () => Effect.void,
-      warm = Effect.void,
-      keeps = KEEPS_EVERY_KIND,
-    }: LocalOpening = {},
+    { drawn = Effect.void, sized = () => Effect.void, warm = Effect.void }: LocalOpening = {},
   ) =>
     Effect.gen(function* () {
       const refusedOpened = (kept: LocalRefused, scope: Scope.Scope) =>
@@ -323,9 +310,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
       );
 
       const opens = Effect.gen(function* () {
-        const store = yield* Effect.result(
-          backend.open(accountId, keeps).pipe(Scope.provide(scope)),
-        );
+        const store = yield* Effect.result(backend.open(accountId).pipe(Scope.provide(scope)));
 
         if (Result.isFailure(store)) {
           yield* Scope.close(scope, Exit.void);

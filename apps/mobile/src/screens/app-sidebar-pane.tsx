@@ -36,12 +36,10 @@ import { SPLIT_TAB, usePickInPlace, useShownAgent } from "../split-route.js";
 import { tabGroupOf } from "../tab-route.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useHomeTiles } from "../tasks/use-home-tiles.js";
-import { useStandingCallCard } from "../voice-call.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { AgentListSections } from "./dms-screens.js";
 
 const SIDEBAR_PLACE = {
-  CALL: "place-call",
   MORE: "place-more",
   CATCH_UP: "place-catch-up",
   DRAFTS: "place-drafts",
@@ -129,7 +127,6 @@ export function AppSidebarPane() {
   const router = useRouter();
   const switcher = useWorkspaceSwitcher();
   const here = useSidebarHere();
-  const call = useStandingCallCard();
   const account = useSettingsAccount();
   const pickAgent = usePickInPlace(SPLIT_TAB.AGENTS);
   const { drawn, read } = useDms();
@@ -146,15 +143,7 @@ export function AppSidebarPane() {
     const place = PLACE_ROUTES.get(id);
     const home = HOME_PLACE_ROUTES.get(id);
 
-    switch (id) {
-      case SIDEBAR_PLACE.MORE:
-        return setMoreOpen((open) => !open);
-      case SIDEBAR_PLACE.CALL:
-        stepSidebarAside(sidebarStep(standing, false));
-        echoOpened(id);
-
-        return call?.open();
-    }
+    if (id === SIDEBAR_PLACE.MORE) return setMoreOpen((open) => !open);
 
     if (home !== undefined) {
       const route = `/(${IOS_TAB.AGENTS})${home}`;
@@ -192,13 +181,6 @@ export function AppSidebarPane() {
         >
           {switcher === undefined ? null : <WorkspaceSwitcherRow {...switcher} />}
           <ListSection>
-            {call === undefined ? null : (
-              <PlaceRow
-                id={SIDEBAR_PLACE.CALL}
-                symbol={GLYPH.MICROPHONE}
-                label={`${IOS_PLACE_WORDS.CALL} · ${call.card.agentName}`}
-              />
-            )}
             <PlaceRow
               id={SIDEBAR_PLACE.CATCH_UP}
               symbol={GLYPH.CATCH_UP}

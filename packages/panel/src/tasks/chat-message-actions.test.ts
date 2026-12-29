@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import assert from "node:assert/strict";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -10,7 +11,7 @@ import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { installFlagClient } from "../feature-flags.js";
 import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { copyingInto, fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
-import { withQueryClient } from "../testing/copy-feedback.js";
+import { settle, withQueryClient } from "../testing/copy-feedback.js";
 import {
   type MessageOffers,
   useChatMarkOffers,
@@ -363,4 +364,49 @@ test("a key the menu does not print does nothing to the message", () => {
   press(menu, KEY.THREAD);
 
   expect(document.querySelector("[role=menu]")).not.toBeNull();
+});
+
+function buttonIn(scope: string, label: string): HTMLButtonElement {
+  const found = document.querySelector<HTMLButtonElement>(`${scope} button[aria-label="${label}"]`);
+
+  assert.ok(found, `No ${label} button in ${scope}`);
+
+  return found;
+}
+
+async function pressIn(scope: string, label: string): Promise<void> {
+  act(() => buttonIn(scope, label).click());
+  await settle();
+}
+
+test("a skin tone picked for a reaction is sent, and the quick reaction then wears and sends it", async () => {
+  await Promise.all([
+    import("@repo/features/emoji-data"),
+    import("@repo/features/slack-emoji-names"),
+  ]);
+
+  const doors = doorsOf();
+  draw(doors);
+  await settle();
+  expect(buttonIn("[data-bar]", "Thumbs up").textContent).toBe("👍");
+
+  await pressIn("[data-bar]", "Add reaction");
+  await pressIn('[aria-label="Quick reactions"]', "thumbs up");
+  expect(doors.react).not.toHaveBeenCalled();
+
+  await pressIn("[role=toolbar]", "Medium skin tone");
+
+  const toned = {
+    messageId: MESSAGE.id,
+    kind: "thumbsup::skin-tone-4",
+    reacted: true,
+    emoji: "👍🏽",
+  };
+
+  await vi.waitFor(() => expect(doors.react).toHaveBeenCalledExactlyOnceWith(toned));
+  expect(buttonIn("[data-bar]", "Thumbs up").textContent).toBe("👍🏽");
+
+  await pressIn("[data-bar]", "Thumbs up");
+  expect(doors.react).toHaveBeenCalledTimes(2);
+  expect(doors.react).toHaveBeenLastCalledWith(toned);
 });

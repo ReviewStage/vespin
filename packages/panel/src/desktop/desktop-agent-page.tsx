@@ -31,7 +31,6 @@ import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
-  BUTTON_SIZE,
   CHOICE_BAR_LOOK,
   ChoiceBar,
   dropBelowStart,
@@ -40,7 +39,6 @@ import {
   FILL_ELEMENT,
   Fill,
   IconButton,
-  type InlineEditHandle,
   type KeptShown,
   moreLabel,
   NOT_FOUND_THING,
@@ -140,7 +138,7 @@ import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js"
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { selectDeveloperMode, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu, type MenuEntry } from "./action-menu.js";
-import { agentMenuGroups, copyTranscriptEntry, FACE_IN, useAgentActions } from "./agent-actions.js";
+import { copyTranscriptEntry, useAgentActions } from "./agent-actions.js";
 import {
   AGENT_THING,
   AgentPageLoading,
@@ -149,9 +147,9 @@ import {
   PHONE_PLACE,
   SETTINGS,
 } from "./agent-page-frame.js";
+import { useAgentRowMenu } from "./agent-row-menu.js";
 import { InboxViews, ManagerInboxViews, useInboxView } from "./inbox-views.js";
 import { AgentPane } from "./main-tabs.js";
-import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { managerMembersQuery, membersOf } from "./manager-members.js";
 import { ManagerOverview, useManagerOverviewHolds } from "./manager-overview.js";
 import {
@@ -347,12 +345,9 @@ function OwnAgentHead({
     shown,
     terminals: {},
     onDeleted: away?.onPress,
-    faceIn: away === undefined ? FACE_IN.EDITOR : FACE_IN.PANEL,
   });
 
-  const editor = useRef<InlineEditHandle | null>(null);
-
-  const { onCopy, deletion } = actions.doors;
+  const { onCopy, onOpenTerminal, deletion } = actions.doors;
   const copies = shown ? onCopy : undefined;
   useShortcutTarget(shown ? actions.subject : undefined, OWN_AGENT_KEYS);
   useAppCommand(
@@ -378,40 +373,21 @@ function OwnAgentHead({
     instructions.current = onSettings ?? (demo ? inviteFromDemo : undefined);
   }, [instructions, onSettings, demo]);
 
-  const barGroups = agentMenuGroups({
-    ...actions.doors,
-    onSettings: undefined,
-    subject: actions.subject,
-  });
+  const agentMenu = useAgentRowMenu(agent, actions, { name: label, shown });
 
-  const { rename, face } = actions;
+  const { rename } = actions;
   const editing = rename.editing;
 
   const titleEdit: ToolbarTitleEdit | undefined = editing
     ? {
         label: "Agent name",
         maxLength: AGENT_BOUNDS.MAX_TITLE_CHARS,
-        holding: face?.picking,
-        ref: editor,
         onEnd: (end) => rename.end(end.value),
       }
     : undefined;
 
   const lead =
-    editing && face !== undefined ? (
-      <RecentManagerFaceWell
-        face={agent.face}
-        open={face.picking}
-        onOpenChange={(open, pressedAway) => {
-          face.onPicking(open);
-
-          if (pressedAway) editor.current?.leave();
-        }}
-        onChange={face.onPick}
-        finalFocus={() => editor.current?.field()}
-        size={BUTTON_SIZE.COMPACT}
-      />
-    ) : agent.face === undefined ? undefined : (
+    agent.face === undefined ? undefined : (
       <ManagerGlyph
         face={agent.face}
         status={turnHeld(agent.turn) ? undefined : agent.status}
@@ -419,7 +395,15 @@ function OwnAgentHead({
       />
     );
 
-  const more = <PlaceMore thing={AGENT_THING} shown={shown} groups={() => barGroups} />;
+  const more = (
+    <PlaceMore
+      thing={AGENT_THING}
+      shown={shown}
+      groups={() =>
+        agentMenu.groups(actions.subject, { onCopy, onOpenTerminal, onSettings: undefined })
+      }
+    />
+  );
 
   const phoneEnd =
     managerDetails === undefined ? (
@@ -496,11 +480,12 @@ function OwnAgentHead({
         <ActionMenu
           label={moreLabel(AGENT_THING)}
           menu={titleMenu.drawn}
-          groups={barGroups}
+          groups={agentMenu.groups(actions.subject)}
           onClose={titleMenu.close}
         />
       )}
       {actions.dialog}
+      {agentMenu.dialog}
     </>
   );
 }
@@ -957,20 +942,23 @@ function OwnAgentPage({
   const thread =
     summary === undefined || !manager
       ? undefined
-      : (tab: ThreadStripTab) => (
-          <OptionKeysContext.Provider value={sideFocused ? optionKeys : undefined}>
+      : (tab: ThreadStripTab, shown: boolean) => (
+          <OptionKeysContext.Provider value={shown && sideFocused ? optionKeys : undefined}>
             <KeptShownNow key={tab.thread} kept={kept}>
               {(pageShown) => (
                 <ManagerThreadTab
                   agent={summary}
                   control={agents}
-                  shown={tasks.shown}
+                  shown={shown && tasks.shown}
                   root={tab.thread}
                   chatBeside={chatBeside}
                   onOpenTarget={openTarget}
                   cards={cards.agent(agent.id)}
                   takesFocus={
-                    sidePanel.fullScreen || asksThread || (sideFocused && tasks.shown && pageShown)
+                    shown &&
+                    (sidePanel.fullScreen ||
+                      asksThread ||
+                      (sideFocused && tasks.shown && pageShown))
                   }
                 />
               )}

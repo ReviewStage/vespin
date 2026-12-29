@@ -1376,8 +1376,7 @@ export function keptMarkdownBlocks(
   words: string,
   reading: Omit<MarkdownReading, "now" | "zone">,
 ): readonly MarkdownBlock[] {
-  const now = Date.now();
-  const zone = readerZone();
+  const day = new Date();
   const { repository, typed, quoteLines, githubWords, diagrams, pictures, marked } = reading;
 
   const key = JSON.stringify([
@@ -1387,8 +1386,8 @@ export function keptMarkdownBlocks(
     quoteLines === true,
     githubWords === true,
     diagrams === true,
-    zone,
-    new Date(now).toDateString(),
+    day.toDateString(),
+    day.getTimezoneOffset(),
   ]);
 
   const held = KEPT.readings.get(key);
@@ -1396,7 +1395,13 @@ export function keptMarkdownBlocks(
   const blocks =
     held !== undefined && held.pictures === pictures && held.marked === marked
       ? held.blocks
-      : markdownBlocks(words, { ...reading, now, zone });
+      : markdownBlocks(words, {
+          ...reading,
+          now: day.getTime(),
+          get zone() {
+            return readerZone();
+          },
+        });
 
   keepReading(key, { words, pictures, marked, blocks });
 

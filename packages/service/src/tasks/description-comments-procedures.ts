@@ -2,6 +2,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
+  type DescriptionCommentActionWrite,
   type DescriptionCommentOutcome,
 } from "@repo/database/models/comment-thread-writes";
 import {
@@ -45,6 +46,7 @@ import { askedInWords } from "@repo/features/mention-link";
 import { COMMENT_LINE_BOUNDS } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { CODER } from "../agents/coder-host/bounds.js";
+import { reactionNamed } from "../agents/reaction-emoji.js";
 import { recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
 import { afterResponse } from "../http/after-response.js";
 import { cursorOf, heldUntilMoved } from "../http/held-read.js";
@@ -757,6 +759,17 @@ export const startedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
+export const actionWrite = /* @__PURE__ */ Effect.fnUntraced(function* (
+  action: DescriptionCommentActionRequest,
+): Effect.fn.Return<DescriptionCommentActionWrite, HostedRefusal> {
+  if (action.action !== DESCRIPTION_COMMENT_ACTION.REACT) return action;
+  const reaction = reactionNamed(action.kind);
+
+  if (reaction === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
+  return { ...action, kind: reaction.name, emoji: reaction.emoji };
+});
+
 export const actedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   action: DescriptionCommentActionRequest,
   member: { readonly userId: string; readonly workspaceId?: string },
@@ -850,12 +863,13 @@ export function descriptionCommentsProcedures(seams: DescriptionCommentsProcedur
       const taskId = yield* pathUuid(input.params.id);
       const threadId = yield* pathUuid(input.params.thread);
       const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId } as const;
+      const write = yield* actionWrite(action);
 
       return yield* actedAnswer(
         action,
         { userId },
         hostedStoreOrUnavailable(readDescriptionCommentThread(db, taskId, threadId)),
-        hostedStoreOrUnavailable(actOnDescriptionCommentThread(writer, taskId, threadId, action)),
+        hostedStoreOrUnavailable(actOnDescriptionCommentThread(writer, taskId, threadId, write)),
       );
     }),
   });

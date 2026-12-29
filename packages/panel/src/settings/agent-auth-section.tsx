@@ -141,7 +141,7 @@ import { appPlatform } from "../app-platform.js";
 import { ANSWER_ACCEPTED, useConfirmAtOnce } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
-import { useRowDrag } from "../desktop/use-row-drag.js";
+import { type RowMove, useRowDrag } from "../desktop/use-row-drag.js";
 import { refusalCause, refusedShown } from "../failure-report.js";
 import { HarnessMark } from "../harness-mark.js";
 import { renameWrite } from "../rename-write.js";
@@ -760,7 +760,7 @@ function useKeyRemoval(
 
 type UseCredentialOrderResult = {
   ordered: readonly Credential[];
-  move: (from: number, to: number) => void;
+  move: RowMove;
   refused: string | undefined;
 };
 
@@ -787,6 +787,8 @@ function useCredentialOrder(
     const moved = credentialMoved(provider, ordered, from, to);
 
     if (moved !== undefined) reordering.mutate({ ...moved, workspaceId });
+
+    return undefined;
   };
 
   return { ordered, move, refused };

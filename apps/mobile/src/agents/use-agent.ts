@@ -69,7 +69,6 @@ import {
   transcriptItems,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { cachedFile, cachedPicture, cachedPlayed, KEPT_MEDIA, keptMedia } from "../cached-media.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
@@ -78,9 +77,9 @@ import { useHeld } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
 import { type PictureShown, usePictureShownCount } from "../picture-shown.js";
 import { serviceFile } from "../service-file.js";
+import { useStandingEffect } from "../standing-effect.js";
 import { useAgentPullRequestRow, useAgentRow } from "../tasks/task-windows.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
-import { sendAgentPin } from "./agent-pins-drawn.js";
 import { type OlderAsk, type PagedToStart, usePagedToStart } from "./paged-to-start.js";
 
 const AGENT_MEDIA_PREFIX = "agent";
@@ -127,7 +126,7 @@ export function useShownAgentRead(agentId: string): ShownAgentRead {
   const listStatus = useAppState(selectTasksListStatus);
   const own = listed === undefined && agentId !== "";
 
-  useFocusEffect(
+  useStandingEffect(
     useCallback(
       () =>
         own
@@ -313,7 +312,7 @@ export function useAgentRowActs(): {
   readonly archive: (agentId: string) => void;
   readonly unarchive: (agentId: string) => Promise<boolean>;
   readonly remove: (agentId: string) => void;
-  readonly pin: (agentId: string, pinned: boolean, taskId: string | null) => void;
+  readonly pin: (agentId: string, pinned: boolean) => void;
 } {
   const acts = useHostActs();
   const write = useWrite();
@@ -365,9 +364,9 @@ export function useAgentRowActs(): {
           went: BUZZ.WARNING,
         });
       },
-      pin: (agentId, pinned, taskId) => {
+      pin: (agentId, pinned) => {
         const failed = pinned ? PIN_FAILED.PIN : PIN_FAILED.UNPIN;
-        write(() => sendAgentPin(acts, agentId, taskId, pinned), {
+        write(() => acts[ACT_KIND.AGENTS_PIN]({ agentId, pinned }), {
           refused: (answer) => ("failure" in answer ? failed : undefined),
           unanswered: failed,
           subject: { kind: WRITE_SUBJECT.AGENT_PIN, id: agentId },
@@ -392,7 +391,7 @@ export function useAgentTranscript(
 ): AppHostRead<AppTranscript> | undefined {
   const acts = useHostActs();
   const follow = useHostFollow();
-  useFocusEffect(
+  useStandingEffect(
     useCallback(
       () =>
         follow(
@@ -436,7 +435,7 @@ function useChatFollowed(): (agentId: string) => () => void {
 
 export function useManagerChat(agentId: string, manager: boolean): HeldRead<AppManagerChat> {
   const followed = useChatFollowed();
-  useFocusEffect(
+  useStandingEffect(
     useCallback(() => (manager ? followed(agentId) : undefined), [followed, agentId, manager]),
   );
 
@@ -514,7 +513,7 @@ export function useManagerChatRetry(agentId: string): () => void {
 function useThreadFollow(agentId: string, root: string | undefined): void {
   const acts = useHostActs();
   const follow = useHostFollow();
-  useFocusEffect(
+  useStandingEffect(
     useCallback(
       () =>
         root === undefined
