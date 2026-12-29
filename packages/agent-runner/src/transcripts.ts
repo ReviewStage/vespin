@@ -61,7 +61,7 @@ export function transcriptStore(
     return response.json();
   };
 
-  const read = (call: RunnerTranscriptCall): Promise<WireValue> => {
+  const retried = (call: RunnerTranscriptCall): Promise<WireValue> => {
     const signal = AbortSignal.timeout(TRANSCRIPT_TIMEOUT_MS);
 
     return Effect.runPromise(
@@ -92,7 +92,7 @@ export function transcriptStore(
 
       do {
         const page = decodePage(
-          await read({
+          await retried({
             call: RUNNER_TRANSCRIPTS.CALL.LOAD_PAGE,
             key: keyOf(key),
             after,
@@ -125,7 +125,7 @@ export function transcriptStore(
       await post({ call: RUNNER_TRANSCRIPTS.CALL.DELETE, key: keyOf(key) });
     },
     saved: async (version, session) => {
-      await post({
+      await retried({
         call: RUNNER_TRANSCRIPTS.CALL.SAVED,
         key: { projectKey: RUNNER_TRANSCRIPTS.AGY_PROJECT, sessionId: version },
         session,
@@ -133,7 +133,7 @@ export function transcriptStore(
     },
     listSubkeys: async (key) => {
       const answer = decodeSubkeys(
-        await read({
+        await retried({
           call: RUNNER_TRANSCRIPTS.CALL.LIST_SUBKEYS,
           key: { projectKey: key.projectKey, sessionId: key.sessionId },
         }),

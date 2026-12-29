@@ -73,8 +73,7 @@ const checkpointPublished = Effect.fnUntraced(function* (
   manager: Agent,
   checkpoint: ForkCheckpoint,
 ) {
-  if (!(yield* publishForkCheckpoint(manager, checkpoint))) return;
-
+  yield* publishForkCheckpoint(manager, checkpoint);
   yield* deleteUnusedForkCheckpoints(manager).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(`a Manager's unused checkpoints were not deleted: ${failure._tag}`),
