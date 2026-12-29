@@ -2874,6 +2874,52 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.effect(
+  "a taken reply's synced row that lands under the reply's own id while the outbox waits to drop it stays on the device",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const dropped = yield* Deferred.make<void>();
+      const synced = { ...LANDED_ROW, id: TAKEN_KEY };
+
+      const landing = outboxLanded({
+        pool: follow.pool,
+        messages: {
+          ...follow.messages,
+          dropLocals: (ids) =>
+            follow.messages
+              .lay({
+                messages: [synced],
+                files: [],
+                goneMessages: [],
+                goneFiles: [],
+                at: undefined,
+              })
+              .pipe(
+                Effect.andThen(follow.messages.dropLocals(ids)),
+                Effect.andThen(Deferred.succeed(dropped, undefined)),
+              ),
+        },
+        answeredInto: () => undefined,
+        moved: [],
+      });
+
+      const chat = yield* chatDrawn(follow);
+      yield* outboxOf(follow, inboxAnswers(), landing);
+
+      yield* Queue.offer(chat.messaged, { item: { ...ITEM, id: LANDED_ITEM } });
+      yield* inboxReply(follow, chat)({ itemId: LANDED_ITEM, clientKey: TAKEN_KEY, text: "Taken" });
+      yield* Deferred.await(dropped);
+
+      const kept = yield* rowsOf(yield* follow.pool.collection(MESSAGE), ITEM_HOME);
+      assert.deepEqual(
+        kept.map(({ id, seq }) => [id, seq]),
+        [[TAKEN_KEY, 4]],
+      );
+      yield* follow.close;
+    }).pipe(Effect.scoped),
+);
+
 function startsOn(
   follow: Effect.Success<ReturnType<typeof scripted>>,
   answers: Queue.Queue<AgentInboxMessagedView>,
