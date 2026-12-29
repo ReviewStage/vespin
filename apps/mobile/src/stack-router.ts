@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Predicate, Schema } from "effect";
+import { Array as Arr, Predicate } from "effect";
 import type { NativeStackNavigatorProps, NavigationAction, NavigationState } from "expo-router";
 
 const PUSH_ACTION = "PUSH";
@@ -12,7 +12,7 @@ type ParamValue = string | number | boolean | null | undefined | readonly ParamV
 
 type ShallowState = {
   readonly index?: number | undefined;
-  readonly routes: readonly unknown[];
+  readonly routes: readonly ShallowRoute[];
 };
 
 type ShallowRoute = {
@@ -23,32 +23,12 @@ type ShallowRoute = {
 
 type StackRouterOverride = NonNullable<NativeStackNavigatorProps["UNSTABLE_router"]>;
 
-const paramValueSchema: Schema.Codec<ParamValue> = Schema.suspend(() =>
-  Schema.Union([
-    Schema.String,
-    Schema.Number,
-    Schema.Boolean,
-    Schema.Null,
-    Schema.Undefined,
-    Schema.Array(paramValueSchema),
-    Schema.Record(Schema.String, paramValueSchema),
-  ]),
-);
-
-const paramMapSchema: Schema.Codec<ParamMap> = Schema.Record(Schema.String, paramValueSchema);
-
-const shallowStateSchema: Schema.Codec<ShallowState> = Schema.Struct({
-  index: Schema.optional(Schema.Number),
-  routes: Schema.Array(Schema.Unknown),
-});
-
-const shallowRouteSchema: Schema.Codec<ShallowRoute> = Schema.Struct({
-  name: Schema.String,
-  params: Schema.optional(paramMapSchema),
-  state: Schema.optional(shallowStateSchema),
-});
-
-const decodeShallowRoute = Schema.decodeUnknownOption(shallowRouteSchema);
+function shallowRouteOf(
+  route: NavigationState["routes"][number] | NavigationAction["payload"],
+): ShallowRoute | undefined {
+  // SAFETY: a named route is the router's own, in its state or its PUSH payload, whose params come from a URL or `router.push`.
+  return route !== undefined && "name" in route ? (route as ShallowRoute) : undefined;
+}
 
 function isParamList(value: ParamValue): value is readonly ParamValue[] {
   return Arr.isArray(value);
@@ -94,9 +74,7 @@ function paramMapsEqual(left: ParamMap | undefined, right: ParamMap | undefined)
 function focusedChild(state: ShallowState | undefined): ShallowRoute | undefined {
   if (state === undefined || state.routes.length === 0) return undefined;
 
-  return Option.getOrUndefined(
-    decodeShallowRoute(state.routes[state.index ?? state.routes.length - 1]),
-  );
+  return state.routes[state.index ?? state.routes.length - 1];
 }
 
 function sameRouteTarget(current: ShallowRoute, target: ShallowRoute): boolean {
@@ -130,8 +108,8 @@ function standingPushOf(
 
   if (top === undefined) return undefined;
 
-  const current = Option.getOrUndefined(decodeShallowRoute(top));
-  const target = Option.getOrUndefined(decodeShallowRoute(action.payload));
+  const current = shallowRouteOf(top);
+  const target = shallowRouteOf(action.payload);
 
   return current === undefined || target === undefined ? undefined : { current, target };
 }

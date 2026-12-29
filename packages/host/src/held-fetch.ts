@@ -60,7 +60,7 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
   readonly empty: AppState[Slice];
   readonly path: (key: Key) => HostReadKeyPath<Slice>;
   readonly gate: () => boolean;
-  readonly focus: WindowFocus;
+  readonly focus: Pick<WindowFocus, "heard">;
   readonly fetch: (
     key: Key,
     held: AppHostReads[Slice] | undefined,

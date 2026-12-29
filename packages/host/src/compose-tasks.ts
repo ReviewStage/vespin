@@ -3810,6 +3810,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       }),
     [GATEWAY_METHOD.TASKS_REGAINED]: () =>
       Effect.gen(function* () {
+        yield* dependencies.focus.socketsStale.raise;
         yield* dependencies.focus.raise;
         yield* resendQueued;
         yield* resealList;

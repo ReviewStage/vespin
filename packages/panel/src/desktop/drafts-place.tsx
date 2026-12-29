@@ -100,6 +100,7 @@ function useSentRead(workspaceId: string | undefined, shown: boolean) {
     }),
     enabled: shown && workspaceId !== undefined && accountId !== undefined,
     staleTime: 0,
+    retry: false,
     refetchOnWindowFocus: "always",
   });
 }

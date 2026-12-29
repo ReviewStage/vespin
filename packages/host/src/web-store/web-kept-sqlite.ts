@@ -3,6 +3,7 @@ import {
   openBrowserWASQLiteOPFSDatabase,
 } from "@tanstack/browser-db-sqlite-persistence";
 import { Data } from "effect";
+import { accountDatabaseOf, accountStoreOver } from "../account-store.js";
 import {
   type KeptSqliteSizes,
   keptCollectionsOver,
@@ -11,7 +12,11 @@ import {
   type SqliteRow,
   WEB_COLLECTIONS_BUDGET_BYTES,
 } from "../kept-sqlite.js";
-import type { KeptCollectionsDatabase, KeptWordsDatabase } from "../local-database.js";
+import type {
+  AccountDatabase,
+  KeptCollectionsDatabase,
+  KeptWordsDatabase,
+} from "../local-database.js";
 
 const VFS_PATH_BYTES = 64;
 
@@ -67,4 +72,10 @@ export async function keptCollectionsIn(
 
 export function keptWordsIn(database: BrowserWASQLiteDatabase): KeptWordsDatabase {
   return primitivesOver(database);
+}
+
+export async function accountDatabaseIn(
+  database: BrowserWASQLiteDatabase,
+): Promise<AccountDatabase> {
+  return accountDatabaseOf(await accountStoreOver(primitivesOver(database), WEB_COLLECTIONS_SIZES));
 }

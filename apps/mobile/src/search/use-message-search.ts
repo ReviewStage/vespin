@@ -113,6 +113,7 @@ export function useMessageSearch(
         ? previous
         : undefined,
     staleTime: 0,
+    retry: false,
   });
 
   const answer = asks ? read.data : undefined;

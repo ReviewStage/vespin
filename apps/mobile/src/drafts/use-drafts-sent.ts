@@ -52,7 +52,8 @@ import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { sendChatAgain } from "../agents/chat-sends.js";
 import {
-  discardAgentDraft,
+  discardDraft,
+  foldThreadAsks,
   heardDrafts,
   localAgentDrafts,
   useLocalAgentDrafts,
@@ -64,9 +65,7 @@ import { useInboxRowsSource } from "../host/inbox-rows-context.js";
 import { appState, useAppState } from "../host/use-app-state.js";
 import {
   discardInboxDraft,
-  heardLocalInboxDrafts,
   localInboxDraftsNow,
-  placeThreadAsks,
   useLocalInboxDraftAgents,
   useLocalInboxDraftIds,
   useLocalInboxDrafts,
@@ -82,7 +81,6 @@ import { dropUndelivered } from "../inbox/undelivered.js";
 import { useChatAskRoute, useHeldRoute, useOpeningRoute } from "../inbox/use-held-route.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRowsOf, useHeldAgentOf } from "../tasks/task-windows.js";
-import { heldPictureOf } from "../use-attached-pictures.js";
 import { useWrite } from "../use-write.js";
 
 const UNANSWERED: SentListAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
@@ -199,7 +197,7 @@ function useWorkspaceDraftsRead(workspaceId: string | undefined): WorkspaceDraft
 
   const agents = useAgentRowsOf(candidateAgentIds);
 
-  useEffect(() => placeThreadAsks(inboxItemsIn(inboxItems), heldPictureOf), [inboxItems]);
+  useEffect(() => foldThreadAsks(inboxItemsIn(inboxItems)), [inboxItems]);
 
   return useMemo(() => ({ workspaceId, agents, inboxItems }), [workspaceId, agents, inboxItems]);
 }
@@ -217,20 +215,10 @@ export function useWorkspaceDrafts(
   );
 }
 
-function heardLocalDrafts(listener: () => void): () => void {
-  const agents = heardDrafts(listener);
-  const inbox = heardLocalInboxDrafts(listener);
-
-  return () => {
-    agents();
-    inbox();
-  };
-}
-
 export function useWorkspaceDraftsCount(workspaceId: string | undefined): number | undefined {
   const read = useWorkspaceDraftsRead(workspaceId);
 
-  return useSyncExternalStore(heardLocalDrafts, () =>
+  return useSyncExternalStore(heardDrafts, () =>
     read.workspaceId !== undefined
       ? workspaceDraftsOf(read, localAgentDrafts(), localInboxDraftsNow()).length
       : undefined,
@@ -269,6 +257,7 @@ export function useSentMessages(
     }),
     enabled: enabled && workspaceId !== undefined && accountId !== undefined,
     staleTime: 0,
+    retry: false,
   });
 
   const failed =
@@ -480,7 +469,7 @@ export function useDraftsSentActions(
     const { place } = draft;
 
     if (place.kind === COMPOSER_DRAFT_PLACE.INBOX) discardInboxDraft(place);
-    else discardAgentDraft(place.agentId, place.thread);
+    else discardDraft(place);
 
     buzz(BUZZ.WARNING);
   }, []);

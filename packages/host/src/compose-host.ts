@@ -55,6 +55,7 @@ import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { entityPool, QUEUED_ON_RESET } from "@repo/sync";
 import {
   Cause,
+  Clock,
   Deferred,
   Duration,
   Effect,
@@ -85,7 +86,7 @@ import { composeTerminals, type TerminalsComposer } from "./compose-terminals.js
 import { composeWorkspaces } from "./compose-workspaces.js";
 import type { Composer, DuplicateGatewayMethod, DuplicateHostAct } from "./composer.js";
 import type { ComputerUseHelperSeam } from "./computer-use-helper.js";
-import { type POOL_ACTS, POOL_FOLLOWS } from "./contract/index.js";
+import { type POOL_ACTS, POOL_FOLLOWS, type VIEW_ACTS } from "./contract/index.js";
 import {
   DeviceConcerns,
   type MacComputerUse,
@@ -102,6 +103,7 @@ import {
   LoopbackListener,
   MirrorPlatform,
   PlatformMemoryWarnings,
+  PlatformSuspends,
   Reporter,
   TerminalSocket,
   ThisMacHost,
@@ -151,9 +153,9 @@ import {
 } from "./pool-rows.js";
 import { heldPoolRows, heldPoolThreads, heldPoolTurns, type TasksHeld } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
+import { returnWatch } from "./return-watch.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
-import { serviceCalls } from "./service-calls.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -161,6 +163,7 @@ import {
 } from "./this-machine-device.js";
 import { keepTimeZone } from "./time-zone-keeper.js";
 import { turnsPool } from "./turns-pool.js";
+import { viewWarming } from "./view-warming.js";
 import { windowFocus } from "./window-focus.js";
 
 const HOST_START_ORDER: readonly HostConcern[] = [
@@ -337,11 +340,14 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const localDriver = yield* Effect.serviceOption(LocalDatabaseDriver);
     const localBackend = yield* Effect.serviceOption(LocalStoreBackend);
     const memoryWarnings = yield* Effect.serviceOption(PlatformMemoryWarnings);
+    const suspends = yield* Effect.serviceOption(PlatformSuspends);
     const fileSystemContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
     yield* Effect.provideContext(forgetRetiredEntityFile(kernel.stateRoot), fileSystemContext);
 
     const settings = yield* composeSettings();
     const account = yield* composeAccount({ settings });
+
+    const focus = yield* windowFocus;
 
     const openSocket = platform.has(HOST_PLATFORM_CONCERN.TERMINALS)
       ? yield* TerminalSocket
@@ -364,7 +370,19 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             credential: account.credential,
             serviceBaseUrl: kernel.hostedServiceBaseUrl,
             client,
+            stale: yield* focus.socketsStale.heard,
           });
+
+    if (Option.isSome(suspends)) {
+      const clock = yield* Clock.Clock;
+      const returned = returnWatch(false, () => clock.currentTimeMillisUnsafe());
+
+      yield* Effect.forkScoped(
+        Stream.runForEach(suspends.value, (away) =>
+          Effect.suspend(() => (returned(away) ? focus.socketsStale.raise : Effect.void)),
+        ),
+      );
+    }
 
     const http = (yield* ServiceCallWatch)(socketAware);
 
@@ -406,7 +424,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     };
 
     const kept = yield* keptContent(KEPT_CONTENT_CHARACTERS);
-    const focus = yield* windowFocus;
 
     const offlineRefused = offlineRefusedCount((count) =>
       kernel.emit(GATEWAY_EVENT.OFFLINE_REFUSED_CHANGED, { count }),
@@ -1178,6 +1195,15 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) yield* exit;
     });
 
+    const warming = yield* viewWarming({
+      ...accountAsks.acts,
+      ...agents.acts,
+      ...installedSkills.acts,
+      ...integrations.acts,
+      ...tasks.acts,
+      ...workspaces.acts,
+    });
+
     const closeCapabilities = Effect.gen(function* () {
       capabilitiesOpened += 1;
       capabilitiesStopped += 1;
@@ -1186,6 +1212,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* account.forgetAccess;
       yield* forgetEntities;
       yield* FiberHandle.clear(attentionHeld);
+      yield* warming.reset;
       yield* poolRows.end;
       yield* poolThreads.end;
       yield* poolTurns.end;
@@ -1297,6 +1324,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         olderAnswered(turns.older({ agentId, callId: call })),
     };
 
+    const viewActs: HostActTable<typeof VIEW_ACTS> = {
+      VIEW_WARM: warming.point,
+    };
+
     const acts: HostActTable = yield* mergedActs([
       account.acts,
       agents.acts,
@@ -1311,6 +1342,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       tasks.acts,
       workspaces.acts,
       poolActs,
+      viewActs,
     ]);
 
     const service = createGatewayService({ methods });
@@ -1362,13 +1394,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         const signedInId = signedInAccountId(yield* Effect.orDie(settings.store.accountSnapshot()));
 
         return signedInId === undefined ? 0 : yield* queuedWritesKept(backend, signedInId);
-      }),
-      callService: serviceCalls({
-        http,
-        serviceBaseUrl: kernel.hostedServiceBaseUrl,
-        credential: account.credential,
-        sessionCredential: account.sessionCredential,
-        accountId,
       }),
       shownWorkspace: settings.shownWorkspace,
       workspaceShown: settings.workspaceShown,

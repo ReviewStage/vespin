@@ -94,8 +94,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useAppState } from "../host/use-app-state.js";
 import { PlanMeterRows } from "../plan-meter-rows.js";
-import type { SETTINGS_ROUTE } from "../settings-button.js";
-import type { SETUP_PROVIDER_ROUTE } from "../setup/setup-place.js";
+import { SETUP_PROVIDER_ROUTE } from "../setup/setup-place.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { refusalOf, useWrite } from "../use-write.js";
 
@@ -126,8 +125,6 @@ function planSignInRoute(provider: PlanProvider, subscriptionId: string) {
       return { pathname: AGENT_KEY_ROUTE.GEMINI, params: { subscriptionId } } as const;
   }
 }
-
-type ProviderRoute = typeof SETTINGS_ROUTE.PROVIDER | typeof SETUP_PROVIDER_ROUTE;
 
 export const PASTE_KIND = {
   TOKEN: "token",
@@ -347,6 +344,7 @@ function usePlanUsageRead(plan: AppSending<SubscriptionKeySummary>) {
 }
 
 function PlanSection({
+  title,
   provider,
   plan,
   name,
@@ -356,6 +354,7 @@ function PlanSection({
   onAddKey,
   onRemove,
 }: {
+  readonly title: string | undefined;
   readonly provider: PlanProvider;
   readonly plan: AppSending<SubscriptionKeySummary>;
   readonly name: string;
@@ -373,6 +372,12 @@ function PlanSection({
   const stands = planStanding(plan);
   const settled = plan.sending !== true;
   const meters = stands ? planUsageMeters(plan, now) : undefined;
+  const heard = meters && (usage.busy ? CREDENTIAL_WORDS.REFRESHING_USAGE : meters.updated);
+
+  const status = planStopped(plan, now)
+    ? planLineWords(provider, plan, now)
+    : planProblemWords(provider, plan, now);
+
   const [expiresAt] = plan.resetCreditExpiries ?? [];
 
   const reconnect = () => router.push(planSignInRoute(provider, plan.id));
@@ -416,31 +421,26 @@ function PlanSection({
 
   return (
     <ListSection
-      footer={
-        usage.busy && meters !== undefined
-          ? CREDENTIAL_WORDS.REFRESHING_USAGE
-          : (usage.refusal ?? meters?.updated)
-      }
-      footerTone={footerToneOf(usage.busy ? undefined : usage.refusal)}
-      footerComesAndGoes
+      title={title}
+      footer={usage.busy ? undefined : usage.refusal}
+      footerTone={footerToneOf(usage.refusal)}
     >
       <ConnectionRow
         ground={ROW_GROUND.SYSTEM}
         swipeSymbols
         harness={provider}
         name={name}
-        lines={[
-          {
-            text:
-              (planStopped(plan, now)
-                ? planLineWords(provider, plan, now)
-                : planProblemWords(provider, plan, now)) ?? WORDS.CONNECTED,
-            problem: !stands,
-          },
-        ]}
-        act={settled ? fix : undefined}
+        lines={
+          status === undefined
+            ? [{ text: heard ?? WORDS.CONNECTED }]
+            : [
+                { text: status, problem: !stands },
+                ...(heard === undefined ? [] : [{ text: heard }]),
+              ]
+        }
         menu={settled ? menu : []}
       />
+      {settled && fix !== undefined ? <ActionRow ground={ROW_GROUND.SYSTEM} {...fix} /> : null}
       {meters !== undefined ? (
         <PlanMeterRows rows={meters.rows} now={now} ground={ROW_GROUND.SYSTEM} />
       ) : usage.pending ? (
@@ -484,19 +484,79 @@ function usageRefusal(
     : undefined;
 }
 
+function KeyRow({
+  provider,
+  held,
+  rename,
+  moves,
+  onRemove,
+}: {
+  readonly provider: CredentialProvider;
+  readonly held: AppSending<ProviderKeySummary>;
+  readonly rename: MenuRowAct | undefined;
+  readonly moves: readonly MenuRowAct[];
+  readonly onRemove: (removal: Removal) => void;
+}) {
+  const router = useRouter();
+  const now = useMinute();
+  const stands = keyStanding(held.status);
+  const settled = held.sending !== true;
+  const replace = () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY, held.id));
+
+  return (
+    <>
+      <ConnectionRow
+        ground={ROW_GROUND.SYSTEM}
+        swipeSymbols
+        harness={provider}
+        name={apiKeyName(held)}
+        lines={[{ text: keyLineWords(provider, held, now) ?? WORDS.CONNECTED, problem: !stands }]}
+        menu={
+          settled
+            ? [
+                ...(rename === undefined ? [] : [rename]),
+                { label: CREDENTIAL_WORDS.REPLACE_KEY, symbol: GLYPH.KEY, onPress: replace },
+                ...moves,
+                {
+                  label: CREDENTIAL_WORDS.DELETE_KEY,
+                  symbol: GLYPH.DELETE,
+                  destructive: true,
+                  onPress: () =>
+                    onRemove({
+                      provider,
+                      ...(held.id === undefined ? undefined : { subscriptionId: held.id }),
+                      ...keyRemovalWords(provider),
+                    }),
+                },
+              ]
+            : []
+        }
+      />
+      {stands || !settled ? null : (
+        <ActionRow
+          ground={ROW_GROUND.SYSTEM}
+          label={CREDENTIAL_WORDS.REPLACE_KEY}
+          onPress={replace}
+        />
+      )}
+    </>
+  );
+}
+
 function ProviderSections({
   provider,
+  title,
   answer,
   offerReset,
   onRemove,
 }: {
   readonly provider: CredentialProvider;
+  readonly title: string | undefined;
   readonly answer: AppProviderKeyList;
   readonly offerReset: (plan: SubscriptionKeySummary) => UsageLimitReset | undefined;
   readonly onRemove: (removal: Removal) => void;
 }) {
   const router = useRouter();
-  const now = useMinute();
   const plans = plansOf(answer, provider);
   const names = planNamesOf(provider, plans);
   const credentials = credentialsOf(plans, keysOf(answer, provider));
@@ -535,59 +595,27 @@ function ProviderSections({
               ]),
         ];
 
-  const keyRow = (
-    credential: HeldCredential & { readonly key: AppSending<ProviderKeySummary> },
-    at: number,
-  ) => {
-    const { key } = credential;
-    const name = apiKeyName(key);
-    const stands = keyStanding(key.status);
-    const replace = () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY, key.id));
-
-    return (
-      <ConnectionRow
-        ground={ROW_GROUND.SYSTEM}
-        swipeSymbols
-        harness={provider}
-        name={name}
-        lines={[{ text: keyLineWords(provider, key, now) ?? WORDS.CONNECTED, problem: !stands }]}
-        act={
-          stands || key.sending === true
-            ? undefined
-            : { label: CREDENTIAL_WORDS.REPLACE_KEY, onPress: replace }
-        }
-        menu={
-          key.sending === true
-            ? []
-            : [
-                ...(key.id === undefined ? [] : [renameAct(credential, name)]),
-                { label: CREDENTIAL_WORDS.REPLACE_KEY, symbol: GLYPH.KEY, onPress: replace },
-                ...moveActs(at),
-                {
-                  label: CREDENTIAL_WORDS.DELETE_KEY,
-                  symbol: GLYPH.DELETE,
-                  destructive: true,
-                  onPress: () =>
-                    onRemove({
-                      provider,
-                      ...(key.id === undefined ? undefined : { subscriptionId: key.id }),
-                      ...keyRemovalWords(provider),
-                    }),
-                },
-              ]
-        }
-      />
-    );
-  };
-
   return (
     <>
       {credentials.map((credential, at) =>
         "key" in credential ? (
-          <ListSection key={credential.id}>{keyRow(credential, at)}</ListSection>
+          <ListSection key={credential.id} title={at === 0 ? title : undefined}>
+            <KeyRow
+              provider={provider}
+              held={credential.key}
+              rename={
+                credential.key.id === undefined
+                  ? undefined
+                  : renameAct(credential, apiKeyName(credential.key))
+              }
+              moves={moveActs(at)}
+              onRemove={onRemove}
+            />
+          </ListSection>
         ) : keepsPlan(provider) ? (
           <PlanSection
             key={credential.id}
+            title={at === 0 ? title : undefined}
             provider={provider}
             plan={credential.plan}
             name={names.get(credential.plan.id) ?? HARNESS_PLAN[provider].planName}
@@ -599,7 +627,7 @@ function ProviderSections({
           />
         ) : null,
       )}
-      <ListSection>
+      <ListSection title={credentials.length === 0 ? title : undefined}>
         {provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? (
           <ActionRow
             ground={ROW_GROUND.SYSTEM}
@@ -629,6 +657,7 @@ function ProviderSections({
           label={CREDENTIAL_WORDS.ADD_API_KEY}
           symbol={GLYPH.ADD}
           onPress={addKey}
+          testId={`add-api-key-${provider}`}
         />
         {takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY) ? (
           <ActionRow
@@ -636,6 +665,7 @@ function ProviderSections({
             label={CREDENTIAL_WORDS.ADD_CUSTOM_ENDPOINT}
             symbol={GLYPH.ADD}
             onPress={() => router.push(agentKeyPasteRoute(provider, PASTE_KIND.ENDPOINT))}
+            testId={`add-custom-endpoint-${provider}`}
           />
         ) : null}
       </ListSection>
@@ -703,13 +733,7 @@ function KeysRead({ children }: { readonly children: (answer: AppProviderKeyList
   );
 }
 
-export function ProvidersSection({
-  route,
-  bareUntilConnected = false,
-}: {
-  readonly route: ProviderRoute;
-  readonly bareUntilConnected?: boolean | undefined;
-}) {
+export function SetupProvidersSection() {
   const router = useRouter();
   const now = useMinute();
 
@@ -717,10 +741,7 @@ export function ProvidersSection({
     <KeysRead>
       {(answer) => {
         const sections = providerSections(answer, now);
-
-        const bare =
-          bareUntilConnected &&
-          sections.every((section) => section.heading === SERVER_SECTION.NOT_CONNECTED);
+        const bare = sections.every(({ heading }) => heading === SERVER_SECTION.NOT_CONNECTED);
 
         return sections.map(({ heading, rows }) => (
           <ListSection key={heading} title={bare ? undefined : heading}>
@@ -730,7 +751,9 @@ export function ProvidersSection({
                 harness={provider}
                 words={HARNESS_INFO[provider].name}
                 line={line}
-                onPress={() => router.push({ pathname: route, params: { provider } })}
+                onPress={() =>
+                  router.push({ pathname: SETUP_PROVIDER_ROUTE, params: { provider } })
+                }
               />
             ))}
           </ListSection>
@@ -740,10 +763,48 @@ export function ProvidersSection({
   );
 }
 
-export function ProviderScreen() {
-  const { provider: asked = "" } = useLocalSearchParams<{ provider: string }>();
+function CredentialsPage({
+  providers,
+  titled,
+}: {
+  readonly providers: readonly CredentialProvider[];
+  readonly titled: boolean;
+}) {
   const removal = useAgentKeyRemoval();
   const resets = useResetCreditSpend();
+
+  return (
+    <>
+      <Screen ground={SCREEN_GROUND.GROUPED}>
+        <SettingsForm privateContent spacing={FORM_SPACING.COMPACT}>
+          <KeysRead>
+            {(answer) =>
+              providers.map((provider) => (
+                <ProviderSections
+                  key={provider}
+                  provider={provider}
+                  title={titled ? HARNESS_INFO[provider].name : undefined}
+                  answer={answer}
+                  offerReset={resets.offer}
+                  onRemove={removal.remove}
+                />
+              ))
+            }
+          </KeysRead>
+        </SettingsForm>
+      </Screen>
+      {removal.ask}
+      {resets.ask}
+    </>
+  );
+}
+
+export function PlansAndKeysScreen() {
+  return <CredentialsPage providers={HARNESSES_DRAWN} titled />;
+}
+
+export function SetupProviderScreen() {
+  const { provider: asked = "" } = useLocalSearchParams<{ provider: string }>();
   const provider = HARNESSES_DRAWN.find((one) => one === asked);
 
   if (provider === undefined) return <Redirect href="/" />;
@@ -763,22 +824,7 @@ export function ProviderScreen() {
           ),
         }}
       />
-      <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent spacing={FORM_SPACING.COMPACT}>
-          <KeysRead>
-            {(answer) => (
-              <ProviderSections
-                provider={provider}
-                answer={answer}
-                offerReset={resets.offer}
-                onRemove={removal.remove}
-              />
-            )}
-          </KeysRead>
-        </SettingsForm>
-      </Screen>
-      {removal.ask}
-      {resets.ask}
+      <CredentialsPage providers={[provider]} titled={false} />
     </>
   );
 }

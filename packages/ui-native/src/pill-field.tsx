@@ -115,6 +115,7 @@ interface PillFieldProps {
   readonly placeholderInReplay?: boolean | undefined;
   readonly maxLines?: number | undefined;
   readonly editable?: boolean | undefined;
+  readonly hidden?: boolean | undefined;
   readonly autoFocus?: boolean | undefined;
   readonly onAtWord?: ((word: CaretAtWord | undefined) => void) | undefined;
   readonly onBareWord?: ((context: CaretBareContext | undefined) => void) | undefined;
@@ -139,6 +140,7 @@ export function PillField({
   placeholderInReplay,
   maxLines,
   editable,
+  hidden = false,
   autoFocus,
   onAtWord,
   onBareWord,
@@ -316,6 +318,7 @@ export function PillField({
       placeholderInReplay={placeholderInReplay}
       maxLines={maxLines}
       editable={editable}
+      accessibilityElementsHidden={hidden}
       pastesPictures={onPastePictures !== undefined}
       testID={testID}
       onWords={onWords}

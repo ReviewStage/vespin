@@ -80,14 +80,7 @@ export {
   StatusChip,
 } from "./button.js";
 
-export {
-  CallAccessory,
-  CallCardRow,
-  type CallPresses,
-  COMPOSER_CALL,
-  type ComposerCall,
-  type StandingCallCard,
-} from "./call.js";
+export { CallDock, type DockedCall } from "./call.js";
 
 export { Card } from "./card.js";
 
@@ -207,6 +200,8 @@ export { diffLineText } from "./diff-view-model.js";
 
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
+export { DockGuestHost, DockGuestPage } from "./dock-guest.js";
+
 export {
   DockedPane,
   DockedTray,
@@ -279,7 +274,7 @@ export {
   feedFootOf,
 } from "./feed-card-model.js";
 
-export { emptySecretsAndRelease, releaseFields } from "./field-focus.js";
+export { emptySecretsAndRelease, fieldsStand, releaseFields } from "./field-focus.js";
 
 export { type FiringLook, firingLook } from "./firing-look.js";
 

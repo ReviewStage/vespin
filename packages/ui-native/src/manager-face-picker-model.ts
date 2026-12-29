@@ -53,7 +53,7 @@ const RECENT_FACES_MOST = VIEW_CHOICE_LIST_BOUNDS.RECENT;
 
 const SWATCH_FIRST_ROW = 5;
 
-export const FACE_COLORS: readonly ManagerFaceColor[] = MANAGER_FACE_PICK_COLORS;
+const FACE_COLORS: readonly ManagerFaceColor[] = MANAGER_FACE_PICK_COLORS;
 
 export function swatchRows(
   ringSide: number,

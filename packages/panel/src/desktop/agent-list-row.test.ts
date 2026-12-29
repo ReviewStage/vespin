@@ -6,11 +6,15 @@ import {
   AGENT_KIND,
   AGENT_STATUS,
   type AgentSummary,
+  CHECK_SUMMARY,
   type ListedAgent,
   MANAGER_ROLE,
+  PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { OWN_TRANSCRIPT } from "@repo/host/app-state";
+import { type ViewPointed, WARM_VIEW } from "@repo/host/warm-view";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { mount, mountRoot } from "@repo/ui/testing/mount";
 import { TURN_STATUS } from "@repo/wire";
@@ -19,6 +23,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import { type HandedDrop, useHandedDrops } from "../tasks/handed-drops.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
+import { fakeActPort } from "../testing/app-bridge.js";
 import { stateWith } from "../testing/app-state.js";
 import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
@@ -351,4 +356,47 @@ test("an agent's row is marked for a failed agent it started only while that age
   expect(
     markedFailed({ ...parent, status: AGENT_STATUS.FAILED }, { started, fold: fold(true) }),
   ).toBe(true);
+});
+
+test("pointing at a row's pull request asks the host to warm it, and leaving takes that back", () => {
+  const pointed: ViewPointed[] = [];
+
+  fakeActPort({
+    [ACT_KIND.VIEW_WARM]: (payload) => {
+      pointed.push(payload);
+
+      return Promise.resolve();
+    },
+  });
+
+  const listed = { ...OPEN, workspaceId: "workspace-acme" };
+
+  const row = drawSidebarRow(listed, {
+    pullRequest: {
+      url: "https://github.com/acme/relay/pull/42",
+      number: 42,
+      title: "Rebase the docs",
+      state: PULL_REQUEST_STATE.OPEN,
+      checks: CHECK_SUMMARY.NONE,
+      additions: 1,
+      deletions: 1,
+      changedFiles: 1,
+    },
+  });
+
+  const chip = row.querySelector("[data-pull-request-state]") ?? assert.fail("no chip");
+
+  act(() => {
+    chip.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    chip.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
+  });
+
+  const view = {
+    kind: WARM_VIEW.PULL_REQUEST,
+    workspaceId: "workspace-acme",
+    repository: "acme/relay",
+    number: 42,
+  };
+
+  assert.deepEqual(pointed, [{ view }, {}]);
 });

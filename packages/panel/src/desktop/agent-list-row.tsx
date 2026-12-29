@@ -226,6 +226,7 @@ export function AgentListRow({
     pullRequest === undefined ? null : (
       <PullRequestChip
         pullRequest={pullRequest}
+        workspaceId={agent.workspaceId}
         numbered={look !== AGENT_ROW_LOOK.SIDEBAR}
         card={
           <PullRequestCard

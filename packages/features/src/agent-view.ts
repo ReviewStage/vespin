@@ -1064,6 +1064,8 @@ export const agentApprovalAnswerParamsSchema = EffectSchema.Struct({
   ...approvalAnswerRequestSchema.fields,
 });
 
+export type AgentApprovalAnswerParams = typeof agentApprovalAnswerParamsSchema.Type;
+
 export const agentArchiveParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   ...agentArchiveRequestSchema.fields,

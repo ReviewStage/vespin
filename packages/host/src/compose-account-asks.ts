@@ -83,9 +83,9 @@ import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
-import { heldLater, laterChanged, laterPut, laterRemoved } from "./later-follow.js";
+import { heldLater, laterChanged, laterPut, laterRemoved, laterSaved } from "./later-follow.js";
 import type { HeldSlice } from "./live-collection.js";
-import { heldMachineAsks } from "./machine-asks-follow.js";
+import { heldMachineAsks, machineAskAnswered } from "./machine-asks-follow.js";
 import { heldMachines, machineChange, machineRemove } from "./machines-follow.js";
 import {
   heldMemories,
@@ -109,7 +109,7 @@ import {
   subscriptionRenamed,
   subscriptionsReordered,
 } from "./settings-writes.js";
-import { heldViewChoices, viewChoiceWritten } from "./view-choices-follow.js";
+import { heldViewChoices, viewChoiceOverRow, viewChoiceWritten } from "./view-choices-follow.js";
 import type { WindowFocus } from "./window-focus.js";
 
 export type AccountAsksClient = Pick<
@@ -330,8 +330,8 @@ function liveFollows(
     });
 
     const hosts = yield* heldHosts({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(HOSTS_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(HOSTS_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -340,8 +340,8 @@ function liveFollows(
     });
 
     const machines = yield* heldMachines({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(MACHINES_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(MACHINES_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -350,8 +350,8 @@ function liveFollows(
     });
 
     const machineAsks = yield* heldMachineAsks({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(MACHINE_ASKS_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(MACHINE_ASKS_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -359,8 +359,8 @@ function liveFollows(
     });
 
     const viewChoices = yield* heldViewChoices({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(VIEW_CHOICES_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(VIEW_CHOICES_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -369,8 +369,8 @@ function liveFollows(
     });
 
     const later = yield* heldLater({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(LATER_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(client.liveRead(LATER_READ, { userId, sync }, poll ? { after } : undefined)),
       accountId,
       gate,
       pool,
@@ -431,7 +431,7 @@ function sentLists(dependencies: AccountAsksDependencies, asked: Asked) {
     read: "sent",
     version: 1,
     entries: KEPT_SENT_WORKSPACES,
-    keyOf: (workspaceId: string) => workspaceId,
+    keyOf: ({ userId, workspaceId }: AccountWorkspaceKey) => `${userId}/${workspaceId}`,
     schema: sentListedSchema.fields.messages,
   });
 
@@ -439,18 +439,19 @@ function sentLists(dependencies: AccountAsksDependencies, asked: Asked) {
 
   return Effect.fnUntraced(function* ({ workspaceId, kept }: SentListParams) {
     const userId = accountId();
+    const key = userId === undefined ? undefined : new AccountWorkspaceKey({ userId, workspaceId });
 
     if (kept === true) {
       const messages =
-        userId === undefined ? undefined : yield* keeping?.loaded(workspaceId) ?? Effect.undefined;
+        key === undefined ? undefined : yield* keeping?.loaded(key) ?? Effect.undefined;
 
       return messages === undefined || accountId() !== userId ? SENT_UNANSWERED : { messages };
     }
 
     const answer = yield* asked(client.listSent({ workspaceId }));
 
-    if (!("failure" in answer) && userId !== undefined && accountId() === userId) {
-      yield* keeping?.keep(workspaceId, answer.messages) ?? Effect.void;
+    if (!("failure" in answer) && key !== undefined && accountId() === userId) {
+      yield* keeping?.keep(key, answer.messages) ?? Effect.void;
     }
 
     return answer;
@@ -818,6 +819,7 @@ function actsOf(
     VIEW_CHOICE_WRITE: declaredWrite(
       pool,
       viewChoiceWritten((write) => asked(client.writeViewChoice(write))),
+      { read: (write) => Effect.succeed(viewChoiceOverRow(pool, write)) },
     ),
     VIEW_CHOICES_FOLLOW: {
       hold: () => viewChoicesHold.hold,
@@ -826,6 +828,13 @@ function actsOf(
     LATER_PUT: declaredWrite(
       pool,
       laterPut(pool, (put, key) => asked(client.putLater(put, key))),
+      {
+        read: (put) =>
+          laterSaved(
+            { pool, createId: dependencies.kernel.createId, now: dependencies.kernel.now },
+            put,
+          ),
+      },
     ),
     LATER_CHANGE: declaredWrite(
       pool,
@@ -870,7 +879,10 @@ function actsOf(
       machineRemove((id) => asked(client.removeMachine(id))),
       { read: ({ id }) => Effect.succeed(id) },
     ),
-    MACHINE_ASK_ANSWER: (answer) => asked(client.answerMachineAsk(answer)),
+    MACHINE_ASK_ANSWER: declaredWrite(
+      pool,
+      machineAskAnswered((answer) => asked(client.answerMachineAsk(answer))),
+    ),
     MACHINE_ASKS_FOLLOW: {
       hold: () => machineAsksHold.hold,
       retry: () => retriedFor(dependencies.accountId, machineAsks),

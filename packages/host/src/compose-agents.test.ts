@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import type { AgentBoot } from "@repo/features/agent-boot";
-import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND, PULL_REQUEST_PART } from "@repo/features/agent-view";
+import {
+  AGENT_CALL_FAILURE,
+  type AgentQueueAnswerView,
+  INBOX_SCOPE_KIND,
+  PULL_REQUEST_PART,
+} from "@repo/features/agent-view";
 import type { ConversationPaging } from "@repo/features/agent-wire";
 import {
   AGENT_BOUNDS,
@@ -947,6 +952,44 @@ it.effect(
 
       yield* Scope.close(secondScope, Exit.void);
     }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "a queued message moved stands at its new place on the press, and goes back where the move is refused",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      const { acts, client, held } = harness;
+
+      const queue = {
+        messages: ["tests", "docs", "push"].map((id) => ({ id, text: id, queuedBy: "user-dana" })),
+        revision: 1,
+      };
+
+      harness.sealTranscript(LIVE_ANSWERED);
+      harness.pageNewest({ ...newestPage("1:0", "Reading the invites."), queue });
+      harness.pageNow({ ...pageNow("1:0", { holds: false }), queue });
+      yield* acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+
+      const answer = yield* Deferred.make<AgentQueueAnswerView>();
+      vi.spyOn(client, "changeQueue").mockReturnValue(Deferred.await(answer));
+
+      const moving = yield* Effect.forkChild(
+        acts.AGENTS_QUEUE({
+          agentId: AGENT_ID,
+          change: { change: QUEUE_CHANGE.REORDER, order: ["docs", "push", "tests"] },
+        }),
+      );
+
+      yield* settled;
+      assert.deepEqual(queuedTexts(held), ["docs", "push", "tests"]);
+
+      yield* Deferred.succeed(answer, { failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
+      yield* Fiber.join(moving);
+      yield* settled;
+      assert.deepEqual(queuedTexts(held), ["tests", "docs", "push"]);
+    }),
 );
 
 it.effect(
@@ -2607,48 +2650,53 @@ it.effect(
     }),
 );
 
-it.effect("the read a viewed mark GitHub took asks keeps the marks drawn where it fails", () =>
-  Effect.gen(function* () {
-    let reads = 0;
+it.effect(
+  "the read a viewed mark GitHub took asks keeps the marks drawn, the taken one included, where it fails",
+  () =>
+    Effect.gen(function* () {
+      let reads = 0;
 
-    const marks = {
-      outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
-      files: [{ path: "src/relay.ts", state: FILE_VIEWED_STATE.VIEWED }],
-    };
+      const marks = {
+        outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
+        files: [{ path: "src/relay.ts", state: FILE_VIEWED_STATE.VIEWED }],
+      };
 
-    const harness = yield* subject({
-      pullRequests: {
-        viewed: () =>
-          Effect.sync(() => {
-            reads += 1;
+      const harness = yield* subject({
+        pullRequests: {
+          viewed: () =>
+            Effect.sync(() => {
+              reads += 1;
 
-            return reads === 1 ? marks : { failure: AGENT_CALL_FAILURE.UNANSWERED };
-          }),
-        action: () => Effect.succeed({ outcome: PULL_REQUEST_WRITE_OUTCOME.DONE }),
-      },
-    });
+              return reads === 1 ? marks : { failure: AGENT_CALL_FAILURE.UNANSWERED };
+            }),
+          action: () => Effect.succeed({ outcome: PULL_REQUEST_WRITE_OUTCOME.DONE }),
+        },
+      });
 
-    const drawn = yield* Effect.scoped(
-      Effect.gen(function* () {
-        yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold({
-          part: PULL_REQUEST_PART.VIEWED,
-          ...RELAY_PULL_REQUEST,
-        });
-        yield* settled;
-        yield* harness.acts.PULL_REQUESTS_ACTION({
-          ...RELAY_PULL_REQUEST,
-          request: { action: PULL_REQUEST_ACTION.MARK_FILE_VIEWED, path: "src/other.ts" },
-        });
-        yield* settled;
+      const drawn = yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold({
+            part: PULL_REQUEST_PART.VIEWED,
+            ...RELAY_PULL_REQUEST,
+          });
+          yield* settled;
+          yield* harness.acts.PULL_REQUESTS_ACTION({
+            ...RELAY_PULL_REQUEST,
+            request: { action: PULL_REQUEST_ACTION.MARK_FILE_VIEWED, path: "src/other.ts" },
+          });
+          yield* settled;
 
-        return harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1)?.[
-          WORKSPACE_ID
-        ]?.["acme/relay"]?.["42"]?.rows;
-      }),
-    );
+          return harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1)?.[
+            WORKSPACE_ID
+          ]?.["acme/relay"]?.["42"]?.rows;
+        }),
+      );
 
-    assert.deepEqual(drawn, marks);
-  }),
+      assert.deepEqual(drawn, {
+        ...marks,
+        files: [...marks.files, { path: "src/other.ts", state: FILE_VIEWED_STATE.VIEWED }],
+      });
+    }),
 );
 
 it.effect(
@@ -3635,6 +3683,13 @@ it.effect(
         ],
       });
       expect(yield* found('"plorvex deploy"')).toEqual({
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+      });
+
+      vi.spyOn(launch.pool, "collection").mockReturnValue(
+        Effect.die(new Error("the store closed")),
+      );
+      expect(yield* found("plorvex deploy")).toEqual({
         failure: AGENT_CALL_FAILURE.UNANSWERED,
       });
     }).pipe(Effect.provide(keptPlatform)),

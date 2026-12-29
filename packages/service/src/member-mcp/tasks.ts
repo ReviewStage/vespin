@@ -37,7 +37,6 @@ import { listWorkspaces } from "../live/reads/workspaces.js";
 import { deleteTaskOfStoppedAgents } from "../tasks/task-delete.js";
 import { readAcrossWorkspaces } from "./across-workspaces.js";
 import { AdmittedMember } from "./admission.js";
-import { withTaskPages } from "./shown-results.js";
 import {
   ACROSS_WORKSPACES_INPUT,
   ACROSS_WORKSPACES_REFUSAL,
@@ -141,18 +140,13 @@ export const MEMBER_READ_TASK_TOOL = memberMcpTool({
       if (ref === undefined) return agentToolRejected(READ_TASK_REFUSAL.UNREADABLE);
 
       if (workspace !== undefined) {
-        return yield* listAsMember(workspace, (call) =>
-          Effect.flatMap(runReadTask(call, asked), (answer) => withTaskPages(call, answer)),
-        );
+        return yield* listAsMember(workspace, (call) => runReadTask(call, asked));
       }
 
       return yield* onMemberTask(
         { taskId },
         { opening: "Not read", noTask: READ_TASK_REFUSAL.NO_TASK },
-        (call, held) =>
-          Effect.flatMap(runReadTask(call, { ...asked, taskId: held }), (answer) =>
-            withTaskPages(call, answer),
-          ),
+        (call, held) => runReadTask(call, { ...asked, taskId: held }),
       );
     }),
 });

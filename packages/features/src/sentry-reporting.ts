@@ -9,13 +9,14 @@ const SEVERITY_LEVEL = { Fatal: SENTRY_LEVEL.FATAL, Warn: SENTRY_LEVEL.WARNING }
 const SENTRY_MECHANISM = {
   EFFECT: "auto.function.effect.error_reporter",
   LAUNCH: "auto.electron.launch",
+  WORKER: "auto.browser.web_worker",
 } as const;
 
 const LAUNCH_FAILURE_FLUSH_MS = 2_000;
 
 type ErrorAttributes = ReturnType<typeof ErrorReporter.getAttributes>;
 
-interface SentryCaptureHint {
+export interface SentryCaptureHint {
   readonly mechanism: { readonly type: string; readonly handled: boolean };
   readonly captureContext: {
     readonly level: SentryLevel;
@@ -26,6 +27,13 @@ interface SentryCaptureHint {
 export interface SentryCapture {
   readonly captureException: (error: Error, hint: SentryCaptureHint) => string;
   readonly flush: (timeout: number) => PromiseLike<boolean>;
+}
+
+export function workerUncaughtHint(): SentryCaptureHint {
+  return {
+    mechanism: { type: SENTRY_MECHANISM.WORKER, handled: false },
+    captureContext: { level: SENTRY_LEVEL.ERROR },
+  };
 }
 
 export function sentryReporterLayer(

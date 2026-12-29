@@ -6,6 +6,7 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentActionRequest,
   type DescriptionCommentEntry,
+  type DescriptionCommentReaction,
   type DescriptionCommentStart,
   type DescriptionCommentWriter,
 } from "@repo/features/description-comment-wire";
@@ -139,8 +140,27 @@ function keptFiles(
   return kept.length === 0 ? rest : { ...rest, files: kept };
 }
 
+export function reactionPressed(
+  entry: DescriptionCommentEntry,
+  reaction: DescriptionCommentReaction,
+  reacted: boolean,
+): DescriptionCommentEntry {
+  const { reactions = [], ...rest } = entry;
+
+  const others = reactions.filter(
+    ({ kind, by }) => kind !== reaction.kind || by.userId !== reaction.by.userId,
+  );
+
+  if (reacted)
+    return others.length < reactions.length
+      ? entry
+      : { ...entry, reactions: [...reactions, reaction] };
+
+  return others.length === 0 ? rest : { ...rest, reactions: others };
+}
+
 function actChange(
-  action: DescriptionCommentActionRequest,
+  { action, emoji }: TasksCommentActParams,
   member: CommentMember | undefined,
   at: number,
 ): FieldChange<CommentThreadRow> {
@@ -175,6 +195,16 @@ function actChange(
       return () => ({ status: DESCRIPTION_COMMENT_STATUS.OPEN });
     case DESCRIPTION_COMMENT_ACTION.DELETE_THREAD:
       return () => ROW_GONE;
+    case DESCRIPTION_COMMENT_ACTION.REACT: {
+      if (member === undefined || emoji === undefined) return () => ({});
+      const reaction = { kind: action.kind, emoji, by: member };
+
+      return (row) => ({
+        entries: row.entries.map((entry) =>
+          entry.id === action.entry ? reactionPressed(entry, reaction, action.reacted) : entry,
+        ),
+      });
+    }
   }
 }
 
@@ -221,7 +251,7 @@ export function descriptionCommentWrites(dependencies: DescriptionCommentWritesD
   > = {
     kind: COMMENT_THREAD,
     keys: ({ threadId }) => [threadId],
-    change: ({ action }) => actChange(action, member(), now()),
+    change: (params) => actChange(params, member(), now()),
     send: ({ taskId, threadId, action }) =>
       Effect.map(dependencies.act(taskId, threadId, action), (answer) =>
         writtenOf(taskId, answer, false),

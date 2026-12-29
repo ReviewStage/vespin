@@ -55,8 +55,8 @@ you are changing.
   body or the secret.
 - Compare `event_time` before deleting a Slack install. A late uninstall must
   not remove a reinstall.
-- Never run automations off production. A Preview's database is a copy, so each
-  would fire twice.
+- Never run automations on a Preview. Its database is a copy, so each would fire
+  twice.
 
 ## Stored data
 

@@ -33,7 +33,7 @@ import {
   type AgentPermissionMode,
 } from "@repo/features/agent-approval-wire";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import {
   PROVIDER_KEY_KIND,
@@ -43,6 +43,8 @@ import {
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
+  isRecord,
+  isWireArray,
   MESSAGE_ROLE,
   SANDBOX_PROVIDER,
   TURN_ORIGIN,
@@ -61,6 +63,7 @@ import { USER_ROLE } from "../../admin/admin-access.js";
 import { HOSTED_API_ERROR, type HostedApiError, TURN_FAILURE } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
+import { modelCatalogOf, providerModelOf } from "../../providers/model-catalog.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { text, transcriptRow } from "../../testing/agents-app-support.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
@@ -76,6 +79,7 @@ import {
 } from "../../testing/runner-rig.js";
 import { runnerSandboxApi } from "../../testing/runner-sandbox-fake.js";
 import { agentChoiceWritten } from "../agent-change.js";
+import { AGENT_CALLER, runListModels } from "../agent-tools.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { AgentImage } from "./agent-image.js";
 import { sendClaimed } from "./agent-queue.js";
@@ -150,6 +154,7 @@ interface AccountAsked {
   readonly onMac?: boolean;
   readonly onHostVm?: boolean;
   readonly admin?: boolean;
+  readonly manager?: boolean;
   readonly permissionMode?: AgentPermissionMode;
   readonly runtime?: (typeof CONVERSATION_RUNTIME)[keyof typeof CONVERSATION_RUNTIME];
 }
@@ -187,7 +192,9 @@ const accountWith = (asked: AccountAsked) =>
     const task = yield* startTask(userId, { name: "Teammate invitations" });
 
     const started = yield* createAgent(userId, {
-      taskId: task.id,
+      ...(asked.manager === true
+        ? { kind: AGENT_KIND.MANAGER, taskId: null, workspaceId }
+        : { taskId: task.id }),
       idempotencyKey: randomUUID(),
       model: asked.model,
       effort: "high",
@@ -352,6 +359,8 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
 
   const KEYS = [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_PROVIDER.OPENAI];
 
+  const KEYS_AND_CURSOR = [...KEYS, PROVIDER_KEY_PROVIDER.CURSOR];
+
   const REFUSED: readonly RefusedCase[] = [
     {
       name: "a mode the new harness does not take",
@@ -453,6 +462,121 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
   );
 
   const EVERY_KEY = Object.values(PROVIDER_KEY_PROVIDER);
+  const EVERY_MODEL = [CLAUDE, GPT, CURSOR, GEMINI];
+
+  const catalog = modelCatalogOf(
+    [CLAUDE, GPT, GEMINI].map((id) => {
+      const named = providerModelOf(id);
+      assert.ok(named !== undefined);
+
+      return { id, name: id, provider: named.provider, efforts: ["high"] };
+    }),
+  );
+
+  interface ListedCase {
+    readonly name: string;
+    readonly asked: AccountAsked;
+    readonly goal?: boolean;
+    readonly models: readonly string[];
+  }
+
+  const LISTED: readonly ListedCase[] = [
+    {
+      name: "a coding agent in the cloud with every provider paid for",
+      asked: { keys: EVERY_KEY, model: CLAUDE },
+      models: EVERY_MODEL,
+    },
+    {
+      name: "a Manager with every provider paid for",
+      asked: { keys: EVERY_KEY, model: CLAUDE, manager: true },
+      models: EVERY_MODEL,
+    },
+    {
+      name: "a Manager with two providers paid for",
+      asked: { keys: KEYS, model: GPT, manager: true },
+      models: [CLAUDE, GPT],
+    },
+    {
+      name: "a coding agent in a VM on a Mac with two providers paid for",
+      asked: { keys: KEYS, model: CLAUDE, onHostVm: true },
+      models: [CLAUDE, GPT],
+    },
+    {
+      name: "a coding agent on a Mac with Claude Code alone, whatever keys are saved",
+      asked: { keys: EVERY_KEY, model: CLAUDE, onMac: true },
+      models: [CLAUDE],
+    },
+    {
+      name: "a coding agent on a Mac with Claude Code alone, moved off Codex with no key saved",
+      asked: { keys: [], model: GPT, onMac: true },
+      models: [CLAUDE, GPT],
+    },
+    {
+      name: "a coding agent in a permission mode Cursor does not take",
+      asked: { keys: KEYS_AND_CURSOR, model: CLAUDE, permissionMode: AGENT_PERMISSION_MODE.ASK },
+      models: [CLAUDE, GPT],
+    },
+    {
+      name: "a coding agent whose goal runs",
+      asked: { keys: EVERY_KEY, model: GPT },
+      goal: true,
+      models: [GPT],
+    },
+  ];
+
+  it.effect.each(LISTED)("list_models names the models a pick moves to, for $name", (row) =>
+    Effect.gen(function* () {
+      const opened = Effect.gen(function* () {
+        const account = yield* accountWith(row.asked);
+
+        if (row.goal === true) {
+          yield* transcriptRow(account.agent, 1_000, MESSAGE_ROLE.ASSISTANT, [GOAL_SET]);
+        }
+
+        return { ...account, reached: (yield* harnessesOf(account.userId)).reached };
+      });
+
+      const { userId, agent, reached } = yield* opened;
+
+      const answer = yield* runListModels(
+        {
+          caller: {
+            kind: AGENT_CALLER.MEMBER,
+            userId,
+            workspaceId: agent.organizationId,
+            clientId: "client-1",
+          },
+        },
+        { agentId: agent.id },
+      ).pipe(Effect.provide(Layer.mergeAll(reached, catalog, NO_GITHUB)));
+
+      assert.ok(isWireArray(answer.models), JSON.stringify(answer));
+      const ids = answer.models.map((model) => (isRecord(model) ? model.id : undefined));
+
+      const taken = yield* Effect.filter(EVERY_MODEL, (model) =>
+        Effect.gen(function* () {
+          const picked = yield* opened;
+
+          const written = yield* Effect.result(
+            agentChoiceWritten(yield* memberDb(picked.userId), picked.agent, {
+              model,
+              effort: "high",
+            }).pipe(Effect.provide(picked.reached)),
+          );
+
+          return Result.isSuccess(written);
+        }),
+      );
+
+      assert.deepEqual(
+        {
+          listed: EVERY_MODEL.filter((id) => ids.includes(id)).toSorted(),
+          taken: taken.toSorted(),
+        },
+        { listed: row.models.toSorted(), taken: row.models.toSorted() },
+      );
+    }),
+  );
 
   it.effect.each([
     {

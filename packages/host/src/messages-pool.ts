@@ -933,6 +933,36 @@ export function chatMessage(
   );
 }
 
+export function chatThreadMessages(
+  pool: EntityPool,
+  agentId: string,
+  root: string,
+): Effect.Effect<readonly PooledMessage[]> {
+  const collection = pool.standing(MESSAGE)?.collection;
+
+  if (collection === undefined) return Effect.succeed([]);
+
+  return Effect.zipWith(
+    chatMessage(pool, agentId, root),
+    readOnce(() =>
+      createLiveQueryCollection({
+        query: (q) =>
+          q
+            .from({ message: collection })
+            .where(({ message }) =>
+              and(eq(message.agentId, agentId), eq(message.threadRoot, root)),
+            ),
+        startSync: true,
+        gcTime: 0,
+      }),
+    ),
+    (rootRow, replies) => [
+      ...(rootRow === undefined ? [] : [rootRow]),
+      ...replies.flatMap(({ id }) => pool.row(MESSAGE, id) ?? []),
+    ],
+  );
+}
+
 export function pooled(message: MessageRow, files: readonly MessageFile[]): PooledMessage {
   return {
     ...message,

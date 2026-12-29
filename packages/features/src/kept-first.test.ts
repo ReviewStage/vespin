@@ -38,3 +38,16 @@ test.each([
     expect(await drawn(kept, served)).toEqual({ answers, failed });
   },
 );
+
+test("a read the service answers first is drawn without waiting on the device", async () => {
+  const read = keptFirst<Answer>({
+    kept: () => new Promise(() => undefined),
+    served: () => Promise.resolve(SERVED),
+  });
+
+  const answers: Answer[] = [];
+
+  for await (const answer of read) answers.push(answer);
+
+  expect(answers).toEqual([SERVED]);
+});

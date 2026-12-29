@@ -25,7 +25,6 @@ import {
   type ScopedPageBinding,
   type ServedParams,
   viewerParam,
-  WHOLE_ON_MOVE,
 } from "./live-read-binding.js";
 
 type Query = AnsweredOnce & { readonly kind: typeof OPERATION_KIND.QUERY };
@@ -81,7 +80,7 @@ type SelectBinding<Input, Read extends ServedRead, Topics extends LiveTopics, Re
   "statements" | "delta" | "cursor" | "serve"
 > & {
   readonly serves?: ((now: number) => ServedParams<Read>) | undefined;
-  readonly delta?: ServedDelta<Read, Reached> | typeof WHOLE_ON_MOVE;
+  readonly delta?: ServedDelta<Read, Reached>;
   input(params: LiveReadParams<Read>): Input;
 };
 
@@ -142,10 +141,9 @@ const rowsOf = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends ServedR
 });
 
 function servedDelta<Read extends ServedRead, Reached>(
-  delta: ServedDelta<Read, Reached> | typeof WHOLE_ON_MOVE,
+  delta: ServedDelta<Read, Reached>,
   live: (params: LiveReadParams<Read>, part: ServePart) => ServedStatements<Read>,
-): ScopedDeltaBinding<Read, Reached> | typeof WHOLE_ON_MOVE {
-  if ("wholeOnMove" in delta) return WHOLE_ON_MOVE;
+): ScopedDeltaBinding<Read, Reached> {
   const { page, ...narrowed } = delta;
 
   return {

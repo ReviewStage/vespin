@@ -135,6 +135,7 @@ export const FAILURE_SURFACE = {
   DESCRIPTION_COMMENT_DELETE: "description_comment.delete",
   DESCRIPTION_COMMENT_DISCARD: "description_comment.discard",
   DESCRIPTION_COMMENT_EDIT: "description_comment.edit",
+  DESCRIPTION_COMMENT_REACT: "description_comment.react",
   DESCRIPTION_COMMENT_SEND: "description_comment.send",
   DESCRIPTION_DIAGRAM: "description.diagram",
   DESCRIPTION_HISTORY_OLDER_READ: "description_history_older.read",

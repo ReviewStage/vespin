@@ -187,7 +187,6 @@ export interface AppRunFacts {
   captureMode: boolean;
   fixtureMode: boolean;
   accountRequired: boolean;
-  switchHeld?: true;
 }
 
 export interface AppAudioSlice {
@@ -1716,7 +1715,9 @@ export function isAppStateDelivery(value: UnparsedWireValue): boolean {
   return Result.isSuccess(readAppStateDelivery(value));
 }
 
-export function sharesUsageData(state: Pick<AppState, "settings">): boolean | undefined {
+export function sharesUsageData(state: {
+  readonly settings?: AppSettings | undefined;
+}): boolean | undefined {
   return state.settings === undefined ? undefined : state.settings.stored.usageData === true;
 }
 

@@ -4,6 +4,7 @@ import { descriptionCommentThread } from "@repo/database/schemas/attachment";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   commentThreadReadSync,
+  descriptionCommentReactionSync,
   descriptionCommentSync,
   descriptionCommentThreadSync,
   userSync,
@@ -47,7 +48,13 @@ function mediaCommentsTopics({ userId, id }: MediaCommentsParams) {
 
 export const mediaCommentsRead = bindLiveRead(MEDIA_COMMENTS_READ, {
   scope: { of: LIVE_SCOPE.ATTACHMENT, id: "id" },
-  reads: [descriptionCommentThreadSync, commentThreadReadSync, descriptionCommentSync, userSync],
+  reads: [
+    descriptionCommentThreadSync,
+    commentThreadReadSync,
+    descriptionCommentSync,
+    descriptionCommentReactionSync,
+    userSync,
+  ],
   topics: mediaCommentsTopics,
   ...commentsOn(MEDIA_COMMENTS_READ.parts, onPicture, offPicture),
 });

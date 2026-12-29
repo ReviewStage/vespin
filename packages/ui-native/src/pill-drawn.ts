@@ -39,7 +39,13 @@ export function useDrawnPill(pills: readonly Pill[], repository: string | null):
     (pill, thumbnail) =>
       nativePillLook(
         pill,
-        { repository, now: Date.now(), zone: readerZone() },
+        {
+          repository,
+          now: Date.now(),
+          get zone() {
+            return readerZone();
+          },
+        },
         (tone) => toneColor(colors, tone),
         dark,
         markOf,

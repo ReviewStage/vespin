@@ -360,6 +360,7 @@ export function taskListCollections(
     const agents: HeldRows<AgentRow> = yield* pool.stand(AGENT, {
       redraw: agentsRedraw,
       confirmation,
+      adopts: () => true,
       kept: KEPT_LIST.TASK_LIST_AGENTS,
       owns: true,
       ranks: (row) => (row.taskId === null ? Number.NEGATIVE_INFINITY : -row.createdAt),

@@ -6,6 +6,7 @@ import { AGENT_ATTACHMENT_TYPE, AGENT_STATUS, type AgentSummary } from "@repo/fe
 import { INBOX_STATUS, INBOX_WIRE_VERSION, type InboxItem } from "@repo/features/inbox-wire";
 import type { Task } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
+import { keepDraftFiles, readDraftFiles } from "@repo/host/browser-drafts";
 import { agentTab } from "@repo/ui/tab-strip-model";
 import { serveEffectsOn } from "@repo/ui/testing/effect-services";
 import { Clock, Context, Effect, Schema } from "effect";
@@ -25,7 +26,6 @@ import {
 } from "./composer-drafts.js";
 import { DesktopTasks } from "./desktop/desktop-tasks.js";
 import { prefetchAgentPlaces } from "./desktop/pages-on-demand.js";
-import { keepDraftFiles, readDraftFiles } from "./draft-files.js";
 
 import { inboxBoard } from "./tasks/inbox-model.js";
 import type { MessageSender } from "./tasks/use-agent-composer.js";

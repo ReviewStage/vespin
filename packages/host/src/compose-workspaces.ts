@@ -1317,10 +1317,7 @@ function workspaceEnvironmentActs(
   { environment }: WorkspaceParts,
 ): Pick<
   HostActTable<typeof WORKSPACE_ACTS>,
-  | "WORKSPACE_ENVIRONMENT_LIST"
-  | "WORKSPACE_ENVIRONMENT_PUT"
-  | "WORKSPACE_ENVIRONMENT_SAVE"
-  | "WORKSPACE_ENVIRONMENT_DELETE"
+  "WORKSPACE_ENVIRONMENT_PUT" | "WORKSPACE_ENVIRONMENT_SAVE" | "WORKSPACE_ENVIRONMENT_DELETE"
 > {
   const { dependencies, served, gate } = reach;
   const { client } = dependencies;
@@ -1359,8 +1356,6 @@ function workspaceEnvironmentActs(
   );
 
   return {
-    WORKSPACE_ENVIRONMENT_LIST: ({ workspaceId }) =>
-      workspaceAsked(reach, client.workspaces.environment(workspaceId)),
     WORKSPACE_ENVIRONMENT_PUT: ({ workspaceId, name, value }) =>
       workspaceAsked(reach, client.workspaces.putVariable(workspaceId, name, value)),
     WORKSPACE_ENVIRONMENT_SAVE: savedAtOnce,

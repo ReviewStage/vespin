@@ -20,7 +20,6 @@ import type { TaskRunsOnRequest } from "@repo/features/task-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccountId } from "@repo/host/app-state-reads";
 import {
   CHIP_LOOK,
   CHIP_WIDTH,
@@ -76,10 +75,8 @@ import {
 import { useNewTaskShown } from "../tasks/use-new-task.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useToast } from "../toast.js";
-import { useAppStateSlice } from "../use-app-state.js";
 import { ManagerAccessField } from "./manager-access-field.js";
 import { RecentManagerFacePicker } from "./manager-face-recent.js";
-import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
 
 export const NEW_MANAGER = "New Manager";
@@ -444,34 +441,20 @@ export function useNewManagerDialog({
     confirm.ask();
   };
 
-  const accountId = useAppStateSlice(selectAccountId);
   const { mutateAsync: createManager } = useMutation(actMutation(ACT_KIND.AGENTS_CREATE_MANAGER));
 
   const createAtOnce = (sent: ManagerSent) => {
     const { request } = sent;
-    const { idempotencyKey } = request;
 
-    managerAsked({
-      key: idempotencyKey,
-      accountId,
-      workspaceId: request.workspaceId,
-      name: request.name,
-      face: request.face,
-      model: request.model,
-      effort: request.effort,
-      at: Date.now(),
-    });
     void createManager(request)
       .catch(unreachedAs(AGENT_CALL_FAILURE.UNANSWERED))
       .then((answer) => {
         if ("agent" in answer) {
-          managerMade(idempotencyKey, answer.agent.id);
           onOpen(answer.agent.id, homeOf(request.workspaceId));
 
           return;
         }
 
-        managerLetGo(idempotencyKey);
         toast({
           words: createFailureWords(answer.failure),
           tone: STATUS_TONE.DANGER,

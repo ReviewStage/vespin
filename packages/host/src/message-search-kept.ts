@@ -18,7 +18,7 @@ import { Effect } from "effect";
 import { INBOX_THREAD, type PlacedInboxRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE, type ThreadMessage } from "./inbox-messages.js";
 import { MESSAGE, type PooledMessage } from "./messages-pool.js";
-import { preloadedRows } from "./pooled-kept.js";
+import { pooledOrElse, preloadedRows } from "./pooled-kept.js";
 
 type HitAgent = AgentSummary & { readonly workspaceId?: string | undefined };
 
@@ -32,6 +32,8 @@ type Said = Pick<ThreadMessage, "id" | "author" | "text" | "createdAt">;
 type KeptHit = Omit<MessageSearchHit, "rank">;
 
 const NO_HITS: readonly MessageSearchHit[] = [];
+
+const orElse = pooledOrElse("host.messageSearch.pooledUnread");
 
 const QUOTE = '"';
 
@@ -215,7 +217,7 @@ function threadHit(
 }
 
 export function keptMessageSearch({ pool, agentsListed }: KeptSearchDependencies) {
-  return Effect.fnUntraced(function* (params: MessageSearchParams) {
+  const found = Effect.fnUntraced(function* (params: MessageSearchParams) {
     const tokens = plainTokens(params);
     const { workspaceId } = params;
 
@@ -255,4 +257,6 @@ export function keptMessageSearch({ pool, agentsListed }: KeptSearchDependencies
       }),
     ]);
   });
+
+  return (params: MessageSearchParams) => orElse(found(params), Effect.succeed(NO_HITS));
 }

@@ -64,6 +64,7 @@ import { AppIconMark } from "./app-icon-mark.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { type CodeLanguage, useCodeRuns } from "./code-runs.js";
 import { codePieces } from "./code-runs-model.js";
+import { DockEndRoom } from "./dock-end-room.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
@@ -295,6 +296,7 @@ export function SettingsForm({
       ]}
     >
       {children}
+      <DockEndRoom />
     </Form>
   );
 }
@@ -978,6 +980,7 @@ type ActionRowProps = {
   readonly detail?: string | undefined;
   readonly centered?: boolean | undefined;
   readonly onPress: () => void;
+  readonly testId?: string | undefined;
 };
 
 export function ActionRow({
@@ -990,6 +993,7 @@ export function ActionRow({
   centered = false,
   ground = ROW_GROUND.RAISED,
   onPress,
+  testId,
 }: ActionRowProps) {
   const colors = useColors();
   const role = destructive ? "destructive" : "default";
@@ -999,6 +1003,7 @@ export function ActionRow({
     disabled(off),
     accessibilityLabel(heard),
     ...(detail === undefined ? [] : [accessibilityValue(detail)]),
+    ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
   ];
 
   if (centered) {

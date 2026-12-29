@@ -16,9 +16,10 @@ import type {
   RepositoryPullRequestParams,
   RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
-import type {
-  PullRequestAction,
-  PullRequestActionRequest,
+import {
+  isReactionRequest,
+  type PullRequestAction,
+  type PullRequestActionRequest,
 } from "@repo/features/pull-request-write-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type {
@@ -30,12 +31,12 @@ import { type HeldAnswer, heldAnswer } from "@repo/host/held-read";
 import type { KeptFollow } from "@repo/host/kept-now";
 import { BUZZ, type OlderPages } from "@repo/ui-native";
 
-import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useAppState } from "../host/use-app-state.js";
 import { useHeldFirst } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
+import { useStandingEffect } from "../standing-effect.js";
 import { useWrite } from "../use-write.js";
 
 const SHOWN_PARTS: readonly PullRequestPart[] = [
@@ -75,7 +76,7 @@ export function usePullRequestParts(
   const acts = useHostActs();
   const follow = useHostFollow();
   const { workspaceId, repository, number } = key;
-  useFocusEffect(
+  useStandingEffect(
     useCallback(() => {
       const stops = shown.map((part) =>
         follow(
@@ -145,7 +146,7 @@ export function useReviewOptions(key: PullRequestKey): ReviewOptions {
   const follow = useHostFollow();
   const { workspaceId, repository, number } = key;
   const part = PULL_REQUEST_PART.REVIEW_OPTIONS;
-  useFocusEffect(
+  useStandingEffect(
     useCallback(
       () =>
         follow(
@@ -220,9 +221,14 @@ export function usePullRequestWrites(key: PullRequestKey): PullRequestWrites {
 
   const change = useCallback(
     async (request: PullRequestActionRequest) => {
-      if (out.current) return false;
-      out.current = true;
-      setPending(request.action);
+      const waits = !isReactionRequest(request);
+
+      if (waits) {
+        if (out.current) return false;
+        out.current = true;
+        setPending(request.action);
+      }
+
       setNote(undefined);
 
       try {
@@ -250,8 +256,10 @@ export function usePullRequestWrites(key: PullRequestKey): PullRequestWrites {
           },
         );
       } finally {
-        out.current = false;
-        setPending(undefined);
+        if (waits) {
+          out.current = false;
+          setPending(undefined);
+        }
       }
     },
     [acts, write, retry, workspaceId, repository, number],
@@ -284,7 +292,7 @@ export function usePullRequestsRead(
   const acts = useHostActs();
   const follow = useHostFollow();
   const held = useSameKeys(keys);
-  useFocusEffect(
+  useStandingEffect(
     useCallback(() => {
       const part = PULL_REQUEST_PART.PULL_REQUEST;
 

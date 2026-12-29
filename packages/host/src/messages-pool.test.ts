@@ -13,6 +13,8 @@ import type {
   ManagerChatPinParams,
   ManagerChatReactAnswerView,
   ManagerChatReactParams,
+  ManagerChatThreadDeleteAnswerView,
+  ManagerChatThreadDeleteParams,
 } from "@repo/features/agent-view";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
@@ -1350,6 +1352,7 @@ function chatDrawn(
     const edits = yield* Queue.unbounded<ManagerChatEditAnswerView>();
     const reacts = yield* Queue.unbounded<ManagerChatReactAnswerView>();
     const pins = yield* Queue.unbounded<ManagerChatPinAnswerView>();
+    const threadDeletes = yield* Queue.unbounded<ManagerChatThreadDeleteAnswerView>();
     const pressed: string[] = [];
 
     const press =
@@ -1378,12 +1381,28 @@ function chatDrawn(
         pins,
         ({ messageId, pinned }: ManagerChatPinParams) => `pin:${messageId}:${pinned}`,
       ),
+      deleteThread: press(
+        threadDeletes,
+        ({ messageId }: ManagerChatThreadDeleteParams) => `deleteThread:${messageId}`,
+      ),
       sender: () => ({ userId: "member-a", name: "A member" }),
       now: () => 100,
       stood: follow.messages.stood,
     });
 
-    return { frames, until, answers, messaged, asks, edits, reacts, pins, pressed, writes };
+    return {
+      frames,
+      until,
+      answers,
+      messaged,
+      asks,
+      edits,
+      reacts,
+      pins,
+      threadDeletes,
+      pressed,
+      writes,
+    };
   });
 }
 
@@ -1484,6 +1503,48 @@ it.effect(
       yield* Fiber.interrupt(open);
 
       assert.deepEqual(yield* keptOf(follow, [SENT_KEY]), [SENT_KEY]);
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a deleted thread leaves the chat with its replies on the press, comes back where refused, and stays gone once taken",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const chat = yield* chatDrawn(follow);
+      const root = messageRow("root", 1);
+      const reply = messageRow("reply", 2, { threadRoot: root.chatId });
+      const other = messageRow("other", 3);
+      yield* follow.answered({ rows: [root, reply, other], next: "1" });
+      yield* chat.until((rows) => rows.length === 2);
+
+      const press = chat.writes.threadDeleted({
+        agentId: AGENT,
+        messageId: root.chatId ?? "",
+        clientKey: "delete-key",
+      });
+
+      const standing = () =>
+        ["root", "reply", "other"].filter((id) => follow.pool.row(MESSAGE, id) !== undefined);
+
+      const before = standing();
+      const deleting = yield* Effect.forkChild(press);
+      yield* chat.until((rows) => rows.length === 1);
+      const pressed = standing();
+      yield* Queue.offer(chat.threadDeletes, { failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
+      yield* Fiber.join(deleting);
+      yield* chat.until((rows) => rows.length === 2);
+      const refused = standing();
+      const again = yield* Effect.forkChild(press);
+      yield* chat.until((rows) => rows.length === 1);
+      yield* Queue.offer(chat.threadDeletes, { deleted: true });
+      yield* Fiber.join(again);
+
+      assert.deepEqual(
+        { pressed, refused, taken: standing() },
+        { pressed: ["other"], refused: before, taken: ["other"] },
+      );
       yield* follow.close;
     }),
 );
@@ -2813,6 +2874,7 @@ it.effect(
         edit: unused,
         react: unused,
         pin: unused,
+        deleteThread: unused,
         sender: () => ({ userId: "member-a", name: "A member" }),
         now: () => 100,
         stood: after.messages.stood,

@@ -1,6 +1,8 @@
 import { CLIENT_PLATFORM, layerNamedOnService } from "@repo/features/client-identity";
-import type { DuplicateGatewayMethod, DuplicateHostAct, HostTag } from "@repo/host/effect";
+import type { DuplicateGatewayMethod, DuplicateHostAct } from "@repo/host/effect";
+import { tabStorage } from "@repo/host/web-store";
 import { startMarkdownForLanding } from "@repo/panel/markdown-landing";
+import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import { createBrowserHistory, type RouterHistory } from "@tanstack/react-router";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -8,6 +10,7 @@ import type * as HttpClient from "effect/http/HttpClient";
 import { browserLinkPlatform } from "../link-platform";
 import { BOOT_MARK } from "./boot-marks";
 import { fetchTakingEarlySession } from "./early-session";
+import { hostRunsInWorker } from "./host-choice";
 import { browserLoadedFresh, handOffToMacApp } from "./mac-app-handoff";
 import { developmentFixture, type WebFixture } from "./web-fixture";
 import { composeWeb, WebHostTag } from "./web-host";
@@ -66,21 +69,34 @@ export async function mountWebApp(
   const sentry = startWebSentry(options.sentry ?? webSentryBuild());
   const httpClient = options.httpClient ?? TAB_HTTP_CLIENT;
 
-  let runtime: ManagedRuntime.ManagedRuntime<
-    WebHostTag | HostTag,
-    DuplicateGatewayMethod | DuplicateHostAct
-  >;
+  let runtime: ManagedRuntime.ManagedRuntime<WebHostTag, DuplicateGatewayMethod | DuplicateHostAct>;
 
   const fork = (effect: Effect.Effect<void>): void => {
     runtime.runFork(Effect.withErrorReporting(effect, { defectsOnly: true }));
   };
 
-  runtime = ManagedRuntime.make(
-    Layer.provideMerge(
-      composeWeb({ httpClient, fork, linkPlatform, history: tabHistory, fixture }),
-      sentry.errorReporting,
-    ),
-  );
+  const host = { httpClient, fork, linkPlatform, history: tabHistory, fixture };
+
+  const composed =
+    fixture === undefined && hostRunsInWorker(tabStorage())
+      ? Layer.unwrap(
+          Effect.tryPromise(() => import("./worker-host")).pipe(
+            Effect.map(({ composeWebInWorker }) =>
+              composeWebInWorker({ ...host, captureException: sentry.captureException }),
+            ),
+            Effect.catch((unloaded) =>
+              Effect.as(
+                reportUnexpected("the tab's worker host did not load", {
+                  cause: failureKind(unloaded),
+                }),
+                composeWeb(host),
+              ),
+            ),
+          ),
+        )
+      : composeWeb(host);
+
+  runtime = ManagedRuntime.make(Layer.provideMerge(composed, sentry.errorReporting));
 
   const hostStanding = runtime.runPromise(WebHostTag).then(
     (web) => ({ web }),

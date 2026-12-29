@@ -309,6 +309,8 @@ test("an ad-hoc build reads flags and sends nothing, even for a member who share
   vi.useFakeTimers();
   vi.stubGlobal("PACKAGED_POSTHOG_PROJECT_API_KEY", "phc_test");
   const importRecorder = vi.fn(() => import("posthog-js/dist/posthog-recorder"));
+  desktopReplay.apply(bootstrap(false), importRecorder);
+  await vi.advanceTimersByTimeAsync(10_000);
   const sent: CaptureResult[] = [];
   posthog.on("eventCaptured", (event) => sent.push(event));
 
