@@ -79,12 +79,21 @@ interface Rejection {
 
 const MESSAGE_ROWS = 5;
 
-type FeedbackDrafts = Readonly<Record<FeedbackKind, FeedbackDraft>>;
+const DRAFT_SLOT = { NOTE: "note", CONNECTION: "connection" } as const;
+
+type DraftSlot = (typeof DRAFT_SLOT)[keyof typeof DRAFT_SLOT];
+
+const KIND_SLOT = {
+  [FEEDBACK_KIND.FEEDBACK]: DRAFT_SLOT.NOTE,
+  [FEEDBACK_KIND.PROMPT]: DRAFT_SLOT.NOTE,
+  [FEEDBACK_KIND.CONNECTION]: DRAFT_SLOT.CONNECTION,
+} satisfies Record<FeedbackKind, DraftSlot>;
+
+type FeedbackDrafts = Readonly<Record<DraftSlot, FeedbackDraft>>;
 
 const FRESH_DRAFTS = {
-  [FEEDBACK_KIND.FEEDBACK]: FRESH_FEEDBACK_DRAFT,
-  [FEEDBACK_KIND.PROMPT]: FRESH_FEEDBACK_DRAFT,
-  [FEEDBACK_KIND.CONNECTION]: FRESH_FEEDBACK_DRAFT,
+  [DRAFT_SLOT.NOTE]: FRESH_FEEDBACK_DRAFT,
+  [DRAFT_SLOT.CONNECTION]: FRESH_FEEDBACK_DRAFT,
 } satisfies FeedbackDrafts;
 
 function accountSignature(account: AccountSnapshot | undefined): FeedbackSignature | undefined {
@@ -232,14 +241,14 @@ export function FeedbackDialog({
   const { mutateAsync: sendFeedback } = useMutation(actMutation(ACT_KIND.FEEDBACK_SEND));
   const [drafts, setDrafts, latestDrafts] = useStateWithRef<FeedbackDrafts>(FRESH_DRAFTS);
 
-  const discards = useRef<Record<FeedbackKind, number>>({
-    [FEEDBACK_KIND.FEEDBACK]: 0,
-    [FEEDBACK_KIND.PROMPT]: 0,
-    [FEEDBACK_KIND.CONNECTION]: 0,
+  const discards = useRef<Record<DraftSlot, number>>({
+    [DRAFT_SLOT.NOTE]: 0,
+    [DRAFT_SLOT.CONNECTION]: 0,
   });
 
-  const shownKind = useRef(kind);
-  shownKind.current = kind;
+  const slot = kind === undefined ? undefined : KIND_SLOT[kind];
+  const shownSlot = useRef(slot);
+  shownSlot.current = slot;
   const [busy, setBusy, latestBusy] = useStateWithRef(false);
   const [rejection, setRejection] = useState<Rejection>();
   const [cutWords, setCutWords] = useState<string>();
@@ -256,39 +265,38 @@ export function FeedbackDialog({
   const signatureId = useId();
   const signature = accountSignature(account);
 
-  const draftAbout = useRef<Record<FeedbackKind, string | undefined>>({
-    [FEEDBACK_KIND.FEEDBACK]: undefined,
-    [FEEDBACK_KIND.PROMPT]: undefined,
-    [FEEDBACK_KIND.CONNECTION]: undefined,
+  const draftAbout = useRef<Record<DraftSlot, string | undefined>>({
+    [DRAFT_SLOT.NOTE]: undefined,
+    [DRAFT_SLOT.CONNECTION]: undefined,
   });
 
   const subject = kind === FEEDBACK_KIND.CONNECTION ? workspace?.id : about?.flag;
 
   useLayoutEffect(() => {
-    if (kind === undefined || draftAbout.current[kind] === subject) return;
-    draftAbout.current[kind] = subject;
-    discards.current[kind] += 1;
-    setDrafts({ ...latestDrafts(), [kind]: FRESH_FEEDBACK_DRAFT });
-  }, [kind, subject, latestDrafts, setDrafts]);
+    if (slot === undefined || draftAbout.current[slot] === subject) return;
+    draftAbout.current[slot] = subject;
+    discards.current[slot] += 1;
+    setDrafts({ ...latestDrafts(), [slot]: FRESH_FEEDBACK_DRAFT });
+  }, [slot, subject, latestDrafts, setDrafts]);
 
   useEffect(() => {
     if (!open) fileDrop.clear();
   }, [open]);
 
-  const draft = drafts[kind ?? FEEDBACK_KIND.FEEDBACK];
+  const draft = drafts[slot ?? DRAFT_SLOT.NOTE];
 
-  const writeDraft = (of: FeedbackKind, next: FeedbackDraft) => {
+  const writeDraft = (of: DraftSlot, next: FeedbackDraft) => {
     setDrafts({ ...latestDrafts(), [of]: next });
   };
 
-  const discardDraft = (of: FeedbackKind) => {
+  const discardDraft = (of: DraftSlot) => {
     discards.current[of] += 1;
     writeDraft(of, FRESH_FEEDBACK_DRAFT);
   };
 
   const changeDraft = (next: Partial<FeedbackDraft>) => {
-    if (kind === undefined) return;
-    writeDraft(kind, { ...latestDrafts()[kind], ...next });
+    if (slot === undefined) return;
+    writeDraft(slot, { ...latestDrafts()[slot], ...next });
     setRejection(undefined);
   };
 
@@ -306,16 +314,16 @@ export function FeedbackDialog({
   };
 
   const close = () => {
-    if (kind === undefined || latestBusy()) return;
+    if (slot === undefined || latestBusy()) return;
 
-    if (!draftHasWords(latestDrafts()[kind])) discardDraft(kind);
+    if (!draftHasWords(latestDrafts()[slot])) discardDraft(slot);
     setRejection(undefined);
     onClose();
   };
 
   const attach = async (files: readonly File[]) => {
-    if (kind === undefined || files.length === 0 || latestBusy()) return;
-    const of = kind;
+    if (slot === undefined || files.length === 0 || latestBusy()) return;
+    const of = slot;
     const discarded = discards.current[of];
 
     const taken = await takenImages(
@@ -330,14 +338,14 @@ export function FeedbackDialog({
       images: [...current.images, ...taken.images].slice(0, FEEDBACK_LIMITS.MAX_IMAGES),
     });
 
-    if (shownKind.current === of) {
+    if (shownSlot.current === of) {
       setRejection(taken.refusal === undefined ? undefined : { words: taken.refusal, input: true });
     }
   };
 
   const send = async () => {
-    if (kind === undefined) return;
-    const current = latestDrafts()[kind];
+    if (kind === undefined || slot === undefined) return;
+    const current = latestDrafts()[slot];
 
     if (latestBusy() || !draftHasWords(current)) return;
     setBusy(true);
@@ -361,7 +369,7 @@ export function FeedbackDialog({
       return;
     }
 
-    discardDraft(kind);
+    discardDraft(slot);
     onClose();
   };
 
@@ -409,7 +417,9 @@ export function FeedbackDialog({
                 busy={busy}
                 onRemove={(image) =>
                   changeDraft({
-                    images: latestDrafts()[shown.kind].images.filter((held) => held !== image),
+                    images: latestDrafts()[KIND_SLOT[shown.kind]].images.filter(
+                      (held) => held !== image,
+                    ),
                   })
                 }
               />
