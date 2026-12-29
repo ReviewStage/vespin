@@ -483,7 +483,7 @@ test("beside a Chief of Staff, a pinned Manager stands in Pinned and a sectioned
   expect(rowsOf("Chief of Staff")).toEqual(["1 Chief of Staff"]);
 });
 
-test("a new Manager's access starts at everyone, narrows to the reader and who they pick, and is sent with its personal name in the create", async () => {
+test("a new Manager's access starts at everyone, narrows to the reader and who they pick, and is sent with its title and name in the create", async () => {
   const sent: AnyAct[] = [];
 
   const managers = await drawSidebar(
@@ -542,10 +542,10 @@ test("a new Manager's access starts at everyone, narrows to the reader and who t
   await click(template);
 
   const personalName = [...document.querySelectorAll("label")].find(
-    (each) => each.textContent === "Personal name",
+    (each) => each.textContent === "Name",
   )?.control;
 
-  if (!(personalName instanceof HTMLInputElement)) throw new Error("No Personal name field.");
+  if (!(personalName instanceof HTMLInputElement)) throw new Error("No Name field.");
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   await act(async () => {
     setter?.call(personalName, " Robin ");

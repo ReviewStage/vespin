@@ -109,12 +109,15 @@ const CARD_WORDS = {
   running: "Creating Manager",
 } as const;
 
-const NAME_WORDS = {
-  LABEL: "Name",
-  PLACEHOLDER: "Name your Manager",
+const TITLE_WORDS = {
+  LABEL: "Title",
+  PLACEHOLDER: "Release manager",
 } as const;
 
-const PERSONAL_NAME = "Personal name";
+const NAME_WORDS = {
+  LABEL: "Name",
+  PLACEHOLDER: "Alex",
+} as const;
 
 const INSTRUCTIONS_WORDS = {
   LABEL: "Instructions",
@@ -314,7 +317,7 @@ function ManagerCard({
         end={
           <>
             <FormField
-              label={NAME_WORDS.LABEL}
+              label={TITLE_WORDS.LABEL}
               count={{ length: name.value.length, limit: AGENT_BOUNDS.MAX_TITLE_CHARS }}
               error={form.refusal}
             >
@@ -323,7 +326,7 @@ function ManagerCard({
                   ref={field}
                   field={control}
                   spellCheck={false}
-                  placeholder={NAME_WORDS.PLACEHOLDER}
+                  placeholder={TITLE_WORDS.PLACEHOLDER}
                   maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
                   value={name.value}
                   disabled={form.settling}
@@ -333,7 +336,7 @@ function ManagerCard({
               )}
             </FormField>
             <FormField
-              label={PERSONAL_NAME}
+              label={NAME_WORDS.LABEL}
               optional
               count={{ length: personalName.value.length, limit: AGENT_BOUNDS.MAX_TITLE_CHARS }}
             >
@@ -342,6 +345,7 @@ function ManagerCard({
                   <TextField
                     field={control}
                     spellCheck={false}
+                    placeholder={NAME_WORDS.PLACEHOLDER}
                     maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
                     value={personalName.value}
                     disabled={form.settling}

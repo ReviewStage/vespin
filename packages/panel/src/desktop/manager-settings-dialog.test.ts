@@ -217,18 +217,18 @@ test("Manager instructions hide Save and Cancel at rest and discard edits on Can
 });
 
 function renameField(): HTMLInputElement | null {
-  return document.querySelector('input[aria-label="Manager name"]');
+  return document.querySelector('input[aria-label="Title"]');
 }
 
 async function typeName(next: string, key: string): Promise<void> {
   await press("Release manager");
-  await type('input[aria-label="Manager name"]', next);
+  await type('input[aria-label="Title"]', next);
   await act(async () => {
     renameField()?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   });
 }
 
-test("a Manager's name in General renames on Enter and is left alone on Escape", async () => {
+test("a Manager's title in General renames on Enter and is left alone on Escape", async () => {
   const sent = vi.fn((): Promise<AgentActAnswer> => Promise.resolve(SAVED_AGENT));
   const rename = { ...AGENTS.rename, options: { ...AGENTS.rename.options, mutationFn: sent } };
   drawBody({ agents: { ...AGENTS, rename } });
@@ -242,12 +242,12 @@ test("a Manager's name in General renames on Enter and is left alone on Escape",
   expect(sent).toHaveBeenCalledOnce();
 });
 
-const PERSONAL_NAME = 'input[aria-label="Personal name"]';
+const NAME = 'input[aria-label="Name"]';
 
 function personalNameField(): HTMLInputElement {
-  const field = document.querySelector<HTMLInputElement>(PERSONAL_NAME);
+  const field = document.querySelector<HTMLInputElement>(NAME);
 
-  if (field === null) throw new Error("Personal name field not found");
+  if (field === null) throw new Error("Name field not found");
 
   return field;
 }
@@ -258,13 +258,13 @@ async function keyOnPersonalName(key: string): Promise<void> {
   });
 }
 
-test("a Manager's personal name in General saves trimmed on Enter and clears when emptied, its title still shown", async () => {
+test("a Manager's name in General saves trimmed on Enter and clears when emptied, its title still shown", async () => {
   const onPersonalName = vi.fn((): Promise<AgentActAnswer> => Promise.resolve(SAVED_AGENT));
   const agents = { ...AGENTS, onPersonalName };
   drawBody({ agents });
   expect(personalNameField().value).toBe("");
 
-  await type(PERSONAL_NAME, "  Robin ");
+  await type(NAME, "  Robin ");
   await keyOnPersonalName("Enter");
   expect(onPersonalName).toHaveBeenLastCalledWith(MANAGER.id, "Robin");
 
@@ -272,11 +272,11 @@ test("a Manager's personal name in General saves trimmed on Enter and clears whe
   expect(personalNameField().value).toBe("Robin");
   expect(buttonNamed("Release manager")).toBeDefined();
 
-  await type(PERSONAL_NAME, "Sam");
+  await type(NAME, "Sam");
   await keyOnPersonalName("Escape");
   expect(personalNameField().value).toBe("Robin");
 
-  await type(PERSONAL_NAME, " ");
+  await type(NAME, " ");
   await act(async () => {
     personalNameField().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   });
@@ -284,13 +284,13 @@ test("a Manager's personal name in General saves trimmed on Enter and clears whe
   expect(onPersonalName).toHaveBeenCalledTimes(2);
 });
 
-test("a personal name that was not saved says so and keeps what was typed", async () => {
+test("a name that was not saved says so and keeps what was typed", async () => {
   drawBody({});
 
-  await type(PERSONAL_NAME, "Robin");
+  await type(NAME, "Robin");
   await keyOnPersonalName("Enter");
 
-  expect(document.body.textContent).toContain("The personal name was not saved.");
+  expect(document.body.textContent).toContain("The name was not saved.");
   expect(personalNameField().value).toBe("Robin");
 });
 

@@ -38,6 +38,7 @@ import {
   Spinner,
   Stack,
   TEXT_ELEMENT,
+  TEXT_TONE,
   TEXT_VARIANT,
   Text,
   TextField,
@@ -79,10 +80,10 @@ import { ManagerVariablesSection } from "./manager-variables-section.js";
 import { useAutomations } from "./use-automations.js";
 
 const WORDS = {
-  NAME: "Manager name",
-  PERSONAL_NAME: "Personal name",
-  PERSONAL_NAME_PLACEHOLDER: "Optional",
-  PERSONAL_NAME_FAILED: "The personal name was not saved.",
+  TITLE: "Title",
+  NAME: "Name",
+  NAME_PLACEHOLDER: "Optional",
+  NAME_FAILED: "The name was not saved.",
   MACHINE: "Machine",
   MODEL: "Model",
   INSTRUCTIONS: "Instructions",
@@ -165,12 +166,15 @@ function ManagerProfile({
         onOpenChange={setPicking}
         onChange={pick}
       />
+      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+        {WORDS.TITLE}
+      </Text>
       <Text variant={TEXT_VARIANT.TITLE} as={TEXT_ELEMENT.DIV} className={PROFILE_NAME}>
         <ReplayPrivate>
           <div className={rename.editing ? PROFILE_FIELD : PROFILE_REST}>
             <RenamableName
               value={rename.asked ?? name}
-              label={WORDS.NAME}
+              label={WORDS.TITLE}
               editing={rename.editing}
               maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
               onBegin={rename.begin}
@@ -245,10 +249,10 @@ function PersonalNameRow({
 
   return (
     <SettingsRow
-      label={WORDS.PERSONAL_NAME}
+      label={WORDS.NAME}
       adornment={<SavedTick saves={saves} />}
       error={refusedShown(
-        refused ? WORDS.PERSONAL_NAME_FAILED : undefined,
+        refused ? WORDS.NAME_FAILED : undefined,
         FAILURE_SURFACE.MANAGER_SETTINGS,
         { agentId: agent.id },
       )}
@@ -256,10 +260,10 @@ function PersonalNameRow({
       {(control) => (
         <ReplayPrivate>
           <TextField
-            label={WORDS.PERSONAL_NAME}
+            label={WORDS.NAME}
             describedBy={control["aria-describedby"]}
             invalid={control["aria-invalid"]}
-            placeholder={WORDS.PERSONAL_NAME_PLACEHOLDER}
+            placeholder={WORDS.NAME_PLACEHOLDER}
             spellCheck={false}
             maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
             value={typed ?? standing}
