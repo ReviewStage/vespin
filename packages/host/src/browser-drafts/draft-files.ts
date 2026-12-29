@@ -1,5 +1,6 @@
 import { type AgentAttachment, agentAttachmentsSchema } from "@repo/features/agent-wire";
 import { Option, Schema } from "effect";
+import type { KeptDraftFiles } from "../composer-drafts.js";
 
 const DATABASE = "app.composerDraftFiles";
 
@@ -20,12 +21,6 @@ const storedEntrySchema = Schema.Struct({
 const decodeEntry = Schema.decodeUnknownOption(storedEntrySchema);
 
 const decodeFiles = Schema.decodeUnknownOption(agentAttachmentsSchema);
-
-export interface KeptDraftFiles {
-  readonly place: string;
-  readonly alone: boolean;
-  readonly files: readonly AgentAttachment[];
-}
 
 function keptOf(entry: typeof storedEntrySchema.Type): KeptDraftFiles {
   return {

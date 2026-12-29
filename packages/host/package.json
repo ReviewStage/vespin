@@ -69,6 +69,8 @@
     "./open-task-count": "./src/open-task-count.js",
     "./task-list-windows": "./src/task-list-windows.js",
     "./device-stored": "./src/device-stored.js",
+    "./browser-drafts": "./src/browser-drafts/index.js",
+    "./composer-drafts": "./src/composer-drafts.js",
     "./composer": "./src/composer.js",
     "./computer-use-helper": "./src/computer-use-helper.js",
     "./computer-use-read": "./src/computer-use-read.js",
@@ -116,6 +118,7 @@
     "@tanstack/browser-db-sqlite-persistence": "catalog:",
     "@tanstack/db": "catalog:",
     "@tanstack/db-sqlite-persistence-core": "catalog:",
+    "@tanstack/store": "catalog:",
     "comlink": "catalog:",
     "effect": "catalog:",
     "shiki": "4.8.2"

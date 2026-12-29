@@ -106,6 +106,9 @@ catalogs:
     '@tanstack/db-sqlite-persistence-core':
       specifier: 1.0.0-rc.1.5
       version: 1.0.0-rc.1.5
+    '@tanstack/pacer-lite':
+      specifier: 0.3.0
+      version: 0.3.0
     '@tanstack/react-db':
       specifier: 1.0.0-rc.1.5
       version: 1.0.0-rc.1.5
@@ -118,6 +121,9 @@ catalogs:
     '@tanstack/react-store':
       specifier: 0.11.4
       version: 0.11.4
+    '@tanstack/store':
+      specifier: 0.11.3
+      version: 0.11.3
     '@types/hast':
       specifier: 3.0.5
       version: 3.0.5
@@ -777,12 +783,18 @@ importers:
       '@sentry/react-native':
         specifier: 8.28.0
         version: 8.28.0(@babel/core@7.29.7)(@expo/config-types@58.0.3)(@expo/config@58.0.11)(@expo/env@2.5.4)(dotenv@17.4.2)(expo-router@58.0.30)(expo-updates@58.0.21)(expo@58.0.23)(metro-config@0.87.3)(metro-resolver@0.87.3)(metro@0.87.3)(open@10.2.0)(promise@8.3.0)(react-native@0.88.1)(react@19.3.0)(rollup@4.62.4)
+      '@tanstack/pacer-lite':
+        specifier: 'catalog:'
+        version: 0.3.0
       '@tanstack/react-db':
         specifier: 'catalog:'
         version: 1.0.0-rc.1.5(react@19.3.0)(typescript@7.0.2)
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.109.0(@types/react@19.3.0)(react@19.3.0)
+      '@tanstack/react-store':
+        specifier: 'catalog:'
+        version: 0.11.4(@types/react@19.3.0)(react-dom@19.2.8)(react@19.3.0)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -1531,6 +1543,9 @@ importers:
       '@tanstack/db-sqlite-persistence-core':
         specifier: 'catalog:'
         version: 1.0.0-rc.1.5(patch_hash=2421dbc4dac07bb22e7770dce676796c6cefee8c068e112966ff8aa507ef18a3)(typescript@7.0.2)
+      '@tanstack/store':
+        specifier: 'catalog:'
+        version: 0.11.3
       comlink:
         specifier: 'catalog:'
         version: 4.4.2
@@ -16422,6 +16437,15 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.2.18
 
+  '@tanstack/react-store@0.11.4(@types/react@19.3.0)(react-dom@19.2.8)(react@19.3.0)':
+    dependencies:
+      '@tanstack/store': 0.11.3
+      react: 19.3.0
+      react-dom: 19.2.8(react@19.3.0)
+      use-sync-external-store: 1.7.0(react@19.3.0)
+    optionalDependencies:
+      '@types/react': 19.3.0
+
   '@tanstack/react-table@9.3.8(@types/react@19.2.18)(react-dom@19.2.8)(react@19.2.8)':
     dependencies:
       '@tanstack/react-store': 0.11.4(@types/react@19.2.18)(react-dom@19.2.8)(react@19.2.8)
@@ -22940,6 +22964,10 @@ snapshots:
   use-sync-external-store@1.7.0(react@19.2.8):
     dependencies:
       react: 19.2.8
+
+  use-sync-external-store@1.7.0(react@19.3.0):
+    dependencies:
+      react: 19.3.0
 
   utf8-byte-length@1.0.5: {}
 
