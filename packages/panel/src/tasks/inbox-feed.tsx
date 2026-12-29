@@ -3779,13 +3779,15 @@ function OpenedFeed({
           onShow={newAbove.onShow}
         />
         {below[0] === undefined ? null : (
-          <NewItemsPill
-            toward={NEW_ITEMS_TOWARD.DOWN}
-            count={repliesTo(below)}
-            more={moreIn(below)}
-            subject={belowName}
-            onShow={() => showChanged(below[0])}
-          />
+          <ReplayPrivate>
+            <NewItemsPill
+              toward={NEW_ITEMS_TOWARD.DOWN}
+              count={repliesTo(below)}
+              more={moreIn(below)}
+              subject={belowName}
+              onShow={() => showChanged(below[0])}
+            />
+          </ReplayPrivate>
         )}
         <KeysSheet
           open={triage.sheet}
