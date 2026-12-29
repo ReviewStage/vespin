@@ -1560,7 +1560,16 @@ export function ActionMenuRow({
 
   return (
     <Menu
-      label={<ActionFace label={label} symbol={symbol} />}
+      label={
+        <HStack
+          modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+          ]}
+        >
+          <ActionFace label={label} symbol={symbol} />
+        </HStack>
+      }
       modifiers={[
         ...rowGround(ground, colors),
         accessibilityLabel(label),
