@@ -13,13 +13,18 @@ export interface PictureDisk {
   readonly download: (source: PictureSource) => Promise<boolean>;
 }
 
+interface RunningRead {
+  readonly file: Promise<string | undefined>;
+  readonly downloads: boolean;
+}
+
 export function isDataPicture(uri: string): boolean {
   return uri.startsWith(DATA_SCHEME);
 }
 
 export function createKeptPictures(disk: PictureDisk) {
   const paths = createPicturePathCache();
-  const reads = new Map<string, Promise<string | undefined>>();
+  const reads = new Map<string, RunningRead>();
   let generation = 0;
 
   function keeper(): (uri: string, file: string) => void {
@@ -43,44 +48,45 @@ export function createKeptPictures(disk: PictureDisk) {
 
   function shared(
     uri: string,
+    downloads: boolean,
     start: () => Promise<string | undefined>,
   ): Promise<string | undefined> {
     const running = reads.get(uri);
 
-    if (running !== undefined) return running;
+    if (running !== undefined) return running.file;
     const started = generation;
 
-    const read = start()
-      .then((file) => {
-        if (file === undefined || started !== generation || !disk.exists(file)) return undefined;
-        paths.set(uri, file);
+    const file = start()
+      .then((found) => {
+        if (found === undefined || started !== generation || !disk.exists(found)) return undefined;
+        paths.set(uri, found);
 
-        return file;
+        return found;
       })
       .catch(() => undefined)
       .finally(() => {
-        if (reads.get(uri) === read) reads.delete(uri);
+        if (reads.get(uri)?.file === file) reads.delete(uri);
       });
 
-    reads.set(uri, read);
+    reads.set(uri, { file, downloads });
 
-    return read;
+    return file;
   }
 
   function warm(uri: string): Promise<string | undefined> {
     if (isDataPicture(uri)) return Promise.resolve(undefined);
     const hit = known(uri);
 
-    return hit === undefined ? shared(uri, () => disk.fileOf(uri)) : Promise.resolve(hit);
+    return hit === undefined ? shared(uri, false, () => disk.fileOf(uri)) : Promise.resolve(hit);
   }
 
   async function readAhead(source: PictureSource): Promise<void> {
-    if (isDataPicture(source.uri)) return;
+    if (isDataPicture(source.uri) || reads.get(source.uri)?.downloads === true) return;
     const started = generation;
     const kept = await warm(source.uri);
 
     if (kept !== undefined || started !== generation) return;
-    await shared(source.uri, async () =>
+    await shared(source.uri, true, async () =>
       (await disk.download(source)) ? disk.fileOf(source.uri) : undefined,
     );
   }

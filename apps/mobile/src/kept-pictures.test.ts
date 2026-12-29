@@ -81,6 +81,14 @@ it("downloads a picture again after its download failed", async () => {
   expect(phone.downloads()).toBe(PICTURES.length * 2);
 });
 
+it("starts no second download for rows that moved while the failed one ran", async () => {
+  await phone.moveRows();
+  await phone.moveRows();
+  await phone.settle(false);
+
+  expect(phone.downloads()).toBe(PICTURES.length);
+});
+
 it("downloads a picture again once it left the disk", async () => {
   await phone.moveRows();
   await phone.settle(true);
