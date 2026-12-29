@@ -141,7 +141,7 @@ export function AgentModelChip({
           permissions={permissions}
           grouped={reach !== undefined}
           onChoose={model.choose}
-          lastLine={payerLastLine(paying.payer, provider, usage, owner, plan)}
+          lastLine={payerLastLine(paying.payer, provider, owner, plan)}
           onClose={close}
           onLeave={(left) => {
             if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);

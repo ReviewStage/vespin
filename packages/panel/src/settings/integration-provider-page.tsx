@@ -93,10 +93,13 @@ export function IntegrationProviderPage({
 
   if (status === undefined && !statuses.readFailed) {
     return (
-      <SettingsSectionsSkeleton
-        label={loadingWords("the integrations")}
-        sections={PROVIDER_SKELETON}
-      />
+      <>
+        <SettingsSectionsSkeleton
+          label={loadingWords("the integrations")}
+          sections={PROVIDER_SKELETON}
+        />
+        {apart === undefined ? null : <SettingsSection>{apart}</SettingsSection>}
+      </>
     );
   }
 
@@ -109,12 +112,20 @@ export function IntegrationProviderPage({
           error={statuses.readError}
           onRetry={() => void statuses.read()}
         />
+        {apart}
       </SettingsSection>
     );
   }
 
   if (status === INTEGRATION_STATUS.UNAVAILABLE) {
-    return unoffered ?? <SettingsSection empty={INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(name)} />;
+    return (
+      unoffered ?? (
+        <>
+          <SettingsSection empty={INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(name)} />
+          {apart === undefined ? null : <SettingsSection>{apart}</SettingsSection>}
+        </>
+      )
+    );
   }
 
   const rows = serverRows({
@@ -158,6 +169,7 @@ export function IntegrationProviderPage({
               </Button>
             )}
           </SettingsRow>
+          {apart}
         </SettingsSection>
       </div>
     );

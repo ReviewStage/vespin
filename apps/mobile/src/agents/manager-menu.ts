@@ -29,7 +29,7 @@ export interface ManagerMenuDoors {
   readonly pinned: boolean;
   readonly onSettings: () => void;
   readonly onPin: (() => void) | undefined;
-  readonly usage?: { readonly detail: string | undefined; readonly onOpen: () => void } | undefined;
+  readonly onUsage?: (() => void) | undefined;
   readonly onCopyLink: (() => void) | undefined;
   readonly onStop: (() => void) | undefined;
   readonly onArchive: (() => void) | undefined;
@@ -38,7 +38,7 @@ export interface ManagerMenuDoors {
 }
 
 export function managerMenu(doors: ManagerMenuDoors): readonly (readonly RowAction[])[] {
-  const { agent, pinned, onPin, usage, onCopyLink, onStop, onArchive, onDelete } = doors;
+  const { agent, pinned, onPin, onUsage, onCopyLink, onStop, onArchive, onDelete } = doors;
   const archived = doors.archived ?? agent.archivedAt !== undefined;
   const lasting = isChiefOfStaff(agent);
   const tone = ROW_ACTION_TONE.NEUTRAL;
@@ -63,15 +63,14 @@ export function managerMenu(doors: ManagerMenuDoors): readonly (readonly RowActi
             },
           ]),
     ],
-    usage === undefined
+    onUsage === undefined
       ? []
       : [
           {
             label: USAGE_WORDS.USAGE,
             symbol: GLYPH.USAGE,
-            detail: usage.detail,
             tone,
-            onPress: usage.onOpen,
+            onPress: onUsage,
           },
         ],
     onCopyLink === undefined

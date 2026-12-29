@@ -465,7 +465,6 @@ function OwnAgentHead({
       {titleMenu.drawn === undefined ? null : away !== undefined ? (
         <AgentTitleMenu
           agent={agent}
-          agents={agents}
           actions={actions}
           menu={titleMenu.drawn}
           onClose={titleMenu.close}

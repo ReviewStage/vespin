@@ -1,6 +1,7 @@
 import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
 import type { FileChip } from "@repo/features/attachment-model";
 import {
+  accountSender,
   CONNECTION_REQUEST_WORDS,
   draftHasWords,
   draftSubmission,
@@ -12,11 +13,13 @@ import {
   type FeedbackDraft,
   type FeedbackImage,
   type FeedbackKind,
+  type FeedbackSender,
   type FeedbackSignature,
   type FeedbackWorkspace,
   FRESH_FEEDBACK_DRAFT,
   feedbackSignature,
-  signatureLine,
+  senderCredit,
+  senderEmailInvalid,
 } from "@repo/features/feedback";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { pasteCutWords } from "@repo/features/words";
@@ -24,8 +27,9 @@ import { ACT_KIND } from "@repo/host/acts";
 import { feedbackTitle } from "@repo/settings/experimental-page";
 import {
   CHOICE_BAR_LOOK,
-  Checkbox,
+  CHOICE_BAR_SIZE,
   ChoiceBar,
+  COMPOSER_LOOK,
   ComposerBody,
   ComposerFoot,
   ComposerFrame,
@@ -34,15 +38,20 @@ import {
   Dialog,
   DROP_LEAVE,
   DROP_PAYLOAD,
+  ErrorLine,
+  Separator,
   TEXT_AREA_LOOK,
   TEXT_ELEMENT,
+  TEXT_FIELD_TYPE,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
   TextArea,
+  TextField,
   useDropTarget,
 } from "@repo/ui";
-import { UNREPORTED } from "@repo/ui/reported-failure";
+import { inputProblem, UNREPORTED } from "@repo/ui/reported-failure";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useStateWithRef } from "@repo/ui/use-state-with-ref";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -72,7 +81,15 @@ const KIND_SLOT = {
   [FEEDBACK_KIND.CONNECTION]: DRAFT_SLOT.CONNECTION,
 } satisfies Record<FeedbackKind, DraftSlot>;
 
-type FeedbackDrafts = Readonly<Record<DraftSlot, FeedbackDraft>>;
+interface EditedSender extends FeedbackSender {
+  readonly accountId: string | undefined;
+}
+
+interface DialogDraft extends FeedbackDraft {
+  readonly editedSender?: EditedSender | undefined;
+}
+
+type FeedbackDrafts = Readonly<Record<DraftSlot, DialogDraft>>;
 
 const FRESH_DRAFTS = {
   [DRAFT_SLOT.NOTE]: FRESH_FEEDBACK_DRAFT,
@@ -137,6 +154,84 @@ function composerNote(rejection: Rejection | undefined, cut: boolean): ComposerN
     : undefined;
 }
 
+const SENDER_FIELDS =
+  "grid grid-cols-2 items-start gap-ui-8 room-narrow:grid-cols-1 [--ui-tf-faint:var(--ui-tf-muted)] [--ui-tf-shadow-hover:var(--ui-tf-shadow)] [--ui-tf-shadow:inset_0_0_0_1px_var(--ui-color-chip-edge-strong)] [--ui-tf-surface:light-dark(var(--ui-color-surface),var(--ui-color-chip-selected))]";
+
+function SenderFields({
+  sender,
+  workspace,
+  emailRefused,
+  emailField,
+  busy,
+  onChange,
+  onEmailLeft,
+  onSend,
+}: {
+  sender: FeedbackSender;
+  workspace: FeedbackWorkspace | undefined;
+  emailRefused: boolean;
+  emailField: React.Ref<HTMLInputElement>;
+  busy: boolean;
+  onChange: (next: Partial<FeedbackSender>) => void;
+  onEmailLeft: () => void;
+  onSend: () => void;
+}): React.JSX.Element {
+  const errorId = useId();
+  const signed = sender.name.trim() !== "" || sender.email.trim() !== "";
+
+  return (
+    <ReplayPrivate>
+      <div className="flex min-w-0 flex-col gap-ui-8">
+        <div className={SENDER_FIELDS}>
+          <TextField
+            label={FEEDBACK_WORDS.NAME}
+            placeholder={FEEDBACK_WORDS.NAME_PLACEHOLDER}
+            maxLength={FEEDBACK_LIMITS.NAME_MAX_LENGTH}
+            autoCorrect={false}
+            spellCheck={false}
+            disabled={busy}
+            value={sender.name}
+            onChange={(name) => onChange({ name })}
+            onEnter={onSend}
+          />
+          <div className="flex min-w-0 flex-col gap-tight-gap">
+            <TextField
+              ref={emailField}
+              label={FEEDBACK_WORDS.EMAIL}
+              type={TEXT_FIELD_TYPE.EMAIL}
+              placeholder={FEEDBACK_WORDS.EMAIL_PLACEHOLDER}
+              maxLength={FEEDBACK_LIMITS.EMAIL_MAX_LENGTH}
+              autoCorrect={false}
+              spellCheck={false}
+              disabled={busy}
+              invalid={emailRefused}
+              describedBy={emailRefused ? errorId : undefined}
+              value={sender.email}
+              onChange={(email) => onChange({ email })}
+              onBlur={onEmailLeft}
+              onEnter={onSend}
+            />
+            <ErrorLine
+              id={errorId}
+              error={inputProblem(emailRefused ? FEEDBACK_WORDS.EMAIL_INVALID : undefined)}
+            />
+          </div>
+        </div>
+        {workspace === undefined || !signed ? null : (
+          <Text
+            as={TEXT_ELEMENT.SPAN}
+            variant={TEXT_VARIANT.CAPTION}
+            tone={TEXT_TONE.MUTED}
+            truncate
+          >
+            {`${workspace.name} workspace`}
+          </Text>
+        )}
+      </div>
+    </ReplayPrivate>
+  );
+}
+
 export function FeedbackDialog({
   kind,
   about,
@@ -176,7 +271,9 @@ export function FeedbackDialog({
 
   const open = kind !== undefined;
   const field = useRef<HTMLTextAreaElement | null>(null);
-  const signatureId = useId();
+  const titleId = useId();
+  const emailField = useRef<HTMLInputElement | null>(null);
+  const [emailLeft, setEmailLeft] = useState(false);
   const signature = accountSignature(account);
 
   const draftAbout = useRef<Record<DraftSlot, string | undefined>>({
@@ -199,7 +296,14 @@ export function FeedbackDialog({
 
   const draft = drafts[slot ?? DRAFT_SLOT.NOTE];
 
-  const writeDraft = (of: DraftSlot, next: FeedbackDraft) => {
+  const accountId = account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.id : undefined;
+
+  const senderOf = ({ editedSender }: DialogDraft): FeedbackSender =>
+    editedSender !== undefined && editedSender.accountId === accountId
+      ? { name: editedSender.name, email: editedSender.email }
+      : accountSender(signature);
+
+  const writeDraft = (of: DraftSlot, next: DialogDraft) => {
     setDrafts({ ...latestDrafts(), [of]: next });
   };
 
@@ -208,7 +312,7 @@ export function FeedbackDialog({
     writeDraft(of, FRESH_FEEDBACK_DRAFT);
   };
 
-  const changeDraft = (next: Partial<FeedbackDraft>) => {
+  const changeDraft = (next: Partial<DialogDraft>) => {
     if (slot === undefined) return;
     writeDraft(slot, { ...latestDrafts()[slot], ...next });
     setRejection(undefined);
@@ -262,11 +366,20 @@ export function FeedbackDialog({
     const current = latestDrafts()[slot];
 
     if (latestBusy() || !draftHasWords(current)) return;
+    const sender = senderOf(current);
+
+    if (senderEmailInvalid(sender)) {
+      setEmailLeft(true);
+      emailField.current?.focus();
+
+      return;
+    }
+
     setBusy(true);
     setRejection(undefined);
 
     const refusal = await sendFeedback({
-      submission: draftSubmission(kind, current, signature, {
+      submission: draftSubmission(kind, current, senderCredit(sender, signature), {
         experiment: about?.flag,
         workspace: kind === FEEDBACK_KIND.CONNECTION ? workspace : undefined,
       }),
@@ -288,19 +401,20 @@ export function FeedbackDialog({
   };
 
   const standing = useRef<
-    { kind: FeedbackKind; about: FeedbackFeature | undefined; draft: FeedbackDraft } | undefined
+    { kind: FeedbackKind; about: FeedbackFeature | undefined; draft: DialogDraft } | undefined
   >(undefined);
 
   if (kind !== undefined) standing.current = { kind, about, draft };
   const shown = standing.current;
 
+  const sender = senderOf(shown?.draft ?? draft);
   const full = draft.images.length >= FEEDBACK_LIMITS.MAX_IMAGES;
 
   return shown === undefined ? null : (
     <Dialog
       open={open}
       size={DIALOG_SIZE.WIDE}
-      title={dialogTitle(shown.kind, shown.about)}
+      labelledBy={titleId}
       busy={busy}
       refused={rejection !== undefined}
       holding={draftHasWords(draft)}
@@ -310,18 +424,41 @@ export function FeedbackDialog({
       dropTarget={fileDrop.target}
     >
       <div className="feedback-dialog flex min-h-0 flex-col gap-block-gap">
-        {kindChosen(shown.kind, shown.about) ? (
-          <ChoiceBar<FeedbackKind>
-            label={FEEDBACK_WORDS.KIND}
-            items={FEEDBACK_KIND_CHOICES}
-            value={shown.kind}
-            look={CHOICE_BAR_LOOK.SEGMENTED}
-            disabled={busy}
-            onChange={onKind}
-          />
-        ) : null}
+        <div className="flex min-w-0 items-center justify-between gap-control-gap">
+          <Text variant={TEXT_VARIANT.DIALOG} as={TEXT_ELEMENT.H2} id={titleId}>
+            {dialogTitle(shown.kind, shown.about)}
+          </Text>
+          {kindChosen(shown.kind, shown.about) ? (
+            <ChoiceBar<FeedbackKind>
+              label={FEEDBACK_WORDS.KIND}
+              items={FEEDBACK_KIND_CHOICES}
+              value={shown.kind}
+              look={CHOICE_BAR_LOOK.SEGMENTED}
+              size={CHOICE_BAR_SIZE.COMPACT}
+              disabled={busy}
+              onChange={onKind}
+            />
+          ) : null}
+        </div>
+        <SenderFields
+          sender={sender}
+          workspace={shown.kind === FEEDBACK_KIND.CONNECTION ? workspace : undefined}
+          emailRefused={emailLeft && senderEmailInvalid(sender)}
+          emailField={emailField}
+          busy={busy}
+          onChange={(next) => {
+            if (next.email !== undefined) setEmailLeft(false);
+            changeDraft({ editedSender: { ...sender, ...next, accountId } });
+          }}
+          onEmailLeft={() => setEmailLeft(true)}
+          onSend={() => void send()}
+        />
+        <div className="py-ui-4">
+          <Separator />
+        </div>
         <ComposerFrame
-          className="feedback-dialog-composer flex min-w-0 flex-col"
+          look={COMPOSER_LOOK.BARE}
+          className="feedback-dialog-composer -mb-ui-12 flex min-w-0 flex-col"
           dropping={fileDrop.over}
         >
           <ComposerBody
@@ -339,7 +476,7 @@ export function FeedbackDialog({
               />
             }
           >
-            <div className="feedback-dialog-field px-ui-12 pt-ui-12">
+            <div className="feedback-dialog-field">
               <TextArea
                 ref={field}
                 label={FEEDBACK_COPY[shown.kind].field}
@@ -392,31 +529,6 @@ export function FeedbackDialog({
             notes={[composerNote(rejection, cutWords === shown.draft.message)]}
           />
         </ComposerFrame>
-        {signature ? (
-          <Checkbox
-            checked={shown.draft.signed}
-            disabled={busy}
-            aria-describedby={signatureId}
-            onChange={(signed) => changeDraft({ signed })}
-            detail={
-              <Text
-                as={TEXT_ELEMENT.SPAN}
-                variant={TEXT_VARIANT.CAPTION}
-                tone={TEXT_TONE.MUTED}
-                truncate
-                id={signatureId}
-              >
-                {signatureLine(
-                  signature,
-                  shown.draft.signed,
-                  shown.kind === FEEDBACK_KIND.CONNECTION ? workspace : undefined,
-                )}
-              </Text>
-            }
-          >
-            {FEEDBACK_WORDS.SIGN}
-          </Checkbox>
-        ) : null}
       </div>
     </Dialog>
   );

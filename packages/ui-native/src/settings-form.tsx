@@ -150,7 +150,7 @@ const ROW_MORE_REACH = SPACE.S3;
 
 const GLYPH_SIZE = MARK_SIZE.SETTINGS_GLYPH;
 
-const VALUE_INK = { type: "hierarchical", style: "secondary" } as const;
+export const VALUE_INK = { type: "hierarchical", style: "secondary" } as const;
 const GOES_INK = { type: "hierarchical", style: "tertiary" } as const;
 
 export function GoesMark({ goes }: { readonly goes: PushRowGoes }) {
@@ -191,7 +191,7 @@ function RowMoreMenu({ acts }: { readonly acts: readonly MenuRowAct[] }) {
   );
 }
 
-function RowLead({ children }: { readonly children: ReactNode }) {
+export function RowLead({ children }: { readonly children: ReactNode }) {
   const width = useScaledSize(MARK_SIZE.SETTINGS_LEAD);
 
   return <HStack modifiers={[frame({ width })]}>{children}</HStack>;
@@ -203,7 +203,13 @@ function spokenValue(...parts: readonly (string | undefined)[]) {
   return said.length === 0 ? [] : [accessibilityValue(said)];
 }
 
-function WordsAndEnd({ words, end }: { readonly words: ReactNode; readonly end: ReactNode }) {
+export function WordsAndEnd({
+  words,
+  end,
+}: {
+  readonly words: ReactNode;
+  readonly end: ReactNode;
+}) {
   const stacked = useAccessibilitySize();
 
   if (!stacked || end === null) {
@@ -227,7 +233,7 @@ function WordsAndEnd({ words, end }: { readonly words: ReactNode; readonly end: 
   );
 }
 
-function PressedRow({
+export function PressedRow({
   label,
   value,
   onPress,

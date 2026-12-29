@@ -476,12 +476,19 @@ test.each([
   {
     whose: "a Manager's",
     agent: {},
-    words: ["Manager settings…", "Pin", "Usage", "Copy link", "Archive", "Permanently delete"],
+    words: [
+      "Manager settings…",
+      "Pin",
+      "Usage & Cost",
+      "Copy link",
+      "Archive",
+      "Permanently delete",
+    ],
   },
   {
     whose: "a Chief of Staff's",
     agent: { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
-    words: ["Manager settings…", "Usage", "Copy link"],
+    words: ["Manager settings…", "Usage & Cost", "Copy link"],
   },
 ])("on a phone, $whose title opens its menu, and the bar holds no other", async (row) => {
   const { container } = await mountOnPhone({ ...MANAGER, ...row.agent });
@@ -499,7 +506,7 @@ test.each([
   expect(title?.getAttribute("aria-expanded")).toBe("true");
   expect(menuWords()).toEqual(row.words);
 
-  await press(menuItems().find((item) => item.textContent === "Usage"));
+  await press(menuItems().find((item) => item.textContent === "Usage & Cost"));
 
   expect(document.body.textContent).toContain("Context 42% full");
 });

@@ -13,7 +13,6 @@ import {
   SETTINGS_VIEW,
   type SettingsPageGroup,
   type SettingsView,
-  settingsSubNamed,
   settingsSubTitle,
 } from "@repo/settings/settings-views";
 import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
@@ -335,7 +334,7 @@ export function DesktopSettings({
       setIntegrationsQuery(integrationNamed(provider, query) ? query : "");
     }
 
-    settings.onViewChange(entry.page, settingsSubNamed(entry.page, entry.id));
+    settings.onViewChange(entry.page, entry.sub);
     landing.current = landOnSettingsRow(entry.id, keyboard);
   };
 

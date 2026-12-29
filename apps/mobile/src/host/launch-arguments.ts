@@ -45,6 +45,7 @@ const LAUNCH_ARGUMENT = {
   SHARE_TO: "shareTo",
   SENTRY_TEST: "sentryTest",
   MEDIA_ORIGIN: "mediaOrigin",
+  FLAG: "flag",
 } as const;
 
 type LaunchArgument = (typeof LAUNCH_ARGUMENT)[keyof typeof LAUNCH_ARGUMENT];
@@ -192,6 +193,10 @@ function launchSaysTrue(name: LaunchArgument): boolean {
   const named: unknown = LAUNCH[name];
 
   return named === true || named === "true" || named === 1;
+}
+
+export function launchFlagOn(flag: string): boolean {
+  return launchFixtureProfile() !== undefined && LAUNCH[LAUNCH_ARGUMENT.FLAG] === flag;
 }
 
 export function launchLiveActivity(): LaunchLiveActivity | undefined {

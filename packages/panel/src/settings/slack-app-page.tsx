@@ -1,8 +1,4 @@
-import {
-  connectAccountWords,
-  INTEGRATIONS_PAGE_WORDS,
-  NO_ACCOUNT_WORDS,
-} from "@repo/features/integration-settings-words";
+import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import {
   INTEGRATION_NAME,
   INTEGRATION_PROVIDER,
@@ -37,16 +33,12 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
   AccountWords,
-  ANNOUNCE,
-  BUTTON_VARIANT,
-  Button,
   CONFIRM_LOSS,
   ConfirmDialog,
-  ErrorLine,
+  SETTINGS_ROW_CONTROLS,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
   SettingsGroup,
-  SettingsPageAction,
   SettingsRowMark,
   SettingsRowsSkeleton,
   SettingsSection,
@@ -63,13 +55,13 @@ import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { useAgentsPending } from "../task-list-collections.js";
 import { useAgentFace } from "../tasks/use-known-names.js";
-import { IntegrationProviderPage } from "./integration-provider-page.js";
+import { IntegrationProviderPage, useConnectSize } from "./integration-provider-page.js";
 import {
   ManagerSlackSetupRow,
   slackManagerAppsQuery,
   useManagerSlackSetup,
 } from "./manager-slack-app-row.js";
-import { ReadFailed, replayMaskedError } from "./marks.js";
+import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import {
@@ -78,11 +70,7 @@ import {
   slackConfigTokenQuery,
   useSignedInAccountId,
 } from "./slack-config-token.js";
-import {
-  type SlackMemberConnect,
-  SlackMemberTokenRow,
-  useSlackMemberConnect,
-} from "./slack-member-token-row.js";
+import { SlackMemberTokenRow, useSlackMemberConnect } from "./slack-member-token-row.js";
 import { ConnectButton, useSlackConnect } from "./workspace-integrations.js";
 
 const SLACK = INTEGRATION_PROVIDER.SLACK;
@@ -98,45 +86,6 @@ const MANAGERS_SKELETON = [
 const NONE: readonly SlackManagerAppRow[] = [];
 
 type SlackTeam = NonNullable<WorkspaceSlack["team"]>;
-
-function RepliesAccount({
-  member,
-  apart,
-}: {
-  member: SlackMemberConnect;
-  apart: React.JSX.Element | undefined;
-}): React.JSX.Element {
-  const { connected, opening, connect } = member;
-
-  return (
-    <>
-      {connected === false ? (
-        <SettingsPageAction>
-          <Button
-            variant={BUTTON_VARIANT.PRIMARY}
-            busy={opening.running}
-            busyLabel={WORKSPACE_SERVICE_OPENING[SLACK]}
-            onClick={connect}
-          >
-            {connectAccountWords(SLACK)}
-          </Button>
-        </SettingsPageAction>
-      ) : null}
-      <SettingsSection
-        {...settingsSectionHead(SECTION.INTEGRATION_ACCOUNTS, { group: "Accounts" })}
-        empty={apart === undefined ? NO_ACCOUNT_WORDS : undefined}
-      >
-        {apart}
-      </SettingsSection>
-      <ErrorLine
-        level={ANNOUNCE.ALERT}
-        error={replayMaskedError(
-          refusedShown(opening.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_MEMBER_TOKEN),
-        )}
-      />
-    </>
-  );
-}
 
 function YourAccounts({
   workspaceId,
@@ -155,8 +104,18 @@ function YourAccounts({
   return (
     <IntegrationProviderPage
       provider={SLACK}
+      underYou
       apart={apart}
-      unoffered={<RepliesAccount member={member} apart={apart} />}
+      unoffered={
+        <SettingsSection>
+          <SlackMemberTokenRow
+            workspaceId={workspaceId}
+            teamName={team.name}
+            member={member}
+            onlyAccount
+          />
+        </SettingsSection>
+      }
     />
   );
 }
@@ -170,6 +129,7 @@ function BotRow({
 }): React.JSX.Element {
   const manages = managesWorkspace(workspace);
   const installing = useSlackConnect(workspace.id);
+  const size = useConnectSize();
 
   const { mutateAsync: sendDisconnect } = useMutation(
     actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_DISCONNECT),
@@ -201,6 +161,7 @@ function BotRow({
         thing={BOT_NAME}
         actions={actions}
         row={{
+          controls: SETTINGS_ROW_CONTROLS.BESIDE,
           label: BOT_NAME,
           adornment:
             team === undefined ? undefined : (
@@ -208,11 +169,12 @@ function BotRow({
                 <ReplayPrivate>{team.name}</ReplayPrivate>
               </AccountWords>
             ),
-          description: team === undefined && !manages ? WORDS.ASK_TO_CONNECT : WORDS.BOT_USE,
+          description: team === undefined && !manages ? WORDS.ASK_TO_CONNECT : undefined,
           error: refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT),
           control:
             team === undefined && manages ? (
               <ConnectButton
+                size={size}
                 running={installing.running}
                 busyLabel={WORKSPACE_SERVICE_OPENING[SLACK]}
                 onConnect={installing.connect}
@@ -392,7 +354,7 @@ export function SlackAppPage({ workspace }: { workspace: Workspace }): React.JSX
       )}
       <SettingsGroup title={SETTINGS_SCOPE_HEADING.YOU}>
         {team === undefined ? (
-          <IntegrationProviderPage provider={SLACK} />
+          <IntegrationProviderPage provider={SLACK} underYou />
         ) : (
           <YourAccounts workspaceId={workspace.id} team={team} />
         )}

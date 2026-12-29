@@ -1,5 +1,6 @@
-import { AGENT_BOUNDS, type ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS, AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import {
@@ -10,11 +11,16 @@ import {
   managerSharedToggled,
 } from "@repo/features/manager-members-view";
 import { MANAGER_USAGE_WORDS } from "@repo/features/manager-usage-view";
-import { agentName } from "@repo/features/model-label";
+import { agentName, providerOf } from "@repo/features/model-label";
 import type { ManagerProposal } from "@repo/features/setup-proposal-wire";
 import { SHOWN_AGENT } from "@repo/features/shown-agent-read";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
-import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
+import {
+  ACT_UNREACHED_WORDS,
+  FIELD_WORDS,
+  loadingWords,
+  readFailedWords,
+} from "@repo/features/words";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { PERMISSION_MODE_WORDS } from "@repo/settings";
@@ -30,6 +36,7 @@ import {
   ManagerFaceRow,
   MenuPickRow,
   MenuRow,
+  type ModelOption,
   PickRows,
   PUSH_ROW_GOES,
   PushRow,
@@ -40,6 +47,7 @@ import {
   useAsyncAction,
   useColors,
   useManagerFaceDraft,
+  useMinute,
   ValueRow,
   WORDS_LOOK,
   WordsField,
@@ -51,6 +59,13 @@ import { useState } from "react";
 import { useToneMemory } from "../agents/emoji-tones.js";
 import { FaceSheet } from "../agents/face-sheet.js";
 import { useHandedAgent } from "../agents/handed-agent.js";
+import {
+  ModelPlanSection,
+  menuModelOptions,
+  useFreshKeys,
+  useOpenPlansAndKeys,
+} from "../agents/model-plan.js";
+import { personalNameChange, personalNameOf } from "../agents/personal-name.js";
 import { useRecentFaces } from "../agents/recent-faces.js";
 import {
   useAgentInstructions,
@@ -61,9 +76,11 @@ import {
 import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useManagerMode } from "../agents/use-agent-mode.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
+import { type ModelPaying, useStartPaying } from "../agents/use-agent-usage.js";
 import { useManagerUsage } from "../agents/use-manager-usage.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet } from "../close-sheet.js";
+import { useFeatureFlag } from "../early-access.js";
 import { useWorkspaces } from "../host/use-app-state.js";
 import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
 import { useHeldMembers, useListedMembers, useMemberPictures } from "../member-pictures.js";
@@ -77,8 +94,9 @@ import { ManagerSlackAppSection } from "./manager-slack-app-section.js";
 const WORDS = {
   NEW_MANAGER: "New Manager",
   SETTINGS: "Manager settings",
-  NAME: "Name",
-  NAME_PLACEHOLDER: "Release captain",
+  TITLE: "Title",
+  TITLE_PLACEHOLDER: "Release captain",
+  PERSONAL_NAME: "Name",
   FACE: "Face",
   FACE_UNPICKED: "Picked for you",
   FACE_PICKED_FOR_YOU: "One no other Manager here wears is picked for you, unless you choose one.",
@@ -111,7 +129,9 @@ const ENVIRONMENT_ROUTE = "/manager-settings/environment";
 
 const REPOSITORIES_ROW_ID = "manager-repositories";
 
-const NAME_FIELD_ID = "manager-name";
+const TITLE_FIELD_ID = "manager-title";
+
+const PERSONAL_NAME_FIELD_ID = "manager-personal-name";
 
 const INSTRUCTIONS_FIELD_ID = "manager-instructions";
 
@@ -192,6 +212,32 @@ function FaceRow({
       testId={FACE_ROW_ID}
       disabled={disabled}
     />
+  );
+}
+
+function PersonalNameSection({
+  words,
+  onWords,
+}: {
+  readonly words: string;
+  readonly onWords: (words: string) => void;
+}) {
+  const named = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME);
+
+  if (!named) return null;
+
+  return (
+    <ListSection title={WORDS.PERSONAL_NAME}>
+      <WordsField
+        look={WORDS_LOOK.LINE}
+        label={WORDS.PERSONAL_NAME}
+        placeholder={FIELD_WORDS.OPTIONAL}
+        words={words}
+        onWords={onWords}
+        maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
+        testId={PERSONAL_NAME_FIELD_ID}
+      />
+    </ListSection>
   );
 }
 
@@ -300,8 +346,11 @@ function NewManagerForm({
   const router = useRouter();
   const leave = useCloseSheet();
 
+  const [runsOn, setRunsOn] = useState(asked === undefined ? CLOUD : runsOnPicked(asked.runsOn));
+
   const model = useModelPick(
     workspace?.id,
+    runsOn,
     asked === undefined ? undefined : { model: asked.model, effort: asked.effort },
   );
 
@@ -311,12 +360,23 @@ function NewManagerForm({
 
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [name, setName] = useState(asked?.name ?? "");
-  const [runsOn, setRunsOn] = useState(asked === undefined ? CLOUD : runsOnPicked(asked.runsOn));
+  const [personalName, setPersonalName] = useState(asked?.personalName ?? "");
   const [face, setFace] = useState<ManagerFace | undefined>(asked?.face);
   const [facePicking, setFacePicking] = useState(false);
   const [privateTo, setPrivateTo] = useState<readonly string[] | undefined>(asked?.privateTo);
 
   const choice = model.shown;
+  const connect = useOpenPlansAndKeys();
+
+  const paying = useStartPaying(
+    workspace?.id,
+    choice === undefined ? undefined : providerOf(choice.model),
+    model.device,
+    AGENT_KIND.MANAGER,
+  );
+
+  useFreshKeys(true);
+
   const trimmed = name.trim();
 
   const ready = trimmed !== "" && choice !== undefined;
@@ -329,6 +389,7 @@ function NewManagerForm({
     void making.run(() =>
       create({
         name: trimmed,
+        personalName: personalNameOf(personalName),
         runsOn,
         choice,
         face,
@@ -357,9 +418,9 @@ function NewManagerForm({
         onCancel={leave}
       />
       <Screen>
-        <SettingsForm>
+        <SettingsForm privateContent>
           <ListSection
-            title={WORDS.NAME}
+            title={WORDS.TITLE}
             footer={
               making.refusal ??
               (asked?.instructions === undefined ? undefined : WORDS.PROPOSED_INSTRUCTIONS)
@@ -368,16 +429,23 @@ function NewManagerForm({
           >
             <WordsField
               look={WORDS_LOOK.LINE}
-              placeholder={WORDS.NAME_PLACEHOLDER}
+              placeholder={WORDS.TITLE_PLACEHOLDER}
               initialWords={asked?.name}
               onWords={(words) => {
                 setName(words);
                 changed();
               }}
               autoFocus={asked === undefined}
-              testId={NAME_FIELD_ID}
+              testId={TITLE_FIELD_ID}
             />
           </ListSection>
+          <PersonalNameSection
+            words={personalName}
+            onWords={(words) => {
+              setPersonalName(words);
+              changed();
+            }}
+          />
           <ListSection footer={face === undefined ? WORDS.FACE_PICKED_FOR_YOU : undefined}>
             <FaceRow face={face} onPress={() => setFacePicking(true)} />
           </ListSection>
@@ -407,11 +475,11 @@ function NewManagerForm({
               <LoadingRow words={loadingWords("your default model")} />
             ) : (
               <>
-                <MenuPickRow
-                  label={WORDS.MODEL}
-                  options={model.models}
-                  picked={model.model}
-                  onPick={(picked) => {
+                <ModelMenuRow
+                  models={model.models}
+                  model={model.model}
+                  paying={paying}
+                  onModel={(picked) => {
                     model.pickModel(picked);
                     changed();
                   }}
@@ -428,6 +496,7 @@ function NewManagerForm({
               </>
             )}
           </ListSection>
+          <ModelPlanSection paying={paying} models={model.models} onConnect={connect} />
         </SettingsForm>
       </Screen>
       <FaceSheet
@@ -440,6 +509,32 @@ function NewManagerForm({
         }}
       />
     </>
+  );
+}
+
+function ModelMenuRow({
+  models,
+  model,
+  paying,
+  onModel,
+  disabled = false,
+}: {
+  readonly models: readonly ModelOption[];
+  readonly model: string | undefined;
+  readonly paying: ModelPaying;
+  readonly onModel: (model: string) => void;
+  readonly disabled?: boolean | undefined;
+}) {
+  const now = useMinute();
+
+  return (
+    <MenuPickRow
+      label={WORDS.MODEL}
+      options={menuModelOptions(models, paying, now)}
+      picked={model}
+      onPick={onModel}
+      disabled={disabled}
+    />
   );
 }
 
@@ -474,6 +569,7 @@ function UsageSection({
 }
 
 export function ManagerSettingsScreen() {
+  const connect = useOpenPlansAndKeys();
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
   const leave = useCloseSheet();
   const read = useShownAgentRead(agentId);
@@ -485,9 +581,11 @@ export function ManagerSettingsScreen() {
   const actions = useAgentActions(agentId, undefined);
   useAgentTranscript(agentId);
   const model = useAgentModelPick(agentId, agent);
+  useFreshKeys(model.paying.own);
   const permissions = useManagerMode(agentId, agent);
   const instructions = useAgentInstructions(agentId);
   const [name, setName] = useState<string | undefined>(undefined);
+  const [personalName, setPersonalName] = useState<string | undefined>(undefined);
   const [instructing, setInstructing] = useState<string | undefined>(undefined);
   const router = useRouter();
   const named = agent === undefined ? "" : agentName(agent);
@@ -499,6 +597,9 @@ export function ManagerSettingsScreen() {
     actions.leaving();
 
     if (typed !== "" && typed !== named) actions.rename(typed);
+    const renamed = personalNameChange(personalName, agent?.personalName);
+
+    if (renamed !== undefined) actions.changePersonalName(renamed);
 
     if (kept !== undefined && instructed !== undefined && instructed !== kept.trim()) {
       actions.changeInstructions(instructed);
@@ -530,16 +631,20 @@ export function ManagerSettingsScreen() {
             </ListSection>
           ) : (
             <>
-              <ListSection title={WORDS.NAME}>
+              <ListSection title={WORDS.TITLE}>
                 <WordsField
                   look={WORDS_LOOK.LINE}
-                  placeholder={WORDS.NAME_PLACEHOLDER}
+                  placeholder={WORDS.TITLE_PLACEHOLDER}
                   initialWords={named}
                   words={name}
                   onWords={setName}
-                  testId={NAME_FIELD_ID}
+                  testId={TITLE_FIELD_ID}
                 />
               </ListSection>
+              <PersonalNameSection
+                words={personalName ?? agent.personalName ?? ""}
+                onWords={setPersonalName}
+              />
               <ListSection footer={actions.note} footerTone={FOOTER_TONE.FAILURE}>
                 <FaceRow
                   face={agent.face}
@@ -548,11 +653,11 @@ export function ManagerSettingsScreen() {
                 />
               </ListSection>
               <ListSection title={WORDS.MODEL} footer={model.note} footerTone={FOOTER_TONE.FAILURE}>
-                <MenuPickRow
-                  label={WORDS.MODEL}
-                  options={model.models}
-                  picked={model.model}
-                  onPick={model.pickModel}
+                <ModelMenuRow
+                  models={model.models}
+                  model={model.model}
+                  paying={model.paying}
+                  onModel={model.pickModel}
                   disabled={!settled}
                 />
                 <MenuPickRow
@@ -563,6 +668,7 @@ export function ManagerSettingsScreen() {
                   disabled={!settled}
                 />
               </ListSection>
+              <ModelPlanSection paying={model.paying} models={model.models} onConnect={connect} />
               {permissions === undefined ? null : (
                 <ListSection footer={permissions.note} footerTone={FOOTER_TONE.FAILURE}>
                   <MenuPickRow

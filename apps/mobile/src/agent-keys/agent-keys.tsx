@@ -94,7 +94,14 @@ import {
 
 import { Redirect, Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
-import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from "react";
+import {
+  type ReactElement,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useResetCreditSpend } from "../agents/use-reset-credit-spend.js";
 import { cutLabel } from "../cut-label.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -191,14 +198,28 @@ export function useAgentKeys(followed = true, workspace?: string | undefined): A
 
   const held = useAppState(useMemo(() => selectProviderKeys(workspaceId), [workspaceId]));
 
-  return {
-    answer: held?.rows,
-    failed: held?.failed === true,
-    retry: () =>
+  const retry = useCallback(
+    () =>
       void acts[ACT_KIND.PROVIDER_KEYS_RETRY]().catch((cause: unknown) =>
         console.error("Failed to refetch agent keys.", cause),
       ),
+    [acts],
+  );
+
+  return {
+    answer: held?.rows,
+    failed: held?.failed === true,
+    retry,
   };
+}
+
+export function useManageChatGptUsage(): () => void {
+  const colors = useColors();
+
+  return () =>
+    void openBrowserAsync(CHATGPT_USAGE_URL, { controlsColor: colors.ACCENT }).catch(
+      (cause: unknown) => console.error("ChatGPT's usage page did not open.", cause),
+    );
 }
 
 export function agentConnected(answer: ProviderKeysAnswer | undefined): boolean | undefined {
@@ -374,7 +395,7 @@ function PlanSection({
   readonly onRemove: (removal: Removal) => void;
 }) {
   const router = useRouter();
-  const colors = useColors();
+  const manageUsage = useManageChatGptUsage();
   const now = useMinute();
   const usage = usePlanUsageRead(plan);
   const { renamed, replace, chatGpt } = PLAN_ACTS[provider];
@@ -396,11 +417,6 @@ function PlanSection({
     : planFixAddsKey(provider, plan)
       ? { label: CREDENTIAL_WORDS.ADD_API_KEY, onPress: onAddKey }
       : { label: planFixWords(provider, plan), onPress: reconnect };
-
-  const manageUsage = () =>
-    void openBrowserAsync(CHATGPT_USAGE_URL, { controlsColor: colors.ACCENT }).catch(
-      (cause: unknown) => console.error("ChatGPT's usage page did not open.", cause),
-    );
 
   const openCap = () =>
     router.push({ pathname: AGENT_KEY_ROUTE.USAGE_CAP, params: { subscriptionId: plan.id } });
