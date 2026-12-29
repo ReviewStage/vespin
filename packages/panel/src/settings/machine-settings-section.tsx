@@ -27,6 +27,7 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { MACHINE_COMMAND_MODE_OPTIONS } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   CONFIRM_LOSS,
@@ -34,12 +35,10 @@ import {
   ConfirmDialog,
   RunAgentsIcon,
   SETTINGS_ROW_INDENT,
-  SettingsActionRow,
   SettingsRow,
   SettingsRowMark,
   SettingsRowsFold,
   SettingsSection,
-  TEXT_TONE,
   TerminalIcon,
   TrashIcon,
   useConfirmDialog,
@@ -276,16 +275,7 @@ export function MachineRemoveRow({
   onRemove: () => void;
   locked: boolean;
 }): React.JSX.Element {
-  if (usePhoneSettingsRows()) {
-    return (
-      <SettingsActionRow
-        label={MACHINES_WORDS.REMOVE_MACHINE}
-        tone={TEXT_TONE.DANGER}
-        disabled={locked}
-        onPress={onRemove}
-      />
-    );
-  }
+  const phone = usePhoneSettingsRows();
 
   return (
     <SettingsRow
@@ -298,7 +288,12 @@ export function MachineRemoveRow({
       label={MACHINES_WORDS.REMOVE_MACHINE}
     >
       {() => (
-        <Button variant={BUTTON_VARIANT.DANGER_OUTLINE} disabled={locked} onClick={onRemove}>
+        <Button
+          variant={BUTTON_VARIANT.DANGER_OUTLINE}
+          size={phone ? BUTTON_SIZE.COMPACT : BUTTON_SIZE.CONTROL}
+          disabled={locked}
+          onClick={onRemove}
+        >
           {MACHINES_WORDS.REMOVE}
         </Button>
       )}
