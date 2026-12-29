@@ -916,8 +916,8 @@
     var(--ui-popover-room, 100vh)
   );
   --spacing-popover-narrow: var(--ui-popover-width-narrow);
+  --spacing-popover-regular: var(--ui-popover-width-regular);
   --spacing-popover-wide: var(--ui-popover-width-wide);
-  --spacing-resource-nest: calc(var(--resource-depth, 0) * var(--ui-space-12));
   --spacing-image-diff-side: 200px;
   --spacing-snippet-pending: calc(var(--snippet-rows) * var(--snippet-row));
   --spacing-picture-held: var(--picture-held-height);

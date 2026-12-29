@@ -18,7 +18,6 @@ import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { useCopyLink } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { managerDisplayName } from "../tasks/agent-model.js";
 import { deckCardLater } from "../tasks/inbox-deck-done.js";
 import {
   type FeedTasks,
@@ -28,6 +27,7 @@ import {
 } from "../tasks/inbox-feed.js";
 import { laterEntry, useLaterPicker } from "../tasks/inbox-remind.js";
 import { ThreadSlackMark } from "../tasks/manager-chat-threads.js";
+import { useManagerNameOf } from "../tasks/manager-name.js";
 import { useItemLaters, useMessageLaters } from "../tasks/message-later.js";
 import { useFeedTitle } from "../tasks/stored-title.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
@@ -150,11 +150,11 @@ function ManagerHead({
   agents,
   back,
 }: EntryHeadProps<FeedManagerThread<InboxAnyHolder, InboxRow>>): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   const { agentId, rootId, managerTitle } = entry.thread;
   const manager = useTaskListRow(useTaskListCollections().agents, agentId);
 
-  const place =
-    manager === undefined ? (managerTitle ?? "") : managerDisplayName(manager, agents.models);
+  const place = manager === undefined ? (managerTitle ?? "") : nameOf(manager, agents.models);
 
   return (
     <EntryHead

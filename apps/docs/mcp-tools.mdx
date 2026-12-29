@@ -363,6 +363,7 @@ Before you make a Manager, a task, or an agent, look for one that already fits: 
 | --- | --- | --- |
 | `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `name` | string | The new Manager's name, its title from the start; left out, the template's. (1 to 80 characters) |
+| `personalName` | string or null | A personal name for it, such as Ada, beside its name, which says its role; left out, null, or empty, it has none. (up to 80 characters) |
 | `template` | `backend` \| `frontend` \| `mobile` \| `devops` \| `qa` \| `security` | A starter template to make it from, which fills in its name, face, and instructions: backend (Backend Engineer), frontend (Frontend Engineer), mobile (Mobile Engineer), devops (DevOps / Infrastructure Engineer), qa (QA / Test Engineer), security (Security Engineer). Each of those you pass overrides the template's. |
 | `face` | object | The face it wears: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, in the character's place if you like; left out, one is picked. |
 | `instructions` | string | Its standing instructions, carried on its every turn: what it owns and how it works; left out, the template's, or none. An empty string makes it with none, the template's included. (up to 20000 characters) |
@@ -462,6 +463,7 @@ Changes an agent's title, model, effort, context window, pin, or MCP servers, or
 | `contextWindow` | `standard` \| `long` | The context window it runs on, standard or long, as list_models' contextWindows lists the model's; required with a model that lists two, and refused with one whose list is empty. |
 | `pinned` | boolean | Whether the member keeps it pinned in their sidebar, the pin theirs alone. |
 | `disabledServers` | array of string | The MCP servers switched off for the agent, by connection name, the whole list, which replaces the one standing; empty switches every server back on. Its next turn reads it. (up to 32 items) |
+| `personalName` | string or null | A Manager's personal name, such as Ada, beside its title, which says its role; null or empty clears it. Refused for a coding agent. (up to 80 characters) |
 | `face` | object | A Manager's face, the whole of it, as its Settings pick it: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, worn in the character's place, or neither. Refused for a coding agent. |
 | `instructions` | string | A Manager's instructions, the whole text, which replaces what stands and which it follows from its next turn; read what stands first with read_agent (includeInstructions: true) before editing another Manager's instructions, and pass empty to clear them. Refused for a coding agent. (up to 20000 characters) |
 | `archived` | boolean | true to archive it, with reason; false to bring it back; named with no other change. |

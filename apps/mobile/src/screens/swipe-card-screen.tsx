@@ -30,6 +30,13 @@ const LINES = [
   "I ran the migration against a copy of staging and it took 41 seconds.",
 ];
 
+const TABLE = [
+  "| Amount | Half up | Half even | Bank | Invoice line | Ledger total |",
+  "| --- | --- | --- | --- | --- | --- |",
+  "| 0.125 | 0.13 | 0.12 | 0.12 | 0.13 | 0.12 |",
+  "| 2.675 | 2.68 | 2.68 | 2.68 | 2.68 | 2.68 |",
+].join("\n");
+
 const THREAD_LENGTH = 40;
 
 const OPTIONS = [
@@ -124,6 +131,7 @@ export function SwipeCardScreen() {
       >
         <View style={[styles.body, { backgroundColor: colors.CARD }]}>
           <ScrollView contentContainerStyle={styles.thread} testID="swipe-card-thread">
+            <Markdown words={TABLE} onOpenLink={openLink} />
             {THREAD.map((message) => (
               <Markdown key={message} words={message} onOpenLink={openLink} />
             ))}

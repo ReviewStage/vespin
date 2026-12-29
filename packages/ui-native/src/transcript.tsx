@@ -182,6 +182,7 @@ import {
   SHOWN_MEDIA,
   type ShownMedia,
   type SlackMark,
+  saidByManager,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
   type TranscriptPlace,
@@ -1806,6 +1807,7 @@ type TranscriptLook = (typeof TRANSCRIPT_LOOK)[keyof typeof TRANSCRIPT_LOOK];
 export interface TranscriptWriters {
   readonly faces: MessageFaces;
   readonly agentFace?: ((agentId: string) => ManagerFaceValue | undefined) | undefined;
+  readonly managerName?: ((agentId: string) => string | undefined) | undefined;
 }
 
 interface RowDrawing {
@@ -2528,7 +2530,9 @@ function RowBody({
         );
       }
 
-      return <LineSaid item={item} drawing={drawing} />;
+      return (
+        <LineSaid item={saidByManager(item, drawing.writers?.managerName)} drawing={drawing} />
+      );
     }
 
     case TRANSCRIPT_ITEM.FOOT:

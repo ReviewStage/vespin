@@ -1,11 +1,19 @@
-import assert from "node:assert/strict";
-import { test } from "vitest";
+import { expect, it } from "vitest";
 import { managerDisplayName } from "./model-label.js";
 
-const MANAGER = { title: "Release manager", model: "anthropic/claude-opus-5.6" };
+const MANAGER = { title: "Performance", model: "claude-opus-5-5" };
 
-test("a Manager shows its personal name alone, and its role while it has none", () => {
-  assert.equal(managerDisplayName({ ...MANAGER, personalName: "Alex" }), "Alex");
-  assert.equal(managerDisplayName({ ...MANAGER, personalName: null }), "Release manager");
-  assert.equal(managerDisplayName(MANAGER), "Release manager");
+it.each([
+  { personalName: "Alex", shown: "Alex" },
+  { personalName: " Alex ", shown: "Alex" },
+  { personalName: null, shown: "Performance" },
+  { personalName: undefined, shown: "Performance" },
+  { personalName: "", shown: "Performance" },
+  { personalName: "  ", shown: "Performance" },
+])("a Manager whose personal name is $personalName shows as $shown", ({ personalName, shown }) => {
+  expect(managerDisplayName({ ...MANAGER, personalName })).toBe(shown);
+});
+
+it("a Manager sent without a personal name shows its title", () => {
+  expect(managerDisplayName(MANAGER)).toBe("Performance");
 });

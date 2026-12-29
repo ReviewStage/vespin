@@ -96,7 +96,6 @@ import {
   useTaskListRow,
 } from "../task-list-collections.js";
 import { AddressesOpenHere } from "../tasks/addresses-open-here.js";
-import { managerDisplayName } from "../tasks/agent-model.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { ListedAgentCallButton } from "../tasks/agent-talk.js";
 import { useChiefAsks } from "../tasks/chief-composer.js";
@@ -115,6 +114,7 @@ import {
   ThreadSlackMark,
 } from "../tasks/manager-chat-threads.js";
 import { useManagerInboxStanding } from "../tasks/manager-inbox-count.js";
+import { useManagerNameOf } from "../tasks/manager-name.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { asksTranscriptLine, useMessageAsked } from "../tasks/message-links.js";
 import {
@@ -485,7 +485,8 @@ function OwnAgentHead({
 }
 
 function useOwnAgentHolder(agent: ListedAgent, agents: AgentsControl) {
-  const name = managerDisplayName(agent, agents.models);
+  const nameOf = useManagerNameOf();
+  const name = nameOf(agent, agents.models);
   const { id, model, workspaceId, repository, face, isPrivate, managerRole } = agent;
 
   return useMemo(() => {
@@ -527,6 +528,7 @@ function OwnAgentPage({
   staged: boolean;
   held: ManagerPageHeld;
 }): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   useShellMark(SHELL_MARK.TASK_PAGE);
   const { sidePanel } = tasks;
   const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
@@ -660,7 +662,7 @@ function OwnAgentPage({
   });
 
   const views = useTabViews();
-  const label = managerDisplayName(agent, agents.models);
+  const label = nameOf(agent, agents.models);
 
   const instructions = useRef<(() => void) | undefined>(undefined);
   const editInstructions = useCallback(() => instructions.current?.(), []);

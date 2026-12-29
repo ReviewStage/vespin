@@ -855,11 +855,18 @@ test("Mail keeps an answered thread open and in place until the reader steps off
 });
 
 test.each([
-  { personalName: "Alex", shown: "Alex", hidden: "Release manager" },
-  { personalName: null, shown: "Release manager", hidden: "Alex" },
+  { flag: "on", personalName: "Alex", shown: "Alex", hidden: "Release manager" },
+  { flag: "on", personalName: null, shown: "Release manager", hidden: "Alex" },
+  { flag: "off", personalName: "Alex", shown: "Release manager", hidden: "Alex" },
 ])(
-  "a Manager whose personal name is $personalName reads $shown in the sidebar, its chat, and the Inbox",
-  async ({ personalName, shown, hidden }) => {
+  "with the personal name flag $flag, a Manager whose personal name is $personalName reads $shown in the sidebar, its chat, and the Inbox",
+  async ({ flag, personalName, shown, hidden }) => {
+    onTestFinished(
+      installFlagClient(
+        fixtureFlagClient(flag === "on" ? [FEATURE_FLAG.MANAGER_PERSONAL_NAME] : []),
+      ),
+    );
+
     const manager = {
       ...MANAGER,
       personalName,

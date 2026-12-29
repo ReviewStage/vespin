@@ -80,6 +80,7 @@ export interface HostAssembly {
   readonly shownWorkspace: () => Effect.Effect<string | undefined>;
   readonly workspaceShown: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
   readonly agentsListed: () => readonly ListedAgent[] | undefined;
+  readonly commandPids: () => readonly number[];
   readonly inboxRows: InboxRowsSource;
   readonly fixtureInbox?: Effect.Effect<FixtureInboxStore, never, Scope.Scope>;
 }

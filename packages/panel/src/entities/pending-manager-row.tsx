@@ -1,6 +1,5 @@
 import { BOOT_WORDS } from "@repo/features/agent-boot-words";
 import type { ListedAgent } from "@repo/features/agent-wire";
-import { managerDisplayName } from "@repo/features/model-label";
 import {
   LIST_DENSITY,
   LIST_ROW_INK,
@@ -14,6 +13,7 @@ import {
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
+import { useManagerNameOf } from "../tasks/manager-name.js";
 import { AgentGlyph } from "../tasks/tab-look.js";
 
 export function PendingManagerRow({
@@ -27,7 +27,8 @@ export function PendingManagerRow({
   place?: VirtualRowPlace | undefined;
   nest?: ListRowNest | undefined;
 }): React.JSX.Element {
-  const name = managerDisplayName(agent);
+  const nameOf = useManagerNameOf();
+  const name = nameOf(agent);
 
   return (
     <ListRow

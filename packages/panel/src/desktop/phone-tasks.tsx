@@ -72,7 +72,7 @@ import { useMemberDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { focusSearchField } from "../search-field.js";
 import { useSteadyDoor } from "../steady-door.js";
-import { managerDisplayName } from "../tasks/agent-model.js";
+import { useManagerNameOf } from "../tasks/manager-name.js";
 import { usePins } from "../tasks/use-pin-writes.js";
 import { useServiceTaskSearch } from "../tasks/use-service-task-search.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -416,13 +416,14 @@ function PhoneManagerRows({
   agent: ListedAgent;
   control: RowsControl;
 }): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   const { tasks, fit } = control;
   const { scroller, shiftedBy } = usePageScroll();
   const agents = useManagerAgents(tasks.agents);
 
   return (
     <VirtualTaskRows
-      label={managerDisplayName(agent, tasks.agents.models)}
+      label={nameOf(agent, tasks.agents.models)}
       cells={AGENT_ROW_CELLS}
       more={false}
       edges={TASK_ROW_EDGES.UNCHOSEN}

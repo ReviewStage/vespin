@@ -16,13 +16,7 @@ import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef, type ActorSize } from "../actor-ref.js";
 import type { HeldTranscripts } from "../desktop/strip-tabs.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import {
-  agentActor,
-  agentActorState,
-  agentName,
-  archivedByReading,
-  managerDisplayName,
-} from "./agent-model.js";
+import { agentActor, agentActorState, agentName, archivedByReading } from "./agent-model.js";
 import {
   AgentTabCard,
   CARD_CORNER,
@@ -34,6 +28,7 @@ import {
   lastFinished,
 } from "./agent-tab-card.js";
 import { ManagerCard } from "./manager-card.js";
+import type { ManagerNameOf } from "./manager-name.js";
 import { MentionedAgentCard } from "./mentioned-agent-card.js";
 import type { AgentsControl } from "./use-agents.js";
 
@@ -107,9 +102,10 @@ export function lineSubject(
   line: ListedAgent,
   models: readonly CatalogModel[] | undefined,
   readerId: string | undefined,
+  nameOf: ManagerNameOf,
 ): AgentSubject {
   const writing = agentAtWork(line.status);
-  const name = managerDisplayName(line, models);
+  const name = nameOf(line, models);
   const at = agentMovedAt(line);
 
   const reading: CardReading = {
@@ -138,8 +134,9 @@ export function listedRowSubject(
   agent: AgentSummary,
   at: number,
   agents: Pick<AgentsControl, "models" | "me" | "pullRequests">,
+  nameOf: ManagerNameOf = agentName,
 ): AgentSubject {
-  const name = managerDisplayName(agent, agents.models);
+  const name = nameOf(agent, agents.models);
   const base = agentCardReading(agent, name, NOTHING_HELD, false, agents);
   const writing = agentAtWork(agent.status);
 

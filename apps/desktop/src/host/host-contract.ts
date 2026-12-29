@@ -96,6 +96,7 @@ export interface HostAnswers {
   readonly tasksPage: (page: TasksPageParams) => Promise<TasksPageAnswer>;
   readonly computerPermissions: () => Promise<ComputerUseStatus["permissions"] | undefined>;
   readonly workingAgents: () => number;
+  readonly commandPids: () => readonly number[];
 }
 
 export const HOST_POST = {

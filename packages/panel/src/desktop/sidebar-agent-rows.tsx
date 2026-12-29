@@ -12,8 +12,8 @@ import { useCoarsePointer } from "../coarse-pointer.js";
 import { PendingManagerRow } from "../entities/pending-manager-row.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { managerDisplayName } from "../tasks/agent-model.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
+import { useManagerNameOf } from "../tasks/manager-name.js";
 import { sameForManagers, useManagerAgents } from "../tasks/workspace-managers.js";
 import { AGENT_ROW_LOOK, AgentListRow } from "./agent-list-row.js";
 import { ManagerRow } from "./manager-row.js";
@@ -153,6 +153,7 @@ function SidebarManagerRow({
   nest?: ListRowNest | undefined;
   onOpen: (agentId: string) => void;
 }): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   const more = !useCoarsePointer();
   const groups = useContext(SidebarAgentGroupsContext);
   const agents = useManagerAgents(useSidebarOpen((open) => open.tasks.agents, sameForManagers));
@@ -163,7 +164,7 @@ function SidebarManagerRow({
   const current = useSidebarOpen((open) => open.tasks.agentView.agentId === agent.id);
   const holds = !groupFolded && (groups.byManager.get(agent.id)?.length ?? 0) > 0;
 
-  const name = managerDisplayName(agent, agents.models);
+  const name = nameOf(agent, agents.models);
 
   const fold = useMemo(
     (): ListRowFold | undefined =>
