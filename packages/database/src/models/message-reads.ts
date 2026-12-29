@@ -32,6 +32,7 @@ import {
   lt,
   lte,
   max,
+  ne,
   not,
   notInArray,
   or,
@@ -1237,19 +1238,23 @@ export function turnsNamed(
   return turnIds.length === 0 ? Effect.succeed([]) : findTurnsNamed({ userId, turnIds });
 }
 
+const ForkHeardSchema = Schema.Struct({ conversationId: Schema.String, until: Schema.Date });
+
 const findSettledForkTurns = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.String,
     agentId: Schema.String,
     except: Schema.Array(Schema.String),
+    heard: Schema.UndefinedOr(ForkHeardSchema),
   }),
   Result: Schema.Struct({
     id: Schema.String,
     conversationId: Schema.String,
     forkKey: Schema.String,
     status: Schema.Literals(TURN_TERMINAL),
+    settledAt: Schema.NullOr(Schema.Date),
   }),
-  execute: ({ userId, agentId, except }) =>
+  execute: ({ userId, agentId, except, heard }) =>
     Database.use((db) =>
       db
         .select({
@@ -1257,6 +1262,7 @@ const findSettledForkTurns = SqlSchema.findAll({
           conversationId: turns.conversationId,
           forkKey: agentTable.forkKey,
           status: turns.status,
+          settledAt: turns.settledAt,
         })
         .from(turns)
         .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
@@ -1266,7 +1272,12 @@ const findSettledForkTurns = SqlSchema.findAll({
             ownedBy(agentTable.userId, userId),
             ownedBy(turns.userId, userId),
             inArray(turns.status, [...TURN_TERMINAL]),
-            or(eq(turns.checkpointed, false), not(forkCheckpointStands(agentId))),
+            heard === undefined
+              ? or(eq(turns.checkpointed, false), not(forkCheckpointStands(agentId)))
+              : and(
+                  gt(turns.settledAt, heard.until),
+                  ne(turns.conversationId, heard.conversationId),
+                ),
             except.length === 0 ? undefined : notInArray(turns.id, [...except]),
           ),
         )
@@ -1280,7 +1291,19 @@ export function settledForkTurnsOf(
   manager: { readonly id: string; readonly userId: string },
   except: readonly string[],
 ): Effect.Effect<readonly SettledForkTurn[], StoreFailure, DatabaseServices> {
-  return findSettledForkTurns({ userId: manager.userId, agentId: manager.id, except });
+  return findSettledForkTurns({
+    userId: manager.userId,
+    agentId: manager.id,
+    except,
+    heard: undefined,
+  });
+}
+
+export function forkTurnsSettledSince(
+  manager: { readonly id: string; readonly userId: string },
+  heard: typeof ForkHeardSchema.Type,
+): Effect.Effect<readonly SettledForkTurn[], StoreFailure, DatabaseServices> {
+  return findSettledForkTurns({ userId: manager.userId, agentId: manager.id, except: [], heard });
 }
 
 const findTurnQueuedAt = SqlSchema.findOneOption({

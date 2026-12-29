@@ -1,6 +1,7 @@
 import type { DatabaseServices, MessagesUnreadable, StoreFailure } from "@repo/database/core/query";
 import { type Agent, type LineSent, lineSendersOf } from "@repo/database/models/agent-store";
 import {
+  forkTurnsSettledSince,
   listTurnMessages,
   readRecords,
   type SettledForkTurn,
@@ -98,14 +99,13 @@ function exchangeText(
   ].join("\n\n");
 }
 
-export const forkExchangesOf = (
-  manager: Pick<Agent, "id" | "userId">,
-  except: readonly string[],
-): Effect.Effect<readonly ForkExchange[], StoreFailure | MessagesUnreadable, DatabaseServices> =>
-  Effect.gen(function* () {
-    const { userId } = manager;
-    const settled = yield* settledForkTurnsOf(manager, except);
+type ExchangeRead<Read> = Effect.Effect<Read, StoreFailure | MessagesUnreadable, DatabaseServices>;
 
+const exchangesIn = (
+  userId: string,
+  settled: readonly SettledForkTurn[],
+): ExchangeRead<readonly ForkExchange[]> =>
+  Effect.gen(function* () {
     const records = yield* Effect.flatMap(
       listTurnMessages({ userId, turnIds: settled.map((turn) => turn.id) }, CODER_TOOL_SET),
       readRecords,
@@ -130,4 +130,27 @@ export const forkExchangesOf = (
       turnId: turn.id,
       text: exchangeText(turn, ofTurn[turn.id] ?? [], senderOfLine),
     }));
+  });
+
+export const forkExchangesOf = (
+  manager: Pick<Agent, "id" | "userId">,
+  except: readonly string[],
+): ExchangeRead<readonly ForkExchange[]> =>
+  Effect.flatMap(settledForkTurnsOf(manager, except), (settled) =>
+    exchangesIn(manager.userId, settled),
+  );
+
+export const forkExchangesSince = (
+  manager: Pick<Agent, "id" | "userId">,
+  heard: { readonly conversationId: string; readonly until: Date },
+): ExchangeRead<{ readonly until: Date; readonly exchanges: readonly ForkExchange[] }> =>
+  Effect.gen(function* () {
+    const settled = yield* forkTurnsSettledSince(manager, heard);
+
+    const settledTimes = settled.map((turn) => turn.settledAt?.getTime() ?? 0);
+
+    return {
+      until: new Date(Math.max(heard.until.getTime(), ...settledTimes)),
+      exchanges: yield* exchangesIn(manager.userId, settled),
+    };
   });

@@ -2,6 +2,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readMemberPreferences } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
+import { isFork } from "@repo/database/models/agent-forks";
 import {
   type Agent,
   readNativeHanded,
@@ -19,7 +20,7 @@ import type { WireValue } from "@repo/wire";
 import { Effect, Option, Schema } from "effect";
 import { matchWorkspaceMemories, memoriesRecalledBy } from "../../accounts/workspace-memories.js";
 import { SERVER_MEMORY_SEARCH_VIA } from "../../events/server-events.js";
-import { logStoreFailure } from "../../http/store-failure.js";
+import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { taskHistoryServed } from "../../live/reads/task-history.js";
 import { standingContext } from "../agent-runtime/standing-context.js";
 import { recallSource } from "../memory-provenance.js";
@@ -27,6 +28,7 @@ import { recordMemoryRecalls, recordMemorySearch } from "../memory-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { postsThreads, standingOfAgent, TOOL_GATE } from "../tool-catalog/gates.js";
 import { descriptionsDatedFrom } from "../workspace-experiment-on.js";
+import { forkExchangesSince } from "./fork-exchange.js";
 import { pinnedMemoriesChangedWords, pinnedMemoriesOf } from "./pinned-memory-lines.js";
 import {
   handedAfterCompaction,
@@ -242,6 +244,34 @@ const reactionsOf = (
     Effect.orElseSucceed(() => ({ reactedAt: handed.reactedAt, text: undefined })),
   );
 
+const threadsOf = (
+  admitted: AdmittedConversation,
+  agent: Agent,
+  turn: CoderTurn,
+  handed: TurnHanded,
+  now: number,
+) =>
+  Effect.gen(function* () {
+    if (!isFork(agent)) return { heardAt: undefined, text: undefined };
+
+    if (turn.fresh === true) return { heardAt: now, text: undefined };
+    const { target } = admitted;
+    const since = handed.threadsHeardAt ?? (yield* previousTurnStart(target, turn.turnId)) ?? now;
+
+    const { until, exchanges } = yield* forkExchangesSince(agent, {
+      conversationId: target.conversationId,
+      until: new Date(since),
+    });
+
+    return {
+      heardAt: until.getTime(),
+      text: exchanges.length === 0 ? undefined : exchanges.map(({ text }) => text).join("\n\n"),
+    };
+  }).pipe(
+    Effect.tapError(logStoreFailureAmong),
+    Effect.orElseSucceed(() => ({ heardAt: handed.threadsHeardAt, text: undefined })),
+  );
+
 const promptBased = (turn: CoderTurn, handed: TurnHanded, held: Option.Option<PromptHeld>) => {
   const told = turn.fresh === true ? handedToldPrompt(handed) : handed;
 
@@ -294,11 +324,13 @@ export function coderTurnMessage<R = never>(
     const workingStyle = yield* workingStyleOf(agent, based);
     const rules = yield* rulesOf(agent, based);
     const reactions = yield* reactionsOf(admitted, agent, turn, handed, now);
+    const threads = yield* threadsOf(admitted, agent, turn, handed, now);
 
     const next: TurnHanded = {
       ...(taskHanded === undefined ? undefined : { task: taskHanded }),
       ...(turn.spoken === true ? { spoken: true } : undefined),
       ...(reactions.reactedAt === undefined ? undefined : { reactedAt: reactions.reactedAt }),
+      ...(threads.heardAt === undefined ? undefined : { threadsHeardAt: threads.heardAt }),
       ...(workingStyle.style === undefined ? undefined : { workingStyle: workingStyle.style }),
       ...(rules.rules.length === 0 ? undefined : { rules: rules.rules }),
       ...(based.prefixRules === undefined ? undefined : { prefixRules: based.prefixRules }),
@@ -316,6 +348,7 @@ export function coderTurnMessage<R = never>(
       workingStyle.text,
       rules.text,
       reactions.text,
+      threads.text,
       standing,
       memories,
     ].filter((part) => part !== undefined);
