@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { it, vi } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
@@ -543,6 +543,92 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
 
         assert.notEqual(liveDigestOf(answered.queries), after, "answered as moved");
         assert.equal(seen(answered.head), expected);
+      }),
+  );
+
+  it.effect(
+    "polls held at once by two callers each build their own statements once however often they look, and whole ones once a rewind takes the cursor away",
+    () =>
+      Effect.gen(function* () {
+        const built = vi.spyOn(agentTranscriptRead, "statements");
+        yield* Effect.addFinalizer(() => Effect.sync(() => built.mockRestore()));
+
+        const opened = () =>
+          Effect.gen(function* () {
+            const owner = yield* openUser;
+            const task = yield* startTask(owner, { name: "Teammate invitations" });
+
+            const { agent } = Option.getOrThrow(
+              yield* createAgent(owner, {
+                taskId: task.id,
+                idempotencyKey: randomUUID(),
+                model: "anthropic/claude-opus-5.5",
+                effort: "high",
+                repository: "acme/relay",
+                descriptionSnapshot: "# Teammate invitations\n",
+                prompt: null,
+                runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              }),
+            );
+
+            yield* (yield* Database)
+              .update(conversations)
+              .set({ journalRevision: 4 })
+              .where(eq(conversations.id, agent.conversationId));
+
+            const asked = { bearer: owner, agentId: agent.id, poll: true };
+
+            const read = (polled: ReturnType<typeof askTranscript>) =>
+              Effect.map(polled, ({ body }) =>
+                Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body),
+              );
+
+            const first = yield* read(askTranscript({ ...asked, cursor: AGENT_CURSOR_START }));
+            const after = liveDigestOf(first.queries);
+            const cursor = first.queries.window.cursor?.next;
+            assert.ok(after !== undefined && cursor !== undefined);
+
+            return { owner, agent, cursor, held: read(askTranscript({ ...asked, after, cursor })) };
+          });
+
+        const one = yield* opened();
+        const other = yield* opened();
+        built.mockClear();
+
+        const pastsOf = (caller: typeof one) =>
+          built.mock.calls.flatMap(([params, past]) =>
+            params.conversationId === caller.agent.conversationId && params.userId === caller.owner
+              ? [past]
+              : [],
+          );
+
+        const held = yield* Effect.forkChild(
+          Effect.all([one.held, other.held], { concurrency: "unbounded" }),
+        );
+
+        for (let look = 0; look < 4; look += 1) yield* TestClock.adjust(Duration.seconds(1));
+
+        assert.deepEqual([pastsOf(one), pastsOf(other)], [[one.cursor], [other.cursor]]);
+
+        for (const { agent } of [one, other]) {
+          yield* (yield* Database)
+            .update(conversations)
+            .set({ journalRevision: 5, rewoundRevision: 5 })
+            .where(eq(conversations.id, agent.conversationId));
+        }
+
+        yield* TestClock.adjust(Duration.seconds(25));
+        const answers = yield* Fiber.join(held);
+
+        assert.deepEqual(
+          answers.map(({ queries }) => queries.window.cursor?.past),
+          [undefined, undefined],
+        );
+
+        assert.deepEqual(
+          [one, other].map((caller) => [...new Set(pastsOf(caller).slice(1))]),
+          [[undefined], [undefined]],
+        );
       }),
   );
 
