@@ -373,20 +373,20 @@ const cadenceOn = (
   Effect.gen(function* () {
     vi.stubEnv("VERCEL_ENV", deployment);
 
-    const running = yield* Layer.build(
-      Layer.merge(services, scriptedHarnessLayer(agentSessions.sessions)),
-    );
+    const web = yield* Layer.build(services);
+    const native = yield* Layer.build(scriptedHarnessLayer(agentSessions.sessions));
+    const route = Context.merge(web, native);
 
     const built = yield* Layer.build(automationCadenceFromEnvironment).pipe(
-      Effect.provideContext(running),
+      Effect.provideContext(web),
     );
 
     const { publish, fireDue } = Context.get(built, AutomationCadence);
 
     return {
       publish: (...firing: Parameters<typeof publish>) =>
-        publish(...firing).pipe(Effect.provideContext(running)),
-      fireDue: fireDue.pipe(Effect.provideContext(running)),
+        publish(...firing).pipe(Effect.provideContext(route)),
+      fireDue: fireDue.pipe(Effect.provideContext(route)),
     };
   });
 
