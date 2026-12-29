@@ -138,6 +138,7 @@ import { SlackChoiceSchema } from "./slack-chat-asks.js";
 import { mirrorChatReactionToSlack, postChatReplyToSlack } from "./slack-chat-mirror.js";
 import { slackEventsApp, slackManagerEventsApp } from "./slack-events-app.js";
 import { runSendSlackMessage } from "./slack-message-tool.js";
+import { SLACK_REACH_REFUSAL } from "./slack-reach.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -1054,13 +1055,19 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.equal(sharedCalls.length, sharedBefore);
         assert.ok(opened.ownCalls.length > 0);
 
-        for (const channel of ["ops", "feedback"]) {
-          yield* runReactSlack(
-            { caller },
-            unparsedWire({ channel, message: root, emoji: "eyes" }),
-          ).pipe(Effect.provide(bot));
-        }
+        const ownBefore = opened.ownCalls.length;
 
+        const reacting = (channel: string) =>
+          runReactSlack({ caller }, unparsedWire({ channel, message: root, emoji: "eyes" })).pipe(
+            Effect.provide(bot),
+          );
+
+        assert.deepEqual(yield* reacting("ops"), {
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: SLACK_REACH_REFUSAL.NOT_IN_CHANNEL,
+        });
+        assert.equal((yield* reacting("feedback")).status, ACTION_RESULT_STATUS.ACCEPTED);
+        assert.equal(opened.ownCalls.length, ownBefore);
         assert.deepEqual(
           sharedCalls
             .slice(sharedBefore)
