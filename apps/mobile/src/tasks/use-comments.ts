@@ -48,7 +48,7 @@ import { File } from "expo-file-system";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
-import { useHeld } from "../host/use-held.js";
+import { useHeldFirst } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
 import type { PictureOf } from "../member-pictures.js";
 import { FileGone, type ServiceFile, serviceFile } from "../service-file.js";
@@ -134,15 +134,14 @@ export function useTaskCommentsRead(
   pageId?: string | undefined,
 ): HeldRead<readonly DescriptionCommentThread[]> {
   const acts = useHostActs();
+  const key = { taskId: taskId ?? "", ...(pageId === undefined ? undefined : { pageId }) };
   useLiveFollow(taskId === undefined ? undefined : (pageId ?? taskId), () =>
-    acts[ACT_KIND.TASKS_COMMENTS_FOLLOW]({
-      taskId: taskId ?? "",
-      ...(pageId === undefined ? undefined : { pageId }),
-    }),
+    acts[ACT_KIND.TASKS_COMMENTS_FOLLOW](key),
   );
 
-  return useHeld(
+  return useHeldFirst(
     useCallback((state: AppStateSnapshot) => heldComments(state, taskId, pageId), [taskId, pageId]),
+    taskId === undefined ? undefined : { kind: ACT_KIND.TASKS_COMMENTS_FOLLOW, key },
   );
 }
 

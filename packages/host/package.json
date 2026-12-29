@@ -24,6 +24,7 @@
     "./sending-line": "./src/sending-line.js",
     "./read-window": "./src/read-window.js",
     "./held-read": "./src/held-read.js",
+    "./kept-now": "./src/kept-now.js",
     "./warm-view": "./src/warm-view.js",
     "./fixture-chats": "./src/fixture-chats.js",
     "./fixture-stage": "./src/fixture-stage.js",

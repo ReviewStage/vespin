@@ -1,4 +1,5 @@
 import {
+  Group,
   HStack,
   Image,
   Rectangle,
@@ -23,6 +24,7 @@ import {
   listRowSeparator,
   monospacedDigit,
   onGeometryChange,
+  opacity,
   padding,
   redacted,
 } from "@expo/ui/swift-ui/modifiers";
@@ -96,6 +98,7 @@ import {
   useNestColumn,
   useOnHomeColumn,
 } from "./list-row.js";
+import { useLoadingGraceOver } from "./loading-grace.js";
 import { MARKDOWN_LOOK, Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
 import type { MarkedWords } from "./markdown-model.js";
 import { AgentTile, Avatar, type Face, FailedMark, ToneGlyph, WorkingMark } from "./marks.js";
@@ -1212,9 +1215,14 @@ type WordsRowProps = {
 };
 
 export function WordsRowSkeleton({ heard }: { readonly heard: string }) {
-  usePlaceholderDrawn(SURFACE_PLACEHOLDER.SKELETON, true);
+  const over = useLoadingGraceOver();
+  usePlaceholderDrawn(SURFACE_PLACEHOLDER.SKELETON, over);
 
-  return <WordsRow words="" onOpenLink={OPENS_NOTHING} reading={heard} />;
+  return (
+    <Group modifiers={[opacity(over ? 1 : 0)]}>
+      <WordsRow words="" onOpenLink={OPENS_NOTHING} reading={heard} />
+    </Group>
+  );
 }
 
 export function FieldRow({ children }: { readonly children: ReactNode }) {

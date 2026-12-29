@@ -4,6 +4,7 @@ import {
   foregroundStyle,
   frame,
   multilineTextAlignment,
+  opacity,
   padding,
   scrollDismissesKeyboard,
   tint,
@@ -15,6 +16,7 @@ import { BUTTON_LOOK, Button, type ButtonLook } from "./button.js";
 import { font } from "./font.js";
 import { type Glyph, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
+import { useLoadingGraceOver } from "./loading-grace.js";
 import { emptyStateWords, useServiceReached } from "./offline-read-model.js";
 import { usePlaceholderDrawn } from "./placeholder-scope.js";
 import { SCROLL_BAR, Scroll, useInsidePageScroll } from "./scroll.js";
@@ -46,7 +48,8 @@ export type EmptyStateProps = EmptyStateAct & {
 
 function LoadingState({ title }: { readonly title: string }) {
   const colors = useColors();
-  usePlaceholderDrawn(SURFACE_PLACEHOLDER.SPINNER, true);
+  const over = useLoadingGraceOver();
+  usePlaceholderDrawn(SURFACE_PLACEHOLDER.SPINNER, over);
 
   return (
     <ProgressView
@@ -54,6 +57,7 @@ function LoadingState({ title }: { readonly title: string }) {
         frame({ maxWidth: Number.POSITIVE_INFINITY, maxHeight: Number.POSITIVE_INFINITY }),
         tint(colors.TEXT_MUTED),
         accessibilityLabel(title),
+        opacity(over ? 1 : 0),
       ]}
     />
   );

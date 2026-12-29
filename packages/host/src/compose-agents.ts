@@ -304,6 +304,7 @@ import {
   heldSlice,
 } from "./live-collection.js";
 import { MANAGER_THREAD, type ManagerThreadChange, pooledThread } from "./manager-threads-pool.js";
+import { keptMessageSearch } from "./message-search-kept.js";
 import { MESSAGE_QUEUED_WRITE, messageWrites } from "./message-writes.js";
 import { heldAgentOrigins } from "./origin-follow.js";
 import type { InboxAnswers } from "./outbox-landed.js";
@@ -348,7 +349,7 @@ import {
   transcriptFollows,
   windowsPage,
 } from "./transcript-follow.js";
-import { followKeptTranscript } from "./transcript-kept-follow.js";
+import { followKeptTranscript, transcriptOfKept } from "./transcript-kept-follow.js";
 import type { TurnsPool } from "./turns-pool.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
 import type { WindowFocus } from "./window-focus.js";
@@ -482,6 +483,7 @@ interface PreferenceWorkspace {
 }
 
 export interface AgentsDependencies extends AccountGateDependencies {
+  readonly agentsListed: Parameters<typeof keptMessageSearch>[0]["agentsListed"];
   kernel: Pick<HostKernel, "emit" | "now"> & AccountGateDependencies["kernel"];
   client: AgentClient;
   pullRequests: PullRequestClient;
@@ -737,6 +739,10 @@ export function composeAgents(
       budget: { reads: HELD_TRANSCRIPTS, bytes: HELD_BYTES, bytesEach: HELD_BYTES_EACH },
       kept: dependencies.held === undefined ? NOT_STORED : keptTranscripts(dependencies.held),
       denied: transcriptDenied,
+      now: (key) =>
+        Option.isSome(turns.borrowed(key))
+          ? Effect.map(turns.kept(key), (kept) => transcriptOfKept(undefined, kept))
+          : undefined,
     });
 
     const accountWide = accountWideReads();
@@ -1509,6 +1515,18 @@ function composed(
       if (Option.isNone(rows)) return olderUnanswered;
 
       return { hits: rows.value.hits.toSorted((first, second) => first.rank - second.rank) };
+    });
+
+  const keptMessages = keptMessageSearch(dependencies);
+
+  const keptMessagesFound = (params: MessageSearchParams) =>
+    Effect.gen(function* () {
+      const userId = dependencies.accountId();
+
+      if (userId === undefined) return olderUnanswered;
+      const hits = yield* keptMessages(params);
+
+      return hits.length === 0 || dependencies.accountId() !== userId ? olderUnanswered : { hits };
     });
 
   const messageSearches = latestSearch(searchFibers, messagesFound);
@@ -2383,7 +2401,8 @@ function composed(
         );
       }),
     AGENTS_INBOX_SEARCH: ({ place, query }) => inboxSearch(place, query),
-    AGENTS_MESSAGE_SEARCH: messageSearches.ask,
+    AGENTS_MESSAGE_SEARCH: ({ kept, ...params }) =>
+      kept === true ? keptMessagesFound(params) : messageSearches.ask(params),
     AGENTS_INBOX_KEPT_WORDS: ({ tokens }) => keptThreadsSaying(tokens),
     AGENTS_INBOX_READ_ALL: inboxEither(leanWrites.readAll, wholeWrites.readAll),
     AGENTS_INBOX_ATTACHMENT: ({ itemId, attachmentId, playable = PLAYABLE_VIDEO_TYPE.WEBM }) =>
@@ -2427,16 +2446,22 @@ function composed(
           dependencies.openedOutside(transcript.agentId),
           transcriptSlice.hold(transcriptKeyOf(transcript)),
         ),
+      now: (transcript) => transcriptSlice.now(transcriptKeyOf(transcript)),
       retry: (transcript) => transcriptSlice.retry(transcriptKeyOf(transcript)),
     },
     AGENTS_PULL_REQUEST_FOLLOW: { hold: parts.hold, retry: parts.retry },
-    PULL_REQUESTS_PART_FOLLOW: { hold: repositoryParts.hold, retry: repositoryParts.retry },
+    PULL_REQUESTS_PART_FOLLOW: {
+      hold: repositoryParts.hold,
+      now: repositoryParts.now,
+      retry: repositoryParts.retry,
+    },
     AGENTS_WORKSPACE_TOOLS_FOLLOW: {
       hold: ({ agentId }) => tools.hold(agentId),
       retry: ({ agentId }) => tools.retry(agentId),
     },
     AGENTS_SHOWN_FOLLOW: {
       hold: ({ agentId }) => shownAgents.hold(agentId),
+      now: ({ agentId }) => shownAgents.now(agentId),
       retry: ({ agentId }) => shownAgents.retry(agentId),
     },
     AGENTS_INBOX_FOLLOW: {

@@ -8,6 +8,7 @@ import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
 import { MACHINE_ASK_DECISION } from "@repo/features/machine-ask-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { isRecord, isWireArray, type UnparsedWireValue } from "@repo/wire";
@@ -21,6 +22,7 @@ import {
   KEPT,
   KEYS_WORKSPACE,
   NOW,
+  PAGE,
   PROVIDER_KEY,
   SAVED_TOKEN,
   settled,
@@ -1034,5 +1036,105 @@ it.effect("two first choices of one key and place are written to one row", () =>
         { id: "row-1", ...choice, value: ["a", "b"] },
       ],
     );
+  }),
+);
+
+const SENT_ROW: SentRow = {
+  id: "sent-1",
+  place: SENT_PLACE.CHAT,
+  text: "Ship it",
+  sentAt: NOW,
+  agentId: "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21",
+  agentTitle: "Release manager",
+  taskId: null,
+  taskName: null,
+  itemId: null,
+  itemTitle: null,
+  chatId: "chat-1",
+  threadRoot: null,
+};
+
+it.effect(
+  "the messages a member sent are answered from the device after a relaunch, though the service does not answer, and never to another member",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+      const read = { workspaceId: "workspace-a" };
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { acts, client } = yield* subject({ held });
+          vi.spyOn(client, "listSent").mockReturnValue(Effect.succeed({ messages: [SENT_ROW] }));
+          yield* acts.SENT_LIST(read);
+        }),
+      );
+
+      let signedIn = "user-dana";
+      const { acts, client } = yield* subject({ held, accountId: () => signedIn });
+      vi.spyOn(client, "listSent").mockReturnValue(Effect.succeed(OFFLINE));
+
+      expect(yield* acts.SENT_LIST(read)).toEqual(OFFLINE);
+      expect(yield* acts.SENT_LIST({ ...read, kept: true })).toEqual({ messages: [SENT_ROW] });
+      expect(yield* acts.SENT_LIST({ workspaceId: "workspace-b", kept: true })).toEqual({
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+      });
+
+      signedIn = "user-reader";
+      expect(yield* acts.SENT_LIST({ ...read, kept: true })).toEqual({
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+      });
+      vi.spyOn(client, "listSent").mockReturnValue(Effect.succeed({ messages: [] }));
+      yield* acts.SENT_LIST(read);
+
+      signedIn = "user-dana";
+      expect(yield* acts.SENT_LIST({ ...read, kept: true })).toEqual({ messages: [SENT_ROW] });
+    }),
+);
+
+it.effect(
+  "the 32 reads last let go stay in the app state, a read over its share of the bytes does not, and those no longer followed are drawn as kept",
+  () =>
+    Effect.gen(function* () {
+      const { acts, client, shownAgents } = yield* subject();
+
+      vi.spyOn(client, "agent").mockImplementation((agentId) =>
+        Effect.succeed({
+          agent: agentId === "large" ? { ...PAGE, title: "x".repeat(2 * 1024 * 1024) } : PAGE,
+        }),
+      );
+      const names = Array.from({ length: 34 }, (_, at) => `agent-${at}`);
+
+      yield* Effect.forEach([...names, "large"], (agentId) =>
+        Effect.scoped(Effect.andThen(acts.AGENTS_SHOWN_FOLLOW.hold({ agentId }), settled)),
+      );
+
+      const shown = shownAgents().at(-1);
+      const reads = isRecord(shown) ? Object.entries(shown) : [];
+
+      expect(reads.map(([name]) => name)).toEqual(names.slice(2));
+      expect(reads.flatMap(([name, read]) => (isRecord(read) && read.kept ? [name] : []))).toEqual(
+        names.slice(2, -8),
+      );
+    }),
+);
+
+it.effect("a read that grows after it is let go is held to its share of the bytes", () =>
+  Effect.gen(function* () {
+    const { acts, client, shownAgents } = yield* subject();
+    let title = "small";
+    vi.spyOn(client, "agent").mockImplementation(() =>
+      Effect.succeed({ agent: { ...PAGE, title } }),
+    );
+
+    const visit = (agentId: string) =>
+      Effect.scoped(Effect.andThen(acts.AGENTS_SHOWN_FOLLOW.hold({ agentId }), settled));
+
+    yield* visit("grown");
+    title = "x".repeat(2 * 1024 * 1024);
+    yield* acts.AGENTS_SHOWN_FOLLOW.retry({ agentId: "grown" });
+    title = "small";
+    yield* visit("next");
+
+    expect(Object.keys(shownAgents().at(-1) ?? {})).toEqual(["next"]);
   }),
 );
