@@ -87,7 +87,17 @@ function launched<A>(
 
     yield* close;
 
-    return { used, first: new Set(draws[0]), last: new Set(draws.at(-1)) };
+    const whole = draws.at(-1) ?? [];
+
+    for (const drawn of draws) {
+      const shown = new Set(drawn);
+      assert.deepEqual(
+        drawn,
+        whole.filter((id) => shown.has(id)),
+      );
+    }
+
+    return { used, first: new Set(draws[0]), last: new Set(whole) };
   });
 }
 
@@ -321,5 +331,17 @@ it.effect("a crash after any one commit relaunches in the order its rows give, n
     }
 
     assert.ok(orders.size >= 7);
+  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("the first draw holds no more than the list's front and as many newest", () =>
+  Effect.gen(function* () {
+    const file = join(yield* temporaryDirectoryScoped("first-tasks-"), "collections.sqlite");
+    const touched = Array.from({ length: 30 }, (_, n) => planAt(n, { updatedAt: 1_000 + n }));
+
+    yield* launched(file, (list) => answered(list, [{ tasks: touched }]));
+    const { first } = yield* launched(file, () => Effect.void);
+
+    assert.deepEqual(first, new Set([...newest(79, FIRST), ...newest(29, FIRST)]));
   }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );
