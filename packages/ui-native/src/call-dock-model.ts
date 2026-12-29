@@ -1,26 +1,41 @@
 import { MARK_SIZE, SPACE } from "./tokens/space.js";
 import { LINE_HEIGHT_SCALE, ROLE_SIZE } from "./tokens/type.js";
 
-export const CALL_DOCK_GAP = SPACE.S2;
+export const CALL_DOCK_EDGE = SPACE.S2;
 
-const EDGES = SPACE.S4;
+const GAP = SPACE.S2;
 
 const ROUND_MARGINS = SPACE.S3;
 
-const LARGEST_MARK_SCALE = 2;
-
 function lineHeight(size: number, fontScale: number): number {
-  return size * LINE_HEIGHT_SCALE * fontScale;
+  return Math.ceil(size * LINE_HEIGHT_SCALE * fontScale);
 }
 
-export function callDockHeight(seated: boolean, fontScale: number): number {
-  const markScale = Math.min(LARGEST_MARK_SCALE, Math.max(1, fontScale));
+export interface CallDockScales {
+  readonly fontScale: number;
+  readonly markScale: number;
+}
+
+export interface CallDockLayout {
+  readonly height: number;
+  readonly name: number;
+  readonly line: number;
+  readonly lineTop: number;
+}
+
+export function callDockLayout(
+  seated: boolean,
+  { fontScale, markScale }: CallDockScales,
+): CallDockLayout {
   const press = MARK_SIZE.ROUND_BUTTON * markScale + ROUND_MARGINS;
+  const name = lineHeight(ROLE_SIZE.ROW_TITLE, fontScale);
   const line = lineHeight(ROLE_SIZE.ROW_LINE, fontScale);
+  const inside = seated ? line + GAP + press : Math.max(press, name + line);
 
-  const inside = seated
-    ? line + CALL_DOCK_GAP + press
-    : Math.max(press, lineHeight(ROLE_SIZE.ROW_TITLE, fontScale) + line);
-
-  return Math.ceil(EDGES + inside);
+  return {
+    height: Math.ceil(CALL_DOCK_EDGE + inside + CALL_DOCK_EDGE),
+    name,
+    line,
+    lineTop: seated ? CALL_DOCK_EDGE : CALL_DOCK_EDGE + (inside - name - line) / 2 + name,
+  };
 }

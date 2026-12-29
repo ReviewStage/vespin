@@ -5,7 +5,6 @@ export interface Closable {
 export interface EarlyOpenings<Database extends Closable> {
   readonly taken: (place: string) => Promise<Database> | undefined;
   readonly forgone: (kept?: ReadonlySet<string>) => Promise<void>;
-  readonly closed: (place: string) => Promise<void>;
 }
 
 async function closedOnceOpen(opening: Promise<Closable>): Promise<void> {
@@ -51,6 +50,5 @@ export function earlyOpenings<Database extends Closable>(
 
       await Promise.all(closing.values());
     },
-    closed: closeOf,
   };
 }

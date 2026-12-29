@@ -47,12 +47,14 @@ import {
   Data,
   Effect,
   Equal,
+  Exit,
   FiberMap,
   MutableHashMap,
   MutableHashSet,
   Option,
   type Schema,
   type Scope,
+  Semaphore,
   Stream,
 } from "effect";
 import { type AppHeldById, type AppRepositoryPullRequestParts, NO_KEYS_HELD } from "./app-state.js";
@@ -73,6 +75,7 @@ import {
   conversationJoins,
   conversationOlderLaid,
 } from "./pull-request-conversation.js";
+import { type Reacting, reactedAlready, reactingLaid } from "./pull-request-reacting.js";
 import type { WindowFocus } from "./window-focus.js";
 
 export class RepositoryPullRequestKey extends Data.Class<{
@@ -133,6 +136,21 @@ export interface RepositoryPullRequestParts
     params: RepositoryConversationOlderParams,
   ) => Effect.Effect<RepositoryConversationOlderAnswer>;
   readonly viewedWritten: (params: RepositoryPullRequestParams) => Effect.Effect<void>;
+  readonly reacted: <Answer>(
+    params: RepositoryPullRequestParams,
+    press: Reacting,
+    write: {
+      readonly send: (reacting: Reacting) => Effect.Effect<Answer>;
+      readonly took: (answer: Answer) => boolean;
+    },
+  ) => Effect.Effect<Answer>;
+}
+
+interface PressedReaction {
+  readonly reacting: Reacting;
+  settledMine: boolean;
+  taken: boolean;
+  readSince: boolean;
 }
 
 export interface RepositoryPullRequestPartsDependencies {
@@ -727,6 +745,33 @@ export function repositoryPullRequestParts(
     const forced = MutableHashSet.empty<RepositoryPullRequestKey>();
     const conversationOwed = MutableHashMap.empty<RepositoryPullRequestKey, number>();
     const conversationRuns = MutableHashMap.empty<RepositoryPullRequestKey, string>();
+
+    const reactings = MutableHashMap.empty<RepositoryPullRequestKey, readonly PressedReaction[]>();
+
+    const reactingInTurn = yield* Semaphore.make(1);
+
+    const reactingOn = (key: RepositoryPullRequestKey) =>
+      Option.getOrElse(MutableHashMap.get(reactings, key), (): readonly PressedReaction[] => []);
+
+    const reactingsKept = (
+      key: RepositoryPullRequestKey,
+      keeps: (pressed: PressedReaction) => boolean,
+    ) => {
+      const kept = reactingOn(key).filter(keeps);
+
+      if (kept.length === 0) MutableHashMap.remove(reactings, key);
+      else MutableHashMap.set(reactings, key, kept);
+    };
+
+    const reactionsLaid = (
+      key: RepositoryPullRequestKey,
+      answer: RepositoryOverviewConversationAnswerView,
+    ) =>
+      reactingOn(key).reduce(
+        (laid, { reacting }) => reactingLaid(laid, reacting, dependencies.moved.accountId()),
+        answer,
+      );
+
     let moves = 0;
 
     const askConversation = (
@@ -735,6 +780,8 @@ export function repositoryPullRequestParts(
     ) =>
       Effect.suspend(() => {
         const due = Option.getOrUndefined(MutableHashMap.get(conversationOwed, key));
+
+        for (const pressed of reactingOn(key)) if (pressed.taken) pressed.readSince = true;
 
         const cursor =
           held === undefined || "failure" in held ? undefined : held.pullRequest?.cursor;
@@ -858,7 +905,10 @@ export function repositoryPullRequestParts(
           MutableHashMap.remove(conversationRuns, key);
         }
 
-        return joined;
+        if (joined === undefined) return undefined;
+        reactingsKept(key, ({ readSince }) => !readSince);
+
+        return reactionsLaid(key, joined);
       },
       denied: isDenied,
       kept: kept?.conversation ?? NOT_STORED,
@@ -1084,7 +1134,56 @@ export function repositoryPullRequestParts(
         );
       });
 
+    const reacted: RepositoryPullRequestParts["reacted"] = (params, press, { send, took }) =>
+      Effect.suspend(() => {
+        const key = repositoryKeyOf(params);
+
+        const readerId = dependencies.moved.accountId();
+
+        const isSame = ({ reacting: other }: PressedReaction) =>
+          other.subject === press.subject && other.content === press.content;
+
+        const latest = reactingOn(key).findLast(isSame);
+
+        const reacting =
+          latest?.reacting.mine === press.mine ? { ...press, mine: !press.mine } : press;
+
+        const relaid = (first: Reacting) =>
+          conversation.paged(key, (held) =>
+            held === undefined
+              ? undefined
+              : reactionsLaid(key, reactingLaid(held, first, readerId)),
+          );
+
+        const pressed: PressedReaction = {
+          reacting,
+          settledMine:
+            latest?.settledMine ?? reactedAlready(conversation.rowsOf(key), reacting, readerId),
+          taken: false,
+          readSince: false,
+        };
+
+        MutableHashMap.set(reactings, key, [...reactingOn(key), pressed]);
+        relaid(reacting);
+
+        return Effect.onExit(reactingInTurn.withPermits(1)(send(reacting)), (exit) =>
+          Effect.sync(() => {
+            if (Exit.isSuccess(exit) && took(exit.value)) {
+              pressed.taken = true;
+
+              for (const each of reactingOn(key).filter(isSame)) each.settledMine = reacting.mine;
+
+              return;
+            }
+
+            reactingsKept(key, (each) => each !== pressed);
+            relaid({ ...reacting, mine: pressed.settledMine });
+          }),
+        );
+      });
+
     return {
+      reacted,
       conversationOlder,
       viewedWritten: (params) =>
         Effect.suspend(() => {
@@ -1119,6 +1218,7 @@ export function repositoryPullRequestParts(
           MutableHashSet.clear(viewedRewritten);
           MutableHashMap.clear(conversationOwed);
           MutableHashMap.clear(conversationRuns);
+          MutableHashMap.clear(reactings);
         }),
         Effect.andThen(
           FiberMap.clear(follows),

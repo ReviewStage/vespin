@@ -65,7 +65,11 @@ import {
   readDelivery,
   type WebhookDelivery,
 } from "../triggers/trigger-source.js";
-import { slackEventInbound, slackManagerInbound } from "./slack-agent-starts.js";
+import {
+  slackEventInbound,
+  slackManagerInbound,
+  slackManagerRefusal,
+} from "./slack-agent-starts.js";
 import { SlackBot, type SlackTeammate, type SlackWorkspaceBot } from "./slack-bot.js";
 import {
   answeredAhead,
@@ -81,7 +85,7 @@ import {
 } from "./slack-chat-asks.js";
 import { redrawChatAskInSlack } from "./slack-chat-mirror.js";
 import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
-import { agentHears, memberIn, type SlackPerson } from "./slack-member.js";
+import { agentHearing, HEARING, memberIn, type SlackPerson } from "./slack-member.js";
 import { slackManagerReactionInbound, slackReactionInbound } from "./slack-reactions.js";
 
 const SLACK_EVENTS_PATH = "/api/slack/events";
@@ -527,9 +531,14 @@ function inboundOf(
 
   if (manager === undefined || work === undefined) return { heard, work };
 
-  const hears = hostedStoreOrUnavailable(agentHears(manager, slackPersonOf(payload)));
+  const hearing = hostedStoreOrUnavailable(agentHearing(manager, slackPersonOf(payload)));
 
-  return { heard, work: Effect.flatMap(hears, (allowed) => (allowed ? work : Effect.void)) };
+  return {
+    heard,
+    work: Effect.flatMap(hearing, (found) =>
+      found === HEARING.HEARD ? work : slackManagerRefusal(payload, manager, found),
+    ),
+  };
 }
 
 function readInbound(

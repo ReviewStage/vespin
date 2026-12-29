@@ -23,6 +23,7 @@ import {
   OWN_TRANSCRIPT,
 } from "@repo/host/app-state";
 import { AGENT_ACT_KIND, AUTOMATION_ACT_KIND, INTEGRATION_ACT_KIND } from "@repo/host/contract";
+import { deviceTurnsOf } from "@repo/host/fixture-device-turns";
 import { type ExperimentChoices, HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
@@ -252,7 +253,8 @@ export function handHostReads(first: {
     deliverItems: (next) => deliver({ [LIVE_READ.INBOX_ITEMS]: next }),
     deliverAutomations: (next) => deliver(next),
     deliverIntegrations: (next) => deliver({ [LIVE_READ.WORKSPACE_INTEGRATIONS]: next }),
-    deliverTranscripts: (next) => deliver({ [LIVE_READ.TRANSCRIPT]: next }),
+    deliverTranscripts: (next) =>
+      deliver({ [LIVE_READ.TRANSCRIPT]: next, [LIVE_READ.POOL_TURNS]: deviceTurnsOf(next) }),
   };
 }
 

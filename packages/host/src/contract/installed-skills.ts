@@ -52,7 +52,7 @@ export const INSTALLED_SKILL_ACTS = declaredActs({
     output: installedSkillWrittenViewSchema,
     refusal: "Could not create the skill on this system.",
     panelOnly: true,
-    door: ACT.REMOTE_WORK,
+    door: ACT.ROW_WRITE,
     unanswered: UNANSWERED,
   }),
   INSTALLED_SKILLS_UPDATE: hostAct({
@@ -68,7 +68,7 @@ export const INSTALLED_SKILL_ACTS = declaredActs({
     output: installedSkillInstallViewSchema,
     refusal: "Could not install the skill on this system.",
     panelOnly: true,
-    door: ACT.REMOTE_WORK,
+    door: ACT.ROW_WRITE,
     unanswered: UNANSWERED,
   }),
   INSTALLED_SKILLS_REMOVE: hostAct({

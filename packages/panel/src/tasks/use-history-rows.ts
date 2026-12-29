@@ -1,5 +1,4 @@
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { DescriptionRevisionsAnswer } from "@repo/features/task-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
@@ -15,9 +14,6 @@ import {
   type FirstDraw,
   type SurfaceOpening,
 } from "../surface-open-span.js";
-import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
-
-const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
 
 export interface DrawnHistory {
   readonly rows: DescriptionRevisionsAnswer | undefined;
@@ -25,31 +21,27 @@ export interface DrawnHistory {
   readonly pageable: boolean;
   readonly local: boolean;
   readonly from: FirstDraw | undefined;
-  readonly applied: boolean;
   readonly retry: () => void;
 }
 
 export function useHistoryRows(taskId: string | undefined): DrawnHistory {
   const read = useQuery(historyQuery(taskId));
   const { held, retry } = useLiveRead(historyQuery(taskId));
-  const applied = useAppStateSlice(SELECT_TASKS_APPLIED) === true;
-  const keptTask = applied ? taskId : undefined;
-  const kept = usePoolRows(POOL_KIND.REVISION, POOL_INDEX.TASK, keptTask);
+  const kept = usePoolRows(POOL_KIND.REVISION, POOL_INDEX.TASK, taskId);
   const keptRows = windowRows(kept);
 
   const stored = useMemo(() => {
-    const own = keptRows.find((row) => row.id === keptTask);
+    const own = keptRows.find((row) => row.id === taskId);
 
     if (own === undefined) return undefined;
     const { id: _id, ...history } = own;
 
     return history;
-  }, [keptRows, keptTask]);
+  }, [keptRows, taskId]);
 
   const { isError } = read;
   const { standing } = held;
-  const heldRows = heldValue(held);
-  const rows = read.data ?? (keptTask === undefined ? undefined : heldRows);
+  const rows = read.data ?? heldValue(held);
   const heldLive = standing === HELD_STANDING.LIVE;
   const heldKept = standing === HELD_STANDING.KEPT;
   const refused = isError || standing === HELD_STANDING.NEVER_FAILED;
@@ -62,15 +54,14 @@ export function useHistoryRows(taskId: string | undefined): DrawnHistory {
         pageable: false,
         local: true,
         from: FIRST_DRAW.STORED,
-        applied,
         retry,
       };
     }
 
     const from = rows === undefined ? undefined : heldKept ? FIRST_DRAW.KEPT : FIRST_DRAW.LIVE;
 
-    return { rows, failed: isError, pageable: true, local: heldLive, from, applied, retry };
-  }, [rows, refused, stored, isError, heldLive, heldKept, applied, retry]);
+    return { rows, failed: isError, pageable: true, local: heldLive, from, retry };
+  }, [rows, refused, stored, isError, heldLive, heldKept, retry]);
 }
 
 export function useHistoryOpenSpan(
@@ -84,14 +75,14 @@ export function useHistoryOpenSpan(
 
   useEffect(() => {
     if (taskId === undefined || !onScreen) return;
-    const { rows, local, applied } = drawnNow.current;
+    const { rows, local } = drawnNow.current;
     const some = rows !== undefined;
 
     opening.current = beginSurfaceOpen(
       {
         family: SURFACE_FAMILY.TASKS,
         kind: SURFACE_KIND.HISTORY,
-        switched: applied,
+        switched: true,
         heldSome: some,
         heldNewest: some && local,
       },

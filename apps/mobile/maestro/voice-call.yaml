@@ -26,6 +26,8 @@ tags: [voice-call, manager-chat]
 - tapOn:
     id: "call-microphone"
 - assertVisible: "Muted"
+- waitForAnimationToEnd:
+    timeout: 5000
 - takeScreenshot: voice-call-muted
 - tapOn:
     id: "call-microphone"

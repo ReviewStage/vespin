@@ -270,6 +270,17 @@ export const agentPullRequestActionRequestSchema = actionRequestSchemaOf(
 
 export type PullRequestActionRequest = typeof pullRequestActionRequestSchema.Type;
 
+export type PullRequestReactionRequest = Extract<
+  PullRequestActionRequest,
+  { readonly content: Reaction }
+>;
+
+export function isReactionRequest(
+  request: PullRequestActionRequest,
+): request is PullRequestReactionRequest {
+  return "content" in request;
+}
+
 export const PULL_REQUEST_WRITE_OUTCOME = {
   DONE: "done",
   SIGN_IN_REQUIRED: "sign-in-required",

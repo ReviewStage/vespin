@@ -1,5 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import type { MachineAskLine } from "@repo/features/machine-ask-live";
+import { type MachineAskLine, waitingMachineAsks } from "@repo/features/machine-ask-live";
 import {
   MACHINE_ASK_BOUNDS,
   MACHINE_ASK_DECISION,
@@ -42,30 +42,15 @@ function askShown(
   );
 }
 
-function without(asks: ReadonlySet<string>, id: string): ReadonlySet<string> {
-  const next = new Set(asks);
-  next.delete(id);
-
-  return next;
-}
-
 export function MachineAskCard(): React.JSX.Element | null {
   const names = useMachineNames();
-  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const [opened, setOpened] = useState<string | undefined>(undefined);
-  const chosen = askShown(useOtherMachinesAsks(), opened, useSecond());
-  const shown = chosen !== undefined && answered.has(chosen.id) ? undefined : chosen;
-  const press = pressMutation(ACT_KIND.MACHINE_ASK_ANSWER);
+  const shown = askShown(waitingMachineAsks(useOtherMachinesAsks()), opened, useSecond());
 
   const { mutate: answerAsk } = useMutation({
-    ...press,
-    onError: (cause, variables, ...rest) => {
-      setAnswered((was) => without(was, variables.id));
-      press.onError?.(cause, variables, ...rest);
-    },
-    onSuccess: (answered, variables) => {
+    ...pressMutation(ACT_KIND.MACHINE_ASK_ANSWER),
+    onSuccess: (answered) => {
       if (!("failure" in answered)) return;
-      setAnswered((was) => without(was, variables.id));
       showToast({
         words: ANSWER_REFUSED,
         tone: STATUS_TONE.DANGER,
@@ -80,7 +65,7 @@ export function MachineAskCard(): React.JSX.Element | null {
 
   const { held: ask, onExited } = useHeldThroughExit(shown);
 
-  useEffect(() => setOpened(chosen?.id), [chosen?.id]);
+  useEffect(() => setOpened(shown?.id), [shown?.id]);
 
   if (ask === undefined) return null;
 
@@ -90,7 +75,6 @@ export function MachineAskCard(): React.JSX.Element | null {
   const answer = (decision: MachineAskDecision, note?: string) => {
     const { id } = ask;
 
-    setAnswered((was) => new Set(was).add(id));
     answerAsk(note === undefined ? { id, decision } : { id, decision, note });
   };
 

@@ -152,7 +152,7 @@ function DisabledSend({
   );
 }
 
-const SPINNER_WORDS = { STOPPING: "Stopping", WAITING: "Waiting" } as const;
+const SPINNER_WORDS = { WAITING: "Waiting" } as const;
 
 function RoundSpinner({ label }: { readonly label: string }) {
   const colors = useColors();
@@ -234,7 +234,6 @@ type ComposerProps = {
   readonly onTalk?: (() => void) | undefined;
   readonly givesSeat?: boolean | undefined;
   readonly onStop?: (() => void) | undefined;
-  readonly stopping?: boolean | undefined;
   readonly head?: ReactNode;
   readonly above?: ReactNode;
   readonly saving?: ComposerSaving | undefined;
@@ -600,7 +599,6 @@ function SendButton({
   sendAs,
   sendLabel,
   onStop,
-  stopping,
   onTalk,
   testId,
 }: {
@@ -611,7 +609,6 @@ function SendButton({
   readonly sendAs: ComposerSendAs | undefined;
   readonly sendLabel: string | undefined;
   readonly onStop: (() => void) | undefined;
-  readonly stopping: boolean;
   readonly onTalk: (() => void) | undefined;
   readonly testId?: string | undefined;
 }) {
@@ -619,9 +616,6 @@ function SendButton({
   const round = useScaledSize(SEND_SIZE);
   const stopSize = useScaledSize(MARK_SIZE.INLINE_GLYPH);
   const sendSize = useScaledSize(MARK_SIZE.GLYPH);
-
-  if (empty && onStop !== undefined && stopping)
-    return <RoundSpinner label={SPINNER_WORDS.STOPPING} />;
 
   if (empty && onStop !== undefined) {
     return (
@@ -726,7 +720,6 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
     sendAs,
     onTalk,
     onStop,
-    stopping = false,
     onLongPaste,
     testIds,
   } = props;
@@ -874,7 +867,6 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           sendAs={sendAs}
           sendLabel={props.sendLabel}
           onStop={onStop}
-          stopping={stopping}
           onTalk={onTalk}
           testId={testIds?.send}
         />

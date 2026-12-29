@@ -4,6 +4,7 @@ export const FEATURE_FLAG = {
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   MESSAGE_FORWARDING: "message-forwarding",
+  ACCOUNT_DATABASE: "account-database",
   DISCORD_SERVER_TOOLS: "discord-server-tools",
 } as const;
 

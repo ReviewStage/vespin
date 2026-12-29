@@ -8,6 +8,7 @@ import {
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import {
   AGENT_KIND,
+  AGENT_MACHINE,
   AGENT_STATUS,
   type ListedAgent,
   MANAGER_ROLE,
@@ -367,6 +368,98 @@ test("the Chief of Staff holds only its own agents, and the other Managers stand
   expect(chief.nextElementSibling).toBe(managers);
   expect(buttonsOf(chief)).not.toContain("New Manager");
   expect(buttonsOf(managers)).toEqual(expect.arrayContaining(["New Manager", "View options"]));
+});
+
+function menuWords(): readonly string[] {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
+    (item) => item.querySelector(".ui-menu-item-label")?.textContent ?? item.textContent ?? "",
+  );
+}
+
+function topBarTitle(agent: ListedAgent): Element | undefined {
+  return [...document.querySelectorAll(".ui-toolbar h1")].find(
+    (each) => each.textContent === agent.title,
+  );
+}
+
+async function rightClickMenu(target: Element | null | undefined): Promise<readonly string[]> {
+  if (target == null) throw new Error("Nothing to right-click.");
+  act(() => {
+    target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+  await settleWindow();
+
+  const words = menuWords();
+
+  act(() => {
+    document
+      .querySelector('[role="menu"]')
+      ?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+  });
+  await settleWindow();
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+
+  return words;
+}
+
+test.each([
+  {
+    agent: CHIEF,
+    group: "Chief of Staff",
+    offered: ["Settings…"],
+    refused: ["Rename", "Change face", "Archive", "Pin"],
+  },
+  {
+    agent: RELEASE,
+    group: "Managers",
+    offered: ["Settings…", "Pin", "Move to"],
+    refused: ["Rename", "Change face"],
+  },
+])("a right-click on $agent.title in the top bar opens its sidebar row's menu", async (row) => {
+  const { agent, group, offered, refused } = row;
+  const rows = await drawSidebar(WITH_CHIEF, `/${ACME.slug}/agent/${agent.id}`, group);
+
+  const pressed = [...rows.querySelectorAll("li button")].find((each) =>
+    each.textContent?.includes(agent.title ?? ""),
+  );
+
+  const fromRow = await rightClickMenu(pressed);
+  const fromTitle = await rightClickMenu(topBarTitle(agent));
+
+  expect(fromTitle).toEqual(fromRow);
+  expect(fromTitle).toEqual(expect.arrayContaining(offered));
+
+  for (const label of refused) expect(fromTitle).not.toContain(label);
+});
+
+test("the top bar's actions menu offers Rename and Show terminal for a coding agent on this Mac", async () => {
+  const mac = { deviceId: "mac-studio", name: "Studio" };
+  const [coder] = CODERS;
+
+  if (coder === undefined) throw new Error("No coding agent.");
+  const local: ListedAgent = { ...coder, machine: AGENT_MACHINE.DEVICE, mac };
+
+  await drawSidebar(
+    { ...WITH_CHIEF, taskAgents: [RELEASE, local] },
+    `/${ACME.slug}/agent/${local.id}`,
+    "Managers",
+    {
+      [LIVE_READ.THIS_MAC_HOST]: { [READER.id]: { rows: { deviceId: mac.deviceId }, kept: true } },
+    },
+  );
+
+  const more = topBarTitle(local)
+    ?.closest(".ui-toolbar")
+    ?.querySelector<HTMLElement>('[aria-label="Agent actions"]');
+
+  if (more == null) throw new Error("No actions button in the top bar.");
+  await click(more);
+
+  expect(menuWords()).toEqual(
+    expect.arrayContaining(["Copy transcript", "Rename", "Show terminal"]),
+  );
 });
 
 test("beside a Chief of Staff, a pinned Manager stands in Pinned and a sectioned one in its section, each out of the Managers group", async () => {

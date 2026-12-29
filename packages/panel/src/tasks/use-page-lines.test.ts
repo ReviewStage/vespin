@@ -8,7 +8,6 @@ import {
   SURFACE_PLATFORM,
   SURFACE_SOURCE,
 } from "@repo/features/surface-open";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { AppHostRead } from "@repo/host/app-state";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { act, createElement } from "react";
@@ -80,11 +79,10 @@ function Pages({ onScreen, pageId }: { onScreen: boolean; pageId: string }): Rea
   );
 }
 
-function mountPages(applied: boolean, held: HeldPages) {
+function mountPages(held: HeldPages) {
   const document = stateWith(
-    { [SYNC_FAMILY.TASKS.switch]: true },
+    {},
     {
-      syncApplied: applied ? [SYNC_FAMILY.TASKS.switch] : [],
       [LIVE_READ.PAGES]: { [PAGE_OWNER.TASK]: heldAnswer(held), [PAGE_OWNER.AGENT]: {} },
       [LIVE_READ.POOL_ROWS]: {
         [POOL_KIND.PAGE]: {
@@ -142,24 +140,21 @@ function recordSpans(): PanelSpan[] {
 
 test.each([
   {
-    applied: true,
     held: HELD_PAGES.NONE,
     drawn: "Kept newer,Kept older",
     recorded: [{ source: SURFACE_SOURCE.LOCAL }],
   },
-  { applied: false, held: HELD_PAGES.NONE, drawn: READING, recorded: [] },
   {
-    applied: true,
     held: HELD_PAGES.ANSWERED,
     drawn: "Answered",
     recorded: [{ source: SURFACE_SOURCE.NETWORK }],
   },
-  { applied: true, held: HELD_PAGES.REFUSED, drawn: FAILED, recorded: [] },
+  { held: HELD_PAGES.REFUSED, drawn: FAILED, recorded: [] },
 ])(
-  "a task's pages draw the pages the device keeps, newest first, while their held read is pending, once the host applied sync-tasks, and the held read's answer or refusal over them (applied: $applied, held: $held)",
-  async ({ applied, held, drawn, recorded }) => {
+  "a task's pages draw the pages the device keeps, newest first, while their held read is pending, and the held read's answer or refusal over them (held: $held)",
+  async ({ held, drawn, recorded }) => {
     const spans = recordSpans();
-    const { shown } = mountPages(applied, held);
+    const { shown } = mountPages(held);
 
     await vi.waitFor(() => assert.equal(shown.textContent, drawn));
     assert.deepEqual(recordedOf(spans), recorded);
@@ -168,7 +163,7 @@ test.each([
 
 test("opening another page of the same list records its own surface.open", async () => {
   const spans = recordSpans();
-  const { shown, opened } = mountPages(true, HELD_PAGES.NONE);
+  const { shown, opened } = mountPages(HELD_PAGES.NONE);
 
   await vi.waitFor(() => assert.equal(shown.textContent, "Kept newer,Kept older"));
   opened(OLDER_PAGE);

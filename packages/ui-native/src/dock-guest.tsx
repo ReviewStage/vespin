@@ -6,9 +6,10 @@ import {
   useMemo,
   useState,
 } from "react";
-import { Animated, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Animated, StyleSheet, View } from "react-native";
 import { SafeAreaListener, useSafeAreaInsets } from "react-native-safe-area-context";
-import { callDockHeight } from "./call-dock-model.js";
+import { useSizeScale, useTextScale } from "./accessibility.js";
+import { callDockLayout } from "./call-dock-model.js";
 import {
   DOCK_GUEST_GAP,
   DockGuestContext,
@@ -43,7 +44,8 @@ export function DockGuestPage({
   readonly children: ReactNode;
 }) {
   const place = useContext(PlaceGuest);
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useTextScale();
+  const markScale = useSizeScale();
   const [foot, setFoot] = useState(0);
   const [inset, setInset] = useState<number | undefined>(undefined);
   const [seated, setSeated] = useState(false);
@@ -53,7 +55,9 @@ export function DockGuestPage({
     if (inFront) place?.({ foot, inset, seated });
   }, [place, inFront, foot, inset, seated]);
 
-  const room = stands ? callDockHeight(seated, fontScale) + DOCK_GUEST_GAP : 0;
+  const room = stands
+    ? callDockLayout(seated, { fontScale, markScale }).height + DOCK_GUEST_GAP
+    : 0;
 
   const guest = useMemo(
     () => (stands ? { seated, room, setFoot, setSeated } : undefined),

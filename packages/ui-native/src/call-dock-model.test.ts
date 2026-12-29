@@ -1,19 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { callDockHeight } from "./call-dock-model.js";
+import { callDockLayout } from "./call-dock-model.js";
 import { PRESS_SIZE } from "./tokens/space.js";
 
-describe("callDockHeight", () => {
+const SMALLEST = { fontScale: 0.8, markScale: 1 };
+
+const SCALES = [
+  SMALLEST,
+  { fontScale: 1, markScale: 1 },
+  { fontScale: 1.35, markScale: 1.35 },
+  { fontScale: 3.1, markScale: 2 },
+];
+
+describe("callDockLayout", () => {
   it("is taller in the composer's seat than floating, at every text size", () => {
-    for (const scale of [0.8, 1, 1.35, 2, 3.1])
-      expect(callDockHeight(true, scale)).toBeGreaterThan(callDockHeight(false, scale));
+    for (const scale of SCALES)
+      expect(callDockLayout(true, scale).height).toBeGreaterThan(
+        callDockLayout(false, scale).height,
+      );
   });
 
   it("holds a whole press at the smallest text size", () => {
-    expect(callDockHeight(false, 0.8)).toBeGreaterThanOrEqual(PRESS_SIZE);
+    expect(callDockLayout(false, SMALLEST).height).toBeGreaterThanOrEqual(PRESS_SIZE);
   });
 
-  it("grows with the text past the size its marks stop at", () => {
-    expect(callDockHeight(false, 3.1)).toBeGreaterThan(callDockHeight(false, 2));
-    expect(callDockHeight(true, 3.1)).toBeGreaterThan(callDockHeight(true, 2));
+  it("keeps the state line inside the dock, under the name when it floats", () => {
+    for (const scale of SCALES) {
+      const { height, name, line, lineTop } = callDockLayout(false, scale);
+
+      expect(lineTop).toBeGreaterThanOrEqual(name);
+      expect(lineTop + line).toBeLessThanOrEqual(height);
+    }
   });
 });

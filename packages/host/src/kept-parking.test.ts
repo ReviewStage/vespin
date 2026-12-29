@@ -28,13 +28,9 @@ import { INBOX_THREAD, type PlacedInboxRow, placedRow } from "./inbox-collection
 import { inboxKeptSlices } from "./inbox-rows.js";
 import { type Parked, parked } from "./kept-parking.js";
 import { localCopy } from "./local-copy.js";
-import {
-  type KeptCollectionsDatabase,
-  type KeptWordsDatabase,
-  LocalDatabaseDriver,
-} from "./local-database.js";
+import { type KeptCollectionsDatabase, LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
-import { nodeSqliteDriverLayer } from "./node/index.js";
+import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "./node/index.js";
 import { ITEM } from "./testing/agents-subject.js";
 
 const NOW = 1_800_000_000_000;
@@ -240,20 +236,7 @@ const keptIdsIn = (file: string) =>
 
 const turned = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
 
-const words: (file: string) => Promise<KeptWordsDatabase> = async (file) => {
-  const database = new DatabaseSync(file);
-
-  return {
-    exec: async (sql) => {
-      database.exec(sql);
-    },
-    run: async (sql, params) => {
-      database.prepare(sql).run(...params);
-    },
-    all: async (sql, params) => database.prepare(sql).all(...params),
-    close: async () => database.close(),
-  };
-};
+const words = async (file: string) => nodeSqlitePrimitives(file);
 
 const unrefused = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
 

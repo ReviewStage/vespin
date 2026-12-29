@@ -8,6 +8,7 @@ export {
 export {
   type AccountMemory,
   type CollectionsDisk,
+  chooseAccountDatabase,
   type EarlyTerms,
   earlyDisk,
   OPEN_TIMEOUT,

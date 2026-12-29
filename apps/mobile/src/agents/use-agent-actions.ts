@@ -158,7 +158,6 @@ export interface AgentActions {
   readonly changeInstructions: (instructions: string) => void;
   readonly pin: () => void;
   readonly stop: () => void;
-  readonly stopping: boolean;
   readonly archiveAsk: ArchiveAsk;
   readonly archive: (onArchived: () => void) => void;
   readonly unarchive: () => Promise<boolean>;
@@ -178,15 +177,9 @@ export function useAgentActions(agentId: string, address: string | undefined): A
   const agent = useAgentRow(agentId);
   const pinned = useAgentPinned(agentId);
   const [note, setNote] = useState<string | undefined>(undefined);
-  const [stopping, setStopping] = useState(false);
   const [broughtBack, setBroughtBack] = useState(false);
   const unarchiving = useRef<Promise<boolean> | undefined>(undefined);
   const listedBack = agent !== undefined && agent.archivedAt === undefined;
-  const writing = agent !== undefined && agentAtWork(agent.status);
-
-  useEffect(() => {
-    if (!writing) setStopping(false);
-  }, [writing]);
 
   useEffect(() => {
     if (broughtBack && listedBack) setBroughtBack(false);
@@ -251,13 +244,11 @@ export function useAgentActions(agentId: string, address: string | undefined): A
         pinned ? PIN_FAILED.UNPIN : PIN_FAILED.PIN,
       ),
     stop: () => {
-      setStopping(true);
       setNote(undefined);
       write(
         () =>
           acts[ACT_KIND.AGENTS_STOP]({ agentId }).then((answer) => {
             if (!("failure" in answer) && agentAtWork(answer.agent.status)) {
-              setStopping(false);
               setNote(STOP_NOTHING_YET);
             }
 
@@ -266,15 +257,11 @@ export function useAgentActions(agentId: string, address: string | undefined): A
         {
           refused: (answer) => ("failure" in answer ? STOP_FAILED : undefined),
           unanswered: STOP_FAILED,
-          inPlace: (words) => {
-            setStopping(false);
-            setNote(words);
-          },
+          inPlace: setNote,
           went: BUZZ.MEDIUM,
         },
       );
     },
-    stopping,
     archiveAsk,
     archive: (onArchived) => {
       setNote(undefined);

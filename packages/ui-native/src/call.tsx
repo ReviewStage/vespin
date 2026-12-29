@@ -5,9 +5,11 @@ import {
   Spacer,
   Button as SwiftUIButton,
   VStack,
+  ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  accessibilityHidden,
   accessibilityHint,
   accessibilityIdentifier,
   accessibilityLabel,
@@ -31,9 +33,9 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { CALL_CONTROL_LABEL, CALL_LINE, type CallLine } from "@repo/features/voice-call-words";
 import { useState } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
-import { useReduceMotion, useScaledSize } from "./accessibility.js";
-import { CALL_DOCK_GAP, callDockHeight } from "./call-dock-model.js";
+import { StyleSheet, View } from "react-native";
+import { useReduceMotion, useScaledSize, useSizeScale, useTextScale } from "./accessibility.js";
+import { CALL_DOCK_EDGE, type CallDockLayout, callDockLayout } from "./call-dock-model.js";
 import { roundFrame, roundMark, SubtleRoundButton } from "./composer.js";
 import { DOCK_SPRING } from "./dock-spring.js";
 import { font } from "./font.js";
@@ -100,11 +102,32 @@ function CallLineMark({ kind }: Pick<CallLine, "kind">) {
   );
 }
 
-function CallStatus({ line }: { readonly line: CallLine }) {
+function CallStatus({
+  line,
+  seated,
+  layout,
+}: {
+  readonly line: CallLine;
+  readonly seated: boolean;
+  readonly layout: CallDockLayout;
+}) {
   const colors = useColors();
+  const round = useScaledSize(MARK_SIZE.ROUND_BUTTON);
 
   return (
-    <HStack spacing={GLYPH_GAP.REGULAR}>
+    <HStack
+      spacing={GLYPH_GAP.REGULAR}
+      modifiers={[
+        frame({ height: layout.line }),
+        replayPrivate(),
+        accessibilityHidden(!seated),
+        padding({
+          top: layout.lineTop,
+          leading: seated ? 0 : round + GLYPH_GAP.ROW,
+          trailing: round + round + SPACE.S6,
+        }),
+      ]}
+    >
       <CallLineMark kind={line.kind} />
       <Text
         modifiers={[
@@ -159,7 +182,15 @@ function EndCall({ onPress }: { readonly onPress: () => void }) {
   );
 }
 
-function CallWho({ call, seated }: { readonly call: DockedCall; readonly seated: boolean }) {
+function CallWho({
+  call,
+  seated,
+  layout,
+}: {
+  readonly call: DockedCall;
+  readonly seated: boolean;
+  readonly layout: CallDockLayout;
+}) {
   const colors = useColors();
   const seat = useScaledSize(MARK_SIZE.ROUND_BUTTON);
 
@@ -189,11 +220,12 @@ function CallWho({ call, seated }: { readonly call: DockedCall; readonly seated:
                 font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "medium" }),
                 foregroundStyle(colors.TEXT),
                 lineLimit(1),
+                frame({ height: layout.name }),
               ]}
             >
               {call.agentName}
             </Text>
-            <CallStatus line={call.line} />
+            <Spacer modifiers={[frame({ height: layout.line })]} />
           </VStack>
         )}
       </HStack>
@@ -210,11 +242,13 @@ export function CallDock({
   readonly seated: boolean;
   readonly leaving: boolean;
 }) {
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useTextScale();
+  const markScale = useSizeScale();
   const still = useReduceMotion();
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
   const [entered, setEntered] = useState(false);
   const drawn = entered && !leaving;
+  const layout = callDockLayout(seated, { fontScale, markScale });
 
   const motion = (value: number | boolean): ModifierConfig[] =>
     still ? [] : [animation(DOCK_SPRING, value)];
@@ -222,14 +256,13 @@ export function CallDock({
   return (
     <View testID="call-dock" onLayout={() => setEntered(true)}>
       <InlineHost matchContents={{ vertical: true }} alignment="bottomLeading" style={styles.host}>
-        <VStack
-          alignment="leading"
-          spacing={CALL_DOCK_GAP}
+        <ZStack
+          alignment="topLeading"
           modifiers={[
             opacity(drawn ? 1 : 0),
             padding({ horizontal: SPACE.S3 }),
             FILL_WIDTH,
-            frame({ height: drawn ? callDockHeight(seated, fontScale) : COMPOSER_HEIGHT }),
+            frame({ height: drawn ? layout.height : COMPOSER_HEIGHT, alignment: "top" }),
             ...BAR_GLASS,
             opacity(leaving ? 0 : 1),
             padding({ horizontal: BAR_MARGIN }),
@@ -238,15 +271,25 @@ export function CallDock({
             ...motion(LINE_ORDER.indexOf(call.line.kind)),
           ]}
         >
-          {seated ? (
-            <HStack key="status" modifiers={[replayPrivate()]}>
-              <CallStatus line={call.line} />
+          <CallStatus key="status" line={call.line} seated={seated} layout={layout} />
+          {seated && call.startedAt !== undefined ? (
+            <HStack
+              key="length"
+              modifiers={[frame({ height: layout.line }), padding({ top: layout.lineTop })]}
+            >
               <Spacer />
-              {call.startedAt === undefined ? null : <CallLength startedAt={call.startedAt} />}
+              <CallLength startedAt={call.startedAt} />
             </HStack>
           ) : null}
-          <HStack key="controls" spacing={0}>
-            <CallWho call={call} seated={seated} />
+          <HStack
+            key="controls"
+            spacing={0}
+            modifiers={[
+              padding({ vertical: CALL_DOCK_EDGE }),
+              frame({ height: layout.height, alignment: "bottom" }),
+            ]}
+          >
+            <CallWho call={call} seated={seated} layout={layout} />
             {seated ? (
               <SubtleRoundButton
                 key="type"
@@ -286,7 +329,7 @@ export function CallDock({
             />
             <EndCall key="end" onPress={call.onEnd} />
           </HStack>
-        </VStack>
+        </ZStack>
       </InlineHost>
     </View>
   );

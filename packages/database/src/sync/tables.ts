@@ -467,6 +467,7 @@ export const hostPairingSync = defineSyncTable(hostPairing, {
     hostPairing.polledAt,
   ],
   log: LOG.EVERY,
+  logKey: [hostPairing.id, hostPairing.deviceId],
 });
 
 export const invitationSync = defineSyncTable(invitation, {
@@ -787,6 +788,7 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
     inboxMessage.suggestion,
     inboxMessage.slackUnsent,
   ],
+  logKey: [inboxMessage.id, inboxMessage.threadRoot, inboxMessage.chatId],
 });
 
 export const inboxItemReadSync = defineSyncTable(inboxItemRead, {

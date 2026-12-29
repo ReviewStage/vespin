@@ -7,7 +7,6 @@ import {
   SURFACE_PLATFORM,
   SURFACE_SOURCE,
 } from "@repo/features/surface-open";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import {
   DESCRIPTION_ACTOR,
   type DescriptionRevisionLine,
@@ -83,11 +82,10 @@ function History({ onScreen }: { onScreen: boolean }): React.JSX.Element {
   );
 }
 
-function mountHistory(applied: boolean, held: HeldHistory) {
+function mountHistory(held: HeldHistory) {
   const document = stateWith(
-    { [SYNC_FAMILY.TASKS.switch]: true },
+    {},
     {
-      syncApplied: applied ? [SYNC_FAMILY.TASKS.switch] : [],
       [LIVE_READ.HISTORY]: heldAnswer(held),
       [LIVE_READ.POOL_ROWS]: {
         [POOL_KIND.REVISION]: {
@@ -138,24 +136,21 @@ function recordedOf(spans: readonly PanelSpan[]) {
 
 test.each([
   {
-    applied: true,
     held: HELD_HISTORY.NONE,
     drawn: "2,1",
     recorded: [{ source: SURFACE_SOURCE.LOCAL }],
   },
-  { applied: false, held: HELD_HISTORY.NONE, drawn: READING, recorded: [] },
   {
-    applied: true,
     held: HELD_HISTORY.ANSWERED,
     drawn: "9",
     recorded: [{ source: SURFACE_SOURCE.NETWORK }],
   },
-  { applied: true, held: HELD_HISTORY.REFUSED, drawn: FAILED, recorded: [] },
+  { held: HELD_HISTORY.REFUSED, drawn: FAILED, recorded: [] },
 ])(
-  "a task's history draws the revisions the device keeps while its held read is pending, once the host applied sync-tasks, and the held read's answer or refusal over them (applied: $applied, held: $held)",
-  async ({ applied, held, drawn, recorded }) => {
+  "a task's history draws the revisions the device keeps while its held read is pending, and the held read's answer or refusal over them (held: $held)",
+  async ({ held, drawn, recorded }) => {
     const spans = recordSpans();
-    const shown = mountHistory(applied, held);
+    const shown = mountHistory(held);
 
     await vi.waitFor(() => assert.equal(shown.textContent, drawn));
     assert.deepEqual(recordedOf(spans), recorded);

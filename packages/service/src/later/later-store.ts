@@ -87,6 +87,10 @@ function byKind(read: (kind: LaterKindRead) => SQL): SQL {
 
 export const LATER_SUBJECT_COLUMN = byKind((kind) => kind.subject);
 
+export const LATER_AGENT = sql<string | null>`${AGENT_OF_MESSAGE}::text`;
+
+export const LATER_TASK = sql<string | null>`(${ITEM_OF_MESSAGE(sql`${inboxItem.taskId}`)})::text`;
+
 export function laterReachedBy(userId: string): SQL {
   return (
     and(
@@ -124,6 +128,26 @@ function selectLaterRows(where: SQL | undefined) {
       .leftJoin(inboxMessage, LATER_SUBJECT_JOINED)
       .where(where),
   );
+}
+
+const findLaterPlaces = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String }),
+  Result: Schema.Struct({
+    agentId: Schema.NullOr(Schema.String),
+    taskId: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ userId }) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ agentId: LATER_AGENT, taskId: LATER_TASK })
+        .from(laterItem)
+        .innerJoin(inboxMessage, LATER_SUBJECT_JOINED)
+        .where(eq(laterItem.userId, userId)),
+    ),
+});
+
+export function laterPlaces(userId: string) {
+  return findLaterPlaces({ userId });
 }
 
 const findLaterRow = SqlSchema.findOneOption({

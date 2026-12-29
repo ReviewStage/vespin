@@ -39,6 +39,7 @@ import {
   Scope,
   Semaphore,
 } from "effect";
+import { DEVICE_STORED } from "./device-stored.js";
 import {
   brokenBy,
   type FirstRead,
@@ -82,7 +83,6 @@ import {
   UNSEQUENCED,
 } from "./pool-rows.js";
 import { preloadedRows, rowsNow } from "./pooled-kept.js";
-import { SWITCHED_STORED } from "./sync-switches.js";
 
 const MESSAGES_DRAWN = 500;
 
@@ -146,7 +146,7 @@ export const MESSAGE: RowKind<PooledMessage, MessageChange> = {
     Predicate.isFunction(change) || "made" in change
       ? MESSAGE_FIELDS.drawn(change, row)
       : sentOver(change.sent, row),
-  stored: SWITCHED_STORED.MESSAGE,
+  stored: DEVICE_STORED.MESSAGE,
   byKeys: readByField<PooledMessage>("id"),
   indexed: [
     { field: (message) => message.agentId, after: ["topLevel", "seq"] },
@@ -162,7 +162,7 @@ export const MESSAGE: RowKind<PooledMessage, MessageChange> = {
 
 const KEPT_MESSAGES = {
   name: "messages",
-  kind: SWITCHED_STORED.MESSAGE.name,
+  kind: DEVICE_STORED.MESSAGE.name,
   row: ROWS_IN_COLLECTION,
 } as const;
 
@@ -930,6 +930,36 @@ export function chatMessage(
       }),
     ),
     ([found]) => (found === undefined ? undefined : pool.row(MESSAGE, found.id)),
+  );
+}
+
+export function chatThreadMessages(
+  pool: EntityPool,
+  agentId: string,
+  root: string,
+): Effect.Effect<readonly PooledMessage[]> {
+  const collection = pool.standing(MESSAGE)?.collection;
+
+  if (collection === undefined) return Effect.succeed([]);
+
+  return Effect.zipWith(
+    chatMessage(pool, agentId, root),
+    readOnce(() =>
+      createLiveQueryCollection({
+        query: (q) =>
+          q
+            .from({ message: collection })
+            .where(({ message }) =>
+              and(eq(message.agentId, agentId), eq(message.threadRoot, root)),
+            ),
+        startSync: true,
+        gcTime: 0,
+      }),
+    ),
+    (rootRow, replies) => [
+      ...(rootRow === undefined ? [] : [rootRow]),
+      ...replies.flatMap(({ id }) => pool.row(MESSAGE, id) ?? []),
+    ],
   );
 }
 

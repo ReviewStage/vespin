@@ -106,6 +106,9 @@ export const SECTION = {
   WORKSPACE_CONNECTIONS: SETTINGS_SECTION.GITHUB_REPOSITORIES,
   GITHUB_ACCOUNTS: "workspace-github-accounts",
   SLACK_CONFIG_TOKENS: "slack-config-tokens",
+  SLACK_TOKEN_STEPS: "slack-token-steps",
+  SLACK_MANAGERS_IN: "slack-managers-in",
+  SLACK_MANAGERS_OUT: "slack-managers-out",
   YOUR_SLACK: "your-slack",
   USAGE_OVERVIEW: SETTINGS_SEARCH_ROW.USAGE_OVERVIEW,
   USAGE_DAILY: "usage-daily",
@@ -196,6 +199,18 @@ export const SETTINGS_SECTIONS = {
   [SECTION.SLACK_CONFIG_TOKENS]: {
     found: SECTION_FOUND.PAGE,
     head: "Configuration",
+  },
+  [SECTION.SLACK_TOKEN_STEPS]: {
+    found: SECTION_FOUND.PAGE,
+    head: "Add Managers to Slack",
+  },
+  [SECTION.SLACK_MANAGERS_IN]: {
+    found: SECTION_FOUND.PAGE,
+    head: "In Slack",
+  },
+  [SECTION.SLACK_MANAGERS_OUT]: {
+    found: SECTION_FOUND.PAGE,
+    head: "Not in Slack",
   },
   [SECTION.YOUR_SLACK]: {
     found: SECTION_FOUND.PAGE,

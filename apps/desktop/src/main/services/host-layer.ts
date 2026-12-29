@@ -43,7 +43,10 @@ import { computerUseHelperLayer } from "../native/computer-use";
 import { thisMacHostLayer } from "../native/this-mac-host";
 import type { DesktopConfig } from "./desktop-config";
 import { hostedConnection } from "./hosted-connection";
-import { keptCollectionsInUtilityProcess } from "./kept-collections";
+import {
+  accountDatabaseInUtilityProcess,
+  keptCollectionsInUtilityProcess,
+} from "./kept-collections";
 import { launchDrawn, watchLaunchGate } from "./launch-trace";
 import { mainLoopStalls } from "./main-loop-stalls";
 import { matchMirrorsInUtilityProcess } from "./mirror-matching";
@@ -52,10 +55,11 @@ import { mainSentryTracer } from "./telemetry-service";
 interface HostSeamDependencies {
   config: DesktopConfig;
   cipher: SecretCipherSeam;
+  accountDatabase: boolean;
 }
 
 function hostSeamLayersFor(dependencies: HostSeamDependencies) {
-  const { config, cipher } = dependencies;
+  const { config, cipher, accountDatabase } = dependencies;
   const { runMode } = config;
 
   const consent = Layer.succeed(SignInConsent, {
@@ -86,6 +90,9 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
         return {
           ...driver,
           collections: keptCollectionsInUtilityProcess(config.resourceDirectory),
+          account: accountDatabaseInUtilityProcess(config.resourceDirectory, () =>
+            Promise.resolve(accountDatabase),
+          ),
         };
       }),
     ).pipe(Layer.provide(nodeSqliteDriverLayer)),

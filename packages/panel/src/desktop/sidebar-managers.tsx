@@ -40,7 +40,6 @@ import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu, type MenuAction, type MenuSubmenu } from "./action-menu.js";
 import type { FoldedGroups } from "./folded-groups.js";
 import { NEW_MANAGER, useNewManagerDialog } from "./new-manager-dialog.js";
-import { useWithPendingManagers } from "./pending-managers.js";
 import {
   AgentRun,
   type SidebarAgentGroups,
@@ -168,8 +167,7 @@ export function useManagerTops(
   sectioned: ReadonlySet<string>,
 ): ManagerTops {
   const held = useListedManagers(tasks);
-  const { listed } = held;
-  const managers = useWithPendingManagers(tasks.workspace?.id, held.managers);
+  const { listed, managers } = held;
   const staged = useAppStateSlice(selectFixtureStaged) === true;
   const sorting = useManagerSort(tasks.workspace?.id, staged);
 

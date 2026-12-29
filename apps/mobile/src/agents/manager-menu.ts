@@ -27,7 +27,6 @@ export interface ManagerMenuDoors {
   readonly agent: Pick<ListedAgent, "archivedAt" | "managerRole">;
   readonly archived?: boolean | undefined;
   readonly pinned: boolean;
-  readonly stopping?: boolean | undefined;
   readonly onSettings: () => void;
   readonly onPin: (() => void) | undefined;
   readonly usage?: { readonly detail: string | undefined; readonly onOpen: () => void } | undefined;
@@ -86,7 +85,6 @@ export function managerMenu(doors: ManagerMenuDoors): readonly (readonly RowActi
               label: WORDS.STOP,
               symbol: GLYPH.STOP,
               tone,
-              disabled: doors.stopping === true,
               onPress: onStop,
             },
           ]),

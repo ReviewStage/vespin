@@ -18,8 +18,8 @@ function setAccount(id: string | undefined): void {
       ? { status: ACCOUNT_STATUS.SIGNED_OUT }
       : { status: ACCOUNT_STATUS.SIGNED_IN, id };
 
-  // SAFETY: the hook reads only the account slice of the document.
-  appState.write({ account } as AppStateSnapshot);
+  // SAFETY: the store and the hook read only the run and the account of the document.
+  appState.write({ run: { fixtureMode: false }, account } as AppStateSnapshot);
 }
 
 afterEach(() => {
