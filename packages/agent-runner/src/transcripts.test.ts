@@ -1,6 +1,6 @@
 import { Redacted } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { transcriptStore } from "./transcripts.js";
+import { subagentsReadOnceListed, transcriptStore } from "./transcripts.js";
 
 const SDK_APPEND_TIMEOUT_MS = 60_000;
 const DEADLINE_MS = 90_000;
@@ -65,4 +65,73 @@ it.each([
     expect.objectContaining({ message: `The transcript store answered ${status}` }),
   );
   expect(fetch).toHaveBeenCalledTimes(tries);
+});
+
+const SESSION = { projectKey: "p", sessionId: "s" };
+const READ_MS = 300;
+
+function serviceWithSubagents(count: number, refused?: string) {
+  const subkeys = Array.from({ length: count }, (_, index) => `subagents/agent-${index}`);
+  const loaded: string[] = [];
+  let open = 0;
+  let mostAtOnce = 0;
+
+  vi.mocked(fetch).mockImplementation(async (_url, init) => {
+    const { call, key } = JSON.parse(String(init?.body));
+
+    if (call === "listSubkeys") return Response.json({ subkeys });
+    loaded.push(key.subpath);
+    open += 1;
+    mostAtOnce = Math.max(mostAtOnce, open);
+    await new Promise((resolve) => setTimeout(resolve, READ_MS));
+    open -= 1;
+
+    return key.subpath === refused
+      ? new Response(null, { status: 401 })
+      : Response.json({ entries: [{ type: "user", uuid: key.subpath }], next: null });
+  });
+
+  return { subkeys, loaded, mostAtOnce: () => mostAtOnce };
+}
+
+it("reads a session's subagents 8 at once from when they are listed, each one time, since the SDK then asks for them one by one", async () => {
+  const service = serviceWithSubagents(20);
+
+  const store = subagentsReadOnceListed(
+    transcriptStore("https://app.test/transcripts", Redacted.make("bearer"), {}),
+  );
+
+  const resume = async () => {
+    const restored: unknown[] = [];
+
+    for (const subpath of await store.listSubkeys(SESSION)) {
+      restored.push(await store.load({ ...SESSION, subpath }));
+    }
+
+    return restored;
+  };
+
+  const restoring = resume();
+  await vi.advanceTimersByTimeAsync(3 * READ_MS);
+
+  expect(await restoring).toEqual(service.subkeys.map((uuid) => [{ type: "user", uuid }]));
+  expect(service.loaded).toEqual(service.subkeys);
+  expect(service.mostAtOnce()).toBe(8);
+});
+
+it("holds no more than 7 subagents nobody has asked for, and fails one refused early when it is asked for", async () => {
+  const service = serviceWithSubagents(20, "subagents/agent-1");
+
+  const store = subagentsReadOnceListed(
+    transcriptStore("https://app.test/transcripts", Redacted.make("bearer"), {}),
+  );
+
+  await store.listSubkeys(SESSION);
+  await vi.advanceTimersByTimeAsync(DEADLINE_MS);
+  expect(service.loaded).toEqual(service.subkeys.slice(0, 7));
+
+  await expect(store.load({ ...SESSION, subpath: "subagents/agent-0" })).resolves.toHaveLength(1);
+  await expect(store.load({ ...SESSION, subpath: "subagents/agent-1" })).rejects.toThrow(
+    "The transcript store answered 401",
+  );
 });

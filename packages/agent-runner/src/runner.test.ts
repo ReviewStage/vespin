@@ -1110,7 +1110,7 @@ const RESUMES: ReadonlyArray<{
 ];
 
 it.effect.each(RESUMES)(
-  "hands the CLI a store that loads $resumed's main transcript from its latest compaction only where it neither rewinds nor forks",
+  "hands the CLI a store that loads $resumed's main transcript from its latest compaction only where it neither rewinds nor forks, and reads its subagents' once they are listed",
   ({ config, fromLatestCompaction }) =>
     Effect.gen(function* () {
       const service = fakeService();
@@ -1121,15 +1121,21 @@ it.effect.each(RESUMES)(
 
       const loads = vi
         .spyOn(globalThis, "fetch")
-        .mockImplementation(async () => Response.json({ entries: [], next: null }));
+        .mockImplementation(async () =>
+          Response.json({ entries: [], next: null, subkeys: ["subagents/agent-1"] }),
+        );
 
-      yield* Effect.promise(async () =>
-        cli.options?.sessionStore?.load({ projectKey: "p", sessionId: CONFIG.resume ?? "" }),
-      );
-      const [, init] = loads.mock.calls[0] ?? [];
+      const key = { projectKey: "p", sessionId: CONFIG.resume ?? "" };
+
+      yield* Effect.promise(async () => {
+        await cli.options?.sessionStore?.load(key);
+        await cli.options?.sessionStore?.listSubkeys?.(key);
+      });
+      const [main, , subagent] = loads.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
       vi.restoreAllMocks();
 
-      assert.equal(JSON.parse(String(init?.body)).fromLatestCompaction, fromLatestCompaction);
+      assert.equal(main.fromLatestCompaction, fromLatestCompaction);
+      assert.equal(subagent?.key.subpath, "subagents/agent-1");
     }),
 );
 
