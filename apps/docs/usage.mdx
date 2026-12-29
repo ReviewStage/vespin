@@ -1,59 +1,40 @@
 ---
 title: "Usage"
-description: "See what your agents use, and cap how much of a plan they spend"
+description: "Track tokens and estimated cost, and cap your plans"
 ---
 
-**Settings › Usage** counts the tokens your agents use and estimates what they would cost at API prices. Your plans' limits and caps are in **Settings › Agents**.
+**Settings › Usage** shows the tokens your agents use and what they'd cost at API prices. Owners and admins see the whole workspace. Members see their own usage.
 
-Workspace owners and admins see everyone's usage and can filter it by member. Other members see only their own.
+Pick up to 90 days at a time. Days are in UTC, and a turn counts on the day it ends.
 
-## Read the Usage page
-
-The page opens on the last 30 days. Pick other dates, up to 90 days at a time, or one provider. Days start at midnight UTC, and a turn counts on the day it ends.
-
-- **Tokens**: input and output tokens. Input includes tokens read from the cache.
-- **Est. API value**: what those tokens would cost at public API list rates.
-- **Cache hit rate**: the share of input tokens read from the cache.
-- **Coding agents started** and **Pull requests merged**: these count all providers, whichever one you pick.
-- **Cloud sandbox hours**: time in cloud sandboxes, also for all providers.
-
-**Daily usage** charts tokens, API value, or sandbox hours by day. **Breakdown** splits tokens by **Model**, **Repository**, **Source**, or **Agent**, and owners and admins also get **Member**. **Agent** lists the five agents that used the most tokens.
-
-**Activity** shows the coding agents started each day over the past year. It ignores the dates and provider you pick.
+The provider filter doesn't change **Coding agents started**, **Pull requests merged**, or **Cloud sandbox hours**. **Activity** always shows the past year for all providers. Under **Breakdown**, **Agent** lists the top five by tokens.
 
 ## Estimated API value
 
-Vespin doesn't bill you for **Est. API value**. It prices turns on a plan and turns on an API key at the same rates.
+**Est. API value** prices tokens at public API list rates, on plans and API keys alike. Vespin doesn't bill you for it. Models without a list price show **—** and are left out of totals.
 
-Each model has its own rates for input, cached input, cache writes, and output. A model with no list price shows **—**, and totals leave it out.
-
-## One agent's usage
-
-Click the ring in an agent's message box to see how full its context is and which plan or key pays. On your own agents, it also shows the plan's limits. **This agent's cost** reads **at API prices** on a plan and **so far** on an API key. Both are estimates at list rates.
+For one agent's cost, click the ring in its message box.
 
 ## Plan limits
 
-**Settings › Agents** shows a meter for each limit on your Claude, Codex, and Google AI plans, with the percent used and when it resets. Choose **Refresh usage** from a plan's menu to read it again.
+**Settings › Agents** shows how much of each Claude, Codex, and Google AI plan you've used, and when its limits reset. To update the numbers, choose **Refresh usage** from the plan's menu.
 
-When a Codex plan has resets available, **Use reset** spends one to reset its 5-hour and weekly limits. You can't undo it.
+If your Codex plan has a reset available, **Use reset** clears its 5-hour and weekly limits. You can't undo it.
 
 ## Cap a plan
 
-A usage cap stops agents from starting turns on a plan once its usage reaches a percentage you set. Use one to keep part of a plan for your own work. Claude and Codex plans take a cap. Google AI plans and API keys don't.
+A cap keeps part of a Claude or Codex plan for your own work. Google AI plans and API keys can't be capped.
 
-1. In **Settings › Agents**, open the plan's menu and choose **Usage cap…**.
-2. Turn on **Cap this plan**.
-3. Set **Stop at** from 1% to 100%. It starts at 80%.
-4. Click **Save**.
+1. In **Settings › Agents**, choose **Usage cap…** from the plan's menu.
+2. Turn on **Cap this plan** and set **Stop at**.
+3. Click **Save**.
 
-The cap applies to the plan's 5-hour and weekly limits, whichever reaches it first. A limit on a single model doesn't count toward it. With no cap, agents use the plan up to its limit, including any usage credits you've turned on.
+The cap applies to both the 5-hour and weekly limits. When either reaches it, new turns use the next plan or API key in your list. If none has room, the turn waits for a reset.
 
 <Warning>
-  Past the cap, agents move to the next plan or API key in your list with room left. Turns on an API key are billed to that key.
+  Turns that move to an API key are billed to that key.
 </Warning>
 
-If nothing in the list has room, the turn waits and starts when a limit resets. **Adjust cap**, above the agent's message box, opens your plans, and **Switch model** picks another model.
+A turn already running can go past the cap. Agents on [your machines](/machines) use that machine's own sign-in first, which has no cap.
 
-Vespin checks the cap when a turn starts, so a turn already running can go past it. An agent on [your machine](/machines) runs on that machine's own sign-in first, and the cap doesn't cover that sign-in.
-
-To change the order agents use your plans and keys, see [Connect a provider](/install#connect-a-provider).
+Without a cap, agents can use the whole plan, plus any usage credits you've turned on.
