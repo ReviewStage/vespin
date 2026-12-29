@@ -166,7 +166,7 @@ export const taskOperations = [
       agentTool: {
         name: "read_task",
         description:
-          "Read one task of your workspace, a teammate's included: its name, status, priority, assignee, Manager, repository, starter, brief, blocks, followers, and its description, at most 40000 characters a read. Read one before you start an agent on it, or to learn what another task is about; look_at_picture shows its pictures.",
+          "Read one task of your workspace, a teammate's included: its name, status, priority, assignee, Manager, repository, starter, brief, blocks, followers, its description, at most 40000 characters a read, and its pages (each with its id, title, newestVersion, and shownBy, the agent that showed it, null for none you can read), which read_page reads. Read one before you start an agent on it, or to learn what another task is about; look_at_picture shows its pictures.",
       },
       cli: {
         command: ["task", "view"],

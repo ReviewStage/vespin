@@ -584,8 +584,11 @@ function TaskBoardColumnView({
       const onto = columns.find((each) => columnValue(each.head) === zone);
       const standing = onto === undefined ? undefined : groupStanding(onto.head);
 
-      if (task === undefined || standing === undefined || standsAt(task, standing)) return;
+      if (task === undefined || standing === undefined || standsAt(task, standing))
+        return undefined;
       onStanding(task, standing);
+
+      return undefined;
     },
   });
 

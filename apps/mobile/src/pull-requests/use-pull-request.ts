@@ -16,9 +16,10 @@ import type {
   RepositoryPullRequestParams,
   RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
-import type {
-  PullRequestAction,
-  PullRequestActionRequest,
+import {
+  isReactionRequest,
+  type PullRequestAction,
+  type PullRequestActionRequest,
 } from "@repo/features/pull-request-write-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type {
@@ -206,9 +207,14 @@ export function usePullRequestWrites(key: PullRequestKey): PullRequestWrites {
 
   const change = useCallback(
     async (request: PullRequestActionRequest) => {
-      if (out.current) return false;
-      out.current = true;
-      setPending(request.action);
+      const waits = !isReactionRequest(request);
+
+      if (waits) {
+        if (out.current) return false;
+        out.current = true;
+        setPending(request.action);
+      }
+
       setNote(undefined);
 
       try {
@@ -236,8 +242,10 @@ export function usePullRequestWrites(key: PullRequestKey): PullRequestWrites {
           },
         );
       } finally {
-        out.current = false;
-        setPending(undefined);
+        if (waits) {
+          out.current = false;
+          setPending(undefined);
+        }
       }
     },
     [acts, write, retry, workspaceId, repository, number],

@@ -6,6 +6,12 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { addSound } from "@repo/database/models/account-sounds";
 import { writeMemberPreferences } from "@repo/database/models/account-store";
 import {
+  changeMachine,
+  registerDevice,
+  removeMachine,
+  saveCommandDeviceSettings,
+} from "@repo/database/models/device-store";
+import {
   approveHostPairing,
   openHostPairing,
   pollHostPairing,
@@ -27,6 +33,7 @@ import { task } from "@repo/database/schemas/task";
 import {
   acceptInvitation,
   asMember,
+  DEVICE_LAYOUT,
   fakeWorkspaceSeams,
   getTestDB,
   joinWorkspace,
@@ -64,7 +71,8 @@ import {
   MACHINE_COMMANDS_READ,
   machineCommandsOfLiveRows,
 } from "@repo/features/machine-command-live";
-import { MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
+import { MACHINE_COMMAND_KIND, MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
+import { MACHINES_READ } from "@repo/features/machine-live";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { SOUND_CLIP_SLOT, SOUND_CLIP_TYPE } from "@repo/features/sound-clip-wire";
 import { WORKSPACES_READ, workspacesOf } from "@repo/features/workspace-live";
@@ -348,7 +356,7 @@ it.layer(getTestDB())("the account's workspaces' live read", (it) => {
 
 it.layer(getTestDB())("the account's hosts' live read", (it) => {
   it.effect(
-    "the account is answered its own hosts polled, with the install script's address, never a teammate's, a host it removed no more, and one whose box never collected its secret until its pairing lapses; past a sync id, held while only a teammate's host moves, and whole once a box collects its secret",
+    "the account is answered its own hosts polled, with the install script's address, never a teammate's, a host it removed no more, and one whose box never collected its secret until its pairing lapses; past a sync id, held while only a teammate's host moves, and the one host that moved once a box collects its secret or a host is removed",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -374,7 +382,7 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
             return id;
           });
 
-        yield* enrolled(owner, "fra-03");
+        const kept = yield* enrolled(owner, "fra-03");
         const removed = yield* enrolled(owner, "ams-01");
         const teammateBox = yield* enrolled(teammate, "teammate-box");
         yield* removeHost(yield* memberDb(owner), removed);
@@ -440,14 +448,85 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
         const collected = yield* pollHostPairing(pollSecretHash, `secret-${randomUUID()}`);
         assert.equal(collected.status, HOST_PAIRING_POLL_STATUS.APPROVED);
         const moved = yield* askHosts(next);
-        assert.equal(moved.sync?.past, undefined, "a move answers every host whole");
+        assert.equal(moved.sync?.past, next);
         assert.deepEqual(
           hostsOfLiveRows(
             Schema.decodeUnknownSync(HOSTS_READ.rows)({ hosts: moved.rows }).hosts,
             lapse,
           ).map((host) => host.name),
-          ["fra-03", "lis-02"],
+          ["lis-02"],
+          "the deleted pairing names its host, which no longer lapses",
         );
+
+        yield* removeHost(yield* memberDb(owner), kept);
+        const left = yield* askHosts(moved.sync?.next ?? "");
+        assert.deepEqual([left.rows, left.gone], [[], [kept]]);
+      }),
+  );
+});
+
+it.layer(getTestDB())("the account's machines' live read", (it) => {
+  it.effect(
+    "past a sync id, a machine's move answers it and the machines it may take the default from, never a teammate's, and a removed one gone",
+    () =>
+      Effect.gen(function* () {
+        const [owner, teammate] = [yield* openUser, yield* openUser];
+        yield* joinWorkspace(yield* openWorkspace(owner), teammate);
+
+        const registered = (userId: string, name: string, commands: boolean) =>
+          Effect.gen(function* () {
+            const id = randomUUID();
+            yield* registerDevice(userId, { id, name, ...DEVICE_LAYOUT });
+
+            if (commands) {
+              yield* saveCommandDeviceSettings(yield* memberDb(userId), id, {
+                commandMode: MACHINE_COMMAND_MODE.ALWAYS,
+                alwaysAllowedApps: [],
+                computerUse: false,
+              });
+            }
+
+            yield* TestClock.adjust("1 second");
+
+            return id;
+          });
+
+        const laptop = yield* registered(owner, "laptop", true);
+        const studio = yield* registered(owner, "studio", true);
+        const plain = yield* registered(owner, "plain", false);
+        const theirs = yield* registered(teammate, "theirs", true);
+
+        const askMachines = (sync: string) =>
+          Effect.map(askHeld(owner, "/api/live/machines", sync), (body) => {
+            const part = Schema.decodeUnknownSync(MACHINES_READ.answer)(body).queries.machines;
+
+            const { machines } = Schema.decodeUnknownSync(MACHINES_READ.rows)({
+              machines: part.rows,
+            });
+
+            return {
+              part,
+              next: part.sync?.next ?? "",
+              defaults: Object.fromEntries(machines.map((row) => [row.id, row.isDefault])),
+            };
+          });
+
+        const whole = yield* askMachines("");
+        assert.deepEqual(whole.defaults, { [laptop]: true, [studio]: false, [plain]: false });
+
+        yield* changeMachine(yield* memberDb(teammate), theirs, { computerUse: true });
+        yield* changeMachine(yield* memberDb(owner), studio, { makeDefault: true });
+        const moved = yield* askMachines(whole.next);
+        assert.equal(moved.part.sync?.past, whole.next);
+        assert.deepEqual(
+          moved.defaults,
+          { [laptop]: false, [studio]: true },
+          "the machine that lost the default did not move itself",
+        );
+
+        yield* removeMachine(yield* memberDb(owner), studio);
+        const removed = yield* askMachines(moved.next);
+        assert.deepEqual([removed.defaults, removed.part.gone], [{ [laptop]: true }, [studio]]);
       }),
   );
 });

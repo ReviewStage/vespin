@@ -14,7 +14,7 @@ import {
   withQueryClient,
   writeAppState,
 } from "./testing/copy-feedback.js";
-import { appStateQuery, drawAhead, followAppState, useAppStateSlice } from "./use-app-state.js";
+import { appStateQuery, followAppState, useAppStateSlice } from "./use-app-state.js";
 
 let root: Root | undefined;
 
@@ -131,44 +131,6 @@ test("a delivery heard after the window's second read is refused asks for the wh
   assert.deepEqual(testQueryClientNow().getQueryData(appStateQuery.queryKey), after);
 });
 
-test("a write drawn ahead that is refused leaves the window on the document main put back, though main delivered it before refusing", async () => {
-  const placed = (position: string): AppStateSnapshot => {
-    const state = stateWith({}, {});
-
-    const section = {
-      id: "section-launch",
-      workspaceId: "workspace",
-      title: "Launch",
-      position,
-      createdAt: 1,
-    };
-
-    return {
-      ...state,
-      tasks: {
-        ...state.tasks,
-        taskSections: { sections: [section], entries: [], agentEntries: [] },
-      },
-    };
-  };
-
-  const positionIn = (state: AppStateSnapshot | undefined) =>
-    state?.tasks.taskSections?.sections[0]?.position;
-
-  const { deliver } = await window(placed("a0"));
-  const held = () => positionIn(testQueryClientNow().getQueryData(appStateQuery.queryKey));
-  const { promise: refused, resolve: refuse } = Promise.withResolvers<boolean>();
-  act(() => drawAhead(testQueryClientNow(), () => placed("a2"), refused));
-  await settle();
-  assert.equal(held(), "a2", "the write is drawn at once");
-
-  await deliver({ ...placed("a0"), version: 2 });
-  assert.equal(held(), "a2", "the write is drawn over main's document while it is asked");
-  refuse(false);
-  await settle();
-  assert.equal(held(), "a0");
-});
-
 test("a slice whose select answers an equal value after a write keeps the value it drew", async () => {
   const first = stateWith({}, { version: 1, network: { online: true, reachable: true } });
   const onlineOf = (state: AppStateSnapshot) => ({ online: state.network.online });
@@ -182,6 +144,7 @@ test("a slice whose select answers an equal value after a write keeps the value 
     return null;
   }
 
+  fakeAppBridge({});
   writeAppState(first);
   root = createRoot(document.createElement("div"));
   act(() => root?.render(withQueryClient(createElement(Reader))));

@@ -52,7 +52,8 @@ export interface ViewChoicesFollowDependencies {
   readonly seal: (
     userId: string,
     poll: boolean,
-    after?: string,
+    after: string | undefined,
+    sync: string,
   ) => Effect.Effect<ViewChoicesLiveAnswer | LiveReadUnanswered>;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
@@ -71,9 +72,9 @@ export function heldViewChoices(
     follow: (userId, answers) =>
       followLiveRead(
         {
-          seal: (poll, after) =>
+          seal: (poll, after, sync) =>
             userId === dependencies.accountId()
-              ? dependencies.seal(userId, poll, after)
+              ? dependencies.seal(userId, poll, after, sync)
               : Effect.succeed(LIVE_SIGNED_OUT),
           rows: VIEW_CHOICES_READ.rows,
           part: "choices",
@@ -89,6 +90,17 @@ export function heldViewChoices(
     tell: dependencies.tell,
     kept: keptViewChoices(dependencies.held),
   });
+}
+
+export function viewChoiceOverRow(
+  pool: EntityPool,
+  write: ViewChoiceWriteParams,
+): ViewChoiceWriteParams {
+  const standing = pool
+    .standing(VIEW_CHOICE_ROW)
+    ?.drawn.toArray.find((row) => row.key === write.key && row.workspaceId === write.workspaceId);
+
+  return standing === undefined ? write : { ...write, id: standing.id };
 }
 
 export function viewChoiceWritten(

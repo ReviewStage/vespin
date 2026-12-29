@@ -1,5 +1,6 @@
 import { type Ephemeral, ephemeral, NOT_KEPT } from "@repo/sync";
 import { Clock, Effect, Option, Schema, Semaphore } from "effect";
+import type { AccountSql, SqlStatement } from "./account-sql.js";
 import type { LocalDatabaseConnection } from "./local-database.js";
 
 interface HeldKeptName {
@@ -150,6 +151,63 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
       tried(() => {
         connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?").run(read, key);
       }, undefined),
+  };
+}
+
+const HELD_READ_GONE = "DELETE FROM held_read WHERE read = ? AND key = ?";
+
+const HELD_READ_OVER_ROOM = `DELETE FROM held_read WHERE (read, key) IN (
+  SELECT read, key FROM (
+    SELECT read, key, SUM(size) OVER (ORDER BY at DESC, read, key) AS total FROM held_read
+  ) WHERE total > ?
+)`;
+
+function heldTried<A>(step: () => Promise<A>, fallback: A): Effect.Effect<A> {
+  return Effect.tryPromise(step).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`a kept held read was not read or written: ${failure._tag}`),
+        fallback,
+      ),
+    ),
+  );
+}
+
+export function accountHeldKept(sql: AccountSql): HeldKeptStore {
+  const written = (statements: readonly SqlStatement[]) =>
+    heldTried(() => sql.batch(statements), undefined);
+
+  return {
+    loaded: ({ read, version, key }) =>
+      heldTried(async () => {
+        const [row] = decodeKeptRows(
+          await sql.all(
+            "SELECT version, json FROM held_read WHERE read = ? AND key = ? AND version = ?",
+            [read, key, version],
+          ),
+        );
+
+        return row?.json;
+      }, undefined),
+    kept: ({ read, version, key }, json, { entries, characters }) =>
+      Effect.flatMap(Clock.currentTimeMillis, (at) =>
+        written(
+          json.length > characters
+            ? [{ sql: HELD_READ_GONE, params: [read, key] }]
+            : [
+                {
+                  sql: "INSERT OR REPLACE INTO held_read (read, key, version, at, size, json) VALUES (?, ?, ?, ?, ?, ?)",
+                  params: [read, key, version, at, json.length, json],
+                },
+                {
+                  sql: "DELETE FROM held_read WHERE read = ? AND key NOT IN (SELECT key FROM held_read WHERE read = ? ORDER BY at DESC LIMIT ?)",
+                  params: [read, read, entries],
+                },
+                { sql: HELD_READ_OVER_ROOM, params: [HELD_KEPT_CHARACTERS] },
+              ],
+        ),
+      ),
+    forgotten: ({ read, key }) => written([{ sql: HELD_READ_GONE, params: [read, key] }]),
   };
 }
 

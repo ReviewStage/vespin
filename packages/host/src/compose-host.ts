@@ -85,7 +85,7 @@ import { composeTerminals, type TerminalsComposer } from "./compose-terminals.js
 import { composeWorkspaces } from "./compose-workspaces.js";
 import type { Composer, DuplicateGatewayMethod, DuplicateHostAct } from "./composer.js";
 import type { ComputerUseHelperSeam } from "./computer-use-helper.js";
-import { type POOL_ACTS, POOL_FOLLOWS } from "./contract/index.js";
+import { type POOL_ACTS, POOL_FOLLOWS, type VIEW_ACTS } from "./contract/index.js";
 import {
   DeviceConcerns,
   type MacComputerUse,
@@ -161,6 +161,7 @@ import {
 } from "./this-machine-device.js";
 import { keepTimeZone } from "./time-zone-keeper.js";
 import { turnsPool } from "./turns-pool.js";
+import { viewWarming } from "./view-warming.js";
 import { windowFocus } from "./window-focus.js";
 
 const HOST_START_ORDER: readonly HostConcern[] = [
@@ -1177,6 +1178,15 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) yield* exit;
     });
 
+    const warming = yield* viewWarming({
+      ...accountAsks.acts,
+      ...agents.acts,
+      ...installedSkills.acts,
+      ...integrations.acts,
+      ...tasks.acts,
+      ...workspaces.acts,
+    });
+
     const closeCapabilities = Effect.gen(function* () {
       capabilitiesOpened += 1;
       capabilitiesStopped += 1;
@@ -1185,6 +1195,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* account.forgetAccess;
       yield* forgetEntities;
       yield* FiberHandle.clear(attentionHeld);
+      yield* warming.reset;
       yield* poolRows.end;
       yield* poolThreads.end;
       yield* poolTurns.end;
@@ -1288,6 +1299,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         olderAnswered(turns.older({ agentId, callId: call })),
     };
 
+    const viewActs: HostActTable<typeof VIEW_ACTS> = {
+      VIEW_WARM: warming.point,
+    };
+
     const acts: HostActTable = yield* mergedActs([
       account.acts,
       agents.acts,
@@ -1302,6 +1317,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       tasks.acts,
       workspaces.acts,
       poolActs,
+      viewActs,
     ]);
 
     const service = createGatewayService({ methods });

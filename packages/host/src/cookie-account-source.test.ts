@@ -83,7 +83,7 @@ function scene(initial: Partial<ServiceState> = {}) {
   const gate: string[] = [];
 
   const door: CookieSessionDoor = {
-    currentAddress: () => "/plan/task-1?tab=inbox",
+    currentAddress: Effect.succeed("/plan/task-1?tab=inbox"),
     navigate: () => Effect.void,
     returnedFromSignIn: Effect.succeed(false),
     revisits: Stream.empty,

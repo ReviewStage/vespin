@@ -7,12 +7,9 @@ import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillDraftView,
 } from "@repo/features/installed-skill-view";
-import {
-  INSTALLED_SKILL_SCOPE,
-  type InstalledSkillScope,
-} from "@repo/features/installed-skill-wire";
+import type { InstalledSkillScope } from "@repo/features/installed-skill-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { skillDrawsAtOnce, skillListFields } from "@repo/features/pending-skills-model";
+import { skillDrawsAtOnce } from "@repo/features/pending-skills-model";
 import { readFailed } from "@repo/features/read-failed";
 import { EMPTY_SKILL_FORM, type SkillForm } from "@repo/features/skill-form";
 import {
@@ -56,20 +53,13 @@ import {
   WordsField,
 } from "@repo/ui-native";
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
-import { randomUUID } from "expo-crypto";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { useCloseSheet } from "../../../close-sheet.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useAppState, useWorkspaces } from "../../../host/use-app-state.js";
-import {
-  skillAsked,
-  skillLeftIn,
-  skillLeftTaken,
-  skillLetGo,
-  skillMade,
-} from "../../../pending-skills.js";
+import { skillLeftBehind, skillLeftIn, skillLeftTaken } from "../../../skills-left.js";
 import { DISCARD_WORDS, useKeptWords } from "../../../use-kept-words.js";
 import { useWrite } from "../../../use-write.js";
 
@@ -320,18 +310,7 @@ function SkillForms({
   };
 
   const createAtOnce = (accountId: string, sent: SkillForm) => {
-    const key = randomUUID();
-    const { name, description } = skillListFields(sent);
     const refused = { accountId, workspaceId: workspace.id, scope, form };
-    skillAsked({
-      key,
-      accountId,
-      workspaceId: scope === INSTALLED_SKILL_SCOPE.WORKSPACE ? workspace.id : undefined,
-      scope,
-      name,
-      description,
-      at: Date.now(),
-    });
     kept.release();
     close();
 
@@ -343,13 +322,12 @@ function SkillForms({
           form: sent,
         }).then(
           (answer) => {
-            if ("failure" in answer) skillLetGo(key, refused);
-            else skillMade(key, answer.skill.id);
+            if ("failure" in answer) skillLeftBehind(refused);
 
             return answer;
           },
           (cause: unknown) => {
-            skillLetGo(key, refused);
+            skillLeftBehind(refused);
 
             throw cause;
           },

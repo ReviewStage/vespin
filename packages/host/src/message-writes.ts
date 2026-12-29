@@ -14,10 +14,12 @@ import {
   type ManagerChatPinParams,
   type ManagerChatReactAnswerView,
   type ManagerChatReactParams,
+  type ManagerChatThreadDeleteParams,
   type ManagerChatUnsendParams,
   managerChatEditParamsSchema,
   managerChatPinParamsSchema,
   managerChatReactParamsSchema,
+  type managerChatThreadDeleteAnswerViewSchema,
 } from "@repo/features/agent-view";
 import { isUploadedAttachment } from "@repo/features/agent-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
@@ -32,6 +34,7 @@ import {
 import {
   type AnyBeside,
   type AnyWrite,
+  anyBeside,
   anyWrite,
   type DeclaredHandler,
   declaredEither,
@@ -51,8 +54,10 @@ import {
   type AppRefusedMessageSend,
   QUEUED_MESSAGE_SEND_KIND,
 } from "./app-state.js";
+import { MANAGER_THREAD, type ManagerThreadChange, pooledThread } from "./manager-threads-pool.js";
 import {
   chatMessage,
+  chatThreadMessages,
   MESSAGE,
   type MessageChange,
   type MessageRefusal,
@@ -72,6 +77,7 @@ export interface MessageWritesDependencies {
   readonly edit: Pressed<ManagerChatEditParams, ManagerChatEditAnswerView>;
   readonly react: Pressed<ManagerChatReactParams, ManagerChatReactAnswerView>;
   readonly pin: Pressed<ManagerChatPinParams, ManagerChatPinAnswerView>;
+  readonly deleteThread: Pressed<ManagerChatThreadDeleteParams, ThreadDeleted>;
   readonly messageOnce: (params: AgentInboxMessageParams) => Effect.Effect<AgentInboxMessagedView>;
   readonly messageBeside: (
     params: AgentInboxMessageParams,
@@ -118,6 +124,13 @@ interface ClientMinted {
   readonly id?: string | undefined;
 }
 
+type ThreadDeleted = typeof managerChatThreadDeleteAnswerViewSchema.Type;
+
+interface ThreadDeleteInput {
+  readonly params: ManagerChatThreadDeleteParams;
+  readonly ids: readonly string[];
+}
+
 interface DeleteInput {
   readonly id: string;
 }
@@ -139,6 +152,7 @@ export interface MessageWrites {
   readonly edited: Pressed<ManagerChatEditParams, ManagerChatEditAnswerView>;
   readonly reacted: Pressed<ManagerChatReactParams, ManagerChatReactAnswerView>;
   readonly pinned: Pressed<ManagerChatPinParams, ManagerChatPinAnswerView>;
+  readonly threadDeleted: DeclaredHandler<Pressed<ManagerChatThreadDeleteParams, ThreadDeleted>>;
   readonly queueable: readonly AnyWrite[];
   readonly watch: Effect.Effect<void, never, Scope.Scope>;
   readonly reset: Effect.Effect<void>;
@@ -643,6 +657,41 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     },
   );
 
+  const threadDeleting: WriteDeclaration<
+    PooledMessage,
+    MessageChange,
+    ThreadDeleteInput,
+    ThreadDeleted
+  > = {
+    kind: MESSAGE,
+    keys: ({ ids }) => ids,
+    change: () => () => ROW_GONE,
+    beside: () => [
+      anyBeside({
+        kind: MANAGER_THREAD,
+        keys: ({ params }: ThreadDeleteInput) => {
+          const thread = pooledThread(pool, params.agentId, params.messageId);
+
+          return thread === undefined ? [] : [thread.id];
+        },
+        change: (): ManagerThreadChange => () => ROW_GONE,
+        confirmedBy: () => undefined,
+      }),
+    ],
+    send: ({ params }) =>
+      Effect.map(dependencies.deleteThread(params), (answer) =>
+        "failure" in answer ? { refused: answer } : { answer, txid: undefined },
+      ),
+  };
+
+  const threadDeleted = declaredWrite(pool, threadDeleting, {
+    read: (params: ManagerChatThreadDeleteParams) =>
+      Effect.map(chatThreadMessages(pool, params.agentId, params.messageId), (rows) => ({
+        params,
+        ids: rows.map((row) => row.id),
+      })),
+  });
+
   const edited = pressing(editing);
   const reacted = pressing(reacting);
   const pinned = pressing(pinning);
@@ -725,6 +774,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     edited,
     reacted,
     pinned,
+    threadDeleted,
     queueable: [
       anyWrite(queuedSending),
       anyWrite(queuedMessaging),

@@ -98,6 +98,7 @@ function OpenPullRequests({ task }: { task: TaskSummary }): React.JSX.Element | 
           <PullRequestChip
             key={pullRequest.url}
             pullRequest={pullRequest}
+            workspaceId={task.workspaceId}
             card={
               <PullRequestCard
                 pullRequest={pullRequest}

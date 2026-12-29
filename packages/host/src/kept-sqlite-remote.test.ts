@@ -9,6 +9,7 @@ import { createLiveQueryCollection } from "@tanstack/db";
 import { managedStorageTarget } from "@tanstack/db-sqlite-persistence-core";
 import { Effect, Option, Schema } from "effect";
 import * as FileSystem from "effect/FileSystem";
+import { accountSqlOver, inOneTurn } from "./account-sql.js";
 import { keptCollectionsOver, type SqlitePrimitives } from "./kept-sqlite.js";
 import {
   KEPT_STORE_CALL,
@@ -278,7 +279,7 @@ it.effect("a message's words kept through the port are read back after the store
           if (opening === undefined) return yield* Effect.die("the port opens no words");
 
           return yield* Effect.promise(async () => {
-            const words = await keptWordsIn(await opening);
+            const words = await keptWordsIn(accountSqlOver(inOneTurn(await opening)));
 
             if (said) {
               await words.replaced([

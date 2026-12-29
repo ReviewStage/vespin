@@ -43,6 +43,7 @@ import { SETTINGS_ACTS, settingsActsContract } from "./settings.js";
 import { TASKS_ACTS, TASKS_FOLLOWS, tasksActsContract } from "./tasks.js";
 import { terminalActsContract } from "./terminals.js";
 import { updateActsContract } from "./updates.js";
+import { VIEW_ACTS, viewActsContract } from "./view-warm.js";
 import { windowSurfaceActsContract } from "./window-surface.js";
 import { WORKSPACE_ACTS, WORKSPACE_FOLLOWS, workspaceActsContract } from "./workspaces.js";
 
@@ -118,6 +119,7 @@ export {
   TERMINAL_ACT_KIND,
   type TerminalActKind,
   UPDATE_ACT_KIND,
+  VIEW_ACT_KIND,
   WINDOW_SURFACE_ACT_KIND,
   WORKSPACE_ACT_KIND,
 } from "./kinds.js";
@@ -166,6 +168,8 @@ export { SETTINGS_ACTS, type SettingUpdatePayload } from "./settings.js";
 
 export { TASKS_ACTS, TASKS_FOLLOWS } from "./tasks.js";
 
+export type { VIEW_ACTS } from "./view-warm.js";
+
 export { type CapturedScreen, CONTACT_MAILTO, type ScreenRect } from "./window-surface.js";
 
 export { WORKSPACE_ACTS, WORKSPACE_FOLLOWS } from "./workspaces.js";
@@ -195,6 +199,7 @@ type HostActs = typeof ACCOUNT_ACTS &
   typeof SETTINGS_ACTS &
   typeof TASKS_ACTS &
   typeof TASKS_FOLLOWS &
+  typeof VIEW_ACTS &
   typeof WORKSPACE_ACTS &
   typeof WORKSPACE_FOLLOWS;
 
@@ -232,6 +237,7 @@ export const HOST_ACTS: HostActs = {
   ...SETTINGS_ACTS,
   ...TASKS_ACTS,
   ...TASKS_FOLLOWS,
+  ...VIEW_ACTS,
   ...WORKSPACE_ACTS,
   ...WORKSPACE_FOLLOWS,
 };
@@ -259,6 +265,7 @@ type ActContract = typeof accountActsContract &
   typeof tasksActsContract &
   typeof terminalActsContract &
   typeof updateActsContract &
+  typeof viewActsContract &
   typeof windowSurfaceActsContract &
   typeof workspaceActsContract;
 
@@ -286,6 +293,7 @@ export const actContract: ActContract = {
   ...tasksActsContract,
   ...terminalActsContract,
   ...updateActsContract,
+  ...viewActsContract,
   ...windowSurfaceActsContract,
   ...workspaceActsContract,
 } satisfies Record<PortActKind, AnyContractProcedure>;

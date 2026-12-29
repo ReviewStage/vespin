@@ -299,6 +299,7 @@ import {
   WORKSPACE_OWN_MEMORIES,
 } from "./app-state.js";
 import type { PortActCall, PortActKind, PortActPayload, PortActResult } from "./contract/index.js";
+import { reactionPressed } from "./description-comment-writes.js";
 import {
   FIXTURE_DIALOG_PICTURE_ID,
   fixtureAgentOlderMessages,
@@ -3475,6 +3476,11 @@ const INVITES_THREADS: readonly DescriptionCommentThread[] = [
         kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
         writer: { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: AGENT.INVITES },
         words: "Yes: Resend stands beside each expired invite, and it mints a new link.",
+        reactions: [
+          { kind: "thumbsup::skin-tone-4", emoji: "👍🏽", by: CHARLES },
+          { kind: "tada", emoji: "🎉", by: CHARLES },
+          { kind: "tada", emoji: "🎉", by: DEAN },
+        ],
         at: LANDED - 2 * HOUR,
       },
     ],
@@ -3520,6 +3526,7 @@ const PAGE_THREADS: readonly DescriptionCommentThread[] = [
         kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
         writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: CHARLES },
         words: "Do expired invites count once each, or again after a resend?",
+        reactions: [{ kind: "eyes", emoji: "👀", by: DEAN }],
         at: LANDED - HOUR,
       },
     ],
@@ -3573,6 +3580,7 @@ const MEDIA_THREADS: readonly DescriptionCommentThread[] = [
         kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
         writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: CHARLES },
         words: "Should the email field say who already has an invite, and since when?",
+        reactions: [{ kind: "thumbsup::skin-tone-4", emoji: "👍🏽", by: DEAN }],
         at: LANDED - HOUR,
         editedAt: LANDED - HOUR / 2,
       },
@@ -7337,7 +7345,6 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.DICTATION_TRANSCRIBE]: () => ({ text: DICTATED_WORDS }),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => CLOUD_ENVIRONMENT.SIZE,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => ({ vcpus }),
-  [ACT_KIND.WORKSPACE_ENVIRONMENT_LIST]: () => CLOUD_ENVIRONMENT.VARIABLES,
   [ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]: () => CLOUD_ENVIRONMENT.SETUP,
   [ACT_KIND.MACHINE_ASK_ANSWER]: ({ decision, note }) =>
     note === undefined ? { decision } : { decision, note },
@@ -7987,7 +7994,7 @@ const ANSWERS: StagedAnswers = {
 
     return { thread: keepRunThread(thread) };
   },
-  [ACT_KIND.TASKS_COMMENT_ACT]: ({ taskId, threadId, action }) => {
+  [ACT_KIND.TASKS_COMMENT_ACT]: ({ taskId, threadId, action, emoji }) => {
     const thread =
       RUN_THREADS.get(threadId) ??
       [...INVITES_THREADS, ...PAGE_THREADS, ...MANAGER_PAGE_THREADS, ...MEDIA_THREADS].find(
@@ -8023,6 +8030,19 @@ const ANSWERS: StagedAnswers = {
       };
 
       return { thread: keepChanged(settled) };
+    }
+
+    if (action.action === DESCRIPTION_COMMENT_ACTION.REACT) {
+      const reaction = { kind: action.kind, emoji: emoji ?? "", by: DEAN };
+
+      return {
+        thread: keepChanged({
+          ...thread,
+          entries: thread.entries.map((entry) =>
+            entry.id === action.entry ? reactionPressed(entry, reaction, action.reacted) : entry,
+          ),
+        }),
+      };
     }
 
     if (action.action !== DESCRIPTION_COMMENT_ACTION.REPLY) return { thread };

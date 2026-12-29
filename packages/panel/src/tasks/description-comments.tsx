@@ -6,6 +6,7 @@ import {
 import type { FileChip } from "@repo/features/attachment-model";
 import { textChange } from "@repo/features/description-comment-anchor";
 import {
+  commentReactionCounts,
   threadComments,
   threadLookSends,
   threadUnread,
@@ -223,6 +224,13 @@ import { EDITOR_ROOM_CLASS } from "./description-document-editor.js";
 import { EditedMark } from "./edit-history.js";
 import type { EditAgents } from "./edit-ref.js";
 import { useWordFiles, type WordFiles } from "./file-chips.js";
+import {
+  AddReactionAction,
+  type ChatReact,
+  ChatReactions,
+  type ReactedMessage,
+  usePickedReaction,
+} from "./manager-chat-reactions.js";
 import { useMediaReview } from "./media-review.js";
 import { listedSubject } from "./mentioned-agent-card.js";
 import { useMentionedPlace } from "./mentioned-place.js";
@@ -688,6 +696,7 @@ function CommentEntry({
 }): React.JSX.Element {
   const [editing, setEditing] = useState<string | undefined>(undefined);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
 
   const edited = useDraft({
     kind: DRAFT_PLACE.DESCRIPTION_COMMENT,
@@ -786,6 +795,20 @@ function CommentEntry({
     [mine, openDate, control, thread.id, entry.id],
   );
 
+  const reactedMessage: ReactedMessage = {
+    id: entry.id,
+    reactions: commentReactionCounts(entry.reactions ?? [], doors.me),
+  };
+
+  const react: ChatReact = ({ kind, reacted, emoji }) =>
+    void control.act(
+      thread.id,
+      { action: DESCRIPTION_COMMENT_ACTION.REACT, entry: entry.id, kind, reacted },
+      emoji,
+    );
+
+  const picked = usePickedReaction(reactedMessage, react);
+
   const write = (words: string) => {
     setEditing(words);
     edited.update((was) => ({
@@ -860,9 +883,10 @@ function CommentEntry({
           )
         }
         unread={unread}
-        trailingOpen={menuOpen}
+        trailingOpen={menuOpen || picking}
         trailing={
           <>
+            <AddReactionAction open={picking} onOpenChange={setPicking} onEmoji={picked} />
             <CommentMenu groups={groups} onOpenChange={setMenuOpen} />
             <ConfirmDialog
               open
@@ -890,6 +914,9 @@ function CommentEntry({
             onCancel={() => setEditing(undefined)}
           />
         )}
+        <div className="mt-tight-gap empty:hidden">
+          <ChatReactions message={reactedMessage} react={react} />
+        </div>
       </WrittenComment>
     </div>
   );

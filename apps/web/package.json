@@ -52,6 +52,7 @@
     "@tanstack/react-router": "catalog:",
     "@vercel/functions": "catalog:",
     "better-auth": "catalog:",
+    "comlink": "catalog:",
     "drizzle-orm": "catalog:",
     "effect": "catalog:",
     "pg": "catalog:",

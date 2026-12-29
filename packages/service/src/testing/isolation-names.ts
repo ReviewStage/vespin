@@ -199,6 +199,7 @@ export const INPUT_VALUES = new Map<string, readonly WireValue[]>([
   ["clientKey", ["0f0e0d0c-0b0a-4908-8706-050403020102"]],
   ["automations.create.id", [ID_OF_NOTHING]],
   ["inbox.start.id", [ID_OF_NOTHING]],
+  ["later.put.id", [ID_OF_NOTHING]],
   ["workspaceInvitations.offer.id", [ID_OF_NOTHING]],
   ["customMcpServers.add.id", [ID_OF_NOTHING]],
   ["threadId", ["PRRT_words"]],

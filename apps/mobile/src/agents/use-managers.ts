@@ -51,7 +51,6 @@ import { runsOnOf } from "../tasks/use-start.js";
 import { appActive, hearAppState } from "../use-on-screen.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useManagerSort } from "./manager-sort.js";
-import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
 
 const NO_MANAGERS: readonly ListedAgent[] = [];
 
@@ -411,7 +410,6 @@ export function useCreateManager(
 ): (ask: ManagerAsk) => Promise<ManagerMade> {
   const acts = useHostActs();
   const write = useWrite();
-  const accountId = useAppState(selectAccountId);
   const sent = useRef<{ readonly ask: ManagerAsk; readonly key: string } | undefined>(undefined);
 
   return async (ask) => {
@@ -445,28 +443,12 @@ export function useCreateManager(
 
     let made: string | undefined;
     void write(
-      () => {
-        managerAsked({
-          key,
-          accountId,
-          workspaceId,
-          name: ask.name,
-          face: ask.face,
-          model: ask.choice.model,
-          effort: ask.choice.effort,
-          at: Date.now(),
-        });
-
-        return create().then((answer) => {
-          if ("failure" in answer) managerLetGo(key);
-          else {
-            made = answer.agent.id;
-            managerMade(key, made);
-          }
+      () =>
+        create().then((answer) => {
+          if (!("failure" in answer)) made = answer.agent.id;
 
           return answer;
-        });
-      },
+        }),
       {
         refused: (answer) => ("failure" in answer ? createRefusalWords(answer) : undefined),
         unanswered: createRefusalWords({ failure: AGENT_CALL_FAILURE.UNANSWERED }),

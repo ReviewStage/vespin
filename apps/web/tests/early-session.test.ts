@@ -34,7 +34,7 @@ interface Service {
 }
 
 const DOOR: CookieSessionDoor = {
-  currentAddress: () => "/acme/tasks",
+  currentAddress: Effect.succeed("/acme/tasks"),
   navigate: () => Effect.void,
   returnedFromSignIn: Effect.succeed(false),
   revisits: Stream.empty,

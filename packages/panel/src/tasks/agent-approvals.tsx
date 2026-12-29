@@ -7,6 +7,7 @@ import {
   heldAbout,
   heldWith,
   markedAsk as markedAskOf,
+  pressedAsk,
   sameHeld,
 } from "@repo/features/agent-approval-model";
 import {
@@ -271,7 +272,7 @@ export function useAgentApprovals(input: {
 
   const answer = useCallback(
     (agentId: string, id: string, card: ApprovalAnswer, message?: string) => {
-      settle(agentId, id, (ask) => ({ ...ask, answering: card, error: undefined }));
+      settle(agentId, id, (ask) => pressedAsk(ask, card));
 
       const request: ApprovalAnswerRequest =
         message === undefined ? { answer: card } : { answer: card, message };
@@ -345,6 +346,7 @@ function failedAsk(ask: HeldAsk, answered: ApprovalActRefusal, agentId: string):
   return {
     ...ask,
     answering: undefined,
+    settled: undefined,
     error: {
       words,
       failure: failureShown({

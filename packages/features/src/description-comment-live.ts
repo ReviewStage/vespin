@@ -1,4 +1,9 @@
-import { itemKind, literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
+import {
+  arrayReadingKnown,
+  itemKind,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+} from "@repo/wire";
 import { Schema as EffectSchema, Order } from "effect";
 import { refuses } from "./contract/base.js";
 import { commentThreadPlace } from "./description-comment-model.js";
@@ -11,6 +16,7 @@ import {
   type DescriptionCommentEntry,
   type DescriptionCommentFile,
   type DescriptionCommentThread,
+  descriptionCommentReactionSchema,
   mediaRegionSchema,
   mediaTimestampMsSchema,
 } from "./description-comment-wire.js";
@@ -84,6 +90,7 @@ const ENTRIES = liveRows({
       ),
     ),
     askedAgentId: EffectSchema.NullOr(EffectSchema.String),
+    reactions: EffectSchema.optionalKey(arrayReadingKnown(descriptionCommentReactionSchema)),
     createdAt: countedNumber,
     editedAt: EffectSchema.NullOr(countedNumber),
   }),
@@ -188,6 +195,9 @@ function entryOf(row: EntryLiveRow, files: readonly FileLiveRow[]): DescriptionC
     ...(row.words === null ? undefined : { words: row.words }),
     ...(carried.length === 0 ? undefined : { files: carried }),
     ...(asked === undefined ? undefined : { asked }),
+    ...(row.reactions === undefined || row.reactions.length === 0
+      ? undefined
+      : { reactions: row.reactions }),
     at: row.createdAt,
     ...(row.editedAt === null ? undefined : { editedAt: row.editedAt }),
   };
