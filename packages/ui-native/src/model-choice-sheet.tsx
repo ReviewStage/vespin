@@ -70,7 +70,6 @@ const CHOICE_WORDS = {
   EFFORT: "Effort",
   OPTIONS: "Options",
   DONE: "Done",
-  JOINED: " · ",
 } as const;
 
 export type ModelOption = PickOption &
@@ -159,19 +158,6 @@ function modeFooter(mode: ModeChoice) {
   return <SectionFooter words={mode.footer} tone={FOOTER_TONE.NOTE} />;
 }
 
-function chosenHint(
-  efforts: readonly PickOption[],
-  effort: string | undefined,
-  speed: ModelSpeed | undefined,
-): string | undefined {
-  const words = [
-    efforts.length > 1 ? efforts.find((option) => option.id === effort)?.label : undefined,
-    speed === undefined || speed === MODEL_SPEED.STANDARD ? undefined : SPEED_WORD[speed],
-  ].filter((word): word is string => word !== undefined);
-
-  return words.length === 0 ? undefined : words.join(CHOICE_WORDS.JOINED);
-}
-
 export function SpeedRow({ speed }: { readonly speed: SpeedRowChoice }) {
   if ("resting" in speed) {
     return (
@@ -214,12 +200,10 @@ export function SpeedRow({ speed }: { readonly speed: SpeedRowChoice }) {
 function HarnessModels({
   models,
   model,
-  hint,
   onModel,
 }: {
   readonly models: readonly ModelOption[];
   readonly model: string | undefined;
-  readonly hint: string | undefined;
   readonly onModel: (model: string) => void;
 }) {
   const size = useScaledSize(MARK_SIZE.GLYPH);
@@ -229,7 +213,6 @@ function HarnessModels({
       options={models.map((option) => ({
         id: option.id,
         label: option.label,
-        hint: option.id === model ? hint : undefined,
         mark: <HarnessMark provider={option.provider} size={size} />,
         disabled: option.disabled,
       }))}
@@ -408,12 +391,6 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
   const [query, setQuery] = useState("");
   const choosesEffort = efforts.length > 1;
 
-  const hint = chosenHint(
-    efforts,
-    effort,
-    props.speed === undefined || "resting" in props.speed ? undefined : props.speed.picked,
-  );
-
   const groups = byHarness(models, query);
 
   return (
@@ -451,7 +428,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
                 provider={group.provider}
                 standing={props.standingOf?.(group.provider)}
               >
-                <HarnessModels models={group.models} model={model} hint={hint} onModel={onModel} />
+                <HarnessModels models={group.models} model={model} onModel={onModel} />
               </HarnessSection>
             ))
           )}
