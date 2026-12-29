@@ -72,7 +72,9 @@ tags: [agents, managers, account]
 - assertVisible: "No models match"
 - eraseText
 - inputText: "Opus"
-- tapOn: "Claude, \\d+%"
+- assertVisible: "Claude, \\d+%"
+- tapOn:
+    id: "model-provider-anthropic"
 - extendedWaitUntil:
     visible: "Plans & API keys"
     timeout: 10000

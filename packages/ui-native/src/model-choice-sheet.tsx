@@ -14,6 +14,7 @@ import {
   Toolbar,
   ToolbarItem,
   useNativeState,
+  VStack,
   ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
@@ -49,7 +50,7 @@ import {
 } from "@repo/features/model-search";
 import { MODEL_SPEED, type ModelProvider, type ModelSpeed } from "@repo/features/models-wire";
 import { type ReactNode, useState } from "react";
-import { useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { MenuPickRow } from "./form-rows.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { replayPrivate, softTopEdge } from "./interactions.js";
@@ -259,6 +260,7 @@ function HarnessHead({
   readonly testId: string;
 }) {
   const colors = useColors();
+  const stacked = useAccessibilitySize();
   const { words, tone, usedPercent, onPress } = standing;
 
   const ink = {
@@ -270,9 +272,22 @@ function HarnessHead({
   const type = [
     font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "medium" }),
     monospacedDigit(),
-    lineLimit(1),
-    fixedSize(),
+    ...(stacked ? [] : [lineLimit(1), fixedSize()]),
   ];
+
+  const name = <Text modifiers={stacked ? [] : [lineLimit(1)]}>{title}</Text>;
+
+  const usage = (
+    <>
+      <Text modifiers={[...type, foregroundStyle(ink)]}>{words}</Text>
+      {usedPercent === undefined ? null : (
+        <UsageBar
+          share={Math.min(usedPercent / 100, 1)}
+          attention={tone === STANDING_TONE.ATTENTION}
+        />
+      )}
+    </>
+  );
 
   const row = (
     <HStack
@@ -282,15 +297,16 @@ function HarnessHead({
         SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
       ]}
     >
-      <Text modifiers={[lineLimit(1)]}>{title}</Text>
-      <Spacer />
-      <Text modifiers={[...type, foregroundStyle(ink)]}>{words}</Text>
-      {usedPercent === undefined ? null : (
-        <UsageBar
-          share={Math.min(usedPercent / 100, 1)}
-          attention={tone === STANDING_TONE.ATTENTION}
-        />
+      {stacked ? (
+        <VStack alignment="leading" spacing={SPACE.S1}>
+          {name}
+          {usage}
+        </VStack>
+      ) : (
+        name
       )}
+      <Spacer />
+      {stacked ? null : usage}
       {onPress === undefined ? null : (
         <Image
           {...glyphImage(GLYPH.DISCLOSURE)}
