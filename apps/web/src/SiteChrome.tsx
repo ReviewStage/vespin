@@ -148,6 +148,7 @@ export function SiteFooterLinks({ current }: ChromeProps): React.JSX.Element {
       links={[
         { label: "About", href: SITE_PAGE.ABOUT, current: currentOf(SITE_PAGE.ABOUT, current) },
         { label: "Docs", href: DOCS_URL },
+        { label: "Guides", href: "/guides" },
         {
           label: "Changelog",
           href: SITE_PAGE.CHANGELOG,
