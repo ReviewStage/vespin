@@ -91,7 +91,7 @@ export function sendAgentFeedback(
     return result.delivered
       ? {
           kind: AGENT_FEEDBACK.SENT,
-          replyable: replyTo !== undefined || isReplyableEmail(credit.email),
+          replyable: isReplyableEmail(replyTo ?? submission.email ?? ""),
         }
       : { kind: AGENT_FEEDBACK.UNDELIVERED, reason: result.reason ?? "" };
   });

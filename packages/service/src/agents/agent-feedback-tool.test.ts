@@ -71,6 +71,39 @@ it.layer(getTestDB())("send_feedback", (it) => {
     }),
   );
 
+  it.effect("names and judges the caller's own account, and leaves another's as it was", () =>
+    Effect.gen(function* () {
+      const other = yield* accountWith("vespin.local");
+      const caller = yield* accountWith("mail.com");
+
+      const { answer, sent } = yield* sendAs(caller.userId, {
+        feedback: FEEDBACK,
+        replyTo: REPLY_TO,
+      });
+
+      expect(answer).toEqual({ status: ACTION_RESULT_STATUS.ACCEPTED });
+      expect(sent).toEqual([expect.objectContaining({ email: caller.email })]);
+      expect(JSON.stringify(sent)).not.toContain(other.userId);
+
+      const db = yield* Database;
+      const kept = yield* db
+        .select({ email: user.email })
+        .from(user)
+        .where(eq(user.id, other.userId));
+      expect(kept).toEqual([{ email: other.email }]);
+    }),
+  );
+
+  it.effect("notes an account whose email is too long to send", () =>
+    Effect.gen(function* () {
+      const { userId } = yield* accountWith(`${"a".repeat(254)}.com`);
+      const { answer, sent } = yield* sendAs(userId, { feedback: FEEDBACK });
+
+      expect(answer).toHaveProperty("note", FEEDBACK_UNREPLYABLE_NOTE);
+      expect(sent[0]).not.toHaveProperty("email");
+    }),
+  );
+
   it.effect("refuses a replyTo that cannot receive mail, and sends nothing", () =>
     Effect.gen(function* () {
       const { userId } = yield* accountWith("vespin.local");

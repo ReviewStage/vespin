@@ -1,4 +1,4 @@
-export { feedbackReplyToSchema, isReplyableEmail } from "@repo/wire/account";
+export { isReplyableEmail } from "@repo/wire/account";
 
 export {
   FEEDBACK_MEMBER_HEADER,
