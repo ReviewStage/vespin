@@ -39,7 +39,6 @@ tags: [agents, managers, account]
     file: subflows/model-sheet.yaml
     env:
       ELEMENT: "Effort"
-- assertNotVisible: "Grok Build.*"
 - assertNotVisible: "Composer 2.5"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-options
@@ -52,17 +51,29 @@ tags: [agents, managers, account]
 - runFlow:
     file: subflows/model-sheet.yaml
     env:
-      ELEMENT: "On 1M, prompts over 272K tokens cost .*"
-- assertVisible: "Speed"
-- assertVisible: "Context"
+      ELEMENT: "Speed"
+- assertNotVisible: "Context"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-codex
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: ".*Grok 4\\.7"
+      DIRECTION: "UP"
+- tapOn: ".*Grok 4\\.7"
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "On 1M, prompts over 256K tokens cost more\\."
+- assertVisible: "Context"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-context
 - tapOn: "1M"
 - waitForAnimationToEnd
-- tapOn: "272K"
+- tapOn: "256K"
 - waitForAnimationToEnd
-- assertVisible: "272K"
-- takeScreenshot: model-picker-context
+- assertVisible: "256K"
+- takeScreenshot: model-picker-context-standard
 - runFlow:
     file: subflows/model-sheet.yaml
     env:

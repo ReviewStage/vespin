@@ -4,7 +4,7 @@ import { startRequest } from "./start-request.js";
 
 it("starts on the context window picked", () => {
   const picked = {
-    model: "anthropic/claude-opus-5.6",
+    model: "cursor/grok-4.7",
     effort: "medium",
     contextWindow: CONTEXT_WINDOW.STANDARD,
   };

@@ -1,6 +1,7 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { type AgentFork, forkStart } from "@repo/features/agent-fork-model";
 import { startRefusalWords } from "@repo/features/agent-refusal-words";
+import { withRunnableWindows } from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   AGENT_MACHINE,
@@ -215,7 +216,9 @@ export function useModelPick(
 
   const catalog = useMemo(
     () =>
-      modelsRunOn(read?.models, elsewhere ? { providers: MODEL_PROVIDERS } : device) ?? NO_MODELS,
+      withRunnableWindows(
+        modelsRunOn(read?.models, elsewhere ? { providers: MODEL_PROVIDERS } : device) ?? NO_MODELS,
+      ),
     [read?.models, elsewhere, device],
   );
 
@@ -245,7 +248,9 @@ export function useModelPick(
     model,
     pickModel: (picked) => pickAt(pickedModelId(catalog, picked, shown?.model)),
     pickEffort: (effort) => {
-      if (shown !== undefined) setPicked({ ...shown, effort });
+      if (shown !== undefined) {
+        setPicked(choiceOn(catalog, { model: shown.model, effort }, shown.contextWindow));
+      }
     },
     speed:
       speeds === undefined || "resting" in speeds

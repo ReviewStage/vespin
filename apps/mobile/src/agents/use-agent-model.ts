@@ -4,7 +4,12 @@ import { runtimeModelRule, runtimeModels, switchModels } from "@repo/features/ag
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { connectedModels, modelsRunOn } from "@repo/features/model-connect";
-import { choiceAtModel, effortDescription, effortLabel } from "@repo/features/model-effort";
+import {
+  choiceAtModel,
+  choiceOn,
+  effortDescription,
+  effortLabel,
+} from "@repo/features/model-effort";
 import { modelLabel, providerOf } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import { type CatalogModel, MODEL_PROVIDERS, type ModelChoice } from "@repo/features/models-wire";
@@ -185,11 +190,7 @@ export function useAgentModelPick(
     },
     pickEffort: (effort) => {
       if (agent === undefined || effort === agent.effort) return;
-      choose({
-        model: agent.model,
-        effort,
-        ...(agent.contextWindow === undefined ? undefined : { contextWindow: agent.contextWindow }),
-      });
+      choose(choiceOn(offered, { model: agent.model, effort }, agent.contextWindow));
     },
     speed:
       speeds === undefined || "resting" in speeds
