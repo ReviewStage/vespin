@@ -66,7 +66,7 @@ export interface MainAnswers {
   }) => void;
   readonly inApplications: () => boolean;
   readonly postNotice: (notice: {
-    readonly id: number;
+    readonly id: string;
     readonly title: string;
     readonly body: string;
   }) => void;
@@ -91,7 +91,7 @@ export interface HostAnswers {
   ) => void;
   readonly windowGone: (id: number) => void;
   readonly push: (pushed: { readonly windowId: number; readonly event: PushEvent }) => void;
-  readonly noticeEnded: (ended: { readonly id: number; readonly clicked: boolean }) => void;
+  readonly noticeEnded: (ended: { readonly id: string; readonly clicked: boolean }) => void;
   readonly recordEvent: (event: Pick<ProductEvent, "name" | "properties">) => Promise<void>;
   readonly tasksPage: (page: TasksPageParams) => Promise<TasksPageAnswer>;
   readonly computerPermissions: () => Promise<ComputerUseStatus["permissions"] | undefined>;

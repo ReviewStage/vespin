@@ -80,15 +80,13 @@ export function serveWindowLine(
 
   return {
     open: <Outbound>(channel: string, ticket: LivePortTicket): OpenedPort<Outbound> => {
+      if (gone) throw new Error("The window's line is gone");
       const arrived = Promise.withResolvers<HostPort>();
       const onceOpen = (use: (opened: HostPort) => void) => void arrived.promise.then(use);
       lastOpened += 1;
       opening.set(lastOpened, arrived.resolve);
       onceOpen((opened) => opened.start());
-
-      if (!gone) {
-        openings.postMessage({ open: lastOpened, channel, ticket } satisfies PortOpening);
-      }
+      openings.postMessage({ open: lastOpened, channel, ticket } satisfies PortOpening);
 
       return {
         post: (message) => onceOpen((opened) => opened.postMessage(message)),

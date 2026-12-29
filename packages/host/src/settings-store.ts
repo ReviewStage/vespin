@@ -966,6 +966,10 @@ export class SettingsStore {
 
       const tokens = yield* this.#tokensOf(account);
 
+      const keptSinceOpening = (yield* this.#load()).account;
+
+      if (keptSinceOpening?.tokenCipher !== account.tokenCipher) return yield* this.readAccount();
+
       if (tokens === undefined) return undefined;
 
       return {

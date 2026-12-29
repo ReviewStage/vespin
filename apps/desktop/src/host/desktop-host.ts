@@ -126,15 +126,14 @@ const followedByMain = Effect.fnUntraced(function* (
 });
 
 function mainNoticeDoors(main: PortTable<MainAnswers>) {
-  const clicks = new Map<number, () => void>();
-  let posted = 0;
+  const clicks = new Map<string, () => void>();
   let shown: FeedBadge | undefined;
 
   const doors: AgentNoticeDoorsSurface = {
     post: ({ title, body, onClick }) => {
-      posted += 1;
-      clicks.set(posted, onClick);
-      told(main.postNotice({ id: posted, title, body }));
+      const id = randomUUID();
+      clicks.set(id, onClick);
+      told(main.postNotice({ id, title, body }));
     },
     badge: (badge) => {
       if (shown !== undefined && Equal.equals(shown, badge)) return;

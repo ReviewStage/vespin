@@ -67,7 +67,7 @@ it("carries bytes over a port the page opened, in the order they were posted", a
   leave();
 });
 
-it("tells each window's own watchers when that window goes, and opens nothing after", async () => {
+it("tells each window's own watchers when that window goes, and refuses to open a port after", async () => {
   const first = page();
   const second = page();
   const gone = { first: vi.fn(), second: vi.fn(), late: vi.fn() };
@@ -76,7 +76,7 @@ it("tells each window's own watchers when that window goes, and opens nothing af
   first.leave();
   await vi.waitFor(() => expect(gone.first).toHaveBeenCalledTimes(1));
   first.line.onClose(gone.late);
-  first.line.open(TERMINAL_PORT_CHANNEL, TICKET);
+  expect(() => first.line.open(TERMINAL_PORT_CHANNEL, TICKET)).toThrow();
   expect(gone.late).toHaveBeenCalledTimes(1);
   expect(gone.second).not.toHaveBeenCalled();
   expect(first.opened).toHaveLength(0);

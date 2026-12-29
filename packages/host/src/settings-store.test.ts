@@ -350,6 +350,40 @@ test("round-trips an encrypted account without exposing either token in snapshot
   assert.equal(settings.includes(TEST_ACCOUNT.refreshToken), false);
 });
 
+test("a read that was opening one account's tokens answers with the account kept meanwhile", async (t) => {
+  const directory = await temporaryDirectory(t, "settings-");
+  await storeIn(directory).setAccount(TEST_ACCOUNT);
+  const another = { ...TEST_ACCOUNT, accessToken: "another-token", email: "another@example.com" };
+  const asked = Promise.withResolvers<void>();
+  const opens = Promise.withResolvers<void>();
+  const cipher = testCipher();
+  let reads = 0;
+
+  const store = storeIn(directory, {
+    cipher: {
+      ...cipher,
+      decrypt: (sealed) => {
+        reads += 1;
+
+        if (reads > 1) return cipher.decrypt(sealed);
+        asked.resolve();
+
+        return Effect.andThen(
+          Effect.promise(() => opens.promise),
+          cipher.decrypt(sealed),
+        );
+      },
+    },
+  });
+
+  const read = store.readAccount();
+  await asked.promise;
+  await store.setAccount(another);
+  opens.resolve();
+
+  assert.deepEqual(await read, another);
+});
+
 test("where the platform keeps the tokens, the settings file keeps only who is signed in, and a sign-out clears the vault", async (t) => {
   const directory = await temporaryDirectory(t, "settings-");
   const vault = memoryVault();
