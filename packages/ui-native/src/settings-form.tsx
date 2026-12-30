@@ -681,37 +681,17 @@ export function StepperRow({
 export const LOADING_ROW_LOOK = {
   BARE: "bare",
   SAID: "said",
-  LIST_END: "list-end",
 } as const;
 
 type LoadingRowLook = (typeof LOADING_ROW_LOOK)[keyof typeof LOADING_ROW_LOOK];
 
 interface LoadingRowProps {
-  readonly ground?: RowGround | undefined;
   readonly words: string;
   readonly look?: LoadingRowLook | undefined;
 }
 
-function LoadingRowMark({
-  words,
-  look = LOADING_ROW_LOOK.BARE,
-  ground = ROW_GROUND.RAISED,
-}: LoadingRowProps) {
+function LoadingRowMark({ words, look = LOADING_ROW_LOOK.BARE }: LoadingRowProps) {
   const colors = useColors();
-
-  if (look === LOADING_ROW_LOOK.LIST_END) {
-    return (
-      <ProgressView
-        modifiers={[
-          frame({ maxWidth: Number.POSITIVE_INFINITY }),
-          tint(colors.TEXT_MUTED),
-          accessibilityLabel(words),
-          listRowBackground("clear"),
-          listRowSeparator("hidden"),
-        ]}
-      />
-    );
-  }
 
   if (look === LOADING_ROW_LOOK.BARE) {
     return (
@@ -720,7 +700,8 @@ function LoadingRowMark({
           frame({ maxWidth: Number.POSITIVE_INFINITY }),
           tint(colors.TEXT_MUTED),
           accessibilityLabel(words),
-          ...rowGround(ground, colors),
+          listRowBackground("clear"),
+          listRowSeparator("hidden"),
         ]}
       />
     );
