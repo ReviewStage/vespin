@@ -291,9 +291,6 @@ export const selectReaderThreads = keyedSelect((accountId: string) =>
   memoizedSelect((state: AppState) => [selectListedThreads(accountId)(state)], threadsReadOf),
 );
 
-export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
-  state[LIVE_READ.MCP_CLIENTS][accountId];
-
 export const LIVE_MARK = {
   MAC_OFFLINE: "mac-offline",
   SERVICE_OFFLINE: "service-offline",
