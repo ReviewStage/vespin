@@ -1,3 +1,4 @@
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Schema } from "effect";
 
 export const USAGE_KIND = {
@@ -33,8 +34,23 @@ const VercelSessionFiguresSchema = Schema.Struct({
 
 export type VercelSessionFigures = typeof VercelSessionFiguresSchema.Type;
 
+const InstaboxHourFiguresSchema = Schema.Struct({
+  ...SandboxUsageFiguresSchema.fields,
+  provider: Schema.Literal(SANDBOX_PROVIDER.INSTABOX),
+  vcpuSeconds: Schema.Number,
+  memGibSeconds: Schema.Number,
+  diskGibSeconds: Schema.Number,
+  egressBytes: Schema.NullOr(Schema.Number),
+  vcpuMicroUsdPerHour: Schema.Number,
+  memoryMicroUsdPerGibHour: Schema.Number,
+  egressMicroUsdPerGib: Schema.Number,
+});
+
+export type InstaboxHourFigures = typeof InstaboxHourFiguresSchema.Type;
+
 export const UsageFiguresSchema = Schema.Union([
   VercelSessionFiguresSchema,
+  InstaboxHourFiguresSchema,
   SandboxUsageFiguresSchema,
 ]);
 

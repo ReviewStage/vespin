@@ -1,6 +1,9 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { latestChargeOccurredAt } from "@repo/database/models/usage-charges";
+import { USAGE_KIND } from "@repo/database/usage-vocabulary";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import { BeforeSandboxDelete, type SandboxDeleting } from "@repo/sandbox";
+import { InstaboxUsage } from "@repo/sandbox/instabox-usage";
 import { SandboxSessions } from "@repo/sandbox/vercel-usage";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { send } from "@vercel/queue";
@@ -8,8 +11,9 @@ import { Cause, Clock, Context, Data, Duration, Effect, Layer, Option, Schema } 
 import { deliveredInProcess } from "../queues/in-process-delivery.js";
 import { publishesToVercel } from "../queues/publishes-to-vercel.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
+import { instaboxUsageMeter } from "./instabox-usage-meter.js";
 import { chargedUsage } from "./sandbox-usage-charges.js";
-import { SandboxUsageMeters } from "./sandbox-usage-meter.js";
+import { type SandboxUsageMeter, SandboxUsageMeters } from "./sandbox-usage-meter.js";
 import { SANDBOX_USAGE_CHECK } from "./usage-queue-bounds.js";
 import { vercelUsageMeter } from "./vercel-usage-meter.js";
 
@@ -39,10 +43,12 @@ interface UsageQueuesService {
 
 export const sandboxUsageMeters = Layer.effect(
   SandboxUsageMeters,
-  Effect.map(
-    SandboxSessions,
-    (sessions) => new Map([[SANDBOX_PROVIDER.VERCEL, vercelUsageMeter(sessions)]]),
-  ),
+  Effect.gen(function* () {
+    return new Map<string, SandboxUsageMeter>([
+      [SANDBOX_PROVIDER.VERCEL, vercelUsageMeter(yield* SandboxSessions)],
+      [SANDBOX_PROVIDER.INSTABOX, instaboxUsageMeter(yield* InstaboxUsage)],
+    ]);
+  }),
 );
 
 const NOTHING_PUBLISHED: UsageQueuesService = {
@@ -100,7 +106,15 @@ export const consumeSandboxUsageCheck = ({ sandboxName, provider }: SandboxMeter
       return { charged: 0 };
     }
 
-    const { records, nextCheckIn } = yield* meter.check(sandboxName);
+    const lastOccurredAt =
+      meter.sourcePrefix === undefined
+        ? undefined
+        : yield* latestChargeOccurredAt(
+            USAGE_KIND.SANDBOX_SESSION,
+            meter.sourcePrefix(sandboxName),
+          );
+
+    const { records, nextCheckIn } = yield* meter.check(sandboxName, lastOccurredAt);
     const run = yield* chargedUsage(records);
 
     if (nextCheckIn !== undefined) {
@@ -122,7 +136,9 @@ export function usageQueuesOver(
     book: (metered) => {
       const meter = meters.get(metered.provider);
 
-      return meter === undefined ? Effect.void : check(metered, meter.firstCheckDelay);
+      return meter === undefined
+        ? Effect.void
+        : Effect.flatMap(meter.firstCheckDelay, (delay) => check(metered, delay));
     },
   };
 }
