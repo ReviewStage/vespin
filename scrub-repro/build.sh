@@ -12,6 +12,11 @@ s=s[:s.index("public final class PictureViewerModule: Module")]
 if os.environ.get("VARIANT")=="drop-trailing":
     old="private func scrubbed() {\n"; assert s.count(old)==1
     s=s.replace(old,old+"    guard scrubbing else { return }\n")
+# Every build logs each scrub seek as it starts and as its completion arrives.
+a="    let target = timeline.value\n"; assert s.count(a)==1
+s=s.replace(a,a+'    let began = CACurrentMediaTime()\n    hlog("SEEK start \\(began) to=\\(target) status=\\(player.timeControlStatus.rawValue)")\n')
+a="toleranceAfter: .zero) { [weak self] _ in\n      Task { @MainActor in\n"; assert s.count(a)==1
+s=s.replace(a,"toleranceAfter: .zero) { [weak self] finished in\n      Task { @MainActor in\n"+'        hlog("SEEK done \\(began) finished=\\(finished)")\n')
 open(sys.argv[2],"w").write(s+open("harness.swift").read())
 P
 xcrun -sdk iphonesimulator swiftc -parse-as-library -swift-version 5 -Onone -target arm64-apple-ios26.0-simulator "$S" -o "$2/Scrub"
