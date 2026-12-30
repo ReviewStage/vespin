@@ -877,7 +877,7 @@ function CredentialsPage({
   return (
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent spacing={FORM_SPACING.COMPACT}>
+        <SettingsForm spacing={FORM_SPACING.COMPACT}>
           <KeysRead>
             {(answer) =>
               providers.map((provider) => (
@@ -910,7 +910,7 @@ export function WorkspaceKeysScreen() {
   return (
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent spacing={FORM_SPACING.COMPACT}>
+        <SettingsForm spacing={FORM_SPACING.COMPACT}>
           <KeysRead>
             {(answer) => <WorkspaceKeysSections answer={answer} onRemove={removal.remove} />}
           </KeysRead>

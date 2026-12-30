@@ -68,7 +68,7 @@ export default function IntegrationsScreen() {
   const body =
     statuses.answer === undefined ? (
       statuses.readFailed ? (
-        <SettingsForm privateContent>
+        <SettingsForm>
           <ReadFailedSection words={INTEGRATIONS_PAGE_WORDS.READ_FAILED} onRetry={page.retry} />
           {custom}
         </SettingsForm>
@@ -82,7 +82,7 @@ export default function IntegrationsScreen() {
         action={request}
       />
     ) : (
-      <SettingsForm privateContent>
+      <SettingsForm>
         {listed.length === 0 ? (
           <ListSection footer={INTEGRATIONS_PAGE_WORDS.NONE_OFFERED}>{null}</ListSection>
         ) : null}

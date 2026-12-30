@@ -140,7 +140,7 @@ function CloudEnvironmentPage({
     <>
       {variables.search}
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent>
+        <SettingsForm>
           {variables.searching || (size.data !== undefined && !sandboxSizable(size.data)) ? null : (
             <ReadSection
               title={CLOUD_ENVIRONMENT_HEAD.SANDBOX}

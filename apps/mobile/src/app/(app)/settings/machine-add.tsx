@@ -99,7 +99,7 @@ function MachineAddPage({
 
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>
-      <SettingsForm privateContent>
+      <SettingsForm>
         <ListSection title={ADD_MACHINE_WORDS.INSTALL}>
           <ScriptRow script={command} />
           <ActionRow

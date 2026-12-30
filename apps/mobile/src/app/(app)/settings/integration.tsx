@@ -94,7 +94,7 @@ function AppPage({
 
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>
-      <SettingsForm privateContent>
+      <SettingsForm>
         <AccountsHead provider={provider} view={view} underYou={false} />
         <AccountsSection provider={provider} view={view} underYou={false} />
       </SettingsForm>
@@ -115,7 +115,7 @@ function GitHubPage({
   return (
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent>
+        <SettingsForm>
           <AccountsHead provider={provider} view={view} underYou />
           <AccountsSection provider={provider} view={view} underYou />
           <GitHubWorkspaceSections workspace={workspace} move={move} />
@@ -155,7 +155,7 @@ function ServicePage({
   return (
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent>
+        <SettingsForm>
           {service === INTEGRATION_PROVIDER.SLACK ? (
             <SlackSections
               workspaceId={workspace.id}

@@ -142,7 +142,7 @@ function InviteSheet({ workspace }: { readonly workspace: Workspace }) {
         onDismiss={kept.stay}
       />
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent>
+        <SettingsForm>
           <ListSection
             title={INVITATION_WORDS.EMAILS}
             footer={invite.refusal}
