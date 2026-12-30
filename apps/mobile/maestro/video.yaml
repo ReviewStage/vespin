@@ -106,3 +106,6 @@ env:
     id: "picture-viewer-close"
 - assertNotVisible:
     id: "picture-viewer-video"
+- assertVisible:
+    text: "Click Accept invite, Joins workspace, \\d+:\\d\\d"
+    selected: true
