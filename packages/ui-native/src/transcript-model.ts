@@ -363,7 +363,7 @@ export const RULE_LOOK = {
 
 type RuleLook = (typeof RULE_LOOK)[keyof typeof RULE_LOOK];
 
-export interface TranscriptPlace {
+interface TranscriptPlace {
   readonly message: string;
   readonly row: string;
   readonly member: number | undefined;
