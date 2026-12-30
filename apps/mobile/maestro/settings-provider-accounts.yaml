@@ -106,10 +106,12 @@ tags: [settings, account]
 - takeScreenshot: settings-provider-accounts-copied
 - scrollUntilVisible:
     element:
-      id: "add-custom-endpoint-anthropic"
+      id: "add-credential-anthropic"
     direction: UP
 - tapOn:
-    id: "add-custom-endpoint-anthropic"
+    id: "add-credential-anthropic"
+- waitForAnimationToEnd
+- tapOn: "Add custom endpoint"
 - waitForAnimationToEnd
 - assertVisible: "Custom endpoint"
 - takeScreenshot: settings-provider-accounts-endpoint
@@ -164,6 +166,11 @@ tags: [settings, account]
 - assertVisible: "Updated 2h ago"
 - assertNotVisible: "Usage cap"
 - takeScreenshot: settings-provider-accounts-codex
+- swipe:
+    start: "50%, 45%"
+    end: "50%, 65%"
+    duration: 1200
+- waitForAnimationToEnd
 - longPressOn: "ChatGPT Pro"
 - waitForAnimationToEnd
 - assertVisible: "Disconnect"
@@ -222,7 +229,7 @@ tags: [settings, account]
 - takeScreenshot: settings-provider-accounts-rejected-key
 - scrollUntilVisible:
     element:
-      id: "add-api-key-cursor"
+      id: "add-credential-cursor"
 - waitForAnimationToEnd
 - assertVisible: "Gemini"
 - assertVisible: "Grok Build"

@@ -6,7 +6,6 @@ import {
   type ManagerChatSending,
 } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
-import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
 import type { InboxFields, InboxItemReads, InboxRow } from "@repo/features/inbox-digest";
 import {
   agentHolder,
@@ -20,16 +19,14 @@ import {
 import { inboxInOrder } from "@repo/features/inbox-live";
 import { INBOX_SEARCH_PLACE, type InboxSearchPlace } from "@repo/features/inbox-service-search";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
-import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
-import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
-import { chatMessageOfRow, MESSAGES_PAGE } from "@repo/features/messages-live";
+import { MESSAGES_PAGE } from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
+import type { SyncSwitch } from "@repo/features/sync-families";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { TaskListParts, TasksView } from "@repo/features/tasks-view";
 import { HOST_LIVE, TASKS_READ } from "@repo/features/tasks-view";
@@ -39,16 +36,13 @@ import { type AppSettingsView, appSettingsView } from "@repo/settings/wire";
 import { Array as Arr, Predicate } from "effect";
 import type { ReadonlyRecord } from "effect/Record";
 import {
-  type AppHistories,
   type AppHostRead,
   type AppInboxItems,
   type AppInboxStarts,
   type AppManagerChat,
   type AppManagerChatThread,
-  type AppMemories,
   type AppMessageSends,
   type AppPoolThreads,
-  type AppProviderKeyList,
   type AppQueuedMessageSend,
   type AppRefusedMessageSend,
   type AppState,
@@ -56,7 +50,6 @@ import {
   type AppStateRead,
   type AppStateSnapshot,
   type AppTranscript,
-  memoriesHolder,
   NO_INBOX_STARTS,
   NO_MESSAGE_SENDS,
   OWN_TRANSCRIPT,
@@ -272,22 +265,10 @@ export const selectPermissionCoach = (state: AppStateSnapshot) => state.permissi
 
 type RowsRead<Kind extends PoolKind> = AppHostRead<readonly PoolKindRows[Kind][]>;
 
-export const selectPinnedMessages = (agentId: string) => (state: AppStateSnapshot) =>
-  // SAFETY: the pool lays a message key's rows from that kind alone (`heldPoolRows`).
-  state[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE]?.[POOL_INDEX.PINNED]?.[agentId] as
-    | RowsRead<typeof POOL_KIND.MESSAGE>
-    | undefined;
-
-export const selectListedThreads = (accountId: string) => (state: AppState) =>
+const selectListedThreads = (accountId: string) => (state: AppState) =>
   // SAFETY: the pool lays a thread key's rows from that kind alone (`heldPoolRows`).
   state[LIVE_READ.POOL_ROWS][POOL_KIND.MANAGER_THREAD]?.[POOL_INDEX.WHOLE]?.[accountId] as
     | RowsRead<typeof POOL_KIND.MANAGER_THREAD>
-    | undefined;
-
-export const selectMessageQuotes = (holder: string) => (state: AppStateSnapshot) =>
-  // SAFETY: the pool lays a holder key's rows from that kind alone (`heldPoolRows`).
-  state[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE_QUOTES]?.[POOL_INDEX.HOLDER]?.[holder] as
-    | RowsRead<typeof POOL_KIND.MESSAGE_QUOTES>
     | undefined;
 
 type ThreadsRead = AppHostRead<ManagerThreadsPageView>;
@@ -306,12 +287,6 @@ function threadsReadOf(
 export const selectReaderThreads = keyedSelect((accountId: string) =>
   memoizedSelect((state: AppState) => [selectListedThreads(accountId)(state)], threadsReadOf),
 );
-
-export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
-  state[LIVE_READ.MCP_CLIENTS][accountId];
-
-export const selectGitHubToken = (accountId: string) => (state: AppStateSnapshot) =>
-  state[LIVE_READ.GITHUB_TOKEN][accountId];
 
 export const LIVE_MARK = {
   MAC_OFFLINE: "mac-offline",
@@ -421,40 +396,6 @@ function keyedSelect<Key, State, Slice>(
 export const selectSyncApplied = keyedSelect(
   (family: SyncSwitch) => (state: AppState) => state.syncApplied.includes(family),
 );
-
-export type ItemMarked = ReadonlyMap<string, ManagerChatLiveMessage>;
-
-const NO_ITEM_MARKED: ItemMarked = new Map();
-
-function itemRowsOf(state: AppState, itemId: string): readonly PoolRow[] | undefined {
-  return state[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE]?.[POOL_INDEX.ITEM]?.[itemId]?.rows;
-}
-
-function itemMarked(held: readonly (readonly PoolRow[] | undefined)[]): ItemMarked {
-  const marked = new Map<string, ManagerChatLiveMessage>();
-
-  for (const rows of held) {
-    for (const row of rows ?? []) {
-      // SAFETY: the pool lays a message key's rows from that kind alone (`heldPoolRows`).
-      const message = row as PooledMessage;
-
-      if (message.seq !== UNSEQUENCED) marked.set(message.id, chatMessageOfRow(message));
-    }
-  }
-
-  return marked;
-}
-
-export function selectItemMarks(itemIds: readonly string[]): (state: AppState) => ItemMarked {
-  return memoizedSelect(
-    (state: AppState): [boolean, ...(readonly PoolRow[] | undefined)[]] => {
-      const kept = state.syncApplied.includes(SYNC_FAMILY.MESSAGES.switch);
-
-      return [kept, ...(kept ? itemIds.map((itemId) => itemRowsOf(state, itemId)) : [])];
-    },
-    (kept, ...held) => (kept ? itemMarked(held) : NO_ITEM_MARKED),
-  );
-}
 
 export function selectAccountId(state: AppStateSnapshot): string | undefined {
   return signedInAccountId(state.account);
@@ -1053,12 +994,6 @@ export function selectRefusedAgents(state: AppStateSnapshot): readonly string[] 
   );
 }
 
-export function selectTaskHistory(
-  taskId: string,
-): (state: AppStateSnapshot) => AppHistories[string] | undefined {
-  return (state) => state[LIVE_READ.HISTORY][taskId];
-}
-
 export function selectPoolThread(
   agentId: string,
   root: string,
@@ -1250,54 +1185,6 @@ export const selectModels = keyedSelect(
     },
 );
 
-export function selectProviderKeys(
-  workspaceId: string | undefined,
-): (state: AppStateSnapshot) => AppHostRead<AppProviderKeyList> | undefined {
-  return (state) => {
-    const accountId = signedInAccountId(state.account);
-
-    return accountId === undefined || workspaceId === undefined
-      ? undefined
-      : state[LIVE_READ.PROVIDER_KEYS][accountId]?.[workspaceId];
-  };
-}
-
-export function selectIntegrations(
-  workspaceId: string | undefined,
-): (state: AppStateSnapshot) => AppHostRead<IntegrationStatusesAnswer> | undefined {
-  return (state) =>
-    workspaceId === undefined ? undefined : state[LIVE_READ.INTEGRATIONS][workspaceId];
-}
-
-export function selectWorkspaceAutomations(
-  workspaceId: string,
-): (state: AppStateSnapshot) => AppStateSnapshot[typeof LIVE_READ.AUTOMATIONS][string] | undefined {
-  return (state) => state[LIVE_READ.AUTOMATIONS][workspaceId];
-}
-
-export function selectAutomationRuns(
-  automationId: string,
-): (
-  state: AppStateSnapshot,
-) => AppStateSnapshot[typeof LIVE_READ.AUTOMATION_RUNS][string] | undefined {
-  return (state) => state[LIVE_READ.AUTOMATION_RUNS][automationId];
-}
-
-export function selectWorkspaceRuns(
-  workspaceId: string,
-): (
-  state: AppStateSnapshot,
-) => AppStateSnapshot[typeof LIVE_READ.AUTOMATION_WORKSPACE_RUNS][string] | undefined {
-  return (state) => state[LIVE_READ.AUTOMATION_WORKSPACE_RUNS][workspaceId];
-}
-
-export function selectWorkspaceMemories(
-  workspaceId: string,
-  managerId?: string,
-): (state: AppStateSnapshot) => AppMemories[string][string] | undefined {
-  return (state) => state[LIVE_READ.MEMORIES][workspaceId]?.[memoriesHolder(managerId)];
-}
-
 const NO_CHAT_ASKS: ReadonlyMap<string, InboxItem> = new Map();
 
 export function selectManagerChatAsks(
@@ -1338,9 +1225,3 @@ export const selectAgentDefault = keyedSelect(
       );
     },
 );
-
-export function selectRepositoryList(
-  scope: string,
-): (state: AppStateSnapshot) => AppHostRead<GitHubRepositoriesAnswer> | undefined {
-  return (state) => state[LIVE_READ.REPOSITORY_LISTS][scope];
-}

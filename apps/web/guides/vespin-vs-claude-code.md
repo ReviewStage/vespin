@@ -19,7 +19,7 @@ Vespin runs Claude Code under the hood. If you work alone on one or two tasks at
 
 [Claude Code](https://code.claude.com/docs/en/overview) is Anthropic's coding agent. It runs in your terminal, VS Code, JetBrains, a desktop app, or [Anthropic's cloud](https://code.claude.com/docs/en/claude-code-on-the-web).
 
-[Vespin](https://github.com/ReviewStage/vespin) is an open-source (Apache-2.0), Slack-style workspace and decision inbox. You message your Chief of Staff, and it delegates work to coding agents: Claude Code, Codex, Antigravity, or Grok Build.
+[Vespin](https://github.com/stageinc/vespin) is an open-source (Apache-2.0), Slack-style workspace and decision inbox. You message your Chief of Staff, and it delegates work to coding agents: Claude Code, Codex, Antigravity, or Grok Build.
 
 We build Vespin, and we checked every detail about Claude Code here against Anthropic's docs on December 29, 2026.
 

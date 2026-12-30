@@ -752,6 +752,19 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
       );
     }
 
+    if ("background" in body) {
+      if (agent.kind !== AGENT_KIND.MANAGER) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
+
+      const { background } = body;
+
+      return yield* committedAgent(
+        db,
+        yield* hostedChange(changedAgent(db, agent, { background })),
+      );
+    }
+
     if ("instructions" in body) {
       if (agent.kind !== AGENT_KIND.MANAGER) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);

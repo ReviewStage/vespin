@@ -10,6 +10,7 @@ import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-
 import { type CatalogModel, MODEL_PROVIDERS, type ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
+import { heldValue } from "@repo/host/held-read";
 import {
   type ModelOption,
   type PickOption,
@@ -77,7 +78,7 @@ export function useAgentModelPick(
   const acts = useHostActs();
   const send = useWrite();
   const held = useModelsRead();
-  const read = held?.rows;
+  const read = heldValue(held);
   const reached = useServiceReached();
   const [note, setNote] = useState<string | undefined>(undefined);
   const writes = useRef(0);
@@ -171,7 +172,7 @@ export function useAgentModelPick(
   };
 
   return {
-    loading: reached && !modelsSettled(held, heldTranscript),
+    loading: reached && !modelsSettled(held.standing, heldTranscript),
     models,
     efforts: withRunning(
       effortOptions(offered, model),

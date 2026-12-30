@@ -1,3 +1,4 @@
+import { harnessNameOf } from "./agent-runtime-models.js";
 import { CATALOG_ID_SEPARATOR, modelLabel, providerOf } from "./model-label.js";
 import {
   type CatalogModel,
@@ -13,6 +14,8 @@ import { rankedBySearch } from "./search-score.js";
 export const MODELS_NO_MATCH = "No models match";
 
 export const MODELS_SEARCH_PROMPT = "Search models";
+
+export const MORE_MODELS_LABEL = "More models";
 
 const MODEL_VERSION = /\d+(?:\.\d+)*/u;
 
@@ -53,6 +56,7 @@ export interface ModelSearchRow {
 }
 
 export interface SearchableModel {
+  readonly id: string;
   readonly label: string;
   readonly provider: ModelProvider;
   readonly terms?: readonly string[] | undefined;
@@ -240,23 +244,17 @@ export function unsearchedModels(
   chosen: string | undefined,
 ): ReadonlySet<string> {
   const offered = offeredModels(models).map((each) => each.model);
-  const cursor = offered.filter((model) => model.provider === MODEL_PROVIDER.CURSOR);
-  const others = offered.filter((model) => model.provider !== MODEL_PROVIDER.CURSOR);
-  const featured = others.filter((model) => model.featured === true);
+  const featured = offered.filter((model) => model.featured === true);
   const led = new Set(featured.map((model) => model.provider));
   const listed = [...featured];
 
-  for (const model of others) {
+  for (const model of offered) {
     if (led.has(model.provider)) continue;
     led.add(model.provider);
     listed.push(model);
   }
 
-  return new Set([
-    ...listed.map((model) => model.id),
-    ...cursor.map((model) => model.id),
-    ...(chosen === undefined ? [] : [chosen]),
-  ]);
+  return new Set([...listed.map((model) => model.id), ...(chosen === undefined ? [] : [chosen])]);
 }
 
 export interface UnlistedModel {
@@ -302,6 +300,32 @@ export function matchingModels<Model extends SearchableModel>(
 
   return rankedBySearch(rows, query, ({ model }) => ({
     label: model.label,
-    keywords: model.terms,
+    keywords: [harnessNameOf(model.provider), model.id, ...(model.terms ?? [])],
   })).map(({ model }) => model);
+}
+
+export interface ProviderModels<Row> {
+  readonly provider: ModelProvider;
+  readonly models: readonly Row[];
+}
+
+export function modelsByProvider<Row extends SearchableModel>(
+  models: readonly Row[],
+): readonly ProviderModels<Row>[] {
+  const groups = new Map<ModelProvider, Row[]>();
+
+  for (const model of models) {
+    const group = groups.get(model.provider);
+
+    if (group === undefined) groups.set(model.provider, [model]);
+    else group.push(model);
+  }
+
+  return [...groups].map(([provider, found]) => ({ provider, models: found }));
+}
+
+export function moreModels<Row extends SearchableModel>(
+  models: readonly Row[],
+): readonly ProviderModels<Row>[] {
+  return models.some((model) => model.searchOnly === true) ? modelsByProvider(models) : [];
 }

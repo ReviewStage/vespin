@@ -13,6 +13,7 @@ import {
 } from "@repo/features/manager-members-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
+import { integrationsQuery, useReadAgain } from "@repo/host/react";
 import { BUZZ } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -44,6 +45,7 @@ export interface ManagerConnections {
 
 export function useManagerConnections(agentId: string): ManagerConnections {
   const acts = useHostActs();
+  const readAgain = useReadAgain();
   const write = useWrite();
   const client = useQueryClient();
   const [saving, setSaving] = useState<ManagerServerChange | undefined>(undefined);
@@ -124,7 +126,7 @@ export function useManagerConnections(agentId: string): ManagerConnections {
       if (read.failed) read.retry();
 
       if (integrations?.failed === true && workspaceId !== undefined) {
-        acts[ACT_KIND.INTEGRATIONS_RETRY]({ workspaceId }).catch((cause: unknown) =>
+        readAgain(integrationsQuery(workspaceId)).catch((cause: unknown) =>
           console.error("Failed to refetch the integrations.", cause),
         );
       }

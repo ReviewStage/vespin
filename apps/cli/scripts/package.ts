@@ -109,10 +109,10 @@ function npmManifest(release: string): string {
     homepage: "https://vespin.dev",
     repository: {
       type: "git",
-      url: "git+https://github.com/ReviewStage/vespin.git",
+      url: "git+https://github.com/stageinc/vespin.git",
       directory: "apps/cli",
     },
-    bugs: "https://github.com/ReviewStage/vespin/issues",
+    bugs: "https://github.com/stageinc/vespin/issues",
     type: "module",
     bin: { vespin: "vespin.mjs" },
     engines: { node: NODE_ENGINE },

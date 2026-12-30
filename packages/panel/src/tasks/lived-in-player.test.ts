@@ -213,7 +213,7 @@ describe("the lived-in demo's scripted replies", () => {
     expect(productStatus()).toBe(AGENT_STATUS.COMPLETED);
     expect(posted?.replyTo?.clientKey).toBe("sent-reorder");
     expect(posted?.text).toContain(
-      "[@#15241 Keep each account's workspace order](https://github.com/ReviewStage/vespin/pull/15241)",
+      "[@#15241 Keep each account's workspace order](https://github.com/stageinc/vespin/pull/15241)",
     );
     expect(posted?.attachments?.map((file) => file.mediaType)).toEqual(["video/webm"]);
     expect((posted?.at ?? 0) - (request?.at ?? 0)).toBeGreaterThanOrEqual(23 * 60_000);
@@ -264,7 +264,7 @@ describe("the lived-in demo's seeded times", () => {
 const THE_PEOPLE = ["Dean Stratakos", "Charles Pan"];
 
 const OWN_LINKS = [
-  "https://github.com/ReviewStage/",
+  "https://github.com/stageinc/",
   "https://github.com/apps/vespin/",
   "https://vespin.dev/",
   "https://stage-example.slack.com/",

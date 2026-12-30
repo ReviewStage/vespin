@@ -135,7 +135,7 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.GIT]: {
     route: SETTINGS_ROUTE.GIT,
     symbol: GLYPH.BRANCH,
-    words: [...GIT_WORDS, GITHUB_TOKEN_WORDS.LABEL, GITHUB_TOKEN_WORDS.SEARCH],
+    words: GIT_WORDS,
     testId: "settings-git",
   },
   [SETTINGS_VIEW.AGENTS]: {
@@ -148,7 +148,15 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: {
     route: SETTINGS_ROUTE.CONNECTED_ACCOUNTS,
     symbol: GLYPH.PLUG,
-    words: ["GitHub", "Repositories", "Slack", "Sentry", "Linear"],
+    words: [
+      "GitHub",
+      "Repositories",
+      "Slack",
+      "Sentry",
+      "Linear",
+      GITHUB_TOKEN_WORDS.LABEL,
+      GITHUB_TOKEN_WORDS.SEARCH,
+    ],
   },
   [SETTINGS_VIEW.MCP]: {
     route: SETTINGS_ROUTE.MCP,

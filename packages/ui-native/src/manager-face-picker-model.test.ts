@@ -88,9 +88,9 @@ describe("manager-face-picker-model", () => {
     expect(largeRows.map((row) => row.length)).toEqual([3, 3, 3]);
   });
 
-  it("searches across Characters, Icons, and Emoji together for a unified query", () => {
+  it("searches Emoji and Icons together, never Characters", () => {
     const groups = faceGroups({
-      tab: FACE_TAB.CHARACTERS,
+      tab: FACE_TAB.ICONS,
       query: "cat",
       color: MANAGER_FACE_COLOR.PINK,
       recent: [],
@@ -101,41 +101,11 @@ describe("manager-face-picker-model", () => {
     });
 
     expect(groups.map((group) => group.name)).toEqual([
-      FACE_PICKER_WORDS.CHARACTERS,
-      FACE_PICKER_WORDS.ICONS,
       FACE_PICKER_WORDS.EMOJI,
+      FACE_PICKER_WORDS.ICONS,
     ]);
-    expect(groups[0]?.cells.map((cell) => cell.label)).toEqual(["Cat"]);
-    expect(groups[0]?.cells[0]?.face).toEqual({
-      character: MANAGER_FACE_CHARACTER.CAT,
-      color: MANAGER_FACE_COLOR.PINK,
-    });
+    expect(groups[0]?.cells.map((cell) => cell.face.emoji)).toEqual(["🐱"]);
     expect(groups[1]?.cells.map((cell) => cell.face.glyph)).toEqual(["cat"]);
-    expect(groups[2]?.cells.map((cell) => cell.face.emoji)).toEqual(["🐱"]);
-  });
-
-  it("matches Vespin characters by keyword as well as name in unified search", () => {
-    const groups = faceGroups({
-      tab: FACE_TAB.ICONS,
-      query: "coffee",
-      color: MANAGER_FACE_COLOR.ORANGE,
-      recent: [],
-      standing: undefined,
-      glyphs: SAMPLE_GLYPHS,
-      emoji: SAMPLE_EMOJI,
-      tones: new Map(),
-    });
-
-    expect(groups.map((group) => group.name)).toEqual([
-      FACE_PICKER_WORDS.CHARACTERS,
-      FACE_PICKER_WORDS.ICONS,
-      FACE_PICKER_WORDS.EMOJI,
-    ]);
-    expect(groups[0]?.cells.map((cell) => cell.face.character)).toEqual([
-      MANAGER_FACE_CHARACTER.MUG,
-    ]);
-    expect(groups[1]?.cells.map((cell) => cell.face.glyph)).toEqual(["coffee"]);
-    expect(groups[2]?.cells.map((cell) => cell.face.emoji)).toEqual(["☕"]);
   });
 
   it("accepts a pasted literal emoji without duplicating the named match", () => {
@@ -256,26 +226,26 @@ describe("manager-face-picker-model", () => {
     expect(pasted?.cells[0]?.variants).toHaveLength(6);
   });
 
-  it("normalizes opening face and updates color live", () => {
-    expect(
-      openingColor({ character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PEACH }),
-    ).toBe(MANAGER_FACE_COLOR.ORANGE);
-    expect(
-      openingTab({
-        character: MANAGER_FACE_CHARACTER.GHOST,
-        color: MANAGER_FACE_COLOR.BLUE,
-        glyph: "rocket",
-      }),
-    ).toBe(FACE_TAB.ICONS);
+  it("opens on Emoji unless the face wears an icon", () => {
+    const character = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE };
 
-    const initial = openingFace(undefined);
-    expect(initial).toEqual({
-      character: MANAGER_FACE_CHARACTER.GHOST,
-      color: MANAGER_FACE_COLOR.YELLOW,
-    });
+    expect(openingTab(undefined)).toBe(FACE_TAB.EMOJI);
+    expect(openingTab(character)).toBe(FACE_TAB.EMOJI);
+    expect(openingTab({ ...character, emoji: "🦊" })).toBe(FACE_TAB.EMOJI);
+    expect(openingTab({ ...character, glyph: "rocket" })).toBe(FACE_TAB.ICONS);
+  });
 
-    expect(withFaceColor(initial, MANAGER_FACE_COLOR.TEAL)).toEqual({
-      character: MANAGER_FACE_CHARACTER.GHOST,
+  it("opens a new Manager on an emoji and keeps a character already worn", () => {
+    const character = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE };
+
+    expect(openingFace(undefined).emoji).toBe("👻");
+    expect(openingFace(character)).toEqual(character);
+    expect(faceToSave(character, openingFace(character))).toBeUndefined();
+    expect(openingColor({ ...character, color: MANAGER_FACE_COLOR.PEACH })).toBe(
+      MANAGER_FACE_COLOR.ORANGE,
+    );
+    expect(withFaceColor(character, MANAGER_FACE_COLOR.TEAL)).toEqual({
+      ...character,
       color: MANAGER_FACE_COLOR.TEAL,
     });
   });

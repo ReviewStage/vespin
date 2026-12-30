@@ -13,6 +13,8 @@ import { DESCRIPTION_ACTOR } from "./task-wire.js";
 
 const ASKED = { agentId: "chief", chatId: "chat-1", how: FROM_MESSAGE_HOW.NAMED };
 
+const RUN = { runId: "run-1", automationId: "auto-1", name: "Sentry alerts", firedAt: 50 };
+
 function agent(id: string, fields: Partial<OriginAgent> = {}): OriginAgent {
   return { id, taskId: null, createdAt: 0, ...fields };
 }
@@ -66,6 +68,61 @@ describe("originTrailOf", () => {
     },
   ])("roots a chain with no message at $case", ({ top, root }) => {
     expect(originTrailOf(top, rows(top)).root).toEqual(root);
+  });
+
+  it("roots work an automation's run woke a standing Manager to start at the automation", () => {
+    const chief = agent("chief", { startedBy: { userId: "dean", name: "Dean" }, createdAt: 1 });
+
+    const manager = agent("manager", {
+      startedByAgentId: "chief",
+      startedBy: { userId: "dean", name: "Dean" },
+      fromMessage: ASKED,
+      createdAt: 2,
+    });
+
+    const worker = agent("worker", {
+      startedByAgentId: "manager",
+      taskId: "task-1",
+      originRun: RUN,
+      createdAt: 60,
+    });
+
+    const helper = agent("helper", {
+      startedByAgentId: "worker",
+      taskId: "task-1",
+      originRun: RUN,
+      createdAt: 70,
+    });
+
+    const byRun = {
+      kind: ORIGIN_ROOT.AUTOMATION,
+      automationId: "auto-1",
+      name: "Sentry alerts",
+      started: "manager",
+      at: 50,
+    };
+
+    const trail = originTrailOf(helper, rows(chief, manager, worker, helper));
+
+    expect(trail).toEqual({
+      root: byRun,
+      starts: [
+        { by: "manager", agentId: "worker", taskId: "task-1", at: 60 },
+        { by: "worker", agentId: "helper", taskId: "task-1", at: 70 },
+      ],
+      via: "worker",
+      opener: "helper",
+      missing: undefined,
+    });
+    expect(originLineOf(trail).map(({ agentId }) => agentId)).toEqual([
+      "manager",
+      "worker",
+      "helper",
+    ]);
+    expect(originTrailOf(worker, rows(manager, worker))).toMatchObject({
+      root: byRun,
+      missing: undefined,
+    });
   });
 
   it("stops at an ancestor not yet read and names it to be fetched", () => {
@@ -145,6 +202,51 @@ describe("taskOriginTrailOf", () => {
       via: "manager",
       opener: "manager",
       missing: "manager",
+    });
+  });
+
+  it("roots a task a standing Manager created on an automation's run at the automation", () => {
+    const manager = agent("manager", {
+      startedBy: { userId: "dean", name: "Dean" },
+      startedByAgentId: "chief",
+      fromMessage: ASKED,
+      createdAt: 1,
+    });
+
+    const worker = agent("worker", {
+      startedByAgentId: "manager",
+      originRun: RUN,
+      taskId: "parent",
+      createdAt: 60,
+    });
+
+    const chief = agent("chief");
+
+    const root = {
+      kind: ORIGIN_ROOT.AUTOMATION,
+      automationId: "auto-1",
+      name: "Sentry alerts",
+      started: "manager",
+      at: 50,
+    };
+
+    const madeBy = (agentId: string) => ({
+      id: "task-1",
+      createdAt: 55,
+      origin: { actor: DESCRIPTION_ACTOR.AGENT, agentId },
+      originRun: RUN,
+    });
+
+    expect(taskOriginTrailOf(madeBy("manager"), rows(chief, manager))).toMatchObject({
+      root,
+      starts: [],
+      opener: "manager",
+    });
+    expect(taskOriginTrailOf(madeBy("manager"), rows())).toMatchObject({ root, starts: [] });
+    expect(taskOriginTrailOf(madeBy("worker"), rows(manager, worker))).toMatchObject({
+      root,
+      starts: [{ by: "manager", agentId: "worker" }],
+      opener: "worker",
     });
   });
 

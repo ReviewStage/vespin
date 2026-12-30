@@ -1,16 +1,19 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { type MachineAskLine, waitingMachineAsks } from "@repo/features/machine-ask-live";
 import { MACHINE_ASK_DECISION, type MachineAskDecision } from "@repo/features/machine-ask-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
+import { heldValue } from "@repo/host/held-read";
+import {
+  machineAsksQuery,
+  machinesQuery,
+  useAppState,
+  useHeld,
+  useHostActs,
+} from "@repo/host/react";
 import { BUZZ, MachineAskSheet } from "@repo/ui-native";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
-import { useAppState } from "../host/use-app-state.js";
+import { useEffect, useMemo, useState } from "react";
 import { useMenuPictures } from "../menu-photos.js";
 import { useWrite } from "../use-write.js";
 
@@ -23,17 +26,6 @@ const NO_ASKS: readonly MachineAskLine[] = [];
 
 const NO_ADDRESSES: readonly string[] = [];
 
-function heldAsks(accountId: string) {
-  return (state: AppStateSnapshot) => state[LIVE_READ.MACHINE_ASKS][accountId]?.rows;
-}
-
-function heldMachineNames(accountId: string) {
-  return (state: AppStateSnapshot) =>
-    state[LIVE_READ.MACHINES][accountId]?.rows?.map(
-      (machine) => [machine.id, machine.name] as const,
-    );
-}
-
 export function MachineAsks({
   signedIn,
   onShown,
@@ -45,13 +37,8 @@ export function MachineAsks({
   const write = useWrite();
   const account = useAppState(selectAccount);
   const accountId = signedIn && account !== undefined ? signedInAccountId(account) : undefined;
-  const key = accountId ?? "";
-  useLiveFollow(accountId, () => acts[ACT_KIND.MACHINE_ASKS_FOLLOW]());
-  useLiveFollow(accountId, () => acts[ACT_KIND.MACHINES_FOLLOW]());
-
-  const held = useAppState(useCallback(heldAsks(key), [key])) ?? NO_ASKS;
-
-  const names = new Map(useAppState(useCallback(heldMachineNames(key), [key])) ?? []);
+  const held = heldValue(useHeld(machineAsksQuery(accountId))) ?? NO_ASKS;
+  const machines = heldValue(useHeld(machinesQuery(accountId)));
 
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [opened, setOpened] = useState<string | undefined>(undefined);
@@ -99,7 +86,9 @@ export function MachineAsks({
     <MachineAskSheet
       key={shown.id}
       presented
-      machine={names.get(shown.deviceId) ?? MACHINE_ASK_WORDS.SOME_MACHINE}
+      machine={
+        machines?.find(({ id }) => id === shown.deviceId)?.name ?? MACHINE_ASK_WORDS.SOME_MACHINE
+      }
       subject={
         "command" in subject
           ? { command: subject.command }

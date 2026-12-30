@@ -149,7 +149,7 @@ env:
 - tapOn:
     id: "manager-face"
 - extendedWaitUntil:
-    visible: "Speech bubble"
+    visible: "Smileys & People"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -324,14 +324,16 @@ env:
 - tapOn:
     id: "manager-face"
 - extendedWaitUntil:
-    visible: "Speech bubble"
+    visible: "Smileys & People"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-picker
-- tapOn: "Cat"
+- assertNotVisible: "Characters"
 - tapOn: "Teal"
-- assertVisible: "Teal cat"
+- assertVisible: "Teal planet"
+- tapOn: "😀"
+- assertVisible: "Teal 😀"
 - tapOn: "Done"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -345,9 +347,9 @@ env:
 - tapOn:
     id: "manager-repositories"
 - extendedWaitUntil:
-    visible: "ReviewStage/ledger"
+    visible: "stageinc/ledger"
     timeout: 10000
-- assertVisible: "ReviewStage/vespin"
+- assertVisible: "stageinc/vespin"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-repositories
@@ -412,7 +414,6 @@ env:
 - extendedWaitUntil:
     visible: "Recent"
     timeout: 10000
-- tapOn: "Emoji"
 - extendedWaitUntil:
     visible: "Smileys & People"
     timeout: 10000
@@ -429,12 +430,20 @@ env:
 - extendedWaitUntil:
     visible: "😺"
     timeout: 10000
-- assertVisible: "Characters"
-- assertVisible: "Icons"
 - assertVisible: "Emoji"
+- assertNotVisible: "Characters"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-search-unified
+- scrollUntilVisible:
+    element: "Icons"
+    direction: DOWN
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "manager-face-search-clear"
+    direction: UP
+    timeout: 10000
 - tapOn:
     id: "manager-face-search-clear"
 - tapOn:

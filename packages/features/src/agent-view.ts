@@ -11,6 +11,7 @@ import {
   AGENT_BOUNDS,
   agentAnswerSchema,
   agentArchiveRequestSchema,
+  agentBackgroundRequestSchema,
   agentBeforeSchema,
   agentCallIdSchema,
   agentChatHoldSchema,
@@ -72,7 +73,6 @@ import { modelChoiceSchema, modelProviderSchema } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
   chatGptDeviceStartRequestSchema,
-  claudeLoginFinishRequestSchema,
   GEMINI_PLAN_LOGIN,
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
@@ -163,8 +163,6 @@ const AGENT_ACCOUNT_CALLS = {
     startChatGptDeviceLogin: accountContract.startChatGptDeviceLogin,
     pollChatGptDeviceLogin: accountContract.pollChatGptDeviceLogin,
     cancelChatGptDeviceLogin: accountContract.cancelChatGptDeviceLogin,
-    startClaudeLogin: accountContract.startClaudeLogin,
-    finishClaudeLogin: accountContract.finishClaudeLogin,
     startGeminiPlanLogin: accountContract.startGeminiPlanLogin,
     pollGeminiPlanLogin: accountContract.pollGeminiPlanLogin,
     sendGeminiPlanLoginCode: accountContract.sendGeminiPlanLoginCode,
@@ -458,14 +456,6 @@ export const geminiPlanStartAnswerViewSchema = answerView(accountContract.startG
 export type GeminiPlanStartAnswerView = typeof geminiPlanStartAnswerViewSchema.Type;
 
 const inWorkspace = EffectSchema.fieldsAssign({ workspaceId: workspaceIdSchema });
-
-export const claudeLoginStartAnswerViewSchema = answerView(accountContract.startClaudeLogin);
-
-export type ClaudeLoginStartAnswerView = typeof claudeLoginStartAnswerViewSchema.Type;
-
-export const claudeLoginFinishParamsSchema = inWorkspace(claudeLoginFinishRequestSchema);
-
-export type ClaudeLoginFinishParams = typeof claudeLoginFinishParamsSchema.Type;
 
 export const geminiPlanStartParamsSchema = inWorkspace(geminiPlanLoginStartRequestSchema);
 
@@ -1056,6 +1046,7 @@ export const managerChangeParamsSchema = EffectSchema.Union([
   EffectSchema.Struct({ ...managerNamed, ...agentInstructionsRequestSchema.fields }),
   EffectSchema.Struct({ ...managerNamed, ...agentCredentialSourceRequestSchema.fields }),
   EffectSchema.Struct({ ...managerNamed, ...agentPersonalNameRequestSchema.fields }),
+  EffectSchema.Struct({ ...managerNamed, ...agentBackgroundRequestSchema.fields }),
 ]);
 
 export type ManagerChangeParams = typeof managerChangeParamsSchema.Type;

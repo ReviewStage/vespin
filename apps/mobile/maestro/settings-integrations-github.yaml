@@ -20,29 +20,90 @@ tags: [settings, integrations]
 - assertVisible: "You"
 - assertVisible: "GitHub account"
 - assertVisible: "dastratakos"
+- assertVisible: "GitHub personal access token"
 - assertVisible: "GitHub App"
 - assertVisible: "Manage on GitHub"
-- assertVisible: "ReviewStage(, .*)?"
+- assertVisible: "stageinc(, .*)?"
 - assertVisible: "charleslpan(, .*)?"
 - takeScreenshot: settings-integration-github
-- tapOn: "ReviewStage(, .*)?"
+- tapOn: "Add"
+- extendedWaitUntil:
+    visible:
+      id: "github-token-field"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible: "Create a classic token"
+- takeScreenshot: settings-github-token-paste
+- tapOn:
+    id: "github-token-field"
+- inputText: "synthetic-classic-token-0000wxyz"
+- tapOn: "Save"
+- extendedWaitUntil:
+    notVisible:
+      id: "github-token-field"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible: "Expires .*"
+- takeScreenshot: settings-github-token
+- tapOn: "More"
+- waitForAnimationToEnd
+- tapOn: "Disconnect"
+- waitForAnimationToEnd
+- assertVisible: "Disconnect your GitHub token\\?"
+- takeScreenshot: settings-github-token-disconnect
+- tapOn: "Disconnect token"
+- waitForAnimationToEnd
+- assertVisible: "Add"
+- tapOn: "stageinc(, .*)?"
 - waitForAnimationToEnd
 - assertVisible: "vespin(, .*)?"
 - assertVisible: "ledger(, .*)?"
+- assertNotVisible: "handbook(, .*)?"
+- assertNotVisible: "Select all"
 - takeScreenshot: settings-integration-github-account
+- tapOn: "Edit"
+- waitForAnimationToEnd
+- assertVisible: "handbook(, .*)?"
+- assertVisible: "Select all"
+- assertVisible: "Save"
+- takeScreenshot: settings-integration-github-account-editing
+- tapOn: "handbook(, .*)?"
+- assertVisible: "Deselect all"
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- assertVisible: "Discard changes?"
+- tapOn: "Discard changes"
+- waitForAnimationToEnd
+- assertVisible: "Edit"
+- assertNotVisible: "handbook(, .*)?"
+- tapOn: "Edit"
+- waitForAnimationToEnd
+- tapOn: "handbook(, .*)?"
+- tapOn: "Save"
+- waitForAnimationToEnd
+- assertVisible: "Edit"
+- assertVisible: "handbook(, .*)?"
+- assertNotVisible: "Select all"
+- assertNotVisible: "Deselect all"
+- takeScreenshot: settings-integration-github-account-saved
 - runFlow:
     file: subflows/back.yaml
 - waitForAnimationToEnd
 - tapOn: "charleslpan(, .*)?"
 - waitForAnimationToEnd
-- tapOn: "stage-scripts"
+- assertVisible: "stage-scripts(, .*)?"
+- assertVisible: "release-notes"
+- assertNotVisible: "dotfiles(, .*)?"
+- takeScreenshot: settings-integration-github-token-account
+- tapOn: "Edit"
 - waitForAnimationToEnd
-- tapOn: "Remove"
-- waitForAnimationToEnd
-- assertVisible: "Remove charleslpan/stage-scripts?"
-- takeScreenshot: settings-integration-github-remove
+- assertVisible: "Added by a teammate"
+- assertVisible: "dotfiles(, .*)?"
+- assertVisible: "Select all"
+- takeScreenshot: settings-integration-github-token-account-editing
 - tapOn: "Cancel"
 - waitForAnimationToEnd
+- assertVisible: "Edit"
 - runFlow:
     file: subflows/back.yaml
 - waitForAnimationToEnd

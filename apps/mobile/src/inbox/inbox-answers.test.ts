@@ -13,6 +13,7 @@ import {
   forgetDraftsAccount,
   keptDraft,
   keptPictures,
+  restoreDrafts,
 } from "../agents/composer-drafts.js";
 import {
   type KeptDraftFiles,
@@ -61,7 +62,7 @@ function heldStore<Kept>(): KeptStore<Kept> & { readonly held: ReadonlyMap<strin
       if (kept === undefined) held.delete(key);
       else held.set(key, kept);
     },
-    read: () => [...held.values()],
+    read: async () => [...held.values()],
     forget: () => held.clear(),
   };
 }
@@ -132,7 +133,7 @@ it("shows words immediately and publishes only the latest note after typing paus
   await composer.type("r");
   expect(composer.note()).toBe("r");
   expect(inboxAnswerOf(plain).draft.note).toBe("");
-  expect(composer.persisted.read()).toEqual([]);
+  expect([...composer.persisted.held.values()]).toEqual([]);
 
   await act(async () => vi.advanceTimersByTime(200));
   await act(async () =>
@@ -145,7 +146,7 @@ it("shows words immediately and publishes only the latest note after typing paus
 
   await act(async () => vi.runAllTimers());
   expect(inboxAnswerOf(plain).draft).toMatchObject({ note: "reply", attachments: [file] });
-  expect(composer.persisted.read()).toMatchObject([{ text: "reply" }]);
+  expect([...composer.persisted.held.values()]).toMatchObject([{ text: "reply" }]);
   await composer.unmount();
 });
 
@@ -182,7 +183,7 @@ it.each(["blur", "background", "unmount"] as const)(
     await composer.type("reply");
     await composer[event]();
     expect(inboxAnswerOf(plain).draft.note).toBe("reply");
-    expect(composer.persisted.read()).toMatchObject([{ text: "reply" }]);
+    expect([...composer.persisted.held.values()]).toMatchObject([{ text: "reply" }]);
 
     if (event !== "unmount") await composer.unmount();
   },
@@ -194,12 +195,12 @@ it("publishes the words taken for send rather than the emptied field, and saves 
   await composer.type("reply");
   await composer.type("");
   await composer.send("reply");
-  expect(composer.persisted.read()).toMatchObject([{ text: "reply" }]);
+  expect([...composer.persisted.held.values()]).toMatchObject([{ text: "reply" }]);
 
   await composer.type("");
   await composer.blur();
   expect(inboxAnswerOf(plain).draft.note).toBe("");
-  expect(composer.persisted.read()).toEqual([]);
+  expect([...composer.persisted.held.values()]).toEqual([]);
   await composer.unmount();
 });
 
@@ -216,9 +217,10 @@ function deviceHolding() {
   return kept;
 }
 
-it("moves a kept draft and its files into the chat thread its item stands in", () => {
+it("moves a kept draft and its files into the chat thread its item stands in", async () => {
   const kept = deviceHolding();
   followDraftsAccount("account-c", kept);
+  await restoreDrafts(kept, () => Promise.resolve());
   foldThreadAsks([item]);
 
   expect(keptDraft(item.agentId, "thread-a")?.words).toContain("After lunch");
@@ -226,22 +228,26 @@ it("moves a kept draft and its files into the chat thread its item stands in", (
     file,
   ]);
   expect(localInboxDraftsNow()).toEqual([]);
-  expect(kept.words.read()).toMatchObject([{ place: { thread: "thread-a" }, updatedAt: 5 }]);
-  expect(kept.files.read()).toMatchObject([{ place: { thread: "thread-a" } }]);
+  expect([...kept.words.held.values()]).toMatchObject([
+    { place: { thread: "thread-a" }, updatedAt: 5 },
+  ]);
+  expect([...kept.files.held.values()]).toMatchObject([{ place: { thread: "thread-a" } }]);
 });
 
-it("keeps one draft per item, whichever task it is answered from", () => {
+it("keeps one draft per item, whichever task it is answered from", async () => {
   const kept = deviceHolding();
   followDraftsAccount("account-e", kept);
+  await restoreDrafts(kept, () => Promise.resolve());
   editDraft({ ...place, taskId: "task-a" }, (was) => ({ ...was, text: "Tonight [Picture 1] " }));
 
   expect(localInboxDraftsNow()).toMatchObject([{ text: "Tonight [Picture 1] " }]);
-  expect(kept.words.read()).toHaveLength(1);
+  expect(kept.words.held.size).toBe(1);
 });
 
-it("leaves nothing of an answer, on screen or on the device, once the account signs out", () => {
+it("leaves nothing of an answer, on screen or on the device, once the account signs out", async () => {
   const kept = deviceHolding();
   followDraftsAccount("account-d", kept);
+  await restoreDrafts(kept, () => Promise.resolve());
   expect(localInboxDraftsNow()).toMatchObject([{ attachmentCount: 1, updatedAt: 5 }]);
 
   forgetDraftsAccount();

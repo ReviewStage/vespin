@@ -28,7 +28,7 @@ import { readTaskHeader } from "@repo/database/models/task-store";
 import { TOPIC } from "@repo/database/sync/notification";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import { hostedOperations } from "@repo/features/contract";
-import { agentsInThread } from "@repo/features/description-comment-model";
+import { agentsInThread, agentsTold } from "@repo/features/description-comment-model";
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
@@ -124,6 +124,7 @@ export interface MentioningComment {
   readonly words: string;
   readonly clientKey: string;
   readonly isReply: boolean;
+  readonly to?: string | undefined;
   readonly held?: boolean;
   readonly along?: readonly string[];
 }
@@ -173,7 +174,7 @@ export const memberCommentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (!own || comment.held === true) return answer;
 
   if (home === undefined) {
-    const unreached = handedTo(thread, comment.words, undefined).map(({ to }) => to);
+    const unreached = handedTo(thread, comment.words, comment.to, undefined).map(({ to }) => to);
 
     return unreached.length === 0 ? answer : { thread, unsent: unreached };
   }
@@ -228,6 +229,14 @@ const writerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   return agentId === undefined ? undefined : { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId };
 });
 
+function writerToldOf(
+  db: MemberDatabase,
+  thread: DescriptionCommentThread,
+  to: string | undefined,
+) {
+  return to === undefined ? writerOf(db, thread) : Effect.succeed(undefined);
+}
+
 interface HandOver {
   readonly to: DescriptionCommentAsked;
   readonly owed: boolean;
@@ -235,25 +244,25 @@ interface HandOver {
 
 function agentsIn(
   thread: DescriptionCommentThread,
+  to: string | undefined,
   writer: DescriptionCommentAsked | undefined,
 ): readonly DescriptionCommentAsked[] {
-  const joined = agentsInThread(thread).map((agentId) => ({
-    actor: DESCRIPTION_COMMENT_ACTOR.AGENT,
-    agentId,
-  }));
+  const agentIds = to === undefined ? agentsInThread(thread) : agentsTold(thread, to);
+  const told = agentIds.map((agentId) => ({ actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId }));
 
-  return writer === undefined ? joined : [writer, ...joined];
+  return writer === undefined ? told : [writer, ...told];
 }
 
 function handedTo(
   thread: DescriptionCommentThread,
   words: string,
+  to: string | undefined,
   writer: DescriptionCommentAsked | undefined,
 ): readonly HandOver[] {
   const handOvers = new Map<string | undefined, HandOver>();
 
-  for (const to of agentsIn(thread, writer)) {
-    if (!handOvers.has(to.agentId)) handOvers.set(to.agentId, { to, owed: true });
+  for (const told of agentsIn(thread, to, writer)) {
+    if (!handOvers.has(told.agentId)) handOvers.set(told.agentId, { to: told, owed: true });
   }
 
   for (const agentId of askedInWords(words)) {
@@ -276,8 +285,8 @@ const mentionsHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { userId } = comment;
   const db = yield* memberDb(userId);
 
-  const writer = yield* Effect.option(writerOf(db, thread));
-  const handOvers = handedTo(thread, comment.words, Option.getOrUndefined(writer));
+  const writer = yield* Effect.option(writerToldOf(db, thread, comment.to));
+  const handOvers = handedTo(thread, comment.words, comment.to, Option.getOrUndefined(writer));
 
   if (Option.isNone(writer)) return handOvers.map(({ to }) => to);
 
@@ -562,7 +571,7 @@ const reviewHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { userId } = comment;
   const db = yield* memberDb(userId);
   const { threads, allRead } = yield* reviewThreads(thread, comment, home, along);
-  const writer = yield* Effect.option(writerOf(db, thread));
+  const writer = yield* Effect.option(writerToldOf(db, thread, comment.to));
 
   const asked = new Map<
     string | undefined,
@@ -576,7 +585,7 @@ const reviewHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   for (const each of threads) {
     const words = each.id === thread.id ? comment.words : (heldWordsOf(each, userId) ?? "");
 
-    for (const { to, owed } of handedTo(each, words, Option.getOrUndefined(writer))) {
+    for (const { to, owed } of handedTo(each, words, comment.to, Option.getOrUndefined(writer))) {
       const was = asked.get(to.agentId);
 
       if (was === undefined) asked.set(to.agentId, { to, owed, threads: [each] });
@@ -750,6 +759,7 @@ export const startedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     words: start.words,
     clientKey: start.clientKey,
     isReply: false,
+    to: start.to,
     ...("page" in start || "media" in start ? reviewOf(start) : undefined),
   });
 
@@ -798,6 +808,7 @@ export const actedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     words: action.words,
     clientKey: action.clientKey,
     isReply: true,
+    to: action.to,
     ...reviewOf(action),
   });
 

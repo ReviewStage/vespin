@@ -13,11 +13,12 @@ export function DailyBarsDrawn<Day extends { readonly day: string }>({
   height,
   radius,
   generatedAt,
+  today,
   dayText,
   valueFormatter,
   onOpenDay,
 }: DailyBarsProps<Day>): React.JSX.Element {
-  const partialDay = partialDayKey(data, generatedAt);
+  const partialDay = partialDayKey(data, generatedAt, today);
   const barChartProps: Pick<React.ComponentProps<typeof BarChart>, "onClick"> = {};
 
   if (onOpenDay) {

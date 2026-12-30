@@ -1,11 +1,7 @@
-import {
-  INTEGRATIONS_PAGE_WORDS,
-  NO_ACCOUNT_WORDS,
-} from "@repo/features/integration-settings-words";
-import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
+import { NO_ACCOUNT_WORDS } from "@repo/features/integration-settings-words";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { SLACK_APP_PAGE_WORDS } from "@repo/features/slack-app-page-view";
-import { ACT_UNREACHED_WORDS, loadingWords } from "@repo/features/words";
+import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
@@ -21,22 +17,17 @@ import {
 import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useHostActs, useLiveRead, workspaceIntegrationsQuery } from "@repo/host/react";
 import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
   ConnectionRow,
   GLYPH,
   ListSection,
-  LoadingRow,
   type MemberRowAct,
   ReadFailedSection,
   useAsyncAction,
 } from "@repo/ui-native";
-import { useCallback } from "react";
-import { useHostActs } from "./host/host-provider.js";
-import { useLiveFollow } from "./host/live-follow.js";
-import { useHeld } from "./host/use-held.js";
 import { openInSafari } from "./open-link.js";
 import { refusalOf, useWrite } from "./use-write.js";
 
@@ -49,33 +40,12 @@ export interface WorkspaceIntegrationsHeld {
 export function useWorkspaceIntegrations(
   workspaceId: string | undefined,
 ): WorkspaceIntegrationsHeld {
-  const acts = useHostActs();
-  useLiveFollow(workspaceId, (id) =>
-    acts[ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW]({ workspaceId: id }),
-  );
-
-  const held = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        workspaceId === undefined
-          ? undefined
-          : state[LIVE_READ.WORKSPACE_INTEGRATIONS][workspaceId],
-      [workspaceId],
-    ),
-  );
-
-  const retry = () => {
-    if (workspaceId === undefined) return;
-
-    void acts[ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY]({ workspaceId }).catch((cause: unknown) =>
-      console.error("Failed to refetch workspace connections.", cause),
-    );
-  };
+  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspaceId));
 
   return {
     integrations: heldValue(held),
     failed: held.standing === HELD_STANDING.NEVER_FAILED,
-    retry,
+    retry: () => void retry(),
   };
 }
 
@@ -105,29 +75,18 @@ export function WorkspaceServiceSection({
   readonly onDisconnect: (accountId: string) => void;
 }) {
   const { integrations, failed, retry } = held;
-  const name = INTEGRATION_NAME[service];
 
   if (integrations === undefined) {
     return failed ? (
       <ReadFailedSection title={TITLE} words={READ_FAILED[service]} onRetry={retry} />
-    ) : (
-      <ListSection title={TITLE}>
-        <LoadingRow words={loadingWords(name)} />
-      </ListSection>
-    );
+    ) : null;
   }
 
-  if (!workspaceServiceOffered(service, integrations)) {
-    return (
-      <ListSection title={TITLE} footer={INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(name)}>
-        {null}
-      </ListSection>
-    );
-  }
-
-  const manages = managesWorkspace(workspace);
   const accounts = workspaceServiceAccounts(service, integrations);
 
+  if (accounts.length === 0 && !workspaceServiceOffered(service, integrations)) return null;
+
+  const manages = managesWorkspace(workspace);
   const slack = service === INTEGRATION_PROVIDER.SLACK;
 
   const menuOf = (account: WorkspaceServiceAccount): readonly MemberRowAct[] => {
@@ -173,10 +132,7 @@ export function WorkspaceServiceSection({
           <ConnectionRow
             key={account.id}
             name={WORKSPACE_SERVICE_LABEL[service]}
-            lines={[
-              ...(account.name === undefined ? [] : [{ text: account.name }]),
-              ...(slack ? [{ text: SLACK_APP_PAGE_WORDS.BOT_USE }] : []),
-            ]}
+            lines={account.name === undefined ? [] : [{ text: account.name }]}
             menu={menuOf(account)}
           />
         ))
@@ -195,15 +151,11 @@ function ServiceConnectRow({
   const acts = useHostActs();
   const write = useWrite();
   const opening = useAsyncAction(() => ACT_UNREACHED_WORDS);
-  const slack = service === INTEGRATION_PROVIDER.SLACK;
 
   return (
     <ConnectionRow
       name={WORKSPACE_SERVICE_LABEL[service]}
-      lines={[
-        ...(slack ? [{ text: SLACK_APP_PAGE_WORDS.BOT_USE }] : []),
-        ...(opening.refusal === undefined ? [] : [{ text: opening.refusal, problem: true }]),
-      ]}
+      lines={opening.refusal === undefined ? [] : [{ text: opening.refusal, problem: true }]}
       act={{
         label: opening.running
           ? WORKSPACE_SERVICE_OPENING[service]

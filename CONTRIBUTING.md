@@ -8,7 +8,7 @@ all welcome.
 
 - **Bugs and small fixes:** open a pull request directly.
 - **Features and larger changes:** open an
-  [issue](https://github.com/ReviewStage/vespin/issues) first so we can agree
+  [issue](https://github.com/stageinc/vespin/issues) first so we can agree
   on the approach before you write code.
 
 [AGENTS.md](AGENTS.md) lists the conventions review checks a pull request
@@ -59,7 +59,7 @@ sign.
 ## Reporting problems
 
 Bugs and feature requests go in
-[GitHub issues](https://github.com/ReviewStage/vespin/issues). Report security
+[GitHub issues](https://github.com/stageinc/vespin/issues). Report security
 vulnerabilities as [SECURITY.md](SECURITY.md) describes, not in a public
 issue. Everyone taking part follows the
 [Code of Conduct](CODE_OF_CONDUCT.md).

@@ -1,4 +1,5 @@
 import { INPUT_LINE } from "@repo/agent-runner/protocol";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns, turnRunningIn } from "@repo/database/models/abandoned-turns";
 import {
   type Agent,
@@ -9,7 +10,11 @@ import {
   restoreAgentRunnerToken,
 } from "@repo/database/models/agent-store";
 import { underDispatchClaim } from "@repo/database/models/dispatch-claim";
-import { holdingAgentLines, runnerLineWaitingSince } from "@repo/database/models/runner-line-store";
+import {
+  holdingAgentLines,
+  runnerLaunchOfferedAt,
+  runnerLineWaitingSince,
+} from "@repo/database/models/runner-line-store";
 import { turnStarted } from "@repo/database/models/turn-standing";
 import { storeWriter, unsentTurnLines } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -185,7 +190,18 @@ const deliveredHolding = (ctx: RunnerContext, sessionId: string, delivered: Agen
       if (changedMode) {
         if (yield* turnRunningIn(agent.conversationId)) return TURN_HANDOVER.AWAITED;
       } else {
-        const waited = (yield* Clock.currentTimeMillis) - waiting.value.getTime();
+        const offered = yield* runnerLaunchOfferedAt(
+          yield* memberDb(ctx.userId),
+          agent.id,
+          runner.mark.firstSequence,
+        );
+
+        const since = Math.max(
+          waiting.value.getTime(),
+          Option.match(offered, { onNone: () => 0, onSome: (at) => at.getTime() }),
+        );
+
+        const waited = (yield* Clock.currentTimeMillis) - since;
 
         if (waited < Duration.toMillis(TURN_DELIVERY.TAKE_GRACE)) return TURN_HANDOVER.AWAITED;
       }

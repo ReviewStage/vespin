@@ -23,7 +23,7 @@ export const SANDBOX_FILE_ENCODING = {
   ZSTD: "zstd",
 } as const;
 
-export const SANDBOX_IMAGE_REPOSITORY = "ghcr.io/reviewstage/agent-image";
+export const SANDBOX_IMAGE_REPOSITORY = "ghcr.io/stageinc/agent-image";
 
 export const SANDBOX_SEED = {
   EMPTY_BASE: "vespin-seed-empty-v1.qcow2",

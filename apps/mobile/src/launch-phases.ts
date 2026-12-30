@@ -34,6 +34,7 @@ const reached = new Map<LaunchPhase, number | undefined>();
 const PROCESS_PHASES: ReadonlySet<LaunchPhase> = new Set([
   LAUNCH_PHASE.EVALUATED,
   LAUNCH_PHASE.SCREENS,
+  LAUNCH_PHASE.FIRST_FRAME,
 ]);
 
 let delivered = 0;
@@ -95,6 +96,18 @@ export function launchStartedAt(): number | undefined {
 
 export function launchPhaseNoted(phase: LaunchPhase): boolean {
   return reached.has(phase);
+}
+
+export function launchPhaseReached(phase: LaunchPhase): Promise<void> {
+  if (reached.has(phase)) return Promise.resolve();
+
+  return new Promise((resolve) => {
+    const stop = hearLaunchPhases(() => {
+      if (!reached.has(phase)) return;
+      stop();
+      resolve();
+    });
+  });
 }
 
 export function launchPhaseMs(phase: LaunchPhase): number | undefined {

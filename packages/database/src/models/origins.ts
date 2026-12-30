@@ -1,3 +1,5 @@
+import type { OriginRun } from "@repo/features/agent-wire";
+import type { Viewer } from "@repo/wire";
 import {
   type AnyColumn,
   and,
@@ -16,6 +18,7 @@ import { Data, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
+import { automationScope } from "../core/scope.js";
 import { ORIGIN_KIND, ORIGIN_SUBJECT, type OriginLinkHow } from "../origin-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { automation, automationRun } from "../schemas/automation.js";
@@ -518,6 +521,34 @@ export function readOriginRunAutomation(
   runId: string,
 ): OriginsEffect<Option.Option<typeof RunAutomationSchema.Type>> {
   return findRunAutomation(runId);
+}
+
+export function originRunReachedBy(
+  viewer: Viewer,
+  subject: typeof originLink.agentId | typeof originLink.taskId,
+  subjectId: AnyColumn,
+): SQL<OriginRun | null> {
+  const first = queryBuilder
+    .select({
+      run: sql`case when ${automation.id} is not null then jsonb_build_object(
+        'runId', ${automationRun.id},
+        'automationId', ${automation.id},
+        'name', ${automation.name},
+        'firedAt', floor(extract(epoch from ${automationRun.firedAt}) * 1000)
+      ) end`,
+    })
+    .from(originLink)
+    .innerJoin(origin, eq(origin.id, originLink.originId))
+    .leftJoin(automationRun, eq(automationRun.id, origin.automationRunId))
+    .leftJoin(
+      automation,
+      and(eq(automation.id, automationRun.automationId), automationScope(viewer)),
+    )
+    .where(eq(subject, subjectId))
+    .orderBy(asc(originLink.position), asc(originLink.createdAt), asc(originLink.id))
+    .limit(1);
+
+  return sql<OriginRun | null>`(${first})`;
 }
 
 export function agentWorksForSeenBy(readerId: string): SQL<readonly string[]> {

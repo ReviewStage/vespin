@@ -31,6 +31,7 @@ import {
   MemberRow,
   PUSH_ROW_GOES,
   PushRow,
+  ROW_GROUND,
   useAsyncAction,
 } from "@repo/ui-native";
 
@@ -202,6 +203,12 @@ function GitHubRepositoriesSection({ workspace }: { readonly workspace: Workspac
 
   if (!owned && !edits) return null;
 
+  const accountRows =
+    connected && listing.answer !== undefined ? listedGitHubAccounts(listing.answer, accounts) : [];
+
+  const tokenRows = tokenRepositoryOwners(tokens.listed);
+  const shared = edits || accountRows.length > 0 || tokenRows.length > 0;
+
   const open = (access: GitHubAccess, login: string) =>
     router.push({ pathname: SETTINGS_ROUTE.GITHUB_ACCOUNT, params: { access, login } });
 
@@ -210,18 +217,16 @@ function GitHubRepositoriesSection({ workspace }: { readonly workspace: Workspac
       title={GITHUB_WORDS.REPOSITORIES}
       footer={owned || reading ? undefined : noneYetWords(TERM.REPOSITORY)}
     >
-      {connected && listing.answer !== undefined
-        ? listedGitHubAccounts(listing.answer, accounts).map(({ key, login, repositories }) => (
-            <MemberRow
-              key={`${GITHUB_ACCESS.APP}:${key}`}
-              name={login}
-              line={countWords(repositories.length, TERM.REPOSITORY)}
-              picture={githubUserAvatarUrl({ login })}
-              onOpen={() => open(GITHUB_ACCESS.APP, login)}
-            />
-          ))
-        : null}
-      {tokenRepositoryOwners(tokens.listed).map(({ login, repositories }) => (
+      {accountRows.map(({ key, login, repositories }) => (
+        <MemberRow
+          key={`${GITHUB_ACCESS.APP}:${key}`}
+          name={login}
+          line={countWords(repositories.length, TERM.REPOSITORY)}
+          picture={githubUserAvatarUrl({ login })}
+          onOpen={() => open(GITHUB_ACCESS.APP, login)}
+        />
+      ))}
+      {tokenRows.map(({ login, repositories }) => (
         <MemberRow
           key={`${GITHUB_ACCESS.TOKEN}:${login}`}
           name={login}
@@ -230,7 +235,12 @@ function GitHubRepositoriesSection({ workspace }: { readonly workspace: Workspac
           onOpen={() => open(GITHUB_ACCESS.TOKEN, login)}
         />
       ))}
-      {reading ? <LoadingRow words={REPOSITORY_CHOICE_WORDS.READING} /> : null}
+      {reading ? (
+        <LoadingRow
+          words={REPOSITORY_CHOICE_WORDS.READING}
+          ground={shared ? ROW_GROUND.RAISED : undefined}
+        />
+      ) : null}
       {failed ? (
         <EmptyState
           title={REPOSITORY_CHOICE_WORDS.NOT_READ}

@@ -6,13 +6,14 @@ import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import type { TaskListParts } from "@repo/features/tasks-view";
 import { pagedTaskListDelivery, type TaskListRowsWanted } from "@repo/host/app-state";
 import { CODE_UNIT_INDEX, taskListFollowing } from "@repo/host/task-list-following";
+import { QueryClient } from "@tanstack/react-query";
 import { Activity, act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
+import { PanelHostData } from "./host-data.js";
 import {
   NAMED_ORDER,
   TASKS_BELOW,
-  TaskListCollectionsProvider,
   useAgentPending,
   useFailedAgents,
   useFirstAgentStartedAt,
@@ -87,8 +88,9 @@ test("a task moved under another joins its sub-tasks, and one moved away or to a
   roots.push(root);
   act(() =>
     root.render(
-      createElement(TaskListCollectionsProvider, {
-        collections: following.collections,
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: following.collections,
         children: createElement(Probe),
       }),
     ),
@@ -122,8 +124,9 @@ test("an agent a reader named is drawn under its new title once renamed", () => 
   roots.push(root);
   act(() =>
     root.render(
-      createElement(TaskListCollectionsProvider, {
-        collections: following.collections,
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: following.collections,
         children: createElement(Probe),
       }),
     ),
@@ -164,8 +167,9 @@ test("a Manager that moved workspace while its reader was hidden reads in its ne
 
   const draw = (mode: "visible" | "hidden") =>
     root.render(
-      createElement(TaskListCollectionsProvider, {
-        collections: following.collections,
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: following.collections,
         children: createElement(Activity, { mode, children: createElement(Probe) }),
       }),
     );
@@ -216,8 +220,9 @@ test("an archived agent and a settled task's agents opened during paging stay pe
   roots.push(root);
   act(() =>
     root.render(
-      createElement(TaskListCollectionsProvider, {
-        collections: following.collections,
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: following.collections,
         children: createElement(Probe),
       }),
     ),
@@ -289,8 +294,9 @@ test("the tasks page, the palette, a person's page and the open menu list a work
   roots.push(root);
   act(() =>
     root.render(
-      createElement(TaskListCollectionsProvider, {
-        collections: following.collections,
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: following.collections,
         children: createElement(Probe),
       }),
     ),
@@ -343,8 +349,9 @@ test("what is read across every agent follows agents added, changed, archived, a
   const draw = (userId: string) =>
     act(() =>
       root.render(
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
+        createElement(PanelHostData, {
+          client: new QueryClient(),
+          taskList: following.collections,
           children: createElement(Probe, { userId }),
         }),
       ),

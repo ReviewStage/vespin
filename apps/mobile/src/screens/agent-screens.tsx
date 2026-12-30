@@ -38,7 +38,6 @@ import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/gl
 import { UNDELIVERED_FILES_LOST } from "@repo/features/inbox-undelivered";
 import {
   IOS_AGENTS_ROUTE,
-  IOS_CATCH_UP_ROUTE,
   IOS_NEW_AGENT_ROUTE,
   iosAgentRoute,
   iosAppRouteOf,
@@ -679,7 +678,9 @@ function AgentComposerArea({
         pullRequest={pullRequest}
         onOpenPullRequest={onOpenPullRequest}
         apps={apps}
-        threads={threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }}
+        threads={
+          manager || threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }
+        }
         archived={archived}
         onUnarchive={onUnarchive}
         firstAsk={firstAsk}
@@ -1703,11 +1704,7 @@ const AgentConversation = memo(function AgentConversation({
         onShowWaiting={showWaiting}
         onOpenInbox={() => {
           notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
-          router.push(
-            chat
-              ? { pathname: onOwnTab(IOS_CATCH_UP_ROUTE), params: { agent: id } }
-              : { pathname: onOwnTab("/agents/[id]/inbox"), params: { id } },
-          );
+          router.push({ pathname: onOwnTab("/agents/[id]/inbox"), params: { id } });
         }}
         note={note}
         onTalk={talk.onTalk}

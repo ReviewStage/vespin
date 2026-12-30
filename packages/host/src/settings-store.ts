@@ -24,6 +24,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import type { PlatformError } from "effect/PlatformError";
 import { readSettingsFileText, writeSettingsFileAtomic } from "./effect/settings-store-io.js";
+import { WholeFileWrites } from "./effect/whole-file-writes.js";
 
 export type { StoredAccount } from "@repo/credentials";
 
@@ -83,7 +84,8 @@ export interface SettingsStoreOptions {
   sessionAccountEmail?: () => Effect.Effect<string | undefined>;
   fileSystem: FileSystem.FileSystem;
   path: Path.Path;
-  writer?: string;
+  wholeFileWrites?: boolean;
+  sharedWithTabs?: boolean;
 }
 
 const SETTINGS_FIELD_NODE = {
@@ -609,7 +611,8 @@ export class SettingsStore {
   readonly #sessionAccountEmail: (() => Effect.Effect<string | undefined>) | undefined;
   readonly #fileSystem: FileSystem.FileSystem;
   readonly #path: Path.Path;
-  readonly #writer: string | undefined;
+  readonly #wholeFileWrites: boolean;
+  readonly #sharedWithTabs: boolean;
   #held: PersistedSettings | undefined;
   #opened: { readonly cipherText: string; readonly tokens: AccountTokens } | undefined;
   readonly #reads = Semaphore.makeUnsafe(1);
@@ -937,7 +940,8 @@ export class SettingsStore {
     this.#sessionAccountEmail = options.sessionAccountEmail;
     this.#fileSystem = options.fileSystem;
     this.#path = options.path;
-    this.#writer = options.writer;
+    this.#wholeFileWrites = options.wholeFileWrites ?? false;
+    this.#sharedWithTabs = options.sharedWithTabs ?? false;
   }
 
   snapshot(): Effect.Effect<AppSettings, PlatformError> {
@@ -1330,7 +1334,7 @@ export class SettingsStore {
   }
 
   #rereadForWrite(): Effect.Effect<PersistedSettings, PlatformError> {
-    if (this.#writer !== undefined) return this.#reread();
+    if (this.#sharedWithTabs) return this.#reread();
 
     return Effect.catch(this.#reread(), (error) => {
       const held = this.#held;
@@ -1367,11 +1371,7 @@ export class SettingsStore {
     const written = { ...encodePersistedSettings(persisted), ...this.#carried };
 
     return this.#onFileSystem(
-      writeSettingsFileAtomic(
-        this.#directory(),
-        `${JSON.stringify(written, undefined, 2)}\n`,
-        this.#writer,
-      ),
+      writeSettingsFileAtomic(this.#directory(), `${JSON.stringify(written, undefined, 2)}\n`),
     );
   }
 
@@ -1381,6 +1381,7 @@ export class SettingsStore {
     return effect.pipe(
       Effect.provideService(FileSystem.FileSystem, this.#fileSystem),
       Effect.provideService(Path.Path, this.#path),
+      Effect.provideService(WholeFileWrites, this.#wholeFileWrites),
     );
   }
 }

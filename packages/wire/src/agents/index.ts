@@ -123,6 +123,8 @@ export {
   managerNoticeSchema,
   NATIVE_AGENT_RUNTIMES,
   type NativeAgentRuntime,
+  type OriginRun,
+  originRunSchema,
 } from "./agent-summary.js";
 
 export {
@@ -152,6 +154,7 @@ export {
   type AgentTurnChangesAnswer,
   agentAnswerSchema,
   agentArchiveRequestSchema,
+  agentBackgroundRequestSchema,
   agentChatHoldSchema,
   agentCredentialSourceRequestSchema,
   agentDeleteAnswerSchema,
@@ -214,6 +217,12 @@ export {
   machineCommandModeSchema,
   machineUsageSchema,
 } from "./machine-standing.js";
+
+export {
+  MANAGER_BACKGROUND_KIND,
+  type ManagerBackground,
+  managerBackgroundSchema,
+} from "./manager-background.js";
 
 export {
   MANAGER_FACE_CHARACTER,

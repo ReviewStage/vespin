@@ -31,6 +31,7 @@ import {
   addressedMediaIds,
   chatCardPictures,
   deliveredMessageLink,
+  itemKey,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
@@ -165,6 +166,38 @@ function threadOf(rows: readonly TranscriptItem[], seq: number) {
 
   return row?.kind === TRANSCRIPT_ITEM.SAID ? row.thread : undefined;
 }
+
+describe("a transcript item's key", () => {
+  it("differs wherever any field of its place does, and holds for an equal place", () => {
+    const line = { message: "a", row: "bc", member: undefined, piece: "line" } as const;
+
+    const places = [
+      line,
+      { ...line, message: "ab", row: "c" },
+      { ...line, row: "b" },
+      { ...line, member: 0 },
+      { ...line, member: 1 },
+      { ...line, work: "message" },
+      { ...line, work: "live" },
+      { ...line, piece: "page" },
+      { ...line, piece: "pull-request" },
+      { ...line, piece: "setup" },
+      { ...line, piece: "media" },
+      { ...line, piece: "foot" },
+      { ...line, piece: "working" },
+      { ...line, piece: "rule" },
+      { ...line, piece: "notice" },
+      { ...line, piece: "end" },
+      { ...line, piece: "call-start" },
+      { ...line, piece: "call-end" },
+      { ...line, piece: "gap" },
+      { ...line, piece: "day" },
+    ] as const;
+
+    expect(new Set(places.map((place) => itemKey({ place }))).size).toBe(places.length);
+    expect(itemKey({ place: { ...line } })).toBe(itemKey({ place: line }));
+  });
+});
 
 describe("a Manager's chat read by its own messages", () => {
   it("says each of a Chief of Staff's 30 threads' replies from its own row, with none of the replies held", () => {

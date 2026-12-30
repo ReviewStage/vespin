@@ -8,8 +8,8 @@ import { taskListFollowing } from "@repo/host/task-list-following";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
-import { withQueryClient } from "../testing/copy-feedback.js";
+import { PanelHostData } from "../host-data.js";
+import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { agentsControl, listedAgent, taskAgentsOf } from "../testing/tasks-control.js";
 import { DescriptionBody } from "./description-body.js";
 import {
@@ -135,8 +135,9 @@ test("EditedBy resolves a cross-task agent and a Manager from workspace agents w
   act(() =>
     root?.render(
       withQueryClient(
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
+        createElement(PanelHostData, {
+          client: testQueryClientNow(),
+          taskList: following.collections,
           children: createElement(
             OpenLinkProvider,
             { value: (link: ReadLink) => opened.push(link) },
@@ -219,8 +220,9 @@ test("ChangedLine renders visible editor chips for cross-task agents and Manager
   act(() =>
     root?.render(
       withQueryClient(
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
+        createElement(PanelHostData, {
+          client: testQueryClientNow(),
+          taskList: following.collections,
           children: createElement(DescriptionBody, {
             task,
             agents,

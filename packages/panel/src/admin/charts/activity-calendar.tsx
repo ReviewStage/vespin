@@ -121,12 +121,14 @@ export function ActivityCalendar({
   whose,
   measure,
   generatedAt,
+  today,
   plain = false,
 }: {
   daily: readonly AdminDailyCount[];
   whose: string;
   measure: CalendarMeasure;
   generatedAt: number;
+  today?: string | undefined;
   plain?: boolean;
 }): React.JSX.Element {
   const allWeeks = calendarWeeks(daily);
@@ -145,7 +147,7 @@ export function ActivityCalendar({
   }, []);
   const weeks = fitCount === undefined ? [] : lastWeeks(allWeeks, fitCount);
   const months = monthLabels(allWeeks).slice(allWeeks.length - weeks.length);
-  const partialDay = partialDayKey(daily, generatedAt);
+  const partialDay = partialDayKey(daily, generatedAt, today);
   const shownDays = weeks.flatMap((week) => week.days.filter((day) => day !== undefined));
   const maxTotal = Math.max(...shownDays.map((day) => day.count), 0);
 

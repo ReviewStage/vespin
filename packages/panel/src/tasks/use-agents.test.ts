@@ -15,9 +15,9 @@ import { act, createElement, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { useDraftsOwner, useNewAgentDraftWords } from "../composer-drafts.js";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
+import { PanelHostData } from "../host-data.js";
 import { type FakeActPort, fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
-import { withQueryClient } from "../testing/copy-feedback.js";
+import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
 import { ToastHost } from "../toast-host.js";
 import { undoLast } from "../undo-stack.js";
@@ -200,8 +200,9 @@ function mount(initial: Standing, keyPrefix = "key") {
         Fragment,
         null,
         createElement(NoOneSignedIn),
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
+        createElement(PanelHostData, {
+          client: testQueryClientNow(),
+          taskList: following.collections,
           children: createElement(Probe),
         }),
         createElement(ToastHost),

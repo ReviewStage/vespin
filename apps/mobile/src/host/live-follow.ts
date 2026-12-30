@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { logRefused } from "../log-refused.js";
 
 type OpenedFollow = AsyncIteratorObject<unknown, unknown, unknown>;
@@ -39,48 +39,4 @@ export function useLiveFollow(
 
     return holdFollow(() => opening(key));
   }, [key]);
-}
-
-export function useLiveFollows(
-  keys: readonly string[],
-  open: (key: string) => Promise<OpenedFollow>,
-  scope?: string,
-) {
-  useLiveFollowsOf(keys, Object.is, open, scope);
-}
-
-export function useLiveFollowsOf<Key>(
-  keys: readonly Key[],
-  same: (one: Key, other: Key) => boolean,
-  open: (key: Key) => Promise<OpenedFollow>,
-  scope?: string,
-) {
-  const opening = useEffectEvent(open);
-  const sameAs = useEffectEvent(same);
-  const held = useRef<{ key: Key; release: () => void }[]>([]);
-  const heldScope = useRef(scope);
-  useEffect(() => {
-    const moved = heldScope.current !== scope;
-    heldScope.current = scope;
-
-    held.current = held.current.filter(({ key, release }) => {
-      if (!moved && keys.some((each) => sameAs(each, key))) return true;
-      release();
-
-      return false;
-    });
-
-    for (const key of keys) {
-      if (!held.current.some((each) => sameAs(each.key, key)))
-        held.current.push({ key, release: holdFollow(() => opening(key)) });
-    }
-  });
-  useEffect(() => {
-    const now = held;
-
-    return () => {
-      for (const { release } of now.current) release();
-      now.current = [];
-    };
-  }, []);
 }

@@ -159,6 +159,7 @@ function MonthSelectRowSkeleton({ label }: { label: string }): React.JSX.Element
 export function DayStackChart({
   days,
   generatedAt,
+  today,
   entries,
   nameOf,
   restLabel,
@@ -169,6 +170,7 @@ export function DayStackChart({
 }: {
   days: readonly string[];
   generatedAt: number;
+  today?: string | undefined;
   entries: readonly DayEntry[];
   nameOf: (key: StackKey) => string;
   restLabel: string;
@@ -200,6 +202,7 @@ export function DayStackChart({
           height={PLOT_HEIGHT}
           radius={barTopRadius()}
           generatedAt={generatedAt}
+          today={today}
           valueFormatter={valueFormatter}
         />
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>

@@ -38,6 +38,7 @@ import {
   type SurfaceOpening,
 } from "../surface-open-span.js";
 import { useToast } from "../toast.js";
+import { useCommentDefault } from "./comment-default.js";
 import type { DescriptionCommentsControl } from "./description-comments-control.js";
 import { useRecountMediaComment } from "./media-comment-counts.js";
 
@@ -215,6 +216,11 @@ export function useDescriptionComments(
   const taskId = subject?.taskId;
   const home = taskId ?? subject?.pageId ?? subject?.mediaId;
 
+  const { to, toTaskId } = useCommentDefault(
+    taskId ?? (holder !== undefined && "taskId" in holder ? holder.taskId : undefined),
+    shownBy,
+  );
+
   const takenBack = useCallback(
     (words: string, surface: FailureSurface, answer: TasksCommentAnswer) =>
       toast({
@@ -241,8 +247,9 @@ export function useDescriptionComments(
   }, []);
 
   const start = useCallback(
-    async (begun: DescriptionCommentStart) => {
+    async (start: DescriptionCommentStart) => {
       if (home === undefined) return { note: COMMENT_NOTE.NOT_POSTED };
+      const begun = to === undefined ? start : { ...start, to };
 
       const answer = await sendStart(
         taskId === undefined ? { start: begun } : { taskId, start: begun },
@@ -261,7 +268,7 @@ export function useDescriptionComments(
 
       return { thread: answer.thread };
     },
-    [home, taskId, sendStart, note, takenBack],
+    [home, taskId, to, sendStart, note, takenBack],
   );
 
   const act = useCallback(
@@ -276,7 +283,10 @@ export function useDescriptionComments(
       const answer = await sendCommentAct({
         ...(taskId === undefined ? undefined : { taskId }),
         threadId,
-        action,
+        action:
+          action.action === DESCRIPTION_COMMENT_ACTION.REPLY && to !== undefined
+            ? { ...action, to }
+            : action,
         ...(emoji === undefined ? undefined : { emoji }),
       }).catch((): TasksCommentAnswer => UNANSWERED);
 
@@ -311,7 +321,7 @@ export function useDescriptionComments(
 
       return false;
     },
-    [home, taskId, sendCommentAct, note, takenBack, drafts],
+    [home, taskId, to, sendCommentAct, note, takenBack, drafts],
   );
 
   const { threads: rows, read: isSuccess, failed: isError, refused, retry } = drawn;
@@ -340,6 +350,8 @@ export function useDescriptionComments(
             ...(mediaId === undefined ? undefined : { mediaId }),
             ...(holder === undefined ? undefined : { holder }),
             ...(shownBy === undefined ? undefined : { shownBy }),
+            ...(to === undefined ? undefined : { to }),
+            ...(toTaskId === undefined ? undefined : { toTaskId }),
             threads: rows ?? NO_THREADS,
             read: isSuccess,
             failed: isError,
@@ -356,6 +368,8 @@ export function useDescriptionComments(
       mediaId,
       holder,
       shownBy,
+      to,
+      toTaskId,
       refused,
       rows,
       isSuccess,

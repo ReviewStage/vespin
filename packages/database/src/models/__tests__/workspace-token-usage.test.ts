@@ -110,6 +110,7 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
           NOVEMBER.from,
           NOVEMBER.to,
           null,
+          "UTC",
         );
 
         const byMember = new Map<string, Map<string | null, readonly number[]>>();
@@ -164,6 +165,7 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
             NOVEMBER.from,
             NOVEMBER.to,
             grace,
+            "UTC",
           )).map((row) => [row.userId, row.inputTokens]),
           [[grace, 7]],
         );
@@ -222,6 +224,7 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
           NOVEMBER.from,
           NOVEMBER.to,
           null,
+          "UTC",
         );
 
         expect(
@@ -239,6 +242,7 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
             NOVEMBER.from,
             NOVEMBER.to,
             outsider,
+            "UTC",
           ),
         ).toEqual([]);
       }),
@@ -309,6 +313,7 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
         NOVEMBER.from,
         NOVEMBER.to,
         null,
+        "UTC",
       );
 
       expect(totals.map((row) => [row.payer, row.turns])).toEqual([

@@ -56,20 +56,20 @@ it.effect(
 
       const cases = [
         [{ repository: "someone/vespin" }, PUBLISHER_REFUSAL.REPOSITORY],
-        [{ repository: "ReviewStage/vespin-fork" }, PUBLISHER_REFUSAL.REPOSITORY],
+        [{ repository: "stageinc/vespin-fork" }, PUBLISHER_REFUSAL.REPOSITORY],
         [{ ref: "refs/heads/feature" }, PUBLISHER_REFUSAL.REF],
         [{ ref: "refs/pull/12/merge" }, PUBLISHER_REFUSAL.REF],
         [
-          { job_workflow_ref: "ReviewStage/vespin/.github/workflows/ci.yml@refs/heads/main" },
+          { job_workflow_ref: "stageinc/vespin/.github/workflows/ci.yml@refs/heads/main" },
           PUBLISHER_REFUSAL.WORKFLOW,
         ],
         [
           {
-            job_workflow_ref: "ReviewStage/vespin/.github/workflows/ios-ota.yml@refs/heads/feature",
+            job_workflow_ref: "stageinc/vespin/.github/workflows/ios-ota.yml@refs/heads/feature",
           },
           PUBLISHER_REFUSAL.WORKFLOW,
         ],
-        [{ aud: "https://github.com/ReviewStage" }, PUBLISHER_REFUSAL.AUDIENCE],
+        [{ aud: "https://github.com/stageinc" }, PUBLISHER_REFUSAL.AUDIENCE],
         [{ aud: ["sts.amazonaws.com"] }, PUBLISHER_REFUSAL.AUDIENCE],
         [{ iss: "https://token.actions.example.com" }, PUBLISHER_REFUSAL.ISSUER],
       ] as const;

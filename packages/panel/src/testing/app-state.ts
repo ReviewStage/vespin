@@ -166,7 +166,7 @@ export function writeExperiments(
   experiments: ExperimentChoices,
   patch: Partial<ListedAppState> = {},
 ): void {
-  writeAppState(stateWith(experiments, patch));
+  writeAppState(withAccountId(stateWith(experiments, patch)));
 }
 
 export interface HostReadsHanded {

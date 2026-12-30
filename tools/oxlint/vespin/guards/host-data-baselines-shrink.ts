@@ -1,10 +1,9 @@
-import { grownBaselineEntries } from "../shared/baseline.ts";
 import {
   HOST_DATA_BASELINE,
   type HostDataBaseline,
   readHostDataBaseline,
 } from "../shared/host-data-guard.ts";
-import { baselineAt } from "./base-file.ts";
+import { grownSinceBase } from "./base-file.ts";
 import type { RepositoryGuard } from "./guard.ts";
 
 const RATCHETS: Readonly<Record<HostDataBaseline, { counted: string; remedy: string }>> = {
@@ -27,18 +26,13 @@ const RATCHETS: Readonly<Record<HostDataBaseline, { counted: string; remedy: str
 };
 
 async function grownProblems(root: string): Promise<readonly string[]> {
-  return Object.values(HOST_DATA_BASELINE).flatMap((name) => {
-    const file = `tools/oxlint/vespin/${name}`;
-    const current = readHostDataBaseline(name);
-    const before = baselineAt("HOST_DATA_BASELINE_BASE", root, file);
-    const { counted, remedy } = RATCHETS[name];
-
-    if (before === undefined) return [];
-
-    return grownBaselineEntries(current, before, counted, remedy).map(
-      (problem) => `${file}: ${problem}`,
-    );
-  });
+  return Object.values(HOST_DATA_BASELINE).flatMap((name) =>
+    grownSinceBase(root, readHostDataBaseline(name), {
+      variable: "HOST_DATA_BASELINE_BASE",
+      name,
+      ...RATCHETS[name],
+    }),
+  );
 }
 
 export const hostDataBaselinesShrinkGuard: RepositoryGuard = {

@@ -31,9 +31,11 @@ const ArrowKeysFileSchema = Schema.Struct({
   baseline: BaselineSchema,
 });
 
-const ARROW_KEYS_FILE = Schema.decodeUnknownSync(Schema.fromJsonString(ArrowKeysFileSchema), {
+export const readArrowKeys = Schema.decodeUnknownSync(Schema.fromJsonString(ArrowKeysFileSchema), {
   onExcessProperty: "error",
-})(readPluginFile("arrow-keys.json"));
+});
+
+const ARROW_KEYS_FILE = readArrowKeys(readPluginFile("arrow-keys.json"));
 
 export const ARROW_KEY_EXEMPTIONS: readonly string[] = ARROW_KEYS_FILE.exempt.map(
   (entry) => entry.path,

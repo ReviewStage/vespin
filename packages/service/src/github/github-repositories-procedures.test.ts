@@ -633,13 +633,20 @@ const tokenGitHub = (installationId: number, also: readonly InstallationFixture[
         return undefined;
       }
 
-      const { pathname } = new URL(sent.url);
+      const { origin, pathname, searchParams } = new URL(sent.url);
 
       if (pathname === "/user/repos") {
-        return Response.json([
-          memberRepositoryJson({ owner: "octo-member", name: "side" }, true),
-          memberRepositoryJson({ owner: "octo-member", name: "fork" }, false),
-        ]);
+        const page = Number(searchParams.get("page") ?? 1);
+
+        return Response.json(
+          page === 1
+            ? [
+                memberRepositoryJson({ owner: "octo-member", name: "side" }, true),
+                memberRepositoryJson({ owner: "octo-member", name: "fork" }, false),
+              ]
+            : [memberRepositoryJson({ owner: "octo-member", name: `page-${page}` }, true)],
+          { headers: { link: `<${origin}${pathname}?page=${page + 1}>; rel="next"` } },
+        );
       }
 
       const named = MEMBER_REPOSITORY.exec(pathname)?.[1];
@@ -694,7 +701,7 @@ const askTokenRepositories = (
 
 it.layer(getTestDB())("the token repositories route", (it) => {
   it.effect(
-    "a member adds a repository their own token may push to, every member lists it, and the picker offers it marked the token's to that member but not to a member with no token; one the token cannot push to is refused",
+    "a member adds a repository their own token may push to, every member lists it, and the picker offers it marked the token's, beside those on the token's first five pages, to that member but not to a member with no token; one the token cannot push to is refused",
     () =>
       Effect.gen(function* () {
         const github = tokenGitHub(7301);
@@ -756,6 +763,12 @@ it.layer(getTestDB())("the token repositories route", (it) => {
             ["octo-member/side", GITHUB_ACCESS.TOKEN],
           ],
         );
+        assert.deepEqual((pickerOfMember.addable ?? []).map((one) => one.fullName).toSorted(), [
+          "octo-member/page-2",
+          "octo-member/page-3",
+          "octo-member/page-4",
+          "octo-member/page-5",
+        ]);
       }),
   );
 
@@ -1006,7 +1019,7 @@ const readRepositories = (
 
 it.layer(getTestDB())("the App repositories route", (it) => {
   it.effect(
-    "a new installation starts with nothing checked, one write checks every repository named and unchecks others, and one GitHub adds later stays unchecked",
+    "a new installation starts with every repository checked, and one write checks every repository named and unchecks others",
     () =>
       Effect.gen(function* () {
         const { owner, bearers } = yield* openBearer;
@@ -1032,7 +1045,7 @@ it.layer(getTestDB())("the App repositories route", (it) => {
             }),
           ).pipe(Effect.map(listed));
 
-        const some = yield* set({ repositories: ["ACME/relay", "acme/ledger"], checked: true });
+        const some = yield* set({ repositories: ["ACME/atlas"], checked: false });
 
         const moved = yield* set({
           repositories: ["acme/atlas"],
@@ -1040,28 +1053,21 @@ it.layer(getTestDB())("the App repositories route", (it) => {
           alsoUnchecked: ["acme/Relay"],
         });
 
-        const grown = granting(7341, LATER_GRANTS);
-        const later = yield* readRepositories(bearers, grown, owner, workspace);
-
         expect(
-          [before, some, moved, later].map((one) => [
+          [before, some, moved].map((one) => [
             appRepositoryNames(one.repositories),
             appRepositoryNames(one.unchecked),
           ]),
         ).toEqual([
-          [[], ["acme/Atlas", "acme/ledger", "acme/relay"]],
+          [["acme/Atlas", "acme/ledger", "acme/relay"], []],
           [["acme/ledger", "acme/relay"], ["acme/Atlas"]],
           [["acme/Atlas", "acme/ledger"], ["acme/relay"]],
-          [
-            ["acme/Atlas", "acme/ledger"],
-            ["acme/brand-new", "acme/relay"],
-          ],
         ]);
       }),
   );
 
   it.effect(
-    "an installation from before repositories were chosen keeps every one but those unchecked, whether a task or the list reads it first, and one GitHub adds later stays unchecked",
+    "an installation from before repositories were chosen keeps every one but those unchecked, whether a task or the list reads it first, and a read alone checks nothing more",
     () =>
       Effect.gen(function* () {
         const { owner, bearers } = yield* openBearer;

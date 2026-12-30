@@ -75,7 +75,7 @@ Some tasks still need local hardware: Xcode, an iOS simulator, or a local databa
 | [Orca](https://orca.dev) | Claude Code, Codex, and other CLI agents | Your computer, an SSH host, or a cloud VM | iOS and Android apps | Free, MIT |
 | [Capy](https://capy.ai/pricing) | Its own, on the model you pick | Its cloud, or your computer | Phone browser | Free on your computer. Cloud from $20/mo |
 | [Devin](https://devin.ai/pricing) | Devin | Its cloud, or your computer | Phone app | Cloud from $20/mo |
-| [Vespin](https://github.com/ReviewStage/vespin) | Claude Code, Codex, Antigravity, Grok Build | Cloud, your Mac, or Linux | Phone browser, iPhone beta | Free for now, Apache-2.0 |
+| [Vespin](https://github.com/stageinc/vespin) | Claude Code, Codex, Antigravity, Grok Build | Cloud, your Mac, or Linux | Phone browser, iPhone beta | Free for now, Apache-2.0 |
 
 Prices are for monthly billing before tax. Conductor, Orca, and Vespin don't sell model usage, so you bring a plan or API key. Capy's $20 plan includes $20 of model usage, and Capy also takes Claude and ChatGPT plans. Devin's Pro plan includes a usage allowance and can [use your ChatGPT plan](https://docs.devin.ai/admin/billing/chatgpt) for GPT models.
 

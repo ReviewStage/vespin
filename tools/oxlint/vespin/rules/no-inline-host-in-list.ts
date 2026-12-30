@@ -8,6 +8,7 @@ import {
   isKeptHost,
   isListRow,
   LIST_SLOTS,
+  ROW_HOSTS,
   SWIFT_UI_HOST,
   SWIFT_UI_MODULE,
 } from "../shared/list-host-guard.ts";
@@ -139,7 +140,10 @@ export const noInlineHostInListRule = defineRule({
         for (const { node, host } of drawn) {
           const places = placesAround(node);
 
-          const inList = listed.has(node) || places.some((place) => isListRow(file, place));
+          const inList =
+            ROW_HOSTS.has(host) ||
+            listed.has(node) ||
+            places.some((place) => isListRow(file, place));
 
           if (inList && !isKeptHost(file, places)) {
             context.report({ node, messageId: "hostInList", data: { name: host } });

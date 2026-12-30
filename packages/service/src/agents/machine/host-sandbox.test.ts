@@ -103,9 +103,9 @@ const DIGEST = `sha256:${"ab".repeat(32)}`;
 
 const READY_DIGEST = `sha256:${"cd".repeat(32)}`;
 
-const PINNED_IMAGE = `ghcr.io/reviewstage/agent-image@${DIGEST}`;
+const PINNED_IMAGE = `ghcr.io/stageinc/agent-image@${DIGEST}`;
 
-const PLACEHOLDER_IMAGE = `ghcr.io/reviewstage/agent-image@sha256:${"0".repeat(64)}`;
+const PLACEHOLDER_IMAGE = `ghcr.io/stageinc/agent-image@sha256:${"0".repeat(64)}`;
 
 const SECRET = "fixture-secret-7c41e9";
 

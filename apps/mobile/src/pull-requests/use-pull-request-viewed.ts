@@ -1,15 +1,20 @@
-import { PULL_REQUEST_PART } from "@repo/features/agent-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { pullRequestWriteWords } from "@repo/features/pull-request-model";
 import { FILE_VIEWED_STATE, PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
+import { heldValue } from "@repo/host/held-read";
+import {
+  liveReadQuery,
+  pullRequestViewedQuery,
+  useFollowHold,
+  useHeld,
+  useHostActs,
+  useLiveRead,
+} from "@repo/host/react";
 import { useCallback, useMemo } from "react";
-import { useHostActs, useHostFollow } from "../host/host-provider.js";
-import { useAppState } from "../host/use-app-state.js";
 import { useStandingEffect } from "../standing-effect.js";
 import { useWrite } from "../use-write.js";
-import { type PullRequestKey, partIn } from "./use-pull-request.js";
+import type { PullRequestKey } from "./use-pull-request.js";
 
 export interface PullRequestViewed {
   readonly viewed: (path: string) => boolean;
@@ -27,60 +32,26 @@ interface Marks extends PullRequestViewed {
 }
 
 export function usePullRequestViewedRefresh(key: PullRequestKey): () => Promise<void> {
-  const acts = useHostActs();
-  const { workspaceId, repository, number } = key;
-
-  return useCallback(
-    () =>
-      acts[ACT_KIND.PULL_REQUESTS_PART_RETRY]({
-        part: PULL_REQUEST_PART.VIEWED,
-        workspaceId,
-        repository,
-        number,
-      }).then(
-        () => undefined,
-        (cause: unknown) => console.error("The viewed marks' read did not land.", cause),
-      ),
-    [acts, workspaceId, repository, number],
-  );
+  return useLiveRead(pullRequestViewedQuery(key, { rests: true })).retry;
 }
 
 function useMarks(key: PullRequestKey): Marks {
-  const acts = useHostActs();
-  const follow = useHostFollow();
+  const hold = useFollowHold();
   const reread = usePullRequestViewedRefresh(key);
   const { workspaceId, repository, number } = key;
 
   useStandingEffect(
     useCallback(
-      () =>
-        follow(
-          () =>
-            acts[ACT_KIND.PULL_REQUESTS_PART_FOLLOW]({
-              part: PULL_REQUEST_PART.VIEWED,
-              workspaceId,
-              repository,
-              number,
-            }),
-          () => undefined,
-        ),
-      [acts, follow, workspaceId, repository, number],
+      () => hold(pullRequestViewedQuery({ workspaceId, repository, number })),
+      [hold, workspaceId, repository, number],
     ),
   );
 
-  const read = useAppState(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        partIn(state[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED], {
-          workspaceId,
-          repository,
-          number,
-        }),
-      [workspaceId, repository, number],
-    ),
-  );
+  const liveOnly = liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED, {
+    ids: [workspaceId, repository, String(number)],
+  });
 
-  const rows = read?.rows;
+  const rows = heldValue(useHeld(liveOnly));
 
   const files =
     rows !== undefined && !("failure" in rows) && "files" in rows ? rows.files : undefined;

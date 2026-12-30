@@ -39,6 +39,7 @@ import {
   PlatformEventCapture,
   SettingsChangedElsewhere,
 } from "./effect/seams.js";
+import { WholeFileWrites } from "./effect/whole-file-writes.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { ActReporter, type HostActTable } from "./host-acts.js";
 import { removeRetiredStore } from "./retired-store.js";
@@ -107,7 +108,8 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
         ),
       fileSystem,
       path,
-      ...(Option.isSome(changedElsewhere) ? { writer: kernel.createId() } : undefined),
+      wholeFileWrites: yield* WholeFileWrites,
+      sharedWithTabs: Option.isSome(changedElsewhere),
     });
 
     const credential: CallCredential = lateCredential(

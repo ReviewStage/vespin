@@ -145,7 +145,6 @@ const REWRAP = {
   }),
   MAC_LAUNCH: SHORT_LIVED,
   CHATGPT_DEVICE_LOGIN: SHORT_LIVED,
-  CLAUDE_LOGIN: SHORT_LIVED,
   WORKSPACE_ENVIRONMENT: rewrapRows({
     list: listEveryWorkspaceVariable,
     versionOf: wrappedVersion,

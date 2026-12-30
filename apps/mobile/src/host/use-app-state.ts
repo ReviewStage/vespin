@@ -7,18 +7,14 @@ import {
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import { appStateStore } from "@repo/host/app-state-slices";
+import { useAppState } from "@repo/host/react";
 import { type TaskListCollections, taskListFollowing } from "@repo/host/task-list-following";
 import { notifyManager, type QueryClient } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
 import { noteDelivered } from "../launch-phases.js";
 
+export { useAppState };
+
 export const appState = appStateStore((tell) => notifyManager.schedule(tell));
-
-export function useAppState<Slice>(select: (state: AppStateSnapshot) => Slice): Slice | undefined {
-  const slice = appState.slice(select);
-
-  return useSyncExternalStore(slice.subscribe, slice.now);
-}
 
 type Workspaces = ReturnType<typeof selectWorkspaces>;
 

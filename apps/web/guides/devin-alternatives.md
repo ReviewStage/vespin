@@ -79,7 +79,7 @@ The free version has one shared identity. Separate users, roles, and SSO require
 
 ## Vespin
 
-Vespin is a Slack-style workspace and [decision inbox](/docs/inbox) with a Chief of Staff bot that delegates work to coding agents. It runs Claude Code, Codex, Antigravity, and Grok Build in cloud sandboxes or on your own machines, under [Apache-2.0](https://github.com/ReviewStage/vespin).
+Vespin is a Slack-style workspace and [decision inbox](/docs/inbox) with a Chief of Staff bot that delegates work to coding agents. It runs Claude Code, Codex, Antigravity, and Grok Build in cloud sandboxes or on your own machines, under [Apache-2.0](https://github.com/stageinc/vespin).
 
 You bring your own Claude, ChatGPT, or Google AI plan, or an API key. Grok Build needs an API key. The hosted version is free for now. Your team shares one workspace, and you can set up [managers](/docs/managers), long-lived agents that each own an area of the codebase and hand work to other agents.
 

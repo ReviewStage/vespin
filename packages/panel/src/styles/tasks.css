@@ -361,13 +361,8 @@
   flex-direction: column;
 }
 
-.page-comment-float .comment-field .agent-composer-field {
+.page-comment-float .comment-composer .agent-composer-field {
   --agent-composer-field-cap: calc(var(--page-comment-card-height) * 0.3);
-}
-
-.page-comment-float .comment-field .ui-composer-files {
-  max-height: calc(var(--page-comment-card-height) * 0.25);
-  overflow-y: auto;
 }
 
 .page-comment-sheet {
@@ -953,17 +948,6 @@
 
 .review-summary .agent-composer-placeholder {
   padding: var(--ui-space-6) var(--ui-control-inset) 0;
-}
-
-.comment-field .comment-editor-text {
-  min-height: 36px;
-  padding: var(--ui-row-inset) var(--comment-field-inline) var(--ui-space-2);
-}
-
-.comment-field[data-variant="edit"] .comment-editor-text {
-  min-height: 0;
-  padding-top: 0;
-  padding-bottom: 0;
 }
 
 .prompt-editor-host {
@@ -2069,85 +2053,74 @@ svg.lucide {
   height: 13px;
 }
 
-.comment-field {
-  --comment-field-inline: var(--ui-space-8);
-  margin-top: var(--ui-control-gap);
+.comment-composer {
+  --comment-composer-text-size: var(--ui-thread-field-size);
+  --comment-composer-leading: var(--ui-thread-text-leading);
+  --comment-composer-least: var(--ui-control-height);
+  --comment-composer-text-inset: calc(
+      (var(--ui-control-height) - var(--ui-thread-text-leading)) /
+      2
+    )
+    0;
+  --comment-composer-foot-inset: 0;
+  --agent-composer-line: var(--ui-thread-text-leading);
 }
 
-.comment-field .agent-composer-placeholder {
-  padding: var(--ui-row-inset) var(--comment-field-inline) 0;
-}
-
-.comment-field .agent-composer-field {
-  --agent-composer-field-lines: calc(8 * var(--agent-composer-line) + 10px);
-}
-
-.comment-field .agent-composer-input {
-  min-height: 36px;
-  padding: var(--ui-row-inset) var(--comment-field-inline) var(--ui-space-2);
-}
-
-.comment-field .ui-composer-foot {
-  padding: var(--ui-space-2) var(--ui-item-gap) var(--ui-item-gap);
-}
-
-.comment-field .ui-composer-files {
-  padding: var(--ui-item-gap) var(--ui-item-gap) 0;
-}
-
-.comment-field:is([data-variant="first"], [data-variant="edit"]) {
-  --comment-field-inline: 0;
-  margin-top: 0;
-}
-
-.comment-field:is([data-variant="first"], [data-variant="edit"])
-  :is(.ui-composer-files, .ui-composer-foot) {
-  padding-right: 0;
-  padding-left: 0;
-}
-
-.comment-field[data-variant="edit"] :is(.agent-composer-placeholder, .agent-composer-input) {
-  min-height: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-}
-
-.comment-field[data-variant="edit"] .ui-composer-foot {
-  padding-bottom: 0;
-}
-
-.comment-field[data-variant="edit"] .ui-composer-files {
-  padding: var(--ui-tight-gap) var(--ui-item-gap) var(--ui-item-gap) 0;
-}
-
-.comment-field[data-variant="edit"] {
+.comment-composer[data-mode="edit"] {
+  --comment-composer-text-size: var(--ui-type-body-size);
+  --comment-composer-leading: var(--ui-type-reading-leading);
+  --comment-composer-least: 0;
+  --comment-composer-text-inset: 0;
+  --comment-composer-foot-inset: var(--ui-space-2) 0 0;
+  --agent-composer-line: calc(var(--ui-type-body-size) * var(--ui-type-reading-leading));
   container-name: none;
 }
 
-.ui-ct__composer .comment-field {
-  --comment-field-inline: 0;
-  --agent-composer-line: var(--ui-thread-text-leading);
-  margin-top: 0;
+.comment-composer:not([data-look="bare"]) {
+  --comment-composer-text-size: var(--ui-type-body-size);
+  --comment-composer-leading: var(--ui-type-reading-leading);
+  --comment-composer-least: 36px;
+  --comment-composer-text-inset: var(--ui-row-inset) var(--ui-space-8) var(--ui-space-2);
+  --comment-composer-foot-inset: var(--ui-space-2) var(--ui-item-gap) var(--ui-item-gap);
+  margin-top: var(--ui-control-gap);
 }
 
-.ui-ct__composer
-  .comment-field
-  :is(.agent-composer-input, .agent-composer-placeholder, .comment-editor-text) {
-  padding: calc((var(--ui-control-height) - var(--ui-thread-text-leading)) / 2) 0;
-  font-size: var(--ui-thread-field-size);
-  line-height: var(--ui-thread-text-leading);
+.comment-composer .agent-composer-field {
+  --agent-composer-field-lines: calc(8 * var(--agent-composer-line) + 10px);
 }
 
-.ui-ct__composer .comment-field :is(.agent-composer-input, .comment-editor-text) {
-  min-height: var(--ui-control-height);
+.comment-composer :is(.agent-composer-input, .agent-composer-placeholder, .comment-editor-text) {
+  padding: var(--comment-composer-text-inset);
+  font-size: var(--comment-composer-text-size);
+  line-height: var(--comment-composer-leading);
 }
 
-.ui-ct__composer .comment-field .agent-composer-placeholder {
-  color: var(--ui-thread-muted);
+.comment-composer :is(.agent-composer-input, .comment-editor-text) {
+  min-height: var(--comment-composer-least);
 }
 
-.ui-ct__composer .comment-field .ui-composer-foot {
-  padding: 0;
+.comment-composer .ui-composer-foot {
+  padding: var(--comment-composer-foot-inset);
+}
+
+.approval-note {
+  margin-top: var(--ui-control-gap);
+}
+
+.approval-note .agent-composer-field {
+  --agent-composer-field-lines: calc(8 * var(--agent-composer-line) + 10px);
+}
+
+.approval-note :is(.agent-composer-input, .agent-composer-placeholder) {
+  padding: var(--ui-row-inset) var(--ui-space-8) var(--ui-space-2);
+}
+
+.approval-note .agent-composer-input {
+  min-height: 36px;
+}
+
+.approval-note .ui-composer-foot {
+  padding: var(--ui-space-2) var(--ui-item-gap) var(--ui-item-gap);
 }
 
 .agent-log-row {

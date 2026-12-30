@@ -36,7 +36,7 @@ import {
 } from "@sentry/browser";
 import type { QueryClient } from "@tanstack/react-query";
 import { bootReadTimes } from "./boot-read-times";
-import type { WebSentry, WebSentryBuild } from "./web-sentry";
+import { EXTENSION_SCHEMES, type WebSentry, type WebSentryBuild } from "./web-sentry";
 
 type Client = NonNullable<ReturnType<typeof getClient>>;
 
@@ -97,6 +97,7 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
     integrations: [
       browserTracingIntegration({ instrumentPageLoad: false, enableLongAnimationFrame: true }),
     ],
+    denyUrls: Array.from(EXTENSION_SCHEMES, (scheme) => `${scheme}:`),
     tracesSampler: sentryTracesSampler,
     beforeBreadcrumb: withoutAccessTokens,
     beforeSend: (event) =>

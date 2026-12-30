@@ -1,7 +1,12 @@
 import { PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
 import { useRef, useState } from "react";
-import { CommentEditor, overCommentBound } from "./comment-editor.js";
-import { REPLY_VARIANT } from "./comment-variant.js";
+import {
+  COMMENT_FIELD,
+  COMMENT_MODE,
+  CommentComposer,
+  NO_REVIEW,
+  overCommentBound,
+} from "./comment-composer.js";
 import {
   PullRequestWriteNote,
   type PullRequestWrites,
@@ -50,21 +55,24 @@ export function PullRequestCommentBox({
       className="pull-request-section pull-request-comment-box flex flex-col gap-control-gap"
       aria-label={COMMENT_WORDS.TITLE}
     >
-      <CommentEditor
-        variant={REPLY_VARIANT.REPLY}
-        label={COMMENT_WORDS.FIELD}
-        placeholder={COMMENT_WORDS.PLACEHOLDER}
-        value={body}
-        onChange={setBody}
-        busy={sending}
-        onSubmit={send}
-        onCancel={() => field.current?.blur()}
-        fieldRef={field}
+      <CommentComposer
+        mode={COMMENT_MODE.REPLY}
+        field={{
+          kind: COMMENT_FIELD.MARKDOWN,
+          label: COMMENT_WORDS.FIELD,
+          placeholder: COMMENT_WORDS.PLACEHOLDER,
+          value: body,
+          onChange: setBody,
+          onSubmit: send,
+          onLeave: () => field.current?.blur(),
+          busy: sending,
+          fieldRef: field,
+        }}
+        review={NO_REVIEW}
         send={{
           label: COMMENT_WORDS.SEND,
           empty: blank,
           held: false,
-          onSend: send,
           busy: sending,
           busyLabel: COMMENT_WORDS.SENDING,
         }}
