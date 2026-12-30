@@ -4,6 +4,8 @@ export { agentOriginQuery } from "./agent-origin.js";
 
 export { agentWorkspaceToolsQuery } from "./agent-tools.js";
 
+export { heldTaskQuery } from "./held-task.js";
+
 export {
   type AppStateReads,
   HostDataProvider,
