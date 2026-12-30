@@ -13,7 +13,6 @@ import { markdownPlain } from "./markdown-model.js";
 import { NativeText as Text } from "./native-text.js";
 import { NativePickedCheck } from "./picked-check.js";
 import { Press } from "./press.js";
-import { ReplayPrivate } from "./replay-private.js";
 import { useSteppedBack } from "./stepped-back.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
@@ -193,7 +192,7 @@ export function ChoiceList(props: ChoiceListProps) {
         };
 
   return (
-    <ReplayPrivate style={styles.list}>
+    <View style={styles.list}>
       {title === undefined ? null : (
         <Text style={[styles.title, { color: colors.TEXT_MUTED }]}>{title}</Text>
       )}
@@ -249,6 +248,6 @@ export function ChoiceList(props: ChoiceListProps) {
           </AskRowList>
         </PictureSetProvider>
       )}
-    </ReplayPrivate>
+    </View>
   );
 }
