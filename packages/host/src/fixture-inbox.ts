@@ -5393,7 +5393,10 @@ const REPOSITORIES: GitHubRepositoriesAnswer = {
     listedRepository("stageinc/ledger", "ledger"),
   ],
   unchecked: [listedRepository("stageinc/handbook", "handbook")],
-  addable: [listedRepository("charleslpan/dotfiles", "dotfiles", "charleslpan")],
+  addable: [
+    listedRepository("charleslpan/dotfiles", "dotfiles", "charleslpan"),
+    listedRepository("dastratakos/recipes", "recipes", "dastratakos"),
+  ],
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
 
