@@ -78,6 +78,14 @@ it("refuses a raised count on every surface the base guarded", () => {
   expect(grownSinceBase(root, rows, ONE_ROW)).toHaveLength(UI_SURFACE_ROOTS.length);
 });
 
+it("refuses a raised count on a row the base held, with no surface list in the base", () => {
+  const root = baseRepository(VARIABLE, { "rows.json": '{ "packages/panel/a.ts": 1 }' });
+  const rows = { "packages/panel/a.ts": 2, "packages/panel/b.ts": 1 };
+  expect(grownSinceBase(root, rows, ONE_ROW)).toEqual([
+    expect.stringContaining("packages/panel/a.ts"),
+  ]);
+});
+
 it("takes the rows a surface new to the guard brings, and no others", () => {
   const root = baseRepository(VARIABLE, {
     [UI_SURFACES_FILE]: '["packages/panel/"]',
