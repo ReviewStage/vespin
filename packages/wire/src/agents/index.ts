@@ -221,6 +221,7 @@ export {
 export {
   MANAGER_BACKGROUND_KIND,
   type ManagerBackground,
+  type ManagerPhotoBackground,
   managerBackgroundSchema,
 } from "./manager-background.js";
 
@@ -232,6 +233,17 @@ export {
   managerFacePickSchema,
   managerFaceSchema,
 } from "./manager-face.js";
+
+export {
+  MANAGER_PHOTO_BOUNDS,
+  MANAGER_PHOTO_REFUSAL,
+  MANAGER_PHOTO_REFUSAL_WORDS,
+  type ManagerPhotoRefusal,
+  managerPhotoAnswerSchema,
+  managerPhotoRequestSchema,
+  managerPhotoTypeSchema,
+  managerPhotoUploadRequestSchema,
+} from "./manager-photo.js";
 
 export {
   MANAGER_BOUNDS,

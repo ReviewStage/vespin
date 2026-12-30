@@ -5,6 +5,7 @@ import { LIVE_SOCKET } from "@repo/features/live-wire";
 import { SANDBOX_TUNNEL } from "@repo/features/sandbox-tunnel-wire";
 import { BASE_SNAPSHOT_BUILD } from "@repo/service/agents/base-snapshot-build-bounds";
 import { TURN_DELIVERY } from "@repo/service/agents/coder-host/turn-delivery-bounds";
+import { MANAGER_PHOTO_FUNCTION } from "@repo/service/agents/manager-photo-function";
 import { SANDBOX_RELEASE } from "@repo/service/agents/sandbox-release-bounds";
 import { WORKSPACE_MCP_FUNCTION, WORKSPACE_MCP_PATH } from "@repo/service/agents/workspace-mcp/app";
 import { AUTOMATION_RUNS } from "@repo/service/automations/automation-run-bounds";
@@ -47,6 +48,7 @@ const FUNCTION_GROUP = {
   PREVIEW_PROXY: "preview-proxy",
   PULL_REQUEST_CHAPTERS: "pull-request-chapters",
   MANAGER_FACE_PICTURE: "manager-face-picture",
+  MANAGER_PHOTO: "manager-photo",
   VOICE_CALL: "voice-call",
 } as const;
 
@@ -98,6 +100,11 @@ const GROUPS: readonly GroupDefinition[] = [
   {
     file: FUNCTION_GROUP.MANAGER_FACE_PICTURE,
     routes: [routeKeyOf(MANAGER_FACE_PICTURE_PATH)],
+  },
+  {
+    file: FUNCTION_GROUP.MANAGER_PHOTO,
+    maxDuration: MANAGER_PHOTO_FUNCTION.MAX_DURATION_SECONDS,
+    routes: [MANAGER_PHOTO_FUNCTION.UPLOAD_PATH, MANAGER_PHOTO_FUNCTION.PHOTO_PATH].map(routeKeyOf),
   },
   {
     file: FUNCTION_GROUP.VOICE_CALL,
