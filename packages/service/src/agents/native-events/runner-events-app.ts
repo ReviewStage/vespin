@@ -30,6 +30,8 @@ import {
   withNativeProjection,
 } from "@repo/database/models/native-projection-store";
 import {
+  listProviderKeyRows,
+  listWorkspaceProviderKeyRows,
   setPlanOfferedModels,
   setPlanStatus,
   setPlanUsage,
@@ -484,10 +486,26 @@ function paysOwnCredential(payer: AgentPayer | undefined): boolean {
   );
 }
 
+const paidThroughCustomEndpoint = (
+  { target, workspaceId }: Posting,
+  payer: AgentPayer | undefined,
+  subscriptionId: string | undefined,
+) =>
+  payer !== AGENT_PAYER.API_KEY || subscriptionId === undefined
+    ? Effect.succeed(false)
+    : Effect.map(
+        Effect.all([
+          listProviderKeyRows(target.userId, workspaceId, PROVIDER_KEY_KIND.API_KEY),
+          listWorkspaceProviderKeyRows(workspaceId),
+        ]),
+        (rows) => rows.flat().some((row) => row.id === subscriptionId && row.baseUrl !== null),
+      ).pipe(Effect.orElseSucceed(() => false));
+
 function sayTurnFailed(
   failed: FailedTurn,
   harness: ConversationRuntime,
   payer: AgentPayer | undefined,
+  missingAtCustomEndpoint: boolean,
   ids: Readonly<Record<string, string>>,
 ) {
   const attributes = {
@@ -505,7 +523,7 @@ function sayTurnFailed(
 
   return Effect.andThen(
     Effect.logError("runner-events: a native turn failed").pipe(Effect.annotateLogs(attributes)),
-    failed.expected || (failed.refused && paysOwnCredential(payer))
+    failed.expected || missingAtCustomEndpoint || (failed.refused && paysOwnCredential(payer))
       ? Effect.void
       : ErrorReporter.report(Cause.fail(issue)),
   );
@@ -1036,6 +1054,7 @@ type BatchResult = Effect.Success<ReturnType<typeof applyBatch>>["result"];
 interface Landed {
   readonly result: BatchResult;
   readonly payer: AgentPayer | undefined;
+  readonly subscriptionId: string | undefined;
   readonly started: readonly StartedAgentTurn[];
   readonly settled: readonly SettledAgentTurn[];
   readonly queued: readonly QueuedAgentTurn[];
@@ -1107,7 +1126,7 @@ function landInOne<R>(
           apply({ ...posting, payer, subscriptionId, launchedAt }, held),
           (landed) => ({
             ...landed,
-            result: { result: landed.result, payer },
+            result: { result: landed.result, payer, subscriptionId },
           }),
         );
       },
@@ -1126,6 +1145,7 @@ function joined(before: Landed, after: Landed): Landed {
 
   return {
     payer: after.payer,
+    subscriptionId: after.subscriptionId,
     result: {
       applied: {
         applied: before.result.applied.applied + after.result.applied.applied,
@@ -1388,7 +1408,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   );
 
   if (Option.isNone(landed)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
-  const { started, settled, queued, paused, payer, result: applied } = landed.value;
+  const { started, settled, queued, paused, payer, subscriptionId, result: applied } = landed.value;
 
   if (applied.attached) yield* countAttach(handshake);
 
@@ -1427,7 +1447,11 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   const { runtimeSessionId } = runner;
 
   for (const failed of applied.failed) {
-    yield* sayTurnFailed(failed, harness, payer, {
+    const missingAtCustomEndpoint =
+      failed.notFound === true &&
+      (yield* paidThroughCustomEndpoint(posting, payer, subscriptionId));
+
+    yield* sayTurnFailed(failed, harness, payer, missingAtCustomEndpoint, {
       agentId: agent.value.id,
       conversationId: target.conversationId,
       ...(taskId === null ? undefined : { taskId }),

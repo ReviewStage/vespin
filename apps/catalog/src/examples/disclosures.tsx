@@ -238,6 +238,19 @@ function Disclosures(): React.JSX.Element {
           </Disclosure>
         </div>
       </CatalogSection>
+      <CatalogSection id="disclosure-block" title="A block of lines that folds as one press">
+        <div className="catalog-frame catalog-frame-wide">
+          <Disclosure>
+            <DisclosureSummary look={DISCLOSURE_SUMMARY.BLOCK}>
+              <Text>Context 42% full</Text>
+              <Text>84K / 200K tokens</Text>
+            </DisclosureSummary>
+            <DisclosureBody inset={DISCLOSURE_BODY.NONE}>
+              <Text>Conversation 52.9K</Text>
+            </DisclosureBody>
+          </Disclosure>
+        </div>
+      </CatalogSection>
       <CatalogSection
         id="ground-press"
         title="A ground that hears a press its controls do not take"
