@@ -3,7 +3,6 @@
   "apps/mobile/src/agents/use-agent.ts": 13,
   "apps/mobile/src/agents/use-manager-connections.ts": 1,
   "apps/mobile/src/app/(app)/settings/cloud-environment.tsx": 2,
-  "apps/mobile/src/app/(app)/settings/machine-add.tsx": 1,
   "apps/mobile/src/app/(app)/settings/mcp-connect.tsx": 1,
   "apps/mobile/src/app/(app)/settings/mcp.tsx": 2,
   "apps/mobile/src/app/(app)/settings/memory-edit.tsx": 3,
