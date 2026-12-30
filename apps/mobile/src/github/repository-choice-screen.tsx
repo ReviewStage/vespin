@@ -34,7 +34,8 @@ import {
   useColors,
 } from "@repo/ui-native";
 import { Stack } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { SearchBarCommands } from "react-native-screens";
 import { useHostActs } from "../host/host-provider.js";
 import { DISCARD_CHANGES_WORDS, useKeptWords } from "../use-kept-words.js";
 import { refusalOf, useWrite } from "../use-write.js";
@@ -54,7 +55,7 @@ function useRepositoryChoice(workspace: Workspace) {
   const [draft, setDraft] = useState(NO_REPOSITORY_DRAFT);
   const saving = useAsyncAction(() => ACT_UNREACHED_WORDS);
 
-  const { accounts, tokenRequests, appRequest } = workspaceRepositories({
+  const { accounts, tokenRequest, appRequest } = workspaceRepositories({
     workspaceId: workspace.id,
     manages: managesWorkspace(workspace),
     accounts: activeGitHubAccounts(workspace),
@@ -65,14 +66,14 @@ function useRepositoryChoice(workspace: Workspace) {
 
   const save = () =>
     saving.run(async () => {
-      for (const request of tokenRequests) {
+      if (tokenRequest !== undefined) {
         const refused = await refusalOf(write, () =>
-          acts[ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET](request),
+          acts[ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET](tokenRequest),
         );
 
         if (refused !== undefined) return refused;
 
-        if (request.added) setDraft(repositoriesSettled(request.repositories));
+        if (tokenRequest.added) setDraft(repositoriesSettled(tokenRequest.repositories));
       }
 
       if (appRequest !== undefined) {
@@ -99,7 +100,7 @@ function useRepositoryChoice(workspace: Workspace) {
     },
     editable:
       tokens.read && accounts.some(({ repositories }) => repositories.some((one) => !one.locked)),
-    changed: appRequest !== undefined || tokenRequests.length > 0,
+    changed: appRequest !== undefined || tokenRequest !== undefined,
     saving,
     choose: (repositories: readonly WorkspaceRepository[], checked: boolean) =>
       setDraft(repositoriesChosen(repositories, checked)),
@@ -117,25 +118,33 @@ export function RepositoriesPage({ workspace }: { readonly workspace: Workspace 
   const { accounts, read, failed, changed, saving } = choice;
   const [editing, setEditing] = useState(false);
   const [query, setQuery] = useState("");
+  const search = useRef<SearchBarCommands>(null);
   const [cancelAsked, setCancelAsked] = useState(false);
   const kept = useKeptWords(changed && !saving.running);
   const shown = shownRepositoryAccounts(accounts, { editing, query });
 
+  const leaveEditing = () => {
+    search.current?.cancelSearch();
+    setQuery("");
+    setEditing(false);
+  };
+
   const save = () =>
     void choice.save().then((saved) => {
-      if (saved) setEditing(false);
+      if (saved) leaveEditing();
     });
 
   const stopEditing = () => {
     setCancelAsked(false);
     choice.reset();
-    setEditing(false);
+    leaveEditing();
   };
 
   return (
     <>
       <Stack.Screen options={{ headerBackVisible: !editing, gestureEnabled: !editing }}>
         <Stack.SearchBar
+          ref={search}
           placeholder={REPOSITORY_CHOICE_WORDS.SEARCH}
           hideNavigationBar={false}
           onChangeText={(event) => setQuery(event.nativeEvent.text)}

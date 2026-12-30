@@ -119,6 +119,23 @@ tags: [settings, integrations]
 - assertVisible: "recipes(, .*)?"
 - assertNotVisible: "ledger(, .*)?"
 - takeScreenshot: settings-integration-github-repositories-saved
+- tapOn: "Edit"
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible: "Search repositories"
+      visible: "Search"
+    commands:
+      - tapOn: "Search"
+- tapOn: "Search repositories"
+- inputText: "reci"
+- waitForAnimationToEnd
+- tapOn: "recipes(, .*)?"
+- tapOn: "Save"
+- waitForAnimationToEnd
+- assertVisible: "Edit"
+- assertVisible: "vespin(, .*)?"
+- assertNotVisible: "recipes(, .*)?"
 - runFlow:
     file: subflows/back.yaml
 - waitForAnimationToEnd

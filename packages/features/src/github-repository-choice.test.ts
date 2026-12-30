@@ -9,7 +9,6 @@ import {
   type WorkspaceRepositoryAccount,
   workspaceRepositories,
 } from "./github-repository-choice.js";
-import { TOKEN_REPOSITORIES_MAX } from "./workspace-wire.js";
 
 function repository(owner: string, name: string): GitHubRepository {
   return {
@@ -84,7 +83,7 @@ describe("workspaceRepositories", () => {
       repositoriesChosen([rowNamed(accounts, "acme/notes")], false),
     ].reduce((held, change) => change(held), NO_REPOSITORY_DRAFT);
 
-    const { appRequest, tokenRequests } = choice(draft);
+    const { appRequest, tokenRequest } = choice(draft);
 
     expect(appRequest).toEqual({
       workspaceId: "workspace",
@@ -92,14 +91,12 @@ describe("workspaceRepositories", () => {
       checked: true,
     });
 
-    expect(tokenRequests).toEqual([
-      {
-        workspaceId: "workspace",
-        repositories: ["birch/site"],
-        added: true,
-        alsoRemoved: ["acme/notes"],
-      },
-    ]);
+    expect(tokenRequest).toEqual({
+      workspaceId: "workspace",
+      repositories: ["birch/site"],
+      added: true,
+      alsoRemoved: ["acme/notes"],
+    });
   });
 
   it("takes a token's hold too when the App's repository is unticked", () => {
@@ -110,7 +107,7 @@ describe("workspaceRepositories", () => {
       false,
     )(NO_REPOSITORY_DRAFT);
 
-    const { appRequest, tokenRequests } = choice(draft);
+    const { appRequest, tokenRequest } = choice(draft);
 
     expect(appRequest).toEqual({
       workspaceId: "workspace",
@@ -118,37 +115,11 @@ describe("workspaceRepositories", () => {
       checked: false,
     });
 
-    expect(tokenRequests).toEqual([
-      { workspaceId: "workspace", repositories: ["Acme/relay"], added: false },
-    ]);
-  });
-
-  it("splits a token's changes into requests the service accepts", () => {
-    const repositories = Array.from({ length: TOKEN_REPOSITORIES_MAX + 1 }, (_, index) =>
-      repository("Acme", `app-${index}`),
-    );
-
-    const large = {
-      answer: {
-        installed: true,
-        repositories,
-        installationUrl: "https://github.com/apps/vespin/installations/new",
-      },
-      tokenListed: [],
-    };
-
-    const every = choice(NO_REPOSITORY_DRAFT, large).accounts.flatMap((one) => one.repositories);
-    const unticked = repositoriesChosen(every, false)(NO_REPOSITORY_DRAFT);
-    const { tokenRequests } = choice(unticked, large);
-
-    expect(tokenRequests.map((one) => one.repositories.length)).toEqual([
-      TOKEN_REPOSITORIES_MAX,
-      1,
-    ]);
-
-    expect(new Set(tokenRequests.flatMap((one) => one.repositories)).size).toBe(
-      repositories.length,
-    );
+    expect(tokenRequest).toEqual({
+      workspaceId: "workspace",
+      repositories: ["Acme/relay"],
+      added: false,
+    });
   });
 
   it("locks what a member can't change, and adds through their token what the App leaves off", () => {
@@ -170,12 +141,12 @@ describe("workspaceRepositories", () => {
 
     expect(choice(repositoriesChosen(every, false)(NO_REPOSITORY_DRAFT), member)).toMatchObject({
       appRequest: undefined,
-      tokenRequests: [],
+      tokenRequest: undefined,
     });
 
     expect(choice(ticked, member)).toMatchObject({
       appRequest: undefined,
-      tokenRequests: [{ repositories: ["Acme/handbook", "birch/site"], added: true }],
+      tokenRequest: { repositories: ["Acme/handbook", "birch/site"], added: true },
     });
   });
 
@@ -189,8 +160,8 @@ describe("workspaceRepositories", () => {
     const before = repositoriesChosen(site(choice(ticked)), false)(ticked);
     const after = repositoriesChosen(site(choice(ticked, added)), false)(ticked);
 
-    expect(choice(before, added).tokenRequests).toEqual([]);
-    expect(choice(after, added).tokenRequests).toEqual([]);
+    expect(choice(before, added).tokenRequest).toBeUndefined();
+    expect(choice(after, added).tokenRequest).toBeUndefined();
   });
 
   it("ticks a repository again in one go once its token let it go but the save failed", () => {
@@ -209,9 +180,11 @@ describe("workspaceRepositories", () => {
 
     const again = repositoriesChosen(notes(choice(unticked, tokenSaved)), true)(unticked);
 
-    expect(choice(again, tokenSaved).tokenRequests).toEqual([
-      { workspaceId: "workspace", repositories: ["acme/notes"], added: true },
-    ]);
+    expect(choice(again, tokenSaved).tokenRequest).toEqual({
+      workspaceId: "workspace",
+      repositories: ["acme/notes"],
+      added: true,
+    });
   });
 });
 
