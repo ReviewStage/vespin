@@ -76,7 +76,6 @@ import { lineCountsHeard } from "./line-counts-model.js";
 import {
   FoldChevron,
   type LongPressGroup,
-  LongPressMenu,
   RailWell,
   ROW_ACTION_TONE,
   type RowAction,
@@ -89,6 +88,7 @@ import {
   StatusRing,
 } from "./list-row.js";
 import { useLoadingGraceOver } from "./loading-grace.js";
+import { LongPressMenu } from "./long-press-menu.js";
 import { MARKDOWN_LOOK, Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
 import type { MarkedWords } from "./markdown-model.js";
 import { AgentTile, Avatar, type Face, FailedMark, ToneGlyph, WorkingMark } from "./marks.js";

@@ -383,14 +383,12 @@ export {
 export {
   ListRow,
   type LongPressGroup,
-  LongPressMenu,
   ROW_ACTION_TONE,
   type RowAction,
   type RowActionTone,
   type RowSubmenu,
   type RowSwipe,
   TaskRow,
-  THREAD_ROW_LOOK,
 } from "./list-row.js";
 
 export type { ListFilter, ListFilters } from "./list-scopes.js";
@@ -401,6 +399,8 @@ export {
   FabricPartedSections,
   FabricRowForEach,
 } from "./list-section.js";
+
+export { LongPressMenu } from "./long-press-menu.js";
 
 export { MachineAskSheet } from "./machine-ask-sheet.js";
 
@@ -868,6 +868,8 @@ export {
 } from "./thread-message.js";
 
 export { CatchUpCard, type ThreadAsking, ThreadPage } from "./thread-page.js";
+
+export { THREAD_ROW_LOOK } from "./thread-row-look.js";
 
 export { BRAND_COLOR } from "./tokens/brand-colors.js";
 

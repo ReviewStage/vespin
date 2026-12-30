@@ -1,12 +1,13 @@
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
+import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import { PENDING_WORD } from "@repo/features/pending-review";
 import { TASK_STATUS_TONE, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
-import { sinceText } from "@repo/features/time-format";
+import { dueText, sinceText } from "@repo/features/time-format";
 import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { GLYPH } from "./glyph.js";
-import { useAgeWhile } from "./minute.js";
+import { useAgeWhile, useMinuteWhile, useToday } from "./minute.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeText } from "./native-text.js";
 import { ReplayPrivate } from "./replay-private.js";
@@ -17,8 +18,11 @@ import { ROLE_SIZE } from "./tokens/type.js";
 
 const UNREAD_WORDS = "Unread";
 
+const WEEKDAY_AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
+
 const styles = StyleSheet.create({
   time: { flexShrink: 0, fontSize: ROLE_SIZE.TIME, fontVariant: ["tabular-nums"] },
+  timed: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.COMPACT },
   tag: { paddingHorizontal: SPACE.S1, borderRadius: RADIUS.S, overflow: "hidden" },
   tagWords: { fontSize: ROLE_SIZE.TIME, fontWeight: "500" },
   problem: { flexShrink: 1, flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.COMPACT },
@@ -33,6 +37,23 @@ export function NativeRowTime({ at }: { readonly at: number }) {
     <NativeText numberOfLines={1} style={[styles.time, { color: colors.TEXT_MUTED }]}>
       {sinceText(at, Date.now())}
     </NativeText>
+  );
+}
+
+export function NativeRowDue({ at }: { readonly at: number }) {
+  const colors = useColors();
+  const size = useScaledSize(MARK_SIZE.SMALL_GLYPH);
+  useToday();
+  useMinuteWhile(at - Date.now() >= WEEKDAY_AHEAD_MS);
+  const words = dueText(at, Date.now());
+
+  return (
+    <View accessible accessibilityLabel={`${REMIND_WORDS.DUE} ${words}`} style={styles.timed}>
+      <NativeGlyph glyph={GLYPH.TIME} size={size} color={colors.ACCENT_TEXT} />
+      <NativeText numberOfLines={1} style={[styles.time, { color: colors.ACCENT_TEXT }]}>
+        {words}
+      </NativeText>
+    </View>
   );
 }
 
