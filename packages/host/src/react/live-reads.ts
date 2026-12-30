@@ -1,6 +1,8 @@
-import { useMutation } from "@tanstack/react-query";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { hashKey, QueryObserver, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AppHostRead, AppHostReads, AppStateSnapshot } from "../app-state.js";
+import { shareAppState } from "../app-state-reads.js";
 import type { ActPortClient, PortActKind } from "../contract/index.js";
 import type { OpenedStream } from "../follow-stream.js";
 import { type HeldRead, heldRead } from "../held-read.js";
@@ -10,6 +12,7 @@ import {
   heldAt,
   type LiveReadName,
   type LiveReadQuery,
+  liveReadNameOf,
   type RetriedFollow,
 } from "./live-read-query.js";
 import { useAccountKey, useAppState } from "./use-app-state.js";
@@ -76,21 +79,74 @@ function useKeptFirst<Read extends LiveReadName>(
   return live ?? seed.kept;
 }
 
+const KEPT_ACROSS_RESET: ReadonlySet<LiveReadName> = new Set([LIVE_READ.HELD_TASK]);
+
+const DRAWN_ROWS = new WeakMap<object, unknown>();
+
+const drawnKey = (query: { readonly key: string }) => ["live-read-drawn", query.key];
+
+function useSameRows<Read extends LiveReadName>(
+  query: LiveReadQuery<Read>,
+  read: AppHostRead<AppHostReads[Read]> | undefined,
+): AppHostRead<AppHostReads[Read]> | undefined {
+  const client = useQueryClient();
+  const keeps = KEPT_ACROSS_RESET.has(liveReadNameOf(query));
+
+  const same = useMemo(() => {
+    if (!keeps || read?.rows === undefined) return read;
+    const kept = client.getQueryCache().get(hashKey(drawnKey(query)));
+    const drawn = kept === undefined ? undefined : DRAWN_ROWS.get(kept);
+
+    // SAFETY: the rows drawn for a read's query are that read's rows.
+    const rows =
+      drawn === undefined ? read.rows : shareAppState(drawn as AppHostReads[Read], read.rows);
+
+    return rows === read.rows ? read : { ...read, rows };
+  }, [client, keeps, query, read]);
+
+  const rows = same?.rows;
+
+  useEffect(() => {
+    if (!keeps) return undefined;
+    const observer = new QueryObserver(client, { queryKey: drawnKey(query), enabled: false });
+
+    return observer.subscribe(() => undefined);
+  }, [client, keeps, query]);
+
+  useEffect(() => {
+    const kept = client.getQueryCache().get(hashKey(drawnKey(query)));
+
+    if (keeps && kept !== undefined && rows !== undefined) DRAWN_ROWS.set(kept, rows);
+  }, [client, keeps, query, rows]);
+
+  return same;
+}
+
+export function useFollowHold(): (query: LiveReadQuery<LiveReadName>) => () => void {
+  const { acts, holdFollow } = useHostData();
+  const accountKey = useAccountKey();
+
+  return useCallback(
+    (query) => {
+      const follow = query.asked?.follow;
+
+      if (follow === undefined || query.asked?.rests === true) return () => undefined;
+
+      return holdFollow(JSON.stringify([accountKey, query.key]), () => openFollow(acts, follow));
+    },
+    [acts, holdFollow, accountKey],
+  );
+}
+
 export function useHeld<Read extends LiveReadName>(
   asked: LiveReadQuery<Read>,
 ): HeldRead<AppHostReads[Read]> {
-  const { acts, holdFollow } = useHostData();
+  const hold = useFollowHold();
   const query = useSameQuery(asked);
   const accountKey = useAccountKey();
-  const data = useKeptFirst(query, accountKey);
+  const data = useSameRows(query, useKeptFirst(query, accountKey));
 
-  useEffect(() => {
-    const follow = query.asked?.follow;
-
-    if (follow === undefined) return undefined;
-
-    return holdFollow(JSON.stringify([accountKey, query.key]), () => openFollow(acts, follow));
-  }, [acts, holdFollow, query, accountKey]);
+  useEffect(() => hold(query), [hold, query]);
 
   return useMemo(() => heldRead(data), [data]);
 }
