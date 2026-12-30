@@ -22,7 +22,6 @@ import { NativeButton } from "./native-button.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
-import { ReplayPrivate } from "./replay-private.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE, TEXT_FONT, TEXT_SIZE, TYPE_ROLE } from "./tokens/type.js";
@@ -194,12 +193,12 @@ export function HeadedAsk({
   readonly children: ReactNode;
 }) {
   return (
-    <ReplayPrivate>
+    <View>
       <View accessible accessibilityRole="header" accessibilityLabel={head.words}>
         <AskHeadWords glyph={head.glyph} words={head.words} />
       </View>
       {children}
-    </ReplayPrivate>
+    </View>
   );
 }
 
@@ -361,7 +360,7 @@ export function AnswerFields({
   readonly onChange: (label: string, value: string | boolean) => void;
 }) {
   return (
-    <ReplayPrivate style={styles.fields}>
+    <View style={styles.fields}>
       {fields.map((field) => {
         const change = (value: string | boolean) => onChange(field.label, value);
 
@@ -375,6 +374,6 @@ export function AnswerFields({
 
         return <TypedFieldRow key={field.label} field={field} onChange={change} />;
       })}
-    </ReplayPrivate>
+    </View>
   );
 }
