@@ -52,6 +52,14 @@ describe("a feed card's swipes", () => {
     expect(swipeSettlesAt(panes, open - 40)).toBeUndefined();
   });
 
+  it("opens a submenu's button but never takes it on a full swipe", () => {
+    const remind = { label: "Remind me", symbol: GLYPH.TIME, choices: [] };
+    const panes = swipePanes({ leading: [], trailing: [remind, done] }, WIDTH);
+
+    expect(panes.trailing.width).toBe(SWIPE_ACTION_WIDTH * 2);
+    expect(swipedInFull(panes, panes.rest + WIDTH, WIDTH)).toBeUndefined();
+  });
+
   it("never takes an action that asks first on a full swipe", () => {
     const panes = swipePanes({ leading: [], trailing: [act(ROW_ACTION_TONE.DESTRUCTIVE)] }, WIDTH);
 

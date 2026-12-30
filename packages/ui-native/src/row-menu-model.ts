@@ -436,7 +436,7 @@ const ASKS_FIRST: ReadonlySet<RowActionTone> = new Set([
   ROW_ACTION_TONE.ARCHIVE,
 ]);
 
-function isSubmenu(item: MenuItem): item is RowSubmenu {
+export function isSubmenu(item: MenuItem): item is RowSubmenu {
   return "choices" in item;
 }
 
@@ -444,8 +444,12 @@ function isChoice(item: MenuItem): item is MenuChoice {
   return "on" in item;
 }
 
+export function submenuGroups(submenu: RowSubmenu): readonly MenuGroup[] {
+  return [submenu.choices, submenu.submenus ?? [], submenu.actions ?? []];
+}
+
 function submenuItems(submenu: RowSubmenu): MenuGroup {
-  return [...submenu.choices, ...(submenu.submenus ?? []), ...(submenu.actions ?? [])];
+  return submenuGroups(submenu).flat();
 }
 
 function glyphIcon(glyph: Glyph, color?: string, under?: MarkLayer): MenuIcon {
@@ -646,7 +650,7 @@ export function menuPressAt(
   return pressAt(filledGroups(groups), path);
 }
 
-interface HeardAct {
+export interface HeardAct {
   readonly name: string;
   readonly onPress: () => void;
 }

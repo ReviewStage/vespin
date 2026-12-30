@@ -20,4 +20,6 @@ export const RowSearchedContext = createContext<readonly string[]>([]);
 
 export const RowChoosingContext = createContext(false);
 
+export const RowWidthContext = createContext(0);
+
 export const InRowListContext = createContext(false);

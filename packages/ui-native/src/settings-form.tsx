@@ -77,7 +77,6 @@ import { useRowInset } from "./layout-margin.js";
 import {
   actionButton,
   choiceContent,
-  LongPressMenu,
   RailWell,
   ROW_ACTION_TONE,
   type RowAction,
@@ -85,6 +84,7 @@ import {
   useKeptInsetSelection,
 } from "./list-row.js";
 import { LoadingGrace } from "./loading-grace.js";
+import { LongPressMenu } from "./long-press-menu.js";
 import {
   Avatar,
   ConnectAppMark,

@@ -146,6 +146,7 @@ import {
   RowSelectedContext,
   RowSidebarPickedContext,
   RowSystemLookContext,
+  RowWidthContext,
 } from "./row-open.js";
 import { InsidePageScroll } from "./scroll.js";
 import { sectionInk } from "./section-ink.js";
@@ -1509,8 +1510,11 @@ function RowContexts({
   selected,
   onSelect,
   searched,
+  width,
   children,
-}: Pick<FabricRowListProps, "look" | "selected" | "onSelect" | "searched" | "children">) {
+}: Pick<FabricRowListProps, "look" | "selected" | "onSelect" | "searched" | "children"> & {
+  readonly width: number;
+}) {
   const words = useMemo(() => searchTokens(searched ?? ""), [searched]);
   const sidebar = look === LIST_LOOK.SIDEBAR;
 
@@ -1521,7 +1525,9 @@ function RowContexts({
           <RowOpenContext value={onSelect}>
             <RowSelectedContext value={sidebar ? undefined : selected}>
               <RowSidebarPickedContext value={sidebar ? selected : undefined}>
-                <RowSearchedContext value={words}>{children}</RowSearchedContext>
+                <RowSearchedContext value={words}>
+                  <RowWidthContext value={width}>{children}</RowWidthContext>
+                </RowSearchedContext>
               </RowSidebarPickedContext>
             </RowSelectedContext>
           </RowOpenContext>
@@ -1571,7 +1577,8 @@ export function FabricRowList({
   });
 
   const grouped = look === LIST_LOOK.DETAIL;
-  const most = READING_WIDTH + (grouped ? inset.margin + inset.margin : 0);
+  const sides = grouped ? inset.margin + inset.margin : 0;
+  const most = READING_WIDTH + sides;
   const column = Math.min(width, most);
 
   const ground = grouped ? colors.GROUPED : colors.GROUND;
@@ -1672,7 +1679,13 @@ export function FabricRowList({
       }}
     >
       {width === 0 ? null : (
-        <RowContexts look={look} selected={selected} onSelect={onSelect} searched={searched}>
+        <RowContexts
+          look={look}
+          selected={selected}
+          onSelect={onSelect}
+          searched={searched}
+          width={column - sides}
+        >
           <ReadingSidesContext value={readingSides(width)}>
             <FeedRowsContext value={feed}>
               <OpenSwipeProvider value={openSwipe}>

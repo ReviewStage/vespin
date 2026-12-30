@@ -1,4 +1,4 @@
-import { type RowAction, swipesInFull } from "./row-menu-model.js";
+import { type RowSwipe, swipesInFull } from "./row-menu-model.js";
 
 export const SWIPE_ACTION_WIDTH = 88;
 
@@ -21,7 +21,7 @@ export interface SwipePanes {
   readonly snaps: readonly number[];
 }
 
-function pane(actions: readonly RowAction[], width: number): SwipePane {
+function pane(actions: readonly RowSwipe[], width: number): SwipePane {
   const open = Math.min(actions.length * SWIPE_ACTION_WIDTH, width);
   const full = swipesInFull(actions);
 
@@ -29,7 +29,7 @@ function pane(actions: readonly RowAction[], width: number): SwipePane {
 }
 
 export function swipePanes(
-  { leading, trailing }: Record<SwipeEdge, readonly RowAction[]>,
+  { leading, trailing }: Record<SwipeEdge, readonly RowSwipe[]>,
   width: number,
 ): SwipePanes {
   const lead = pane(leading, width);
