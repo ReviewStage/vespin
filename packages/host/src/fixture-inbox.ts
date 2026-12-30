@@ -1973,7 +1973,7 @@ const MANAGER_REPOSITORIES = ["stageinc/vespin", "stageinc/ledger"] as const;
 const RELEASE_MANAGER_FACE = {
   character: MANAGER_FACE_CHARACTER.PLANET,
   color: MANAGER_FACE_COLOR.BLUE,
-  glyph: "rocket",
+  emoji: "🚀",
 } as const;
 
 const MANAGER: AgentSummary = {
@@ -2010,7 +2010,7 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     face: {
       character: MANAGER_FACE_CHARACTER.MUG,
       color: MANAGER_FACE_COLOR.GREEN,
-      glyph: "book-open",
+      emoji: "📚",
     },
   },
   {
@@ -2027,7 +2027,7 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     face: {
       character: MANAGER_FACE_CHARACTER.PLANET,
       color: MANAGER_FACE_COLOR.ORANGE,
-      glyph: "bell",
+      emoji: "🔔",
     },
   },
 ];
@@ -2041,7 +2041,7 @@ const CHIEF_OF_STAFF: AgentSummary = {
   kind: AGENT_KIND.MANAGER,
   managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
   isPrivate: true,
-  face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.TEAL, glyph: "compass" },
+  face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.TEAL, emoji: "🧭" },
 };
 
 const RELAY_CHIEF_OF_STAFF: AgentSummary = {
