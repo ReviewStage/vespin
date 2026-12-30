@@ -6,6 +6,7 @@ import {
   INBOX_REPLY,
   type InboxItem,
   type InboxReplyKind,
+  inboxWaitsOn,
   type SetupDestination,
 } from "@repo/features/inbox-wire";
 import { SKILL_SETUP_KEY } from "@repo/features/installed-skill-wire";
@@ -67,6 +68,7 @@ import {
   INLINE_REF_NAME,
   InlineRef,
   ProviderMark,
+  QuietWords,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -423,10 +425,12 @@ function SetupCardDrawn({
   install: asked,
   workspaceId,
   managerFace,
+  waitsOn,
 }: {
   card: SetupCardView;
   destination?: SetupDestination | undefined;
   managerFace?: ManagerFace | undefined;
+  waitsOn?: string | undefined;
   doors: SetupDoors;
   install?: SkillInstallCard | undefined;
   workspaceId?: string | undefined;
@@ -470,7 +474,15 @@ function SetupCardDrawn({
         descriptionWraps={install !== undefined || installed !== undefined}
         muted={card.standing === SETUP_STANDING.DECLINED || card.standing === SETUP_STANDING.CLOSED}
         done={SETTLED.has(card.standing)}
-        actions={<ActButton card={card} doors={doors} />}
+        actions={
+          waitsOn === undefined ? (
+            <ActButton card={card} doors={doors} />
+          ) : (
+            <QuietWords>
+              For <ReplayPrivate>{waitsOn}</ReplayPrivate>
+            </QuietWords>
+          )
+        }
         onSettings={card.gear ? onSettings : undefined}
         onDismiss={card.dismissable ? doors.onDismiss : undefined}
       />
@@ -570,10 +582,10 @@ export function SetupAskCard({
 
   if (card === undefined) return null;
 
+  const readers = readersItem(item, readerId);
+
   const answers =
-    inbox !== undefined &&
-    readersItem(item, readerId) &&
-    (pressed === undefined || press?.kind === SETUP_PRESS.FAILED);
+    inbox !== undefined && readers && (pressed === undefined || press?.kind === SETUP_PRESS.FAILED);
 
   const answer = (reply: InboxReplyKind) => {
     if (inbox === undefined) return;
@@ -621,6 +633,9 @@ export function SetupAskCard({
       card={connecting.rejection === undefined ? card : { ...card, detail: connecting.rejection }}
       destination={found?.ask.destination}
       managerFace={managerFace}
+      waitsOn={
+        readers || card.standing !== SETUP_STANDING.OPEN ? undefined : inboxWaitsOn(item)?.name
+      }
       workspaceId={workspaceId}
       install={
         found === undefined

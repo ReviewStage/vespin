@@ -1124,6 +1124,62 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       }),
   );
 
+  it.effect(
+    "a setup card is pressed by its addressee alone, never an outsider or a teammate, a workspace admin included",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, ask, post, read, message } = yield* openInbox();
+
+        const asked = yield* post({
+          key: "rename-workspace",
+          title: "Rename the workspace",
+          body: "Rename the workspace to Acme.",
+          ask: {
+            type: INBOX_ASK.SETUP,
+            card: SETUP_CARD.CONFIRM,
+            key: SETTINGS_SEARCH_ROW.WORKSPACE_RENAME,
+            title: "Rename the workspace",
+            change: { from: "Old", to: "Acme" },
+          },
+          needsReply: false,
+        });
+
+        assert.ok(Result.isSuccess(asked));
+        const { id } = asked.success;
+        const askId = openAskOf(asked.success);
+
+        const press = (reply: string, bearer: string) =>
+          Effect.map(
+            message(
+              id,
+              { text: "", clientKey: randomUUID(), answers: { ask: askId, reply } },
+              bearer,
+            ),
+            (answered) => answered.status,
+          );
+
+        const { NOT_FOUND, FORBIDDEN, OK } = HOSTED_HTTP_STATUS;
+        const seen = yield* ask(request(TASK_INBOX, other, { id: task.id }));
+
+        assert.deepEqual(
+          [seen.status, yield* press(INBOX_REPLY.APPROVED, other)],
+          [NOT_FOUND, NOT_FOUND],
+        );
+
+        yield* joinWorkspace(task.workspaceId, other, WORKSPACE_ROLE.ADMIN);
+
+        assert.deepEqual(
+          [
+            yield* press(INBOX_REPLY.APPROVED, other),
+            yield* press(INBOX_REPLY.DECLINED, other),
+            (yield* read()).items.find((each) => each.id === id)?.status,
+            yield* press(INBOX_REPLY.APPROVED, owner),
+          ],
+          [FORBIDDEN, FORBIDDEN, INBOX_STATUS.OPEN, OK],
+        );
+      }),
+  );
+
   it.effect("linking GitHub to the account settles its open GitHub setup card", () =>
     Effect.gen(function* () {
       const { owner, post, read, run } = yield* openInbox();
