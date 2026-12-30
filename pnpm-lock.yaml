@@ -98,20 +98,20 @@ catalogs:
       specifier: 4.3.5
       version: 4.3.5
     '@tanstack/browser-db-sqlite-persistence':
-      specifier: 1.0.0-rc.1.5
-      version: 1.0.0-rc.1.5
+      specifier: 1.0.0-rc.1.10
+      version: 1.0.0-rc.1.10
     '@tanstack/db':
-      specifier: 1.0.0-rc.1.5
-      version: 1.0.0-rc.1.5
+      specifier: 1.0.0-rc.1.10
+      version: 1.0.0-rc.1.10
     '@tanstack/db-sqlite-persistence-core':
-      specifier: 1.0.0-rc.1.5
-      version: 1.0.0-rc.1.5
+      specifier: 1.0.0-rc.1.10
+      version: 1.0.0-rc.1.10
     '@tanstack/pacer-lite':
       specifier: 0.3.0
       version: 0.3.0
     '@tanstack/react-db':
-      specifier: 1.0.0-rc.1.5
-      version: 1.0.0-rc.1.5
+      specifier: 1.0.0-rc.1.10
+      version: 1.0.0-rc.1.10
     '@tanstack/react-query':
       specifier: 5.109.0
       version: 5.109.0
@@ -372,15 +372,15 @@ patchedDependencies:
   '@shopify/flash-list@2.3.2':
     hash: f7a5caf112c9aed3e5d3cba62d9b132f1b80576138c048c5c56a53db548f285f
     path: patches/@shopify__flash-list@2.3.2.patch
-  '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5':
-    hash: 4c8dcd1ee9dde246357bd66c27f80f085a49d0c6cfdf44bfc05abff64d1e5acb
-    path: patches/@tanstack__browser-db-sqlite-persistence@1.0.0-rc.1.5.patch
-  '@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.5':
-    hash: 2421dbc4dac07bb22e7770dce676796c6cefee8c068e112966ff8aa507ef18a3
-    path: patches/@tanstack__db-sqlite-persistence-core@1.0.0-rc.1.5.patch
-  '@tanstack/db@1.0.0-rc.1.5':
-    hash: 9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53
-    path: patches/@tanstack__db@1.0.0-rc.1.5.patch
+  '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.10':
+    hash: 7927a83ae9ea6a7573bf62efafd7c65993febfcece56b5fdfb303bbd864f08ef
+    path: patches/@tanstack__browser-db-sqlite-persistence@1.0.0-rc.1.10.patch
+  '@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.10':
+    hash: bd669e3845b8d2ca81ef6866ed92b3581a059af682aad5e3a9d2835517a3c5ea
+    path: patches/@tanstack__db-sqlite-persistence-core@1.0.0-rc.1.10.patch
+  '@tanstack/db@1.0.0-rc.1.10':
+    hash: a3b4a86fbb9fb026a435fecfdbd6735f226316dc05111ca23e41ca45e4421b57
+    path: patches/@tanstack__db@1.0.0-rc.1.10.patch
   '@tiptap/extension-list@3.33.1':
     hash: bb7489824f41b416b467a2ad6911a14b3c76d71068ee395dd0842a6a59b5d456
     path: patches/@tiptap__extension-list@3.33.1.patch
@@ -792,7 +792,7 @@ importers:
         version: 0.3.0
       '@tanstack/react-db':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(react@19.3.0)(typescript@7.0.2)
+        version: 1.0.0-rc.1.10(react@19.3.0)(typescript@7.0.2)
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.109.0(@types/react@19.3.0)(react@19.3.0)
@@ -1073,7 +1073,7 @@ importers:
         version: 2.58.6
       '@tanstack/db':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53)(typescript@7.0.2)
+        version: 1.0.0-rc.1.10(patch_hash=a3b4a86fbb9fb026a435fecfdbd6735f226316dc05111ca23e41ca45e4421b57)(typescript@7.0.2)
       '@types/mdast':
         specifier: 'catalog:'
         version: 4.0.4
@@ -1540,13 +1540,13 @@ importers:
         version: 4.8.3
       '@tanstack/browser-db-sqlite-persistence':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=4c8dcd1ee9dde246357bd66c27f80f085a49d0c6cfdf44bfc05abff64d1e5acb)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)
+        version: 1.0.0-rc.1.10(patch_hash=7927a83ae9ea6a7573bf62efafd7c65993febfcece56b5fdfb303bbd864f08ef)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)
       '@tanstack/db':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53)(typescript@7.0.2)
+        version: 1.0.0-rc.1.10(patch_hash=a3b4a86fbb9fb026a435fecfdbd6735f226316dc05111ca23e41ca45e4421b57)(typescript@7.0.2)
       '@tanstack/db-sqlite-persistence-core':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=2421dbc4dac07bb22e7770dce676796c6cefee8c068e112966ff8aa507ef18a3)(typescript@7.0.2)
+        version: 1.0.0-rc.1.10(patch_hash=bd669e3845b8d2ca81ef6866ed92b3581a059af682aad5e3a9d2835517a3c5ea)(typescript@7.0.2)
       '@tanstack/store':
         specifier: 'catalog:'
         version: 0.11.3
@@ -1616,7 +1616,7 @@ importers:
         version: link:../wire
       '@tanstack/react-db':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(react@19.2.8)(typescript@7.0.2)
+        version: 1.0.0-rc.1.10(react@19.2.8)(typescript@7.0.2)
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.109.0(@types/react@19.2.18)(react@19.2.8)
@@ -2035,7 +2035,7 @@ importers:
         version: link:../wire
       '@tanstack/db':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53)(typescript@7.0.2)
+        version: 1.0.0-rc.1.10(patch_hash=a3b4a86fbb9fb026a435fecfdbd6735f226316dc05111ca23e41ca45e4421b57)(typescript@7.0.2)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -2048,7 +2048,7 @@ importers:
         version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
       '@tanstack/db-sqlite-persistence-core':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=2421dbc4dac07bb22e7770dce676796c6cefee8c068e112966ff8aa507ef18a3)(typescript@7.0.2)
+        version: 1.0.0-rc.1.10(patch_hash=bd669e3845b8d2ca81ef6866ed92b3581a059af682aad5e3a9d2835517a3c5ea)(typescript@7.0.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
@@ -2300,7 +2300,7 @@ importers:
         version: link:../../packages/host
       '@tanstack/browser-db-sqlite-persistence':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=4c8dcd1ee9dde246357bd66c27f80f085a49d0c6cfdf44bfc05abff64d1e5acb)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)
+        version: 1.0.0-rc.1.10(patch_hash=7927a83ae9ea6a7573bf62efafd7c65993febfcece56b5fdfb303bbd864f08ef)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
@@ -2327,7 +2327,7 @@ importers:
         version: link:../../packages/wire
       '@tanstack/db':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53)(typescript@7.0.2)
+        version: 1.0.0-rc.1.10(patch_hash=a3b4a86fbb9fb026a435fecfdbd6735f226316dc05111ca23e41ca45e4421b57)(typescript@7.0.2)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -6471,26 +6471,38 @@ packages:
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7 || ^8
 
-  '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5':
-    resolution: {integrity: sha512-Xn5uI7/kihugpQHiXOiFQdDHXmnbRixvy80rVlTRG0ZOp2nk3Ykvo3bx3O/vEEMdQyZnPus16LvotSxQx4yLGQ==}
+  '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.10':
+    resolution: {integrity: sha512-bqopWSm0JrITa2XDHPLFf3WeI8PzpV2GK+ehjZqPYxZ7Lv7Q5diYXfWmIfjTsC6jUrYRzYXlEdPBjprWuLxhGg==}
     peerDependencies:
       '@journeyapps/wa-sqlite': ^1.4.1
       typescript: '>=4.7'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
 
-  '@tanstack/db-ivm@1.0.0-rc.1.3':
-    resolution: {integrity: sha512-4LhRE/6nypOURscUzRyjqffaANVBK8TDv/011cLz79NMxNpZuNgjzwV3s9Z+Rb1d4je+ooRBfPt8hPmGp6dPMw==}
+  '@tanstack/db-ivm@1.0.0-rc.1.7':
+    resolution: {integrity: sha512-zkCAJirgTy+EU/VFtrtxEDb3u0D9iHDiGpIKq1jr3PPRafUlqESzJpTBTvbXuey6gGDUSSxlm4vhrOqfXhbosQ==}
     peerDependencies:
       typescript: '>=4.7'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
 
-  '@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.5':
-    resolution: {integrity: sha512-R8X53vv6/qhZMtGIGQubpQAKtH/kED9s0L6MaVTu2Hk7LNWFaWyfhcTRDclR6dMdKYitwBEn6kVu2VCM7hOxng==}
+  '@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.10':
+    resolution: {integrity: sha512-MjR/17ZgGNeQjAYXk8o/2gpRk9FHC7+mwtfF4qSitw1lbMMD3ZToYvD/rNPgeKJLB5n+/YkUh109zyx1EoVOzg==}
     peerDependencies:
       typescript: '>=4.7'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
 
-  '@tanstack/db@1.0.0-rc.1.5':
-    resolution: {integrity: sha512-Cpbrc7e1ZcM5j+l/hltVB4IuA6P2i1Py7WRqUsbb0Whof/eylpEfJzx0wgw/2PiOF+s3wJlIXArmghe/zjZR/g==}
+  '@tanstack/db@1.0.0-rc.1.10':
+    resolution: {integrity: sha512-rUBQ0PhbZo5DeLLmxq4D3ObDpdaZLBLYXNQw2TYQtMhqZ3vENYZlhvDgRCbSuIoHKtANR06wprUN167LOcRzsQ==}
     peerDependencies:
       typescript: '>=4.7'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
 
   '@tanstack/history@1.162.6':
     resolution: {integrity: sha512-2OhfbIrTd4op25wMunjAIqdBpTzcI5aBMy95x+5XdRJdtqKcP2/M/A0ODKmcfCz7GriNsOX24UYt2zK3qJY+0A==}
@@ -6503,8 +6515,8 @@ packages:
   '@tanstack/query-core@5.109.0':
     resolution: {integrity: sha512-D4HU6uqb2+PQfew0sr2nPJNrN3r10DNohrrlRoqaPXu8UznIt0VlIpfVRAlihfnmt3J0clIc/inD5qja5c2Weg==}
 
-  '@tanstack/react-db@1.0.0-rc.1.5':
-    resolution: {integrity: sha512-6IDdNA8iNYtEAfbFkI/32gKC2INlV6b17CweaDpyfLdkQ+LyX/qWxDFBL6rKsS29crkAitepPkG3zXDHZpFBEw==}
+  '@tanstack/react-db@1.0.0-rc.1.10':
+    resolution: {integrity: sha512-gEa3ug161kc84OZwHYXTLd3NqwunsqKlOhy+QXZiTb2UFbIsbh3HOx2TZrK1mdhdOJepjWD0cA4/7DCNx8BqqQ==}
     peerDependencies:
       react: '>=18.0.0'
 
@@ -16384,28 +16396,30 @@ snapshots:
       tailwindcss: 4.3.5
       vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.18)(yaml@2.9.1)
 
-  '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5(patch_hash=4c8dcd1ee9dde246357bd66c27f80f085a49d0c6cfdf44bfc05abff64d1e5acb)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)':
+  '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.10(patch_hash=7927a83ae9ea6a7573bf62efafd7c65993febfcece56b5fdfb303bbd864f08ef)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)':
     dependencies:
       '@journeyapps/wa-sqlite': 1.7.2
-      '@tanstack/db-sqlite-persistence-core': 1.0.0-rc.1.5(patch_hash=2421dbc4dac07bb22e7770dce676796c6cefee8c068e112966ff8aa507ef18a3)(typescript@7.0.2)
+      '@tanstack/db-sqlite-persistence-core': 1.0.0-rc.1.10(patch_hash=bd669e3845b8d2ca81ef6866ed92b3581a059af682aad5e3a9d2835517a3c5ea)(typescript@7.0.2)
+    optionalDependencies:
       typescript: 7.0.2
 
-  '@tanstack/db-ivm@1.0.0-rc.1.3(typescript@7.0.2)':
-    dependencies:
-      fractional-indexing: 3.4.0
+  '@tanstack/db-ivm@1.0.0-rc.1.7(typescript@7.0.2)':
+    optionalDependencies:
       typescript: 7.0.2
 
-  '@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.5(patch_hash=2421dbc4dac07bb22e7770dce676796c6cefee8c068e112966ff8aa507ef18a3)(typescript@7.0.2)':
-    dependencies:
-      '@standard-schema/spec': 1.1.0
-      '@tanstack/db': 1.0.0-rc.1.5(patch_hash=9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53)(typescript@7.0.2)
-      typescript: 7.0.2
-
-  '@tanstack/db@1.0.0-rc.1.5(patch_hash=9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53)(typescript@7.0.2)':
+  '@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.10(patch_hash=bd669e3845b8d2ca81ef6866ed92b3581a059af682aad5e3a9d2835517a3c5ea)(typescript@7.0.2)':
     dependencies:
       '@standard-schema/spec': 1.1.0
-      '@tanstack/db-ivm': 1.0.0-rc.1.3(typescript@7.0.2)
+      '@tanstack/db': 1.0.0-rc.1.10(patch_hash=a3b4a86fbb9fb026a435fecfdbd6735f226316dc05111ca23e41ca45e4421b57)(typescript@7.0.2)
+    optionalDependencies:
+      typescript: 7.0.2
+
+  '@tanstack/db@1.0.0-rc.1.10(patch_hash=a3b4a86fbb9fb026a435fecfdbd6735f226316dc05111ca23e41ca45e4421b57)(typescript@7.0.2)':
+    dependencies:
+      '@standard-schema/spec': 1.1.0
+      '@tanstack/db-ivm': 1.0.0-rc.1.7(typescript@7.0.2)
       '@tanstack/pacer-lite': 0.3.0
+    optionalDependencies:
       typescript: 7.0.2
 
   '@tanstack/history@1.162.6': {}
@@ -16414,16 +16428,16 @@ snapshots:
 
   '@tanstack/query-core@5.109.0': {}
 
-  '@tanstack/react-db@1.0.0-rc.1.5(react@19.2.8)(typescript@7.0.2)':
+  '@tanstack/react-db@1.0.0-rc.1.10(react@19.2.8)(typescript@7.0.2)':
     dependencies:
-      '@tanstack/db': 1.0.0-rc.1.5(patch_hash=9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53)(typescript@7.0.2)
+      '@tanstack/db': 1.0.0-rc.1.10(patch_hash=a3b4a86fbb9fb026a435fecfdbd6735f226316dc05111ca23e41ca45e4421b57)(typescript@7.0.2)
       react: 19.2.8
     transitivePeerDependencies:
       - typescript
 
-  '@tanstack/react-db@1.0.0-rc.1.5(react@19.3.0)(typescript@7.0.2)':
+  '@tanstack/react-db@1.0.0-rc.1.10(react@19.3.0)(typescript@7.0.2)':
     dependencies:
-      '@tanstack/db': 1.0.0-rc.1.5(patch_hash=9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53)(typescript@7.0.2)
+      '@tanstack/db': 1.0.0-rc.1.10(patch_hash=a3b4a86fbb9fb026a435fecfdbd6735f226316dc05111ca23e41ca45e4421b57)(typescript@7.0.2)
       react: 19.3.0
     transitivePeerDependencies:
       - typescript
