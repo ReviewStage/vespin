@@ -7,7 +7,16 @@ import { type Collection, createCollection } from "@tanstack/react-db";
 import { focusManager, QueryClient } from "@tanstack/react-query";
 import { act, createElement, type ReactElement, type ReactNode } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
-import { afterEach, beforeEach, expect, expectTypeOf, it, type Mock, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  expectTypeOf,
+  it,
+  type Mock,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { ACT_KIND } from "../acts.js";
 import type { AppStateSnapshot } from "../app-state.js";
 import { appStateStore } from "../app-state-slices.js";
@@ -39,6 +48,8 @@ import {
 } from "./index.js";
 
 const THREAD_ID = "thread-1";
+
+const UNUSED_QUERIES_STAY = 5 * 60_000;
 
 const OTHER_THREAD_ID = "thread-2";
 
@@ -248,7 +259,13 @@ it("reads nothing kept where the host hands no kept read", () => {
 });
 
 it("hands back the task rows it drew before, once the read is cleared and laid anew unchanged", () => {
-  const host = standing();
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+
+  const host = standing({
+    client: new QueryClient({ defaultOptions: { queries: { gcTime: UNUSED_QUERIES_STAY } } }),
+  });
+
   const drawn: HeldRead<unknown>[] = [];
 
   const heldTask = () => ({
@@ -280,6 +297,7 @@ it("hands back the task rows it drew before, once the read is cleared and laid a
 
   act(() => write(3, {}));
   expect(drawn.at(-1)).toEqual({ standing: HELD_STANDING.NEVER });
+  act(() => vi.advanceTimersByTime(2 * UNUSED_QUERIES_STAY));
   draw(host.within(createElement(Reader, { taskId: "task-2" })));
   act(() => write(4, { "task-1": heldTask() }));
   draw(host.within(createElement(Reader, { taskId: "task-1" })));

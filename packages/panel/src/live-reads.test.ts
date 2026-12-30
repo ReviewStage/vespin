@@ -149,15 +149,27 @@ test("a task read again after another was opened hands back the rows it drew bef
   assert.equal(drawn.at(-1), first);
 });
 
-function MembersRetry({ workspaceId }: { workspaceId: string | undefined }) {
-  const { retry } = useLiveRead(workspaceMembersQuery(workspaceId));
+function MembersRetry({
+  workspaceId,
+  enabled = workspaceId !== undefined,
+}: {
+  workspaceId: string | undefined;
+  enabled?: boolean;
+}) {
+  const { retry } = useLiveRead({ ...workspaceMembersQuery(workspaceId), enabled });
 
   return createElement("button", { type: "button", onClick: retry });
 }
 
-test("a live read's retry reads again what the component shows, following its key and resting while it has none", async () => {
+test("a live read's retry reads again what the component shows, following its key, disabled or not, and resting while it has none", async () => {
   const retried: unknown[] = [];
+  const followed: unknown[] = [];
   fakeActPort({
+    [ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]: (key) => {
+      followed.push(key);
+
+      return new Promise<never>(() => undefined);
+    },
     [ACT_KIND.WORKSPACE_MEMBERS_RETRY]: (key) => {
       retried.push(key);
 
@@ -168,16 +180,28 @@ test("a live read's retry reads again what the component shows, following its ke
   const place = window.document.createElement("div");
   root = createRoot(place);
 
-  const pressFor = async (workspaceId: string | undefined) => {
-    act(() => root?.render(withQueryClient(createElement(MembersRetry, { workspaceId }))));
+  const pressFor = async (workspaceId: string | undefined, enabled?: boolean) => {
+    act(() =>
+      root?.render(
+        withQueryClient(
+          createElement(MembersRetry, { workspaceId, ...(enabled !== undefined && { enabled }) }),
+        ),
+      ),
+    );
     await act(async () => place.querySelector("button")?.click());
   };
 
   await pressFor("workspace-relay");
   await pressFor("workspace-personal");
   await pressFor(undefined);
+  await pressFor("workspace-resting", false);
 
   expect(retried).toEqual([
+    { workspaceId: "workspace-relay" },
+    { workspaceId: "workspace-personal" },
+    { workspaceId: "workspace-resting" },
+  ]);
+  expect(followed).toEqual([
     { workspaceId: "workspace-relay" },
     { workspaceId: "workspace-personal" },
   ]);

@@ -107,12 +107,16 @@ function useSameRows<Read extends LiveReadName>(
   const rows = same?.rows;
 
   useEffect(() => {
-    if (!keeps || rows === undefined) return undefined;
+    if (!keeps) return undefined;
     const observer = new QueryObserver(client, { queryKey: drawnKey(query), enabled: false });
-    const release = observer.subscribe(() => undefined);
-    DRAWN_ROWS.set(observer.getCurrentQuery(), rows);
 
-    return release;
+    return observer.subscribe(() => undefined);
+  }, [client, keeps, query]);
+
+  useEffect(() => {
+    const kept = client.getQueryCache().get(hashKey(drawnKey(query)));
+
+    if (keeps && kept !== undefined && rows !== undefined) DRAWN_ROWS.set(kept, rows);
   }, [client, keeps, query, rows]);
 
   return same;
@@ -126,7 +130,7 @@ export function useFollowHold(): (query: LiveReadQuery<LiveReadName>) => () => v
     (query) => {
       const follow = query.asked?.follow;
 
-      if (follow === undefined) return () => undefined;
+      if (follow === undefined || query.asked?.rests === true) return () => undefined;
 
       return holdFollow(JSON.stringify([accountKey, query.key]), () => openFollow(acts, follow));
     },

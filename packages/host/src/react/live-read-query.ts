@@ -43,6 +43,7 @@ export type RetriedFollow<Read extends LiveReadName> = LiveReadFollow<Read> & {
 interface LiveReadAsked<Read extends LiveReadName, Follow extends LiveReadFollow<Read>> {
   readonly ids: LiveReadIds<Read>;
   readonly follow?: Follow;
+  readonly rests?: true;
 }
 
 const LIVE_READ_QUERY: unique symbol = Symbol("LiveReadQuery");
@@ -62,7 +63,7 @@ export function liveReadQuery<Read extends LiveReadName, const Follow extends Li
 ): LiveReadQuery<Read, Follow> {
   return {
     [LIVE_READ_QUERY]: read,
-    key: hashKey(asked === undefined ? [read] : [read, asked.ids, asked.follow]),
+    key: hashKey(asked === undefined ? [read] : [read, asked.ids, asked.follow, asked.rests]),
     asked,
   };
 }

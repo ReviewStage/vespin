@@ -708,13 +708,13 @@ function hostQueryOf<Read extends LiveReadName>(query: {
 
   if (live === undefined) return hostReadQuery(query.queryKey[0], undefined);
 
-  const follow =
-    query.enabled === false ? undefined : ACTS_OF_READ[live.read]?.follow?.(live.ids, query.meta);
+  const follow = ACTS_OF_READ[live.read]?.follow?.(live.ids, query.meta);
 
   // SAFETY: `liveReadOf` holds the ids to the read's own depth, and `LIVE_ACTS` pairs the read with its own follow.
   const asked = {
     ids: live.ids.map(String) as readonly string[],
     follow: follow as LiveReadFollow<Read> | undefined,
+    ...(query.enabled === false && { rests: true }),
   } as HostReadQuery<Read>["asked"];
 
   return hostReadQuery(query.queryKey[0], asked);
