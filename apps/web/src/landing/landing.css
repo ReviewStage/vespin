@@ -217,8 +217,7 @@
   }
 
   .ui-hero-app,
-  .ui-landing-desktop,
-  .ui-landing-phone-screen {
+  .ui-landing-desktop {
     --ui-color-border-strong: var(--ui-color-border);
   }
 
@@ -770,22 +769,17 @@
     box-shadow: var(--ui-display-landing-screen-glow);
   }
 
-  .ui-landing-window-fit,
-  .ui-landing-phone-fit {
+  .ui-landing-window-fit {
     width: 100%;
     height: 100%;
     overflow: hidden;
   }
 
-  .ui-landing-window-screen,
-  .ui-landing-phone-screen {
+  .ui-landing-window-screen {
     position: relative;
     transform: scale(var(--ui-landing-fit, 1));
     transform-origin: 0 0;
     color: var(--ui-color-text);
-  }
-
-  .ui-landing-window-screen {
     width: 1280px;
     height: 800px;
     background: var(--ui-color-sidebar);
@@ -810,7 +804,6 @@
     position: relative;
     box-sizing: border-box;
     width: 100%;
-    aspect-ratio: 393 / 852;
     padding: 3.5cqw;
     border-radius: var(--ui-display-phone-radius);
     background: var(--ui-color-sidebar);
@@ -819,20 +812,16 @@
       var(--ui-display-landing-screen-glow);
   }
 
-  .ui-landing-phone-fit {
-    border-radius: var(--ui-display-phone-screen-radius);
-    background: var(--ui-color-ground);
-  }
-
   .ui-landing-phone-screen {
-    width: 393px;
-    height: 852px;
-    background: var(--ui-color-ground);
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: var(--ui-display-phone-screen-radius);
   }
 
   .ui-landing-phone-island {
     position: absolute;
-    top: 7.9cqw;
+    top: 6.6cqw;
     left: 50%;
     width: 30cqw;
     height: 8.7cqw;
@@ -1004,29 +993,6 @@
       inset 0 0 0 1px var(--ui-color-border),
       0 0 0 2.5cqw var(--ui-color-ground),
       0 6cqw 16cqw var(--ui-color-shadow-deep);
-  }
-
-  .ui-landing-phone-app {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    height: 100%;
-    padding: 54px 0 var(--ui-space-20);
-    box-sizing: border-box;
-    color: var(--ui-color-text);
-  }
-
-  .ui-landing-phone-note {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--ui-tight-gap);
-    padding: var(--ui-space-4);
-  }
-
-  .ui-landing-phone-note-end {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-tight-gap);
   }
 
   .ui-landing-starts {
