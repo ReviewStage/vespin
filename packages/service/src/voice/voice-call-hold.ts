@@ -80,34 +80,24 @@ const sleepUntil = (at: number) =>
     Effect.sleep(Duration.millis(Math.max(0, at - now))),
   );
 
-const AWAKE: ReadonlySet<string> = new Set([
+const ACTIVE: ReadonlySet<string> = new Set([
   LIVE_SIDEBAND_EVENT.RESUMED,
   LIVE_SIDEBAND_EVENT.INPUT_TRANSCRIPT_DELTA,
   LIVE_SIDEBAND_EVENT.OUTPUT_TRANSCRIPT_DELTA,
   LIVE_SIDEBAND_EVENT.DELEGATION_CREATED,
 ]);
 
-type Standby = SubscriptionRef.SubscriptionRef<Option.Option<number>>;
+type LastActive = SubscriptionRef.SubscriptionRef<number>;
 
-const standbyAfter = Effect.fnUntraced(function* (standby: Standby, type: string) {
-  const since = yield* SubscriptionRef.get(standby);
-
-  if (AWAKE.has(type) && Option.isSome(since)) {
-    return yield* SubscriptionRef.set(standby, Option.none());
-  }
-
-  if (type !== LIVE_SIDEBAND_EVENT.PAUSED || Option.isSome(since)) return;
-  yield* SubscriptionRef.set(standby, Option.some(yield* Clock.currentTimeMillis));
+const activeAfter = Effect.fnUntraced(function* (lastActive: LastActive, type: string) {
+  if (!ACTIVE.has(type)) return;
+  yield* SubscriptionRef.set(lastActive, yield* Clock.currentTimeMillis);
 });
 
-const idleFrom = (standby: Standby) =>
-  SubscriptionRef.changes(standby).pipe(
-    Stream.switchMap(
-      Option.match({
-        onNone: () => Stream.empty,
-        onSome: (since) =>
-          Stream.fromEffect(sleepUntil(since + Duration.toMillis(VOICE_CALL_LIMIT.IDLE))),
-      }),
+const idleFrom = (lastActive: LastActive) =>
+  SubscriptionRef.changes(lastActive).pipe(
+    Stream.switchMap((since) =>
+      Stream.fromEffect(sleepUntil(since + Duration.toMillis(VOICE_CALL_LIMIT.IDLE))),
     ),
     Stream.runHead,
   );
@@ -119,7 +109,7 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
 ): Effect.fn.Return<void, StoreFailure, DatabaseServices | R> {
   const sidebands = yield* LiveSidebands;
   const attached = yield* SubscriptionRef.make(Option.none<LiveSideband>());
-  const standby: Standby = yield* SubscriptionRef.make(Option.none<number>());
+  const lastActive: LastActive = yield* SubscriptionRef.make(yield* Clock.currentTimeMillis);
   const events = yield* Queue.unbounded<LiveEvent, Cause.Done>();
   const heard = new Set<string>();
 
@@ -160,7 +150,7 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
         return Effect.succeed(false);
       }
 
-      return standbyAfter(standby, event.type).pipe(
+      return activeAfter(lastActive, event.type).pipe(
         Effect.andThen(Queue.offer(events, event)),
         Effect.as(true),
       );
@@ -212,8 +202,8 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
     Effect.andThen(closed),
   );
 
-  const idled = idleFrom(standby).pipe(
-    Effect.andThen(Effect.logInfo("a voice call stood idle on standby; the call is closed")),
+  const idled = idleFrom(lastActive).pipe(
+    Effect.andThen(Effect.logInfo("a voice call stood idle; the call is closed")),
     Effect.andThen(closed),
   );
 
