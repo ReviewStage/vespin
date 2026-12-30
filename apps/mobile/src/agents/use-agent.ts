@@ -1,16 +1,7 @@
 import { type AgentPartCut, WHOLE_PART, type WholePartRead } from "@repo/features/agent-parts";
-import {
-  ARCHIVE_FAILED,
-  ARCHIVE_NOT_READY,
-  DELETE_FAILED,
-  PIN_FAILED,
-  RENAME_FAILED,
-  STOP_FAILED,
-  UNARCHIVE_FAILED,
-} from "@repo/features/agent-refusal-words";
+import { STOP_FAILED } from "@repo/features/agent-refusal-words";
 import { agentAtWork } from "@repo/features/agent-status";
 import {
-  AGENT_CALL_FAILURE,
   type AgentPageAnswerView,
   type AgentTranscriptOlderAnswer,
   TRANSCRIPT_KIND,
@@ -80,7 +71,8 @@ import { type PictureShown, usePictureShownCount } from "../picture-shown.js";
 import { serviceFile } from "../service-file.js";
 import { useStandingEffect } from "../standing-effect.js";
 import { useAgentPullRequestRow, useAgentRow } from "../tasks/task-windows.js";
-import { useWrite, WRITE_SUBJECT } from "../use-write.js";
+import { useWrite } from "../use-write.js";
+import { agentWrites } from "./agent-writes.js";
 import { type OlderAsk, type PagedToStart, usePagedToStart } from "./paged-to-start.js";
 
 const AGENT_MEDIA_PREFIX = "agent";
@@ -312,8 +304,10 @@ export function useAgentRowActs(): {
   const acts = useHostActs();
   const write = useWrite();
 
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const writes = agentWrites(acts, write);
+
+    return {
       stop: (agentId) => {
         write(() => acts[ACT_KIND.AGENTS_STOP]({ agentId }), {
           refused: (answer) => ("failure" in answer ? STOP_FAILED : undefined),
@@ -322,56 +316,13 @@ export function useAgentRowActs(): {
           went: BUZZ.MEDIUM,
         });
       },
-      rename: (agentId, title) => {
-        write(() => acts[ACT_KIND.AGENTS_RENAME]({ agentId, title }), {
-          refused: (answer) => ("failure" in answer ? RENAME_FAILED : undefined),
-          unanswered: RENAME_FAILED,
-          subject: { kind: WRITE_SUBJECT.AGENT_NAME, id: agentId },
-          retry: true,
-          went: BUZZ.SUCCESS,
-        });
-      },
-      archive: (agentId) => {
-        write(() => acts[ACT_KIND.AGENTS_ARCHIVE]({ agentId, archived: true }), {
-          refused: (answer) => ("failure" in answer ? ARCHIVE_FAILED : undefined),
-          unanswered: ARCHIVE_FAILED,
-          retry: true,
-          went: BUZZ.WARNING,
-        });
-      },
-      unarchive: (agentId) =>
-        write(() => acts[ACT_KIND.AGENTS_ARCHIVE]({ agentId, archived: false }), {
-          refused: (answer) => ("failure" in answer ? UNARCHIVE_FAILED : undefined),
-          unanswered: UNARCHIVE_FAILED,
-          retry: true,
-          went: BUZZ.SUCCESS,
-        }),
-      remove: (agentId) => {
-        write(() => acts[ACT_KIND.AGENTS_DELETE]({ agentId }), {
-          refused: (answer) =>
-            "failure" in answer
-              ? answer.failure === AGENT_CALL_FAILURE.AGENT_NOT_READY
-                ? ARCHIVE_NOT_READY
-                : DELETE_FAILED
-              : undefined,
-          unanswered: DELETE_FAILED,
-          retry: true,
-          went: BUZZ.WARNING,
-        });
-      },
-      pin: (agentId, pinned) => {
-        const failed = pinned ? PIN_FAILED.PIN : PIN_FAILED.UNPIN;
-        write(() => acts[ACT_KIND.AGENTS_PIN]({ agentId, pinned }), {
-          refused: (answer) => ("failure" in answer ? failed : undefined),
-          unanswered: failed,
-          subject: { kind: WRITE_SUBJECT.AGENT_PIN, id: agentId },
-          retry: true,
-          went: BUZZ.LIGHT,
-        });
-      },
-    }),
-    [acts, write],
-  );
+      rename: (agentId, title) => void writes.rename(agentId, title, { retry: true }),
+      archive: (agentId) => void writes.archive(agentId, { retry: true }),
+      unarchive: (agentId) => writes.unarchive(agentId, { retry: true }),
+      remove: (agentId) => void writes.remove(agentId, { retry: true }),
+      pin: (agentId, pinned) => void writes.pin(agentId, pinned, { retry: true }),
+    };
+  }, [acts, write]);
 }
 
 function transcriptKey(agentId: string, callId: string | undefined) {
