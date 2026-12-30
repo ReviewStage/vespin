@@ -177,14 +177,13 @@ export const CREDENTIAL_WORDS = {
   DELETE_KEY: "Delete key",
   DELETING: "Deleting",
   REPLACE_KEY: "Replace key",
+  REPLACE_TOKEN: "Replace token",
   RUN_SETUP_TOKEN: "Run this in a terminal",
   PASTE_TOKEN: "Paste the token it prints",
   CREATE_KEY: "Create an API key",
   PASTE_KEY: "Paste the key",
   RUN_THEN_PASTE: "Run in a terminal, then paste the token",
   TOKEN: "Token",
-  OR_PASTE_SETUP_TOKEN: "Or paste a setup token",
-  OR_SIGN_IN_CLAUDE: "Or sign in with Claude",
   KEY: "Key",
   ANTHROPIC_KEY_CHECK: `${PRODUCT_NAME} sends Anthropic a small request to check the key.`,
   AUTH_TOKEN: "Auth token",
@@ -198,7 +197,7 @@ export const CREDENTIAL_WORDS = {
   COMMAND: "command",
   TOKEN_INVALID: "Token rejected",
   TOKEN_QUOTA: "Out of usage on your Claude plan.",
-  TOKEN_UNREADABLE: "This sign-in can no longer be loaded. Sign in again.",
+  TOKEN_UNREADABLE: "This token can no longer be loaded. Paste a new one.",
   TOKEN_REFUSED_BY_ORG:
     "Your organization turned off Claude subscription access for Claude Code. Ask an Anthropic admin to turn it back on, or add an API key.",
   SIGN_IN_EXPIRED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED],
@@ -429,7 +428,7 @@ export interface PlanActs {
 export const PLAN_ACTS = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
     renamed: true,
-    replace: CREDENTIAL_WORDS.RECONNECT,
+    replace: CREDENTIAL_WORDS.REPLACE_TOKEN,
     chatGpt: false,
   },
   [PROVIDER_KEY_PROVIDER.OPENAI]: {
@@ -451,6 +450,8 @@ export function planFixAddsKey(provider: PlanProvider, plan: SubscriptionKeySumm
 }
 
 export function planFixWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
+  if (provider === PROVIDER_KEY_PROVIDER.ANTHROPIC) return CREDENTIAL_WORDS.REPLACE_TOKEN;
+
   return provider === PROVIDER_KEY_PROVIDER.OPENAI && plan.status === PROVIDER_KEY_STATUS.INELIGIBLE
     ? CREDENTIAL_WORDS.SIGN_IN_AGAIN
     : CREDENTIAL_WORDS.RECONNECT;
@@ -701,35 +702,6 @@ export function pastedKeyRejectionWords(
   return target.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
     ? tokenRejectionWords(PROVIDER_KEY_REJECTION.INVALID)
     : keyRejectionWords(target.provider, PROVIDER_KEY_REJECTION.INVALID);
-}
-
-export const CLAUDE_LOGIN_WORDS = {
-  STARTING: "Getting Claude's sign-in link",
-  SIGN_IN: "Sign in with Claude",
-  CODE: "Code",
-  SENDING: "Signing in",
-  START_FAILED: "Couldn't start Claude's sign-in. Try again.",
-  FINISH_FAILED: "Couldn't finish signing in. Try again.",
-} as const;
-
-export function claudeLoginRejection(finish: {
-  readonly isError: boolean;
-  readonly data: ProviderKeysAnswerView | undefined;
-}): ProviderKeyRejection | undefined {
-  return finish.isError || (finish.data !== undefined && "failure" in finish.data)
-    ? PROVIDER_KEY_REJECTION.UNREACHABLE
-    : finish.data?.rejected;
-}
-
-export function claudeLoginRejectionWords(rejection: ProviderKeyRejection): string {
-  switch (rejection) {
-    case PROVIDER_KEY_REJECTION.INVALID:
-      return "Claude didn't take this code. Sign in again for a new one.";
-    case PROVIDER_KEY_REJECTION.TOO_MANY_TRIES:
-      return tokenRejectionWords(rejection);
-    default:
-      return CLAUDE_LOGIN_WORDS.FINISH_FAILED;
-  }
 }
 
 export const GEMINI_PLAN_LOGIN_WORDS = {

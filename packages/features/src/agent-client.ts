@@ -72,8 +72,6 @@ import {
   type ChatGptDeviceStartAnswerView,
   type ChatGptDeviceStartParams,
   type ChatSentAnswerView,
-  type ClaudeLoginFinishParams,
-  type ClaudeLoginStartAnswerView,
   type DevicePresenceAnswerView,
   type DictationTranscribeAnswerView,
   type DictationTranscribeParams,
@@ -271,7 +269,6 @@ import {
 } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
-  claudeLoginFinishRequestSchema,
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
   geminiPlanLoginStartRequestSchema,
@@ -731,20 +728,6 @@ export class HostedAgentClient {
   ): Effect.Effect<ChatGptDevicePollAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(chatGptDeviceLoginRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.cancelChatGptDeviceLogin, admitted),
-    );
-  }
-
-  startClaudeLogin(): Effect.Effect<ClaudeLoginStartAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.account.startClaudeLogin, undefined);
-  }
-
-  finishClaudeLogin(
-    params: ClaudeLoginFinishParams,
-  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(claudeLoginFinishRequestSchema, params, (admitted) =>
-      hostedCall(this.#hosted.account.finishClaudeLogin, admitted, {
-        deadline: HOSTED_DEADLINE.WHOLE,
-      }),
     );
   }
 
