@@ -47,6 +47,7 @@ const DOORS: readonly BrowserDoor[] = [
       "follow-stream.ts",
       "task-code-remote.ts",
       "kept-sqlite.ts",
+      "react/index.ts",
     ],
     forbidden:
       /^(?:node:|ws$|electron$|@effect\/platform-node|@repo\/host\/node|@repo\/features\/node)/u,

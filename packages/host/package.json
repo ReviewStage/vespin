@@ -92,7 +92,8 @@
     "./port-table": "./src/port-table.js",
     "./web-host": "./src/web-host/index.js",
     "./web-store": "./src/web-store/index.js",
-    "./web-kept-sqlite": "./src/web-store/web-kept-sqlite.js"
+    "./web-kept-sqlite": "./src/web-store/web-kept-sqlite.js",
+    "./react": "./src/react/index.js"
   },
   "types": "./src/index.ts",
   "scripts": {
@@ -126,8 +127,30 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@tanstack/react-db": "catalog:",
+    "@tanstack/react-query": "catalog:",
     "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-test-renderer": "19.3.1",
+    "react": "catalog:",
+    "react-test-renderer": "19.2.8",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "@tanstack/react-db": "catalog:",
+    "@tanstack/react-query": "catalog:",
+    "react": ">=19"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-db": {
+      "optional": true
+    },
+    "@tanstack/react-query": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
   }
 }

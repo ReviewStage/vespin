@@ -48,6 +48,14 @@ tester.run("import-boundary", importBoundaryRule, {
       code: 'import { operationCall } from "@repo/wire/operation";',
       filename: at("packages/sync/src/operations.ts"),
     },
+    {
+      code: 'import { useContext } from "react";',
+      filename: at("packages/host/src/react/host-data.tsx"),
+    },
+    {
+      code: 'import { useLiveQuery } from "@tanstack/react-db";',
+      filename: at("packages/host/src/react/use-window.ts"),
+    },
     { code: "const now = Date.now();", filename: at("packages/host/src/node/clock.ts") },
     { code: "const now = Date.now();", filename: at("packages/host/src/compose-host.test.ts") },
     { code: "const now = Date.now();", filename: at("packages/panel/src/act.ts") },
@@ -57,6 +65,15 @@ tester.run("import-boundary", importBoundaryRule, {
     crossed('const { app } = await import("electron");', "packages/panel/src/act.ts"),
     crossed('import { createRoot } from "react-dom/client";', "packages/features/src/a.ts"),
     crossed('import { useState } from "react";', "packages/host/src/compose-host.ts"),
+    crossed(
+      'import { useQuery } from "@tanstack/react-query";',
+      "packages/host/src/compose-host.ts",
+    ),
+    crossed('import { useHeld } from "./react/index.js";', "packages/host/src/compose-host.ts"),
+    crossed(
+      'import { createRoot } from "react-dom/client";',
+      "packages/host/src/react/host-data.tsx",
+    ),
     crossed('import { hostAssemblyLayer } from "@repo/host";', "packages/panel/src/act.ts"),
     crossed('export * from "@repo/host";', "apps/desktop/src/renderer/window-root.tsx"),
     crossed(

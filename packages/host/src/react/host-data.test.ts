@@ -1,0 +1,400 @@
+import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import type { ListedAgent } from "@repo/features/agent-wire";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { focusManager, QueryClient } from "@tanstack/react-query";
+import { act, createElement, type ReactElement, type ReactNode } from "react";
+import { create, type ReactTestRenderer } from "react-test-renderer";
+import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from "vitest";
+import { ACT_KIND } from "../acts.js";
+import type { AppStateSnapshot } from "../app-state.js";
+import { appStateStore } from "../app-state-slices.js";
+import { initialAppState } from "../client/app-state-store.js";
+import type { ActPortClient } from "../contract/index.js";
+import { HELD_STANDING, type HeldRead } from "../held-read.js";
+import type { KeptNowRead } from "../kept-now.js";
+import { POOL_INDEX, POOL_KIND, type PoolRow, type PoolRowsFollow } from "../pool-rows.js";
+import { type ReadWindow, WINDOW_READ } from "../read-window.js";
+import { taskListFollowing } from "../task-list-following.js";
+import { TEST_RUN } from "../testing/app-state.js";
+import {
+  HostDataProvider,
+  type HostDataProviderProps,
+  type HostFollow,
+  type LiveReadQuery,
+  poolRowsQuery,
+  useActMutation,
+  useAppState,
+  useHeld,
+  useLiveRead,
+  usePoolRows,
+  useTaskListCollections,
+  useTaskListGroupsRead,
+  useTaskListRow,
+  useTaskListRowsOf,
+  useWindow,
+} from "./index.js";
+
+const THREAD_ID = "thread-1";
+
+const OTHER_THREAD_ID = "thread-2";
+
+const KEPT = [message("m1", "Kept on this device")];
+
+const LIVE = [...KEPT, message("m2", "Just arrived")];
+
+const signedIn = (id: string): AppStateSnapshot["account"] => ({
+  status: ACCOUNT_STATUS.SIGNED_IN,
+  id,
+  email: `${id}@example.com`,
+  provider: "github",
+});
+
+const EMPTY: AppStateSnapshot = {
+  ...initialAppState(TEST_RUN, false, []),
+  account: signedIn("dana"),
+  window: { fullScreen: false },
+  version: 1,
+};
+
+function message(id: string, text: string): PoolRow {
+  return {
+    id,
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    text,
+    createdAt: 1_800_000_000_000,
+    threadId: THREAD_ID,
+  };
+}
+
+function withRows(
+  state: AppStateSnapshot,
+  threadId: string,
+  read: { readonly rows?: readonly PoolRow[]; readonly kept?: true; readonly failed?: true },
+): AppStateSnapshot {
+  return {
+    ...state,
+    version: state.version + 1,
+    [LIVE_READ.POOL_ROWS]: {
+      [POOL_KIND.INBOX_MESSAGE]: { [POOL_INDEX.THREAD]: { [threadId]: read } },
+    },
+  };
+}
+
+const threadQuery = (threadId: string | undefined) =>
+  poolRowsQuery(POOL_KIND.INBOX_MESSAGE, POOL_INDEX.THREAD, threadId);
+
+const keptOnDevice: KeptNowRead = (state, follows) =>
+  follows.reduce(
+    (laid, follow) =>
+      follow.kind === ACT_KIND.POOL_ROWS_FOLLOW && follow.key.value === THREAD_ID
+        ? withRows(laid, THREAD_ID, { rows: KEPT, kept: true })
+        : laid,
+    state,
+  );
+
+function standing(over: Partial<HostDataProviderProps> = {}) {
+  const appState = appStateStore((tell) => tell());
+  appState.write(EMPTY);
+  const following = taskListFollowing();
+  const stops: (() => void)[] = [];
+
+  const follows: HostFollow = (open) => {
+    void open();
+    const stop = vi.fn<() => void>();
+    stops.push(stop);
+
+    return stop;
+  };
+
+  const followed = vi.fn<(key: PoolRowsFollow) => Promise<never>>(
+    () => new Promise(() => undefined),
+  );
+
+  const retried = vi.fn<(key: PoolRowsFollow) => Promise<void>>(() => Promise.resolve());
+
+  const acts: Partial<ActPortClient> = {
+    [ACT_KIND.POOL_ROWS_FOLLOW]: followed,
+    [ACT_KIND.POOL_ROWS_RETRY]: retried,
+  };
+
+  const props: HostDataProviderProps = {
+    client: new QueryClient(),
+    // SAFETY: these screens open and retry the pool's rows alone.
+    acts: acts as ActPortClient,
+    follows,
+    appState,
+    taskList: following.collections,
+    ...over,
+  };
+
+  return {
+    appState,
+    following,
+    followed,
+    retried,
+    stops,
+    within: (...children: ReactNode[]) => createElement(HostDataProvider, props, ...children),
+  };
+}
+
+let page: ReactTestRenderer | undefined;
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+});
+
+afterEach(() => {
+  act(() => page?.unmount());
+  page = undefined;
+});
+
+function draw(tree: ReactElement): void {
+  act(() => {
+    if (page === undefined) page = create(tree);
+    else page.update(tree);
+  });
+}
+
+it("refuses a read outside the provider", () => {
+  const Reader = () => useAppState((state) => state.version) ?? null;
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+  expect(() => draw(createElement(Reader))).toThrow("outside `HostDataProvider`");
+  page = undefined;
+});
+
+it("hands a screen the app's state, and draws it again only when its own slice moves", () => {
+  const host = standing();
+  const drawn: unknown[] = [];
+  const selectOnline = (state: AppStateSnapshot) => ({ online: state.network.online });
+
+  function Reader() {
+    drawn.push(useAppState(selectOnline));
+
+    return null;
+  }
+
+  draw(host.within(createElement(Reader)));
+  act(() => host.appState.write({ ...EMPTY, version: 2 }));
+  expect(drawn).toEqual([{ online: true }]);
+
+  act(() =>
+    host.appState.write({ ...EMPTY, version: 3, network: { online: false, reachable: false } }),
+  );
+  expect(drawn).toEqual([{ online: true }, { online: false }]);
+});
+
+function Thread({
+  query,
+  drawn,
+}: {
+  readonly query: LiveReadQuery<typeof LIVE_READ.POOL_ROWS>;
+  readonly drawn: HeldRead<readonly PoolRow[]>[];
+}) {
+  drawn.push(useHeld(query));
+
+  return null;
+}
+
+it("takes only a query its builder made", () => {
+  const { key, asked } = threadQuery(THREAD_ID);
+
+  expectTypeOf(threadQuery(THREAD_ID)).toExtend<LiveReadQuery<typeof LIVE_READ.POOL_ROWS>>();
+  expectTypeOf({ key, asked }).not.toExtend<LiveReadQuery<typeof LIVE_READ.POOL_ROWS>>();
+});
+
+it("draws the rows this device kept on the first frame, then the host's", () => {
+  const host = standing({ keptNow: keptOnDevice });
+  const drawn: HeldRead<readonly PoolRow[]>[] = [];
+  draw(host.within(createElement(Thread, { query: threadQuery(THREAD_ID), drawn })));
+
+  expect(drawn[0]).toEqual({ standing: HELD_STANDING.KEPT, value: KEPT });
+
+  act(() => host.appState.write(withRows(EMPTY, THREAD_ID, { rows: LIVE })));
+  expect(drawn.at(-1)).toEqual({ standing: HELD_STANDING.LIVE, value: LIVE });
+
+  drawn.length = 0;
+  draw(host.within(createElement(Thread, { query: threadQuery(OTHER_THREAD_ID), drawn })));
+  expect(new Set(drawn.map((held) => held.standing))).toEqual(new Set([HELD_STANDING.NEVER]));
+});
+
+it("lets go the rows kept for an account that left", () => {
+  const keptNow = vi.fn<KeptNowRead>((state, follows) =>
+    state.account.status === ACCOUNT_STATUS.SIGNED_IN && state.account.id === "dana"
+      ? keptOnDevice(state, follows)
+      : state,
+  );
+
+  const host = standing({ keptNow });
+  const drawn: HeldRead<readonly PoolRow[]>[] = [];
+  draw(host.within(createElement(Thread, { query: threadQuery(THREAD_ID), drawn })));
+  expect(drawn.at(-1)?.standing).toBe(HELD_STANDING.KEPT);
+
+  drawn.length = 0;
+  act(() => host.appState.write({ ...EMPTY, version: 2, account: signedIn("sam") }));
+  expect(drawn.at(-1)).toEqual({ standing: HELD_STANDING.NEVER });
+});
+
+it("reads nothing kept where the host hands no kept read", () => {
+  const host = standing();
+  const drawn: HeldRead<readonly PoolRow[]>[] = [];
+  draw(host.within(createElement(Thread, { query: threadQuery(THREAD_ID), drawn })));
+
+  expect(drawn).toEqual([{ standing: HELD_STANDING.NEVER }]);
+});
+
+it("opens one follow for every screen on a read, and stops it as the last one leaves", () => {
+  const host = standing();
+
+  const thread = (key: string) =>
+    createElement(Thread, { key, query: threadQuery(THREAD_ID), drawn: [] });
+
+  draw(host.within(thread("one"), thread("two")));
+  draw(host.within(thread("one"), thread("two")));
+
+  expect(host.followed).toHaveBeenCalledTimes(1);
+  expect(host.followed).toHaveBeenCalledWith({
+    kind: POOL_KIND.INBOX_MESSAGE,
+    index: POOL_INDEX.THREAD,
+    value: THREAD_ID,
+  });
+
+  draw(host.within(thread("one")));
+  expect(host.stops[0]).not.toHaveBeenCalled();
+
+  draw(host.within());
+  expect(host.stops[0]).toHaveBeenCalledTimes(1);
+
+  draw(host.within(createElement(Thread, { query: threadQuery(undefined), drawn: [] })));
+  expect(host.followed).toHaveBeenCalledTimes(1);
+});
+
+it("asks a failed read again by the follow's own key", async () => {
+  const host = standing();
+  host.appState.write(withRows(EMPTY, THREAD_ID, { failed: true }));
+  let read: ReturnType<typeof useLiveRead<typeof LIVE_READ.POOL_ROWS>> | undefined;
+
+  function Reader() {
+    read = useLiveRead(threadQuery(THREAD_ID));
+
+    return null;
+  }
+
+  draw(host.within(createElement(Reader)));
+  expect(read?.held.standing).toBe(HELD_STANDING.NEVER_FAILED);
+
+  await act(async () => read?.retry());
+  expect(host.retried).toHaveBeenCalledWith(host.followed.mock.calls[0]?.[0]);
+  expect(read?.retrying).toBe(false);
+});
+
+it("keeps a pool window's rows drawn while its next read stands", () => {
+  const host = standing({ keptNow: keptOnDevice });
+  const drawn: ReadWindow<PoolRow>[] = [];
+
+  function Reader({ value }: { readonly value: string | undefined }) {
+    drawn.push(usePoolRows(POOL_KIND.INBOX_MESSAGE, POOL_INDEX.THREAD, value));
+
+    return null;
+  }
+
+  draw(host.within(createElement(Reader, { value: THREAD_ID })));
+  expect(drawn[0]).toEqual({ status: WINDOW_READ.ROWS, rows: KEPT, settled: false });
+
+  act(() => host.appState.write(withRows(EMPTY, THREAD_ID, { rows: LIVE })));
+  expect(drawn.at(-1)).toEqual({ status: WINDOW_READ.ROWS, rows: LIVE, settled: true });
+
+  draw(host.within(createElement(Reader, { value: undefined })));
+  expect(drawn.at(-1)).toEqual({ status: WINDOW_READ.READING });
+});
+
+const agent = (id: string, taskId: string): ListedAgent =>
+  // SAFETY: these readers draw an agent's id and its task alone.
+  ({ id, taskId }) as ListedAgent;
+
+const byId = (one: ListedAgent, other: ListedAgent) => one.id.localeCompare(other.id);
+
+const taskOf = (row: ListedAgent) => row.taskId;
+
+it("draws the task list's rows by key and by group, and holds a window's query as its tab hides", () => {
+  const held: unknown[] = [];
+
+  const host = standing({
+    useHiddenHold: (subject) => {
+      if (subject !== undefined) held.push(subject);
+    },
+  });
+
+  host.following.collections.agents.startSyncImmediate();
+  host.following.write(1, {
+    tasks: [],
+    taskAgents: [agent("b", "task-1"), agent("a", "task-1"), agent("c", "task-2")],
+  });
+
+  const drawn: object[] = [];
+
+  function Reader() {
+    const { agents } = useTaskListCollections();
+    const row = useTaskListRow(agents, "a");
+    const rows = useTaskListRowsOf(agents, ["c", "gone", "b"]);
+    const group = useTaskListGroupsRead(agents, taskOf, ["task-1"], byId);
+    const window = useWindow((q) => q.from({ agent: agents }));
+
+    drawn.push({
+      row: row?.id,
+      rows: rows.map(({ id }) => id),
+      group: group.status === WINDOW_READ.ROWS ? group.rows.map(({ id }) => id) : group.status,
+      window: window.status === WINDOW_READ.ROWS ? window.rows.length : window.status,
+    });
+
+    return null;
+  }
+
+  draw(host.within(createElement(Reader)));
+
+  expect(drawn.at(-1)).toEqual({ row: "a", rows: ["c", "b"], group: ["a", "b"], window: 3 });
+  expect(held.length).toBeGreaterThan(0);
+});
+
+it("sends an act through the host's port as a mutation", async () => {
+  const host = standing();
+  let send: (() => Promise<void>) | undefined;
+  const key = { kind: POOL_KIND.PAGE, index: POOL_INDEX.TASK, value: "task-1" } as const;
+
+  function Reader() {
+    const { mutateAsync } = useActMutation(ACT_KIND.POOL_ROWS_RETRY);
+    send = () => mutateAsync(key);
+
+    return null;
+  }
+
+  draw(host.within(createElement(Reader)));
+  await act(async () => send?.());
+  expect(host.retried).toHaveBeenCalledWith(key);
+});
+
+it("tells the queries when the app comes to the front, until the provider leaves", () => {
+  let tell: (focused: boolean) => void = () => undefined;
+  const stop = vi.fn<() => void>();
+
+  const host = standing({
+    onFocusChanged: (listener) => {
+      tell = listener;
+
+      return stop;
+    },
+  });
+
+  draw(host.within());
+  tell(false);
+  expect(focusManager.isFocused()).toBe(false);
+  tell(true);
+  expect(focusManager.isFocused()).toBe(true);
+
+  tell(false);
+  act(() => page?.unmount());
+  page = undefined;
+  expect(stop).toHaveBeenCalledTimes(1);
+  expect(focusManager.isFocused()).toBe(true);
+});
