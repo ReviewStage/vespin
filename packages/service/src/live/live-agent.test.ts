@@ -1005,7 +1005,7 @@ it.layer(getTestDB())("a transcript read past a reply its reader holds", (it) =>
   );
 
   it.effect(
-    "answers the held reply whole once it finishes, while it holds a retired tool's call, and where the snapshot is not of this database's past",
+    "answers the parts a retired tool's call moves, and the held reply whole once it finishes and where the snapshot is not of this database's past",
     () =>
       Effect.gen(function* () {
         const { begin, write, read } = yield* openReply;
@@ -1037,14 +1037,17 @@ it.layer(getTestDB())("a transcript read past a reply its reader holds", (it) =>
         const past = yield* read({ cursor: first.cursor, held: `${id}:${first.snapshot}` });
         assert.deepEqual(past.sent, []);
 
-        yield* write(id, { parts: [gone, one, two] });
-        const hidden = yield* read({ cursor: past.cursor });
-        yield* write(id, {});
-        const retired = yield* read({ cursor: hidden.cursor, held: `${id}:${hidden.snapshot}` });
-        assert.deepEqual([retired.sent, retired.counts], [whole, [[2, 3]]]);
+        yield* write(id, { parts: [gone, two] });
+
+        const hidden = yield* read({
+          cursor: past.cursor,
+          held: `${id}:${past.snapshot}`,
+        });
+
+        assert.deepEqual([hidden.sent, hidden.counts], [[[id, 0]], [[1, 2]]]);
 
         yield* write(id, { parts: [one, two] });
-        const settled = yield* read({ cursor: retired.cursor });
+        const settled = yield* read({ cursor: hidden.cursor });
         yield* write(id, { finishedAt: new Date(0) });
         const finished = yield* read({ cursor: settled.cursor, held: `${id}:${settled.snapshot}` });
         assert.deepEqual(finished.sent, whole);

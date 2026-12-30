@@ -3,7 +3,7 @@ import { queryBuilder } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
 import { childConversationId } from "@repo/database/models/ids";
-import { heldParts, holdsPart } from "@repo/database/models/message-parts";
+import { heldParts } from "@repo/database/models/message-parts";
 import { type MessageCursor, messageStandingNow } from "@repo/database/models/message-reads";
 import { ownedBy } from "@repo/database/models/owned-by";
 import type { ConversationTarget } from "@repo/database/models/writer";
@@ -114,16 +114,16 @@ const retired = (element: SQL) => sql`(${element}->>'type' like 'tool-%'
 
 const XID_AGES_COMPARED = 2 ** 30;
 
-function mayLackPart(held: HeldReply, writtenBy: SQL) {
+function mayLackPart(held: HeldReply, writtenBy: SQL, moved: SQL) {
   const lowestOpen = sql`${held.lowestOpen}::text::bigint`;
   const lowestOpenNow = sql`pg_snapshot_xmin(pg_current_snapshot())::text::bigint`;
 
   return or(
     ne(messages.id, held.messageId),
     isNotNull(messages.finishedAt),
+    moved,
     sql`${lowestOpenNow} - ${lowestOpen} not between 0 and ${XID_AGES_COMPARED}::bigint`,
     sql`age(${writtenBy}) <= age(${lowestOpen}::text::xid8::xid)`,
-    holdsPart(messages, retired(sql`held.part`)),
   );
 }
 
@@ -137,6 +137,7 @@ function windowPartsOf(
     .select({
       value: sql`held.part`.as("value"),
       writtenBy: sql`held.xmin`.as("written_by"),
+      place: sql<number>`held.place`.as("place"),
       index: sql<number>`(row_number() over (order by held.place) - 1)::int`.as("index"),
       field: sql<string | null>`case
         when held.part->>'type' = ${REASONING_PART_TYPE}
@@ -206,7 +207,11 @@ function windowPartsOf(
             inArray(messages.id, newest),
             past === undefined || held === undefined
               ? undefined
-              : mayLackPart(held, sql`${element.writtenBy}`),
+              : mayLackPart(
+                  held,
+                  sql`${element.writtenBy}`,
+                  sql`${element.index} <> ${element.place}`,
+                ),
             reached,
           ),
         ),
