@@ -103,6 +103,19 @@ const lockLogin = findRowOption({
     ),
 });
 
+const writeSandbox = SqlSchema.findAll({
+  Request: Schema.Struct({ ...OwnerSchema.fields, sandboxName: Schema.String }),
+  Result: Schema.Struct({ loginId: Schema.String }),
+  execute: ({ sandboxName, ...owner }) =>
+    Database.use((db) =>
+      db
+        .update(accountGeminiPlanLogin)
+        .set({ sandboxName })
+        .where(and(ownLogin(owner), isNull(accountGeminiPlanLogin.outcome)))
+        .returning({ loginId: accountGeminiPlanLogin.loginId }),
+    ),
+});
+
 const writeCommand = SqlSchema.findAll({
   Request: Schema.Struct({
     ...OwnerSchema.fields,
@@ -253,6 +266,13 @@ export function withGeminiPlanLoginLocked<A, E>(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(Effect.flatMap(lockLogin(owner), body)),
   );
+}
+
+export function recordGeminiPlanLoginSandbox(
+  owner: GeminiPlanLoginOwner,
+  sandboxName: string,
+): TaskStoreEffect<boolean> {
+  return Effect.map(writeSandbox({ ...owner, sandboxName }), (rows) => rows.length > 0);
 }
 
 export function recordGeminiPlanLoginCommand(
