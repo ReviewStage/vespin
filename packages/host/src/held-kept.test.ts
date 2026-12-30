@@ -5,13 +5,23 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { Effect, Fiber, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { type AccountSql, accountSqlOver, inOneTurn } from "./account-sql.js";
 import { initialAppState } from "./client/app-state-store.js";
 import { HOST_ACTS } from "./contract/index.js";
-import { accountHeldKept, keptAsIs, keptNested } from "./held-kept.js";
+import {
+  accountHeldKept,
+  HELD_KEPT_CHARACTERS,
+  HELD_KEPT_CHARACTERS_A_SWEEP,
+  HELD_KEPT_CHARACTERS_EACH,
+  type HeldKeptStore,
+  keptAsIs,
+  keptNested,
+  localHeldKept,
+} from "./held-kept.js";
 import type { HostActTable } from "./host-acts.js";
 import { keptNowOf } from "./kept-now.js";
-import type { KeptReadNow } from "./local-database.js";
+import type { KeptReadNow, LocalDatabaseConnection } from "./local-database.js";
 import { CREATE_TABLES } from "./local-tables.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
 import { TEST_RUN } from "./testing/app-state.js";
@@ -200,5 +210,89 @@ it.live("a load asked while its answer is being replaced or forgotten waits for 
     const forgetting = yield* Effect.forkChild(kept.forget("task-a"), { startImmediately: true });
     assert.equal(yield* kept.loaded("task-a"), undefined);
     yield* Fiber.join(forgetting);
+  }).pipe(Effect.scoped),
+);
+
+interface WatchedStore {
+  readonly store: HeldKeptStore;
+  readonly ran: readonly string[];
+  readonly room: Effect.Effect<number>;
+}
+
+const ROOM = "SELECT SUM(size) AS room FROM held_read";
+
+const roomOf = Schema.decodeUnknownSync(Schema.Tuple([Schema.Struct({ room: Schema.Number })]));
+
+const localWatched = Effect.gen(function* () {
+  const database = yield* Effect.acquireRelease(
+    Effect.sync(() => new DatabaseSync(":memory:")),
+    (opened) => Effect.sync(() => opened.close()),
+  );
+
+  database.exec(CREATE_TABLES);
+  const ran: string[] = [];
+
+  const connection: LocalDatabaseConnection = {
+    exec: (sql) => database.exec(sql),
+    prepare: (sql) => {
+      ran.push(sql);
+      const statement = database.prepare(sql);
+
+      return {
+        run: (...parameters) => void statement.run(...parameters),
+        all: (...parameters) => statement.all(...parameters),
+      };
+    },
+    close: () => database.close(),
+  };
+
+  return {
+    store: localHeldKept(connection),
+    ran,
+    room: Effect.sync(() => roomOf(database.prepare(ROOM).all())[0].room),
+  } satisfies WatchedStore;
+});
+
+const accountWatched = Effect.gen(function* () {
+  const sql = yield* accountSql((reader) => reader);
+  const ran: string[] = [];
+
+  return {
+    store: accountHeldKept({
+      ...sql,
+      batch: (statements) => {
+        ran.push(...statements.map((statement) => statement.sql));
+
+        return sql.batch(statements);
+      },
+    }),
+    ran,
+    room: Effect.promise(async () => roomOf(await sql.all(ROOM))[0].room),
+  } satisfies WatchedStore;
+});
+
+it.effect.each([
+  { name: "local", watched: localWatched },
+  { name: "account", watched: accountWatched },
+])("the $name store stays within its room without sizing every kept answer at each write", (each) =>
+  Effect.gen(function* () {
+    const { store, ran, room } = yield* each.watched;
+    const json = "x".repeat(HELD_KEPT_CHARACTERS_EACH);
+    const writes = (HELD_KEPT_CHARACTERS / HELD_KEPT_CHARACTERS_EACH) * 1.5;
+    const nameOf = (key: number) => ({ read: "pages", version: 1, key: String(key) });
+
+    for (let key = 0; key < writes; key += 1) {
+      yield* store.kept(nameOf(key), json, { entries: writes, characters: json.length });
+      yield* TestClock.adjust(1);
+      const held = yield* room;
+      assert.ok(held <= HELD_KEPT_CHARACTERS, `${held} held`);
+    }
+
+    assert.equal(yield* store.loaded(nameOf(0)), undefined, "the oldest goes");
+    assert.equal(yield* store.loaded(nameOf(writes - 1)), json, "the newest stands");
+
+    const scans = ran.filter((sql) => sql.includes("SELECT read, key")).length;
+    const most = 1 + (writes * json.length) / HELD_KEPT_CHARACTERS_A_SWEEP;
+    assert.ok(scans > 0 && scans <= most, `${scans} scans over ${writes} writes`);
   }).pipe(Effect.scoped),
 );
