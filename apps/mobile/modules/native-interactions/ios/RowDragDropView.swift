@@ -24,7 +24,7 @@ final class RowDragDropView: ExpoView, UIDragInteractionDelegate {
 
   var takes: RowDropTakes? {
     didSet {
-      if let takes { target.accepts = takes.types }
+      if let takes { target.takes = takes }
       hold(drop, takes != nil)
     }
   }
