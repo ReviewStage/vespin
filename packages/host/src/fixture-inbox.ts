@@ -4673,9 +4673,28 @@ function askedLastManagerChat(chat: AppManagerChat): AppManagerChat {
   const messages = chat.messages
     .map((message) =>
       message.id === MANAGER_ASK_ROOT
-        ? { ...message, seq: newest + 1, createdAt: latest + MINUTE }
+        ? { ...message, seq: newest + 2, createdAt: latest + 2 * MINUTE, attachments: [] }
         : message,
     )
+    .concat({
+      id: "wallpaper1",
+      clientKey: "fixture-manager-chat-wallpaper1",
+      seq: newest + 1,
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Release manager",
+      text: [
+        "The flake is in `roundCents`: it rounds twice when `split` is odd. [@#128 Invite a teammate by email](https://github.com/ReviewStage/vespin/pull/128) is green, so I'm holding only for this:",
+        "```ts\nconst cents = Math.round(total * 100);\nreturn split(cents, people);\n```",
+      ].join("\n\n"),
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_LATER_TURN,
+      lineId: null,
+      createdAt: latest + MINUTE,
+      editedAt: null,
+    })
     .toSorted((one, other) => other.seq - one.seq);
 
   const shown = new Set(messages.map((message) => message.id));

@@ -1,8 +1,9 @@
-import { VStack } from "@expo/ui/swift-ui";
+import { Host, Spacer, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   background,
   frame,
+  glassEffect,
   type ModifierConfig,
   padding,
   strokeBorder,
@@ -11,7 +12,7 @@ import { createContext, type ReactNode, useContext } from "react";
 import { StyleSheet, View } from "react-native";
 import { HostedRoomInset } from "./hosted-views.js";
 import { ReplayPrivate } from "./replay-private.js";
-import { type BrandColors, useColors } from "./tokens/colors.js";
+import { type BrandColors, useColors, useOnWallpaper } from "./tokens/colors.js";
 import { CARD_SIZE } from "./tokens/space.js";
 
 export type CardSurface = {
@@ -106,6 +107,18 @@ export function useCardStyle(padded = false) {
   ] as const;
 }
 
+const GLASS_CARD: readonly ModifierConfig[] = [
+  frame({ maxWidth: Number.POSITIVE_INFINITY, maxHeight: Number.POSITIVE_INFINITY }),
+  glassEffect({
+    glass: { variant: "regular" },
+    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+    shape: "roundedRectangle",
+    cornerRadius: CARD_SIZE.RADIUS,
+  }),
+];
+
+const CLEAR_CARD = { backgroundColor: "transparent", borderColor: "transparent" } as const;
+
 export function NativeCard({
   testID,
   children,
@@ -114,9 +127,20 @@ export function NativeCard({
   readonly children: ReactNode;
 }) {
   const card = useCardStyle();
+  const glass = useOnWallpaper();
 
   return (
-    <ReplayPrivate {...(testID === undefined ? undefined : { testID })} style={card}>
+    <ReplayPrivate
+      {...(testID === undefined ? undefined : { testID })}
+      style={glass ? [card, CLEAR_CARD] : card}
+    >
+      {glass ? (
+        <Host style={StyleSheet.absoluteFill} pointerEvents="none">
+          <VStack modifiers={[...GLASS_CARD]}>
+            <Spacer />
+          </VStack>
+        </Host>
+      ) : null}
       <View style={styles.inside}>{children}</View>
     </ReplayPrivate>
   );

@@ -2,6 +2,7 @@ import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { Option, Predicate, Schema } from "effect";
 import Constants from "expo-constants";
 import { Settings } from "react-native";
+import { WALLPAPER, type Wallpaper } from "../wallpaper/wallpaper-model.js";
 
 const LAUNCH_ARGUMENT = {
   FIXTURE: "fixture",
@@ -46,6 +47,7 @@ const LAUNCH_ARGUMENT = {
   SENTRY_TEST: "sentryTest",
   MEDIA_ORIGIN: "mediaOrigin",
   FLAG: "flag",
+  CHAT_BACKGROUND: "chatBackground",
 } as const;
 
 type LaunchArgument = (typeof LAUNCH_ARGUMENT)[keyof typeof LAUNCH_ARGUMENT];
@@ -193,6 +195,13 @@ function launchSaysTrue(name: LaunchArgument): boolean {
   const named: unknown = LAUNCH[name];
 
   return named === true || named === "true" || named === 1;
+}
+
+export function launchChatBackground(): Wallpaper | undefined {
+  if (launchFixtureProfile() === undefined) return undefined;
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.CHAT_BACKGROUND];
+
+  return Object.values(WALLPAPER).find((wallpaper) => wallpaper === named);
 }
 
 export function launchFlagOn(flag: string): boolean {

@@ -125,6 +125,7 @@ import {
   MenuRow,
   type MenuRowAct,
   managerChatItems,
+  managerFaceFill,
   menuOfGroups,
   NO_GROUND,
   NO_TOGGLES,
@@ -160,6 +161,7 @@ import {
   useColors,
   useKept,
   useWindowSizeClass,
+  WallpaperGround,
   WINDOW_SIZE_CLASS,
   withEndLine,
   withKeptAppIcons,
@@ -257,6 +259,7 @@ import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { AppReadyCount } from "../app-ready.js";
 import { attachMenu } from "../attach-menu.js";
 import { useDeveloperMode } from "../developer-mode.js";
+import { launchChatBackground } from "../host/launch-arguments.js";
 import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
@@ -297,6 +300,7 @@ import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
 import { useAgentTalk, useCallSeat } from "../voice-call.js";
+import { ChatWallpaper } from "../wallpaper/chat-wallpaper.js";
 import { answerEditHead } from "./inbox-ask.js";
 import { AgentFeedBar, AgentInboxList } from "./inbox-screens.js";
 import { ManagerPinsList } from "./manager-pins-screens.js";
@@ -874,6 +878,7 @@ const AgentConversation = memo(function AgentConversation({
   const heldRoute = useHeldRoute();
   const navigation = useNavigation();
   const colors = useColors();
+  const wallpaper = readOnly ? undefined : launchChatBackground();
   const barRoom = useBarRoom();
   const agent = useAgentRow(id);
   const settled = useAfterPushTransition();
@@ -2209,8 +2214,20 @@ const AgentConversation = memo(function AgentConversation({
       ) : (
         <Stack.Screen options={barOptions} />
       )}
+      {wallpaper === undefined ? null : (
+        <ChatWallpaper
+          wallpaper={wallpaper}
+          fill={shown?.face === undefined ? colors.ACCENT : managerFaceFill(shown.face, true)}
+        />
+      )}
       <GlassDock bar={composerBar}>
-        <PictureOriginProvider origin={pictureOrigin}>{transcriptView}</PictureOriginProvider>
+        <PictureOriginProvider origin={pictureOrigin}>
+          {wallpaper === undefined ? (
+            transcriptView
+          ) : (
+            <WallpaperGround>{transcriptView}</WallpaperGround>
+          )}
+        </PictureOriginProvider>
       </GlassDock>
       {asks}
     </>

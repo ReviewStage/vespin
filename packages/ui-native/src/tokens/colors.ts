@@ -128,12 +128,52 @@ const ELEVATED_STRONGER_DARK = strongerContrast(ELEVATED_DARK);
 
 const ElevatedContext = createContext(false);
 
+// PROTOTYPE ONLY: a chat drawn over a picture.
+export const WALLPAPER_MUTED_INK = "#d0d0d0";
+
+const WallpaperContext = createContext(false);
+
+export function useOnWallpaper(): boolean {
+  return useContext(WallpaperContext);
+}
+
+const onWallpaper = new Map<BrandColors, BrandColors>();
+
+function wallpaperColors(colors: BrandColors): BrandColors {
+  const held = onWallpaper.get(colors);
+
+  if (held !== undefined) return held;
+
+  const made: BrandColors = {
+    ...colors,
+    GROUND: "transparent",
+    SURFACE: "#0a0a0aa6",
+    WELL: "#000000a6",
+    TEXT: "#ffffff",
+    TEXT_BODY: "#ffffff",
+    TEXT_MUTED: WALLPAPER_MUTED_INK,
+    CHIP_EDGE: "#ffffff26",
+    FILL_STRONG: "#ffffff24",
+  };
+
+  onWallpaper.set(colors, made);
+
+  return made;
+}
+
+export function WallpaperGround({ children }: { readonly children: ReactNode }) {
+  return createElement(WallpaperContext.Provider, { value: true }, children);
+}
+
 export function useColors(elevated?: boolean): BrandColors {
   const dark = useColorScheme() === "dark";
   const stronger = useIncreaseContrast();
   const lifted = useContext(ElevatedContext) || elevated === true;
 
-  return baseColors(dark, stronger, lifted);
+  const pictured = useContext(WallpaperContext);
+  const colors = baseColors(dark, stronger, lifted);
+
+  return pictured && dark ? wallpaperColors(colors) : colors;
 }
 
 function baseColors(dark: boolean, stronger: boolean, lifted: boolean): BrandColors {
