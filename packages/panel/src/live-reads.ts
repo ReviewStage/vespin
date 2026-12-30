@@ -952,15 +952,6 @@ export const personPageQuery = (workspaceId: string | undefined, personId: strin
 export const settledRunQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.TASK_PAGE, workspaceId === undefined ? undefined : [workspaceId]);
 
-export const workspaceBillingQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.WORKSPACE_BILLING, workspaceId === undefined ? undefined : [workspaceId]);
-
-export const workspaceBillingUsageQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(
-    LIVE_READ.WORKSPACE_BILLING_USAGE,
-    workspaceId === undefined ? undefined : [workspaceId],
-  );
-
 export const computerUseStatusQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.COMPUTER_USE_STATUS, accountIds(accountId));
 

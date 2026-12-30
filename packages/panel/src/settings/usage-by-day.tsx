@@ -1,36 +1,11 @@
-import type { BillingDailyUsageAnswer } from "@repo/features/billing-wire";
-import { formatCompact, formatUsd } from "@repo/features/number-format";
-import { formatMonth, formatTooltipDay } from "@repo/features/time-format";
-import { loadingWords } from "@repo/features/words";
-import {
-  GAP,
-  SETTINGS_SKELETON_CONTROL,
-  SettingsBlock,
-  type SettingsRowSkeletonLayout,
-  SettingsRowsSkeleton,
-  SettingsSection,
-  SKELETON_KIND,
-  Skeleton,
-  Stack,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
-} from "@repo/ui";
+import { formatTooltipDay } from "@repo/features/time-format";
+import { GAP, SKELETON_KIND, Skeleton, Stack, TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
 import type { ChartConfig } from "@repo/ui/chart";
 import { DailyBars } from "@repo/ui/daily-bars";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { barTopRadius } from "../admin/charts/bar-radius.js";
 import { ChartEmpty, PlotBox, SeriesLegend } from "../admin/charts/chart-frame.js";
-import { SelectRow } from "./select-row.js";
-import { SECTION, settingsSectionHead } from "./settings-sections.js";
-
-const WORDS = {
-  MONTH: "Month",
-  NONE: "No usage in this month.",
-  REST: "Everyone else",
-  READING: "usage by day",
-} as const;
 
 const SERIES = [
   { key: "first", fill: "var(--ui-color-chart-1)" },
@@ -41,15 +16,6 @@ const SERIES = [
 ] as const;
 
 const PLOT_HEIGHT = "12rem";
-
-const MICRO_USD_PER_USD = 1_000_000;
-
-const DAY_MS = 86_400_000;
-
-const MONTH_ROW_SKELETON: SettingsRowSkeletonLayout = {
-  described: false,
-  controls: [SETTINGS_SKELETON_CONTROL.SELECT],
-};
 
 type StackKey = string | null;
 
@@ -64,18 +30,6 @@ interface DrawnSeries {
   readonly fill: string;
   readonly label: string;
   readonly members: readonly StackKey[];
-}
-
-function monthDays(month: string, generatedAt: number): readonly string[] {
-  const first = Date.parse(`${month}-01T00:00:00Z`);
-  const [year = 0, index = 1] = month.split("-").map(Number);
-  const next = Date.UTC(year, index, 1);
-  const last = Math.min(next - DAY_MS, generatedAt);
-  const days: string[] = [];
-
-  for (let at = first; at <= last; at += DAY_MS) days.push(new Date(at).toISOString().slice(0, 10));
-
-  return days;
 }
 
 function rankedKeys(entries: readonly DayEntry[]): readonly StackKey[] {
@@ -130,30 +84,6 @@ function chartRows(
     day,
     ...Object.fromEntries(series.map((each) => [each.key, byDay.get(day)?.get(each.key) ?? 0])),
   }));
-}
-
-function MonthSelectRow({
-  month,
-  months,
-  onMonth,
-}: {
-  month: string;
-  months: readonly string[];
-  onMonth: (month: string) => void;
-}): React.JSX.Element {
-  return (
-    <SelectRow
-      label={WORDS.MONTH}
-      value={month}
-      options={months.map((each) => ({ value: each, label: formatMonth(each) }))}
-      parse={(raw) => months.find((each) => each === raw)}
-      onChange={onMonth}
-    />
-  );
-}
-
-function MonthSelectRowSkeleton({ label }: { label: string }): React.JSX.Element {
-  return <SettingsRowsSkeleton label={loadingWords(label)} rows={[MONTH_ROW_SKELETON]} />;
 }
 
 export function DayStackChart({
@@ -220,50 +150,5 @@ export function DayStackChartSkeleton(): React.JSX.Element {
     <PlotBox height={PLOT_HEIGHT}>
       <Skeleton kind={SKELETON_KIND.BLOCK} />
     </PlotBox>
-  );
-}
-
-export function UsageByDaySection({
-  answer,
-  days,
-  nameOf,
-  onMonth,
-}: {
-  answer: BillingDailyUsageAnswer;
-  days: BillingDailyUsageAnswer["days"];
-  nameOf: (spender: StackKey) => string;
-  onMonth: (month: string) => void;
-}): React.JSX.Element {
-  return (
-    <SettingsSection {...settingsSectionHead(SECTION.BILLING_DAILY)}>
-      <MonthSelectRow month={answer.month} months={answer.months} onMonth={onMonth} />
-      <SettingsBlock>
-        <DayStackChart
-          days={monthDays(answer.month, answer.generatedAt)}
-          generatedAt={answer.generatedAt}
-          entries={days.map((row) => ({
-            day: row.day,
-            key: row.userId,
-            value: row.amountMicroUsd / MICRO_USD_PER_USD,
-          }))}
-          nameOf={nameOf}
-          restLabel={WORDS.REST}
-          emptyWords={WORDS.NONE}
-          tick={(value) => `$${formatCompact(value)}`}
-          valueFormatter={formatUsd}
-        />
-      </SettingsBlock>
-    </SettingsSection>
-  );
-}
-
-export function UsageByDaySkeleton(): React.JSX.Element {
-  return (
-    <SettingsSection {...settingsSectionHead(SECTION.BILLING_DAILY)}>
-      <MonthSelectRowSkeleton label={WORDS.READING} />
-      <SettingsBlock>
-        <DayStackChartSkeleton />
-      </SettingsBlock>
-    </SettingsSection>
   );
 }
