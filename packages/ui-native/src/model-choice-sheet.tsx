@@ -53,7 +53,7 @@ import { type ReactNode, useState } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { MenuPickRow } from "./form-rows.js";
 import { GLYPH, glyphImage } from "./glyph.js";
-import { replayPrivate, softTopEdge } from "./interactions.js";
+import { softTopEdge } from "./interactions.js";
 import { HarnessMark } from "./marks.js";
 import { FOOTER_TONE, SectionFooter } from "./row-list.js";
 import { type PickOption, PickRows, ToggleRow } from "./settings-form.js";
@@ -418,7 +418,6 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
             background(colors.GROUPED),
             scrollDismissesKeyboard("interactively"),
             softTopEdge(),
-            replayPrivate(),
             navigationTitle(CHOICE_WORDS.MODEL),
             navigationBarTitleDisplayMode("inline"),
             searchable(field, {

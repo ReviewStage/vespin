@@ -120,5 +120,5 @@ export function laterDeckCard(
   onDeck: DeckDoneDoors["onDeck"],
 ): void {
   onDeck((held) => deckHandled(held, card));
-  later.onLater(null);
+  later.onLater(null, () => onDeck((held) => deckUnhandled(held, card)));
 }

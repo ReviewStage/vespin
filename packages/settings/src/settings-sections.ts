@@ -189,7 +189,7 @@ export const SETTINGS_SECTIONS = {
   },
   [SECTION.SLACK_TOKEN_STEPS]: {
     found: SECTION_FOUND.PAGE,
-    head: "Add Managers to Slack",
+    head: "Add managers to Slack",
   },
   [SECTION.SLACK_MANAGERS_IN]: {
     found: SECTION_FOUND.PAGE,

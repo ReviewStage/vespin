@@ -167,7 +167,7 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
   return (
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent>
+        <SettingsForm>
           <ListSection
             footer={
               [rename.refusal, photo.refusal]

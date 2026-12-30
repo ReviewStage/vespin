@@ -182,6 +182,18 @@ public final class NativeInteractionsModule: Module {
       }
     }
 
+    View(RowDragDropView.self) {
+      Events("onTargeted", "onDropped")
+
+      Prop("link") { (view: RowDragDropView, link: String?) in
+        view.link = link.flatMap { URL(string: $0) }
+      }
+
+      Prop("takes") { (view: RowDragDropView, takes: RowDropTakes?) in
+        view.takes = takes
+      }
+    }
+
     View(DottedGlyphView.self) {
       Prop("glyph") { (view: DottedGlyphView, glyph: String) in
         view.glyph = glyph
@@ -1591,13 +1603,14 @@ internal struct DropLinkModifier: ViewModifier, Record {
   }
 }
 
-private let rowDropTypes: [UTType] = [.image, .url, .plainText, .data]
+let rowDropTypes: [UTType] = [.image, .url, .plainText, .data]
 
 private enum RowDropKind {
   case picture, link, text, file
 }
 
-private func rowDropKind(of provider: NSItemProvider) -> RowDropKind? {
+private func rowDropKind(of provider: NSItemProvider, taking takes: RowDropTakes) -> RowDropKind? {
+  if takes == .link { return provider.canLoadObject(ofClass: NSURL.self) ? .link : nil }
   if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) { return .picture }
   let fileLink = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
   if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier), !fileLink { return .link }
@@ -1760,8 +1773,12 @@ internal struct DropOnRowModifier: ViewModifier, Record {
   }
 }
 
-private func readRowDrops(_ providers: [NSItemProvider], then dispatch: @escaping ([String: Any]) -> Void) -> Bool {
-  let read = providers.compactMap { provider in rowDropKind(of: provider).map { (provider, $0) } }
+private func readRowDrops(
+  _ providers: [NSItemProvider],
+  taking takes: RowDropTakes,
+  then dispatch: @escaping ([String: Any]) -> Void
+) -> Bool {
+  let read = providers.compactMap { provider in rowDropKind(of: provider, taking: takes).map { (provider, $0) } }
   if read.isEmpty {
     return false
   }
@@ -1822,7 +1839,8 @@ private struct RowDropProbe: UIViewRepresentable {
   }
 }
 
-private final class RowDropTarget: NSObject, UIDropInteractionDelegate {
+final class RowDropTarget: NSObject, UIDropInteractionDelegate {
+  var takes = RowDropTakes.anything
   var onTargeted: ((Bool) -> Void)?
   var onDrop: (([String: Any]) -> Void)?
   private var targeted = false
@@ -1834,7 +1852,7 @@ private final class RowDropTarget: NSObject, UIDropInteractionDelegate {
   }
 
   func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
-    session.hasItemsConforming(toTypeIdentifiers: rowDropTypes.map(\.identifier))
+    session.hasItemsConforming(toTypeIdentifiers: takes.types.map(\.identifier))
   }
 
   func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
@@ -1853,7 +1871,7 @@ private final class RowDropTarget: NSObject, UIDropInteractionDelegate {
   func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
     mark(false)
     let handler = onDrop
-    _ = readRowDrops(session.items.map(\.itemProvider)) { event in handler?(event) }
+    _ = readRowDrops(session.items.map(\.itemProvider), taking: takes) { event in handler?(event) }
   }
 }
 

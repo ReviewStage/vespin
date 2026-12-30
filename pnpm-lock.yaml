@@ -257,8 +257,8 @@ catalogs:
       specifier: 3.1.7
       version: 3.1.7
     tsx:
-      specifier: 4.23.16
-      version: 4.23.16
+      specifier: 4.23.18
+      version: 4.23.18
     typescript:
       specifier: 7.0.2
       version: 7.0.2
@@ -317,6 +317,7 @@ overrides:
   parse5@>=8.0.0 <8.1.1: 8.1.1
   plist>@xmldom/xmldom@<0.8.15: 0.8.15
   preact-render-to-string@>=6.0.0 <6.8.1: 6.8.4
+  prosemirror-view@>=1.42.0 <1.42.9: 1.42.9
   qs@>=6.16.0 <6.16.2: 6.16.3
   seroval@>=1.9.0 <1.9.12: 1.9.12
   seroval-plugins@>=1.9.0 <1.9.4: 1.9.4
@@ -359,6 +360,9 @@ patchedDependencies:
   '@insforge/instabox-sdk@0.11.0':
     hash: 781642eb3073e3abb193ff5f77b07f165da933f74d34e6ccdeb52b8a0d63d0e9
     path: patches/@insforge__instabox-sdk@0.11.0.patch
+  '@posthog/react-native-plugin@3.2.0':
+    hash: d5de6b603bd2acbc7b4df7c659b464b2d274b60cbf34154ff778ba5e137e6b5a
+    path: patches/@posthog__react-native-plugin@3.2.0.patch
   '@sailresearch/sdk@0.18.3':
     hash: d1aee429260283463c47b0ddbbead11c1c25a84c87c3990acf581213b12aea44
     path: patches/@sailresearch__sdk@0.18.3.patch
@@ -444,7 +448,7 @@ importers:
         version: 1.95.0
       tsx:
         specifier: 'catalog:'
-        version: 4.23.16
+        version: 4.23.18
       turbo:
         specifier: 2.11.18
         version: 2.11.18
@@ -508,7 +512,7 @@ importers:
         version: 7.0.2
       vite:
         specifier: 'catalog:'
-        version: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.16)(yaml@2.9.1)
+        version: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.18)(yaml@2.9.1)
 
   apps/cli:
     dependencies:
@@ -545,7 +549,7 @@ importers:
         version: 0.28.2
       tsx:
         specifier: 'catalog:'
-        version: 4.23.16
+        version: 4.23.18
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -707,7 +711,7 @@ importers:
         version: 0.28.2
       tsx:
         specifier: 'catalog:'
-        version: 4.23.16
+        version: 4.23.18
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -755,7 +759,7 @@ importers:
         version: 2.0.0-beta.44
       '@posthog/react-native-plugin':
         specifier: 3.2.0
-        version: 3.2.0(react-native@0.88.1)(react@19.3.0)
+        version: 3.2.0(patch_hash=d5de6b603bd2acbc7b4df7c659b464b2d274b60cbf34154ff778ba5e137e6b5a)(react-native@0.88.1)(react@19.3.0)
       '@react-native-community/netinfo':
         specifier: 12.0.1
         version: 12.0.1(react-native@0.88.1)(react@19.3.0)
@@ -927,7 +931,7 @@ importers:
         version: 19.3.0(react@19.3.0)
       tsx:
         specifier: 'catalog:'
-        version: 4.23.16
+        version: 4.23.18
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1111,13 +1115,13 @@ importers:
         version: 1.64.1
       tsx:
         specifier: 'catalog:'
-        version: 4.23.16
+        version: 4.23.18
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vite:
         specifier: 'catalog:'
-        version: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.16)(yaml@2.9.1)
+        version: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.18)(yaml@2.9.1)
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
@@ -1273,7 +1277,7 @@ importers:
         version: 8.23.1
       tsx:
         specifier: 'catalog:'
-        version: 4.23.16
+        version: 4.23.18
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1956,8 +1960,8 @@ importers:
         specifier: 'catalog:'
         version: 8.23.1
       posthog-node:
-        specifier: 6.13.5
-        version: 6.13.5(@opentelemetry/api@1.9.1)
+        specifier: 6.14.0
+        version: 6.14.0(@opentelemetry/api@1.9.1)
       request-filtering-agent:
         specifier: 3.3.2
         version: 3.3.2
@@ -2333,7 +2337,7 @@ importers:
         version: 26.6.12
       tsx:
         specifier: 'catalog:'
-        version: 4.23.16
+        version: 4.23.18
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -2358,7 +2362,7 @@ importers:
         version: 26.6.12
       tsx:
         specifier: 'catalog:'
-        version: 4.23.16
+        version: 4.23.18
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -2424,7 +2428,7 @@ importers:
         version: 26.6.12
       tsx:
         specifier: 'catalog:'
-        version: 4.23.16
+        version: 4.23.18
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -2480,7 +2484,7 @@ importers:
         version: 26.6.12
       tsx:
         specifier: 'catalog:'
-        version: 4.23.16
+        version: 4.23.18
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -10938,8 +10942,8 @@ packages:
   posthog-js@1.418.17:
     resolution: {integrity: sha512-CP5CxuMcEcJtX4RkBfcwMvrt3jsvyu1UWm2nKCqnlhQp/ejrlz6JADT9vCwq+IZjhC9n4WPiPvmyj//ZrBYZHA==}
 
-  posthog-node@6.13.5:
-    resolution: {integrity: sha512-wb8SLgs8wsRqWTh54F8HSce87xPDq9yw89ieMsjR69gNW9ABE8TYbD8QKvO8poNNxWlQwFHK+sjElk6x9XpJNA==}
+  posthog-node@6.14.0:
+    resolution: {integrity: sha512-Uobz8ZmCF9kzMv+SckujioUuquYyc+MJveGB7XFq6vfqUthX4+mDwLbrli7yTgwduGE4xTKL7eMQTIBT/5j/8g==}
     engines: {node: '>=22.22.0'}
     peerDependencies:
       '@opentelemetry/api': ^1.2.0
@@ -11096,8 +11100,8 @@ packages:
   prosemirror-transform@1.12.2:
     resolution: {integrity: sha512-PE/aY0HEY4zczvmqrilgkUK/WautF0chvMqkmM/iN5/aPHvwrCWaQZjS6CIZp+K84YrvPFqrL+YArrfJX8xX7g==}
 
-  prosemirror-view@1.42.6:
-    resolution: {integrity: sha512-3g25f6hKV2bBxo3puH3EcYWmmVNSH0iWmNsMVT7sugDSpA025jgpOLarcDWr39SdzPjYMaiYtRdNtXialPSjEQ==}
+  prosemirror-view@1.42.9:
+    resolution: {integrity: sha512-bKbfzeKZOu2H2JQU2TaJmYu6EBcor3VnGIR4jR31cbEt1ztUnfUB6bKGV1+fJzOJdrVWR+tRU0208zM3oQx4wA==}
 
   proxy-addr@2.0.8:
     resolution: {integrity: sha512-5nnx0yGyVUcY6t9RnWcARWtwT9F1D8O9rt08htPvnd49W1IgZtmLkhu9WfMzQj1cFxjHIO6connUNVW5k7AVyQ==}
@@ -12020,8 +12024,8 @@ packages:
   tslib@2.8.1:
     resolution: {integrity: sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==}
 
-  tsx@4.23.16:
-    resolution: {integrity: sha512-AdAQF29QXfohymtFo7DAJVTfkiWrfPNVxlfs0vrS9Sly/FZfPBJRG308k51LNHY6lxPCdjIlxKwCGVY2kyqmKA==}
+  tsx@4.23.18:
+    resolution: {integrity: sha512-nnoZb/d0N0Ix36f3lezKPIpiT2LGhUkEHuxApoHhHr4O6qujuljcjdTKmkqPFUAUABUn5pT0BArUZVPMKDK5Wg==}
     engines: {node: '>=18.0.0'}
     hasBin: true
 
@@ -15155,7 +15159,7 @@ snapshots:
     transitivePeerDependencies:
       - preact-render-to-string
 
-  '@posthog/react-native-plugin@3.2.0(react-native@0.88.1)(react@19.3.0)':
+  '@posthog/react-native-plugin@3.2.0(patch_hash=d5de6b603bd2acbc7b4df7c659b464b2d274b60cbf34154ff778ba5e137e6b5a)(react-native@0.88.1)(react@19.3.0)':
     dependencies:
       react: 19.3.0
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
@@ -16378,7 +16382,7 @@ snapshots:
       '@tailwindcss/node': 4.3.5
       '@tailwindcss/oxide': 4.3.5
       tailwindcss: 4.3.5
-      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.16)(yaml@2.9.1)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.18)(yaml@2.9.1)
 
   '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5(patch_hash=4c8dcd1ee9dde246357bd66c27f80f085a49d0c6cfdf44bfc05abff64d1e5acb)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)':
     dependencies:
@@ -16625,7 +16629,7 @@ snapshots:
       prosemirror-state: 1.4.4
       prosemirror-tables: 1.8.5
       prosemirror-transform: 1.12.2
-      prosemirror-view: 1.42.6
+      prosemirror-view: 1.42.9
 
   '@tiptap/starter-kit@3.33.1':
     dependencies:
@@ -17105,7 +17109,7 @@ snapshots:
   '@vitejs/plugin-react@6.4.0(babel-plugin-react-compiler@1.0.0)(vite@8.4.2)':
     dependencies:
       '@rolldown/pluginutils': 1.1.2
-      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.16)(yaml@2.9.1)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.18)(yaml@2.9.1)
     optionalDependencies:
       babel-plugin-react-compiler: 1.0.0
 
@@ -17148,7 +17152,7 @@ snapshots:
       magic-string: 1.4.5
     optionalDependencies:
       msw: 3.0.8(@types/node@26.6.12)(typescript@7.0.2)(vite@8.4.2)
-      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.16)(yaml@2.9.1)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.18)(yaml@2.9.1)
 
   '@vitest/pretty-format@5.1.2':
     dependencies:
@@ -21077,7 +21081,7 @@ snapshots:
       yargs: 18.2.0
     optionalDependencies:
       typescript: 7.0.2
-      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.16)(yaml@2.9.1)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.18)(yaml@2.9.1)
     transitivePeerDependencies:
       - '@types/node'
       - supports-color
@@ -21588,9 +21592,9 @@ snapshots:
     transitivePeerDependencies:
       - preact-render-to-string
 
-  posthog-node@6.13.5(@opentelemetry/api@1.9.1):
+  posthog-node@6.14.0(@opentelemetry/api@1.9.1):
     dependencies:
-      '@posthog/core': 1.74.5
+      '@posthog/core': 1.74.8
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
 
@@ -21602,7 +21606,7 @@ snapshots:
       react: 19.3.0
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
     optionalDependencies:
-      '@posthog/react-native-plugin': 3.2.0(react-native@0.88.1)(react@19.3.0)
+      '@posthog/react-native-plugin': 3.2.0(patch_hash=d5de6b603bd2acbc7b4df7c659b464b2d274b60cbf34154ff778ba5e137e6b5a)(react-native@0.88.1)(react@19.3.0)
       expo-application: 58.1.2(expo@58.0.23)
       expo-file-system: 58.0.13(expo@58.0.23)(react-native@0.88.1)
       expo-localization: 58.0.5(expo@58.0.23)(react@19.3.0)
@@ -21675,20 +21679,20 @@ snapshots:
     dependencies:
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.12.2
-      prosemirror-view: 1.42.6
+      prosemirror-view: 1.42.9
 
   prosemirror-gapcursor@1.4.1:
     dependencies:
       prosemirror-keymap: 1.2.3
       prosemirror-model: 1.25.12
       prosemirror-state: 1.4.4
-      prosemirror-view: 1.42.6
+      prosemirror-view: 1.42.9
 
   prosemirror-history@1.5.1:
     dependencies:
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.12.2
-      prosemirror-view: 1.42.6
+      prosemirror-view: 1.42.9
       rope-sequence: 1.3.4
 
   prosemirror-inputrules@1.5.1:
@@ -21715,7 +21719,7 @@ snapshots:
     dependencies:
       prosemirror-model: 1.25.12
       prosemirror-transform: 1.12.2
-      prosemirror-view: 1.42.6
+      prosemirror-view: 1.42.9
 
   prosemirror-tables@1.8.5:
     dependencies:
@@ -21723,13 +21727,13 @@ snapshots:
       prosemirror-model: 1.25.12
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.12.2
-      prosemirror-view: 1.42.6
+      prosemirror-view: 1.42.9
 
   prosemirror-transform@1.12.2:
     dependencies:
       prosemirror-model: 1.25.12
 
-  prosemirror-view@1.42.6:
+  prosemirror-view@1.42.9:
     dependencies:
       prosemirror-model: 1.25.12
       prosemirror-state: 1.4.4
@@ -22788,7 +22792,7 @@ snapshots:
 
   tslib@2.8.1: {}
 
-  tsx@4.23.16:
+  tsx@4.23.18:
     dependencies:
       esbuild: 0.28.2
     optionalDependencies:
@@ -23035,7 +23039,7 @@ snapshots:
       d3-time: 3.1.0
       d3-timer: 3.0.1
 
-  vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.16)(yaml@2.9.1):
+  vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.18)(yaml@2.9.1):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -23049,7 +23053,7 @@ snapshots:
       jiti: 2.7.0
       napi-windows-process-start-time: 0.1.0
       terser: 5.51.2
-      tsx: 4.23.16
+      tsx: 4.23.18
       yaml: 2.9.1
 
   vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2):
@@ -23066,7 +23070,7 @@ snapshots:
       tinybench: 6.2.3
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
-      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.16)(yaml@2.9.1)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.18)(yaml@2.9.1)
       why-is-node-running: 3.2.1
     optionalDependencies:
       '@opentelemetry/api': 1.9.1

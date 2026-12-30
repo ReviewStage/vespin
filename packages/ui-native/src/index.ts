@@ -899,6 +899,7 @@ export {
 } from "./transcript.js";
 
 export {
+  addressedMediaIds,
   type ChatCardPicture,
   type ChatInboxReply,
   type ChatPictureSource,
@@ -924,7 +925,6 @@ export {
   shownFiles,
   shownMediaIds,
   shownPictureIds,
-  shownRecordingIds,
   standsUsagePause,
   TRANSCRIPT_ITEM,
   type TranscriptEnd,

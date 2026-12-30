@@ -44,6 +44,7 @@ import type { AgentActAnswer } from "../act.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import { installFlagClient } from "../feature-flags.js";
 import { fixtureFlagClient } from "../feature-flags-fixture.js";
+import { RENAME_FAILED } from "../tasks/agent-model.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState, signedInAs, stateWith } from "../testing/app-state.js";
 import { editorBundleLanded, installEditorLayout } from "../testing/composer.js";
@@ -246,6 +247,7 @@ test("a Manager's name in General renames on Enter and is left alone on Escape",
 });
 
 const NAME = 'input[aria-label="Name"]';
+const TITLE = 'input[aria-label="Title"]';
 
 function personalNamesOn(): void {
   onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_PERSONAL_NAME])));
@@ -254,65 +256,114 @@ function personalNamesOn(): void {
 test.each([
   { flag: "off", client: fixtureFlagClient() },
   { flag: "not answered yet", client: undefined },
-])("with the personal-name flag $flag, General has no Name row", ({ client }) => {
+])("with the personal-name flag $flag, General has no Title row", ({ client }) => {
   if (client !== undefined) onTestFinished(installFlagClient(client));
   drawBody({ agent: { ...MANAGER, personalName: "Robin" } });
 
-  expect(document.querySelector(NAME)).toBeNull();
+  expect(document.querySelector(TITLE)).toBeNull();
   expect(document.body.textContent).not.toContain("Robin");
   expect(buttonNamed("Release manager")).toBeDefined();
 });
 
-function personalNameField(): HTMLInputElement {
-  const field = document.querySelector<HTMLInputElement>(NAME);
+function fieldAt(selector: string): HTMLInputElement {
+  const field = document.querySelector<HTMLInputElement>(selector);
 
-  if (field === null) throw new Error("Name field not found");
+  if (field === null) throw new Error(`${selector} not found`);
 
   return field;
 }
 
-async function keyOnPersonalName(key: string): Promise<void> {
+async function keyOn(selector: string, key: string): Promise<void> {
   await act(async () => {
-    personalNameField().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    fieldAt(selector).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   });
 }
 
-test("a Manager's name in General saves trimmed on Enter and clears when emptied, its title still shown", async () => {
+test("a Manager's name heads General, saves trimmed on Enter and clears when emptied, its title in a row", async () => {
   personalNamesOn();
-  const onPersonalName = vi.fn((): Promise<AgentActAnswer> => Promise.resolve(SAVED_AGENT));
-  const agents = { ...AGENTS, onPersonalName };
-  drawBody({ agents });
-  expect(personalNameField().value).toBe("");
+  const sent: unknown[] = [];
 
-  await type(NAME, "  Robin ");
-  await keyOnPersonalName("Enter");
-  expect(onPersonalName).toHaveBeenLastCalledWith(MANAGER.id, "Robin");
+  fakeActs({
+    act: (request) => {
+      if (request.kind !== ACT_KIND.AGENTS_MANAGER_CHANGE) {
+        return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+      }
 
-  drawBody({ agents, agent: { ...MANAGER, personalName: "Robin" } });
-  expect(personalNameField().value).toBe("Robin");
-  expect(buttonNamed("Release manager")).toBeDefined();
+      sent.push(request.payload);
 
-  await type(NAME, "Sam");
-  await keyOnPersonalName("Escape");
-  expect(personalNameField().value).toBe("Robin");
-
-  await type(NAME, " ");
-  await act(async () => {
-    personalNameField().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: SAVED_AGENT });
+    },
   });
-  expect(onPersonalName).toHaveBeenLastCalledWith(MANAGER.id, null);
-  expect(onPersonalName).toHaveBeenCalledTimes(2);
+  drawBody({});
+  expect(fieldAt(TITLE).value).toBe("Release manager");
+
+  await press("Add name");
+  await type(NAME, "  Robin ");
+  await keyOn(NAME, "Enter");
+  await vi.waitFor(() => expect(sent).toEqual([{ agentId: MANAGER.id, personalName: "Robin" }]));
+
+  drawBody({ agent: { ...MANAGER, personalName: "Robin" } });
+  await press("Robin");
+  await type(NAME, "Sam");
+  await keyOn(NAME, "Escape");
+  expect(buttonNamed("Robin")).toBeDefined();
+
+  await press("Robin");
+  await type(NAME, " ");
+  await keyOn(NAME, "Enter");
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1]).toEqual({ agentId: MANAGER.id, personalName: null });
 });
 
 test("a name that was not saved says so and keeps what was typed", async () => {
   personalNamesOn();
+  fakeActs({ act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }) });
   drawBody({});
 
+  await press("Add name");
   await type(NAME, "Robin");
-  await keyOnPersonalName("Enter");
+  await keyOn(NAME, "Enter");
 
-  expect(document.body.textContent).toContain("The name was not saved.");
-  expect(personalNameField().value).toBe("Robin");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("The name was not saved."));
+  expect(fieldAt(NAME).value).toBe("Robin");
+});
+
+test("a Manager's title row saves trimmed on Enter and is left alone on Escape or when emptied", async () => {
+  personalNamesOn();
+  const sent = vi.fn((): Promise<AgentActAnswer> => Promise.resolve(SAVED_AGENT));
+  const rename = { ...AGENTS.rename, options: { ...AGENTS.rename.options, mutationFn: sent } };
+  drawBody({ agents: { ...AGENTS, rename } });
+
+  await type(TITLE, "Ship lead");
+  await keyOn(TITLE, "Escape");
+  expect(fieldAt(TITLE).value).toBe("Release manager");
+
+  await type(TITLE, " ");
+  await keyOn(TITLE, "Enter");
+  expect(fieldAt(TITLE).value).toBe("Release manager");
+  expect(sent).not.toHaveBeenCalled();
+
+  await type(TITLE, "  Ship lead ");
+  await keyOn(TITLE, "Enter");
+  expect(sent).toHaveBeenCalledOnce();
+  expect(sent).toHaveBeenCalledWith({ agentId: MANAGER.id, title: "Ship lead" }, expect.anything());
+});
+
+test("a title that was not saved says so and keeps what was typed", async () => {
+  personalNamesOn();
+  const onRefused = vi.fn();
+  drawBody({ agents: { ...AGENTS, rename: { ...AGENTS.rename, onRefused } } });
+
+  await type(TITLE, "Ship lead");
+  await keyOn(TITLE, "Enter");
+
+  await vi.waitFor(() => expect(document.body.textContent).toContain(RENAME_FAILED));
+  expect(fieldAt(TITLE).value).toBe("Ship lead");
+  expect(onRefused).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    null,
+    { subjectId: MANAGER.id, name: "Ship lead" },
+  );
 });
 
 test("a Manager's face in General opens the face picker, and a pick is saved and closes it", async () => {

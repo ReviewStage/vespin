@@ -151,7 +151,7 @@ export function SchemaSettingsScreen({
 
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>
-      <SettingsForm privateContent>
+      <SettingsForm>
         {top}
         {sections.map((section) =>
           section.look === SCHEMA_SECTION_LOOK.GROUPED

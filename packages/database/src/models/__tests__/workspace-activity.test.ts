@@ -180,6 +180,7 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
             new Date("2026-01-01T00:00:00Z"),
             new Date("2026-12-01T00:00:00Z"),
             member,
+            "UTC",
           );
 
         const days = (rows: readonly { day: string; agents: number }[]) =>

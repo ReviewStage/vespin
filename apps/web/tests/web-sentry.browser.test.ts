@@ -19,7 +19,7 @@ const UNREAD_TRANSCRIPT: ShownFailureReport = {
   state: { online: true, account: "signed-in", updateNeeded: false },
 };
 
-const { errorReporting, reportShownFailure } = startWebSentry({
+const { captureException, errorReporting, reportShownFailure } = startWebSentry({
   dsn: "https://key@sentry.test/1",
   environment: "test",
   release: "test",
@@ -56,4 +56,30 @@ test("an unexpected failure as the page goes is not reported, and one on a page 
 
   await vi.waitFor(() => expect(sent).toContain("back"));
   expect(sent).toEqual(["open", "back"]);
+});
+
+test("an error thrown in a browser extension's script is not reported, and one in the page's is", async () => {
+  const sent: (string | undefined)[] = [];
+
+  const thrownIn = (message: string, script: string) => {
+    const error = new Error(message);
+    error.stack = `Error: ${message}\n    at b (${script}:1:761)\n    at T (${script}:1:1442)`;
+    captureException(error, {
+      mechanism: { type: "auto.browser.global_handlers.onunhandledrejection", handled: false },
+      captureContext: { level: "error" },
+    });
+  };
+
+  await vi.waitFor(() => expect(getClient()).toBeDefined());
+  getClient()?.on("beforeSendEvent", (event) => {
+    sent.push(event.exception?.values?.[0]?.value);
+  });
+
+  thrownIn("chrome", "chrome-extension://fixture/content.js");
+  thrownIn("firefox", "moz-extension://fixture/content.js");
+  thrownIn("safari", "safari-web-extension://fixture/content.js");
+  thrownIn("page", `${location.origin}/assets/app.js`);
+
+  await vi.waitFor(() => expect(sent).toContain("page"));
+  expect(sent).toEqual(["page"]);
 });

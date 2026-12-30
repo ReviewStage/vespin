@@ -13,13 +13,10 @@ import { markdownPlain } from "./markdown-model.js";
 import { NativeText as Text } from "./native-text.js";
 import { NativePickedCheck } from "./picked-check.js";
 import { Press } from "./press.js";
-import { ReplayPrivate } from "./replay-private.js";
 import { useSteppedBack } from "./stepped-back.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
-
-const END_REACH = { top: ROW_INSET.VERTICAL, bottom: ROW_INSET.VERTICAL } as const;
 
 const styles = StyleSheet.create({
   list: { gap: SPACE.S2 },
@@ -123,43 +120,41 @@ function ChoiceRow({
   );
 
   return (
-    <View style={[styles.choice, row]}>
-      <View style={styles.head}>
-        <Pressable
-          accessible={false}
-          disabled={onPress === undefined}
-          onPress={onPress}
-          style={styles.words}
-        >
-          <Markdown
-            words={choice.label}
-            look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
-            repository={repository}
-            onOpenLink={onOpenLink}
-          />
-        </Pressable>
-        {onPress === undefined ? (
-          <View accessible {...end}>
-            {marks}
+    <Pressable accessible={false} disabled={onPress === undefined} onPress={onPress}>
+      <View style={[styles.choice, row]}>
+        <View style={styles.head}>
+          <View style={styles.words}>
+            <Markdown
+              words={choice.label}
+              look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
+              repository={repository}
+              onOpenLink={onOpenLink}
+            />
           </View>
-        ) : (
-          <Press onPress={onPress} hitSlop={END_REACH} accessibilityRole="button" {...end}>
-            {marks}
-          </Press>
-        )}
-      </View>
-      {choice.detail === undefined ? null : (
-        <Pressable accessible={false} disabled={onPress === undefined} onPress={onPress}>
+          {onPress === undefined ? (
+            <View accessible {...end}>
+              {marks}
+            </View>
+          ) : (
+            <Press onPress={onPress} accessibilityRole="button" {...end}>
+              {marks}
+            </Press>
+          )}
+        </View>
+        {choice.detail === undefined ? null : (
           <Markdown
             words={choice.detail}
             look={MARKDOWN_LOOK.LINE}
             repository={repository}
             onOpenLink={onOpenLink}
           />
-        </Pressable>
+        )}
+        {stacked ? tag : null}
+      </View>
+      {choice.media === undefined || choice.media.length === 0 ? null : (
+        <ChoiceMediaTiles option={linkLabels(choice.label)} media={choice.media} />
       )}
-      {stacked ? tag : null}
-    </View>
+    </Pressable>
   );
 }
 
@@ -193,7 +188,7 @@ export function ChoiceList(props: ChoiceListProps) {
         };
 
   return (
-    <ReplayPrivate style={styles.list}>
+    <View style={styles.list}>
       {title === undefined ? null : (
         <Text style={[styles.title, { color: colors.TEXT_MUTED }]}>{title}</Text>
       )}
@@ -211,19 +206,15 @@ export function ChoiceList(props: ChoiceListProps) {
           <AskRowList marked={false} carded={onChange === undefined}>
             {[
               ...choices.map((choice) => (
-                <View key={choice.label}>
-                  <ChoiceRow
-                    choice={choice}
-                    picked={picked.includes(choice.label)}
-                    recommended={recommended.includes(choice.label)}
-                    onPress={pressOf(choice.label)}
-                    repository={repository}
-                    onOpenLink={onOpenLink}
-                  />
-                  {choice.media === undefined || choice.media.length === 0 ? null : (
-                    <ChoiceMediaTiles option={linkLabels(choice.label)} media={choice.media} />
-                  )}
-                </View>
+                <ChoiceRow
+                  key={choice.label}
+                  choice={choice}
+                  picked={picked.includes(choice.label)}
+                  recommended={recommended.includes(choice.label)}
+                  onPress={pressOf(choice.label)}
+                  repository={repository}
+                  onOpenLink={onOpenLink}
+                />
               )),
               ...(none === undefined
                 ? []
@@ -249,6 +240,6 @@ export function ChoiceList(props: ChoiceListProps) {
           </AskRowList>
         </PictureSetProvider>
       )}
-    </ReplayPrivate>
+    </View>
   );
 }

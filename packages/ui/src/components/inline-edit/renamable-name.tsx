@@ -12,6 +12,7 @@ export function RenamableName({
   onEnd,
   maxLength,
   placeholder,
+  clearable,
   children,
 }: {
   value: string;
@@ -21,6 +22,7 @@ export function RenamableName({
   onEnd: (end: InlineEditEnd) => void;
   maxLength?: number | undefined;
   placeholder?: string | undefined;
+  clearable?: boolean | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
   const press = useRef<HTMLButtonElement | null>(null);
@@ -40,6 +42,7 @@ export function RenamableName({
         look={INLINE_EDIT_LOOK.FIELD}
         maxLength={maxLength}
         placeholder={placeholder}
+        clearable={clearable}
         onEnd={(end) => {
           refocus.current = end.byKey;
           onEnd(end);

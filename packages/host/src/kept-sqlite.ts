@@ -84,6 +84,10 @@ function requeued(opening: Set<string>, recorded: readonly string[]): void {
   }
 }
 
+async function undoneUnlessSqliteDid(held: SqlitePrimitives, undo: string): Promise<void> {
+  await held.exec(undo).catch(() => undefined);
+}
+
 function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>): SQLiteDriver {
   let queue: Promise<unknown> = Promise.resolve();
   let savepoints = 0;
@@ -115,8 +119,10 @@ function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>):
 
           return result;
         } catch (cause) {
-          await held.exec(`ROLLBACK TO SAVEPOINT ${name}`);
-          await held.exec(`RELEASE SAVEPOINT ${name}`);
+          await undoneUnlessSqliteDid(
+            held,
+            `ROLLBACK TO SAVEPOINT ${name}; RELEASE SAVEPOINT ${name}`,
+          );
           throw cause;
         }
       },
@@ -139,7 +145,7 @@ function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>):
 
           return result;
         } catch (cause) {
-          await held.exec("ROLLBACK");
+          await undoneUnlessSqliteDid(held, "ROLLBACK");
           throw cause;
         }
       }),
@@ -157,7 +163,7 @@ function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>):
           return result;
         } catch (cause) {
           requeued(opening, recorded);
-          await held.exec("ROLLBACK");
+          await undoneUnlessSqliteDid(held, "ROLLBACK");
           throw cause;
         }
       }),

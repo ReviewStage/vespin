@@ -118,6 +118,16 @@ export interface RepositoryChecklist {
   readonly checked: readonly string[];
 }
 
+export function ownedBy(list: RepositoryChecklist, login: string): RepositoryChecklist {
+  const key = login.toLowerCase();
+  const owned = (fullName: string) => repositoryNames(fullName).owner.toLowerCase() === key;
+
+  return {
+    rows: list.rows.filter(({ fullName }) => owned(fullName)),
+    checked: list.checked.filter(owned),
+  };
+}
+
 export type RepositoryDraft = ReadonlyMap<string, boolean>;
 
 export const NO_REPOSITORY_DRAFT: RepositoryDraft = new Map();
