@@ -769,6 +769,21 @@ const SHARED_PRODUCTS_MODULE_MAPS = `
     end
 `;
 
+const SHARED_PRODUCTS_PATHS = `
+    shared = installer.pods_project.targets.select do |target|
+      target.build_configurations.any? { |configuration| configuration.build_settings['CONFIGURATION_BUILD_DIR'] == '\${PODS_CONFIGURATION_BUILD_DIR}' }
+    end.map(&:name)
+    installer.pod_targets.each do |pod|
+      Dir[pod.support_files_dir + '*.xcconfig'].each do |path|
+        settings = File.read(path)
+        moved = shared.reduce(settings) do |text, name|
+          text.gsub(%r{(\\$\\{PODS_CONFIGURATION_BUILD_DIR\\})/#{Regexp.escape(name)}(?=[/"])}, '\\1')
+        end
+        File.write(path, moved) if moved != settings
+      end
+    end
+`;
+
 const withExtensionPods = (config: ExpoConfig, extension: AppExtension): ExpoConfig =>
   withDangerousMod(config, [
     "ios",
@@ -789,7 +804,8 @@ const withExtensionPods = (config: ExpoConfig, extension: AppExtension): ExpoCon
         .replace(appModules, `$1use_expo_modules!(exclude: ['${SHARE_EXTENSION_MODULE}'])`)
         .replace(
           postInstall,
-          (call) => `${call}${EXTENSION_POST_INSTALL}${SHARED_PRODUCTS_MODULE_MAPS}`,
+          (call) =>
+            `${call}${EXTENSION_POST_INSTALL}${SHARED_PRODUCTS_MODULE_MAPS}${SHARED_PRODUCTS_PATHS}`,
         );
 
       writeFileSync(podfile, `${written.trimEnd()}\n${extensionPodfileTarget(extension)}`);
