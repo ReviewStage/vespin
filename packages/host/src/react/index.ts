@@ -31,6 +31,8 @@ export { poolRowsQuery, usePoolRows } from "./pool-rows.js";
 
 export { pullRequestChangesQuery } from "./pull-request-changes.js";
 
+export { pullRequestChaptersQuery } from "./pull-request-chapters.js";
+
 export type { HostFollow } from "./shared-follows.js";
 
 export { taskCommentsQuery } from "./task-comments.js";
