@@ -34,6 +34,7 @@ import {
   type HostDataProviderProps,
   type HostFollow,
   type LiveReadQuery,
+  laterQuery,
   liveReadQuery,
   poolRowsQuery,
   taskCommentsQuery,
@@ -467,6 +468,44 @@ it("follows and asks again a task's history by its task, and only reads it from 
 
   await act(async () => retry());
   expect(retried.mock.calls).toEqual([[{ taskId: "task-1" }]]);
+});
+
+it("follows the later list only for a signed-in account, reads no other account's, and asks a failed read again", async () => {
+  const followed = vi.fn(() => new Promise<never>(() => undefined));
+  const retried = vi.fn(() => Promise.resolve());
+
+  const acts: Partial<ActPortClient> = {
+    [ACT_KIND.LATER_FOLLOW]: followed,
+    [ACT_KIND.LATER_RETRY]: retried,
+  };
+
+  // SAFETY: this reader opens and retries the later list alone.
+  const host = standing({ acts: acts as ActPortClient });
+  host.appState.write({ ...EMPTY, version: 2, [LIVE_READ.LATER]: { dana: { failed: true } } });
+  let read: ReturnType<typeof useLiveRead<typeof LIVE_READ.LATER>> | undefined;
+
+  function Reader({ accountId }: { readonly accountId: string | undefined }) {
+    read = useLiveRead(laterQuery(accountId));
+
+    return null;
+  }
+
+  draw(host.within(createElement(Reader, { accountId: undefined })));
+  await act(async () => read?.retry());
+  expect(read?.held.standing).toBe(HELD_STANDING.NEVER);
+  expect(followed).not.toHaveBeenCalled();
+  expect(retried).not.toHaveBeenCalled();
+
+  draw(host.within(createElement(Reader, { accountId: "sam" })));
+  expect(read?.held.standing).toBe(HELD_STANDING.NEVER);
+  expect(followed).toHaveBeenCalledTimes(1);
+
+  draw(host.within(createElement(Reader, { accountId: "dana" })));
+  expect(read?.held.standing).toBe(HELD_STANDING.NEVER_FAILED);
+  expect(followed).toHaveBeenCalledTimes(2);
+
+  await act(async () => read?.retry());
+  expect(retried).toHaveBeenCalledTimes(1);
 });
 
 it("keeps a pool window's rows drawn while its read is laid again, and never for another pool", () => {

@@ -9,6 +9,8 @@ export {
   useHostActs,
 } from "./host-data.js";
 
+export { laterQuery } from "./later.js";
+
 export {
   automationRunsQuery,
   automationWorkspaceRunsQuery,
