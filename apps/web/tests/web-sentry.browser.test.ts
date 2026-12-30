@@ -23,7 +23,15 @@ const UNREAD_TRANSCRIPT: ShownFailureReport = {
 
 const BUILD = { dsn: "https://key@sentry.test/1", environment: "test", release: "test" };
 
+vi.stubGlobal("requestIdleCallback", (work: () => void) => {
+  work();
+
+  return 0;
+});
+
 const { captureException, errorReporting, reportShownFailure } = startWebSentry(BUILD);
+
+vi.unstubAllGlobals();
 
 afterEach(() => {
   vi.unstubAllGlobals();
