@@ -38,7 +38,7 @@ function redirected(
   );
 }
 
-function piped(
+export function pipedAttachment(
   blobKey: string,
   contentType: string,
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, HostedRefusal> {
@@ -69,5 +69,5 @@ export function servedAttachment(
 
   return redirectsTo(request, contentType)
     ? redirected(body.blobKey)
-    : piped(body.blobKey, contentType);
+    : pipedAttachment(body.blobKey, contentType);
 }

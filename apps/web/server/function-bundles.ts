@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readdir, readFile, realpath } from "node:fs/promises";
 import { builtinModules, createRequire } from "node:module";
 import { basename, dirname, extname, join, posix, relative, sep } from "node:path";
 import type { BuildOptions, Loader, Metafile, Plugin } from "esbuild";
@@ -46,6 +47,16 @@ const NATIVE_BINARIES: readonly NativeBinary[] = [
     fromPackage: "@sailresearch/sdk-linux-x64-gnu",
   },
 ];
+
+const SHARP = "sharp";
+
+const SHARP_DEPENDENCIES = [
+  "detect-libc",
+  "semver",
+  "@img/colour",
+  "@img/sharp-linux-x64",
+  "@img/sharp-libvips-linux-x64",
+] as const;
 
 const NATIVE_STUB_NAMESPACE = "native-binary-stub";
 
@@ -277,6 +288,7 @@ export async function functionBundlePlan(web: string): Promise<FunctionBundlePla
     externalPackages: new Set([
       ...exceptions,
       ...NATIVE_BINARIES.map((binary) => binary.file),
+      SHARP,
       ...builtins,
     ]),
     options: {
@@ -300,7 +312,7 @@ export async function functionBundlePlan(web: string): Promise<FunctionBundlePla
         commonJsDynamicImportPlugin(),
       ],
       loader: { ".sh": "text", ".wasm": "binary" },
-      external: [...exceptions, ...builtins],
+      external: [...exceptions, ...builtins, SHARP],
       banner: { js: REQUIRE_BANNER },
       define: { "process.env.NODE_ENV": JSON.stringify("production") },
     },
@@ -440,6 +452,60 @@ export async function nativeBinaryFiles(
   }
 
   return shipped;
+}
+
+async function installedFiles(from: string, name: string): Promise<readonly BundledFile[]> {
+  const found = createRequire(from)
+    .resolve.paths(name)
+    ?.map((modules) => join(modules, name))
+    .find((directory) => existsSync(join(directory, "package.json")));
+
+  if (found === undefined) return [];
+  const directory = await realpath(found);
+  const listing = await readdir(directory, { recursive: true, withFileTypes: true });
+
+  return Promise.all(
+    listing
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name))
+      .filter((file) => !relative(directory, file).split(sep).includes("node_modules"))
+      .map(async (file) => ({
+        name: posix.join(
+          "node_modules",
+          name,
+          relative(directory, file).split(sep).join(posix.sep),
+        ),
+        contents: await readFile(file),
+      })),
+  );
+}
+
+export async function sharpPackageFiles(
+  metafile: Metafile,
+  web: string,
+): Promise<(output: string) => readonly BundledFile[]> {
+  const importers = new Set(
+    Object.entries(metafile.outputs)
+      .filter(([, built]) => built.imports.some((imported) => imported.path === SHARP))
+      .map(([output]) => join(web, output)),
+  );
+
+  const importer = Object.entries(metafile.inputs).find(([, input]) =>
+    input.imports.some((imported) => imported.external && imported.path === SHARP),
+  );
+
+  if (importer === undefined) return () => [];
+  const from = join(web, importer[0]);
+  const sharp = createRequire(from).resolve(SHARP);
+
+  const packages = await Promise.all([
+    installedFiles(from, SHARP),
+    ...SHARP_DEPENDENCIES.map((name) => installedFiles(sharp, name)),
+  ]);
+
+  const files = packages.flat();
+
+  return (output) => (importers.has(output) ? files : []);
 }
 
 export function bundlesReaching(
