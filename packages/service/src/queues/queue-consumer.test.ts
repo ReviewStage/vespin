@@ -1,7 +1,7 @@
 import { Database } from "@repo/database/core/query";
 import { noDatabase } from "@repo/database/testing/no-database";
 import type { WireValue } from "@repo/wire";
-import { Cause, Context, Effect, ErrorReporter } from "effect";
+import { Cause, Context, Duration, Effect, ErrorReporter } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "./queue-consumer.js";
@@ -89,4 +89,27 @@ it("reports a consumer's defect once, and an expected failure not at all", async
   const died = await delivered(Effect.die(defect));
   expect(died.status).toBe(HOSTED_HTTP_STATUS.INTERNAL_ERROR);
   expect(reported).toEqual([defect]);
+});
+
+it("asks for a failed delivery again after the wait its count earns", async () => {
+  const asked: unknown[] = [];
+
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+
+    if (request.method === "PATCH") asked.push(await request.json());
+
+    return new Response(null, { status: 204 });
+  });
+
+  const consumer = queueConsumer(
+    await withoutDatabase(),
+    "test-queue",
+    () => Effect.fail("refused"),
+    (deliveryCount) => Duration.minutes(deliveryCount),
+  );
+
+  await consumer(delivery());
+
+  expect(asked).toContainEqual({ visibilityTimeoutSeconds: 120 });
 });
