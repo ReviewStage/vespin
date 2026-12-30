@@ -4,7 +4,7 @@ import { AGENT_KIND, type AgentAttachment } from "@repo/features/agent-wire";
 import type { InboxDraftPlace } from "@repo/features/composer-draft-sync";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { missingWords } from "@repo/features/inbox-ask-words";
-import { type InboxFields, type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
+import { type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
 import {
   answerWithBox,
   draftHoldsPicks,
@@ -51,7 +51,6 @@ import {
 import {
   ACKNOWLEDGE_UNTAKEN,
   NOT_ACKNOWLEDGED,
-  NOT_RESOLVED,
   RESOLVE_UNTAKEN,
   TOOK_BACK,
   type TookBack,
@@ -104,12 +103,13 @@ import {
 } from "./inbox-answers.js";
 import {
   clearStarts,
-  refusedWords,
   sendInboxReply,
   sendInboxStart,
   startUnderWay,
   undeliveredOfRefused,
 } from "./inbox-sends.js";
+import { refusedWords } from "./refused-words.js";
+import { resolveWrite, type SettledThread } from "./resolve-write.js";
 import {
   dropUndelivered,
   keepUndelivered,
@@ -468,11 +468,6 @@ export function useUndeliveredShown(item: InboxItem): UndeliveredShown {
   }, [item, all, sending, startOut, started, queuedSends, reader]);
 }
 
-export interface SettledThread {
-  readonly item: InboxFields;
-  readonly key: string;
-}
-
 function tookBack(
   answer: { readonly outcome: TookBack } | { readonly failure: unknown },
 ): TookBack {
@@ -748,25 +743,23 @@ export function useThreadAnswer(
         at: Date.now(),
       }),
     }));
-    const withdraw = settled([{ item, key }], SETTLE.RESOLVE);
-    write(
-      () => acts[ACT_KIND.AGENTS_INBOX_CLOSE]({ itemId, revision: item.revision, clientKey: key }),
-      {
-        refused: (answer) =>
-          "failure" in answer
-            ? refusedWords(answer.failure)
-            : answer.taken
-              ? undefined
-              : NOT_RESOLVED[answer.item.status],
-        unanswered: refusedWords(AGENT_CALL_FAILURE.UNANSWERED),
-        inPlace: (words) => {
-          withdraw();
-          refuse(key, draft, words);
-        },
-        went: BUZZ.SUCCESS,
-        done: () => clearAskPicks(item, draftPlace),
-      },
+
+    const close = resolveWrite(
+      acts,
+      { item, key },
+      { offered: true, settled: (threads) => settled(threads, SETTLE.RESOLVE) },
     );
+
+    const withdraw = close.offerUndo();
+    write(close.request, {
+      ...close.saying,
+      inPlace: (words) => {
+        withdraw();
+        refuse(key, draft, words);
+      },
+      went: BUZZ.SUCCESS,
+      done: () => clearAskPicks(item, draftPlace),
+    });
   };
 
   const nod = (opened: boolean) => {

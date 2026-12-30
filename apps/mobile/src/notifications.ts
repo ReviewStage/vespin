@@ -31,7 +31,7 @@ import { useRouter } from "expo-router";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { useHostActs, useHostCount } from "./host/host-provider.js";
-import { refusedWords } from "./inbox/inbox-sends.js";
+import { refusedWords } from "./inbox/refused-words.js";
 import { useOnTabHeld } from "./inbox/use-held-route.js";
 import { pressFromNotification } from "./inbox/use-thread-answer.js";
 import { foregroundNotificationBehavior } from "./notification-behavior.js";

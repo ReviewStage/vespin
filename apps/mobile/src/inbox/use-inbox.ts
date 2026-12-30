@@ -39,7 +39,6 @@ import {
   closedNote,
   markedNote,
   NOT_ACKNOWLEDGED,
-  NOT_RESOLVED,
   REMIND_REFUSED,
 } from "@repo/features/inbox-write-words";
 import type { InboxHeldFile } from "@repo/features/inbox-writes";
@@ -98,10 +97,11 @@ import {
   useWholeGroupsOf,
 } from "./inbox-groups.js";
 import { useSearchedWords, useThreadMessages } from "./inbox-rows.js";
-import { refusedWords } from "./inbox-sends.js";
 import { useInboxStanding } from "./inbox-standing.js";
+import { refusedWords } from "./refused-words.js";
+import { closeThread, resolveWrite, type SettledThread } from "./resolve-write.js";
 import { useInboxServiceSearch } from "./use-inbox-service-search.js";
-import { SETTLE, type SettledThread, useSendsDrawn, useSettleUndo } from "./use-thread-answer.js";
+import { SETTLE, useSendsDrawn, useSettleUndo } from "./use-thread-answer.js";
 
 const INBOX_MEDIA_PREFIX = "inbox";
 
@@ -683,36 +683,29 @@ export function useInboxActs(): {
         );
       },
       resolve: (item) => {
-        const clientKey = randomUUID();
-        const undoable = !item.needsReply;
+        const close = resolveWrite(
+          acts,
+          { item, key: randomUUID() },
+          {
+            offered: !item.needsReply,
+            settled: (threads) => settled(threads, SETTLE.RESOLVE),
+          },
+        );
 
-        const withdraw = undoable
-          ? settled([{ item, key: clientKey }], SETTLE.RESOLVE)
-          : () => undefined;
-
+        const withdraw = close.offerUndo();
         let sends = 0;
         void write(
           () => {
             sends += 1;
 
-            return acts[ACT_KIND.AGENTS_INBOX_CLOSE]({
-              itemId: item.id,
-              revision: item.revision,
-              clientKey,
-            });
+            return close.request();
           },
           {
-            refused: (answer) =>
-              "failure" in answer
-                ? refusedWords(answer.failure)
-                : answer.taken
-                  ? undefined
-                  : NOT_RESOLVED[answer.item.status],
-            unanswered: refusedWords(AGENT_CALL_FAILURE.UNANSWERED),
+            ...close.saying,
             retry: (answer) => "failure" in answer,
             went: BUZZ.SUCCESS,
             done: () => {
-              if (sends > 1 && undoable) settled([{ item, key: clientKey }], SETTLE.RESOLVE);
+              if (sends > 1) close.offerUndo();
             },
           },
         ).then((went) => {
@@ -787,14 +780,8 @@ export function useInboxActs(): {
         write(
           () =>
             Promise.all(
-              pending.map(({ item, key }) =>
-                Promise.resolve(
-                  acts[ACT_KIND.AGENTS_INBOX_CLOSE]({
-                    itemId: item.id,
-                    revision: item.revision,
-                    clientKey: key,
-                  }),
-                ).then(
+              pending.map((thread) =>
+                Promise.resolve(closeThread(acts, thread)).then(
                   (answer) =>
                     "failure" in answer
                       ? CLOSE_WENT.UNREACHED
