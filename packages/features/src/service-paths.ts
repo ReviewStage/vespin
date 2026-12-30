@@ -258,6 +258,10 @@ export function agentPicturePath(agentId: string, pictureId: string, callId?: st
   return `${owner}/pictures/${encodeURIComponent(pictureId)}`;
 }
 
+export function agentBackgroundPath(agentId: string, pictureId: string): string {
+  return `/api/agents/${encodeURIComponent(agentId)}/background/${encodeURIComponent(pictureId)}`;
+}
+
 export function agentGitHubImagePath(agentId: string, src: string): string {
   return `/api/agents/${encodeURIComponent(agentId)}/github-image?${new URLSearchParams({ src })}`;
 }

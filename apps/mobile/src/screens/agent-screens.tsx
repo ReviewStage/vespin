@@ -167,7 +167,7 @@ import {
   withSending,
   withWaitingLine,
 } from "@repo/ui-native";
-
+import { MANAGER_BACKGROUND_KIND, type ManagerPhotoBackground } from "@repo/wire/agents";
 import { Option, Schema } from "effect";
 import {
   type NativeStackHeaderItem,
@@ -188,6 +188,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useColorScheme } from "react-native";
 import { useAgentBox } from "../agents/agent-box.js";
 import {
   type AgentThreadsDock,
@@ -834,6 +835,26 @@ export function ManagerTranscriptScreen() {
   return developer ? <ManagerTranscriptPage id={id} /> : null;
 }
 
+function ManagerChatPhoto({
+  agentId,
+  photo,
+}: {
+  readonly agentId: string;
+  readonly photo: ManagerPhotoBackground;
+}) {
+  const pictureId = useColorScheme() === "dark" ? photo.dark : photo.light;
+
+  return (
+    <PicturesProvider
+      owner={PICTURE_OWNER.AGENT_BACKGROUND}
+      ownerId={agentId}
+      kind={PRODUCT_PICTURE_KIND.AGENT}
+    >
+      <ChatBackground photo={{ pictureId, peek: () => undefined }} />
+    </PicturesProvider>
+  );
+}
+
 const AgentConversation = memo(function AgentConversation({
   id,
   brief,
@@ -961,7 +982,13 @@ const AgentConversation = memo(function AgentConversation({
   const manager = shown?.kind === AGENT_KIND.MANAGER;
   const chat = manager && !readOnly;
   const backgrounds = useFeatureFlag(FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS);
-  const background = useShownChatBackground(chat && backgrounds ? shown.background : undefined);
+
+  const photo = useShownChatBackground(
+    chat && backgrounds && shown.background?.kind === MANAGER_BACKGROUND_KIND.PHOTO
+      ? shown.background
+      : undefined,
+  );
+
   const developer = useDeveloperMode();
   const chatMade = useMessagesMade(settled && chat ? id : undefined);
   const workspaceStepOf = useWorkspaceStepOf();
@@ -2170,12 +2197,10 @@ const AgentConversation = memo(function AgentConversation({
       ) : (
         <Stack.Screen options={barOptions} />
       )}
-      {background === undefined ? null : (
-        <ChatBackground background={background} face={shown?.face} />
-      )}
+      {photo === undefined ? null : <ManagerChatPhoto agentId={id} photo={photo} />}
       <GlassDock bar={composerBar}>
         <PictureOriginProvider origin={pictureOrigin}>
-          <OverChatBackground over={background !== undefined}>{transcriptView}</OverChatBackground>
+          <OverChatBackground over={photo !== undefined}>{transcriptView}</OverChatBackground>
         </PictureOriginProvider>
       </GlassDock>
       {asks}

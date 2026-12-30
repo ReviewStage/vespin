@@ -1,58 +1,73 @@
 import { expect, test } from "vitest";
-import { auroraGlows, auroraGround, washGlows } from "./chat-background-model.js";
+import { CHAT_BACKGROUND_FILL } from "./chat-background-model.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
-import { MANAGER_FACE_FILL } from "./tokens/manager-face-fills.js";
 
 const READABLE = 4.5;
 
-const INKS = [
-  "TEXT",
-  "TEXT_MUTED",
-  "ACCENT_TEXT",
-  "DANGER_TEXT",
-  "ATTENTION",
-  "WORKING",
-  "COMPLETE",
-  "MERGED",
-] as const;
+const STEP = 5;
 
-function luminance(hex: string): number {
-  const [red = 0, green = 0, blue = 0] = [1, 3, 5].map((from) => {
-    const share = Number.parseInt(hex.slice(from, from + 2), 16) / 255;
+type Rgb = readonly [number, number, number];
 
-    return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
-  });
+const PHOTO_COLORS = {
+  DARK: (light: Rgb) => luminance(light) <= 0.035 && Math.max(...light) <= 0.2,
+  LIGHT: (light: Rgb) => luminance(light) >= 0.58 && Math.min(...light) >= 0.22,
+} as const;
 
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+function linear(channel: number): number {
+  const share = channel / 255;
+
+  return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
 }
 
-function contrast(one: string, other: string): number {
-  const [darker = 0, lighter = 0] = [luminance(one), luminance(other)].toSorted((a, b) => a - b);
-
-  return (lighter + 0.05) / (darker + 0.05);
+function lightOf(rgb: Rgb): Rgb {
+  return [linear(rgb[0]), linear(rgb[1]), linear(rgb[2])];
 }
 
-test.each([
-  ["dark", true],
-  ["light", false],
-] as const)("every ink reads on every color a %s chat background draws", (_, dark) => {
-  const brand = dark ? BRAND_COLOR.DARK : BRAND_COLOR.LIGHT;
+function luminance(light: Rgb): number {
+  return 0.2126 * light[0] + 0.7152 * light[1] + 0.0722 * light[2];
+}
 
-  const fills = [
-    brand.ACCENT,
-    ...Object.values(MANAGER_FACE_FILL).map((fill) => (dark ? fill.DARK : fill.LIGHT)),
-  ];
+function channelAt(hex: string, place: number): number {
+  return Number.parseInt(hex.slice(1 + place * 2, 3 + place * 2), 16);
+}
 
-  const drawn = [...fills.flatMap((fill) => washGlows(fill, dark)), ...auroraGlows(dark)].map(
-    (glow) => glow.color,
-  );
+function rgbOf(hex: string): Rgb {
+  return [channelAt(hex, 0), channelAt(hex, 1), channelAt(hex, 2)];
+}
 
-  const grounds = auroraGround(dark).match(/#[\da-f]{6}/gu) ?? [];
-  expect(grounds).toHaveLength(3);
+function laidOver(fill: string, under: Rgb): Rgb {
+  const share = channelAt(fill, 3) / 255;
+  const over = rgbOf(fill);
+  const mixed = (place: 0 | 1 | 2) => over[place] * share + under[place] * (1 - share);
 
-  for (const color of [...drawn, ...grounds]) {
-    for (const ink of INKS) {
-      expect(contrast(brand[ink], color), `${ink} on ${color}`).toBeGreaterThanOrEqual(READABLE);
+  return [mixed(0), mixed(1), mixed(2)];
+}
+
+function contrast(one: number, other: number): number {
+  return (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
+}
+
+function photoColors(theme: keyof typeof PHOTO_COLORS): readonly Rgb[] {
+  const channels = Array.from({ length: 255 / STEP + 1 }, (_, step) => step * STEP);
+
+  return channels
+    .flatMap((red) => channels.flatMap((green) => channels.map((blue): Rgb => [red, green, blue])))
+    .filter((color) => PHOTO_COLORS[theme](lightOf(color)));
+}
+
+test.each(["DARK", "LIGHT"] as const)(
+  "red words read on a card and on their backing over any %s photo",
+  (theme) => {
+    const ink = luminance(lightOf(rgbOf(BRAND_COLOR[theme].DANGER_TEXT)));
+    const { CARD, RED_WORDS } = CHAT_BACKGROUND_FILL[theme];
+    const colors = photoColors(theme);
+
+    for (const fill of [CARD, RED_WORDS]) {
+      const least = Math.min(
+        ...colors.map((color) => contrast(ink, luminance(lightOf(laidOver(fill, color))))),
+      );
+
+      expect(least, fill).toBeGreaterThanOrEqual(READABLE);
     }
-  }
-});
+  },
+);

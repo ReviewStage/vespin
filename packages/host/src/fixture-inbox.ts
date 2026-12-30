@@ -368,6 +368,7 @@ import {
   fixtureLongManagerChat,
   fixtureLongManagerTranscript,
 } from "./fixture-long-manager.js";
+import { FIXTURE_MANAGER_PHOTO_WEBP } from "./fixture-manager-photo.js";
 import { fixtureTopChiefOfStaff, fixtureTopReleaseManager } from "./fixture-manager-top.js";
 import {
   FIXTURE_NOTICES_AGENT_ID,
@@ -7116,10 +7117,18 @@ type StagedAnswers = { readonly [Kind in PortActKind]?: StagedAnswer<Kind> };
 
 const DICTATED_WORDS = "Run the invite tests again.";
 
+function fixtureManagerPhoto(pictureId: string) {
+  const base64 = FIXTURE_MANAGER_PHOTO_WEBP.get(pictureId);
+
+  return base64 === undefined ? undefined : { contentType: AGENT_ATTACHMENT_TYPE.WEBP, base64 };
+}
+
 function fixturePictureRead(picture: PictureSourceParams) {
   switch (picture.owner) {
     case PICTURE_OWNER.AGENT:
       return fixtureAgentPicture(picture.pictureId, MP4_TYPE);
+    case PICTURE_OWNER.AGENT_BACKGROUND:
+      return fixtureManagerPhoto(picture.pictureId);
     case PICTURE_OWNER.INBOX:
       return ANSWERS[ACT_KIND.AGENTS_INBOX_ATTACHMENT]?.({
         itemId: picture.itemId,

@@ -1,27 +1,24 @@
-import type { ManagerFace } from "@repo/features/manager-face";
-import { MANAGER_BACKGROUND_KIND, type ManagerBackground } from "@repo/wire/agents";
-import { createContext, type ReactNode, useContext, useMemo } from "react";
+import { Predicate } from "effect";
+import { Image } from "expo-image";
+import { createContext, type ReactNode, useContext } from "react";
 import { StyleSheet, useColorScheme, View } from "react-native";
 import { useIncreaseContrast, useReduceTransparency } from "./accessibility.js";
 import { CardSurfaceProvider } from "./card.js";
-import {
-  auroraGlows,
-  auroraGround,
-  type BackgroundGlow,
-  glowImage,
-  washGlows,
-} from "./chat-background-model.js";
-import { managerFaceFill } from "./manager-face-look.js";
+import { CHAT_BACKGROUND_FILL } from "./chat-background-model.js";
+import { type PictureRef, pictureUri, usePictureEvents, usePictureRef } from "./picture-source.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { useColors } from "./tokens/colors.js";
-
-const CARD_OVER_BACKGROUND = {
-  DARK: { fill: "#1a1a1acc", edge: "#ffffff1f" },
-  LIGHT: { fill: "#ffffffb3", edge: "#0000001a" },
-} as const;
+import { RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 
 const styles = StyleSheet.create({
   fill: { ...StyleSheet.absoluteFill, overflow: "hidden" },
-  glow: { position: "absolute" },
+  redWords: {
+    marginHorizontal: -SPACE.S2,
+    marginVertical: -SPACE_OFF_GRID.S0_5,
+    paddingHorizontal: SPACE.S2,
+    paddingVertical: SPACE_OFF_GRID.S0_5,
+    borderRadius: RADIUS.L,
+  },
 });
 
 const OverBackground = createContext(false);
@@ -30,61 +27,35 @@ export function useOverChatBackground(): boolean {
   return useContext(OverBackground);
 }
 
-const percent = (share: number) => `${share * 100}%` as const;
-
-function Glow({ glow }: { readonly glow: BackgroundGlow }) {
-  return (
-    <View
-      style={[
-        styles.glow,
-        {
-          left: percent(glow.left),
-          top: percent(glow.top),
-          width: percent(glow.width),
-          height: percent(glow.height),
-          transform: [{ rotate: `${glow.turn}deg` }],
-          backgroundImage: glowImage(glow),
-        },
-      ]}
-    />
-  );
+function useBackgroundFill() {
+  return CHAT_BACKGROUND_FILL[useColorScheme() === "dark" ? "DARK" : "LIGHT"];
 }
 
-export function useShownChatBackground(
-  background: ManagerBackground | null | undefined,
-): ManagerBackground | undefined {
-  const plain = useIncreaseContrast();
-
-  return plain ? undefined : (background ?? undefined);
+export function useShownChatBackground<Background>(
+  background: Background | undefined,
+): Background | undefined {
+  return useIncreaseContrast() ? undefined : background;
 }
 
-export function ChatBackground({
-  background,
-  face,
-}: {
-  readonly background: ManagerBackground;
-  readonly face: ManagerFace | undefined;
-}) {
-  const dark = useColorScheme() === "dark";
-  const { ACCENT } = useColors();
-  const fill = face === undefined ? ACCENT : managerFaceFill(face, dark);
-  const aurora = background.kind === MANAGER_BACKGROUND_KIND.AURORA;
+export function ChatBackground({ photo }: { readonly photo: PictureRef }) {
+  const source = usePictureRef(photo);
+  const events = usePictureEvents();
 
-  const glows = useMemo(
-    () => (aurora ? auroraGlows(dark) : washGlows(fill, dark)),
-    [aurora, dark, fill],
-  );
+  if (source === undefined || source === null) return null;
+  const uri = pictureUri(source);
 
   return (
-    <View
-      style={[styles.fill, aurora ? { backgroundImage: auroraGround(dark) } : undefined]}
-      pointerEvents="none"
-      accessibilityElementsHidden
-    >
-      {glows.map((glow) => (
-        <Glow key={`${glow.left} ${glow.top}`} glow={glow} />
-      ))}
-    </View>
+    <ReplayPrivate style={styles.fill} pointerEvents="none" accessibilityElementsHidden>
+      <Image
+        source={Predicate.isString(source) ? source : { uri, headers: { ...source.headers } }}
+        cachePolicy="memory"
+        recyclingKey={uri}
+        contentFit="cover"
+        style={StyleSheet.absoluteFill}
+        onError={() => events?.failed(uri)}
+        accessible={false}
+      />
+    </ReplayPrivate>
   );
 }
 
@@ -95,18 +66,31 @@ export function OverChatBackground({
   readonly over: boolean;
   readonly children: ReactNode;
 }) {
-  const dark = useColorScheme() === "dark";
   const colors = useColors();
   const opaque = useReduceTransparency();
+  const { CARD, EDGE } = useBackgroundFill();
 
   const card =
-    over && !opaque
-      ? CARD_OVER_BACKGROUND[dark ? "DARK" : "LIGHT"]
-      : { fill: colors.SURFACE, edge: colors.CHIP_EDGE };
+    over && !opaque ? { fill: CARD, edge: EDGE } : { fill: colors.SURFACE, edge: colors.CHIP_EDGE };
 
   return (
     <OverBackground value={over}>
       <CardSurfaceProvider {...card}>{children}</CardSurfaceProvider>
     </OverBackground>
+  );
+}
+
+export function RedWordsBacking({ children }: { readonly children: ReactNode }) {
+  const over = useOverChatBackground();
+  const opaque = useReduceTransparency();
+  const { GROUND } = useColors();
+  const { RED_WORDS } = useBackgroundFill();
+
+  if (!over) return children;
+
+  return (
+    <View style={[styles.redWords, { backgroundColor: opaque ? GROUND : RED_WORDS }]}>
+      {children}
+    </View>
   );
 }

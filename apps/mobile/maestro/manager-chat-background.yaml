@@ -1,11 +1,37 @@
 appId: dev.vespin.ios
 tags: [manager-chat]
 ---
-- runFlow:
-    file: subflows/manager-chat-background.yaml
-    env:
-      BACKGROUND: "wash"
-- runFlow:
-    file: subflows/manager-chat-background.yaml
-    env:
-      BACKGROUND: "aurora"
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-manager-asked
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+      flag: "manager-chat-backgrounds"
+      managerPhoto: "true"
+- extendedWaitUntil:
+    visible: "Ship without it"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-chat-background
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 62%"
+    duration: 800
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-chat-background-scrolled
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192
+      flag: "manager-chat-backgrounds"
+      managerPhoto: "true"
+      unsentSends: "true"
+- extendedWaitUntil:
+    visible: "Please post the release notes.*"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-chat-background-not-delivered
