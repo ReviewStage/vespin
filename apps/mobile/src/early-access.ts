@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { useCallback, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { launchFlagOn } from "./host/launch-arguments.js";
-import { replay } from "./session-replay.js";
+import { flagOnNow, replay } from "./session-replay.js";
 
 const EARLY_ACCESS_QUERY = "early-access-features";
 
@@ -20,8 +20,9 @@ const decodeAnswer = Schema.decodeUnknownPromise(
 
 async function readFeatures(): Promise<readonly EarlyAccessFeature[]> {
   if (replay === undefined) return [];
-  const query = new URLSearchParams({ token: replay.apiKey, stage: "beta" });
-  const answer = await fetch(`${replay.host}/api/early_access_features/?${query}`);
+  const client = await replay;
+  const query = new URLSearchParams({ token: client.apiKey, stage: "beta" });
+  const answer = await fetch(`${client.host}/api/early_access_features/?${query}`);
 
   return (await decodeAnswer(await answer.json())).earlyAccessFeatures;
 }
@@ -30,15 +31,24 @@ export function useEarlyAccessFeatures() {
   return useQuery({ queryKey: [EARLY_ACCESS_QUERY], queryFn: readFeatures });
 }
 
-export function useFeatureFlag(flag: string): boolean {
-  const subscribe = useCallback(
-    (listener: () => void) => replay?.onFeatureFlags(listener) ?? (() => undefined),
-    [],
-  );
+function hearFlags(listener: () => void): () => void {
+  let stop: (() => void) | undefined;
+  let live = true;
 
-  return useSyncExternalStore(subscribe, () =>
-    replay === undefined
-      ? launchFlagOn(flag)
-      : replay.isFeatureEnabled(flag, { sendFeatureFlagEvent: false }) === true,
+  void replay?.then((client) => {
+    if (!live) return;
+    stop = client.onFeatureFlags(listener);
+    listener();
+  });
+
+  return () => {
+    live = false;
+    stop?.();
+  };
+}
+
+export function useFeatureFlag(flag: string): boolean {
+  return useSyncExternalStore(hearFlags, () =>
+    replay === undefined ? launchFlagOn(flag) : flagOnNow(flag),
   );
 }

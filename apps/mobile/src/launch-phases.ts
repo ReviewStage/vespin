@@ -97,6 +97,18 @@ export function launchPhaseNoted(phase: LaunchPhase): boolean {
   return reached.has(phase);
 }
 
+export function launchPhaseReached(phase: LaunchPhase): Promise<void> {
+  if (reached.has(phase)) return Promise.resolve();
+
+  return new Promise((resolve) => {
+    const stop = hearLaunchPhases(() => {
+      if (!reached.has(phase)) return;
+      stop();
+      resolve();
+    });
+  });
+}
+
 export function launchPhaseMs(phase: LaunchPhase): number | undefined {
   return reached.get(phase);
 }
