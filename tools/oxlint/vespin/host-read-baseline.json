@@ -7,7 +7,6 @@
   "apps/mobile/src/app/(app)/settings/invitation.tsx": 1,
   "apps/mobile/src/app/(app)/settings/machine-add.tsx": 1,
   "apps/mobile/src/app/(app)/settings/machine.tsx": 1,
-  "apps/mobile/src/app/(app)/settings/machines.tsx": 2,
   "apps/mobile/src/app/(app)/settings/mcp-connect.tsx": 1,
   "apps/mobile/src/app/(app)/settings/mcp.tsx": 2,
   "apps/mobile/src/app/(app)/settings/memory-edit.tsx": 3,
