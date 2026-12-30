@@ -96,9 +96,9 @@ import { storedTitle } from "@repo/features/plain-words";
 import { setupItemAsked } from "@repo/features/setup-card-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { loadingWords, PATH_OPENS, readFailedWords } from "@repo/features/words";
-import { ACT_KIND } from "@repo/host/acts";
 import { INBOX_FEED, type InboxFeed, selectHeldChat } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
+import { useFollowHold, workspaceMembersQuery } from "@repo/host/react";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ActivityRow,
@@ -162,8 +162,6 @@ import { useManagerNames } from "../agents/use-manager-names.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { useInboxRawText } from "../agents/use-raw-text.js";
 import { AppReadyCount } from "../app-ready.js";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
 import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { useInboxPinnedFirst, useInboxScope, useInboxWhose } from "../inbox/inbox-view-choices.js";
 import {
@@ -679,11 +677,9 @@ export function useThreadDrawn(
 
   const newerAsks = useMemo(() => newerAskMessages(undelivered.item), [undelivered.item]);
 
-  const hostActs = useHostActs();
+  const hold = useFollowHold();
 
-  useLiveFollow(workspaceId, (id) =>
-    hostActs[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }),
-  );
+  useEffect(() => hold(workspaceMembersQuery(workspaceId)), [hold, workspaceId]);
 
   const memberFace = useMemberFaces(workspaceId);
 
