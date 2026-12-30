@@ -23,7 +23,14 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { ownMovedKeys, syncMovedOf } from "../sync/live-query.js";
-import { countLook, LOOK_KIND, SyncTail, tailCovers, tailRowsFrom } from "../sync/tail.js";
+import {
+  countLook,
+  LOOK_KIND,
+  SyncTail,
+  tailCovers,
+  tailMayHold,
+  tailRowsFrom,
+} from "../sync/tail.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-span.js";
 import { pageParents, pageTokenOf } from "./live-pages.js";
 import {
@@ -56,19 +63,10 @@ const syncIdOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 interface DeltaStanding {
   readonly settled: number;
   readonly heldBack: boolean;
-  readonly unsettled: number | undefined;
+  readonly unsettled: boolean;
   readonly window: Effect.Success<ReturnType<typeof readSyncWindow>>;
   readonly whole: boolean;
   readonly because: WholeReason | undefined;
-}
-
-function firstUnsettled(
-  { rows, txids }: DeltaStanding["window"],
-  settled: number,
-): number | undefined {
-  if (rows.length === 0) return undefined;
-
-  return txids.length === 0 ? settled : Math.min(...txids.map(Number));
 }
 
 function wholeBecause(standing: {
@@ -209,19 +207,32 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const withheldHealedAt = delta.withheld === undefined ? undefined : yield* WithheldHealedAt;
   let from = past;
   const passed = new Set<string>();
+  const { fresh: freshTail } = yield* SyncTail;
+  const waking = { tables: query.reads.map((table) => table.name), anyTopic: [], topics };
+
+  const released = Effect.map(
+    freshTail,
+    Option.match({
+      onNone: () => true,
+      onSome: (view) =>
+        from === undefined ||
+        !tailCovers(view, from) ||
+        syncWindowOf(tailRowsFrom(view, from), waking).rows.length > 0,
+    }),
+  );
 
   const looked: Effect.Effect<DeltaStanding, HostedRefusal, DatabaseServices> = Effect.gen(
     function* () {
       const reach = {
-        tables: query.reads.map((table) => table.name),
+        tables: waking.tables,
         anyTopic: delta.anyTopic.map((table) => table.name),
         topics: reached,
       };
 
-      const fresh = yield* (yield* SyncTail).fresh;
+      const fresh = yield* freshTail;
       const tailed = Option.filter(fresh, (view) => from === undefined || tailCovers(view, from));
 
-      const { settled, behind, window, ahead } = Option.isSome(tailed)
+      const { settled, behind, window, unsettled } = Option.isSome(tailed)
         ? {
             settled: tailed.value.settled,
             behind: tailed.value.behind,
@@ -229,7 +240,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
               floor: tailed.value.floor,
               ...syncWindowOf(tailRowsFrom(tailed.value, from ?? tailed.value.settled), reach),
             },
-            ahead: { floor: undefined, ...syncWindowOf(tailed.value.unsettled, reach) },
+            unsettled: tailMayHold(tailed.value, waking),
           }
         : yield* hostedStoreOrUnavailable(
             Effect.gen(function* () {
@@ -241,15 +252,15 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
                 ...reach,
               });
 
-              const ahead = Option.isSome(fresh)
-                ? { floor: undefined, ...syncWindowOf(fresh.value.unsettled, reach) }
-                : yield* readSyncWindow({
+              const unsettled = Option.isSome(fresh)
+                ? tailMayHold(fresh.value, waking)
+                : (yield* readSyncWindow({
                     past: standing.settled,
                     settled: Number.MAX_SAFE_INTEGER,
-                    ...reach,
-                  });
+                    ...waking,
+                  })).rows.length > 0;
 
-              return { settled: standing.settled, behind: standing.behind, window, ahead };
+              return { settled: standing.settled, behind: standing.behind, window, unsettled };
             }),
           );
 
@@ -276,7 +287,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
       return {
         settled,
         heldBack: behind > 0,
-        unsettled: firstUnsettled(ahead, settled),
+        unsettled,
         window,
         whole: because !== undefined,
         because,
@@ -318,7 +329,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
           query.look ?? LIVE_POLL_HOLD.WATCHED_LOOK,
           LIVE_READ_HOLD,
           undefined,
-          ({ standing: { unsettled } }) => unsettled,
+          { holds: ({ standing: { unsettled } }) => unsettled, released },
         )).read;
 
   if (standing.because !== undefined) {

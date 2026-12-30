@@ -153,15 +153,12 @@ export function tailCovers(view: TailView, from: number): boolean {
   return view.start <= from && from <= view.settled;
 }
 
-export const settledPast = (txid: number): Effect.Effect<boolean> =>
-  Effect.gen(function* () {
-    const fresh = yield* (yield* SyncTail).fresh;
-
-    return !Option.exists(fresh, ({ settled }) => settled <= txid);
-  });
-
 export function tailRowsFrom(view: TailView, from: number): readonly SyncLogRow[] {
   return view.rows.filter((row) => row.txids.some((txid) => txidOf(txid) >= from));
+}
+
+export function tailMayHold(view: TailView, reach: SyncReachAsk): boolean {
+  return view.unsettled.length === TAIL.MOST || syncWindowOf(view.unsettled, reach).rows.length > 0;
 }
 
 export interface LookGate {

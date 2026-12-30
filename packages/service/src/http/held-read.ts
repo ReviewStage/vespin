@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { SyncTopic } from "@repo/database/sync/notification";
 import { Clock, Duration, Effect, Option } from "effect";
 import { LaneCaller, LookLane } from "../sync/lane.js";
-import { type LookGate, settledPast } from "../sync/tail.js";
+import type { LookGate } from "../sync/tail.js";
 import { Sync } from "../sync/watch.js";
 
 const CURSOR_CHARS = 32;
@@ -51,9 +51,15 @@ export interface Holding<A> extends Held<A> {
 
 const IGNORE_STANDING = () => undefined;
 
-type HeldBack<A> = (standing: A) => number | undefined;
+interface HeldBack<A> {
+  readonly holds: (standing: A) => boolean;
+  readonly released: Effect.Effect<boolean>;
+}
 
-const NEVER_HELD_BACK: HeldBack<unknown> = () => undefined;
+const NEVER_HELD_BACK: HeldBack<unknown> = {
+  holds: () => false,
+  released: Effect.succeed(true),
+};
 
 const UNGATED: Effect.Effect<Option.Option<LookGate>> = Effect.succeedNone;
 
@@ -85,8 +91,8 @@ function heldWhile<A, E, R>(
 
       while (!moved(standing)) {
         const at = edge(standing);
-        const unsettled = heldBack(standing);
-        const next = unsettled === undefined ? watch.next : anyNext;
+        const holds = heldBack.holds(standing);
+        const next = holds ? anyNext : watch.next;
 
         const wait =
           at === undefined
@@ -104,7 +110,7 @@ function heldWhile<A, E, R>(
         if (Option.isSome(heard) && Option.isSome(gate) && (yield* gate.value.unmoved(heard.value)))
           continue;
 
-        if (unsettled !== undefined && !(yield* settledPast(unsettled))) continue;
+        if (holds && !(yield* heldBack.released)) continue;
         standing = yield* lane.woken(
           again,
           Option.getOrElse(heard, () => NO_TXIDS),
