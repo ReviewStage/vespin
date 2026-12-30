@@ -34,7 +34,6 @@
   "apps/mobile/src/settings-billing.ts": 1,
   "apps/mobile/src/setup/use-setup-gate.ts": 1,
   "apps/mobile/src/tasks/chip-names.ts": 1,
-  "apps/mobile/src/tasks/link-standings.tsx": 1,
   "apps/mobile/src/tasks/linked-messages.ts": 1,
   "apps/mobile/src/tasks/use-following.ts": 1,
   "apps/mobile/src/tasks/use-found-task.ts": 1,

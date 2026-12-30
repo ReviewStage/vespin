@@ -210,10 +210,9 @@ function useFollowsHeld(queries: readonly LiveReadQuery<LiveReadName>[]): void {
   useEffect(() => () => holdThenRelease([]), [holdThenRelease]);
 }
 
-export function useLiveReads<Read extends LiveReadName>(
-  asked: readonly LiveReadQuery<Read, RetriedFollow<Read>>[],
-): readonly Omit<LiveReadHeld<AppHostReads[Read]>, "retrying">[] {
-  const readAgain = useReadAgain();
+export function useHeldList<Read extends LiveReadName>(
+  asked: readonly LiveReadQuery<Read>[],
+): readonly HeldRead<AppHostReads[Read]>[] {
   const { queries } = useSameQuery({ key: hashKey(asked.map(({ key }) => key)), queries: asked });
   useFollowsHeld(queries);
 
@@ -224,12 +223,26 @@ export function useLiveReads<Read extends LiveReadName>(
     ),
   );
 
+  return useMemo(() => queries.map((_, at) => heldRead(reads?.[at])), [queries, reads]);
+}
+
+export function useLiveReads<Read extends LiveReadName>(
+  asked: readonly LiveReadQuery<Read, RetriedFollow<Read>>[],
+): readonly Omit<LiveReadHeld<AppHostReads[Read]>, "retrying">[] {
+  const readAgain = useReadAgain();
+  const { queries } = useSameQuery({ key: hashKey(asked.map(({ key }) => key)), queries: asked });
+  const helds = useHeldList<Read>(queries);
+
   return useMemo(
     () =>
-      queries.map((query, at) => ({
-        held: heldRead(reads?.[at]),
-        retry: () => readAgain(query).catch(() => undefined),
+      helds.map((held, at) => ({
+        held,
+        retry: async () => {
+          const query = queries[at];
+
+          if (query !== undefined) await readAgain(query).catch(() => undefined);
+        },
       })),
-    [readAgain, queries, reads],
+    [helds, queries, readAgain],
   );
 }
