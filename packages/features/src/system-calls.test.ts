@@ -4,43 +4,50 @@ import { SYSTEM_CALL, type SystemCallsNative, systemCalls } from "./system-calls
 function phone(
   startCall: SystemCallsNative["startCall"] = async () => true,
   refusals: Partial<Pick<SystemCallsNative, "setCallMuted" | "endCall">> = {},
+  offered = true,
 ) {
   const said: string[] = [];
   let ids = 0;
   let muted = false;
+  let appOwned = false;
+
+  const native: SystemCallsNative = {
+    startCall: (id, name) => {
+      said.push(`start ${id} ${name}`);
+
+      return startCall(id, name);
+    },
+    setCallMuted: async (id, next) => {
+      said.push(`mute ${id} ${next}`);
+      calls.onMuted(id, next, "asked");
+    },
+    finishCallMute: (action, performed) => said.push(`mute ${action} performed ${performed}`),
+    endCall: async (id) => {
+      said.push(`end ${id}`);
+      calls.onEnded(id);
+    },
+    nameCall: (id, name) => said.push(`name ${id} ${name}`),
+    reportCallConnecting: (id) => said.push(`connecting ${id}`),
+    reportCallConnected: (id) => said.push(`connected ${id}`),
+    reportCallEnded: (id, failed) => said.push(`ended ${id} ${failed}`),
+    ...refusals,
+  };
 
   const calls = systemCalls("Agent", {
-    native: {
-      startCall: (id, name) => {
-        said.push(`start ${id} ${name}`);
-
-        return startCall(id, name);
-      },
-      setCallMuted: async (id, next) => {
-        said.push(`mute ${id} ${next}`);
-        calls.onMuted(id, next, "asked");
-      },
-      finishCallMute: (action, performed) => said.push(`mute ${action} performed ${performed}`),
-      endCall: async (id) => {
-        said.push(`end ${id}`);
-        calls.onEnded(id);
-      },
-      nameCall: (id, name) => said.push(`name ${id} ${name}`),
-      reportCallConnecting: (id) => said.push(`connecting ${id}`),
-      reportCallConnected: (id) => said.push(`connected ${id}`),
-      reportCallEnded: (id, failed) => said.push(`ended ${id} ${failed}`),
-      ...refusals,
-    },
+    native: offered ? native : undefined,
     newId: () => `call-${++ids}`,
     microphoneMuted: () => muted,
     setMicrophoneMuted: (next) => {
       muted = next;
     },
     end: () => said.push("hang up"),
+    onAppOwned: (next) => {
+      appOwned = next;
+    },
     onRefused: (what) => said.push(what),
   });
 
-  return { calls, said, muted: () => muted };
+  return { calls, said, muted: () => muted, appOwned: () => appOwned };
 }
 
 const refuse = async () => {
@@ -177,4 +184,38 @@ test("a call the system refuses is refused, and one it does not offer is the app
   expect(inChina.muted()).toBe(true);
   inChina.calls.end();
   expect(inChina.said).toEqual(["start call-1 Agent", "hang up"]);
+});
+
+test("a call the system takes is never the app's own, while it is asked or after", async () => {
+  const { calls, appOwned } = phone();
+  const call = calls.begin();
+  expect(appOwned()).toBe(false);
+  const taking = call.start();
+  expect(appOwned()).toBe(false);
+  await taking;
+  calls.connected();
+  expect(appOwned()).toBe(false);
+});
+
+test.each([
+  ["the system does not offer calls", phone(async () => false)],
+  ["the build has no system calls", phone(undefined, {}, false)],
+])("a call is the app's own when %s, until the next is asked for", async (_, own) => {
+  await own.calls.begin().start();
+  expect(own.appOwned()).toBe(true);
+  own.calls.leave();
+  own.calls.begin();
+  expect(own.appOwned()).toBe(false);
+});
+
+test("a call the system refuses, or hung up before it answers, is not the app's own", async () => {
+  const refused = phone(refuse);
+  await refused.calls.begin().start();
+  expect(refused.appOwned()).toBe(false);
+
+  const left = phone(undefined, {}, false);
+  const call = left.calls.begin();
+  left.calls.leave();
+  await call.start();
+  expect(left.appOwned()).toBe(false);
 });
