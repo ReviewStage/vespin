@@ -1,11 +1,8 @@
-import {
-  INTEGRATIONS_PAGE_WORDS,
-  NO_ACCOUNT_WORDS,
-} from "@repo/features/integration-settings-words";
-import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { NO_ACCOUNT_WORDS } from "@repo/features/integration-settings-words";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { SLACK_APP_PAGE_WORDS } from "@repo/features/slack-app-page-view";
-import { ACT_UNREACHED_WORDS, loadingWords } from "@repo/features/words";
+import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
@@ -28,7 +25,6 @@ import {
   ConnectionRow,
   GLYPH,
   ListSection,
-  LoadingRow,
   type MemberRowAct,
   ReadFailedSection,
   useAsyncAction,
@@ -105,29 +101,18 @@ export function WorkspaceServiceSection({
   readonly onDisconnect: (accountId: string) => void;
 }) {
   const { integrations, failed, retry } = held;
-  const name = INTEGRATION_NAME[service];
 
   if (integrations === undefined) {
     return failed ? (
       <ReadFailedSection title={TITLE} words={READ_FAILED[service]} onRetry={retry} />
-    ) : (
-      <ListSection title={TITLE}>
-        <LoadingRow words={loadingWords(name)} />
-      </ListSection>
-    );
+    ) : null;
   }
 
-  if (!workspaceServiceOffered(service, integrations)) {
-    return (
-      <ListSection title={TITLE} footer={INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(name)}>
-        {null}
-      </ListSection>
-    );
-  }
-
-  const manages = managesWorkspace(workspace);
   const accounts = workspaceServiceAccounts(service, integrations);
 
+  if (accounts.length === 0 && !workspaceServiceOffered(service, integrations)) return null;
+
+  const manages = managesWorkspace(workspace);
   const slack = service === INTEGRATION_PROVIDER.SLACK;
 
   const menuOf = (account: WorkspaceServiceAccount): readonly MemberRowAct[] => {
