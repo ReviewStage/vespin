@@ -88,6 +88,7 @@ import { useMemberDirectory } from "../member-directory.js";
 import { RecordingComparisonPlayer } from "../recording-comparison-player.js";
 import { toUiRecordingMarks } from "../recording-marks.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { holdsLockedFloat } from "./comment-float.js";
 import {
   COMMENTS_FILTER,
   type CommentsFilter,
@@ -852,7 +853,7 @@ export function AttachmentViewer({
     }
 
     if (openThreadId !== undefined) {
-      setOpenThreadId(undefined);
+      if (!holdsLockedFloat(viewer)) setOpenThreadId(undefined);
 
       return true;
     }
