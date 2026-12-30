@@ -216,6 +216,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -254,12 +255,20 @@ jobs:
           pnpm --filter @repo/agent-runner build
           pnpm --silent --filter @repo/web agent-image --host "$RUNNER_TEMP/agent-image"
           echo "image=agent-image-host:$ARCH" >> "$GITHUB_OUTPUT"
+          echo "cache=ghcr.io/${OWNER,,}/agent-image:buildcache-$ARCH" >> "$GITHUB_OUTPUT"
         env:
           ARCH: ${{ matrix.arch }}
+          OWNER: ${{ github.repository_owner }}
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         if: steps.changed.outputs.build == 'true'
         with:
           driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+      - name: Log in to ghcr.io
+        if: steps.changed.outputs.build == 'true'
+        run: docker login ghcr.io --username "$ACTOR" --password-stdin <<< "$TOKEN"
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
       - name: Build
         if: steps.changed.outputs.build == 'true'
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
@@ -268,6 +277,8 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           provenance: false
           tags: ${{ steps.stage.outputs.image }}
+          cache-from: type=registry,ref=${{ steps.stage.outputs.cache }}
+          cache-to: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && format('type=registry,ref={0},mode=max,image-manifest=true', steps.stage.outputs.cache) || '' }}
           load: true
       - name: Let unconfined processes make user namespaces, as Codex's sandbox needs
         if: steps.changed.outputs.build == 'true'
