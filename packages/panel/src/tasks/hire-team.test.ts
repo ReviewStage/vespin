@@ -182,11 +182,13 @@ async function openChat({
   others = [],
   messages = [],
   refuse = [],
+  modelsFailed = false,
 }: {
   agent?: ListedAgent;
   others?: readonly ListedAgent[];
   messages?: readonly ManagerChatLiveMessage[];
   refuse?: readonly string[];
+  modelsFailed?: boolean;
 } = {}) {
   const sent: AnyAct[] = [];
 
@@ -238,7 +240,11 @@ async function openChat({
           readerId: READER.userId,
           children: createElement(ManagerChatTab, {
             agent,
-            control: agentsControl({ agents: [agent], me: READER.userId, models: [OPUS] }),
+            control: agentsControl({
+              agents: [agent],
+              me: READER.userId,
+              ...(modelsFailed ? { modelsFailed } : { models: [OPUS] }),
+            }),
             shown: true,
           }),
         }),
@@ -375,6 +381,12 @@ test("Suggest a team asks the Chief of Staff for one, and hires nobody", async (
 
   expect(chat.chatted()).toEqual([MANAGERS_ASK.words]);
   expect(chat.created()).toEqual([]);
+});
+
+test("Suggest a team waits while the composer cannot send, as when the models could not be read", async () => {
+  const chat = await openChat({ modelsFailed: true });
+
+  expect(chat.button(HIRE_WORDS.SUGGEST)?.disabled).toBe(true);
 });
 
 test("a message sent from the composer goes to the Chief of Staff, and takes the offer away while it is still sending", async () => {

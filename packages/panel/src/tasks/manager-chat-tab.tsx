@@ -2093,7 +2093,7 @@ function ManagerChatTabBody({
                 hire={teamHire}
                 hiring={hiring}
                 hired={hired}
-                suggest={composer.sendWords}
+                suggest={chiefBox.sendable ? composer.sendWords : undefined}
               />
             ) : undefined
           }

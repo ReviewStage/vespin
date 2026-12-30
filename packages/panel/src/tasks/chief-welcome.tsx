@@ -385,20 +385,20 @@ export function ChiefStartCard({
   hire: TeamHire;
   hiring: boolean;
   hired: readonly Hired[];
-  suggest: (words: string) => void;
+  suggest: ((words: string) => void) | undefined;
 }): React.JSX.Element | null {
   const fill = useFill(agentId, taskId);
 
   if (hiring) {
-    const unpaid = start.unpaid !== undefined;
-
     return (
       <HireTeam
         hire={hire}
         connections={<Connections start={start} />}
-        unpaid={unpaid}
+        unpaid={start.unpaid !== undefined}
         suggest={
-          unpaid || start.repositoryLeft !== false ? undefined : () => suggest(MANAGERS_ASK.words)
+          suggest === undefined || start.repositoryLeft !== false
+            ? undefined
+            : () => suggest(MANAGERS_ASK.words)
         }
       />
     );
