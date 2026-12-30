@@ -17,7 +17,7 @@ import { callDescription, toolCallView } from "@repo/features/tool-call-model";
 import { callLine } from "@repo/features/turn-rows";
 import { failureKind } from "@repo/runtime/effect";
 import { hostMintedId } from "@repo/wire/host-ids";
-import { Effect, Option, Queue, Result, Stream } from "effect";
+import { type Cause, Deferred, Effect, Fiber, Option, Queue, Result, Stream } from "effect";
 import { CODER } from "../agents/coder-host/bounds.js";
 import { spokenLineChat } from "../agents/coder-host/manager-chat-line.js";
 import { changeAgentQueue } from "../agents/coder-host/queue-change.js";
@@ -253,12 +253,57 @@ const namedAgent = (target: AgentTarget, callerId: string, agentId: string) =>
     ),
   );
 
-const carriedOut = Effect.fnUntraced(function* (
+type RecordOutput = Extract<VoiceOutput, { readonly kind: typeof VOICE_OUTPUT.RECORD }>;
+
+const persistRecord = Effect.fnUntraced(function* (
   holder: VoiceCallHolder,
   agent: Agent,
   target: AgentTarget,
-  output: VoiceOutput,
+  output: RecordOutput,
   naming: CallNaming,
+) {
+  const { call } = holder;
+  const write = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+  const written = yield* write.recordVoiceLine(target, {
+    key: output.id,
+    callId: call.id,
+    speaker: output.speaker,
+    text: output.text,
+    sender: { kind: MESSAGE_SENDER.MEMBER, userId: call.callerId },
+    fromMs: output.fromMs,
+    toMs: output.toMs,
+  });
+
+  if (Result.isFailure(written)) {
+    yield* Effect.logWarning(`a voice call's line was refused: ${written.failure.refusal}`);
+  }
+
+  if (output.speaker === VOICE_SPEAKER.CALLER) naming.heard = true;
+
+  if (
+    output.speaker === VOICE_SPEAKER.VOICE &&
+    agent.title === null &&
+    naming.heard &&
+    naming.asks < CODER.TITLE_TURNS
+  ) {
+    naming.heard = false;
+    naming.asks += 1;
+    yield* Effect.forkDetach(namedAgent(target, call.callerId, call.agentId));
+  }
+});
+
+interface RecordBuffer {
+  readonly enqueue: (output: RecordOutput) => Effect.Effect<void>;
+  readonly flush: Effect.Effect<void>;
+  readonly end: Effect.Effect<void>;
+}
+
+const carriedOut = Effect.fnUntraced(function* (
+  holder: VoiceCallHolder,
+  agent: Agent,
+  output: VoiceOutput,
+  records: RecordBuffer,
   refused: (delegationId: string) => Effect.Effect<void>,
 ) {
   const { call } = holder;
@@ -266,40 +311,11 @@ const carriedOut = Effect.fnUntraced(function* (
   if (output.kind === VOICE_OUTPUT.TELL) return yield* holder.send(output.event);
 
   switch (output.kind) {
-    case VOICE_OUTPUT.RECORD: {
-      const write = yield* storeWriter({ tools: CODER_TOOL_SET });
-
-      const written = yield* write.recordVoiceLine(target, {
-        key: output.id,
-        callId: call.id,
-        speaker: output.speaker,
-        text: output.text,
-        sender: { kind: MESSAGE_SENDER.MEMBER, userId: call.callerId },
-        fromMs: output.fromMs,
-        toMs: output.toMs,
-      });
-
-      if (Result.isFailure(written)) {
-        yield* Effect.logWarning(`a voice call's line was refused: ${written.failure.refusal}`);
-      }
-
-      if (output.speaker === VOICE_SPEAKER.CALLER) naming.heard = true;
-
-      if (
-        output.speaker === VOICE_SPEAKER.VOICE &&
-        agent.title === null &&
-        naming.heard &&
-        naming.asks < CODER.TITLE_TURNS
-      ) {
-        naming.heard = false;
-        naming.asks += 1;
-        yield* Effect.forkDetach(namedAgent(target, call.callerId, call.agentId));
-      }
-
-      return;
-    }
+    case VOICE_OUTPUT.RECORD:
+      return yield* records.enqueue(output);
 
     case VOICE_OUTPUT.SEND: {
+      yield* records.flush;
       const chat = yield* spokenLineChat(call.callerId, agent, output.lines.at(-1));
 
       yield* handedOver(
@@ -321,6 +337,7 @@ const carriedOut = Effect.fnUntraced(function* (
     }
 
     case VOICE_OUTPUT.QUEUE: {
+      yield* records.flush;
       const chat = yield* spokenLineChat(call.callerId, agent, output.lines.at(-1));
 
       yield* handedOver(
@@ -347,7 +364,9 @@ const carriedOut = Effect.fnUntraced(function* (
 });
 
 export const voiceCallDelegations: VoiceCallObserver<
-  Effect.Services<ReturnType<typeof carriedOut>> | DatabaseServices
+  | Effect.Services<ReturnType<typeof carriedOut>>
+  | Effect.Services<ReturnType<typeof persistRecord>>
+  | DatabaseServices
 > = (holder, events) =>
   Effect.gen(function* () {
     const { call } = holder;
@@ -373,6 +392,64 @@ export const voiceCallDelegations: VoiceCallObserver<
     );
 
     const naming: CallNaming = { heard: false, asks: 0 };
+    const pending = new Map<string, RecordOutput>();
+    const signals = yield* Queue.unbounded<void, Cause.Done>();
+    const flushers: Deferred.Deferred<void>[] = [];
+    let writing = false;
+
+    const resolveFlushers = Effect.gen(function* () {
+      const waiting = flushers.splice(0, flushers.length);
+
+      for (const done of waiting) yield* Deferred.succeed(done, undefined);
+    });
+
+    const drainPending = Effect.gen(function* () {
+      writing = true;
+
+      while (pending.size > 0) {
+        const next = pending.entries().next().value;
+
+        if (next === undefined) break;
+        const [id, output] = next;
+        pending.delete(id);
+
+        yield* persistRecord(holder, agent, target, output, naming).pipe(
+          Effect.catch((failure) =>
+            Effect.logWarning(`a voice call's line was not saved: ${failureKind(failure)}`),
+          ),
+        );
+      }
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          writing = false;
+        }).pipe(Effect.andThen(resolveFlushers)),
+      ),
+    );
+
+    const recording = yield* Effect.forkChild(
+      Stream.fromQueue(signals).pipe(
+        Stream.runForEach(() => drainPending),
+        Effect.ensuring(drainPending),
+      ),
+    );
+
+    const records: RecordBuffer = {
+      enqueue: (output) =>
+        Effect.suspend(() => {
+          pending.set(output.id, output);
+
+          return Effect.asVoid(Queue.offer(signals, undefined));
+        }),
+      flush: Effect.gen(function* () {
+        if (pending.size === 0 && !writing) return;
+        const done = yield* Deferred.make<void>();
+        flushers.push(done);
+        yield* Queue.offer(signals, undefined);
+        yield* Deferred.await(done);
+      }),
+      end: Effect.andThen(Queue.end(signals), Fiber.join(recording)),
+    };
 
     const carried = Stream.runForEach(
       voiceDelegations(inputs, {
@@ -380,10 +457,10 @@ export const voiceCallDelegations: VoiceCallObserver<
         lineId: (eventId) => callLineKey(call.id, eventId),
       }),
       (output) =>
-        carriedOut(holder, agent, target, output, naming, (delegationId) =>
+        carriedOut(holder, agent, output, records, (delegationId) =>
           offer({ kind: AGENT_TURN.REFUSED, delegationId }),
         ),
-    );
+    ).pipe(Effect.ensuring(records.end));
 
     return yield* Effect.raceFirst(followed(target, told, offer), carried);
   });
