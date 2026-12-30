@@ -5366,9 +5366,9 @@ const SKILLS = {
   ],
 };
 
-function listedRepository(fullName: string, name: string) {
+function listedRepository(fullName: string, name: string, owner: string = LIVED_IN_ORG) {
   return {
-    owner: LIVED_IN_ORG,
+    owner,
     name,
     fullName,
     defaultBranch: "main",
@@ -5384,6 +5384,7 @@ const REPOSITORIES: GitHubRepositoriesAnswer = {
     listedRepository("ReviewStage/ledger", "ledger"),
   ],
   unchecked: [listedRepository("ReviewStage/handbook", "handbook")],
+  addable: [listedRepository("charleslpan/dotfiles", "dotfiles", "charleslpan")],
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
 
@@ -5393,6 +5394,12 @@ const TOKEN_REPOSITORIES: readonly WorkspaceTokenRepository[] = [
     addedBy: LIVED_IN_PEOPLE.CHARLES.name,
     addedAt: LANDED - 6 * DAY,
     removable: true,
+  },
+  {
+    fullName: "charleslpan/release-notes",
+    addedBy: LIVED_IN_PEOPLE.CHARLES.name,
+    addedAt: LANDED - 4 * DAY,
+    removable: false,
   },
 ];
 
