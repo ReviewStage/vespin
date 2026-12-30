@@ -38,6 +38,7 @@ import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/gl
 import { UNDELIVERED_FILES_LOST } from "@repo/features/inbox-undelivered";
 import {
   IOS_AGENTS_ROUTE,
+  IOS_CATCH_UP_ROUTE,
   IOS_NEW_AGENT_ROUTE,
   iosAgentRoute,
   iosAppRouteOf,
@@ -1849,14 +1850,12 @@ const AgentConversation = memo(function AgentConversation({
   const threadsLine = useAgentThreadsLine(id, chat);
 
   const openAgentInbox = () => {
-    if (views !== undefined) {
-      views.choose(MANAGER_VIEW.INBOX);
-
-      return;
-    }
-
     notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
-    router.push({ pathname: onOwnTab("/agents/[id]/inbox"), params: { id } });
+    router.push(
+      chat
+        ? { pathname: onOwnTab(IOS_CATCH_UP_ROUTE), params: { agent: id } }
+        : { pathname: onOwnTab("/agents/[id]/inbox"), params: { id } },
+    );
   };
 
   const openPins = () => {
