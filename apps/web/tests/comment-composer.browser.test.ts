@@ -35,6 +35,14 @@ const START: Review = { kind: COMMENT_REVIEW.CAN_START, onStart: noop };
 
 const OPEN: Review = { kind: COMMENT_REVIEW.OPEN, addLabel: "Add to review" };
 
+const ADDS: Review = {
+  kind: COMMENT_REVIEW.ADDS,
+  addLabel: "Add to review",
+  onAdd: noop,
+  nowLabel: "Post immediately",
+  onNow: noop,
+};
+
 function Composer({ mode, kind, review }: { mode: Mode; kind: Kind; review: Review }) {
   const box = useMessageBox({
     draft: NEVER_HEARD,
@@ -45,23 +53,30 @@ function Composer({ mode, kind, review }: { mode: Mode; kind: Kind; review: Revi
     onSubmit: noop,
   });
 
-  return h(CommentComposer, {
+  const rest = {
     ...(mode === COMMENT_MODE.EDIT ? { mode, onCancel: noop } : { mode }),
-    field:
-      kind === COMMENT_FIELD.MESSAGE
-        ? { kind, box, words: WORDS }
-        : {
-            kind,
-            label: "Comment",
-            placeholder: "Comment",
-            value: WORDS,
-            onChange: noop,
-            onSubmit: noop,
-            busy: false,
-            suggestion: "const gap = 8;",
-          },
-    review,
     send: { label: "Send", empty: false, held: false },
+  };
+
+  if (kind === COMMENT_FIELD.MESSAGE) {
+    return h(CommentComposer, { ...rest, field: { kind, box, words: WORDS }, review });
+  }
+
+  if (review.kind === COMMENT_REVIEW.ADDS) throw new Error("A Markdown field adds to no review.");
+
+  return h(CommentComposer, {
+    ...rest,
+    field: {
+      kind,
+      label: "Comment",
+      placeholder: "Comment",
+      value: WORDS,
+      onChange: noop,
+      onSubmit: noop,
+      busy: false,
+      suggestion: "const gap = 8;",
+    },
+    review,
   });
 }
 
@@ -84,7 +99,12 @@ const namesIn = (row: string) =>
 
 const CASES = Object.values(COMMENT_MODE).flatMap((mode) =>
   Object.values(COMMENT_FIELD).flatMap((kind) =>
-    [NO_REVIEW, START, OPEN].map((review) => ({ mode, kind, review, state: review.kind })),
+    [NO_REVIEW, START, OPEN, ...(kind === COMMENT_FIELD.MESSAGE ? [ADDS] : [])].map((review) => ({
+      mode,
+      kind,
+      review,
+      state: review.kind,
+    })),
   ),
 );
 
@@ -125,7 +145,9 @@ test.each(CASES)(
       ...(each.review === START ? ["Start a review"] : []),
       ...(message ? ["Dictate"] : []),
       ...(each.mode === COMMENT_MODE.EDIT ? ["Cancel"] : []),
-      each.review === OPEN ? OPEN.addLabel : "Send",
+      ...(each.review === ADDS
+        ? ["Add to review", "More ways to send"]
+        : [each.review === OPEN ? OPEN.addLabel : "Send"]),
     ]);
 
     const centers = buttonsIn(".comment-composer .ui-composer-foot-bar").map((button) => {

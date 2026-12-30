@@ -168,6 +168,7 @@ import {
 import { useLinkItems } from "../copy-link-item.js";
 import type { DescriptionEditorHandle } from "../description-editor/contract.js";
 import type { MenuAction } from "../desktop/action-menu.js";
+import { modEnterSends } from "../enter-sends.js";
 import { confirmFailure, failureShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { MarkdownMessage } from "../markdown-message.js";
@@ -1154,7 +1155,7 @@ function PostedComment({
 }
 
 interface CommentHold {
-  readonly open: boolean;
+  readonly nowLabel: string;
   readonly onHold: (words: string, attachments: readonly AgentAttachment[]) => boolean;
 }
 
@@ -1198,6 +1199,12 @@ function ReplyField({
     maxLength: DESCRIPTION_COMMENT_BOUNDS.MAX_WORDS_CHARS,
     onLeave: onCancel,
     onSubmit: () => submit(),
+    onKey: (event) => {
+      if (review === undefined || !modEnterSends(event)) return false;
+      send();
+
+      return true;
+    },
     focus: autoFocus,
     holder: { attachments: held, update: (next) => setHeld(next) },
   });
@@ -1282,7 +1289,7 @@ function ReplyField({
     files.set([]);
   };
 
-  const submit = review?.open === true ? hold : send;
+  const submit = review === undefined ? send : hold;
 
   const retry = () => {
     if (unsent.length === 0) return;
@@ -1340,9 +1347,13 @@ function ReplyField({
         review={
           review === undefined
             ? NO_REVIEW
-            : review.open
-              ? { kind: COMMENT_REVIEW.OPEN, addLabel: PAGE_REVIEW_WORDS.ADD }
-              : { kind: COMMENT_REVIEW.CAN_START, onStart: hold }
+            : {
+                kind: COMMENT_REVIEW.ADDS,
+                addLabel: PAGE_REVIEW_WORDS.ADD,
+                onAdd: hold,
+                nowLabel: review.nowLabel,
+                onNow: send,
+              }
         }
         send={{
           label: label === COMMENT_WORDS.ADD ? COMMENT_WORDS.COMMENT : COMMENT_WORDS.REPLY,
@@ -1681,7 +1692,7 @@ function ThreadCard({
               review === undefined || (thread.page === undefined && thread.media === undefined)
                 ? undefined
                 : {
-                    open: review.held.length > 0,
+                    nowLabel: PAGE_REVIEW_WORDS.POST_NOW,
                     onHold: (words, attachments) => review.holdReply(thread, words, attachments),
                   }
             }
@@ -1774,7 +1785,7 @@ export function NewCommentCard({
             review === undefined
               ? undefined
               : {
-                  open: review.open,
+                  nowLabel: review.nowLabel,
                   onHold: (words, attachments) => {
                     if (!review.onHold(words, attachments)) return false;
                     onCancel();
@@ -4127,7 +4138,7 @@ export function PageCommentLayer({
                 review === undefined
                   ? undefined
                   : {
-                      open: review.held.length > 0,
+                      nowLabel: PAGE_REVIEW_WORDS.POST_NOW,
                       onHold: (words, attachments) => {
                         review.hold({
                           clientKey: crypto.randomUUID(),
@@ -4627,7 +4638,7 @@ export function MediaCommentLayer({
                 shownReview === undefined
                   ? undefined
                   : {
-                      open: shownReview.held.length > 0,
+                      nowLabel: PAGE_REVIEW_WORDS.POST_NOW,
                       onHold: (words, attachments) => {
                         shownReview.hold({
                           region: pending.region,
