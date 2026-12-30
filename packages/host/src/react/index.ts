@@ -61,6 +61,8 @@ export { modelsQuery } from "./models.js";
 
 export { pagesQuery } from "./pages.js";
 
+export { personMachinesQuery } from "./person-machines.js";
+
 export { poolRowsQuery, usePoolRows } from "./pool-rows.js";
 
 export {
