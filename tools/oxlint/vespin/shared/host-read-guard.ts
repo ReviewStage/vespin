@@ -1,5 +1,6 @@
 import { ACT_USE, PORT_ACT_USE } from "../../../../packages/host/src/contract/kinds.ts";
-import { TYPESCRIPT_SOURCE } from "./repository-path.ts";
+import { type Baseline, readBaseline } from "./baseline.ts";
+import { isUiSurface, TYPESCRIPT_SOURCE } from "./repository-path.ts";
 import { isTestOrSupportFile } from "./test-guard.ts";
 
 const READ_FILES: ReadonlySet<string> = new Set(["packages/panel/src/live-reads.ts"]);
@@ -10,7 +11,7 @@ const DOOR_MODULE = /(?:^|\/)act-stream(?:\.[cm]?[jt]s)?$/u;
 
 export function isWatchedSource(file: string): boolean {
   return (
-    (file.startsWith("packages/panel/src/") || file.startsWith("packages/ui/src/")) &&
+    isUiSurface(file) &&
     TYPESCRIPT_SOURCE.test(file) &&
     !isTestOrSupportFile(file) &&
     !READ_FILES.has(file)
@@ -26,6 +27,10 @@ export function namesHoldDoor(specifier: string): boolean {
 }
 
 export const FOLLOW_OPENERS: ReadonlySet<string> = new Set(["streamFrom", "followStream"]);
+
+export const HOST_READ_BASELINE_FILE = "host-read-baseline.json";
+
+export const HOST_READ_BASELINE: Baseline = readBaseline(HOST_READ_BASELINE_FILE);
 
 const READ_KINDS: ReadonlySet<string> = new Set(
   Object.entries(PORT_ACT_USE)
