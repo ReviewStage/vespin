@@ -202,7 +202,7 @@ function RoleTile({
               <ManagerFace face={face} size={MANAGER_FACE_SIZE.HEADER} />
             </span>
             <span
-              className={`grid size-ui-16 place-items-center rounded-[4px] border border-solid ${
+              className={`flex size-ui-16 items-center justify-center rounded-choice-box border border-solid ${
                 picked
                   ? "border-accent-fill bg-accent-fill text-on-accent"
                   : "border-muted-foreground"
