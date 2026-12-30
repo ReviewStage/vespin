@@ -1,5 +1,7 @@
 import { PRODUCT_EVENT, type ProductEvent } from "@repo/features/analytics";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { describe, expect, it } from "vitest";
+import { flagKeptOn, keepFlags } from "./kept-flags.js";
 import {
   type FollowedAccount,
   type ReplayClient,
@@ -130,6 +132,23 @@ describe("replayFollower", () => {
       optedOut: false,
       identifiesSent: ["account-2"],
     });
+  });
+
+  it("keeps a returning member's flags, and lets them go for another account or a sign-out", async () => {
+    const { opening, load } = lateLoadingClient({ distinctId: "account-1", optedOut: false });
+    const { follow } = replayFollower(opening, "1.2.3", () => {});
+
+    load();
+    keepFlags([FEATURE_FLAG.ACCOUNT_DATABASE]);
+    await follow(sharing("account-1"));
+    expect(flagKeptOn(FEATURE_FLAG.ACCOUNT_DATABASE)).toBe(true);
+
+    await follow(sharing("account-2"));
+    expect(flagKeptOn(FEATURE_FLAG.ACCOUNT_DATABASE)).toBe(false);
+
+    keepFlags([FEATURE_FLAG.ACCOUNT_DATABASE]);
+    await follow(undefined);
+    expect(flagKeptOn(FEATURE_FLAG.ACCOUNT_DATABASE)).toBe(false);
   });
 
   it("never opts in for a sign-in withdrawn before PostHog loaded", async () => {

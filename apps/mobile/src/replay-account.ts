@@ -4,6 +4,7 @@ import {
   type ProductEvent,
 } from "@repo/features/analytics";
 import type { PostHog, PostHogSessionReplayConfig } from "posthog-react-native";
+import { keepFlags } from "./kept-flags.js";
 
 export type ReplayClient = Pick<
   PostHog,
@@ -65,6 +66,11 @@ export function recordsReplay(launch: ReplayLaunch): boolean {
   );
 }
 
+function forgetAccount(client: ReplayClient): void {
+  client.reset();
+  keepFlags([]);
+}
+
 async function followAccount(
   client: ReplayClient,
   account: FollowedAccount | undefined,
@@ -73,7 +79,7 @@ async function followAccount(
   if (!isLatest()) return undefined;
 
   if (account === undefined) {
-    client.reset();
+    forgetAccount(client);
     await client.optOut();
 
     return false;
@@ -82,7 +88,7 @@ async function followAccount(
   const { accountId, sharing } = account;
   const switched = client.getDistinctId() !== accountId;
 
-  if (switched) client.reset();
+  if (switched) forgetAccount(client);
 
   await (sharing ? client.optIn() : client.optOut());
 

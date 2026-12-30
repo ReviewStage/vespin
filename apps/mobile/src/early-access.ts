@@ -35,11 +35,14 @@ function hearFlags(listener: () => void): () => void {
   let stop: (() => void) | undefined;
   let live = true;
 
-  void replay?.then((client) => {
-    if (!live) return;
-    stop = client.onFeatureFlags(listener);
-    listener();
-  });
+  replay?.then(
+    (client) => {
+      if (!live) return;
+      stop = client.onFeatureFlags(listener);
+      listener();
+    },
+    () => undefined,
+  );
 
   return () => {
     live = false;
