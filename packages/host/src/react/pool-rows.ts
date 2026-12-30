@@ -1,6 +1,6 @@
 import { LIVE_READ } from "@repo/features/live-wire";
 import { Schema } from "effect";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { ACT_KIND } from "../acts.js";
 import { HELD_STANDING, heldValue } from "../held-read.js";
 import {
@@ -11,6 +11,7 @@ import {
   poolRowsFollowSchema,
 } from "../pool-rows.js";
 import { type ReadWindow, readWindow } from "../read-window.js";
+import { useLastRows } from "./last-rows.js";
 import { liveReadQuery } from "./live-read-query.js";
 import { useHeld } from "./live-reads.js";
 import { useAccountKey } from "./use-app-state.js";
@@ -59,16 +60,13 @@ export function usePoolRows<Kind extends PoolKind>(
   // SAFETY: the host lays a kind's rows at that kind's place in the pool's slice, which the query names.
   const rows = heldValue(held) as readonly PoolKindRows[Kind][] | undefined;
   const accountKey = useAccountKey();
-  const [last, keep] = useState({ accountKey, rows });
-
-  if (rows !== undefined && rows !== last.rows) keep({ accountKey, rows });
-  const standing = last.accountKey === accountKey ? last.rows : undefined;
+  const last = useLastRows(JSON.stringify([accountKey, kind, index, value]), rows);
   const enabled = query.asked !== undefined;
   const ready = held.standing === HELD_STANDING.LIVE;
   const failed = held.standing === HELD_STANDING.NEVER_FAILED;
 
   return useMemo(
-    () => readWindow({ enabled, ready, failed, rows }, standing),
-    [enabled, ready, failed, rows, standing],
+    () => readWindow({ enabled, ready, failed, rows }, last),
+    [enabled, ready, failed, rows, last],
   );
 }

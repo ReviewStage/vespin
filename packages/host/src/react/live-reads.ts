@@ -45,10 +45,10 @@ interface Seed<Read extends LiveReadName> {
 
 function useKeptFirst<Read extends LiveReadName>(
   query: LiveReadQuery<Read>,
+  accountKey: string | undefined,
 ): AppHostRead<AppHostReads[Read]> | undefined {
   const { appState, keptNow } = useHostData();
   const live = useAppState(useCallback((state: AppStateSnapshot) => heldAt(state, query), [query]));
-  const accountKey = useAccountKey();
 
   const seedOf = (): Seed<Read> => {
     const state = appState.now();
@@ -81,15 +81,16 @@ export function useHeld<Read extends LiveReadName>(
 ): HeldRead<AppHostReads[Read]> {
   const { acts, holdFollow } = useHostData();
   const query = useSameQuery(asked);
-  const data = useKeptFirst(query);
+  const accountKey = useAccountKey();
+  const data = useKeptFirst(query, accountKey);
 
   useEffect(() => {
     const follow = query.asked?.follow;
 
     if (follow === undefined) return undefined;
 
-    return holdFollow(query.key, () => openFollow(acts, follow));
-  }, [acts, holdFollow, query]);
+    return holdFollow(JSON.stringify([accountKey, query.key]), () => openFollow(acts, follow));
+  }, [acts, holdFollow, query, accountKey]);
 
   return useMemo(() => heldRead(data), [data]);
 }

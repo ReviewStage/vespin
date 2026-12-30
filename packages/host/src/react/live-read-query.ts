@@ -61,7 +61,7 @@ export function liveReadQuery<Read extends LiveReadName, const Follow extends Li
 ): LiveReadQuery<Read, Follow> {
   return {
     [LIVE_READ_QUERY]: read,
-    key: JSON.stringify(asked === undefined ? [read] : [read, asked.ids]),
+    key: JSON.stringify(asked === undefined ? [read] : [read, asked.ids, asked.follow]),
     asked,
   };
 }

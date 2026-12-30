@@ -2,10 +2,11 @@ import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { type Collection, createCollection } from "@tanstack/react-db";
 import { focusManager, QueryClient } from "@tanstack/react-query";
 import { act, createElement, type ReactElement, type ReactNode } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
-import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, expectTypeOf, it, type Mock, vi } from "vitest";
 import { ACT_KIND } from "../acts.js";
 import type { AppStateSnapshot } from "../app-state.js";
 import { appStateStore } from "../app-state-slices.js";
@@ -97,7 +98,7 @@ function standing(over: Partial<HostDataProviderProps> = {}) {
   const appState = appStateStore((tell) => tell());
   appState.write(EMPTY);
   const following = taskListFollowing();
-  const stops: (() => void)[] = [];
+  const stops: Mock<() => void>[] = [];
 
   const follows: HostFollow = (open) => {
     void open();
@@ -270,6 +271,27 @@ it("opens one follow for every screen on a read, and stops it as the last one le
   expect(host.followed).toHaveBeenCalledTimes(1);
 });
 
+it("opens a follow of its own for a reader that shows more, and again for the next account", () => {
+  const host = standing();
+
+  const chat = (shows: number) =>
+    poolRowsQuery(POOL_KIND.MESSAGE, POOL_INDEX.CHAT, "chat-1", shows);
+
+  const reader = (key: string, shows: number) =>
+    createElement(Thread, { key, query: chat(shows), drawn: [] });
+
+  draw(host.within(reader("one", 10), reader("two", 40)));
+  expect(host.followed.mock.calls.map(([key]) => "shows" in key && key.shows)).toEqual([10, 40]);
+
+  draw(host.within(reader("one", 40), reader("two", 40)));
+  expect(host.followed).toHaveBeenCalledTimes(2);
+  expect(host.stops.map((stop) => stop.mock.calls.length)).toEqual([1, 0]);
+
+  act(() => host.appState.write({ ...EMPTY, version: 2, account: signedIn("sam") }));
+  expect(host.followed).toHaveBeenCalledTimes(3);
+  expect(host.stops.map((stop) => stop.mock.calls.length)).toEqual([1, 1, 0]);
+});
+
 it("asks a failed read again by the follow's own key", async () => {
   const host = standing();
   host.appState.write(withRows(EMPTY, THREAD_ID, { failed: true }));
@@ -289,7 +311,7 @@ it("asks a failed read again by the follow's own key", async () => {
   expect(read?.retrying).toBe(false);
 });
 
-it("keeps a pool window's rows drawn while its next read stands", () => {
+it("keeps a pool window's rows drawn while its read is laid again, and never for another pool", () => {
   const host = standing({ keptNow: keptOnDevice });
   const drawn: ReadWindow<PoolRow>[] = [];
 
@@ -304,6 +326,13 @@ it("keeps a pool window's rows drawn while its next read stands", () => {
 
   act(() => host.appState.write(withRows(EMPTY, THREAD_ID, { rows: LIVE })));
   expect(drawn.at(-1)).toEqual({ status: WINDOW_READ.ROWS, rows: LIVE, settled: true });
+
+  act(() => host.appState.write({ ...EMPTY, version: 3 }));
+  expect(drawn.at(-1)).toEqual({ status: WINDOW_READ.ROWS, rows: LIVE, settled: false });
+
+  drawn.length = 0;
+  draw(host.within(createElement(Reader, { value: OTHER_THREAD_ID })));
+  expect(new Set(drawn.map(({ status }) => status))).toEqual(new Set([WINDOW_READ.READING]));
 
   draw(host.within(createElement(Reader, { value: undefined })));
   expect(drawn.at(-1)).toEqual({ status: WINDOW_READ.READING });
@@ -355,6 +384,35 @@ it("draws the task list's rows by key and by group, and holds a window's query a
 
   expect(drawn.at(-1)).toEqual({ row: "a", rows: ["c", "b"], group: ["a", "b"], window: 3 });
   expect(held.length).toBeGreaterThan(0);
+});
+
+it("keeps a window's rows through a query that is not ready, and never for the next account", () => {
+  const host = standing();
+  host.following.collections.agents.startSyncImmediate();
+  host.following.write(1, { tasks: [], taskAgents: [agent("a", "task-1")] });
+
+  const unread = createCollection<ListedAgent, string>({
+    id: "agents-unread",
+    getKey: ({ id }) => id,
+    sync: { sync: () => undefined },
+  });
+
+  const drawn: ReadWindow<ListedAgent>[] = [];
+
+  function Reader({ from }: { readonly from: Collection<ListedAgent, string> }) {
+    drawn.push(useWindow((q) => q.from({ agent: from })));
+
+    return null;
+  }
+
+  draw(host.within(createElement(Reader, { from: host.following.collections.agents })));
+  expect(drawn.at(-1)).toMatchObject({ status: WINDOW_READ.ROWS, settled: true });
+
+  draw(host.within(createElement(Reader, { from: unread })));
+  expect(drawn.at(-1)).toMatchObject({ status: WINDOW_READ.ROWS, settled: false });
+
+  act(() => host.appState.write({ ...EMPTY, version: 2, account: signedIn("sam") }));
+  expect(drawn.at(-1)).toEqual({ status: WINDOW_READ.READING });
 });
 
 it("sends an act through the host's port as a mutation", async () => {

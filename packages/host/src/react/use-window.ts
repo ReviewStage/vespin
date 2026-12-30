@@ -6,9 +6,11 @@ import {
   type QueryBuilder,
   useLiveQuery,
 } from "@tanstack/react-db";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { type ReadWindow, readWindow } from "../read-window.js";
 import { useHostData } from "./host-data.js";
+import { useLastRows } from "./last-rows.js";
+import { useAccountKey } from "./use-app-state.js";
 
 interface Followed {
   readonly subscribeChanges: (
@@ -35,9 +37,7 @@ export function useWindow<Of extends Context & NonSingleResult>(
   // SAFETY: a window is a list, never a `findOne` (`NonSingleResult`), so its query's data is the array of its results.
   const rows = live.data as readonly GetResult<Of>[] | undefined;
   const answered = live.isEnabled && live.isReady ? rows : undefined;
-  const [last, keep] = useState(answered);
-
-  if (answered !== undefined && answered !== last) keep(answered);
+  const last = useLastRows(useAccountKey(), answered);
 
   return useMemo(
     () =>
