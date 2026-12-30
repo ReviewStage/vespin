@@ -200,6 +200,33 @@ test.each([
   },
 );
 
+test("a pin's hover preview draws each comment as its thread card does", async () => {
+  const box = { left: 300, top: 40, right: 500, bottom: 80 };
+  const path = "body > p:nth-of-type(1)";
+  const at = Date.now() - 5 * 60 * 60 * 1000;
+
+  const thread: DescriptionCommentThread = {
+    ...THREAD,
+    page: { id: "page-1", version: 1, element: path },
+    entries: THREAD.entries.map((entry) => ({ ...entry, at })),
+  };
+
+  const message = (within: string) => document.querySelector(`${within} .ui-ct__msg`);
+  await drawPage([thread], { marks: new Map([[path, box]]), over: path });
+  await vi.waitFor(() => expect(message(".ui-hover-card")).not.toBeNull());
+
+  const preview = message(".ui-hover-card");
+  expect(preview?.querySelector(".ui-ct__time")?.textContent).toBe("5h ago");
+  expect(preview?.querySelector(".ui-ct__text")?.textContent).toBe("Moved the button.");
+  const previewed = preview?.querySelector(".ui-ct__meta .ui-ct__name")?.textContent;
+  act(() => root?.unmount());
+
+  await drawPage([thread], { marks: new Map([[path, box]]), open: [thread.id] });
+  const card = message('.comment-card[data-open="true"]');
+  expect(card?.querySelector(".ui-ct__time")?.textContent).toBe("5h ago");
+  expect(card?.querySelector(".ui-ct__name")?.textContent).toBe(previewed);
+});
+
 test("Escape outside a page's card closes it, and a new comment's card keeps its close", async () => {
   const onOpen = vi.fn();
   await drawPage([THREAD], { open: [THREAD.id], onOpen });
