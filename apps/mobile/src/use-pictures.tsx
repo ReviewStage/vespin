@@ -27,7 +27,6 @@ import {
 import { type QueryClient, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
-import { Image } from "expo-image";
 import {
   createContext,
   type ReactNode,
@@ -40,7 +39,12 @@ import {
 import { cachedPicture, cachedPlayed } from "./cached-media.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useAppState } from "./host/use-app-state.js";
-import { knownPictureFile, pictureFile, warmPictureFile } from "./picture-files.js";
+import {
+  knownPictureFile,
+  pictureFile,
+  readPictureAhead,
+  warmPictureFile,
+} from "./picture-files.js";
 import { usePictureShownCount } from "./picture-shown.js";
 
 const PICTURE_QUERY = "picture-source";
@@ -138,11 +142,7 @@ function builtSource(
 
 function readAhead(view: PictureSourceView): void {
   if ("failure" in view || view.headers === undefined) return;
-  void Image.prefetch([view.uri], { cachePolicy: "memory-disk", headers: { ...view.headers } })
-    .then((ok) => {
-      if (ok) void warmPictureFile(view.uri);
-    })
-    .catch(() => undefined);
+  void readPictureAhead(view);
 }
 
 interface PicturesHeld {
