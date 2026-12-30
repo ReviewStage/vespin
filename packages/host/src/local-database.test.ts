@@ -20,7 +20,7 @@ import {
 } from "./local-database.js";
 import { localRows } from "./local-rows.js";
 import { sqliteBackend } from "./local-sqlite.js";
-import { nodeSqliteDriverLayer } from "./node/index.js";
+import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "./node/index.js";
 
 const ACCOUNT = "account-1";
 
@@ -672,4 +672,73 @@ it.effect("the desktop keeps the Inbox's words store", () =>
       );
     }),
   ).pipe(Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, DEVICE_KEPT_DRIVER))),
+);
+
+it.effect("opens the words store at the first search, waiting while the app is away", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped("local-database-words-");
+    const node = yield* LocalDatabaseDriver;
+    const { collections } = node;
+    assert.ok(collections !== undefined);
+    const wordsOpens: string[] = [];
+    let live = 0;
+    let changed: (away: boolean) => Promise<void> = () => Promise.resolve();
+
+    const driver = LocalDatabaseDriver.of({
+      ...node,
+      collections: {
+        kept: DEVICE_KEPT_KINDS,
+        open: async (file) => ({ ...(await collections.open(file)), words: undefined }),
+      },
+      words: async (file) => {
+        wordsOpens.push(file);
+        const database = nodeSqlitePrimitives(file);
+        live += 1;
+
+        return {
+          ...database,
+          close: async () => {
+            live -= 1;
+            await database.close();
+          },
+        };
+      },
+      away: (listener) => {
+        changed = listener;
+
+        return () => undefined;
+      },
+    });
+
+    const opened = Effect.flatMap(
+      Effect.provideService(sqliteBackend(root), LocalDatabaseDriver, driver),
+      (backend) => Effect.flatMap(backend.open(ACCOUNT), (store) => store.collections),
+    );
+
+    yield* Effect.scoped(opened);
+    assert.equal(wordsOpens.length, 0, "a launch that never searches opens no words");
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const kept = yield* opened;
+        assert.ok(kept !== undefined);
+
+        yield* Effect.promise(() => changed(true));
+        const search = kept.words.threadsSaying(["ship"]);
+        yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+        assert.equal(wordsOpens.length, 0, "the app is away");
+
+        yield* Effect.promise(() => changed(false));
+        assert.deepEqual(yield* Effect.promise(() => search), new Map());
+        yield* Effect.promise(() => kept.words.threadsSaying(["ship"]));
+        assert.deepEqual({ opens: wordsOpens.length, live }, { opens: 1, live: 1 });
+
+        yield* Effect.promise(() => changed(true));
+        assert.equal(live, 0, "parked with the app");
+        yield* Effect.promise(() => changed(false));
+        assert.equal(live, 1);
+      }),
+    );
+    assert.equal(live, 0, "closed with the account");
+  }).pipe(Effect.scoped, Effect.provide(platform)),
 );

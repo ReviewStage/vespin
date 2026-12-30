@@ -338,7 +338,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
           drafts: queues?.drafts,
           held: store.success.held,
           collections: undefined,
-          words: keptWordsOnceOpen(wordsOpening),
+          words: keptWordsOnceOpen(() => wordsOpening),
           settled: Deferred.await(settling),
           unparked: Effect.void,
           scope,

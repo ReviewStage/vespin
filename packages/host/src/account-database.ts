@@ -424,5 +424,5 @@ export const accountCollections = Effect.fnUntraced(function* (
     accountId,
   );
 
-  return keepsInboxWords(driver.kept) ? { ...kept, words: keptWordsOnceOpen(words()) } : kept;
+  return keepsInboxWords(driver.kept) ? { ...kept, words: keptWordsOnceOpen(words) } : kept;
 });
