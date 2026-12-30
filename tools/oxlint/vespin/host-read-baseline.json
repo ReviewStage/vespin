@@ -32,7 +32,6 @@
   "apps/mobile/src/integrations/use-integration-tools.ts": 2,
   "apps/mobile/src/integrations/use-integrations-page.tsx": 1,
   "apps/mobile/src/member-pictures.ts": 2,
-  "apps/mobile/src/pull-requests/use-pull-request-viewed.ts": 2,
   "apps/mobile/src/pull-requests/use-pull-request.ts": 6,
   "apps/mobile/src/sandbox-setup.ts": 2,
   "apps/mobile/src/screens/automation-page-screens.tsx": 1,

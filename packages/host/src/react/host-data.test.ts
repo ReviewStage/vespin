@@ -4,6 +4,7 @@ import { PULL_REQUEST_PART } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { COMMENT_SUBJECT } from "@repo/features/tasks-view";
 import { type Collection, createCollection } from "@tanstack/react-db";
 import { focusManager, onlineManager, QueryClient } from "@tanstack/react-query";
@@ -41,6 +42,7 @@ import {
   poolRowsQuery,
   pullRequestChangesQuery,
   pullRequestChaptersQuery,
+  pullRequestViewedQuery,
   taskCommentsQuery,
   taskHistoryQuery,
   useActMutation,
@@ -557,6 +559,54 @@ it("reads and asks again a pull request's chapters at rest, while its follow is 
 
   draw(host.within(createElement(Chapters), createElement(Follow)));
   expect(followed.mock.calls).toEqual([[key]]);
+});
+
+it("asks a pull request's viewed marks again at rest, and follows them only while a hold stands", async () => {
+  const key = { workspaceId: "acme", repository: "acme/web", number: 42 };
+  const part = { part: PULL_REQUEST_PART.VIEWED, ...key };
+  const followed = vi.fn(() => new Promise<never>(() => undefined));
+  const retried = vi.fn(() => Promise.resolve());
+
+  const acts: Partial<ActPortClient> = {
+    [ACT_KIND.PULL_REQUESTS_PART_FOLLOW]: followed,
+    [ACT_KIND.PULL_REQUESTS_PART_RETRY]: retried,
+  };
+
+  // SAFETY: these readers open and retry a pull request's viewed marks alone.
+  const host = standing({ acts: acts as ActPortClient });
+  const viewed = { outcome: PULL_REQUEST_WRITE_OUTCOME.DONE, files: [] };
+  host.appState.write({
+    ...EMPTY,
+    version: 2,
+    [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: {
+      acme: { "acme/web": { 42: { rows: viewed } } },
+    },
+  });
+
+  let held: HeldRead<unknown> | undefined;
+  let retry: () => void = () => undefined;
+
+  function Marks() {
+    ({ held, retry } = useLiveRead(pullRequestViewedQuery(key, { rests: true })));
+
+    return null;
+  }
+
+  function Follow() {
+    const hold = useFollowHold();
+    useEffect(() => hold(pullRequestViewedQuery(key)), [hold]);
+
+    return null;
+  }
+
+  draw(host.within(createElement(Marks)));
+  expect(held).toEqual({ standing: HELD_STANDING.LIVE, value: viewed });
+  await act(async () => retry());
+  expect(retried.mock.calls).toEqual([[part]]);
+  expect(followed).not.toHaveBeenCalled();
+
+  draw(host.within(createElement(Marks), createElement(Follow)));
+  expect(followed.mock.calls).toEqual([[part]]);
 });
 
 it("keeps a pool window's rows drawn while its read is laid again, and never for another pool", () => {

@@ -33,6 +33,8 @@ export { pullRequestChangesQuery } from "./pull-request-changes.js";
 
 export { pullRequestChaptersQuery } from "./pull-request-chapters.js";
 
+export { pullRequestViewedQuery } from "./pull-request-viewed.js";
+
 export type { HostFollow } from "./shared-follows.js";
 
 export { taskCommentsQuery } from "./task-comments.js";
