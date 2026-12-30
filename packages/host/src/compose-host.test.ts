@@ -1112,9 +1112,7 @@ describe("the account's local database", () => {
       const { pathname } = new URL(request.url);
 
       if (pathname.endsWith("/oauth2/token"))
-        return (await request.text()).includes("grant_type=refresh_token")
-          ? Response.json({ access_token: "access-renewed", refresh_token: "refresh-renewed" })
-          : Response.json({ access_token: "access-sam", refresh_token: "refresh-sam" });
+        return Response.json({ access_token: "access-sam", refresh_token: "refresh-sam" });
 
       if (pathname.endsWith("/oauth2/userinfo"))
         return request.headers.get("authorization") === "Bearer access-sam"
@@ -1155,13 +1153,7 @@ describe("the account's local database", () => {
   const waitingAtPrompt = (
     stateRoot: string,
     retiring: () => void,
-    {
-      service = listedService(() => false),
-      decryptRenewed = CIPHER.decrypt,
-    }: {
-      readonly service?: ReturnType<typeof listedService>;
-      readonly decryptRenewed?: SecretCipher["decrypt"];
-    } = {},
+    { decryptRenewed = CIPHER.decrypt }: { readonly decryptRenewed?: SecretCipher["decrypt"] } = {},
   ) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -1195,6 +1187,8 @@ describe("the account's local database", () => {
       assert.equal(yield* keepsTask(stateRoot, id), true);
 
       const prompt = yield* Deferred.make<string, EncryptedStorageUnavailable>();
+
+      const service = listedService(() => false);
 
       const cipher = Layer.succeed(SecretCipherTag, {
         ...CIPHER,
@@ -1277,42 +1271,51 @@ describe("the account's local database", () => {
   );
 
   it.effect("a token read that fails after one opened leaves the store open to queued writes", () =>
-    Effect.gen(function* () {
-      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
-      let failedReads = 0;
+    Effect.scoped(
+      Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+        let failedReads = 0;
 
-      const host = yield* waitingAtPrompt(stateRoot, () => undefined, {
-        service: recordingHttpClient(
-          (request) =>
-            new Response(null, { status: request.pathname.includes(ACME_TASK.id) ? 401 : 503 }),
-        ),
-        decryptRenewed: () =>
-          Effect.suspend(() => {
-            failedReads += 1;
+        const host = yield* waitingAtPrompt(stateRoot, () => undefined, {
+          decryptRenewed: () =>
+            Effect.suspend(() => {
+              failedReads += 1;
 
-            return Effect.fail(new EncryptedStorageUnavailable());
+              return Effect.fail(new EncryptedStorageUnavailable());
+            }),
+        });
+
+        yield* Deferred.succeed(host.prompt, TOKENS);
+        yield* settled(() => host.written().length === 2);
+        assert.equal(host.written().length, 2);
+
+        const fileSystem = yield* FileSystem.FileSystem;
+        const settingsFile = `${stateRoot}/settings.json`;
+        const sealed = (tokens: string) => Buffer.from(tokens).toString("base64");
+        const settings = yield* fileSystem.readFileString(settingsFile);
+        const savedElsewhere = settings.replace(sealed(TOKENS), sealed("saved elsewhere"));
+        assert.notEqual(savedElsewhere, settings);
+        yield* fileSystem.writeFileString(settingsFile, savedElsewhere);
+        yield* host.acts.SETTING_UPDATE({ field: "theme", value: "dark" });
+        yield* host.acts.AGENTS_WORKSPACE_TOOLS_FOLLOW.hold({ agentId: ACME_AGENT.id });
+        yield* settled(() => failedReads > 0);
+        assert.equal(failedReads > 0, true);
+
+        yield* Effect.forkScoped(
+          host.acts.AGENTS_MESSAGE({
+            agentId: ACME_AGENT.id,
+            text: "Then to production",
+            clientKey: "b4a2d3e5-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
           }),
-      });
+        );
 
-      yield* Deferred.succeed(host.prompt, TOKENS);
-      yield* settled(() => host.written().length === 2 && failedReads > 0);
-      assert.equal(host.written().length, 2);
-      assert.equal(failedReads > 0, true);
-
-      yield* Effect.forkScoped(
-        host.acts.AGENTS_MESSAGE({
-          agentId: ACME_AGENT.id,
-          text: "Then to production",
-          clientKey: "b4a2d3e5-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
-        }),
-      );
-
-      const later = keepsTask(stateRoot, SIGNED_IN.id, "Then to production");
-      yield* Effect.repeat(later, { until: (kept) => kept === true, times: 200 });
-      assert.equal(yield* later, true);
-      assert.equal(host.holdsTask(), true);
-      assert.equal(host.signedOut(), false);
-    }).pipe(
+        const later = keepsTask(stateRoot, SIGNED_IN.id, "Then to production");
+        yield* Effect.repeat(later, { until: (kept) => kept === true, times: 200 });
+        assert.equal(yield* later, true);
+        assert.equal(host.holdsTask(), true);
+        assert.equal(host.signedOut(), false);
+      }),
+    ).pipe(
       Effect.provideService(FetchHttpClient.Fetch, promptAccountService([])),
       Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
     ),

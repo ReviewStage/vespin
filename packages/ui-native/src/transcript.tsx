@@ -14,6 +14,7 @@ import {
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { MadeThing } from "@repo/features/message-made-model";
+import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import { type MessageReactionShown, reactionCountOf } from "@repo/features/message-reactions";
 import { persistentStatusWords } from "@repo/features/model-effort";
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
@@ -772,6 +773,7 @@ function ChannelSaid({
                         typed
                         hugged
                         linkCards
+                        quoteHolder={quoteHolderOf(drawing, item.place.row)}
                         repository={drawing.repository}
                         onOpenLink={drawing.onOpenLink}
                         width={width}
@@ -1811,6 +1813,7 @@ export interface TranscriptWriters {
 }
 
 interface RowDrawing {
+  readonly agentId?: string | undefined;
   readonly repository: string | null | undefined;
   readonly column: number;
   readonly onOpenLink: (address: string) => void;
@@ -1870,6 +1873,13 @@ export interface EditedMessage {
   readonly by: string;
   readonly text: string;
   readonly editedAt: number;
+}
+
+function quoteHolderOf(
+  { agentId }: RowDrawing,
+  messageId: string | undefined,
+): LinkedMessageKey | undefined {
+  return agentId === undefined || messageId === undefined ? undefined : { agentId, messageId };
 }
 
 function editedAfter(item: MessageItem, by: string, drawing: RowDrawing) {
@@ -2338,6 +2348,7 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
                   <Markdown
                     words={words}
                     typed
+                    quoteHolder={quoteHolderOf(drawing, item.agentLine)}
                     repository={drawing.repository}
                     onOpenLink={drawing.onOpenLink}
                     width={bubbleWordsWidth(drawing.column)}
@@ -2446,6 +2457,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
                     words={item.drawn ?? item.words}
                     look={MARKDOWN_LOOK.CONVERSATION}
                     typed
+                    quoteHolder={quoteHolderOf(drawing, item.agentLine)}
                     hugged
                     repository={drawing.repository}
                     onOpenLink={drawing.onOpenLink}

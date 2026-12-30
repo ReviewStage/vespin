@@ -664,36 +664,44 @@ it.effect("two stores on one file, as two browser tabs are, each keep the other'
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
-test("the saved tokens are opened once, and dropped with their account", async (t) => {
+test("tokens this process saved are never opened again, and those it finds saved are opened once", async (t) => {
   const directory = await temporaryDirectory(t, "settings-");
   const sealed = testCipher();
   const opened: string[] = [];
 
-  const store = storeIn(directory, {
-    cipher: {
-      ...sealed,
-      decrypt: (cipherText) =>
-        Effect.tap(sealed.decrypt(cipherText), (plain) =>
-          Effect.sync(() => {
-            opened.push(plain);
-          }),
-        ),
-    },
-  });
+  const launch = () =>
+    storeIn(directory, {
+      cipher: {
+        ...sealed,
+        decrypt: (cipherText) =>
+          Effect.tap(sealed.decrypt(cipherText), (plain) =>
+            Effect.sync(() => {
+              opened.push(plain);
+            }),
+          ),
+      },
+    });
+
+  const store = launch();
 
   const other = { ...TEST_ACCOUNT, id: "other", email: "other@example.com", accessToken: "other" };
   await store.setAccount(TEST_ACCOUNT);
   assert.deepEqual(await store.readAccount(), TEST_ACCOUNT);
   assert.deepEqual(await store.readAccount(), TEST_ACCOUNT);
-  assert.equal(opened.length, 1);
+  assert.equal(opened.length, 0);
 
   await store.setAccount(other);
   assert.deepEqual(await store.readAccount(), other);
-  assert.equal(opened.length, 2);
+  assert.equal(opened.length, 0);
 
   await store.clearAccount();
   assert.equal(await store.readAccount(), undefined);
   await store.setAccount(TEST_ACCOUNT);
   assert.deepEqual(await store.readAccount(), TEST_ACCOUNT);
-  assert.equal(opened.length, 3);
+  assert.equal(opened.length, 0);
+
+  const next = launch();
+  assert.deepEqual(await next.readAccount(), TEST_ACCOUNT);
+  assert.deepEqual(await next.readAccount(), TEST_ACCOUNT);
+  assert.equal(opened.length, 1);
 });

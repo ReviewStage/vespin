@@ -107,6 +107,7 @@ export const MARKDOWN_BLOCK = {
   PICTURE: "picture",
   ALERT: "alert",
   DETAILS: "details",
+  MESSAGE: "message",
 } as const;
 
 export const MARKDOWN_RUN = {
@@ -203,6 +204,12 @@ export type MarkdownBlock =
       readonly runs: readonly MarkdownRun[];
     }
   | { readonly kind: typeof MARKDOWN_BLOCK.PARAGRAPH; readonly runs: readonly MarkdownRun[] }
+  | {
+      readonly kind: typeof MARKDOWN_BLOCK.MESSAGE;
+      readonly target: string;
+      readonly alone: MarkdownChip | undefined;
+      readonly wholeParagraph: boolean;
+    }
   | {
       readonly kind: typeof MARKDOWN_BLOCK.LIST;
       readonly start: number | undefined;

@@ -81,4 +81,7 @@ you are changing.
 
 - Never call another service inside a transaction.
 - `LISTEN` needs `DATABASE_URL_UNPOOLED`. A pooler cannot hold one.
+- Write a `message_part` row and its message's `revision` in one transaction. A
+  transcript read whose cursor is past that revision skips the message, so the
+  part is never sent.
 - Migrate a database from one process at a time. Nothing serializes two runs.

@@ -94,6 +94,7 @@ export interface MessageOffers {
   readonly onMarkUnread?: (() => void) | undefined;
   readonly work?: ChatWorkToggle | undefined;
   readonly resolve?: MenuAction | undefined;
+  readonly resolveThread?: MenuAction | undefined;
   readonly later?: MessageLater | undefined;
   readonly removeDue?: (() => void) | undefined;
   readonly deleteThread?: ThreadDeleteOffer | undefined;
@@ -122,6 +123,7 @@ export function useMessageActions({
   onMarkUnread,
   work,
   resolve,
+  resolveThread,
   later,
   removeDue,
   deleteThread,
@@ -236,7 +238,7 @@ export function useMessageActions({
       [...present(pinItem, copyItem), ...linkItems, ...present(rawText.item)],
       present(send, editItem),
       present(readItem),
-      present(resolveItem),
+      present(resolveItem, resolveThread),
       later === undefined
         ? removeDueEntries(removeDue)
         : [{ ...laterEntry(later, pickFrom(placement)), chord: MESSAGE_MENU_CHORD.LATER }],
@@ -262,6 +264,7 @@ export function useMessageActions({
       ["discard", discard],
       ["edit", editItem],
       ["send", send],
+      ["resolveThread", resolveThread],
     ] as const
   ).flatMap(([key, item]) => (item === undefined ? [] : [{ key, item }]));
 
