@@ -238,7 +238,7 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
         ran.push({ sandboxSessionId, ask });
 
         if (ask.args.includes(PORT_PROXY_SOURCE)) {
-          return { exitCode: 0, stdout: `${FAKE_PROXY_BEARER_FILE}\n`, stderr: "" };
+          return { exitCode: 0, stdout: `\n\n${FAKE_PROXY_BEARER_FILE}\n`, stderr: "" };
         }
 
         const stdout = browserUp ? BROWSER_START_OUTPUT.ATTACHED : BROWSER_START_OUTPUT.STARTED;
