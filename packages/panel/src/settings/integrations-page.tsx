@@ -1,15 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import {
-  foundProviderGroups,
-  namedServers,
-  type ProviderGroup,
-  SERVER_SECTION,
-  type ServerRow,
-  searchServers,
-  serverRows,
-} from "@repo/features/agent-servers-model";
+import { namedServers, type ServerRow, serverRows } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS } from "@repo/features/feedback";
-import { activeGitHubAccounts } from "@repo/features/github-held-elsewhere";
 import { type ConnectionHealth, connectionHealth } from "@repo/features/integration-health";
 import {
   DISCORD_ROW_WORDS,
@@ -26,14 +17,17 @@ import {
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
-import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import {
-  workspaceServiceAccounts,
   workspaceServiceFromWire,
   workspaceServiceOffered,
 } from "@repo/features/workspace-services";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { heldValue } from "@repo/host/held-read";
+import {
+  type IntegrationGroup,
+  integrationGroups,
+  type ListedApp,
+} from "@repo/settings/integration-groups";
 import {
   isRepositorySubPage,
   SETTINGS_SCOPE_HEADING,
@@ -192,63 +186,6 @@ function useListedStatuses(workspaceId: string | undefined): IntegrationStatuses
   };
 }
 
-function workspaceAccountNames(
-  provider: IntegrationProvider,
-  workspace: Workspace | undefined,
-  integrations: WorkspaceIntegrations | undefined,
-): readonly string[] | undefined {
-  if (provider === GITHUB) {
-    const accounts = workspace === undefined ? [] : activeGitHubAccounts(workspace);
-
-    return accounts.length === 0 ? undefined : accounts.map(({ login }) => login);
-  }
-
-  const service = workspaceServiceFromWire(provider);
-
-  const accounts =
-    service === undefined || integrations === undefined
-      ? []
-      : workspaceServiceAccounts(service, integrations);
-
-  return accounts.length === 0 ? undefined : accounts.flatMap(({ name }) => name ?? []);
-}
-
-interface ListedApp {
-  readonly rows: readonly ServerRow[];
-  readonly workspaceNames: readonly string[] | undefined;
-}
-
-const { YOU, WORKSPACE } = SETTINGS_SCOPE_HEADING;
-
-const LISTED_HEADINGS = [undefined, YOU, WORKSPACE, SERVER_SECTION.NOT_CONNECTED] as const;
-
-interface ListedGroup {
-  readonly heading: (typeof LISTED_HEADINGS)[number];
-  readonly apps: readonly ListedApp[];
-}
-
-function listedGroups(
-  groups: readonly ProviderGroup[],
-  workspaceNamesOf: (provider: IntegrationProvider) => readonly string[] | undefined,
-): readonly ListedGroup[] {
-  const listed = groups.flatMap(({ heading, providers }) =>
-    providers.map((rows) => {
-      if (heading === SERVER_SECTION.CONNECTED) {
-        return { heading: YOU, rows, workspaceNames: undefined };
-      }
-
-      const workspaceNames = rows[0] && workspaceNamesOf(rows[0].provider);
-
-      return { heading: workspaceNames === undefined ? heading : WORKSPACE, rows, workspaceNames };
-    }),
-  );
-
-  return LISTED_HEADINGS.map((heading) => ({
-    heading,
-    apps: listed.filter((app) => app.heading === heading),
-  }));
-}
-
 function DiscordRow({ tokens }: { tokens: readonly string[] }): React.JSX.Element {
   return (
     <SettingsRow
@@ -326,20 +263,10 @@ function IntegrationRows({
     integrations?.discordConnected === true &&
     matchesTokens([DISCORD_ROW_WORDS.NAME, DISCORD_ROW_WORDS.KEYWORDS], tokens);
 
-  const holdsDiscord = (group: ListedGroup) => discordShown && group.heading === WORKSPACE;
+  const holdsDiscord = (group: IntegrationGroup) =>
+    discordShown && group.heading === SETTINGS_SCOPE_HEADING.WORKSPACE;
 
-  const workspaceNamesOf = (provider: IntegrationProvider) =>
-    workspaceAccountNames(provider, workspace, integrations);
-
-  const searched = new Set(searchServers(rows, query).map((row) => row.provider));
-
-  const matching = rows.filter(
-    ({ provider }) =>
-      searched.has(provider) ||
-      matchesTokens([INTEGRATION_NAME[provider], ...(workspaceNamesOf(provider) ?? [])], tokens),
-  );
-
-  const found = listedGroups(foundProviderGroups(matching, ""), workspaceNamesOf).filter(
+  const found = integrationGroups(rows, query, { workspace, integrations }).filter(
     (group) => group.apps.length > 0 || holdsDiscord(group),
   );
 

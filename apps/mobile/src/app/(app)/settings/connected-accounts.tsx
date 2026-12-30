@@ -1,9 +1,9 @@
-import { foundProviderGroups } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS, FEEDBACK_KIND } from "@repo/features/feedback";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { loadingWords } from "@repo/features/words";
+import { integrationGroups } from "@repo/settings/integration-groups";
 import {
   ConnectionRow,
   EmptyState,
@@ -24,6 +24,7 @@ import { appWords } from "../../../integrations/integration-lines.js";
 import { useCustomMcpServers } from "../../../integrations/use-custom-mcp-servers.js";
 import { useIntegrations } from "../../../integrations/use-integrations-page.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
+import { useTasksWorkspace } from "../../../tasks/tasks-workspace.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
@@ -33,9 +34,14 @@ const INTEGRATIONS_SYMBOL = GLYPH.PLUG;
 
 export default function IntegrationsScreen() {
   const router = useRouter();
-  const { statuses, page, listed } = useIntegrations();
+  const { statuses, page, listed, integrations } = useIntegrations();
+  const workspace = useTasksWorkspace();
   const [query, setQuery] = useState("");
-  const found = foundProviderGroups(listed, query);
+
+  const found = integrationGroups(listed, query, { workspace, integrations }).filter(
+    (group) => group.apps.length > 0,
+  );
+
   const servers = useCustomMcpServers();
   const tokens = searchTokens(query);
   const searching = tokens.length > 0;
@@ -87,12 +93,8 @@ export default function IntegrationsScreen() {
           <ListSection footer={INTEGRATIONS_PAGE_WORDS.NONE_OFFERED}>{null}</ListSection>
         ) : null}
         {found.map((group) => (
-          <ListSection
-            key={group.heading ?? ""}
-            title={group.heading}
-            count={group.providers.length}
-          >
-            {group.providers.map((own) => {
+          <ListSection key={group.heading ?? ""} title={group.heading} count={group.apps.length}>
+            {group.apps.map(({ rows: own, workspaceNames }) => {
               const provider = own[0]?.provider;
 
               return provider === undefined ? null : (
@@ -100,7 +102,7 @@ export default function IntegrationsScreen() {
                   key={provider}
                   name={INTEGRATION_NAME[provider]}
                   mark={INTEGRATION_MARK_ASSET[provider]}
-                  {...appWords(own, statuses, page.refusals)}
+                  {...appWords(own, statuses, page.refusals, workspaceNames)}
                   onOpen={() => open(provider)}
                 />
               );

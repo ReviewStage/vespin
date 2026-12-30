@@ -381,7 +381,7 @@ function useIntegrationsPage(active: boolean) {
   const { integrations } = useWorkspaceIntegrations(active ? statuses.workspaceId : undefined);
   const listed = [...rows, ...workspaceOnlyRows(statuses, integrations)];
 
-  return { statuses, page, rows, listed, asked, setAsked };
+  return { statuses, page, rows, listed, integrations, asked, setAsked };
 }
 
 type IntegrationsPage = ReturnType<typeof useIntegrationsPage>;
