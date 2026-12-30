@@ -20,7 +20,6 @@
   "apps/mobile/src/app/(app)/settings/skill-edit.tsx": 1,
   "apps/mobile/src/app/(app)/settings/skills.tsx": 3,
   "apps/mobile/src/app/(app)/settings/workspace.tsx": 2,
-  "apps/mobile/src/github/github-token-row.tsx": 2,
   "apps/mobile/src/host/compose-mobile.ts": 2,
   "apps/mobile/src/host/held-members.ts": 2,
   "apps/mobile/src/host/mobile-runtime.ts": 1,
