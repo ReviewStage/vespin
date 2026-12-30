@@ -218,6 +218,12 @@ export {
 } from "./machine-standing.js";
 
 export {
+  MANAGER_BACKGROUND_KIND,
+  type ManagerBackground,
+  managerBackgroundSchema,
+} from "./manager-background.js";
+
+export {
   MANAGER_FACE_CHARACTER,
   MANAGER_FACE_COLOR,
   type ManagerFaceCharacter,
