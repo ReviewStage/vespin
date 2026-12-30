@@ -76,7 +76,6 @@ const ROW_LINE = {
   TOOLS_NOT_READ: readFailedWords("the tools"),
   CONNECTING: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.PENDING],
   NOT_OPENED: INTEGRATION_ROW_WORDS.NOT_OPENED,
-  GITHUB_SIGN_IN: INTEGRATION_ROW_WORDS.GITHUB_SIGN_IN,
 } as const;
 
 const ROW_ACT = {
@@ -496,7 +495,6 @@ export function IntegrationRow({
       <MenuRow
         thing={name}
         actions={actions}
-        {...(bySignIn ? { heading: ROW_LINE.GITHUB_SIGN_IN } : undefined)}
         row={{
           controls: SETTINGS_ROW_CONTROLS.BESIDE,
           label: fixedLabel ?? label,
