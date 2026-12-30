@@ -11,6 +11,7 @@ import {
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
+  heldReplies,
   keptWindowMessages,
   TRANSCRIPT_WINDOW,
   type transcriptWindowPartRowSchema,
@@ -219,6 +220,7 @@ export interface TurnsSeal {
   readonly poll: boolean;
   readonly after: string | undefined;
   readonly cursor: string;
+  readonly held: string;
 }
 
 export interface TurnsPoolDependencies {
@@ -968,14 +970,18 @@ export function turnsPool(
         const held = yield* standing;
         const following: Following = { behind: false };
         const stale = yield* Deferred.make<void>();
+        const replies = heldReplies();
         let gone = false;
 
         const sealed = (poll: boolean, after: string | undefined, cursor: string) =>
-          Effect.map(dependencies.seal({ key, poll, after, cursor }), (answer) => {
-            gone = "failure" in answer && answer.gone === true;
+          Effect.map(
+            dependencies.seal({ key, poll, after, cursor, held: replies.name() }),
+            (answer) => {
+              gone = "failure" in answer && answer.gone === true;
 
-            return "failure" in answer ? answer : withoutCounts(answer);
-          });
+              return "failure" in answer ? answer : withoutCounts(answer);
+            },
+          );
 
         const first = yield* firstRead(
           sealed(false, undefined, openedOf(held.marks, transcript)?.cursor ?? AGENT_CURSOR_START),
@@ -999,7 +1005,15 @@ export function turnsPool(
             Effect.flatMap(
               landed(
                 transcript,
-                { rows, head: read.head, past: deltaOf(read), next: cursorOf(read) },
+                {
+                  rows: replies.completed(rows, {
+                    past: deltaOf(read),
+                    snapshot: read.queries.windowParts?.snapshot,
+                  }),
+                  head: read.head,
+                  past: deltaOf(read),
+                  next: cursorOf(read),
+                },
                 following,
               ),
               (as) =>
