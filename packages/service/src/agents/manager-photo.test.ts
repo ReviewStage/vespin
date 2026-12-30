@@ -181,7 +181,7 @@ describe("a manager's photo background", () => {
       }),
   );
 
-  it.effect("fills transparency with mid grey, so black and white artwork both show", () =>
+  it.effect("fills transparency with mid gray, so black and white artwork both show", () =>
     Effect.gen(function* () {
       const artwork = Buffer.from(
         `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}"><rect width="300" height="600" fill="black"/><rect x="600" width="300" height="600" fill="white"/></svg>`,

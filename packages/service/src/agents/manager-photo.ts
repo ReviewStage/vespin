@@ -228,9 +228,9 @@ function toned(data: Uint8Array, fitted: Float64Array, look: Look): Buffer {
     const red = (LINEAR[data[at] ?? 0] ?? 0) * scale;
     const green = (LINEAR[data[at + 1] ?? 0] ?? 0) * scale;
     const blue = (LINEAR[data[at + 2] ?? 0] ?? 0) * scale;
-    const grey = had * scale;
-    const most = Math.max(red, green, blue) - grey;
-    const least = grey - Math.min(red, green, blue);
+    const gray = had * scale;
+    const most = Math.max(red, green, blue) - gray;
+    const least = gray - Math.min(red, green, blue);
 
     const color = Math.min(
       1,
@@ -238,9 +238,9 @@ function toned(data: Uint8Array, fitted: Float64Array, look: Look): Buffer {
       least > 0 ? (wanted - look.darkestChannel) / least : 1,
     );
 
-    drawn[at] = byteOf(wanted + (red - grey) * color);
-    drawn[at + 1] = byteOf(wanted + (green - grey) * color);
-    drawn[at + 2] = byteOf(wanted + (blue - grey) * color);
+    drawn[at] = byteOf(wanted + (red - gray) * color);
+    drawn[at + 1] = byteOf(wanted + (green - gray) * color);
+    drawn[at + 2] = byteOf(wanted + (blue - gray) * color);
   }
 
   return drawn;
