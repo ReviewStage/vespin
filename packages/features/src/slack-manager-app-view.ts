@@ -1,5 +1,6 @@
 import {
   SLACK_MANAGER_APP_FAILURE,
+  SLACK_MANAGER_APP_ROW_STATE,
   SLACK_MANAGER_HANDLE_MAX_CHARS,
   type SlackManagerAppFailure,
   type SlackManagerAppListAnswer,
@@ -46,6 +47,15 @@ export function slackManagerAppStandingOf(
   if (answer === undefined || !("managers" in answer)) return undefined;
 
   return answer.managers.find((manager) => manager.agentId === agentId);
+}
+
+export function slackInstalledHandleWords({
+  state,
+  handle,
+}: Pick<SlackManagerAppRow, "state" | "handle">): string | undefined {
+  return state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED && handle !== undefined
+    ? `@${handle}`
+    : undefined;
 }
 
 export function slackTokenFailureOf(
