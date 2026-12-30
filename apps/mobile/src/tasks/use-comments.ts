@@ -19,18 +19,16 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { markersAsNames } from "@repo/features/file-marker";
-import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { formatBytes } from "@repo/features/number-format";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { COMMENT_SUBJECT } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import type { ActPortClient } from "@repo/host/contract";
 import { type HeldRead, heldValue } from "@repo/host/held-read";
+import { taskCommentsQuery, useHeld, useHostActs, useLiveRead } from "@repo/host/react";
 import {
   alertFailure,
   BUZZ,
@@ -48,10 +46,6 @@ import { randomUUID } from "expo-crypto";
 import { File } from "expo-file-system";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { type ReactionOffering, useReactionOffers } from "../agents/use-reaction-offers.js";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
-import { useHeldFirst } from "../host/use-held.js";
-import { logRefused } from "../log-refused.js";
 import type { PictureOf } from "../member-pictures.js";
 import { FileGone, type ServiceFile, serviceFile } from "../service-file.js";
 import {
@@ -119,33 +113,11 @@ function threadFiles(
   return thread === undefined ? [] : threadComments(thread).flatMap((entry) => entry.files ?? []);
 }
 
-function heldComments(
-  state: AppStateSnapshot,
-  taskId: string | undefined,
-  pageId: string | undefined,
-) {
-  if (taskId === undefined) return undefined;
-  const held = state[LIVE_READ.DESCRIPTION_COMMENTS];
-
-  return pageId === undefined
-    ? held[COMMENT_SUBJECT.DESCRIPTION][taskId]
-    : held[COMMENT_SUBJECT.PAGE][pageId];
-}
-
 export function useTaskCommentsRead(
   taskId: string | undefined,
   pageId?: string | undefined,
 ): HeldRead<readonly DescriptionCommentThread[]> {
-  const acts = useHostActs();
-  const key = { taskId: taskId ?? "", ...(pageId === undefined ? undefined : { pageId }) };
-  useLiveFollow(taskId === undefined ? undefined : (pageId ?? taskId), () =>
-    acts[ACT_KIND.TASKS_COMMENTS_FOLLOW](key),
-  );
-
-  return useHeldFirst(
-    useCallback((state: AppStateSnapshot) => heldComments(state, taskId, pageId), [taskId, pageId]),
-    taskId === undefined ? undefined : { kind: ACT_KIND.TASKS_COMMENTS_FOLLOW, key },
-  );
+  return useHeld(taskCommentsQuery(taskId, pageId));
 }
 
 export function useTaskComments(
@@ -156,14 +128,7 @@ export function useTaskComments(
 }
 
 export function useTaskCommentsRetry(taskId: string, pageId?: string | undefined): () => void {
-  const acts = useHostActs();
-
-  return useCallback(() => {
-    acts[ACT_KIND.TASKS_COMMENTS_RETRY]({
-      taskId,
-      ...(pageId === undefined ? undefined : { pageId }),
-    }).catch(logRefused("Reading the comments again"));
-  }, [taskId, pageId, acts]);
+  return useLiveRead(taskCommentsQuery(taskId, pageId, { rests: true })).retry;
 }
 
 export function threadOpen(thread: DescriptionCommentThread): boolean {

@@ -51,7 +51,6 @@
   "apps/mobile/src/tasks/chip-names.ts": 1,
   "apps/mobile/src/tasks/link-standings.tsx": 1,
   "apps/mobile/src/tasks/linked-messages.ts": 1,
-  "apps/mobile/src/tasks/use-comments.ts": 3,
   "apps/mobile/src/tasks/use-following.ts": 1,
   "apps/mobile/src/tasks/use-found-task.ts": 1,
   "apps/mobile/src/tasks/use-history.ts": 2,

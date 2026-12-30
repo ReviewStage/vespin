@@ -3,8 +3,9 @@ import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { COMMENT_SUBJECT } from "@repo/features/tasks-view";
 import { type Collection, createCollection } from "@tanstack/react-db";
-import { focusManager, QueryClient } from "@tanstack/react-query";
+import { focusManager, onlineManager, QueryClient } from "@tanstack/react-query";
 import { act, createElement, type ReactElement, type ReactNode } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import {
@@ -18,7 +19,7 @@ import {
   vi,
 } from "vitest";
 import { ACT_KIND } from "../acts.js";
-import type { AppStateSnapshot } from "../app-state.js";
+import { type AppStateSnapshot, NO_DESCRIPTION_COMMENTS } from "../app-state.js";
 import { appStateStore } from "../app-state-slices.js";
 import { initialAppState } from "../client/app-state-store.js";
 import type { ActPortClient } from "../contract/index.js";
@@ -35,6 +36,7 @@ import {
   type LiveReadQuery,
   liveReadQuery,
   poolRowsQuery,
+  taskCommentsQuery,
   useActMutation,
   useAppState,
   useHeld,
@@ -370,6 +372,56 @@ it("asks a failed read again by the follow's own key", async () => {
   await act(async () => read?.retry());
   expect(host.retried).toHaveBeenCalledWith(host.followed.mock.calls[0]?.[0]);
   expect(read?.retrying).toBe(false);
+});
+
+it("asks a page's failed comments again while offline, from a button that opens no follow", async () => {
+  onlineManager.setOnline(false);
+  onTestFinished(() => onlineManager.setOnline(true));
+  const comments = { taskId: "task-1", pageId: "page-1" };
+  const followed = vi.fn(() => new Promise<never>(() => undefined));
+  const retried = vi.fn(() => Promise.resolve());
+
+  const acts: Partial<ActPortClient> = {
+    [ACT_KIND.TASKS_COMMENTS_FOLLOW]: followed,
+    [ACT_KIND.TASKS_COMMENTS_RETRY]: retried,
+  };
+
+  // SAFETY: these readers open and retry a page's comments alone.
+  const host = standing({ acts: acts as ActPortClient });
+
+  host.appState.write({
+    ...EMPTY,
+    version: 2,
+    [LIVE_READ.DESCRIPTION_COMMENTS]: {
+      ...NO_DESCRIPTION_COMMENTS,
+      [COMMENT_SUBJECT.PAGE]: { [comments.pageId]: { failed: true } },
+    },
+  });
+
+  let standingNow: string | undefined;
+  let retry: () => void = () => undefined;
+
+  function Button() {
+    retry = useLiveRead(taskCommentsQuery(comments.taskId, comments.pageId, { rests: true })).retry;
+
+    return null;
+  }
+
+  function Comments() {
+    standingNow = useHeld(taskCommentsQuery(comments.taskId, comments.pageId)).standing;
+
+    return null;
+  }
+
+  draw(host.within(createElement(Button)));
+  expect(followed).not.toHaveBeenCalled();
+
+  draw(host.within(createElement(Button), createElement(Comments)));
+  expect(standingNow).toBe(HELD_STANDING.NEVER_FAILED);
+  expect(followed.mock.calls).toEqual([[comments]]);
+
+  await act(async () => retry());
+  expect(retried.mock.calls).toEqual([[comments]]);
 });
 
 it("keeps a pool window's rows drawn while its read is laid again, and never for another pool", () => {
