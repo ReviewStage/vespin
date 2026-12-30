@@ -752,12 +752,23 @@ function namedAgentMoved(change: ChangeMessage<ListedAgent, string>): boolean {
   );
 }
 
-function useMovesOf<Row extends object>(rows: AskedRows<Row>): number {
+function useMovesOf<Row extends object>(rows: AskedRows<Row>, listening = true): number {
   const [moves, move] = useReducer(countMove, 0);
 
-  useEffect(() => rows.listen(move), [rows]);
+  useEffect(() => (listening ? rows.listen(move) : undefined), [rows, listening]);
 
   return moves;
+}
+
+export function useTaskListRowsOf<Row extends object>(
+  collection: Collection<Row, string>,
+  moved: (change: ChangeMessage<Row, string>) => boolean,
+  listening: boolean,
+): (key: string) => Row | undefined {
+  const rows = useMemo(() => askedRows(collection, moved), [collection, moved]);
+  const moves = useMovesOf(rows, listening);
+
+  return useCallback((key: string) => rows.read(key), [rows, moves]);
 }
 
 export function useTaskListRows(typedNames: TaskNames = NO_NAMES_TYPED): TaskListRows {
