@@ -28,7 +28,7 @@ import { useWorkspaceRepositories, type WorkspaceRepositories } from "../tasks/u
 import { refusalOf, useWrite } from "../use-write.js";
 import { GITHUB_WORDS } from "./github-words.js";
 
-export const GITHUB_MARK = INTEGRATION_MARK_ASSET[INTEGRATION_PROVIDER.GITHUB];
+const GITHUB_MARK = INTEGRATION_MARK_ASSET[INTEGRATION_PROVIDER.GITHUB];
 
 export interface GitHubConnection {
   readonly repositories: WorkspaceRepositories;

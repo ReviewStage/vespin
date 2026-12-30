@@ -21,6 +21,7 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
 import {
   GITHUB_TOKEN_STATUS,
   type GitHubTokenSummary,
@@ -30,7 +31,7 @@ import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import type { ModelChoice } from "@repo/features/models-wire";
+import { MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import {
   PROVIDER_KEY_STATUS,
@@ -705,6 +706,28 @@ function stagedKeys(
   };
 }
 
+function stagedModels(
+  held: AppStateSnapshot,
+  state: FixtureState,
+): AppStateSnapshot[typeof LIVE_READ.MODELS] {
+  const accountId = signedInAccountId(held.account);
+  const read = held[LIVE_READ.MODELS];
+
+  if (accountId === undefined || !PROVIDER_ACCOUNTS.has(state)) return read;
+
+  const unconnected = Object.entries(read[accountId] ?? {}).map(([workspaceId, answer]) => {
+    if (answer.rows === undefined) return [workspaceId, answer] as const;
+
+    const models = answer.rows.models.map((model) =>
+      model.provider === MODEL_PROVIDER.CURSOR ? { ...model, credentialMissing: true } : model,
+    );
+
+    return [workspaceId, { ...answer, rows: { ...answer.rows, models } }] as const;
+  });
+
+  return { ...read, [accountId]: Object.fromEntries(unconnected) };
+}
+
 function accountSettled<Row extends { readonly status: ProviderKeyStatus }>({
   sending,
   ...row
@@ -813,6 +836,41 @@ function keepGitHubToken(
   stageFixture(state);
 
   return { token: GITHUB_TOKENS.get(state) ?? null };
+}
+
+type RepositoryListings = Readonly<Record<string, { readonly rows: GitHubRepositoriesAnswer }>>;
+
+const APP_REPOSITORIES = new WeakMap<object, RepositoryListings>();
+
+function keepAppRepositories(
+  state: FixtureState,
+  act: PortActCall,
+): PortActResult<typeof ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET> | undefined {
+  if (act.kind !== ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET) return undefined;
+  const { workspaceId, repositories, checked, alsoUnchecked = [] } = act.payload;
+  const held = state.snapshot()[LIVE_READ.REPOSITORY_LISTS][workspaceId]?.rows;
+
+  if (held === undefined) return undefined;
+  const removed = new Set(checked ? alsoUnchecked : repositories);
+
+  const added = new Set(
+    [...held.repositories.map((one) => one.fullName), ...(checked ? repositories : [])].filter(
+      (name) => !removed.has(name),
+    ),
+  );
+
+  const every = [...held.repositories, ...(held.unchecked ?? [])];
+
+  const rows = {
+    ...held,
+    repositories: every.filter((one) => added.has(one.fullName)),
+    unchecked: every.filter((one) => !added.has(one.fullName)),
+  };
+
+  APP_REPOSITORIES.set(state, { ...APP_REPOSITORIES.get(state), [workspaceId]: { rows } });
+  stageFixture(state);
+
+  return rows;
 }
 
 const FIXTURE_BILLING: BillingStatusAnswer = {
@@ -1209,8 +1267,13 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, scenario.updateNeeded === true),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, state),
+    [LIVE_READ.MODELS]: stagedModels(inbox, state),
     [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
     [LIVE_READ.GITHUB_TOKEN]: stagedGitHubToken(state, inbox),
+    [LIVE_READ.REPOSITORY_LISTS]: {
+      ...inbox[LIVE_READ.REPOSITORY_LISTS],
+      ...APP_REPOSITORIES.get(state),
+    },
   };
 
   const withUnsent = withUnsentSends(state, laid);
@@ -2030,6 +2093,10 @@ export function fixtureActs(
         const token = keepGitHubToken(state, act);
 
         if (token !== undefined) return Promise.resolve(token);
+
+        const repositories = keepAppRepositories(state, act);
+
+        if (repositories !== undefined) return Promise.resolve(repositories);
 
         const accounts = keepProviderAccounts(state, act);
 

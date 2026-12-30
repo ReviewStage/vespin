@@ -9,13 +9,13 @@ import { landDrawn } from "@repo/ui/markdown-load";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test } from "vitest";
+import { PanelHostData } from "./host-data.js";
 import {
   type LinkDrawer,
   MARKDOWN_MARK,
   type MarkdownEdit,
   MarkdownMessage,
 } from "./markdown-message.js";
-import { TaskListCollectionsProvider } from "./task-list-collections.js";
 import { mentionLinkDrawer } from "./tasks/mention-chip.js";
 import {
   fakeActPort,
@@ -24,7 +24,12 @@ import {
   fakeAppBridgeCalls,
 } from "./testing/app-bridge.js";
 import { stateWith } from "./testing/app-state.js";
-import { settleQueries, withQueryClient, writeAppState } from "./testing/copy-feedback.js";
+import {
+  settleQueries,
+  testQueryClientNow,
+  withQueryClient,
+  writeAppState,
+} from "./testing/copy-feedback.js";
 
 const roots: Root[] = [];
 
@@ -88,8 +93,9 @@ async function drawnMessage(words: string, listed: readonly TaskSummary[], edit?
   act(() =>
     root.render(
       withQueryClient(
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
+        createElement(PanelHostData, {
+          client: testQueryClientNow(),
+          taskList: following.collections,
           children: createElement(MarkdownMessage, { words, link, edit }),
         }),
       ),

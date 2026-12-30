@@ -209,8 +209,8 @@ export function registerDesktopIpc(services: DesktopServices): void {
       });
 
       const destination = path.resolve(launch.captureOutput);
-      fs.mkdirSync(path.dirname(destination), { recursive: true });
-      fs.writeFileSync(destination, image.toPNG());
+      await fs.promises.mkdir(path.dirname(destination), { recursive: true });
+      await fs.promises.writeFile(destination, image.toPNG());
       process.stdout.write(`Electron evidence: ${destination}\n`);
       config.quit();
     },

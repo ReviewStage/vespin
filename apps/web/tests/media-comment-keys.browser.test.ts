@@ -7,6 +7,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { COMMENT_SUBJECT, IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
+import { ACT_KIND } from "@repo/host/acts";
 import { AttachmentViewer } from "@repo/panel/tasks/attachment-viewer";
 import { MediaCommentsProvider } from "@repo/panel/tasks/media-comments-context";
 import { fakeActPort } from "@repo/panel/testing/app-bridge";
@@ -66,7 +67,7 @@ function need(selector: string): HTMLElement {
 const CARD = ".ui-rect-float:not([inert])";
 const PICTURE = ".ui-zoom-image";
 const CAPTURE = ".ui-media-comment-capture";
-const FIELD = ".comment-field [contenteditable=true]";
+const FIELD = ".comment-composer [contenteditable=true]";
 
 const shownPicture = () => drawn(PICTURE)?.getAttribute("alt");
 const zoomOf = () => drawn(PICTURE)?.dataset.zoom;
@@ -75,7 +76,7 @@ const startCommenting = () => userEvent.click(need('button[aria-label="Comment"]
 
 async function openCard(): Promise<void> {
   await userEvent.click(need(".page-comment-pin button"));
-  await expect.poll(() => drawn(CARD)).not.toBeNull();
+  await expect.poll(() => drawn(`${CARD} ${FIELD}`), { timeout: 10_000 }).not.toBeNull();
 }
 
 async function pickPoint(): Promise<void> {
@@ -89,11 +90,23 @@ const pressPicture = () => userEvent.click(need(PICTURE), { position: { x: 280, 
 const pressBeside = () =>
   userEvent.click(need(".attachment-viewer-body"), { position: { x: 5, y: 300 } });
 
-async function openViewer() {
+async function openViewer({ reviews = false } = {}) {
+  localStorage.clear();
   await page.viewport(1200, 800);
   const onClose = vi.fn();
+  const posted: string[] = [];
 
-  fakeActPort({});
+  const refused = (words: string) => {
+    posted.push(words);
+
+    return Promise.reject(new Error("The test keeps no comment."));
+  };
+
+  fakeActPort({
+    [ACT_KIND.TASKS_COMMENT_START]: ({ start }) => refused(start.words),
+    [ACT_KIND.TASKS_COMMENT_ACT]: ({ action }) =>
+      refused("words" in action ? action.words : action.action),
+  });
   handState(
     {},
     {
@@ -109,7 +122,7 @@ async function openViewer() {
   function Viewer() {
     const [at, setAt] = useState(0);
 
-    return h(AttachmentViewer, { files: FILES, at, onAt: setAt, onClose });
+    return h(AttachmentViewer, { files: FILES, at, onAt: setAt, onClose, reviews });
   }
 
   const root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -131,7 +144,7 @@ async function openViewer() {
   await settle();
   await expect.poll(() => drawn(".page-comment-pin button"), { timeout: 10_000 }).not.toBeNull();
 
-  return { onClose };
+  return { onClose, posted };
 }
 
 test.each([
@@ -179,6 +192,30 @@ test("an arrow key moves the caret in a typed comment, and works the viewer once
   await expect.poll(() => drawn(FIELD)).toBeNull();
   await press("{ArrowRight}");
   await expect.poll(shownPicture).toBe("picture-1.svg");
+});
+
+test("a caret moved just after a comment field takes focus stays where it went", async () => {
+  await openViewer();
+  await pickPoint();
+  await press("ac");
+
+  const field = need(FIELD);
+  const heldBack = new AbortController();
+  onTestFinished(() => heldBack.abort());
+  field.blur();
+  window.addEventListener("selectionchange", (event) => event.stopImmediatePropagation(), {
+    capture: true,
+    signal: heldBack.signal,
+  });
+
+  field.focus();
+  const editorFocusSettled = new Promise((resolve) => setTimeout(resolve, 20));
+  document.getSelection()?.modify("move", "backward", "character");
+  await editorFocusSettled;
+  heldBack.abort();
+
+  await press("b");
+  expect(field.textContent).toBe("abc");
 });
 
 test.each([
@@ -240,3 +277,84 @@ test.each([
   expect(zoomOf()).toBe("fitted");
   expect(onClose).not.toHaveBeenCalled();
 });
+
+test("an open comment stays while a held reply on it is edited, and closes once the edit ends", async () => {
+  const { onClose } = await openViewer({ reviews: true });
+  await openCard();
+  await userEvent.fill(need(`${CARD} ${FIELD}`), "Use 8px");
+  await userEvent.click(page.getByRole("button", { name: "Add to review" }));
+  await userEvent.click(page.getByRole("button", { name: "Comment actions" }).last());
+  await userEvent.click(page.getByRole("menuitem", { name: /^Edit/ }));
+
+  const edited = () =>
+    drawn(`${CARD} .comment-composer[data-mode=edit] [contenteditable=true]`)?.textContent;
+
+  await expect.poll(edited).toBe("Use 8px");
+
+  await pressPicture();
+  await pressBeside();
+  await userEvent.click(need(".page-comment-pin button"));
+  need(FIELD).blur();
+  await press("{Escape}");
+  expect(edited()).toBe("Use 8px");
+  expect(onClose).not.toHaveBeenCalled();
+
+  await userEvent.click(need(`${CARD} .comment-composer[data-mode=edit] [contenteditable=true]`));
+  await press("{Escape}");
+  await expect.poll(edited).toBeUndefined();
+  await pressPicture();
+  await expect.poll(() => drawn(CARD)).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+const inReview = () => page.getByRole("button", { name: /^Review, 1 pending/ }).elements().length;
+
+const postFromMenu = async () => {
+  await userEvent.click(page.getByRole("button", { name: "More ways to send" }));
+  await userEvent.click(page.getByRole("menuitem", { name: /^Post immediately/ }));
+};
+
+const BOXES = [
+  { box: "a new comment", enter: pickPoint },
+  { box: "a reply in a thread", enter: openCard },
+];
+
+const ADD_WAYS = [
+  { by: "Enter", add: () => press("{Enter}") },
+  {
+    by: "Add to review",
+    add: () => userEvent.click(page.getByRole("button", { name: "Add to review" })),
+  },
+];
+
+const POST_WAYS = [
+  { by: "Control+Enter", post: () => press("{Control>}{Enter}{/Control}") },
+  { by: "Command+Enter", post: () => press("{Meta>}{Enter}{/Meta}") },
+  { by: "Post immediately in the menu", post: postFromMenu },
+];
+
+test.each(BOXES.flatMap((box) => ADD_WAYS.map((way) => ({ ...box, ...way }))))(
+  "$by adds $box to the review and posts nothing",
+  async ({ enter, add }) => {
+    const { posted } = await openViewer({ reviews: true });
+    await enter();
+    await userEvent.fill(need(`${CARD} ${FIELD}`), "Use 8px");
+    await add();
+
+    await expect.poll(inReview).toBe(1);
+    expect(posted).toEqual([]);
+  },
+);
+
+test.each(BOXES.flatMap((box) => POST_WAYS.map((way) => ({ ...box, ...way }))))(
+  "$by posts $box at once and leaves the review empty",
+  async ({ enter, post }) => {
+    const { posted } = await openViewer({ reviews: true });
+    await enter();
+    await userEvent.fill(need(`${CARD} ${FIELD}`), "Use 8px");
+    await post();
+
+    await expect.poll(() => posted).toEqual(["Use 8px"]);
+    expect(inReview()).toBe(0);
+  },
+);

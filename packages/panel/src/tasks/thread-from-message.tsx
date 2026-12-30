@@ -99,6 +99,7 @@ function FromOwnMessage({
     message === undefined ? undefined : hasText ? (
       <SentMessageWords
         agentId={from.agentId}
+        messageId={message.id}
         files={files}
         words={message.text}
         clip={SNIPPET_CHARS}
@@ -106,6 +107,7 @@ function FromOwnMessage({
     ) : answer !== undefined || files.length === 0 ? undefined : (
       <SentMessageWords
         agentId={from.agentId}
+        messageId={message.id}
         files={files}
         words={chatMessageAttachmentMarkers(files)}
         clip={SNIPPET_CHARS}

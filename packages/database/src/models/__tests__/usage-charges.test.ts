@@ -378,6 +378,7 @@ it.layer(getTestDB())("the usage ledger", (it) => {
           from,
           to,
           null,
+          "UTC",
         );
 
         expect(new Set(all)).toEqual(
@@ -415,6 +416,7 @@ it.layer(getTestDB())("the usage ledger", (it) => {
             from,
             to,
             grace,
+            "UTC",
           ),
         ).toEqual([
           {
@@ -431,6 +433,7 @@ it.layer(getTestDB())("the usage ledger", (it) => {
             from,
             to,
             null,
+            "UTC",
           ),
         ).toEqual([
           {

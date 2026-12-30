@@ -4,9 +4,11 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import type { OpenConsent } from "@repo/credentials";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { accountCall, CALL_FAULT, callAnswered } from "@repo/features";
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { PICTURE_OWNER, PICTURE_SOURCE_FAILURE } from "@repo/features/picture-source-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
+import { HTTP_METHOD, HTTP_STATUS } from "@repo/wire";
 import { jsonResponse } from "@repo/wire/testing";
 import { ConfigProvider, Duration, Effect, Fiber, Layer } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -321,6 +323,7 @@ const signedInPhone = (directory: string) =>
         Array.from({ length: PICTURE_PASSES }, () => header),
         { concurrency: "unbounded" },
       ),
+      credential: phone.session.credential,
       renew: phone.session.token.refreshAccount(),
       signOut: phone.session.signOut(),
     };
@@ -414,3 +417,44 @@ it.effect(
     );
   },
 );
+
+it.effect.each<readonly [label: string, grant: () => Response, answer: string | number]>([
+  [
+    "is the network's fault while the service answers no renewal",
+    () => {
+      throw new TypeError("offline");
+    },
+    CALL_FAULT.NETWORK,
+  ],
+  [
+    "stands as refused where the service answers its renewal with an error",
+    () => jsonResponse({ error: "server_error" }, 500),
+    HTTP_STATUS.UNAUTHORIZED,
+  ],
+])("a call refused for an expired token %s", ([, grant, answer]) => {
+  const granting = grantingService(grant);
+
+  const service: typeof globalThis.fetch = async (input, init) =>
+    new Request(input, init).url === `${SERVICE_BASE_URL}/api/tasks`
+      ? jsonResponse({ error: "invalid-token" }, HTTP_STATUS.UNAUTHORIZED)
+      : granting.fetch(input, init);
+
+  return Effect.gen(function* () {
+    const phone = yield* signedInPhone("account-call-unrenewed-");
+
+    const asked = yield* Effect.forkChild(
+      accountCall({ baseUrl: SERVICE_BASE_URL, credential: phone.credential }).send({
+        method: HTTP_METHOD.GET,
+        path: "/api/tasks",
+      }),
+    );
+
+    const answered = yield* settled(asked);
+
+    assert.equal(callAnswered(answered) ? answered.response.status : answered.fault, answer);
+  }).pipe(
+    Effect.provide(FetchHttpClient.layer),
+    Effect.provideService(FetchHttpClient.Fetch, service),
+    Effect.provide([NodeFileSystem.layer, NodePath.layer]),
+  );
+});

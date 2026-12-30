@@ -17,7 +17,8 @@ const AGENT = "11111111-1111-4111-8111-111111111111";
 
 const WORDS = "Put GitHub first";
 
-const EDITED_WORDS = ".ui-rect-float:not([inert]) .comment-editing [contenteditable=true]";
+const EDITED_WORDS =
+  ".ui-rect-float:not([inert]) .comment-composer[data-mode=edit] [contenteditable=true]";
 
 async function openPane(): Promise<void> {
   await page.viewport(1000, 800);
@@ -73,7 +74,7 @@ async function holdNote(): Promise<void> {
   await userEvent.click(page.getByRole("button", { name: "Comment on the page" }));
   await pickElement();
   await userEvent.fill(page.getByRole("textbox", { name: "Add a comment" }), WORDS);
-  await userEvent.click(page.getByRole("button", { name: "Start a review" }));
+  await userEvent.click(page.getByRole("button", { name: "Add to review" }));
 }
 
 const pickElement = () => userEvent.click(page.getByLabelText("The page", { exact: true }));
@@ -87,8 +88,8 @@ function need(selector: string): Element {
 }
 
 const buttonsUnderWords = () =>
-  need(".comment-field .ui-composer-foot-bar").getBoundingClientRect().top -
-  need(".comment-field [contenteditable=true]").getBoundingClientRect().bottom;
+  need(".comment-composer .ui-composer-foot-bar").getBoundingClientRect().top -
+  need(".comment-composer [contenteditable=true]").getBoundingClientRect().bottom;
 
 test("a comment's words have a row of their own over its buttons, empty or typed", async () => {
   await openPane();

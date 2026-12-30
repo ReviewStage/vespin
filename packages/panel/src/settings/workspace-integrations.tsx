@@ -7,11 +7,8 @@ import {
   githubMoveHere,
   githubMoveQuestion,
 } from "@repo/features/github-held-elsewhere";
-import {
-  INTEGRATIONS_PAGE_WORDS,
-  NO_ACCOUNT_WORDS,
-} from "@repo/features/integration-settings-words";
-import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { NO_ACCOUNT_WORDS } from "@repo/features/integration-settings-words";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { FAILURE_SURFACE, type FailureSurface } from "@repo/features/shown-failure";
 import { noneYetWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
@@ -450,7 +447,7 @@ function ServiceAccountRow({
   );
 }
 
-function ServiceSection({
+function ServiceGroup({
   workspace,
   service,
 }: {
@@ -462,44 +459,44 @@ function ServiceSection({
 
   if (integrations === undefined) {
     return held.standing === HELD_STANDING.NEVER_FAILED ? (
-      <SettingsSection>
-        <ReadFailed
-          line={SERVICE[service].readFailed}
-          surface={SERVICE[service].readSurface}
-          error={held}
-          onRetry={retry}
-        />
-      </SettingsSection>
+      <SettingsGroup title={SETTINGS_SCOPE_HEADING.WORKSPACE}>
+        <SettingsSection>
+          <ReadFailed
+            line={SERVICE[service].readFailed}
+            surface={SERVICE[service].readSurface}
+            error={held}
+            onRetry={retry}
+          />
+        </SettingsSection>
+      </SettingsGroup>
     ) : null;
-  }
-
-  if (!workspaceServiceOffered(service, integrations)) {
-    return (
-      <SettingsSection empty={INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(INTEGRATION_NAME[service])} />
-    );
   }
 
   const accounts = workspaceServiceAccounts(service, integrations);
 
-  if (accounts.length === 0 && !managesWorkspace(workspace)) {
-    return <SettingsSection empty={NO_ACCOUNT_WORDS} />;
-  }
+  if (accounts.length === 0 && !workspaceServiceOffered(service, integrations)) return null;
 
   return (
-    <SettingsSection>
-      {accounts.length === 0 ? (
-        <ServiceConnectRow workspace={workspace} service={service} />
+    <SettingsGroup title={SETTINGS_SCOPE_HEADING.WORKSPACE}>
+      {accounts.length === 0 && !managesWorkspace(workspace) ? (
+        <SettingsSection empty={NO_ACCOUNT_WORDS} />
       ) : (
-        accounts.map((account) => (
-          <ServiceAccountRow
-            key={account.id}
-            workspace={workspace}
-            service={service}
-            account={account}
-          />
-        ))
+        <SettingsSection>
+          {accounts.length === 0 ? (
+            <ServiceConnectRow workspace={workspace} service={service} />
+          ) : (
+            accounts.map((account) => (
+              <ServiceAccountRow
+                key={account.id}
+                workspace={workspace}
+                service={service}
+                account={account}
+              />
+            ))
+          )}
+        </SettingsSection>
       )}
-    </SettingsSection>
+    </SettingsGroup>
   );
 }
 
@@ -512,13 +509,13 @@ export function WorkspaceConnectionGroup({
   workspace: Workspace;
   provider: WorkspaceConnectionProvider;
 }): React.JSX.Element {
+  if (provider !== INTEGRATION_PROVIDER.GITHUB) {
+    return <ServiceGroup workspace={workspace} service={provider} />;
+  }
+
   return (
     <SettingsGroup title={SETTINGS_SCOPE_HEADING.WORKSPACE}>
-      {provider === INTEGRATION_PROVIDER.GITHUB ? (
-        <GitHubSections workspace={workspace} />
-      ) : (
-        <ServiceSection workspace={workspace} service={provider} />
-      )}
+      <GitHubSections workspace={workspace} />
     </SettingsGroup>
   );
 }

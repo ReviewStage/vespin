@@ -8,7 +8,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { FIELD_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
-import { Fragment, type ReactNode, useState } from "react";
+import { type ComponentRef, Fragment, type ReactNode, useContext, useRef, useState } from "react";
 import { PlatformColor, StyleSheet, TextInput, type TextStyle, View } from "react-native";
 import { useAccessibilitySize, useBoldText } from "./accessibility.js";
 import { ANSWER_FIELD, type AnswerFieldKind, fieldWords } from "./answer-field-model.js";
@@ -22,10 +22,10 @@ import { NativeButton } from "./native-button.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
-import { ReplayPrivate } from "./replay-private.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE, TEXT_FONT, TEXT_SIZE, TYPE_ROLE } from "./tokens/type.js";
+import { TypedFieldContext } from "./typed-field.js";
 
 const LINE_HEIGHT = { HEAD: 22, LABEL: 20, OPTION: 22 } as const;
 
@@ -194,12 +194,12 @@ export function HeadedAsk({
   readonly children: ReactNode;
 }) {
   return (
-    <ReplayPrivate>
+    <View>
       <View accessible accessibilityRole="header" accessibilityLabel={head.words}>
         <AskHeadWords glyph={head.glyph} words={head.words} />
       </View>
       {children}
-    </ReplayPrivate>
+    </View>
   );
 }
 
@@ -223,6 +223,8 @@ function TypedFieldRow({
 }) {
   const colors = useColors();
   const bold = useBoldText();
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const holder = useContext(TypedFieldContext);
   const drafted = Predicate.isString(field.value) ? field.value : "";
   const [typed, setTyped] = useState(drafted);
 
@@ -230,7 +232,11 @@ function TypedFieldRow({
     <View style={styles.typed}>
       <FieldLabel label={field.label} optional={false} />
       <TextInput
+        ref={input}
         {...INPUT_RAMP}
+        onPressIn={holder?.onPressIn}
+        onFocus={() => holder?.onFocus(input.current)}
+        onBlur={holder?.onBlur}
         value={fieldWords(field.kind, typed, drafted)}
         placeholder={field.required ? FIELD_WORDS.REQUIRED : FIELD_WORDS.OPTIONAL}
         placeholderTextColor={PlatformColor("placeholderText")}
@@ -361,7 +367,7 @@ export function AnswerFields({
   readonly onChange: (label: string, value: string | boolean) => void;
 }) {
   return (
-    <ReplayPrivate style={styles.fields}>
+    <View style={styles.fields}>
       {fields.map((field) => {
         const change = (value: string | boolean) => onChange(field.label, value);
 
@@ -375,6 +381,6 @@ export function AnswerFields({
 
         return <TypedFieldRow key={field.label} field={field} onChange={change} />;
       })}
-    </ReplayPrivate>
+    </View>
   );
 }

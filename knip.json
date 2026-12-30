@@ -103,7 +103,7 @@
       "project": ["src/**", "scripts/**"]
     },
     "packages/host": {
-      "entry": ["src/effect/index.ts"],
+      "entry": ["src/effect/index.ts", "src/react/index.ts"],
       "project": ["src/**"]
     },
     "packages/device": {

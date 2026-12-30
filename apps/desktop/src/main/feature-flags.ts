@@ -1,10 +1,12 @@
 import type { init, PostHog } from "@posthog/electron/main";
+import { jsonStateFile } from "@repo/device/node";
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
-import type { FeatureFlag } from "@repo/features/feature-flags";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
-import { Effect, Stream } from "effect";
+import { isWireArray } from "@repo/wire";
+import { Effect, Layer, Stream } from "effect";
 import type { DesktopConfig } from "./services/desktop-config";
 
 declare const PACKAGED_POSTHOG_PROJECT_API_KEY: string | undefined;
@@ -19,13 +21,45 @@ function projectToken(): string {
 
 type FlagsConfig = Pick<
   DesktopConfig,
-  "appVersion" | "environment" | "packaged" | "report" | "runMode"
+  "appVersion" | "environment" | "packaged" | "report" | "runMode" | "stateRoot"
 >;
+
+const LAUNCH_FLAGS_FILE = "launch-flags.json";
+
+const LAUNCH_FLAGS = [FEATURE_FLAG.ACCOUNT_DATABASE, FEATURE_FLAG.DESKTOP_HOST_PROCESS] as const;
+
+type LaunchFlag = (typeof LAUNCH_FLAGS)[number];
+
+function keptLaunchFlags({ stateRoot, report }: FlagsConfig) {
+  return jsonStateFile<readonly LaunchFlag[]>({
+    directory: () => stateRoot,
+    fileName: LAUNCH_FLAGS_FILE,
+    read: ({ enabled }) =>
+      isWireArray(enabled) ? LAUNCH_FLAGS.filter((flag) => enabled.includes(flag)) : undefined,
+    write: (enabled) => ({ enabled: [...enabled] }),
+    report,
+  });
+}
+
+type FollowingClient = Pick<
+  PostHog,
+  | "getDistinctId"
+  | "group"
+  | "identify"
+  | "optIn"
+  | "optOut"
+  | "reset"
+  | "setPersonPropertiesForFlags"
+>;
+
+type OpenPostHog = (
+  options: Parameters<typeof init>[0],
+) => FollowingClient & Pick<PostHog, "isFeatureEnabled" | "ready">;
 
 export const openPostHog = Effect.fnUntraced(function* (
   config: FlagsConfig,
-  open: typeof init,
-): Effect.fn.Return<PostHog | undefined> {
+  open: OpenPostHog,
+): Effect.fn.Return<ReturnType<OpenPostHog> | undefined> {
   const token = projectToken();
 
   if (!token || !config.runMode.sendsNetwork) return undefined;
@@ -50,7 +84,7 @@ export const openPostHog = Effect.fnUntraced(function* (
   }).pipe(
     Effect.catch((failure) =>
       Effect.sync(() => {
-        config.report(`PostHog did not open, so every flag is off: ${failure}`);
+        config.report(`PostHog did not open, so launch flags stay as last kept: ${failure}`);
 
         return undefined;
       }),
@@ -58,28 +92,13 @@ export const openPostHog = Effect.fnUntraced(function* (
   );
 });
 
-export function flagEnabledAtLaunch(
-  posthog: Pick<PostHog, "isFeatureEnabled"> | undefined,
-  flag: FeatureFlag,
-  config: FlagsConfig,
-): boolean {
+export function flagEnabledAtLaunch(flag: LaunchFlag, config: FlagsConfig): boolean {
   const named = config.packaged ? undefined : config.environment.APP_ROLLOUTS;
 
   if (named !== undefined) return named.split(",").includes(flag);
 
-  return posthog?.isFeatureEnabled(flag, { defaultValue: false }) ?? false;
+  return keptLaunchFlags(config).read()?.includes(flag) ?? false;
 }
-
-type FollowingClient = Pick<
-  PostHog,
-  | "getDistinctId"
-  | "group"
-  | "identify"
-  | "optIn"
-  | "optOut"
-  | "reset"
-  | "setPersonPropertiesForFlags"
->;
 
 interface PostHogMember {
   readonly accountId: string | undefined;
@@ -141,3 +160,28 @@ export const followAccountInPostHog = Effect.fnUntraced(function* (
     ),
   );
 });
+
+export const postHogLayer = (
+  config: FlagsConfig,
+  open: OpenPostHog,
+  members: Stream.Stream<PostHogMember>,
+): Layer.Layer<never> =>
+  Layer.effectDiscard(
+    Effect.forkScoped(
+      Effect.gen(function* () {
+        const posthog = yield* openPostHog(config, open);
+
+        if (posthog === undefined) return;
+
+        const keepLaunchFlags = Effect.sync(() => {
+          keptLaunchFlags(config).update(() =>
+            LAUNCH_FLAGS.filter((flag) => posthog.isFeatureEnabled(flag, { defaultValue: false })),
+          );
+        });
+
+        yield* keepLaunchFlags;
+        yield* Effect.addFinalizer(() => keepLaunchFlags);
+        yield* followAccountInPostHog(posthog, config, members);
+      }),
+    ),
+  );

@@ -10,7 +10,7 @@ import {
   type AgentTranscriptMessage,
   agentAttachmentTypeOf,
 } from "@repo/features/agent-wire";
-import type { FileChip } from "@repo/features/attachment-model";
+import { type FileChip, pictureFileName } from "@repo/features/attachment-model";
 import { isPlayedType, type KeptPicture } from "@repo/features/conversation-picture-wire";
 import type { CommentHolder } from "@repo/features/link-grammar";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
@@ -131,12 +131,6 @@ export function useMessagePictureDoor(
   );
 }
 
-function viewerName(words: string, picture: KeptPicture): string {
-  const extension = picture.mediaType.slice(picture.mediaType.indexOf("/") + 1);
-
-  return `${words.replaceAll(/[/\\:]/gu, "-")}.${extension}`;
-}
-
 interface HeldFile {
   readonly file: FileChip;
   readonly id: string;
@@ -175,7 +169,7 @@ function heldFiles(
     );
 
     const file: FileChip = {
-      name: viewerName(words, picture),
+      name: pictureFileName(words, picture.mediaType),
       mediaType: picture.mediaType,
       url: state.url,
       mediaId: picture.id,

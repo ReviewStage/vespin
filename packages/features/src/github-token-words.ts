@@ -60,7 +60,7 @@ export function githubTokenProblemWords(status: GitHubTokenStatus): string | und
     case GITHUB_TOKEN_STATUS.INVALID:
       return "GitHub rejected this token. Disconnect it and add a new one.";
     case GITHUB_TOKEN_STATUS.UNREADABLE:
-      return "Can no longer be read. Disconnect it and add it again.";
+      return "This token can no longer be loaded. Disconnect it and add it again.";
   }
 }
 

@@ -15,6 +15,7 @@ import { MANAGER_USAGE_WORDS, managerUsage } from "@repo/features/manager-usage-
 import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
+import { ACT_KIND } from "@repo/host/acts";
 import { PERMISSION_MODE_HINT, PERMISSION_MODE_LABEL } from "@repo/settings";
 import {
   ANNOUNCE,
@@ -48,6 +49,8 @@ import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import type { ActVariables, AgentActAnswer } from "../act.js";
+import { actMutation } from "../act-mutations.js";
 import { useAutomationsOpen } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { readFailedShown, refusedShown, unreadShown } from "../failure-report.js";
@@ -84,7 +87,7 @@ const WORDS = {
   MANAGER_NAME: "Manager name",
   TITLE: "Title",
   NAME: "Name",
-  NAME_PLACEHOLDER: "Optional",
+  ADD_NAME: "Add name",
   NAME_FAILED: "The name was not saved.",
   MACHINE: "Machine",
   MODEL: "Model",
@@ -130,6 +133,20 @@ function renamedTo(typed: string | undefined, standing: string): string | undefi
   return name === undefined || name === "" || name === standing ? undefined : name;
 }
 
+type ManagerChange = ActVariables<typeof ACT_KIND.AGENTS_MANAGER_CHANGE>;
+
+const PERSONAL_NAME_TERMS = {
+  ask: (agentId: string, name: string): ManagerChange => ({
+    agentId,
+    personalName: name === "" ? null : name,
+  }),
+  asked: (change: ManagerChange) => ({
+    subjectId: change.agentId,
+    name: "personalName" in change ? (change.personalName ?? "") : "",
+  }),
+  refused: (answer: AgentActAnswer) => "failure" in answer,
+};
+
 const PROFILE_NAME = "flex w-full justify-center px-ui-32";
 
 const PROFILE_REST = "flex min-w-0 max-w-full border border-solid border-transparent py-ui-4";
@@ -143,15 +160,22 @@ const PROFILE_PENCIL =
 function ManagerProfile({
   agent,
   agents,
-  label,
+  personalNames,
 }: {
   agent: SettingsManager;
-  label: string;
   agents: Pick<AgentsControl, "rename" | "onFace">;
+  personalNames: boolean;
 }): React.JSX.Element {
-  const name = agent.title ?? "";
-  const renaming = useMutation(agents.rename.options);
-  const rename = useInlineRename(agent.id, renameWrite(renaming, agents.rename));
+  const name = (personalNames ? agent.personalName : agent.title) ?? "";
+  const titling = useMutation(agents.rename.options);
+  const naming = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHANGE));
+
+  const rename = useInlineRename(
+    agent.id,
+    personalNames ? renameWrite(naming, PERSONAL_NAME_TERMS) : renameWrite(titling, agents.rename),
+  );
+
+  const shown = rename.asked ?? name;
   const [picking, setPicking] = useState(false);
   const [faceRefused, setFaceRefused] = useState(false);
 
@@ -160,7 +184,8 @@ function ManagerProfile({
     void agents.onFace(agent.id, face).then((answer) => setFaceRefused("failure" in answer));
   };
 
-  const refusal = rename.refused ? RENAME_FAILED : faceRefused ? MANAGER_FACE_FAILED : undefined;
+  const renameFailed = personalNames ? WORDS.NAME_FAILED : RENAME_FAILED;
+  const refusal = rename.refused ? renameFailed : faceRefused ? MANAGER_FACE_FAILED : undefined;
 
   return (
     <div className="flex flex-col items-center gap-ui-8">
@@ -174,15 +199,20 @@ function ManagerProfile({
         <ReplayPrivate>
           <div className={rename.editing ? PROFILE_FIELD : PROFILE_REST}>
             <RenamableName
-              value={rename.asked ?? name}
-              label={label}
+              value={shown}
+              label={personalNames ? WORDS.NAME : WORDS.MANAGER_NAME}
+              clearable={personalNames}
               editing={rename.editing}
               maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
               onBegin={rename.begin}
-              onEnd={({ value }) => rename.end(renamedTo(value, name))}
+              onEnd={({ value }) => rename.end(personalNames ? value : renamedTo(value, name))}
             >
               <span className="relative min-w-0 break-words text-center">
-                {rename.asked ?? name}
+                {personalNames && shown === "" ? (
+                  <span className="text-muted-foreground">{WORDS.ADD_NAME}</span>
+                ) : (
+                  shown
+                )}
                 <span className={PROFILE_PENCIL} aria-hidden="true">
                   <GLYPH.RENAME />
                 </span>
@@ -201,14 +231,15 @@ function ManagerProfile({
   );
 }
 
-function PersonalNameRow({
+function TitleRow({
   agent,
   agents,
 }: {
   agent: SettingsManager;
-  agents: Pick<AgentsControl, "onPersonalName">;
+  agents: Pick<AgentsControl, "rename">;
 }): React.JSX.Element {
-  const standing = agent.personalName ?? "";
+  const standing = agent.title ?? "";
+  const { mutate } = useMutation(agents.rename.options);
   const [typed, setTyped] = useState<string | undefined>(undefined);
   const [saves, setSaves] = useState(0);
   const [refused, setRefused] = useState(false);
@@ -221,50 +252,49 @@ function PersonalNameRow({
 
   const save = () => {
     if (typed === undefined) return;
-    const next = typed.trim();
+    const next = renamedTo(typed, standing);
 
-    if (next === sending.current) return;
-
-    if (next === standing) {
+    if (next === undefined) {
       type(undefined);
 
       return;
     }
 
+    if (next === sending.current) return;
+
     sending.current = next;
     setRefused(false);
-    void agents.onPersonalName(agent.id, next === "" ? null : next).then((answer) => {
-      if (sending.current !== next) return;
-      sending.current = undefined;
+    mutate(agents.rename.ask(agent.id, next), {
+      onSettled: (answer, error) => {
+        sending.current = undefined;
 
-      if ("failure" in answer) {
-        setRefused(true);
+        if (answer === undefined || agents.rename.refused(answer)) {
+          setRefused(true);
+          agents.rename.onRefused?.(answer, error, { subjectId: agent.id, name: next });
 
-        return;
-      }
+          return;
+        }
 
-      setTyped((current) => (current?.trim() === next ? undefined : current));
-      setSaves((count) => count + 1);
+        setTyped((current) => (current?.trim() === next ? undefined : current));
+        setSaves((count) => count + 1);
+      },
     });
   };
 
   return (
     <SettingsRow
-      label={WORDS.NAME}
+      label={WORDS.TITLE}
       adornment={<SavedTick saves={saves} />}
-      error={refusedShown(
-        refused ? WORDS.NAME_FAILED : undefined,
-        FAILURE_SURFACE.MANAGER_SETTINGS,
-        { agentId: agent.id },
-      )}
+      error={refusedShown(refused ? RENAME_FAILED : undefined, FAILURE_SURFACE.MANAGER_SETTINGS, {
+        agentId: agent.id,
+      })}
     >
       {(control) => (
         <ReplayPrivate>
           <TextField
-            label={WORDS.NAME}
+            label={WORDS.TITLE}
             describedBy={control["aria-describedby"]}
             invalid={control["aria-invalid"]}
-            placeholder={WORDS.NAME_PLACEHOLDER}
             spellCheck={false}
             maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
             value={typed ?? standing}
@@ -553,13 +583,9 @@ function GeneralSection({
 
   return (
     <>
-      <ManagerProfile
-        agent={agent}
-        agents={agents}
-        label={personalNames ? WORDS.TITLE : WORDS.MANAGER_NAME}
-      />
+      <ManagerProfile agent={agent} agents={agents} personalNames={personalNames} />
       <SettingsSection>
-        {personalNames ? <PersonalNameRow agent={agent} agents={agents} /> : null}
+        {personalNames ? <TitleRow agent={agent} agents={agents} /> : null}
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} box={box} />
         <PermissionsRow agent={agent} box={box} />

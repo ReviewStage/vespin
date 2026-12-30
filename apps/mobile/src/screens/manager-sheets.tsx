@@ -419,7 +419,7 @@ function NewManagerForm({
         onCancel={leave}
       />
       <Screen>
-        <SettingsForm privateContent>
+        <SettingsForm>
           <ListSection
             title={WORDS.TITLE}
             footer={
@@ -617,7 +617,7 @@ export function ManagerSettingsScreen() {
         onCancel={leave}
       />
       <Screen>
-        <SettingsForm privateContent>
+        <SettingsForm>
           {agent === undefined ? (
             <ListSection>
               {standing === SHOWN_AGENT.UNREAD ? (

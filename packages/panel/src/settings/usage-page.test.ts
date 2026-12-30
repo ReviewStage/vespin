@@ -64,6 +64,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 function wordsRead(container: HTMLElement): string {
@@ -290,13 +291,17 @@ function mountUsage(
     kind: string;
     userId: string | undefined;
     provider?: ModelProvider | undefined;
+    from?: string | undefined;
+    to?: string | undefined;
+    timeZone?: string | undefined;
   }[] = [];
 
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
         const { from = "2026-11-01", to = "2026-11-30", userId, provider } = request.payload;
-        asked.push({ kind: request.kind, userId, provider });
+        const { timeZone } = request.payload;
+        asked.push({ kind: request.kind, userId, provider, from, to, timeZone });
 
         return Promise.resolve({
           status: FAKE_ANSWER.DONE,
@@ -306,7 +311,7 @@ function mountUsage(
 
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
         const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
-        asked.push({ kind: request.kind, userId });
+        asked.push({ kind: request.kind, userId, timeZone: request.payload.timeZone });
 
         return Promise.resolve({
           status: FAKE_ANSWER.DONE,
@@ -393,6 +398,23 @@ test("a manager filters Overview, Breakdown, and Activity by person and hides th
         request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY && request.userId === "user-theo",
     ),
   ).toBe(true);
+});
+
+test("asks for the last 30 days as the reader's own time zone counts them", async () => {
+  vi.useFakeTimers({ now: new Date("2026-12-01T02:00:00.000Z"), toFake: ["Date"] });
+  vi.stubEnv("TZ", "America/New_York");
+  const { container, asked } = mountUsage(ACME);
+
+  await vi.waitFor(() => expect(container.textContent).toContain("60K"));
+
+  expect(asked).toContainEqual(
+    expect.objectContaining({
+      kind: ACT_KIND.WORKSPACE_BILLING_TOKENS,
+      from: "2026-11-01",
+      to: "2026-11-30",
+    }),
+  );
+  expect(new Set(asked.map((request) => request.timeZone))).toEqual(new Set(["America/New_York"]));
 });
 
 test("a non-manager member sees the provider filter but no person filter", async () => {

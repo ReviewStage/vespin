@@ -248,11 +248,6 @@ env:
     id: "agent-model-chip"
 - assertVisible: "Search models"
 - assertVisible: ".*Opus 5\\.6.*"
-- runFlow:
-    when:
-      notVisible: "Done"
-    commands:
-      - assertVisible: "Ask for approval"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-options
@@ -299,12 +294,9 @@ env:
 - runFlow:
     when:
       notVisible: "Done"
-    commands:
-      - swipe:
-          from:
-            text: "Ask for approval"
-          direction: UP
-      - waitForAnimationToEnd
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Approve for me.*"
 - tapOn: "Approve for me.*"
 - runFlow:
     when:

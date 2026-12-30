@@ -26,6 +26,7 @@ export type ScrollIntent =
 export const SCROLL_EVENT = {
   TO_LATEST: "to-latest",
   ROW_HELD: "row-held",
+  HOLD_ENDED: "hold-ended",
   ROW_REVEALED: "row-revealed",
   READER_DRAGGED: "reader-dragged",
   READER_LET_GO: "reader-let-go",
@@ -40,6 +41,7 @@ export type ScrollEvent =
       readonly key: string;
       readonly at: number | undefined;
     }
+  | { readonly kind: typeof SCROLL_EVENT.HOLD_ENDED; readonly key: string }
   | {
       readonly kind: typeof SCROLL_EVENT.ROW_REVEALED;
       readonly key: string;
@@ -90,6 +92,10 @@ export function nextIntent(intent: ScrollIntent, event: ScrollEvent): ScrollInte
       return FOLLOW_END;
     case SCROLL_EVENT.ROW_HELD:
       return { kind: SCROLL_INTENT.HOLD_ROW, key: event.key, at: event.at };
+    case SCROLL_EVENT.HOLD_ENDED:
+      return intent.kind === SCROLL_INTENT.HOLD_ROW && intent.key === event.key
+        ? FOLLOW_END
+        : intent;
     case SCROLL_EVENT.ROW_REVEALED:
       return event.wholeAtEnd
         ? FOLLOW_END
@@ -124,4 +130,39 @@ export function rowInView(
   const below = scrolledTo === undefined ? clear - (row.end - row.bottom) : row.bottom - scrolledTo;
 
   return below > reach && below < clear + reach;
+}
+
+export function rowBelowView(
+  row: { readonly top: number },
+  view: { readonly height: number; readonly foot: number },
+  scrolledTo: number,
+): boolean {
+  return row.top - scrolledTo >= view.height - view.foot;
+}
+
+interface DockedInset {
+  readonly top: number;
+  readonly bottom: number;
+}
+
+export function dockedInset(
+  top: number,
+  foot: { readonly dock: number; readonly safeArea: number; readonly keyboard: number },
+): DockedInset {
+  return { top, bottom: foot.dock + Math.max(foot.safeArea, foot.keyboard) };
+}
+
+export function offsetShowing(
+  field: { readonly top: number; readonly bottom: number },
+  view: { readonly top: number; readonly bottom: number },
+  offset: number,
+  gap: number,
+  least = 0,
+): number | undefined {
+  const under = field.bottom + gap - view.bottom;
+  const over = view.top - (field.top - gap);
+
+  if (over > 0) return Math.max(least, offset - over);
+
+  return under > 0 ? offset + Math.min(under, -over) : undefined;
 }

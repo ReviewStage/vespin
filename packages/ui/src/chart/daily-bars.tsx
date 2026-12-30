@@ -23,6 +23,7 @@ export interface DailyBarsProps<Day extends { readonly day: string }> {
   height: string;
   radius: [number, number, number, number];
   generatedAt: number;
+  today?: string | undefined;
   dayText: (day: string, partialDay: string | undefined) => string;
   valueFormatter?: ((value: number) => string) | undefined;
   onOpenDay?: ((day: string) => void) | undefined;

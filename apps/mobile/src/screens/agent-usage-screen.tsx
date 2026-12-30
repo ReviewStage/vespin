@@ -12,6 +12,7 @@ import {
   useMinute,
   ValueRow,
 } from "@repo/ui-native";
+import { useState } from "react";
 import { useHandedAgent } from "../agents/handed-agent.js";
 import { useAgentTranscript, useShownAgent, useTranscriptRetry } from "../agents/use-agent.js";
 import { useAgentUsage } from "../agents/use-agent-usage.js";
@@ -22,6 +23,7 @@ import { useSheetAtHalf } from "../sheet-stack.js";
 const READING = "this Manager's usage";
 
 export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
+  const [contextOpen, setContextOpen] = useState(false);
   const half = useSheetAtHalf();
   const leave = useCloseSheet();
   const now = useMinute();
@@ -36,7 +38,7 @@ export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
     <>
       <SheetBar title={USAGE_WORDS.USAGE} ground={half ? NO_GROUND : undefined} onCancel={leave} />
       <Screen clear={half}>
-        <SettingsForm privateContent clear={half}>
+        <SettingsForm clear={half} unfolded={contextOpen}>
           {!unread ? null : read?.failed === true ? (
             <ReadFailedSection words={readFailedWords(READING)} onRetry={retry} />
           ) : (
@@ -46,7 +48,13 @@ export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
           )}
           {context === undefined ? null : (
             <ListSection>
-              <ContextRows context={context} brief={agent?.brief} now={now} />
+              <ContextRows
+                context={context}
+                brief={agent?.brief}
+                now={now}
+                open={contextOpen}
+                onToggle={() => setContextOpen(!contextOpen)}
+              />
             </ListSection>
           )}
           {cost === undefined ? null : (

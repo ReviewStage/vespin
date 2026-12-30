@@ -43,7 +43,7 @@ tags: [account]
 - takeScreenshot: settings
 - tapOn:
     text: "Dean Stratakos"
-    below: "Personal"
+    below: "You"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Sign out"

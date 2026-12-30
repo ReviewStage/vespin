@@ -251,20 +251,13 @@ export {
 
 export {
   FEED_CARD_LOOK,
-  FEED_NOTICE_TONE,
-  FeedAskFoot,
   FeedCard,
   type FeedCardEarlier,
   type FeedCardLook,
   type FeedCardMessage,
-  type FeedCatchUp,
-  FeedList,
-  type FeedListSection,
   FeedNotice,
   type FeedPlaceMark,
-  type FeedReadFailure,
   FeedReplyPress,
-  type FeedSwipes,
 } from "./feed-card.js";
 
 export {
@@ -274,6 +267,8 @@ export {
   feedCardSlice,
   feedFootOf,
 } from "./feed-card-model.js";
+
+export { FeedList, type FeedListSection, type FeedReadFailure } from "./feed-list.js";
 
 export { emptySecretsAndRelease, fieldsStand, releaseFields } from "./field-focus.js";
 
@@ -345,6 +340,8 @@ export { INTEGRATION_MARK_ASSET, type IntegrationMarkAsset } from "./integration
 
 export type { DroppedFile, DroppedPictures, RowDrop, TakeDroppedPictures } from "./interactions.js";
 
+export { Island } from "./island.js";
+
 export {
   type HeldPicture,
   heldPicture,
@@ -386,16 +383,24 @@ export {
 export {
   ListRow,
   type LongPressGroup,
-  LongPressMenu,
   ROW_ACTION_TONE,
   type RowAction,
   type RowActionTone,
-  type RowFold,
   type RowSubmenu,
   type RowSwipe,
   TaskRow,
-  THREAD_ROW_LOOK,
 } from "./list-row.js";
+
+export type { ListFilter, ListFilters } from "./list-scopes.js";
+
+export {
+  FabricHomeSections,
+  FabricListSection,
+  FabricPartedSections,
+  FabricRowForEach,
+} from "./list-section.js";
+
+export { LongPressMenu } from "./long-press-menu.js";
 
 export { MachineAskSheet } from "./machine-ask-sheet.js";
 
@@ -407,6 +412,8 @@ export {
 } from "./manager-face-picker.js";
 
 export { recentFaces } from "./manager-face-picker-model.js";
+
+export type { RowCount } from "./mark-row.js";
 
 export {
   DiffExcerpt,
@@ -474,6 +481,10 @@ export {
   type SpeedRowChoice,
   STANDING_TONE,
 } from "./model-choice-sheet.js";
+
+export { NativeAskNote } from "./native-ask-note.js";
+
+export { LOADING_ROW_LOOK } from "./native-form-rows.js";
 
 export { MarksInFront } from "./native-marks.js";
 
@@ -566,11 +577,12 @@ export {
   MergeActRow,
   type MergeMethodChoice,
   PullRequestHead,
-  type RowCount,
   WriteNoteRow,
 } from "./pull-request-page.js";
 
 export { ConversationSkeleton, PullRequestHeadSkeleton } from "./pull-request-skeleton.js";
+
+export { PUSH_ROW_GOES, type PushRowGoes } from "./push-row-goes.js";
 
 export {
   type PushTransitionEvents,
@@ -597,13 +609,10 @@ export { MESSAGE_MARK_LOOK, type MessageReminded } from "./reminder-mark.js";
 export { ReviewSheet } from "./review-sheet.js";
 
 export {
-  FOOTER_TONE,
-  type FooterTone,
-  footerToneOf,
+  FabricRowList,
+  FabricSidebarRule,
   HomeSections,
   LIST_LOOK,
-  type ListFilter,
-  type ListFilters,
   type ListLook,
   ListSection,
   PartedSections,
@@ -611,10 +620,10 @@ export {
   RowForEach,
   RowList,
   type RowPicking,
-  SECTION_LOOK,
-  type SectionLook,
   SidebarRule,
 } from "./row-list.js";
+
+export type { RowFold } from "./row-look.js";
 
 export {
   agentLead,
@@ -672,6 +681,14 @@ export { SectionIconSheet } from "./section-icon-picker.js";
 
 export { sectionGlyphColor, sectionInk } from "./section-ink.js";
 
+export {
+  FOOTER_TONE,
+  type FooterTone,
+  footerToneOf,
+  SECTION_LOOK,
+  type SectionLook,
+} from "./section-look.js";
+
 export { type SentPictures, sentPictures } from "./sent-pictures-model.js";
 
 export {
@@ -690,7 +707,6 @@ export {
   FORM_SPACING,
   FollowerRow,
   type FormSpacing,
-  LOADING_ROW_LOOK,
   LoadingRow,
   MemberRow,
   type MemberRowAct,
@@ -702,9 +718,7 @@ export {
   PersonPickRows,
   type PickOption,
   PickRows,
-  PUSH_ROW_GOES,
   PushRow,
-  type PushRowGoes,
   ReadFailedSection,
   ROW_GROUND,
   type RowGround,
@@ -802,6 +816,8 @@ export {
   swipeCardDragEnabled,
 } from "./swipe-card-model.js";
 
+export type { RowSwipes } from "./swipe-row.js";
+
 export {
   alertFailure,
   askForName,
@@ -837,24 +853,23 @@ export {
   VERSION_WRITER,
   VersionRow,
   type VersionWriter,
-  WORDS_EDGE,
-  type WordsEdge,
   WordsRow,
   WordsRowSkeleton,
 } from "./task-rows.js";
 
 export {
-  CatchUpCard,
   HeldAsk,
   type MessageParts,
   THREAD_MEDIA,
-  type ThreadAsking,
   type ThreadDrawing,
   type ThreadEvent,
   type ThreadMedia,
   type ThreadMessage,
-  ThreadPage,
-} from "./thread-page.js";
+} from "./thread-message.js";
+
+export { CatchUpCard, type ThreadAsking, ThreadPage } from "./thread-page.js";
+
+export { THREAD_ROW_LOOK } from "./thread-row-look.js";
 
 export { BRAND_COLOR } from "./tokens/brand-colors.js";
 
@@ -899,6 +914,7 @@ export {
 } from "./transcript.js";
 
 export {
+  addressedMediaIds,
   type ChatCardPicture,
   type ChatInboxReply,
   type ChatPictureSource,
@@ -924,7 +940,6 @@ export {
   shownFiles,
   shownMediaIds,
   shownPictureIds,
-  shownRecordingIds,
   standsUsagePause,
   TRANSCRIPT_ITEM,
   type TranscriptEnd,
@@ -966,11 +981,15 @@ export { useWindowSizeClass, windowSizeClassNow } from "./use-window-size-class.
 
 export { Video } from "./video.js";
 
+export { WindowDimensionsProvider } from "./window-dimensions.js";
+
 export {
   WINDOW_SIZE_CLASS,
   type WindowSizeClass,
   windowSizeClass,
 } from "./window-size-class.js";
+
+export { WORDS_EDGE, type WordsEdge } from "./words-row.js";
 
 export {
   type MentionMember,

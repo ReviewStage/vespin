@@ -27,7 +27,7 @@ import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import type { AccountRefreshFailed, AccountSessionToken, AccountToken } from "./account-token.js";
+import type { AccountRefreshFailure, AccountSessionToken, AccountToken } from "./account-token.js";
 
 const ACCOUNT_CALL_DEFAULTS = {
   REQUEST_TIMEOUT_MS: 10_000,
@@ -47,7 +47,7 @@ export interface StandingAuthorization {
 export interface CallCredential {
   authorization?: () => Effect.Effect<string | undefined>;
   standing?: (() => Effect.Effect<StandingAuthorization | undefined>) | undefined;
-  renew?: () => Effect.Effect<void, AccountRefreshFailed>;
+  renew?: () => Effect.Effect<void, AccountRefreshFailure>;
   holder?: (() => Effect.Effect<string | undefined>) | undefined;
   resolve?: (() => Effect.Effect<CallCredential>) | undefined;
 }
@@ -155,7 +155,7 @@ function errorName(cause: unknown): string | undefined {
   return cause instanceof Error ? cause.name : undefined;
 }
 
-function transportFailure(error: CallTransportError): CallFailure {
+function transportFailure(error: { readonly errorName: string | undefined }): CallFailure {
   return {
     fault: CALL_FAULT.NETWORK,
     ...(error.errorName === undefined ? undefined : { errorName: error.errorName }),
@@ -294,8 +294,14 @@ export function accountCall(options: AccountCallOptions): AccountCallEffects {
       return { holder, authorization };
     });
 
-  const renew = (current: CallCredential): Effect.Effect<void> =>
-    Effect.ignore(Effect.suspend(() => current.renew?.() ?? Effect.void));
+  const renew = (current: CallCredential): Effect.Effect<CallFailure | undefined> =>
+    Effect.suspend(() => current.renew?.() ?? Effect.void).pipe(
+      Effect.as(undefined),
+      Effect.catchTags({
+        AccountRefreshFailed: () => Effect.succeed(undefined),
+        AccountRefreshUnanswered: (unanswered) => Effect.succeed(transportFailure(unanswered)),
+      }),
+    );
 
   function answered<Answer>(
     request: CallRequest,
@@ -324,10 +330,12 @@ export function accountCall(options: AccountCallOptions): AccountCallEffects {
 
       if (!("refusal" in first.read)) return first.read;
 
-      yield* renew(current);
+      const unrenewed = yield* renew(current);
       const renewal = yield* identify(current);
 
       if (!renewal || renewal.authorization === identity.authorization) {
+        if (unrenewed !== undefined) return { failure: unrenewed };
+
         const standing = yield* settled(withinDeadline(read(first.read.refusal)));
 
         return "read" in standing ? { answer: standing.read } : standing;

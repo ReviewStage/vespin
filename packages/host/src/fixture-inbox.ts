@@ -224,6 +224,7 @@ import {
   MODEL_SPEED_SUFFIX,
   type ModelChoice,
   type ModelsAnswer,
+  NO_EFFORT,
 } from "@repo/features/models-wire";
 import { PAGE_OWNER, PAGE_SHOWER, type PageLine } from "@repo/features/page-wire";
 import {
@@ -646,6 +647,7 @@ const TURN_END = {
   CARD: "b4a5d758-90c1-4dea-85a2-3c4d5e6f7081",
   DOCK: "d6c7f97a-b2e3-4f0c-a7c4-5e6f708192a3",
   RECORDING: "e7d80a8b-c3f4-401d-b8d5-6f708192a3b4",
+  TODAY: "f8e91b9c-d405-412e-89e6-708192a3b4c5",
 } as const;
 
 const INVITE_FLOW_MARKS: readonly RecordingMark[] = [
@@ -770,7 +772,7 @@ const TURN_END_OPTIONS = [
       },
     ],
   },
-  { label: "Leave it as it is" },
+  { label: "Leave it as it is", media: [turnEndMedia(TURN_END.TODAY, "The card today")] },
 ] as const;
 
 function turnEndFile(
@@ -783,7 +785,7 @@ function turnEndFile(
       : { contentType: CONVERSATION_MEDIA_TYPE.WEBM, base64: FIXTURE_VIDEO_WEBM };
   }
 
-  const stills: readonly string[] = [TURN_END.CARD, TURN_END.DOCK];
+  const stills: readonly string[] = [TURN_END.CARD, TURN_END.DOCK, TURN_END.TODAY];
 
   return stills.includes(attachmentId)
     ? { contentType: AGENT_ATTACHMENT_TYPE.PNG, base64: FIXTURE_PICTURE_PNG }
@@ -5224,7 +5226,14 @@ const MODELS: ModelsAnswer = {
     listedModel("google/gemini-4-neon", "Gemini 4 Neon", { featured: true }),
     listedModel("google/gemini-4-hydrogen", "Gemini 4 Hydrogen"),
     listedModel("google/gemini-4-carbon", "Gemini 4 Carbon"),
-    listedModel("cursor/composer-2.5", "Composer 2.5", { credentialMissing: true }),
+    listedModel("cursor/composer-2.5", "Composer 2.5", { featured: true, efforts: [NO_EFFORT] }),
+    listedModel("cursor/auto", "Auto", { featured: true, efforts: [NO_EFFORT] }),
+    listedModel("cursor/grok-4.7", "Grok 4.7", { featured: true }),
+    listedModel("cursor/muse-spark-1.3", "Muse Spark 1.3"),
+    listedModel("cursor/muse-ember-1.1", "Muse Ember 1.1"),
+    listedModel("cursor/muse-wonder", "Muse Wonder"),
+    listedModel("cursor/amazon-ergo", "Amazon Ergo"),
+    listedModel("cursor/gemini-helium", "Gemini Helium"),
   ],
 };
 
@@ -5365,9 +5374,9 @@ const SKILLS = {
   ],
 };
 
-function listedRepository(fullName: string, name: string) {
+function listedRepository(fullName: string, name: string, owner: string = LIVED_IN_ORG) {
   return {
-    owner: LIVED_IN_ORG,
+    owner,
     name,
     fullName,
     defaultBranch: "main",
@@ -5382,6 +5391,8 @@ const REPOSITORIES: GitHubRepositoriesAnswer = {
     listedRepository("ReviewStage/vespin", "relay"),
     listedRepository("ReviewStage/ledger", "ledger"),
   ],
+  unchecked: [listedRepository("ReviewStage/handbook", "handbook")],
+  addable: [listedRepository("charleslpan/dotfiles", "dotfiles", "charleslpan")],
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
 
@@ -5391,6 +5402,12 @@ const TOKEN_REPOSITORIES: readonly WorkspaceTokenRepository[] = [
     addedBy: LIVED_IN_PEOPLE.CHARLES.name,
     addedAt: LANDED - 6 * DAY,
     removable: true,
+  },
+  {
+    fullName: "charleslpan/release-notes",
+    addedBy: LIVED_IN_PEOPLE.CHARLES.name,
+    addedAt: LANDED - 4 * DAY,
+    removable: false,
   },
 ];
 

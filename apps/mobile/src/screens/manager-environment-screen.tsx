@@ -46,7 +46,7 @@ export function ManagerEnvironmentScreen() {
       <PushedBar title={CLOUD_ENVIRONMENT_HEAD.PAGE} />
       {variables.search}
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent>{variables.section}</SettingsForm>
+        <SettingsForm>{variables.section}</SettingsForm>
       </Screen>
       {variables.ask}
     </>

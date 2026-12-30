@@ -13,7 +13,6 @@ import {
   FacesAtRest,
   FEED_CARD_LOOK,
   GLYPH,
-  Screen,
   TRY_AGAIN_WORDS,
   useMinute,
 } from "@repo/ui-native";
@@ -121,28 +120,26 @@ export function ManagerPinsList({
   return (
     <FacesAtRest>
       <AgentFeedBar agentId={id} words={PINS_TITLE} views={views} />
-      <Screen>
-        <InboxFeedList
-          sections={sections}
-          readerId={readerId}
-          workspaceId={workspaceId}
-          onOpenItem={opensNoItem}
-          onRefresh={refresh}
-          empty={
-            entries.length > 0 ? undefined : (
-              <PinsEmpty standing={standing} retry={() => void retry()} />
-            )
-          }
-          later={later}
-          removeDue={removeDue}
-          failure={
-            inbox === HELD_STANDING.NEVER_FAILED && entries.length > 0
-              ? { label: INBOX_NOT_READ, act: TRY_AGAIN_WORDS, onPress: () => void retryInbox() }
-              : undefined
-          }
-          look={FEED_CARD_LOOK.THREAD}
-        />
-      </Screen>
+      <InboxFeedList
+        sections={sections}
+        readerId={readerId}
+        workspaceId={workspaceId}
+        onOpenItem={opensNoItem}
+        onRefresh={refresh}
+        empty={
+          entries.length > 0 ? undefined : (
+            <PinsEmpty standing={standing} retry={() => void retry()} />
+          )
+        }
+        later={later}
+        removeDue={removeDue}
+        failure={
+          inbox === HELD_STANDING.NEVER_FAILED && entries.length > 0
+            ? { label: INBOX_NOT_READ, act: TRY_AGAIN_WORDS, onPress: () => void retryInbox() }
+            : undefined
+        }
+        look={FEED_CARD_LOOK.THREAD}
+      />
       {later.sheet}
     </FacesAtRest>
   );

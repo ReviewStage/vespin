@@ -12,8 +12,14 @@ export interface MacTerminalActsDependencies {
   openInTerminal: (folder: string) => void;
 }
 
-function isFolder(path: string): boolean {
-  return fs.statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+async function firstFolder(paths: readonly string[]): Promise<string | undefined> {
+  for (const path of paths) {
+    const stats = await fs.promises.stat(path).catch(() => undefined);
+
+    if (stats?.isDirectory()) return path;
+  }
+
+  return undefined;
 }
 
 const macTerminalPort = actPortFor<WebContents>();
@@ -34,7 +40,7 @@ export function macTerminalProcedures(
           ? deviceAgentCheckoutPaths(home, input.agentId, input.repository, true)
           : [input.cwd];
 
-      const folder = folders.find(isFolder);
+      const folder = yield* Effect.promise(() => firstFolder(folders));
 
       if (folder === undefined) return yield* Effect.fail(errors.REFUSED());
       openInTerminal(folder);

@@ -38,10 +38,31 @@ export type AttachmentView = (typeof ATTACHMENT_VIEW)[keyof typeof ATTACHMENT_VI
 const PLAYED_VIDEO_TYPE = { WEBM: "video/webm", MP4: "video/mp4" } as const;
 const PLAYED_VIDEO_TYPES: ReadonlySet<string> = new Set(Object.values(PLAYED_VIDEO_TYPE));
 
+const DATA_URL_TYPE = /^data:([^;,]+)/u;
+const UNKNOWN_TYPE = "application/octet-stream";
+
+const UNNAMED_PICTURE = "Picture";
+const UNSAFE_IN_FILE_NAME = /[/\\:]/gu;
+
 const DIAGRAM_EXTENSION = /\.(?:mmd|mermaid)$/iu;
 
 export function chipBase64(file: FileChip): string {
   return file.url.startsWith("data:") ? file.url.slice(file.url.indexOf(",") + 1) : "";
+}
+
+export function dataUrlMediaType(url: string): string {
+  return DATA_URL_TYPE.exec(url)?.[1] ?? UNKNOWN_TYPE;
+}
+
+export function sanitizeFileName(name: string): string {
+  return name.replaceAll(UNSAFE_IN_FILE_NAME, "-");
+}
+
+export function pictureFileName(label: string, mediaType: string): string {
+  const words = label.trim() || UNNAMED_PICTURE;
+  const extension = mediaType.slice(mediaType.indexOf("/") + 1).replace(/\+.*$/u, "");
+
+  return `${sanitizeFileName(words)}.${extension}`;
 }
 
 export const UPLOADING_WORDS = "Uploading";

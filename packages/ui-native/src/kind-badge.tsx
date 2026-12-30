@@ -20,7 +20,7 @@ export const KIND_BADGE = {
 
 export type KindBadgeKind = (typeof KIND_BADGE)[keyof typeof KIND_BADGE];
 
-const KIND_BADGE_WORDS = {
+export const KIND_BADGE_WORDS = {
   [KIND_BADGE.MANAGER]: "MANAGER",
   [KIND_BADGE.AGENT]: "AGENT",
 } as const satisfies Record<KindBadgeKind, string>;

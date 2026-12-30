@@ -6,6 +6,7 @@ import {
   PRODUCT_PALETTE_KIND,
   PRODUCT_SURFACE_EVENT,
 } from "@repo/features/analytics";
+import { LIVE_READ } from "@repo/features/live-wire";
 import {
   MESSAGE_SEARCH_FIELD,
   MESSAGE_SEARCH_KIND,
@@ -26,6 +27,7 @@ import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
+import { QUERY_ROOT } from "../query-keys.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import {
@@ -135,6 +137,93 @@ test("a palette kept closed while tasks are opened lists them as recent, newest 
   await settleWindow();
 
   assert.deepEqual(recentNames(), TASKS.map(({ name }) => name).toReversed());
+});
+
+function paletteDrawn(): Element | null {
+  return document.querySelector('[role="dialog"][aria-label="Command palette"]');
+}
+
+function readsWatched(): number {
+  return testQueryClientNow()
+    .getQueryCache()
+    .getAll()
+    .reduce((count, query) => count + query.getObserversCount(), 0);
+}
+
+function featuresWatched(): number {
+  return (
+    testQueryClientNow()
+      .getQueryCache()
+      .find({ queryKey: [QUERY_ROOT.EARLY_ACCESS_FEATURES] })
+      ?.getObserversCount() ?? 0
+  );
+}
+
+test("a closed palette draws nothing and watches no read, and what it ran still asks after it is gone", async () => {
+  fakeActs({
+    act: (request) => {
+      if (request.kind !== ACT_KIND.TASKS_SELECT) {
+        return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+      }
+
+      const { taskId } = request.payload;
+      void layAppState((now) => ({ tasks: { ...now.tasks, activeTaskId: taskId } }));
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: true });
+    },
+  });
+
+  const [open] = LISTED.tasks;
+
+  if (open === undefined) throw new Error("a task is listed");
+  const working = { ...open, agents: { total: 1, working: 1, pullRequestTotal: 0 } };
+
+  handState(
+    {},
+    {
+      tasks: { ...LISTED, tasks: [working] },
+      [LIVE_READ.HELD_TASK]: {
+        [open.id]: { rows: { task: { ...working, description: { body: "", assumptions: [] } } } },
+      },
+    },
+  );
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/task/${open.id}`);
+
+  const look = () => ({
+    drawn: paletteDrawn() !== null,
+    reads: readsWatched(),
+    features: featuresWatched(),
+  });
+
+  const closed = look();
+  expect(closed).toMatchObject({ drawn: false, features: 0 });
+
+  const press = async () => {
+    act(() => {
+      runAppCommand(APP_COMMAND.COMMAND_PALETTE);
+    });
+    await settleWindow();
+  };
+
+  await press();
+  expect(look()).toMatchObject({ drawn: true, features: 1 });
+  expect(readsWatched()).toBeGreaterThan(closed.reads);
+
+  act(() => {
+    paletteDrawn()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  await settleWindow();
+  expect(look()).toEqual(closed);
+
+  await press();
+  chooseFilter("Commands");
+  await searched(typeInPalette, "cancel task");
+  pressNamed("Cancel task");
+  await settleWindow();
+
+  expect(paletteDrawn()).toBeNull();
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("agent");
 });
 
 function filterLabels(): readonly string[] {

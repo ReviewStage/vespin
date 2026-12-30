@@ -1,12 +1,13 @@
-import { changeSignal } from "@repo/ui-native";
+import { useHeldValue } from "@repo/ui-native/held-value";
 import { openSettings, openURL } from "expo-linking";
 import {
   getPermissionsAsync,
   type NotificationPermissionsStatus,
   requestPermissionsAsync,
 } from "expo-notifications";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
 import { AppState } from "react-native";
+import { followedRead } from "./followed-read.js";
 
 const NOTIFICATION_SETTINGS_URL = "app-settings:notifications";
 
@@ -31,8 +32,6 @@ export const NOTIFICATION_STANDING = {
 export type NotificationStanding =
   (typeof NOTIFICATION_STANDING)[keyof typeof NOTIFICATION_STANDING];
 
-const answered = changeSignal();
-
 function standingOf(answer: NotificationPermissionsStatus): NotificationStanding {
   if (answer.granted) return NOTIFICATION_STANDING.ALLOWED;
 
@@ -41,12 +40,15 @@ function standingOf(answer: NotificationPermissionsStatus): NotificationStanding
   return NOTIFICATION_STANDING.UNASKED;
 }
 
+const followedStanding = followedRead(
+  () => getPermissionsAsync().then(standingOf),
+  (cause) => console.error("The notification permission could not be read.", cause),
+  AppState,
+);
+
 function askForNotifications(): void {
-  requestPermissionsAsync().then(
-    () => {
-      answered.tell();
-    },
-    (cause: unknown) => console.error("The notification permission was not asked.", cause),
+  requestPermissionsAsync().then(followedStanding.refresh, (cause: unknown) =>
+    console.error("The notification permission was not asked.", cause),
   );
 }
 
@@ -56,28 +58,7 @@ type UseNotificationPermissionResult = {
 };
 
 export function useNotificationPermission(): UseNotificationPermissionResult {
-  const [standing, setStanding] = useState<NotificationStanding | undefined>(undefined);
-
-  const read = useCallback(() => {
-    getPermissionsAsync().then(
-      (answer) => setStanding(standingOf(answer)),
-      (cause: unknown) => console.error("The notification permission could not be read.", cause),
-    );
-  }, []);
-
-  useEffect(() => {
-    read();
-    const stop = answered.subscribe(read);
-
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") read();
-    });
-
-    return () => {
-      stop();
-      subscription.remove();
-    };
-  }, [read]);
+  const standing = useHeldValue(followedStanding);
 
   const allow = () => {
     if (standing === NOTIFICATION_STANDING.REFUSED) {

@@ -8,6 +8,7 @@ import {
   type SlackManagerAppRenamed,
   type SlackTokenFailure,
   slackHandleClashWords,
+  slackInstalledHandleWords,
   slackManagerAppRefusalWords,
   slackManagerAppRenameRefusal,
   slackManagerAppStandingOf,
@@ -22,6 +23,7 @@ import {
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  AccountWords,
   BUTTON_VARIANT,
   Button,
   DIALOG_TONE,
@@ -502,6 +504,12 @@ export function ManagerSlackSetupRow({
 
   const standingWords = installed && named === undefined ? WORDS.INSTALLED : nameWords;
   const shownWords = manager === undefined ? standingWords : undefined;
+
+  const handleShown =
+    manager === undefined || standing === undefined
+      ? undefined
+      : slackInstalledHandleWords(standing);
+
   const description = unmade ? handleWords : shownWords;
 
   const renameAction =
@@ -586,6 +594,12 @@ export function ManagerSlackSetupRow({
           leading: manager?.mark ?? SLACK_MARK,
           label:
             manager === undefined ? WORDS.LABEL : <ReplayPrivate>{manager.name}</ReplayPrivate>,
+          adornment:
+            handleShown === undefined ? undefined : (
+              <AccountWords words={handleShown}>
+                <ReplayPrivate>{handleShown}</ReplayPrivate>
+              </AccountWords>
+            ),
           description:
             description === undefined ? undefined : <ReplayPrivate>{description}</ReplayPrivate>,
           error: refusedShown(shown, FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP, { agentId }),

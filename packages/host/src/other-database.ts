@@ -1,0 +1,5 @@
+export const OTHER_DATABASE = "other";
+
+export const ATTACHED = `ATTACH DATABASE ? AS ${OTHER_DATABASE}`;
+
+export const DETACHED = `DETACH DATABASE ${OTHER_DATABASE}`;

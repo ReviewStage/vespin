@@ -7,8 +7,8 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import { longPressTree } from "./list-row.js";
-import { type LongPressGroup, menuPressAt } from "./row-menu-model.js";
+import { longPressTree } from "./long-press-menu.js";
+import { type MenuGroup, menuPressAt } from "./row-menu-model.js";
 import { useColors } from "./tokens/colors.js";
 
 interface NativeMenuButtonProps {
@@ -34,13 +34,15 @@ export function MenuButton({
   groups,
   testId,
   style,
+  onPicked,
   children,
 }: {
   readonly label: string;
   readonly title?: string | undefined;
-  readonly groups: readonly LongPressGroup[];
+  readonly groups: readonly MenuGroup[];
   readonly testId?: string | undefined;
   readonly style?: StyleProp<ViewStyle> | undefined;
+  readonly onPicked?: (() => void) | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
@@ -52,7 +54,10 @@ export function MenuButton({
       heard={label}
       buttonId={testId}
       style={style}
-      onPressPlace={(event) => menuPressAt(groups, event.nativeEvent.path)?.()}
+      onPressPlace={(event) => {
+        onPicked?.();
+        menuPressAt(groups, event.nativeEvent.path)?.();
+      }}
       onStartShouldSetResponder={OWNS_ITS_TAP}
     >
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">

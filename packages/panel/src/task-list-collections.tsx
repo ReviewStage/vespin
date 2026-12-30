@@ -8,7 +8,7 @@ import {
   type TaskNames,
 } from "@repo/features/tasks-model";
 import type { TaskListRowsWanted } from "@repo/host/app-state";
-import type { TaskListCollections } from "@repo/host/task-list-following";
+import { useTaskListCollections, useTaskListRow } from "@repo/host/react";
 import {
   type AskedRows,
   askedRows,
@@ -35,9 +35,6 @@ import {
   useLiveQuery,
 } from "@tanstack/react-db";
 import {
-  createContext,
-  type ReactNode,
-  use,
   useCallback,
   useEffect,
   useMemo,
@@ -46,6 +43,8 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+
+export { useTaskListCollections, useTaskListRow } from "@repo/host/react";
 
 export const NAMED_ORDER = {
   STARTED: "started",
@@ -125,21 +124,6 @@ export function useTaskAgentsPending(taskId: string | undefined): boolean {
   );
 
   return useRowsPending(wanted, settled);
-}
-
-export function useTaskListRow<Row extends object>(
-  collection: Collection<Row, string>,
-  key: string | undefined,
-): Row | undefined {
-  const subscribe = useCallback(
-    (heard: RowHeard) =>
-      key === undefined ? LISTEN_TO_NOTHING() : listenToRow(collection, key, heard),
-    [collection, key],
-  );
-
-  const read = (): Row | undefined => (key === undefined ? undefined : collection.get(key));
-
-  return useSyncExternalStore(subscribe, read, read);
 }
 
 export function useTaskListRowAs<Row extends object, Picked>(
@@ -752,12 +736,28 @@ function namedAgentMoved(change: ChangeMessage<ListedAgent, string>): boolean {
   );
 }
 
-function useMovesOf<Row extends object>(rows: AskedRows<Row>): number {
+function useMovesOf<Row extends object>(rows: AskedRows<Row>, listening = true): number {
   const [moves, move] = useReducer(countMove, 0);
 
-  useEffect(() => rows.listen(move), [rows]);
+  useEffect(() => (listening ? rows.listen(move) : undefined), [rows, listening]);
 
   return moves;
+}
+
+interface KeyedRows<Row extends object> {
+  readonly read: (key: string) => Row | undefined;
+  readonly revision: number;
+}
+
+export function useTaskListRowsOf<Row extends object>(
+  collection: Collection<Row, string>,
+  moved: (change: ChangeMessage<Row, string>) => boolean,
+  listening: boolean,
+): KeyedRows<Row> {
+  const rows = useMemo(() => askedRows(collection, moved), [collection, moved]);
+  const revision = useMovesOf(rows, listening);
+
+  return useMemo(() => ({ read: rows.read, revision }), [rows, revision]);
 }
 
 export function useTaskListRows(typedNames: TaskNames = NO_NAMES_TYPED): TaskListRows {
@@ -778,26 +778,4 @@ export function useTaskListRows(typedNames: TaskNames = NO_NAMES_TYPED): TaskLis
     }),
     [taskRows, agentRows, typedNames, taskMoves, agentMoves],
   );
-}
-
-const TaskListCollectionsContext = createContext<TaskListCollections | undefined>(undefined);
-
-export function TaskListCollectionsProvider({
-  collections,
-  children,
-}: {
-  collections: TaskListCollections;
-  children: ReactNode;
-}) {
-  return <TaskListCollectionsContext value={collections}>{children}</TaskListCollectionsContext>;
-}
-
-export function useTaskListCollections(): TaskListCollections {
-  const collections = use(TaskListCollectionsContext);
-
-  if (collections === undefined) {
-    throw new Error("The task list's collections are read outside the root that mounts them.");
-  }
-
-  return collections;
 }

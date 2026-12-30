@@ -145,7 +145,7 @@ import type { MessageReminded } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { chatAnswerParts, type OptionMediaDoors } from "./settled-ask.js";
 import { useStackSideInset } from "./stack-side-inset.js";
-import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
+import { MessageAnswer, MessageBody, type MessageParts } from "./thread-message.js";
 import { useTickingNow } from "./ticking-now.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -173,6 +173,7 @@ import {
   type ChatSender,
   type EndPress,
   type GapCursor,
+  itemKey,
   type OriginPart,
   type PersistentWorking,
   RULE_LOOK,
@@ -186,10 +187,9 @@ import {
   saidByManager,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
-  type TranscriptPlace,
 } from "./transcript-model.js";
 import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
-import { useTranscriptScroll } from "./transcript-scroll.js";
+import { scrolledFromEnd, useTranscriptScroll } from "./transcript-scroll.js";
 import { ANCHOR_REACH, rowInView, SCROLL_EVENT } from "./transcript-scroll-model.js";
 import { TurnEndLine } from "./turn-end-line.js";
 import { NativeUndeliveredMark } from "./undelivered-mark.js";
@@ -353,19 +353,6 @@ const styles = StyleSheet.create({
   headLine: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S1_5 },
   older: { alignItems: "center", gap: SPACE.S2, paddingVertical: SPACE_OFF_GRID.S2_5 },
 });
-
-function fromEnd({
-  contentOffset,
-  contentSize,
-  layoutMeasurement,
-  contentInset,
-}: NativeScrollEvent): number {
-  return contentSize.height + contentInset.bottom - (contentOffset.y + layoutMeasurement.height);
-}
-
-function itemKey(item: TranscriptItem): string {
-  return JSON.stringify(item.place satisfies TranscriptPlace);
-}
 
 function newestOwnLine(items: readonly TranscriptItem[]): string | undefined {
   return items.findLast((item) => item.kind === TRANSCRIPT_ITEM.SAID && !item.received)?.place.row;
@@ -3438,7 +3425,7 @@ export function AgentTranscript({
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       scrolledTo.current = event.nativeEvent.contentOffset.y;
-      endsAt.current = fromEnd(event.nativeEvent);
+      endsAt.current = scrolledFromEnd(event.nativeEvent);
       setAway(endsAt.current > LATEST_REACH);
 
       if (askIndexNow.current !== undefined) lookForAsk();
@@ -3453,7 +3440,7 @@ export function AgentTranscript({
 
   const onScrollSettled = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      intend({ kind: SCROLL_EVENT.SETTLED, fromEnd: fromEnd(event.nativeEvent) });
+      intend({ kind: SCROLL_EVENT.SETTLED, fromEnd: scrolledFromEnd(event.nativeEvent) });
     },
     [intend],
   );
@@ -3462,7 +3449,7 @@ export function AgentTranscript({
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       intend({
         kind: SCROLL_EVENT.READER_LET_GO,
-        fromEnd: fromEnd(event.nativeEvent),
+        fromEnd: scrolledFromEnd(event.nativeEvent),
         coasting: (event.nativeEvent.velocity?.y ?? 0) !== 0,
       });
     },

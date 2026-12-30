@@ -21,7 +21,7 @@ import {
 import { CONFIRM_STAGE } from "@repo/ui/confirm-state";
 import { useState } from "react";
 import { confirmFailure } from "../failure-report.js";
-import { overCommentBound } from "./comment-editor.js";
+import { overCommentBound } from "./comment-composer.js";
 import type { PendingReview } from "./line-comment.js";
 import { PullRequestWriteNote, type PullRequestWrites } from "./pull-request-writes.js";
 import {

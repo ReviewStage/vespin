@@ -10,7 +10,7 @@ import {
   queueReads,
   queuesOf,
 } from "./account-queues.js";
-import { type AccountSql, ATTACHED, DETACHED, OTHER_DATABASE } from "./account-sql.js";
+import type { AccountSql } from "./account-sql.js";
 import { type CacheGenerations, generationDropped } from "./cache-generations.js";
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
@@ -19,20 +19,23 @@ import {
   type KeptWords,
   type KeptWordsDatabase,
   keptWordsInMemory,
-  keptWordsOnceOpen,
-  keptWordsThrough,
-  parkedWords,
+  wordsOnFirstUse,
 } from "./kept-words.js";
 import {
   CREATE_TABLES,
   heldReadTable,
+  isMigrated,
   type KeptHashes,
   keptHashes,
   keptRowsPlan,
   keptRowsStatements,
   META_ROWS,
+  MIGRATED,
   ROWS_OF_OTHER_KINDS,
+  UNSIZED_HELD_READS_GONE,
+  USER_VERSION,
 } from "./local-tables.js";
+import { ATTACHED, DETACHED, OTHER_DATABASE } from "./other-database.js";
 
 const ACCOUNTS_FOLDER = "accounts";
 
@@ -45,8 +48,6 @@ const QUEUES_LEFT_UNREAD = "host.localDatabase.queuesLeftUnread";
 export const COLLECTIONS_FILE = "collections.sqlite";
 
 export const WORDS_FILE = "words.sqlite";
-
-const NOT_PARKED = Promise.resolve(undefined);
 
 const FOLDER_MODE = 0o700;
 
@@ -278,13 +279,22 @@ function prepared(connection: LocalDatabaseConnection, hashes: KeptHashes): void
   connection.exec("PRAGMA synchronous = NORMAL;");
   connection.exec("PRAGMA temp_store = MEMORY;");
   inTransaction(connection, () => {
-    unsizedHeldReadSized(connection);
+    const migrated = isMigrated(connection.prepare(USER_VERSION).all());
+
+    if (!migrated) unsizedHeldReadSized(connection);
     connection.exec(CREATE_TABLES);
-    connection.exec("DELETE FROM held_read WHERE size = 0;");
-    outboxKeptAtAdded(connection);
+
+    if (!migrated) {
+      connection.exec(UNSIZED_HELD_READS_GONE);
+      outboxKeptAtAdded(connection);
+      connection.exec(MIGRATED);
+    }
+
     keptRowsReconciled(connection, hashes);
   });
 }
+
+const ACCOUNT_READS_QUEUES_AGAIN = `PRAGMA ${OTHER_DATABASE}.user_version = 0`;
 
 const queuesIn = (connection: LocalDatabaseConnection, reads: readonly string[]) =>
   queuesOf(reads.map((sql) => connection.prepare(sql).all()));
@@ -293,6 +303,7 @@ function queuesLeftAt(connection: LocalDatabaseConnection, file: string): Queues
   connection.prepare(ATTACHED).run(file);
 
   try {
+    connection.exec(ACCOUNT_READS_QUEUES_AGAIN);
     const columns = columnsByTable(connection.prepare(OTHER_COLUMNS).all());
 
     return queuesIn(connection, queueReads(OTHER_DATABASE, columns));
@@ -415,31 +426,10 @@ export function warmStringCollation(): void {
   void new Intl.Collator().compare("", "");
 }
 
-const wordsOpened = (opening: () => Promise<KeptWordsDatabase>) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const opened = parkedWords(opening);
-      opened.catch(() => undefined);
-
-      return opened;
-    }),
-    (opened) =>
-      Effect.promise(() =>
-        opened.then(
-          (words) => words.close(),
-          () => undefined,
-        ),
-      ),
-  );
-
-function parkingOver(parkings: readonly Promise<Parking | undefined>[]): Parking {
+function parkingOver(parkings: readonly (Parking | undefined)[]): Parking {
   const each = (step: (parking: Parking) => Promise<void>) => async () => {
     await Promise.all(
-      parkings.map(async (opening) => {
-        const parking = await opening.catch(() => undefined);
-
-        if (parking !== undefined) await step(parking);
-      }),
+      parkings.map((parking) => (parking === undefined ? undefined : step(parking))),
     );
   };
 
@@ -475,22 +465,22 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
 
   const wordsOpen = opened.words ?? wordsAt?.open;
 
-  const wordsParked =
+  const lazyWords =
     wordsAt === undefined || wordsOpen === undefined
       ? undefined
-      : yield* wordsOpened(() => wordsOpen(wordsAt.place));
+      : yield* Effect.acquireRelease(
+          Effect.sync(() => wordsOnFirstUse(() => wordsOpen(wordsAt.place))),
+          (words) => Effect.promise(() => words.close()),
+        );
 
   return {
     keep,
     readNow: opened.readNow,
-    words:
-      wordsParked === undefined
-        ? keptWordsInMemory()
-        : keptWordsOnceOpen(wordsParked.then(keptWordsThrough)),
+    words: lazyWords?.words ?? keptWordsInMemory(),
     retired: retiredCollectionsDropped(opened.generations, accountId, RETIRED_STORED),
     settled: claimsSettled(opened.generations, accountId),
     heldRows: collections.heldRows,
-    parking: parkingOver([Promise.resolve(opened.parking), wordsParked ?? NOT_PARKED]),
+    parking: parkingOver([opened.parking, lazyWords]),
     sized: storeSized(opened.sized, accountId),
   };
 });

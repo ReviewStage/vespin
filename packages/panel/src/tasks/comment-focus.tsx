@@ -102,8 +102,6 @@ export const PAGE_COMMENT_WORDS = {
 
 const PIN_ROOM = 48;
 
-export const COMMENT_CARD_LEAST = 240;
-
 function activeOf(focused: Focused): string | undefined {
   if (focused.kind === FOCUS_KIND.THREAD) return focused.id;
 

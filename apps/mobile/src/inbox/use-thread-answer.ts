@@ -744,11 +744,7 @@ export function useThreadAnswer(
       }),
     }));
 
-    const close = resolveWrite(
-      acts,
-      { item, key },
-      { offered: true, settled: (threads) => settled(threads, SETTLE.RESOLVE) },
-    );
+    const close = resolveWrite(acts, { item, key }, (threads) => settled(threads, SETTLE.RESOLVE));
 
     const withdraw = close.offerUndo();
     write(close.request, {

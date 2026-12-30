@@ -36,7 +36,6 @@ import {
 } from "@repo/features/inbox-wire";
 import {
   acknowledgedNote,
-  closedNote,
   markedNote,
   NOT_ACKNOWLEDGED,
   REMIND_REFUSED,
@@ -99,7 +98,7 @@ import {
 import { useSearchedWords, useThreadMessages } from "./inbox-rows.js";
 import { useInboxStanding } from "./inbox-standing.js";
 import { refusedWords } from "./refused-words.js";
-import { closeThread, resolveWrite, type SettledThread } from "./resolve-write.js";
+import { resolveManyWrite, resolveWrite, type SettledThread } from "./resolve-write.js";
 import { useInboxServiceSearch } from "./use-inbox-service-search.js";
 import { SETTLE, useSendsDrawn, useSettleUndo } from "./use-thread-answer.js";
 
@@ -110,12 +109,6 @@ const NOTHING_READ: ThreadMediaRead = {
   sizes: new Map(),
   pictureSizes: new Map(),
 };
-
-const CLOSE_WENT = {
-  TAKEN: "taken",
-  UNTAKEN: "untaken",
-  UNREACHED: "unreached",
-} as const;
 
 export interface InboxListing {
   readonly listed: readonly InboxListed<InboxAnyHolder>[];
@@ -683,13 +676,8 @@ export function useInboxActs(): {
         );
       },
       resolve: (item) => {
-        const close = resolveWrite(
-          acts,
-          { item, key: randomUUID() },
-          {
-            offered: !item.needsReply,
-            settled: (threads) => settled(threads, SETTLE.RESOLVE),
-          },
+        const close = resolveWrite(acts, { item, key: randomUUID() }, (threads) =>
+          settled(threads, SETTLE.RESOLVE),
         );
 
         const withdraw = close.offerUndo();
@@ -774,48 +762,14 @@ export function useInboxActs(): {
         const open = items.filter((item) => item.status === INBOX_STATUS.OPEN);
 
         if (open.length === 0) return;
-        const keyed: readonly SettledThread[] = open.map((item) => ({ item, key: randomUUID() }));
-        let pending = keyed;
-        let taken: readonly SettledThread[] = [];
-        write(
-          () =>
-            Promise.all(
-              pending.map((thread) =>
-                Promise.resolve(closeThread(acts, thread)).then(
-                  (answer) =>
-                    "failure" in answer
-                      ? CLOSE_WENT.UNREACHED
-                      : answer.taken
-                        ? CLOSE_WENT.TAKEN
-                        : CLOSE_WENT.UNTAKEN,
-                  () => CLOSE_WENT.UNREACHED,
-                ),
-              ),
-            ).then((went) => {
-              taken = [...taken, ...pending.filter((_, at) => went[at] === CLOSE_WENT.TAKEN)];
-              pending = pending.filter((_, at) => went[at] === CLOSE_WENT.UNREACHED);
 
-              return went;
-            }),
-          {
-            refused: () =>
-              pending.length > 0
-                ? closedNote(taken.length, keyed.length - taken.length)
-                : taken.length === 0
-                  ? closedNote(0, keyed.length)
-                  : taken.length < keyed.length && taken.every(({ item }) => item.needsReply)
-                    ? closedNote(taken.length, keyed.length - taken.length)
-                    : undefined,
-            retry: () => pending.length > 0,
-            went: BUZZ.SUCCESS,
-            done: () => {
-              const undoable = taken.filter(({ item }) => !item.needsReply);
-
-              if (undoable.length === 0) return;
-              settled(undoable, SETTLE.RESOLVE);
-            },
-          },
+        const close = resolveManyWrite(
+          acts,
+          open.map((item) => ({ item, key: randomUUID() })),
+          (threads) => settled(threads, SETTLE.RESOLVE),
         );
+
+        write(close.request, { ...close.saying, went: BUZZ.SUCCESS });
       },
       refresh: () =>
         acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(logRefused("Reading the inbox again")),

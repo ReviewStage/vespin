@@ -10,7 +10,6 @@ import {
 import { createContext, type ReactNode, useContext } from "react";
 import { StyleSheet, View } from "react-native";
 import { HostedRoomInset } from "./hosted-views.js";
-import { ReplayPrivate } from "./replay-private.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { CARD_SIZE } from "./tokens/space.js";
 
@@ -116,8 +115,8 @@ export function NativeCard({
   const card = useCardStyle();
 
   return (
-    <ReplayPrivate {...(testID === undefined ? undefined : { testID })} style={card}>
+    <View {...(testID === undefined ? undefined : { testID })} style={card}>
       <View style={styles.inside}>{children}</View>
-    </ReplayPrivate>
+    </View>
   );
 }
