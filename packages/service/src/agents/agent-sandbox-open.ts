@@ -43,6 +43,7 @@ import {
   type SessionClaimLost,
   withSessionClaim,
 } from "@repo/database/models/session-claims";
+import { causeKind } from "@repo/runtime/effect";
 import {
   isCloudProvider,
   isSandboxError,
@@ -959,14 +960,20 @@ export const pausedResumed = (api: SandboxService, sessionId: string) =>
 
       if (id === undefined) return undefined;
       yield* recordedSandboxUse(recorded.name);
-      const resumed = yield* api.resume(id);
 
-      if (resumed !== undefined) {
-        yield* afterResponse(
-          "a resumed sandbox's usage check",
-          bookSandboxUsageCheck({ sandboxName: resumed.name, provider: api.provider }),
-        );
-      }
+      const [resumed] = yield* Effect.all(
+        [
+          api.resume(id),
+          bookSandboxUsageCheck({ sandboxName: recorded.name, provider: api.provider }).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning(
+                `a resumed sandbox's usage check was not booked: ${causeKind(cause)}`,
+              ),
+            ),
+          ),
+        ],
+        { concurrency: 2 },
+      );
 
       return resumed;
     }),
