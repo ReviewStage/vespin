@@ -46,6 +46,7 @@ tags: [agents, managers, account]
 - tapOn: "Medium"
 - assertVisible: "Low"
 - waitForAnimationToEnd
+- assertNotVisible: "space|[Dd]elete"
 - takeScreenshot: model-picker-effort-menu
 - tapOn: "High"
 - assertNotVisible: "Low"
