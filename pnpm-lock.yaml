@@ -359,6 +359,9 @@ patchedDependencies:
   '@insforge/instabox-sdk@0.11.0':
     hash: 781642eb3073e3abb193ff5f77b07f165da933f74d34e6ccdeb52b8a0d63d0e9
     path: patches/@insforge__instabox-sdk@0.11.0.patch
+  '@posthog/react-native-plugin@3.2.0':
+    hash: d5de6b603bd2acbc7b4df7c659b464b2d274b60cbf34154ff778ba5e137e6b5a
+    path: patches/@posthog__react-native-plugin@3.2.0.patch
   '@sailresearch/sdk@0.18.3':
     hash: d1aee429260283463c47b0ddbbead11c1c25a84c87c3990acf581213b12aea44
     path: patches/@sailresearch__sdk@0.18.3.patch
@@ -755,7 +758,7 @@ importers:
         version: 2.0.0-beta.44
       '@posthog/react-native-plugin':
         specifier: 3.2.0
-        version: 3.2.0(react-native@0.88.1)(react@19.3.0)
+        version: 3.2.0(patch_hash=d5de6b603bd2acbc7b4df7c659b464b2d274b60cbf34154ff778ba5e137e6b5a)(react-native@0.88.1)(react@19.3.0)
       '@react-native-community/netinfo':
         specifier: 12.0.1
         version: 12.0.1(react-native@0.88.1)(react@19.3.0)
@@ -15142,7 +15145,7 @@ snapshots:
     transitivePeerDependencies:
       - preact-render-to-string
 
-  '@posthog/react-native-plugin@3.2.0(react-native@0.88.1)(react@19.3.0)':
+  '@posthog/react-native-plugin@3.2.0(patch_hash=d5de6b603bd2acbc7b4df7c659b464b2d274b60cbf34154ff778ba5e137e6b5a)(react-native@0.88.1)(react@19.3.0)':
     dependencies:
       react: 19.3.0
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
@@ -21589,7 +21592,7 @@ snapshots:
       react: 19.3.0
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
     optionalDependencies:
-      '@posthog/react-native-plugin': 3.2.0(react-native@0.88.1)(react@19.3.0)
+      '@posthog/react-native-plugin': 3.2.0(patch_hash=d5de6b603bd2acbc7b4df7c659b464b2d274b60cbf34154ff778ba5e137e6b5a)(react-native@0.88.1)(react@19.3.0)
       expo-application: 58.1.2(expo@58.0.23)
       expo-file-system: 58.0.13(expo@58.0.23)(react-native@0.88.1)
       expo-localization: 58.0.5(expo@58.0.23)(react@19.3.0)

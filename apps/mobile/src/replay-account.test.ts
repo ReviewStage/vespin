@@ -375,4 +375,8 @@ describe("SESSION_REPLAY_CONFIG", () => {
       iOSCaptureMethod: "gpu",
     });
   });
+
+  it("captures at two thirds of native resolution", () => {
+    expect(SESSION_REPLAY_CONFIG.screenshotScale).toBe(0.67);
+  });
 });
