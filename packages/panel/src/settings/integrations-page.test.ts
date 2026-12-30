@@ -822,4 +822,10 @@ test("an app only the workspace has connected is listed under Workspace, apart f
   expect(rest).toContain("Sentry");
   expect(rest).not.toContain("Linear");
   expect(rest).not.toContain("GitHub");
+
+  type(container.querySelector<HTMLInputElement>("search input"), "acme hq");
+
+  await vi.waitFor(() => expect(sectionTitled(container, "Not connected")).toBeUndefined());
+  expect(sectionTitled(container, "You")).toBeUndefined();
+  expect(sectionTitled(container, "Workspace")?.textContent).toBe("WorkspaceLinearAcme HQ");
 });

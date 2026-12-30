@@ -5,6 +5,7 @@ import {
   type ProviderGroup,
   SERVER_SECTION,
   type ServerRow,
+  searchServers,
   serverRows,
 } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS } from "@repo/features/feedback";
@@ -327,9 +328,20 @@ function IntegrationRows({
 
   const holdsDiscord = (group: ListedGroup) => discordShown && group.heading === WORKSPACE;
 
-  const found = listedGroups(foundProviderGroups(rows, query), (provider) =>
-    workspaceAccountNames(provider, workspace, integrations),
-  ).filter((group) => group.apps.length > 0 || holdsDiscord(group));
+  const workspaceNamesOf = (provider: IntegrationProvider) =>
+    workspaceAccountNames(provider, workspace, integrations);
+
+  const searched = new Set(searchServers(rows, query).map((row) => row.provider));
+
+  const matching = rows.filter(
+    ({ provider }) =>
+      searched.has(provider) ||
+      matchesTokens([INTEGRATION_NAME[provider], ...(workspaceNamesOf(provider) ?? [])], tokens),
+  );
+
+  const found = listedGroups(foundProviderGroups(matching, ""), workspaceNamesOf).filter(
+    (group) => group.apps.length > 0 || holdsDiscord(group),
+  );
 
   return (
     <Stack gap={GAP.PAGE}>
