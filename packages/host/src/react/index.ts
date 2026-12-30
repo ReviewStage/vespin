@@ -15,6 +15,8 @@ export {
 
 export { hostsQuery } from "./hosts.js";
 
+export { inboxThreadOlderQuery } from "./inbox-thread-older.js";
+
 export { installedSkillsQuery } from "./installed-skills.js";
 
 export { integrationToolsQuery } from "./integration-tools.js";
