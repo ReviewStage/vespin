@@ -1,11 +1,13 @@
+import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { createAutomation } from "@repo/database/models/automation-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
-import { recordAgentSandboxOwner } from "@repo/database/models/sandbox-owners";
+import { recordAgentSandboxOwner, sandboxOwnersNamed } from "@repo/database/models/sandbox-owners";
 import { addTaskBlock } from "@repo/database/models/task-block-store";
+import { recordUsageCharges } from "@repo/database/models/usage-charges";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
@@ -25,6 +27,7 @@ import {
   openWorkspace,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
+import { USAGE_KIND } from "@repo/database/usage-vocabulary";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -42,7 +45,6 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { workspaceMemberRemove } from "../accounts/workspace-member-operations.js";
 import { billingBreakdown, billingTokens } from "../billing/billing.js";
-import { chargedUsage } from "../billing/sandbox-usage-charges.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { memberOpenAsks, WAITS_ON } from "../inbox/inbox-store.js";
 import {
@@ -391,14 +393,17 @@ it.layer(services)("a private Manager's members", (it) => {
           const sandboxName = `agent-sandbox-${randomUUID()}`;
           const at = Date.parse(stoppedAt);
           yield* recordAgentSandboxOwner(sandboxName, manager.id, new Date(at));
-          yield* chargedUsage([
+          const paidBy = (yield* sandboxOwnersNamed([sandboxName])).get(sandboxName);
+          assert(paidBy !== undefined);
+          yield* recordUsageCharges([
             {
+              organizationId: paidBy.organizationId,
+              userId: paidBy.userId,
+              kind: USAGE_KIND.SANDBOX_SESSION,
               sourceId: `sbx_${randomUUID()}`,
-              sandboxName,
               occurredAt: new Date(at),
-              billedMinutes: 1,
               amountMicroUsd: 2_827,
-              figures: { durationMs: 60_000 },
+              figures: { sandboxName, billedMinutes: 1, durationMs: 60_000 },
             },
           ]);
         });

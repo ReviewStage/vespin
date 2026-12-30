@@ -21,7 +21,6 @@ import { USAGE_KIND } from "../../usage-vocabulary.js";
 import { recordSandboxOwner } from "../sandbox-owners.js";
 import {
   earliestWorkspaceUsage,
-  latestChargeOccurredAt,
   recordUsageCharges,
   type UsageCharge,
   workspaceMonthDayTotals,
@@ -91,35 +90,6 @@ it.layer(getTestDB())("the usage ledger", (it) => {
       assert.deepEqual(yield* workspaceMonthTotals(acme, NOVEMBER), [
         { kind: USAGE_KIND.SANDBOX_SESSION, amountMicroUsd: 2_900 },
       ]);
-    }),
-  );
-
-  it.effect("finds the latest hour charged of one sandbox alone", () =>
-    Effect.gen(function* () {
-      const [owner, stranger] = [yield* openAccount, yield* openAccount];
-      const [acme, globex] = [yield* openWorkspace(owner), yield* openWorkspace(stranger)];
-      const prefix = `instabox:m_${randomUUID()}:`;
-      const otherPrefix = `instabox:m_${randomUUID()}:`;
-
-      const hourOf = (organizationId: string, sourcePrefix: string, at: string) => ({
-        ...sessionCharge(organizationId, null, 1_000, at),
-        sourceId: `${sourcePrefix}${at}`,
-      });
-
-      yield* recordUsageCharges([
-        hourOf(acme, prefix, "2026-11-10T09:00:00.000Z"),
-        hourOf(acme, prefix, "2026-11-10T10:00:00.000Z"),
-        hourOf(globex, otherPrefix, "2026-11-12T00:00:00.000Z"),
-      ]);
-
-      assert.deepEqual(
-        yield* latestChargeOccurredAt(USAGE_KIND.SANDBOX_SESSION, prefix),
-        new Date("2026-11-10T10:00:00.000Z"),
-      );
-      assert.equal(
-        yield* latestChargeOccurredAt(USAGE_KIND.SANDBOX_SESSION, "instabox:m_never:"),
-        undefined,
-      );
     }),
   );
 
