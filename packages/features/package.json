@@ -291,6 +291,7 @@
     "./link-preview-view": "./src/link-preview-view.js",
     "./link-preview-wire": "./src/link-preview-wire.js",
     "./link-preview-route": "./src/link-preview-route.js",
+    "./message-card-model": "./src/message-card-model.js",
     "./message-preview-wire": "./src/message-preview-wire.js",
     "./message-quotes-live": "./src/message-quotes-live.js",
     "./link-site": "./src/link-site.js",

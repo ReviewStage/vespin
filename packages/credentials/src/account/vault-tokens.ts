@@ -4,6 +4,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { tokenExpiry } from "./token-expiry.js";
 
 export const SHARE_TOKEN_LIFETIME_MS = 50 * 60 * 1000;
 
@@ -11,6 +12,7 @@ const RENEWAL_DEADLINE = Duration.seconds(20);
 
 const VaultTokensSchema = Schema.Struct({
   accessToken: Schema.String,
+  accessTokenExpiresAt: Schema.optional(Schema.Number),
   refreshToken: Schema.String,
   sessionToken: Schema.optionalKey(Schema.String),
   accountEmail: Schema.String,
@@ -21,6 +23,7 @@ type VaultTokens = typeof VaultTokensSchema.Type;
 const RotatedPairSchema = Schema.Struct({
   access_token: Schema.String,
   refresh_token: Schema.optionalKey(Schema.String),
+  expires_in: Schema.optionalKey(Schema.Number),
 });
 
 const decodeRotatedPair = Schema.decodeUnknownResult(Schema.fromJsonString(RotatedPairSchema));
@@ -97,7 +100,15 @@ const renewedSignIn = /* @__PURE__ */ Effect.fnUntraced(function* (
   const now = yield* Clock.currentTimeMillis;
 
   yield* sign.keepRenewed({
-    vaultText: vaultText({ ...held, accessToken, refreshToken }, accountEmail),
+    vaultText: vaultText(
+      {
+        ...held,
+        accessToken,
+        accessTokenExpiresAt: tokenExpiry(pair.expires_in, now),
+        refreshToken,
+      },
+      accountEmail,
+    ),
     accessToken,
     expiresAt: now + SHARE_TOKEN_LIFETIME_MS,
   });

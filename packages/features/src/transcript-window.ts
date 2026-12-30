@@ -1,4 +1,11 @@
-import { isRecord, itemKind, LEGACY_APP_WORD, MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
+import {
+  isRecord,
+  isUuid,
+  itemKind,
+  LEGACY_APP_WORD,
+  MESSAGE_CHANNEL,
+  MESSAGE_ROLE,
+} from "@repo/wire";
 import { Schema } from "effect";
 import {
   AGENT_SENDER,
@@ -21,6 +28,23 @@ export const SENDER_NAME = {
   FORMER_MEMBER: "Former member",
 } as const;
 
+export const HELD_REPLY = { QUERY: "held", NONE: "none" } as const;
+
+const HELD_REPLY_NAME = /^([^:]+):(\d{1,18}):\d{1,18}:[\d,]*$/;
+
+export interface HeldReply {
+  readonly messageId: string;
+  readonly lowestOpen: string;
+}
+
+export function heldReplyOf(name: string): HeldReply | undefined {
+  const [, messageId, lowestOpen] = HELD_REPLY_NAME.exec(name) ?? [];
+
+  return messageId === undefined || lowestOpen === undefined || !isUuid(messageId)
+    ? undefined
+    : { messageId, lowestOpen };
+}
+
 const NullableString = Schema.NullOr(Schema.String);
 
 const isPartCutField = Schema.is(Schema.Literals(Object.values(PART_CUT_FIELD)));
@@ -33,6 +57,7 @@ export const transcriptWindowRowSchema = Schema.Struct({
   turnId: Schema.optionalKey(NullableString),
   role: itemKind(Schema.Literals(Object.values(MESSAGE_ROLE))),
   partCount: countedNumber,
+  places: Schema.optionalKey(countedNumber),
   metadata: Schema.NullOr(storedObjectSchema),
   placedAt: countedNumber,
   finishedAt: NullableNumber,
