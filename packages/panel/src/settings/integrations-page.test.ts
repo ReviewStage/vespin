@@ -305,7 +305,7 @@ test("the list still opens Slack for a member not offered the Slack integration"
   const container = mountSlack(INTEGRATION_STATUS.UNAVAILABLE, {}, undefined, "list");
 
   await vi.waitFor(() =>
-    expect(sectionTitled(container, "Not connected")?.textContent).toContain("Slack"),
+    expect(sectionTitled(container, "Workspace")?.textContent).toContain("Slack"),
   );
 });
 
@@ -410,7 +410,7 @@ test("a workspace told of Discord draws a read-only row for it, and no other wor
     each.textContent?.includes("Discord"),
   );
 
-  expect(section?.textContent).toMatch(/^Connected/);
+  expect(section?.textContent).toMatch(/^Workspace/);
   expect(section?.textContent).toContain("managers can read public channels and threads");
   expect(section?.querySelector("button")).toBeNull();
 
@@ -421,14 +421,13 @@ test("a workspace told of Discord draws a read-only row for it, and no other wor
 });
 
 test("Discord arriving on an open page leaves the rows beside it standing", async () => {
-  const provider = INTEGRATION_PROVIDER.NOTION;
-  const workspace = workspaceNamed(WORKSPACE_ID, "Acme");
+  const workspace = {
+    ...workspaceNamed(WORKSPACE_ID, "Acme"),
+    github: { login: "acme", active: true },
+  };
+
   handState({});
-  holdIntegrations(() => ({
-    rows: {
-      integrations: { ...offeredWithoutSlack(), [provider]: INTEGRATION_STATUS.CONNECTED },
-    },
-  }));
+  holdIntegrations(() => ({ rows: { integrations: offeredWithoutSlack() } }));
   const { deliverIntegrations } = handHostReads({});
   fakeActPort({
     ...fakeActPortCalls(),
@@ -441,13 +440,13 @@ test("Discord arriving on an open page leaves the rows beside it standing", asyn
     root.render(withQueryClient(createElement(IntegrationsSection, { signedIn: true, workspace }))),
   );
 
-  const notionMark = () =>
+  const githubMark = () =>
     [...container.querySelectorAll("section")]
-      .find((each) => each.textContent?.startsWith("Connected"))
+      .find((each) => each.textContent?.startsWith("Workspace"))
       ?.querySelector("svg");
 
-  await vi.waitFor(() => expect(notionMark()).toBeTruthy());
-  const before = notionMark();
+  await vi.waitFor(() => expect(githubMark()).toBeTruthy());
+  const before = githubMark();
 
   act(() =>
     deliverIntegrations({
@@ -637,11 +636,13 @@ function mountApp(
   sub: IntegrationProvider | undefined,
   {
     role = WORKSPACE_ROLE.ADMIN,
+    installed = null,
     unoffered,
     github = INTEGRATION_STATUS.DISCONNECTED,
     unread = false,
   }: {
     role?: Workspace["role"];
+    installed?: Workspace["github"];
     unoffered?: boolean;
     github?: IntegrationStatus;
     unread?: boolean;
@@ -672,7 +673,7 @@ function mountApp(
 
   const page = createElement(IntegrationsSection, {
     signedIn: true,
-    workspace: { ...WORKSPACE, role },
+    workspace: { ...WORKSPACE, role, github: installed },
     sub,
   });
 
@@ -804,4 +805,27 @@ test("the list keeps Linear and Sentry for a member offered only the workspace's
 
   await vi.waitFor(() => expect(container.textContent).toContain("Linear"));
   expect(container.textContent).toContain("Sentry");
+});
+
+test("an app only the workspace has connected is listed under Workspace, apart from yours and the rest", async () => {
+  const container = mountApp(undefined, {
+    github: INTEGRATION_STATUS.CONNECTED,
+    installed: { login: "acme", active: true },
+  });
+
+  await vi.waitFor(() =>
+    expect(sectionTitled(container, "Workspace")?.textContent).toBe("WorkspaceLinearAcme HQ"),
+  );
+  expect(sectionTitled(container, "You")?.textContent).toBe("YouGitHub");
+
+  const rest = sectionTitled(container, "Not connected")?.textContent;
+  expect(rest).toContain("Sentry");
+  expect(rest).not.toContain("Linear");
+  expect(rest).not.toContain("GitHub");
+
+  type(container.querySelector<HTMLInputElement>("search input"), "acme hq");
+
+  await vi.waitFor(() => expect(sectionTitled(container, "Not connected")).toBeUndefined());
+  expect(sectionTitled(container, "You")).toBeUndefined();
+  expect(sectionTitled(container, "Workspace")?.textContent).toBe("WorkspaceLinearAcme HQ");
 });
