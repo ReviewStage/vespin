@@ -449,7 +449,6 @@
     "turnsWaitingOnDevice",
     "workspaceTurnQueued"
   ],
-  "packages/database/src/models/usage-charges.ts": ["workspaceMonthMemberTotals"],
   "packages/database/src/models/voice-calls.ts": ["listStandingVoiceCalls"],
   "packages/database/src/models/workspace-drive-repositories.ts": [
     "forgetWorkspaceDriveRepositories",
