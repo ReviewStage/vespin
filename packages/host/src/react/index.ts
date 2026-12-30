@@ -33,6 +33,8 @@ export {
   useLiveReads,
 } from "./live-reads.js";
 
+export { agentFollowersQuery, machinesQuery } from "./manager-machines.js";
+
 export { modelsQuery } from "./models.js";
 
 export { poolRowsQuery, usePoolRows } from "./pool-rows.js";

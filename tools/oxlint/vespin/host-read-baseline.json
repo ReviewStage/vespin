@@ -6,7 +6,6 @@
   "apps/mobile/src/agents/use-agent-tools.ts": 1,
   "apps/mobile/src/agents/use-agent.ts": 13,
   "apps/mobile/src/agents/use-manager-connections.ts": 1,
-  "apps/mobile/src/agents/use-manager-machines.ts": 3,
   "apps/mobile/src/app/(app)/settings/billing.tsx": 1,
   "apps/mobile/src/app/(app)/settings/cloud-environment.tsx": 2,
   "apps/mobile/src/app/(app)/settings/invitation.tsx": 1,
