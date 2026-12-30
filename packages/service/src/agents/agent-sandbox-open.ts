@@ -959,8 +959,16 @@ export const pausedResumed = (api: SandboxService, sessionId: string) =>
 
       if (id === undefined) return undefined;
       yield* recordedSandboxUse(recorded.name);
+      const resumed = yield* api.resume(id);
 
-      return yield* api.resume(id);
+      if (resumed !== undefined) {
+        yield* afterResponse(
+          "a resumed sandbox's usage check",
+          bookSandboxUsageCheck({ sandboxName: resumed.name, provider: api.provider }),
+        );
+      }
+
+      return resumed;
     }),
   ).pipe(Effect.mapError(sandboxErrorOfClaimed));
 

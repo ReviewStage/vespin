@@ -21,7 +21,8 @@ interface SandboxUsageCheck {
 }
 
 export interface SandboxUsageMeter {
-  readonly firstCheckDelay: Duration.Duration;
+  readonly firstCheckDelay: Effect.Effect<Duration.Duration>;
+  readonly sourcePrefix?: (sandboxName: string) => string;
   readonly check: (
     sandboxName: string,
     lastOccurredAt?: Date,

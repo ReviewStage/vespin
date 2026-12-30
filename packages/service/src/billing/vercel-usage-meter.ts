@@ -61,7 +61,9 @@ const recordsOf = Effect.fnUntraced(function* (
 
 export function vercelUsageMeter(sessions: SandboxSessionsService): SandboxUsageMeter {
   return {
-    firstCheckDelay: Duration.sum(SANDBOX_LEASE_TTL, SANDBOX_USAGE_CHECK.STOP_MARGIN),
+    firstCheckDelay: Effect.succeed(
+      Duration.sum(SANDBOX_LEASE_TTL, SANDBOX_USAGE_CHECK.STOP_MARGIN),
+    ),
     check: Effect.fnUntraced(function* (sandboxName) {
       const listed = yield* sessions.sessionsOf(sandboxName);
       const now = yield* Clock.currentTimeMillis;

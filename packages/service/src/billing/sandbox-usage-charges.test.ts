@@ -11,11 +11,16 @@ import { user } from "@repo/database/schemas/auth";
 import { usageChargeTable } from "@repo/database/schemas/usage-charge";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { USAGE_KIND } from "@repo/database/usage-vocabulary";
-import { memorySandbox, memorySandboxSessions } from "@repo/sandbox/testing";
+import {
+  type MemoryInstaboxHour,
+  memoryInstaboxUsage,
+  memorySandbox,
+  memorySandboxSessions,
+} from "@repo/sandbox/testing";
 import { type SandboxSession, SESSION_END, type SessionEnd } from "@repo/sandbox/vercel-usage";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq, sql } from "drizzle-orm";
-import { Duration, Effect, Layer } from "effect";
+import { Clock, Duration, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { type SandboxUsageMeter, SandboxUsageMeters } from "./sandbox-usage-meter.js";
@@ -58,7 +63,7 @@ const storedCharges = (sandboxName: string) =>
 const BYO = "byo";
 
 const FREE_METER: SandboxUsageMeter = {
-  firstCheckDelay: Duration.minutes(20),
+  firstCheckDelay: Effect.succeed(Duration.minutes(20)),
   check: (sandboxName) =>
     Effect.succeed({
       records: [
@@ -113,6 +118,23 @@ function session(
     activeCpuMs: undefined,
     networkTransfer: undefined,
     ...figures,
+  };
+}
+
+function instaboxHour(
+  sandboxName: string,
+  from: string,
+  runningSeconds: number,
+  egressBytes = 0,
+): MemoryInstaboxHour {
+  return {
+    sandboxName,
+    from: new Date(from),
+    runningSeconds,
+    vcpuSeconds: 4 * runningSeconds,
+    memGibSeconds: 8 * runningSeconds,
+    diskGibSeconds: 36 * 3_600,
+    egressBytes,
   };
 }
 
@@ -211,7 +233,11 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
               Effect.map((run) => run.charged),
             ),
         ).pipe(
-          Effect.provide(sandboxUsageMeters.pipe(Layer.provide(memory.layer))),
+          Effect.provide(
+            sandboxUsageMeters.pipe(
+              Layer.provide(Layer.merge(memory.layer, memoryInstaboxUsage().layer)),
+            ),
+          ),
           Effect.provideService(UsageQueues, queues.service),
         );
 
@@ -270,7 +296,11 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
 
         const memory = memorySandbox();
         const sessions = memorySandboxSessions();
-        const meters = sandboxUsageMeters.pipe(Layer.provide(sessions.layer));
+
+        const meters = sandboxUsageMeters.pipe(
+          Layer.provide(Layer.merge(sessions.layer, memoryInstaboxUsage().layer)),
+        );
+
         memory.stand({ name: sandboxName });
         sessions.sessions.push(session(sandboxName, SESSION_END.STOPPED, { durationMs: 60_000 }));
 
@@ -315,6 +345,116 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
       }),
   );
 
+  it.effect(
+    "charges each closed UTC hour an Instabox sandbox ran once, and checks hourly until an hour opens without it",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-16T10:20:00Z"));
+        const member = yield* openAccount;
+        const acme = yield* openWorkspace(member);
+        const sandboxName = `m_${randomUUID()}`;
+        const instabox = memoryInstaboxUsage();
+        const checks: Date[] = [];
+
+        const meters = sandboxUsageMeters.pipe(
+          Layer.provide(Layer.merge(memorySandboxSessions().layer, instabox.layer)),
+        );
+
+        yield* recordSandboxOwner({
+          sandboxName,
+          organizationId: acme,
+          agentId: null,
+          userId: member,
+          createdAt: NOW,
+        });
+
+        yield* Effect.gen(function* () {
+          const queues = usageQueuesOver(yield* SandboxUsageMeters, (_metered, delay) =>
+            Effect.gen(function* () {
+              const now = yield* Clock.currentTimeMillis;
+              checks.push(new Date(now + Duration.toMillis(delay)));
+            }),
+          );
+
+          const metered = { sandboxName, provider: SANDBOX_PROVIDER.INSTABOX };
+
+          const checkedAt = (at: string) =>
+            Effect.gen(function* () {
+              yield* TestClock.setTime(Date.parse(at));
+
+              return (yield* consumeSandboxUsageCheck(metered)).charged;
+            }).pipe(Effect.provideService(UsageQueues, queues));
+
+          yield* bookSandboxUsageCheck(metered).pipe(Effect.provideService(UsageQueues, queues));
+
+          instabox.hours.push(
+            instaboxHour(sandboxName, "2026-11-16T10:00:00Z", 1_800, 536_870_912),
+            instaboxHour(sandboxName, "2026-11-16T11:00:00Z", 3_600),
+          );
+          assert.equal(yield* checkedAt("2026-11-16T11:05:00Z"), 1);
+          assert.equal(yield* checkedAt("2026-11-16T11:05:00Z"), 0);
+
+          instabox.hours.push(
+            instaboxHour(sandboxName, "2026-11-16T12:00:00Z", 0),
+            instaboxHour(sandboxName, "2026-11-16T13:00:00Z", 61),
+          );
+          assert.equal(yield* checkedAt("2026-11-16T13:05:00Z"), 1);
+          assert.equal(yield* checkedAt("2026-11-16T14:05:00Z"), 1);
+        }).pipe(Effect.provide(meters));
+
+        assert.deepEqual(
+          checks.map((due) => due.toISOString()),
+          [
+            "2026-11-16T11:05:00.000Z",
+            "2026-11-16T12:05:00.000Z",
+            "2026-11-16T12:05:00.000Z",
+            "2026-11-16T14:05:00.000Z",
+          ],
+        );
+
+        const charges = yield* Effect.flatMap(Database, (db) =>
+          db
+            .select({
+              sourceId: usageChargeTable.sourceId,
+              occurredAt: usageChargeTable.occurredAt,
+              amount: usageChargeTable.amountMicroUsd,
+              figures: usageChargeTable.figures,
+            })
+            .from(usageChargeTable)
+            .where(eq(usageChargeTable.organizationId, acme))
+            .orderBy(usageChargeTable.occurredAt),
+        );
+
+        assert.deepEqual(
+          charges.map((charge) => [charge.sourceId, charge.amount, charge.figures.billedMinutes]),
+          [
+            [`instabox:${sandboxName}:2026-11-16T10:00:00.000Z`, 8_000 + 9_000 + 10_000, 30],
+            [`instabox:${sandboxName}:2026-11-16T11:00:00.000Z`, 16_000 + 18_000, 60],
+            [`instabox:${sandboxName}:2026-11-16T13:00:00.000Z`, 576, 2],
+          ],
+        );
+
+        assert.deepEqual(charges[0], {
+          sourceId: `instabox:${sandboxName}:2026-11-16T10:00:00.000Z`,
+          occurredAt: new Date("2026-11-16T10:00:00Z"),
+          amount: 27_000,
+          figures: {
+            sandboxName,
+            provider: SANDBOX_PROVIDER.INSTABOX,
+            billedMinutes: 30,
+            durationMs: 1_800_000,
+            vcpuSeconds: 7_200,
+            memGibSeconds: 14_400,
+            diskGibSeconds: 129_600,
+            egressBytes: 536_870_912,
+            vcpuMicroUsdPerHour: 4_000,
+            memoryMicroUsdPerGibHour: 2_250,
+            egressMicroUsdPerGib: 20_000,
+          },
+        });
+      }),
+  );
+
   it.effect("meters each sandbox by its provider's meter, and one with no meter not at all", () =>
     Effect.gen(function* () {
       const member = yield* openAccount;
@@ -348,7 +488,7 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
         [0, 1],
       );
       assert.deepEqual(queues.checks, [
-        { sandboxName, provider: BYO, delay: FREE_METER.firstCheckDelay },
+        { sandboxName, provider: BYO, delay: Duration.minutes(20) },
       ]);
 
       assert.deepEqual(yield* storedCharges(sandboxName), [
