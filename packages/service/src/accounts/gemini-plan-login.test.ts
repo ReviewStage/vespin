@@ -7,6 +7,7 @@ import { it } from "@effect/vitest";
 import { agyPath } from "@repo/agent-runner/agy-install";
 import { RUNNER_ENV } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { recordGeminiPlanLoginSandbox } from "@repo/database/models/gemini-plan-login-store";
 import { openProviderKey } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
 import { sandboxPoolTable, sandboxReleaseTombstoneTable } from "@repo/database/schemas";
@@ -1186,7 +1187,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
     }),
   );
 
-  it.effect("two logins at once share no box, and each records its own", () =>
+  it.effect("two logins at once share no box, and neither account changes the other's", () =>
     Effect.gen(function* () {
       const { owner, other, sandbox, box, ask, start, heldBy } = yield* pooledAccounts;
 
@@ -1201,6 +1202,10 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       expect([...mine, ...theirs]).toContain(box);
       expect(ran.map(({ name }) => name).toSorted()).toEqual([...mine, ...theirs].toSorted());
       expect([first.status, second.status]).toEqual([200, 200]);
+
+      const notTheirs = { userId: other, loginId: String(first.body.loginId) };
+      expect(yield* recordGeminiPlanLoginSandbox(notTheirs, "taken")).toBe(false);
+      expect(yield* heldBy(owner)).toEqual(mine);
 
       yield* ask(owner, PATH.CANCEL, { loginId: String(first.body.loginId) });
       expect(sandbox.state.deleted).toEqual(mine);
