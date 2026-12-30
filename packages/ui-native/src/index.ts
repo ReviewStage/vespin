@@ -673,6 +673,7 @@ export {
   AccountRow,
   ActionMenuRow,
   ActionRow,
+  AppPurposeRow,
   AUTOMATION_ROW_LOOK,
   AutomationRow,
   ButtonsRow,

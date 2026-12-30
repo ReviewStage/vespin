@@ -60,7 +60,10 @@ export function useSetupSettings(): (asked: SetupDestined) => (() => void) | und
           : integrationProviderFromWire(key);
 
       if (link.page === SETTINGS_VIEW.CONNECTED_ACCOUNTS && provider !== undefined) {
-        return () => router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { provider } });
+        return () => {
+          if (destined !== undefined) choose(destined.id);
+          router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { provider } });
+        };
       }
 
       const page = drawnOnPhone(key, place.anchor)

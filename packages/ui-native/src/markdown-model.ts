@@ -36,7 +36,7 @@ import {
   readLink,
 } from "@repo/features/link-grammar";
 import { githubPageAsked } from "@repo/features/link-standing-model";
-import { keptMarkdownTree } from "@repo/features/markdown-tree";
+import { growingMarkdownTree } from "@repo/features/markdown-tree";
 import {
   isBareLink,
   LINK_CHIP,
@@ -1445,7 +1445,7 @@ export function markdownBlocks(
   const kept = reading.pictures === undefined ? undefined : picturesKept(written, reading.pictures);
 
   const words = kept?.words ?? written;
-  const tree = keptMarkdownTree(words);
+  const tree = growingMarkdownTree(words);
   const spelled = kept === undefined ? undefined : spelledMarkers(words);
 
   const blocks = blocksOf(tree.children, {

@@ -94,3 +94,17 @@ export function githubHeldWords(held: GitHubHeldElsewhere) {
     line: `${HELD_LINE.LEAD}${held.name}${HELD_LINE.TAIL}`,
   };
 }
+
+export const GITHUB_CONNECT_ANOTHER = "Connect another account";
+
+export function githubMoveHere({ logins, name }: GitHubHeldElsewhere) {
+  return { label: `Move ${andList(logins)} here`, detail: `From ${name}` } as const;
+}
+
+export function githubMoveQuestion(held: GitHubHeldElsewhere, workspaceName: string) {
+  return {
+    title: `Move ${andList(held.logins)} to ${workspaceName}?`,
+    body: `${held.name} workspace loses its repositories.`,
+    verb: "Move",
+  } as const;
+}
