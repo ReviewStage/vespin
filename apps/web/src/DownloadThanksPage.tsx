@@ -1,5 +1,7 @@
 import { DESKTOP_DOWNLOAD_URL, REPOSITORY_URL } from "@repo/features/desktop-download";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { EntityGlyph } from "@repo/panel/entities/entity-glyph";
 import {
   CARD_ELEMENT,
   CARD_HOVER,
@@ -17,7 +19,7 @@ import {
   Text,
   TextLink,
 } from "@repo/ui";
-import { BookOpenIcon, ICON_SIZE } from "@repo/ui/icons";
+import { ICON_SIZE } from "@repo/ui/icons";
 import { PUBLIC_PAGE_WIDTH, PublicPage, PublicSection } from "./landing/public-page";
 import {
   DISCORD_URL,
@@ -39,7 +41,7 @@ const NEXT_PLACES: readonly NextPlace[] = [
     name: "Docs",
     words: "Connect models and GitHub.",
     href: `${DOCS_URL}/install`,
-    icon: <BookOpenIcon />,
+    icon: <EntityGlyph kind={ENTITY_KIND.FILE} />,
   },
   {
     name: "Discord",
