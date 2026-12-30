@@ -4,6 +4,7 @@ import { CODE_ROW, type CodeRow, type FenceRow, fenceTitle } from "@repo/feature
 import { dateDistance, dateWhole, readerZone } from "@repo/features/date-mention";
 import { ENTITY_KIND, entityWordHeard } from "@repo/features/entity-kind";
 import type { LinkStanding } from "@repo/features/link-standing-model";
+import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import { heldChipName } from "@repo/features/place-chip-model";
 import type { RecordingMark } from "@repo/features/recording-wire";
 import { useRecyclingState } from "@shopify/flash-list";
@@ -25,12 +26,12 @@ import {
   type HostInstance,
   type LayoutChangeEvent,
   PixelRatio,
+  type ScaledSize,
   ScrollView,
   type ScrollViewInstance,
   StyleSheet,
   type TextLayoutEvent,
   type TextStyle,
-  useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
@@ -91,6 +92,8 @@ import {
 import { MediaCaption } from "./media-caption.js";
 import { COLUMN_BOUNDS, type MediaSize } from "./media-frame.js";
 import { mediaRuns } from "./media-run-model.js";
+import { messageCardBlocks } from "./message-card-blocks-model.js";
+import { MessageLinkCard } from "./message-link-card.js";
 import { useMinuteWhile } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
 import { Picture, unreadWords } from "./picture.js";
@@ -127,6 +130,7 @@ import {
   TEXT_SIZE,
 } from "./tokens/type.js";
 import { standsAlone, Video } from "./video.js";
+import { withWindowDimensions } from "./window-dimensions.js";
 
 const HEADING_LOOK: Readonly<Record<1 | 2 | 3 | 4 | 5 | 6, TextStyle>> = {
   1: { fontSize: TEXT_SIZE.TITLE_3, fontWeight: "600" },
@@ -289,6 +293,8 @@ interface Drawing {
   readonly listDepth?: number | undefined;
   readonly openMarked: ((id: string) => void) | undefined;
   readonly linkCards: ReadonlyMap<MarkdownBlock, MarkdownChip>;
+  readonly loneCards: boolean;
+  readonly quoteHolder: LinkedMessageKey | undefined;
 }
 
 function chipHeard(chip: MarkdownChip, drawing: Drawing): string {
@@ -514,6 +520,44 @@ function MentionCard({
         onOpen={onPress}
       />
     </ContextMenu>
+  );
+}
+
+function MessageBlock({
+  block,
+  drawing,
+}: {
+  readonly block: Extract<MarkdownBlock, { kind: typeof MARKDOWN_BLOCK.MESSAGE }>;
+  readonly drawing: Drawing;
+}) {
+  const { quoteHolder, openLink } = drawing;
+  const { target, alone, wholeParagraph } = block;
+
+  if (quoteHolder === undefined) return null;
+
+  return (
+    <MessageLinkCard
+      target={target}
+      quoteHolder={quoteHolder}
+      gapAbove={alone === undefined ? PROSE_SIZE * NESTED_GAP * drawing.fontScale : 0}
+      fallback={
+        alone === undefined ? null : drawing.loneCards && wholeParagraph ? (
+          <MentionCard chip={alone} drawing={drawing} />
+        ) : (
+          <Line runs={[{ kind: MARKDOWN_RUN.CHIP, chip: alone }]} drawing={drawing} />
+        )
+      }
+      drawWords={(words) => (
+        <Markdown
+          words={words}
+          look={MARKDOWN_LOOK.CONVERSATION}
+          typed
+          onOpenLink={openLink}
+          width={drawing.lineWidth - CARD_SIZE.SIDES}
+        />
+      )}
+      onOpenLink={openLink}
+    />
   );
 }
 
@@ -1640,6 +1684,8 @@ function BlockView({
       );
     }
 
+    case MARKDOWN_BLOCK.MESSAGE:
+      return <MessageBlock block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.LIST:
       return <ListView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.QUOTE:
@@ -1709,6 +1755,8 @@ function BlockView({
 
 function gapOver(block: MarkdownBlock, before: MarkdownBlock | undefined, gap: number): number {
   if (before === undefined) return 0;
+
+  if (block.kind === MARKDOWN_BLOCK.MESSAGE && block.alone === undefined) return 0;
 
   if (block.kind === MARKDOWN_BLOCK.RULE || before.kind === MARKDOWN_BLOCK.RULE) {
     return BLOCK_GAP.RULE;
@@ -1806,6 +1854,7 @@ type MarkdownProps = {
   readonly marked?: readonly MarkedWords[] | undefined;
   readonly onOpenMarked?: ((id: string) => void) | undefined;
   readonly linkCards?: boolean | undefined;
+  readonly quoteHolder?: LinkedMessageKey | undefined;
   readonly hugged?: boolean | undefined;
 };
 
@@ -1849,7 +1898,7 @@ function noWordPicture(): undefined {
   return undefined;
 }
 
-export function Markdown({
+function MarkdownInWindow({
   words,
   look = MARKDOWN_LOOK.MESSAGE,
   repository = null,
@@ -1871,10 +1920,11 @@ export function Markdown({
   marked,
   onOpenMarked,
   linkCards = false,
+  quoteHolder,
   hugged = false,
-}: MarkdownProps) {
+  window: { fontScale, width },
+}: MarkdownProps & { readonly window: ScaledSize }) {
   const colors = useColors();
-  const { fontScale, width } = useWindowDimensions();
   const markOf = useChipMarkOf();
   const viewPictures = usePicturesView();
   const row = useRecycledRow();
@@ -1884,19 +1934,21 @@ export function Markdown({
     width,
   ]);
 
-  const blocks = useMemo(
-    () =>
-      keptMarkdownBlocks(words, {
-        repository,
-        typed,
-        quoteLines,
-        githubWords,
-        diagrams,
-        pictures: wordPictures,
-        marked,
-      }),
-    [words, repository, typed, quoteLines, githubWords, diagrams, wordPictures, marked],
-  );
+  const quoting = quoteHolder !== undefined;
+
+  const blocks = useMemo(() => {
+    const kept = keptMarkdownBlocks(words, {
+      repository,
+      typed,
+      quoteLines,
+      githubWords,
+      diagrams,
+      pictures: wordPictures,
+      marked,
+    });
+
+    return quoting ? messageCardBlocks(kept) : kept;
+  }, [words, repository, typed, quoteLines, githubWords, diagrams, wordPictures, marked, quoting]);
 
   const cards = useMemo(() => linkCardsOf(blocks, linkCards), [blocks, linkCards]);
 
@@ -1942,6 +1994,8 @@ export function Markdown({
     viewPictures,
     openMarked: onOpenMarked,
     linkCards: cards,
+    loneCards: linkCards,
+    quoteHolder,
   };
 
   const measure = (event: LayoutChangeEvent) => {
@@ -1951,12 +2005,17 @@ export function Markdown({
   };
 
   const last = blocks.at(-1);
+  const quoted = blocks.some(({ kind }) => kind === MARKDOWN_BLOCK.MESSAGE);
   const runsOn = last?.kind === MARKDOWN_BLOCK.PARAGRAPH && !cards.has(last);
 
   return (
     <PictureSetProvider>
       <View
-        style={hugged && (cards.size > 0 || !onlyWords(blocks)) ? { width: known } : undefined}
+        style={
+          quoted || (hugged && (cards.size > 0 || !onlyWords(blocks)))
+            ? { width: known }
+            : undefined
+        }
         onLayout={hugged && known !== undefined ? undefined : measure}
       >
         {diagrams ? (
@@ -1980,3 +2039,5 @@ export function Markdown({
     </PictureSetProvider>
   );
 }
+
+export const Markdown = withWindowDimensions<MarkdownProps>(MarkdownInWindow);

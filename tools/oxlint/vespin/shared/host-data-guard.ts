@@ -1,5 +1,5 @@
 import { type Baseline, readBaseline } from "./baseline.ts";
-import { TYPESCRIPT_SOURCE } from "./repository-path.ts";
+import { TYPESCRIPT_SOURCE, UI_SURFACE_ROOTS } from "./repository-path.ts";
 import { isTestOrSupportFile } from "./test-guard.ts";
 
 export const HOST_DATA_BASELINE = {
@@ -14,13 +14,6 @@ export type HostDataBaseline = (typeof HOST_DATA_BASELINE)[keyof typeof HOST_DAT
 export function readHostDataBaseline(name: HostDataBaseline): Baseline {
   return readBaseline(name);
 }
-
-const UI_TREES = [
-  "packages/panel/",
-  "apps/mobile/",
-  "apps/desktop/src/renderer",
-  "apps/web/src/",
-] as const;
 
 const NATIVE_TREES = ["apps/mobile/", "packages/ui-native/"] as const;
 
@@ -54,11 +47,11 @@ function isWatchedIn(trees: readonly string[], file: string): boolean {
 }
 
 export function isUiDataWatched(file: string): boolean {
-  return isWatchedIn(UI_TREES, file) && !DATA_DOORS.has(file);
+  return isWatchedIn(UI_SURFACE_ROOTS, file) && !DATA_DOORS.has(file);
 }
 
 export function isUiOverlayWatched(file: string): boolean {
-  return isWatchedIn(UI_TREES, file) && !STORAGE_DOORS.has(file);
+  return isWatchedIn(UI_SURFACE_ROOTS, file) && !STORAGE_DOORS.has(file);
 }
 
 export function isWholeOnMoveWatched(file: string): boolean {

@@ -36,6 +36,10 @@ const launchedWith = appLinkInArguments(process.argv);
 
 if (launchedWith !== undefined) appLinks.arrive(launchedWith);
 
+const menuBar = menuBarDrawer({ appName: app.name, packaged: app.isPackaged }, (template) =>
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template)),
+);
+
 const config = bootstrapDesktop({
   app,
   argv: process.argv,
@@ -47,9 +51,7 @@ const config = bootstrapDesktop({
   },
   openExternal: (url) => shell.openExternal(url),
   quit: () => app.quit(),
-  showMenuBar: menuBarDrawer({ appName: app.name, packaged: app.isPackaged }, (template) =>
-    Menu.setApplicationMenu(Menu.buildFromTemplate(template)),
-  ),
+  showMenuBar: menuBar.show,
   initializeCrashReporting,
   appLinks,
   flavor: appFlavorOf(app.isPackaged),
@@ -115,5 +117,6 @@ function registerQuit(): void {
     if (quit.held()) return;
     void quit.teardown().finally(() => app.quit());
   });
+  app.on("will-quit", menuBar.cancel);
   app.on("window-all-closed", () => app.quit());
 }

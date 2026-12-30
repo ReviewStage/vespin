@@ -28,8 +28,9 @@ import { commentsHome, type DescriptionCommentsControl } from "./description-com
 import { REVIEW_PANEL_WORDS, ReviewPress, type ReviewWords } from "./review-panel.js";
 
 export const PAGE_REVIEW_WORDS = {
-  START: "Start a review",
   ADD: "Add to review",
+  POST_NOW: "Post immediately",
+  SEND_NOW: "Send immediately",
   REMOVED: "Comment removed from your review",
   NOT_SENT: "Some comments could not be sent.",
   pin: (count: number) => `${countWords(count, TERM.COMMENT)} in your review`,

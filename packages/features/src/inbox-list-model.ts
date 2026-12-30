@@ -459,6 +459,7 @@ export function inboxPreviewPieces(
 }
 
 export interface InboxPreviewMarkdown {
+  readonly messageId: string | undefined;
   readonly words: string;
   readonly files: NonNullable<InboxMessage["files"]>;
 }
@@ -469,11 +470,18 @@ export function inboxPreviewMarkdown(
 ): InboxPreviewMarkdown {
   const line = itemLine(item);
 
-  if (line.ask !== undefined) return { words: askLine(line.ask, [], String), files: [] };
+  if (line.ask !== undefined) {
+    return {
+      messageId: item.digest.openAsks.at(-1)?.id,
+      words: askLine(line.ask, [], String),
+      files: [],
+    };
+  }
+
   const last = item.digest.tail.at(-1);
 
   if (line.kind === INBOX_LINE.RESOLVED || last === undefined) {
-    return { words: line.words, files: [] };
+    return { messageId: undefined, words: line.words, files: [] };
   }
 
   return messageMarkdown(item.digest, last, nameOf);
@@ -485,7 +493,9 @@ export function inboxLatestMarkdown(
 ): InboxPreviewMarkdown {
   const last = item.digest.tail.at(-1);
 
-  return last === undefined ? { words: "", files: [] } : messageMarkdown(item.digest, last, nameOf);
+  return last === undefined
+    ? { messageId: undefined, words: "", files: [] }
+    : messageMarkdown(item.digest, last, nameOf);
 }
 
 function messageMarkdown(
@@ -499,7 +509,7 @@ function messageMarkdown(
   const words = lastWords(digest, last, (text) => filesMarked(text.trim(), names));
   const writer = last.slackAuthor?.name ?? `${nameOf(last.member)}${writeViaWords(last.via)}`;
 
-  return { words: byAgent ? words : `${writer}: ${words}`, files };
+  return { messageId: last.id, words: byAgent ? words : `${writer}: ${words}`, files };
 }
 
 export function inboxPreviewPlaces(item: InboxRow): readonly ReadLink[] {

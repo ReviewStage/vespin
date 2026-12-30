@@ -28,7 +28,12 @@ import {
   threadMessagesOf,
   threadOfRows,
 } from "./inbox-messages.js";
-import { INBOX_PREP_SLICE, type InboxThreadRead, threadsLaid } from "./inbox-threads-laid.js";
+import {
+  INBOX_PREP_SLICE,
+  type InboxThreadRead,
+  type ThreadsOwed,
+  threadsLaid,
+} from "./inbox-threads-laid.js";
 import { type KeptWords, type MessageWords, messageWordsOf } from "./kept-words.js";
 import {
   answersWhole,
@@ -158,10 +163,6 @@ interface FirstPage {
 
 const NO_FIRST_PAGE: FirstPage = { keys: [], messages: [], words: [] };
 
-export function readOnceGone(row: PlacedInboxItem): PlacedInboxItem {
-  return row.unread === true ? { ...row, unread: false } : row;
-}
-
 function goneThreads(
   pool: EntityPool,
   ids: readonly string[],
@@ -172,7 +173,7 @@ function goneThreads(
     ids.flatMap((id) => {
       const row = collection.get(id);
 
-      return row === undefined ? [] : [readOnceGone(placedItem(threadItemOf(row), row.taskId))];
+      return row === undefined ? [] : [placedItem(threadItemOf(row), row.taskId)];
     }),
   );
 }
@@ -268,7 +269,7 @@ export interface StoredItemsFollow {
     page?: string,
   ) => Effect.Effect<AccountInboxItemsLiveAnswer | LiveFailure>;
   readonly thread: InboxThreadRead;
-  readonly updateReadWhole: (whole: boolean, standing: SyncStanding | undefined) => boolean;
+  readonly owed: ThreadsOwed;
   readonly takeBoundaryMoved: (standing: SyncStanding | undefined) => boolean;
   readonly pool: EntityPool;
   readonly items: HeldRows<PlacedInboxRow, InboxChange>;
@@ -316,8 +317,10 @@ export function followStoredItems(
 
     let firstPage: FirstPage = NO_FIRST_PAGE;
 
-    const landed = (rows: AccountInboxItemsLiveRows, standing: SyncStanding | undefined) =>
+    const landed = (answered: AccountInboxItemsLiveRows, standing: SyncStanding | undefined) =>
       Effect.gen(function* () {
+        const rows = follow.owed.joined(answered, standing);
+
         const held = yield* keptThreads(
           pool,
           answersWhole(standing) ? [] : rows.items.map((item) => item.id),
@@ -337,7 +340,8 @@ export function followStoredItems(
 
         holders = holdersAfter(holders.summaries, holderAt, follow.tasksListed);
         const at = syncIdOf(standing);
-        const keptAt = follow.updateReadWhole(laid.whole, standing) ? standing : undefined;
+        follow.owed.left(rows, laid.missed);
+        const keptAt = follow.owed.none() ? standing : undefined;
         const cursor = cursorOf(holders, keptAt);
 
         const earlier = firstPage;

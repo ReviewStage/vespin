@@ -43,7 +43,7 @@ import {
   type StoreFailure,
 } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
-import type { ScopedDatabase } from "../core/scoped-db.js";
+import type { ScopedDatabase, WorkspaceDatabase } from "../core/scoped-db.js";
 import { GITHUB_INSTALLATION_STATUS } from "../github-installation-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
@@ -813,6 +813,10 @@ export function agentReadableBy(
   );
 
   return sql`(${ownReadable} and (${agent.taskId} is null or ${taskReadable}))`;
+}
+
+export function agentWithheldFrom(viewer: WorkspaceDatabase): SQL<boolean> {
+  return sql<boolean>`(${agentTable.id} is not null and not coalesce(${agentReadableBy(viewer.userId)}, false))`;
 }
 
 function agentSeenBy(userId: string, agent: AgentReachColumns = agentTable): SQL {

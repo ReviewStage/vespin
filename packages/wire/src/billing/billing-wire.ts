@@ -11,7 +11,12 @@ export const BILLING_QUERY = {
   TO: "to",
   USER_ID: "userId",
   PROVIDER: "provider",
+  TIME_ZONE: "timeZone",
 } as const;
+
+export const PRIVATE_WORK = "Private work";
+
+const privateWorkField = { privateWork: EffectSchema.optionalKey(EffectSchema.Boolean) };
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -59,6 +64,7 @@ export const billingActivityRequestSchema = EffectSchema.Struct({
   [BILLING_QUERY.FROM]: EffectSchema.optionalKey(billingDaySchema),
   [BILLING_QUERY.TO]: EffectSchema.optionalKey(billingDaySchema),
   [BILLING_QUERY.USER_ID]: EffectSchema.optionalKey(EffectSchema.String),
+  [BILLING_QUERY.TIME_ZONE]: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type BillingActivityRequest = typeof billingActivityRequestSchema.Type;
@@ -91,6 +97,7 @@ export const billingBreakdownAnswerSchema = EffectSchema.Struct({
   repositories: EffectSchema.Array(
     EffectSchema.Struct({
       repository: EffectSchema.NullOr(EffectSchema.String),
+      ...privateWorkField,
       amountMicroUsd: EffectSchema.Number,
       sessions: EffectSchema.Number,
       billedMinutes: EffectSchema.Number,
@@ -102,6 +109,7 @@ export const billingBreakdownAnswerSchema = EffectSchema.Struct({
       title: EffectSchema.NullOr(EffectSchema.String),
       taskId: EffectSchema.NullOr(EffectSchema.String),
       repository: EffectSchema.NullOr(EffectSchema.String),
+      ...privateWorkField,
       userId: EffectSchema.String,
       amountMicroUsd: EffectSchema.Number,
       sessions: EffectSchema.Number,
@@ -166,6 +174,7 @@ export const billingTokensAnswerSchema = EffectSchema.Struct({
   repositories: EffectSchema.Array(
     EffectSchema.Struct({
       repository: EffectSchema.NullOr(EffectSchema.String),
+      ...privateWorkField,
       ...tokenCountsFields,
     }),
   ),
@@ -184,6 +193,7 @@ export const billingTokensAnswerSchema = EffectSchema.Struct({
       agentId: EffectSchema.String,
       title: EffectSchema.NullOr(EffectSchema.String),
       repository: EffectSchema.NullOr(EffectSchema.String),
+      ...privateWorkField,
       userId: EffectSchema.String,
       ...tokenCountsFields,
     }),
@@ -234,6 +244,7 @@ export const billingActivityAnswerSchema = EffectSchema.Struct({
   repositories: EffectSchema.Array(
     EffectSchema.Struct({
       repository: EffectSchema.NullOr(EffectSchema.String),
+      ...privateWorkField,
       ...activityCountsFields,
     }),
   ),

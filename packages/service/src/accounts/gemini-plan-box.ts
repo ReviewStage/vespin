@@ -9,7 +9,7 @@ import type { CredentialFolder } from "../agents/credential-folder.js";
 import { AGY_SIGN_IN } from "../agents/sandbox-credentials.js";
 import { homeOf } from "../agents/sandbox-home.js";
 import { leftBehindRecorded } from "../agents/sandbox-left-behind.js";
-import { claimPooledSandbox } from "../agents/sandbox-pool.js";
+import { claimPooledSandbox, POOL_OF, type PoolHolder } from "../agents/sandbox-pool.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
 
@@ -44,6 +44,7 @@ export const planBoxClaimed = (
     readonly purpose: string;
     readonly lifetime: Duration.Duration;
   },
+  holder?: PoolHolder,
 ) =>
   Effect.flatMap(Sandbox, (api) =>
     claimPooledSandbox(
@@ -58,6 +59,8 @@ export const planBoxClaimed = (
           lifetime: box.lifetime,
         }),
       ),
+      POOL_OF.BASE,
+      holder,
     ),
   );
 

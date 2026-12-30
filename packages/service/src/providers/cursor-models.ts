@@ -124,6 +124,10 @@ const PINNED_CURSOR_MODELS: readonly CursorModel[] = [
   },
 ];
 
+const FEATURED_CURSOR_IDS: ReadonlySet<string> = new Set(
+  PINNED_CURSOR_MODELS.map((model) => model.catalogId),
+);
+
 const ParameterValueSchema = Schema.Struct({ id: Schema.String, value: Schema.String });
 
 const CursorListItemSchema = Schema.Struct({
@@ -470,7 +474,11 @@ function catalogEntriesOf(model: CursorModel): readonly OfferedModel[] {
     efforts: model.effort?.values ?? [NO_EFFORT],
   };
 
-  const standard = { ...own, ...offeredWindows(model, model.windows.standard) };
+  const standard: OfferedModel = {
+    ...own,
+    ...(FEATURED_CURSOR_IDS.has(model.catalogId) && { featured: true }),
+    ...offeredWindows(model, model.windows.standard),
+  };
 
   if (!model.fast) return [standard];
 

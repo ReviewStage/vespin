@@ -1,21 +1,26 @@
 import {
   activeGitHubAccounts,
+  GITHUB_CONNECT_ANOTHER,
   GITHUB_HELD_WORDS,
   type GitHubHeldElsewhere,
   githubApprovalLine,
+  githubMoveHere,
+  githubMoveQuestion,
 } from "@repo/features/github-held-elsewhere";
-import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
-import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { NO_ACCOUNT_WORDS } from "@repo/features/integration-settings-words";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { FAILURE_SURFACE, type FailureSurface } from "@repo/features/shown-failure";
-import { andList, noneYetWords, TERM } from "@repo/features/words";
+import { noneYetWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
+  WORKSPACE_SERVICE_LABEL,
   WORKSPACE_SERVICE_OPENING,
   WORKSPACE_SERVICE_WORDS,
   type WorkspaceService,
   type WorkspaceServiceAccount,
   workspaceServiceAccounts,
   workspaceServiceDisconnectQuestion,
+  workspaceServiceManage,
   workspaceServiceOffered,
 } from "@repo/features/workspace-services";
 import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
@@ -54,7 +59,7 @@ import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { useHeldElsewhere } from "../onboarding/setup-github.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { GitHubRepositoriesEditor, useEditsRepositories } from "./github-repositories-editor.js";
-import { NO_ACCOUNT, useConnectSize } from "./integration-provider-page.js";
+import { useConnectSize } from "./integration-provider-page.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -144,9 +149,8 @@ function GitHubConnectMenu({
   const move = useConfirmDialog(moveAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_GITHUB));
 
   const moves = movable.map((held) => ({
-    label: `Move ${andList(held.logins)} here`,
+    ...githubMoveHere(held),
     replayMasked: true,
-    detail: `From ${held.name}`,
     detailMasked: true,
     icon: <GLYPH.MOVE />,
     onSelect: () => {
@@ -156,7 +160,7 @@ function GitHubConnectMenu({
   }));
 
   const another = {
-    label: "Connect another account",
+    label: GITHUB_CONNECT_ANOTHER,
     icon: <ExternalLinkIcon />,
     onSelect: opening.connect,
   };
@@ -180,19 +184,19 @@ function GitHubConnectMenu({
           onClose={menu.close}
         />
       )}
-      <ConfirmDialog
-        open
-        confirm={move}
-        question={{
-          title: `Move ${andList(asked?.logins ?? [])} to ${workspace.name}?`,
-          titleReplayMasked: true,
-          body: `${asked?.name ?? ""} workspace loses its repositories.`,
-          bodyReplayMasked: true,
-          verb: "Move",
-          running: GITHUB_HELD_WORDS.MOVING,
-          loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-        }}
-      />
+      {asked === undefined ? null : (
+        <ConfirmDialog
+          open
+          confirm={move}
+          question={{
+            ...githubMoveQuestion(asked, workspace.name),
+            titleReplayMasked: true,
+            bodyReplayMasked: true,
+            running: GITHUB_HELD_WORDS.MOVING,
+            loss: CONFIRM_LOSS.AFFECTS_OTHERS,
+          }}
+        />
+      )}
     </>
   );
 }
@@ -252,7 +256,7 @@ function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Elem
           </SettingsRow>
         </SettingsSection>
       ) : connected ? null : (
-        <SettingsSection empty={githubApprovalLine(workspace) ?? NO_ACCOUNT} />
+        <SettingsSection empty={githubApprovalLine(workspace) ?? NO_ACCOUNT_WORDS} />
       )}
       {editing ? (
         <GitHubRepositoriesEditor
@@ -302,8 +306,6 @@ export function useSlackConnect(workspaceId: string) {
 }
 
 interface ServiceTerms {
-  readonly label: string;
-  readonly manageUrl: (account: WorkspaceServiceAccount) => string | undefined;
   readonly install: string;
   readonly installSurface: FailureSurface;
   readonly disconnectSurface: FailureSurface;
@@ -313,11 +315,6 @@ interface ServiceTerms {
 
 const SERVICE = {
   [INTEGRATION_PROVIDER.SENTRY]: {
-    label: "Sentry organization",
-    manageUrl: ({ name }) =>
-      name === undefined
-        ? undefined
-        : `https://sentry.io/settings/${encodeURIComponent(name)}/integrations/`,
     install: ACT_KIND.WORKSPACE_SENTRY_INSTALL,
     installSurface: FAILURE_SURFACE.WORKSPACE_SENTRY,
     disconnectSurface: FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT,
@@ -325,8 +322,6 @@ const SERVICE = {
     readSurface: FAILURE_SURFACE.WORKSPACE_SENTRY_READ,
   },
   [INTEGRATION_PROVIDER.LINEAR]: {
-    label: "Linear workspace",
-    manageUrl: () => "https://linear.app/settings/applications",
     install: ACT_KIND.WORKSPACE_LINEAR_INSTALL,
     installSurface: FAILURE_SURFACE.WORKSPACE_LINEAR,
     disconnectSurface: FAILURE_SURFACE.WORKSPACE_LINEAR_DISCONNECT,
@@ -342,7 +337,8 @@ function ServiceConnectRow({
   workspace: Workspace;
   service: ConnectedService;
 }): React.JSX.Element {
-  const { install, installSurface, label } = SERVICE[service];
+  const { install, installSurface } = SERVICE[service];
+  const label = WORKSPACE_SERVICE_LABEL[service];
   const size = useConnectSize();
   const { mutateAsync } = useMutation(actMutation(install));
 
@@ -395,18 +391,18 @@ function ServiceAccountRow({
 }): React.JSX.Element {
   const disconnect = useServiceDisconnect(workspace.id, service, account.id);
   const openLink = useOpenLink();
-  const { label, manageUrl } = SERVICE[service];
+  const label = WORKSPACE_SERVICE_LABEL[service];
   const { name } = account;
-  const url = manageUrl(account);
+  const managed = workspaceServiceManage(service, account);
 
   const manage =
-    url === undefined
+    managed === undefined
       ? []
       : [
           {
-            label: `Manage in ${INTEGRATION_NAME[service]}`,
+            label: managed.label,
             icon: <ExternalLinkIcon />,
-            onSelect: () => openLink(url),
+            onSelect: () => openLink(managed.url),
           },
         ];
 
@@ -451,7 +447,7 @@ function ServiceAccountRow({
   );
 }
 
-function ServiceSection({
+function ServiceGroup({
   workspace,
   service,
 }: {
@@ -463,44 +459,44 @@ function ServiceSection({
 
   if (integrations === undefined) {
     return held.standing === HELD_STANDING.NEVER_FAILED ? (
-      <SettingsSection>
-        <ReadFailed
-          line={SERVICE[service].readFailed}
-          surface={SERVICE[service].readSurface}
-          error={held}
-          onRetry={retry}
-        />
-      </SettingsSection>
+      <SettingsGroup title={SETTINGS_SCOPE_HEADING.WORKSPACE}>
+        <SettingsSection>
+          <ReadFailed
+            line={SERVICE[service].readFailed}
+            surface={SERVICE[service].readSurface}
+            error={held}
+            onRetry={retry}
+          />
+        </SettingsSection>
+      </SettingsGroup>
     ) : null;
-  }
-
-  if (!workspaceServiceOffered(service, integrations)) {
-    return (
-      <SettingsSection empty={INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(INTEGRATION_NAME[service])} />
-    );
   }
 
   const accounts = workspaceServiceAccounts(service, integrations);
 
-  if (accounts.length === 0 && !managesWorkspace(workspace)) {
-    return <SettingsSection empty={NO_ACCOUNT} />;
-  }
+  if (accounts.length === 0 && !workspaceServiceOffered(service, integrations)) return null;
 
   return (
-    <SettingsSection>
-      {accounts.length === 0 ? (
-        <ServiceConnectRow workspace={workspace} service={service} />
+    <SettingsGroup title={SETTINGS_SCOPE_HEADING.WORKSPACE}>
+      {accounts.length === 0 && !managesWorkspace(workspace) ? (
+        <SettingsSection empty={NO_ACCOUNT_WORDS} />
       ) : (
-        accounts.map((account) => (
-          <ServiceAccountRow
-            key={account.id}
-            workspace={workspace}
-            service={service}
-            account={account}
-          />
-        ))
+        <SettingsSection>
+          {accounts.length === 0 ? (
+            <ServiceConnectRow workspace={workspace} service={service} />
+          ) : (
+            accounts.map((account) => (
+              <ServiceAccountRow
+                key={account.id}
+                workspace={workspace}
+                service={service}
+                account={account}
+              />
+            ))
+          )}
+        </SettingsSection>
       )}
-    </SettingsSection>
+    </SettingsGroup>
   );
 }
 
@@ -513,13 +509,13 @@ export function WorkspaceConnectionGroup({
   workspace: Workspace;
   provider: WorkspaceConnectionProvider;
 }): React.JSX.Element {
+  if (provider !== INTEGRATION_PROVIDER.GITHUB) {
+    return <ServiceGroup workspace={workspace} service={provider} />;
+  }
+
   return (
     <SettingsGroup title={SETTINGS_SCOPE_HEADING.WORKSPACE}>
-      {provider === INTEGRATION_PROVIDER.GITHUB ? (
-        <GitHubSections workspace={workspace} />
-      ) : (
-        <ServiceSection workspace={workspace} service={provider} />
-      )}
+      <GitHubSections workspace={workspace} />
     </SettingsGroup>
   );
 }

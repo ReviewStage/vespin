@@ -35,14 +35,16 @@ import {
   type BillingStatusAnswer,
   type BillingTokenSource,
   type BillingTokensAnswer,
+  PRIVATE_WORK,
 } from "@repo/features/billing-wire";
 import {
   cappedRange,
   type DayRange,
-  dayOf,
-  dayStart,
+  dayIn,
+  dayStartIn,
   lastDays,
   monthRange,
+  namedZoneOrUtc,
   rangeDays,
   shiftedDay,
 } from "@repo/features/day-range";
@@ -50,7 +52,7 @@ import { catalogIdOf, providerOf } from "@repo/features/model-label";
 import { standardModelIdOf } from "@repo/features/models-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { Clock, Effect, Option } from "effect";
+import { Clock, type DateTime, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { workspaceAs } from "../accounts/workspace-access.js";
 import { costOfTurns } from "../agents/coder-host/usage.js";
@@ -143,12 +145,12 @@ function utcMonthStart(month: string): Date {
   return new Date(`${month}-01T00:00:00Z`);
 }
 
-function monthsBetween(from: Date, through: Date): readonly string[] {
+function monthsBetween(from: string, through: string): readonly string[] {
   const months: string[] = [];
 
   for (
-    let at = utcMonthStart(utcMonthName(from));
-    at <= through;
+    let at = utcMonthStart(from);
+    at <= utcMonthStart(through);
     at = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1))
   ) {
     months.push(utcMonthName(at));
@@ -157,8 +159,8 @@ function monthsBetween(from: Date, through: Date): readonly string[] {
   return months.toReversed();
 }
 
-function offeredMonths(earliest: Date | undefined, now: number, read: string): readonly string[] {
-  const charged = monthsBetween(earliest ?? new Date(now), new Date(now));
+function offeredMonths(earliest: string, current: string, read: string): readonly string[] {
+  const charged = monthsBetween(earliest, current);
 
   return [...new Set([...charged, read])].toSorted().toReversed();
 }
@@ -181,8 +183,26 @@ export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
 
   const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceUsage(scoped, member));
 
-  return { live, month: read, months: offeredMonths(earliest, now, read), generatedAt: now, days };
+  const months = offeredMonths(
+    earliest === undefined ? current : utcMonthName(earliest),
+    current,
+    read,
+  );
+
+  return { live, month: read, months, generatedAt: now, days };
 });
+
+function privateWorkAgent(payerId: string) {
+  return {
+    agentId: `private-work:${payerId}`,
+    title: PRIVATE_WORK,
+    repository: null,
+    privateWork: true,
+    userId: payerId,
+  };
+}
+
+const PRIVATE_WORK_REPOSITORY = { repository: PRIVATE_WORK, privateWork: true };
 
 export const billingBreakdown = Effect.fn("web/billingBreakdown")(function* (
   db: MemberDatabase,
@@ -201,7 +221,15 @@ export const billingBreakdown = Effect.fn("web/billingBreakdown")(function* (
 
   const agents = yield* hostedStoreOrUnavailable(workspaceMonthTopAgents(scoped, start, member));
 
-  return { month: read, repositories, agents };
+  return {
+    month: read,
+    repositories: repositories.map(({ withheld, ...row }) =>
+      withheld ? { ...row, ...PRIVATE_WORK_REPOSITORY } : row,
+    ),
+    agents: agents.map(({ agentId, ...row }) =>
+      agentId === null ? { ...row, ...privateWorkAgent(row.userId) } : { ...row, agentId },
+    ),
+  };
 });
 
 type TokenRow = BillingTokensAnswer["rows"][number];
@@ -316,10 +344,10 @@ function tokenRepositories(totals: readonly WorkspaceTokenTotal[]): readonly Tok
   const byKey = new Map<string | null, TokenRepository>();
 
   for (const row of totals) {
-    const key = row.repository?.toLowerCase() ?? null;
+    const key = row.withheld ? PRIVATE_WORK : (row.repository?.toLowerCase() ?? null);
 
     const held = byKey.get(key) ?? {
-      repository: row.repository,
+      ...(row.withheld ? PRIVATE_WORK_REPOSITORY : { repository: row.repository }),
       inputTokens: 0,
       outputTokens: 0,
       cachedInputTokens: 0,
@@ -376,17 +404,23 @@ function topTokenAgents(totals: readonly WorkspaceTokenTotal[]): readonly TokenA
   const byAgent = new Map<string, TokenAgent>();
 
   for (const row of totals) {
-    const held = byAgent.get(row.agentId) ?? {
-      agentId: row.agentId,
-      title: row.title,
-      repository: row.repository,
-      userId: row.userId,
+    const shown = row.withheld
+      ? privateWorkAgent(row.userId)
+      : {
+          agentId: row.agentId,
+          title: row.title,
+          repository: row.repository,
+          userId: row.userId,
+        };
+
+    const held = byAgent.get(shown.agentId) ?? {
+      ...shown,
       inputTokens: 0,
       outputTokens: 0,
       cachedInputTokens: 0,
     };
 
-    byAgent.set(row.agentId, addedCounts(held, row));
+    byAgent.set(shown.agentId, addedCounts(held, row));
   }
 
   return [...byAgent.values()]
@@ -445,19 +479,27 @@ interface ReadWindow extends DayRange {
   readonly month: string;
   readonly start: Date;
   readonly end: Date;
+  readonly zone: DateTime.TimeZone.Named;
+}
+
+function monthIn(instant: Date, zone: DateTime.TimeZone.Named): string {
+  return dayIn(instant, zone).slice(0, 7);
 }
 
 function readWindow(asked: BillingWindow, now: number): ReadWindow {
+  const zone = namedZoneOrUtc(asked.timeZone);
+
   const range =
     asked.from !== undefined && asked.to !== undefined
       ? cappedRange({ from: asked.from, to: asked.to }, BILLING_RANGE_MAX_DAYS)
-      : monthRange(asked.month ?? utcMonthName(new Date(now)));
+      : monthRange(asked.month ?? monthIn(new Date(now), zone));
 
   return {
     ...range,
     month: range.to.slice(0, 7),
-    start: dayStart(range.from),
-    end: dayStart(shiftedDay(range.to, 1)),
+    start: dayStartIn(range.from, zone),
+    end: dayStartIn(shiftedDay(range.to, 1), zone),
+    zone,
   };
 }
 
@@ -473,11 +515,11 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
   const catalog = yield* ModelCatalog;
 
   const totals = yield* hostedStoreOrUnavailable(
-    workspaceTokenTotals(scoped, read.start, read.end, member),
+    workspaceTokenTotals(scoped, read.start, read.end, member, read.zone.id),
   );
 
   const sandboxDays = yield* hostedStoreOrUnavailable(
-    workspaceRangeSandboxDayTotals(scoped, read.start, read.end, member),
+    workspaceRangeSandboxDayTotals(scoped, read.start, read.end, member, read.zone.id),
   );
 
   const filtered =
@@ -502,11 +544,17 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
           ? earliestAgent
           : earliestUsage;
 
+  const current = monthIn(new Date(now), read.zone);
+
   return {
     month: read.month,
     from: read.from,
     to: read.to,
-    months: offeredMonths(earliest, now, read.month),
+    months: offeredMonths(
+      earliest === undefined ? current : monthIn(earliest, read.zone),
+      current,
+      read.month,
+    ),
     generatedAt: now,
     days: tokenDays(filtered),
     sandboxDays,
@@ -550,15 +598,16 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
     workspaceMergedPullRequests(scoped, read.start, read.end, member),
   );
 
-  const calendar = lastDays(dayOf(new Date(now)), CALENDAR_DAYS);
+  const calendar = lastDays(dayIn(new Date(now), read.zone), CALENDAR_DAYS);
 
   const startedByDay = new Map(
     (yield* hostedStoreOrUnavailable(
       workspaceAgentsStartedByDay(
         scoped,
-        dayStart(calendar.from),
-        dayStart(shiftedDay(calendar.to, 1)),
+        dayStartIn(calendar.from, read.zone),
+        dayStartIn(shiftedDay(calendar.to, 1), read.zone),
         member,
+        read.zone.id,
       ),
     )).map((row) => [row.day, row.agents]),
   );
@@ -577,15 +626,16 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
   };
 
   for (const row of started) {
+    const key = row.withheld ? PRIVATE_WORK : repositoryKey(row.repository);
     countsUnder(byMember, row.userId).agentsStarted += row.agents;
-    countsUnder(byRepository, repositoryKey(row.repository)).agentsStarted += row.agents;
+    countsUnder(byRepository, key).agentsStarted += row.agents;
   }
 
   const counted = new Map<string, Set<number>>();
   const countedOf = new Map<string, Map<string, Set<number>>>();
 
-  for (const row of merged) {
-    const key = repositoryKey(row.repository) ?? "";
+  for (const row of merged.toSorted((a, b) => Number(a.withheld) - Number(b.withheld))) {
+    const key = row.repository.toLowerCase();
     const ofMember = countedOf.get(row.userId) ?? new Map<string, Set<number>>();
     const memberNumbers = ofMember.get(key) ?? new Set<number>();
     const numbers = counted.get(key) ?? new Set<number>();
@@ -601,7 +651,10 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
 
     if (!numbers.has(row.number)) {
       numbers.add(row.number);
-      countsUnder(byRepository, key).pullRequestsMerged += 1;
+      countsUnder(
+        byRepository,
+        row.withheld ? PRIVATE_WORK : repositoryKey(row.repository),
+      ).pullRequestsMerged += 1;
     }
   }
 
@@ -618,7 +671,9 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
     pullRequestsMerged: [...counted.values()].reduce((sum, numbers) => sum + numbers.size, 0),
     members: [...byMember].map(([each, counts]) => ({ userId: each, ...counts })),
     repositories: [...byRepository].map(([key, counts]) => ({
-      repository: key === null ? null : (spelled.get(key) ?? key),
+      ...(key === PRIVATE_WORK
+        ? PRIVATE_WORK_REPOSITORY
+        : { repository: key === null ? null : (spelled.get(key) ?? key) }),
       ...counts,
     })),
   };

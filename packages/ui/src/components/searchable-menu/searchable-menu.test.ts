@@ -82,31 +82,35 @@ function mount(
   });
   const root = createRoot(container);
   roots.push(root);
-  act(() =>
-    root.render(
-      createElement(SearchableMenu, {
-        id: "menu",
-        label: "Model",
-        placeholder: options.placeholder,
-        rows: options.rows ?? ROWS,
-        value: undefined,
-        note: options.note,
-        search: STAND_IN_ROW_SEARCH,
-        noMatch: "No models match",
-        replayUnmasked: options.replayUnmasked,
-        onPick: (id) => asked.said.push(`pick ${id}`),
-        onClose: () => asked.said.push("close"),
-        onLeave: () => asked.left.push("leave"),
-        foot: options.foot === true ? footOf(asked.said, options.staying === true) : undefined,
-        lastLine: options.lastLine === undefined ? undefined : { words: options.lastLine },
-        ...(options.embedded === true
-          ? { layer: SEARCHABLE_MENU_LAYER.EMBEDDED }
-          : { align: POPOVER_ALIGN.START, bounds: options.bounds }),
-      }),
-    ),
-  );
 
-  return asked;
+  const draw = (rows: readonly MenuRow[]) =>
+    act(() =>
+      root.render(
+        createElement(SearchableMenu, {
+          id: "menu",
+          label: "Model",
+          placeholder: options.placeholder,
+          rows,
+          value: undefined,
+          note: options.note,
+          search: STAND_IN_ROW_SEARCH,
+          noMatch: "No models match",
+          replayUnmasked: options.replayUnmasked,
+          onPick: (id) => asked.said.push(`pick ${id}`),
+          onClose: () => asked.said.push("close"),
+          onLeave: () => asked.left.push("leave"),
+          foot: options.foot === true ? footOf(asked.said, options.staying === true) : undefined,
+          lastLine: options.lastLine === undefined ? undefined : { words: options.lastLine },
+          ...(options.embedded === true
+            ? { layer: SEARCHABLE_MENU_LAYER.EMBEDDED }
+            : { align: POPOVER_ALIGN.START, bounds: options.bounds }),
+        }),
+      ),
+    );
+
+  draw(options.rows ?? ROWS);
+
+  return { ...asked, draw };
 }
 
 function keys(): HTMLElement {
@@ -169,6 +173,88 @@ test("typing keeps the rows every word matches, and the first that may be picked
   assert.deepEqual(narrowed, ["Haiku"]);
   assert.equal(none, "No models match");
   assert.deepEqual(asked.said, []);
+});
+
+test("a row's page opens in the menu's place, steps back to the row it came from, and leaves a search to the rows", () => {
+  const asked = mount({
+    placeholder: "Search models",
+    foot: true,
+    rows: [
+      { id: "opus", label: "Opus" },
+      { id: "carbon", label: "Carbon", searchOnly: true },
+      {
+        id: "more",
+        label: "More models",
+        ruled: true,
+        page: {
+          label: "More models",
+          rows: [
+            { id: "claude", label: "Claude", page: { label: "Claude", rows: [] } },
+            {
+              id: "gemini",
+              label: "Gemini",
+              page: {
+                label: "Gemini",
+                placeholder: "Search models",
+                rows: [
+                  { id: "neon", label: "Neon" },
+                  { id: "carbon", label: "Carbon" },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    ],
+  });
+
+  assert.deepEqual(listed(), ["Opus", "More models"]);
+  assert.equal(document.querySelectorAll(".ui-combobox-rule").length, 1);
+  type("mo");
+  assert.deepEqual(listed(), []);
+  type("");
+  press({ key: "ArrowDown" });
+  press({ key: "Enter" });
+  assert.deepEqual(listed(), ["Claude", "Gemini"]);
+  press({ key: "ArrowDown" });
+  press({ key: "ArrowRight" });
+  type("carb");
+  assert.deepEqual(listed(), ["Carbon"]);
+  press({ key: "Escape" });
+  assert.deepEqual(listed(), ["Claude", "Gemini"]);
+  assert.equal(announced(), "Gemini");
+  press({ key: "ArrowLeft" });
+  assert.equal(announced(), "More models");
+  press({ key: "Enter" });
+  press({ key: "ArrowDown" });
+  press({ key: "Enter" });
+  press({ key: "ArrowDown" });
+  press({ key: "Enter" });
+  assert.deepEqual(asked.said, ["pick carbon"]);
+});
+
+test("a page whose row is gone gives way to the page before it, which still opens the others", () => {
+  const provider = (label: string, model: string): MenuRow => ({
+    id: label,
+    label,
+    page: { label, rows: [{ id: model, label: model }] },
+  });
+
+  const rows = (...providers: readonly MenuRow[]): readonly MenuRow[] => [
+    { id: "more", label: "More models", page: { label: "More models", rows: providers } },
+  ];
+
+  const claude = provider("Claude", "Opus");
+  const { draw } = mount({ rows: rows(claude, provider("Gemini", "Neon")) });
+  press({ key: "Enter" });
+  press({ key: "ArrowDown" });
+  press({ key: "Enter" });
+  assert.deepEqual(listed(), ["Neon"]);
+
+  draw(rows(claude));
+  assert.deepEqual(listed(), ["Claude"]);
+  press({ key: "Enter" });
+  assert.deepEqual(listed(), ["Opus"]);
 });
 
 const THEME_ROWS: readonly MenuRow[] = [

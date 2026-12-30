@@ -219,8 +219,6 @@ export const SETTINGS_PAGE_GROUP_HEADING = {
   [SETTINGS_PAGE_GROUP.UNHEADED]: undefined,
 } as const satisfies Record<SettingsPageGroup, string | undefined>;
 
-export const WORKSPACE_CONNECTIONS_HEADING = "Connections";
-
 export const SETTINGS_PAGE_GROUPS: readonly {
   readonly group: SettingsPageGroup;
   readonly pages: readonly SettingsView[];
@@ -316,7 +314,8 @@ export interface SettingsLink {
 }
 
 export const GITHUB_TOKEN_LINK: SettingsLink = {
-  page: SETTINGS_VIEW.GIT,
+  page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
+  sub: INTEGRATION_PROVIDER.GITHUB,
   section: SETTINGS_SECTION.GITHUB_TOKEN,
 };
 

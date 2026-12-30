@@ -56,7 +56,8 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { useHeldSelection } from "./held-selection.js";
-import { choiceContent, LongPressMenu, type MenuChoice } from "./list-row.js";
+import { choiceContent, type MenuChoice } from "./list-row.js";
+import { LongPressMenu } from "./long-press-menu.js";
 import {
   Avatar,
   type Face,
@@ -135,6 +136,7 @@ type ButtonProps = {
   readonly disabled?: boolean | undefined;
   readonly selected?: boolean | undefined;
   readonly accent?: ButtonAccent | undefined;
+  readonly testId?: string | undefined;
   readonly onPress?: (() => void) | undefined;
 };
 
@@ -203,6 +205,7 @@ export function Button(props: ButtonProps) {
         ...(size === BUTTON_SIZE.SMALL ? [SwiftModifiers.buttonBorderShape("capsule")] : []),
         disabledModifier(props.disabled === true),
         ...(props.selected === true ? [accessibilityAddTraits(["isSelected"])] : []),
+        ...(props.testId === undefined ? [] : [accessibilityIdentifier(props.testId)]),
       ]}
     />
   );

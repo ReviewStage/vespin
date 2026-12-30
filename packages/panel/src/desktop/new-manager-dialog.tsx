@@ -172,6 +172,14 @@ interface ManagerSent {
   readonly from: StartFrom;
 }
 
+interface ManagerOpening {
+  readonly id: string;
+  readonly openedOn: number;
+  readonly request: Partial<ManagerCreateRequest> | undefined;
+  readonly choice: ModelChoice | undefined;
+  readonly from: StartFrom;
+}
+
 interface ManagerCardModel {
   readonly choice: ModelChoice | undefined;
   readonly choose: (next: ModelChoice) => void;
@@ -267,6 +275,7 @@ function ManagerCard({
   face,
   machine,
   model,
+  onExited,
 }: {
   form: FormDialog;
   start: { readonly from: StartFrom; readonly pick: (next: StartFrom) => void };
@@ -285,6 +294,7 @@ function ManagerCard({
   };
   machine: ManagerCardMachine;
   model: ManagerCardModel;
+  onExited: () => void;
 }): React.JSX.Element {
   const nameWords = personalName === undefined ? ONLY_NAME_WORDS : TITLE_WORDS;
 
@@ -298,6 +308,7 @@ function ManagerCard({
       refused={form.refusal !== undefined}
       initialFocus={field}
       onDismiss={form.dismiss}
+      onExited={onExited}
       actions={
         <DialogActions
           onCancel={form.dismiss}
@@ -406,25 +417,23 @@ function ManagerCard({
   );
 }
 
-interface ManagerProposalEdit {
-  readonly subject: string;
-  readonly request: ManagerProposal["request"];
-}
+type NewManagerTasks = Pick<TasksControl, "newTask" | "workspace" | "workspaces" | "signedIn">;
 
-export interface NewManagerAsk {
-  readonly ask: (proposed?: ManagerProposalEdit) => void;
-  readonly dialog: React.JSX.Element;
-}
-
-export function useNewManagerDialog({
+function NewManagerForm({
+  opening,
   tasks,
   onOpen,
+  onEditAgain,
+  onExited,
 }: {
-  tasks: Pick<TasksControl, "newTask" | "workspace" | "workspaces" | "signedIn">;
+  opening: ManagerOpening;
+  tasks: NewManagerTasks;
   onOpen: (agentId: string, home: string) => void;
-}): NewManagerAsk {
+  onEditAgain: (sent: ManagerSent) => void;
+  onExited: () => void;
+}): React.JSX.Element {
+  const { request: draft, openedOn } = opening;
   const { newTask } = tasks;
-  const demo = useInDemo();
 
   const homeOf = (id: string) => {
     const made = tasks.workspaces.find((each) => each.id === id);
@@ -432,21 +441,19 @@ export function useNewManagerDialog({
     return made?.slug ?? id;
   };
 
-  const [sentIn, setSentIn] = useState<string | undefined>(undefined);
-  const workspaceId = sentIn ?? tasks.workspace?.id;
-  const [name, setName] = useState("");
-  const [personalName, setPersonalName] = useState("");
+  const workspaceId = draft?.workspaceId ?? tasks.workspace?.id;
+  const [name, setName] = useState(draft?.name ?? "");
+  const [personalName, setPersonalName] = useState(draft?.personalName ?? "");
   const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME) === true;
-  const [picked, setPicked] = useState<ModelChoice | undefined>(undefined);
-  const [face, setFace] = useState<ManagerFace | undefined>(undefined);
-  const [instructions, setInstructions] = useState("");
-  const [privateTo, setPrivateTo] = useState<readonly string[] | undefined>(undefined);
-  const [from, setFrom] = useState<StartFrom>(SCRATCH);
+  const [picked, setPicked] = useState(opening.choice);
+  const [face, setFace] = useState(draft?.face);
+  const [instructions, setInstructions] = useState(draft?.instructions ?? "");
+  const [privateTo, setPrivateTo] = useState(draft?.privateTo);
+  const [from, setFrom] = useState(opening.from);
 
   const field = useRef<HTMLInputElement | null>(null);
-  const key = useRef<string>(crypto.randomUUID());
-  const proposal = useRef<string | undefined>(undefined);
-  const sentOn = useRef<TaskRunsOnRequest | undefined>(undefined);
+  const key = useRef<string>(draft?.idempotencyKey ?? crypto.randomUUID());
+  const sentOn = useRef<TaskRunsOnRequest | undefined>(draft?.runsOn);
 
   const drawnDefault = useAgentDefault();
   const choice = picked ?? drawnDefault.choice;
@@ -458,30 +465,12 @@ export function useNewManagerDialog({
 
   const runsOnPick = useNewTaskRunsOn(devices);
   const { device, choose: chooseDevice } = runsOnPick;
-  const [openedOn, setOpenedOn] = useState<number | undefined>(undefined);
   const { modelsRead } = useNewTaskShown();
   const devicesRead = useDevicesRead(modelsRead, runsOnPick.onDevice, openedOn);
   const devicesUnread = devicesRead.unread || runsOnPick.unread;
   const toast = useToast();
 
   const models = useMemo(() => modelsRunOn(newTask.models, device), [newTask.models, device]);
-
-  const editAgain = (sent: ManagerSent) => {
-    const { request } = sent;
-
-    key.current = request.idempotencyKey;
-    proposal.current = request.proposal;
-    sentOn.current = request.runsOn;
-    setSentIn(request.workspaceId);
-    setName(request.name);
-    setPersonalName(request.personalName ?? "");
-    setFace(request.face);
-    setInstructions(request.instructions ?? "");
-    setPrivateTo(request.privateTo);
-    setPicked(sent.choice);
-    setFrom(sent.from);
-    confirm.ask();
-  };
 
   const { mutateAsync: createManager } = useMutation(actMutation(ACT_KIND.AGENTS_CREATE_MANAGER));
 
@@ -503,7 +492,7 @@ export function useNewManagerDialog({
           failure: { surface: FAILURE_SURFACE.MANAGER_CREATE, cause: answer },
           action: {
             label: EDIT_AGAIN,
-            onPress: () => editAgain(sent),
+            onPress: () => onEditAgain(sent),
           },
           persists: true,
         });
@@ -540,7 +529,7 @@ export function useNewManagerDialog({
         ...(face === undefined ? undefined : { face }),
         ...(instructions.trim() === "" ? undefined : { instructions: instructions.trim() }),
         ...(privateTo === undefined ? undefined : { privateTo }),
-        ...(proposal.current === undefined ? undefined : { proposal: proposal.current }),
+        ...(draft?.proposal === undefined ? undefined : { proposal: draft.proposal }),
       };
 
       createAtOnce({ request, choice, from });
@@ -556,6 +545,7 @@ export function useNewManagerDialog({
 
   const confirm = useConfirmDialog(confirmAct, confirmFailure(FAILURE_SURFACE.MANAGER_CREATE), {
     subject: tasks.signedIn,
+    askedFromStart: true,
   });
 
   const valid =
@@ -571,16 +561,16 @@ export function useNewManagerDialog({
   };
 
   const fill = (next: StartFrom) => {
-    const draft = next === SCRATCH ? undefined : MANAGER_TEMPLATE_DRAFT[next];
+    const template = next === SCRATCH ? undefined : MANAGER_TEMPLATE_DRAFT[next];
 
     setFrom(next);
-    setName(draft?.name ?? "");
-    setFace(draft?.face);
-    setInstructions(draft?.instructions ?? "");
+    setName(template?.name ?? "");
+    setFace(template?.face);
+    setInstructions(template?.instructions ?? "");
     changed();
   };
 
-  const dialog = (
+  return (
     <ManagerCard
       form={form}
       start={{ from, pick: fill }}
@@ -645,8 +635,31 @@ export function useNewManagerDialog({
         readModels: newTask.readModels,
         defaultRead: drawnDefault,
       }}
+      onExited={onExited}
     />
   );
+}
+
+interface ManagerProposalEdit {
+  readonly subject: string;
+  readonly request: ManagerProposal["request"];
+}
+
+export interface NewManagerAsk {
+  readonly ask: (proposed?: ManagerProposalEdit) => void;
+  readonly dialog: React.JSX.Element | null;
+}
+
+export function useNewManagerDialog({
+  tasks,
+  onOpen,
+}: {
+  tasks: NewManagerTasks;
+  onOpen: (agentId: string, home: string) => void;
+}): NewManagerAsk {
+  const demo = useInDemo();
+  const { modelsRead } = useNewTaskShown();
+  const [opening, setOpening] = useState<ManagerOpening | undefined>(undefined);
 
   return {
     ask: (proposed) => {
@@ -658,23 +671,28 @@ export function useNewManagerDialog({
 
       const request = proposed?.request;
 
-      key.current = crypto.randomUUID();
-      proposal.current = proposed?.subject;
-      sentOn.current = undefined;
-      setSentIn(undefined);
-      setOpenedOn(modelsRead.generation);
-      setName(request?.name ?? "");
-      setPersonalName(request?.personalName ?? "");
-      setPicked(
-        request === undefined ? undefined : { model: request.model, effort: request.effort },
-      );
-      setFace(request?.face);
-      setInstructions(request?.instructions ?? "");
-      setPrivateTo(request?.privateTo);
-      setFrom(SCRATCH);
-      newTask.readModels();
-      confirm.ask();
+      setOpening({
+        id: crypto.randomUUID(),
+        openedOn: modelsRead.generation,
+        request: proposed === undefined ? undefined : { ...request, proposal: proposed.subject },
+        choice:
+          request === undefined ? undefined : { model: request.model, effort: request.effort },
+        from: SCRATCH,
+      });
+      tasks.newTask.readModels();
     },
-    dialog,
+    dialog:
+      opening === undefined ? null : (
+        <NewManagerForm
+          key={opening.id}
+          opening={opening}
+          tasks={tasks}
+          onOpen={onOpen}
+          onEditAgain={(sent) =>
+            setOpening({ ...sent, id: crypto.randomUUID(), openedOn: opening.openedOn })
+          }
+          onExited={() => setOpening((now) => (now === opening ? undefined : now))}
+        />
+      ),
   };
 }

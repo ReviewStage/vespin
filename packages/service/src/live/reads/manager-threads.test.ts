@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
@@ -15,27 +16,50 @@ import {
   MANAGER_CHAT_REACTION_OUTCOME,
   reactManagerChat,
 } from "@repo/database/models/manager-chat-reactions";
+import { closeToEveryone } from "@repo/database/models/manager-everyone-store";
 import {
   claimSlackThreadChatRoot,
   linkSlackInstallation,
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
+import type { SyncWindowRow } from "@repo/database/models/sync-log";
 import {
   markThreadRead,
   markThreadUnread,
   readThreadMarks,
 } from "@repo/database/models/thread-reads";
 import { agentTable } from "@repo/database/schemas/agent";
+import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { laterItem } from "@repo/database/schemas/later-item";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
-import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
+import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
+import { slackAgentThread } from "@repo/database/schemas/slack-installation";
+import { threadRead } from "@repo/database/schemas/thread-read";
+import {
+  CONVERSATION_RUNTIME,
+  INBOX_ATTACHMENT_KIND,
+  SLACK_THREAD_ORIGIN,
+} from "@repo/database/storage-vocabulary";
 import { SyncListener } from "@repo/database/sync/listener";
 import { TOPIC } from "@repo/database/sync/notification";
-import { agentSync, managerChatPinSync, threadReadSync } from "@repo/database/sync/tables";
-import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import type { SyncTable } from "@repo/database/sync/sync-table";
+import {
+  agentSync,
+  attachmentSync,
+  inboxItemSync,
+  inboxMessageSync,
+  laterItemSync,
+  managerChatPinSync,
+  managerChatReactionSync,
+  slackAgentThreadSync,
+  threadReadSync,
+  userSync,
+} from "@repo/database/sync/tables";
+import { getTestDB, joinManager, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
@@ -44,17 +68,24 @@ import {
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
 } from "@repo/features/inbox-wire";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import {
+  MANAGER_CHAT_AUTHOR,
+  MANAGER_CHAT_INTENT,
+  type ManagerChatIntent,
+} from "@repo/features/manager-chat-live";
 import {
   MANAGER_CHAT_PINS_READ,
   MANAGER_THREADS_CLAIMS,
+  MANAGER_THREADS_PAGE,
   MANAGER_THREADS_READ,
   managerChatPinsOf,
   managerThreadsPageOf,
+  threadClaimsReader,
 } from "@repo/features/manager-threads-live";
 import { MANAGER_CHAT_PIN_ROWS_READ, MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
 import { unreadThroughOf } from "@repo/features/read-mark";
 import { and, eq } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import { Effect, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import {
@@ -69,7 +100,7 @@ import {
   postInboxThread,
 } from "../../inbox/inbox-store.js";
 import { markInboxAndThreadsRead } from "../../inbox/manager-threads.js";
-import type { SyncMoved } from "../../sync/live-query.js";
+import { type SyncMoved, syncMovedOf } from "../../sync/live-query.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { mostLoopsOf, runLive } from "../../testing/live-statement.js";
 import { changesSent, wakes } from "../../testing/sync-wakes.js";
@@ -115,6 +146,7 @@ const say = (
   text: string,
   minutes: number,
   inReplyTo: string | null = null,
+  intent: ManagerChatIntent | null = null,
 ) =>
   Effect.gen(function* () {
     const outcome = yield* writeManagerChatMessage(yield* memberDb(userId), {
@@ -128,6 +160,7 @@ const say = (
       attachments: [],
       inReplyTo,
       broadcast: false,
+      intent,
       turnId: null,
       lineId: null,
       now: at(minutes),
@@ -575,6 +608,279 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
       }),
   );
 
+  it.effect(
+    "a move answers what the whole read has of its threads, each way one moves, alone and together, to a member of many threads, of few, and of a Manager they lost",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const large = yield* openAccount("Dean Stratakos");
+        const medium = yield* openAccount("Charles Pan");
+        const restricted = yield* openAccount("Someone Else");
+        const reactor = yield* openAccount("Reactor");
+        const workspace = yield* openWorkspace(large);
+
+        for (const joined of [medium, restricted, reactor]) yield* joinWorkspace(workspace, joined);
+
+        const open = yield* openManager(large, workspace);
+        const closed = yield* openManager(large, workspace);
+
+        const threadIn = (agentId: string, minutes: number, repliers: readonly string[]) =>
+          Effect.gen(function* () {
+            const root = yield* say(large, agentId, "Ship the fix?", minutes);
+            let reply = root;
+
+            for (const replier of repliers)
+              reply = yield* say(replier, agentId, "Ship it", minutes, root);
+
+            const rootRow = (yield* messageRowOf(agentId, root)) ?? "";
+
+            return { root, rootRow, replyRow: (yield* messageRowOf(agentId, reply)) ?? "" };
+          });
+
+        const shared = [large, medium, restricted];
+        const replied = yield* threadIn(open, 0, shared);
+        const edited = yield* threadIn(open, 1, shared);
+        const filed = yield* threadIn(open, 2, shared);
+        const asked = yield* threadIn(open, 3, shared);
+        const reacted = yield* threadIn(open, 4, shared);
+        const pinned = yield* threadIn(open, 5, shared);
+        const mirrored = yield* threadIn(open, 6, shared);
+        const reminded = yield* threadIn(open, 7, shared);
+        const read = yield* threadIn(open, 8, shared);
+
+        for (let at = 0; at < MANAGER_THREADS_PAGE; at += 1)
+          yield* threadIn(open, 10 + at, [large]);
+
+        const lost = yield* threadIn(closed, 40, [large, restricted]);
+        const lostBeside = yield* threadIn(closed, 41, [large, restricted]);
+        yield* joinManager(closed, large);
+        yield* closeToEveryone(closed);
+
+        const item = yield* askKeyedBy(large, workspace, open, asked.root, large);
+
+        const [file] = yield* db
+          .insert(attachment)
+          .values({
+            inboxItemId: item,
+            inboxMessageId: filed.replyRow,
+            kind: INBOX_ATTACHMENT_KIND.MESSAGE,
+            name: "icon.png",
+            position: 0,
+            contentType: "image/png",
+            blobKey: "attachments/manager-threads-test",
+            byteCount: 3,
+            createdAt: at(30),
+          })
+          .returning({ id: attachment.id });
+
+        yield* reactManagerChat(reactor, {
+          agentId: open,
+          messageId: reacted.root,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          kind: "thumbsup",
+          emoji: "👍",
+          reacted: true,
+          now: at(30),
+        });
+        yield* pinManagerChat(large, {
+          agentId: open,
+          messageId: pinned.root,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          pinned: true,
+          now: at(30),
+        });
+
+        const rowOf = (
+          table: SyncTable,
+          column: PgColumn,
+          key: string,
+          topics: SyncWindowRow["topics"] = [],
+        ): SyncWindowRow => ({
+          table: table.name,
+          key: [{ [column.name]: key }],
+          topics,
+          reached: true,
+        });
+
+        const moves: readonly {
+          readonly row: SyncWindowRow;
+          readonly replied?: readonly string[];
+          readonly marked?: readonly string[];
+        }[] = [
+          {
+            row: rowOf(inboxMessageSync, inboxMessage.id, replied.replyRow),
+            replied: [replied.root],
+          },
+          { row: rowOf(inboxMessageSync, inboxMessage.id, edited.rootRow), replied: [edited.root] },
+          { row: rowOf(attachmentSync, attachment.id, file?.id ?? ""), replied: [filed.root] },
+          { row: rowOf(inboxItemSync, inboxItem.id, item), replied: [asked.root] },
+          {
+            row: rowOf(managerChatReactionSync, managerChatReaction.messageId, reacted.root),
+            replied: [reacted.root],
+          },
+          {
+            row: rowOf(managerChatPinSync, managerChatPin.messageId, pinned.root),
+            replied: [pinned.root],
+          },
+          {
+            row: rowOf(slackAgentThreadSync, slackAgentThread.chatRoot, mirrored.root),
+            replied: [mirrored.root],
+          },
+          { row: rowOf(userSync, user.id, reactor), replied: [reacted.root] },
+          {
+            row: rowOf(laterItemSync, laterItem.messageId, reminded.replyRow),
+            marked: [reminded.root],
+          },
+          { row: rowOf(threadReadSync, threadRead.threadId, read.root), marked: [read.root] },
+          { row: rowOf(threadReadSync, threadRead.threadId, pinned.root), marked: [pinned.root] },
+          {
+            row: rowOf(agentSync, agentTable.id, closed, [
+              [TOPIC.WORKSPACE_MANAGER_CHATS, workspace],
+            ]),
+            marked: [lost.root, lostBeside.root],
+          },
+          { row: rowOf(inboxMessageSync, inboxMessage.id, lost.replyRow), replied: [lost.root] },
+        ];
+
+        const windows = [
+          ...moves.map((move) => [move]),
+          moves.filter((_, index) => index % 2 === 0),
+          moves.filter((_, index) => index % 2 === 1),
+          moves,
+        ];
+
+        const claims = MANAGER_THREADS_CLAIMS.PINS;
+
+        const rowsOf = (statements: Record<"threads" | "messages" | "files", LiveStatement>) =>
+          Effect.flatMap(
+            Effect.all({
+              threads: runLive(statements.threads),
+              messages: runLive(statements.messages),
+              files: runLive(statements.files),
+            }),
+            Schema.decodeUnknownEffect(MANAGER_THREAD_ROWS_READ.rows),
+          );
+
+        const wholeAt = (userId: string, before: string) =>
+          rowsOf(Option.getOrThrow(managerThreadRowsRead.statements({ userId, before, claims })));
+
+        const answered: number[] = [];
+
+        for (const userId of [large, medium, restricted]) {
+          const newest = yield* wholeAt(userId, "");
+          const below = String(newest.threads[MANAGER_THREADS_PAGE - 1]?.latestSeq ?? "");
+          const pages = below === "" ? [newest] : [newest, yield* wholeAt(userId, below)];
+
+          const threads = new Map(
+            pages.flatMap((page) => page.threads.map((row) => [row.rootId, row])),
+          );
+
+          const messages = new Map(
+            pages.flatMap((page) => page.messages.map((row) => [row.id, row])),
+          );
+
+          const files = new Map(
+            pages.flatMap((page) => page.files.map((row) => [row.attachmentId, row])),
+          );
+
+          answered.push(threads.size);
+
+          for (const before of ["", String(threads.get(asked.root)?.latestSeq)]) {
+            const shown = [...threads.values()]
+              .filter((row) => before === "" || row.latestSeq < Number(before))
+              .toSorted((one, other) => other.latestSeq - one.latestSeq);
+
+            for (const window of windows) {
+              const moved = syncMovedOf(window.map(({ row }) => row));
+              const byReply = new Set(window.flatMap((move) => move.replied ?? []));
+              const touched = new Set([...byReply, ...window.flatMap((move) => move.marked ?? [])]);
+              const expected = shown.filter((row) => touched.has(row.rootId));
+
+              const drawn = new Set(
+                expected.flatMap((row) =>
+                  byReply.has(row.rootId) || (before === "" && threadClaimsReader(row))
+                    ? [row.rootId]
+                    : [],
+                ),
+              );
+
+              const inDrawn = [...messages.values()].filter((row) =>
+                drawn.has(row.threadRoot ?? row.chatId ?? ""),
+              );
+
+              const drawnIds = new Set(inDrawn.map((row) => row.id));
+
+              const delta = yield* rowsOf(
+                Option.getOrThrow(
+                  managerThreadRowsRead.delta?.statements({ userId, before, claims }, moved) ??
+                    Option.none(),
+                ),
+              );
+
+              const ways = window.map(({ row }) => row.table).join(" and ");
+              assert.deepEqual(delta.threads, expected, ways);
+              assert.deepEqual(
+                delta.messages.toSorted((one, other) => one.seq - other.seq),
+                inDrawn.toSorted((one, other) => one.seq - other.seq),
+                ways,
+              );
+              assert.deepEqual(
+                delta.files,
+                [...files.values()].filter(
+                  (row) => row.messageId !== null && drawnIds.has(row.messageId),
+                ),
+                ways,
+              );
+            }
+          }
+        }
+
+        assert.deepEqual(answered, [9 + MANAGER_THREADS_PAGE + 2, 9, 9]);
+      }),
+  );
+
+  it.effect("a reply is answered without reading each of the member's other threads", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const workspace = yield* openWorkspace(owner);
+      const manager = yield* openManager(owner, workspace);
+      const sql = yield* SqlClient.SqlClient;
+      const root = yield* say(owner, manager, "Ship the fix?", 0);
+      const reply = yield* say(owner, manager, "Yes", 1, root);
+      const others = 2000;
+
+      yield* sql.unsafe(
+        `insert into inbox_message (author, user_id, author_name, text, agent_id, chat_id, thread_root, client_key, created_at)
+         select 'member', $1, 'Someone', 'Other', $2::uuid, 'other-' || n, case when n % 2 = 1 then 'other-' || (n - 1) end, 'other-' || n, now()
+         from generate_series(0, $3::int - 1) as n order by n`,
+        [owner, manager, others],
+      );
+      yield* sql.unsafe("analyze inbox_message");
+
+      const moved = syncMovedOf([
+        {
+          table: inboxMessageSync.name,
+          key: [{ id: (yield* messageRowOf(manager, reply)) ?? "" }],
+          topics: [],
+          reached: true,
+        },
+      ]);
+
+      const statements = Option.getOrThrow(
+        managerThreadRowsRead.delta?.statements(
+          { userId: owner, before: "", claims: MANAGER_THREADS_CLAIMS.PINS },
+          moved,
+        ) ?? Option.none(),
+      );
+
+      for (const [part, statement] of Object.entries(statements)) {
+        const loops = yield* mostLoopsOf(statement);
+
+        assert.ok(loops < 100, `one step of the ${part} ran ${loops} times for one reply`);
+      }
+    }),
+  );
+
   it.effect("answers a first page of 25 threads", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount("Dean Stratakos");
@@ -666,6 +972,51 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
             .filter((thread) => thread.mentionsUnread)
             .map((thread) => thread.rootId),
           [answeredByOutsider, answeredBefore],
+        );
+      }),
+  );
+
+  it.effect(
+    "quiet replies leave a thread read however many there are, unless one mentions the member or another reply is new",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Owner");
+        const reader = yield* openAccount("Reader");
+        const outsider = yield* openAccount("Outsider");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const manager = yield* openManager(owner, workspace);
+        const { QUIET, RESULT } = MANAGER_CHAT_INTENT;
+        const mention = `Queued for [@Reader](https://vespin.dev/acme/person/${reader})`;
+
+        const quietly = (from: number, root: string) =>
+          Effect.forEach([0, 1, 2, 3], (step) =>
+            say(owner, manager, "On it", from + step, root, QUIET),
+          );
+
+        const quiet = yield* say(reader, manager, "Ship the fix?", 0);
+        yield* quietly(1, quiet);
+
+        const finished = yield* say(reader, manager, "Ship the docs?", 10);
+        yield* say(owner, manager, "Shipped", 11, finished, RESULT);
+        yield* quietly(12, finished);
+
+        const mentioned = yield* say(reader, manager, "Ship the icon?", 20);
+        yield* say(owner, manager, mention, 21, mentioned, QUIET);
+
+        assert.deepEqual(
+          (yield* threadsOf(reader)).map((thread) => [thread.rootId, thread.unread]),
+          [
+            [mentioned, true],
+            [finished, true],
+            [quiet, false],
+          ],
+        );
+        assert.deepEqual(yield* threadsOf(outsider), []);
+
+        yield* markInboxAndThreadsRead(yield* memberDb(reader), workspace);
+        assert.ok(
+          (yield* threadsOf(reader)).every((thread) => !thread.unread && !thread.mentionsUnread),
         );
       }),
   );

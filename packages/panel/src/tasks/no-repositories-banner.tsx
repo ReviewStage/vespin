@@ -117,7 +117,7 @@ export function useRepositoryMend(chooser: RepositoryChooser): RepositoryMend | 
           sub: INTEGRATION_PROVIDER.GITHUB,
           workspaceId: scope,
         }
-      : GITHUB_TOKEN_LINK;
+      : { ...GITHUB_TOKEN_LINK, workspaceId: scope };
 
   return {
     state,

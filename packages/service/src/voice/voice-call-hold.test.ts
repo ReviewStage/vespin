@@ -212,7 +212,7 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
 
         yield* Effect.gen(function* () {
           const holding = yield* Effect.forkChild(holdVoiceCall(call, KEY, observe));
-          yield* session.say(LIVE_SIDEBAND_EVENT.PAUSED);
+          yield* session.say(SPOKEN);
           yield* Queue.take(heard);
           yield* TestClock.adjust(Duration.subtract(VOICE_CALL_LIMIT.IDLE, Duration.seconds(1)));
           session.refusals.push(...Array.from({ length: 15 }, () => HTTP_STATUS.TOO_MANY_REQUESTS));
@@ -234,9 +234,19 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
 
       yield* Effect.gen(function* () {
         const holding = yield* Effect.forkChild(holdVoiceCall(call, KEY, observe));
-        yield* session.say(SPOKEN);
-        yield* Queue.take(heard);
-        yield* TestClock.adjust(Duration.subtract(VOICE_CALL_LIMIT.LONGEST, Duration.seconds(1)));
+
+        const target = Duration.toMillis(
+          Duration.subtract(VOICE_CALL_LIMIT.LONGEST, Duration.seconds(1)),
+        );
+
+        const step = Duration.toMillis(Duration.minutes(4));
+
+        for (let elapsed = 0; elapsed < target; elapsed += step) {
+          yield* session.say(SPOKEN);
+          yield* Queue.take(heard);
+          yield* TestClock.adjust(Duration.millis(Math.min(step, target - elapsed)));
+        }
+
         session.refusals.push(...Array.from({ length: 60 }, () => HTTP_STATUS.TOO_MANY_REQUESTS));
         yield* session.drop;
         yield* TestClock.adjust(Duration.sum(Duration.seconds(1), VOICE_CALL_LIMIT.CLOSE_WITHIN));
@@ -262,7 +272,7 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
   );
 
   it.effect(
-    "five minutes on standby close the call, and a resume in between starts the five minutes again",
+    "five minutes without speech close the call, and speech in between starts the five minutes again",
     () =>
       Effect.gen(function* () {
         const { call, callerId } = yield* openVoiceCall;
@@ -272,15 +282,15 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
         yield* Effect.gen(function* () {
           const holding = yield* Effect.forkChild(holdVoiceCall(call, KEY, observe));
 
-          yield* session.say(LIVE_SIDEBAND_EVENT.PAUSED);
+          yield* session.say(SPOKEN);
           yield* Queue.take(heard);
           yield* TestClock.adjust(Duration.minutes(3));
-          yield* session.say(LIVE_SIDEBAND_EVENT.RESUMED);
+          yield* session.say(SPOKEN);
           yield* Queue.take(heard);
           yield* TestClock.adjust(Duration.seconds(135));
           assert.deepEqual(session.sent, []);
 
-          yield* session.say(LIVE_SIDEBAND_EVENT.PAUSED);
+          yield* session.say(SPOKEN);
           yield* session.say(MUTED);
           yield* session.say(UNMUTED);
           yield* Effect.replicateEffect(Queue.take(heard), 3);
@@ -301,20 +311,31 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
         const { call, callerId } = yield* openVoiceCall;
         const told = yield* Queue.unbounded<{ readonly type: string }>();
         const session = fakeLiveSession(750, told);
-        const { observe } = yield* hearing;
+        const { heard, observe } = yield* hearing;
 
         yield* Effect.gen(function* () {
           const holding = yield* Effect.forkChild(holdVoiceCall(call, KEY, observe));
 
-          yield* TestClock.adjust(
+          const warnAt = Duration.toMillis(
             Duration.subtract(VOICE_CALL_LIMIT.LONGEST, VOICE_CALL_LIMIT.WARN_AHEAD),
           );
+
+          const step = Duration.toMillis(Duration.minutes(4));
+
+          for (let elapsed = 0; elapsed < warnAt; elapsed += step) {
+            yield* session.say(SPOKEN);
+            yield* Queue.take(heard);
+            yield* TestClock.adjust(Duration.millis(Math.min(step, warnAt - elapsed)));
+          }
+
           assert.deepEqual(yield* Queue.take(told), {
             type: LIVE_SIDEBAND_EVENT.COMMENTARY_APPEND,
             delegation_id: null,
             content: VOICE_CALL_LIMIT.WARNING,
           });
 
+          yield* session.say(VOICED);
+          yield* Queue.take(heard);
           yield* TestClock.adjust(VOICE_CALL_LIMIT.WARN_AHEAD);
           yield* Fiber.join(holding);
         }).pipe(Effect.provide(world(session)));
@@ -361,11 +382,6 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
           yield* session.say(DELEGATED, {
             delegation: { id: "item_spoken", target: "client", type: "delegation" },
             offset_ms: 3_000,
-          });
-          expect(yield* Queue.take(told)).toEqual({
-            type: "session.thinking.append",
-            delegation_id: "item_spoken",
-            content: "",
           });
           yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), storedOf(callerId)), {
             until: (rows) => JSON.stringify(rows).includes("item_spoken"),
@@ -414,14 +430,11 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
             offset_ms: 1_000,
           });
 
-          expect(yield* Effect.all([Queue.take(told), Queue.take(told)])).toEqual([
-            { type: "session.thinking.append", delegation_id: "item_refused", content: "" },
-            {
-              type: "session.commentary.append",
-              delegation_id: "item_refused",
-              content: expect.stringContaining("could not be handed to the agent"),
-            },
-          ]);
+          expect(yield* Queue.take(told)).toEqual({
+            type: "session.commentary.append",
+            delegation_id: "item_refused",
+            content: expect.stringContaining("could not be handed to the agent"),
+          });
           yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 30 } });
 
           yield* Fiber.join(holding);

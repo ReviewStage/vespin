@@ -21,12 +21,12 @@ import { Cause, DateTime, Duration, Effect, Option, Predicate, Schema } from "ef
 import { SqlClient, SqlSchema } from "effect/sql";
 import { isSqlError, type SqlError } from "effect/sql/SqlError";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import type { ScopedDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { type RunnerLineFile, runnerLine } from "../schemas/runner-line.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
-import { NATIVE_RUNTIMES } from "../storage-vocabulary.js";
-import { startedTurn } from "./turn-standing.js";
+import { agentAtWork, startedTurn } from "./turn-standing.js";
 import { agentReachableBy } from "./workspace-store.js";
 
 type RunnerLineEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -260,6 +260,30 @@ const findWaiting = SqlSchema.findOneOption({
     ),
 });
 
+const findLaunchOffered = (db: ScopedDatabase) =>
+  SqlSchema.findOneOption({
+    Request: Schema.Struct({ agentId: Schema.String, launch: Schema.Number }),
+    Result: Schema.Struct({ at: Schema.Date }),
+    execute: ({ agentId, launch }) =>
+      Database.use((raw) =>
+        raw
+          .select({ at: runnerLine.createdAt })
+          .from(runnerLine)
+          .where(
+            and(
+              inArray(
+                runnerLine.agentId,
+                db.selectAgents({ id: agentTable.id }, eq(agentTable.id, agentId)),
+              ),
+              eq(runnerLine.launch, launch),
+              isNull(runnerLine.lineId),
+            ),
+          )
+          .orderBy(asc(runnerLine.seq))
+          .limit(1),
+      ),
+  });
+
 const findFirstWaiting = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: Schema.Struct({ lineId: Schema.String }),
@@ -482,31 +506,6 @@ export type RunnerRetirement =
   | { readonly retired: true; readonly bearer: string | null }
   | { readonly retired: false; readonly heldBy: RunnerRetireHold };
 
-function agentTurnAtWork(): SQL {
-  const turnOf = eq(turns.conversationId, conversations.id);
-
-  return exists(
-    queryBuilder
-      .select({ id: conversations.id })
-      .from(conversations)
-      .where(
-        and(
-          eq(conversations.id, agentTable.conversationId),
-          inArray(conversations.runtime, [...NATIVE_RUNTIMES]),
-          or(
-            not(exists(queryBuilder.select({ id: turns.id }).from(turns).where(turnOf))),
-            exists(
-              queryBuilder
-                .select({ id: turns.id })
-                .from(turns)
-                .where(and(turnOf, inArray(turns.status, [...TURN_OPEN]))),
-            ),
-          ),
-        ),
-      ),
-  );
-}
-
 function agentLineWaiting(userId: string, agentId: string): SQL {
   return exists(
     queryBuilder
@@ -560,7 +559,7 @@ const findRetireHolds = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .select({
-          turnAtWork: sql<boolean>`${agentTurnAtWork()}`,
+          turnAtWork: sql<boolean>`${agentAtWork()}`,
           lineWaiting: sql<boolean>`${agentLineWaiting(userId, agentId)}`,
         })
         .from(agentTable)
@@ -584,7 +583,7 @@ const clearIdleRunnerToken = SqlSchema.findOneOption({
             eq(agentBefore.id, agentTable.id),
             eq(agentTable.id, agentId),
             agentReachableBy(userId),
-            not(agentTurnAtWork()),
+            not(agentAtWork()),
             not(agentLineWaiting(userId, agentId)),
           ),
         )
@@ -707,6 +706,17 @@ export function runnerLineWaitingSince(
   return Effect.map(
     findWaiting({ userId, agentId }),
     Option.map((row) => row.since),
+  );
+}
+
+export function runnerLaunchOfferedAt(
+  db: ScopedDatabase,
+  id: string,
+  launch: number,
+): RunnerLineEffect<Option.Option<Date>> {
+  return Effect.map(
+    findLaunchOffered(db)({ agentId: id, launch }),
+    Option.map((row) => row.at),
   );
 }
 

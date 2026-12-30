@@ -1,4 +1,11 @@
-import { isRecord, itemKind, LEGACY_APP_WORD, MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
+import {
+  isRecord,
+  isUuid,
+  itemKind,
+  LEGACY_APP_WORD,
+  MESSAGE_CHANNEL,
+  MESSAGE_ROLE,
+} from "@repo/wire";
 import { Schema } from "effect";
 import {
   AGENT_SENDER,
@@ -21,6 +28,23 @@ export const SENDER_NAME = {
   FORMER_MEMBER: "Former member",
 } as const;
 
+export const HELD_REPLY = { QUERY: "held", NONE: "none" } as const;
+
+const HELD_REPLY_NAME = /^([^:]+):(\d{1,18}):\d{1,18}:[\d,]*$/;
+
+export interface HeldReply {
+  readonly messageId: string;
+  readonly lowestOpen: string;
+}
+
+export function heldReplyOf(name: string): HeldReply | undefined {
+  const [, messageId, lowestOpen] = HELD_REPLY_NAME.exec(name) ?? [];
+
+  return messageId === undefined || lowestOpen === undefined || !isUuid(messageId)
+    ? undefined
+    : { messageId, lowestOpen };
+}
+
 const NullableString = Schema.NullOr(Schema.String);
 
 const isPartCutField = Schema.is(Schema.Literals(Object.values(PART_CUT_FIELD)));
@@ -33,6 +57,7 @@ export const transcriptWindowRowSchema = Schema.Struct({
   turnId: Schema.optionalKey(NullableString),
   role: itemKind(Schema.Literals(Object.values(MESSAGE_ROLE))),
   partCount: countedNumber,
+  places: Schema.optionalKey(countedNumber),
   metadata: Schema.NullOr(storedObjectSchema),
   placedAt: countedNumber,
   finishedAt: NullableNumber,
@@ -268,4 +293,73 @@ export function joinedWindowRows<Rows extends WindowRows>(held: Rows, past: Rows
   ].filter((row) => kept.has(row.messageId));
 
   return { ...past, window, windowParts };
+}
+
+interface FollowedReply {
+  readonly row: TranscriptWindowRow;
+  readonly parts: readonly TranscriptWindowPartRow[];
+  readonly snapshot: string;
+}
+
+function overlaid(
+  reply: FollowedReply,
+  row: TranscriptWindowRow,
+  answered: readonly TranscriptWindowPartRow[],
+): readonly TranscriptWindowPartRow[] {
+  const stay = reply.parts.filter((part) => part.index < row.partCount);
+  const parts = new Map([...stay, ...answered].map((part) => [part.index, part]));
+
+  return [...parts.values()].toSorted((a, b) => a.index - b.index);
+}
+
+function wholeReply(
+  { window, windowParts }: WindowRows,
+  snapshot: string | undefined,
+): FollowedReply | undefined {
+  const row = window
+    .filter((each) => each.role === MESSAGE_ROLE.ASSISTANT)
+    .toSorted((a, b) => b.seq - a.seq)[0];
+
+  if (row === undefined || snapshot === undefined) return undefined;
+  const parts = windowParts.filter((part) => part.messageId === row.id);
+
+  return parts.length === row.partCount && parts.length === row.places
+    ? { row, parts, snapshot }
+    : undefined;
+}
+
+export interface HeldReplies {
+  readonly name: () => string;
+  readonly completed: <Rows extends WindowRows>(
+    rows: Rows,
+    answer: { readonly past: boolean; readonly snapshot: string | undefined },
+  ) => Rows;
+}
+
+export function heldReplies(): HeldReplies {
+  let held: FollowedReply | undefined;
+
+  return {
+    name: () => (held === undefined ? HELD_REPLY.NONE : `${held.row.id}:${held.snapshot}`),
+    completed: (rows, { past, snapshot }) => {
+      const reply = past ? held : undefined;
+
+      if (reply === undefined) {
+        held = wholeReply(rows, snapshot);
+
+        return rows;
+      }
+
+      const { id } = reply.row;
+      const answered = rows.window.find((row) => row.id === id);
+      const row = answered ?? reply.row;
+      const others = rows.windowParts.filter((part) => part.messageId !== id);
+      const own = rows.windowParts.filter((part) => part.messageId === id);
+      const windowParts = [...others, ...overlaid(reply, row, own)];
+      const window = answered === undefined ? [...rows.window, row] : rows.window;
+      held = wholeReply({ window, windowParts }, snapshot);
+
+      return { ...rows, windowParts };
+    },
+  };
 }

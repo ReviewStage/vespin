@@ -4,6 +4,7 @@ import {
   BILLING_TOKEN_SOURCE,
   type BillingActivityAnswer,
   type BillingTokensAnswer,
+  PRIVATE_WORK,
 } from "@repo/features/billing-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { catalogIdOf, providerOf } from "@repo/features/model-label";
@@ -62,6 +63,8 @@ const roots: Root[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 function wordsRead(container: HTMLElement): string {
@@ -280,28 +283,35 @@ function activityAnswer(
   };
 }
 
-function mountUsage(workspace: Workspace) {
+function mountUsage(
+  workspace: Workspace,
+  shown: (answer: BillingTokensAnswer) => BillingTokensAnswer = (answer) => answer,
+) {
   const asked: {
     kind: string;
     userId: string | undefined;
     provider?: ModelProvider | undefined;
+    from?: string | undefined;
+    to?: string | undefined;
+    timeZone?: string | undefined;
   }[] = [];
 
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
         const { from = "2026-11-01", to = "2026-11-30", userId, provider } = request.payload;
-        asked.push({ kind: request.kind, userId, provider });
+        const { timeZone } = request.payload;
+        asked.push({ kind: request.kind, userId, provider, from, to, timeZone });
 
         return Promise.resolve({
           status: FAKE_ANSWER.DONE,
-          value: tokensAnswer(from, to, userId, provider),
+          value: shown(tokensAnswer(from, to, userId, provider)),
         });
       }
 
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
         const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
-        asked.push({ kind: request.kind, userId });
+        asked.push({ kind: request.kind, userId, timeZone: request.payload.timeZone });
 
         return Promise.resolve({
           status: FAKE_ANSWER.DONE,
@@ -388,6 +398,23 @@ test("a manager filters Overview, Breakdown, and Activity by person and hides th
         request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY && request.userId === "user-theo",
     ),
   ).toBe(true);
+});
+
+test("asks for the last 30 days as the reader's own time zone counts them", async () => {
+  vi.useFakeTimers({ now: new Date("2026-12-01T02:00:00.000Z"), toFake: ["Date"] });
+  vi.stubEnv("TZ", "America/New_York");
+  const { container, asked } = mountUsage(ACME);
+
+  await vi.waitFor(() => expect(container.textContent).toContain("60K"));
+
+  expect(asked).toContainEqual(
+    expect.objectContaining({
+      kind: ACT_KIND.WORKSPACE_BILLING_TOKENS,
+      from: "2026-11-01",
+      to: "2026-11-30",
+    }),
+  );
+  expect(new Set(asked.map((request) => request.timeZone))).toEqual(new Set(["America/New_York"]));
 });
 
 test("a non-manager member sees the provider filter but no person filter", async () => {
@@ -540,6 +567,68 @@ test("shows the Source breakdown tab and updates it when filtered by person", as
   });
 });
 
+test("private work reads as plain text under its payer in Agent and Repository, with no link, mark, or name of its own", async () => {
+  const counts = { inputTokens: 8_000, outputTokens: 2_000, cachedInputTokens: 4_000 };
+
+  const { container } = mountUsage(ACME, (answer) => ({
+    ...answer,
+    repositories: [
+      ...answer.repositories,
+      { repository: "acme/secret", privateWork: true, ...counts },
+    ],
+    agents: [
+      ...answer.agents,
+      {
+        agentId: "private-work:user-theo",
+        title: "Secret launch",
+        repository: null,
+        privateWork: true,
+        userId: "user-theo",
+        ...counts,
+      },
+    ],
+  }));
+
+  const pressTab = async (name: string) => {
+    const tab = await vi.waitFor(() => {
+      const found = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === name,
+      );
+
+      expect(found).toBeDefined();
+
+      return found;
+    });
+
+    act(() => tab?.click());
+  };
+
+  const privateRow = () =>
+    vi.waitFor(() => {
+      const label = [...container.querySelectorAll<HTMLElement>(".ph-mask")].find(
+        (each) => each.textContent === PRIVATE_WORK,
+      );
+
+      const row = label?.closest<HTMLElement>(".ui-settings-row");
+      expect(row).toBeTruthy();
+
+      return row;
+    });
+
+  await pressTab("Agent");
+  const agent = await privateRow();
+  expect(agent?.textContent).toContain("Theo Lindqvist · 50% cached");
+  expect(agent?.textContent).not.toContain("No repository");
+  expect(agent?.querySelector("a, button")).toBeNull();
+  expect(container.innerHTML).not.toMatch(/private-work:|Secret launch/);
+
+  await pressTab("Repository");
+  const repository = await privateRow();
+  expect(repository?.querySelector("a, button, img")).toBeNull();
+  expect(repository?.querySelector(".lucide-lock")).not.toBeNull();
+  expect(container.innerHTML).not.toContain("acme/secret");
+});
+
 test("shows Est. API value in Overview, Daily usage toggle, and Breakdown rows", async () => {
   const { container } = mountUsage(ACME);
 
@@ -618,6 +707,8 @@ test("shows filtered empty state with one-click reset when a person has no usage
 });
 
 test("formats zero-baseline Est. API value trends in dollars, not microdollars", async () => {
+  vi.useFakeTimers({ now: new Date("2026-11-30T12:00:00.000Z"), toFake: ["Date"] });
+
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {

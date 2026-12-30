@@ -1,5 +1,6 @@
 import { AGENT_BOUNDS, AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import {
@@ -14,7 +15,12 @@ import { agentName, providerOf } from "@repo/features/model-label";
 import type { ManagerProposal } from "@repo/features/setup-proposal-wire";
 import { SHOWN_AGENT } from "@repo/features/shown-agent-read";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
-import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
+import {
+  ACT_UNREACHED_WORDS,
+  FIELD_WORDS,
+  loadingWords,
+  readFailedWords,
+} from "@repo/features/words";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { PERMISSION_MODE_WORDS } from "@repo/settings";
@@ -59,6 +65,7 @@ import {
   useFreshKeys,
   useOpenPlansAndKeys,
 } from "../agents/model-plan.js";
+import { personalNameChange, personalNameOf } from "../agents/personal-name.js";
 import { useRecentFaces } from "../agents/recent-faces.js";
 import {
   useAgentInstructions,
@@ -73,6 +80,7 @@ import { type ModelPaying, useStartPaying } from "../agents/use-agent-usage.js";
 import { useManagerUsage } from "../agents/use-manager-usage.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet } from "../close-sheet.js";
+import { useFeatureFlag } from "../early-access.js";
 import { useWorkspaces } from "../host/use-app-state.js";
 import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
 import { useHeldMembers, useListedMembers, useMemberPictures } from "../member-pictures.js";
@@ -86,8 +94,9 @@ import { ManagerSlackAppSection } from "./manager-slack-app-section.js";
 const WORDS = {
   NEW_MANAGER: "New Manager",
   SETTINGS: "Manager settings",
-  NAME: "Name",
-  NAME_PLACEHOLDER: "Release captain",
+  TITLE: "Title",
+  TITLE_PLACEHOLDER: "Release captain",
+  PERSONAL_NAME: "Name",
   FACE: "Face",
   FACE_UNPICKED: "Picked for you",
   FACE_PICKED_FOR_YOU: "One no other Manager here wears is picked for you, unless you choose one.",
@@ -120,7 +129,9 @@ const ENVIRONMENT_ROUTE = "/manager-settings/environment";
 
 const REPOSITORIES_ROW_ID = "manager-repositories";
 
-const NAME_FIELD_ID = "manager-name";
+const TITLE_FIELD_ID = "manager-title";
+
+const PERSONAL_NAME_FIELD_ID = "manager-personal-name";
 
 const INSTRUCTIONS_FIELD_ID = "manager-instructions";
 
@@ -201,6 +212,32 @@ function FaceRow({
       testId={FACE_ROW_ID}
       disabled={disabled}
     />
+  );
+}
+
+function PersonalNameSection({
+  words,
+  onWords,
+}: {
+  readonly words: string;
+  readonly onWords: (words: string) => void;
+}) {
+  const named = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME);
+
+  if (!named) return null;
+
+  return (
+    <ListSection title={WORDS.PERSONAL_NAME}>
+      <WordsField
+        look={WORDS_LOOK.LINE}
+        label={WORDS.PERSONAL_NAME}
+        placeholder={FIELD_WORDS.OPTIONAL}
+        words={words}
+        onWords={onWords}
+        maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
+        testId={PERSONAL_NAME_FIELD_ID}
+      />
+    </ListSection>
   );
 }
 
@@ -323,6 +360,7 @@ function NewManagerForm({
 
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [name, setName] = useState(asked?.name ?? "");
+  const [personalName, setPersonalName] = useState(asked?.personalName ?? "");
   const [face, setFace] = useState<ManagerFace | undefined>(asked?.face);
   const [facePicking, setFacePicking] = useState(false);
   const [privateTo, setPrivateTo] = useState<readonly string[] | undefined>(asked?.privateTo);
@@ -351,6 +389,7 @@ function NewManagerForm({
     void making.run(() =>
       create({
         name: trimmed,
+        personalName: personalNameOf(personalName),
         runsOn,
         choice,
         face,
@@ -379,9 +418,9 @@ function NewManagerForm({
         onCancel={leave}
       />
       <Screen>
-        <SettingsForm privateContent>
+        <SettingsForm>
           <ListSection
-            title={WORDS.NAME}
+            title={WORDS.TITLE}
             footer={
               making.refusal ??
               (asked?.instructions === undefined ? undefined : WORDS.PROPOSED_INSTRUCTIONS)
@@ -390,16 +429,23 @@ function NewManagerForm({
           >
             <WordsField
               look={WORDS_LOOK.LINE}
-              placeholder={WORDS.NAME_PLACEHOLDER}
+              placeholder={WORDS.TITLE_PLACEHOLDER}
               initialWords={asked?.name}
               onWords={(words) => {
                 setName(words);
                 changed();
               }}
               autoFocus={asked === undefined}
-              testId={NAME_FIELD_ID}
+              testId={TITLE_FIELD_ID}
             />
           </ListSection>
+          <PersonalNameSection
+            words={personalName}
+            onWords={(words) => {
+              setPersonalName(words);
+              changed();
+            }}
+          />
           <ListSection footer={face === undefined ? WORDS.FACE_PICKED_FOR_YOU : undefined}>
             <FaceRow face={face} onPress={() => setFacePicking(true)} />
           </ListSection>
@@ -539,6 +585,7 @@ export function ManagerSettingsScreen() {
   const permissions = useManagerMode(agentId, agent);
   const instructions = useAgentInstructions(agentId);
   const [name, setName] = useState<string | undefined>(undefined);
+  const [personalName, setPersonalName] = useState<string | undefined>(undefined);
   const [instructing, setInstructing] = useState<string | undefined>(undefined);
   const router = useRouter();
   const named = agent === undefined ? "" : agentName(agent);
@@ -550,6 +597,9 @@ export function ManagerSettingsScreen() {
     actions.leaving();
 
     if (typed !== "" && typed !== named) actions.rename(typed);
+    const renamed = personalNameChange(personalName, agent?.personalName);
+
+    if (renamed !== undefined) actions.changePersonalName(renamed);
 
     if (kept !== undefined && instructed !== undefined && instructed !== kept.trim()) {
       actions.changeInstructions(instructed);
@@ -566,7 +616,7 @@ export function ManagerSettingsScreen() {
         onCancel={leave}
       />
       <Screen>
-        <SettingsForm privateContent>
+        <SettingsForm>
           {agent === undefined ? (
             <ListSection>
               {standing === SHOWN_AGENT.UNREAD ? (
@@ -581,16 +631,20 @@ export function ManagerSettingsScreen() {
             </ListSection>
           ) : (
             <>
-              <ListSection title={WORDS.NAME}>
+              <ListSection title={WORDS.TITLE}>
                 <WordsField
                   look={WORDS_LOOK.LINE}
-                  placeholder={WORDS.NAME_PLACEHOLDER}
+                  placeholder={WORDS.TITLE_PLACEHOLDER}
                   initialWords={named}
                   words={name}
                   onWords={setName}
-                  testId={NAME_FIELD_ID}
+                  testId={TITLE_FIELD_ID}
                 />
               </ListSection>
+              <PersonalNameSection
+                words={personalName ?? agent.personalName ?? ""}
+                onWords={setPersonalName}
+              />
               <ListSection footer={actions.note} footerTone={FOOTER_TONE.FAILURE}>
                 <FaceRow
                   face={agent.face}

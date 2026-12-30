@@ -363,7 +363,7 @@ export const RULE_LOOK = {
 
 type RuleLook = (typeof RULE_LOOK)[keyof typeof RULE_LOOK];
 
-export interface TranscriptPlace {
+interface TranscriptPlace {
   readonly message: string;
   readonly row: string;
   readonly member: number | undefined;
@@ -511,6 +511,7 @@ export type TranscriptItem = {
       readonly sender: string | undefined;
       readonly senderAddress?: string | undefined;
       readonly received: boolean;
+      readonly agentLine?: string | undefined;
       readonly agent?: SaidAgent | undefined;
       readonly app?: boolean | undefined;
       readonly manager?: boolean | undefined;
@@ -878,6 +879,12 @@ function thoughtOpened(toggles: TranscriptToggles, place: TranscriptPlace): bool
 
 function pieceOf(place: TranscriptPlace, piece: TranscriptPiece): TranscriptPlace {
   return { ...place, piece };
+}
+
+export function itemKey({ place }: Pick<TranscriptItem, "place">): string {
+  const { message, row, member, piece, work } = place;
+
+  return `${piece}:${work ?? ""}:${member ?? ""}:${message.length}:${message}${row}`;
 }
 
 function callBody(
@@ -1286,6 +1293,7 @@ function saidItem(
         : senderAddressOf(line.sentBy, reading),
     received: !own,
     agent: started || own ? undefined : saidAgentOf(line.sentBy),
+    agentLine: agentMessageOf(line) === undefined ? undefined : (line.clientId ?? line.id),
     given: givenTo(line.clientId ?? line.id, reading),
     app: line.sentBy?.kind === AGENT_SENDER.APP,
     from,
@@ -3635,6 +3643,10 @@ export function shownRecordingIds(items: readonly TranscriptItem[]): readonly st
 
     return item.kind === TRANSCRIPT_ITEM.CALL ? recordings(item.answered) : [];
   });
+}
+
+export function addressedMediaIds(items: readonly TranscriptItem[]): ReadonlySet<string> {
+  return new Set([...shownPictureIds(items), ...shownRecordingIds(items)]);
 }
 
 export function sentByAgentIds(items: readonly TranscriptItem[]): readonly string[] {

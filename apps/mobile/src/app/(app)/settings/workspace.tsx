@@ -4,11 +4,6 @@ import { readerFirst } from "@repo/features/member-order";
 import { ACT_UNREACHED_WORDS, IRREVERSIBLE_WORDS, loadingWords } from "@repo/features/words";
 import { managesWorkspace, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
 import {
-  WORKSPACE_SERVICES,
-  workspaceServiceAccounts,
-  workspaceServiceOffered,
-} from "@repo/features/workspace-services";
-import {
   INVITATION_WORDS,
   invitationLine,
   LEAVE_WORDS,
@@ -28,12 +23,10 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { WORKSPACE_CONNECTIONS_HEADING } from "@repo/settings/settings-views";
 import {
   ActionRow,
   askForName,
   ConfirmAsk,
-  EmptyState,
   FOOTER_TONE,
   footerToneOf,
   GLYPH,
@@ -54,7 +47,6 @@ import {
 import { useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { GitHubPageRow } from "../../../github/github-connection.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
 import { useAppState, useWorkspaces } from "../../../host/use-app-state.js";
@@ -63,7 +55,6 @@ import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { refusalOf, useWrite } from "../../../use-write.js";
 import { heldInvitations, heldMembers } from "../../../workspace-people.js";
 import { pickWorkspacePhoto } from "../../../workspace-photo.js";
-import { ServicePageRow, useWorkspaceIntegrations } from "../../../workspace-services.js";
 import { selectPhotos, switcherWorkspace } from "../../../workspace-switcher.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
@@ -101,36 +92,6 @@ const DELETE_MESSAGE = [
   WORKSPACE_DELETE_WORDS.GONE,
   WORKSPACE_DELETE_WORDS.STAYS,
 ].join(" ");
-
-function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) {
-  const { integrations, failed, retry } = useWorkspaceIntegrations(workspace.id);
-
-  return (
-    <ListSection title={WORKSPACE_CONNECTIONS_HEADING}>
-      <GitHubPageRow workspace={workspace} />
-      {failed ? (
-        <EmptyState
-          title={WORKSPACE_READ_FAILED.CONNECTIONS}
-          symbol={GLYPH.FAILED}
-          readFailed
-          retry={retry}
-        />
-      ) : null}
-      {integrations === undefined
-        ? null
-        : WORKSPACE_SERVICES.filter((service) =>
-            workspaceServiceOffered(service, integrations),
-          ).map((service) => (
-            <ServicePageRow
-              key={service}
-              workspace={workspace}
-              service={service}
-              connected={workspaceServiceAccounts(service, integrations).length > 0}
-            />
-          ))}
-    </ListSection>
-  );
-}
 
 export default function WorkspaceScreen() {
   const workspaces = useWorkspaces();
@@ -206,7 +167,7 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
   return (
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent>
+        <SettingsForm>
           <ListSection
             footer={
               [rename.refusal, photo.refusal]
@@ -338,7 +299,6 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
               ))}
             </ListSection>
           ) : null}
-          <WorkspaceConnections workspace={workspace} />
           {owner && !personal && heir !== undefined ? (
             <ListSection
               footer={transfer.refusal ?? LEAVE_WORDS.OWNER}

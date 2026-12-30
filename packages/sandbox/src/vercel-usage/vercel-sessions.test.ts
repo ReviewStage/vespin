@@ -23,13 +23,13 @@ it.effect("a session read past its deadline aborts the SDK's call", () =>
     });
 
     const sessions = yield* SandboxSessions;
-    const reading = yield* Effect.forkChild(sessions.endedBeforeDelete(BOX_NAME));
+    const reading = yield* Effect.forkChild(Effect.flip(sessions.endedBeforeDelete(BOX_NAME)));
     yield* TestClock.adjust("10 seconds");
-    const ended = yield* Fiber.join(reading);
+    const unread = yield* Fiber.join(reading);
 
     assert.deepEqual(
       {
-        unread: "unread" in ended ? ended.unread._tag : undefined,
+        unread: unread._tag,
         aborted: signals.map((each) => each.aborted),
       },
       { unread: "SandboxUnavailable", aborted: [true] },

@@ -9,12 +9,14 @@ import {
   type FeedbackSubmission,
 } from "@repo/features/feedback";
 import { ACT_KIND } from "@repo/host/acts";
+import { taskListFollowing } from "@repo/host/task-list-following";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { mount } from "@repo/ui/testing/mount";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { act, createElement, useState } from "react";
 import { expect, test, vi } from "vitest";
 import { FeedbackDialog } from "./feedback-dialog.js";
+import { PanelHostData } from "./host-data.js";
 import { fakeActPort } from "./testing/app-bridge.js";
 import { settle, withQueryClient } from "./testing/copy-feedback.js";
 
@@ -69,8 +71,8 @@ function press(name: string): void {
 test("an attached image opens in the viewer, and its remove button only removes it", async () => {
   mount(
     createElement(
-      QueryClientProvider,
-      { client: new QueryClient() },
+      PanelHostData,
+      { client: new QueryClient(), taskList: taskListFollowing().collections },
       createElement(FeedbackDialog, {
         kind: FEEDBACK_KIND.FEEDBACK,
         account: undefined,

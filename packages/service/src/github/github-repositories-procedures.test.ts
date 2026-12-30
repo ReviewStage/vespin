@@ -633,13 +633,20 @@ const tokenGitHub = (installationId: number, also: readonly InstallationFixture[
         return undefined;
       }
 
-      const { pathname } = new URL(sent.url);
+      const { origin, pathname, searchParams } = new URL(sent.url);
 
       if (pathname === "/user/repos") {
-        return Response.json([
-          memberRepositoryJson({ owner: "octo-member", name: "side" }, true),
-          memberRepositoryJson({ owner: "octo-member", name: "fork" }, false),
-        ]);
+        const page = Number(searchParams.get("page") ?? 1);
+
+        return Response.json(
+          page === 1
+            ? [
+                memberRepositoryJson({ owner: "octo-member", name: "side" }, true),
+                memberRepositoryJson({ owner: "octo-member", name: "fork" }, false),
+              ]
+            : [memberRepositoryJson({ owner: "octo-member", name: `page-${page}` }, true)],
+          { headers: { link: `<${origin}${pathname}?page=${page + 1}>; rel="next"` } },
+        );
       }
 
       const named = MEMBER_REPOSITORY.exec(pathname)?.[1];
@@ -694,7 +701,7 @@ const askTokenRepositories = (
 
 it.layer(getTestDB())("the token repositories route", (it) => {
   it.effect(
-    "a member adds a repository their own token may push to, every member lists it, and the picker offers it marked the token's to that member but not to a member with no token; one the token cannot push to is refused",
+    "a member adds a repository their own token may push to, every member lists it, and the picker offers it marked the token's, beside those on the token's first five pages, to that member but not to a member with no token; one the token cannot push to is refused",
     () =>
       Effect.gen(function* () {
         const github = tokenGitHub(7301);
@@ -756,6 +763,12 @@ it.layer(getTestDB())("the token repositories route", (it) => {
             ["octo-member/side", GITHUB_ACCESS.TOKEN],
           ],
         );
+        assert.deepEqual((pickerOfMember.addable ?? []).map((one) => one.fullName).toSorted(), [
+          "octo-member/page-2",
+          "octo-member/page-3",
+          "octo-member/page-4",
+          "octo-member/page-5",
+        ]);
       }),
   );
 

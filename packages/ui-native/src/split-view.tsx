@@ -287,7 +287,7 @@ export const BarMenuButton = memo(function BarMenuButton({
   );
 });
 
-export function BarMenuItem({ menu }: { readonly menu: BarMenu }) {
+function BarMenuItem({ menu }: { readonly menu: BarMenu }) {
   return <BarMenuButton menu={menu} modifiers={BAR_ITEM_MENU} />;
 }
 
@@ -396,7 +396,7 @@ function BarActionButton({
   );
 }
 
-export function barActItems(acts: readonly BarFootItem[]): ReactElement[] {
+function barActItems(acts: readonly BarFootItem[]): ReactElement[] {
   return acts.map((act) => (
     <ToolbarItem key={act.label} placement="topBarTrailing">
       {isBarMenu(act) ? <BarMenuItem menu={act} /> : <BarActionButton action={act} />}
@@ -450,7 +450,7 @@ function barHolds(bar: ColumnBar): boolean {
   );
 }
 
-export function PathTitle({
+function PathTitle({
   path,
   status,
   manager,

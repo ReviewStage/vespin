@@ -1,7 +1,11 @@
 import { PRODUCT_SEARCH_SURFACE, PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
 import { integrationLines } from "@repo/features/integration-search";
-import { INTEGRATION_NAME, INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
+import {
+  INTEGRATION_NAME,
+  INTEGRATION_PROVIDER,
+  INTEGRATION_PROVIDER_LIST,
+} from "@repo/features/integration-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { searchHit } from "@repo/features/search-score";
 import { type MatchRange, searchTokens } from "@repo/features/search-tokens";
@@ -151,7 +155,8 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           {
             id: SETTINGS_SEARCH_ROW.GITHUB_ACCESS,
             label: GITHUB_TOKEN_WORDS.LABEL,
-            page: SETTINGS_VIEW.GIT,
+            page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
+            sub: INTEGRATION_PROVIDER.GITHUB,
             haystack: [GITHUB_TOKEN_WORDS.SEARCH],
           },
           {
@@ -176,6 +181,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
             id: provider,
             label: INTEGRATION_NAME[provider],
             page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
+            sub: provider,
             haystack: [...integrationLines(provider), INTEGRATION_WORDS],
           })),
           {
@@ -596,8 +602,7 @@ export function SettingsSearchField({
 }
 
 function resultIcon(entry: SettingsSearchResult): React.JSX.Element | undefined {
-  if (entry.page !== SETTINGS_VIEW.CONNECTED_ACCOUNTS) return undefined;
-  const provider = INTEGRATION_PROVIDER_LIST.find((each) => each === entry.id);
+  const provider = INTEGRATION_PROVIDER_LIST.find((each) => each === entry.sub);
 
   return provider === undefined ? undefined : <ProviderMark provider={provider} />;
 }

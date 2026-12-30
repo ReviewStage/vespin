@@ -9,7 +9,6 @@ import { useMinute } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { useRecycledRowState } from "./recycled-row.js";
-import { ReplayPrivate } from "./replay-private.js";
 import { useColors } from "./tokens/colors.js";
 import { CARD_SIZE, MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
@@ -177,7 +176,7 @@ export function MessageQuoteCard({
   const card = useCardStyle(true);
 
   const quote = (
-    <ReplayPrivate style={[...card, styles.card]}>
+    <View style={[...card, styles.card]}>
       <View style={styles.head}>
         {face}
         <View style={styles.heading}>
@@ -196,7 +195,9 @@ export function MessageQuoteCard({
             </View>
           )}
           <View style={styles.source}>
-            <Text style={[styles.sourceWords, { color: colors.TEXT_MUTED }]}>{sourceWords}</Text>
+            {sourceWords === "" ? null : (
+              <Text style={[styles.sourceWords, { color: colors.TEXT_MUTED }]}>{sourceWords}</Text>
+            )}
             {source}
           </View>
         </View>
@@ -216,7 +217,7 @@ export function MessageQuoteCard({
       ) : (
         <FoldedQuote onOpen={onOpen}>{children}</FoldedQuote>
       )}
-    </ReplayPrivate>
+    </View>
   );
 
   if (placeholder === undefined) return quote;

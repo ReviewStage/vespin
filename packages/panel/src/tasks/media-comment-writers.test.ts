@@ -14,8 +14,8 @@ import { taskListFollowing } from "@repo/host/task-list-following";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
-import { withQueryClient } from "../testing/copy-feedback.js";
+import { PanelHostData } from "../host-data.js";
+import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
 import { COMMENTS_FILTER } from "./comment-focus.js";
 import { MediaComments } from "./description-comments.js";
@@ -96,8 +96,9 @@ function drawComments({
   act(() =>
     root?.render(
       withQueryClient(
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
+        createElement(PanelHostData, {
+          client: testQueryClientNow(),
+          taskList: following.collections,
           children: createElement(
             OpenLinkProvider,
             { value: onOpenLink },

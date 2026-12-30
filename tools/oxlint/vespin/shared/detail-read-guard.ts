@@ -1,8 +1,8 @@
 import type { ESTree } from "@oxlint/plugins";
 
 import { isFunction, keyName } from "./jsx.ts";
-import { INSTANT_ROOTS } from "./nav-guard.ts";
 import { STATUS_FIELDS } from "./query-status-guard.ts";
+import { isUiSurface } from "./repository-path.ts";
 import { isTestOrSupportFile } from "./test-guard.ts";
 
 type Node = ESTree.Node;
@@ -12,6 +12,8 @@ const SCREEN_TREES = ["apps/mobile/src/app/", "apps/mobile/src/screens/"];
 const SCREEN_FILE =
   /^packages\/panel\/src\/(?:desktop|tasks)\/(?:desktop-[\w-]+|[\w-]+-(?:page|pane|tab|view))\.tsx$/u;
 
+const SURFACE_HOOK = /\/use-[\w-]+\.tsx?$/u;
+
 const HELD_QUERIES: ReadonlySet<string> = new Set(["appStateQuery"]);
 
 const SEEDS: ReadonlySet<string> = new Set(["initialData", "placeholderData"]);
@@ -19,11 +21,13 @@ const SEEDS: ReadonlySet<string> = new Set(["initialData", "placeholderData"]);
 const DATA_FIELD = "data";
 
 export function isDetailScreen(file: string): boolean {
-  if (isTestOrSupportFile(file) || !INSTANT_ROOTS.some((root) => file.startsWith(root))) {
-    return false;
-  }
+  if (isTestOrSupportFile(file) || !isUiSurface(file)) return false;
 
-  return SCREEN_FILE.test(file) || SCREEN_TREES.some((tree) => file.startsWith(tree));
+  return (
+    SURFACE_HOOK.test(file) ||
+    SCREEN_FILE.test(file) ||
+    SCREEN_TREES.some((tree) => file.startsWith(tree))
+  );
 }
 
 export function functionAround(node: Node): Node | undefined {

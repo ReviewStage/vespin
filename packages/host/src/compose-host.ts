@@ -40,6 +40,7 @@ import { MESSAGE_QUOTES_READ } from "@repo/features/message-quotes-live";
 import { MANAGER_THREAD_ROWS_READ, MESSAGES_READ } from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
 import { SYNC_SWITCHES, type SyncSwitch } from "@repo/features/sync-families";
+import { HELD_REPLY } from "@repo/features/transcript-window";
 import {
   GATEWAY_EVENT,
   GATEWAY_METHOD,
@@ -528,7 +529,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const turns = yield* turnsPool({
       pool,
-      seal: ({ key, poll, after, cursor }) => {
+      seal: ({ key, poll, after, cursor, held: reply }) => {
         const userId = accountId();
 
         if (userId === undefined) return Effect.succeed(LIVE_SIGNED_OUT);
@@ -542,6 +543,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
                 userId,
                 cursor,
                 [HEAD_QUERY.QUERY]: HEAD_QUERY.ASKED,
+                [HELD_REPLY.QUERY]: reply,
                 ...(key.callId === undefined ? undefined : { call: key.callId }),
               },
               poll ? { after } : undefined,
@@ -1071,6 +1073,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const openKept = (session: KeepingSession, stand: Effect.Effect<void>, stopped: number) =>
       Effect.gen(function* () {
+        const onDisk = local !== undefined && (yield* local.keepsOnDisk);
         const stillSignedIn = () => stopped === capabilitiesStopped;
         const signedInId = account.signedIn() ? accountId() : undefined;
 
@@ -1078,7 +1081,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         inboxKeeping = composedKeeping;
 
         if (signedInId === undefined || local === undefined) return false;
-        inboxKeeping = inboxKeepingOf(local.keepsInbox, true);
+        inboxKeeping = inboxKeepingOf(local.keepsInbox, onDisk);
 
         const waiting = yield* local.open(signedInId, agents.refused, {
           drawn: listDrawn,

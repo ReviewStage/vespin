@@ -107,23 +107,19 @@ import {
   chatAnswerParts,
   chatCardPictures,
   FEED_CARD_LOOK,
-  FeedAskFoot,
   FeedCard,
   type FeedCardEarlier,
   type FeedCardLook,
   type FeedCardMessage,
-  type FeedCatchUp,
   FeedList,
   type FeedListSection,
   FeedNotice,
   type FeedPlaceMark,
   type FeedReadFailure,
   FeedReplyPress,
-  type FeedSwipes,
   feedCardSlice,
   GLYPH,
-  HostedCard,
-  type ListScopes,
+  Island,
   type MarkdownVideo,
   type MarkdownWordPicture,
   type MessageReminded,
@@ -131,6 +127,7 @@ import {
   type PictureRef,
   ROW_ACTION_TONE,
   type RowAction,
+  type RowSwipes,
   THREAD_MEDIA,
   type ThreadMedia,
   type ThreadMessage,
@@ -179,6 +176,7 @@ import { useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
+import { useBarRoom } from "../use-bar-room.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import {
@@ -231,11 +229,7 @@ function FeedSetupFoot({
 
   const answer = useThreadAnswer(listed, readerId);
 
-  return (
-    <HostedCard>
-      <SetupAskCard item={listed.item} answer={answer} />
-    </HostedCard>
-  );
+  return <SetupAskCard item={listed.item} answer={answer} />;
 }
 
 function FeedAskSummary({
@@ -246,13 +240,12 @@ function FeedAskSummary({
   readonly onOpenThread: () => void;
 }) {
   return (
-    <FeedAskFoot
+    <FeedReplyPress
       words={askSummaryWords(ask)}
       glyph={ASK_GLYPH[ask.type]}
+      asks
       act={ANSWER_IN_THREAD}
-      options={[]}
-      note={undefined}
-      onOpen={onOpenThread}
+      onPress={onOpenThread}
     />
   );
 }
@@ -300,13 +293,15 @@ function ItemCardBox({
   if (listed === undefined) return press;
 
   return (
-    <InboxItemBox
-      listed={listed}
-      readerId={readerId}
-      askInThread={!asked}
-      inCard
-      onSent={lowerKeyboard}
-    />
+    <Island>
+      <InboxItemBox
+        listed={listed}
+        readerId={readerId}
+        askInThread={!asked}
+        inCard
+        onSent={lowerKeyboard}
+      />
+    </Island>
   );
 }
 
@@ -424,6 +419,7 @@ function itemCardMessage(
         },
     at: shown.at,
     words: shown.words,
+    quoteHolder: { agentId, messageId: shown.id },
     ...messageFiles(shown, files, openElsewhere),
     drawnMedia: shown.drawn.length > 0,
     stamp: answer?.stamp,
@@ -1020,6 +1016,7 @@ function chatCardMessage(
         },
     at: message.createdAt,
     words: placed.words,
+    quoteHolder: { agentId, messageId: message.id },
     ...chatPictures(placed, refOf, retry),
     files: remainingFiles === 0 ? undefined : remainingFiles,
     ...answered.parts,
@@ -1649,12 +1646,9 @@ function ManagerThreadCard({
             onOpenThread={open}
             box={(press, asked) =>
               asked === undefined ? (
-                <ChatThreadBox
-                  key={rootId}
-                  agentId={agentId}
-                  root={rootId}
-                  onSent={lowerKeyboard}
-                />
+                <Island key={rootId}>
+                  <ChatThreadBox agentId={agentId} root={rootId} onSent={lowerKeyboard} />
+                </Island>
               ) : (
                 <ItemCardBox key={asked.item.id} itemId={asked.item.id} asked press={press} />
               )
@@ -1762,7 +1756,7 @@ function useFeedSettle(readerId: string | undefined): FeedSettleAction {
   );
 }
 
-function useFeedSwipes(settle: FeedSettleAction): (entry: PhoneFeedEntry) => FeedSwipes {
+function useFeedSwipes(settle: FeedSettleAction): (entry: PhoneFeedEntry) => RowSwipes {
   const acts = useInboxActs();
   const markAgent = useMarkAgent();
 
@@ -1868,18 +1862,11 @@ export function InboxFeedList({
   empty,
   later,
   removeDue,
-  catchUp,
   failure,
   onAtEnd,
-  scopes,
-  order,
-  notice,
   look = FEED_CARD_LOOK.DIGEST,
 }: {
   readonly sections: readonly FeedListSection<PhoneFeedEntry>[];
-  readonly scopes?: ListScopes | undefined;
-  readonly order?: ListScopes | undefined;
-  readonly notice?: ReactNode | undefined;
   readonly look?: FeedCardLook | undefined;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
@@ -1888,10 +1875,10 @@ export function InboxFeedList({
   readonly empty: ReactNode | undefined;
   readonly later: Pick<Later, "clearDue">;
   readonly removeDue: ReturnType<typeof useRemind>["removeDue"];
-  readonly catchUp?: FeedCatchUp | undefined;
   readonly failure: FeedReadFailure | undefined;
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
 }) {
+  const bar = useBarRoom();
   const pictureOf = useMemberPictures();
   const onOpenLink = useOpenLink(workspaceId);
   const [newLines] = useState(newLineHolds);
@@ -1974,7 +1961,7 @@ export function InboxFeedList({
   );
 
   const card = useCallback(
-    (entry: PhoneFeedEntry) => <FeedEntryCard entry={entry} doors={doors} />,
+    (entry: PhoneFeedEntry) => <FeedEntryCard key={entry.key} entry={entry} doors={doors} />,
     [doors],
   );
 
@@ -1987,13 +1974,10 @@ export function InboxFeedList({
         swipesOf={swipesOf}
         onRefresh={onRefresh}
         empty={empty}
-        catchUp={catchUp}
         failure={failure}
         onAtEnd={onAtEnd}
         scope={workspaceId}
-        scopes={scopes}
-        order={order}
-        notice={notice}
+        bar={bar}
         testId={INBOX_FEED_ID}
       />
     </LinkWorkspace>

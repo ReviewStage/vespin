@@ -64,7 +64,7 @@ function ScriptPage({
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>
       {saved != null ? (
-        <SettingsForm privateContent>
+        <SettingsForm>
           <ListSection
             title={repository === undefined ? undefined : CLOUD_ENVIRONMENT_HEAD.REPOSITORY_SETUP}
             footer={

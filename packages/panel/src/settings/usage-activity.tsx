@@ -11,6 +11,7 @@ import {
 import { billingActivityQuery } from "../billing.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { usageDay } from "./usage-range.js";
 
 const WORDS = {
   WORKSPACE_WHOSE: "The workspace's",
@@ -34,6 +35,7 @@ function AgentsCalendar({
         whose={whose}
         measure={CALENDAR_MEASURE.AGENTS_STARTED}
         generatedAt={answer.generatedAt}
+        today={usageDay(answer.generatedAt)}
         plain
       />
     </ReplayPrivate>

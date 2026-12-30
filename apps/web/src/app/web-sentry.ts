@@ -5,6 +5,7 @@ import type { ShownFailureReporter } from "@repo/panel/failure-report";
 import type { PanelSpanRecorder } from "@repo/panel/panel-spans";
 import { queryClient } from "@repo/panel/query-client";
 import type { SendTracer } from "@repo/panel/send-traces";
+import { IDLE_TIMEOUT_MS, whenIdle } from "@repo/panel/use-when-idle";
 import type { Layer } from "effect";
 import { webDeployment } from "../web-deployment";
 import { DEPLOYMENT_META } from "./deployment-meta";
@@ -36,7 +37,7 @@ const EXTENSION_SCHEME = {
   SAFARI: "safari-web-extension",
 } as const;
 
-const EXTENSION_SCHEMES: ReadonlySet<string> = new Set(Object.values(EXTENSION_SCHEME));
+export const EXTENSION_SCHEMES: ReadonlySet<string> = new Set(Object.values(EXTENSION_SCHEME));
 
 const REFUSAL_KEYWORD = {
   INLINE: "inline",
@@ -81,7 +82,11 @@ export function webSentryBuild(): WebSentryBuild {
   };
 }
 
-async function loadedSentry(build: WebSentryBuild): Promise<WebSentry | undefined> {
+async function sentryLoadedWhenIdle(build: WebSentryBuild): Promise<WebSentry | undefined> {
+  await new Promise<void>((resolve) => {
+    whenIdle(() => resolve(), IDLE_TIMEOUT_MS.SENTRY);
+  });
+
   try {
     const { initWebSentry } = await import("./web-sentry-sdk");
 
@@ -143,7 +148,7 @@ function watchPageGone(): () => boolean {
 
 export function startWebSentry(build: WebSentryBuild): WebSentryReports {
   let standing: WebSentry | undefined;
-  const started = build.dsn ? loadedSentry(build) : Promise.resolve(undefined);
+  const started = build.dsn ? sentryLoadedWhenIdle(build) : Promise.resolve(undefined);
 
   const { say } = reportsOnceStarted(
     started.then((sentry) => {

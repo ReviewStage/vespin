@@ -45,6 +45,12 @@ export function bootHolds(phase: BootPhase | null | undefined): boolean {
 
 export const BOOTING_PHASES: readonly BootPhase[] = [BOOT_PHASE.STARTING];
 
+export const UNSETTLED_BOOT_PHASES: readonly BootPhase[] = [
+  ...BOOTING_PHASES,
+  BOOT_PHASE.BUILDING,
+  BOOT_PHASE.HANDING_OFF,
+];
+
 export const BOOT_BOUNDS = {
   DEADLINE_MS: TURN_DEADLINE.PICKUP_MS,
   IMAGE_RECHECK_MS: 60_000,

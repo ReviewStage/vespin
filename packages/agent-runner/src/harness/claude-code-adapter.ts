@@ -95,7 +95,7 @@ import {
   providerTargetOf,
 } from "../reconnect.js";
 import { type LaunchTrace, RUNNER_SPAN } from "../trace.js";
-import { transcriptStore } from "../transcripts.js";
+import { subagentsReadOnceListed, transcriptStore } from "../transcripts.js";
 import {
   type Approvals,
   canUseToolOf,
@@ -951,7 +951,9 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
   const store =
     config.transcriptsUrl === undefined
       ? undefined
-      : transcriptStore(config.transcriptsUrl, bearer, trace.headers, { fromLatestCompaction });
+      : subagentsReadOnceListed(
+          transcriptStore(config.transcriptsUrl, bearer, trace.headers, { fromLatestCompaction }),
+        );
 
   const resumed = yield* resumePointOf(claudeCode, config.cwd, opening, store).pipe(Effect.result);
 

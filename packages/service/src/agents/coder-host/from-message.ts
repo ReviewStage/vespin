@@ -202,9 +202,12 @@ const relayedOrigins = (manager: Agent, cause: TurnCause): CauseEffect<readonly 
   }
 };
 
-function candidateIdsOf(
-  cause: Extract<TurnCause, { readonly kind: typeof TURN_CAUSE.SEVERAL }>,
-): readonly string[] {
+type CauseCandidates = Pick<
+  Extract<TurnCause, { readonly kind: typeof TURN_CAUSE.SEVERAL }>,
+  "lines" | "origins"
+>;
+
+function candidateIdsOf(cause: CauseCandidates): readonly string[] {
   const ids = new Set<string>();
 
   for (const line of cause.lines) ids.add(line.chatId);
@@ -218,13 +221,43 @@ function candidateIdsOf(
   return [...ids];
 }
 
-function severalCausesRefusal(
-  cause: Extract<TurnCause, { readonly kind: typeof TURN_CAUSE.SEVERAL }>,
-): string {
+function severalCausesRefusal(cause: CauseCandidates): string {
   const choices = [...candidateIdsOf(cause), FROM_MESSAGE_NONE].join(", ");
 
   return `Name fromMessage: this turn has several causes; pass one of ${choices}.`;
 }
+
+function candidatesOf(cause: TurnCause): CauseCandidates {
+  switch (cause.kind) {
+    case TURN_CAUSE.NONE:
+      return { lines: [], origins: [] };
+    case TURN_CAUSE.LINE:
+      return { lines: [cause], origins: [] };
+    case TURN_CAUSE.CARRIED:
+      return { lines: [], origins: cause.origins };
+    case TURN_CAUSE.SEVERAL:
+      return cause;
+  }
+}
+
+export const requesterOfCall = (
+  manager: Agent,
+  named: string | undefined,
+): CauseEffect<Result.Result<Option.Option<string>, string>> =>
+  Effect.map(turnCauseOf(manager, named), (cause) => {
+    const candidates = candidatesOf(cause);
+
+    const requesters = new Set([
+      ...candidates.lines.map(({ requesterUserId }) => requesterUserId),
+      ...requestersOf(candidates.origins),
+    ]);
+
+    const [only] = requesters;
+
+    return requesters.size > 1
+      ? Result.fail(severalCausesRefusal(candidates))
+      : Result.succeed(Option.fromNullishOr(only));
+  });
 
 export function causeOfCall(
   caller: Agent | undefined,

@@ -2,6 +2,7 @@ import { pinnedPictureUrl } from "@repo/features/account-picture";
 import { onOwnFiber } from "@repo/runtime/effect";
 import {
   HTTP_STATUS,
+  isWireNumber,
   isWireString,
   text,
   type UnparsedWireValue,
@@ -15,9 +16,11 @@ import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type { AccountProvider } from "./snapshot.js";
+import { tokenExpiry } from "./token-expiry.js";
 
 export interface AccountTokens {
   accessToken: string;
+  accessTokenExpiresAt?: number | undefined;
   refreshToken: string;
 }
 
@@ -89,10 +92,17 @@ function tokensFrom(body: WireRecord): Effect.Effect<AccountTokens, AccountClien
     );
   }
 
-  return Effect.succeed({
-    accessToken: body.access_token,
-    refreshToken: body.refresh_token,
-  });
+  const accessToken = body.access_token;
+  const refreshToken = body.refresh_token;
+
+  return Effect.map(Clock.currentTimeMillis, (now) => ({
+    accessToken,
+    accessTokenExpiresAt: tokenExpiry(
+      isWireNumber(body.expires_in) ? body.expires_in : undefined,
+      now,
+    ),
+    refreshToken,
+  }));
 }
 
 const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
@@ -363,6 +373,7 @@ export class AccountClient {
 
 export interface StoredAccount extends AccountIdentity {
   accessToken: string;
+  accessTokenExpiresAt?: number | undefined;
   refreshToken: string;
   sessionToken?: string;
 }

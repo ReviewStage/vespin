@@ -219,13 +219,22 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     setup.value.id === (yield* hostedStoreOrUnavailable(askOfAlias(answers.ask))) &&
     inboxAnswersRefusal(setup.value.ask, answers, text, attachments) === undefined
       ? Option.map(yield* hostedStoreOrUnavailable(readInboxItem(db, itemId)), ({ item }) => ({
-          agentId: item.agentId,
+          item,
           ask: setup.value.ask,
         }))
       : Option.none();
 
+  if (Option.isSome(confirming) && !readersItem(confirming.value.item, db.userId)) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }
+
   const write = Option.isSome(confirming)
-    ? yield* confirmedSetupWrite(db.userId, confirming.value.agentId, confirming.value.ask, answers)
+    ? yield* confirmedSetupWrite(
+        db.userId,
+        confirming.value.item.agentId,
+        confirming.value.ask,
+        answers,
+      )
     : Effect.void;
 
   const recorded = yield* answerRecorded(db, itemId, sent);

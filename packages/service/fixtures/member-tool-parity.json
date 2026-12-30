@@ -431,7 +431,6 @@
         "id",
         "idempotencyKey",
         "repositories",
-        "runsOn",
         "proposal",
         "privateTo"
       ],
@@ -441,12 +440,14 @@
         "face",
         "instructions",
         "model",
-        "effort"
+        "effort",
+        "runsOn"
       ],
       "changedRequired": [
         "name",
         "model",
-        "effort"
+        "effort",
+        "runsOn"
       ]
     },
     "list_manager_members": {

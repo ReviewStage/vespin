@@ -7,9 +7,11 @@ import {
   EmojiTonesProvider,
   KeepingProvider,
   KeyHeardContext,
+  LinkedMessagesProvider,
   LinkStandingsProvider,
   RowPickContext,
   useColors,
+  WindowDimensionsProvider,
 } from "@repo/ui-native";
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
@@ -50,6 +52,7 @@ import {
 import { useAskedAppIcon, useChipMarks } from "../tasks/chip-marks.js";
 import { useChipNames } from "../tasks/chip-names.js";
 import { useAppLinkStandings } from "../tasks/link-standings.js";
+import { useLinkedMessage } from "../tasks/linked-messages.js";
 import { SectionIconAsking } from "../tasks/section-icon-ask.js";
 import { ThreadPanel, ThreadPanelProvider, useInspectorProps } from "../thread-panel.js";
 import { UnderOfflineStrip } from "../under-offline-strip.js";
@@ -196,19 +199,21 @@ function KeptScreens() {
       <ChipMarks>
         <AppIconAskProvider useAsked={useAskedAppIcon}>
           <ChipNamesProvider useNames={useChipNames}>
-            <RowPickContext value={notePick}>
-              <KeyHeardContext value={noteKey}>
-                <EmojiTones>
-                  <MentionSourceProvider>
-                    <AgentListProvider>
-                      <InboxFeedProvider>
-                        <AppFrame />
-                      </InboxFeedProvider>
-                    </AgentListProvider>
-                  </MentionSourceProvider>
-                </EmojiTones>
-              </KeyHeardContext>
-            </RowPickContext>
+            <LinkedMessagesProvider useLinked={useLinkedMessage}>
+              <RowPickContext value={notePick}>
+                <KeyHeardContext value={noteKey}>
+                  <EmojiTones>
+                    <MentionSourceProvider>
+                      <AgentListProvider>
+                        <InboxFeedProvider>
+                          <AppFrame />
+                        </InboxFeedProvider>
+                      </AgentListProvider>
+                    </MentionSourceProvider>
+                  </EmojiTones>
+                </KeyHeardContext>
+              </RowPickContext>
+            </LinkedMessagesProvider>
           </ChipNamesProvider>
         </AppIconAskProvider>
       </ChipMarks>
@@ -225,20 +230,22 @@ function RootLayout() {
   return (
     <ThemeProvider value={theme}>
       <FocusRemoval />
-      <HostProvider>
-        <AppTheme />
-        <LinkStandingsProvider useStandings={useAppLinkStandings}>
-          <InboxGroupsProvider>
-            <ServiceReachedByPhone>
-              <VoiceCallProvider>
-                <UnderOfflineStrip>
-                  <KeptScreens />
-                </UnderOfflineStrip>
-              </VoiceCallProvider>
-            </ServiceReachedByPhone>
-          </InboxGroupsProvider>
-        </LinkStandingsProvider>
-      </HostProvider>
+      <WindowDimensionsProvider>
+        <HostProvider>
+          <AppTheme />
+          <LinkStandingsProvider useStandings={useAppLinkStandings}>
+            <InboxGroupsProvider>
+              <ServiceReachedByPhone>
+                <VoiceCallProvider>
+                  <UnderOfflineStrip>
+                    <KeptScreens />
+                  </UnderOfflineStrip>
+                </VoiceCallProvider>
+              </ServiceReachedByPhone>
+            </InboxGroupsProvider>
+          </LinkStandingsProvider>
+        </HostProvider>
+      </WindowDimensionsProvider>
     </ThemeProvider>
   );
 }

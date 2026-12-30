@@ -5,6 +5,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Duration, Effect, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess } from "effect/process";
+import { printed } from "../node/printed.js";
 
 export const SMOLVM_SERVE_ROUTE = {
   APP: "app",
@@ -239,22 +240,6 @@ export const exited = (command: string, args: readonly string[]) =>
               (kept, text) => (kept + text).slice(-STDERR_TAIL),
             ),
           ],
-          { concurrency: 2 },
-        ),
-    ),
-  );
-
-const printed = (command: string, args: readonly string[]) =>
-  Effect.scoped(
-    Effect.flatMap(
-      ChildProcess.make(command, [...args], {
-        stdin: "ignore",
-        stdout: "pipe",
-        stderr: "ignore",
-      }),
-      (handle) =>
-        Effect.all(
-          [Effect.map(handle.exitCode, Number), Stream.mkString(Stream.decodeText(handle.stdout))],
           { concurrency: 2 },
         ),
     ),

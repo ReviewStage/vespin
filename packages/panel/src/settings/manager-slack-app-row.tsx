@@ -1,5 +1,6 @@
 import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SLACK_APP_PAGE_WORDS } from "@repo/features/slack-app-page-view";
 import { slackConfigTokenMissing } from "@repo/features/slack-config-token-view";
 import {
   SLACK_MANAGER_APP_WORDS,
@@ -7,6 +8,7 @@ import {
   type SlackManagerAppRenamed,
   type SlackTokenFailure,
   slackHandleClashWords,
+  slackInstalledHandleWords,
   slackManagerAppRefusalWords,
   slackManagerAppRenameRefusal,
   slackManagerAppStandingOf,
@@ -21,6 +23,7 @@ import {
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  AccountWords,
   BUTTON_VARIANT,
   Button,
   DIALOG_TONE,
@@ -57,23 +60,21 @@ import {
 } from "./slack-config-token.js";
 import { type Connect, ConnectButton, useSlackConnect } from "./workspace-integrations.js";
 
-export const SLACK_ASK_TO_CONNECT = "An owner or admin needs to connect Slack to this workspace.";
-
 const WORDS = {
   ...SLACK_MANAGER_APP_WORDS,
   SLACK: "Slack",
   CONNECT: "Connect",
   INSTALLED: "Installed",
-  OPEN_IN_SLACK: "Open in Slack",
+  OPEN_IN_SLACK: SLACK_APP_PAGE_WORDS.OPEN_IN_SLACK,
   RENAME: "Rename…",
   SAVE: "Save",
   SAVING: "Saving…",
-  CREATE: "Add to Slack",
+  CREATE: SLACK_APP_PAGE_WORDS.ADD_TO_SLACK,
   INSTALL: "Install",
-  REINSTALL: "Reinstall",
+  REINSTALL: SLACK_APP_PAGE_WORDS.REINSTALL,
   OPENING: "Opening Slack",
-  INSTALL_FAILED: "Slack could not be opened to install the app. Try again.",
-  HANDLE: "Slack handle",
+  INSTALL_FAILED: SLACK_APP_PAGE_WORDS.INSTALL_FAILED,
+  HANDLE: SLACK_APP_PAGE_WORDS.HANDLE,
   HANDLE_HINT: "The name it goes by in Slack. Pick it before you create the app.",
 } as const;
 
@@ -211,7 +212,7 @@ function ConnectSlackRow({
     <SettingsRow
       leading={SLACK_MARK}
       label={WORDS.SLACK}
-      description={manages ? undefined : SLACK_ASK_TO_CONNECT}
+      description={manages ? undefined : SLACK_APP_PAGE_WORDS.ASK_TO_CONNECT}
       error={replayMaskedError(
         refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT),
       )}
@@ -503,6 +504,12 @@ export function ManagerSlackSetupRow({
 
   const standingWords = installed && named === undefined ? WORDS.INSTALLED : nameWords;
   const shownWords = manager === undefined ? standingWords : undefined;
+
+  const handleShown =
+    manager === undefined || standing === undefined
+      ? undefined
+      : slackInstalledHandleWords(standing);
+
   const description = unmade ? handleWords : shownWords;
 
   const renameAction =
@@ -587,6 +594,12 @@ export function ManagerSlackSetupRow({
           leading: manager?.mark ?? SLACK_MARK,
           label:
             manager === undefined ? WORDS.LABEL : <ReplayPrivate>{manager.name}</ReplayPrivate>,
+          adornment:
+            handleShown === undefined ? undefined : (
+              <AccountWords words={handleShown}>
+                <ReplayPrivate>{handleShown}</ReplayPrivate>
+              </AccountWords>
+            ),
           description:
             description === undefined ? undefined : <ReplayPrivate>{description}</ReplayPrivate>,
           error: refusedShown(shown, FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP, { agentId }),

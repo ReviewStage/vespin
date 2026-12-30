@@ -1,5 +1,4 @@
 import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
-import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
@@ -8,23 +7,23 @@ import {
   Button,
   ErrorState,
   OneLine,
-  PROVIDER_MARK_SIZE,
-  ProviderMark,
-  SETTINGS_ROW_LEAD,
+  SETTINGS_ROW_CONTROLS,
   wholeWordsHint,
 } from "@repo/ui";
 import { useState } from "react";
 import { failureShown } from "../failure-report.js";
 import { githubTokenQuery, useLiveRead } from "../live-reads.js";
 import { GitHubTokenDialog, TokenFacts, useGitHubTokenDisconnect } from "./github-dialog.js";
+import { useConnectSize } from "./integration-provider-page.js";
 import { MenuRow } from "./menu-row.js";
 
 function AddToken(): React.JSX.Element {
   const [adding, setAdding] = useState(false);
+  const size = useConnectSize();
 
   return (
     <>
-      <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => setAdding(true)}>
+      <Button variant={BUTTON_VARIANT.OUTLINE} size={size} onClick={() => setAdding(true)}>
         {GITHUB_TOKEN_WORDS.ADD}
       </Button>
       <GitHubTokenDialog open={adding} onClose={() => setAdding(false)} />
@@ -47,10 +46,7 @@ export function GitHubTokenRow({
         thing={GITHUB_TOKEN_WORDS.LABEL}
         actions={token ? [disconnect.act] : []}
         row={{
-          lead: SETTINGS_ROW_LEAD.FACE,
-          leading: (
-            <ProviderMark provider={INTEGRATION_PROVIDER.GITHUB} size={PROVIDER_MARK_SIZE.ROW} />
-          ),
+          controls: SETTINGS_ROW_CONTROLS.BESIDE,
           label: (
             <OneLine hint={wholeWordsHint(GITHUB_TOKEN_WORDS.LABEL)}>
               {GITHUB_TOKEN_WORDS.LABEL}

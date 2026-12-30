@@ -4,7 +4,9 @@ Every file here but this one is a guide on vespin.dev, built into a page at
 `/guides/<slug>` with the same prerender as the changelog
 (`scripts/prerender.ts`). A guide's slug is its file's name: lower-case words
 joined by hyphens, then `.md`, such as `run-codex-in-the-cloud.md`. A slug is
-an address people link to, so keep it once the guide is published.
+an address people link to, so keep it once the guide is published. To remove a
+guide, delete its file and redirect its address in `vercel.json` to the docs
+page on its subject.
 
 ## Format
 

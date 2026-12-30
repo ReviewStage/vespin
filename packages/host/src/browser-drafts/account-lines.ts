@@ -54,8 +54,29 @@ export function accountLines(drafts: ComposerDrafts) {
       Schema.Array(Schema.Struct({ accountId: Schema.String, line: spec.kept })),
     );
 
-    const readEntries = () =>
-      Option.getOrElse(Schema.decodeUnknownOption(stored)(readText(spec.key)), () => []);
+    const decode = Schema.decodeUnknownOption(stored);
+    const encode = Schema.encodeSync(stored);
+
+    const decoded = (text: string | null) => ({
+      text,
+      entries: text === null ? [] : Option.getOrElse(decode(text), () => []),
+    });
+
+    let lastRead = decoded(null);
+
+    const readEntries = () => {
+      const text = readText(spec.key);
+
+      if (text !== lastRead.text) lastRead = decoded(text);
+
+      return lastRead.entries;
+    };
+
+    const writeEntries = (entries: typeof stored.Type) => {
+      const text = encode(entries);
+
+      if (writeText(spec.key, text)) lastRead = { text, entries };
+    };
 
     const idOf = (line: Line) => spec.idOf(spec.toKept(line));
     const held = new Store<ReadonlyMap<string, Line>>(new Map());
@@ -126,7 +147,7 @@ export function accountLines(drafts: ComposerDrafts) {
         .filter((line) => !was.has(idOf(line)) && !kept.has(idOf(line)))
         .map((line) => ({ accountId: owner, line: spec.toKept(line) }));
 
-      writeText(spec.key, Schema.encodeSync(stored)([...standing, ...added]));
+      writeEntries([...standing, ...added]);
       held.setState((lines) => new Map([...lines, ...changed]));
       reread();
     };

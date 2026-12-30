@@ -1,5 +1,4 @@
 import {
-  Group,
   HStack,
   Image,
   Rectangle,
@@ -24,159 +23,127 @@ import {
   listRowSeparator,
   monospacedDigit,
   onGeometryChange,
-  opacity,
   padding,
   redacted,
 } from "@expo/ui/swift-ui/modifiers";
-import type { UsageHold } from "@repo/features/agent-status";
 import type { PullRequestState } from "@repo/features/agent-wire";
-import {
-  VERSION_CHANGE_HEARD,
-  VERSION_HISTORY_WORDS,
-} from "@repo/features/description-history-words";
-import { VERSION_CHANGE } from "@repo/features/description-version-change";
-import type { VersionUnit } from "@repo/features/description-version-diff";
+import { VERSION_HISTORY_WORDS } from "@repo/features/description-history-words";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
-import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
-import {
-  STARTED_STANDING,
-  type StartedAgentsStanding,
-  startedHeard,
-  startedShown,
-} from "@repo/features/task-agents-model";
+import { STARTED_STANDING, startedShown } from "@repo/features/task-agents-model";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard } from "@repo/features/time-format";
-import { usageHoldWords } from "@repo/features/usage-limit-words";
 import { type WriteVia, writeViaWords } from "@repo/features/write-via";
-import { type ReactElement, type ReactNode, useContext, useRef, useState } from "react";
-import {
-  type GestureResponderEvent,
-  type HostInstance,
-  Pressable,
-  StyleSheet,
-  View,
-} from "react-native";
+import { type ReactElement, type ReactNode, useContext, useState } from "react";
+import { View } from "react-native";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
-import type { RowQuestion } from "./asks.js";
-import { BUTTON_LOOK, BUTTON_SIZE, Button, type ReactionPill, ReactionPills } from "./button.js";
+import { BUTTON_LOOK, BUTTON_SIZE, Button, ReactionPills } from "./button.js";
+import {
+  FabricAgentRow,
+  FabricLinkRow,
+  FabricPlaceRow,
+  FabricRelationRow,
+} from "./fabric-task-rows.js";
+import { FabricFailedReadRow, type FailedReadRowProps } from "./failed-read-row.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
-import type { RowDrop } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import { LineCounts } from "./line-counts.js";
 import { lineCountsHeard } from "./line-counts-model.js";
 import {
   FoldChevron,
-  type FoldWords,
-  foldActions,
   type LongPressGroup,
-  LongPressMenu,
   RailWell,
-  ROW_ACTION_TONE,
-  ROW_HEAD_LOOK,
-  ROW_TEST_ID,
-  type RowAction,
-  type RowActs,
-  type RowFold,
   RowFrame,
   RowHead,
-  type RowHeadLook,
-  type RowSubmenu,
-  type RowSwipe,
   RowTime,
   rowPlacement,
   StatusRing,
-  TaskRowLookContext,
-  useNestColumn,
-  useOnHomeColumn,
 } from "./list-row.js";
-import { useLoadingGraceOver } from "./loading-grace.js";
-import { MARKDOWN_LOOK, Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
-import type { MarkedWords } from "./markdown-model.js";
+import { ShownOnceOver, useLoadingGraceOver } from "./loading-grace.js";
+import { LongPressMenu } from "./long-press-menu.js";
 import { AgentTile, Avatar, type Face, FailedMark, ToneGlyph, WorkingMark } from "./marks.js";
 import { useAgeWhile } from "./minute.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
-import type { PictureRef } from "./picture-source.js";
 import { usePlaceholderDrawn } from "./placeholder-scope.js";
 import { ProblemLine } from "./problem-line.js";
 import { ReminderDue } from "./reminder-mark.js";
 import { useRollingCount } from "./rolling-count.js";
-import { RowGroupedContext, RowSystemLookContext } from "./row-open.js";
-import type { RowPreview } from "./row-preview-model.js";
+import {
+  foldActions,
+  ROW_HEAD_LOOK,
+  ROW_TEST_ID,
+  type RowActs,
+  TaskRowLookContext,
+  useNestColumn,
+  useOnHomeColumn,
+} from "./row-look.js";
+import { InRowListContext, RowGroupedContext, RowSystemLookContext } from "./row-open.js";
 import { useImageInk, useRowInk } from "./selection-ink.js";
+import {
+  AGENT_ROW_STATE,
+  AGENT_UNREAD,
+  type AgentRowProps,
+  agentHeard,
+  LINE_PART,
+  LINK_HEAD_LOOK,
+  LINK_ROW_LOOK,
+  LINK_ROW_TONE,
+  type LinkRowLook,
+  type LinkRowProps,
+  linkInk,
+  type PlaceRowProps,
+  pullRequestActions,
+  type RelationRowProps,
+  startedFold,
+} from "./task-rows-look.js";
 import { Text } from "./text.js";
-import { type BrandColors, STATUS_TONE, toneColor, toneWash, useColors } from "./tokens/colors.js";
+import { STATUS_TONE, toneColor, toneWash, useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
-  LAYOUT_SIZE,
   LEAD_COLUMN,
   MARK_SIZE,
   PRESS_SIZE,
-  RADIUS,
   ROW_INSET,
-  RULED_WORDS_INSET,
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
 import { UsageHoldMark } from "./usage-hold-mark.js";
 import { ViaMark } from "./via-mark.js";
+import {
+  FabricFieldRow,
+  FabricWordsRow,
+  FOLD_FADE,
+  FOLDED_HEIGHT,
+  WORDS_EDGE,
+  WORDS_SKELETON,
+  WordsBody,
+  type WordsComments,
+  type WordsRowProps,
+} from "./words-row.js";
 
-const WORDS_SKELETON = {
-  LINES: [
-    "Xxxxx xxx xxxxxx xxxx xxxxxxx xxxx xxx xxxxx xxxxxxx",
-    "Xxxx xxxxx xxxxxxxx xxx xxxx xxxxx xxxxxx",
-    "Xxxxxxx xxx xxxx xxxxx",
-  ],
-} as const;
+export {
+  LINK_ROW_LOOK,
+  LINK_ROW_TONE,
+  type LinkRowLook,
+  type LinkRowTone,
+} from "./task-rows-look.js";
 
 const OPENS_NOTHING = (): void => undefined;
-
-const LINE_PART = "· ";
-
-const OPEN_PULL_REQUEST = "Open pull request";
-
-export const LINK_ROW_TONE = {
-  PLAIN: "plain",
-  ATTENTION: "attention",
-  QUIET: "quiet",
-} as const;
-
-export type LinkRowTone = (typeof LINK_ROW_TONE)[keyof typeof LINK_ROW_TONE];
-
-export const LINK_ROW_LOOK = {
-  LIST: "list",
-  HOME: "home",
-} as const;
-
-export type LinkRowLook = (typeof LINK_ROW_LOOK)[keyof typeof LINK_ROW_LOOK];
-
-const LINK_HEAD_LOOK = {
-  [LINK_ROW_LOOK.LIST]: ROW_HEAD_LOOK.LIST,
-  [LINK_ROW_LOOK.HOME]: ROW_HEAD_LOOK.HOME,
-} as const satisfies Record<LinkRowLook, RowHeadLook>;
 
 const LINK_GLYPH_STYLE = {
   [LINK_ROW_LOOK.LIST]: TYPE_ROLE.ROW_LINE,
   [LINK_ROW_LOOK.HOME]: TYPE_ROLE.ROW_TITLE,
 } as const satisfies Record<LinkRowLook, TypeRole>;
-
-function linkInk(colors: BrandColors, tone: LinkRowTone): string {
-  if (tone === LINK_ROW_TONE.ATTENTION) return colors.ATTENTION;
-
-  if (tone === LINK_ROW_TONE.QUIET) return colors.TEXT_MUTED;
-
-  return colors.TEXT_BODY;
-}
 
 function EndWords({
   words,
@@ -316,76 +283,6 @@ export function TaskHead(props: TaskHeadProps) {
   );
 }
 
-const AGENT_ROW_STATE = {
-  WORKING: "working",
-  FAILED: "failed",
-  REST: "rest",
-} as const;
-
-type AgentRowState = (typeof AGENT_ROW_STATE)[keyof typeof AGENT_ROW_STATE];
-
-type AgentRowProps = {
-  readonly id: string;
-  readonly name: string;
-  readonly harness?: ModelProvider | undefined;
-  readonly face?: ManagerFace | undefined;
-  readonly state: AgentRowState;
-  readonly usageHold?: UsageHold | undefined;
-  readonly runsOn?: string | undefined;
-  readonly runsOnGlyph?: Glyph | undefined;
-  readonly task?: string | undefined;
-  readonly pullRequest?:
-    | {
-        readonly number: number;
-        readonly state: PullRequestState;
-        readonly queued?: true | undefined;
-        readonly additions: number;
-        readonly deletions: number;
-        readonly onPress: () => void;
-      }
-    | undefined;
-  readonly trailingActions?: readonly RowSwipe[] | undefined;
-  readonly leadingActions?: readonly RowSwipe[] | undefined;
-  readonly menu?: readonly LongPressGroup[] | undefined;
-  readonly preview?: RowPreview | undefined;
-  readonly question?: RowQuestion | undefined;
-  readonly depth?: number | undefined;
-  readonly fold?: RowFold | undefined;
-  readonly started?: StartedAgentsStanding | undefined;
-  readonly unread?: boolean | undefined;
-  readonly onDrop?: ((drop: RowDrop) => void) | undefined;
-};
-
-const AGENT_UNREAD = "Unread";
-
-const STARTED_SHOWN = "Agents it started shown";
-const STARTED_HIDDEN = "Agents it started hidden";
-
-function startedFold(name: string): FoldWords {
-  return { show: `Show agents started by ${name}`, hide: `Hide agents started by ${name}` };
-}
-
-function agentHeard(props: AgentRowProps) {
-  const { name, state, usageHold, runsOn, task, started, pullRequest, fold, unread } = props;
-
-  return {
-    label: name,
-    value: [
-      unread === true && AGENT_UNREAD,
-      state === AGENT_ROW_STATE.WORKING && GLYPH_STATE_WORDS[GLYPH_STATE.WORKING],
-      state === AGENT_ROW_STATE.FAILED && GLYPH_STATE_WORDS[GLYPH_STATE.FAILED],
-      usageHold !== undefined && usageHoldWords(undefined, usageHold, Date.now()),
-      runsOn,
-      task,
-      (started?.working ?? 0) > 0 && startedHeard(started?.working ?? 0, STARTED_STANDING.WORKING),
-      (started?.failed ?? 0) > 0 && startedHeard(started?.failed ?? 0, STARTED_STANDING.FAILED),
-      pullRequest !== undefined &&
-        `Pull request #${pullRequest.number}, ${pullRequestMarkLabel(pullRequest)}, ${lineCountsHeard(pullRequest.additions, pullRequest.deletions)}`,
-      fold !== undefined && (fold.open ? STARTED_SHOWN : STARTED_HIDDEN),
-    ],
-  };
-}
-
 function PullRequestMark({
   pullRequest,
 }: {
@@ -416,20 +313,6 @@ function PullRequestMark({
   );
 }
 
-function pullRequestActions(pullRequest: AgentRowProps["pullRequest"]): readonly RowAction[] {
-  if (pullRequest === undefined) return [];
-
-  return [
-    {
-      label: OPEN_PULL_REQUEST,
-      symbol: GLYPH.PULL_REQUEST,
-      detail: `#${pullRequest.number} · ${pullRequestMarkLabel(pullRequest)}`,
-      tone: ROW_ACTION_TONE.NEUTRAL,
-      onPress: pullRequest.onPress,
-    },
-  ];
-}
-
 function AgentStateWords({
   working,
   words,
@@ -457,6 +340,14 @@ function AgentStateWords({
 }
 
 export function AgentRow(props: AgentRowProps) {
+  return useContext(InRowListContext) ? (
+    <FabricAgentRow {...props} />
+  ) : (
+    <SwiftAgentRow {...props} />
+  );
+}
+
+function SwiftAgentRow(props: AgentRowProps) {
   const { id, name, harness, state, usageHold, runsOn, pullRequest, task, fold, started } = props;
   const depth = props.depth ?? 0;
   const colors = useColors();
@@ -663,20 +554,15 @@ export function ThreadLinkRow(props: ThreadLinkRowProps) {
   );
 }
 
-type RelationRowProps = {
-  readonly id: string;
-  readonly name: string;
-  readonly status: TaskStatus | undefined;
-  readonly relation?: string | undefined;
-  readonly relationMark?: { readonly glyph: Glyph; readonly attention: boolean } | undefined;
-  readonly faded?: boolean | undefined;
-  readonly trailingActions?: readonly RowSwipe[] | undefined;
-  readonly statusMenu?: RowSubmenu | undefined;
-  readonly menu?: readonly LongPressGroup[] | undefined;
-  readonly question?: RowQuestion | undefined;
-};
+export function RelationRow(props: RelationRowProps) {
+  return useContext(InRowListContext) ? (
+    <FabricRelationRow {...props} />
+  ) : (
+    <SwiftRelationRow {...props} />
+  );
+}
 
-export function RelationRow({
+function SwiftRelationRow({
   id,
   name,
   status,
@@ -739,17 +625,11 @@ export function RelationRow({
   );
 }
 
-type LinkRowProps = {
-  readonly symbol: Glyph;
-  readonly label: string;
-  readonly detail?: string | undefined;
-  readonly tone?: LinkRowTone | undefined;
-  readonly onPress: () => void;
-  readonly menu?: readonly LongPressGroup[] | undefined;
-  readonly look?: LinkRowLook | undefined;
-};
+export function LinkRow(props: LinkRowProps) {
+  return useContext(InRowListContext) ? <FabricLinkRow {...props} /> : <SwiftLinkRow {...props} />;
+}
 
-export function LinkRow({
+function SwiftLinkRow({
   symbol,
   label,
   detail,
@@ -1020,14 +900,15 @@ export function AddRow({
   );
 }
 
-type PlaceRowProps = {
-  readonly id: string;
-  readonly symbol: Glyph;
-  readonly label: string;
-  readonly count?: number | undefined;
-};
+export function PlaceRow(props: PlaceRowProps) {
+  return useContext(InRowListContext) ? (
+    <FabricPlaceRow {...props} />
+  ) : (
+    <SwiftPlaceRow {...props} />
+  );
+}
 
-export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
+function SwiftPlaceRow({ id, symbol, label, count }: PlaceRowProps) {
   const colors = useColors();
   const counted = count !== undefined && count > 0;
 
@@ -1160,19 +1041,19 @@ export function VersionRow({
   );
 }
 
-type FailedReadRowProps = {
-  readonly label: string;
-  readonly act: string;
-  readonly onPress: () => void;
-};
+export function FailedReadRow(props: FailedReadRowProps) {
+  const reached = useServiceReached();
+  const listed = useContext(InRowListContext);
 
-export function FailedReadRow({ label, act, onPress }: FailedReadRowProps) {
+  if (!reached) return null;
+
+  return listed ? <FabricFailedReadRow {...props} /> : <SwiftFailedReadRow {...props} />;
+}
+
+function SwiftFailedReadRow({ label, act, onPress }: FailedReadRowProps) {
   const colors = useColors();
   const inset = useRowInset();
   const grouped = useContext(RowGroupedContext);
-  const reached = useServiceReached();
-
-  if (!reached) return null;
 
   return (
     <HStack spacing={SPACE_OFF_GRID.S2_5} modifiers={rowPlacement(colors, inset, { grouped })}>
@@ -1185,47 +1066,26 @@ export function FailedReadRow({ label, act, onPress }: FailedReadRowProps) {
   );
 }
 
-type WordsComments = {
-  readonly count: number;
-  readonly heard: string;
-  readonly onOpen: () => void;
-};
-
-type WordsRowProps = {
-  readonly words: string;
-  readonly repository?: string | null | undefined;
-  readonly onOpenLink: (address: string) => void;
-  readonly menuActions?: readonly RowAction[] | undefined;
-  readonly comments?: WordsComments | undefined;
-  readonly last?: boolean | undefined;
-  readonly pictureSource?: ((written: string) => PictureRef | null | undefined) | undefined;
-  readonly videoAt?: ((written: string) => MarkdownVideo | undefined) | undefined;
-  readonly fileAt?: ((written: string) => MarkdownFile | undefined) | undefined;
-  readonly githubWords?: boolean | undefined;
-  readonly change?: VersionUnit["change"] | undefined;
-  readonly onPressAt?: ((x: number, y: number) => void) | undefined;
-  readonly placeholder?: string | undefined;
-  readonly edge?: WordsEdge | undefined;
-  readonly menuGroups?: readonly LongPressGroup[] | undefined;
-  readonly reactions?: readonly ReactionPill[] | undefined;
-  readonly folded?: boolean | undefined;
-  readonly marked?: readonly MarkedWords[] | undefined;
-  readonly onOpenMarked?: ((id: string) => void) | undefined;
-  readonly reading?: string | undefined;
-};
-
 export function WordsRowSkeleton({ heard }: { readonly heard: string }) {
   const over = useLoadingGraceOver();
   usePlaceholderDrawn(SURFACE_PLACEHOLDER.SKELETON, over);
 
   return (
-    <Group modifiers={[opacity(over ? 1 : 0)]}>
+    <ShownOnceOver over={over}>
       <WordsRow words="" onOpenLink={OPENS_NOTHING} reading={heard} />
-    </Group>
+    </ShownOnceOver>
   );
 }
 
 export function FieldRow({ children }: { readonly children: ReactNode }) {
+  return useContext(InRowListContext) ? (
+    <FabricFieldRow>{children}</FabricFieldRow>
+  ) : (
+    <SwiftFieldRow>{children}</SwiftFieldRow>
+  );
+}
+
+function SwiftFieldRow({ children }: { readonly children: ReactNode }) {
   return (
     <VStack
       modifiers={[
@@ -1242,85 +1102,6 @@ export function FieldRow({ children }: { readonly children: ReactNode }) {
         <View>{children}</View>
       </HostedViews>
     </VStack>
-  );
-}
-
-export const WORDS_EDGE = {
-  PAGE: "page",
-  ROWS: "rows",
-} as const;
-
-export type WordsEdge = (typeof WORDS_EDGE)[keyof typeof WORDS_EDGE];
-
-const FOLDED_HEIGHT = LAYOUT_SIZE.FOLDED_DESCRIPTION;
-
-const FOLD_FADE = LAYOUT_SIZE.FOLD_FADE;
-
-const CHANGE_BAR = {
-  [VERSION_CHANGE.ADDED]: { color: "COMPLETE", dimmed: false },
-  [VERSION_CHANGE.CHANGED]: { color: "COMPLETE", dimmed: false },
-  [VERSION_CHANGE.REMOVED]: { color: "DANGER", dimmed: true },
-} as const satisfies Record<
-  keyof typeof VERSION_CHANGE_HEARD,
-  { readonly color: keyof BrandColors; readonly dimmed: boolean }
->;
-
-const STRUCK_OPACITY = 0.62;
-
-const CHANGE_BAR_WIDTH = MARK_SIZE.CHANGE_BAR;
-
-function unlaid(box: DOMRect): boolean {
-  return box.width === 0 && box.height === 0;
-}
-
-function pressWithin(event: GestureResponderEvent, frame: HostInstance | null) {
-  const { locationX, locationY } = event.nativeEvent;
-  let under: HostInstance["parentElement"] = event.target instanceof Object ? event.target : null;
-
-  while (under !== null && unlaid(under.getBoundingClientRect())) under = under.parentElement;
-
-  if (frame === null || under === null) return { x: locationX, y: locationY };
-
-  const from = frame.getBoundingClientRect();
-  const at = under.getBoundingClientRect();
-
-  return { x: at.left - from.left + locationX, y: at.top - from.top + locationY };
-}
-
-const CHANGED_STYLE = StyleSheet.create({
-  words: { paddingLeft: RULED_WORDS_INSET },
-  bar: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: CHANGE_BAR_WIDTH,
-    borderRadius: RADIUS.PILL,
-  },
-  struck: { opacity: STRUCK_OPACITY },
-});
-
-function ChangedWords({
-  change,
-  children,
-}: {
-  readonly change: VersionUnit["change"];
-  readonly children: ReactNode;
-}) {
-  const colors = useColors();
-
-  if (change === VERSION_CHANGE.SAME) return children;
-  const bar = CHANGE_BAR[change];
-
-  return (
-    <View style={CHANGED_STYLE.words}>
-      <View
-        accessible
-        accessibilityLabel={VERSION_CHANGE_HEARD[change]}
-        style={[CHANGED_STYLE.bar, { backgroundColor: colors[bar.color] }]}
-      />
-      <View style={bar.dimmed ? CHANGED_STYLE.struck : undefined}>{children}</View>
-    </View>
   );
 }
 
@@ -1361,66 +1142,34 @@ function CommentCount({ comments }: { readonly comments: WordsComments }) {
   );
 }
 
-export function WordsRow({
-  words,
-  repository,
-  onOpenLink,
-  menuActions = [],
-  comments,
-  last = true,
-  pictureSource,
-  videoAt,
-  fileAt,
-  githubWords,
-  change = VERSION_CHANGE.SAME,
-  onPressAt,
-  placeholder,
-  folded = false,
-  menuGroups = [],
-  reactions,
-  edge = WORDS_EDGE.PAGE,
-  marked,
-  onOpenMarked,
-  reading,
-}: WordsRowProps) {
+export function WordsRow(props: WordsRowProps) {
+  return useContext(InRowListContext) ? (
+    <FabricWordsRow {...props} />
+  ) : (
+    <SwiftWordsRow {...props} />
+  );
+}
+
+function SwiftWordsRow(props: WordsRowProps) {
+  const {
+    menuActions = [],
+    menuGroups = [],
+    comments,
+    last = true,
+    folded = false,
+    reactions,
+    edge = WORDS_EDGE.PAGE,
+    reading,
+  } = props;
+
   const colors = useColors();
   const inset = useRowInset();
   const grouped = useContext(RowGroupedContext);
   const foldedHeight = useScaledSize(FOLDED_HEIGHT);
-  const pressed = useRef<HostInstance>(null);
-
-  const blank = placeholder !== undefined && words.trim() === "";
 
   const host = (
     <HostedViews matchContents={{ vertical: true }}>
-      <Pressable
-        ref={pressed}
-        accessible={blank}
-        accessibilityRole={blank ? "button" : undefined}
-        accessibilityLabel={blank ? placeholder : undefined}
-        disabled={onPressAt === undefined}
-        onPress={(event) => {
-          const { x, y } = pressWithin(event, pressed.current);
-          onPressAt?.(x, y);
-        }}
-      >
-        <ChangedWords change={change}>
-          <Markdown
-            words={blank ? placeholder : words}
-            look={blank ? MARKDOWN_LOOK.STEPPED_BACK : undefined}
-            repository={repository}
-            onOpenLink={onOpenLink}
-            pictureSource={pictureSource}
-            videoAt={videoAt}
-            fileAt={fileAt}
-            githubWords={githubWords}
-            marked={marked}
-            onOpenMarked={onOpenMarked}
-            headings
-            diagrams
-          />
-        </ChangedWords>
-      </Pressable>
+      <WordsBody {...props} />
     </HostedViews>
   );
 

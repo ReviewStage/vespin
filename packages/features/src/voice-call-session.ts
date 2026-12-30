@@ -86,7 +86,8 @@ export type VoiceCallConnected<Screen = never> =
   | {
       readonly refused:
         | typeof VOICE_CALL_FAILURE.MICROPHONE_DENIED
-        | typeof VOICE_CALL_FAILURE.MICROPHONE_FAILED;
+        | typeof VOICE_CALL_FAILURE.MICROPHONE_FAILED
+        | typeof VOICE_CALL_FAILURE.NOT_STARTED;
       readonly cause: unknown;
     };
 

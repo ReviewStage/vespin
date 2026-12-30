@@ -104,14 +104,19 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
         credential: { authorization: () => Effect.succeed(secret) },
       });
 
-      if ("socket" in vms) {
+      const images =
+        "socket" in vms
+          ? yield* agentImages({ folder: vms.images, arch: platform.deviceArch })
+          : undefined;
+
+      if ("socket" in vms && images !== undefined) {
         const sandboxes = yield* composeSandboxRequests({
           deviceId,
           client,
           socket: vms.socket,
           decider: vms.decider,
           seeds: vms.seeds,
-          image: yield* agentImages({ folder: vms.images, arch: platform.deviceArch }),
+          image: images.image,
           arch: platform.deviceArch,
           capacity: { cpus: os.availableParallelism(), memoryMib: Math.floor(os.totalmem() / MIB) },
           serve: vms.serve,
@@ -145,6 +150,7 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
         switchedOn: standing.asking,
         client,
         update: update?.follower,
+        imagePinned: images?.prewarm,
         working,
       }).pipe(
         Effect.provide(Layer.succeed(LocalAgentPlatform, probed)),

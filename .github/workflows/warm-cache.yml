@@ -1,9 +1,9 @@
-name: Warm the pnpm store cache
+name: Warm the pnpm store and Chromium caches
 
 on:
   push:
     branches: [main]
-    paths: [pnpm-lock.yaml]
+    paths: [pnpm-lock.yaml, .github/actions/chromium/action.yml]
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:
@@ -17,9 +17,10 @@ concurrency:
 
 jobs:
   warm:
-    name: Warm the pnpm store
+    name: Warm the pnpm store and Chromium
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/setup
+      - uses: ./.github/actions/chromium
