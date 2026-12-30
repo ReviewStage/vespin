@@ -1,14 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
-  earliestWorkspaceUsage,
-  workspaceMonthDayTotals,
-  workspaceMonthMemberTotals,
-  workspaceMonthRepositoryTotals,
-  workspaceMonthTopAgents,
-  workspaceRangeSandboxDayTotals,
-} from "@repo/database/models/usage-charges";
-import {
   earliestWorkspaceAgent,
   workspaceAgentsStarted,
   workspaceAgentsStartedByDay,
@@ -79,19 +71,9 @@ export const billingMemberUsage = Effect.fn("web/billingMemberUsage")(function* 
   db: MemberDatabase,
   workspaceId: string,
 ): Effect.fn.Return<BillingMemberUsageAnswer, HostedRefusal, DatabaseServices> {
-  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
-  const now = yield* Clock.currentTimeMillis;
+  yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
 
-  const totals = yield* hostedStoreOrUnavailable(
-    workspaceMonthMemberTotals(workspace.id, new Date(now)),
-  );
-
-  return {
-    live: false,
-    members: managesWorkspace(workspace)
-      ? totals
-      : totals.filter((row) => row.userId === db.userId),
-  };
+  return { live: false, members: [] };
 });
 
 function utcMonthName(instant: Date): string {
@@ -117,9 +99,7 @@ function monthsBetween(from: string, through: string): readonly string[] {
 }
 
 function offeredMonths(earliest: string, current: string, read: string): readonly string[] {
-  const charged = monthsBetween(earliest, current);
-
-  return [...new Set([...charged, read])].toSorted().toReversed();
+  return [...new Set([...monthsBetween(earliest, current), read])].toSorted().toReversed();
 }
 
 export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
@@ -127,25 +107,18 @@ export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
   workspaceId: string,
   month: string | undefined,
 ): Effect.fn.Return<BillingDailyUsageAnswer, HostedRefusal, DatabaseServices> {
-  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
+  yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
   const now = yield* Clock.currentTimeMillis;
-  const member = managesWorkspace(scoped.workspace) ? null : db.userId;
   const current = utcMonthName(new Date(now));
   const read = month ?? current;
 
-  const days = yield* hostedStoreOrUnavailable(
-    workspaceMonthDayTotals(scoped, utcMonthStart(read), member),
-  );
-
-  const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceUsage(scoped, member));
-
-  const months = offeredMonths(
-    earliest === undefined ? current : utcMonthName(earliest),
-    current,
-    read,
-  );
-
-  return { live: false, month: read, months, generatedAt: now, days };
+  return {
+    live: false,
+    month: read,
+    months: offeredMonths(current, current, read),
+    generatedAt: now,
+    days: [],
+  };
 });
 
 function privateWorkAgent(payerId: string) {
@@ -165,27 +138,10 @@ export const billingBreakdown = Effect.fn("web/billingBreakdown")(function* (
   workspaceId: string,
   month: string | undefined,
 ): Effect.fn.Return<BillingBreakdownAnswer, HostedRefusal, DatabaseServices> {
-  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
+  yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
   const now = yield* Clock.currentTimeMillis;
-  const member = managesWorkspace(scoped.workspace) ? null : db.userId;
-  const read = month ?? utcMonthName(new Date(now));
-  const start = utcMonthStart(read);
 
-  const repositories = yield* hostedStoreOrUnavailable(
-    workspaceMonthRepositoryTotals(scoped, start, member),
-  );
-
-  const agents = yield* hostedStoreOrUnavailable(workspaceMonthTopAgents(scoped, start, member));
-
-  return {
-    month: read,
-    repositories: repositories.map(({ withheld, ...row }) =>
-      withheld ? { ...row, ...PRIVATE_WORK_REPOSITORY } : row,
-    ),
-    agents: agents.map(({ agentId, ...row }) =>
-      agentId === null ? { ...row, ...privateWorkAgent(row.userId) } : { ...row, agentId },
-    ),
-  };
+  return { month: month ?? utcMonthName(new Date(now)), repositories: [], agents: [] };
 });
 
 type TokenRow = BillingTokensAnswer["rows"][number];
@@ -474,10 +430,6 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
     workspaceTokenTotals(scoped, read.start, read.end, member, read.zone.id),
   );
 
-  const sandboxDays = yield* hostedStoreOrUnavailable(
-    workspaceRangeSandboxDayTotals(scoped, read.start, read.end, member, read.zone.id),
-  );
-
   const filtered =
     asked.provider === undefined
       ? totals
@@ -487,18 +439,7 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
 
   const offered = yield* catalog.read;
 
-  const earliestAgent = yield* hostedStoreOrUnavailable(earliestWorkspaceAgent(scoped, member));
-
-  const earliestUsage = yield* hostedStoreOrUnavailable(earliestWorkspaceUsage(scoped, member));
-
-  const earliest =
-    earliestAgent === undefined
-      ? earliestUsage
-      : earliestUsage === undefined
-        ? earliestAgent
-        : earliestAgent <= earliestUsage
-          ? earliestAgent
-          : earliestUsage;
+  const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceAgent(scoped, member));
 
   const current = monthIn(new Date(now), read.zone);
 
@@ -513,7 +454,7 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
     ),
     generatedAt: now,
     days: tokenDays(filtered),
-    sandboxDays,
+    sandboxDays: [],
     repositories: tokenRepositories(filtered),
     sources: tokenSources(filtered),
     agents: topTokenAgents(filtered),
