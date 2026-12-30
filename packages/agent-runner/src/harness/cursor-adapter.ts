@@ -73,7 +73,7 @@ import {
   type TurnFilesSummary,
 } from "../protocol.js";
 import { RUNNER_SPAN } from "../trace.js";
-import { transcriptStore } from "../transcripts.js";
+import { keepSessionFilesAtExit, transcriptStore } from "../transcripts.js";
 import { cursorCanonicalizer } from "./canonical-calls.js";
 import { handedValue, withheldExcept } from "./credentials.js";
 import {
@@ -560,12 +560,7 @@ const takeRunEnded = Effect.fn("agent-runner/cursor/takeRunEnded")(function* (
 
   if (state.kind !== LAUNCH_STATE.RUN || state.run !== signal.run) return undefined;
   launch.state = IDLE;
-  yield* launch.store.mirror.pipe(
-    Effect.catch(() =>
-      Effect.logWarning("agent-runner: the Cursor agent's store was not mirrored"),
-    ),
-    Effect.forkScoped,
-  );
+  yield* launch.store.turnKept;
 
   if (state.stopping) {
     const waiting = launch.queue.takeAll();
@@ -648,7 +643,17 @@ const openStore = Effect.fn("agent-runner/cursor/openStore")(function* (
   const { config, opening } = context;
 
   if (config.transcriptsUrl === undefined) return cursorStore(config.cwd, [], undefined);
-  const transcripts = transcriptStore(config.transcriptsUrl, context.bearer, context.trace.headers);
+
+  const transcripts = transcriptStore(
+    config.transcriptsUrl,
+    context.bearer,
+    context.trace.headers,
+    {
+      inCloud: !runsOnHost(context.env),
+    },
+  );
+
+  yield* keepSessionFilesAtExit(transcripts);
 
   if (opening.kind === HARNESS_OPENING.FRESH) return cursorStore(config.cwd, [], transcripts);
   const entries = yield* restoredEntries(transcripts, opening.session);

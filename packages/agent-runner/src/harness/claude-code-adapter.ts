@@ -95,7 +95,12 @@ import {
   providerTargetOf,
 } from "../reconnect.js";
 import { type LaunchTrace, RUNNER_SPAN } from "../trace.js";
-import { sessionFilesKept, subagentsReadOnceListed, transcriptStore } from "../transcripts.js";
+import {
+  keepSessionFilesAtExit,
+  subagentsReadOnceListed,
+  transcriptStore,
+  turnFilesKept,
+} from "../transcripts.js";
 import {
   type Approvals,
   canUseToolOf,
@@ -402,7 +407,7 @@ function userMessage(uuid: UUID, content: MessageContent, turnRunning: boolean):
 interface Launch {
   readonly session: ClaudeCodeSession;
   readonly annotate: (message: SDKMessage) => Annotated<SDKMessage>;
-  readonly fileKept: Effect.Effect<void>;
+  readonly filesKept: Effect.Effect<void, never, Scope.Scope>;
   readonly prompts: Queue.Queue<SDKUserMessage, Cause.Done>;
   readonly sink: Pick<EventSink, "emit">;
   readonly approvals: Approvals;
@@ -670,7 +675,7 @@ const takeMessage = Effect.fn("agent-runner/takeMessage")(function* (
   yield* launch.sink.emit(annotated.message);
 
   if (message.type !== SDK_MESSAGE.RESULT) return;
-  yield* Effect.forkScoped(launch.fileKept);
+  yield* launch.filesKept;
   const inFlight = MutableRef.getAndSet(launch.inFlight, undefined);
 
   if (yield* Ref.get(launch.stopping)) {
@@ -954,7 +959,10 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
     config.transcriptsUrl === undefined
       ? undefined
       : subagentsReadOnceListed(
-          transcriptStore(config.transcriptsUrl, bearer, trace.headers, { fromLatestCompaction }),
+          transcriptStore(config.transcriptsUrl, bearer, trace.headers, {
+            inCloud: !runsOnHost(context.env),
+            fromLatestCompaction,
+          }),
         );
 
   const resumed = yield* resumePointOf(claudeCode, config.cwd, opening, store).pipe(Effect.result);
@@ -1004,6 +1012,8 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
     });
   }
 
+  if (store !== undefined) yield* keepSessionFilesAtExit(store);
+
   const session = started.success.query(Stream.toAsyncIterable(Stream.fromQueue(prompts)));
 
   const provider = providerTargetOf(
@@ -1013,7 +1023,7 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
   const launch: Launch = {
     session,
     annotate: memoryWatch.annotate,
-    fileKept: store === undefined ? Effect.void : sessionFilesKept(store),
+    filesKept: store === undefined ? Effect.void : turnFilesKept(store),
     prompts,
     sink,
     approvals,
@@ -1072,7 +1082,6 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
     yield* denyWaiting(approvals, APPROVAL_BY.ENDED);
     session.close();
     yield* Fiber.interrupt(posting);
-    yield* launch.fileKept;
     const files = yield* turnFilesOf(launch);
     yield* Queue.end(events);
 

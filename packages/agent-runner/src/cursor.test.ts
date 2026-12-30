@@ -580,6 +580,40 @@ it.effect("skips a line it cannot read and a stop for another launch, and takes 
   }),
 );
 
+it.effect("says a Stop's end before its session's file is uploaded, and exits after", () =>
+  Effect.gen(function* () {
+    fakeTranscripts();
+    const answering = vi.mocked(fetch).getMockImplementation();
+    let uploading = false;
+    vi.mocked(fetch).mockImplementation((url, init) => {
+      if (!String(init?.body).includes(RUNNER_TRANSCRIPTS.CALL.UPLOAD_FILE)) {
+        return answering?.(url, init) ?? Promise.reject(new Error("unanswered"));
+      }
+
+      uploading = true;
+
+      return new Promise(() => undefined);
+    });
+    const service = fakeService(RUNNER_EVENT.END);
+    const { until, write, run } = yield* launch([HELD_RUN], service);
+
+    yield* write({ ...CONFIG, transcriptsUrl: TRANSCRIPTS_URL });
+    yield* write(message("Read the README.", LINE.FIRST));
+    yield* until(({ sent }) => sent.length === 1);
+    yield* write({ type: INPUT_LINE.STOP, launch: FIRST_SEQUENCE });
+    yield* service.seen;
+
+    assert.deepEqual(messagesOf(service.applied).at(-1), {
+      type: RUNNER_EVENT.END,
+      reason: RUNNER_END.STOPPED,
+    });
+    assert.equal(run.pollUnsafe(), undefined);
+
+    assert.equal(yield* outcomeOf(run), RUNNER_END.STOPPED);
+    assert.equal(uploading, true);
+  }),
+);
+
 it.effect("summarizes once the turn a compact line came in ends", () =>
   Effect.gen(function* () {
     const service = fakeService(RUNNER_EVENT.IDLE);

@@ -383,6 +383,8 @@ export const RUNNER_TRANSCRIPTS = {
     READ_FILE: "readFile",
     UPLOAD_FILE: "uploadFile",
     KEEP_FILE: "keepFile",
+    HOLD_SANDBOX: "holdSandbox",
+    LET_SANDBOX_GO: "letSandboxGo",
   },
   FILE_TYPE: "application/gzip",
   CODEX_PROJECT: "codex",
@@ -467,6 +469,8 @@ export const RunnerTranscriptCallSchema = Schema.Union([
     key: TranscriptKeySchema,
     fileId: wireUuidSchema,
   }),
+  Schema.Struct({ call: Schema.Literal(RUNNER_TRANSCRIPTS.CALL.HOLD_SANDBOX) }),
+  Schema.Struct({ call: Schema.Literal(RUNNER_TRANSCRIPTS.CALL.LET_SANDBOX_GO) }),
 ]);
 
 export type RunnerTranscriptCall = typeof RunnerTranscriptCallSchema.Type;

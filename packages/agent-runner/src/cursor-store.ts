@@ -6,11 +6,11 @@ import type {
   LocalAgentStore,
   LocalAgentStoreListResult,
 } from "@cursor/sdk";
-import { Data, Duration, Effect, Option, Schema, Semaphore } from "effect";
+import { Data, Duration, Effect, Option, Schema, type Scope, Semaphore } from "effect";
 import { RUNNER_TRANSCRIPTS } from "./protocol.js";
-import { sessionFilesKept, type TranscriptStore } from "./transcripts.js";
+import { type TranscriptStore, turnFilesKept } from "./transcripts.js";
 
-type CursorTranscripts = Pick<TranscriptStore, "append" | "load" | "keepFiles">;
+type CursorTranscripts = Omit<TranscriptStore, "listSessions" | "delete" | "listSubkeys">;
 
 const CURSOR_ENTRY = {
   AGENT: "agent",
@@ -115,6 +115,7 @@ export interface CursorStore {
   readonly instructionsDue: (agentId: string) => boolean;
   readonly dueInstructions: (agentId: string, due: boolean) => void;
   readonly mirror: Effect.Effect<void, StoreUnkept>;
+  readonly turnKept: Effect.Effect<void, never, Scope.Scope>;
 }
 
 export function cursorStore(
@@ -323,11 +324,13 @@ export function cursorStore(
       );
       unsent.splice(0, batch.length);
     }
-
-    yield* sessionFilesKept(transcripts);
   }).pipe(
     Effect.mapError(() => new StoreUnkept()),
     sending.withPermit,
+  );
+
+  const turnMirrored = Effect.catch(mirror, () =>
+    Effect.logWarning("agent-runner: the Cursor agent's store was not mirrored"),
   );
 
   return {
@@ -339,6 +342,11 @@ export function cursorStore(
     instructionsDue: (agentId) => due.get(agentId) === true,
     dueInstructions,
     mirror,
+    turnKept: Effect.suspend(() =>
+      transcripts === undefined || unsent.length === 0
+        ? Effect.void
+        : turnFilesKept(transcripts, turnMirrored),
+    ),
   };
 }
 

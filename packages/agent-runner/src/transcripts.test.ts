@@ -1,13 +1,14 @@
 import { gunzipSync } from "node:zlib";
 import type { SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
-import { Redacted } from "effect";
+import { Effect, Redacted } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RUNNER_TRANSCRIPTS, type RunnerTranscriptCall } from "./protocol.js";
-import { subagentsReadOnceListed, transcriptStore } from "./transcripts.js";
+import { subagentsReadOnceListed, transcriptStore, turnFilesKept } from "./transcripts.js";
 
 const SDK_APPEND_TIMEOUT_MS = 60_000;
 const SDK_LOAD_TIMEOUT_MS = 60_000;
 const DEADLINE_MS = 90_000;
+const IN_CLOUD = { inCloud: true };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -31,7 +32,13 @@ afterEach(() => {
 });
 
 it("fails an append the store never answers at its deadline, after the SDK's own unretried timeout", async () => {
-  const store = transcriptStore("https://app.test/transcripts", Redacted.make("bearer"), {});
+  const store = transcriptStore(
+    "https://app.test/transcripts",
+    Redacted.make("bearer"),
+    {},
+    IN_CLOUD,
+  );
+
   const failed = vi.fn();
   store.append({ projectKey: "p", sessionId: "s" }, []).catch(failed);
 
@@ -48,7 +55,14 @@ it("loads a transcript whose first read the service answered 503", async () => {
     .mockResolvedValueOnce(Response.json({ url: null }))
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
     .mockResolvedValueOnce(Response.json({ entries: [entry], next: null }));
-  const store = transcriptStore("https://app.test/transcripts", Redacted.make("bearer"), {});
+
+  const store = transcriptStore(
+    "https://app.test/transcripts",
+    Redacted.make("bearer"),
+    {},
+    IN_CLOUD,
+  );
+
   const loaded = store.load({ projectKey: "p", sessionId: "s" });
 
   await vi.advanceTimersByTimeAsync(DEADLINE_MS);
@@ -63,7 +77,14 @@ it.each([
   async (refusal) => {
     const { status, tries } = refusal;
     vi.mocked(fetch).mockImplementation(async () => new Response(null, { status }));
-    const store = transcriptStore("https://app.test/transcripts", Redacted.make("bearer"), {});
+
+    const store = transcriptStore(
+      "https://app.test/transcripts",
+      Redacted.make("bearer"),
+      {},
+      IN_CLOUD,
+    );
+
     const failed = vi.fn();
     store.load({ projectKey: "p", sessionId: "s" }).catch(failed);
 
@@ -93,7 +114,7 @@ it("loads from the service's entries within the SDK's timeout where a file's dow
       : Response.json({ entries: [said("a")], next: null });
   });
   const loaded = vi.fn();
-  transcriptStore(SERVICE_URL, Redacted.make("bearer"), {}).load(KEY).then(loaded);
+  transcriptStore(SERVICE_URL, Redacted.make("bearer"), {}, IN_CLOUD).load(KEY).then(loaded);
 
   await vi.advanceTimersByTimeAsync(SDK_LOAD_TIMEOUT_MS / 2);
   expect(loaded).toHaveBeenCalledWith([said("a")]);
@@ -133,6 +154,9 @@ function keepingService() {
         service.kept = true;
 
         return { kept: true };
+      case RUNNER_TRANSCRIPTS.CALL.HOLD_SANDBOX:
+      case RUNNER_TRANSCRIPTS.CALL.LET_SANDBOX_GO:
+        return {};
       default:
         throw new Error(`unexpected ${call.call}`);
     }
@@ -151,8 +175,8 @@ function keepingService() {
     return new Response(service.file === undefined ? null : new Uint8Array(service.file));
   });
 
-  const open = (fromLatestCompaction = false) =>
-    transcriptStore(SERVICE_URL, Redacted.make("bearer"), {}, { fromLatestCompaction });
+  const open = (fromLatestCompaction = false, inCloud = true) =>
+    transcriptStore(SERVICE_URL, Redacted.make("bearer"), {}, { inCloud, fromLatestCompaction });
 
   return { service, open };
 }
@@ -190,6 +214,68 @@ it("loads from the service's entries where no file is kept or the kept one canno
   service.kept = true;
   service.file = Buffer.from("not gzip");
   expect(await open().load(KEY)).toEqual([said("a")]);
+});
+
+it("keeps a file but never loads from it where its links may be slow", async () => {
+  const { service, open } = keepingService();
+  const mac = open(false, false);
+  await mac.append(KEY, [said("a")]);
+  await mac.keepFiles();
+  expect(service.kept).toBe(true);
+
+  expect(await open(false, false).load(KEY)).toEqual([said("a")]);
+  expect(service.calls).not.toContain(RUNNER_TRANSCRIPTS.CALL.READ_FILE);
+});
+
+it.each([
+  { uploads: "are kept", failing: false },
+  { uploads: "fail", failing: true },
+])(
+  "holds the sandbox before a turn's end is said, and lets it go once, after its files $uploads",
+  async ({ failing }) => {
+    const { service, open } = keepingService();
+    const store = open();
+    await store.append(KEY, [said("a")]);
+    await store.append({ ...KEY, subpath: "subagents/agent-1" }, [said("b")]);
+    const answering = vi.mocked(fetch).getMockImplementation();
+    vi.mocked(fetch).mockImplementation(async (url, init) =>
+      failing && init?.method === "PUT"
+        ? new Response(null, { status: 503 })
+        : (answering?.(url, init) ?? new Response(null)),
+    );
+    service.calls.length = 0;
+
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* turnFilesKept(store);
+          service.calls.push("end said");
+          const letGo = () => service.calls.at(-1) === RUNNER_TRANSCRIPTS.CALL.LET_SANDBOX_GO;
+          yield* Effect.promise(() => vi.waitUntil(letGo));
+        }),
+      ),
+    );
+
+    const { HOLD_SANDBOX, UPLOAD_FILE, KEEP_FILE, LET_SANDBOX_GO } = RUNNER_TRANSCRIPTS.CALL;
+    const of = (call: string) => service.calls.filter((each) => each === call).length;
+    expect(service.calls[0]).toBe(HOLD_SANDBOX);
+    expect([HOLD_SANDBOX, UPLOAD_FILE, KEEP_FILE, LET_SANDBOX_GO].map(of)).toEqual([
+      1,
+      2,
+      failing ? 0 : 2,
+      1,
+    ]);
+    expect(service.calls.indexOf("end said")).toBeLessThan(service.calls.length - 1);
+  },
+);
+
+it("holds no sandbox for a turn that wrote nothing, or on a Mac", async () => {
+  const { service, open } = keepingService();
+  const mac = open(false, false);
+  await mac.append(KEY, [said("a")]);
+
+  await Effect.runPromise(Effect.scoped(Effect.andThen(turnFilesKept(open()), turnFilesKept(mac))));
+  expect(service.calls).not.toContain(RUNNER_TRANSCRIPTS.CALL.HOLD_SANDBOX);
 });
 
 it("loads the entries of a service that does not know of session files", async () => {
@@ -305,7 +391,7 @@ it("reads a session's subagents 8 at once from when they are listed, each one ti
   const service = serviceWithSubagents(20);
 
   const store = subagentsReadOnceListed(
-    transcriptStore("https://app.test/transcripts", Redacted.make("bearer"), {}),
+    transcriptStore("https://app.test/transcripts", Redacted.make("bearer"), {}, IN_CLOUD),
   );
 
   const resume = async () => {
@@ -330,7 +416,7 @@ it("holds no more than 7 subagents nobody has asked for, and fails one refused e
   const service = serviceWithSubagents(20, "subagents/agent-1");
 
   const store = subagentsReadOnceListed(
-    transcriptStore("https://app.test/transcripts", Redacted.make("bearer"), {}),
+    transcriptStore("https://app.test/transcripts", Redacted.make("bearer"), {}, IN_CLOUD),
   );
 
   await store.listSubkeys(KEY);

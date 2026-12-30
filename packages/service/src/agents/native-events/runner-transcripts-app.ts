@@ -18,6 +18,7 @@ import {
   loadSessionEntryPage,
 } from "@repo/database/models/claude-session-entries";
 import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { HTTP_METHOD } from "@repo/wire";
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, type HttpServerResponse } from "effect/http";
@@ -42,7 +43,8 @@ import {
   sessionFileRead,
   sessionFileUpload,
 } from "../../storage/session-files.js";
-import { admitRunnerRequest } from "../workspace-mcp/bearer.js";
+import { type AdmittedRunner, admitRunnerRequest } from "../workspace-mcp/bearer.js";
+import { sandboxHeldForFiles, sandboxLetGoOfFiles } from "./session-file-hold.js";
 
 export const RUNNER_TRANSCRIPTS_PATH = "/api/agents/runner-transcripts";
 
@@ -62,10 +64,12 @@ function keptWhereRestored(call: RunnerTranscriptCall): boolean {
 }
 
 const answerOf = Effect.fn("web/runnerTranscriptAnswer")(function* (
-  userId: string,
-  conversationId: string,
+  runner: AdmittedRunner,
   call: RunnerTranscriptCall,
 ) {
+  const { target, launch, runtimeSessionId: sessionId } = runner;
+  const { userId, conversationId } = target;
+
   switch (call.call) {
     case RUNNER_TRANSCRIPTS.CALL.APPEND:
       yield* appendSessionEntries(
@@ -117,6 +121,14 @@ const answerOf = Effect.fn("web/runnerTranscriptAnswer")(function* (
       return yield* sessionFileUpload({ userId, conversationId, key: call.key });
     case RUNNER_TRANSCRIPTS.CALL.KEEP_FILE:
       return yield* sessionFileKept({ userId, conversationId, key: call.key }, call.fileId);
+    case RUNNER_TRANSCRIPTS.CALL.HOLD_SANDBOX:
+      yield* sandboxHeldForFiles({ target, sessionId, launch });
+
+      return {};
+    case RUNNER_TRANSCRIPTS.CALL.LET_SANDBOX_GO:
+      yield* sandboxLetGoOfFiles({ target, sessionId, launch });
+
+      return {};
   }
 });
 
@@ -124,7 +136,7 @@ const runnerTranscriptsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTranscrip
   function* (): Effect.fn.Return<
     HttpServerResponse.HttpServerResponse,
     HostedRefusal,
-    HttpServerRequest.HttpServerRequest | DatabaseServices
+    HttpServerRequest.HttpServerRequest | DatabaseServices | SandboxRegistry
   > {
     const incoming = yield* HttpServerRequest.HttpServerRequest;
 
@@ -133,7 +145,7 @@ const runnerTranscriptsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTranscrip
     }
 
     const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
-    const { target } = (yield* admitRunnerRequest(request)).runner;
+    const { runner } = yield* admitRunnerRequest(request);
     const body = yield* readBodyBytesEffect(MAX_BODY_BYTES);
     const call = decodeCall(yield* parseJsonBytes(body));
 
@@ -141,15 +153,13 @@ const runnerTranscriptsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTranscrip
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     }
 
-    const answer = yield* hostedStoreOrUnavailable(
-      answerOf(target.userId, target.conversationId, call.value),
-    );
+    const answer = yield* hostedStoreOrUnavailable(answerOf(runner, call.value));
 
     return hostedJsonResponse(HOSTED_HTTP_STATUS.OK, answer);
   },
 );
 
-export function runnerTranscriptsApp(): WebRoutes<DatabaseServices> {
+export function runnerTranscriptsApp(): WebRoutes<DatabaseServices | SandboxRegistry> {
   return Layer.mergeAll(
     HttpRouter.add(
       ANY_METHOD,

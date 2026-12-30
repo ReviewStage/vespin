@@ -18,7 +18,9 @@ const TRANSCRIPT_TIMEOUT_MS = 90_000;
 
 const FILE_READ_TIMEOUT_MS = 25_000;
 
-const FILES_KEPT_WITHIN = Duration.seconds(30);
+const FILES_KEPT_WITHIN = Duration.seconds(90);
+
+const SANDBOX_CALL_WITHIN = Duration.seconds(2);
 
 const LISTED_SUBAGENTS_READ_AHEAD = 7;
 
@@ -53,13 +55,39 @@ export interface TranscriptStore
     Pick<SessionStore, "append" | "load" | "listSessions" | "delete" | "listSubkeys">
   > {
   readonly keepFiles: () => Promise<void>;
+  readonly filesDue: () => boolean;
+  readonly holdSandbox: () => Promise<void>;
+  readonly letSandboxGo: () => Promise<void>;
 }
 
-export const sessionFilesKept = (store: Pick<TranscriptStore, "keepFiles">) =>
+const sessionFilesKept = (store: Pick<TranscriptStore, "keepFiles">) =>
   Effect.tryPromise(() => store.keepFiles()).pipe(
     Effect.timeout(FILES_KEPT_WITHIN),
     Effect.catch(() => Effect.logWarning("agent-runner: a session's file was not uploaded")),
   );
+
+const sandboxCalled = (call: () => Promise<void>) =>
+  Effect.tryPromise(call).pipe(
+    Effect.timeout(SANDBOX_CALL_WITHIN),
+    Effect.catch(() => Effect.logWarning("agent-runner: the sandbox's hold was not changed")),
+    Effect.interruptible,
+  );
+
+export const turnFilesKept = Effect.fn("agent-runner/turnFilesKept")(function* (
+  store: Pick<TranscriptStore, "filesDue" | "keepFiles" | "holdSandbox" | "letSandboxGo">,
+  unwritten?: Effect.Effect<void>,
+) {
+  if (unwritten === undefined && !store.filesDue()) return;
+  yield* sandboxCalled(store.holdSandbox);
+
+  yield* Effect.andThen(unwritten ?? Effect.void, sessionFilesKept(store)).pipe(
+    Effect.ensuring(sandboxCalled(store.letSandboxGo)),
+    Effect.forkScoped,
+  );
+});
+
+export const keepSessionFilesAtExit = (store: Pick<TranscriptStore, "keepFiles">) =>
+  Effect.addFinalizer(() => Effect.interruptible(sessionFilesKept(store)));
 
 function idOf({ projectKey, sessionId, subpath }: SessionKey): string {
   return JSON.stringify([projectKey, sessionId, subpath]);
@@ -69,9 +97,10 @@ export function transcriptStore(
   url: string,
   bearer: Redacted.Redacted,
   traceHeaders: Readonly<Record<string, string>>,
-  options: { readonly fromLatestCompaction?: boolean } = {},
+  options: { readonly inCloud: boolean; readonly fromLatestCompaction?: boolean },
 ): TranscriptStore {
   const files = new Map<string, SessionFile>();
+  let holds = 0;
   const appending = Semaphore.makeUnsafe(1);
   const keeping = Semaphore.makeUnsafe(1);
 
@@ -250,13 +279,18 @@ export function transcriptStore(
       const fromLatestCompaction =
         options.fromLatestCompaction === true && key.subpath === undefined;
 
-      const held = await Effect.runPromise(
-        Effect.tryPromise(() => downloaded(key, fromLatestCompaction)).pipe(
-          Effect.catch(() =>
-            Effect.as(Effect.logWarning("agent-runner: a session's file was not read"), undefined),
-          ),
-        ),
-      );
+      const held = options.inCloud
+        ? await Effect.runPromise(
+            Effect.tryPromise(() => downloaded(key, fromLatestCompaction)).pipe(
+              Effect.catch(() =>
+                Effect.as(
+                  Effect.logWarning("agent-runner: a session's file was not read"),
+                  undefined,
+                ),
+              ),
+            ),
+          )
+        : undefined;
 
       if (held !== undefined) return held;
 
@@ -277,6 +311,19 @@ export function transcriptStore(
 
         if (failures.length > 0) throw new AggregateError(failures, "A session file was not kept");
       }),
+    filesDue: () => [...files.values()].some((file) => file.unkept),
+    holdSandbox: async () => {
+      holds += 1;
+
+      if (options.inCloud) await post({ call: RUNNER_TRANSCRIPTS.CALL.HOLD_SANDBOX });
+    },
+    letSandboxGo: async () => {
+      holds -= 1;
+
+      if (options.inCloud && holds === 0) {
+        await post({ call: RUNNER_TRANSCRIPTS.CALL.LET_SANDBOX_GO });
+      }
+    },
     listSessions: async (projectKey) => {
       const answer = decodeSessions(
         await post({ call: RUNNER_TRANSCRIPTS.CALL.LIST_SESSIONS, projectKey }),

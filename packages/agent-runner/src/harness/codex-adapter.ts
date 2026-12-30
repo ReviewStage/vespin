@@ -100,7 +100,7 @@ import {
   providerTargetOf,
 } from "../reconnect.js";
 import { RUNNER_SPAN } from "../trace.js";
-import { sessionFilesKept, transcriptStore } from "../transcripts.js";
+import { keepSessionFilesAtExit, transcriptStore, turnFilesKept } from "../transcripts.js";
 import {
   type Approvals,
   denyForMessage,
@@ -1250,10 +1250,6 @@ function mirrored(launch: Pick<CodexLaunch, "mirror">) {
   );
 }
 
-function fileKept(launch: Pick<CodexLaunch, "mirror">) {
-  return launch.mirror === undefined ? Effect.void : sessionFilesKept(launch.mirror.store);
-}
-
 const sayPlanLimits = Effect.fn("agent-runner/codex/sayPlanLimits")(function* (
   launch: CodexLaunch,
 ) {
@@ -1287,7 +1283,8 @@ const takeTurnCompleted = Effect.fn("agent-runner/codex/takeTurnCompleted")(func
   if (state.kind !== LAUNCH_STATE.TURN || signal.turnId !== state.id) return undefined;
   launch.state = IDLE;
   yield* mirrored(launch);
-  yield* Effect.forkScoped(fileKept(launch));
+
+  if (launch.mirror !== undefined) yield* turnFilesKept(launch.mirror.store);
 
   if (state.stopping) {
     const waiting = launch.queue.takeAll();
@@ -1694,7 +1691,9 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
     config.transcriptsUrl === undefined || codexHome === undefined
       ? undefined
       : {
-          store: transcriptStore(config.transcriptsUrl, context.bearer, context.trace.headers),
+          store: transcriptStore(config.transcriptsUrl, context.bearer, context.trace.headers, {
+            inCloud: !runsOnHost(context.env),
+          }),
           codexHome,
         };
 
@@ -1772,6 +1771,8 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
           resumed && segment === undefined,
         ).pipe(Effect.option, Effect.map(Option.getOrUndefined));
 
+  if (mirror !== undefined) yield* keepSessionFilesAtExit(mirror.store);
+
   const standing = yield* standingGoal(server.server, server.threadId);
 
   const launch: CodexLaunch = {
@@ -1818,7 +1819,6 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
   yield* denyWaiting(approvals, APPROVAL_BY.ENDED);
   yield* Scope.close(launch.serverScope, Exit.void);
   yield* mirrored(launch);
-  yield* fileKept(launch);
   const files = yield* turnFilesOf(launch);
 
   return files === undefined ? outcome : { ...outcome, files };
