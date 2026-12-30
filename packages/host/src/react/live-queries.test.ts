@@ -15,8 +15,11 @@ import { TEST_RUN } from "../testing/app-state.js";
 import {
   automationRunsQuery,
   automationWorkspaceRunsQuery,
+  githubTokenQuery,
   HostDataProvider,
   type HostFollow,
+  repositoryListQuery,
+  tokenRepositoriesQuery,
   useLiveRead,
   workspaceAutomationsQuery,
   workspaceIntegrationsQuery,
@@ -47,6 +50,12 @@ async function mounted<Read>(useRead: () => Read) {
     [ACT_KIND.AUTOMATIONS_RETRY]: retried,
     [ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW]: opened,
     [ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY]: retried,
+    [ACT_KIND.TASKS_REPOSITORIES_FOLLOW]: opened,
+    [ACT_KIND.TASKS_REPOSITORIES_RETRY]: retried,
+    [ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_FOLLOW]: opened,
+    [ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_RETRY]: retried,
+    [ACT_KIND.GITHUB_TOKEN_FOLLOW]: opened,
+    [ACT_KIND.GITHUB_TOKEN_RETRY]: retried,
   };
 
   const follows: HostFollow = (open) => {
@@ -63,7 +72,7 @@ async function mounted<Read>(useRead: () => Read) {
 
   const props = {
     client: new QueryClient(),
-    // SAFETY: these queries open and retry the automations and the integrations alone.
+    // SAFETY: these queries open and retry the acts named above alone.
     acts: acts as ActPortClient,
     follows,
     appState,
@@ -141,11 +150,37 @@ it("follows and retries runs and integrations by their own keys, each read from 
   ]);
 });
 
-it("opens and retries nothing until a workspace or an automation is named", async () => {
+it("follows and retries GitHub's repositories by workspace, and its token by account", async () => {
+  const page = await mounted(() => [
+    useLiveRead(repositoryListQuery("acme")),
+    useLiveRead(tokenRepositoriesQuery("acme")),
+    useLiveRead(githubTokenQuery("ada")),
+  ]);
+
+  const keys = [[{ workspaceId: "acme" }], [{ workspaceId: "acme" }], [undefined]];
+
+  expect(page.opened.mock.calls).toEqual(keys);
+  await act(async () => page.now()?.forEach(({ retry }) => void retry()));
+  expect(page.retried.mock.calls).toEqual(keys);
+
+  await page.write({
+    [LIVE_READ.REPOSITORY_LISTS]: { acme: { failed: true } },
+    [LIVE_READ.TOKEN_REPOSITORIES]: { acme: { rows: [] } },
+    [LIVE_READ.GITHUB_TOKEN]: { ada: { rows: { token: null } }, grace: { failed: true } },
+  });
+  expect(page.now()?.map(({ held }) => held)).toEqual([
+    { standing: HELD_STANDING.NEVER_FAILED },
+    { standing: HELD_STANDING.LIVE, value: [] },
+    { standing: HELD_STANDING.LIVE, value: { token: null } },
+  ]);
+});
+
+it("opens and retries nothing until a workspace, an automation, or an account is named", async () => {
   const page = await mounted(() => [
     useLiveRead(workspaceAutomationsQuery(undefined)),
     useLiveRead(automationRunsQuery(undefined)),
     useLiveRead(automationWorkspaceRunsQuery(undefined)),
+    useLiveRead(githubTokenQuery(undefined)),
   ]);
 
   await act(async () => page.now()?.forEach(({ retry }) => void retry()));
