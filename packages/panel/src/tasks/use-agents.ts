@@ -732,7 +732,6 @@ export interface AgentsControl {
   onPermissionMode: PermissionModeWriter;
   onFace: (agentId: string, face: ManagerFace) => Promise<AgentActAnswer>;
   onInstructions: (agentId: string, instructions: string) => Promise<AgentActAnswer>;
-  onPersonalName: (agentId: string, personalName: string | null) => Promise<AgentActAnswer>;
   onCredentialSource: (
     agentId: string,
     credentialSource: AgentCredentialSource,
@@ -1715,12 +1714,6 @@ export function useAgents(input: {
     [sendManagerChange],
   );
 
-  const onPersonalName = useCallback(
-    (agentId: string, personalName: string | null) =>
-      sendManagerChange({ agentId, personalName }).catch(agentUnreached),
-    [sendManagerChange],
-  );
-
   const onCredentialSource = useCallback(
     (agentId: string, credentialSource: AgentCredentialSource) =>
       sendManagerChange({ agentId, credentialSource }).catch(agentUnreached),
@@ -1992,7 +1985,6 @@ export function useAgents(input: {
     onPermissionMode,
     onFace,
     onInstructions,
-    onPersonalName,
     onCredentialSource,
     onAnswerApproval,
     onOpenIntegrations: () => latest.current.onOpenIntegrations(),
