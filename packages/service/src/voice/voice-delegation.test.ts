@@ -39,18 +39,21 @@ const thinking = (delegation_id: string, content: string) => ({
   event: { type: "session.thinking.append", delegation_id, content },
 });
 
-it.effect("a delegation is acknowledged silently before its words go to the agent", () =>
-  Effect.gen(function* () {
-    expect(yield* outputsOf([spoken("input", "Run the tests.", 0), delegated("item_1")])).toEqual([
-      thinking("item_1", ""),
-      {
-        kind: VOICE_OUTPUT.SEND,
-        text: "Run the tests.",
-        delegationId: "item_1",
-        lines: ["line_event_0"],
-      },
-    ]);
-  }),
+it.effect(
+  "a delegation sends its words straight to the agent without suppressing acknowledgement",
+  () =>
+    Effect.gen(function* () {
+      expect(yield* outputsOf([spoken("input", "Run the tests.", 0), delegated("item_1")])).toEqual(
+        [
+          {
+            kind: VOICE_OUTPUT.SEND,
+            text: "Run the tests.",
+            delegationId: "item_1",
+            lines: ["line_event_0"],
+          },
+        ],
+      );
+    }),
 );
 
 it.effect("a refused handoff is told to the caller, and the next request goes to the agent", () =>
@@ -63,7 +66,7 @@ it.effect("a refused handoff is told to the caller, and the next request goes to
       delegated("item_2"),
     ]);
 
-    expect(outputs.slice(2)).toEqual([
+    expect(outputs.slice(1)).toEqual([
       {
         kind: VOICE_OUTPUT.TELL,
         event: {
@@ -72,7 +75,6 @@ it.effect("a refused handoff is told to the caller, and the next request goes to
           content: expect.stringContaining("could not be handed to the agent"),
         },
       },
-      thinking("item_2", ""),
       expect.objectContaining({ kind: VOICE_OUTPUT.SEND, text: "Run the tests again." }),
     ]);
   }),

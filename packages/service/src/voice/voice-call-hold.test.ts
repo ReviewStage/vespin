@@ -362,11 +362,6 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
             delegation: { id: "item_spoken", target: "client", type: "delegation" },
             offset_ms: 3_000,
           });
-          expect(yield* Queue.take(told)).toEqual({
-            type: "session.thinking.append",
-            delegation_id: "item_spoken",
-            content: "",
-          });
           yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), storedOf(callerId)), {
             until: (rows) => JSON.stringify(rows).includes("item_spoken"),
             times: 30,
@@ -414,14 +409,11 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
             offset_ms: 1_000,
           });
 
-          expect(yield* Effect.all([Queue.take(told), Queue.take(told)])).toEqual([
-            { type: "session.thinking.append", delegation_id: "item_refused", content: "" },
-            {
-              type: "session.commentary.append",
-              delegation_id: "item_refused",
-              content: expect.stringContaining("could not be handed to the agent"),
-            },
-          ]);
+          expect(yield* Queue.take(told)).toEqual({
+            type: "session.commentary.append",
+            delegation_id: "item_refused",
+            content: expect.stringContaining("could not be handed to the agent"),
+          });
           yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 30 } });
 
           yield* Fiber.join(holding);

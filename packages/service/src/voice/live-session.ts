@@ -9,7 +9,6 @@ const LIVE_SESSION = {
   MODEL: "gpt-live-1.2",
   TRANSPORT: "webrtc",
   DELEGATION: "client",
-  ACKNOWLEDGMENT_DELAY_MS: 800,
   WAKE_POLICY: "speech",
   IDLE_TIMEOUT_S: 10,
 } as const;
@@ -110,7 +109,6 @@ function sessionParams(input: LiveSessionInput): LiveCreateParams {
       input: input.history.map(inputItem),
       delegation: {
         type: LIVE_SESSION.DELEGATION,
-        acknowledgement_delay_ms: LIVE_SESSION.ACKNOWLEDGMENT_DELAY_MS,
       },
       store: false,
       audio: { output: { voice: input.voice } },
