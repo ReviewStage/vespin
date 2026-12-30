@@ -178,7 +178,7 @@ tags: [settings, integrations]
 - assertNotVisible: "Select all"
 - takeScreenshot: settings-integration-github-repositories-member
 - launchApp:
-    stopApp: true
+    clearState: true
     arguments:
       fixture: "inbox"
 - extendedWaitUntil:
