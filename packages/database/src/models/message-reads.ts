@@ -1103,9 +1103,11 @@ export function standsBeforeSwitch(
 
 export function lastSettledTurnAt(conversationId: SQLWrapper): SQL<Date | null> {
   return sql<Date | null>`(${queryBuilder
-    .select({ settledAt: sql<Date | null>`max(${turns.settledAt})` })
+    .select({ settledAt: sql<Date | null>`${turns.settledAt}` })
     .from(turns)
-    .where(eq(turns.conversationId, conversationId))})`;
+    .where(and(eq(turns.conversationId, conversationId), isNotNull(turns.settledAt)))
+    .orderBy(desc(turns.queuedAt), desc(turns.id))
+    .limit(1)})`;
 }
 
 const LAST_SETTLED_TURN_ROW_DECODERS = {
