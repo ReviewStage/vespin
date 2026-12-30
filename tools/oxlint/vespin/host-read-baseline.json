@@ -1,6 +1,5 @@
 {
   "apps/mobile/src/agent-keys/agent-keys.tsx": 2,
-  "apps/mobile/src/agents/machine-asks.tsx": 2,
   "apps/mobile/src/agents/use-agent-tools.ts": 1,
   "apps/mobile/src/agents/use-agent.ts": 13,
   "apps/mobile/src/agents/use-manager-connections.ts": 1,
