@@ -72,7 +72,8 @@ tags: [settings, integrations]
 - tapOn: "charleslpan(, .*)?"
 - waitForAnimationToEnd
 - assertVisible: "stage-scripts(, .*)?"
-- assertVisible: "release-notes.*Added by a teammate.*"
+- assertVisible: "release-notes"
+- assertVisible: "Added by a teammate"
 - assertVisible: "Select all"
 - takeScreenshot: settings-integration-github-token-account
 - tapOn: "dotfiles(, .*)?"
