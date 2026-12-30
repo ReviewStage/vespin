@@ -19,7 +19,6 @@ tags: [prototype]
       BELOW: "Build teammate invitations"
 - waitForAnimationToEnd:
     timeout: 5000
-- startRecording: inline-selection-double
 - doubleTapOn: "A resend mints a fresh link.*"
 - extendedWaitUntil:
     visible: "Copy"
@@ -56,4 +55,3 @@ tags: [prototype]
 - takeScreenshot: inline-selection-double-from-menu
 - waitForAnimationToEnd:
     timeout: 2000
-- stopRecording

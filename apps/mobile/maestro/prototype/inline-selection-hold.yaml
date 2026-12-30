@@ -19,7 +19,6 @@ tags: [prototype]
       BELOW: "Build teammate invitations"
 - waitForAnimationToEnd:
     timeout: 5000
-- startRecording: inline-selection-hold
 - longPressOn: "A resend mints a fresh link.*"
 - extendedWaitUntil:
     visible: "Copy"
@@ -44,13 +43,9 @@ tags: [prototype]
 - tapOn: "Copy"
 - waitForAnimationToEnd:
     timeout: 2000
-- runFlow:
-    file: ../subflows/scroll-to.yaml
-    env:
-      ELEMENT: "Keep the old link working until the new one is sent."
-      BELOW: "Build teammate invitations"
+- assertVisible: "Keep the old link working until the new one is sent."
 - tapOn:
-    id: "message-more"
+    point: "12%, 39%"
 - extendedWaitUntil:
     visible: "Copy message"
     timeout: 5000
@@ -59,4 +54,3 @@ tags: [prototype]
 - takeScreenshot: inline-selection-hold-menu
 - waitForAnimationToEnd:
     timeout: 2000
-- stopRecording
