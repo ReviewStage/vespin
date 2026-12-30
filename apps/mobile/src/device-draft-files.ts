@@ -69,7 +69,11 @@ function deviceFolder<Kept>(
       return;
     }
 
-    if (!folder.exists) folder.create({ intermediates: true, idempotent: true });
+    if (!folder.exists) {
+      await moveCachedDraftFiles();
+      folder.create({ intermediates: true, idempotent: true });
+    }
+
     await file.write(encode(kept));
   };
 
@@ -167,9 +171,11 @@ async function restoreDraftsOf(accountId: string): Promise<void> {
   if (stores === undefined) return;
   unread = undefined;
   await idle();
-  await inTurn(moveCachedDraftFiles);
-  await restoreDrafts(stores, idle);
-  const undelivered = await stores.undelivered.read();
+
+  if (draftStores() !== stores) return;
+  void inTurn(moveCachedDraftFiles);
+
+  const [undelivered] = await Promise.all([stores.undelivered.read(), restoreDrafts(stores, idle)]);
 
   if (draftStores() === stores) restoreUndeliveredFiles(accountId, undelivered);
 }
