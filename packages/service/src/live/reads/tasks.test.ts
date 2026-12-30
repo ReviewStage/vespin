@@ -1820,4 +1820,42 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         );
       }),
   );
+
+  it.effect(
+    "date an agent's last finished turn by its newest finished turn, past a running one, and not by an older turn closed late",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const owner = yield* openUser;
+        const { id: taskId } = yield* startTask(owner, { name: "Teammate invitations" });
+        const working = yield* openAgent(owner, { taskId }, 60 * 60_000);
+        yield* turnOf(working, TURN_STATUS.SETTLED, 50 * 60_000, { settled: true });
+        yield* turnOf(working, TURN_STATUS.RUNNING, 10 * 60_000);
+        const unfinished = yield* openAgent(owner, { taskId }, 60 * 60_000);
+        yield* turnOf(unfinished, TURN_STATUS.RUNNING, 10 * 60_000);
+        const closedLate = yield* openAgent(owner, { taskId }, 60 * 60_000);
+
+        const abandoned = yield* turnOf(closedLate, TURN_STATUS.FAILED, 50 * 60_000, {
+          failure: TURN_FAILURE.ABANDONED,
+        });
+
+        yield* turnOf(closedLate, TURN_STATUS.SETTLED, 30 * 60_000, { settled: true });
+
+        yield* db
+          .update(turns)
+          .set({ settledAt: new Date(NOW - 5 * 60_000) })
+          .where(eq(turns.id, abandoned));
+
+        const { agents } = yield* liveRowsOf(owner);
+
+        assert.deepEqual(
+          Object.fromEntries(agents.map(({ id, lastSettledAt }) => [id, lastSettledAt])),
+          {
+            [working.id]: NOW - 49 * 60_000,
+            [unfinished.id]: null,
+            [closedLate.id]: NOW - 29 * 60_000,
+          },
+        );
+      }),
+  );
 });
