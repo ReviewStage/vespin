@@ -543,7 +543,7 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
   );
 
   it.effect(
-    "deletes the box it made when its usage check cannot be booked, and the next open makes another",
+    "deletes the box it made when its usage check cannot be booked, before its session names it, and the next open makes another",
     () =>
       Effect.gen(function* () {
         const { sessionId, agentId } = yield* openRecordedSandbox;
@@ -573,6 +573,12 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
 
         assert.equal(refused._tag, "Failure");
         assert.deepEqual([...sandboxes.state.sandboxes.keys()], []);
+        assert.notEqual(
+          yield* recordedSandboxName(sessionId).pipe(
+            Effect.provideService(SandboxRegistry, sandboxes.registry),
+          ),
+          PROVIDER_ID,
+        );
 
         const { sandbox, created } = yield* open;
 
@@ -1921,7 +1927,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
 it.layer(getTestDB())("a drive-era agent's sandbox stopped before the move to disk", (it) => {
   it.effect(
-    "whose usage check cannot be booked still finishes its move to disk before the open fails",
+    "whose usage check cannot be booked fails its open before the move to disk starts, with its work still on its drive",
     (t) =>
       Effect.gen(function* () {
         const { sessionId, agentId, name } = yield* openRecordedSandbox;
@@ -1937,13 +1943,9 @@ it.layer(getTestDB())("a drive-era agent's sandbox stopped before the move to di
         );
 
         assert.equal(opened._tag, "Failure");
-        assert.deepEqual(
-          [
-            yield* standing(join(root, DRIVE_TO_DISK.MARK)),
-            yield* standing(join(root, DRIVE_TO_DISK.KEPT)),
-          ],
-          [true, false],
-        );
+        assert.equal(yield* standing(join(root, DRIVE_TO_DISK.MARK)), false);
+        assert.equal(yield* keptState(root), KEPT_STATE);
+        assert.equal(sandboxes.state.volumes.has(ownDriveOf(name)), true);
       }),
   );
 
