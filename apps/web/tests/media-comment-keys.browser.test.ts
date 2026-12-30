@@ -75,7 +75,7 @@ const startCommenting = () => userEvent.click(need('button[aria-label="Comment"]
 
 async function openCard(): Promise<void> {
   await userEvent.click(need(".page-comment-pin button"));
-  await expect.poll(() => drawn(CARD)).not.toBeNull();
+  await expect.poll(() => drawn(`${CARD} ${FIELD}`), { timeout: 10_000 }).not.toBeNull();
 }
 
 async function pickPoint(): Promise<void> {

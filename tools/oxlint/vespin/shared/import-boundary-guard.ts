@@ -24,10 +24,17 @@ const IMPORT_BOUNDARIES: readonly ImportBoundary[] = [
   },
   {
     within: /^packages\/(?:device|features|gateway|host|service|sync|wire)\//u,
-    outside: /^packages\/sync\/src\/operation-hooks\.ts$/u,
+    outside: /^packages\/(?:sync\/src\/operation-hooks\.ts$|host\/src\/react\/)/u,
     refuses: /^react(?:\/|$)/u,
     instead:
       "This package draws nothing: keep the logic here and the component in a package that draws.",
+  },
+  {
+    within: /^packages\/host\/src\//u,
+    outside: /^packages\/host\/src\/react\//u,
+    refuses: /^(?:@tanstack\/react-|(?:\.{1,2}\/)+react\/)/u,
+    instead:
+      "The host's core runs without React: keep a hook behind the `@repo/host/react` door, in `packages/host/src/react/`, which reads the core and never the other way.",
   },
   {
     within: PANEL_AND_RENDERER,

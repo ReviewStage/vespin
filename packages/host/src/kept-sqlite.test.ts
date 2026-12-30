@@ -8,6 +8,7 @@ import { type StoredKind, syncedCollection } from "@repo/sync";
 import { BasicIndex, createLiveQueryCollection, IR, type LoadSubsetOptions } from "@tanstack/db";
 import { managedStorageTarget } from "@tanstack/db-sqlite-persistence-core";
 import { Effect, Predicate } from "effect";
+import { accountStoreOver } from "./account-store.js";
 import { type KeptSqliteStore, keptCollectionsOver, keptSqliteStore } from "./kept-sqlite.js";
 import { portedKeptStore } from "./kept-sqlite-remote.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
@@ -486,6 +487,96 @@ it.effect.each(FILES_MADE)(
         evictedKinds: evicted,
         reportsItsFile: shrinks,
       });
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "a store over its budget opens before it looks for kinds to drop, then drops the oldest one this session has not opened",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const database = yield* opened(file, UNBOUNDED);
+
+          for (const [kind, rows] of [
+            [OLDEST, rowsOf(OLDEST, 10, 100)],
+            [LARGE, rowsOf(LARGE, 2000, 2000)],
+          ] as const) {
+            const synced = yield* syncedCollection((row: Row) => row.id, database.keep(kind));
+            synced.take(rows);
+          }
+        }),
+      );
+
+      const steps: string[] = [];
+      const primitives = nodeSqlitePrimitives(file);
+
+      const size = yield* Effect.promise(async () => {
+        const store = await keptSqliteStore(
+          {
+            ...primitives,
+            all: async (sql, params) => {
+              if (sql.includes("FROM kind_opened")) {
+                await new Promise((resolve) => setImmediate(resolve));
+                steps.push("looked");
+              }
+
+              return primitives.all(sql, params);
+            },
+          },
+          { budgetBytes: MEGABYTE },
+        );
+
+        steps.push("opened");
+        await store.opened(OLDEST.name);
+        const sized = await store.sized?.();
+        await store.close();
+
+        return sized;
+      });
+
+      assert.deepEqual(
+        {
+          steps,
+          evictedKinds: size?.evictedKinds,
+          oldest: yield* keptCount(file, UNBOUNDED, OLDEST),
+          large: yield* keptCount(file, UNBOUNDED, LARGE),
+        },
+        { steps: ["opened", "looked"], evictedKinds: 1, oldest: 10, large: 0 },
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "an account's store sets its database's journal mode once, and optimizes when sized rather than as it closes",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "account.sqlite");
+      const primitives = nodeSqlitePrimitives(file);
+      const ran: string[] = [];
+
+      yield* Effect.promise(async () => {
+        const account = await accountStoreOver(
+          {
+            ...primitives,
+            exec: async (sql) => {
+              if (/journal_mode|optimize/.test(sql)) ran.push(sql);
+              await primitives.exec(sql);
+            },
+          },
+          { budgetBytes: UNBOUNDED },
+        );
+
+        const store = await account.store();
+        await store.sized?.();
+        ran.push("closing");
+        await store.close();
+        await account.close();
+      });
+
+      assert.deepEqual(ran, ["PRAGMA journal_mode = WAL", "PRAGMA optimize", "closing"]);
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 

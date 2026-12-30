@@ -64,7 +64,6 @@ import {
   COMMENT_PIN_LOOK,
   COMMENT_PIN_STANDS,
   CONFIRM_LOSS,
-  Comment,
   type CommentAuthor,
   CommentPin,
   type CommentPinStands,
@@ -116,9 +115,11 @@ import {
   Tooltip,
   TrashIcon,
   useConfirmDialog,
+  useKeptShown,
   useMinute,
   usePressAway,
   VisuallyHidden,
+  whileKeptShown,
 } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import {
@@ -2035,6 +2036,7 @@ export function DescriptionCommentLayer({
 }): React.JSX.Element | null {
   const { active, onActive, pending, revealed, listing, onListing } = useCommentFocus();
   const setPending = useContext(PendingSetter);
+  const page = useKeptShown();
   const [wide, setWide] = useState(true);
   const [tops, setTops] = useState<ReadonlyMap<string, number>>(new Map());
   const [hung, setHung] = useState<ReadonlyMap<string, number>>(new Map());
@@ -2102,11 +2104,14 @@ export function DescriptionCommentLayer({
     };
 
     measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
 
-    return () => observer.disconnect();
-  }, [scroller, outlined]);
+    return whileKeptShown(page, () => {
+      const observer = new ResizeObserver(measure);
+      observer.observe(element);
+
+      return () => observer.disconnect();
+    });
+  }, [scroller, outlined, page]);
 
   const anchorOf = useCallback(
     (thread: string, section: string): Element | undefined => {
@@ -2176,26 +2181,28 @@ export function DescriptionCommentLayer({
       setResized((count) => count + 1);
     }
 
-    let frame: number | undefined;
+    return whileKeptShown(page, () => {
+      let frame: number | undefined;
 
-    const observer = new ResizeObserver(() => {
-      if (frame !== undefined) return;
-      frame = requestAnimationFrame(() => {
-        frame = undefined;
-        setResized((count) => count + 1);
+      const observer = new ResizeObserver(() => {
+        if (frame !== undefined) return;
+        frame = requestAnimationFrame(() => {
+          frame = undefined;
+          setResized((count) => count + 1);
+        });
       });
+
+      observer.observe(element);
+
+      for (const card of cards.current.values()) observer.observe(card);
+
+      return () => {
+        observer.disconnect();
+
+        if (frame !== undefined) cancelAnimationFrame(frame);
+      };
     });
-
-    observer.observe(element);
-
-    for (const card of cards.current.values()) observer.observe(card);
-
-    return () => {
-      observer.disconnect();
-
-      if (frame !== undefined) cancelAnimationFrame(frame);
-    };
-  }, [body, threads, pending, wide, active]);
+  }, [body, threads, pending, wide, active, page]);
   useLayoutEffect(() => {
     unmeasured.current = body.current === null;
 
@@ -2284,10 +2291,20 @@ export function DescriptionCommentLayer({
   const activeNow = useEffectEvent(() => active);
 
   useEffect(() => {
+    if (!descriptionShown) return;
+
+    return whileKeptShown(page, () => () => {
+      pressing.current = false;
+      setBubble(undefined);
+      setOnBlocks(false);
+    });
+  }, [descriptionShown, page]);
+
+  useEffect(() => {
     const element = body.current;
     const room = scroller.current;
 
-    if (element === null) return;
+    if (element === null || !descriptionShown) return;
 
     const pointBlock = (target: EventTarget | null) => {
       if (target instanceof HTMLHRElement) {
@@ -2456,12 +2473,6 @@ export function DescriptionCommentLayer({
     };
 
     const selected = () => {
-      if (element.closest("[hidden]") !== null) {
-        setBubble(undefined);
-
-        return;
-      }
-
       const selection = window.getSelection();
 
       if (selection === null || selection.isCollapsed || selection.rangeCount === 0) {
@@ -2543,48 +2554,39 @@ export function DescriptionCommentLayer({
       pressing.current = false;
     };
 
-    element.addEventListener("pointerover", over);
-    room?.addEventListener("pointermove", alongside);
-    room?.addEventListener("pointerleave", leftGutter);
-    element.addEventListener("click", tapped);
-    element.addEventListener("pointerleave", left);
-    element.addEventListener("focusout", blurred);
-    document.addEventListener("pointerdown", down, true);
-    document.addEventListener("pointerup", up, true);
-    document.addEventListener("pointercancel", up, true);
-    document.addEventListener("keydown", up, true);
+    return whileKeptShown(page, () => {
+      element.addEventListener("pointerover", over);
+      room?.addEventListener("pointermove", alongside);
+      room?.addEventListener("pointerleave", leftGutter);
+      element.addEventListener("click", tapped);
+      element.addEventListener("pointerleave", left);
+      element.addEventListener("focusout", blurred);
+      document.addEventListener("pointerdown", down, true);
+      document.addEventListener("pointerup", up, true);
+      document.addEventListener("pointercancel", up, true);
+      document.addEventListener("keydown", up, true);
 
-    if (editor === undefined) element.addEventListener("click", pressed);
-    document.addEventListener("selectionchange", selected);
+      if (editor === undefined) element.addEventListener("click", pressed);
+      document.addEventListener("selectionchange", selected);
 
-    if (window.getSelection()?.isCollapsed === false) selected();
+      if (window.getSelection()?.isCollapsed === false) selected();
 
-    const hiding = new MutationObserver(() => {
-      if (element.closest("[hidden]") !== null) setOnBlocks(false);
-
-      if (element.closest("[hidden]") !== null || window.getSelection()?.isCollapsed === false) {
-        selected();
-      }
+      return () => {
+        element.removeEventListener("pointerover", over);
+        room?.removeEventListener("pointermove", alongside);
+        room?.removeEventListener("pointerleave", leftGutter);
+        element.removeEventListener("click", tapped);
+        element.removeEventListener("pointerleave", left);
+        element.removeEventListener("focusout", blurred);
+        document.removeEventListener("pointerdown", down, true);
+        document.removeEventListener("pointerup", up, true);
+        document.removeEventListener("pointercancel", up, true);
+        document.removeEventListener("keydown", up, true);
+        element.removeEventListener("click", pressed);
+        document.removeEventListener("selectionchange", selected);
+      };
     });
-
-    hiding.observe(document.body, { attributes: true, attributeFilter: ["hidden"], subtree: true });
-
-    return () => {
-      hiding.disconnect();
-      element.removeEventListener("pointerover", over);
-      room?.removeEventListener("pointermove", alongside);
-      room?.removeEventListener("pointerleave", leftGutter);
-      element.removeEventListener("click", tapped);
-      element.removeEventListener("pointerleave", left);
-      element.removeEventListener("focusout", blurred);
-      document.removeEventListener("pointerdown", down, true);
-      document.removeEventListener("pointerup", up, true);
-      document.removeEventListener("pointercancel", up, true);
-      document.removeEventListener("keydown", up, true);
-      element.removeEventListener("click", pressed);
-      document.removeEventListener("selectionchange", selected);
-    };
-  }, [body, scroller, editor, sections, unitClass, setPending, onActive]);
+  }, [body, scroller, editor, sections, unitClass, setPending, onActive, descriptionShown, page]);
 
   useAppCommand(APP_COMMAND.COMMENT_ON_SELECTION, bubble?.start);
   useAppCommand(
@@ -3436,13 +3438,6 @@ const PAGE_TOP: FrameBox = { left: 0, top: 0, right: 0, bottom: 0 };
 
 const NO_PREVIEW_FILES: readonly Pick<FileChip, "name" | "mediaType">[] = [];
 
-interface PreviewEntry {
-  readonly head: Pick<Parameters<typeof Comment>[0], "author" | "nameRef" | "status" | "time">;
-  readonly quote?: string | undefined;
-  readonly words: string;
-  readonly files?: readonly Pick<FileChip, "name" | "mediaType">[] | undefined;
-}
-
 function PinPreview({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <HoverCard>
@@ -3453,22 +3448,25 @@ function PinPreview({ children }: { children: ReactNode }): React.JSX.Element {
   );
 }
 
-function PreviewComment({
-  head,
+function PreviewBody({
   quote,
   words,
   files = NO_PREVIEW_FILES,
-}: PreviewEntry): React.JSX.Element {
+}: {
+  quote?: string | undefined;
+  words: string;
+  files?: readonly Pick<FileChip, "name" | "mediaType">[] | undefined;
+}): React.JSX.Element {
   const shown = useWordFiles(
     files.map((file) => ({ name: file.name, mediaType: file.mediaType, url: "" })),
     words,
   );
 
   return (
-    <Comment {...head}>
+    <>
       {quote === undefined ? null : <QuoteLine words={quote} label={COMMENT_WORDS.SHOW_ELEMENT} />}
       <CommentWords words={words} files={shown.named} />
-    </Comment>
+    </>
   );
 }
 
@@ -3482,18 +3480,17 @@ function ThreadPreview({
   now: number;
 }): React.JSX.Element | null {
   const first = thread.entries.find((entry) => entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT);
-  const fallback: DescriptionCommentWriter = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER };
-  const { author, nameRef } = useWriter(first?.writer ?? fallback, agents);
 
   if (first === undefined) return null;
 
   return (
-    <PreviewComment
-      head={{ author, nameRef, time: <Time at={first.at} now={now} /> }}
-      quote={thread.scope === DESCRIPTION_COMMENT_SCOPE.WORDS ? thread.quote : undefined}
-      words={ownWordsOf(thread, first.words ?? "")}
-      files={first.files}
-    />
+    <WrittenComment writer={first.writer} agents={agents} at={first.at} now={now}>
+      <PreviewBody
+        quote={thread.scope === DESCRIPTION_COMMENT_SCOPE.WORDS ? thread.quote : undefined}
+        words={ownWordsOf(thread, first.words ?? "")}
+        files={first.files}
+      />
+    </WrittenComment>
   );
 }
 
@@ -3737,13 +3734,18 @@ export function HeldPin({
         first === undefined ? null : (
           <PinPreview>
             {held.map((comment) => (
-              <PreviewComment
+              <CommentThreadMessage
                 key={comment.clientKey}
-                head={{ author, nameRef, status: <PendingWords /> }}
-                quote={comment.element?.words === true ? comment.element.quote : undefined}
-                words={heldWords(comment)}
-                files={comment.attachments}
-              />
+                author={author}
+                nameRef={nameRef}
+                status={<PendingWords />}
+              >
+                <PreviewBody
+                  quote={comment.element?.words === true ? comment.element.quote : undefined}
+                  words={heldWords(comment)}
+                  files={comment.attachments}
+                />
+              </CommentThreadMessage>
             ))}
           </PinPreview>
         )
@@ -3784,11 +3786,9 @@ function DraftPin({
       onHover={onHint}
       preview={
         <PinPreview>
-          <PreviewComment
-            head={{ author, nameRef, status: <DraftWords /> }}
-            words={words}
-            files={files}
-          />
+          <CommentThreadMessage author={author} nameRef={nameRef} status={<DraftWords />}>
+            <PreviewBody words={words} files={files} />
+          </CommentThreadMessage>
         </PinPreview>
       }
     />
@@ -4166,6 +4166,7 @@ const SHEET_ROOM_ON = "on";
 
 function useSheetRoom(layer: RefObject<HTMLElement | null>): boolean {
   const [sheet, setSheet] = useState(false);
+  const page = useKeptShown();
   useLayoutEffect(() => {
     const element = layer.current;
 
@@ -4175,11 +4176,14 @@ function useSheetRoom(layer: RefObject<HTMLElement | null>): boolean {
       setSheet(getComputedStyle(element).getPropertyValue(SHEET_ROOM).trim() === SHEET_ROOM_ON);
 
     read();
-    const observer = new ResizeObserver(read);
-    observer.observe(element);
 
-    return () => observer.disconnect();
-  }, [layer]);
+    return whileKeptShown(page, () => {
+      const observer = new ResizeObserver(read);
+      observer.observe(element);
+
+      return () => observer.disconnect();
+    });
+  }, [layer, page]);
 
   return sheet;
 }
@@ -4204,6 +4208,7 @@ function ThreadSheet({
   onCovered: (covered: number) => void;
 }): React.JSX.Element {
   const body = useRef<HTMLDivElement>(null);
+  const page = useKeptShown();
   useLayoutEffect(() => {
     const element = body.current;
 
@@ -4212,14 +4217,19 @@ function ThreadSheet({
     const read = () => onCovered(element.offsetHeight);
 
     read();
-    const observer = new ResizeObserver(read);
-    observer.observe(element);
+
+    const unwatch = whileKeptShown(page, () => {
+      const observer = new ResizeObserver(read);
+      observer.observe(element);
+
+      return () => observer.disconnect();
+    });
 
     return () => {
-      observer.disconnect();
+      unwatch();
       onCovered(0);
     };
-  }, [onCovered]);
+  }, [onCovered, page]);
 
   return (
     <div ref={body} className="page-comment-sheet">
