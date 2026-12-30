@@ -1,5 +1,7 @@
 export { type ActVariables, actMutation, useActMutation } from "./act-mutations.js";
 
+export { agentOriginQuery } from "./agent-origin.js";
+
 export {
   type AppStateReads,
   HostDataProvider,
