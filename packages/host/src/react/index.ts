@@ -13,6 +13,8 @@ export { integrationToolsQuery } from "./integration-tools.js";
 
 export { laterQuery } from "./later.js";
 
+export { linkStandingQuery } from "./link-standing.js";
+
 export {
   automationRunsQuery,
   automationWorkspaceRunsQuery,
@@ -29,6 +31,7 @@ export {
   type LiveReadHeld,
   useFollowHold,
   useHeld,
+  useHeldList,
   useLiveRead,
   useLiveReads,
 } from "./live-reads.js";
