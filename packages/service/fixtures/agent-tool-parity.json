@@ -419,6 +419,7 @@
         "body.clientKey",
         "body.words",
         "body.attachments",
+        "body.to",
         "body.held",
         "body.along",
         "body.entry",
