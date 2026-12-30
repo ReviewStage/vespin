@@ -1,7 +1,9 @@
-import { RNHostView, type RNHostViewProps } from "@expo/ui/swift-ui";
+import { RNHostView, type RNHostViewProps, VStack } from "@expo/ui/swift-ui";
+import { padding } from "@expo/ui/swift-ui/modifiers";
 import { requireNativeView } from "expo";
 import { type ComponentType, createContext, type ReactNode, useContext, useMemo } from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
+import type { StripBleed } from "./picture-set.js";
 
 const MODULE = "NativeInteractions";
 const VIEW = "ScrollCancelsPressesView";
@@ -48,22 +50,39 @@ export function HostedRoomInset({
   return <HostedRoom width={room === undefined ? undefined : room - inset}>{children}</HostedRoom>;
 }
 
-export function HostedViews({ children, ...props }: RNHostViewProps) {
+export function HostedViews({
+  bleed,
+  children,
+  ...props
+}: RNHostViewProps & { readonly bleed?: StripBleed | undefined }) {
   const room = useContext(HostedRoomContext);
   const heldForMenu = useContext(HeldForMenuContext);
 
+  const start = bleed?.start ?? 0;
+  const end = bleed?.end ?? 0;
+
   const firstMeasure = useMemo(
-    () => (room === undefined ? undefined : { maxWidth: Math.max(0, room) }),
-    [room],
+    () => ({
+      maxWidth: room === undefined ? undefined : Math.max(0, room) + start + end,
+      paddingStart: start,
+      paddingEnd: end,
+    }),
+    [room, start, end],
   );
 
-  return (
+  const hosted = (
     <RNHostView {...props}>
       <View collapsable={false} style={firstMeasure}>
         <HostedRoom width={undefined}>{children}</HostedRoom>
         <ScrollCancelsPresses style={styles.watch} heldForMenu={heldForMenu} />
       </View>
     </RNHostView>
+  );
+
+  return bleed === undefined ? (
+    hosted
+  ) : (
+    <VStack modifiers={[padding({ leading: -start, trailing: -end })]}>{hosted}</VStack>
   );
 }
 

@@ -1085,6 +1085,7 @@ function FeedMessageRow({
 
   const body = richBody ? "" : feedCardMessageWords(message.words);
   const files = message.files ?? 0;
+  const bleed = { start: margin + LAYOUT_SIZE.MESSAGE.SEAT, end: margin };
 
   const fileNote =
     files === 0
@@ -1114,7 +1115,7 @@ function FeedMessageRow({
       </HostedRoom>
       {richBody ? (
         <HostedRoom width={room}>
-          <HostedViews matchContents={{ vertical: true }}>
+          <HostedViews matchContents={{ vertical: true }} bleed={bleed}>
             <PictureOriginProvider
               origin={{
                 by: writer.name,
@@ -1140,7 +1141,7 @@ function FeedMessageRow({
                 }}
                 drawing={drawing}
                 width={room}
-                bleed={{ start: margin + LAYOUT_SIZE.MESSAGE.SEAT, end: margin }}
+                bleed={bleed}
                 placed={inThread && writer.agent}
               />
             </PictureOriginProvider>
@@ -1180,7 +1181,9 @@ function FeedMessageRow({
 
   return (
     <HStack alignment="top" spacing={GLYPH_GAP.MESSAGE}>
-      <WriterSeat writer={writer} />
+      <HStack modifiers={[SwiftModifiers.zIndex(1)]}>
+        <WriterSeat writer={writer} />
+      </HStack>
       {content}
     </HStack>
   );

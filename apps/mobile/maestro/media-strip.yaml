@@ -47,6 +47,21 @@ env:
       - waitForAnimationToEnd
 - assertVisible: "Accept it, Step 6 of the invite flow"
 - takeScreenshot: media-strip-six-scrolled
+- tapOn:
+    id: "media-strip"
+    below: "Each step of the flow, in order:"
+    point: "8%, 50%"
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-scrubber-item-6"
+      selected: true
+    timeout: 10000
+- assertVisible: "Step 5 of the invite flow"
+- tapOn:
+    id: "picture-viewer-close"
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: "picture-viewer-close"
 - tapOn: "Accept it, Step 6 of the invite flow"
 - extendedWaitUntil:
     visible:

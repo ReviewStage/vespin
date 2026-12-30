@@ -1194,7 +1194,7 @@ function MessageView({
         spacing={GLYPH_GAP.MESSAGE}
         modifiers={[padding({ leading: head ? SPACE.S4 : WORDS_INSET, trailing: SPACE.S4 })]}
       >
-        {head ? seat : null}
+        {head ? <HStack modifiers={[SwiftModifiers.zIndex(1)]}>{seat}</HStack> : null}
         <HostedRoom width={room}>
           <MessageWashProvider color={due ? colors.ATTENTION_TINT : undefined}>
             <MessageSwiftMenu
@@ -1212,7 +1212,7 @@ function MessageView({
               >
                 {head ? writerHead : null}
                 <HostedMessageAnswer message={message} waiting={waiting} />
-                <HostedViews matchContents={{ vertical: true }}>
+                <HostedViews matchContents={{ vertical: true }} bleed={MESSAGE_BLEED}>
                   <PictureOriginProvider
                     origin={{
                       by: writer.name,
