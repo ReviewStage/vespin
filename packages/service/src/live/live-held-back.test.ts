@@ -338,4 +338,41 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
       ),
     );
   }
+
+  it.effect("lets its read's own wake send a settled row that alone would not wake it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { ask, asked, committed, heldBack, looks, transactions, wait } = yield* instance;
+        const sql = yield* SqlClient.SqlClient;
+        const reader = yield* openUser;
+        const { delta } = viewChoicesRead;
+        assert.ok(delta !== undefined);
+
+        const read = {
+          ...viewChoicesRead,
+          delta: { ...delta, anyTopic: [accountViewChoiceSync] },
+        };
+
+        const { next: past } = yield* ask(reader, "", read);
+        yield* heldBack(reader, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR * 4);
+        const quiet = yield* heldBack(reader, VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW, OPEN_FOR);
+
+        yield* sql`
+          update sync_log set topics = ${JSON.stringify([[TOPIC.ACCOUNT, "someone-else"]])}::jsonb
+          where key @> ${JSON.stringify([{ id: quiet }])}::jsonb`;
+
+        const waiting = yield* wait(reader, past, read);
+        yield* transactions(OPEN_FOR);
+        yield* committed("someone-else", "2");
+        yield* TestClock.adjust(COALESCE);
+        yield* Queue.take(asked);
+        yield* transactions(1);
+        assert.deepEqual(yield* Ref.get(looks), []);
+
+        yield* committed(reader);
+        yield* TestClock.adjust(COALESCE);
+        assert.deepEqual((yield* Fiber.join(waiting)).ids, [quiet]);
+      }),
+    ),
+  );
 });

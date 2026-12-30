@@ -210,6 +210,12 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const { fresh: freshTail } = yield* SyncTail;
   const waking = { tables: query.reads.map((table) => table.name), anyTopic: [], topics };
 
+  const reach = {
+    tables: waking.tables,
+    anyTopic: delta.anyTopic.map((table) => table.name),
+    topics: reached,
+  };
+
   const released = (ownWake: boolean) =>
     Effect.map(
       freshTail,
@@ -218,18 +224,12 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
         onSome: (view) =>
           from === undefined ||
           !tailCovers(view, from) ||
-          syncWindowOf(tailRowsFrom(view, from), waking).rows.length > 0,
+          syncWindowOf(tailRowsFrom(view, from), ownWake ? reach : waking).rows.length > 0,
       }),
     );
 
   const looked: Effect.Effect<DeltaStanding, HostedRefusal, DatabaseServices> = Effect.gen(
     function* () {
-      const reach = {
-        tables: waking.tables,
-        anyTopic: delta.anyTopic.map((table) => table.name),
-        topics: reached,
-      };
-
       const fresh = yield* freshTail;
       const tailed = Option.filter(fresh, (view) => from === undefined || tailCovers(view, from));
 
