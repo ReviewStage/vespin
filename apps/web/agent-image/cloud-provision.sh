@@ -68,6 +68,7 @@ failure_said() {
 trap failure_said ERR
 
 source "$SOURCE/provision-common.sh"
+source "$SOURCE/provision-harnesses.sh"
 
 hold_service_starts() {
   if [ -e "$SERVICE_START_POLICY" ]; then return; fi

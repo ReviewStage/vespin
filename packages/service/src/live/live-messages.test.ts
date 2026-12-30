@@ -20,7 +20,7 @@ import {
 import { markThreadUnread } from "@repo/database/models/thread-reads";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
-import { user } from "@repo/database/schemas/auth";
+import { member, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
@@ -70,7 +70,7 @@ import {
   THREAD_KEY,
 } from "@repo/features/messages-live";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Duration, Effect, Fiber, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -917,6 +917,89 @@ it.layer(getTestDB())("the messages read", (it) => {
   );
 
   it.effect(
+    "a hold no thread moved in ends with no rows, its sync id moved on and no statement run, and a removed reply and a lost workspace still answer after it",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const ben = yield* openUser;
+        const eli = yield* openUser;
+        const { agentId, workspaceId } = yield* openChat(dana);
+        yield* joinWorkspace(workspaceId, ben);
+        const root = yield* sayInChat(dana, agentId, "Cut the release?", null);
+        const reply = yield* sayInChat(ben, agentId, "Tonight", root);
+        yield* sayInChat(ben, agentId, "After the last fix", root);
+
+        const whole = yield* askThreadRows(ben, "");
+        const rootMessageIds = threadRowsOf(whole.threads).map((row) => row.rootMessageId);
+
+        const replyMessageId = messageRowsOf(whole.messages).find(
+          (row) => row.chatId === reply,
+        )?.id;
+
+        assert.ok(rootMessageIds.length === 1 && replyMessageId !== undefined);
+
+        const nothingPast = (answer: typeof whole, past: string) => {
+          assert.deepEqual(
+            Object.values(answer).map(({ rows, gone, sync }) => [rows, gone, sync?.past]),
+            Object.values(answer).map(() => [[], undefined, past]),
+          );
+          const next = answer.threads.sync?.next;
+          assert.ok(next !== undefined && Number(next) > Number(past), "the sync id moved on");
+
+          return next;
+        };
+
+        const sql = yield* SqlClient.SqlClient;
+        const partsRead: string[] = [];
+
+        const counted = new Proxy(sql, {
+          get: (client, key: keyof SqlClient.SqlClient) =>
+            key === "unsafe"
+              ? (statement: string, params?: readonly unknown[]) => {
+                  if (statement.includes("live_statement")) partsRead.push(statement);
+
+                  return client.unsafe(statement, params);
+                }
+              : client[key],
+        });
+
+        const started = whole.threads.sync?.next ?? assert.fail("no sync id");
+        yield* startTask(eli, { name: "Another workspace's task" });
+
+        const quiet = nothingPast(
+          yield* askMovedThreadRows(ben, started).pipe(
+            Effect.provideService(SqlClient.SqlClient, counted),
+          ),
+          started,
+        );
+
+        assert.deepEqual(partsRead, []);
+
+        yield* startTask(dana, { name: "Teammate invitations" });
+        const tasked = nothingPast(yield* askMovedThreadRows(ben, quiet), quiet);
+
+        const db = yield* Database;
+        yield* db
+          .delete(inboxMessage)
+          .where(and(eq(inboxMessage.agentId, agentId), eq(inboxMessage.chatId, reply)));
+
+        const removed = yield* askMovedThreadRows(ben, tasked);
+        assert.deepEqual(removed.messages.gone, [replyMessageId]);
+
+        yield* db
+          .delete(member)
+          .where(and(eq(member.organizationId, workspaceId), eq(member.userId, ben)));
+
+        const left = yield* askMovedThreadRows(ben, removed.threads.sync?.next ?? "");
+        assert.deepEqual(
+          Object.values(left).map(({ rows, sync }) => [rows, sync?.past]),
+          Object.values(left).map(() => [[], undefined]),
+          "a read that lost its workspace is answered whole, with nothing",
+        );
+      }),
+  );
+
+  it.effect(
     "a Manager's chat carries none of another Manager's asks under the same message id",
     () =>
       Effect.gen(function* () {
@@ -1147,6 +1230,96 @@ it.layer(getTestDB())("the messages read", (it) => {
 
         assert.equal(chatRowOf(moved.messages, later).threadRoot, other);
         assert.equal(chatRowOf(moved.messages, early).pinnedAt, null);
+      }),
+  );
+
+  it.effect(
+    "a thread's reader past its sync id is answered the files of an ask that moved, then a file that moved while its message stood still, and never one on another thread's ask",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const root = yield* sayInChat(dana, agentId, "Draw the icon.", null);
+        const elsewhere = yield* sayInChat(dana, agentId, "And the banner.", null);
+        const query = `kind=${THREAD_KEY.CHAT}&id=${agentId}&root=${root}`;
+        const db = yield* Database;
+
+        const askWithFile = (key: string) =>
+          Effect.gen(function* () {
+            const posted = yield* postInboxThread(
+              { userId: dana, taskId: null, agentId },
+              {
+                key,
+                title: "Sign off?",
+                body: "Here it is.",
+                ask: { type: INBOX_ASK.DECIDE, options: [{ label: "Yes" }, { label: "No" }] },
+              },
+            );
+
+            const itemId = Result.getOrThrow(posted).id;
+
+            const [message] = yield* db
+              .select({ id: inboxMessage.id })
+              .from(inboxMessage)
+              .where(eq(inboxMessage.itemId, itemId));
+
+            const messageId = message?.id ?? assert.fail("no ask");
+
+            const [file] = yield* db
+              .insert(attachment)
+              .values({
+                inboxItemId: itemId,
+                inboxMessageId: messageId,
+                kind: INBOX_ATTACHMENT_KIND.MESSAGE,
+                name: "icon.png",
+                position: 0,
+                contentType: "image/png",
+                blobKey: "attachments/live-messages-test",
+                byteCount: 3,
+                createdAt: new Date(),
+              })
+              .returning({ id: attachment.id });
+
+            return { messageId, fileId: file?.id ?? assert.fail("no file") };
+          });
+
+        const filesOf = (part: { readonly rows?: readonly unknown[] }) =>
+          Schema.decodeUnknownSync(MESSAGES_READ.rows.fields.files)(part.rows ?? []).map((row) => [
+            row.attachmentId,
+            row.width,
+          ]);
+
+        const { messageId, fileId } = yield* askWithFile(root);
+        const other = yield* askWithFile(elsewhere);
+        const whole = yield* askMessages(dana, query, "");
+        assert.deepEqual(filesOf(whole.files), [[fileId, null]]);
+
+        yield* db
+          .update(inboxMessage)
+          .set({ editedAt: new Date("2026-11-24T12:05:00Z") })
+          .where(inArray(inboxMessage.id, [messageId, other.messageId]));
+
+        const edited = yield* askMovedMessages(
+          dana,
+          query,
+          whole.files.sync?.next ?? assert.fail("no sync id"),
+        );
+
+        assert.deepEqual(filesOf(edited.files), [[fileId, null]]);
+
+        yield* db
+          .update(attachment)
+          .set({ width: 640 })
+          .where(inArray(attachment.id, [fileId, other.fileId]));
+
+        const measured = yield* askMovedMessages(
+          dana,
+          query,
+          edited.files.sync?.next ?? assert.fail("no sync id"),
+        );
+
+        assert.deepEqual(askRowsOf(measured.asks), []);
+        assert.deepEqual(filesOf(measured.files), [[fileId, 640]]);
       }),
   );
 

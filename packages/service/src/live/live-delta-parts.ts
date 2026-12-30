@@ -27,6 +27,7 @@ import { countLook, LOOK_KIND, SyncTail, tailCovers, tailRowsFrom } from "../syn
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-span.js";
 import { pageParents, pageTokenOf } from "./live-pages.js";
 import {
+  emptyParts,
   LIVE_POLL_HOLD,
   PARTS_READ,
   type PartsRead,
@@ -329,7 +330,10 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
 
   const { read, gone } = Option.isSome(narrowed)
     ? narrowed.value
-    : yield* narrowedParts<Read>(delta, params, standing.window.rows);
+    : {
+        read: yield* emptyParts(query.declaration),
+        gone: new Map<PartOf<Read>, readonly string[]>(),
+      };
 
   const queries = syncedParts(read.queries, { past: String(past), next, ...heldBack }, gone);
 

@@ -12,6 +12,8 @@ import { SERVICE_BACKOFF, START_READ_RETRIES, transientStatus } from "./service-
 
 const TRANSCRIPT_TIMEOUT_MS = 90_000;
 
+const LISTED_SUBAGENTS_READ_AHEAD = 7;
+
 const decodePage = Schema.decodeUnknownSync(RunnerTranscriptPageSchema);
 const decodeSessions = Schema.decodeUnknownSync(RunnerTranscriptSessionsSchema);
 const decodeSubkeys = Schema.decodeUnknownSync(RunnerTranscriptSubkeysSchema);
@@ -26,6 +28,10 @@ function keyOf(key: SessionKey): SessionKey {
   const { projectKey, sessionId, subpath } = key;
 
   return subpath === undefined ? { projectKey, sessionId } : { projectKey, sessionId, subpath };
+}
+
+function idOf({ projectKey, sessionId, subpath }: SessionKey): string {
+  return JSON.stringify([projectKey, sessionId, subpath]);
 }
 
 export function transcriptStore(
@@ -126,6 +132,49 @@ export function transcriptStore(
       );
 
       return [...answer.subkeys];
+    },
+  };
+}
+
+type SubagentStore = Required<Pick<SessionStore, "load" | "listSubkeys">>;
+
+export function subagentsReadOnceListed<Store extends SubagentStore>(store: Store): Store {
+  const reads = new Map<string, ReturnType<SubagentStore["load"]>>();
+  let unread: SessionKey[] = [];
+
+  const readAhead = () => {
+    for (const key of unread.splice(0, LISTED_SUBAGENTS_READ_AHEAD - reads.size)) {
+      const read = store.load(key);
+      read.catch(() => undefined);
+      reads.set(idOf(key), read);
+    }
+  };
+
+  return {
+    ...store,
+    listSubkeys: async (key) => {
+      const subkeys = await store.listSubkeys(key);
+      reads.clear();
+      unread = subkeys.map((subpath) => ({ ...key, subpath }));
+      readAhead();
+
+      return subkeys;
+    },
+    load: (key) => {
+      const id = idOf(key);
+      const read = reads.get(id);
+
+      if (read === undefined) return store.load(key);
+
+      for (const listed of reads.keys()) {
+        reads.delete(listed);
+
+        if (listed === id) break;
+      }
+
+      readAhead();
+
+      return read;
     },
   };
 }

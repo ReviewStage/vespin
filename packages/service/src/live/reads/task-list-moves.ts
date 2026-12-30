@@ -83,7 +83,7 @@ export function movedPlans(moved: SyncMoved): SQL {
   );
 }
 
-export function movedAgents(moved: SyncMoved): SQL {
+function waysAgentsMoved(moved: SyncMoved): readonly SQL[] {
   const agents = moved.keys(agentSync, agentTable.id);
   const members = moved.keys(userSync, user.id);
 
@@ -92,39 +92,49 @@ export function movedAgents(moved: SyncMoved): SQL {
     .from(agentTable)
     .where(liveKeysIn(agentTable.id, moved.keys(agentPinSync, agentPin.agentId)))})`;
 
-  return (
-    or(
-      liveKeysIn(agentTable.id, [
-        ...agents,
-        ...moved.keys(agentPinSync, agentPin.agentId),
-        ...moved.keys(agentReadSync, agentRead.agentId),
-        ...moved.keys(agentPullRequestSync, agentPullRequest.agentId),
-        ...moved.topics(agentMilestoneSync, TOPIC.AGENT),
-        ...moved.topics(agentApprovalSync, TOPIC.AGENT),
-        ...moved.topics(originLinkSync, TOPIC.AGENT),
-        ...moved.topics(agentSandboxSync, TOPIC.AGENT),
-        ...moved.topics(agentBootSync, TOPIC.AGENT),
-        ...moved.topics(turnsSync, TOPIC.AGENT),
-      ]),
-      liveKeysIn(agentTable.conversationId, [
-        ...moved.topics(messagesSync, TOPIC.CONVERSATION),
-        ...moved.topics(conversationsSync, TOPIC.CONVERSATION),
-      ]),
-      liveKeysIn(agentTable.taskId, [
-        ...moved.keys(taskSync, task.id),
-        ...moved.keys(taskPinSync, taskPin.taskId),
-      ]),
-      sql`${agentTable.taskId} in ${ofPinnedAgent}`,
-      liveKeysIn(agentTable.userId, members),
-      liveKeysIn(sql`${agentTable.archivedBy} ->> 'userId'`, members),
-      liveKeysIn(agentTable.deviceId, moved.keys(deviceSync, device.id)),
-      liveKeysIn(agentTable.automationRunId, moved.keys(automationRunSync, automationRun.id)),
-      liveKeysIn(
-        agentTable.organizationId,
-        moved.keys(workspaceSandboxSizeSync, workspaceSandboxSize.organizationId),
-      ),
-    ) ?? sql`false`
+  return [
+    liveKeysIn(agentTable.id, [
+      ...agents,
+      ...moved.keys(agentPinSync, agentPin.agentId),
+      ...moved.keys(agentReadSync, agentRead.agentId),
+      ...moved.keys(agentPullRequestSync, agentPullRequest.agentId),
+      ...moved.topics(agentMilestoneSync, TOPIC.AGENT),
+      ...moved.topics(agentApprovalSync, TOPIC.AGENT),
+      ...moved.topics(originLinkSync, TOPIC.AGENT),
+      ...moved.topics(agentSandboxSync, TOPIC.AGENT),
+      ...moved.topics(agentBootSync, TOPIC.AGENT),
+      ...moved.topics(turnsSync, TOPIC.AGENT),
+    ]),
+    liveKeysIn(agentTable.conversationId, [
+      ...moved.topics(messagesSync, TOPIC.CONVERSATION),
+      ...moved.topics(conversationsSync, TOPIC.CONVERSATION),
+    ]),
+    liveKeysIn(agentTable.taskId, [
+      ...moved.keys(taskSync, task.id),
+      ...moved.keys(taskPinSync, taskPin.taskId),
+    ]),
+    sql`${agentTable.taskId} in ${ofPinnedAgent}`,
+    liveKeysIn(agentTable.userId, members),
+    liveKeysIn(sql`${agentTable.archivedBy} ->> 'userId'`, members),
+    liveKeysIn(agentTable.deviceId, moved.keys(deviceSync, device.id)),
+    liveKeysIn(agentTable.automationRunId, moved.keys(automationRunSync, automationRun.id)),
+    liveKeysIn(
+      agentTable.organizationId,
+      moved.keys(workspaceSandboxSizeSync, workspaceSandboxSize.organizationId),
+    ),
+  ];
+}
+
+function agentsFoundBy(ways: readonly SQL[]): SQL {
+  const found = ways.map((way) =>
+    queryBuilder.select({ id: agentTable.id }).from(agentTable).where(way).getSQL(),
   );
+
+  return sql`${agentTable.id} = any(array(${sql.join(found, sql` union all `)}))`;
+}
+
+export function movedAgents(moved: SyncMoved): SQL {
+  return agentsFoundBy(waysAgentsMoved(moved));
 }
 
 export function withheldTasks(userId: string, moved: SyncMoved) {
@@ -209,8 +219,10 @@ function movedSubject(subject: TaskSubject, moved: SyncMoved): TaskSubject {
   return {
     tasks: and(subject.tasks, or(movedPlans(moved), liveKeysIn(task.id, touched))) ?? sql`false`,
     agents:
-      and(subject.agents, or(movedAgents(moved), liveKeysIn(agentTable.taskId, touched))) ??
-      sql`false`,
+      and(
+        subject.agents,
+        agentsFoundBy([...waysAgentsMoved(moved), liveKeysIn(agentTable.taskId, touched)]),
+      ) ?? sql`false`,
   };
 }
 

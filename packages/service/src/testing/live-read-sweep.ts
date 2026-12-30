@@ -1,6 +1,9 @@
 import { expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { LIVE_PARAM } from "@repo/features/live-read";
+import { Effect, Option } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import type { BoundLiveRead } from "../live/live-read-binding.js";
+import { syncMovedOf } from "../sync/live-query.js";
 import {
   type Asked,
   argumentsOf,
@@ -10,6 +13,7 @@ import {
   TENANTS_SEEDED,
   Tenants,
 } from "./live-isolation.js";
+import { runLive } from "./live-statement.js";
 
 const SWEEP_PARTS = 2;
 
@@ -27,9 +31,42 @@ function withoutZeroCounts(text: string, { personId }: Asked): string {
   return text.replaceAll(JSON.stringify(row).slice(1, -1), "");
 }
 
+function paramsOf({ declaration }: BoundLiveRead, userId: string, asked: Asked) {
+  return Object.fromEntries(
+    Object.entries(declaration.params).map(([name, param]) => [
+      name,
+      param === LIVE_PARAM.USER ? userId : (asked[name] ?? ""),
+    ]),
+  );
+}
+
 export function sweepLiveReads(part: 0 | 1): void {
   it.layer(TENANTS_SEEDED)("a live read asked by a member of tenant one", (it) => {
-    for (const read of LIVE_READS.filter((_, index) => index % SWEEP_PARTS === part)) {
+    const swept = LIVE_READS.filter((_, index) => index % SWEEP_PARTS === part);
+
+    for (const read of swept) {
+      const { delta } = read;
+
+      if (delta === undefined) continue;
+
+      it.effect(`${read.name} has no row to answer where nothing moved`, () =>
+        Effect.gen(function* () {
+          const { one, two } = yield* Tenants;
+
+          for (const tenant of [one, two]) {
+            for (const asked of argumentsOf(read, [tenant])) {
+              const params = paramsOf(read, tenant.userId, asked);
+              const statements = Option.getOrThrow(delta.statements(params, syncMovedOf([])));
+              const rows = yield* Effect.forEach(Object.values(statements), runLive);
+
+              expect(rows.flat(), JSON.stringify(asked)).toEqual([]);
+            }
+          }
+        }),
+      );
+    }
+
+    for (const read of swept) {
       it.effect(
         `${read.name} answers no secret and no row of tenant two, and tenant two its own`,
         () =>

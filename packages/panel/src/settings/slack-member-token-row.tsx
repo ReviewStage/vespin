@@ -62,15 +62,6 @@ export function useSlackMemberConnect(workspaceId: string) {
 
 export type SlackMemberConnect = ReturnType<typeof useSlackMemberConnect>;
 
-export function slackRepliesApart(
-  { connected, throughAgents, failed }: SlackMemberConnect,
-  agentsConnected: boolean,
-): boolean {
-  return (
-    failed || (connected === true && !throughAgents) || (connected === false && agentsConnected)
-  );
-}
-
 export function SlackMemberTokenRow({
   workspaceId,
   teamName,

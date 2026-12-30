@@ -10,8 +10,9 @@ import type { CatalogModel } from "@repo/features/models-wire";
 import { storedTitle } from "@repo/features/plain-words";
 import type { TaskStatus, TaskSummary } from "@repo/features/task-wire";
 import type { TasksView } from "@repo/features/tasks-view";
-import { taskKey } from "@repo/features/workspace-key";
+import { taskKey, typedTaskKeyOf } from "@repo/features/workspace-key";
 import type { AppPages, AppStateSnapshot } from "@repo/host/app-state";
+import { listenToGroups, rowKeysInGroup } from "@repo/host/task-list-row-readers";
 import {
   and,
   type ChangeMessage,
@@ -436,6 +437,56 @@ export function useWordTargets(): ReadonlyMap<string, string> {
   const workspaces = useAppStateSlice(selectWorkspaces) ?? NO_WORKSPACES;
 
   return keyTargetsFor(numbers, workspaces);
+}
+
+function numberGroup(task: TaskSummary): string | undefined {
+  return task.number?.toString();
+}
+
+function wordTargetIn(
+  tasks: Collection<TaskSummary, string>,
+  workspaces: TasksView["workspaces"],
+  key: string,
+  number: number,
+): string | undefined {
+  const named = [...rowKeysInGroup(tasks, numberGroup, `${number}`)].flatMap((taskId) => {
+    const workspaceId = tasks.get(taskId)?.workspaceId;
+    const workspace = workspaces.find((each) => each.id === workspaceId);
+
+    return workspace !== undefined && taskKey(workspace.name, number) === key
+      ? [{ taskId, workspace: workspace.slug ?? "" }]
+      : [];
+  });
+
+  const [only, ...others] = named;
+
+  if (only === undefined || others.length > 0) return undefined;
+
+  return encodeMention(
+    { kind: MENTION_KIND.TASK, taskId: only.taskId },
+    { workspace: only.workspace, repository: null },
+  );
+}
+
+export function useWordTarget(key: string): string | undefined {
+  const { tasks } = useTaskListCollections();
+  const workspaces = useAppStateSlice(selectWorkspaces) ?? NO_WORKSPACES;
+  const number = typedTaskKeyOf(key)?.number;
+
+  const listen = useCallback(
+    (heard: () => void) =>
+      number === undefined
+        ? () => undefined
+        : listenToGroups(tasks, numberGroup, (touched) => {
+            if (touched.has(`${number}`)) heard();
+          }),
+    [tasks, number],
+  );
+
+  const read = (): string | undefined =>
+    number === undefined ? undefined : wordTargetIn(tasks, workspaces, key, number);
+
+  return useSyncExternalStore(listen, read, read);
 }
 
 export function useTaskStatus(taskId: string | undefined): TaskStatus | undefined {

@@ -228,6 +228,69 @@ it.layer(getTestDB())("message part rows", (it) => {
       }),
   );
 
+  it.effect("a write of the whole reply leaves its rows as written, over rows written alone", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const { target } = yield* openReply(owner);
+      const text = (words: string) => ({ type: "text" as const, text: words });
+      const opening = [text("One."), text("Two.")];
+
+      const wholeWritten = (id: string, parts: (typeof messages.$inferInsert)["parts"]) =>
+        Database.use((db) => db.update(messages).set({ parts }).where(eq(messages.id, id)));
+
+      const partWritten = (messageId: string, place: number, words: string) =>
+        Database.use((db) =>
+          db
+            .insert(messagePart)
+            .values({ messageId, place, part: text(words) })
+            .onConflictDoUpdate({
+              target: [messagePart.messageId, messagePart.place],
+              set: { part: text(words) },
+            }),
+        );
+
+      const cases = [
+        {
+          place: 2,
+          words: "Three.",
+          whole: [...opening, text("Three."), text("Four.")],
+        },
+        { place: 2, words: "Three.", whole: opening },
+        { place: 1, words: "Changed.", whole: opening },
+        { place: 1, words: "Changed.", whole: [text("One.")] },
+      ] as const;
+
+      for (const [index, { place, words, whole }] of cases.entries()) {
+        const clientId = randomUUID();
+
+        const [message] = yield* Database.use((db) =>
+          db
+            .insert(messages)
+            .values({
+              ...target,
+              seq: 1000 + index,
+              clientId,
+              role: MESSAGE_ROLE.ASSISTANT,
+              parts: opening,
+              placedAt: new Date(0),
+            })
+            .returning({ id: messages.id }),
+        );
+
+        const id = message?.id ?? "";
+        yield* partWritten(id, place, words);
+        yield* wholeWritten(id, [...whole]);
+        expect((yield* partRows(clientId)).map(({ part }) => part)).toEqual(whole);
+
+        yield* partWritten(id, whole.length, "Last.");
+        expect((yield* partRows(clientId)).map(({ part }) => part)).toEqual([
+          ...whole,
+          text("Last."),
+        ]);
+      }
+    }),
+  );
+
   it.effect("a message reads from its rows, in the order its parts were written", () =>
     Effect.gen(function* () {
       const client = yield* SqlClient.SqlClient;

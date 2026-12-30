@@ -5170,6 +5170,12 @@ const INTEGRATIONS: IntegrationStatusesAnswer = {
   } as IntegrationStatusesAnswer["integrations"],
   accounts: [
     {
+      provider: INTEGRATION_PROVIDER.GITHUB,
+      connection: "github",
+      label: DEAN_LOGIN,
+      status: INTEGRATION_STATUS.CONNECTED,
+    },
+    {
       provider: INTEGRATION_PROVIDER.LINEAR,
       connection: "linear",
       status: INTEGRATION_STATUS.CONNECTED,
@@ -5235,6 +5241,8 @@ const WORKSPACE_INTEGRATIONS: AppStateSnapshot[typeof LIVE_READ.WORKSPACE_INTEGR
 };
 
 const slackConfigTokensSaved = new Set<string>();
+
+const slackManagersAdded = new Set<string>();
 
 let slackMemberConnected = false;
 
@@ -6894,12 +6902,7 @@ function membersMoved(
 const serversOfManager = new Map<string, readonly string[]>([
   [
     AGENT.MANAGER,
-    [
-      INTEGRATION_PROVIDER.GITHUB,
-      ...(INTEGRATIONS.accounts ?? []).map((each) => each.connection),
-      "docs-search",
-      "team-wiki",
-    ],
+    [...(INTEGRATIONS.accounts ?? []).map((each) => each.connection), "docs-search", "team-wiki"],
   ],
   [AGENT.DOCS_MANAGER, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR]],
   [AGENT.TRIAGE_MANAGER, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR]],
@@ -7623,10 +7626,29 @@ const ANSWERS: StagedAnswers = {
         title: "Release manager",
         state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
         handle: managerSlackHandle,
+        slackUrl: "https://slack.com/app_redirect?app=A0FIXTURE1&team=T0STAGE",
+      },
+      {
+        agentId: AGENT.TRIAGE_MANAGER,
+        title: "Triage manager",
+        state: SLACK_MANAGER_APP_ROW_STATE.CREATED,
+        handle: "Triage manager",
+      },
+      {
+        agentId: AGENT.DOCS_MANAGER,
+        title: "Docs manager",
+        state: slackManagersAdded.has(AGENT.DOCS_MANAGER)
+          ? SLACK_MANAGER_APP_ROW_STATE.INSTALLED
+          : SLACK_MANAGER_APP_ROW_STATE.NONE,
       },
     ],
     channelNames: SLACK_CHANNEL_NAMES,
   }),
+  [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: ({ agentId }) => {
+    slackManagersAdded.add(agentId);
+
+    return {};
+  },
   [ACT_KIND.SLACK_MANAGER_APP_RENAME]: managerSlackRenamed,
   [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: ({ workspaceId }) => ({
     saved: slackConfigTokensSaved.has(workspaceId),

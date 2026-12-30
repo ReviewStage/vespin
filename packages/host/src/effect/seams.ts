@@ -275,7 +275,9 @@ export interface ThisMacHostSeam {
       readonly name: string;
       readonly platform: DevicePlatform;
       readonly arch: DeviceArch;
-    } & DeviceMachine
+    } & DeviceMachine,
+    never,
+    ChildProcessSpawner.ChildProcessSpawner
   >;
   readonly usage: Effect.Effect<
     MachineUsage | undefined,

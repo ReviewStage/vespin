@@ -29,7 +29,6 @@ export const SETTINGS_ROUTE = {
   CLOUD_ENVIRONMENT: "/settings/cloud-environment",
   SCRIPT: "/settings/script",
   VARIABLE: "/settings/variable",
-  GITHUB: "/settings/github",
   GITHUB_ACCOUNT: "/settings/github-account",
   GITHUB_REPOSITORIES: "/settings/github-repositories",
   GITHUB_TOKEN: "/github-token",
@@ -59,7 +58,6 @@ export const SETTINGS_ROUTE = {
   SKILL_EDIT: "/settings/skill-edit",
   VOICE: "/settings/voice",
   WORKSPACE: "/settings/workspace",
-  WORKSPACE_SERVICE: "/settings/workspace-service",
   WORKSPACE_URL: "/settings/workspace-url",
 } as const;
 

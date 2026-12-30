@@ -57,7 +57,7 @@ import { member } from "../schemas/auth.js";
 import { device } from "../schemas/device.js";
 import { machineCommandDeviceListener } from "../schemas/machine-command.js";
 import { armDueCheck, DUE_CHECK_KIND, transactionArmingDueChecks } from "./due-checks.js";
-import { markHostSandboxesOnDeviceDeleted } from "./host-sandboxes.js";
+import { deviceTakesVmRequests, markHostSandboxesOnDeviceDeleted } from "./host-sandboxes.js";
 import { workspaceReachableBy } from "./workspace-store.js";
 
 export const MACHINE_LISTENER_FRESH_MS = 45_000;
@@ -304,7 +304,10 @@ const touchDevice = SqlSchema.findAll({
       }),
     ),
   }),
-  Result: Schema.Struct({ id: Schema.String, wasAway: Schema.Boolean }),
+  Result: Schema.Struct({
+    wasAway: Schema.Boolean,
+    takesVmAgents: Schema.Boolean,
+  }),
   execute: ({ db, now, updating }) =>
     Database.use((all) => {
       const prior = all.$with("prior").as(
@@ -328,7 +331,10 @@ const touchDevice = SqlSchema.findAll({
         })
         .from(prior)
         .where(eq(device.id, prior.id))
-        .returning({ id: device.id, wasAway: prior.wasAway });
+        .returning({
+          wasAway: prior.wasAway,
+          takesVmAgents: sql<boolean>`${and(deviceTakesVmRequests, isNull(device.agentsPausedAt))}`,
+        });
     }),
 });
 
@@ -817,7 +823,14 @@ export interface DeviceUpdating {
   readonly updateFailure?: string | undefined;
 }
 
-export function beatDevice(db: DeviceDatabase, updating?: DeviceUpdating): DeviceEffect<boolean> {
+export interface DeviceBeaten {
+  readonly takesVmAgents: boolean;
+}
+
+export function beatDevice(
+  db: DeviceDatabase,
+  updating?: DeviceUpdating,
+): DeviceEffect<Option.Option<DeviceBeaten>> {
   const update = updating?.update ?? null;
 
   const said =
@@ -831,8 +844,11 @@ export function beatDevice(db: DeviceDatabase, updating?: DeviceUpdating): Devic
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     Effect.flatMap(touchDevice({ db, now, updating: said }), ([touched]) =>
       touched === undefined
-        ? Effect.succeed(false)
-        : Effect.as(touched.wasAway ? armHostAway(db.deviceId, now) : Effect.void, true),
+        ? Effect.succeedNone
+        : Effect.as(
+            touched.wasAway ? armHostAway(db.deviceId, now) : Effect.void,
+            Option.some({ takesVmAgents: touched.takesVmAgents }),
+          ),
     ),
   );
 }

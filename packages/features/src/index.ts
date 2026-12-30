@@ -13,6 +13,7 @@ export {
   resolvedCredential,
   ServiceReach,
   type ServiceReachState,
+  type StandingAuthorization,
   sendInSession,
   sessionBearer,
 } from "./account-call.js";

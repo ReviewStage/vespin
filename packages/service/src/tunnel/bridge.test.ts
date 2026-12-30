@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { cpSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
-import { type AddressInfo, createServer, type Server } from "node:net";
+import { type AddressInfo, connect, createServer, type Server } from "node:net";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { MIRROR_FRAME, mirrorFrameSchema } from "@repo/features/sandbox-mirror-wire";
 import { TUNNEL_KIND } from "@repo/features/sandbox-tunnel-wire";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { Effect, Predicate, Schema } from "effect";
+import { Deferred, Effect, Predicate, Schema } from "effect";
 import type { TestContext } from "vitest";
 import { WebSocket } from "ws";
 import {
@@ -71,7 +71,7 @@ const runningBridge = (t: TestContext, root?: string) =>
     writeFileSync(script, TUNNEL_BRIDGE_SOURCE);
     const port = yield* freePort;
 
-    yield* Effect.acquireRelease(
+    const child = yield* Effect.acquireRelease(
       Effect.sync(
         (): ChildProcess =>
           spawn(
@@ -82,9 +82,10 @@ const runningBridge = (t: TestContext, root?: string) =>
       ),
       (child) => Effect.sync(() => child.kill()),
     );
+
     yield* Effect.promise(() => answers(port));
 
-    return port;
+    return { port, pid: child.pid };
   });
 
 const opened = (address: string) =>
@@ -123,7 +124,7 @@ it.effect("the tunnel bridge carries a channel's bytes to the forwarded port and
   Effect.scoped(
     Effect.gen(function* () {
       const target = yield* echo;
-      const bridge = yield* runningBridge(t);
+      const { port: bridge } = yield* runningBridge(t);
 
       const path = tunnelBridgePath({ kind: TUNNEL_KIND.PORT_FORWARD, port: target });
       const { socket, said } = yield* opened(`ws://127.0.0.1:${bridge}${path}`);
@@ -183,7 +184,7 @@ it.effect("a workspace's mirror tells each repository apart, one that lands late
       clonedRepository(join(home, "origin-api"), join(root, "acme", "api"));
       clonedRepository(join(home, "origin-web"), join(root, "acme", "web.copying"));
       mkdirSync(join(root, "acme", "empty", ".git"), { recursive: true });
-      const bridge = yield* runningBridge(t, root);
+      const { port: bridge } = yield* runningBridge(t, root);
       const path = tunnelBridgePath({ kind: TUNNEL_KIND.MIRROR, workspace: true });
       const { socket, said } = yield* opened(`ws://127.0.0.1:${bridge}${path}`);
       const next = Effect.map(Effect.promise(said), mirrorSaid);
@@ -237,6 +238,101 @@ it.effect("a workspace's mirror tells each repository apart, one that lands late
       assert.ok(after.type === MIRROR_FRAME.FILE);
       assert.equal(after.repository, "acme/api");
       assert.equal(after.path, "after.md");
+    }),
+  ),
+);
+
+const childrenOf = (pid: number | undefined) =>
+  spawnSync("pgrep", ["-P", String(pid)], { encoding: "utf8" })
+    .stdout.split("\n")
+    .filter(Boolean);
+
+const mirrorsLeft = async (pid: number | undefined, wanted: number): Promise<number> => {
+  for (let tries = 0; tries < START_TRIES && childrenOf(pid).length !== wanted; tries += 1) {
+    await new Promise((done) => setTimeout(done, 10));
+  }
+
+  return childrenOf(pid).length;
+};
+
+const LEAVING = [
+  { how: "with a close frame", leave: (socket: WebSocket) => socket.close() },
+  { how: "with no close frame", leave: (socket: WebSocket) => socket.terminate() },
+];
+
+for (const { how, leave } of LEAVING) {
+  it.effect(`a mirror ends when its connection ends ${how}`, (t) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const home = yield* Effect.promise(() => temporaryDirectory(t, "tunnel-bridge-left-"));
+        const root = join(home, "clone");
+        clonedRepository(join(home, "origin"), root);
+        const { port, pid } = yield* runningBridge(t, root);
+        const path = tunnelBridgePath({ kind: TUNNEL_KIND.MIRROR, workspace: false });
+        const { socket, said } = yield* opened(`ws://127.0.0.1:${port}${path}`);
+
+        assert.equal(yield* Effect.promise(said), JSON.stringify({ bridge: "ready" }));
+        socket.send(JSON.stringify({ type: "open", channel: 0 }));
+        assert.equal(mirrorSaid(yield* Effect.promise(said)).type, MIRROR_FRAME.HEADER);
+        assert.equal(mirrorSaid(yield* Effect.promise(said)).type, MIRROR_FRAME.MANIFEST);
+        assert.equal(yield* Effect.promise(() => mirrorsLeft(pid, 1)), 1);
+
+        leave(socket);
+        assert.equal(yield* Effect.promise(() => mirrorsLeft(pid, 0)), 0);
+      }),
+    ),
+  );
+}
+
+it.effect("a forward ends with its connection, once what it had written has arrived", (t) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const sent = randomBytes(ECHOED_BYTES);
+      const dropped = yield* Deferred.make<void>();
+
+      const target = yield* listening(
+        createServer((socket) => {
+          socket.on("close", () => Effect.runSync(Deferred.succeed(dropped, undefined)));
+          socket.write(sent);
+        }),
+      );
+
+      const { port } = yield* runningBridge(t);
+      const path = tunnelBridgePath({ kind: TUNNEL_KIND.PORT_FORWARD, port: target });
+
+      const socket = yield* Effect.acquireRelease(
+        Effect.sync(() => connect({ port, host: "127.0.0.1", allowHalfOpen: true })),
+        (each) => Effect.sync(() => each.destroy()),
+      );
+
+      const open = Buffer.from(JSON.stringify({ type: "open", channel: 7 }));
+
+      socket.write(
+        `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${randomBytes(16).toString("base64")}\r\n\r\n`,
+      );
+      socket.write(Buffer.concat([Buffer.from([0x81, 0x80 | open.length, 0, 0, 0, 0]), open]));
+
+      const heard = yield* Effect.promise(async () => {
+        let text = "";
+
+        for await (const chunk of socket) {
+          text += String(chunk);
+
+          if (text.includes('"type":"data"')) socket.end();
+        }
+
+        return text;
+      });
+
+      yield* Deferred.await(dropped);
+
+      const parts = [...heard.matchAll(/"data":"([^"]*)"/gu)].map(([, data]) =>
+        Buffer.from(String(data), "base64"),
+      );
+
+      assert.ok(parts.length > 0);
+      const arrived = Buffer.concat(parts);
+      assert.ok(arrived.equals(sent.subarray(0, arrived.length)));
     }),
   ),
 );

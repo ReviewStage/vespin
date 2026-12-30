@@ -107,7 +107,7 @@ import { LINKED_PREVIEW, useChipPreview } from "./message-preview-read.js";
 import { OpenedByRow, PullRequestCard } from "./pull-request-card.js";
 import { usePullRequestsOnGitHub } from "./pull-request-opens.js";
 import { WrittenAs } from "./selection-markdown.js";
-import { useNamesOf, useWordTargets } from "./use-known-names.js";
+import { useNamesOf, useWordTarget } from "./use-known-names.js";
 import {
   chipWhere,
   useLinkStanding,
@@ -509,8 +509,7 @@ function OpenMentionChip({
 
   const section = mention.kind === MENTION_KIND.SECTION ? mention : undefined;
   const heading = useSectionHeading(section?.taskId, section?.anchor ?? "");
-  const keys = useWordTargets();
-  const keyTarget = keys.get(written);
+  const keyTarget = useWordTarget(written);
 
   const keyNames =
     keyTarget === undefined ? undefined : decodeMention(keyTarget, doors.place.repository);
