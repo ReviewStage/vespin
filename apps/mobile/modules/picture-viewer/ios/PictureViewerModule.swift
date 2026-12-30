@@ -1166,7 +1166,6 @@ private final class PlaybackBar: UIVisualEffectView {
 
   private func endScrub() {
     scrubbing = false
-    // AVPlayer can hold a seek open until a newer one replaces it, so the lift always sends its own.
     seek()
   }
 
