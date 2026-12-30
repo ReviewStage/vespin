@@ -13,7 +13,7 @@ public final class VoiceAudioModule: Module {
   public func definition() -> ModuleDefinition {
     Name("VoiceAudio")
 
-    Events("onCallMuted", "onCallHeld", "onCallEnded")
+    Events("onCallMuted", "onCallEnded")
 
     OnDestroy {
       DispatchQueue.main.async { if self.callsMade { self.calls.invalidate() } }
@@ -31,6 +31,11 @@ public final class VoiceAudioModule: Module {
     AsyncFunction("setCallMuted") { (callId: String, muted: Bool) async throws -> Void in
       let id = try Self.uuid(callId)
       try await self.asked { calls, done in calls.setMuted(id, muted, done: done) }
+    }
+
+    Function("finishCallMute") { (actionId: String, performed: Bool) throws -> Void in
+      let id = try Self.uuid(actionId)
+      self.report { $0.finishMute(id, performed: performed) }
     }
 
     AsyncFunction("endCall") { (callId: String) async throws -> Void in
@@ -90,10 +95,11 @@ public final class VoiceAudioModule: Module {
 
   private func send(_ event: SystemCallEvent) {
     switch event {
-    case .muted(let id, let muted):
-      sendEvent("onCallMuted", ["callId": id.uuidString.lowercased(), "muted": muted])
-    case .held(let id, let held):
-      sendEvent("onCallHeld", ["callId": id.uuidString.lowercased(), "held": held])
+    case .muted(let id, let muted, let action):
+      sendEvent(
+        "onCallMuted",
+        ["callId": id.uuidString.lowercased(), "muted": muted, "actionId": action.uuidString]
+      )
     case .ended(let id):
       sendEvent("onCallEnded", ["callId": id.uuidString.lowercased()])
     }

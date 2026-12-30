@@ -3,21 +3,26 @@ import CallKit
 import UIKit
 
 enum SystemCallEvent {
-  case muted(UUID, Bool)
-  case held(UUID, Bool)
+  case muted(UUID, Bool, action: UUID)
   case ended(UUID)
 }
 
-struct SystemCallReset: Error {}
+enum SystemCallFailure: Error {
+  case callUnknown
+  case notPerformed
+  case providerReset
+  case timedOut
+}
 
 final class SystemCalls: NSObject, CXProviderDelegate {
   private static let iconSide: CGFloat = 40
 
-  private let controller = CXCallController()
+  private let controller = CXCallController(queue: .main)
   private let provider: CXProvider
   private let onEvent: (SystemCallEvent) -> Void
   private var current: UUID?
   private var asked: [UUID: (Error?) -> Void] = [:]
+  private var mutes: [UUID: CXSetMutedCallAction] = [:]
 
   init(onEvent: @escaping (SystemCallEvent) -> Void) {
     self.onEvent = onEvent
@@ -61,13 +66,19 @@ final class SystemCalls: NSObject, CXProviderDelegate {
   private func request(_ action: CXAction, done: @escaping (Error?) -> Void) {
     asked[action.uuid] = done
     controller.request(CXTransaction(action: action)) { [weak self] error in
-      guard let error else { return }
-      DispatchQueue.main.async { self?.settle(action, error) }
+      if let error { self?.settle(action, error) }
     }
   }
 
   private func settle(_ action: CXAction, _ error: Error? = nil) {
     asked.removeValue(forKey: action.uuid)?(error)
+  }
+
+  private func stands(_ action: CXCallAction) -> Bool {
+    if current == action.callUUID { return true }
+    action.fail()
+    settle(action, SystemCallFailure.callUnknown)
+    return false
   }
 
   func start(_ id: UUID, name: String, done: @escaping (Error?) -> Void) {
@@ -79,6 +90,17 @@ final class SystemCalls: NSObject, CXProviderDelegate {
 
   func setMuted(_ id: UUID, _ muted: Bool, done: @escaping (Error?) -> Void) {
     request(CXSetMutedCallAction(call: id, muted: muted), done: done)
+  }
+
+  func finishMute(_ actionId: UUID, performed: Bool) {
+    guard let action = mutes.removeValue(forKey: actionId) else { return }
+    if performed {
+      action.fulfill()
+      settle(action)
+    } else {
+      action.fail()
+      settle(action, SystemCallFailure.notPerformed)
+    }
   }
 
   func end(_ id: UUID, done: @escaping (Error?) -> Void) {
@@ -113,7 +135,8 @@ final class SystemCalls: NSObject, CXProviderDelegate {
     VoiceAudio.stopped()
     let unanswered = asked.values
     asked = [:]
-    unanswered.forEach { $0(SystemCallReset()) }
+    mutes = [:]
+    unanswered.forEach { $0(SystemCallFailure.providerReset) }
     guard let id = current else { return }
     current = nil
     onEvent(.ended(id))
@@ -134,28 +157,29 @@ final class SystemCalls: NSObject, CXProviderDelegate {
   }
 
   func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
-    onEvent(.muted(action.callUUID, action.isMuted))
-    action.fulfill()
-    settle(action)
+    guard stands(action) else { return }
+    mutes[action.uuid] = action
+    onEvent(.muted(action.callUUID, action.isMuted, action: action.uuid))
   }
 
   func provider(_ provider: CXProvider, perform action: CXSetHeldCallAction) {
-    onEvent(.held(action.callUUID, action.isOnHold))
+    guard stands(action) else { return }
+    if action.isOnHold { VoiceAudio.stopped() } else { VoiceAudio.resumed() }
     action.fulfill()
   }
 
   func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
-    if current == action.callUUID {
-      current = nil
-      VoiceAudio.stopped()
-    }
+    guard stands(action) else { return }
+    current = nil
+    VoiceAudio.stopped()
     onEvent(.ended(action.callUUID))
     action.fulfill()
     settle(action)
   }
 
   func provider(_ provider: CXProvider, timedOutPerforming action: CXAction) {
-    settle(action, CXErrorCodeRequestTransactionError(.unknown))
+    mutes.removeValue(forKey: action.uuid)
+    settle(action, SystemCallFailure.timedOut)
   }
 
   func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {

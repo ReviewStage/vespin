@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type SystemCallsNative, systemCalls } from "./system-calls.js";
+import { SYSTEM_CALL, type SystemCallsNative, systemCalls } from "./system-calls.js";
 
 function phone(
   startCall: SystemCallsNative["startCall"] = async () => true,
@@ -18,8 +18,9 @@ function phone(
       },
       setCallMuted: async (id, next) => {
         said.push(`mute ${id} ${next}`);
-        calls.onMuted(id, next);
+        calls.onMuted(id, next, "asked");
       },
+      finishCallMute: (action, performed) => said.push(`mute ${action} performed ${performed}`),
       endCall: async (id) => {
         said.push(`end ${id}`);
         calls.onEnded(id);
@@ -42,130 +43,138 @@ function phone(
   return { calls, said, muted: () => muted };
 }
 
-const unheard = () => undefined;
+const refuse = async () => {
+  throw new Error("refused");
+};
 
-test("a mute reaches the microphone once, whether the app or the system asked", async () => {
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test("a mute reaches the microphone before the system hears it was performed", async () => {
   const { calls, said, muted } = phone();
-  await calls.start(unheard);
+  await calls.begin().start();
   calls.setMicrophoneMuted(true);
   expect(muted()).toBe(true);
-  calls.onMuted("call-1", false);
+  calls.onMuted("call-1", false, "system");
   expect(muted()).toBe(false);
-  expect(said.filter((line) => line.startsWith("mute"))).toEqual(["mute call-1 true"]);
+  calls.onMuted("call-0", true, "stale");
+  expect(muted()).toBe(false);
+  expect(said.filter((line) => line.startsWith("mute"))).toEqual([
+    "mute call-1 true",
+    "mute asked performed true",
+    "mute system performed true",
+    "mute stale performed false",
+  ]);
+});
+
+test("a mute the system refuses leaves the microphone as it says", async () => {
+  const { calls, said, muted } = phone(undefined, { setCallMuted: refuse });
+  await calls.begin().start();
+  calls.setMicrophoneMuted(true);
+  await settled();
+  expect(muted()).toBe(false);
+  expect(said).toContain("The system did not mute the call");
 });
 
 test("a microphone muted while the system takes the call is muted there too", async () => {
   const { calls, said } = phone();
-  const started = calls.start(unheard);
+  const started = calls.begin().start();
   calls.setMicrophoneMuted(true);
   await started;
-  expect(said).toEqual(["start call-1 Agent", "connecting call-1", "mute call-1 true"]);
+  expect(said).toEqual([
+    "start call-1 Agent",
+    "connecting call-1",
+    "mute call-1 true",
+    "mute asked performed true",
+  ]);
 });
 
-test("the system's hang-up ends the call once, and the app's is not heard back", async () => {
+test("a hang-up from the app or the system ends the call once, when it is performed", async () => {
   const { calls, said } = phone();
-  await calls.start(unheard);
+  await calls.begin().start();
   calls.end();
-  await calls.start(unheard);
+  await calls.begin().start();
   calls.onEnded("call-1");
   calls.onEnded("call-2");
-  calls.end();
+  calls.finish(false);
   expect(said.filter((line) => line === "hang up" || line.startsWith("end"))).toEqual([
     "end call-1",
+    "hang up",
     "hang up",
   ]);
 });
 
 test("a call hung up while the system takes it does not stay on the system's screen", async () => {
-  const { calls, said } = phone();
-  const started = calls.start(unheard);
-  calls.end();
-  await started;
-  expect(said).toEqual(["start call-1 Agent", "end call-1"]);
+  const slow = phone(() => new Promise((resolve) => setImmediate(() => resolve(true))));
+  const taking = slow.calls.begin().start();
+  await Promise.resolve();
+  slow.calls.end();
+  expect((await taking).system).toBe(SYSTEM_CALL.REFUSED);
+  expect(slow.said).toEqual(["start call-1 Agent", "hang up", "end call-1"]);
 });
 
-test("a second call is asked for only once the first, still being taken, has ended", async () => {
+test("a call hung up before the system is asked never reaches it, nor the next call", async () => {
   const { calls, said } = phone();
-  const first = calls.start(unheard);
-  calls.end();
-  await calls.start(unheard);
-  await first;
+  const first = calls.begin();
+  calls.leave();
+  await calls.begin().start();
+  expect((await first.start()).system).toBe(SYSTEM_CALL.REFUSED);
+  calls.connected();
+  expect(said).toEqual(["start call-2 Agent", "connecting call-2", "connected call-2"]);
+});
+
+test("a second call is asked for only once the first has ended", async () => {
+  const { calls, said } = phone();
+  await calls.begin().start();
+  calls.leave();
+  await calls.begin().start();
   expect(said).toEqual([
     "start call-1 Agent",
+    "connecting call-1",
     "end call-1",
     "start call-2 Agent",
     "connecting call-2",
   ]);
 });
 
-test("a hang-up the system refuses is reported to it as ended", async () => {
-  const { calls, said } = phone(undefined, {
-    endCall: async () => {
-      throw new Error("refused");
-    },
-  });
-
-  await calls.start(unheard);
+test("a hang-up the system refuses still ends the call, and is reported to it", async () => {
+  const { calls, said } = phone(undefined, { endCall: refuse });
+  await calls.begin().start();
   calls.end();
-  await calls.start(unheard);
-  expect(said).toEqual([
-    "start call-1 Agent",
-    "connecting call-1",
+  await settled();
+  expect(said.slice(2)).toEqual([
     "The system did not end the call",
     "ended call-1 false",
-    "start call-2 Agent",
-    "connecting call-2",
+    "hang up",
   ]);
 });
 
-test("a mute refused late undoes neither a newer choice nor the next call's", async () => {
-  const refuse: (() => void)[] = [];
-
-  const { calls, muted } = phone(undefined, {
-    setCallMuted: (_id, next) =>
-      next
-        ? new Promise((_resolve, reject) => refuse.push(() => reject(new Error("refused"))))
-        : Promise.resolve(),
-  });
-
-  const settled = () => new Promise((resolve) => setImmediate(resolve));
-
-  await calls.start(unheard);
-  calls.setMicrophoneMuted(true);
-  calls.setMicrophoneMuted(false);
-  calls.onMuted("call-1", false);
-  refuse[0]?.();
-  await settled();
-  expect(muted()).toBe(false);
-
-  calls.setMicrophoneMuted(true);
-  calls.end();
-  await calls.start(unheard);
-  refuse[1]?.();
-  await settled();
-  expect(muted()).toBe(false);
-});
-
-test("a late release of an earlier call leaves the standing one alone", async () => {
+test("an earlier call's failure leaves the standing one alone", async () => {
   const { calls, said } = phone();
-  const first = await calls.start(unheard);
-  calls.end();
-  await calls.start(unheard);
-  first?.finish(false);
+  const first = calls.begin();
+  await first.start();
+  calls.leave();
+  const second = calls.begin();
+  await second.start();
+  first.finish(true);
   expect(said.some((line) => line.startsWith("ended"))).toBe(false);
+  second.finish(true);
+  expect(said.at(-1)).toBe("ended call-2 true");
 });
 
-test("a call the system refuses or does not offer goes on as the app's own", async () => {
+test("a call the system refuses is refused, and one it does not offer is the app's own", async () => {
+  const cause = new Error("unentitled");
+
   const refused = phone(async () => {
-    throw new Error("unentitled");
+    throw cause;
   });
 
-  expect(await refused.calls.start(unheard)).toBeUndefined();
-  refused.calls.setMicrophoneMuted(true);
-  expect(refused.muted()).toBe(true);
+  expect(await refused.calls.begin().start()).toEqual({ system: SYSTEM_CALL.REFUSED, cause });
   expect(refused.said).toEqual(["start call-1 Agent", "The system did not take the call"]);
 
   const inChina = phone(async () => false);
-  expect(await inChina.calls.start(unheard)).toBeUndefined();
-  expect(inChina.said).toEqual(["start call-1 Agent"]);
+  expect(await inChina.calls.begin().start()).toEqual({ system: SYSTEM_CALL.NOT_OFFERED });
+  inChina.calls.setMicrophoneMuted(true);
+  expect(inChina.muted()).toBe(true);
+  inChina.calls.end();
+  expect(inChina.said).toEqual(["start call-1 Agent", "hang up"]);
 });

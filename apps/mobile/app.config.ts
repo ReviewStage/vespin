@@ -1176,7 +1176,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
         CADisableMinimumFrameDurationOnPhone: true,
-        UIBackgroundModes: ["audio"],
+        UIBackgroundModes: ["audio", "voip"],
         NSSupportsLiveActivities: true,
         NSUserActivityTypes: ["dev.vespin.viewing", "INSendMessageIntent"],
         NSPhotoLibraryAddUsageDescription:

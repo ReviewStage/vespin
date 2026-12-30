@@ -39,6 +39,11 @@ enum VoiceAudio {
     session.isAudioEnabled = false
   }
 
+  static func resumed() {
+    let session = RTCAudioSession.sharedInstance()
+    session.isAudioEnabled = session.isActive
+  }
+
   static func stopped() {
     RTCAudioSession.sharedInstance().isAudioEnabled = false
   }
