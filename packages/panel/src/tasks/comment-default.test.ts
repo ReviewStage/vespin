@@ -109,38 +109,49 @@ test.each([
     to: NEWEST,
   },
   { on: "a page with no manager", subject: PAGE, task: TASK, shownBy: SHOWER.id, to: SHOWER },
-])("a comment on $on names and is sent to $to.title", async ({ subject, task, shownBy, to }) => {
-  const sent: unknown[] = [];
-  handState({});
-  fakeActPort({
-    [ACT_KIND.TASKS_COMMENT_START]: ({ start }) => {
-      sent.push(start.to);
+  {
+    on: "a page whose manager is archived",
+    subject: PAGE,
+    task: MANAGED,
+    manager: { ...MANAGER, archivedAt: 5 },
+    shownBy: SHOWER.id,
+    to: SHOWER,
+  },
+])(
+  "a comment on $on names and is sent to $to.title",
+  async ({ subject, task, manager = MANAGER, shownBy, to }) => {
+    const sent: unknown[] = [];
+    handState({});
+    fakeActPort({
+      [ACT_KIND.TASKS_COMMENT_START]: ({ start }) => {
+        sent.push(start.to);
 
-      return Promise.resolve({ failure: DESCRIPTION_COMMENT_CALL_FAILURE.UNANSWERED });
-    },
-  });
-  const following = taskListFollowing();
-  following.write(1, {
-    tasks: [task],
-    taskAgents: [MANAGER, SHOWER, NEWEST, ARCHIVED].map((agent) => listedAgent(agent)),
-  });
-  const container = document.createElement("div");
-  root = createRoot(container);
+        return Promise.resolve({ failure: DESCRIPTION_COMMENT_CALL_FAILURE.UNANSWERED });
+      },
+    });
+    const following = taskListFollowing();
+    following.write(1, {
+      tasks: [task],
+      taskAgents: [manager, SHOWER, NEWEST, ARCHIVED].map((agent) => listedAgent(agent)),
+    });
+    const container = document.createElement("div");
+    root = createRoot(container);
 
-  await act(async () =>
-    root?.render(
-      withQueryClient(
-        createElement(PanelHostData, {
-          client: testQueryClientNow(),
-          taskList: following.collections,
-          children: createElement(Comment, { subject, shownBy }),
-        }),
+    await act(async () =>
+      root?.render(
+        withQueryClient(
+          createElement(PanelHostData, {
+            client: testQueryClientNow(),
+            taskList: following.collections,
+            children: createElement(Comment, { subject, shownBy }),
+          }),
+        ),
       ),
-    ),
-  );
+    );
 
-  expect(container.querySelector("[data-comment-to]")?.textContent).toBe(`To${to.title}`);
+    expect(container.querySelector("[data-comment-to]")?.textContent).toBe(`To${to.title}`);
 
-  await act(async () => container.querySelector("button")?.click());
-  expect(sent).toEqual([to.id]);
-});
+    await act(async () => container.querySelector("button")?.click());
+    expect(sent).toEqual([to.id]);
+  },
+);
