@@ -135,6 +135,8 @@ describe("a field typed in inside a thread", () => {
     expect(offsetShowing({ top: 720, bottom: 750 }, view, 50, 8)).toBe(342);
     expect(offsetShowing({ top: 20, bottom: 50 }, view, 300, 8)).toBe(196);
     expect(offsetShowing({ top: 200, bottom: 900 }, view, 50, 8)).toBe(126);
+    expect(offsetShowing({ top: 20, bottom: 50 }, view, 40, 8)).toBe(0);
+    expect(offsetShowing({ top: 20, bottom: 50 }, view, 40, 8, -116)).toBe(-64);
   });
 });
 

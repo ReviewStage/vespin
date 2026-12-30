@@ -145,11 +145,12 @@ export function offsetShowing(
   view: { readonly top: number; readonly bottom: number },
   offset: number,
   gap: number,
+  least = 0,
 ): number | undefined {
   const under = field.bottom + gap - view.bottom;
   const over = view.top - (field.top - gap);
 
-  if (over > 0) return Math.max(0, offset - over);
+  if (over > 0) return Math.max(least, offset - over);
 
   return under > 0 ? offset + Math.min(under, -over) : undefined;
 }

@@ -21,11 +21,14 @@ export function scrolledFromEnd({
 
 const NO_LEAD = () => 0;
 
+export const PAST_END = Number.MAX_SAFE_INTEGER;
+
 export function useTranscriptScroll<Item>({
   list,
   keys,
   opensAtEnd,
   revealTop,
+  topInset = 0,
   leadOf = NO_LEAD,
   restingFoot,
   reduceMotion,
@@ -34,6 +37,7 @@ export function useTranscriptScroll<Item>({
   readonly keys: readonly string[];
   readonly opensAtEnd: boolean;
   readonly revealTop: number;
+  readonly topInset?: number | undefined;
   readonly leadOf?: ((key: string) => number) | undefined;
   readonly restingFoot: RefObject<number>;
   readonly reduceMotion: boolean;
@@ -72,8 +76,9 @@ export function useTranscriptScroll<Item>({
     // SAFETY: FlashList's native scroll ref is the mounted React Native ScrollView's instance (`CompatScroller` names its component type).
     const scroller = list.current?.getNativeScrollRef() as ScrollViewInstance | null | undefined;
 
-    scroller?.scrollToEnd({ animated: false });
-  }, [list, isFollowingEnd]);
+    if (topInset > 0) scroller?.scrollTo({ y: PAST_END, animated: false });
+    else scroller?.scrollToEnd({ animated: false });
+  }, [list, isFollowingEnd, topInset]);
 
   const rowTop = useCallback(
     (key: string) => {
@@ -114,9 +119,13 @@ export function useTranscriptScroll<Item>({
       const end = rowsEnd + restingFoot.current;
       const underBar = top + leadOf(key) - revealTopNow.current;
 
-      return { offset: Math.max(0, Math.min(underBar, end)), atEnd: underBar >= end, rowsEnd };
+      return {
+        offset: Math.max(-topInset, Math.min(underBar, end)),
+        atEnd: underBar >= end,
+        rowsEnd,
+      };
     },
-    [list, rowTop, leadOf, restingFoot],
+    [list, rowTop, leadOf, restingFoot, topInset],
   );
 
   const keepRevealed = useCallback(
@@ -206,8 +215,15 @@ export function useTranscriptScroll<Item>({
 
   const toLatest = useCallback(() => {
     intend({ kind: SCROLL_EVENT.TO_LATEST });
-    list.current?.scrollToEnd({ animated: !reduceMotion });
-  }, [intend, list, reduceMotion]);
+    const first = list.current?.getFirstItemOffset() ?? 0;
+    const newest = list.current?.getLayout(keysNow.current.length - 1);
+    const windowHeight = list.current?.getWindowSize().height ?? 0;
+    const rowsFit = newest !== undefined && first + newest.y + newest.height < windowHeight;
+    const animated = !reduceMotion;
+
+    if (topInset > 0 && rowsFit) list.current?.scrollToOffset({ offset: PAST_END, animated });
+    else list.current?.scrollToEnd({ animated });
+  }, [intend, list, reduceMotion, topInset]);
 
   return {
     followsEnd,

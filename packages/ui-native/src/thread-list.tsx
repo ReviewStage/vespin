@@ -46,7 +46,7 @@ import {
 import type { ThreadEvent, ThreadMessage } from "./thread-message.js";
 import { useColors } from "./tokens/colors.js";
 import { SPACE } from "./tokens/space.js";
-import { scrolledFromEnd, useTranscriptScroll } from "./transcript-scroll.js";
+import { PAST_END, scrolledFromEnd, useTranscriptScroll } from "./transcript-scroll.js";
 import { offsetShowing, rowBelowView, rowInView, SCROLL_EVENT } from "./transcript-scroll-model.js";
 import { TypedFieldContext, type TypedFieldHolder } from "./typed-field.js";
 
@@ -57,9 +57,9 @@ const FOLLOWING_END = {
   animateAutoScrollToBottom: false,
 } as const;
 
-const HOLDING_PLACE = { disabled: false } as const;
+const DOCK_HOLDS_END = { disabled: true } as const;
 
-const PAST_END = Number.MAX_SAFE_INTEGER;
+const HOLDING_PLACE = { disabled: false } as const;
 
 const SIDE_EDGES = ["left", "right"] as const;
 
@@ -126,6 +126,7 @@ function useTypedFieldHeld({
           },
           scrolledTo.current,
           SPACE.S2,
+          -top,
         );
 
         if (offset === undefined) return;
@@ -241,7 +242,10 @@ export function ThreadList({
     [],
   );
 
-  const revealTop = (bar ?? 0) + CONTENT_EDGE;
+  const topInset = bar ?? 0;
+  const revealTop = topInset + CONTENT_EDGE;
+  const inset = useMemo(() => ({ top: topInset }), [topInset]);
+  const [openedOffset] = useState(() => ({ x: 0, y: -topInset }));
   const restingFoot = useRef<number>(footRoom);
 
   const scroll = useTranscriptScroll({
@@ -249,6 +253,7 @@ export function ThreadList({
     keys,
     opensAtEnd: opened.end,
     revealTop,
+    topInset,
     leadOf,
     restingFoot,
     reduceMotion,
@@ -344,7 +349,7 @@ export function ThreadList({
     holdRow,
     endHold,
     scrollTo,
-    top: bar ?? 0,
+    top: topInset,
     foot: docked ? dock : 0,
   });
 
@@ -505,9 +510,11 @@ export function ThreadList({
       contentContainerStyle={{
         paddingLeft: sides,
         paddingRight: sides,
-        paddingTop: (bar ?? 0) + SPACE.S1,
+        paddingTop: SPACE.S1,
         paddingBottom: footRoom,
       }}
+      contentInset={inset}
+      contentOffset={openedOffset}
       contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
       initialScrollIndex={
         rows.length === 0
@@ -521,7 +528,9 @@ export function ThreadList({
       initialScrollIndexParams={{
         viewOffset: openedAt >= 0 ? (rows[openedAt]?.gap ?? 0) - revealTop : PAST_END,
       }}
-      maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
+      maintainVisibleContentPosition={
+        followsEnd ? (docked ? DOCK_HOLDS_END : FOLLOWING_END) : HOLDING_PLACE
+      }
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
       scrollEventThrottle={64}
