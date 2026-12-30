@@ -1,12 +1,14 @@
 import type { AgentSummary, ListedAgent } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { isVideoType } from "@repo/features/conversation-picture-wire";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { filesMarked } from "@repo/features/file-marker";
 import { cardPutOff, DECK_START, deckView } from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { FEED_ENTRY, type FeedManagerThread } from "@repo/features/inbox-feed-model";
 import {
   holderName,
+  holderTask,
   type InboxAnyHolder,
   inboxLatestMarkdown,
   inboxPreviewMarkdown,
@@ -16,14 +18,15 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
 import type { MessageFileChip } from "@repo/features/message-files";
 import { mediaCommentReplyOf } from "@repo/features/transcript-lines";
-import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
+import { PATH_OPENS } from "@repo/features/words";
+import { APP_COMMAND, commandKeys, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
   BackButton,
   BUTTON_SIZE,
-  BUTTON_VARIANT,
-  Button,
   EmptyState,
+  FoldingButton,
+  type FoldingButtonHint,
   INLINE_REF_TONE,
   InlineRefToneScope,
   LIST_INSET,
@@ -36,7 +39,8 @@ import {
   ListRow,
   NewAboveFrame,
   OneLine,
-  QuietWords,
+  PAGER_AXIS,
+  Pager,
   ROVING_STOP,
   ScrollArea,
   SIDE_SPLIT_AT,
@@ -45,6 +49,7 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  Tooltip,
   UnreadMark,
   useDropTarget,
   useNearView,
@@ -71,6 +76,8 @@ import {
   useState,
 } from "react";
 import { useAppCommand } from "../app-commands.js";
+import { EntityGlyph } from "../entities/entity-glyph.js";
+import { FEED_CARD_LOOK, FeedCardLookContext } from "../feed-card.js";
 import type { InboxMailThread } from "../inbox-route.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { revealWithin } from "../scroll-within.js";
@@ -80,6 +87,7 @@ import { lineSubject } from "./agent-ref.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { AgentFace } from "./feed-message.js";
 import { DROPPED_KINDS, handDrop, handedOf } from "./handed-drops.js";
+import { deckCardLater, laterDeckCard } from "./inbox-deck-done.js";
 import { InboxFocusCard, useReadWhileShown } from "./inbox-feed.js";
 import { useInboxStanding } from "./inbox-item-parts.js";
 import {
@@ -101,6 +109,7 @@ import {
 import { INBOX_ZERO_VIEW, InboxZero } from "./inbox-zero.js";
 import { MediaCommentChip } from "./line-cards.js";
 import { type ManagerNameOf, useManagerNameOf } from "./manager-name.js";
+import { useItemLaters, useMessageLaters } from "./message-later.js";
 import { clippedLineFiles, SentMessageWords } from "./skill-chip.js";
 import { useFeedTitle } from "./stored-title.js";
 import { AgentPlaceMentions, HolderPlaceMentions } from "./task-mentions.js";
@@ -117,11 +126,27 @@ const MAIL_WORDS = {
   BACK: "Threads",
   BACK_PLACE: "the thread list",
   DONE: "Done",
-  OF: "of",
+  LATER: "Later",
+  OPEN_CHAT: "Open chat",
+  PREVIOUS: "Previous thread",
+  NEXT: "Next thread",
   FAILED_TITLE: "Couldn't load your Inbox",
   NONE_OPEN: "Choose a thread",
   RETRY: "Try again",
 } as const;
+
+function hintKeyed(label: string, command: KeyedCommand): FoldingButtonHint {
+  return function KeyedHint({ children }) {
+    return (
+      <Tooltip label={label} keys={commandKeys(command)}>
+        {children}
+      </Tooltip>
+    );
+  };
+}
+
+const DoneHint = hintKeyed(MAIL_WORDS.DONE, APP_COMMAND.RESOLVE);
+const LaterHint = hintKeyed(MAIL_WORDS.LATER, APP_COMMAND.REMIND_ME);
 
 const LIST_BOUNDS = { MIN: 240, MAX: 520, DEFAULT: 340 } as const;
 
@@ -590,34 +615,45 @@ function MailPanes({
     setOpened(true);
   };
 
+  const moveOff = () =>
+    show(
+      mailStep(remaining, pick, MAIL_STEP.NEXT) ??
+        mailStep(remaining, pick, MAIL_STEP.PREVIOUS) ??
+        MAIL_START,
+      true,
+    );
+
   const finish =
     current === undefined
       ? undefined
       : () => {
-          show(
-            mailStep(remaining, pick, MAIL_STEP.NEXT) ??
-              mailStep(remaining, pick, MAIL_STEP.PREVIOUS) ??
-              MAIL_START,
-            true,
-          );
+          moveOff();
           finishCard(current);
         };
 
-  const canStep = (by: MailStep) => mailStep(remaining, pick, by) !== undefined;
+  const laterDoors = { itemLaters: useItemLaters(), messageLaters: useMessageLaters() };
+  const currentLater = current === undefined ? undefined : deckCardLater(current, laterDoors);
 
-  useAppCommand(
-    APP_COMMAND.NEXT_INBOX_ITEM,
-    keyed(canStep(MAIL_STEP.NEXT) ? () => stepBy(MAIL_STEP.NEXT) : undefined),
-    holds,
-  );
+  const putLater =
+    current === undefined || currentLater === undefined
+      ? undefined
+      : () => {
+          moveOff();
+          laterDeckCard(current, currentLater, setDeck);
+        };
 
-  useAppCommand(
-    APP_COMMAND.PREVIOUS_INBOX_ITEM,
-    keyed(canStep(MAIL_STEP.PREVIOUS) ? () => stepBy(MAIL_STEP.PREVIOUS) : undefined),
-    holds,
-  );
+  const stepTo = (by: MailStep) =>
+    mailStep(remaining, pick, by) === undefined ? undefined : () => stepBy(by);
+
+  const previous = stepTo(MAIL_STEP.PREVIOUS);
+  const next = stepTo(MAIL_STEP.NEXT);
+
+  useAppCommand(APP_COMMAND.NEXT_INBOX_ITEM, keyed(next), holds);
+
+  useAppCommand(APP_COMMAND.PREVIOUS_INBOX_ITEM, keyed(previous), holds);
 
   useAppCommand(APP_COMMAND.RESOLVE, keyed(finish), holds);
+  useAppCommand(APP_COMMAND.REMIND_ME, keyed(putLater), holds);
 
   if (remaining.length === 0) {
     return (
@@ -680,38 +716,79 @@ function MailPanes({
     </NewAboveFrame>
   );
 
+  const task = current?.kind === FEED_ENTRY.TASK_THREAD ? holderTask(current.holder) : undefined;
+
   const detailPane =
     current === undefined ? (
       <EmptyState icon={<GLYPH.INBOX />} title={MAIL_WORDS.NONE_OPEN} />
     ) : (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="flex min-w-0 items-center justify-between gap-control-gap border-b border-border px-list-inset py-tight-gap">
-          <span className="inline-flex min-w-0 items-center gap-tight-gap">
-            {split.alone ? (
-              <BackButton
-                look={BACK_BUTTON_LOOK.GLYPH}
-                label={MAIL_WORDS.BACK}
-                place={MAIL_WORDS.BACK_PLACE}
-                onBack={() => setOpened(false)}
-                keys={commandKeys(APP_COMMAND.BACK)}
+        <div className="@container/mail-bar flex-none border-b border-border">
+          <div className="flex min-w-0 items-center justify-between gap-control-gap px-row-inset py-tight-gap @max-[440px]/mail-bar:[--ui-fold:folded]">
+            <span className="inline-flex min-w-0 items-center gap-ui-2">
+              {split.alone ? (
+                <BackButton
+                  look={BACK_BUTTON_LOOK.GLYPH}
+                  label={MAIL_WORDS.BACK}
+                  place={MAIL_WORDS.BACK_PLACE}
+                  onBack={() => setOpened(false)}
+                  keys={commandKeys(APP_COMMAND.BACK)}
+                />
+              ) : null}
+              <FoldingButton
+                label={MAIL_WORDS.DONE}
+                icon={<GLYPH.DONE />}
+                size={BUTTON_SIZE.COMPACT}
+                hint={DoneHint}
+                onClick={finish}
               />
-            ) : null}
-            <QuietWords>{`${String(at + 1)} ${MAIL_WORDS.OF} ${String(remaining.length)}`}</QuietWords>
-          </span>
-          <Button
-            size={BUTTON_SIZE.COMPACT}
-            variant={BUTTON_VARIANT.OUTLINE}
-            icon={<GLYPH.DONE />}
-            onClick={finish}
-          >
-            {MAIL_WORDS.DONE}
-          </Button>
+              <FoldingButton
+                label={MAIL_WORDS.LATER}
+                icon={<GLYPH.TIME />}
+                size={BUTTON_SIZE.COMPACT}
+                hint={LaterHint}
+                disabled={putLater === undefined}
+                onClick={putLater}
+              />
+              {task === undefined ? (
+                <FoldingButton
+                  label={MAIL_WORDS.OPEN_CHAT}
+                  icon={<GLYPH.COMMENT />}
+                  size={BUTTON_SIZE.COMPACT}
+                  onClick={() => tasks.agentView.onOpen(cardAgentId(current))}
+                />
+              ) : (
+                <FoldingButton
+                  label={PATH_OPENS.TASK}
+                  icon={<EntityGlyph kind={ENTITY_KIND.PLAN} />}
+                  size={BUTTON_SIZE.COMPACT}
+                  onClick={() => tasks.onShowTask(task.id)}
+                />
+              )}
+            </span>
+            <Pager
+              axis={PAGER_AXIS.HORIZONTAL}
+              place={{ at: at + 1, total: remaining.length }}
+              previous={{
+                label: MAIL_WORDS.PREVIOUS,
+                keys: commandKeys(APP_COMMAND.PREVIOUS_INBOX_ITEM),
+                onStep: previous,
+              }}
+              next={{
+                label: MAIL_WORDS.NEXT,
+                keys: commandKeys(APP_COMMAND.NEXT_INBOX_ITEM),
+                onStep: next,
+              }}
+            />
+          </div>
         </div>
 
         <ScrollArea key={current.key}>
           <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset">
             <ReplayPrivate>
-              <InboxFocusCard card={current} whole={whole} doors={doors} />
+              <FeedCardLookContext value={FEED_CARD_LOOK.MAIL}>
+                <InboxFocusCard card={current} whole={whole} doors={doors} />
+              </FeedCardLookContext>
             </ReplayPrivate>
           </div>
         </ScrollArea>

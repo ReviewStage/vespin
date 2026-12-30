@@ -1,4 +1,5 @@
 import {
+  Badge,
   BUTTON_SIZE,
   CARD_ELEMENT,
   CARD_LOOK,
@@ -19,11 +20,14 @@ import {
   OneLine,
   Skeleton,
   STATUS_TONE,
+  TEXT_ELEMENT,
+  TEXT_VARIANT,
+  Text,
   Tooltip,
   useDisclosureFound,
 } from "@repo/ui";
 import { ICON_SIZE } from "@repo/ui/icons";
-import { type ReactNode, type Ref, useState } from "react";
+import { createContext, type ReactNode, type Ref, useContext, useState } from "react";
 import { REMINDER_MARK_TONE, ReminderMark } from "./tasks/reminder-mark.js";
 
 export interface FeedCardReminder {
@@ -35,6 +39,15 @@ export interface FeedCardFold {
   readonly open: boolean;
   readonly onToggle: () => void;
 }
+
+export const FEED_CARD_LOOK = {
+  CARD: "card",
+  MAIL: "mail",
+} as const;
+
+type FeedCardLook = (typeof FEED_CARD_LOOK)[keyof typeof FEED_CARD_LOOK];
+
+export const FeedCardLookContext = createContext<FeedCardLook>(FEED_CARD_LOOK.CARD);
 
 const NO_TOGGLE = (): void => undefined;
 
@@ -193,7 +206,78 @@ function FeedCardPlace({
   );
 }
 
-export function FeedCard({
+interface FeedCardProps {
+  readonly place: string;
+  readonly placeMark?: ReactNode;
+  readonly title?: ReactNode;
+  readonly titleWords?: string | undefined;
+  readonly glyph?: ReactNode;
+  readonly onOpenPlace?: (() => void) | undefined;
+  readonly unread?: boolean | undefined;
+  readonly need?: string | undefined;
+  readonly mark?: ReactNode;
+  readonly reminder?: FeedCardReminder | undefined;
+  readonly actions?: ReactNode;
+  readonly current?: boolean | undefined;
+  readonly settled?: string | undefined;
+  readonly fold?: FeedCardFold | undefined;
+  readonly onPress?: (() => void) | undefined;
+  readonly drop?: FeedCardDrop | undefined;
+  readonly children: ReactNode;
+}
+
+function MailThread({
+  place,
+  title,
+  need,
+  mark,
+  reminder,
+  actions,
+  settled,
+  drop,
+  children,
+}: FeedCardProps): React.JSX.Element {
+  return (
+    <GroundPress
+      className="mail-thread relative flex min-w-0 flex-col gap-control-gap"
+      onPress={undefined}
+      {...drop?.target}
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-x-control-gap gap-y-tight-gap">
+        <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.DIALOG} className="min-w-0">
+          {title ?? place}
+        </Text>
+        {mark}
+        {reminder === undefined ? null : (
+          <ReminderMark
+            at={reminder.at}
+            tone={REMINDER_MARK_TONE.ATTENTION}
+            onRemove={reminder.onRemove}
+          />
+        )}
+        {need === undefined || reminder !== undefined ? null : (
+          <Badge tone={STATUS_TONE.ATTENTION}>{need}</Badge>
+        )}
+        {settled === undefined || need !== undefined || reminder !== undefined ? null : (
+          <Badge>{settled}</Badge>
+        )}
+        {actions}
+      </div>
+      <div className="flex min-w-0 flex-col gap-tight-gap">{children}</div>
+      {drop?.overlay}
+    </GroundPress>
+  );
+}
+
+export function FeedCard(props: FeedCardProps): React.JSX.Element {
+  return useContext(FeedCardLookContext) === FEED_CARD_LOOK.MAIL ? (
+    <MailThread {...props} />
+  ) : (
+    <BoxedCard {...props} />
+  );
+}
+
+function BoxedCard({
   place,
   placeMark,
   title,
@@ -211,25 +295,7 @@ export function FeedCard({
   onPress,
   drop,
   children,
-}: {
-  place: string;
-  placeMark?: ReactNode;
-  title?: ReactNode;
-  titleWords?: string | undefined;
-  glyph?: ReactNode;
-  onOpenPlace?: (() => void) | undefined;
-  unread?: boolean | undefined;
-  need?: string | undefined;
-  mark?: ReactNode;
-  reminder?: FeedCardReminder | undefined;
-  actions?: ReactNode;
-  current?: boolean | undefined;
-  settled?: string | undefined;
-  fold?: FeedCardFold | undefined;
-  onPress?: (() => void) | undefined;
-  drop?: FeedCardDrop | undefined;
-  children: ReactNode;
-}): React.JSX.Element {
+}: FeedCardProps): React.JSX.Element {
   const found = useDisclosureFound<HTMLDivElement>(
     { open: fold?.open ?? true, toggle: fold?.onToggle ?? NO_TOGGLE },
     fold !== undefined,
