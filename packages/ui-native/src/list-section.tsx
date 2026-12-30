@@ -27,6 +27,7 @@ import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
 import { Press, RowPress } from "./press.js";
 import { useReadingSides } from "./reading-width.js";
 import { useRecycledRowState } from "./recycled-row.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { ROW_DROP_TAKES, RowDragDrop } from "./row-drag-drop.js";
 import {
   ROW_LIST_ITEM,
@@ -47,6 +48,7 @@ import {
   type SectionLook,
   type SectionOptions,
   type SectionWordsAct,
+  sectionFolds,
 } from "./section-look.js";
 import { useColors } from "./tokens/colors.js";
 import {
@@ -184,16 +186,17 @@ function HeadTitle({
         <HeadMark {...lead} look={look} />
       ) : null}
       <View style={[styles.line, styles.shrinks, { gap: GLYPH_GAP.REGULAR }]}>
-        <NativeText
-          style={[
-            styles.shrinks,
-            HEAD_TYPE[look],
-            { color: look === SECTION_LOOK.GROUP ? colors.TEXT : colors.TEXT_MUTED },
-            carded ? { fontWeight: "600" } : undefined,
-          ]}
-        >
-          {title}
-        </NativeText>
+        <ReplayPrivate style={styles.shrinks}>
+          <NativeText
+            style={[
+              HEAD_TYPE[look],
+              { color: look === SECTION_LOOK.GROUP ? colors.TEXT : colors.TEXT_MUTED },
+              carded ? { fontWeight: "600" } : undefined,
+            ]}
+          >
+            {title}
+          </NativeText>
+        </ReplayPrivate>
         {caret}
       </View>
     </View>
@@ -330,7 +333,8 @@ function SectionHead({
   const stacked = useAccessibilitySize();
   const grouped = useContext(RowGroupedContext);
   const system = useContext(RowSystemLookContext);
-  const { title = "", look = SECTION_LOOK.CAPTION, foldable = false, menu = NO_MENU } = section;
+  const { title = "", look = SECTION_LOOK.CAPTION, menu = NO_MENU } = section;
+  const foldable = sectionFolds(section, system);
   const { progress, leadColumn, onDropLink, add, options } = section;
   const home = look === SECTION_LOOK.HOME;
   const words = section.more ?? section.act;
@@ -652,7 +656,10 @@ export function SectionItemView({
   );
 }
 
-export function useSectionItems(children: ReactNode, plain: boolean) {
+export function useSectionItems(
+  children: ReactNode,
+  { plain, sidebar }: { readonly plain: boolean; readonly sidebar: boolean },
+) {
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(NO_FOLDS);
 
   const items = useMemo(
@@ -660,10 +667,10 @@ export function useSectionItems(children: ReactNode, plain: boolean) {
       rowListItems<ListSectionProps>(
         children,
         PARTS,
-        (key, { foldable = false, folded }) => foldable && (folded ?? folds.get(key) ?? false),
+        (key, props) => sectionFolds(props, sidebar) && (props.folded ?? folds.get(key) ?? false),
         ({ look }) => plain && look !== SECTION_LOOK.HOME,
       ),
-    [children, folds, plain],
+    [children, folds, plain, sidebar],
   );
 
   const onFold = useCallback(
@@ -678,7 +685,11 @@ export function FabricListSection(props: ListSectionProps) {
   const parted = useContext(SectionPartedContext);
   const grouped = useContext(RowGroupedContext);
   const system = useContext(RowSystemLookContext);
-  const { items, onFold } = useSectionItems(<FabricListSection {...props} />, !grouped && !system);
+
+  const { items, onFold } = useSectionItems(<FabricListSection {...props} />, {
+    plain: !grouped && !system,
+    sidebar: system,
+  });
 
   return items.map((item) => (
     <SectionItemView key={item.key} item={{ ...item, parted }} onFold={onFold} />

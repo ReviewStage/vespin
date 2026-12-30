@@ -66,6 +66,13 @@ export type ListSectionProps = {
   readonly children: ReactNode;
 };
 
+export function sectionFolds(
+  { foldable = false, title, footer }: Pick<ListSectionProps, "foldable" | "title" | "footer">,
+  sidebar: boolean,
+): boolean {
+  return foldable || (sidebar && title !== undefined && footer === undefined);
+}
+
 export type SectionWordsAct = {
   readonly label: string;
   readonly heard: string;

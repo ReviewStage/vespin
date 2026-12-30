@@ -1564,7 +1564,12 @@ export function FabricRowList({
   const refresher = useRefresh(onRefresh);
   const openSwipe = useRef<(() => void) | undefined>(undefined);
   const [placed, setPlaced] = useState(false);
-  const { items, onFold } = useSectionItems(children, look === LIST_LOOK.PLAIN);
+
+  const { items, onFold } = useSectionItems(children, {
+    plain: look === LIST_LOOK.PLAIN,
+    sidebar: look === LIST_LOOK.SIDEBAR,
+  });
+
   const grouped = look === LIST_LOOK.DETAIL;
   const most = READING_WIDTH + (grouped ? inset.margin + inset.margin : 0);
   const column = Math.min(width, most);
@@ -1603,23 +1608,21 @@ export function FabricRowList({
   }, [items]);
 
   const scrolledTo = useRef(-top);
+  const listHeight = useRef(0);
 
-  const sightOf = useCallback(
-    (key: string) => {
-      const at = keysNow.current.indexOf(key);
-      const layout = at < 0 ? undefined : list.current?.getLayout(at);
-      const first = list.current?.getFirstItemOffset();
+  const sightOf = useCallback((key: string) => {
+    const at = keysNow.current.indexOf(key);
+    const layout = at < 0 ? undefined : list.current?.getLayout(at);
+    const first = list.current?.getFirstItemOffset();
 
-      if (layout === undefined || first === undefined) return OUT_OF_SIGHT;
-      const y = layout.y + first - scrolledTo.current;
+    if (layout === undefined || first === undefined) return OUT_OF_SIGHT;
+    const y = layout.y + first - scrolledTo.current;
 
-      return {
-        shown: layout.height > 0 && y < viewport && y + layout.height > 0,
-        read: standsInView(y, layout.height, viewport),
-      };
-    },
-    [viewport],
-  );
+    return {
+      shown: layout.height > 0 && y < listHeight.current && y + layout.height > 0,
+      read: standsInView(y, layout.height, listHeight.current),
+    };
+  }, []);
 
   const { look: lookAround, watch } = useFeedSight(sightOf);
 
@@ -1659,7 +1662,11 @@ export function FabricRowList({
     <SafeAreaListener
       style={{ backgroundColor: seenThrough ? NO_GROUND : ground }}
       onChange={({ insets: { bottom } }) => setInsetAlready(bottom)}
-      onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+      onLayout={({ nativeEvent }) => {
+        setWidth(nativeEvent.layout.width);
+        listHeight.current = nativeEvent.layout.height;
+        lookAround();
+      }}
     >
       {width === 0 ? null : (
         <RowContexts look={look} selected={selected} onSelect={onSelect} searched={searched}>
