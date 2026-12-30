@@ -63,6 +63,20 @@ it.layer(getTestDB())("a held read's look on the instance's tail", (it) => {
             `a write on ${write.topic[0]}`,
           );
         }
+
+        const held = yield* sql<{ readonly txid: string }>`
+          insert into sync_log (txid, table_name, key, topics)
+          values (pg_current_xact_id()::text::bigint + 1000, 'task', '[{"id":"held"}]'::jsonb, ${JSON.stringify([[TOPIC.ACCOUNT, "a-1"]])}::jsonb)
+          returning txid::text as txid`;
+
+        const account = gates.find(([name]) => name === "account")?.[1];
+        assert.ok(account !== undefined && held[0] !== undefined);
+
+        assert.equal(
+          yield* account.unmoved([held[0].txid]),
+          false,
+          "a change an older transaction holds back is looked at in its own table",
+        );
       }),
   );
 });

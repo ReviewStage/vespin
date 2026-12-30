@@ -1,0 +1,378 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
+import { accountViewChoice } from "@repo/database/schemas";
+import { SyncListener } from "@repo/database/sync/listener";
+import { TOPIC } from "@repo/database/sync/notification";
+import { accountViewChoiceSync } from "@repo/database/sync/tables";
+import { getTestDB } from "@repo/database/testing";
+import { VIEW_CHOICE_KEY, type ViewChoiceKey } from "@repo/features/view-choice-wire";
+import { type Cause, Context, Duration, Effect, Fiber, Layer, Queue, Ref, Stream } from "effect";
+import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
+import { syncHub } from "../sync/hub.js";
+import { LookLane, type LookLaneService } from "../sync/lane.js";
+import { SyncTail, syncTail } from "../sync/tail.js";
+import { Sync } from "../sync/watch.js";
+import { idsOf, openUser } from "../testing/live-asks.js";
+import { liveDeltaParts } from "./live-delta-parts.js";
+import { viewChoicesRead } from "./reads/view-choices.js";
+
+const COALESCE = Duration.millis(100);
+const HEARTBEAT = Duration.seconds(15);
+const OPEN_FOR = 20;
+const OWN_WRITE = "1";
+
+const instance = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  let payloads = yield* Queue.unbounded<string, Cause.Done>();
+
+  const listener = Layer.succeed(SyncListener, {
+    listen: Effect.map(Queue.unbounded<string, Cause.Done>(), (opened) => {
+      payloads = opened;
+
+      return {
+        payloads: Stream.fromQueue(opened),
+        notify: (payload: string) => Effect.as(Queue.offer(opened, payload), 0),
+      };
+    }),
+  });
+
+  const sync = Context.get(yield* Layer.build(Layer.provide(syncHub, listener)), Sync);
+  const tail = Context.get(yield* Layer.build(syncTail), SyncTail);
+  const asked = yield* Queue.unbounded<void>();
+  const failing = yield* Ref.make(false);
+
+  const counted = {
+    ...tail,
+    fresh: Effect.tap(
+      Effect.flatMap(Ref.get(failing), (fails) => (fails ? Effect.succeedNone : tail.fresh)),
+      () => Queue.offer(asked, undefined),
+    ),
+  };
+
+  const looks = yield* Ref.make<readonly (readonly string[])[]>([]);
+
+  const lane: LookLaneService = {
+    woken: (look, txids) =>
+      Effect.andThen(
+        Ref.update(looks, (taken) => [...taken, txids]),
+        look,
+      ),
+    wrote: () => Effect.void,
+  };
+
+  const ask = (userId: string, past: string, read = viewChoicesRead) =>
+    Effect.map(
+      liveDeltaParts(read, { userId }, { sync: past, page: undefined, unheld: false }, "test"),
+      ({ queries: { choices } }) => ({
+        ids: idsOf(choices),
+        next: choices.sync?.next ?? assert.fail("no sync id"),
+      }),
+    ).pipe(
+      Effect.provideService(Sync, sync),
+      Effect.provideService(SyncTail, counted),
+      Effect.provideService(LookLane, lane),
+    );
+
+  const wait = Effect.fnUntraced(function* (userId: string, past: string, read = viewChoicesRead) {
+    yield* Queue.clear(asked);
+    const waiting = yield* Effect.forkChild(ask(userId, past, read));
+    yield* Queue.take(asked);
+
+    return waiting;
+  });
+
+  const transactions = (count: number) =>
+    Effect.repeat(sql`select pg_current_xact_id()`, { times: count - 1 });
+
+  const heldBack = Effect.fnUntraced(function* (
+    userId: string,
+    key: ViewChoiceKey,
+    openFor: number,
+  ) {
+    const db = yield* Database;
+    const id = randomUUID();
+
+    yield* db
+      .insert(accountViewChoice)
+      .values({ id, userId, key, value: "kept", updatedAt: new Date(0) });
+
+    yield* sql`
+      update sync_log set txid = pg_current_xact_id()::text::bigint + ${openFor}
+      where key @> ${JSON.stringify([{ id }])}::jsonb`;
+
+    return id;
+  });
+
+  const committed = (userId: string, txid = OWN_WRITE) =>
+    Effect.suspend(() =>
+      Queue.offer(payloads, JSON.stringify({ t: [[TOPIC.ACCOUNT, userId]], x: txid })),
+    );
+
+  const dropped = Effect.suspend(() => Queue.end(payloads));
+
+  return { ask, asked, committed, dropped, failing, heldBack, looks, transactions, wait };
+});
+
+type Instance = Effect.Success<typeof instance>;
+
+const WAKES: readonly {
+  readonly by: string;
+  readonly wake: (on: Instance) => Effect.Effect<unknown>;
+}[] = [
+  { by: "a commit on another topic", wake: ({ committed }) => committed("someone-else", "2") },
+  { by: "the next heartbeat, with no other commit", wake: () => TestClock.adjust(HEARTBEAT) },
+  { by: "the listener's return after its connection drops", wake: ({ dropped }) => dropped },
+];
+
+it.layer(getTestDB())("a change committed while an older transaction is open", (it) => {
+  for (const { by, wake } of WAKES) {
+    for (const atFirstLook of [true, false]) {
+      it.effect(
+        `reaches a read that ${atFirstLook ? "finds it at its first look" : "was already waiting"} once the older transaction ends, by ${by}`,
+        () =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const on = yield* instance;
+              const { ask, asked, committed, heldBack, looks, transactions, wait } = on;
+              const reader = yield* openUser;
+              const { next: past } = yield* ask(reader, "");
+              const key = VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW;
+
+              const woken = Effect.gen(function* () {
+                yield* wake(on);
+                yield* TestClock.adjust(COALESCE);
+                yield* Queue.take(asked);
+              });
+
+              const change = yield* atFirstLook ? heldBack(reader, key, OPEN_FOR) : Effect.void;
+              const waiting = yield* wait(reader, past);
+              const id = change ?? (yield* heldBack(reader, key, OPEN_FOR));
+
+              if (!atFirstLook) {
+                yield* committed(reader);
+                yield* TestClock.adjust(COALESCE);
+                yield* Queue.take(asked);
+              }
+
+              yield* woken;
+              assert.equal(waiting.pollUnsafe(), undefined, "nothing goes out unsettled");
+
+              yield* transactions(OPEN_FOR);
+              yield* woken;
+              assert.deepEqual((yield* Fiber.join(waiting)).ids, [id]);
+
+              if (!atFirstLook) {
+                const sent = (yield* Ref.get(looks)).at(-1);
+                assert.ok(sent?.includes(OWN_WRITE), "the look that sends it names its write");
+              }
+            }),
+          ),
+      );
+    }
+  }
+
+  it.effect(
+    "goes out once and in order when two are held, and wakes no read it does not reach",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { ask, asked, committed, heldBack, transactions, wait } = yield* instance;
+          const reader = yield* openUser;
+          const stranger = yield* openUser;
+          const { next: past } = yield* ask(reader, "");
+          const first = yield* heldBack(reader, VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW, OPEN_FOR);
+          const second = yield* heldBack(reader, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR * 3);
+          const idle = yield* wait(stranger, past);
+
+          yield* TestClock.adjust(HEARTBEAT);
+          yield* TestClock.adjust(COALESCE);
+
+          yield* transactions(1);
+          assert.equal(yield* Queue.size(asked), 0, "the idle read never looks again");
+          const waiting = yield* wait(reader, past);
+
+          yield* transactions(OPEN_FOR);
+          yield* committed("someone-else", "2");
+          yield* TestClock.adjust(COALESCE);
+          const answered = yield* Fiber.join(waiting);
+          assert.deepEqual(answered.ids, [first]);
+
+          const rest = yield* wait(reader, answered.next);
+          yield* transactions(OPEN_FOR * 3);
+          yield* committed("someone-else", "2");
+          yield* TestClock.adjust(COALESCE);
+          assert.deepEqual((yield* Fiber.join(rest)).ids, [second]);
+          assert.equal(idle.pollUnsafe(), undefined);
+        }),
+      ),
+  );
+
+  for (const { by, wake } of [
+    { by: "its own wake", wake: ({ committed }: Instance, reader: string) => committed(reader) },
+    { by: "only a reconnect, its own wake lost", wake: ({ dropped }: Instance) => dropped },
+  ]) {
+    it.effect(`never holds up an older one that can go out, on ${by}`, () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const on = yield* instance;
+          const { ask, committed, heldBack, transactions, wait } = on;
+          const reader = yield* openUser;
+          const { next: past } = yield* ask(reader, "");
+          const newer = yield* heldBack(reader, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR * 4);
+          const waiting = yield* wait(reader, past);
+          const older = yield* heldBack(reader, VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW, OPEN_FOR);
+
+          yield* transactions(OPEN_FOR);
+          yield* wake(on, reader);
+          yield* TestClock.adjust(COALESCE);
+          const answered = yield* Fiber.join(waiting);
+          assert.deepEqual(answered.ids, [older]);
+
+          const rest = yield* wait(reader, answered.next);
+          yield* transactions(OPEN_FOR * 4);
+          yield* committed("someone-else", "2");
+          yield* TestClock.adjust(COALESCE);
+          assert.deepEqual((yield* Fiber.join(rest)).ids, [newer]);
+        }),
+      ),
+    );
+  }
+
+  it.effect("is not looked for as rows of a table read on any topic settle", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { ask, asked, committed, heldBack, looks, transactions, wait } = yield* instance;
+        const reader = yield* openUser;
+        const stranger = yield* openUser;
+        const { delta } = viewChoicesRead;
+        assert.ok(delta !== undefined);
+
+        const read = {
+          ...viewChoicesRead,
+          delta: { ...delta, anyTopic: [accountViewChoiceSync] },
+        };
+
+        const { next: past } = yield* ask(reader, "", read);
+        yield* heldBack(stranger, VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW, OPEN_FOR);
+        yield* heldBack(stranger, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR * 2);
+        const own = yield* heldBack(reader, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR * 4);
+        const waiting = yield* wait(reader, past, read);
+
+        const settling = Effect.gen(function* () {
+          yield* transactions(OPEN_FOR);
+          yield* committed("someone-else", "2");
+          yield* TestClock.adjust(COALESCE);
+        });
+
+        for (const _ of [1, 2]) {
+          yield* settling;
+          yield* Queue.take(asked);
+          yield* transactions(1);
+          assert.deepEqual(yield* Ref.get(looks), []);
+        }
+
+        yield* transactions(OPEN_FOR * 2);
+        yield* settling;
+        assert.deepEqual((yield* Fiber.join(waiting)).ids, [own]);
+        assert.equal((yield* Ref.get(looks)).length, 1);
+      }),
+    ),
+  );
+
+  it.effect("still reaches its read when more changes are held than one tail read lists", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { ask, committed, heldBack, transactions, wait } = yield* instance;
+        const sql = yield* SqlClient.SqlClient;
+        const reader = yield* openUser;
+        const { next: past } = yield* ask(reader, "");
+
+        yield* sql`
+          insert into sync_log (txid, table_name, key, topics)
+          select pg_current_xact_id()::text::bigint + ${OPEN_FOR}, 'messages', '[{"id":"m-1"}]'::jsonb,
+            '[["conversation","c-1"]]'::jsonb
+          from generate_series(1, 5000)`;
+
+        const id = yield* heldBack(reader, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR * 2);
+        const waiting = yield* wait(reader, past);
+        yield* transactions(OPEN_FOR * 2);
+        yield* committed("someone-else", "2");
+        yield* TestClock.adjust(COALESCE);
+        assert.deepEqual((yield* Fiber.join(waiting)).ids, [id]);
+      }),
+    ),
+  );
+
+  for (const { by, wake } of [
+    { by: "its own commit", wake: ({ committed }: Instance, reader: string) => committed(reader) },
+    { by: "a reconnect", wake: ({ dropped }: Instance) => dropped },
+  ]) {
+    it.effect(`is looked for on ${by} alone while the tail cannot be read`, () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const on = yield* instance;
+          const { ask, asked, committed, failing, heldBack, looks, transactions, wait } = on;
+          const reader = yield* openUser;
+          const { next: past } = yield* ask(reader, "");
+          const id = yield* heldBack(reader, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR);
+          const waiting = yield* wait(reader, past);
+          yield* Ref.set(failing, true);
+          yield* transactions(OPEN_FOR);
+
+          for (const _ of [1, 2]) {
+            yield* committed("someone-else", "2");
+            yield* TestClock.adjust(COALESCE);
+            yield* Queue.take(asked);
+            yield* transactions(1);
+            assert.deepEqual(yield* Ref.get(looks), []);
+          }
+
+          yield* wake(on, reader);
+          yield* TestClock.adjust(COALESCE);
+          assert.deepEqual((yield* Fiber.join(waiting)).ids, [id]);
+          assert.equal((yield* Ref.get(looks)).length, 1);
+        }),
+      ),
+    );
+  }
+
+  it.effect("lets its read's own wake send a settled row that alone would not wake it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { ask, asked, committed, heldBack, looks, transactions, wait } = yield* instance;
+        const sql = yield* SqlClient.SqlClient;
+        const reader = yield* openUser;
+        const { delta } = viewChoicesRead;
+        assert.ok(delta !== undefined);
+
+        const read = {
+          ...viewChoicesRead,
+          delta: { ...delta, anyTopic: [accountViewChoiceSync] },
+        };
+
+        const { next: past } = yield* ask(reader, "", read);
+        yield* heldBack(reader, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR * 4);
+        const quiet = yield* heldBack(reader, VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW, OPEN_FOR);
+
+        yield* sql`
+          update sync_log set topics = ${JSON.stringify([[TOPIC.ACCOUNT, "someone-else"]])}::jsonb
+          where key @> ${JSON.stringify([{ id: quiet }])}::jsonb`;
+
+        const waiting = yield* wait(reader, past, read);
+        yield* transactions(OPEN_FOR);
+        yield* committed("someone-else", "2");
+        yield* TestClock.adjust(COALESCE);
+        yield* Queue.take(asked);
+        yield* transactions(1);
+        assert.deepEqual(yield* Ref.get(looks), []);
+
+        yield* committed(reader);
+        yield* TestClock.adjust(COALESCE);
+        assert.deepEqual((yield* Fiber.join(waiting)).ids, [quiet]);
+      }),
+    ),
+  );
+});

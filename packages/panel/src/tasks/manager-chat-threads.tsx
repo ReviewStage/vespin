@@ -11,6 +11,7 @@ import {
 } from "@repo/features/manager-chat-thread-summary";
 import {
   CHAT_RUN_ALONE,
+  CHAT_THREAD_RESOLVE_WORDS,
   CHAT_THREAD_WORDS,
   type ManagerChatLine,
 } from "@repo/features/manager-chat-view";
@@ -21,8 +22,9 @@ import type { AppHostRead, AppStateSnapshot } from "@repo/host/app-state";
 import { selectHeldChat, selectHeldChatThread } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { type POOL_KIND, type PoolKindRows, type PoolRow, UNSEQUENCED } from "@repo/host/pool-rows";
-import { STATUS_TONE } from "@repo/ui";
+import { IconButton, STATUS_TONE, Tooltip } from "@repo/ui";
 import type { ConversationPlace } from "@repo/ui/conversation";
+import { GLYPH } from "@repo/ui/icons";
 import { createContext, type ReactNode, use, useMemo } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useThreadDrafted } from "../composer-drafts.js";
@@ -31,8 +33,14 @@ import { usePerson } from "../member-directory.js";
 import { SlackThreadMark } from "../slack-thread.js";
 import { selectPoolThread, useAppStateSlice } from "../use-app-state.js";
 import { ThreadReplies, ThreadRule } from "./channel-message.js";
-import { useChatAsks, useThreadMark, useThreadReplies } from "./manager-chat-ask.js";
+import {
+  useChatAsks,
+  useThreadMark,
+  useThreadReplies,
+  useThreadWaits,
+} from "./manager-chat-ask.js";
 import { useReaderThreads } from "./reader-threads.js";
+import { threadStandingOf, useResolvedThreads } from "./resolved-threads.js";
 import { useOpenLink } from "./use-open-link.js";
 
 export const THREAD_WORDS = CHAT_THREAD_WORDS;
@@ -310,4 +318,54 @@ export const ChatPlaceProvider = ChatPlaceContext.Provider;
 
 export function useChatPlace(): ConversationPlace | undefined {
   return use(ChatPlaceContext);
+}
+
+export function ThreadResolveButton({
+  agentId,
+  root,
+  onResolved,
+}: {
+  agentId: string;
+  root: string;
+  onResolved: () => void;
+}): ReactNode {
+  const select = useMemo(() => selectHeldChatThread(agentId, root), [agentId, root]);
+  const thread = useAppStateSlice(select)?.rows;
+  const threads = useResolvedThreads(agentId, useChatAsks()?.readerId);
+  const replies = thread?.messages ?? [];
+
+  const waiting = useThreadWaits(agentId, root);
+
+  if (threads === undefined || thread?.root === undefined) return null;
+
+  const standing = threadStandingOf(
+    thread.root,
+    replies.map((message) => ({ message })),
+  );
+
+  if (standing.count === 0) return null;
+  const resolved = threads.holds(root, standing);
+
+  if (waiting && !resolved) return null;
+  const label = resolved ? CHAT_THREAD_RESOLVE_WORDS.REOPEN : CHAT_THREAD_RESOLVE_WORDS.RESOLVE;
+
+  return (
+    <Tooltip label={label} fixedCopy>
+      <IconButton
+        icon={<GLYPH.RESOLVED />}
+        label={label}
+        pressed={resolved}
+        onClick={() => {
+          if (resolved) {
+            threads.reopen(root);
+
+            return;
+          }
+
+          threads.resolve(root, standing);
+          onResolved();
+        }}
+      />
+    </Tooltip>
+  );
 }
