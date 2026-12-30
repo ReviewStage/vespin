@@ -186,14 +186,13 @@ import { attachmentChips } from "./attached-file-chips.js";
 import { useHandedWords } from "./box-words.js";
 import { CommentCard } from "./comment-card.js";
 import { useCommentEditHistory } from "./comment-edit-history.js";
+import { COMMENT_FLOAT, CommentFloat } from "./comment-float.js";
 import {
-  COMMENT_CARD_LEAST,
   COMMENT_MARK_CLASS,
   COMMENTS_FILTER,
   COMMENTS_TOGGLE_CLASS,
   type CommentsFilter,
   editorPending,
-  holdsFiles,
   KEEPS_THREAD_OPEN,
   keepsPageCardOpen,
   PAGE_COMMENT_WORDS,
@@ -3693,29 +3692,23 @@ export function HeldComments({
   onClose: () => void;
 }): React.JSX.Element {
   return (
-    <div className="page-comment-float page-comment-threads">
-      <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
-        <div className="comment-float-cards">
-          <CommentCard
-            count={countWords(held.length, TERM.MESSAGE)}
-            messages={held.length}
-            onClose={onClose}
-            held={review.editing}
-            className="comment-card"
-            data-open="true"
-          >
-            {held.map((comment) => (
-              <PendingPageComment
-                key={comment.clientKey}
-                comment={comment}
-                review={review}
-                busy={review.sending}
-              />
-            ))}
-          </CommentCard>
-        </div>
-      </ScrollArea>
-    </div>
+    <CommentCard
+      count={countWords(held.length, TERM.MESSAGE)}
+      messages={held.length}
+      onClose={onClose}
+      held={review.editing}
+      className="comment-card"
+      data-open="true"
+    >
+      {held.map((comment) => (
+        <PendingPageComment
+          key={comment.clientKey}
+          comment={comment}
+          review={review}
+          busy={review.sending}
+        />
+      ))}
+    </CommentCard>
   );
 }
 
@@ -3918,13 +3911,8 @@ export function PageCommentLayer({
   const sheeted = floats && sheet && opened.length > 0;
   const sheetThreads = useLastSome(opened);
 
-  const closeOpened = () => {
-    if (review?.editing !== true) onOpen(undefined);
-  };
-
-  const closeHeld = () => {
-    if (review?.editing !== true) setHeldOpen(undefined);
-  };
+  const closeOpened = () => onOpen(undefined);
+  const closeHeld = () => setHeldOpen(undefined);
 
   const postedPins = useRef(new Map<string, HTMLElement>());
   const heldPins = useRef(new Map<string, HTMLElement>());
@@ -3933,9 +3921,9 @@ export function PageCommentLayer({
   const heldThere =
     heldOpen === undefined ? [] : (heldByElement(review?.held ?? []).get(heldOpen) ?? []);
 
-  const closes = review?.editing !== true;
-  const threadsStand = closes && floats && opened.length > 0 && (sheet || !pinsHidden);
-  const heldStand = closes && !pinsHidden && heldThere.length > 0;
+  const locked = review?.editing === true;
+  const threadsStand = !locked && floats && opened.length > 0 && (sheet || !pinsHidden);
+  const heldStand = !locked && !pinsHidden && heldThere.length > 0;
 
   useAppCommand(
     APP_COMMAND.CLOSE_COMMENT,
@@ -4064,7 +4052,9 @@ export function PageCommentLayer({
           />
         </span>
       )}
-      <RectFloat
+      <CommentFloat
+        kind={COMMENT_FLOAT.THREADS}
+        locked={locked}
         open={floats && !sheet && !pinsHidden && opened.length > 0}
         anchor={() =>
           openPaths[0] === undefined
@@ -4072,32 +4062,27 @@ export function PageCommentLayer({
             : (underElement(room.current, lowestBox(openPaths, marks)) ??
               pinBox(postedPins.current, openPaths[0]))
         }
-        side={POPOVER_SIDE.BELOW}
-        least={COMMENT_CARD_LEAST}
-        onPressAway={closeOpened}
-        holds={keepsPageCardOpen}
+        onClose={closeOpened}
       >
-        <div className="page-comment-float page-comment-threads">
-          <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
-            <div className="comment-float-cards">
-              {opened.map((thread) => (
-                <ThreadCard
-                  key={thread.id}
-                  thread={thread}
-                  open
-                  place={THREAD_PLACE.FLOAT}
-                  doors={full}
-                  onClose={closeOpened}
-                  quote={thread.scope === DESCRIPTION_COMMENT_SCOPE.WORDS}
-                />
-              ))}
-            </div>
-          </ScrollArea>
-        </div>
-      </RectFloat>
+        {(close) =>
+          opened.map((thread) => (
+            <ThreadCard
+              key={thread.id}
+              thread={thread}
+              open
+              place={THREAD_PLACE.FLOAT}
+              doors={full}
+              onClose={close}
+              quote={thread.scope === DESCRIPTION_COMMENT_SCOPE.WORDS}
+            />
+          ))
+        }
+      </CommentFloat>
       <OverPane
         open={sheeted}
-        onClose={closeOpened}
+        onClose={() => {
+          if (!locked) closeOpened();
+        }}
         label={COMMENT_WORDS.THREAD_SHEET}
         edge={OVER_PANE_EDGE.BOTTOM}
         toggle={layer}
@@ -4105,11 +4090,13 @@ export function PageCommentLayer({
         <ThreadSheet
           threads={sheetThreads}
           doors={full}
-          onClose={() => onOpen(undefined)}
+          onClose={closeOpened}
           onCovered={onCovered}
         />
       </OverPane>
-      <RectFloat
+      <CommentFloat
+        kind={COMMENT_FLOAT.THREADS}
+        locked={locked}
         open={!pinsHidden && review !== undefined && heldThere.length > 0}
         anchor={() =>
           heldOpen === undefined
@@ -4117,27 +4104,23 @@ export function PageCommentLayer({
             : (underElement(room.current, marks.get(heldOpen) ?? undefined) ??
               pinBox(heldPins.current, heldOpen))
         }
-        side={POPOVER_SIDE.BELOW}
-        least={COMMENT_CARD_LEAST}
-        onPressAway={closeHeld}
-        holds={keepsPageCardOpen}
+        onClose={closeHeld}
       >
-        {review === undefined ? null : (
-          <HeldComments held={heldThere} review={review} onClose={closeHeld} />
-        )}
-      </RectFloat>
-      <RectFloat
+        {(close) =>
+          review === undefined ? null : (
+            <HeldComments held={heldThere} review={review} onClose={close} />
+          )
+        }
+      </CommentFloat>
+      <CommentFloat
+        kind={COMMENT_FLOAT.NEW}
+        card={starting}
         open={pending !== undefined}
         anchor={() => underElement(room.current, pending?.box ?? PAGE_TOP)}
-        side={POPOVER_SIDE.BELOW}
-        least={COMMENT_CARD_LEAST}
-        onPressAway={() => {
-          if (!holdsFiles(starting)) onCancel();
-        }}
-        holds={keepsPageCardOpen}
+        onClose={onCancel}
       >
-        {pending === undefined ? null : (
-          <div ref={starting} className="page-comment-float">
+        {(close) =>
+          pending === undefined ? null : (
             <PendingCard
               on={pageDraftOn(page.id)}
               head={
@@ -4153,7 +4136,7 @@ export function PageCommentLayer({
                 ...(pending.element === undefined ? undefined : { element: pending.element }),
               })}
               onStarted={onStarted}
-              onCancel={onCancel}
+              onCancel={close}
               review={
                 review === undefined
                   ? undefined
@@ -4173,9 +4156,9 @@ export function PageCommentLayer({
                     }
               }
             />
-          </div>
-        )}
-      </RectFloat>
+          )
+        }
+      </CommentFloat>
       {picking ? (
         <MenuSurface flow={MENU_SURFACE_FLOW.TOOLBAR} className="page-comment-hint">
           <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
@@ -4513,7 +4496,7 @@ export function MediaCommentLayer({
   const reviewing = useMediaReview(control, mediaId, fileName);
   const shownReview = review === undefined ? undefined : reviewing;
   const full = { ...doors, control, review: shownReview };
-  const starting = useRef<HTMLDivElement>(null);
+  const locked = shownReview?.editing === true;
   const pins = useRef(new Map<string, HTMLElement>());
   const [, followGlide] = useReducer((glides: number) => glides + 1, 0);
 
@@ -4531,6 +4514,7 @@ export function MediaCommentLayer({
   const opened = control.threads.find((thread) => thread.id === open);
 
   const openThreadById = (thread: DescriptionCommentThread) => {
+    if (locked) return;
     const next = open === thread.id ? undefined : thread.id;
     onOpen(next);
 
@@ -4585,52 +4569,43 @@ export function MediaCommentLayer({
 
   const floatsNode = (
     <>
-      <RectFloat
+      <CommentFloat
+        kind={COMMENT_FLOAT.THREADS}
+        locked={locked}
         open={floats && opened !== undefined}
         anchor={() =>
           opened?.media?.region === undefined
             ? mediaRegionViewportBox(media, undefined)
             : regionAnchor(opened.id, opened.media.region)
         }
-        side={POPOVER_SIDE.BELOW}
-        least={COMMENT_CARD_LEAST}
-        onPressAway={() => onOpen(undefined)}
-        holds={keepsPageCardOpen}
+        onClose={() => onOpen(undefined)}
       >
-        {opened === undefined ? null : (
-          <div className="page-comment-float page-comment-threads">
-            <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
-              <div className="comment-float-cards">
-                <ThreadCard
-                  key={opened.id}
-                  thread={opened}
-                  open
-                  place={THREAD_PLACE.FLOAT}
-                  doors={full}
-                  onClose={() => onOpen(undefined)}
-                  onShowWords={
-                    opened.media?.timestampMs === undefined || onSeek === undefined
-                      ? undefined
-                      : () => onSeek(opened.media?.timestampMs ?? 0)
-                  }
-                />
-              </div>
-            </ScrollArea>
-          </div>
-        )}
-      </RectFloat>
-      <RectFloat
+        {(close) =>
+          opened === undefined ? null : (
+            <ThreadCard
+              key={opened.id}
+              thread={opened}
+              open
+              place={THREAD_PLACE.FLOAT}
+              doors={full}
+              onClose={close}
+              onShowWords={
+                opened.media?.timestampMs === undefined || onSeek === undefined
+                  ? undefined
+                  : () => onSeek(opened.media?.timestampMs ?? 0)
+              }
+            />
+          )
+        }
+      </CommentFloat>
+      <CommentFloat
+        kind={COMMENT_FLOAT.NEW}
         open={pending !== undefined}
         anchor={() => mediaRegionViewportBox(media, pending?.region)}
-        side={POPOVER_SIDE.BELOW}
-        least={COMMENT_CARD_LEAST}
-        onPressAway={() => {
-          if (!holdsFiles(starting)) onCancel();
-        }}
-        holds={keepsPageCardOpen}
+        onClose={onCancel}
       >
-        {pending === undefined ? null : (
-          <div ref={starting} className="page-comment-float">
+        {(close) =>
+          pending === undefined ? null : (
             <PendingCard
               on={mediaDraftOn(mediaId)}
               head={
@@ -4651,7 +4626,7 @@ export function MediaCommentLayer({
                 quote: fileName,
               })}
               onStarted={onStarted}
-              onCancel={onCancel}
+              onCancel={close}
               review={
                 shownReview === undefined
                   ? undefined
@@ -4670,9 +4645,9 @@ export function MediaCommentLayer({
                     }
               }
             />
-          </div>
-        )}
-      </RectFloat>
+          )
+        }
+      </CommentFloat>
     </>
   );
 

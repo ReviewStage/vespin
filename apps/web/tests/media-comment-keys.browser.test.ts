@@ -89,7 +89,7 @@ const pressPicture = () => userEvent.click(need(PICTURE), { position: { x: 280, 
 const pressBeside = () =>
   userEvent.click(need(".attachment-viewer-body"), { position: { x: 5, y: 300 } });
 
-async function openViewer() {
+async function openViewer({ reviews = false } = {}) {
   localStorage.clear();
   await page.viewport(1200, 800);
   const onClose = vi.fn();
@@ -110,7 +110,7 @@ async function openViewer() {
   function Viewer() {
     const [at, setAt] = useState(0);
 
-    return h(AttachmentViewer, { files: FILES, at, onAt: setAt, onClose });
+    return h(AttachmentViewer, { files: FILES, at, onAt: setAt, onClose, reviews });
   }
 
   const root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -263,5 +263,32 @@ test.each([
   await away();
   await expect.poll(() => drawn(CARD)).toBeNull();
   expect(zoomOf()).toBe("fitted");
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test("an open comment stays while a held reply on it is edited, and closes once the edit ends", async () => {
+  const { onClose } = await openViewer({ reviews: true });
+  await openCard();
+  await userEvent.fill(need(`${CARD} ${FIELD}`), "Use 8px");
+  await userEvent.click(page.getByRole("button", { name: "Start a review" }));
+  await userEvent.click(page.getByRole("button", { name: "Comment actions" }).last());
+  await userEvent.click(page.getByRole("menuitem", { name: /^Edit/ }));
+
+  const edited = () => drawn(`${CARD} .comment-editing [contenteditable=true]`)?.textContent;
+  await expect.poll(edited).toBe("Use 8px");
+
+  await pressPicture();
+  await pressBeside();
+  await userEvent.click(need(".page-comment-pin button"));
+  need(FIELD).blur();
+  await press("{Escape}");
+  expect(edited()).toBe("Use 8px");
+  expect(onClose).not.toHaveBeenCalled();
+
+  await userEvent.click(need(`${CARD} .comment-editing [contenteditable=true]`));
+  await press("{Escape}");
+  await expect.poll(edited).toBeUndefined();
+  await pressPicture();
+  await expect.poll(() => drawn(CARD)).toBeNull();
   expect(onClose).not.toHaveBeenCalled();
 });
