@@ -188,7 +188,6 @@ const agentLiveRowSchema = EffectSchema.Struct({
   markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
   saidAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   notice: optionalReadingUnknown(EffectSchema.NullOr(managerNoticeSchema)),
-  // No longer sent; it goes with the next version of the stored agent row.
   messagedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   personalName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   face: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),

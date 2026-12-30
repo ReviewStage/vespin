@@ -307,6 +307,7 @@ export function agentsStatement(
         >`case when ${PENDING_CHOICE} is null then ${agentTable.contextWindow} else coalesce(${PENDING_CHOICE} ->> 'contextWindow', ${CONTEXT_WINDOW.LONG}) end`,
         title: agentTable.title,
         kind: agentTable.kind,
+        messagedAt: sql<null>`null::bigint`,
         personalName: agentTable.personalName,
         face: agentTable.face,
         managerRole: agentTable.managerRole,
