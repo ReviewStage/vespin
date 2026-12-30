@@ -13,7 +13,7 @@ import {
 import { fromMessageReachedBy } from "@repo/database/models/from-message";
 import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
 import { AGENT_HOME_REPOSITORY, TASK_HOME_REPOSITORY } from "@repo/database/models/home-repository";
-import { lastMessagedByReaderAt, lastSettledTurnAt } from "@repo/database/models/message-reads";
+import { lastSettledTurnAt } from "@repo/database/models/message-reads";
 import { agentWorksForSeenBy } from "@repo/database/models/origins";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
@@ -364,7 +364,6 @@ export function agentsStatement(
         pinnedAt: outerJoined(agentPin.pinnedAt),
         readThrough: sql<Date>`coalesce(${agentRead.readThrough}, ${agentTable.createdAt})`,
         saidAt: agentTable.saidAt,
-        messagedAt: lastMessagedByReaderAt(agentTable.conversationId, userId),
         createdAt: agentTable.createdAt,
         cancelRequestedAt: latest.cancelRequestedAt,
         queuedAt: outerJoined(latest.queuedAt),
