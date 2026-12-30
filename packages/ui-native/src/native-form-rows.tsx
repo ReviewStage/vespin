@@ -266,7 +266,7 @@ export function NativeAutomationRow({
   const stacked = useAccessibilitySize();
   const faceSize = useScaledSize(MARK_SIZE.FACE);
   const { grouped, home, lead: width, frame } = useFormPlace(LEAD_COLUMN.FORM);
-  const lines = home && !stacked ? 1 : 2;
+  const lines = stacked ? undefined : home ? 1 : 2;
   const lastLine = automationLastLine({ manager, standingWords });
   const failed = standing === AUTOMATION_RUN_STANDING.FAILED;
   const lead = <AutomationLead standing={standing} symbol={symbol} mark={mark} />;
