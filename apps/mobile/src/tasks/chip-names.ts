@@ -33,6 +33,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { shownAgentQuery, useHeld } from "@repo/host/react";
 import {
   automationChipMark,
   CHIP_MARK,
@@ -46,9 +47,8 @@ import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo } from "react";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { useFeatureFlag } from "../early-access.js";
-import { useHostActs, useHostFollow } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useAppState } from "../host/use-app-state.js";
-import { useHeld } from "../host/use-held.js";
 import { useMemberMachines } from "../member-machines.js";
 import { useHeldMembers, useMemberFaces } from "../member-pictures.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
@@ -184,38 +184,14 @@ function useWorkspaceMember(workspace: string | undefined): boolean | undefined 
   return workspaceMember(workspaces ?? [], read, workspace);
 }
 
-const notFollowed = (): undefined => undefined;
-
 const selectTasksListStatus = (state: AppStateSnapshot) => state.tasks.listStatus;
 
 function useAgentReach(agentId: string | undefined): ChipReach {
-  const acts = useHostActs();
-  const follow = useHostFollow();
   const row = useAgentRow(agentId);
   const list = useAppState(selectTasksListStatus);
   const listed = list === TASKS_READ.READY || list === TASKS_READ.FAILED;
   const asked = agentId !== undefined && row === undefined && listed ? agentId : undefined;
-
-  useEffect(
-    () =>
-      asked === undefined
-        ? undefined
-        : follow(
-            () => acts[ACT_KIND.AGENTS_SHOWN_FOLLOW]({ agentId: asked }),
-            () => undefined,
-          ),
-    [acts, follow, asked],
-  );
-
-  const select = useMemo(
-    () =>
-      asked === undefined
-        ? notFollowed
-        : (state: AppStateSnapshot) => state[LIVE_READ.SHOWN_AGENTS][asked],
-    [asked],
-  );
-
-  const read = useHeld(select);
+  const read = useHeld(shownAgentQuery(asked));
 
   if (agentId === undefined) return CHIP_REACH.OPEN;
 
