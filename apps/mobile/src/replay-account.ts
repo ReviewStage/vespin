@@ -40,6 +40,7 @@ export const SESSION_REPLAY_CONFIG = {
   maskAllImages: true,
   maskAllSandboxedViews: true,
   iOSCaptureMethod: "gpu",
+  screenshotScale: 0.67,
   captureLog: false,
   captureNetworkTelemetry: false,
 } as const satisfies PostHogSessionReplayConfig;
