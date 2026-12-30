@@ -674,6 +674,8 @@ export function HeldMenu({
   readonly children: ReactElement;
 }) {
   const groups = [...own, ...useContext(LeadGroupsDoor)];
+  const { GROUND } = useColors();
+  const over = useOverChatBackground();
   const allGroups: readonly LongPressGroup[] = [acts.map(heldItem), ...groups];
 
   if (filledGroups(allGroups).length === 0)
@@ -718,7 +720,13 @@ export function HeldMenu({
         { marginHorizontal: -across, marginVertical: -down },
       ]}
     >
-      <ContextMenu groups={allGroups} title={title} corner={corner} style={styles.host}>
+      <ContextMenu
+        groups={allGroups}
+        title={title}
+        corner={corner}
+        liftGround={over && ground !== undefined ? GROUND : undefined}
+        style={styles.host}
+      >
         {content}
       </ContextMenu>
     </View>
