@@ -178,6 +178,10 @@ test("Usage & Cost opens on context, whose breakdown unfolds, then the cost of e
   expect(panel?.textContent).toMatch(
     /System prompt9\.8KTool definitions21\.3KConversation52\.9K.*Compacts at/u,
   );
+
+  act(() => fold?.click());
+
+  expect(panel?.textContent).not.toContain("System prompt");
 });
 
 test("a phone's box rests on one line until its field is focused, and again once an empty box is pressed away from", () => {
