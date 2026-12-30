@@ -30,6 +30,9 @@ import {
   SettingsRowsSkeleton,
   SettingsRowValue,
   SettingsSection,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
   useConfirmDialog,
   wholeWordsHint,
 } from "@repo/ui";
@@ -221,6 +224,24 @@ function PersonRow({
   );
 }
 
+function PaidByLine({
+  ownerId,
+  workspaceId,
+  readerId,
+}: {
+  ownerId: string;
+  workspaceId: string;
+  readerId: string | undefined;
+}): React.JSX.Element {
+  const { name } = useWorkspacePerson(ownerId, workspaceId, readerId);
+
+  return (
+    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+      {WORDS.PAID_BY} <ReplayPrivate>{name}</ReplayPrivate>
+    </Text>
+  );
+}
+
 function AddPeople({
   sharing,
   onAdd,
@@ -310,7 +331,8 @@ export function ManagerSharingSection({
     return <SharingSkeleton />;
   }
 
-  const ownsManager = members.some((member) => member.owner && member.userId === readerId);
+  const owner = members.find((member) => member.owner);
+  const ownsManager = owner !== undefined && owner.userId === readerId;
 
   const sharing: Sharing = {
     agent,
@@ -352,6 +374,9 @@ export function ManagerSharingSection({
             />
           ))}
         </SettingsSection>
+        {sharing.isPrivate && owner !== undefined ? (
+          <PaidByLine ownerId={owner.userId} workspaceId={workspace.id} readerId={readerId} />
+        ) : null}
       </SettingsSection>
       <ManagerMachinesSection
         agentId={agent.id}
