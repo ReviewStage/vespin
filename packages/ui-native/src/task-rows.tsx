@@ -26,19 +26,12 @@ import {
   padding,
   redacted,
 } from "@expo/ui/swift-ui/modifiers";
-import type { PullRequestState } from "@repo/features/agent-wire";
-import { VERSION_HISTORY_WORDS } from "@repo/features/description-history-words";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
-import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
-import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
-import type { ModelProvider } from "@repo/features/models-wire";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { STARTED_STANDING, startedShown } from "@repo/features/task-agents-model";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
-import { dueText, sinceHeard } from "@repo/features/time-format";
-import { type WriteVia, writeViaWords } from "@repo/features/write-via";
 import { type ReactElement, type ReactNode, useContext, useState } from "react";
 import { View } from "react-native";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
@@ -47,7 +40,11 @@ import {
   FabricAgentRow,
   FabricLinkRow,
   FabricPlaceRow,
+  FabricPullRequestRow,
   FabricRelationRow,
+  FabricSectionMoreRow,
+  FabricThreadLinkRow,
+  FabricVersionRow,
 } from "./fabric-task-rows.js";
 import { FabricFailedReadRow, type FailedReadRowProps } from "./failed-read-row.js";
 import { font } from "./font.js";
@@ -56,10 +53,8 @@ import { HostedViews } from "./hosted-views.js";
 import { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import { useRowInset } from "./layout-margin.js";
 import { LineCounts } from "./line-counts.js";
-import { lineCountsHeard } from "./line-counts-model.js";
 import {
   FoldChevron,
-  type LongPressGroup,
   RailWell,
   RowFrame,
   RowHead,
@@ -79,9 +74,9 @@ import { ReminderDue } from "./reminder-mark.js";
 import { useRollingCount } from "./rolling-count.js";
 import {
   foldActions,
+  heardValue,
   ROW_HEAD_LOOK,
   ROW_TEST_ID,
-  type RowActs,
   TaskRowLookContext,
   useNestColumn,
   useOnHomeColumn,
@@ -90,7 +85,6 @@ import { InRowListContext, RowGroupedContext, RowSystemLookContext } from "./row
 import { useImageInk, useRowInk } from "./selection-ink.js";
 import {
   AGENT_ROW_STATE,
-  AGENT_UNREAD,
   type AgentRowProps,
   agentHeard,
   LINE_PART,
@@ -101,12 +95,24 @@ import {
   type LinkRowProps,
   linkInk,
   type PlaceRowProps,
+  type PullRequestRowProps,
   pullRequestActions,
+  pullRequestCounts,
+  pullRequestHeard,
+  pullRequestStateInk,
   type RelationRowProps,
+  type SectionMoreRowProps,
   startedFold,
+  type ThreadLinkRowProps,
+  threadLinkHeard,
+  VERSION_WRITER,
+  type VersionRowProps,
+  type VersionWriter,
+  versionHeard,
+  versionSaid,
 } from "./task-rows-look.js";
 import { Text } from "./text.js";
-import { STATUS_TONE, toneColor, toneWash, useColors } from "./tokens/colors.js";
+import { STATUS_TONE, toneWash, useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
   LEAD_COLUMN,
@@ -136,6 +142,8 @@ export {
   LINK_ROW_TONE,
   type LinkRowLook,
   type LinkRowTone,
+  VERSION_WRITER,
+  type VersionWriter,
 } from "./task-rows-look.js";
 
 const OPENS_NOTHING = (): void => undefined;
@@ -479,20 +487,16 @@ function SwiftAgentRow(props: AgentRowProps) {
   );
 }
 
-type ThreadLinkRowProps = RowActs & {
-  readonly id: string;
-  readonly title: string;
-  readonly holder: string;
-  readonly line: InboxLineKind;
-  readonly needsYou: boolean;
-  readonly unread: boolean;
-  readonly done: boolean;
-  readonly at: number;
-  readonly due?: number | undefined;
-};
-
 export function ThreadLinkRow(props: ThreadLinkRowProps) {
-  const { id, title, holder, line, needsYou, unread, done, at, due } = props;
+  return useContext(InRowListContext) ? (
+    <FabricThreadLinkRow {...props} />
+  ) : (
+    <SwiftThreadLinkRow {...props} />
+  );
+}
+
+function SwiftThreadLinkRow(props: ThreadLinkRowProps) {
+  const { id, title, holder, line, unread, done, at, due } = props;
   const colors = useColors();
   const stacked = useAccessibilitySize();
   const home = useOnHomeColumn();
@@ -509,15 +513,7 @@ export function ThreadLinkRow(props: ThreadLinkRowProps) {
       dot={!home}
       column={headLook.column}
       rule={headLook.rule}
-      heard={{
-        label: title,
-        value: [
-          unread && AGENT_UNREAD,
-          needsYou && NEEDS_YOU.LABEL,
-          holder,
-          due === undefined ? sinceHeard(at, now) : `${REMIND_WORDS.DUE} ${dueText(due, now)}`,
-        ],
-      }}
+      heard={threadLinkHeard(props, now)}
       row={
         <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
           <RowHead
@@ -707,39 +703,25 @@ function SwiftLinkRow({
   );
 }
 
-type PullRequestRowProps = {
-  readonly title: string;
-  readonly number: number;
-  readonly state: PullRequestState;
-  readonly queued?: true | undefined;
-  readonly additions?: number | undefined;
-  readonly deletions?: number | undefined;
-  readonly onPress: () => void;
-};
+export function PullRequestRow(props: PullRequestRowProps) {
+  return useContext(InRowListContext) ? (
+    <FabricPullRequestRow {...props} />
+  ) : (
+    <SwiftPullRequestRow {...props} />
+  );
+}
 
-export function PullRequestRow({
-  title,
-  number,
-  state,
-  queued,
-  additions,
-  deletions,
-  onPress,
-}: PullRequestRowProps) {
+function SwiftPullRequestRow(props: PullRequestRowProps) {
+  const { title, number, onPress } = props;
+  const counts = pullRequestCounts(props);
   const colors = useColors();
   const inset = useRowInset();
   const grouped = useContext(RowGroupedContext);
   const stacked = useAccessibilitySize();
   const railSize = useScaledSize(MARK_SIZE.ROW_RAIL);
-  const mark = { state, queued };
-  const look = PULL_REQUEST_LOOK[pullRequestMarkState(mark)];
-  const stateLabel = pullRequestMarkLabel(mark);
-
-  const hasCounts =
-    additions !== undefined && deletions !== undefined && (additions > 0 || deletions > 0);
-
-  const statusInk =
-    look.tone === STATUS_TONE.NEUTRAL ? colors.TEXT_MUTED : toneColor(colors, look.tone);
+  const look = PULL_REQUEST_LOOK[pullRequestMarkState(props)];
+  const stateInk = pullRequestStateInk(colors, look.tone);
+  const heard = pullRequestHeard(props);
 
   const placement = rowPlacement(colors, inset, {
     dot: false,
@@ -748,20 +730,14 @@ export function PullRequestRow({
     grouped,
   });
 
-  const heardParts = [
-    `#${number}`,
-    stateLabel,
-    ...(hasCounts ? [lineCountsHeard(additions, deletions)] : []),
-  ];
-
   return (
     <SwiftUIButton
       onPress={onPress}
       modifiers={[
         ...placement,
         buttonStyle("borderless"),
-        accessibilityLabel(title),
-        accessibilityValue(heardParts.join(", ")),
+        accessibilityLabel(heard.label),
+        accessibilityValue(heardValue(heard.value)),
       ]}
     >
       <VStack
@@ -798,13 +774,7 @@ export function PullRequestRow({
           >
             {`#${number}`}
           </Text>
-          {hasCounts ? (
-            <LineCounts
-              additions={additions}
-              deletions={deletions}
-              textStyle={TYPE_ROLE.ROW_LINE}
-            />
-          ) : null}
+          {counts === undefined ? null : <LineCounts {...counts} textStyle={TYPE_ROLE.ROW_LINE} />}
           {stacked ? null : (
             <Text
               modifiers={[
@@ -818,11 +788,11 @@ export function PullRequestRow({
           <Text
             modifiers={[
               font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "medium" }),
-              foregroundStyle(statusInk),
+              foregroundStyle(stateInk),
               ...(stacked ? [] : [lineLimit(1)]),
             ]}
           >
-            {stateLabel}
+            {pullRequestMarkLabel(props)}
           </Text>
         </RowLine>
       </VStack>
@@ -830,13 +800,15 @@ export function PullRequestRow({
   );
 }
 
-type SectionMoreRowProps = {
-  readonly label: string;
-  readonly expanded?: boolean | undefined;
-  readonly onPress: () => void;
-};
+export function SectionMoreRow(props: SectionMoreRowProps) {
+  return useContext(InRowListContext) ? (
+    <FabricSectionMoreRow {...props} />
+  ) : (
+    <SwiftSectionMoreRow {...props} />
+  );
+}
 
-export function SectionMoreRow({ label, expanded = false, onPress }: SectionMoreRowProps) {
+function SwiftSectionMoreRow({ label, expanded = false, onPress }: SectionMoreRowProps) {
   const colors = useColors();
   const inset = useRowInset();
   const grouped = useContext(RowGroupedContext);
@@ -935,21 +907,6 @@ function SwiftPlaceRow({ id, symbol, label, count }: PlaceRowProps) {
   );
 }
 
-export const VERSION_WRITER = {
-  PERSON: "person",
-  AGENT: "agent",
-  EARLIER: "earlier",
-} as const;
-
-export type VersionWriter =
-  | { readonly kind: typeof VERSION_WRITER.PERSON; readonly face: Face }
-  | {
-      readonly kind: typeof VERSION_WRITER.AGENT;
-      readonly name: string;
-      readonly harness: ModelProvider | undefined;
-    }
-  | { readonly kind: typeof VERSION_WRITER.EARLIER };
-
 function VersionMark({ writer }: { readonly writer: VersionWriter }) {
   const colors = useColors();
   const size = useScaledSize(MARK_SIZE.LEAD);
@@ -964,33 +921,19 @@ function VersionMark({ writer }: { readonly writer: VersionWriter }) {
   }
 }
 
-type VersionRowProps = {
-  readonly writer: VersionWriter;
-  readonly name: string;
-  readonly via?: WriteVia | undefined;
-  readonly summary: string;
-  readonly at: number;
-  readonly current: boolean;
-  readonly first: boolean;
-  readonly onPress: () => void;
-  readonly menu?: readonly LongPressGroup[] | undefined;
-};
+export function VersionRow(props: VersionRowProps) {
+  return useContext(InRowListContext) ? (
+    <FabricVersionRow {...props} />
+  ) : (
+    <SwiftVersionRow {...props} />
+  );
+}
 
-export function VersionRow({
-  writer,
-  name,
-  via,
-  summary,
-  at,
-  current,
-  first,
-  onPress,
-  menu,
-}: VersionRowProps) {
+function SwiftVersionRow(props: VersionRowProps) {
+  const { writer, name, via, at, first, onPress, menu } = props;
   const colors = useColors();
   const inset = useRowInset();
-  const said = current ? `${VERSION_HISTORY_WORDS.CURRENT} · ${summary}` : summary;
-  const now = useAgeWhile(at, useVoiceOver());
+  const heard = versionHeard(props, useAgeWhile(at, useVoiceOver()));
 
   const placed = [
     ...rowPlacement(colors, inset),
@@ -1003,8 +946,8 @@ export function VersionRow({
       modifiers={[
         ...(menu === undefined ? placed : []),
         buttonStyle("borderless"),
-        accessibilityLabel(`${name}${writeViaWords(via)}`),
-        accessibilityValue([said, sinceHeard(at, now)].join(", ")),
+        accessibilityLabel(heard.label),
+        accessibilityValue(heardValue(heard.value)),
       ]}
     >
       <VStack alignment="leading" spacing={ROW_INSET.THREAD_LINE_GAP}>
@@ -1025,7 +968,7 @@ export function VersionRow({
               lineLimit(2),
             ]}
           >
-            {said}
+            {versionSaid(props)}
           </Text>
         </RowLine>
       </VStack>
