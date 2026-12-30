@@ -85,4 +85,6 @@ export { useAppState, useAppStateSlice } from "./use-app-state.js";
 
 export { useWindow } from "./use-window.js";
 
+export { workspaceBillingQuery } from "./workspace-billing.js";
+
 export { workspaceVariablesQuery } from "./workspace-variables.js";
