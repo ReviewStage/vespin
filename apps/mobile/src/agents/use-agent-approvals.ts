@@ -1,4 +1,5 @@
 import {
+  type AgentAsks,
   ALWAYS_ALLOW,
   type AlwaysAllow,
   alwaysAllowOf,
@@ -8,9 +9,11 @@ import {
   type HeldAsk,
   heldAbout,
   heldWith,
-  markedAsk,
+  markedIn,
   pressedAsk,
   sameHeld,
+  settledIn,
+  sortedAsks,
   waitingOnYouWords,
 } from "@repo/features/agent-approval-model";
 import type { AgentPendingApproval } from "@repo/features/agent-approval-wire";
@@ -110,10 +113,10 @@ export function useAgentApprovals(
   const pending = agent?.pendingApprovals ?? NO_ASKS;
   const running = agent?.status === AGENT_STATUS.RUNNING;
 
-  const [state, setState] = useState<{
-    readonly agentId: string;
-    readonly held: ReadonlyMap<string, Held>;
-  }>(() => ({ agentId, held: heldWith(new Map(), pending, running) }));
+  const [state, setState] = useState<AgentAsks<HeldAnswer, string>>(() => ({
+    agentId,
+    held: heldWith(new Map(), pending, running),
+  }));
 
   const fresh = state.agentId === agentId ? state : { agentId, held: new Map<string, Held>() };
   const built = heldWith(fresh.held, pending, running);
@@ -128,13 +131,7 @@ export function useAgentApprovals(
 
   const settle = useCallback(
     (forAgent: string, id: string, change: (ask: Held) => Held) =>
-      setState((was) => {
-        const ask = was.held.get(id);
-
-        if (was.agentId !== forAgent || ask === undefined) return was;
-
-        return { ...was, held: new Map(was.held).set(id, change(ask)) };
-      }),
+      setState((was) => settledIn(was, forAgent, id, change)),
     [],
   );
 
@@ -182,18 +179,7 @@ export function useAgentApprovals(
       if (waitingIds.length === 0) return;
 
       const mark = (messaged: boolean) =>
-        setState((was) => {
-          if (was.agentId !== agentId) return was;
-          const next = new Map(was.held);
-
-          for (const id of waitingIds) {
-            const ask = next.get(id);
-
-            if (ask !== undefined) next.set(id, markedAsk(ask, messaged, latest.current.running));
-          }
-
-          return { ...was, held: next };
-        });
+        setState((was) => markedIn(was, agentId, waitingIds, messaged, latest.current.running));
 
       mark(true);
       taken.then((went) => {
@@ -203,10 +189,7 @@ export function useAgentApprovals(
     [agentId],
   );
 
-  const asks = useMemo(
-    () => [...held.values()].toSorted((a, b) => a.approval.askedAt - b.approval.askedAt),
-    [held],
-  );
+  const asks = useMemo(() => sortedAsks(held), [held]);
 
   const heldCall = useMemo(() => {
     const byCall = new Map(

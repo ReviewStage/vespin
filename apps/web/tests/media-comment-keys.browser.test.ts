@@ -66,7 +66,7 @@ function need(selector: string): HTMLElement {
 const CARD = ".ui-rect-float:not([inert])";
 const PICTURE = ".ui-zoom-image";
 const CAPTURE = ".ui-media-comment-capture";
-const FIELD = ".comment-field [contenteditable=true]";
+const FIELD = ".comment-composer [contenteditable=true]";
 
 const shownPicture = () => drawn(PICTURE)?.getAttribute("alt");
 const zoomOf = () => drawn(PICTURE)?.dataset.zoom;
@@ -75,7 +75,7 @@ const startCommenting = () => userEvent.click(need('button[aria-label="Comment"]
 
 async function openCard(): Promise<void> {
   await userEvent.click(need(".page-comment-pin button"));
-  await expect.poll(() => drawn(CARD)).not.toBeNull();
+  await expect.poll(() => drawn(`${CARD} ${FIELD}`), { timeout: 10_000 }).not.toBeNull();
 }
 
 async function pickPoint(): Promise<void> {
@@ -89,7 +89,8 @@ const pressPicture = () => userEvent.click(need(PICTURE), { position: { x: 280, 
 const pressBeside = () =>
   userEvent.click(need(".attachment-viewer-body"), { position: { x: 5, y: 300 } });
 
-async function openViewer() {
+async function openViewer({ reviews = false } = {}) {
+  localStorage.clear();
   await page.viewport(1200, 800);
   const onClose = vi.fn();
 
@@ -109,7 +110,7 @@ async function openViewer() {
   function Viewer() {
     const [at, setAt] = useState(0);
 
-    return h(AttachmentViewer, { files: FILES, at, onAt: setAt, onClose });
+    return h(AttachmentViewer, { files: FILES, at, onAt: setAt, onClose, reviews });
   }
 
   const root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -181,6 +182,30 @@ test("an arrow key moves the caret in a typed comment, and works the viewer once
   await expect.poll(shownPicture).toBe("picture-1.svg");
 });
 
+test("a caret moved just after a comment field takes focus stays where it went", async () => {
+  await openViewer();
+  await pickPoint();
+  await press("ac");
+
+  const field = need(FIELD);
+  const heldBack = new AbortController();
+  onTestFinished(() => heldBack.abort());
+  field.blur();
+  window.addEventListener("selectionchange", (event) => event.stopImmediatePropagation(), {
+    capture: true,
+    signal: heldBack.signal,
+  });
+
+  field.focus();
+  const editorFocusSettled = new Promise((resolve) => setTimeout(resolve, 20));
+  document.getSelection()?.modify("move", "backward", "character");
+  await editorFocusSettled;
+  heldBack.abort();
+
+  await press("b");
+  expect(field.textContent).toBe("abc");
+});
+
 test.each([
   { by: "Cancel", leave: () => userEvent.click(page.getByRole("button", { name: "Cancel" })) },
   { by: "the Comment button", leave: startCommenting },
@@ -238,5 +263,34 @@ test.each([
   await away();
   await expect.poll(() => drawn(CARD)).toBeNull();
   expect(zoomOf()).toBe("fitted");
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test("an open comment stays while a held reply on it is edited, and closes once the edit ends", async () => {
+  const { onClose } = await openViewer({ reviews: true });
+  await openCard();
+  await userEvent.fill(need(`${CARD} ${FIELD}`), "Use 8px");
+  await userEvent.click(page.getByRole("button", { name: "Start a review" }));
+  await userEvent.click(page.getByRole("button", { name: "Comment actions" }).last());
+  await userEvent.click(page.getByRole("menuitem", { name: /^Edit/ }));
+
+  const edited = () =>
+    drawn(`${CARD} .comment-composer[data-mode=edit] [contenteditable=true]`)?.textContent;
+
+  await expect.poll(edited).toBe("Use 8px");
+
+  await pressPicture();
+  await pressBeside();
+  await userEvent.click(need(".page-comment-pin button"));
+  need(FIELD).blur();
+  await press("{Escape}");
+  expect(edited()).toBe("Use 8px");
+  expect(onClose).not.toHaveBeenCalled();
+
+  await userEvent.click(need(`${CARD} .comment-composer[data-mode=edit] [contenteditable=true]`));
+  await press("{Escape}");
+  await expect.poll(edited).toBeUndefined();
+  await pressPicture();
+  await expect.poll(() => drawn(CARD)).toBeNull();
   expect(onClose).not.toHaveBeenCalled();
 });

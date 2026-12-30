@@ -78,3 +78,39 @@ env:
 - waitForAnimationToEnd
 - assertNotVisible:
     id: "picture-viewer-close"
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "None of these"
+      ABOVE: "composer-field"
+- assertVisible:
+    text: "Leave it as it is"
+    selected: false
+- tapOn:
+    id: "choice-media"
+    below:
+      text: "Leave it as it is"
+      index: 0
+    point: "75%,50%"
+- assertVisible:
+    text: "Leave it as it is"
+    selected: true
+- assertNotVisible:
+    id: "picture-viewer-close"
+- waitForAnimationToEnd
+- takeScreenshot: option-picked-beside-picture
+- tapOn:
+    text: "The card today"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-close"
+    timeout: 10000
+- tapOn:
+    id: "picture-viewer-close"
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: "picture-viewer-close"
+- assertVisible:
+    text: "Leave it as it is"
+    selected: true

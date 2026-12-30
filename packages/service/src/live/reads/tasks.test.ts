@@ -32,7 +32,7 @@ import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
-import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
 import { agentPinSync, agentSync, taskSync } from "@repo/database/sync/tables";
 import {
@@ -1241,6 +1241,9 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         expect(planned, "a moved agent is looked up by its key").toMatch(
           /Index Scan using agent_pkey on agent\b.*\n\s+Index Cond: \(id = ANY \(\(InitPlan/,
         );
+        expect(planned, "a moved agent never reads through its chat's messages").not.toMatch(
+          /(?<!using messages_pkey) on messages\b/,
+        );
 
         const idsOf = (...agents: readonly { readonly id: string }[]) =>
           agents.map(({ id }) => id).toSorted();
@@ -1819,112 +1822,40 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
   );
 
   it.effect(
-    "stamp messagedAt on each agent from the reader's own non-withdrawn messages alone",
+    "date an agent's last finished turn by its newest finished turn, past a running one, and not by an older turn closed late",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
-        const reader = yield* openUser;
-        const teammate = yield* openUser;
-        const { id: taskId, workspaceId } = yield* startTask(reader, { name: "DMs" });
-        yield* joinWorkspace(workspaceId, teammate);
+        const owner = yield* openUser;
+        const { id: taskId } = yield* startTask(owner, { name: "Teammate invitations" });
+        const working = yield* openAgent(owner, { taskId }, 60 * 60_000);
+        yield* turnOf(working, TURN_STATUS.SETTLED, 50 * 60_000, { settled: true });
+        yield* turnOf(working, TURN_STATUS.RUNNING, 10 * 60_000);
+        const unfinished = yield* openAgent(owner, { taskId }, 60 * 60_000);
+        yield* turnOf(unfinished, TURN_STATUS.RUNNING, 10 * 60_000);
+        const closedLate = yield* openAgent(owner, { taskId }, 60 * 60_000);
 
-        const manager = yield* openManagerAgent(reader, workspaceId);
-        const startedByManager = yield* openAgent(reader, { taskId }, 10_000);
-        const messagedCoder = yield* openAgent(reader, { taskId }, 20_000);
-
-        const readerAt = new Date(NOW - 5_000);
-        const teammateAt = new Date(NOW - 2_000);
-        const withdrawnAt = new Date(NOW - 1_000);
-
-        yield* db.insert(messages).values([
-          {
-            userId: reader,
-            conversationId: manager.conversationId,
-            seq: 1,
-            clientId: randomUUID(),
-            role: MESSAGE_ROLE.USER,
-            parts: [{ type: "text", text: "Hi manager" }],
-            createdAt: readerAt,
-            placedAt: readerAt,
-            sender: MESSAGE_SENDER.MEMBER,
-            senderUserId: reader,
-          },
-          {
-            userId: reader,
-            conversationId: manager.conversationId,
-            seq: 2,
-            clientId: randomUUID(),
-            role: MESSAGE_ROLE.USER,
-            parts: [{ type: "text", text: "Teammate line" }],
-            createdAt: teammateAt,
-            placedAt: teammateAt,
-            sender: MESSAGE_SENDER.MEMBER,
-            senderUserId: teammate,
-          },
-          {
-            userId: reader,
-            conversationId: manager.conversationId,
-            seq: 3,
-            clientId: randomUUID(),
-            role: MESSAGE_ROLE.USER,
-            parts: [{ type: "text", text: "Withdrawn" }],
-            createdAt: withdrawnAt,
-            placedAt: withdrawnAt,
-            withdrawnAt,
-            sender: MESSAGE_SENDER.MEMBER,
-            senderUserId: reader,
-          },
-          {
-            userId: reader,
-            conversationId: startedByManager.conversationId,
-            seq: 1,
-            clientId: randomUUID(),
-            role: MESSAGE_ROLE.USER,
-            parts: [{ type: "text", text: "Manager started this" }],
-            createdAt: readerAt,
-            placedAt: readerAt,
-            sender: MESSAGE_SENDER.AGENT,
-            senderAgentId: manager.id,
-          },
-          {
-            userId: reader,
-            conversationId: messagedCoder.conversationId,
-            seq: 1,
-            clientId: randomUUID(),
-            role: MESSAGE_ROLE.USER,
-            parts: [{ type: "text", text: "Direct ask" }],
-            createdAt: readerAt,
-            placedAt: readerAt,
-            sender: MESSAGE_SENDER.MEMBER,
-            senderUserId: reader,
-          },
-        ]);
-
-        const messagedBy = (userId: string) =>
-          Effect.map(liveRowsOf(userId), (rows) =>
-            Object.fromEntries(
-              [manager.id, startedByManager.id, messagedCoder.id].map((id) => {
-                const row = rows.agents.find((agent) => agent.id === id);
-
-                return [
-                  id,
-                  row === undefined ? undefined : listedAgentOf(row, true, undefined).messagedAt,
-                ];
-              }),
-            ),
-          );
-
-        expect(yield* messagedBy(reader)).toEqual({
-          [manager.id]: readerAt.getTime(),
-          [startedByManager.id]: undefined,
-          [messagedCoder.id]: readerAt.getTime(),
+        const abandoned = yield* turnOf(closedLate, TURN_STATUS.FAILED, 50 * 60_000, {
+          failure: TURN_FAILURE.ABANDONED,
         });
 
-        expect(yield* messagedBy(teammate)).toEqual({
-          [manager.id]: teammateAt.getTime(),
-          [startedByManager.id]: undefined,
-          [messagedCoder.id]: undefined,
-        });
+        yield* turnOf(closedLate, TURN_STATUS.SETTLED, 30 * 60_000, { settled: true });
+
+        yield* db
+          .update(turns)
+          .set({ settledAt: new Date(NOW - 5 * 60_000) })
+          .where(eq(turns.id, abandoned));
+
+        const { agents } = yield* liveRowsOf(owner);
+
+        assert.deepEqual(
+          Object.fromEntries(agents.map(({ id, lastSettledAt }) => [id, lastSettledAt])),
+          {
+            [working.id]: NOW - 49 * 60_000,
+            [unfinished.id]: null,
+            [closedLate.id]: NOW - 29 * 60_000,
+          },
+        );
       }),
   );
 });

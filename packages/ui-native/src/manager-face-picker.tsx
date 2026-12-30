@@ -134,7 +134,7 @@ const CLEAR = "#00000000";
 
 const WORDS = {
   FACE_TITLE: "Manager face",
-  SEARCH: "Search characters, icons, emoji",
+  SEARCH: "Search emoji and icons",
   CLEAR_SEARCH: "Clear search",
   TABS: "Faces",
   CANCEL: "Cancel",
@@ -602,13 +602,12 @@ function TabSwitcher({
   readonly onTab: (next: FaceTab) => void;
 }) {
   const tabs: readonly { readonly tab: FaceTab; readonly label: string }[] = [
-    { tab: FACE_TAB.CHARACTERS, label: FACE_PICKER_WORDS.CHARACTERS },
-    { tab: FACE_TAB.ICONS, label: FACE_PICKER_WORDS.ICONS },
     { tab: FACE_TAB.EMOJI, label: FACE_PICKER_WORDS.EMOJI },
+    { tab: FACE_TAB.ICONS, label: FACE_PICKER_WORDS.ICONS },
   ];
 
   const picker = useHeldSelection(
-    tabs.find((each) => each.tab === tab)?.label ?? FACE_PICKER_WORDS.CHARACTERS,
+    tabs.find((each) => each.tab === tab)?.label ?? FACE_PICKER_WORDS.EMOJI,
     (picked) => {
       const next = tabs.find((each) => each.label === picked)?.tab;
 

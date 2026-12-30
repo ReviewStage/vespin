@@ -60,6 +60,8 @@
     "./tasks/private-name": "./src/tasks/private-name.js",
     "./tasks/attachment-viewer": "./src/tasks/attachment-viewer.js",
     "./tasks/cloud-browser-pane": "./src/tasks/cloud-browser-pane.js",
+    "./tasks/comment-composer": "./src/tasks/comment-composer.js",
+    "./tasks/message-box": "./src/tasks/message-box.js",
     "./tasks/media-comments-context": "./src/tasks/media-comments-context.js",
     "./tasks/agent-tab-frame": "./src/tasks/agent-tab-frame.js",
     "./tasks/phone-dock": "./src/tasks/phone-dock.js",

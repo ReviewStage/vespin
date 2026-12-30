@@ -368,6 +368,7 @@ final class VideoPage: UIViewController, ViewerPage {
   override func viewDidLoad() {
     super.viewDidLoad()
     stage.frame = view.bounds
+    stage.accessibilityIdentifier = "ph-no-capture"
     stage.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     view.addSubview(stage)
 

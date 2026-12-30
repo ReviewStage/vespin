@@ -804,9 +804,6 @@ export function listedAgentOf(
     ...(row.repositories === undefined ? undefined : { repositories: row.repositories }),
     ...(row.cwd == null ? undefined : { cwd: row.cwd }),
     ...(settledAt === null ? undefined : { settledAt }),
-    ...(row.messagedAt === undefined || row.messagedAt === null
-      ? undefined
-      : { messagedAt: row.messagedAt }),
     ...(row.milestones === undefined || row.milestones.length === 0
       ? undefined
       : { milestones: row.milestones }),

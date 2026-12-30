@@ -5,14 +5,13 @@ import {
   type ProviderGroup,
   SERVER_SECTION,
   type ServerRow,
+  searchServers,
   serverRows,
 } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS } from "@repo/features/feedback";
+import { activeGitHubAccounts } from "@repo/features/github-held-elsewhere";
 import { type ConnectionHealth, connectionHealth } from "@repo/features/integration-health";
-import {
-  DISCORD_ROW_WORDS,
-  INTEGRATIONS_PAGE_WORDS,
-} from "@repo/features/integration-settings-words";
+import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import {
   INTEGRATION_NAME,
   INTEGRATION_PROVIDER,
@@ -24,7 +23,9 @@ import {
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
+import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import {
+  workspaceServiceAccounts,
   workspaceServiceFromWire,
   workspaceServiceOffered,
 } from "@repo/features/workspace-services";
@@ -39,15 +40,11 @@ import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
   GAP,
-  MARK_PROVIDER,
-  ProviderMark,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
   SearchField,
   SettingsEmpty,
   SettingsGroup,
-  SettingsRow,
-  SettingsRowMark,
   SettingsSection,
   type SettingsSectionSkeletonLayout,
   SettingsSectionsSkeleton,
@@ -73,7 +70,7 @@ import {
 import { useIntegrationToolReads } from "../integration-tools.js";
 import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { useOpenConnectionRequest } from "../open-feedback.js";
-import { focusSearchField, Highlighted } from "../search-field.js";
+import { focusSearchField } from "../search-field.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { CustomMcpServersSection } from "./custom-mcp-servers.js";
@@ -188,48 +185,73 @@ function useListedStatuses(workspaceId: string | undefined): IntegrationStatuses
   };
 }
 
-function DiscordRow({ tokens }: { tokens: readonly string[] }): React.JSX.Element {
-  return (
-    <SettingsRow
-      leading={
-        <SettingsRowMark>
-          <ProviderMark provider={MARK_PROVIDER.DISCORD} />
-        </SettingsRowMark>
+function workspaceAccountNames(
+  provider: IntegrationProvider,
+  workspace: Workspace | undefined,
+  integrations: WorkspaceIntegrations | undefined,
+): readonly string[] | undefined {
+  if (provider === GITHUB) {
+    const accounts = workspace === undefined ? [] : activeGitHubAccounts(workspace);
+
+    return accounts.length === 0 ? undefined : accounts.map(({ login }) => login);
+  }
+
+  const service = workspaceServiceFromWire(provider);
+
+  const accounts =
+    service === undefined || integrations === undefined
+      ? []
+      : workspaceServiceAccounts(service, integrations);
+
+  return accounts.length === 0 ? undefined : accounts.flatMap(({ name }) => name ?? []);
+}
+
+interface ListedApp {
+  readonly rows: readonly ServerRow[];
+  readonly workspaceNames: readonly string[] | undefined;
+}
+
+const { YOU, WORKSPACE } = SETTINGS_SCOPE_HEADING;
+
+const LISTED_HEADINGS = [undefined, YOU, WORKSPACE, SERVER_SECTION.NOT_CONNECTED] as const;
+
+interface ListedGroup {
+  readonly heading: (typeof LISTED_HEADINGS)[number];
+  readonly apps: readonly ListedApp[];
+}
+
+function listedGroups(
+  groups: readonly ProviderGroup[],
+  workspaceNamesOf: (provider: IntegrationProvider) => readonly string[] | undefined,
+): readonly ListedGroup[] {
+  const listed = groups.flatMap(({ heading, providers }) =>
+    providers.map((rows) => {
+      if (heading === SERVER_SECTION.CONNECTED) {
+        return { heading: YOU, rows, workspaceNames: undefined };
       }
-      label={<Highlighted text={DISCORD_ROW_WORDS.NAME} tokens={tokens} />}
-      description={DISCORD_ROW_WORDS.DESCRIPTION}
-    />
+
+      const workspaceNames = rows[0] && workspaceNamesOf(rows[0].provider);
+
+      return { heading: workspaceNames === undefined ? heading : WORKSPACE, rows, workspaceNames };
+    }),
   );
-}
 
-function withConnectedGroup(groups: readonly ProviderGroup[]): readonly ProviderGroup[] {
-  if (groups.some((group) => group.heading === SERVER_SECTION.CONNECTED)) return groups;
-
-  return [
-    ...groups.filter((group) => group.heading === undefined),
-    { heading: SERVER_SECTION.CONNECTED, providers: [] },
-    ...groups.filter((group) => group.heading !== undefined),
-  ];
-}
-
-function beforeDiscord(own: readonly ServerRow[]): boolean {
-  const provider = own[0]?.provider;
-
-  return (
-    provider !== undefined &&
-    INTEGRATION_NAME[provider].localeCompare(DISCORD_ROW_WORDS.NAME, "en") < 0
-  );
+  return LISTED_HEADINGS.map((heading) => ({
+    heading,
+    apps: listed.filter((app) => app.heading === heading),
+  }));
 }
 
 function IntegrationRows({
   filter,
-  workspaceId,
+  workspace,
   onOpen,
 }: {
   filter: IntegrationsFilter;
-  workspaceId: string | undefined;
+  workspace: Workspace | undefined;
   onOpen: (provider: SettingsSubPage) => void;
 }): React.JSX.Element {
+  const workspaceId = workspace?.id;
   const statuses = useListedStatuses(workspaceId);
   const { held } = useLiveRead(workspaceIntegrationsQuery(workspaceId));
 
@@ -268,12 +290,22 @@ function IntegrationRows({
 
   const tokens = searchTokens(query);
 
-  const discordShown =
-    heldValue(held)?.discordConnected === true &&
-    matchesTokens([DISCORD_ROW_WORDS.NAME, DISCORD_ROW_WORDS.KEYWORDS], tokens);
+  const integrations = heldValue(held);
 
-  const providers = foundProviderGroups(rows, query);
-  const found = discordShown ? withConnectedGroup(providers) : providers;
+  const workspaceNamesOf = (provider: IntegrationProvider) =>
+    workspaceAccountNames(provider, workspace, integrations);
+
+  const searched = new Set(searchServers(rows, query).map((row) => row.provider));
+
+  const matching = rows.filter(
+    ({ provider }) =>
+      searched.has(provider) ||
+      matchesTokens([INTEGRATION_NAME[provider], ...(workspaceNamesOf(provider) ?? [])], tokens),
+  );
+
+  const found = listedGroups(foundProviderGroups(matching, ""), workspaceNamesOf).filter(
+    (group) => group.apps.length > 0,
+  );
 
   return (
     <Stack gap={GAP.PAGE}>
@@ -287,49 +319,40 @@ function IntegrationRows({
           />
         </SettingsSection>
       ) : null}
-      {rows.length === 0 && found.length === 0 ? (
-        <SettingsEmpty>{PAGE_LINE.NONE_OFFERED}</SettingsEmpty>
-      ) : null}
+      {rows.length === 0 ? <SettingsEmpty>{PAGE_LINE.NONE_OFFERED}</SettingsEmpty> : null}
       {rows.length > 0 && found.length === 0 ? <NoMatchNote query={query} /> : null}
-      {found.map((group) => {
-        const rowsOf = (own: readonly ServerRow[]) => (
-          <ProviderRows
-            key={own[0]?.provider}
-            rows={own}
-            statuses={statuses}
-            healthOf={healthOf}
-            tokens={tokens}
-            onOpen={onOpen}
-          />
-        );
-
-        const holdsDiscord = discordShown && group.heading === SERVER_SECTION.CONNECTED;
-
-        return (
-          <SettingsSection
-            key={group.heading ?? "unread"}
-            {...settingsSectionHead(SECTION.INTEGRATIONS_GROUP, { group: group.heading })}
-          >
-            {[
-              ...group.providers.filter(beforeDiscord).map(rowsOf),
-              ...(holdsDiscord ? [<DiscordRow key="discord" tokens={tokens} />] : []),
-              ...group.providers.filter((own) => !beforeDiscord(own)).map(rowsOf),
-            ]}
-          </SettingsSection>
-        );
-      })}
+      {found.map((group) => (
+        <SettingsSection
+          key={group.heading ?? "unread"}
+          {...settingsSectionHead(SECTION.INTEGRATIONS_GROUP, { group: group.heading })}
+        >
+          {group.apps.map(({ rows: own, workspaceNames }) => (
+            <ProviderRows
+              key={own[0]?.provider}
+              rows={own}
+              workspaceNames={workspaceNames}
+              statuses={statuses}
+              healthOf={healthOf}
+              tokens={tokens}
+              onOpen={onOpen}
+            />
+          ))}
+        </SettingsSection>
+      ))}
     </Stack>
   );
 }
 
 function ProviderRows({
   rows,
+  workspaceNames,
   statuses,
   healthOf,
   tokens,
   onOpen,
 }: {
   rows: readonly ServerRow[];
+  workspaceNames: readonly string[] | undefined;
   statuses: IntegrationStatuses;
   healthOf: (server: string) => ConnectionHealth;
   tokens: readonly string[];
@@ -345,6 +368,7 @@ function ProviderRows({
       <IntegrationLinkRow
         provider={provider}
         rows={rows}
+        workspaceNames={workspaceNames}
         statuses={statuses}
         healthOf={healthOf}
         tokens={tokens}
@@ -401,7 +425,7 @@ function SearchedRows({
   return (
     <>
       <FilterField filter={shown} />
-      <IntegrationRows filter={shown} workspaceId={workspace?.id} onOpen={onOpen} />
+      <IntegrationRows filter={shown} workspace={workspace} onOpen={onOpen} />
       <ConnectionRequestLine workspace={workspace} />
       <CustomMcpServersSection key={workspace?.id} workspaceId={workspace?.id} />
     </>

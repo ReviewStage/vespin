@@ -43,9 +43,24 @@ function askShown(
 }
 
 export function MachineAskCard(): React.JSX.Element | null {
+  const asks = waitingMachineAsks(useOtherMachinesAsks());
+  const [dialogDrawn, setDialogDrawn] = useState(false);
+
+  if (asks.length === 0 && !dialogDrawn) return null;
+
+  return <WaitingMachineAsk asks={asks} onDrawn={setDialogDrawn} />;
+}
+
+function WaitingMachineAsk({
+  asks,
+  onDrawn,
+}: {
+  asks: readonly MachineAskLine[];
+  onDrawn: (drawn: boolean) => void;
+}): React.JSX.Element | null {
   const names = useMachineNames();
   const [opened, setOpened] = useState<string | undefined>(undefined);
-  const shown = askShown(waitingMachineAsks(useOtherMachinesAsks()), opened, useSecond());
+  const shown = askShown(asks, opened, useSecond());
 
   const { mutate: answerAsk } = useMutation({
     ...pressMutation(ACT_KIND.MACHINE_ASK_ANSWER),
@@ -64,8 +79,10 @@ export function MachineAskCard(): React.JSX.Element | null {
   });
 
   const { held: ask, onExited } = useHeldThroughExit(shown);
+  const drawn = ask !== undefined;
 
   useEffect(() => setOpened(shown?.id), [shown?.id]);
+  useEffect(() => onDrawn(drawn), [onDrawn, drawn]);
 
   if (ask === undefined) return null;
 

@@ -1,9 +1,8 @@
-import type { BillingBreakdownAnswer } from "@repo/features/billing-wire";
+import { type BillingBreakdownAnswer, PRIVATE_WORK } from "@repo/features/billing-wire";
 import { formatCount } from "@repo/features/number-format";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { countWords, loadingWords } from "@repo/features/words";
 import {
-  RepositoryRowMark,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
   SettingsRow,
@@ -19,6 +18,7 @@ import { billingBreakdownQuery, dollarsOf } from "../billing.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { UsageRepositoryMark } from "./usage-repository-mark.js";
 
 const WORDS = {
   NO_REPOSITORY: "No repository",
@@ -85,8 +85,10 @@ function RepositoriesSection({ answer }: { answer: BillingBreakdownAnswer }): Re
         rows.map((row) => (
           <Fragment key={row.repository ?? "none"}>
             <UsageRow
-              mark={<RepositoryRowMark repository={row.repository} pictures={pictures} />}
-              label={row.repository ?? WORDS.NO_REPOSITORY}
+              mark={<UsageRepositoryMark row={row} pictures={pictures} />}
+              label={
+                row.privateWork === true ? PRIVATE_WORK : (row.repository ?? WORDS.NO_REPOSITORY)
+              }
               detail={ranWords(row.sessions, row.billedMinutes)}
               amountMicroUsd={row.amountMicroUsd}
             />
@@ -114,9 +116,9 @@ function AgentsSection({
         answer.agents.map((row) => (
           <Fragment key={row.agentId}>
             <UsageRow
-              label={row.title ?? WORDS.UNTITLED}
+              label={row.privateWork === true ? PRIVATE_WORK : (row.title ?? WORDS.UNTITLED)}
               detail={[
-                row.repository ?? WORDS.NO_REPOSITORY,
+                row.privateWork === true ? undefined : (row.repository ?? WORDS.NO_REPOSITORY),
                 starterOf?.(row.userId),
                 ranWords(row.sessions, row.billedMinutes),
               ]

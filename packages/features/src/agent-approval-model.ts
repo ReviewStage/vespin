@@ -81,6 +81,11 @@ export interface HeldAsk<Answering, Failure> {
   readonly error?: Failure | undefined;
 }
 
+export interface AgentAsks<Answering, Failure> {
+  readonly agentId: string;
+  readonly held: ReadonlyMap<string, HeldAsk<Answering, Failure>>;
+}
+
 export function pressedAsk<Answering extends ApprovalAnswer, Failure>(
   ask: HeldAsk<Answering, Failure>,
   press: Answering,
@@ -149,7 +154,7 @@ export function sameHeld<Ask>(a: ReadonlyMap<string, Ask>, b: ReadonlyMap<string
   return true;
 }
 
-export function markedAsk<Answering, Failure>(
+function markedAsk<Answering, Failure>(
   ask: HeldAsk<Answering, Failure>,
   messaged: boolean,
   running: boolean,
@@ -161,6 +166,44 @@ export function markedAsk<Answering, Failure>(
   return ask.vanished === true
     ? { ...ask, messaged: false, settled: vanishedLine(false, running) }
     : { ...ask, messaged: false };
+}
+
+export function settledIn<Answering, Failure>(
+  was: AgentAsks<Answering, Failure>,
+  agentId: string,
+  id: string,
+  change: (ask: HeldAsk<Answering, Failure>) => HeldAsk<Answering, Failure>,
+): AgentAsks<Answering, Failure> {
+  const ask = was.held.get(id);
+
+  if (was.agentId !== agentId || ask === undefined) return was;
+
+  return { ...was, held: new Map(was.held).set(id, change(ask)) };
+}
+
+export function markedIn<Answering, Failure>(
+  was: AgentAsks<Answering, Failure>,
+  agentId: string,
+  ids: readonly string[],
+  messaged: boolean,
+  running: boolean,
+): AgentAsks<Answering, Failure> {
+  if (was.agentId !== agentId) return was;
+  const next = new Map(was.held);
+
+  for (const id of ids) {
+    const ask = next.get(id);
+
+    if (ask !== undefined) next.set(id, markedAsk(ask, messaged, running));
+  }
+
+  return { ...was, held: next };
+}
+
+export function sortedAsks<Answering, Failure>(
+  held: ReadonlyMap<string, HeldAsk<Answering, Failure>>,
+): readonly HeldAsk<Answering, Failure>[] {
+  return [...held.values()].toSorted((a, b) => a.approval.askedAt - b.approval.askedAt);
 }
 
 type AnswerFailed = {

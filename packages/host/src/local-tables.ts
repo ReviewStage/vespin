@@ -61,6 +61,24 @@ ${heldReadTable("IF NOT EXISTS held_read")}CREATE TABLE IF NOT EXISTS meta (
 ) WITHOUT ROWID;
 `;
 
+const MIGRATED_VERSION = 1;
+
+export const USER_VERSION = "PRAGMA user_version";
+
+export const MIGRATED = `PRAGMA user_version = ${MIGRATED_VERSION}`;
+
+export const UNSIZED_HELD_READS_GONE = "DELETE FROM held_read WHERE size = 0";
+
+const decodeUserVersion = Schema.decodeUnknownSync(
+  Schema.Tuple([Schema.Struct({ user_version: Schema.Number })]),
+);
+
+export function isMigrated(rows: readonly unknown[]): boolean {
+  const [{ user_version }] = decodeUserVersion(rows);
+
+  return user_version >= MIGRATED_VERSION;
+}
+
 const CACHED_LISTS_CLEARED: readonly SqlStatement[] = [
   { sql: "DELETE FROM row" },
   { sql: "DELETE FROM held" },

@@ -899,6 +899,7 @@ export {
 } from "./transcript.js";
 
 export {
+  addressedMediaIds,
   type ChatCardPicture,
   type ChatInboxReply,
   type ChatPictureSource,
@@ -924,7 +925,6 @@ export {
   shownFiles,
   shownMediaIds,
   shownPictureIds,
-  shownRecordingIds,
   standsUsagePause,
   TRANSCRIPT_ITEM,
   type TranscriptEnd,
@@ -965,6 +965,8 @@ export { useSideRail } from "./use-side-rail.js";
 export { useWindowSizeClass, windowSizeClassNow } from "./use-window-size-class.js";
 
 export { Video } from "./video.js";
+
+export { WindowDimensionsProvider } from "./window-dimensions.js";
 
 export {
   WINDOW_SIZE_CLASS,

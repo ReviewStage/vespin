@@ -12,7 +12,6 @@ import {
   type ConnectionLine,
   ConnectionRow,
   GLYPH,
-  ListSection,
   TRY_AGAIN_WORDS,
   useMinute,
 } from "@repo/ui-native";
@@ -24,7 +23,6 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { useAppState } from "../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useWrite } from "../use-write.js";
-import { GITHUB_MARK } from "./github-connection.js";
 
 function tokenLines(
   token: NonNullable<AppGitHubToken["token"]>,
@@ -38,7 +36,7 @@ function tokenLines(
   ];
 }
 
-export function GitHubTokenSection({
+export function GitHubTokenRow({
   accountId,
   onDisconnect,
 }: {
@@ -51,8 +49,7 @@ export function GitHubTokenSection({
   useLiveFollow(accountId, () => acts[ACT_KIND.GITHUB_TOKEN_FOLLOW]());
 
   const held = useAppState(useMemo(() => selectGitHubToken(accountId), [accountId]));
-
-  const row = { name: GITHUB_TOKEN_WORDS.LABEL, mark: GITHUB_MARK } as const;
+  const name = GITHUB_TOKEN_WORDS.LABEL;
 
   if (held?.rows === undefined) {
     const retry = () =>
@@ -60,53 +57,49 @@ export function GitHubTokenSection({
         console.error("Failed to refetch the GitHub token.", cause),
       );
 
-    return (
-      <ListSection>
-        {held?.failed === true ? (
-          <ConnectionRow
-            {...row}
-            lines={[{ text: GITHUB_TOKEN_WORDS.READ_FAILED, problem: true }]}
-            act={{ label: TRY_AGAIN_WORDS, onPress: retry }}
-          />
-        ) : (
-          <ConnectionRow {...row} lines={[]} />
-        )}
-      </ListSection>
+    return held?.failed === true ? (
+      <ConnectionRow
+        name={name}
+        lines={[{ text: GITHUB_TOKEN_WORDS.READ_FAILED, problem: true }]}
+        act={{ label: TRY_AGAIN_WORDS, onPress: retry }}
+      />
+    ) : (
+      <ConnectionRow name={name} lines={[]} />
     );
   }
 
   const { token } = held.rows;
 
+  if (token === null) {
+    return (
+      <ConnectionRow
+        name={name}
+        lines={[]}
+        act={{
+          label: GITHUB_TOKEN_WORDS.ADD,
+          onPress: () => router.push(SETTINGS_ROUTE.GITHUB_TOKEN),
+        }}
+      />
+    );
+  }
+
   return (
-    <ListSection>
-      {token === null ? (
-        <ConnectionRow
-          {...row}
-          lines={[]}
-          act={{
-            label: GITHUB_TOKEN_WORDS.ADD,
-            onPress: () => router.push(SETTINGS_ROUTE.GITHUB_TOKEN),
-          }}
-        />
-      ) : (
-        <ConnectionRow
-          {...row}
-          lines={tokenLines(token, now)}
-          menu={
-            token.sending === true
-              ? []
-              : [
-                  {
-                    label: GITHUB_TOKEN_WORDS.DISCONNECT,
-                    symbol: GLYPH.DISCONNECT,
-                    destructive: true,
-                    onPress: onDisconnect,
-                  },
-                ]
-          }
-        />
-      )}
-    </ListSection>
+    <ConnectionRow
+      name={name}
+      lines={tokenLines(token, now)}
+      menu={
+        token.sending === true
+          ? []
+          : [
+              {
+                label: GITHUB_TOKEN_WORDS.DISCONNECT,
+                symbol: GLYPH.DISCONNECT,
+                destructive: true,
+                onPress: onDisconnect,
+              },
+            ]
+      }
+    />
   );
 }
 

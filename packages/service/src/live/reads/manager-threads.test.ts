@@ -68,7 +68,11 @@ import {
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
 } from "@repo/features/inbox-wire";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import {
+  MANAGER_CHAT_AUTHOR,
+  MANAGER_CHAT_INTENT,
+  type ManagerChatIntent,
+} from "@repo/features/manager-chat-live";
 import {
   MANAGER_CHAT_PINS_READ,
   MANAGER_THREADS_CLAIMS,
@@ -142,6 +146,7 @@ const say = (
   text: string,
   minutes: number,
   inReplyTo: string | null = null,
+  intent: ManagerChatIntent | null = null,
 ) =>
   Effect.gen(function* () {
     const outcome = yield* writeManagerChatMessage(yield* memberDb(userId), {
@@ -155,6 +160,7 @@ const say = (
       attachments: [],
       inReplyTo,
       broadcast: false,
+      intent,
       turnId: null,
       lineId: null,
       now: at(minutes),
@@ -966,6 +972,51 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
             .filter((thread) => thread.mentionsUnread)
             .map((thread) => thread.rootId),
           [answeredByOutsider, answeredBefore],
+        );
+      }),
+  );
+
+  it.effect(
+    "quiet replies leave a thread read however many there are, unless one mentions the member or another reply is new",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Owner");
+        const reader = yield* openAccount("Reader");
+        const outsider = yield* openAccount("Outsider");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const manager = yield* openManager(owner, workspace);
+        const { QUIET, RESULT } = MANAGER_CHAT_INTENT;
+        const mention = `Queued for [@Reader](https://vespin.dev/acme/person/${reader})`;
+
+        const quietly = (from: number, root: string) =>
+          Effect.forEach([0, 1, 2, 3], (step) =>
+            say(owner, manager, "On it", from + step, root, QUIET),
+          );
+
+        const quiet = yield* say(reader, manager, "Ship the fix?", 0);
+        yield* quietly(1, quiet);
+
+        const finished = yield* say(reader, manager, "Ship the docs?", 10);
+        yield* say(owner, manager, "Shipped", 11, finished, RESULT);
+        yield* quietly(12, finished);
+
+        const mentioned = yield* say(reader, manager, "Ship the icon?", 20);
+        yield* say(owner, manager, mention, 21, mentioned, QUIET);
+
+        assert.deepEqual(
+          (yield* threadsOf(reader)).map((thread) => [thread.rootId, thread.unread]),
+          [
+            [mentioned, true],
+            [finished, true],
+            [quiet, false],
+          ],
+        );
+        assert.deepEqual(yield* threadsOf(outsider), []);
+
+        yield* markInboxAndThreadsRead(yield* memberDb(reader), workspace);
+        assert.ok(
+          (yield* threadsOf(reader)).every((thread) => !thread.unread && !thread.mentionsUnread),
         );
       }),
   );

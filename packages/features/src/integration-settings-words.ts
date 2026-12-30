@@ -19,16 +19,9 @@ export const INTEGRATIONS_PAGE_WORDS = {
   NO_MATCH: (query: string) => `No apps match “${query.trim()}”`,
 } as const;
 
-export const DISCORD_ROW_WORDS = {
-  NAME: "Discord",
-  DESCRIPTION: "Your managers can read public channels and threads in your Discord server.",
-  KEYWORDS: "chat messages channels threads community server",
-} as const;
-
 export const INTEGRATION_ROW_WORDS = {
   CHECKING: "Checking…",
   NOT_OPENED: "Your browser could not be opened to sign in. Try again.",
-  GITHUB_SIGN_IN: "Uses your GitHub sign-in",
   CONNECT: "Connect",
   RECONNECT: VERB.RECONNECT,
   DISCONNECT: "Disconnect",

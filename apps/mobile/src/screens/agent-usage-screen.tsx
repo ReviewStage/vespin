@@ -36,7 +36,7 @@ export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
     <>
       <SheetBar title={USAGE_WORDS.USAGE} ground={half ? NO_GROUND : undefined} onCancel={leave} />
       <Screen clear={half}>
-        <SettingsForm privateContent clear={half}>
+        <SettingsForm clear={half}>
           {!unread ? null : read?.failed === true ? (
             <ReadFailedSection words={readFailedWords(READING)} onRetry={retry} />
           ) : (

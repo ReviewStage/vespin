@@ -3045,6 +3045,56 @@ it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
     }).pipe(Effect.provide(keptPlatform)),
 );
 
+function olderStanding(told: WireValue | undefined) {
+  const rows = isRecord(told) && isRecord(told.rows) ? told.rows : undefined;
+  const tasks = rows === undefined ? undefined : rows[INBOX_SCOPE_KIND.TASK];
+  const items = isRecord(tasks) ? tasks[OLDER_TASK_ID] : undefined;
+
+  return (isWireArray(items) ? items : []).flatMap((item) =>
+    isRecord(item)
+      ? [{ id: item.id, status: item.status, unread: item.unread, remindAt: item.remindAt }]
+      : [],
+  );
+}
+
+it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
+  "an ask, an unread item, and a reminder dealt with on another device while the app was closed never come back as waiting on the next launch (%s keeping)",
+  (keeping) =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-relaunched-");
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(keptLaunch(root, { keeping: () => keeping }));
+      const open: InboxItem = { ...STANDUP_ITEM, status: INBOX_STATUS.OPEN };
+      const unread: InboxItem = { ...DEMO_ITEM, unread: true };
+      const reminded: InboxItem = { ...RETRO_ITEM, remindAt: 1, remindMessageId: "message-retro" };
+      before.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        before.live,
+        [
+          stampOf(ITEM, TASK_ID),
+          stampOf(open, OLDER_TASK_ID),
+          stampOf(unread, OLDER_TASK_ID),
+          stampOf(reminded, OLDER_TASK_ID),
+        ],
+        [ITEM, open, unread, reminded],
+      );
+      yield* before.open;
+      yield* settled;
+      yield* Scope.close(quit, Exit.void);
+
+      const after = yield* keptLaunch(root, { keeping: () => keeping });
+      after.sealItems(LIVE_ANSWERED);
+      deliverItems(after.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* after.open;
+      yield* settled;
+
+      assert.deepEqual(olderStanding(after.olderItems().at(-1)), [
+        { id: DEMO_ITEM.id, status: DEMO_ITEM.status, unread: false, remindAt: undefined },
+        { id: RETRO_ITEM.id, status: RETRO_ITEM.status, unread: false, remindAt: undefined },
+      ]);
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
 it.effect(
   "an item that leaves the live set with its task out of the member's reach is never drawn among the older items, whether the task list or the items read learns of it first",
   () =>

@@ -40,12 +40,13 @@ import { useHostActs } from "../host/host-provider.js";
 import { useWorkspaces } from "../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { refusalOf, useWrite } from "../use-write.js";
-import { GITHUB_WORDS, useGitHubConnection } from "./github-connection.js";
+import { useGitHubConnection } from "./github-connection.js";
 import {
   useGitHubListing,
   useHoldsGitHubToken,
   useTokenRepositories,
 } from "./github-repositories.js";
+import { GITHUB_WORDS } from "./github-words.js";
 
 export function GitHubWorkspaceSections({
   workspace,

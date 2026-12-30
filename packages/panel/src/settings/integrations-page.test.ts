@@ -22,7 +22,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
-import { handHostReads, handState, holdIntegrations } from "../testing/app-state.js";
+import { handState, holdIntegrations } from "../testing/app-state.js";
 import { type } from "../testing/automations-page.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { IntegrationProviderPage } from "./integration-provider-page.js";
@@ -55,6 +55,7 @@ function mountSlack(
   acts: Parameters<typeof fakeActPort>[0],
   team: { team?: { id: string; name: string } } = { team: { id: "T0ACME", name: "Acme Slack" } },
   shown: "page" | "list" = "page",
+  configured = true,
 ) {
   const slack = INTEGRATION_PROVIDER.SLACK;
 
@@ -65,7 +66,7 @@ function mountSlack(
         [WORKSPACE_ID]: {
           rows: {
             linear: { configured: false, organizations: [] },
-            slack: { configured: true, ...team },
+            slack: { configured, ...team },
             sentry: { configured: false, installations: [] },
           },
         },
@@ -187,6 +188,22 @@ test("Managers wait for the bot, and the one already in Slack stays listed", asy
   expect(named(container, "Add to Slack")).toBeUndefined();
 });
 
+test("Slack's Workspace section is left out when the bot is not configured and not connected", async () => {
+  const container = mountSlack(INTEGRATION_STATUS.DISCONNECTED, {}, {}, "page", false);
+
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect([...container.querySelectorAll("h2")].map((head) => head.textContent)).toEqual(["You"]);
+  expect(container.textContent).not.toContain("isn't available here");
+});
+
+test("a connected Slack bot stays listed when the bot is no longer configured", async () => {
+  const container = mountSlack(INTEGRATION_STATUS.DISCONNECTED, {}, undefined, "page", false);
+
+  await vi.waitFor(() =>
+    expect(sectionTitled(container, "Workspace")?.textContent).toContain("Acme Slack"),
+  );
+});
+
 test("the token steps stand in for Managers with no Slack app until the tokens are saved", async () => {
   let saved = false;
 
@@ -201,7 +218,7 @@ test("the token steps stand in for Managers with no Slack app until the tokens a
     [ACT_KIND.SLACK_CONFIG_TOKEN_SAVE]: save,
   });
 
-  await vi.waitFor(() => expect(sectionTitled(container, "Add Managers to Slack")).toBeDefined());
+  await vi.waitFor(() => expect(sectionTitled(container, "Add managers to Slack")).toBeDefined());
   const waiting = sectionTitled(container, "Not in Slack");
   expect(waiting?.textContent).toContain("Triage");
   expect(waiting?.textContent).not.toContain("Docs");
@@ -216,7 +233,7 @@ test("the token steps stand in for Managers with no Slack app until the tokens a
     expect(sectionTitled(container, "Not in Slack")?.textContent).toContain("Docs"),
   );
   expect(save).toHaveBeenCalledOnce();
-  expect(sectionTitled(container, "Add Managers to Slack")).toBeUndefined();
+  expect(sectionTitled(container, "Add managers to Slack")).toBeUndefined();
 });
 
 test("a failed read of the tokens says so and can be tried again", async () => {
@@ -305,7 +322,7 @@ test("the list still opens Slack for a member not offered the Slack integration"
   const container = mountSlack(INTEGRATION_STATUS.UNAVAILABLE, {}, undefined, "list");
 
   await vi.waitFor(() =>
-    expect(sectionTitled(container, "Not connected")?.textContent).toContain("Slack"),
+    expect(sectionTitled(container, "Workspace")?.textContent).toContain("Slack"),
   );
 });
 
@@ -361,109 +378,6 @@ test("an account's name beside its sign-in status stays out of session replay", 
 
   expect(container.textContent).toContain("Notion");
   expect(container.textContent).not.toContain("Personal");
-  act(() => root.unmount());
-});
-
-function workspaceNamed(id: string, name: string): Workspace {
-  return { id, name, role: WORKSPACE_ROLE.OWNER, github: null };
-}
-
-test("a workspace told of Discord draws a read-only row for it, and no other workspace does", async () => {
-  const flagged = workspaceNamed(WORKSPACE_ID, "Acme");
-  const unflagged = workspaceNamed("workspace-listed", "Other");
-
-  const rows = {
-    linear: { configured: false, organizations: [] },
-    slack: { configured: false },
-    sentry: { configured: false, installations: [] },
-  };
-
-  handState(
-    {},
-    {
-      [LIVE_READ.WORKSPACE_INTEGRATIONS]: {
-        [flagged.id]: { rows: { ...rows, discordConnected: true } },
-        [unflagged.id]: { rows },
-      },
-    },
-  );
-  holdIntegrations(() => ({ rows: { integrations: offeredWithoutSlack() } }));
-  fakeActPort({
-    ...fakeActPortCalls(),
-    [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => Promise.resolve({ servers: [] }),
-  });
-
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-
-  const draw = (workspace: Workspace) =>
-    act(() =>
-      root.render(
-        withQueryClient(createElement(IntegrationsSection, { signedIn: true, workspace })),
-      ),
-    );
-
-  draw(flagged);
-  await vi.waitFor(() => expect(container.textContent).toContain("Discord"));
-
-  const section = [...container.querySelectorAll("section")].find((each) =>
-    each.textContent?.includes("Discord"),
-  );
-
-  expect(section?.textContent).toMatch(/^Connected/);
-  expect(section?.textContent).toContain("managers can read public channels and threads");
-  expect(section?.querySelector("button")).toBeNull();
-
-  draw(unflagged);
-  await vi.waitFor(() => expect(container.textContent).toContain("Notion"));
-  expect(container.textContent).not.toContain("Discord");
-  act(() => root.unmount());
-});
-
-test("Discord arriving on an open page leaves the rows beside it standing", async () => {
-  const provider = INTEGRATION_PROVIDER.NOTION;
-  const workspace = workspaceNamed(WORKSPACE_ID, "Acme");
-  handState({});
-  holdIntegrations(() => ({
-    rows: {
-      integrations: { ...offeredWithoutSlack(), [provider]: INTEGRATION_STATUS.CONNECTED },
-    },
-  }));
-  const { deliverIntegrations } = handHostReads({});
-  fakeActPort({
-    ...fakeActPortCalls(),
-    [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => Promise.resolve({ servers: [] }),
-  });
-
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  act(() =>
-    root.render(withQueryClient(createElement(IntegrationsSection, { signedIn: true, workspace }))),
-  );
-
-  const notionMark = () =>
-    [...container.querySelectorAll("section")]
-      .find((each) => each.textContent?.startsWith("Connected"))
-      ?.querySelector("svg");
-
-  await vi.waitFor(() => expect(notionMark()).toBeTruthy());
-  const before = notionMark();
-
-  act(() =>
-    deliverIntegrations({
-      [WORKSPACE_ID]: {
-        rows: {
-          linear: { configured: false, organizations: [] },
-          slack: { configured: false },
-          sentry: { configured: false, installations: [] },
-          discordConnected: true,
-        },
-      },
-    }),
-  );
-  await vi.waitFor(() => expect(container.textContent).toContain("Discord"));
-
-  expect(before?.isConnected).toBe(true);
   act(() => root.unmount());
 });
 
@@ -637,11 +551,13 @@ function mountApp(
   sub: IntegrationProvider | undefined,
   {
     role = WORKSPACE_ROLE.ADMIN,
+    installed = null,
     unoffered,
     github = INTEGRATION_STATUS.DISCONNECTED,
     unread = false,
   }: {
     role?: Workspace["role"];
+    installed?: Workspace["github"];
     unoffered?: boolean;
     github?: IntegrationStatus;
     unread?: boolean;
@@ -672,7 +588,7 @@ function mountApp(
 
   const page = createElement(IntegrationsSection, {
     signedIn: true,
-    workspace: { ...WORKSPACE, role },
+    workspace: { ...WORKSPACE, role, github: installed },
     sub,
   });
 
@@ -804,4 +720,27 @@ test("the list keeps Linear and Sentry for a member offered only the workspace's
 
   await vi.waitFor(() => expect(container.textContent).toContain("Linear"));
   expect(container.textContent).toContain("Sentry");
+});
+
+test("an app only the workspace has connected is listed under Workspace, apart from yours and the rest", async () => {
+  const container = mountApp(undefined, {
+    github: INTEGRATION_STATUS.CONNECTED,
+    installed: { login: "acme", active: true },
+  });
+
+  await vi.waitFor(() =>
+    expect(sectionTitled(container, "Workspace")?.textContent).toBe("WorkspaceLinearAcme HQ"),
+  );
+  expect(sectionTitled(container, "You")?.textContent).toBe("YouGitHub");
+
+  const rest = sectionTitled(container, "Not connected")?.textContent;
+  expect(rest).toContain("Sentry");
+  expect(rest).not.toContain("Linear");
+  expect(rest).not.toContain("GitHub");
+
+  type(container.querySelector<HTMLInputElement>("search input"), "acme hq");
+
+  await vi.waitFor(() => expect(sectionTitled(container, "Not connected")).toBeUndefined());
+  expect(sectionTitled(container, "You")).toBeUndefined();
+  expect(sectionTitled(container, "Workspace")?.textContent).toBe("WorkspaceLinearAcme HQ");
 });

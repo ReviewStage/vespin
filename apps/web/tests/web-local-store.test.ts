@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
-import { access, mkdir, readdir, rm } from "node:fs/promises";
+import { access, appendFile, mkdir, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { accountDatabaseOf, accountStoreOver } from "@repo/host/account-store";
 import { DEVICE_KEPT_KINDS } from "@repo/host/device-stored";
-import { KEEPS_INBOX, type LocalQueues, type LocalStoreBackendSeam } from "@repo/host/effect";
+import {
+  KEEPS_INBOX,
+  type LocalQueues,
+  LocalStoreBackend,
+  type LocalStoreBackendSeam,
+} from "@repo/host/effect";
 import {
   keptCollectionsOver,
   keptSqliteStore,
@@ -24,10 +29,11 @@ import {
   type TabLocks,
   usableOpfsDisk,
   webLocalStore,
+  webStoreLayer,
 } from "@repo/host/web-store";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { KeptAnswer, KeptLoad, QueuedEntry } from "@repo/sync";
-import { Deferred, Effect, ErrorReporter, Exit, Fiber, Scope } from "effect";
+import { Context, Deferred, Effect, ErrorReporter, Exit, Fiber, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
@@ -49,6 +55,7 @@ const RENAME: QueuedEntry = {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const answer = (change: Partial<KeptAnswer>): KeptAnswer => ({
@@ -210,11 +217,17 @@ const folderIn = (folder: string) => ({
     rm(join(folder, entry), options).catch((failure: NodeJS.ErrnoException) => {
       throw failure.code === "ENOENT" ? new DOMException(entry, "NotFoundError") : failure;
     }),
-  getFileHandle: (entry: string) =>
-    access(join(folder, entry)).then(
-      () => ({ kind: "file" }),
-      () => Promise.reject(new DOMException(entry, "NotFoundError")),
-    ),
+  getFileHandle: async (entry: string, { create }: { readonly create: boolean }) => {
+    const file = join(folder, entry);
+
+    if (create) await appendFile(file, "");
+    else
+      await access(file).catch(() => {
+        throw new DOMException(entry, "NotFoundError");
+      });
+
+    return { kind: "file" };
+  },
   getDirectoryHandle: (name: string) => directoryIn(join(folder, name)),
 });
 
@@ -363,6 +376,42 @@ it.effect(
         },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("closes the words store with the account when nothing was searched", () =>
+  Effect.gen(function* () {
+    const onDisk = diskIn(yield* temporaryDirectoryScoped("web-kept-"));
+    let live = 0;
+
+    const disk: CollectionsDisk = {
+      ...onDisk,
+      words: async (path) => {
+        const words = await onDisk.words?.(path);
+        assert.ok(words !== undefined);
+        live += 1;
+
+        return {
+          ...words,
+          close: async () => {
+            live -= 1;
+            await words.close();
+          },
+        };
+      },
+    };
+
+    const store = webLocalStore({ ...browser(), kept: KEPT_WITH_INBOX, disk });
+
+    const whileOpen = yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* (yield* store.open(ACCOUNT)).collections;
+
+        return live;
+      }),
+    );
+
+    assert.deepEqual({ whileOpen, afterClose: live }, { whileOpen: 1, afterClose: 0 });
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
 it.effect(
@@ -732,6 +781,33 @@ it.effect("keeps the inbox whole in memory at once where the browser refuses OPF
   }),
 );
 
+it.effect("stands the store before OPFS answers, and learns of a refusal at the first open", () =>
+  Effect.gen(function* () {
+    const { databases, keyRange, locks } = browser();
+    const directory = Promise.withResolvers<never>();
+    let answered = false;
+
+    vi.stubGlobal("indexedDB", databases);
+    vi.stubGlobal("IDBKeyRange", keyRange);
+    vi.stubGlobal("navigator", { locks, storage: { getDirectory: () => directory.promise } });
+
+    const built = yield* Layer.build(webStoreLayer(memoryOf().memory));
+    const backend = Context.getUnsafe(built, LocalStoreBackend);
+
+    const onDisk = yield* Effect.forkChild(
+      Effect.tap(backend.keepsOnDisk, () => Effect.sync(() => assert.ok(answered))),
+      { startImmediately: true },
+    );
+
+    answered = true;
+    directory.reject(new DOMException("private window", "SecurityError"));
+
+    assert.equal(yield* Fiber.join(onDisk), false);
+    const opened = yield* backend.open(ACCOUNT);
+    assert.equal(yield* opened.collections, undefined);
+  }),
+);
+
 it.effect(
   "closes the early open of the account kept last when another signs in, without waiting on it",
   () =>
@@ -984,6 +1060,55 @@ it.effect("moves a tab's stores into one database and back, losing and repeating
     assert.deepEqual(yield* inTab(false, () => Effect.void), back);
     yield* inTab(false, ({ outbox }) => outbox.removed({ ...RENAME, key: "key-2" }));
     assert.deepEqual(yield* inTab(true, () => Effect.void), { ...back, outbox: ["key-3"] });
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("opens the tab's own stores again only after a launch the one database failed", () =>
+  Effect.gen(function* () {
+    const { memory } = memoryOf();
+    const directory = yield* temporaryDirectoryScoped("web-kept-");
+    const on = browser();
+    const open = vi.spyOn(on.databases, "open");
+    const refused = () => Promise.reject(new Error("the file would not open"));
+
+    const launch = (watch: RawWatch, added?: string) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          open.mockClear();
+
+          const opened = yield* webLocalStore({
+            ...on,
+            kept: KEPT_WITH_INBOX,
+            disk: earlyDisk(rawDiskIn(directory, watch), memory, FREE),
+            accountDatabase: true,
+          }).open(ACCOUNT);
+
+          if (added !== undefined)
+            yield* (yield* queuesOf(opened)).outbox.added({ ...RENAME, key: added });
+
+          return { outbox: (yield* queuesKept(opened)).outbox, opens: open.mock.calls.length };
+        }),
+      );
+
+    yield* launch({}, "key-1");
+    assert.deepEqual(yield* launch({}), { outbox: ["key-1"], opens: 0 });
+
+    yield* launch({ held: refused }, "key-2");
+    const marker = join(directory, "vc", ACCOUNT, "a.tab-queues-used");
+    yield* Effect.promise(async () => {
+      await rm(marker);
+      await mkdir(join(marker, "undeletable"), { recursive: true });
+    });
+    assert.deepEqual((yield* launch({})).outbox, ["key-1", "key-2"]);
+
+    yield* Effect.promise(async () => {
+      await rm(marker, { recursive: true });
+      await appendFile(marker, "");
+    });
+    const after = yield* launch({});
+    assert.deepEqual(after.outbox, ["key-1", "key-2"]);
+    assert.ok(after.opens > 0);
+    assert.deepEqual(yield* launch({}), { ...after, opens: 0 });
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 

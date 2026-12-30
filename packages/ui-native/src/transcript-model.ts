@@ -3639,6 +3639,10 @@ export function shownRecordingIds(items: readonly TranscriptItem[]): readonly st
   });
 }
 
+export function addressedMediaIds(items: readonly TranscriptItem[]): ReadonlySet<string> {
+  return new Set([...shownPictureIds(items), ...shownRecordingIds(items)]);
+}
+
 export function sentByAgentIds(items: readonly TranscriptItem[]): readonly string[] {
   return [
     ...new Set(

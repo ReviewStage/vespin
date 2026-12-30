@@ -55,7 +55,7 @@ tags: [agents]
 - runFlow:
     file: subflows/model-sheet.yaml
     env:
-      ELEMENT: ".*Sonnet 5.5"
+      ELEMENT: "Claude, At cap.*"
       DIRECTION: "UP"
 - tapOn: ".*Sonnet 5.5"
 - runFlow:

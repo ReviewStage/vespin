@@ -6,6 +6,12 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { Effect, Layer, type Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import type { PlatformError } from "effect/PlatformError";
+import { vi } from "vitest";
+import {
+  FILES_KEY,
+  localStorageFileSystem,
+  memoryStorage,
+} from "../web-store/local-storage-file-system.js";
 import { writeSettingsFileAtomic } from "./settings-store-io.js";
 
 const SETTINGS_FILE_NAME = "settings.json";
@@ -43,20 +49,18 @@ describe("writeSettingsFileAtomic", () => {
       ),
   );
 
-  it.effect("two writers' overlapping writes both land, leaving only the settings file", () =>
-    withDirectory((directory) =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
+  it.effect("writes the browser's storage once, with no other file in between", () =>
+    Effect.gen(function* () {
+      const storage = memoryStorage();
+      const setItem = vi.spyOn(storage, "setItem");
 
-        const writes = Array.from({ length: 8 }, (_, index) =>
-          writeSettingsFileAtomic(directory, `{"version":${index}}\n`, `tab-${index}`),
-        );
+      yield* writeSettingsFileAtomic("/app", '{"version":2}\n').pipe(
+        Effect.provide(Layer.merge(localStorageFileSystem(storage), NodePath.layer)),
+      );
 
-        yield* Effect.all(writes, { concurrency: "unbounded" });
-
-        const entries = yield* fileSystem.readDirectory(directory);
-        assert.deepEqual([...entries].sort(), [SETTINGS_FILE_NAME]);
-      }),
-    ),
+      assert.deepEqual(setItem.mock.calls, [
+        [FILES_KEY, JSON.stringify({ "/app/settings.json": '{"version":2}\n' })],
+      ]);
+    }),
   );
 });

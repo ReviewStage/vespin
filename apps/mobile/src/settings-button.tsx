@@ -13,57 +13,15 @@ import { Stack, useRouter } from "expo-router";
 import { type ReactElement, useCallback, useMemo } from "react";
 import { useAppState } from "./host/use-app-state.js";
 import { menuAddress, useMenuPictures } from "./menu-photos.js";
+import { SETTINGS_ROUTE, type SettingsRoute } from "./settings-routes.js";
 import { nativeAccount, nativeSwitcher } from "./stack-bar-menu.js";
 import type { SwitcherProps } from "./workspace-switcher.js";
 
+export { SETTINGS_ROUTE, type SettingsRoute } from "./settings-routes.js";
+
 const SETTINGS = "Settings";
 
-export const SETTINGS_ROUTE = {
-  MAIN: "/settings",
-  ABOUT: "/settings/about",
-  ACCOUNT: "/settings/account",
-  AGENTS: "/settings/agents",
-  PLANS_AND_KEYS: "/settings/plans-and-keys",
-  WORKSPACE_API_KEYS: "/settings/workspace-api-keys",
-  BILLING: "/settings/billing",
-  CLOUD_ENVIRONMENT: "/settings/cloud-environment",
-  SCRIPT: "/settings/script",
-  VARIABLE: "/settings/variable",
-  GITHUB_ACCOUNT: "/settings/github-account",
-  GITHUB_REPOSITORIES: "/settings/github-repositories",
-  GITHUB_TOKEN: "/github-token",
-  CONNECTED_ACCOUNTS: "/settings/connected-accounts",
-  INTEGRATION: "/settings/integration",
-  CUSTOM_MCP_SERVER: "/settings/custom-mcp-server",
-  MACHINES: "/settings/machines",
-  MACHINE: "/settings/machine",
-  MACHINE_APPS: "/settings/machine-apps",
-  MACHINE_ADD: "/settings/machine-add",
-  MACHINE_CONNECT: "/settings/machine-connect",
-  MCP: "/settings/mcp",
-  MCP_APP: "/settings/mcp-app",
-  MCP_CONNECT: "/settings/mcp-connect",
-  MEMBER: "/settings/member",
-  INVITATION: "/settings/invitation",
-  INVITE_PEOPLE: "/invite-people",
-  NOTIFICATIONS: "/settings/notifications",
-  GIT: "/settings/git",
-  PREFERENCES: "/settings/preferences",
-  MEMORY: "/settings/memory",
-  MEMORY_EDIT: "/settings/memory-edit",
-  EXPERIMENTAL: "/settings/experimental",
-  FEEDBACK: "/settings/feedback",
-  SKILLS: "/settings/skills",
-  SKILL: "/settings/skill",
-  SKILL_EDIT: "/settings/skill-edit",
-  VOICE: "/settings/voice",
-  WORKSPACE: "/settings/workspace",
-  WORKSPACE_URL: "/settings/workspace-url",
-} as const;
-
 export const EDITABLE = "true";
-
-export type SettingsRoute = (typeof SETTINGS_ROUTE)[keyof typeof SETTINGS_ROUTE];
 
 export function useOpenSettings(): (route?: SettingsRoute) => void {
   const router = useRouter();

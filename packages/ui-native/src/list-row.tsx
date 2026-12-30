@@ -61,7 +61,14 @@ import { dueText, sinceHeard, sinceText } from "@repo/features/time-format";
 import { usageHoldWords } from "@repo/features/usage-limit-words";
 import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
-import { createContext, Fragment, type ReactElement, type ReactNode, useContext } from "react";
+import {
+  createContext,
+  Fragment,
+  type ReactElement,
+  type ReactNode,
+  useContext,
+  useMemo,
+} from "react";
 import { PixelRatio, useColorScheme } from "react-native";
 import {
   useAccessibilitySize,
@@ -92,6 +99,7 @@ import {
   rowTime,
   sparedMarks,
 } from "./interactions.js";
+import { keptDrawing, useKept } from "./kept.js";
 import { KIND_BADGE, KIND_BADGE_HEARD, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
 import {
@@ -713,10 +721,15 @@ export function LongPressMenu({
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
+  const drawing = useKept(groups, keptDrawing);
+
+  const tree = useMemo(
+    () => longPressTree(drawing, title, colors, dark),
+    [drawing, title, colors, dark],
+  );
 
   if (filledGroups(groups).length === 0) return children;
 
-  const tree = longPressTree(groups, title, colors, dark);
   const card = SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.L });
   const { across, down } = heldMenuFrame(ground, true);
 
@@ -747,12 +760,14 @@ function asking(content: ReactElement, question: RowQuestion | undefined): React
 
 const NO_ACTS: LongPressGroup = [];
 
+const NO_SWIPES: readonly RowSwipe[] = [];
+
 export function RowFrame({
   id,
   row,
   heard,
-  trailingActions = [],
-  leadingActions = [],
+  trailingActions = NO_SWIPES,
+  leadingActions = NO_SWIPES,
   menu: given,
   preview,
   link,
@@ -782,7 +797,6 @@ export function RowFrame({
 }) {
   const colors = useColors();
   const inset = useRowInset();
-  const fills = useSystemColors();
   const open = useContext(RowOpenContext);
   const picked = useContext(RowPickContext);
   const selected = useContext(RowSelectedContext) === id;
@@ -814,23 +828,23 @@ export function RowFrame({
 
   const plain = choosing || (filledGroups(groups).length === 0 && preview === undefined);
 
-  const inks = menuInks(colors, dark);
+  const pixelRatio = PixelRatio.get();
+  const drawing = useKept(drawn, keptDrawing);
+  const previewDrawing = useKept(preview, keptDrawing);
 
-  const tree = plain
-    ? EMPTY_TREE
-    : JSON.stringify({
-        groups: menuTree(drawn, inks),
-        preview:
-          preview === undefined
-            ? undefined
-            : previewTree(preview, {
-                colors,
-                tone: inks.tone,
-                scale,
-                dark,
-                pixelRatio: PixelRatio.get(),
-              }),
-      });
+  const tree = useMemo(() => {
+    if (plain) return EMPTY_TREE;
+
+    const inks = menuInks(colors, dark);
+
+    return JSON.stringify({
+      groups: menuTree(drawing, inks),
+      preview:
+        previewDrawing === undefined
+          ? undefined
+          : previewTree(previewDrawing, { colors, tone: inks.tone, scale, dark, pixelRatio }),
+    });
+  }, [plain, drawing, previewDrawing, colors, dark, scale, pixelRatio]);
 
   const pressMenu = (path: readonly number[]) => menuPressAt(drawn, path)?.();
 
@@ -838,11 +852,26 @@ export function RowFrame({
 
   const hearsMore = !plain && heardActs.length > 0;
 
-  const heardTree = !hearsMore ? tree : JSON.stringify({ groups: menuTree(heardGroups, inks) });
+  const heardDrawing = useKept(heardActs, keptDrawing);
+
+  const heardTree = useMemo(
+    () =>
+      hearsMore
+        ? JSON.stringify({ groups: menuTree([heardDrawing, ...drawing], menuInks(colors, dark)) })
+        : tree,
+    [hearsMore, heardDrawing, drawing, colors, dark, tree],
+  );
 
   const pressHeard = !hearsMore
     ? pressMenu
     : (path: readonly number[]) => menuPressAt(heardGroups, path)?.();
+
+  const swipeless = plain || (voiceOver && heard !== undefined);
+
+  const swipes = useRowSwipes(
+    swipeless ? NO_SWIPES : trailingActions,
+    swipeless ? NO_SWIPES : leadingActions,
+  );
 
   const pickedHere = pickedRows?.has(id) === true;
   const sidebarSelected = system && sidebarPicked === id;
@@ -918,28 +947,35 @@ export function RowFrame({
     question,
   );
 
-  if (swiped.length === 0 || (voiceOver && heard !== undefined)) {
+  if (swipes === undefined) {
     return <HStack modifiers={frameModifiers}>{menu}</HStack>;
   }
 
-  return (
-    <HStack modifiers={[swipesOf(trailingActions, leadingActions, fills, inks), ...frameModifiers]}>
-      {menu}
-    </HStack>
-  );
+  return <HStack modifiers={[swipes, ...frameModifiers]}>{menu}</HStack>;
 }
 
-function swipesOf(
+function useRowSwipes(
   trailing: readonly RowSwipe[],
   leading: readonly RowSwipe[],
-  fills: ReturnType<typeof useSystemColors>,
-  inks: MenuInks,
-): ModifierConfig {
-  const fill = (tone: RowActionTone) => fills[SWIPE_FILL[tone]];
-  const edges = [trailing, leading] as const;
-  const swipes = JSON.stringify(edges.map((edge) => swipeTree(edge, fill, inks)));
+): ModifierConfig | undefined {
+  const colors = useColors();
+  const fills = useSystemColors();
+  const dark = useColorScheme() === "dark";
 
-  return rowSwipes(swipes, (path) => pressAt(edges, path)?.());
+  const edges = [trailing, leading] as const;
+  const empty = trailing.length + leading.length === 0;
+  const drawing = useKept(edges, keptDrawing);
+
+  const swipes = useMemo(() => {
+    if (empty) return undefined;
+
+    const fill = (tone: RowActionTone) => fills[SWIPE_FILL[tone]];
+    const inks = menuInks(colors, dark);
+
+    return JSON.stringify(drawing.map((edge) => swipeTree(edge, fill, inks)));
+  }, [empty, drawing, fills, colors, dark]);
+
+  return swipes === undefined ? undefined : rowSwipes(swipes, (path) => pressAt(edges, path)?.());
 }
 
 export function TitleWords({
