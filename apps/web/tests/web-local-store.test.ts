@@ -12,6 +12,11 @@ import {
   type LocalStoreBackendSeam,
 } from "@repo/host/effect";
 import {
+  HELD_KEPT_CHARACTERS,
+  HELD_KEPT_CHARACTERS_A_SWEEP,
+  HELD_KEPT_CHARACTERS_EACH,
+} from "@repo/host/held-kept";
+import {
   keptCollectionsOver,
   keptSqliteStore,
   type SqlitePrimitives,
@@ -35,7 +40,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { KeptAnswer, KeptLoad, QueuedEntry } from "@repo/sync";
 import { Context, Deferred, Effect, ErrorReporter, Exit, Fiber, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { IDBDatabase, IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { IDBDatabase, IDBFactory, IDBIndex, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
 import { KEPT_TURN, keptTurnIds, type Turn } from "./support/kept-turns";
 
@@ -716,6 +721,53 @@ it.effect(
       yield* writer.held.kept(buttons, '{"b1":"Approve","b2":"Reject"}', bound);
       assert.equal(yield* reader.held.loaded(buttons), undefined);
     }),
+);
+
+const heldRoom = (on: Browser) =>
+  Effect.promise(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const opening = on.databases.open(`vespin.local:${ACCOUNT}:held`);
+
+        opening.onerror = () => reject(opening.error);
+        opening.onsuccess = () => {
+          const database = opening.result;
+          const all = database.transaction(["heldRead"]).objectStore("heldRead").getAll();
+
+          all.onerror = () => reject(all.error);
+          all.onsuccess = () => {
+            database.close();
+            resolve(all.result.reduce((total, { size }) => total + size, 0));
+          };
+        };
+      }),
+  );
+
+it.effect("stays within the held reads' room without sizing every kept answer at each write", () =>
+  Effect.gen(function* () {
+    const cursors = vi.spyOn(IDBIndex.prototype, "openKeyCursor");
+    const on = browser();
+    const { held } = yield* tabOpened(on);
+    const json = "x".repeat(HELD_KEPT_CHARACTERS_EACH);
+    const writes = (HELD_KEPT_CHARACTERS / HELD_KEPT_CHARACTERS_EACH) * 1.5;
+    const nameOf = (key: number) => ({ read: "pages", version: 1, key: String(key) });
+
+    for (let key = 0; key < writes; key += 1) {
+      yield* held.kept(nameOf(key), json, { entries: writes, characters: json.length });
+      const room = yield* heldRoom(on);
+      assert.ok(room <= HELD_KEPT_CHARACTERS, `${room} held`);
+    }
+
+    assert.equal(yield* held.loaded(nameOf(0)), undefined, "the oldest goes");
+    assert.equal(yield* held.loaded(nameOf(writes - 1)), json, "the newest stands");
+
+    const scans = cursors.mock.calls.filter(
+      ([range, direction]) => range === null && direction !== "prev",
+    ).length;
+
+    const most = 1 + (writes * json.length) / HELD_KEPT_CHARACTERS_A_SWEEP;
+    assert.ok(scans > 0 && scans <= most, `${scans} scans over ${writes} writes`);
+  }),
 );
 
 it.effect(
