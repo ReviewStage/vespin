@@ -22,6 +22,7 @@ export {
   billingRangeRequestSchema,
   billingStatusAnswerSchema,
   billingTokensAnswerSchema,
+  PRIVATE_WORK,
 } from "./billing-wire.js";
 
 export { billingOperations } from "./operations.js";

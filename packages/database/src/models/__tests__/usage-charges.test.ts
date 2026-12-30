@@ -255,9 +255,27 @@ it.layer(getTestDB())("the usage ledger", (it) => {
             null,
           ),
           [
-            { repository: "acme/api", amountMicroUsd: 1_500, sessions: 2, billedMinutes: 5 },
-            { repository: "acme/web", amountMicroUsd: 300, sessions: 1, billedMinutes: 7 },
-            { repository: null, amountMicroUsd: 100, sessions: 2, billedMinutes: 5 },
+            {
+              repository: "acme/api",
+              withheld: false,
+              amountMicroUsd: 1_500,
+              sessions: 2,
+              billedMinutes: 5,
+            },
+            {
+              repository: "acme/web",
+              withheld: false,
+              amountMicroUsd: 300,
+              sessions: 1,
+              billedMinutes: 7,
+            },
+            {
+              repository: null,
+              withheld: false,
+              amountMicroUsd: 100,
+              sessions: 2,
+              billedMinutes: 5,
+            },
           ],
         );
         assert.deepEqual(

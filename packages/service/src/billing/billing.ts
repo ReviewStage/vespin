@@ -35,6 +35,7 @@ import {
   type BillingStatusAnswer,
   type BillingTokenSource,
   type BillingTokensAnswer,
+  PRIVATE_WORK,
 } from "@repo/features/billing-wire";
 import {
   cappedRange,
@@ -184,6 +185,18 @@ export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
   return { live, month: read, months: offeredMonths(earliest, now, read), generatedAt: now, days };
 });
 
+function privateWorkAgent(payerId: string) {
+  return {
+    agentId: `private-work:${payerId}`,
+    title: PRIVATE_WORK,
+    repository: null,
+    privateWork: true,
+    userId: payerId,
+  };
+}
+
+const PRIVATE_WORK_REPOSITORY = { repository: PRIVATE_WORK, privateWork: true };
+
 export const billingBreakdown = Effect.fn("web/billingBreakdown")(function* (
   db: MemberDatabase,
   workspaceId: string,
@@ -201,7 +214,15 @@ export const billingBreakdown = Effect.fn("web/billingBreakdown")(function* (
 
   const agents = yield* hostedStoreOrUnavailable(workspaceMonthTopAgents(scoped, start, member));
 
-  return { month: read, repositories, agents };
+  return {
+    month: read,
+    repositories: repositories.map(({ withheld, ...row }) =>
+      withheld ? { ...row, ...PRIVATE_WORK_REPOSITORY } : row,
+    ),
+    agents: agents.map(({ agentId, ...row }) =>
+      agentId === null ? { ...row, ...privateWorkAgent(row.userId) } : { ...row, agentId },
+    ),
+  };
 });
 
 type TokenRow = BillingTokensAnswer["rows"][number];
@@ -316,10 +337,10 @@ function tokenRepositories(totals: readonly WorkspaceTokenTotal[]): readonly Tok
   const byKey = new Map<string | null, TokenRepository>();
 
   for (const row of totals) {
-    const key = row.repository?.toLowerCase() ?? null;
+    const key = row.withheld ? PRIVATE_WORK : (row.repository?.toLowerCase() ?? null);
 
     const held = byKey.get(key) ?? {
-      repository: row.repository,
+      ...(row.withheld ? PRIVATE_WORK_REPOSITORY : { repository: row.repository }),
       inputTokens: 0,
       outputTokens: 0,
       cachedInputTokens: 0,
@@ -376,17 +397,23 @@ function topTokenAgents(totals: readonly WorkspaceTokenTotal[]): readonly TokenA
   const byAgent = new Map<string, TokenAgent>();
 
   for (const row of totals) {
-    const held = byAgent.get(row.agentId) ?? {
-      agentId: row.agentId,
-      title: row.title,
-      repository: row.repository,
-      userId: row.userId,
+    const shown = row.withheld
+      ? privateWorkAgent(row.userId)
+      : {
+          agentId: row.agentId,
+          title: row.title,
+          repository: row.repository,
+          userId: row.userId,
+        };
+
+    const held = byAgent.get(shown.agentId) ?? {
+      ...shown,
       inputTokens: 0,
       outputTokens: 0,
       cachedInputTokens: 0,
     };
 
-    byAgent.set(row.agentId, addedCounts(held, row));
+    byAgent.set(shown.agentId, addedCounts(held, row));
   }
 
   return [...byAgent.values()]
@@ -577,15 +604,16 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
   };
 
   for (const row of started) {
+    const key = row.withheld ? PRIVATE_WORK : repositoryKey(row.repository);
     countsUnder(byMember, row.userId).agentsStarted += row.agents;
-    countsUnder(byRepository, repositoryKey(row.repository)).agentsStarted += row.agents;
+    countsUnder(byRepository, key).agentsStarted += row.agents;
   }
 
   const counted = new Map<string, Set<number>>();
   const countedOf = new Map<string, Map<string, Set<number>>>();
 
-  for (const row of merged) {
-    const key = repositoryKey(row.repository) ?? "";
+  for (const row of merged.toSorted((a, b) => Number(a.withheld) - Number(b.withheld))) {
+    const key = row.repository.toLowerCase();
     const ofMember = countedOf.get(row.userId) ?? new Map<string, Set<number>>();
     const memberNumbers = ofMember.get(key) ?? new Set<number>();
     const numbers = counted.get(key) ?? new Set<number>();
@@ -601,7 +629,10 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
 
     if (!numbers.has(row.number)) {
       numbers.add(row.number);
-      countsUnder(byRepository, key).pullRequestsMerged += 1;
+      countsUnder(
+        byRepository,
+        row.withheld ? PRIVATE_WORK : repositoryKey(row.repository),
+      ).pullRequestsMerged += 1;
     }
   }
 
@@ -618,7 +649,9 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
     pullRequestsMerged: [...counted.values()].reduce((sum, numbers) => sum + numbers.size, 0),
     members: [...byMember].map(([each, counts]) => ({ userId: each, ...counts })),
     repositories: [...byRepository].map(([key, counts]) => ({
-      repository: key === null ? null : (spelled.get(key) ?? key),
+      ...(key === PRIVATE_WORK
+        ? PRIVATE_WORK_REPOSITORY
+        : { repository: key === null ? null : (spelled.get(key) ?? key) }),
       ...counts,
     })),
   };
