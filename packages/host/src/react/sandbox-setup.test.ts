@@ -30,7 +30,7 @@ const snapshot = (moved: Partial<AppStateSnapshot> = {}): AppStateSnapshot => ({
   ...moved,
 });
 
-it("follows a workspace's sandbox setup, tries a failed read again, and lets go", async () => {
+async function mounted(workspaceId: string | undefined) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const appState = appStateStore((tell) => tell());
   appState.write(snapshot());
@@ -51,7 +51,7 @@ it("follows a workspace's sandbox setup, tries a failed read again, and lets go"
   };
 
   function Reader() {
-    draws.push(useLiveRead(sandboxSetupQuery("acme")));
+    draws.push(useLiveRead(sandboxSetupQuery(workspaceId)));
 
     return null;
   }
@@ -72,18 +72,41 @@ it("follows a workspace's sandbox setup, tries a failed read again, and lets go"
   const write = (moved: Partial<AppStateSnapshot>) =>
     act(async () => appState.write(snapshot(moved)));
 
-  expect(opened.mock.calls).toEqual([[{ workspaceId: "acme" }]]);
-  expect(draws.at(-1)?.held).toEqual({ standing: HELD_STANDING.NEVER });
+  return {
+    opened,
+    retried,
+    stopped,
+    write,
+    now: () => draws.at(-1),
+    unmount: () => page.unmount(),
+  };
+}
 
-  await write({ [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: { acme: { failed: true } } });
-  expect(draws.at(-1)?.held).toEqual({ standing: HELD_STANDING.NEVER_FAILED });
-  await act(async () => draws.at(-1)?.retry());
-  expect(retried.mock.calls).toEqual([[{ workspaceId: "acme" }]]);
+it("follows a workspace's sandbox setup, tries a failed read again, and lets go", async () => {
+  const page = await mounted("acme");
+
+  expect(page.opened.mock.calls).toEqual([[{ workspaceId: "acme" }]]);
+  expect(page.now()?.held).toEqual({ standing: HELD_STANDING.NEVER });
+
+  await page.write({ [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: { acme: { failed: true } } });
+  expect(page.now()?.held).toEqual({ standing: HELD_STANDING.NEVER_FAILED });
+  await act(async () => page.now()?.retry());
+  expect(page.retried.mock.calls).toEqual([[{ workspaceId: "acme" }]]);
 
   const rows = { install: null, setups: [], archives: [] };
-  await write({ [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: { acme: { rows } } });
-  expect(draws.at(-1)?.held).toEqual({ standing: HELD_STANDING.LIVE, value: rows });
+  await page.write({ [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: { acme: { rows } } });
+  expect(page.now()?.held).toEqual({ standing: HELD_STANDING.LIVE, value: rows });
 
   await act(async () => page.unmount());
-  expect(stopped).toHaveBeenCalledOnce();
+  expect(page.stopped).toHaveBeenCalledOnce();
+});
+
+it("opens and retries nothing until a workspace is named", async () => {
+  const page = await mounted(undefined);
+
+  await page.write({ [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: { acme: { failed: true } } });
+  expect(page.now()?.held).toEqual({ standing: HELD_STANDING.NEVER });
+  await act(async () => page.now()?.retry());
+  expect(page.opened).not.toHaveBeenCalled();
+  expect(page.retried).not.toHaveBeenCalled();
 });
