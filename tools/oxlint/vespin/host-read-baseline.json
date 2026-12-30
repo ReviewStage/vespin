@@ -52,7 +52,6 @@
   "apps/mobile/src/tasks/linked-messages.ts": 1,
   "apps/mobile/src/tasks/use-following.ts": 1,
   "apps/mobile/src/tasks/use-found-task.ts": 1,
-  "apps/mobile/src/tasks/use-history.ts": 2,
   "apps/mobile/src/tasks/use-start.ts": 5,
   "apps/mobile/src/tasks/use-tasks.ts": 6,
   "apps/mobile/src/use-mention-offer.ts": 2,

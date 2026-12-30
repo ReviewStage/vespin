@@ -37,6 +37,7 @@ import {
   liveReadQuery,
   poolRowsQuery,
   taskCommentsQuery,
+  taskHistoryQuery,
   useActMutation,
   useAppState,
   useHeld,
@@ -422,6 +423,50 @@ it("asks a page's failed comments again while offline, from a button that opens 
 
   await act(async () => retry());
   expect(retried.mock.calls).toEqual([[comments]]);
+});
+
+it("follows and asks again a task's history by its task, and only reads it from a reader that rests", async () => {
+  const followed = vi.fn(() => new Promise<never>(() => undefined));
+  const retried = vi.fn(() => Promise.resolve());
+
+  const acts: Partial<ActPortClient> = {
+    [ACT_KIND.TASKS_HISTORY_FOLLOW]: followed,
+    [ACT_KIND.TASKS_HISTORY_RETRY]: retried,
+  };
+
+  // SAFETY: these readers open and retry a task's history alone.
+  const host = standing({ acts: acts as ActPortClient });
+  const revisions = { revisions: [] };
+  host.appState.write({
+    ...EMPTY,
+    version: 2,
+    [LIVE_READ.HISTORY]: { "task-1": { rows: revisions } },
+  });
+
+  let newest: HeldRead<unknown> | undefined;
+  let retry: () => void = () => undefined;
+
+  function Newest() {
+    newest = useHeld(taskHistoryQuery("task-1", { rests: true }));
+
+    return null;
+  }
+
+  function History() {
+    retry = useLiveRead(taskHistoryQuery("task-1")).retry;
+
+    return null;
+  }
+
+  draw(host.within(createElement(Newest)));
+  expect(newest).toEqual({ standing: HELD_STANDING.LIVE, value: revisions });
+  expect(followed).not.toHaveBeenCalled();
+
+  draw(host.within(createElement(Newest), createElement(History)));
+  expect(followed.mock.calls).toEqual([[{ taskId: "task-1" }]]);
+
+  await act(async () => retry());
+  expect(retried.mock.calls).toEqual([[{ taskId: "task-1" }]]);
 });
 
 it("keeps a pool window's rows drawn while its read is laid again, and never for another pool", () => {
