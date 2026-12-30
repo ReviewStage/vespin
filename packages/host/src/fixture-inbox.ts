@@ -291,6 +291,7 @@ import {
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import type { ManagerBackground } from "@repo/wire/agents";
 import { Array as Arr, Option, Schema, Struct } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
@@ -6412,6 +6413,7 @@ export interface AgentChange {
   readonly permissionMode?: AgentPermissionMode;
   readonly credentialSource?: AgentCredentialSource;
   readonly personalName?: string | null;
+  readonly background?: ManagerBackground | null;
   readonly disabledServers?: readonly string[];
   readonly title?: string;
   readonly pinned?: boolean;
@@ -6513,14 +6515,19 @@ const CHANGED_FIELDS = [
   "title",
   "status",
   "isPrivate",
-] as const satisfies readonly Exclude<keyof AgentChange, "pinned" | "face" | "archived">[];
+] as const satisfies readonly Exclude<
+  keyof AgentChange,
+  "pinned" | "face" | "background" | "archived"
+>[];
 
 function standsOn(agent: AgentSummary, change: AgentChange): boolean {
-  const { face, archived } = change;
+  const { face, background, archived } = change;
 
   if (archived !== undefined && archived !== (agent.archivedAt !== undefined)) return false;
 
   if (face !== undefined && !sameManagerFace(face, agent.face)) return false;
+
+  if (background !== undefined && background?.kind !== agent.background?.kind) return false;
 
   return CHANGED_FIELDS.every((key) => {
     const value = change[key];

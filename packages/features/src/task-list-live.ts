@@ -5,6 +5,7 @@ import {
   optionalReadingUnknown,
   readingUnknownAs,
 } from "@repo/wire";
+import { managerBackgroundSchema } from "@repo/wire/agents";
 import { Schema as EffectSchema } from "effect";
 import { AGENT_PERMISSION_MODE, agentPendingApprovalSchema } from "./agent-approval-wire.js";
 import { BOOT_PHASE, WIRE_BOOT_PHASES } from "./agent-boot.js";
@@ -194,6 +195,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   messagedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   personalName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   face: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
+  background: optionalReadingUnknown(EffectSchema.NullOr(managerBackgroundSchema)),
   managerRole: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
   createdAt: countedNumber,
@@ -744,6 +746,9 @@ function agentSummaryOf(
       : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && row.face !== undefined && row.face !== null
       ? { face: row.face }
+      : undefined),
+    ...(row.kind === AGENT_KIND.MANAGER && row.background != null
+      ? { background: row.background }
       : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && row.saidAt !== undefined && row.saidAt !== null
       ? { saidAt: row.saidAt }

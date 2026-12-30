@@ -11,6 +11,7 @@ import {
   AGENT_BOUNDS,
   agentAnswerSchema,
   agentArchiveRequestSchema,
+  agentBackgroundRequestSchema,
   agentBeforeSchema,
   agentCallIdSchema,
   agentChatHoldSchema,
@@ -1045,6 +1046,7 @@ export const managerChangeParamsSchema = EffectSchema.Union([
   EffectSchema.Struct({ ...managerNamed, ...agentInstructionsRequestSchema.fields }),
   EffectSchema.Struct({ ...managerNamed, ...agentCredentialSourceRequestSchema.fields }),
   EffectSchema.Struct({ ...managerNamed, ...agentPersonalNameRequestSchema.fields }),
+  EffectSchema.Struct({ ...managerNamed, ...agentBackgroundRequestSchema.fields }),
 ]);
 
 export type ManagerChangeParams = typeof managerChangeParamsSchema.Type;

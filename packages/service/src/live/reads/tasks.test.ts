@@ -15,6 +15,7 @@ import {
   type NewAgent,
   pinAgentCommitted,
   renameAgentCommitted,
+  updateManagerBackgroundCommitted,
   updateManagerPersonalNameCommitted,
 } from "@repo/database/models/agent-store";
 import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
@@ -108,6 +109,7 @@ import {
   TURN_STATUS,
   type TurnStatus,
 } from "@repo/wire";
+import { MANAGER_BACKGROUND_KIND, type ManagerBackground } from "@repo/wire/agents";
 import { eq, sql } from "drizzle-orm";
 import { Clock, Effect, Record as EffectRecord, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -1415,6 +1417,47 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
 
         yield* named(null);
         assert.deepEqual(yield* seenBy(owner), [[null, undefined]]);
+      }),
+  );
+
+  it.effect(
+    "carry a manager's background to its workspace's members alone, none once it is cleared, and a kind this build does not know as none",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const teammate = yield* openUser;
+        const stranger = yield* openUser;
+        const plan = yield* startTask(owner, { name: "Release notes" });
+        yield* joinWorkspace(plan.workspaceId, teammate);
+        yield* startTask(stranger, { name: "Billing export" });
+        const manager = yield* openManagerAgent(owner, plan.workspaceId);
+        const db = yield* memberDb(owner);
+        const wash = { kind: MANAGER_BACKGROUND_KIND.WASH };
+
+        const drawn = (background: ManagerBackground | null) =>
+          updateManagerBackgroundCommitted({ db, agentId: manager.id, background });
+
+        const seenBy = (userId: string) =>
+          Effect.map(liveRowsOf(userId), ({ agents }) =>
+            agents
+              .filter(({ id }) => id === manager.id)
+              .map((row) => listedAgentOf(row, false, undefined).background),
+          );
+
+        yield* drawn(wash);
+        assert.deepEqual(yield* seenBy(owner), [wash]);
+        assert.deepEqual(yield* seenBy(teammate), [wash]);
+        assert.deepEqual(yield* seenBy(stranger), []);
+
+        yield* drawn(null);
+        assert.deepEqual(yield* seenBy(owner), [undefined]);
+
+        const store = yield* Database;
+        yield* store
+          .update(agentTable)
+          .set({ background: sql`'{"kind":"later"}'::jsonb` })
+          .where(eq(agentTable.id, manager.id));
+        assert.deepEqual(yield* seenBy(owner), [undefined]);
       }),
   );
 

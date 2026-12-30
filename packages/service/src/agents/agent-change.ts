@@ -14,6 +14,7 @@ import {
   updateAgentChoiceCommitted,
   updateAgentPermissionModeCommitted,
   updateAgentServersCommitted,
+  updateManagerBackgroundCommitted,
   updateManagerCredentialSourceCommitted,
   updateManagerFaceCommitted,
   updateManagerInstructionsCommitted,
@@ -43,6 +44,7 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { failureKind } from "@repo/runtime/effect";
+import type { ManagerBackground } from "@repo/wire/agents";
 import { Data, Effect, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { recordServerEvent, SERVER_AGENT_SETTING, SERVER_EVENT } from "../events/server-events.js";
@@ -78,6 +80,7 @@ export interface AgentChanges {
   readonly permissionMode?: AgentPermissionMode | undefined;
   readonly personalName?: string | null | undefined;
   readonly face?: ManagerFace | undefined;
+  readonly background?: ManagerBackground | null | undefined;
   readonly instructions?: string | undefined;
   readonly credentialSource?: AgentCredentialSource | undefined;
 }
@@ -143,7 +146,7 @@ const writtenChanges = (
             : Effect.fail(new AgentChangeLost());
 
         const { title, pinned, position, disabledServers, permissionMode, face } = changes;
-        const { instructions, credentialSource, personalName } = changes;
+        const { instructions, credentialSource, personalName, background } = changes;
         let last: AgentCommitted = { agent };
 
         if (choice !== undefined) {
@@ -179,6 +182,12 @@ const writtenChanges = (
 
         if (face !== undefined) {
           last = yield* kept(yield* updateManagerFaceCommitted(db, agent.id, face));
+        }
+
+        if (background !== undefined) {
+          last = yield* kept(
+            yield* updateManagerBackgroundCommitted({ db, agentId: agent.id, background }),
+          );
         }
 
         if (instructions !== undefined) {
