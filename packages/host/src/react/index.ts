@@ -31,11 +31,19 @@ export {
   useHeld,
   useLiveRead,
   useLiveReads,
+  useReadAgain,
 } from "./live-reads.js";
 
 export { modelsQuery } from "./models.js";
 
 export { poolRowsQuery, usePoolRows } from "./pool-rows.js";
+
+export {
+  pullRequestChecksQuery,
+  pullRequestConversationQuery,
+  pullRequestQuery,
+  reviewOptionsQuery,
+} from "./pull-request.js";
 
 export { pullRequestChangesQuery } from "./pull-request-changes.js";
 
