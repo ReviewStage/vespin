@@ -23,8 +23,8 @@ tags: [settings, integrations]
 - assertVisible: "GitHub personal access token"
 - assertVisible: "GitHub App"
 - assertVisible: "Manage on GitHub"
-- assertVisible: "stageinc(, .*)?"
-- assertVisible: "charleslpan(, .*)?"
+- assertVisible: "Repositories(, .*)?"
+- assertNotVisible: "Edit repositories"
 - takeScreenshot: settings-integration-github
 - tapOn: "Add"
 - extendedWaitUntil:
@@ -54,19 +54,25 @@ tags: [settings, integrations]
 - tapOn: "Disconnect token"
 - waitForAnimationToEnd
 - assertVisible: "Add"
-- tapOn: "stageinc(, .*)?"
+- tapOn: "Repositories(, .*)?"
 - waitForAnimationToEnd
+- assertVisible: "stageinc(, .*)?"
 - assertVisible: "vespin(, .*)?"
 - assertVisible: "ledger(, .*)?"
+- assertVisible: "charleslpan(, .*)?"
+- assertVisible: "stage-scripts(, .*)?"
+- assertVisible: "release-notes(, .*)?"
 - assertNotVisible: "handbook(, .*)?"
 - assertNotVisible: "Select all"
-- takeScreenshot: settings-integration-github-account
+- takeScreenshot: settings-integration-github-repositories
 - tapOn: "Edit"
 - waitForAnimationToEnd
-- assertVisible: "handbook(, .*)?"
 - assertVisible: "Select all"
+- assertVisible: "handbook(, .*)?"
+- assertVisible: "dotfiles(, .*)?"
+- assertVisible: "recipes(, .*)?"
 - assertVisible: "Save"
-- takeScreenshot: settings-integration-github-account-editing
+- takeScreenshot: settings-integration-github-repositories-editing
 - tapOn: "handbook(, .*)?"
 - assertVisible: "Deselect all"
 - tapOn: "Cancel"
@@ -78,50 +84,78 @@ tags: [settings, integrations]
 - assertNotVisible: "handbook(, .*)?"
 - tapOn: "Edit"
 - waitForAnimationToEnd
-- tapOn: "handbook(, .*)?"
+- tapOn: "ledger(, .*)?"
+- runFlow:
+    when:
+      notVisible: "Search repositories"
+      visible: "Search"
+    commands:
+      - tapOn: "Search"
+- tapOn: "Search repositories"
+- inputText: "reci"
+- waitForAnimationToEnd
+- assertNotVisible: "dotfiles(, .*)?"
+- tapOn: "recipes(, .*)?"
+- waitForAnimationToEnd
+- assertVisible: "Save"
+- takeScreenshot: settings-integration-github-repositories-searched
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "close"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "Clear text"
+- waitForAnimationToEnd
+- assertVisible: "vespin(, .*)?"
+- takeScreenshot: settings-integration-github-repositories-ticked
 - tapOn: "Save"
 - waitForAnimationToEnd
 - assertVisible: "Edit"
-- assertVisible: "handbook(, .*)?"
-- assertNotVisible: "Select all"
-- assertNotVisible: "Deselect all"
-- takeScreenshot: settings-integration-github-account-saved
+- assertVisible: "dastratakos(, .*)?"
+- assertVisible: "recipes(, .*)?"
+- assertNotVisible: "ledger(, .*)?"
+- takeScreenshot: settings-integration-github-repositories-saved
 - runFlow:
     file: subflows/back.yaml
-- waitForAnimationToEnd
-- tapOn: "charleslpan(, .*)?"
-- waitForAnimationToEnd
-- assertVisible: "stage-scripts(, .*)?"
-- assertVisible: "release-notes"
-- assertNotVisible: "dotfiles(, .*)?"
-- takeScreenshot: settings-integration-github-token-account
-- tapOn: "Edit"
-- waitForAnimationToEnd
-- assertVisible: "Added by a teammate"
-- assertVisible: "dotfiles(, .*)?"
-- assertVisible: "Select all"
-- takeScreenshot: settings-integration-github-token-account-editing
-- tapOn: "Cancel"
-- waitForAnimationToEnd
-- assertVisible: "Edit"
-- runFlow:
-    file: subflows/back.yaml
-- waitForAnimationToEnd
-- tapOn: "Edit repositories"
-- waitForAnimationToEnd
-- assertVisible: "GitHub App"
-- assertVisible: "Personal access token"
-- tapOn: "ledger(, .*)?"
-- assertVisible: "Select all"
-- waitForAnimationToEnd
-- takeScreenshot: settings-integration-github-repositories
-- runFlow:
-    file: subflows/back.yaml
-- waitForAnimationToEnd
-- assertVisible: "Discard changes?"
-- tapOn: "Discard changes"
 - waitForAnimationToEnd
 - assertVisible: "Manage on GitHub"
+- launchApp:
+    stopApp: true
+    arguments:
+      fixture: "inbox"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/switcher.yaml
+- tapOn: "Relay, 6 members"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Integrations"
+- tapOn: "Integrations"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "GitHub(, .*)?"
+- tapOn: "GitHub(, .*)?"
+- waitForAnimationToEnd
+- tapOn: "Repositories(, .*)?"
+- waitForAnimationToEnd
+- tapOn: "Edit"
+- waitForAnimationToEnd
+- assertVisible:
+    text: "vespin(, .*)?"
+    enabled: false
+- assertVisible: "recipes(, .*)?"
+- assertNotVisible: "handbook(, .*)?"
+- assertNotVisible: "Select all"
+- takeScreenshot: settings-integration-github-repositories-member
 - launchApp:
     stopApp: true
     arguments:
