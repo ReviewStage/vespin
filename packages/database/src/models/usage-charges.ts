@@ -179,13 +179,18 @@ const findDayTotals = SqlSchema.findAll({
 });
 
 const findSandboxDayTotals = SqlSchema.findAll({
-  Request: MemberMonthSchema,
+  Request: Schema.Struct({ ...MemberMonthSchema.fields, timeZone: Schema.String }),
   Result: SandboxDayTotalSchema,
   execute: (month) =>
-    Database.use((db) =>
-      db
+    Database.use((db) => {
+      const day =
+        sql<string>`to_char(${usageChargeTable.occurredAt} at time zone ${month.timeZone}, 'YYYY-MM-DD')`.as(
+          "day",
+        );
+
+      return db
         .select({
-          day: UTC_DAY,
+          day,
           userId: usageChargeTable.userId,
           source: SANDBOX_SOURCE_SQL,
           billedMinutes: MINUTES,
@@ -200,9 +205,9 @@ const findSandboxDayTotals = SqlSchema.findAll({
           ),
         )
         .where(and(inMemberMonth(month), eq(usageChargeTable.kind, USAGE_KIND.SANDBOX_SESSION)))
-        .groupBy(UTC_DAY, usageChargeTable.userId, SANDBOX_SOURCE_SQL)
-        .orderBy(UTC_DAY, usageChargeTable.userId, SANDBOX_SOURCE_SQL),
-    ),
+        .groupBy(day, usageChargeTable.userId, SANDBOX_SOURCE_SQL)
+        .orderBy(day, usageChargeTable.userId, SANDBOX_SOURCE_SQL);
+    }),
 });
 
 const chargesByAgent = (viewer: WorkspaceDatabase, month: typeof MemberMonthSchema.Type) => {
@@ -356,8 +361,9 @@ export function workspaceRangeSandboxDayTotals(
   from: Date,
   to: Date,
   member: string | null,
+  timeZone: string,
 ): AgentStoreEffect<readonly UsageSandboxDayTotal[]> {
-  return findSandboxDayTotals({ organizationId: db.workspace.id, from, to, member });
+  return findSandboxDayTotals({ organizationId: db.workspace.id, from, to, member, timeZone });
 }
 
 export function workspaceMonthRepositoryTotals(

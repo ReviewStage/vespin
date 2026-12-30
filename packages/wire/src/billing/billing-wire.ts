@@ -11,6 +11,7 @@ export const BILLING_QUERY = {
   TO: "to",
   USER_ID: "userId",
   PROVIDER: "provider",
+  TIME_ZONE: "timeZone",
 } as const;
 
 export const PRIVATE_WORK = "Private work";
@@ -63,6 +64,7 @@ export const billingActivityRequestSchema = EffectSchema.Struct({
   [BILLING_QUERY.FROM]: EffectSchema.optionalKey(billingDaySchema),
   [BILLING_QUERY.TO]: EffectSchema.optionalKey(billingDaySchema),
   [BILLING_QUERY.USER_ID]: EffectSchema.optionalKey(EffectSchema.String),
+  [BILLING_QUERY.TIME_ZONE]: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type BillingActivityRequest = typeof billingActivityRequestSchema.Type;

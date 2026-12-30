@@ -808,6 +808,121 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
   );
 
   it.effect(
+    "cuts Usage days at the reader's midnight across a clock change, in UTC where no zone or no real one is sent, and Billing's always in UTC",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-02T04:30:00Z"));
+        const db = yield* Database;
+        const owner = yield* openAccount;
+        const acme = yield* openWorkspace(owner);
+        const conversationId = yield* openAgentConversation(owner, acme);
+
+        yield* db
+          .update(agentTable)
+          .set({ createdAt: new Date("2026-11-01T03:59:00Z") })
+          .where(eq(agentTable.conversationId, conversationId));
+
+        const amounts = [
+          ["2026-10-31T03:59:00Z", 1],
+          ["2026-10-31T04:00:00Z", 2],
+          ["2026-11-01T03:59:00Z", 4],
+          ["2026-11-01T04:00:00Z", 8],
+          ["2026-11-02T04:59:00Z", 16],
+          ["2026-11-02T05:00:00Z", 32],
+        ] as const;
+
+        for (const [instant, amount] of amounts) {
+          const at = new Date(instant);
+
+          yield* db.insert(turns).values({
+            userId: owner,
+            conversationId,
+            origin: TURN_ORIGIN.TYPED,
+            status: TURN_STATUS.SETTLED,
+            model: "anthropic/priced",
+            usage: {
+              inputTokens: amount,
+              outputTokens: 0,
+              cachedInputTokens: 0,
+              reasoningTokens: 0,
+            },
+            queuedAt: at,
+            startedAt: at,
+            settledAt: at,
+          });
+
+          const charge = sessionCharge(acme, owner, amount);
+          yield* recordUsageCharges([
+            {
+              ...charge,
+              figures: { ...charge.figures, billedMinutes: amount },
+              occurredAt: at,
+            },
+          ]);
+        }
+
+        const reader = yield* memberDb(owner);
+
+        const read = Effect.fnUntraced(function* (timeZone?: string) {
+          const asked = {
+            from: "2026-10-31",
+            to: "2026-11-01",
+            ...(timeZone === undefined ? undefined : { timeZone }),
+          };
+
+          const tokens = yield* billingTokens(reader, acme, asked).pipe(
+            Effect.provide(modelCatalogOf([])),
+          );
+
+          const activity = yield* billingActivity(reader, acme, asked);
+
+          return {
+            tokens: new Map(tokens.days.map((row) => [row.day, row.tokens])),
+            minutes: new Map(tokens.sandboxDays?.map((row) => [row.day, row.billedMinutes])),
+            today: activity.calendar.at(-1)?.day,
+            started: activity.calendar.filter((row) => row.agentsStarted > 0).map((row) => row.day),
+          };
+        });
+
+        const newYork = new Map([
+          ["2026-10-31", 2 + 4],
+          ["2026-11-01", 8 + 16],
+        ]);
+
+        expect(yield* read("America/New_York")).toEqual({
+          tokens: newYork,
+          minutes: newYork,
+          today: "2026-11-01",
+          started: ["2026-10-31"],
+        });
+
+        const utc = new Map([
+          ["2026-10-31", 1 + 2],
+          ["2026-11-01", 4 + 8],
+        ]);
+
+        for (const zone of [undefined, "UTC", "Mars/Olympus", "+05:00"]) {
+          expect(yield* read(zone)).toEqual({
+            tokens: utc,
+            minutes: utc,
+            today: "2026-11-02",
+            started: ["2026-11-01"],
+          });
+        }
+
+        const billed = yield* billingDailyUsage(reader, acme, undefined).pipe(
+          Effect.provide(environment(true)),
+        );
+
+        expect(billed.month).toBe("2026-11");
+        expect(billed.days.map((row) => [row.day, row.amountMicroUsd])).toEqual([
+          ["2026-11-01", 4 + 8],
+          ["2026-11-02", 16 + 32],
+        ]);
+      }),
+  );
+
+  it.effect(
     "answers a month's work, a pull request two members' agents share counted once in all, and a member their own alone",
     () =>
       Effect.gen(function* () {

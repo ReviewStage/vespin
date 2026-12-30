@@ -40,10 +40,11 @@ import {
 import {
   cappedRange,
   type DayRange,
-  dayOf,
-  dayStart,
+  dayIn,
+  dayStartIn,
   lastDays,
   monthRange,
+  namedZoneOrUtc,
   rangeDays,
   shiftedDay,
 } from "@repo/features/day-range";
@@ -51,7 +52,7 @@ import { catalogIdOf, providerOf } from "@repo/features/model-label";
 import { standardModelIdOf } from "@repo/features/models-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { Clock, Effect, Option } from "effect";
+import { Clock, type DateTime, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { workspaceAs } from "../accounts/workspace-access.js";
 import { costOfTurns } from "../agents/coder-host/usage.js";
@@ -144,12 +145,12 @@ function utcMonthStart(month: string): Date {
   return new Date(`${month}-01T00:00:00Z`);
 }
 
-function monthsBetween(from: Date, through: Date): readonly string[] {
+function monthsBetween(from: string, through: string): readonly string[] {
   const months: string[] = [];
 
   for (
-    let at = utcMonthStart(utcMonthName(from));
-    at <= through;
+    let at = utcMonthStart(from);
+    at <= utcMonthStart(through);
     at = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1))
   ) {
     months.push(utcMonthName(at));
@@ -158,8 +159,8 @@ function monthsBetween(from: Date, through: Date): readonly string[] {
   return months.toReversed();
 }
 
-function offeredMonths(earliest: Date | undefined, now: number, read: string): readonly string[] {
-  const charged = monthsBetween(earliest ?? new Date(now), new Date(now));
+function offeredMonths(earliest: string, current: string, read: string): readonly string[] {
+  const charged = monthsBetween(earliest, current);
 
   return [...new Set([...charged, read])].toSorted().toReversed();
 }
@@ -182,7 +183,13 @@ export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
 
   const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceUsage(scoped, member));
 
-  return { live, month: read, months: offeredMonths(earliest, now, read), generatedAt: now, days };
+  const months = offeredMonths(
+    earliest === undefined ? current : utcMonthName(earliest),
+    current,
+    read,
+  );
+
+  return { live, month: read, months, generatedAt: now, days };
 });
 
 function privateWorkAgent(payerId: string) {
@@ -472,19 +479,27 @@ interface ReadWindow extends DayRange {
   readonly month: string;
   readonly start: Date;
   readonly end: Date;
+  readonly zone: DateTime.TimeZone.Named;
+}
+
+function monthIn(instant: Date, zone: DateTime.TimeZone.Named): string {
+  return dayIn(instant, zone).slice(0, 7);
 }
 
 function readWindow(asked: BillingWindow, now: number): ReadWindow {
+  const zone = namedZoneOrUtc(asked.timeZone);
+
   const range =
     asked.from !== undefined && asked.to !== undefined
       ? cappedRange({ from: asked.from, to: asked.to }, BILLING_RANGE_MAX_DAYS)
-      : monthRange(asked.month ?? utcMonthName(new Date(now)));
+      : monthRange(asked.month ?? monthIn(new Date(now), zone));
 
   return {
     ...range,
     month: range.to.slice(0, 7),
-    start: dayStart(range.from),
-    end: dayStart(shiftedDay(range.to, 1)),
+    start: dayStartIn(range.from, zone),
+    end: dayStartIn(shiftedDay(range.to, 1), zone),
+    zone,
   };
 }
 
@@ -500,11 +515,11 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
   const catalog = yield* ModelCatalog;
 
   const totals = yield* hostedStoreOrUnavailable(
-    workspaceTokenTotals(scoped, read.start, read.end, member),
+    workspaceTokenTotals(scoped, read.start, read.end, member, read.zone.id),
   );
 
   const sandboxDays = yield* hostedStoreOrUnavailable(
-    workspaceRangeSandboxDayTotals(scoped, read.start, read.end, member),
+    workspaceRangeSandboxDayTotals(scoped, read.start, read.end, member, read.zone.id),
   );
 
   const filtered =
@@ -529,11 +544,17 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
           ? earliestAgent
           : earliestUsage;
 
+  const current = monthIn(new Date(now), read.zone);
+
   return {
     month: read.month,
     from: read.from,
     to: read.to,
-    months: offeredMonths(earliest, now, read.month),
+    months: offeredMonths(
+      earliest === undefined ? current : monthIn(earliest, read.zone),
+      current,
+      read.month,
+    ),
     generatedAt: now,
     days: tokenDays(filtered),
     sandboxDays,
@@ -577,15 +598,16 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
     workspaceMergedPullRequests(scoped, read.start, read.end, member),
   );
 
-  const calendar = lastDays(dayOf(new Date(now)), CALENDAR_DAYS);
+  const calendar = lastDays(dayIn(new Date(now), read.zone), CALENDAR_DAYS);
 
   const startedByDay = new Map(
     (yield* hostedStoreOrUnavailable(
       workspaceAgentsStartedByDay(
         scoped,
-        dayStart(calendar.from),
-        dayStart(shiftedDay(calendar.to, 1)),
+        dayStartIn(calendar.from, read.zone),
+        dayStartIn(shiftedDay(calendar.to, 1), read.zone),
         member,
+        read.zone.id,
       ),
     )).map((row) => [row.day, row.agents]),
   );
