@@ -167,10 +167,14 @@ tags: [settings, integrations]
 - tapOn: "Edit"
 - waitForAnimationToEnd
 - assertVisible:
-    text: "vespin(, .*)?"
+    text: "mobile-app(, .*)?"
     enabled: false
-- assertVisible: "recipes(, .*)?"
-- assertNotVisible: "handbook(, .*)?"
+- assertVisible:
+    text: "website(, .*)?"
+    enabled: false
+- assertVisible:
+    text: "recipes(, .*)?"
+    enabled: true
 - assertNotVisible: "Select all"
 - takeScreenshot: settings-integration-github-repositories-member
 - launchApp:

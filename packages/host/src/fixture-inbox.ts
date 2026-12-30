@@ -5400,6 +5400,16 @@ const REPOSITORIES: GitHubRepositoriesAnswer = {
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
 
+const TEAM_REPOSITORIES: GitHubRepositoriesAnswer = {
+  installed: true,
+  repositories: [
+    listedRepository("relay-dev/mobile-app", "mobile-app", "relay-dev"),
+    listedRepository("relay-dev/website", "website", "relay-dev"),
+  ],
+  addable: [listedRepository("dastratakos/recipes", "recipes", "dastratakos")],
+  installationUrl: "https://github.com/apps/vespin/installations/new",
+};
+
 const TOKEN_REPOSITORIES: readonly WorkspaceTokenRepository[] = [
   {
     fullName: "charleslpan/stage-scripts",
@@ -5710,9 +5720,10 @@ function stagedInboxAppState(
         ),
       },
     },
-    [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
-      workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
-    ),
+    [LIVE_READ.REPOSITORY_LISTS]: {
+      [TEAM_WORKSPACE.id]: { rows: TEAM_REPOSITORIES },
+      ...Object.fromEntries(workspaceIds.map((id) => [id, { rows: REPOSITORIES }])),
+    },
     [LIVE_READ.TOKEN_REPOSITORIES]: {
       ...noneHeldIn(LISTED_WORKSPACE_IDS),
       [FIXTURE_IDS.WORKSPACE]: { rows: TOKEN_REPOSITORIES },
