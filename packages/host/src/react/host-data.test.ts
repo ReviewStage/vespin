@@ -6,7 +6,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { COMMENT_SUBJECT } from "@repo/features/tasks-view";
 import { type Collection, createCollection } from "@tanstack/react-db";
 import { focusManager, onlineManager, QueryClient } from "@tanstack/react-query";
-import { act, createElement, type ReactElement, type ReactNode } from "react";
+import { act, createElement, type ReactElement, type ReactNode, useEffect } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import {
   afterEach,
@@ -33,14 +33,17 @@ import {
   HostDataProvider,
   type HostDataProviderProps,
   type HostFollow,
+  type LiveReadHeld,
   type LiveReadQuery,
   laterQuery,
   liveReadQuery,
   poolRowsQuery,
+  pullRequestChaptersQuery,
   taskCommentsQuery,
   taskHistoryQuery,
   useActMutation,
   useAppState,
+  useFollowHold,
   useHeld,
   useLiveRead,
   usePoolRows,
@@ -506,6 +509,52 @@ it("follows the later list only for a signed-in account, reads no other account'
 
   await act(async () => read?.retry());
   expect(retried).toHaveBeenCalledTimes(1);
+});
+
+it("reads and asks again a pull request's chapters at rest, while its follow is held apart", async () => {
+  const key = { workspaceId: "acme", repository: "acme/web", number: 42 };
+  const followed = vi.fn(() => new Promise<never>(() => undefined));
+  const retried = vi.fn(() => Promise.resolve());
+
+  const acts: Partial<ActPortClient> = {
+    [ACT_KIND.CHAPTERS_REPOSITORY_FOLLOW]: followed,
+    [ACT_KIND.CHAPTERS_REPOSITORY_RETRY]: retried,
+  };
+
+  // SAFETY: these readers open and retry a pull request's chapters alone.
+  const host = standing({ acts: acts as ActPortClient });
+  const chapters = { pullRequest: null };
+  host.appState.write({
+    ...EMPTY,
+    version: 2,
+    [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: {
+      acme: { "acme/web": { 42: { rows: chapters } } },
+    },
+  });
+
+  let read: LiveReadHeld<unknown> | undefined;
+
+  function Chapters() {
+    read = useLiveRead(pullRequestChaptersQuery(key, { rests: true }));
+
+    return null;
+  }
+
+  function Follow() {
+    const hold = useFollowHold();
+    useEffect(() => hold(pullRequestChaptersQuery(key)), [hold]);
+
+    return null;
+  }
+
+  draw(host.within(createElement(Chapters)));
+  expect(read?.held).toEqual({ standing: HELD_STANDING.LIVE, value: chapters });
+  await act(async () => read?.retry());
+  expect(retried.mock.calls).toEqual([[key]]);
+  expect(followed).not.toHaveBeenCalled();
+
+  draw(host.within(createElement(Chapters), createElement(Follow)));
+  expect(followed.mock.calls).toEqual([[key]]);
 });
 
 it("keeps a pool window's rows drawn while its read is laid again, and never for another pool", () => {
