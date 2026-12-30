@@ -28,7 +28,6 @@ export const SETTINGS_SCREEN = {
   GIT: screen("git", SETTINGS_PAGE_TITLE[SETTINGS_VIEW.GIT]),
   WORKSPACE: screen("workspace", SETTINGS_PAGE_TITLE[SETTINGS_VIEW.WORKSPACE]),
   WORKSPACE_URL: screen("workspace-url", WORKSPACE_URL_WORDS.LABEL),
-  BILLING: screen("billing", SETTINGS_PAGE_TITLE[SETTINGS_VIEW.BILLING]),
   MEMBER: screen("member"),
   INVITATION: screen("invitation"),
   GITHUB_ACCOUNT: screen("github-account"),
