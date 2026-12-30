@@ -1,5 +1,5 @@
 import { BRAND_PALETTE, FILE_ICON_INK, MANAGER_FACE_FILL } from "@repo/brand/palette";
-import type { ManagerFace } from "@repo/features/manager-face";
+import { MANAGER_FACE_COLOR, type ManagerFace } from "@repo/features/manager-face";
 import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
 import { glyphKey } from "@repo/features/section-icon-model";
 import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
@@ -47,7 +47,8 @@ function svgAddress(svg: string): string {
 }
 
 function faceDrawing(face: ManagerFace, emojiSvg: string | undefined): ReactNode {
-  const fill = MANAGER_FACE_FILL[face.color].LIGHT;
+  const color = face.emoji === undefined ? face.color : MANAGER_FACE_COLOR.GRAY;
+  const fill = MANAGER_FACE_FILL[color].LIGHT;
 
   if (face.emoji !== undefined && emojiSvg !== undefined) {
     const inset = (BOX - EMOJI_SIDE) / 2;
@@ -69,7 +70,7 @@ function faceDrawing(face: ManagerFace, emojiSvg: string | undefined): ReactNode
   const Glyph = face.glyph === undefined ? undefined : lucideGlyph(face.glyph);
 
   if (Glyph !== undefined) {
-    const ink = MANAGER_FACE_GLYPH_INK[face.color];
+    const ink = MANAGER_FACE_GLYPH_INK[color];
     const inset = (BOX - GLYPH_SIDE) / 2;
 
     return (

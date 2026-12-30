@@ -1,6 +1,9 @@
 import type { Agent } from "@repo/database/models/agent-store";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { slackNameParts } from "@repo/features/slack-emoji";
+import { slackEmojiOf } from "../agents/reaction-emoji.js";
 import { managerFacePictureUrl } from "./manager-face-picture-app.js";
+import type { SlackOwnFace } from "./slack-bot-contract.js";
 
 function nameKey(name: string): string {
   return name.trim().toLowerCase().split(/\s+/u).join(" ");
@@ -27,10 +30,22 @@ export function slackShownName(
   return `${title.slice(0, maxChars - PRODUCT_SUFFIX.length).trimEnd()}${PRODUCT_SUFFIX}`;
 }
 
-export function managerFaceUrl(agent: Agent, origin: string | undefined): string | undefined {
+function untonedShortcode(emoji: string): string | undefined {
+  const name = slackEmojiOf(emoji)?.name;
+
+  return name === undefined || slackNameParts(name).suffix !== "" ? undefined : `:${name}:`;
+}
+
+export function managerSlackFace(
+  agent: Pick<Agent, "face">,
+  origin: string | undefined,
+): SlackOwnFace | undefined {
   const face = agent.face ?? undefined;
 
-  if (origin === undefined || face === undefined) return undefined;
+  if (face === undefined) return undefined;
+  const iconEmoji = face.emoji === undefined ? undefined : untonedShortcode(face.emoji);
 
-  return managerFacePictureUrl(origin, face);
+  if (iconEmoji !== undefined) return { icon_emoji: iconEmoji };
+
+  return origin === undefined ? undefined : { icon_url: managerFacePictureUrl(origin, face) };
 }

@@ -271,13 +271,7 @@ export const selectPermissionCoach = (state: AppStateSnapshot) => state.permissi
 
 type RowsRead<Kind extends PoolKind> = AppHostRead<readonly PoolKindRows[Kind][]>;
 
-export const selectPinnedMessages = (agentId: string) => (state: AppStateSnapshot) =>
-  // SAFETY: the pool lays a message key's rows from that kind alone (`heldPoolRows`).
-  state[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE]?.[POOL_INDEX.PINNED]?.[agentId] as
-    | RowsRead<typeof POOL_KIND.MESSAGE>
-    | undefined;
-
-export const selectListedThreads = (accountId: string) => (state: AppState) =>
+const selectListedThreads = (accountId: string) => (state: AppState) =>
   // SAFETY: the pool lays a thread key's rows from that kind alone (`heldPoolRows`).
   state[LIVE_READ.POOL_ROWS][POOL_KIND.MANAGER_THREAD]?.[POOL_INDEX.WHOLE]?.[accountId] as
     | RowsRead<typeof POOL_KIND.MANAGER_THREAD>
@@ -308,9 +302,6 @@ export const selectReaderThreads = keyedSelect((accountId: string) =>
 
 export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MCP_CLIENTS][accountId];
-
-export const selectGitHubToken = (accountId: string) => (state: AppStateSnapshot) =>
-  state[LIVE_READ.GITHUB_TOKEN][accountId];
 
 export const LIVE_MARK = {
   MAC_OFFLINE: "mac-offline",

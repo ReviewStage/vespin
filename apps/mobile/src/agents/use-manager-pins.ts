@@ -1,22 +1,16 @@
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
-import { ACT_KIND } from "@repo/host/acts";
-import {
-  selectAccountId,
-  selectListedThreads,
-  selectPinnedMessages,
-} from "@repo/host/app-state-reads";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { type HeldStanding, heldValue } from "@repo/host/held-read";
-import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
+import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
+import { poolRowsQuery, useAppState, useHeld, useLiveRead } from "@repo/host/react";
 import { pinnedThreadsOf } from "@repo/host/thread-view";
 
-import { useCallback, useMemo } from "react";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
-import { useAppState } from "../host/use-app-state.js";
-import { useHeld } from "../host/use-held.js";
+import { useMemo } from "react";
 import { useAgentRow } from "../tasks/task-windows.js";
 
-const notHeld = () => undefined;
+type MessageRows = readonly PoolKindRows[typeof POOL_KIND.MESSAGE][];
+
+type ThreadRows = readonly PoolKindRows[typeof POOL_KIND.MANAGER_THREAD][];
 
 export interface ManagerPinsHeld {
   readonly threads: readonly ManagerThreadView[] | undefined;
@@ -25,34 +19,21 @@ export interface ManagerPinsHeld {
 }
 
 export function useManagerPins(managerId: string | undefined): ManagerPinsHeld {
-  const acts = useHostActs();
   const accountId = useAppState(selectAccountId);
   const readerId = managerId === undefined ? undefined : accountId;
 
-  useLiveFollow(managerId, (value) =>
-    acts[ACT_KIND.POOL_ROWS_FOLLOW]({ kind: POOL_KIND.MESSAGE, index: POOL_INDEX.PINNED, value }),
-  );
-  useLiveFollow(readerId, (value) =>
-    acts[ACT_KIND.POOL_ROWS_FOLLOW]({
-      kind: POOL_KIND.MANAGER_THREAD,
-      index: POOL_INDEX.WHOLE,
-      value,
-    }),
+  const { held, retry } = useLiveRead(
+    poolRowsQuery(POOL_KIND.MESSAGE, POOL_INDEX.PINNED, managerId),
   );
 
-  const selectMessages = useMemo(
-    () => (managerId === undefined ? notHeld : selectPinnedMessages(managerId)),
-    [managerId],
-  );
+  const heldThreads = useHeld(poolRowsQuery(POOL_KIND.MANAGER_THREAD, POOL_INDEX.WHOLE, readerId));
 
-  const selectListed = useMemo(
-    () => (readerId === undefined ? notHeld : selectListedThreads(readerId)),
-    [readerId],
-  );
+  // SAFETY: the host lays a kind's rows at that kind's place in the pool's slice, which each query names.
+  const messages = heldValue(held) as MessageRows | undefined;
 
-  const held = useHeld(selectMessages);
-  const messages = heldValue(held);
-  const listed = heldValue(useHeld(selectListed));
+  // SAFETY: as above, for the reader's own threads.
+  const listed = heldValue(heldThreads) as ThreadRows | undefined;
+
   const manager = useAgentRow(managerId);
   const title = manager?.title ?? null;
   const face = manager?.face ?? null;
@@ -64,20 +45,6 @@ export function useManagerPins(managerId: string | undefined): ManagerPinsHeld {
         : pinnedThreadsOf({ messages, listed: listed ?? [], manager: { title, face } }),
     [messages, listed, title, face],
   );
-
-  const retry = useCallback(async () => {
-    if (managerId === undefined) return;
-
-    try {
-      await acts[ACT_KIND.POOL_ROWS_RETRY]({
-        kind: POOL_KIND.MESSAGE,
-        index: POOL_INDEX.PINNED,
-        value: managerId,
-      });
-    } catch (cause) {
-      console.error("The Manager's pinned threads were not read again.", cause);
-    }
-  }, [acts, managerId]);
 
   return { threads, standing: held.standing, retry };
 }
