@@ -38,6 +38,7 @@ import {
   NoteRow,
   PUSH_ROW_GOES,
   PushRow,
+  ROW_GROUND,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -275,7 +276,7 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
                 }
               />
               {invitationsHeld.standing === HELD_STANDING.NEVER ? (
-                <LoadingRow words={loadingWords("the invitations")} />
+                <LoadingRow words={loadingWords("the invitations")} ground={ROW_GROUND.RAISED} />
               ) : null}
               {(invitations ?? []).map((invitation) => (
                 <NoteRow
