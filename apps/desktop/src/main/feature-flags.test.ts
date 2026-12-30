@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { it } from "@effect/vitest";
 import type { JsonType } from "@posthog/electron/main";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { runModeFor } from "@repo/host";
-import { Effect, Stream } from "effect";
+import { Effect, Layer, Scope, Stream } from "effect";
 import { afterEach, beforeEach, vi } from "vitest";
-import { flagEnabledAtLaunch, followAccountInPostHog, openPostHog } from "./feature-flags";
+import {
+  flagEnabledAtLaunch,
+  followAccountInPostHog,
+  openPostHog,
+  postHogLayer,
+} from "./feature-flags";
 
 const FLAG = FEATURE_FLAG.DESKTOP_HOST_PROCESS;
 
@@ -15,13 +23,20 @@ const config = {
   packaged: true,
   report: () => undefined,
   runMode: runModeFor({ capture: false, fixture: false }),
+  stateRoot: "",
 };
 
 const FLAG_PROPERTIES = '{"platform":"desktop","app_version":"1.2.3"}';
 
-beforeEach(() => vi.stubGlobal("PACKAGED_WITH_DEVELOPER_ID_SIGNING", true));
+beforeEach(() => {
+  vi.stubGlobal("PACKAGED_WITH_DEVELOPER_ID_SIGNING", true);
+  config.stateRoot = fs.mkdtempSync(path.join(os.tmpdir(), "launch-flags-"));
+});
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  fs.rmSync(config.stateRoot, { recursive: true, force: true });
+});
 
 function clientLeftAs(distinctId: string) {
   const calls: string[] = [];
@@ -157,20 +172,68 @@ it.effect("a step PostHog refused is taken again at the next change", () =>
   }),
 );
 
-it("a launch reads its flag from PostHog, and a development one from APP_ROLLOUTS where it is set", () => {
-  const on = { isFeatureEnabled: () => true };
-  const named = { ...config, environment: { APP_ROLLOUTS: FLAG } };
+function openingClient(ready: Promise<void>, enabled: () => boolean) {
+  return () => ({
+    ...clientLeftAs("anonymous"),
+    ready: () => ready,
+    isFeatureEnabled: enabled,
+  });
+}
 
-  assert.equal(flagEnabledAtLaunch(on, FLAG, config), true);
-  assert.equal(flagEnabledAtLaunch(undefined, FLAG, named), false);
-  assert.equal(flagEnabledAtLaunch(undefined, FLAG, { ...named, packaged: false }), true);
-  assert.equal(flagEnabledAtLaunch(on, FLAG, { ...config, packaged: false }), true);
+it.live("a launch goes on while PostHog is not ready, with the flags the last run kept", () =>
+  Effect.gen(function* () {
+    vi.stubGlobal("PACKAGED_POSTHOG_PROJECT_API_KEY", "phc_test");
+    let enabled = true;
+
+    const run = (ready: Promise<void>, during: Effect.Effect<void>) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const scope = yield* Scope.Scope;
+          const open = openingClient(ready, () => enabled);
+          yield* Layer.buildWithScope(postHogLayer(config, open, Stream.never), scope);
+          yield* during;
+        }),
+      );
+
+    assert.equal(flagEnabledAtLaunch(FLAG, config), false);
+
+    const kept = Effect.promise(() =>
+      vi.waitFor(() => assert.equal(flagEnabledAtLaunch(FLAG, config), true)),
+    );
+
+    yield* run(Promise.resolve(), kept);
+
+    enabled = false;
+    const never = new Promise<void>(() => undefined);
+    yield* run(never, Effect.sleep("20 millis"));
+    assert.equal(flagEnabledAtLaunch(FLAG, config), true);
+
+    enabled = true;
+    yield* run(
+      Promise.resolve(),
+      Effect.andThen(
+        Effect.sleep("20 millis"),
+        Effect.sync(() => {
+          enabled = false;
+        }),
+      ),
+    );
+    assert.equal(flagEnabledAtLaunch(FLAG, config), false);
+  }),
+);
+
+it("a development launch reads its flags from APP_ROLLOUTS where it is set", () => {
+  const named = { ...config, environment: { APP_ROLLOUTS: FLAG } };
+  assert.equal(flagEnabledAtLaunch(FLAG, named), false);
+  assert.equal(flagEnabledAtLaunch(FLAG, { ...named, packaged: false }), true);
+
+  fs.writeFileSync(
+    path.join(config.stateRoot, "launch-flags.json"),
+    JSON.stringify({ enabled: [FLAG] }),
+  );
+  assert.equal(flagEnabledAtLaunch(FLAG, { ...config, packaged: false }), true);
   assert.equal(
-    flagEnabledAtLaunch(on, FLAG, {
-      ...config,
-      packaged: false,
-      environment: { APP_ROLLOUTS: "" },
-    }),
+    flagEnabledAtLaunch(FLAG, { ...config, packaged: false, environment: { APP_ROLLOUTS: "" } }),
     false,
   );
 });
