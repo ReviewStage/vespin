@@ -7,9 +7,9 @@ import { useFollowHold, useHeld, workspaceMembersQuery } from "@repo/host/react"
 
 import { useCallback, useEffect, useMemo } from "react";
 import { useChosenWorkspace } from "./chosen-workspace.js";
-import { type HeldMembers, useHeldMembersOver } from "./host/held-members.js";
-import { useHostActs } from "./host/host-provider.js";
 import { useAppState, useWorkspaces } from "./host/use-app-state.js";
+
+export { useHeldMembers } from "./host/held-members.js";
 
 export type PictureOf = (userId: string | undefined) => string | undefined;
 
@@ -32,10 +32,6 @@ export function useMemberPicturesFollow(): void {
 
 function useMembers(workspaceId: string | undefined) {
   return heldValue(useHeld(workspaceMembersQuery(workspaceId, { rests: true })))?.members;
-}
-
-export function useHeldMembers(workspaceId: string | undefined): HeldMembers {
-  return useHeldMembersOver(useHostActs(), workspaceId);
 }
 
 const NO_MEMBER_INDEX: ReadonlyMap<string, WorkspaceMember> = new Map();
