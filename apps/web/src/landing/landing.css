@@ -1171,7 +1171,6 @@
     gap: var(--ui-section-gap);
   }
 
-  /* The site's CSP drops style attributes from prerendered markup, the rows' depth among them. */
   .ui-landing-roster .ui-list-row[data-depth="1"] {
     --ui-list-row-depth: 1;
     --ui-list-row-lineage-back: 1;
