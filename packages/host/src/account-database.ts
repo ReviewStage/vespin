@@ -1,5 +1,5 @@
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
-import { Array as Arr, Effect, Schema, type Scope } from "effect";
+import { Array as Arr, Effect, Option, Schema, type Scope } from "effect";
 import {
   COUNT_KEYS,
   columnsByTable,
@@ -13,7 +13,7 @@ import {
   queuesOf,
   type TableColumns,
 } from "./account-queues.js";
-import { type AccountSql, OTHER_DATABASE, type SqlStatement } from "./account-sql.js";
+import type { AccountSql, SqlStatement } from "./account-sql.js";
 import { accountHeldKept, type HeldKeptStore } from "./held-kept.js";
 import type { SqlitePrimitives, SqliteValue } from "./kept-sqlite.js";
 import { type KeptWords, keptWordsIn, keptWordsOnceOpen } from "./kept-words.js";
@@ -30,13 +30,18 @@ import { accountQueues, type LocalQueues } from "./local-queues.js";
 import { accountRows } from "./local-rows.js";
 import {
   CREATE_TABLES,
+  isMigrated,
   type KeptHashes,
   keptHashes,
   keptRowsPlan,
   keptRowsStatements,
   META_ROWS,
+  MIGRATED,
   ROWS_OF_OTHER_KINDS,
+  UNSIZED_HELD_READS_GONE,
+  USER_VERSION,
 } from "./local-tables.js";
+import { OTHER_DATABASE } from "./other-database.js";
 
 const ACCOUNT_DATABASE_REPORT = {
   DAMAGED: "host.accountDatabase.damaged",
@@ -194,7 +199,13 @@ export async function rowsCopied(
   }
 }
 
+export interface QueuesUsedAgain {
+  readonly marked: () => Promise<boolean>;
+  readonly cleared: () => Promise<void>;
+}
+
 export interface EarlierStores {
+  readonly usedAgain?: QueuesUsedAgain;
   readonly queues: (sql: AccountSql) => Promise<QueuesLeft | undefined>;
   readonly cached: (sql: AccountSql) => Promise<void>;
   readonly collections: (sql: AccountSql) => Promise<void>;
@@ -202,10 +213,7 @@ export interface EarlierStores {
 }
 
 export async function queuesLeftIn(sql: AccountSql, file: string): Promise<QueuesLeft> {
-  const reads = queueReads(OTHER_DATABASE, columnsByTable(await sql.all(OTHER_COLUMNS, [], file)));
-  const answers = await Promise.all(reads.map((text) => sql.all(text, [], file)));
-
-  return queuesOf(answers);
+  return queuesOf(await sql.queueRows(file));
 }
 
 export async function cachedLeftIn(sql: AccountSql, file: string): Promise<void> {
@@ -251,15 +259,24 @@ const tablesReady = Effect.fnUntraced(function* (
   if (own.counts.opens === 0)
     yield* attempted(ACCOUNT_DATABASE_REPORT.UNCOPIED, () => earlier.cached(sql));
 
-  const left = yield* Effect.tryPromise({
-    try: () => earlier.queues(sql),
-    catch: (cause) => cause,
-  }).pipe(
-    Effect.catch((cause) =>
-      Effect.as(reportedAs(ACCOUNT_DATABASE_REPORT.QUEUES_UNREAD)(cause), undefined),
-    ),
-  );
+  const { usedAgain } = earlier;
+  const migrated = isMigrated(yield* Effect.tryPromise(() => sql.all(USER_VERSION)));
+  const marked = usedAgain !== undefined && (yield* Effect.tryPromise(usedAgain.marked));
 
+  const read =
+    migrated && !marked
+      ? Option.some(undefined)
+      : yield* Effect.tryPromise({
+          try: () => earlier.queues(sql),
+          catch: (cause) => cause,
+        }).pipe(
+          Effect.map(Option.some),
+          Effect.catch((cause) =>
+            Effect.as(reportedAs(ACCOUNT_DATABASE_REPORT.QUEUES_UNREAD)(cause), Option.none()),
+          ),
+        );
+
+  const left = Option.getOrUndefined(read);
   const counts = salvaged === undefined ? own.counts : countsAfterDamage(salvaged, left);
   const plan = keptRowsPlan(yield* Effect.tryPromise(() => sql.all(META_ROWS)), hashes);
 
@@ -272,12 +289,15 @@ const tablesReady = Effect.fnUntraced(function* (
 
   yield* Effect.tryPromise(() =>
     sql.batch([
-      { sql: "DELETE FROM held_read WHERE size = 0" },
+      ...(migrated ? [] : [{ sql: UNSIZED_HELD_READS_GONE }]),
       ...keptRowsStatements(plan, others, hashes),
       ...queueStatements(salvaged ?? NOTHING_LEFT, HANDOVER.JOINED),
       ...handoverStatements(counts, left),
+      ...(migrated || Option.isNone(read) ? [] : [{ sql: MIGRATED }]),
     ]),
   );
+
+  if (marked && Option.isSome(read)) yield* Effect.tryPromise(usedAgain.cleared);
 });
 
 function countsAfterDamage(salvaged: QueuesLeft, left: QueuesLeft | undefined): OpenCounts {
