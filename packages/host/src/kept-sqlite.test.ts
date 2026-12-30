@@ -381,6 +381,26 @@ it.effect(
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
+it.effect("a write the disk has no room for fails with that, not with its rollback", () =>
+  Effect.gen(function* () {
+    const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+    const primitives = nodeSqlitePrimitives(file);
+
+    yield* Effect.promise(async () => {
+      const store = await keptSqliteStore(primitives, { budgetBytes: UNBOUNDED });
+      await store.generations.claimCacheGeneration?.("a");
+      await primitives.exec("PRAGMA max_page_count = 1");
+      await store.opened("a".repeat(MEGABYTE));
+
+      await expect(store.generations.claimCacheGeneration?.("b")).rejects.toThrow(
+        "database or disk is full",
+      );
+
+      await store.close();
+    });
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
 const FILES_MADE = [
   {
     made: "made by the store",
