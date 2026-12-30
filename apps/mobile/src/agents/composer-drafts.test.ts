@@ -456,24 +456,44 @@ it("restores kept drafts under what was typed before they were read, telling an 
   forgetDraftsAccount();
 });
 
-it("restores nothing read for an account that signed out meanwhile", async () => {
-  const device = deviceInMemory();
-  const place = agentDraftPlace("agent-o", undefined);
-  device.words.write("agent:agent-o", {
-    place,
-    text: "Only mine",
-    choices: [],
-    values: [],
-    updatedAt: 5,
-  });
-  signIn(device);
+it.each(["before they are read", "while its files are read"])(
+  "restores nothing for an account that signs out %s",
+  async (signsOut) => {
+    const device = deviceInMemory();
+    const place = agentDraftPlace("agent-o", undefined);
+    device.words.write("agent:agent-o", {
+      place,
+      text: "Only mine",
+      choices: [],
+      values: [],
+      updatedAt: 5,
+    });
+    signIn(device);
 
-  await restoreDrafts(device, async () => {
+    const idles: (() => void)[] = [];
+    const read = vi.spyOn(device.words, "read");
+
+    const nextIdle = () =>
+      new Promise<void>((resolve) => {
+        idles.push(resolve);
+      });
+
+    const restoring = restoreDrafts(device, nextIdle);
+
+    if (signsOut === "while its files are read") {
+      idles.shift()?.();
+      await vi.waitFor(() => expect(idles).toHaveLength(1));
+    }
+
     forgetDraftsAccount();
     signIn(deviceInMemory(), "account-b");
-  });
+    idles.shift()?.();
+    await restoring;
 
-  expect(localAgentDrafts()).toEqual([]);
-  expect(device.words.kept()).toEqual([]);
-  forgetDraftsAccount();
-});
+    expect(read).toHaveBeenCalledTimes(signsOut === "before they are read" ? 0 : 1);
+
+    expect(localAgentDrafts()).toEqual([]);
+    expect(device.words.kept()).toEqual([]);
+    forgetDraftsAccount();
+  },
+);

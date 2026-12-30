@@ -28,6 +28,7 @@ import {
   draftStores,
   forgetDraftsKept,
   isDevicePlace,
+  type KeptUndeliveredFiles,
   keepDraftsIn,
   layUnderWritten,
 } from "../kept-draft-files.js";
@@ -335,13 +336,27 @@ export function followDraftsAccount(accountId: string, stores: DraftStores): voi
   DRAFTS.own({ id: accountId });
 }
 
-export async function restoreDrafts(stores: DraftStores, idle: () => Promise<void>): Promise<void> {
-  const [words, files] = await Promise.all([stores.words.read(), stores.files.read()]);
+export async function restoreDrafts(
+  stores: DraftStores,
+  idle: () => Promise<void>,
+): Promise<readonly KeptUndeliveredFiles[]> {
   await idle();
 
-  if (draftStores() !== stores) return;
+  if (draftStores() !== stores) return [];
+
+  const [words, files, undelivered] = await Promise.all([
+    stores.words.read(),
+    stores.files.read(),
+    stores.undelivered.read(),
+  ]);
+
+  await idle();
+
+  if (draftStores() !== stores) return [];
   DRAFTS.store();
   layUnderWritten(words, files);
+
+  return undelivered;
 }
 
 export function forgetDraftsAccount(): void {

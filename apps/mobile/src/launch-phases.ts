@@ -34,6 +34,7 @@ const reached = new Map<LaunchPhase, number | undefined>();
 const PROCESS_PHASES: ReadonlySet<LaunchPhase> = new Set([
   LAUNCH_PHASE.EVALUATED,
   LAUNCH_PHASE.SCREENS,
+  LAUNCH_PHASE.FIRST_FRAME,
 ]);
 
 let delivered = 0;

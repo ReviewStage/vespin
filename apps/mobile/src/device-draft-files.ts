@@ -13,7 +13,6 @@ import { restoreUndeliveredFiles } from "./inbox/undelivered.js";
 import { clearInboxDrafts } from "./inbox/use-thread-answer.js";
 import {
   type DraftStores,
-  draftStores,
   type KeptStore,
   keptDraftFilesSchema,
   keptDraftWordsSchema,
@@ -86,6 +85,8 @@ function deviceFolder<Kept>(
   };
 
   const readAll = async (): Promise<readonly Kept[]> => {
+    await moveCachedDraftFiles();
+
     try {
       forgetOthers();
     } catch (cause: unknown) {
@@ -170,14 +171,7 @@ async function restoreDraftsOf(accountId: string): Promise<void> {
 
   if (stores === undefined) return;
   unread = undefined;
-  await idle();
-
-  if (draftStores() !== stores) return;
-  void inTurn(moveCachedDraftFiles);
-
-  const [undelivered] = await Promise.all([stores.undelivered.read(), restoreDrafts(stores, idle)]);
-
-  if (draftStores() === stores) restoreUndeliveredFiles(accountId, undelivered);
+  restoreUndeliveredFiles(accountId, await restoreDrafts(stores, idle));
 }
 
 function forgetDraftsOf(): void {
