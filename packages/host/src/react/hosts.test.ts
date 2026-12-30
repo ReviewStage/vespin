@@ -30,7 +30,7 @@ const snapshot = (moved: Partial<AppStateSnapshot> = {}): AppStateSnapshot => ({
   ...moved,
 });
 
-it("follows an account's hosts, tries a failed read again, and lets go", async () => {
+it("follows an account's own hosts, tries a failed read again, and lets go", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const appState = appStateStore((tell) => tell());
   appState.write(snapshot());
@@ -89,6 +89,10 @@ it("follows an account's hosts, tries a failed read again, and lets go", async (
   await write({ [LIVE_READ.HOSTS]: { ada: { rows } } });
   expect(draws.at(-1)?.held).toEqual({ standing: HELD_STANDING.LIVE, value: rows });
 
-  await act(async () => page.unmount());
+  await act(async () => page.update(drawn("grace")));
+  expect(draws.at(-1)?.held).toEqual({ standing: HELD_STANDING.NEVER });
   expect(stopped).toHaveBeenCalledOnce();
+
+  await act(async () => page.unmount());
+  expect(stopped).toHaveBeenCalledTimes(2);
 });
