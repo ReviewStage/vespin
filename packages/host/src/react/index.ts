@@ -45,3 +45,5 @@ export {
 export { useAppState, useAppStateSlice } from "./use-app-state.js";
 
 export { useWindow } from "./use-window.js";
+
+export { workspaceVariablesQuery } from "./workspace-variables.js";
