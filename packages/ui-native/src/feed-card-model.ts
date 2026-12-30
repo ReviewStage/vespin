@@ -160,18 +160,23 @@ const ROWS_STAY_MOUNTED = {
   maintainVisibleContentPosition: { minIndexForVisible: 0 },
 } as const;
 
-const PLACE_HELD = {
-  maintainVisibleContentPosition: { disabled: false },
-  overrideProps: ROWS_STAY_MOUNTED,
+export const FEED_ROW = {
+  HEAD: "head",
+  ENTRY: "entry",
 } as const;
 
-const PLACE_FREE = {
-  maintainVisibleContentPosition: { disabled: true },
-  overrideProps: ROWS_STAY_MOUNTED,
-} as const;
+interface FeedRowKind {
+  readonly kind: (typeof FEED_ROW)[keyof typeof FEED_ROW];
+}
 
-export function feedPlaceHeld(holds: boolean) {
-  return holds ? PLACE_HELD : PLACE_FREE;
+export function feedPlaceHeld(held: boolean, bar: number) {
+  return {
+    maintainVisibleContentPosition: {
+      disabled: !held,
+      holds: ({ kind }: FeedRowKind, shown: number) => kind === FEED_ROW.ENTRY && shown > bar,
+    },
+    overrideProps: ROWS_STAY_MOUNTED,
+  } as const;
 }
 
 export interface FeedPlace {
