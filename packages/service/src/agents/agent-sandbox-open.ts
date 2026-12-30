@@ -833,9 +833,7 @@ const opener = (
           label: id === undefined || drive === undefined ? label : labelOf(api, id),
           ...(of.provider === undefined ? undefined : { provider: of.provider }),
           from: snapshotId === undefined ? OWN_IMAGE : { snapshotId },
-          ...(saved === undefined || api.pausedSavedAfter === undefined
-            ? undefined
-            : { lifetime: Duration.infinity }),
+          ...(api.pausedSavedAfter === undefined ? undefined : { lifetime: Duration.infinity }),
           ...(of.drive === undefined ? undefined : { drive: of.drive }),
           tags: of.tags,
           ...(of.vcpus === undefined ? undefined : { vcpus: of.vcpus }),

@@ -1679,6 +1679,33 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
       }),
   );
 
+  it.effect(
+    "made for a new session on a provider that pauses and resumes it has no deadline counted from its creation",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, agentId } = yield* openRecordedSandbox;
+
+        const sandboxes = memorySandbox(
+          { fixedLifetime: true },
+          { lifetime: Duration.hours(24), pausedSavedAfter: Duration.days(1) },
+        );
+
+        const { sandbox, created } = yield* openAgentSandbox({
+          sessionId,
+          agentId,
+          tags: {},
+          vcpus: undefined,
+          provider: undefined,
+        }).pipe(
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+          Effect.provideService(AgentImage, fixtureAgentImage()),
+        );
+
+        const made = sandboxes.state.made.find(({ name }) => name === sandbox.name);
+        assert.deepEqual([created, made?.expiresAt], [true, Number.POSITIVE_INFINITY]);
+      }),
+  );
+
   it.effect.each([
     { name: "its own agent's /tmp unpacked", fork: false, fails: false, ran: "temp-unpacked" },
     { name: "a fork's copy of it deleted", fork: true, fails: false, ran: "temp-dropped" },
