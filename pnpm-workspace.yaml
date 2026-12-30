@@ -155,6 +155,7 @@ overrides:
   "parse5@>=8.0.0 <8.1.1": 8.1.1
   "plist>@xmldom/xmldom@<0.8.15": 0.8.15
   "preact-render-to-string@>=6.0.0 <6.8.1": 6.8.4
+  "prosemirror-view@>=1.42.0 <1.42.9": 1.42.9
   "qs@>=6.16.0 <6.16.2": 6.16.3
   "seroval@>=1.9.0 <1.9.12": 1.9.12
   "seroval-plugins@>=1.9.0 <1.9.4": 1.9.4
