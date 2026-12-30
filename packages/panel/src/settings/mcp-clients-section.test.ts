@@ -109,7 +109,7 @@ test("Cancel and new MCP grants close setup, including a reconnect with the same
 
   press("Codex actions");
   await vi.waitFor(() => press("Disconnect"));
-  await vi.waitFor(() => press("Disconnect agent"));
+  await vi.waitFor(() => press("Disconnect app"));
   await vi.waitFor(() => expect(container.textContent).toContain("Disconnected"));
 
   act(() => writeExperiments({}, holding(signedIn)));

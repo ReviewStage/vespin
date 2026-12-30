@@ -772,8 +772,6 @@ function fakeService() {
     startChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     pollChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     cancelChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    startClaudeLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    finishClaudeLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     startGeminiPlanLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     pollGeminiPlanLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     sendGeminiPlanLoginCode: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),

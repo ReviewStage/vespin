@@ -6,17 +6,10 @@ import { sinceHeard } from "@repo/features/time-format";
 import { useScaledSize, useVoiceOver } from "./accessibility.js";
 import { font } from "./font.js";
 import { KIND_BADGE_HEARD, type KindBadgeKind } from "./kind-badge.js";
-import {
-  ROW_HEAD_LOOK,
-  ROW_TEST_ID,
-  RowFrame,
-  RowHead,
-  RowTime,
-  TitleWords,
-  useRowLines,
-} from "./list-row.js";
+import { RowFrame, RowHead, RowTime, TitleWords } from "./list-row.js";
 import { AgentTile } from "./marks.js";
 import { useAgeWhile } from "./minute.js";
+import { ROW_HEAD_LOOK, ROW_TEST_ID, useRowLines } from "./row-look.js";
 import { useColors } from "./tokens/colors.js";
 import { LAYOUT_SIZE, LEAD_COLUMN } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";

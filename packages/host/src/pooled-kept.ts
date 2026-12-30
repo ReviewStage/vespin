@@ -16,14 +16,15 @@ export function pooledOrElse(
   unread: string,
 ): <Value>(pooled: Effect.Effect<Value>, beside: Effect.Effect<Value>) => Effect.Effect<Value> {
   return (pooled, beside) =>
-    Effect.catchCause(pooled, (cause) =>
-      Cause.hasInterruptsOnly(cause)
-        ? Effect.failCause(cause)
-        : Effect.andThen(
-            reportUnexpected(unread, { cause: failureKind(Cause.squash(cause)) }),
-            beside,
-          ),
-    );
+    Effect.catchCause(pooled, (cause) => {
+      if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
+      const failure = Cause.squash(cause);
+
+      return Effect.andThen(
+        reportUnexpected(unread, { cause: failureKind(failure) }, failure),
+        beside,
+      );
+    });
 }
 
 interface QueriedRows<Found> {

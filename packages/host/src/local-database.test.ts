@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -19,7 +20,7 @@ import {
 } from "./local-database.js";
 import { localRows } from "./local-rows.js";
 import { sqliteBackend } from "./local-sqlite.js";
-import { nodeSqliteDriverLayer } from "./node/index.js";
+import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "./node/index.js";
 
 const ACCOUNT = "account-1";
 
@@ -116,6 +117,7 @@ it.effect("keeps the kept rows and held reads an older build left at older shape
     yield* Effect.scoped(
       Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
         database.exec(`
+          PRAGMA user_version = 0;
           DELETE FROM meta;
           INSERT INTO meta VALUES ('schemaHash', 'older shapes');
           DROP TABLE held_read;
@@ -506,6 +508,7 @@ it.effect("keeps and loads held reads in a database an older build kept them in"
     yield* Effect.scoped(
       Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
         database.exec(`
+          PRAGMA user_version = 0;
           DROP TABLE held_read;
           CREATE TABLE held_read (
             read TEXT NOT NULL,
@@ -537,17 +540,43 @@ it.effect("keeps and loads held reads in a database an older build kept them in"
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
+it.effect("migrates an older build's tables at the first open alone", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    const prepare = vi.spyOn(DatabaseSync.prototype, "prepare");
+    const exec = vi.spyOn(DatabaseSync.prototype, "exec");
+
+    const migrationsAtOpen = Effect.gen(function* () {
+      prepare.mockClear();
+      exec.mockClear();
+      yield* Effect.scoped(openLocalDatabase(root, ACCOUNT));
+
+      return [...prepare.mock.calls, ...exec.mock.calls].flatMap(([sql]) =>
+        /table_info|DELETE FROM held_read/u.test(sql) ? [sql] : [],
+      );
+    });
+
+    assert.deepEqual(yield* migrationsAtOpen, [
+      "PRAGMA table_info(held_read)",
+      "PRAGMA table_info(outbox)",
+      "DELETE FROM held_read WHERE size = 0",
+    ]);
+    assert.deepEqual(yield* migrationsAtOpen, []);
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
 it.effect("lets go of a held read an older build kept in a sized table at the next open", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped();
     const name = { read: "memories", version: 1, key: "workspace-1" };
 
     yield* Effect.scoped(
-      Effect.map(openLocalDatabase(root, ACCOUNT), (database) =>
+      Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
+        database.exec("PRAGMA user_version = 0;");
         database
           .prepare("INSERT INTO held_read (read, key, version, at, json) VALUES (?, ?, ?, ?, ?)")
-          .run(name.read, name.key, name.version, 1, '"unsized"'),
-      ),
+          .run(name.read, name.key, name.version, 1, '"unsized"');
+      }),
     );
 
     const loaded = yield* Effect.scoped(
@@ -643,4 +672,73 @@ it.effect("the desktop keeps the Inbox's words store", () =>
       );
     }),
   ).pipe(Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, DEVICE_KEPT_DRIVER))),
+);
+
+it.effect("opens the words store at the first search, waiting while the app is away", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped("local-database-words-");
+    const node = yield* LocalDatabaseDriver;
+    const { collections } = node;
+    assert.ok(collections !== undefined);
+    const wordsOpens: string[] = [];
+    let live = 0;
+    let changed: (away: boolean) => Promise<void> = () => Promise.resolve();
+
+    const driver = LocalDatabaseDriver.of({
+      ...node,
+      collections: {
+        kept: DEVICE_KEPT_KINDS,
+        open: async (file) => ({ ...(await collections.open(file)), words: undefined }),
+      },
+      words: async (file) => {
+        wordsOpens.push(file);
+        const database = nodeSqlitePrimitives(file);
+        live += 1;
+
+        return {
+          ...database,
+          close: async () => {
+            live -= 1;
+            await database.close();
+          },
+        };
+      },
+      away: (listener) => {
+        changed = listener;
+
+        return () => undefined;
+      },
+    });
+
+    const opened = Effect.flatMap(
+      Effect.provideService(sqliteBackend(root), LocalDatabaseDriver, driver),
+      (backend) => Effect.flatMap(backend.open(ACCOUNT), (store) => store.collections),
+    );
+
+    yield* Effect.scoped(opened);
+    assert.equal(wordsOpens.length, 0, "a launch that never searches opens no words");
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const kept = yield* opened;
+        assert.ok(kept !== undefined);
+
+        yield* Effect.promise(() => changed(true));
+        const search = kept.words.threadsSaying(["ship"]);
+        yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+        assert.equal(wordsOpens.length, 0, "the app is away");
+
+        yield* Effect.promise(() => changed(false));
+        assert.deepEqual(yield* Effect.promise(() => search), new Map());
+        yield* Effect.promise(() => kept.words.threadsSaying(["ship"]));
+        assert.deepEqual({ opens: wordsOpens.length, live }, { opens: 1, live: 1 });
+
+        yield* Effect.promise(() => changed(true));
+        assert.equal(live, 0, "parked with the app");
+        yield* Effect.promise(() => changed(false));
+        assert.equal(live, 1);
+      }),
+    );
+    assert.equal(live, 0, "closed with the account");
+  }).pipe(Effect.scoped, Effect.provide(platform)),
 );

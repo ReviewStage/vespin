@@ -12,7 +12,7 @@ import { useCallback, useRef, useState } from "react";
 import { useAppState } from "../host/use-app-state.js";
 import type { ManagerThreadsHeld } from "./use-manager-threads.js";
 
-export function threadRowsKey(accountId: string) {
+function threadRowsKey(accountId: string) {
   return { kind: POOL_KIND.MANAGER_THREAD, index: POOL_INDEX.WHOLE, value: accountId } as const;
 }
 

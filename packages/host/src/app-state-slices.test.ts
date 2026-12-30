@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { AppStateSnapshot } from "./app-state.js";
-import { appStateStore } from "./app-state-slices.js";
+import { appStateSlices, appStateStore } from "./app-state-slices.js";
 
 const at = (version: number, updateNeeded = false): AppStateSnapshot =>
   // SAFETY: the store and these selections read only the version, the run, and the network.
@@ -158,5 +158,136 @@ it("cuts a slice again at each write, for a selection that read nothing of the d
   state.write(at(2));
   tell();
   expect(slice.now()).toBe(2);
+  expect(heard).toHaveBeenCalledTimes(1);
+});
+
+it("tells a write to no slice whose entries it left alone, however many are followed", () => {
+  const networkRead = vi.fn<() => void>();
+
+  const counted = (version: number, network: AppStateSnapshot["network"]): AppStateSnapshot =>
+    Object.defineProperty(at(version), "network", {
+      enumerable: true,
+      get: () => {
+        networkRead();
+
+        return network;
+      },
+    });
+
+  const online = at(1).network;
+  let state = counted(1, online);
+  const hearing = new Set<(state: AppStateSnapshot | undefined) => void>();
+
+  const slices = appStateSlices({
+    now: () => state,
+    hear: (heard) => {
+      hearing.add(heard);
+
+      return () => hearing.delete(heard);
+    },
+  });
+
+  const write = (next: AppStateSnapshot) => {
+    state = next;
+
+    for (const heard of [...hearing]) heard(next);
+  };
+
+  const heardNetwork = vi.fn<() => void>();
+  const heardVersion = vi.fn<() => void>();
+
+  for (let at = 0; at < 50; at += 1) {
+    slices((read) => read.network.updateNeeded).subscribe(heardNetwork);
+  }
+
+  slices(selectVersion).subscribe(heardVersion);
+  write(counted(2, online));
+  write(counted(3, online));
+  networkRead.mockClear();
+  heardVersion.mockClear();
+
+  write(counted(4, online));
+  expect(heardVersion).toHaveBeenCalledTimes(1);
+  expect(heardNetwork).not.toHaveBeenCalled();
+  expect(networkRead.mock.calls.length).toBeLessThanOrEqual(2);
+
+  const updating = at(5, true).network;
+  write(counted(5, updating));
+  expect(heardNetwork).toHaveBeenCalledTimes(50);
+
+  networkRead.mockClear();
+  write(counted(6, updating));
+  expect(heardNetwork).toHaveBeenCalledTimes(50);
+  expect(networkRead.mock.calls.length).toBeLessThanOrEqual(2);
+});
+
+it("wakes a reader by the entry its selection reads now, not the one it read first", () => {
+  const { state, tell } = store();
+  state.write(at(1));
+
+  const slice = state.slice((read) =>
+    read.network.updateNeeded === true ? read.version : undefined,
+  );
+
+  const heard = vi.fn<() => void>();
+  slice.subscribe(heard);
+  tell();
+
+  for (const [version, updateNeeded, wakes] of [
+    [2, false, 0],
+    [3, true, 1],
+    [4, true, 2],
+    [5, false, 3],
+    [6, false, 3],
+  ] as const) {
+    state.write(at(version, updateNeeded));
+    tell();
+    expect(heard).toHaveBeenCalledTimes(wakes);
+  }
+});
+
+it("wakes a reader once its selection stops throwing, though nothing it read before moved", () => {
+  const { state, tell } = store();
+  state.write(at(1));
+
+  const slice = state.slice((read) => {
+    if (read.network.updateNeeded === true && read.version < 4) throw new Error("not yet");
+
+    return read.network.updateNeeded;
+  });
+
+  const heard = vi.fn<() => void>();
+  slice.subscribe(heard);
+  tell();
+  state.write(at(2, true));
+  tell();
+  state.write(at(3, true));
+  tell();
+  heard.mockClear();
+  state.write(at(4, true));
+  tell();
+  expect(heard).toHaveBeenCalledTimes(1);
+  expect(slice.now()).toBe(true);
+});
+
+it("tells the next write to the slices a throwing reader kept the last one from", () => {
+  const { state, tell } = store();
+  state.write(at(1));
+
+  const throwing = vi.fn<() => void>(() => {
+    throw new Error("reader failed");
+  });
+
+  const heard = vi.fn<() => void>();
+  state.slice((read) => read.network.updateNeeded).subscribe(throwing);
+  state.slice(selectNetwork).subscribe(heard);
+  tell();
+
+  state.write(at(2, true));
+  expect(tell).toThrow("reader failed");
+  expect(heard).not.toHaveBeenCalled();
+
+  state.write(at(3, true));
+  tell();
   expect(heard).toHaveBeenCalledTimes(1);
 });

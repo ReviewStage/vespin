@@ -567,7 +567,8 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
 
         const refused = yield* Effect.exit(
           Effect.provideService(open, UsageQueues, {
-            check: () => Effect.die(new Error("usage check not published")),
+            check: () => Effect.void,
+            book: () => Effect.die(new Error("usage check not published")),
           }),
         );
 
@@ -791,7 +792,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
       putAway: undefined,
     },
   ])(
-    "on $name is paused with its record kept, and opens again as the same sandbox resumed before any base image is asked for",
+    "on $name is paused with its record kept, and opens again as the same sandbox resumed before any base image is asked for, its usage check booked",
     (row) =>
       Effect.gen(function* () {
         const { sessionId, name } = yield* openRecordedSandbox;
@@ -811,9 +812,17 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
           { status: SANDBOX_STATUS.STOPPED, name, savedAs: undefined },
         );
 
-        const resumed = yield* reopened(sandboxes, sessionId, NO_BASE_IMAGE);
+        const booked: string[] = [];
+
+        const resumed = yield* reopened(sandboxes, sessionId, NO_BASE_IMAGE).pipe(
+          Effect.provideService(UsageQueues, {
+            check: () => Effect.void,
+            book: ({ sandboxName }) => Effect.sync(() => void booked.push(sandboxName)),
+          }),
+        );
 
         assert.equal(resumed.name, name);
+        assert.deepEqual(booked, [name]);
         assert.deepEqual(sandboxes.state.deleted, []);
       }),
   );
@@ -1938,7 +1947,8 @@ it.layer(getTestDB())("a drive-era agent's sandbox stopped before the move to di
 
         const opened = yield* Effect.exit(reopened(sandboxes, sessionId)).pipe(
           Effect.provideService(UsageQueues, {
-            check: () => Effect.die(new Error("usage check not published")),
+            check: () => Effect.void,
+            book: () => Effect.die(new Error("usage check not published")),
           }),
         );
 

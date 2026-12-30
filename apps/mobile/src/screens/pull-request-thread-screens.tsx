@@ -43,6 +43,7 @@ import {
   usePullRequestWrites,
 } from "../pull-requests/use-pull-request.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
+import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 
 const THREAD_PARTS = [PULL_REQUEST_PART.PULL_REQUEST, PULL_REQUEST_PART.CONVERSATION] as const;
@@ -113,6 +114,7 @@ export function PullRequestThreadScreen() {
   const key = useRouteKey();
   const { threadId = "" } = useLocalSearchParams<{ threadId: string }>();
   const colors = useColors();
+  const bar = useBarRoom();
   const openLink = useOpenLink(key.workspaceId);
   const parts = usePullRequestParts(key, THREAD_PARTS);
   const retry = usePullRequestRetry(key);
@@ -217,19 +219,17 @@ export function PullRequestThreadScreen() {
             />
           }
         >
-          <Screen>
-            <ThreadPage
-              path={path}
-              title={lines === undefined ? thread.path : `${thread.path} ${lines}`}
-              messages={threadMessagesOf(thread, writes, pendingIds)}
-              excerpt={excerpt === undefined ? undefined : <DiffExcerpt rows={excerpt} />}
-              more={more}
-              repository={key.repository}
-              githubWords
-              onOpenLink={openLink}
-              standing={thread.resolved ? THREAD_STATE_WORDS.RESOLVED : undefined}
-            />
-          </Screen>
+          <ThreadPage
+            bar={bar}
+            title={lines === undefined ? thread.path : `${thread.path} ${lines}`}
+            messages={threadMessagesOf(thread, writes, pendingIds)}
+            excerpt={excerpt === undefined ? undefined : <DiffExcerpt rows={excerpt} />}
+            more={more}
+            repository={key.repository}
+            githubWords
+            onOpenLink={openLink}
+            standing={thread.resolved ? THREAD_STATE_WORDS.RESOLVED : undefined}
+          />
         </GlassDock>
       )}
     </LinkWorkspace>

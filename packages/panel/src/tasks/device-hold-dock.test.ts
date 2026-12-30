@@ -2,11 +2,11 @@
 
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { taskListFollowing } from "@repo/host/task-list-following";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
+import { PanelHostData } from "../host-data.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { DeviceHoldDock } from "./device-hold-dock.js";
 
@@ -29,14 +29,11 @@ function drawn(mac: AgentSummary["mac"], onCancel = async () => true): HTMLEleme
   roots.push(root);
   act(() =>
     root.render(
-      createElement(
-        QueryClientProvider,
-        { client: new QueryClient() },
-        createElement(TaskListCollectionsProvider, {
-          collections: taskListFollowing().collections,
-          children: createElement(DeviceHoldDock, { mac, onCancel }),
-        }),
-      ),
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: taskListFollowing().collections,
+        children: createElement(DeviceHoldDock, { mac, onCancel }),
+      }),
     ),
   );
 

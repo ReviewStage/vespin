@@ -262,6 +262,60 @@ it.layer(getTestDB())("a due check", (it) => {
     ),
   );
 
+  it.effect("that keeps failing waits twice as long each time, up to fifteen minutes", () =>
+    withRows((rows) =>
+      Effect.gen(function* () {
+        const ranAt: number[] = [];
+        const start = yield* Clock.currentTimeMillis;
+
+        yield* Effect.gen(function* () {
+          yield* armedAfter(rows, Duration.zero);
+
+          for (let minute = 0; minute <= 60; minute += 1) {
+            yield* TestClock.adjust(Duration.minutes(minute === 0 ? 0 : 1));
+          }
+        }).pipe(
+          Effect.provideService(DueCheckRegistry, {
+            [TEST_KIND]: {
+              ...handlerOver(rows),
+              handle: () =>
+                Effect.flatMap(Clock.currentTimeMillis, (now) => {
+                  ranAt.push(Duration.toMinutes(Duration.millis(now - start)));
+
+                  return Effect.fail("unreachable");
+                }),
+            },
+          }),
+        );
+
+        assert.deepEqual(ranAt, [0, 1, 3, 7, 15, 30, 45]);
+      }),
+    ),
+  );
+
+  it.effect("still overdue is queued under one key by every catch-up of the same hour", () =>
+    withRows((rows) =>
+      Effect.gen(function* () {
+        const keys: string[] = [];
+        rows.deadlines.set("stuck", 0);
+
+        const queue = dueChecksQueuedWith(async (_topic, _message, { idempotencyKey }) => {
+          keys.push(idempotencyKey);
+
+          return { messageId: null };
+        });
+
+        yield* Effect.forEach([10, 20, 30, 40, 50, 60], (minute) =>
+          republishOverdueDueChecks(Duration.toMillis(Duration.minutes(minute)), 0, 10),
+        ).pipe(Effect.provide(queue));
+
+        assert.equal(keys.length, 6);
+        assert.equal(new Set(keys.slice(0, 5)).size, 1);
+        assert.notEqual(keys[5], keys[0]);
+      }),
+    ),
+  );
+
   it.effect("is queued under a key of its own that the queue takes, however long its id", () =>
     withRows(() =>
       Effect.gen(function* () {

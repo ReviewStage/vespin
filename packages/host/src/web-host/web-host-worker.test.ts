@@ -334,6 +334,7 @@ describe("a tab's host in its worker", () => {
     const { state } = await tab.followed();
     const turns = () => state().settings?.stored.turnNotifications;
     const before = tab.storage.getItem(FILES_KEY);
+    const setItem = vi.spyOn(tab.storage, "setItem");
 
     await tab.client[SETTINGS_ACT_KIND.SETTING_UPDATE]({
       field: "turnNotifications",
@@ -341,6 +342,7 @@ describe("a tab's host in its worker", () => {
     });
     await vi.waitFor(() => assert.equal(turns(), false));
     await vi.waitFor(() => assert.notEqual(tab.storage.getItem(FILES_KEY), before));
+    assert.ok(setItem.mock.calls.every(([, value]) => !value.includes("settings.json.tmp")));
 
     tab.host.storedElsewhere([
       FILES_KEY,

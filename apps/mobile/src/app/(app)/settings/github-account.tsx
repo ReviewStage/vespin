@@ -8,28 +8,20 @@ import {
 import {
   listedGitHubAccounts,
   REPOSITORY_CHOICE_WORDS,
-  repositoryNames,
 } from "@repo/features/github-repository-choice";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
-import {
-  CHOICE_MARK,
-  EmptyState,
-  GLYPH,
-  ListSection,
-  MenuRow,
-  SCREEN_GROUND,
-  Screen,
-  SettingsForm,
-} from "@repo/ui-native";
+import { EmptyState, GLYPH, SCREEN_GROUND, Screen, SettingsForm } from "@repo/ui-native";
 
 import { Stack, useLocalSearchParams } from "expo-router";
+import { useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { useGitHubListing } from "../../../github/github-repositories.js";
-import { GITHUB_WORDS } from "../../../github/github-words.js";
 import {
   RepositoryAccessSections,
   RepositoryChoiceScreen,
+  RepositoryListSection,
+  repositoriesEditable,
   useRepositoryChoice,
 } from "../../../github/repository-choice-screen.js";
 import { useWorkspaces } from "../../../host/use-app-state.js";
@@ -107,13 +99,28 @@ function AccountChoicePage({
   readonly login: string;
 }) {
   const choice = useRepositoryChoice(workspaceId);
+  const [editing, setEditing] = useState(false);
+
+  const mode = {
+    editing,
+    editable: repositoriesEditable(choice, { access, login }),
+    setEditing,
+  };
 
   return (
     <>
-      <Stack.Screen options={{ title: login }} />
-      <RepositoryChoiceScreen choice={choice}>
+      <Stack.Screen
+        options={{ title: login, headerBackVisible: !editing, gestureEnabled: !editing }}
+      />
+      <RepositoryChoiceScreen choice={choice} mode={mode}>
         {(query) => (
-          <RepositoryAccessSections choice={choice} access={access} login={login} query={query} />
+          <RepositoryAccessSections
+            choice={choice}
+            access={access}
+            login={login}
+            mode={mode}
+            query={query}
+          />
         )}
       </RepositoryChoiceScreen>
     </>
@@ -141,25 +148,11 @@ function AccountPage({
       <Screen ground={SCREEN_GROUND.GROUPED}>
         {repositories !== undefined ? (
           <SettingsForm>
-            <ListSection
-              title={GITHUB_WORDS.REPOSITORIES}
+            <RepositoryListSection
+              fullNames={repositories.map(({ fullName }) => fullName)}
               count={repositories.length}
               footer={repositories.length === 0 ? REPOSITORY_CHOICE_WORDS.NONE : undefined}
-            >
-              {repositories.map(({ fullName }) => (
-                <MenuRow
-                  key={fullName}
-                  label={repositoryNames(fullName).name}
-                  symbol={GLYPH.REPOSITORY}
-                  lead={{
-                    kind: CHOICE_MARK.REPOSITORY,
-                    repository: fullName,
-                    picture: undefined,
-                  }}
-                  acts={[]}
-                />
-              ))}
-            </ListSection>
+            />
           </SettingsForm>
         ) : failed ? (
           <EmptyState

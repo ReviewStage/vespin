@@ -1,5 +1,4 @@
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
 import {
   offersRunActions,
   RUN_ACTION_WORDS,
@@ -12,18 +11,16 @@ import {
 import type { TerminalsAnswer } from "@repo/features/terminal-wire";
 import { RUN_ACTION_PLACE, type RunAction } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { heldValue } from "@repo/host/held-read";
+import { sandboxSetupQuery, useHeld } from "@repo/host/react";
 import { BUZZ } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
 import { useAppState } from "../host/use-app-state.js";
-import { useHeld } from "../host/use-held.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { useWorkspaceRepositories } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
@@ -80,17 +77,7 @@ export function useAgentRun(agentId: string | undefined): readonly OfferedRunGro
 
   const heldId = asks ? workspaceId : undefined;
 
-  useLiveFollow(heldId, (id) => acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_FOLLOW]({ workspaceId: id }));
-
-  const setup = heldValue(
-    useHeld(
-      useCallback(
-        (state: AppStateSnapshot) =>
-          heldId === undefined ? undefined : state[LIVE_READ.WORKSPACE_SANDBOX_SETUP][heldId],
-        [heldId],
-      ),
-    ),
-  );
+  const setup = heldValue(useHeld(sandboxSetupQuery(heldId)));
 
   const own = agent?.repository ?? null;
   const beside = asks && runActionsBeside(setup?.runActions, own);

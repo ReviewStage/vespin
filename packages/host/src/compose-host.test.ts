@@ -33,7 +33,7 @@ import {
 } from "./effect/host.js";
 import { FirstDrawn } from "./first-drawn.js";
 import { KEPT_LIST } from "./kept-lists.js";
-import { LocalStoreBackend } from "./local-copy.js";
+import { KEEPS_INBOX, LocalStoreBackend } from "./local-copy.js";
 import { KEPT_KINDS, LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
@@ -950,6 +950,50 @@ describe("the account's local database", () => {
         ),
       ),
     );
+
+  const inboxReadFirst = (onDisk: boolean) =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+      const service = listedService(() => true);
+
+      const inboxKept = Layer.effect(
+        LocalStoreBackend,
+        Effect.map(sqliteBackend(stateRoot), (backend) => ({
+          ...backend,
+          keepsInbox: KEEPS_INBOX.ONCE_OPENED,
+          keepsOnDisk: Effect.succeed(onDisk),
+        })),
+      ).pipe(Layer.provide(Layer.mergeAll(keepingEvery, NodeFileSystem.layer, NodePath.layer)));
+
+      const { built } = yield* tabOver(
+        inboxKept,
+        stateRoot,
+        hostStandingBesideOpeningLayer,
+        service,
+      );
+
+      const askedAt = (pathname: string) =>
+        service.requests.findIndex((request) => request.pathname === pathname);
+
+      const inboxAt = () => askedAt(HOSTED_SERVICE_PATH.LIVE_INBOX_ITEMS);
+      const tasksAt = () => askedAt(HOSTED_SERVICE_PATH.LIVE_TASKS);
+      const opening = Context.get(built, HostOpeningTag);
+      yield* opening.begin;
+      yield* opening.opened;
+      yield* settled(() => inboxAt() >= 0 && tasksAt() >= 0);
+      assert.ok(inboxAt() >= 0 && tasksAt() >= 0);
+
+      return inboxAt() < tasksAt();
+    }).pipe(Effect.scoped);
+
+  it.effect("opens the inbox lean only where the store turns out to keep it on disk", () =>
+    Effect.gen(function* () {
+      assert.deepEqual(
+        { onDisk: yield* inboxReadFirst(true), refused: yield* inboxReadFirst(false) },
+        { onDisk: true, refused: false },
+      );
+    }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
 
   it.effect("tidies the kept store at a relaunch only once the kept task list stood", () =>
     Effect.gen(function* () {

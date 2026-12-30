@@ -4,7 +4,7 @@ import {
   type KeptSqliteSizes,
   type KeptSqliteStore,
   keptCollectionsOver,
-  keptSqliteStore,
+  keptStoreInMade,
   type SqlitePrimitives,
 } from "./kept-sqlite.js";
 import type { AccountDatabase } from "./local-database.js";
@@ -33,7 +33,7 @@ export async function accountStoreOver(
   return {
     sql: accountSqlOver(sqlHolding),
     store: () => {
-      store ??= keptSqliteStore(
+      store ??= keptStoreInMade(
         { ...primitives, held: holding, close: () => Promise.resolve() },
         sizes,
       );

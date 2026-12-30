@@ -35,7 +35,6 @@ import { PRIVATE_WORK } from "@repo/features/billing-wire";
 import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { SESSION_END } from "@repo/sandbox/vercel-usage";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
@@ -43,7 +42,7 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { workspaceMemberRemove } from "../accounts/workspace-member-operations.js";
 import { billingBreakdown, billingTokens } from "../billing/billing.js";
-import { chargedSessions } from "../billing/sandbox-session-charges.js";
+import { chargedUsage } from "../billing/sandbox-usage-charges.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { memberOpenAsks, WAITS_ON } from "../inbox/inbox-store.js";
 import {
@@ -392,21 +391,14 @@ it.layer(services)("a private Manager's members", (it) => {
           const sandboxName = `agent-sandbox-${randomUUID()}`;
           const at = Date.parse(stoppedAt);
           yield* recordAgentSandboxOwner(sandboxName, manager.id, new Date(at));
-          yield* chargedSessions([
+          yield* chargedUsage([
             {
-              id: `sbx_${randomUUID()}`,
+              sourceId: `sbx_${randomUUID()}`,
               sandboxName,
-              ended: SESSION_END.STOPPED,
-              status: SESSION_END.STOPPED,
-              region: "iad1",
-              vcpus: 4,
-              memoryMb: 8192,
-              createdAt: at,
-              startedAt: at,
-              stoppedAt: at,
-              durationMs: 60_000,
-              activeCpuMs: 0,
-              networkTransfer: { ingressBytes: 0, egressBytes: 0 },
+              occurredAt: new Date(at),
+              billedMinutes: 1,
+              amountMicroUsd: 2_827,
+              figures: { durationMs: 60_000 },
             },
           ]);
         });

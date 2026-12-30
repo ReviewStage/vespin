@@ -2,6 +2,7 @@ import { afterPaint } from "@repo/ui/after-paint";
 import { useEffect, useRef } from "react";
 
 export const IDLE_TIMEOUT_MS = {
+  SENTRY: 2000,
   SESSION_RECORDER: 3000,
   PREFETCH: 5000,
   TIP: 5000,

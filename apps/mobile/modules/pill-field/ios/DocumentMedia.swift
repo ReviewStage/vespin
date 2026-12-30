@@ -665,6 +665,7 @@ final class MediaView: UIView {
     guard let presenter = presentingController() else { return }
     let controller = AVPlayerViewController()
     controller.player = AVPlayer(playerItem: AVPlayerItem(asset: media.asset(file)))
+    controller.view.accessibilityIdentifier = "ph-no-capture"
     presenter.present(controller, animated: true) { controller.player?.play() }
   }
 

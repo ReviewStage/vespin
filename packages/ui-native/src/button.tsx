@@ -56,7 +56,8 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { useHeldSelection } from "./held-selection.js";
-import { choiceContent, LongPressMenu, type MenuChoice } from "./list-row.js";
+import { choiceContent, type MenuChoice } from "./list-row.js";
+import { LongPressMenu } from "./long-press-menu.js";
 import {
   Avatar,
   type Face,

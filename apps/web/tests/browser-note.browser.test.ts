@@ -74,7 +74,7 @@ async function holdNote(): Promise<void> {
   await userEvent.click(page.getByRole("button", { name: "Comment on the page" }));
   await pickElement();
   await userEvent.fill(page.getByRole("textbox", { name: "Add a comment" }), WORDS);
-  await userEvent.click(page.getByRole("button", { name: "Start a review" }));
+  await userEvent.click(page.getByRole("button", { name: "Add to review" }));
 }
 
 const pickElement = () => userEvent.click(page.getByLabelText("The page", { exact: true }));

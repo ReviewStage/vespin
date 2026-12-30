@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { cardNewLineOf, type NewLineMessage } from "@repo/features/new-line-model";
 import { shownHolds } from "@repo/features/shown-replies-model";
-import { expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
   feedCardMessageHasMedia,
   feedCardMessageWords,
   feedCardSlice,
+  feedPlaceHeld,
+  feedReturn,
   feedRowsDrawn,
+  offsetClearOfKeyboard,
 } from "./feed-card-model.js";
 
 const row = (key: string) => ({ key });
@@ -233,4 +236,93 @@ test("feedCardMessageHasMedia detects media, inline word pictures, drawn media, 
       words: "Look:\n![Preview](https://vespin.dev/personal/inbox/item-1/attachments/pic-1)",
     }),
   ).toBe(true);
+});
+
+it("keeps the feed's rows mounted as a focused field starts holding the feed's place", () => {
+  const before = feedPlaceHeld(false);
+  const after = feedPlaceHeld(true);
+
+  expect(before.maintainVisibleContentPosition.disabled).toBe(true);
+  expect(after.maintainVisibleContentPosition.disabled).toBe(false);
+  expect(before.overrideProps.maintainVisibleContentPosition).toBeDefined();
+  expect(after.overrideProps).toBe(before.overrideProps);
+});
+
+describe("a card's box held clear of the keyboard", () => {
+  const seen = { offset: 400, height: 800, keyboard: 300, gap: 8 };
+
+  it("brings the foot of a card the keyboard covers just above it", () => {
+    const offset = offsetClearOfKeyboard({ ...seen, row: { top: 700, bottom: 1100 } });
+
+    expect(offset).toBe(608);
+    expect(1100 + seen.gap - (offset ?? 0)).toBe(seen.height - seen.keyboard);
+  });
+
+  it("leaves the list where it is when the card stands clear", () => {
+    expect(offsetClearOfKeyboard({ ...seen, row: { top: 450, bottom: 800 } })).toBeUndefined();
+  });
+
+  it("moves nothing while the keyboard is down", () => {
+    expect(
+      offsetClearOfKeyboard({ ...seen, keyboard: 0, row: { top: 700, bottom: 1300 } }),
+    ).toBeUndefined();
+  });
+});
+
+describe("a feed as the keyboard leaves", () => {
+  const seen = { height: 800, top: 116, bottom: 34 };
+
+  it("comes back to its end when the keyboard's room had let it past", () => {
+    expect(feedReturn().begin({ ...seen, content: 2000, offset: 1500 })).toBe(1234);
+  });
+
+  it("comes back to its top when its cards are shorter than the screen", () => {
+    expect(feedReturn().begin({ ...seen, content: 400, offset: 0 })).toBe(-116);
+  });
+
+  it("stays where it is anywhere before its end", () => {
+    expect(feedReturn().begin({ ...seen, content: 2000, offset: 1234 })).toBeUndefined();
+    expect(feedReturn().begin({ ...seen, content: 400, offset: -116 })).toBeUndefined();
+  });
+
+  it("follows its end when a sent reply changes its cards on the way", () => {
+    const back = feedReturn();
+    const phone = { height: 874, top: 116, bottom: 34 };
+
+    expect(back.begin({ ...phone, content: 1148, offset: 590 })).toBe(308);
+    expect(back.rested(590)).toBe(false);
+
+    expect(back.resized({ ...phone, content: 1199 })).toBe(359);
+    expect(back.rested(359)).toBe(false);
+    expect(back.resized({ ...phone, content: 1166 })).toBe(326);
+    expect(back.resized({ ...phone, content: 1166 })).toBeUndefined();
+    expect(back.rested(326)).toBe(false);
+    expect(back.keyboardGone(326)).toBe(true);
+    expect(back.resized({ ...phone, content: 1300 })).toBeUndefined();
+  });
+
+  it("keeps the keyboard's room until it reaches its end, where the keyboard goes first", () => {
+    const back = feedReturn();
+    back.begin({ ...seen, content: 2000, offset: 1500 });
+
+    expect(back.keyboardGone(1300)).toBe(false);
+    expect(back.rested(1234)).toBe(true);
+    expect(back.over()).toBe(false);
+
+    back.begin({ ...seen, content: 2000, offset: 1500 });
+    back.keyboardGone(1300);
+
+    expect(back.rested(900)).toBe(true);
+  });
+
+  it("leaves the reader alone once they scroll, or where it never left", () => {
+    const back = feedReturn();
+    back.begin({ ...seen, content: 2000, offset: 1500 });
+    expect(back.over()).toBe(true);
+    expect(back.resized({ ...seen, content: 2300 })).toBeUndefined();
+
+    back.begin({ ...seen, content: 2000, offset: 900 });
+
+    expect(back.resized({ ...seen, content: 2300 })).toBeUndefined();
+  });
 });

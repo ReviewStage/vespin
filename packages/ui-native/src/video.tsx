@@ -482,6 +482,7 @@ function PlayingVideo({
           <VideoView
             player={player}
             nativeControls={false}
+            allowsVideoFrameAnalysis={false}
             contentFit={heardAs === undefined ? "contain" : "cover"}
             fullscreenOptions={{ enable: false }}
             allowsPictureInPicture

@@ -861,7 +861,10 @@ export function AttachmentViewer({
     return false;
   };
 
-  const cardOverPicture = pending !== undefined || (openThreadId !== undefined && !commentsOpen);
+  const openInColumn =
+    commentsOpen && commentsControl?.threads.some((thread) => thread.id === openThreadId) === true;
+
+  const cardOverPicture = pending !== undefined || (openThreadId !== undefined && !openInColumn);
 
   const zoom = useImageZoom(file?.name ?? "", picture ?? file?.url ?? "", {
     opening,

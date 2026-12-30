@@ -1,9 +1,9 @@
 import { inboxMessageWords } from "@repo/features/inbox-list-model";
 import { INBOX_KEPT_WORDS_MOST_TOKENS } from "@repo/features/inbox-service-search";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import { Array as Arr } from "effect";
+import { Array as Arr, Effect, Latch } from "effect";
 import { type AccountSql, accountSqlOver, inOneTurn } from "./account-sql.js";
-import { type Parked, parked } from "./kept-parking.js";
+import { KeptStoreClosed, type Parked, type Parking, parked } from "./kept-parking.js";
 import type { SqlitePrimitives } from "./kept-sqlite.js";
 
 export const WORDS_TABLE = "message_words";
@@ -111,23 +111,54 @@ async function openWordsIn(database: KeptWordsDatabase): Promise<OpenWords> {
   }
 }
 
-export async function parkedWords(
-  opening: () => Promise<KeptWordsDatabase>,
-): Promise<Parked<OpenWords>> {
-  const first = await openWordsIn(await opening());
-
-  return parked(
-    first,
-    async () => openWordsIn(await opening()),
-    ({ database }) => database.close(),
-  );
+export interface WordsOnFirstUse extends Parking {
+  readonly words: KeptWords;
+  readonly close: () => Promise<void>;
 }
 
-export function keptWordsThrough(words: Parked<OpenWords>): KeptWords {
+function keptWordsThrough(words: Parked<OpenWords>): KeptWords {
   return {
     replaced: (rows) => words.use((open) => open.words.replaced(rows)),
     rewritten: (threadIds, rows) => words.use((open) => open.words.rewritten(threadIds, rows)),
     threadsSaying: (tokens) => words.use((open) => open.words.threadsSaying(tokens)),
+  };
+}
+
+export function wordsOnFirstUse(opening: () => Promise<KeptWordsDatabase>): WordsOnFirstUse {
+  const reopen = async () => openWordsIn(await opening());
+  const front = Latch.makeUnsafe(true);
+  let away = false;
+  let ended = false;
+  let opened: Promise<Parked<OpenWords>> | undefined;
+
+  const firstUsed = async () => {
+    while (away && !ended) await Effect.runPromise(front.await);
+
+    if (ended) throw new KeptStoreClosed();
+    opened = reopen().then((first) => parked(first, reopen, ({ database }) => database.close()));
+
+    return keptWordsThrough(await opened);
+  };
+
+  const standing = () => opened?.catch(() => undefined);
+
+  return {
+    words: keptWordsOnceOpen(firstUsed),
+    park: async () => {
+      away = true;
+      front.closeUnsafe();
+      await (await standing())?.park();
+    },
+    resume: async () => {
+      away = false;
+      front.openUnsafe();
+      await (await standing())?.resume();
+    },
+    close: async () => {
+      ended = true;
+      front.openUnsafe();
+      await (await standing())?.close();
+    },
   };
 }
 
@@ -153,13 +184,19 @@ export function heardWords(now: () => KeptWords): HeardWords {
   };
 }
 
-export function keptWordsOnceOpen(opening: Promise<KeptWords>): KeptWords {
-  const kept = opening.catch(() => keptWordsInMemory());
+export function keptWordsOnceOpen(opening: () => Promise<KeptWords>): KeptWords {
+  let opened: Promise<KeptWords> | undefined;
+
+  const kept = () => {
+    opened ??= opening().catch(() => keptWordsInMemory());
+
+    return opened;
+  };
 
   return {
-    replaced: (rows) => kept.then((words) => words.replaced(rows)),
-    rewritten: (threadIds, rows) => kept.then((words) => words.rewritten(threadIds, rows)),
-    threadsSaying: (tokens) => kept.then((words) => words.threadsSaying(tokens)),
+    replaced: (rows) => kept().then((words) => words.replaced(rows)),
+    rewritten: (threadIds, rows) => kept().then((words) => words.rewritten(threadIds, rows)),
+    threadsSaying: (tokens) => kept().then((words) => words.threadsSaying(tokens)),
   };
 }
 

@@ -1,6 +1,7 @@
 @layer components {
   .ui-ct,
-  .ui-ct__fold {
+  .ui-ct__fold,
+  .ui-ct__msg {
     --ui-type-body-size: var(--ui-thread-text-size);
     --ui-type-body-leading: var(--ui-thread-text-leading);
     --ui-type-label-size: var(--ui-thread-text-size);
@@ -9,6 +10,10 @@
     --ui-type-caption-leading: var(--ui-thread-meta-leading);
     --ui-color-text: var(--ui-thread-ink);
     --ui-color-text-muted: var(--ui-thread-muted);
+  }
+
+  .ui-ct,
+  .ui-ct__fold {
     box-sizing: border-box;
     width: 100%;
     border-radius: var(--ui-thread-radius);
