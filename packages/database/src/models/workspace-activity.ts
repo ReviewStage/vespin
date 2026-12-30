@@ -39,10 +39,8 @@ const MergedSchema = Schema.Struct({
 export type WorkspaceMergedPullRequest = typeof MergedSchema.Type;
 
 const SpanSchema = Schema.Struct({
-  organizationId: Schema.String,
-  from: Schema.Date,
-  to: Schema.Date,
-  member: Schema.NullOr(Schema.String),
+  ...MonthSchema.fields,
+  timeZone: Schema.String,
 });
 
 const StartedDaySchema = Schema.Struct({
@@ -134,15 +132,18 @@ const findMerged = (viewer: WorkspaceDatabase) =>
       }),
   });
 
-const STARTED_DAY = sql<string>`to_char(${agentTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD')`;
-
 const findStartedByDay = SqlSchema.findAll({
   Request: SpanSchema,
   Result: StartedDaySchema,
-  execute: ({ organizationId, from, to, member }) =>
-    Database.use((db) =>
-      db
-        .select({ day: STARTED_DAY, agents: count() })
+  execute: ({ organizationId, from, to, member, timeZone }) =>
+    Database.use((db) => {
+      const day =
+        sql<string>`to_char(${agentTable.createdAt} at time zone ${timeZone}, 'YYYY-MM-DD')`.as(
+          "day",
+        );
+
+      return db
+        .select({ day, agents: count() })
         .from(agentTable)
         .where(
           and(
@@ -152,8 +153,8 @@ const findStartedByDay = SqlSchema.findAll({
             lt(agentTable.createdAt, to),
           ),
         )
-        .groupBy(STARTED_DAY),
-    ),
+        .groupBy(day);
+    }),
 });
 
 const findEarliest = SqlSchema.findAll({
@@ -191,8 +192,9 @@ export function workspaceAgentsStartedByDay(
   from: Date,
   to: Date,
   member: string | null,
+  timeZone: string,
 ): AgentStoreEffect<readonly WorkspaceAgentsStartedDay[]> {
-  return findStartedByDay({ organizationId: db.workspace.id, from, to, member });
+  return findStartedByDay({ organizationId: db.workspace.id, from, to, member, timeZone });
 }
 
 export function earliestWorkspaceAgent(

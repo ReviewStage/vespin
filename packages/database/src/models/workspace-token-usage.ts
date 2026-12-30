@@ -23,6 +23,7 @@ const MonthSchema = Schema.Struct({
   from: Schema.Date,
   to: Schema.Date,
   member: Schema.NullOr(Schema.String),
+  timeZone: Schema.String,
 });
 
 const TOKEN_SOURCE_SQL = sql<BillingTokenSource>`case when ${agentAutomationRunSql(agentTable)} or ${agentTable.automationRunId} is not null then ${literal(BILLING_TOKEN_SOURCE.AUTOMATION)} when ${agentTable.kind} = ${literal(AGENT_KIND.MANAGER)} then ${literal(BILLING_TOKEN_SOURCE.MANAGER)} else ${literal(BILLING_TOKEN_SOURCE.INTERACTIVE)} end`;
@@ -52,7 +53,7 @@ const findTokenTotals = (viewer: WorkspaceDatabase) =>
   SqlSchema.findAll({
     Request: MonthSchema,
     Result: TokenTotalSchema,
-    execute: ({ organizationId, from, to, member }) =>
+    execute: ({ organizationId, from, to, member, timeZone }) =>
       Database.use((db) => {
         const withheld = agentWithheldFrom(viewer);
 
@@ -70,7 +71,7 @@ const findTokenTotals = (viewer: WorkspaceDatabase) =>
               string | null
             >`case when not ${withheld} then ${PRIMARY_REPOSITORY} end`.as("repository"),
             payer: sql<string | null>`coalesce(${turns.payer}, ${agentTable.payer})`.as("payer"),
-            day: sql<string>`to_char(${turns.settledAt} at time zone 'UTC', 'YYYY-MM-DD')`.as(
+            day: sql<string>`to_char(${turns.settledAt} at time zone ${timeZone}, 'YYYY-MM-DD')`.as(
               "day",
             ),
             fastRefused: sql<boolean>`${turns.fastRefused}`.as("fast_refused"),
@@ -142,11 +143,13 @@ export function workspaceTokenTotals(
   from: Date,
   to: Date,
   member: string | null,
+  timeZone: string,
 ): AgentStoreEffect<readonly WorkspaceTokenTotal[]> {
   return findTokenTotals(db)({
     organizationId: db.workspace.id,
     member,
     from,
     to,
+    timeZone,
   });
 }
