@@ -573,6 +573,7 @@ function linkRowLines(standings: readonly RowStanding[]) {
 export function IntegrationLinkRow({
   provider,
   rows,
+  workspaceNames = [],
   statuses,
   healthOf,
   tokens = NO_TOKENS,
@@ -580,6 +581,7 @@ export function IntegrationLinkRow({
 }: {
   provider: IntegrationProvider;
   rows: readonly ServerRow[];
+  workspaceNames?: readonly string[] | undefined;
   statuses: IntegrationStatuses;
   healthOf: (server: string) => ConnectionHealth;
   tokens?: readonly string[];
@@ -588,9 +590,11 @@ export function IntegrationLinkRow({
   const standings = rows.map((row) => standingOf(row, statuses, healthOf));
   const { warning, note } = linkRowLines(standings);
 
-  const names = standings.flatMap(({ row, status }) =>
+  const ownNames = standings.flatMap(({ row, status }) =>
     heldStatus(status) && row.accountName !== undefined ? [row.accountName] : [],
   );
+
+  const names = ownNames.length > 0 ? ownNames : workspaceNames;
 
   return (
     <SettingsLinkRow
