@@ -1,6 +1,7 @@
 import { fencedBlock } from "@repo/features/markdown-fence";
 import { PULL_REQUEST_WRITE_BOUNDS } from "@repo/features/pull-request-write-wire";
 import { countWords } from "@repo/features/words";
+import { SHORTCUT_KEY, type ShortcutChord } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
   BLOCK_MENU_GROUP,
@@ -13,8 +14,10 @@ import {
   ComposerFrame,
   type ComposerLook,
   type ComposerNote,
+  type ComposerSend,
   IconButton,
   Tooltip,
+  useMenu,
 } from "@repo/ui";
 import { FileDiffIcon } from "@repo/ui/icons";
 import { markdownClass } from "@repo/ui/markdown-class";
@@ -26,6 +29,7 @@ import {
   type Finish,
   PLACEMENT_END,
 } from "../description-editor/contract.js";
+import { ActionMenu } from "../desktop/action-menu.js";
 import { enterSends } from "../enter-sends.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import type { OwnBlock } from "./block-picker.js";
@@ -38,7 +42,12 @@ type CommentMode = (typeof COMMENT_MODE)[keyof typeof COMMENT_MODE];
 
 export const COMMENT_FIELD = { MESSAGE: "message", MARKDOWN: "markdown" } as const;
 
-export const COMMENT_REVIEW = { NONE: "none", CAN_START: "can-start", OPEN: "open" } as const;
+export const COMMENT_REVIEW = {
+  NONE: "none",
+  CAN_START: "can-start",
+  OPEN: "open",
+  ADDS: "adds",
+} as const;
 
 interface MessageCommentField {
   readonly kind: typeof COMMENT_FIELD.MESSAGE;
@@ -65,6 +74,18 @@ type CommentReview =
   | ({ readonly kind: typeof COMMENT_REVIEW.CAN_START; readonly onStart: () => void } & BusyProps)
   | { readonly kind: typeof COMMENT_REVIEW.OPEN; readonly addLabel: string };
 
+interface AddsToReview {
+  readonly kind: typeof COMMENT_REVIEW.ADDS;
+  readonly addLabel: string;
+  readonly onAdd: () => void;
+  readonly nowLabel: string;
+  readonly onNow: () => void;
+}
+
+type CommentFieldProps =
+  | { field: MessageCommentField; review: CommentReview | AddsToReview }
+  | { field: MarkdownCommentField; review: CommentReview };
+
 export const NO_REVIEW: CommentReview = { kind: COMMENT_REVIEW.NONE };
 
 type CommentSendPress = {
@@ -87,6 +108,7 @@ const COMPOSER_CLASS = "comment-composer";
 
 const COMPOSER_WORDS = {
   START_REVIEW: "Start a review",
+  MORE_WAYS: "More ways to send",
   CANCEL: "Cancel",
   SUGGESTION: "Suggestion",
   ADD_SUGGESTION: "Add a suggestion",
@@ -94,6 +116,8 @@ const COMPOSER_WORDS = {
   over: (by: number) =>
     `${countWords(by, { one: "character", many: "characters" }, { grouped: true })} over GitHub's limit.`,
 } as const;
+
+const NOW_CHORD: ShortcutChord = { key: SHORTCUT_KEY.ENTER };
 
 const SUGGESTION_INFO = "suggestion";
 
@@ -146,11 +170,12 @@ export function CommentComposer({
   mode,
   onCancel,
 }: {
-  field: MessageCommentField | MarkdownCommentField;
-  review: CommentReview;
   send: CommentSendPress;
   note?: ComposerNote | undefined;
-} & CommentModeProps): React.JSX.Element {
+} & CommentFieldProps &
+  CommentModeProps): React.JSX.Element {
+  const menu = useMenu(review.kind === COMMENT_REVIEW.ADDS);
+
   const press = review.kind === COMMENT_REVIEW.OPEN ? { ...send, label: review.addLabel } : send;
 
   const start =
@@ -195,6 +220,16 @@ export function CommentComposer({
   const { box, words } = field;
   const { files } = box;
 
+  const split: ComposerSend =
+    review.kind === COMMENT_REVIEW.ADDS
+      ? {
+          ...send,
+          label: review.addLabel,
+          onSend: review.onAdd,
+          menu: { label: COMPOSER_WORDS.MORE_WAYS, ...menu.trigger() },
+        }
+      : press;
+
   const holding =
     mode === COMMENT_MODE.EDIT
       ? undefined
@@ -204,18 +239,28 @@ export function CommentComposer({
         };
 
   return (
-    <MessageBox
-      box={box}
-      look={COMPOSER_LOOK.BARE}
-      className={COMPOSER_CLASS}
-      data-mode={mode}
-      {...holding}
-      {...files.drop.target}
-      actions={start}
-      beforeSend={cancel}
-      send={press}
-      notes={[note]}
-    />
+    <>
+      <MessageBox
+        box={box}
+        look={COMPOSER_LOOK.BARE}
+        className={COMPOSER_CLASS}
+        data-mode={mode}
+        {...holding}
+        {...files.drop.target}
+        actions={start}
+        beforeSend={cancel}
+        send={split}
+        notes={[note]}
+      />
+      {review.kind !== COMMENT_REVIEW.ADDS || menu.drawn === undefined ? null : (
+        <ActionMenu
+          label={COMPOSER_WORDS.MORE_WAYS}
+          menu={menu.drawn}
+          groups={[[{ label: review.nowLabel, chord: NOW_CHORD, onSelect: review.onNow }]]}
+          onClose={menu.close}
+        />
+      )}
+    </>
   );
 }
 

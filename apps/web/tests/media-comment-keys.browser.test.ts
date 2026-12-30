@@ -7,6 +7,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { COMMENT_SUBJECT, IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
+import { ACT_KIND } from "@repo/host/acts";
 import { AttachmentViewer } from "@repo/panel/tasks/attachment-viewer";
 import { MediaCommentsProvider } from "@repo/panel/tasks/media-comments-context";
 import { fakeActPort } from "@repo/panel/testing/app-bridge";
@@ -93,8 +94,19 @@ async function openViewer({ reviews = false } = {}) {
   localStorage.clear();
   await page.viewport(1200, 800);
   const onClose = vi.fn();
+  const posted: string[] = [];
 
-  fakeActPort({});
+  const refused = (words: string) => {
+    posted.push(words);
+
+    return Promise.reject(new Error("The test keeps no comment."));
+  };
+
+  fakeActPort({
+    [ACT_KIND.TASKS_COMMENT_START]: ({ start }) => refused(start.words),
+    [ACT_KIND.TASKS_COMMENT_ACT]: ({ action }) =>
+      refused("words" in action ? action.words : action.action),
+  });
   handState(
     {},
     {
@@ -132,7 +144,7 @@ async function openViewer({ reviews = false } = {}) {
   await settle();
   await expect.poll(() => drawn(".page-comment-pin button"), { timeout: 10_000 }).not.toBeNull();
 
-  return { onClose };
+  return { onClose, posted };
 }
 
 test.each([
@@ -270,7 +282,7 @@ test("an open comment stays while a held reply on it is edited, and closes once 
   const { onClose } = await openViewer({ reviews: true });
   await openCard();
   await userEvent.fill(need(`${CARD} ${FIELD}`), "Use 8px");
-  await userEvent.click(page.getByRole("button", { name: "Start a review" }));
+  await userEvent.click(page.getByRole("button", { name: "Add to review" }));
   await userEvent.click(page.getByRole("button", { name: "Comment actions" }).last());
   await userEvent.click(page.getByRole("menuitem", { name: /^Edit/ }));
 
@@ -294,3 +306,55 @@ test("an open comment stays while a held reply on it is edited, and closes once 
   await expect.poll(() => drawn(CARD)).toBeNull();
   expect(onClose).not.toHaveBeenCalled();
 });
+
+const inReview = () => page.getByRole("button", { name: /^Review, 1 pending/ }).elements().length;
+
+const postFromMenu = async () => {
+  await userEvent.click(page.getByRole("button", { name: "More ways to send" }));
+  await userEvent.click(page.getByRole("menuitem", { name: /^Post immediately/ }));
+};
+
+const BOXES = [
+  { box: "a new comment", enter: pickPoint },
+  { box: "a reply in a thread", enter: openCard },
+];
+
+const ADD_WAYS = [
+  { by: "Enter", add: () => press("{Enter}") },
+  {
+    by: "Add to review",
+    add: () => userEvent.click(page.getByRole("button", { name: "Add to review" })),
+  },
+];
+
+const POST_WAYS = [
+  { by: "Control+Enter", post: () => press("{Control>}{Enter}{/Control}") },
+  { by: "Command+Enter", post: () => press("{Meta>}{Enter}{/Meta}") },
+  { by: "Post immediately in the menu", post: postFromMenu },
+];
+
+test.each(BOXES.flatMap((box) => ADD_WAYS.map((way) => ({ ...box, ...way }))))(
+  "$by adds $box to the review and posts nothing",
+  async ({ enter, add }) => {
+    const { posted } = await openViewer({ reviews: true });
+    await enter();
+    await userEvent.fill(need(`${CARD} ${FIELD}`), "Use 8px");
+    await add();
+
+    await expect.poll(inReview).toBe(1);
+    expect(posted).toEqual([]);
+  },
+);
+
+test.each(BOXES.flatMap((box) => POST_WAYS.map((way) => ({ ...box, ...way }))))(
+  "$by posts $box at once and leaves the review empty",
+  async ({ enter, post }) => {
+    const { posted } = await openViewer({ reviews: true });
+    await enter();
+    await userEvent.fill(need(`${CARD} ${FIELD}`), "Use 8px");
+    await post();
+
+    await expect.poll(() => posted).toEqual(["Use 8px"]);
+    expect(inReview()).toBe(0);
+  },
+);
