@@ -2,7 +2,7 @@
 
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { DailyBars } from "./daily-bars.js";
 
 const DAYS = [{ day: "2026-12-01", runs: 3 }];
@@ -39,8 +39,8 @@ test("daily bars hold their height with a skeleton until the chart's code lands"
   expect(skeleton?.parentElement?.style.height).toBe("8rem");
   expect(container.querySelector(".ui-daily-bars")).toBeNull();
 
-  await act(() => import("./daily-bars-drawn.js"));
-
-  expect(container.querySelector<HTMLElement>(".ui-daily-bars")?.style.height).toBe("8rem");
-  expect(container.querySelector(".ui-skeleton")).toBeNull();
+  await vi.waitFor(() => {
+    expect(container.querySelector<HTMLElement>(".ui-daily-bars")?.style.height).toBe("8rem");
+    expect(container.querySelector(".ui-skeleton")).toBeNull();
+  });
 });
