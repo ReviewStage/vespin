@@ -317,9 +317,7 @@ it.layer(getTestDB())("the voice routes", (it) => {
 
         expect(router.calls.map((call) => call.pathname)).toEqual(["/v1/live/sessions"]);
         expect(router.sessionModels).toEqual(["gpt-live-1.2"]);
-        expect(router.sessions.map((session) => session.delegation)).toEqual([
-          { type: "client", acknowledgement_delay_ms: 800 },
-        ]);
+        expect(router.sessions.map((session) => session.delegation)).toEqual([{ type: "client" }]);
         expect(answered).toEqual(
           refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
         );
