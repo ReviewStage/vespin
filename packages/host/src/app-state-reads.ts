@@ -41,7 +41,6 @@ import {
   type AppInboxStarts,
   type AppManagerChat,
   type AppManagerChatThread,
-  type AppMemories,
   type AppMessageSends,
   type AppPoolThreads,
   type AppProviderKeyList,
@@ -52,7 +51,6 @@ import {
   type AppStateRead,
   type AppStateSnapshot,
   type AppTranscript,
-  memoriesHolder,
   NO_INBOX_STARTS,
   NO_MESSAGE_SENDS,
   OWN_TRANSCRIPT,
@@ -1201,13 +1199,6 @@ export function selectProviderKeys(
       ? undefined
       : state[LIVE_READ.PROVIDER_KEYS][accountId]?.[workspaceId];
   };
-}
-
-export function selectWorkspaceMemories(
-  workspaceId: string,
-  managerId?: string,
-): (state: AppStateSnapshot) => AppMemories[string][string] | undefined {
-  return (state) => state[LIVE_READ.MEMORIES][workspaceId]?.[memoriesHolder(managerId)];
 }
 
 const NO_CHAT_ASKS: ReadonlyMap<string, InboxItem> = new Map();
