@@ -2295,6 +2295,7 @@ export function DescriptionCommentLayer({
     if (!descriptionShown) return;
 
     return whileKeptShown(page, () => () => {
+      pressing.current = false;
       setBubble(undefined);
       setOnBlocks(false);
     });
