@@ -17,20 +17,25 @@ export type AppStateSlices = <Slice>(
 
 type AppStateEntry = keyof AppStateSnapshot;
 
+type EntriesRead = ReadonlyMap<AppStateEntry, AppStateSnapshot[AppStateEntry]>;
+
 interface SliceRead<Slice> {
-  readonly state: AppStateSnapshot | undefined;
+  readonly whole: AppStateSnapshot | undefined;
   readonly slice: Slice | undefined;
-  readonly entries: ReadonlySet<AppStateEntry>;
+  readonly entries: EntriesRead;
 }
 
-const NO_ENTRIES: ReadonlySet<AppStateEntry> = new Set();
+const NO_ENTRIES: EntriesRead = new Map();
 
-const NOTHING_READ = { state: undefined, slice: undefined, entries: NO_ENTRIES } as const;
+const NOTHING_READ = { whole: undefined, slice: undefined, entries: NO_ENTRIES } as const;
 
-function notingEntries(state: AppStateSnapshot, entries: Set<AppStateEntry>): AppStateSnapshot {
+function notingEntries(
+  state: AppStateSnapshot,
+  entries: Map<AppStateEntry, AppStateSnapshot[AppStateEntry]>,
+): AppStateSnapshot {
   // SAFETY: a select names the document's entries by their own keys.
   const entryOf = (key: string | symbol) => key as AppStateEntry;
-  const note = (key: string | symbol) => entries.add(entryOf(key));
+  const note = (key: string | symbol) => entries.set(entryOf(key), state[entryOf(key)]);
 
   return new Proxy(state, {
     get: (held, key) => {
@@ -56,68 +61,157 @@ function notingEntries(state: AppStateSnapshot, entries: Set<AppStateEntry>): Ap
   });
 }
 
-function entriesStand(
-  held: AppStateSnapshot,
-  next: AppStateSnapshot,
-  entries: ReadonlySet<AppStateEntry>,
-): boolean {
-  const readsStageOutsideDocument = next.run.fixtureMode;
+function readsBesideEntries(state: AppStateSnapshot, entries: EntriesRead): boolean {
+  const readsStageOutsideDocument = state.run.fixtureMode;
 
-  if (readsStageOutsideDocument || entries.size === 0) return false;
+  return readsStageOutsideDocument || entries.size === 0;
+}
 
-  for (const entry of entries) if (held[entry] !== next[entry]) return false;
+function readStands(read: SliceRead<unknown>, next: AppStateSnapshot): boolean {
+  if (readsBesideEntries(next, read.entries)) return read.whole === next;
+
+  for (const [entry, held] of read.entries) if (held !== next[entry]) return false;
 
   return true;
 }
 
+interface PartitionedSlice {
+  readonly heard: (state: AppStateSnapshot | undefined) => void;
+  readonly entries: () => EntriesRead;
+}
+
+interface SlicePartition {
+  readonly join: (slice: PartitionedSlice) => void;
+  readonly leave: (slice: PartitionedSlice) => void;
+  readonly refile: (slice: PartitionedSlice) => void;
+}
+
+function slicePartition(source: AppStateSource): SlicePartition {
+  const filed = new Map<PartitionedSlice, EntriesRead>();
+  const byEntry = new Map<AppStateEntry, Set<PartitionedSlice>>();
+  const unsettled = new Set<PartitionedSlice>();
+  let told: AppStateSnapshot | undefined;
+  let stop: (() => void) | undefined;
+
+  const unfile = (slice: PartitionedSlice) => {
+    for (const entry of filed.get(slice)?.keys() ?? []) {
+      const readers = byEntry.get(entry);
+      readers?.delete(slice);
+
+      if (readers?.size === 0) byEntry.delete(entry);
+    }
+  };
+
+  const file = (slice: PartitionedSlice) => {
+    const entries = slice.entries();
+    unfile(slice);
+    filed.set(slice, entries);
+    unsettled.add(slice);
+
+    for (const entry of entries.keys()) {
+      const readers = byEntry.get(entry) ?? new Set();
+      byEntry.set(entry, readers.add(slice));
+    }
+  };
+
+  const reached = (state: AppStateSnapshot | undefined): ReadonlySet<PartitionedSlice> => {
+    if (told === undefined || state === undefined || state.run.fixtureMode) {
+      return new Set(filed.keys());
+    }
+
+    const slices = new Set(unsettled);
+
+    for (const [entry, readers] of byEntry) {
+      if (told[entry] === state[entry]) continue;
+
+      for (const slice of readers) slices.add(slice);
+    }
+
+    return slices;
+  };
+
+  const heard = (state: AppStateSnapshot | undefined) => {
+    const slices = reached(state);
+    told = state;
+    unsettled.clear();
+
+    for (const slice of slices) if (filed.has(slice)) slice.heard(told);
+  };
+
+  return {
+    join: (slice) => {
+      file(slice);
+      stop ??= source.hear(heard);
+    },
+    leave: (slice) => {
+      unfile(slice);
+      filed.delete(slice);
+      unsettled.delete(slice);
+
+      if (filed.size > 0) return;
+      stop?.();
+      stop = undefined;
+      told = undefined;
+    },
+    refile: (slice) => {
+      if (filed.has(slice)) file(slice);
+    },
+  };
+}
+
 function appStateSlice<Slice>(
   source: AppStateSource,
+  partition: SlicePartition,
   select: (state: AppStateSnapshot) => Slice,
 ): AppStateSlice<Slice> {
   let read: SliceRead<Slice> = NOTHING_READ;
   let moved = false;
+  const readers = new Set<() => void>();
+
+  const take = (next: SliceRead<Slice>) => {
+    if (next.slice !== read.slice) moved = true;
+    read = next;
+    partition.refile(partitioned);
+  };
 
   const sliced = (state: AppStateSnapshot | undefined): Slice | undefined => {
-    if (state === read.state) return read.slice;
-
     if (state === undefined) {
-      if (read.slice !== undefined) moved = true;
-      read = NOTHING_READ;
+      if (read !== NOTHING_READ) take(NOTHING_READ);
 
       return undefined;
     }
 
-    if (read.state !== undefined && entriesStand(read.state, state, read.entries)) {
-      read = { ...read, state };
+    if (readStands(read, state)) return read.slice;
 
-      return read.slice;
-    }
-
-    const entries = new Set<AppStateEntry>();
+    const entries = new Map<AppStateEntry, AppStateSnapshot[AppStateEntry]>();
     const slice = shareAppState(read.slice, select(notingEntries(state, entries)));
-
-    if (slice !== read.slice) moved = true;
-    read = { state, slice, entries };
+    take({ whole: readsBesideEntries(state, entries) ? state : undefined, slice, entries });
 
     return slice;
   };
 
-  const now = () => sliced(source.now());
-  const readers = new Set<() => void>();
-  let stop: (() => void) | undefined;
+  const partitioned: PartitionedSlice = {
+    entries: () => read.entries,
+    heard: (state) => {
+      try {
+        sliced(state);
+      } catch {
+        moved = true;
+        partition.refile(partitioned);
+      }
 
-  const heard = (state: AppStateSnapshot | undefined) => {
-    try {
-      sliced(state);
-    } catch {
-      moved = true;
-    }
+      const heardByEveryWrite = read.entries.size === 0;
 
-    if (!moved) return;
-    moved = false;
+      if (heardByEveryWrite) partition.refile(partitioned);
 
-    for (const reader of readers) reader();
+      if (!moved) return;
+      moved = false;
+
+      for (const reader of readers) reader();
+    },
   };
+
+  const now = () => sliced(source.now());
 
   return {
     now,
@@ -125,7 +219,7 @@ function appStateSlice<Slice>(
       if (readers.size === 0) {
         now();
         moved = false;
-        stop = source.hear(heard);
+        partition.join(partitioned);
       }
 
       readers.add(reader);
@@ -134,8 +228,7 @@ function appStateSlice<Slice>(
         readers.delete(reader);
 
         if (readers.size > 0) return;
-        stop?.();
-        stop = undefined;
+        partition.leave(partitioned);
         read = NOTHING_READ;
       };
     },
@@ -144,6 +237,7 @@ function appStateSlice<Slice>(
 
 export function appStateSlices(source: AppStateSource): AppStateSlices {
   const bySelect = new WeakMap<object, AppStateSlice<unknown>>();
+  const partition = slicePartition(source);
 
   return <Slice>(select: (state: AppStateSnapshot) => Slice): AppStateSlice<Slice> => {
     const held = bySelect.get(select);
@@ -153,7 +247,7 @@ export function appStateSlices(source: AppStateSource): AppStateSlices {
       return held as AppStateSlice<Slice>;
     }
 
-    const made = appStateSlice(source, select);
+    const made = appStateSlice(source, partition, select);
     bySelect.set(select, made);
 
     return made;
