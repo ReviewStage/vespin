@@ -2,6 +2,7 @@ import { MESSAGE_ROLE } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import { applyMessagesPage } from "./agent-wire.js";
 import {
+  heldReplies,
   joinedWindowRows,
   keptWindowMessages,
   type TranscriptWindowPartRow,
@@ -37,10 +38,10 @@ function rowOf(id: string, seq: number): TranscriptWindowRow {
   };
 }
 
-function partOf(messageId: string, text: string): TranscriptWindowPartRow {
+function partOf(messageId: string, text: string, index = 0): TranscriptWindowPartRow {
   return {
     messageId,
-    index: 0,
+    index,
     part: { type: "text", text },
     cutField: null,
     bytes: null,
@@ -87,5 +88,75 @@ describe("windowMessagesOf's messages joined as a page", () => {
       "line",
       "reply",
     ]);
+  });
+});
+
+describe("heldReplies", () => {
+  const reply = (partCount: number, places = partCount) => ({
+    ...rowOf("reply", 2),
+    partCount,
+    places,
+  });
+
+  const parts = (...texts: readonly string[]) =>
+    texts.map((text, index) => partOf("reply", text, index));
+
+  const opened = () => {
+    const replies = heldReplies();
+    replies.completed(
+      { window: [reply(2)], windowParts: parts("One.", "Two.") },
+      { past: false, snapshot: "5:5:" },
+    );
+
+    return replies;
+  };
+
+  it("names a reply only while its parts number what its row counts, hidden ones included", () => {
+    const answers = [
+      { window: [reply(2)], windowParts: parts("One."), snapshot: "5:5:" },
+      { window: [reply(2, 3)], windowParts: parts("One.", "Two."), snapshot: "5:5:" },
+      { window: [{ ...rowOf("reply", 2) }], windowParts: parts("One."), snapshot: "5:5:" },
+      { window: [reply(1)], windowParts: parts("One."), snapshot: undefined },
+    ];
+
+    expect(opened().name()).toBe("reply:5:5:");
+
+    for (const { snapshot, ...rows } of answers) {
+      const replies = heldReplies();
+      expect(replies.name()).toBe("none");
+      replies.completed(rows, { past: false, snapshot });
+      expect(replies.name()).toBe("none");
+    }
+  });
+
+  it("completes the reply it named before it follows a newer one", () => {
+    const replies = opened();
+    const newer = { ...rowOf("newer", 3), places: 1 };
+
+    const { windowParts } = replies.completed(
+      {
+        window: [newer, reply(3)],
+        windowParts: [partOf("newer", "Hi."), partOf("reply", "Three.", 2)],
+      },
+      { past: true, snapshot: "8:8:" },
+    );
+
+    expect(windowParts.filter(({ messageId }) => messageId === "reply")).toEqual(
+      parts("One.", "Two.", "Three."),
+    );
+    expect(replies.name()).toBe("newer:8:8:");
+  });
+
+  it("names nothing after a part its row does not count yet, or an answer that starts over", () => {
+    const ahead = opened();
+    ahead.completed(
+      { window: [], windowParts: [partOf("reply", "Three.", 2)] },
+      { past: true, snapshot: "8:8:" },
+    );
+    expect(ahead.name()).toBe("none");
+
+    const rewound = opened();
+    rewound.completed({ window: [], windowParts: [] }, { past: false, snapshot: "8:8:" });
+    expect(rewound.name()).toBe("none");
   });
 });
