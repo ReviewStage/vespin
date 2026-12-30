@@ -6,9 +6,9 @@
   if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
   else { try? Data(line.utf8).write(to: url) }
 }
-@MainActor func find<T: UIView>(_ t: T.Type, _ v: UIView, _ ok: (T) -> Bool = { _ in true }) -> T? {
+@MainActor func firstView<T: UIView>(_ t: T.Type, _ v: UIView, _ ok: (T) -> Bool = { _ in true }) -> T? {
   if let x = v as? T, ok(x) { return x }
-  for s in v.subviews { if let f = find(t, s, ok) { return f } }
+  for s in v.subviews { if let f = firstView(t, s, ok) { return f } }
   return nil
 }
 @main final class HarnessApp: UIResponder, UIApplicationDelegate {
@@ -25,12 +25,12 @@
     return true
   }
   func watch(_ v: PictureViewerController) {
-    let slider = find(UISlider.self, v.view)!
+    let slider = firstView(UISlider.self, v.view)!
     let names: [(UIControl.Event, String)] = [(.touchDown, "touchDown"), (.valueChanged, "valueChanged"), (.touchUpInside, "touchUpInside"), (.touchUpOutside, "touchUpOutside"), (.touchCancel, "touchCancel")]
     for (e, n) in names {
       slider.addAction(UIAction { _ in hlog("EVENT \(n) value=\(slider.value) tracking=\(slider.isTracking)") }, for: e)
     }
-    let play = find(UIButton.self, v.view) { $0.accessibilityIdentifier == "picture-viewer-play" }!
+    let play = firstView(UIButton.self, v.view) { $0.accessibilityIdentifier == "picture-viewer-play" }!
     let player = (v.shown as! VideoPage).player
     var stuck = 0
     hlog("READY")
