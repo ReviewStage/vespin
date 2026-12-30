@@ -15,6 +15,7 @@ export interface SystemCallsSeams {
   readonly microphoneMuted: () => boolean;
   readonly setMicrophoneMuted: (muted: boolean) => void;
   readonly end: () => void;
+  readonly onAppOwned: (appOwned: boolean) => void;
   readonly onRefused: (what: string, cause: unknown) => void;
 }
 
@@ -88,6 +89,12 @@ export function systemCalls(name: string, seams: SystemCallsSeams): SystemCalls 
       .catch((cause: unknown) => seams.onRefused("The system did not mute the call", cause));
   };
 
+  const notOffered = (call: Standing): SystemCallAnswer => {
+    if (standing === call) seams.onAppOwned(true);
+
+    return { system: SYSTEM_CALL.NOT_OFFERED };
+  };
+
   const take = async (
     phone: SystemCallsNative,
     call: Standing,
@@ -112,7 +119,7 @@ export function systemCalls(name: string, seams: SystemCallsSeams): SystemCalls 
       return HUNG_UP;
     }
 
-    if (!call.taken) return { system: SYSTEM_CALL.NOT_OFFERED };
+    if (!call.taken) return notOffered(call);
     phone.reportCallConnecting(call.id);
 
     if (shownName !== askedName) phone.nameCall(call.id, shownName);
@@ -139,10 +146,11 @@ export function systemCalls(name: string, seams: SystemCallsSeams): SystemCalls 
     begin: () => {
       const call: Standing = { id: seams.newId(), taken: false };
       standing = call;
+      seams.onAppOwned(false);
 
       return {
         start: async () => {
-          if (native === undefined) return { system: SYSTEM_CALL.NOT_OFFERED };
+          if (native === undefined) return notOffered(call);
           const taking = take(native, call, ending);
           ending = taking.then(() => undefined);
 

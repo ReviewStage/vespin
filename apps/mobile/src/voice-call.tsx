@@ -230,6 +230,7 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
   const [call, setCall] = useState<VoiceCallState | undefined>(undefined);
   const [typing, setTyping] = useState(false);
   const [typeAsk, setTypeAsk] = useState(0);
+  const [appOwned, setAppOwned] = useState(fixtureCall !== undefined);
 
   const [{ session, calls, presses }] = useState(() => {
     let stage: VoiceCallStage | undefined;
@@ -240,6 +241,7 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
       microphoneMuted: () => session.current()?.microphoneMuted === true,
       setMicrophoneMuted: (muted) => session.setMicrophoneMuted(muted),
       end: () => session.end(),
+      onAppOwned: setAppOwned,
       onRefused: (what, cause) => console.warn(what, cause),
     });
 
@@ -323,7 +325,7 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
   const facts = useStandingFacts(call);
 
   const standing = call === undefined ? undefined : { ...call, ...facts };
-  useCallLiveActivity(standing, presses);
+  useCallLiveActivity(appOwned ? standing : undefined, presses);
 
   useEffect(() => calls.setName(facts.agentName), [calls, facts.agentName]);
 
