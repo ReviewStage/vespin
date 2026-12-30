@@ -167,7 +167,7 @@ interface PageOf<Item> {
 
 interface GitHubPaging<Item> {
   readonly maxPages: number;
-  readonly enough?: (items: ReadonlyArray<Item>) => boolean;
+  readonly enough?: (items: ReadonlyArray<Item>, pages: number) => boolean;
 }
 
 interface GitHubRequestOptions {
@@ -718,7 +718,7 @@ const make = Effect.fnUntraced(function* (options: GitHubAppOptions) {
             items.push(...page.data);
             pages += 1;
 
-            if (enough?.(items) === true) return { items, ended: true };
+            if (enough?.(items, pages) === true) return { items, ended: true };
 
             if (pages >= maxPages) {
               return { items, ended: !NEXT_PAGE.test(String(page.headers.link ?? "")) };
