@@ -94,13 +94,10 @@ export function CommentsTo({
   comments: readonly AddressedComment[];
   belowThread?: boolean;
 }): React.JSX.Element | null {
-  const { shownBy } = control;
-  const shower = useTaskListRow(useTaskListCollections().agents, shownBy);
-
   return (
     <ToAgents
-      agentIds={commentRecipients(shownBy, comments)}
-      taskId={control.taskId ?? shower?.taskId ?? undefined}
+      agentIds={commentRecipients(control.to, comments)}
+      taskId={control.toTaskId}
       belowThread={belowThread}
     />
   );
@@ -123,7 +120,7 @@ export function ReviewTo({
           words,
           thread: control.threads.find((thread) => thread.id === reply?.threadId),
         })),
-        { words: summary },
+        ...(summary.trim() === "" ? [] : [{ words: summary }]),
       ]}
     />
   );

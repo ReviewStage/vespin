@@ -228,6 +228,8 @@ export type DescriptionCommentsAnswer = typeof descriptionCommentsAnswerSchema.T
 
 const ANCHOR_TEXT = EffectSchema.String.check(EffectSchema.isMaxLength(TASK_BOUNDS.MAX_BODY_CHARS));
 
+const defaultRecipientSchema = EffectSchema.optionalKey(wireUuidSchema);
+
 const descriptionCommentDescriptionStartSchema = EffectSchema.Struct({
   id: EffectSchema.optionalKey(chosenIdSchema),
   clientKey: descriptionCommentClientKeySchema,
@@ -237,6 +239,7 @@ const descriptionCommentDescriptionStartSchema = EffectSchema.Struct({
   text: ANCHOR_TEXT,
   words: descriptionCommentWordsSchema,
   attachments: descriptionCommentFilesSchema,
+  to: defaultRecipientSchema,
 });
 
 const reviewAlongSchema = EffectSchema.optionalKey(
@@ -261,6 +264,7 @@ export const descriptionCommentPageStartSchema = EffectSchema.Struct({
   ),
   words: descriptionCommentWordsSchema,
   attachments: descriptionCommentFilesSchema,
+  to: defaultRecipientSchema,
   held: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   along: reviewAlongSchema,
 });
@@ -274,6 +278,7 @@ export const descriptionCommentMediaStartSchema = EffectSchema.Struct({
   ),
   words: descriptionCommentWordsSchema,
   attachments: descriptionCommentFilesSchema,
+  to: defaultRecipientSchema,
   held: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   along: reviewAlongSchema,
 });
@@ -309,6 +314,7 @@ export const descriptionCommentActionRequestSchema = EffectSchema.Union([
     clientKey: descriptionCommentClientKeySchema,
     words: descriptionCommentWordsSchema,
     attachments: descriptionCommentFilesSchema,
+    to: defaultRecipientSchema,
     held: EffectSchema.optionalKey(EffectSchema.Literal(true)),
     along: reviewAlongSchema,
   }),

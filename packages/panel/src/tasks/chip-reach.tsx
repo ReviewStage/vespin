@@ -39,6 +39,7 @@ import {
   selectWorkspaces,
   useAppStateSlice,
 } from "../use-app-state.js";
+import { useTaskManagerId } from "./comment-default.js";
 import { LINKED_PREVIEW, useChipPreview } from "./message-preview-read.js";
 
 function useAgentRead(agentId: string | undefined) {
@@ -85,6 +86,7 @@ export function useAgentAbsence(
   taskId: string | undefined,
 ): AgentAbsence | undefined {
   const { agent, reach } = useAgentRead(agentId);
+  const managerId = useTaskManagerId(taskId);
 
   if (reach === CHIP_REACH.CLOSED) return AGENT_ABSENCE.UNREACHABLE;
 
@@ -92,7 +94,9 @@ export function useAgentAbsence(
 
   if (agent.archivedAt !== undefined) return AGENT_ABSENCE.ARCHIVED;
 
-  return taskId === undefined || agent.taskId === taskId ? undefined : AGENT_ABSENCE.OTHER_TASK;
+  return taskId === undefined || agent.taskId === taskId || agentId === managerId
+    ? undefined
+    : AGENT_ABSENCE.OTHER_TASK;
 }
 
 const QUOTE_OF_PREVIEW = {

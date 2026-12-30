@@ -95,19 +95,29 @@ export function agentsInThread(
   return [...new Set(agentIds)];
 }
 
+export function agentsTold(
+  thread: Pick<DescriptionCommentThread, "entries"> | undefined,
+  to: string | undefined,
+): readonly string[] {
+  const joined = thread === undefined ? [] : agentsInThread(thread);
+
+  if (joined.length > 0) return joined;
+
+  return to === undefined ? [] : [to];
+}
+
 export interface AddressedComment {
   readonly thread?: Pick<DescriptionCommentThread, "entries"> | undefined;
   readonly words: string;
 }
 
 export function commentRecipients(
-  shownBy: string | undefined,
+  to: string | undefined,
   comments: readonly AddressedComment[],
 ): readonly string[] {
   return [
     ...new Set([
-      ...(shownBy === undefined ? [] : [shownBy]),
-      ...comments.flatMap(({ thread }) => (thread === undefined ? [] : agentsInThread(thread))),
+      ...comments.flatMap(({ thread }) => agentsTold(thread, to)),
       ...comments.flatMap(({ words }) => askedInWords(words)),
     ]),
   ];

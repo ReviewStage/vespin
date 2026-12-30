@@ -18,6 +18,7 @@ import { startMediaCommentThread } from "@repo/database/models/media-comments";
 import { startPageCommentThread } from "@repo/database/models/page-comments";
 import { writePage } from "@repo/database/models/task-pages";
 import { saveDescriptionText } from "@repo/database/models/task-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import {
   createTask,
@@ -52,6 +53,7 @@ import {
   unparsedWire,
   valueFromJsonText,
 } from "@repo/wire";
+import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import { HttpClient } from "effect/http";
 import { ACTION_RESULT_STATUS } from "../core.js";
@@ -791,6 +793,65 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
           DESCRIPTION_COMMENT_ENTRY.COMMENT,
           DESCRIPTION_COMMENT_ENTRY.COMMENT,
         ]);
+      }),
+  );
+
+  it.effect(
+    "a comment on a task goes to the manager its writer's client names, and one from a client that names no one goes to the agent that showed the page",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const teammate = yield* openAccount("Charles Pan");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, teammate);
+        const manager = yield* openManagerAgent(owner, workspace);
+        const elsewhere = yield* openManagerAgent(owner, workspace);
+
+        const { id: taskId } = yield* createTask(owner, {
+          organizationId: workspace,
+          name: "Rollout",
+          managerAgentId: manager.id,
+        });
+
+        const shower = yield* openTaskAgent(owner, workspace, taskId);
+        yield* Database.use((db) =>
+          db.update(agentTable).set({ archivedAt: new Date() }).where(eq(agentTable.id, shower)),
+        );
+
+        const written = yield* writePage(
+          owner,
+          taskPageOwner(taskId),
+          { title: "Rollout", html: "<p>Ship it in three steps.</p>" },
+          { kind: PAGE_SHOWER.AGENT, agentId: shower },
+        );
+
+        const page = { id: Option.getOrThrow(written).id, version: 1 };
+
+        const commented = (to: string | undefined) =>
+          Effect.gen(function* () {
+            const comment = { clientKey: randomUUID(), words: "Why three steps?" };
+
+            const outcome = yield* startPageCommentThread(
+              { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: teammate },
+              { ...comment, page },
+            );
+
+            if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE)
+              throw new Error(outcome.status);
+
+            const answered = yield* memberCommentAnswer(outcome, {
+              ...comment,
+              userId: teammate,
+              isReply: false,
+              to,
+            });
+
+            return "unsent" in answered ? answered.unsent?.map(({ agentId }) => agentId) : [];
+          });
+
+        expect(yield* commented(manager.id)).toEqual([]);
+        expect(yield* commented(undefined)).toEqual([shower]);
+        expect(yield* commented(elsewhere.id)).toEqual([elsewhere.id]);
       }),
   );
 

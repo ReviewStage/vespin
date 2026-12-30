@@ -74,7 +74,7 @@ afterEach(() => {
 function drawComments({
   agents,
   mediaSrc,
-  shownBy,
+  to,
   onOpenLink = () => undefined,
   act: acted = () => Promise.resolve(true),
   ...comments
@@ -82,7 +82,7 @@ function drawComments({
   readonly agents: readonly AgentSummary[];
   readonly threads: readonly DescriptionCommentThread[];
   readonly mediaSrc?: string;
-  readonly shownBy?: string;
+  readonly to?: string;
   readonly open?: string;
   readonly onOpen?: (thread: DescriptionCommentThread | undefined) => void;
   readonly onOpenLink?: (link: ReadLink) => void;
@@ -106,7 +106,7 @@ function drawComments({
               control: {
                 taskId: undefined,
                 mediaId: "media-1",
-                ...(shownBy === undefined ? undefined : { shownBy }),
+                ...(to === undefined ? undefined : { to }),
                 threads: comments.threads,
                 read: true,
                 failed: false,
@@ -209,7 +209,7 @@ test("a reply on a picture names who gets it, and says when an archived agent wo
   const container = drawComments({
     agents: [MANAGER, { ...WRITER, archivedAt: 5 }],
     threads: [THREAD],
-    shownBy: MANAGER.id,
+    to: MANAGER.id,
     open: THREAD.id,
   });
 
