@@ -797,7 +797,7 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
   );
 
   it.effect(
-    "a comment on a task goes to the manager its writer's client names, and one from a client that names no one goes to the agent that showed the page",
+    "a comment on a task goes to the manager its writer's client names, and one from a client that names no one goes to the agent that showed the page, and no one outside the workspace reaches that manager",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -852,6 +852,19 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
         expect(yield* commented(manager.id)).toEqual([]);
         expect(yield* commented(undefined)).toEqual([shower]);
         expect(yield* commented(elsewhere.id)).toEqual([elsewhere.id]);
+
+        const outsider = yield* openAccount("Grace Hopper");
+        yield* openWorkspace(outsider);
+
+        const reached = (userId: string) =>
+          askableAgent(
+            userId,
+            { taskId, workspaceId: workspace },
+            { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: manager.id },
+          );
+
+        expect((yield* reached(teammate))?.id).toBe(manager.id);
+        expect(yield* reached(outsider)).toBeUndefined();
       }),
   );
 
