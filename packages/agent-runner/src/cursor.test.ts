@@ -580,17 +580,14 @@ it.effect("skips a line it cannot read and a stop for another launch, and takes 
   }),
 );
 
-it.effect("says a Stop's end before its session's file is uploaded, and exits after", () =>
+it.effect("ends a Stop, and its runner, without waiting for its session's file", () =>
   Effect.gen(function* () {
     fakeTranscripts();
     const answering = vi.mocked(fetch).getMockImplementation();
-    let uploading = false;
     vi.mocked(fetch).mockImplementation((url, init) => {
       if (!String(init?.body).includes(RUNNER_TRANSCRIPTS.CALL.UPLOAD_FILE)) {
         return answering?.(url, init) ?? Promise.reject(new Error("unanswered"));
       }
-
-      uploading = true;
 
       return new Promise(() => undefined);
     });
@@ -601,16 +598,12 @@ it.effect("says a Stop's end before its session's file is uploaded, and exits af
     yield* write(message("Read the README.", LINE.FIRST));
     yield* until(({ sent }) => sent.length === 1);
     yield* write({ type: INPUT_LINE.STOP, launch: FIRST_SEQUENCE });
-    yield* service.seen;
 
+    assert.equal(yield* Fiber.join(run), RUNNER_END.STOPPED);
     assert.deepEqual(messagesOf(service.applied).at(-1), {
       type: RUNNER_EVENT.END,
       reason: RUNNER_END.STOPPED,
     });
-    assert.equal(run.pollUnsafe(), undefined);
-
-    assert.equal(yield* outcomeOf(run), RUNNER_END.STOPPED);
-    assert.equal(uploading, true);
   }),
 );
 

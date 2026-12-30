@@ -100,7 +100,7 @@ import {
   providerTargetOf,
 } from "../reconnect.js";
 import { RUNNER_SPAN } from "../trace.js";
-import { keepSessionFilesAtExit, transcriptStore, turnFilesKept } from "../transcripts.js";
+import { transcriptStore, turnFilesKept } from "../transcripts.js";
 import {
   type Approvals,
   denyForMessage,
@@ -1770,8 +1770,6 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
           mirroredPath,
           resumed && segment === undefined,
         ).pipe(Effect.option, Effect.map(Option.getOrUndefined));
-
-  if (mirror !== undefined) yield* keepSessionFilesAtExit(mirror.store);
 
   const standing = yield* standingGoal(server.server, server.threadId);
 

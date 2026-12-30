@@ -95,12 +95,7 @@ import {
   providerTargetOf,
 } from "../reconnect.js";
 import { type LaunchTrace, RUNNER_SPAN } from "../trace.js";
-import {
-  keepSessionFilesAtExit,
-  subagentsReadOnceListed,
-  transcriptStore,
-  turnFilesKept,
-} from "../transcripts.js";
+import { subagentsReadOnceListed, transcriptStore, turnFilesKept } from "../transcripts.js";
 import {
   type Approvals,
   canUseToolOf,
@@ -1011,8 +1006,6 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
       detail: started.failure,
     });
   }
-
-  if (store !== undefined) yield* keepSessionFilesAtExit(store);
 
   const session = started.success.query(Stream.toAsyncIterable(Stream.fromQueue(prompts)));
 

@@ -55,7 +55,7 @@ export interface TranscriptStore
     Pick<SessionStore, "append" | "load" | "listSessions" | "delete" | "listSubkeys">
   > {
   readonly keepFiles: () => Promise<void>;
-  readonly filesDue: () => boolean;
+  readonly filesDue: (unwritten: boolean) => boolean;
   readonly holdSandbox: () => Promise<void>;
   readonly letSandboxGo: () => Promise<void>;
 }
@@ -77,17 +77,21 @@ export const turnFilesKept = Effect.fn("agent-runner/turnFilesKept")(function* (
   store: Pick<TranscriptStore, "filesDue" | "keepFiles" | "holdSandbox" | "letSandboxGo">,
   unwritten?: Effect.Effect<void>,
 ) {
-  if (unwritten === undefined && !store.filesDue()) return;
+  const written = unwritten ?? Effect.void;
+
+  if (!store.filesDue(unwritten !== undefined)) {
+    yield* Effect.forkScoped(written);
+
+    return;
+  }
+
   yield* sandboxCalled(store.holdSandbox);
 
-  yield* Effect.andThen(unwritten ?? Effect.void, sessionFilesKept(store)).pipe(
+  yield* Effect.andThen(written, sessionFilesKept(store)).pipe(
     Effect.ensuring(sandboxCalled(store.letSandboxGo)),
     Effect.forkScoped,
   );
 });
-
-export const keepSessionFilesAtExit = (store: Pick<TranscriptStore, "keepFiles">) =>
-  Effect.addFinalizer(() => Effect.interruptible(sessionFilesKept(store)));
 
 function idOf({ projectKey, sessionId, subpath }: SessionKey): string {
   return JSON.stringify([projectKey, sessionId, subpath]);
@@ -261,10 +265,18 @@ export function transcriptStore(
   return {
     append: (key, entries) =>
       alone(appending, async () => {
+        const appended = post({ call: RUNNER_TRANSCRIPTS.CALL.APPEND, key: keyOf(key), entries });
+
+        if (!options.inCloud) {
+          await appended;
+
+          return;
+        }
+
         const file = fileOf(key);
 
         try {
-          await post({ call: RUNNER_TRANSCRIPTS.CALL.APPEND, key: keyOf(key), entries });
+          await appended;
           const lines = await gzippedLines(entries);
           file.gzip?.push(lines);
         } catch (failure) {
@@ -311,18 +323,16 @@ export function transcriptStore(
 
         if (failures.length > 0) throw new AggregateError(failures, "A session file was not kept");
       }),
-    filesDue: () => [...files.values()].some((file) => file.unkept),
+    filesDue: (unwritten) =>
+      options.inCloud && (unwritten || [...files.values()].some((file) => file.unkept)),
     holdSandbox: async () => {
       holds += 1;
-
-      if (options.inCloud) await post({ call: RUNNER_TRANSCRIPTS.CALL.HOLD_SANDBOX });
+      await post({ call: RUNNER_TRANSCRIPTS.CALL.HOLD_SANDBOX });
     },
     letSandboxGo: async () => {
       holds -= 1;
 
-      if (options.inCloud && holds === 0) {
-        await post({ call: RUNNER_TRANSCRIPTS.CALL.LET_SANDBOX_GO });
-      }
+      if (holds === 0) await post({ call: RUNNER_TRANSCRIPTS.CALL.LET_SANDBOX_GO });
     },
     listSessions: async (projectKey) => {
       const answer = decodeSessions(

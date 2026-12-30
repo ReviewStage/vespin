@@ -298,7 +298,7 @@ it.effect.each([
     }),
 );
 
-it.effect("says a Stop's end before its session's file is uploaded, and exits after", () =>
+it.effect("ends a Stop, and its runner, without waiting for its session's file", () =>
   Effect.gen(function* () {
     const service = fakeService([], BASH_ASK.requestId);
     const { cli, write, run } = yield* launch(ASKED_STOPPED_TURN, service);
@@ -323,15 +323,9 @@ it.effect("says a Stop's end before its session's file is uploaded, and exits af
     );
     yield* write({ type: INPUT_LINE.STOP });
 
-    const said = () => kinds(service.applied).at(-1) === RUNNER_EVENT.END;
-
-    for (let step = 0; step < 2000 && !(said() && uploading); step += 1) {
-      yield* Effect.promise(() => new Promise((next) => setImmediate(next)));
-    }
-
-    assert.deepEqual([said(), uploading, run.pollUnsafe()], [true, true, undefined]);
-
-    assert.equal(yield* Effect.flatten(settled(run)), RUNNER_END.STOPPED);
+    assert.equal(yield* Fiber.join(run), RUNNER_END.STOPPED);
+    assert.equal(kinds(service.applied).at(-1), RUNNER_EVENT.END);
+    assert.equal(uploading, true);
     vi.restoreAllMocks();
   }),
 );

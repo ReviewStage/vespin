@@ -216,15 +216,28 @@ it("loads from the service's entries where no file is kept or the kept one canno
   expect(await open().load(KEY)).toEqual([said("a")]);
 });
 
-it("keeps a file but never loads from it where its links may be slow", async () => {
+it("makes no file or sandbox call for a Mac's resume or its turn", async () => {
   const { service, open } = keepingService();
+  service.entries.push(said("a"));
   const mac = open(false, false);
-  await mac.append(KEY, [said("a")]);
-  await mac.keepFiles();
-  expect(service.kept).toBe(true);
+  const written = vi.fn();
 
-  expect(await open(false, false).load(KEY)).toEqual([said("a")]);
-  expect(service.calls).not.toContain(RUNNER_TRANSCRIPTS.CALL.READ_FILE);
+  expect(await mac.load(KEY)).toEqual([said("a")]);
+  await mac.append(KEY, [said("b")]);
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* turnFilesKept(mac);
+        yield* turnFilesKept(mac, Effect.sync(written));
+        yield* Effect.promise(() => vi.waitUntil(() => written.mock.calls.length === 1));
+      }),
+    ),
+  );
+
+  expect(service.calls).toEqual([
+    RUNNER_TRANSCRIPTS.CALL.LOAD_PAGE,
+    RUNNER_TRANSCRIPTS.CALL.APPEND,
+  ]);
 });
 
 it.each([
@@ -269,12 +282,10 @@ it.each([
   },
 );
 
-it("holds no sandbox for a turn that wrote nothing, or on a Mac", async () => {
+it("holds no sandbox for a turn that wrote nothing", async () => {
   const { service, open } = keepingService();
-  const mac = open(false, false);
-  await mac.append(KEY, [said("a")]);
 
-  await Effect.runPromise(Effect.scoped(Effect.andThen(turnFilesKept(open()), turnFilesKept(mac))));
+  await Effect.runPromise(Effect.scoped(turnFilesKept(open())));
   expect(service.calls).not.toContain(RUNNER_TRANSCRIPTS.CALL.HOLD_SANDBOX);
 });
 

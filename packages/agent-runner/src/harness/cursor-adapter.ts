@@ -73,7 +73,7 @@ import {
   type TurnFilesSummary,
 } from "../protocol.js";
 import { RUNNER_SPAN } from "../trace.js";
-import { keepSessionFilesAtExit, transcriptStore } from "../transcripts.js";
+import { transcriptStore } from "../transcripts.js";
 import { cursorCanonicalizer } from "./canonical-calls.js";
 import { handedValue, withheldExcept } from "./credentials.js";
 import {
@@ -652,8 +652,6 @@ const openStore = Effect.fn("agent-runner/cursor/openStore")(function* (
       inCloud: !runsOnHost(context.env),
     },
   );
-
-  yield* keepSessionFilesAtExit(transcripts);
 
   if (opening.kind === HARNESS_OPENING.FRESH) return cursorStore(config.cwd, [], transcripts);
   const entries = yield* restoredEntries(transcripts, opening.session);
