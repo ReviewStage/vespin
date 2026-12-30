@@ -4,11 +4,10 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   BUTTON_LOOK,
   EmptyState,
+  FabricRowForEach,
+  FabricRowList,
   GLYPH,
   LIST_LOOK,
-  RowForEach,
-  RowList,
-  Screen,
   TRY_AGAIN_WORDS,
 } from "@repo/ui-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -95,37 +94,36 @@ export function PageThreadsScreen() {
   return (
     <>
       <CommentSheetBar path={commentPath(overview)} half={half} />
-      <Screen clear={half}>
-        <RowList
-          look={LIST_LOOK.PLAIN}
-          onSelect={(id) => openThread(task, id, page)}
-          empty={
-            listed.length > 0 ? undefined : comments.standing === HELD_STANDING.NEVER ? (
-              <EmptyState title={WORDS.READING} symbol={GLYPH.COMMENT} loading />
-            ) : comments.standing === HELD_STANDING.NEVER_FAILED ? (
-              <EmptyState
-                title={WORDS.UNREAD}
-                symbol={GLYPH.FAILED}
-                readFailed
-                action={{ label: WORDS.TRY_AGAIN, onPress: retry, look: BUTTON_LOOK.BORDERED }}
-              />
-            ) : (
-              <EmptyState title={WORDS.NONE} symbol={GLYPH.COMMENT} />
-            )
-          }
-        >
-          <RowForEach data={listed} keyOf={(thread) => thread.id}>
-            {(thread) => (
-              <CommentRow
-                thread={thread}
-                agents={agents}
-                pictureOf={pictureOf}
-                onSettle={comments.standing === HELD_STANDING.KEPT ? undefined : settle}
-              />
-            )}
-          </RowForEach>
-        </RowList>
-      </Screen>
+      <FabricRowList
+        look={LIST_LOOK.PLAIN}
+        clear={half}
+        onSelect={(id) => openThread(task, id, page)}
+        empty={
+          listed.length > 0 ? undefined : comments.standing === HELD_STANDING.NEVER ? (
+            <EmptyState title={WORDS.READING} symbol={GLYPH.COMMENT} loading />
+          ) : comments.standing === HELD_STANDING.NEVER_FAILED ? (
+            <EmptyState
+              title={WORDS.UNREAD}
+              symbol={GLYPH.FAILED}
+              readFailed
+              action={{ label: WORDS.TRY_AGAIN, onPress: retry, look: BUTTON_LOOK.BORDERED }}
+            />
+          ) : (
+            <EmptyState title={WORDS.NONE} symbol={GLYPH.COMMENT} />
+          )
+        }
+      >
+        <FabricRowForEach data={listed} keyOf={(thread) => thread.id}>
+          {(thread) => (
+            <CommentRow
+              thread={thread}
+              agents={agents}
+              pictureOf={pictureOf}
+              onSettle={comments.standing === HELD_STANDING.KEPT ? undefined : settle}
+            />
+          )}
+        </FabricRowForEach>
+      </FabricRowList>
     </>
   );
 }
