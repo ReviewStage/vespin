@@ -1,6 +1,6 @@
 import { LIVE_READ } from "@repo/features/live-wire";
 import { hashKey, QueryObserver, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppHostRead, AppHostReads, AppStateSnapshot } from "../app-state.js";
 import { shareAppState } from "../app-state-reads.js";
 import type { ActPortClient, PortActKind } from "../contract/index.js";
@@ -177,4 +177,49 @@ export function useLiveRead<Read extends LiveReadName>(
   }, [mutateAsync, query]);
 
   return { held, retry, retrying };
+}
+
+function useFollowsHeld(queries: readonly LiveReadQuery<LiveReadName>[]): void {
+  const hold = useFollowHold();
+  const releases = useRef<readonly (() => void)[]>([]);
+
+  const holdThenRelease = useCallback((next: readonly (() => void)[]) => {
+    for (const release of releases.current) release();
+    releases.current = next;
+  }, []);
+
+  useEffect(
+    () => holdThenRelease(queries.map((query) => hold(query))),
+    [hold, holdThenRelease, queries],
+  );
+  useEffect(() => () => holdThenRelease([]), [holdThenRelease]);
+}
+
+export function useLiveReads<Read extends LiveReadName>(
+  asked: readonly LiveReadQuery<Read, RetriedFollow<Read>>[],
+): readonly Omit<LiveReadHeld<AppHostReads[Read]>, "retrying">[] {
+  const acts = useHostActs();
+  const { queries } = useSameQuery({ key: hashKey(asked.map(({ key }) => key)), queries: asked });
+  useFollowsHeld(queries);
+
+  const reads = useAppState(
+    useCallback(
+      (state: AppStateSnapshot) => queries.map((query) => heldAt<Read>(state, query)),
+      [queries],
+    ),
+  );
+
+  return useMemo(
+    () =>
+      queries.map((query, at) => ({
+        held: heldRead(reads?.[at]),
+        retry: async () => {
+          const follow = query.asked?.follow;
+
+          if (follow !== undefined)
+            await askRetry(acts, follow.retry, follow.key).catch(() => undefined);
+        },
+      })),
+    [acts, queries, reads],
+  );
 }

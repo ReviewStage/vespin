@@ -18,10 +18,12 @@ import {
   githubTokenQuery,
   HostDataProvider,
   type HostFollow,
+  integrationToolsQuery,
   modelsQuery,
   repositoryListQuery,
   tokenRepositoriesQuery,
   useLiveRead,
+  useLiveReads,
   workspaceAutomationsQuery,
   workspaceIntegrationsQuery,
 } from "./index.js";
@@ -49,6 +51,8 @@ async function mounted<Read>(useRead: () => Read) {
   const acts: Partial<ActPortClient> = {
     [ACT_KIND.AUTOMATIONS_FOLLOW]: opened,
     [ACT_KIND.AUTOMATIONS_RETRY]: retried,
+    [ACT_KIND.INTEGRATIONS_TOOLS_FOLLOW]: opened,
+    [ACT_KIND.INTEGRATIONS_TOOLS_RETRY]: retried,
     [ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW]: opened,
     [ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY]: retried,
     [ACT_KIND.TASKS_REPOSITORIES_FOLLOW]: opened,
@@ -92,6 +96,8 @@ async function mounted<Read>(useRead: () => Read) {
     stopped,
     now: () => draws.at(-1),
     write: (moved: Partial<AppStateSnapshot>) => act(async () => appState.write(snapshot(moved))),
+    draw: () =>
+      act(async () => page.update(createElement(HostDataProvider, props, createElement(Reader)))),
     leave: () => act(async () => page.unmount()),
   };
 }
@@ -207,6 +213,63 @@ it("opens and retries nothing until a workspace, an automation, or an account is
     useLiveRead(modelsQuery(undefined, "acme")),
     useLiveRead(modelsQuery("ada", undefined)),
   ]);
+
+  await act(async () => page.now()?.forEach(({ retry }) => void retry()));
+  expect(page.opened).not.toHaveBeenCalled();
+  expect(page.retried).not.toHaveBeenCalled();
+});
+
+it("reads a changing list of servers' tools, keeping the follow of each that stays", async () => {
+  let names = ["linear", "notion-2"];
+  let resting = false;
+
+  const page = await mounted(() =>
+    useLiveReads(
+      names.map((name) => integrationToolsQuery("acme", name, resting ? { rests: true } : {})),
+    ),
+  );
+
+  const linear = { provider: "linear", workspaceId: "acme" };
+  const notion = { provider: "notion", connection: "notion-2", workspaceId: "acme" };
+  const sentry = { provider: "sentry", workspaceId: "acme" };
+  const standings = () => page.now()?.map(({ held }) => held.standing);
+
+  expect(page.opened.mock.calls).toEqual([[linear], [notion]]);
+  await page.write({
+    [LIVE_READ.INTEGRATION_TOOLS]: {
+      acme: { linear: { rows: { tools: [] } }, "notion-2": { failed: true } },
+      other: { sentry: { failed: true } },
+    },
+  });
+  expect(standings()).toEqual([HELD_STANDING.LIVE, HELD_STANDING.NEVER_FAILED]);
+  await act(async () => page.now()?.[1]?.retry());
+  expect(page.retried.mock.calls).toEqual([[notion]]);
+
+  names = ["sentry", "notion-2"];
+  await page.draw();
+  expect(standings()).toEqual([HELD_STANDING.NEVER, HELD_STANDING.NEVER_FAILED]);
+  expect(page.opened.mock.calls).toEqual([[linear], [notion], [sentry]]);
+  expect(page.stopped).toHaveBeenCalledOnce();
+
+  resting = true;
+  await page.draw();
+  expect(standings()).toEqual([HELD_STANDING.NEVER, HELD_STANDING.NEVER_FAILED]);
+  expect(page.opened).toHaveBeenCalledTimes(3);
+  expect(page.stopped).toHaveBeenCalledTimes(3);
+
+  resting = false;
+  await page.draw();
+  await page.leave();
+  expect(page.stopped).toHaveBeenCalledTimes(5);
+});
+
+it("follows no tools of a server no integration names, or before a workspace is known", async () => {
+  const page = await mounted(() =>
+    useLiveReads([
+      integrationToolsQuery("acme", "nobody"),
+      integrationToolsQuery(undefined, "linear"),
+    ]),
+  );
 
   await act(async () => page.now()?.forEach(({ retry }) => void retry()));
   expect(page.opened).not.toHaveBeenCalled();

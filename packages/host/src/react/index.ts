@@ -9,6 +9,8 @@ export {
   useHostActs,
 } from "./host-data.js";
 
+export { integrationToolsQuery } from "./integration-tools.js";
+
 export { laterQuery } from "./later.js";
 
 export {
@@ -23,7 +25,13 @@ export {
 
 export { type LiveReadFollow, type LiveReadQuery, liveReadQuery } from "./live-read-query.js";
 
-export { type LiveReadHeld, useFollowHold, useHeld, useLiveRead } from "./live-reads.js";
+export {
+  type LiveReadHeld,
+  useFollowHold,
+  useHeld,
+  useLiveRead,
+  useLiveReads,
+} from "./live-reads.js";
 
 export { modelsQuery } from "./models.js";
 
@@ -32,6 +40,8 @@ export { poolRowsQuery, usePoolRows } from "./pool-rows.js";
 export { pullRequestChangesQuery } from "./pull-request-changes.js";
 
 export { pullRequestChaptersQuery } from "./pull-request-chapters.js";
+
+export { pullRequestViewedQuery } from "./pull-request-viewed.js";
 
 export { sandboxSetupQuery } from "./sandbox-setup.js";
 
@@ -51,3 +61,5 @@ export {
 export { useAppState, useAppStateSlice } from "./use-app-state.js";
 
 export { useWindow } from "./use-window.js";
+
+export { workspaceVariablesQuery } from "./workspace-variables.js";
