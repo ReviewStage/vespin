@@ -751,7 +751,7 @@ export function CatchUpScreen() {
       title: remaining > 0 ? catchUpLeftWords(remaining) : CATCH_UP_WORDS.TITLE,
       headerBackVisible: !closes,
       headerLargeTitleEnabled: false,
-      gestureEnabled: caughtUp,
+      fullScreenGestureEnabled: caughtUp,
     }),
     [remaining, closes, caughtUp],
   );

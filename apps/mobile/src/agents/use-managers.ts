@@ -375,6 +375,7 @@ export function useManagerThreadLooks(
 
 export interface ManagerAsk {
   readonly name: string;
+  readonly personalName: string | null;
   readonly runsOn: string;
   readonly choice: ModelChoice;
   readonly face?: ManagerFace | undefined;
@@ -390,6 +391,7 @@ const MANAGER_PENDING = { pending: true } as const;
 function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
   return (
     one.name === other.name &&
+    one.personalName === other.personalName &&
     one.runsOn === other.runsOn &&
     one.choice.model === other.choice.model &&
     one.choice.effort === other.choice.effort &&
@@ -425,6 +427,7 @@ export function useCreateManager(
       idempotencyKey: key,
       workspaceId,
       name: ask.name,
+      ...(ask.personalName === null ? undefined : { personalName: ask.personalName }),
       runsOn: runsOnOf(ask.runsOn),
       model: ask.choice.model,
       effort: ask.choice.effort,

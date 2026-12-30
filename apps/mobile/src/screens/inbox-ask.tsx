@@ -496,6 +496,7 @@ export function rowMessageParts(
         typed: true,
         ...messageFiles(message, files.files, files.openElsewhere),
         pictureScope: files.scope,
+        quoteHolder: { agentId: item.agentId, messageId: message.id },
         ...answeredParts({ stamp, values: message.values }, shownAnswer, card),
       },
     };

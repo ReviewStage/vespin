@@ -874,6 +874,7 @@ export function useThreadDrawn(
     return {
       ...message,
       typed: true,
+      quoteHolder: { agentId: item.agentId, messageId: message.id },
       settles: noteSaid.get(message.id),
       after: eventsOf(index),
       ...answeredParts(

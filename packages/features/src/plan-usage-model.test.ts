@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MODEL_PROVIDER } from "./models-wire.js";
-import { fullestLimitWords, planUsageMeters, usageHeardSince } from "./plan-usage-model.js";
+import { planUsageMeters, usageHeardSince } from "./plan-usage-model.js";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_STATUS,
@@ -50,15 +50,5 @@ describe("usageHeardSince", () => {
     expect(usageHeardSince({ subscriptions: [heard] }, PLAN)).toBe(true);
     expect(usageHeardSince({ subscriptions: [heard] }, heard)).toBe(false);
     expect(usageHeardSince({ subscriptions: [{ ...heard, id: "other" }] }, PLAN)).toBe(false);
-  });
-});
-
-describe("fullestLimitWords", () => {
-  it("names the window nearest its limit, and says nothing of a plan not yet read", () => {
-    expect(fullestLimitWords(PLAN)).toBe("90% of weekly Opus limit");
-    expect(fullestLimitWords({ ...PLAN, usageWindows: [{ usedPercent: 12.4 }] })).toBe(
-      "12% of limit",
-    );
-    expect(fullestLimitWords({ ...PLAN, usageWindows: [] })).toBeUndefined();
   });
 });

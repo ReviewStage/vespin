@@ -7,6 +7,7 @@ import {
   Menu,
   Overlay,
   ProgressView,
+  Section,
   Spacer,
   Stepper,
   Button as SwiftUIButton,
@@ -149,7 +150,7 @@ const ROW_MORE_REACH = SPACE.S3;
 
 const GLYPH_SIZE = MARK_SIZE.SETTINGS_GLYPH;
 
-const VALUE_INK = { type: "hierarchical", style: "secondary" } as const;
+export const VALUE_INK = { type: "hierarchical", style: "secondary" } as const;
 const GOES_INK = { type: "hierarchical", style: "tertiary" } as const;
 
 export function GoesMark({ goes }: { readonly goes: PushRowGoes }) {
@@ -190,7 +191,7 @@ function RowMoreMenu({ acts }: { readonly acts: readonly MenuRowAct[] }) {
   );
 }
 
-function RowLead({ children }: { readonly children: ReactNode }) {
+export function RowLead({ children }: { readonly children: ReactNode }) {
   const width = useScaledSize(MARK_SIZE.SETTINGS_LEAD);
 
   return <HStack modifiers={[frame({ width })]}>{children}</HStack>;
@@ -202,7 +203,13 @@ function spokenValue(...parts: readonly (string | undefined)[]) {
   return said.length === 0 ? [] : [accessibilityValue(said)];
 }
 
-function WordsAndEnd({ words, end }: { readonly words: ReactNode; readonly end: ReactNode }) {
+export function WordsAndEnd({
+  words,
+  end,
+}: {
+  readonly words: ReactNode;
+  readonly end: ReactNode;
+}) {
   const stacked = useAccessibilitySize();
 
   if (!stacked || end === null) {
@@ -226,7 +233,7 @@ function WordsAndEnd({ words, end }: { readonly words: ReactNode; readonly end: 
   );
 }
 
-function PressedRow({
+export function PressedRow({
   label,
   value,
   onPress,
@@ -1789,22 +1796,27 @@ export interface ConnectionLine {
   readonly problem?: boolean | undefined;
 }
 
+type ConnectionAct = {
+  readonly label: string;
+  readonly disabled?: boolean | undefined;
+  readonly testId?: string | undefined;
+} & (
+  | { readonly onPress: () => void; readonly groups?: undefined }
+  | { readonly groups: readonly (readonly MenuRowAct[])[]; readonly onPress?: undefined }
+);
+
 type ConnectionRowProps = {
   readonly name: string;
   readonly mark?: IntegrationMarkAsset | undefined;
   readonly symbol?: Glyph | undefined;
   readonly app?: ConnectAgent | undefined;
   readonly harness?: ModelProvider | undefined;
+  readonly face?: ManagerFaceValue | undefined;
+  readonly step?: number | undefined;
   readonly ground?: RowGround | undefined;
   readonly macApp?: { readonly icon: MenuPhotoFile | undefined } | undefined;
   readonly lines: readonly ConnectionLine[];
-  readonly act?:
-    | {
-        readonly label: string;
-        readonly disabled?: boolean | undefined;
-        readonly onPress: () => void;
-      }
-    | undefined;
+  readonly act?: ConnectionAct | undefined;
   readonly menu?: readonly MemberRowAct[] | undefined;
   readonly swipeSymbols?: boolean | undefined;
   readonly warning?: string | undefined;
@@ -1849,7 +1861,7 @@ function ConnectionBody({
   fillsWords = false,
 }: {
   readonly lead: ReactNode;
-  readonly name: string;
+  readonly name?: string | undefined;
   readonly lines: readonly ConnectionLine[];
   readonly end: ReactNode;
   readonly fillsWords?: boolean | undefined;
@@ -1864,7 +1876,7 @@ function ConnectionBody({
         fillsWords ? [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })] : []
       }
     >
-      <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>
+      {name === undefined ? null : <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>}
       {lines.map((line) =>
         line.problem === true ? (
           <ProblemLine key={line.text} text={line.text} />
@@ -1901,12 +1913,73 @@ function ConnectionBody({
   );
 }
 
+export function AppPurposeRow({
+  mark,
+  purpose,
+}: {
+  readonly mark: IntegrationMarkAsset;
+  readonly purpose: string;
+}) {
+  const colors = useColors();
+
+  return (
+    <HStack modifiers={rowGround(ROW_GROUND.RAISED, colors)}>
+      <ConnectionBody
+        lead={<ConnectionMark mark={mark} />}
+        lines={[{ text: purpose }]}
+        end={null}
+      />
+    </HStack>
+  );
+}
+
+function ConnectionActButton({ act }: { readonly act: ConnectionAct }) {
+  const colors = useColors();
+
+  if (act.groups === undefined) {
+    return (
+      <Button
+        label={act.label}
+        look={BUTTON_LOOK.BORDERED}
+        size={BUTTON_SIZE.SMALL}
+        disabled={act.disabled}
+        testId={act.testId}
+        onPress={act.onPress}
+      />
+    );
+  }
+
+  return (
+    <Menu
+      label={act.label}
+      modifiers={[
+        menuStyle("button"),
+        menuIndicator("hidden"),
+        buttonStyle(BUTTON_LOOK.BORDERED),
+        tint(colors.TEXT),
+        SwiftModifiers.controlSize(BUTTON_SIZE.SMALL),
+        SwiftModifiers.buttonBorderShape("capsule"),
+        disabled(act.disabled === true),
+        ...(act.testId === undefined ? [] : [accessibilityIdentifier(act.testId)]),
+      ]}
+    >
+      {act.groups.map((acts, at) => (
+        <Section key={at}>
+          <RowActs acts={acts} />
+        </Section>
+      ))}
+    </Menu>
+  );
+}
+
 export function ConnectionRow({
   name,
   mark,
   symbol,
   app,
   harness,
+  face,
+  step,
   ground = ROW_GROUND.RAISED,
   macApp,
   lines,
@@ -1920,7 +1993,7 @@ export function ConnectionRow({
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
   const large = useAccessibilitySize();
-  const macAppSize = useScaledSize(CONNECTION_MARK_SIZE);
+  const connectionSize = useScaledSize(CONNECTION_MARK_SIZE);
 
   const said = [
     ...lines.map((line) => line.text),
@@ -1941,7 +2014,13 @@ export function ConnectionRow({
             <HarnessMark provider={harness} size={leadSize} />
           </RowLead>
         ) : macApp !== undefined ? (
-          <AppIconMark icon={macApp.icon} size={macAppSize} />
+          <AppIconMark icon={macApp.icon} size={connectionSize} />
+        ) : face !== undefined ? (
+          <ManagerFace face={face} size={connectionSize} />
+        ) : step !== undefined ? (
+          <RowLead>
+            <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{String(step)}</Text>
+          </RowLead>
         ) : mark !== undefined ? (
           <ConnectionMark mark={mark} />
         ) : symbol === undefined ? null : (
@@ -1970,13 +2049,7 @@ export function ConnectionRow({
             spacing={SPACE_OFF_GRID.S2_5}
             modifiers={large ? [] : [fixedSize({ horizontal: true, vertical: false })]}
           >
-            <Button
-              label={act.label}
-              look={BUTTON_LOOK.BORDERED}
-              size={BUTTON_SIZE.SMALL}
-              disabled={act.disabled}
-              onPress={act.onPress}
-            />
+            <ConnectionActButton act={act} />
             {more}
           </HStack>
         )

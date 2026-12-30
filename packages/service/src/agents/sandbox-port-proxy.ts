@@ -43,6 +43,7 @@ export const PORT_PROXY = {
   BEARER_MODE: 0o600,
   BEARER_INFO: "vespin port-proxy bearer v1",
   WAIT_TENTHS: 50,
+  KEEP_ALIVE: Duration.seconds(30),
   BEARER_BYTES: 32,
   OPEN_TIMEOUT: Duration.seconds(10),
 } as const;
@@ -98,7 +99,8 @@ const forwarded = (headers, port) => {
 };
 const MARKED = { "${PORT_PROXY.MARK_HEADER}": mark };
 const said = (status) => "HTTP/1.1 " + status + " " + http.STATUS_CODES[status] + "\\r\\n${PORT_PROXY.MARK_HEADER}: " + mark + "\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n";
-const server = http.createServer((request, response) => {
+// Note that a paused sandbox wakes with its connections open and nobody at their far end, so the kernel probes a quiet one to learn that it is gone.
+const server = http.createServer({ keepAlive: true, keepAliveInitialDelay: ${Duration.toMillis(PORT_PROXY.KEEP_ALIVE)} }, (request, response) => {
   const port = targetOf(request.headers);
   if (!admitted(request.headers)) return void response.writeHead(401, MARKED).end();
   if (port === undefined) return void response.writeHead(400, MARKED).end();
@@ -181,7 +183,9 @@ const START_SCRIPT = [
   "    sleep 0.1",
   "  done",
   "fi",
-  `printf '%s\\n' "$bearer"`,
+  `route=$(tr -d '\\n' 2>/dev/null <"$(dirname "$bearer")/${ROUTE_TOKEN_NAME}")`,
+  `digest=$(chmod ${PORT_PROXY.BEARER_MODE.toString(8)} "$bearer" 2>/dev/null && sha256sum <"$bearer" | cut -d ' ' -f 1)`,
+  `printf '%s\\n' "$route" "$digest" "$bearer"`,
 ].join("\n");
 
 export class PortProxyRefused extends Data.TaggedError("PortProxyRefused")<{
@@ -227,11 +231,39 @@ function startPortProxy(folder: CredentialFolder): CommandAsk {
   };
 }
 
-function bearerFileOf(run: CommandRun): string | undefined {
-  if (run.exitCode !== 0) return undefined;
-  const path = run.stdout.trim().split("\n").at(-1) ?? "";
+const STANDING_PROXY = {
+  OUTPUT_CHARS: 16_384,
+  LINES: 3,
+  DIGEST: /^(?:[0-9a-f]{64})?$/u,
+  FOLDER: /^(?:\/[\w.-]+)+$/u,
+} as const;
 
-  return path.startsWith("/") && path.endsWith(`/${PORT_PROXY.BEARER_FILE}`) ? path : undefined;
+interface StandingProxy {
+  readonly bearerFile: string;
+  readonly bearerDigest: string;
+  readonly keptRoute: string;
+}
+
+function standingProxyOf(run: CommandRun): StandingProxy | undefined {
+  if (run.exitCode !== 0 || run.stdout.length > STANDING_PROXY.OUTPUT_CHARS) return undefined;
+
+  const [keptRoute, bearerDigest, bearerFile] = run.stdout
+    .trimEnd()
+    .split("\n")
+    .slice(-STANDING_PROXY.LINES);
+
+  return keptRoute !== undefined &&
+    bearerDigest !== undefined &&
+    STANDING_PROXY.DIGEST.test(bearerDigest) &&
+    bearerFile !== undefined &&
+    STANDING_PROXY.FOLDER.test(bearerFile) &&
+    bearerFile.endsWith(`/${PORT_PROXY.BEARER_FILE}`)
+    ? { bearerFile, bearerDigest, keptRoute }
+    : undefined;
+}
+
+function bearerStands(bearer: Redacted.Redacted<string>, digest: string): boolean {
+  return createHash("sha256").update(Redacted.value(bearer)).digest("hex") === digest;
 }
 
 function portProxyBearer(
@@ -307,6 +339,18 @@ function sealHolds(expected: Buffer, offered: string): boolean {
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
+function sealedRoute(
+  running: SandboxRunning,
+  key: Redacted.Redacted,
+  kept: string,
+): Option.Option<SandboxRoute> {
+  return Option.flatMap(keptRouteOf(kept), ({ url, token, seal }) =>
+    sealHolds(routeSeal(key, running, url, token), seal)
+      ? Option.some({ port: PORT_PROXY.PORT, url, token: Redacted.make(token) })
+      : Option.none(),
+  );
+}
+
 function keptRoute(
   api: SandboxService,
   running: SandboxRunning,
@@ -314,13 +358,7 @@ function keptRoute(
   key: Redacted.Redacted,
 ): Effect.Effect<Option.Option<SandboxRoute>, SandboxError> {
   return Effect.map(api.run(running, { command: "cat", args: ["--", routeFile] }), (read) =>
-    read.exitCode !== 0
-      ? Option.none()
-      : Option.flatMap(keptRouteOf(read.stdout.trim()), ({ url, token, seal }) =>
-          sealHolds(routeSeal(key, running, url, token), seal)
-            ? Option.some({ port: PORT_PROXY.PORT, url, token: Redacted.make(token) })
-            : Option.none(),
-        ),
+    read.exitCode !== 0 ? Option.none() : sealedRoute(running, key, read.stdout.trim()),
   );
 }
 
@@ -374,12 +412,12 @@ function tokenRoute(
   api: SandboxService,
   running: SandboxRunning,
   routeFile: string,
+  seen: Option.Option<SandboxRoute>,
   key: Redacted.Redacted,
   bearer: Redacted.Redacted<string>,
   routeLocked: PortRouteLock,
 ): Effect.Effect<SandboxRoute, SandboxError | PortProxyRefused> {
   return Effect.gen(function* () {
-    const seen = yield* keptRoute(api, running, routeFile, key);
     const admitted = yield* admittedRoute(seen, bearer);
 
     if (Option.isSome(admitted)) return admitted.value;
@@ -433,14 +471,18 @@ export function openPortProxy(
       return yield* new PortProxyRefused({ detail: "the service holds no key for its bearer" });
     }
 
-    const bearerFile = bearerFileOf(yield* ranWithCredentialFolder(api, running, startPortProxy));
+    const standing = standingProxyOf(yield* ranWithCredentialFolder(api, running, startPortProxy));
 
-    if (bearerFile === undefined) {
+    if (standing === undefined) {
       return yield* new PortProxyRefused({ detail: "the proxy did not start" });
     }
 
+    const { bearerFile, bearerDigest, keptRoute: kept } = standing;
     const bearer = portProxyBearer(key, running);
-    yield* secretWritten(api, running, bearerFile, Redacted.value(bearer));
+
+    if (!bearerStands(bearer, bearerDigest)) {
+      yield* secretWritten(api, running, bearerFile, Redacted.value(bearer));
+    }
 
     const route =
       api.portAuth === SANDBOX_PORT_AUTH.TOKEN_RETURNED_ONCE
@@ -448,6 +490,7 @@ export function openPortProxy(
             api,
             running,
             posix.join(posix.dirname(bearerFile), ROUTE_TOKEN_NAME),
+            sealedRoute(running, key, kept),
             key,
             bearer,
             routeLocked,

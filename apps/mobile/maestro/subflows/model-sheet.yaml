@@ -1,0 +1,44 @@
+appId: dev.vespin.ios
+env:
+  DIRECTION: ${DIRECTION || 'DOWN'}
+---
+- runFlow:
+    when:
+      notVisible: "${ELEMENT}"
+      true: ${DIRECTION != 'UP'}
+    commands:
+      - repeat:
+          times: 20
+          while:
+            notVisible: "${ELEMENT}"
+          commands:
+            - swipe:
+                start: "85%, 64%"
+                end: "85%, 48%"
+                duration: 1200
+            - waitForAnimationToEnd
+      - swipe:
+          start: "85%, 64%"
+          end: "85%, 48%"
+          duration: 1200
+- runFlow:
+    when:
+      notVisible: "${ELEMENT}"
+      true: ${DIRECTION == 'UP'}
+    commands:
+      - repeat:
+          times: 20
+          while:
+            notVisible: "${ELEMENT}"
+          commands:
+            - swipe:
+                start: "85%, 56%"
+                end: "85%, 66%"
+                duration: 1200
+            - waitForAnimationToEnd
+      - swipe:
+          start: "85%, 56%"
+          end: "85%, 66%"
+          duration: 1200
+- waitForAnimationToEnd
+- assertVisible: "${ELEMENT}"

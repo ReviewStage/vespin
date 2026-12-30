@@ -1,3 +1,4 @@
+import AVFoundation
 import ExpoModulesCore
 import SDWebImage
 import UIKit
@@ -185,6 +186,7 @@ struct PillRecord: Record {
   @Field var glyph: String = ""
   @Field var heard: String = ""
   @Field var thumbnail: String? = nil
+  @Field var video: String? = nil
   @Field var emoji: String? = nil
   @Field var emojiFill: UIColor? = nil
   @Field var emojiFillDark: UIColor? = nil
@@ -257,6 +259,7 @@ struct Pill: Equatable {
   let glyph: String
   let heard: String
   let thumbnail: String?
+  let video: String?
   let tint: UIColor?
   let dot: UIColor?
   let emoji: EmojiFace?
@@ -284,6 +287,7 @@ struct Pill: Equatable {
     glyph: String,
     heard: String,
     thumbnail: String? = nil,
+    video: String? = nil,
     emoji: EmojiFace? = nil,
     face: LetterFace? = nil,
     tint: UIColor? = nil,
@@ -294,6 +298,7 @@ struct Pill: Equatable {
     self.glyph = glyph
     self.heard = heard
     self.thumbnail = thumbnail
+    self.video = video
     self.emoji = emoji
     self.face = face
     self.tint = tint
@@ -306,6 +311,7 @@ struct Pill: Equatable {
     glyph = record.glyph
     heard = record.heard
     thumbnail = record.thumbnail
+    video = record.video
     if let emoji = record.emoji, !emoji.isEmpty, let fill = record.emojiFill {
       self.emoji = EmojiFace(emoji: emoji, fill: fill, fillDark: record.emojiFillDark ?? fill, edge: record.emojiEdge)
     } else {
@@ -489,6 +495,16 @@ final class PillViewProvider: NSTextAttachmentViewProvider {
 
 private let thumbnailCorner: CGFloat = 4
 
+private let stillBoxShare: CGFloat = 3
+
+private let playMarkShare: CGFloat = 0.6
+
+private let playGlyphShare: CGFloat = 0.4
+
+private let playVeil = UIColor.black.withAlphaComponent(0.56)
+
+private let videoStills = NSCache<NSURL, UIImage>()
+
 private let smallSymbolShare: CGFloat = 0.8
 
 private let emojiFaceScale: CGFloat = 0.62
@@ -516,6 +532,7 @@ final class PillView: UIView {
   private let face = UILabel()
   private let label = UILabel()
   private let dot = UIView()
+  private var playMark: UIImageView?
   private let pill: Pill
   private let onPress: ((Pill) -> Void)?
   var activates: (() -> Bool)?
@@ -547,10 +564,11 @@ final class PillView: UIView {
       addSubview(dot)
     }
     showThumbnail()
+    showVideo()
     showEmojiFace()
     showLetterFace()
 
-    if isUserInteractionEnabled {
+    if onPress != nil {
       addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(pressed)))
     }
   }
@@ -562,9 +580,7 @@ final class PillView: UIView {
 
   private func showThumbnail() {
     guard let address = pill.thumbnail else { return }
-    glyph.layer.cornerRadius = thumbnailCorner
-    glyph.layer.cornerCurve = .continuous
-    glyph.clipsToBounds = true
+    clipThumbnail()
     if let decoded = dataURIImage(address) {
       glyph.image = decoded
       glyph.contentMode = .scaleAspectFit
@@ -584,6 +600,46 @@ final class PillView: UIView {
       self.glyph.contentMode = .scaleAspectFill
       self.setNeedsLayout()
     }
+  }
+
+  private func clipThumbnail() {
+    glyph.layer.cornerRadius = thumbnailCorner
+    glyph.layer.cornerCurve = .continuous
+    glyph.clipsToBounds = true
+  }
+
+  private func showVideo() {
+    guard let address = pill.video, let url = URL(string: address) else { return }
+    if let still = videoStills.object(forKey: url as NSURL) {
+      showStill(still)
+      return
+    }
+    let side = ceil(pillFont().pointSize) * UITraitCollection.current.displayScale
+    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: side * stillBoxShare, height: side * stillBoxShare)
+    generator.generateCGImageAsynchronously(for: .zero) { [weak self] image, _, _ in
+      guard let image else { return }
+      let still = UIImage(cgImage: image)
+      videoStills.setObject(still, forKey: url as NSURL)
+      DispatchQueue.main.async { self?.showStill(still) }
+    }
+  }
+
+  private func showStill(_ still: UIImage) {
+    clipThumbnail()
+    glyph.image = still
+    glyph.contentMode = .scaleAspectFill
+    let size = UIImage.SymbolConfiguration(pointSize: ceil(pillFont().pointSize) * playGlyphShare)
+    let mark = UIImageView(image: UIImage(systemName: "play.fill", withConfiguration: size))
+    mark.tintColor = .white
+    mark.backgroundColor = playVeil
+    mark.contentMode = .center
+    mark.clipsToBounds = true
+    addSubview(mark)
+    playMark = mark
+    isUserInteractionEnabled = onPress != nil
+    setNeedsLayout()
   }
 
   private func showEmojiFace() {
@@ -690,7 +746,7 @@ final class PillView: UIView {
     let glyphSide = ceil(label.font.pointSize)
     let square = CGRect(x: PillSpace.leading, y: (bounds.height - glyphSide) / 2, width: glyphSide, height: glyphSide)
     glyph.frame =
-      pill.thumbnail == nil && pill.face == nil
+      pill.thumbnail == nil && pill.face == nil && playMark == nil
       ? CGRect(x: PillSpace.leading, y: 0, width: glyphSide, height: bounds.height)
       : square
     if pill.emoji != nil {
@@ -705,6 +761,11 @@ final class PillView: UIView {
       glyph.layer.cornerRadius = radius
     }
     if pill.dot != nil { layDot(in: square) }
+    if let playMark {
+      let inset = glyphSide * (1 - playMarkShare) / 2
+      playMark.frame = square.insetBy(dx: inset, dy: inset)
+      playMark.layer.cornerRadius = playMark.bounds.width / 2
+    }
     let wordsStart = glyph.frame.maxX + PillSpace.gap
     label.frame = CGRect(
       x: wordsStart,

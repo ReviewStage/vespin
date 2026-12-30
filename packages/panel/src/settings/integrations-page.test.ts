@@ -14,6 +14,8 @@ import { SLACK_MANAGER_APP_ROW_STATE } from "@repo/features/slack-manager-app-wi
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { SETTINGS_SEARCH_ANCHOR_ATTRIBUTE } from "@repo/settings/settings-anchors";
+import { GITHUB_TOKEN_LINK } from "@repo/settings/settings-views";
 import { SETTINGS_ROWS_LOOK, SettingsPageColumn, SettingsRowsLookProvider } from "@repo/ui";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, createElement } from "react";
@@ -113,7 +115,7 @@ function sectionTitled(container: HTMLElement, title: string): HTMLElement | und
   );
 }
 
-test("Slack's page has Workspace, You, and the Managers in and not in Slack, with one Connect account", async () => {
+test("Slack's page has Workspace, You, and the Managers in and not in Slack, with one Connect on your row", async () => {
   const connect = vi.fn(() => Promise.resolve({ opened: true as const }));
 
   const container = mountSlack(INTEGRATION_STATUS.DISCONNECTED, {
@@ -137,10 +139,10 @@ test("Slack's page has Workspace, You, and the Managers in and not in Slack, wit
     "Add to Slack",
   ]);
 
-  expect(named(container, "Connect")).toBeUndefined();
-  const button = named(container, "Connect account");
-  expect(button?.closest("header")).not.toBeNull();
-  await act(async () => button?.click());
+  const you = sectionTitled(container, "You");
+  expect(you?.textContent).toBe("YouSlack accountConnect");
+  expect(named(container, "Connect account")).toBeUndefined();
+  await act(async () => named(container, "Connect")?.click());
   expect(connect).toHaveBeenCalledOnce();
 });
 
@@ -153,11 +155,11 @@ test("a Slack connected for replies alone stays listed and can be disconnected",
   });
 
   await vi.waitFor(() =>
-    expect(sectionTitled(container, "Accounts")?.textContent).toContain("Acme Slack"),
+    expect(sectionTitled(container, "You")?.textContent).toContain("Acme Slack"),
   );
-  expect(named(container, "Connect account")).toBeDefined();
+  expect(named(container, "Connect")).toBeDefined();
 
-  const more = sectionTitled(container, "Accounts")?.querySelector<HTMLElement>(
+  const more = sectionTitled(container, "You")?.querySelector<HTMLElement>(
     'button[aria-haspopup="menu"]',
   );
 
@@ -278,8 +280,8 @@ test("a member not offered the Slack integration still links their account to th
     [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: connect,
   });
 
-  await vi.waitFor(() => expect(named(container, "Connect account")).toBeDefined());
-  await act(async () => named(container, "Connect account")?.click());
+  await vi.waitFor(() => expect(named(container, "Connect")).toBeDefined());
+  await act(async () => named(container, "Connect")?.click());
 
   expect(connect).toHaveBeenCalledOnce();
 });
@@ -292,7 +294,7 @@ test("agents connected to another Slack team leave a Connect for the workspace's
   });
 
   await vi.waitFor(() =>
-    expect(sectionTitled(container, "Accounts")?.textContent).toContain("Acme Slack"),
+    expect(sectionTitled(container, "You")?.textContent).toContain("Acme Slack"),
   );
   await act(async () => named(container, "Connect")?.click());
 
@@ -312,8 +314,8 @@ test("why an account could not connect stays out of session replay", async () =>
     [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: () => Promise.reject(new Error("Unreached")),
   });
 
-  await vi.waitFor(() => expect(named(container, "Connect account")).toBeDefined());
-  await act(async () => named(container, "Connect account")?.click());
+  await vi.waitFor(() => expect(named(container, "Connect")).toBeDefined());
+  await act(async () => named(container, "Connect")?.click());
   await vi.waitFor(() => expect(container.textContent).toContain(ACT_UNREACHED_WORDS));
 
   for (const masked of container.querySelectorAll(`.${REPLAY_PRIVATE}`)) masked.remove();
@@ -617,4 +619,189 @@ test("an app's logo is drawn whether its name is in the page or a phone's bar", 
   }
 
   act(() => root.unmount());
+});
+
+function menuItemNamed(words: string): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (item) => item.textContent === words,
+  );
+}
+
+const TEAM_READS = {
+  linear: { configured: true, organizations: [{ organizationId: "linear-acme", name: "Acme HQ" }] },
+  slack: { configured: false },
+  sentry: { configured: true, installations: [] },
+};
+
+function mountApp(
+  sub: IntegrationProvider | undefined,
+  {
+    role = WORKSPACE_ROLE.ADMIN,
+    unoffered,
+    github = INTEGRATION_STATUS.DISCONNECTED,
+    unread = false,
+  }: {
+    role?: Workspace["role"];
+    unoffered?: boolean;
+    github?: IntegrationStatus;
+    unread?: boolean;
+  } = {},
+  acts: Parameters<typeof fakeActPort>[0] = {},
+) {
+  handState({}, { [LIVE_READ.WORKSPACE_INTEGRATIONS]: { [WORKSPACE_ID]: { rows: TEAM_READS } } });
+  holdIntegrations(() =>
+    unread
+      ? undefined
+      : {
+          rows: {
+            integrations: {
+              ...offeredWithoutSlack(),
+              [INTEGRATION_PROVIDER.GITHUB]: github,
+              ...(unoffered && {
+                [INTEGRATION_PROVIDER.LINEAR]: INTEGRATION_STATUS.UNAVAILABLE,
+                [INTEGRATION_PROVIDER.SENTRY]: INTEGRATION_STATUS.UNAVAILABLE,
+              }),
+            },
+          },
+        },
+  );
+  fakeActPort({ ...fakeActPortCalls(), ...acts });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+
+  const page = createElement(IntegrationsSection, {
+    signedIn: true,
+    workspace: { ...WORKSPACE, role },
+    sub,
+  });
+
+  act(() =>
+    root.render(
+      withQueryClient(createElement(SettingsPageColumn, { title: "App", children: page })),
+    ),
+  );
+  onTestFinished(() => act(() => root.unmount()));
+
+  return container;
+}
+
+test("GitHub, Linear, and Sentry show You, then Workspace, each connected from its own row", async () => {
+  for (const provider of [
+    INTEGRATION_PROVIDER.GITHUB,
+    INTEGRATION_PROVIDER.LINEAR,
+    INTEGRATION_PROVIDER.SENTRY,
+  ]) {
+    const container = mountApp(provider);
+
+    await vi.waitFor(() =>
+      expect(named(sectionTitled(container, "You") ?? container, "Connect")).toBeDefined(),
+    );
+    expect(container.querySelector("header button")).toBeNull();
+    expect([...container.querySelectorAll("h2")].map((head) => head.textContent)).toEqual([
+      "You",
+      "Workspace",
+    ]);
+  }
+});
+
+test("GitHub's token stands under You whether the GitHub account is unread, connected, not connected, or not offered", async () => {
+  for (const { says, ...shown } of [
+    { unread: true, says: "You" },
+    { github: INTEGRATION_STATUS.CONNECTED, says: "GitHub account" },
+    { github: INTEGRATION_STATUS.DISCONNECTED, says: "GitHub account" },
+    { github: INTEGRATION_STATUS.UNAVAILABLE, says: "GitHub isn't available here." },
+  ]) {
+    const container = mountApp(INTEGRATION_PROVIDER.GITHUB, shown);
+
+    await vi.waitFor(() => {
+      const you = sectionTitled(container, "You");
+
+      expect(you?.textContent).toContain(says);
+      expect(
+        you?.querySelector(`[${SETTINGS_SEARCH_ANCHOR_ATTRIBUTE}="${GITHUB_TOKEN_LINK.section}"]`)
+          ?.textContent,
+      ).toContain("GitHub personal access token");
+    });
+  }
+});
+
+test("a workspace's Linear is disconnected from its row's menu, by an owner or admin alone", async () => {
+  const sent: unknown[] = [];
+
+  const container = mountApp(
+    INTEGRATION_PROVIDER.LINEAR,
+    {},
+    {
+      [ACT_KIND.WORKSPACE_LINEAR_DISCONNECT]: (payload) => {
+        sent.push(payload);
+
+        return Promise.resolve({ configured: true, organizations: [] });
+      },
+    },
+  );
+
+  await vi.waitFor(() =>
+    expect(sectionTitled(container, "Workspace")?.textContent).toContain("Acme HQ"),
+  );
+  await act(async () => sectionTitled(container, "Workspace")?.querySelector("button")?.click());
+  expect(menuItemNamed("Manage in Linear")).toBeDefined();
+  await act(async () => menuItemNamed("Disconnect")?.click());
+  await act(async () => named(document.body, "Disconnect Linear")?.click());
+  await vi.waitFor(() =>
+    expect(sent).toEqual([{ workspaceId: WORKSPACE_ID, organizationId: "linear-acme" }]),
+  );
+
+  const member = mountApp(INTEGRATION_PROVIDER.LINEAR, { role: WORKSPACE_ROLE.MEMBER });
+  await vi.waitFor(() =>
+    expect(sectionTitled(member, "Workspace")?.textContent).toContain("Acme HQ"),
+  );
+  expect(sectionTitled(member, "Workspace")?.querySelector("button")).toBeNull();
+});
+
+test("a workspace's Sentry connects from its row, and members see no Connect", async () => {
+  const sent: unknown[] = [];
+
+  const container = mountApp(
+    INTEGRATION_PROVIDER.SENTRY,
+    {},
+    {
+      [ACT_KIND.WORKSPACE_SENTRY_INSTALL]: (payload) => {
+        sent.push(payload);
+
+        return Promise.resolve();
+      },
+    },
+  );
+
+  const connect = () => {
+    const section = sectionTitled(container, "Workspace");
+
+    return section === undefined ? undefined : named(section, "Connect");
+  };
+
+  await vi.waitFor(() => expect(connect()).toBeDefined());
+  await act(async () => connect()?.click());
+  expect(sent).toEqual([{ workspaceId: WORKSPACE_ID }]);
+
+  const member = mountApp(INTEGRATION_PROVIDER.SENTRY, { role: WORKSPACE_ROLE.MEMBER });
+  await vi.waitFor(() =>
+    expect(sectionTitled(member, "Workspace")?.textContent).toContain("No account connected"),
+  );
+  expect(sectionTitled(member, "Workspace")?.querySelector("button")).toBeNull();
+});
+
+test("a member of a workspace with no GitHub sees that no account is connected, and no row to press", async () => {
+  const member = mountApp(INTEGRATION_PROVIDER.GITHUB, { role: WORKSPACE_ROLE.MEMBER });
+
+  await vi.waitFor(() =>
+    expect(sectionTitled(member, "Workspace")?.textContent).toBe("WorkspaceNo account connected"),
+  );
+});
+
+test("the list keeps Linear and Sentry for a member offered only the workspace's connection", async () => {
+  const container = mountApp(undefined, { unoffered: true });
+
+  await vi.waitFor(() => expect(container.textContent).toContain("Linear"));
+  expect(container.textContent).toContain("Sentry");
 });

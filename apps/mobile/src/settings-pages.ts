@@ -105,7 +105,7 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.WORKSPACE]: {
     route: SETTINGS_ROUTE.WORKSPACE,
     symbol: GLYPH.PEOPLE,
-    words: ["Invitations", "Slack", "Sentry", "Linear"],
+    words: ["Invitations"],
     testId: "settings-workspace",
   },
   [SETTINGS_VIEW.BILLING]: {
@@ -148,7 +148,7 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: {
     route: SETTINGS_ROUTE.CONNECTED_ACCOUNTS,
     symbol: GLYPH.PLUG,
-    words: [],
+    words: ["GitHub", "Repositories", "Slack", "Sentry", "Linear"],
   },
   [SETTINGS_VIEW.MCP]: {
     route: SETTINGS_ROUTE.MCP,
@@ -223,7 +223,6 @@ export function phoneRowOf(page: SettingsView, anchor: string | undefined): Devi
 
 const SECTION_ON_PHONE = {
   [SECTION.MEMBERS]: true,
-  [SECTION.WORKSPACE_CONNECTIONS]: true,
   [SECTION.USAGE_OVERVIEW]: false,
   [SECTION.USAGE_BREAKDOWN]: false,
   [SECTION.USAGE_ACTIVITY]: false,

@@ -8,6 +8,7 @@ export interface NativePill {
   readonly glyph: string;
   readonly heard: string;
   readonly thumbnail?: string | undefined;
+  readonly video?: string | undefined;
   readonly emoji?: string | undefined;
   readonly emojiFill?: string | undefined;
   readonly emojiFillDark?: string | undefined;

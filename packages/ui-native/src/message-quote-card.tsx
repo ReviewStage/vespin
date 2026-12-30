@@ -196,7 +196,9 @@ export function MessageQuoteCard({
             </View>
           )}
           <View style={styles.source}>
-            <Text style={[styles.sourceWords, { color: colors.TEXT_MUTED }]}>{sourceWords}</Text>
+            {sourceWords === "" ? null : (
+              <Text style={[styles.sourceWords, { color: colors.TEXT_MUTED }]}>{sourceWords}</Text>
+            )}
             {source}
           </View>
         </View>

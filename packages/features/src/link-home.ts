@@ -88,6 +88,7 @@ export const RESERVED_WORKSPACE_SLUGS: ReadonlySet<string> = new Set([
   "join",
   "k7x2",
   "legal",
+  "llm-info",
   "login",
   "logout",
   "mac",

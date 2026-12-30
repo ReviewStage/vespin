@@ -4,7 +4,12 @@ import {
   type AccountSnapshot,
   signedInAccountId,
 } from "@repo/credentials/snapshot";
-import { type AccountToken, type CallCredential, resolvedCredential } from "@repo/features";
+import {
+  type AccountToken,
+  type CallCredential,
+  resolvedCredential,
+  type StandingAuthorization,
+} from "@repo/features";
 import { PRODUCT_ACCOUNT_ACTION, PRODUCT_EVENT } from "@repo/features/analytics";
 import { layerNamedOnService } from "@repo/features/client-identity";
 import {
@@ -18,7 +23,7 @@ import { MP4_TYPE } from "@repo/features/video-signature";
 import { SIGN_IN_FAILURE, type SignInFailure } from "@repo/features/words";
 import { GATEWAY_EVENT, GATEWAY_METHOD, RefusedRefusal } from "@repo/gateway";
 import { withoutTrailingSlash } from "@repo/wire";
-import { Effect, FiberSet, Option, Result, type Scope, Stream } from "effect";
+import { Clock, Effect, FiberSet, Option, Result, type Scope, Stream } from "effect";
 import { AccountAccessClient, accountAccessHolder } from "./account-access-client.js";
 import { type AccountSession, DeletionSessionExpired } from "./account-source.js";
 import {
@@ -266,12 +271,26 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
 
   const pictureHeader: Effect.Effect<PictureHeaderView> = Effect.gen(function* () {
     const current = yield* resolvedCredential(session.credential);
-    const authorization = yield* (current.authorization ?? (() => Effect.succeed(undefined)))();
+    const read = current.standing ?? (() => Effect.succeed(undefined));
+    const now = yield* Clock.currentTimeMillis;
 
-    if (authorization === undefined) return PICTURE_SOURCE_SIGNED_OUT;
+    const isExpired = ({ expiresAt }: StandingAuthorization) =>
+      expiresAt !== undefined && expiresAt <= now;
+
+    let standing = yield* read();
+
+    if (standing !== undefined && isExpired(standing)) {
+      yield* Effect.ignore(current.renew?.() ?? Effect.void);
+      standing = yield* read();
+    }
+
+    if (standing === undefined) return PICTURE_SOURCE_SIGNED_OUT;
+
+    if (isExpired(standing)) return PICTURE_SOURCE_UNRENEWED;
+    const { authorization, expiresAt } = standing;
     answeredHeader = authorization;
 
-    return { origin: serviceOrigin, headers: { authorization, accept: MP4_TYPE } };
+    return { headers: { authorization, accept: MP4_TYPE }, expiresAt };
   });
 
   const methods: HostMethodTable = {

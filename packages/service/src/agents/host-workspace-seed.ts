@@ -580,7 +580,7 @@ export const HostSeedBuilds = Context.Reference<HostSeedBuildsService>(
   },
 );
 
-const pinnedImage = Effect.flatMap(
+export const pinnedImage = Effect.flatMap(
   Effect.serviceOption(HostSandbox),
   Option.match({ onNone: () => Effect.succeedNone, onSome: (host) => host.pinnedImage }),
 );

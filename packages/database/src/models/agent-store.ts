@@ -1695,6 +1695,7 @@ function agentNamed(query: string): SQL | undefined {
 
       return or(
         ilike(AGENT_SHOWN_NAME, pattern),
+        ilike(agentTable.personalName, pattern),
         ilike(AGENT_HOME_REPOSITORY, pattern),
         and(eq(agentTable.kind, AGENT_KIND.MANAGER), ilike(agentTable.instructions, pattern)),
         ofTemplatesHolding(word),

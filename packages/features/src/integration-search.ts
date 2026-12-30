@@ -8,7 +8,7 @@ import { matchesTokens, searchTokens } from "./search-tokens.js";
 const INTEGRATION_KEYWORDS = {
   [INTEGRATION_PROVIDER.EXECUTOR]:
     "executor.sh gateway apps tools apis automations skills openapi graphql",
-  [INTEGRATION_PROVIDER.GITHUB]: "git repositories issues pull requests actions code",
+  [INTEGRATION_PROVIDER.GITHUB]: "git repositories issues pull requests actions code organization",
   [INTEGRATION_PROVIDER.GMAIL]: "google email mail inbox messages threads drafts labels workspace",
   [INTEGRATION_PROVIDER.GOOGLE_CALENDAR]:
     "calendar events meetings schedule invites invitations free time workspace",

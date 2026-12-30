@@ -3,7 +3,6 @@ import {
   SANDBOX_PROVIDER_KEYS,
   SANDBOX_RECORD_KIND,
   type SandboxProviderKey,
-  TURN_OPEN,
   TURN_UNFINISHED,
   type TurnStatus,
 } from "@repo/wire";
@@ -57,6 +56,7 @@ import {
   type SessionSnapshotTaken,
 } from "./agent-session-sandboxes.js";
 import { deviceTakesVmRequests } from "./host-sandboxes.js";
+import { agentAtWork } from "./turn-standing.js";
 
 type SandboxUseEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -369,6 +369,7 @@ const findRelease = findRowOption({
           archivedAt: agentTable.archivedAt,
           state: agentSandboxTable.state,
           saved: sql<boolean>`${savedAndDeleted}`,
+          atWork: sql<boolean>`${agentAtWork()}`,
         })
         .from(agentSandboxTable)
         .innerJoin(agentTable, eq(agentTable.id, agentSandboxTable.agentId))
@@ -647,7 +648,7 @@ const findIdle = SqlSchema.findAll({
               isNull(agentSessionSandboxTable.snapshotAt),
               lt(agentSessionSandboxTable.snapshotAt, agentSandboxTable.usedAt),
             ),
-            notExists(turnsOf(db, agentTable.conversationId, TURN_OPEN)),
+            not(agentAtWork()),
           ),
         )
         .orderBy(asc(agentSandboxTable.usedAt))

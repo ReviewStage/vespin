@@ -9,7 +9,7 @@ export const GITHUB_HELD_WORDS = {
     LEAD: "A GitHub account can be connected to only one workspace. To work in its repositories, use ",
     TAIL: ".",
   },
-  MOVE_LINE: "Repositories and webhooks will move to this workspace.",
+  MOVE_LINE: "Repositories will move to this workspace.",
   MOVE_PREFIX: "Move from ",
   MOVING: "Moving",
 } as const;
@@ -93,4 +93,18 @@ export function githubHeldWords(held: GitHubHeldElsewhere) {
     title: `${andList(held.logins)}${githubHeldVerb(held)}${held.name}`,
     line: `${HELD_LINE.LEAD}${held.name}${HELD_LINE.TAIL}`,
   };
+}
+
+export const GITHUB_CONNECT_ANOTHER = "Connect another account";
+
+export function githubMoveHere({ logins, name }: GitHubHeldElsewhere) {
+  return { label: `Move ${andList(logins)} here`, detail: `From ${name}` } as const;
+}
+
+export function githubMoveQuestion(held: GitHubHeldElsewhere, workspaceName: string) {
+  return {
+    title: `Move ${andList(held.logins)} to ${workspaceName}?`,
+    body: `${held.name} workspace loses its repositories.`,
+    verb: "Move",
+  } as const;
 }

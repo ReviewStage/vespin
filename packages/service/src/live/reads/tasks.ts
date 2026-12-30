@@ -35,6 +35,7 @@ import {
   issuesStatement,
   listedAgentOf,
   liveTaskOf,
+  movedAgentListedOf,
   TASK_LIST_READS,
   tasksStatement,
 } from "./task-list-statements.js";
@@ -68,7 +69,7 @@ export const tasksServed = serve(
           and(
             liveSince === undefined
               ? isNotNull(agentTable.taskId)
-              : listedAgentOf(db, userId, liveSince),
+              : (moved === undefined ? listedAgentOf : movedAgentListedOf)(db, userId, liveSince),
             moved === undefined ? undefined : movedAgents(moved),
             page === undefined ? undefined : agentsOfPage(page),
           ),

@@ -5,10 +5,11 @@ import {
   type SetupProposal,
 } from "@repo/features/setup-proposal-wire";
 import { describeWire } from "@repo/wire/effect";
-import { Effect, Schema } from "effect";
-import { type AgentCall, agentToolRejected } from "./agent-tools.js";
+import { Effect, Result, Schema } from "effect";
+import { type AgentCall, agentToolRejected, callerAgent } from "./agent-tools.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
 import { setupCardPosted } from "./settings-tool.js";
+import { type SetupAddressee, setupAddresseeOf } from "./setup-addressee.js";
 
 export const PROPOSE_INPUT = Schema.optionalKey(
   describeWire(
@@ -36,8 +37,21 @@ function clipped(words: string, max: number): string {
   return words.length <= max ? words : `${words.slice(0, max - 1)}…`;
 }
 
+const PROPOSAL_NO_MANAGER = "Not proposed: only a Manager proposes.";
+
+export function proposalAddresseeOf(call: AgentCall, fromMessage: string | undefined) {
+  const manager = callerAgent(call.caller);
+
+  if (manager === undefined) return Effect.succeed(Result.fail(PROPOSAL_NO_MANAGER));
+
+  return Effect.catch(setupAddresseeOf(manager, fromMessage), () =>
+    Effect.succeed(Result.fail(PROPOSAL_UNAVAILABLE)),
+  );
+}
+
 export function proposalCardPosted(
   call: AgentCall,
+  addressee: SetupAddressee,
   sandbox: InboxSandboxDoor,
   proposed: {
     readonly subject: string;
@@ -68,6 +82,7 @@ export function proposalCardPosted(
   return Effect.catch(
     setupCardPosted(
       call,
+      addressee,
       ask,
       `Create ${PROPOSAL_NOUN[proposal.kind]} ${name}? Approve it to create it as proposed.`,
       sandbox,

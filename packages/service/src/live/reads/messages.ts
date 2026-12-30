@@ -1,4 +1,9 @@
-import { liveKeysBound, liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
+import {
+  liveKeysBound,
+  liveKeysIn,
+  livePageKeysIn,
+  liveStatementOf,
+} from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { itemScope } from "@repo/database/core/scope";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -314,7 +319,18 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
   );
 }
 
-export function filesStatement(where: SQL, moved?: SQL) {
+function ofMessages(where: SQL): SQL {
+  return inArray(
+    attachment.inboxMessageId,
+    queryBuilder.select({ id: inboxMessage.id }).from(inboxMessage).where(where),
+  );
+}
+
+export function filesStatement(where: SQL) {
+  return filesWhere(ofMessages(where));
+}
+
+function filesWhere(where: SQL) {
   return liveRowsStatement(
     SCOPE_INBOX_PARTS.files,
     {
@@ -332,19 +348,7 @@ export function filesStatement(where: SQL, moved?: SQL) {
       },
     },
     (selection) =>
-      queryBuilder
-        .select(selection)
-        .from(attachment)
-        .where(
-          and(
-            inArray(
-              attachment.inboxMessageId,
-              queryBuilder.select({ id: inboxMessage.id }).from(inboxMessage).where(where),
-            ),
-            NOT_A_PAIRED_BEFORE,
-            moved,
-          ),
-        ),
+      queryBuilder.select(selection).from(attachment).where(and(where, NOT_A_PAIRED_BEFORE)),
   );
 }
 
@@ -502,28 +506,46 @@ function markedByIdOf(moved: SyncMoved): SQL {
   ]);
 }
 
-export function movedMessages(moved: SyncMoved): SQL {
-  const messages = liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id));
-
+export function movedMessageWays(moved: SyncMoved): readonly SQL[] {
   const marked = [
     ...moved.keys(managerChatReactionSync, managerChatReaction.messageId),
     ...moved.keys(managerChatPinSync, managerChatPin.messageId),
     ...moved.keys(slackAgentThreadSync, slackAgentThread.chatRoot),
   ];
 
-  return (
-    or(
-      messages,
-      markedByIdOf(moved),
-      liveKeysIn(inboxMessage.chatId, marked),
-      markedByManagerOf(renamedManagersOf(moved)),
-      namedMemberOf(moved.keys(userSync, user.id)),
-    ) ?? sql`false`
-  );
+  return [
+    liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id)),
+    markedByIdOf(moved),
+    liveKeysIn(inboxMessage.chatId, marked),
+    markedByManagerOf(renamedManagersOf(moved)),
+    namedMemberOf(moved.keys(userSync, user.id)),
+  ].filter((way) => way !== undefined);
 }
 
-function movedIdsOf(where: SQL) {
-  return queryBuilder.select({ id: inboxMessage.id }).from(inboxMessage).where(where);
+function movedMessages(moved: SyncMoved): SQL {
+  return or(...movedMessageWays(moved)) ?? sql`false`;
+}
+
+function byMessageIndex(where: SQL | undefined): SQL {
+  const ids = queryBuilder.select({ id: inboxMessage.id }).from(inboxMessage).where(where);
+
+  return sql`${attachment.inboxMessageId} = any(array${ids})`;
+}
+
+function movedFilesOf(shown: SQL | undefined, moved: SyncMoved): SQL | undefined {
+  const keys = moved.keys(attachmentSync, attachment.id);
+
+  if (keys.length === 0) return undefined;
+
+  const holders = queryBuilder
+    .select({ id: attachment.inboxMessageId })
+    .from(attachment)
+    .where(liveKeysIn(attachment.id, keys));
+
+  return and(
+    livePageKeysIn(attachment.id, keys),
+    byMessageIndex(and(inArray(inboxMessage.id, holders), shown)),
+  );
 }
 
 function closedByRenamedOf(renamed: readonly string[]) {
@@ -544,7 +566,6 @@ function pinMovedOf({ kind, id }: ThreadKey, moved: SyncMoved): SQL | undefined 
 function deltaOf(key: ReachedKey, moved: SyncMoved) {
   const home = homeOf(key);
   const messages = sql`(${home} and ${or(movedMessages(moved), pinMovedOf(key, moved))})`;
-  const files = liveKeysIn(attachment.id, moved.keys(attachmentSync, attachment.id));
 
   const asked = askedOf(key, keyRows({ ...key, before: "" }));
 
@@ -566,9 +587,9 @@ function deltaOf(key: ReachedKey, moved: SyncMoved) {
     messages: messagesStatement(key.userId, messages),
     asks: messagesStatement(key.userId, asks, ASKED_ITEM),
     replies: messagesStatement(key.userId, sql`false`),
-    files: filesStatement(
-      or(home, asked) ?? home,
-      or(files, inArray(attachment.inboxMessageId, movedIdsOf(or(messages, asks) ?? messages))),
+    files: filesWhere(
+      or(byMessageIndex(messages), byMessageIndex(asks), movedFilesOf(or(home, asked), moved)) ??
+        sql`false`,
     ),
   };
 }

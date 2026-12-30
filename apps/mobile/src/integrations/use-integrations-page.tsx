@@ -22,17 +22,21 @@ import {
   INTEGRATION_GRANT_OF,
   INTEGRATION_LABEL_MAX,
   INTEGRATION_NAME,
+  INTEGRATION_PROVIDER,
   INTEGRATION_STATUS,
   type IntegrationProvider,
   integrationAccountLabel,
   integrationConnectionOf,
 } from "@repo/features/integration-wire";
+import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
+import { WORKSPACE_SERVICES, workspaceServiceOffered } from "@repo/features/workspace-services";
 import { ACT_KIND } from "@repo/host/acts";
 import { askForName, GLYPH, type MemberRowAct, TRY_AGAIN_WORDS } from "@repo/ui-native";
 import { createContext, type ReactNode, use, useCallback, useEffect, useState } from "react";
 import { cutLabel } from "../cut-label.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
+import { useWorkspaceIntegrations } from "../workspace-services.js";
 import { heldRows } from "./integration-lines.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "./use-integration-statuses.js";
 import { type IntegrationToolReads, useIntegrationTools } from "./use-integration-tools.js";
@@ -314,6 +318,33 @@ export function disconnectAsked(asked: ServerRow | undefined) {
       });
 }
 
+function workspaceOnlyRows(
+  statuses: IntegrationStatuses,
+  integrations: WorkspaceIntegrations | undefined,
+): readonly ServerRow[] {
+  const held: readonly IntegrationProvider[] = [
+    ...(statuses.workspaceId === undefined ? [] : [INTEGRATION_PROVIDER.GITHUB]),
+    ...(integrations === undefined
+      ? []
+      : WORKSPACE_SERVICES.filter((service) => workspaceServiceOffered(service, integrations))),
+  ];
+
+  return held.flatMap((provider): readonly ServerRow[] =>
+    statuses.statusOf(provider) === INTEGRATION_STATUS.UNAVAILABLE
+      ? [
+          {
+            provider,
+            connection: provider,
+            name: INTEGRATION_NAME[provider],
+            accounts: 0,
+            kind: SERVER_ROW.CONNECT,
+            on: false,
+          },
+        ]
+      : [],
+  );
+}
+
 function useIntegrationsPage(active: boolean) {
   const statuses = useIntegrationStatuses(active);
   const [asked, setAsked] = useState<ServerRow | undefined>(undefined);
@@ -347,7 +378,10 @@ function useIntegrationsPage(active: boolean) {
     disabled: NONE_OFF,
   });
 
-  return { statuses, page, rows, asked, setAsked };
+  const { integrations } = useWorkspaceIntegrations(active ? statuses.workspaceId : undefined);
+  const listed = [...rows, ...workspaceOnlyRows(statuses, integrations)];
+
+  return { statuses, page, rows, listed, asked, setAsked };
 }
 
 type IntegrationsPage = ReturnType<typeof useIntegrationsPage>;

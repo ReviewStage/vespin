@@ -573,7 +573,6 @@
         "idempotencyKey",
         "workspaceId",
         "repositories",
-        "runsOn",
         "proposal",
         "privateTo"
       ],
@@ -583,12 +582,14 @@
         "face",
         "instructions",
         "model",
-        "effort"
+        "effort",
+        "runsOn"
       ],
       "changedRequired": [
         "name",
         "model",
-        "effort"
+        "effort",
+        "runsOn"
       ]
     }
   },

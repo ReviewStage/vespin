@@ -93,7 +93,7 @@ const IOS = {
     "Deleting a Manager's chat thread is offered on the desktop and the web first; iOS follows as its own task",
   ),
   MESSAGE_PREVIEW: notYet(
-    "A link to a message is drawn as a quote card on the desktop and the web first; iOS follows as its own task",
+    "iOS draws a linked message from the copy kept with the message that links it; reading one with the reader's own reach is on the desktop and the web first",
   ),
   DESCRIPTION_DRAFT: notYet(
     "iOS's description editor opens on the task's body; a draft kept on the device opens in Keep mine and Take theirs on the desktop and the web first",
@@ -273,7 +273,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.SLACK_CONFIG_TOKEN_REMOVE]: EVERYWHERE,
   [PORT_ACT_KIND.SENT_LIST]: EVERYWHERE,
   [PORT_ACT_KIND.SLACK_MANAGER_APP_LIST]: EVERYWHERE,
-  [PORT_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: EVERYWHERE,
   [PORT_ACT_KIND.SLACK_MANAGER_APP_RENAME]: EVERYWHERE,
   [PORT_ACT_KIND.SLACK_MEMBER_TOKEN_READ]: EVERYWHERE,
   [PORT_ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: EVERYWHERE,

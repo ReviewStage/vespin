@@ -1711,6 +1711,9 @@ function machineOver(
         ...(attempt.savedAs === undefined ? undefined : { savedAs: attempt.savedAs }),
         ...(attempt.drive === undefined ? undefined : { drive: attempt.drive }),
         hostNameFolded: true,
+        ...(attempt.from === CREATED_FROM.WORKSPACE && attempt.drive === undefined
+          ? { seeded: true }
+          : undefined),
       }).pipe(
         Effect.provideService(Sandbox, api),
         Effect.catchTag("SandboxPlanLimit", (refused) => seedBuildAwaited(api, agent, refused)),

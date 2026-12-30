@@ -193,6 +193,12 @@ import {
 import type { McpClient } from "@repo/features/mcp-client-wire";
 import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
 import {
+  forwardedMessageLine,
+  type LinkedMessageKey,
+  MESSAGE_PREVIEW_SOURCE,
+  messageLinksIn,
+} from "@repo/features/message-preview-wire";
+import {
   MESSAGE_SEARCH_FIELD,
   MESSAGE_SEARCH_KIND,
   MESSAGE_SEARCH_LIMITS,
@@ -288,6 +294,7 @@ import { Array as Arr, Option, Schema, Struct } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
   type AppHeldById,
+  type AppHostRead,
   type AppInboxFound,
   type AppInboxItems,
   type AppInboxTask,
@@ -422,6 +429,8 @@ import {
   fixtureWorkerAgent,
   fixtureWorkerTranscript,
 } from "./fixture-worker-agent.js";
+import type { PooledMessageQuotes } from "./message-quotes-read.js";
+import { messageQuotesKeyOf, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { threadMarked, threadReminded } from "./thread-marks.js";
 
 export { FIXTURE_RECORDING_ID, fixtureManagerPlan } from "./fixture-agent-transcript.js";
@@ -3883,6 +3892,69 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
 
 const UNTOUCHED_MANAGER_CHAT: AppManagerChat = { messages: [] };
 
+const DOCS_MANAGER_NAME = "Docs manager";
+
+const DOCS_PLAN_MESSAGE = "d0c5a1b2";
+
+function docsMessage(
+  seq: number,
+  id: string,
+  by: typeof DEAN | undefined,
+  text: string,
+): ManagerChatLiveMessage {
+  return {
+    id,
+    clientKey: `fixture-docs-manager-chat-${id}`,
+    seq,
+    authorKind: by === undefined ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: by?.userId ?? null,
+    authorName: by?.name ?? DOCS_MANAGER_NAME,
+    text,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: LANDED - DAY + seq * 10 * MINUTE,
+    editedAt: null,
+  };
+}
+
+const DOCS_MANAGER_CHAT: AppManagerChat = {
+  messages: [
+    docsMessage(
+      3,
+      "d0c5a1b4",
+      DEAN,
+      `Go with this plan:\n${forwardedMessageLine(
+        { agentId: AGENT.DOCS_MANAGER, messageId: DOCS_PLAN_MESSAGE },
+        FIXTURE_WORKSPACE_SLUG,
+      )}`,
+    ),
+    docsMessage(
+      2,
+      "d0c5a1b3",
+      DEAN,
+      `The release waits on two things, so hold the invites page.\n${forwardedMessageLine(
+        { agentId: AGENT.MANAGER, messageId: MANAGER_ASK_ROOT },
+        FIXTURE_WORKSPACE_SLUG,
+      )}`,
+    ),
+    docsMessage(
+      1,
+      DOCS_PLAN_MESSAGE,
+      undefined,
+      [
+        "The onboarding guide needs **three** changes:",
+        "- Replace the invite screenshots, which show the old dialog with no email check.",
+        "- Add a section on pending invites, with who sent each one and when it expires.",
+        "- Move the billing steps to their own page, since most new members never see them.",
+        "I can open one pull request for each, starting with the screenshots.",
+      ].join("\n\n"),
+    ),
+  ],
+};
+
 const MANAGER_LATER_TURN = "fixture-manager-turn-later";
 
 const MANAGER_CHAT: AppManagerChat = {
@@ -5153,6 +5225,7 @@ const MODELS: ModelsAnswer = {
     listedModel("google/gemini-4-neon", "Gemini 4 Neon", { featured: true }),
     listedModel("google/gemini-4-hydrogen", "Gemini 4 Hydrogen"),
     listedModel("google/gemini-4-carbon", "Gemini 4 Carbon"),
+    listedModel("cursor/composer-2.5", "Composer 2.5", { credentialMissing: true }),
   ],
 };
 
@@ -5168,6 +5241,12 @@ const INTEGRATIONS: IntegrationStatusesAnswer = {
     [INTEGRATION_PROVIDER.SENTRY]: INTEGRATION_STATUS.EXPIRED,
   } as IntegrationStatusesAnswer["integrations"],
   accounts: [
+    {
+      provider: INTEGRATION_PROVIDER.GITHUB,
+      connection: "github",
+      label: DEAN_LOGIN,
+      status: INTEGRATION_STATUS.CONNECTED,
+    },
     {
       provider: INTEGRATION_PROVIDER.LINEAR,
       connection: "linear",
@@ -5234,6 +5313,8 @@ const WORKSPACE_INTEGRATIONS: AppStateSnapshot[typeof LIVE_READ.WORKSPACE_INTEGR
 };
 
 const slackConfigTokensSaved = new Set<string>();
+
+const slackManagersAdded = new Set<string>();
 
 let slackMemberConnected = false;
 
@@ -5382,14 +5463,23 @@ function stagedChatsAppState(state: AppStateSnapshot): AppStateSnapshot {
           ? fixtureSetupChat(CHIEF_OF_STAFF_CHAT, DEAN, SETUP_STARTED)
           : CHIEF_OF_STAFF_CHAT,
       },
+      [AGENT.DOCS_MANAGER]: { rows: DOCS_MANAGER_CHAT },
       [AGENT.ALERTS_MANAGER]: { rows: UNTOUCHED_MANAGER_CHAT },
       [FIXTURE_LIMITED_MANAGER_ID]: { rows: LIMITED_MANAGER_CHAT },
     },
     items,
   );
 
+  const quoted = {
+    ...chatted,
+    [LIVE_READ.POOL_ROWS]: {
+      ...chatted[LIVE_READ.POOL_ROWS],
+      [POOL_KIND.MESSAGE_QUOTES]: { [POOL_INDEX.HOLDER]: stagedMessageQuotes() },
+    },
+  };
+
   return withStagedReaderThreads(
-    chatted,
+    quoted,
     DEAN.userId,
     { rows: releaseManagerThreads(profile) },
     items,
@@ -5828,6 +5918,50 @@ const LATER_AGENT_NAME = "Build teammate invitations";
 const RELEASE_MANAGER_NAME = "Release manager";
 
 const CHIEF_OF_STAFF_NAME = "Chief of Staff";
+
+const PREVIEWED_CHATS: ReadonlyMap<
+  string,
+  { readonly chat: AppManagerChat; readonly name: string }
+> = new Map([
+  [AGENT.MANAGER, { chat: MANAGER_CHAT, name: RELEASE_MANAGER_NAME }],
+  [AGENT.DOCS_MANAGER, { chat: DOCS_MANAGER_CHAT, name: DOCS_MANAGER_NAME }],
+]);
+
+function fixtureQuotesOf(linked: LinkedMessageKey): PooledMessageQuotes["quotes"] {
+  const held = PREVIEWED_CHATS.get(linked.agentId);
+  const message = held?.chat.messages.find(({ id }) => id === linked.messageId);
+
+  if (held === undefined || message === undefined) return [];
+
+  return [
+    {
+      ...linked,
+      preview: {
+        authorKind: message.authorKind,
+        ...(message.authorUserId === null ? undefined : { authorUserId: message.authorUserId }),
+        authorName: message.authorName,
+        at: message.createdAt,
+        sourceKind: MESSAGE_PREVIEW_SOURCE.CHAT,
+        sourceName: held.name,
+        agentName: held.name,
+        text: message.text,
+      },
+    },
+  ];
+}
+
+function stagedMessageQuotes(): Readonly<
+  Record<string, AppHostRead<readonly PooledMessageQuotes[]>>
+> {
+  return Object.fromEntries(
+    DOCS_MANAGER_CHAT.messages.map(({ id, text }) => [
+      messageQuotesKeyOf({ agentId: AGENT.DOCS_MANAGER, messageId: id }).value,
+      {
+        rows: [{ id, holderMessageId: id, quotes: messageLinksIn(text).flatMap(fixtureQuotesOf) }],
+      },
+    ]),
+  );
+}
 
 const LATER_CHATS: ReadonlyMap<string, { readonly chat: AppManagerChat; readonly name: string }> =
   new Map([
@@ -6893,12 +7027,7 @@ function membersMoved(
 const serversOfManager = new Map<string, readonly string[]>([
   [
     AGENT.MANAGER,
-    [
-      INTEGRATION_PROVIDER.GITHUB,
-      ...(INTEGRATIONS.accounts ?? []).map((each) => each.connection),
-      "docs-search",
-      "team-wiki",
-    ],
+    [...(INTEGRATIONS.accounts ?? []).map((each) => each.connection), "docs-search", "team-wiki"],
   ],
   [AGENT.DOCS_MANAGER, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR]],
   [AGENT.TRIAGE_MANAGER, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR]],
@@ -7622,10 +7751,29 @@ const ANSWERS: StagedAnswers = {
         title: "Release manager",
         state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
         handle: managerSlackHandle,
+        slackUrl: "https://slack.com/app_redirect?app=A0FIXTURE1&team=T0STAGE",
+      },
+      {
+        agentId: AGENT.TRIAGE_MANAGER,
+        title: "Triage manager",
+        state: SLACK_MANAGER_APP_ROW_STATE.CREATED,
+        handle: "Triage manager",
+      },
+      {
+        agentId: AGENT.DOCS_MANAGER,
+        title: "Docs manager",
+        state: slackManagersAdded.has(AGENT.DOCS_MANAGER)
+          ? SLACK_MANAGER_APP_ROW_STATE.INSTALLED
+          : SLACK_MANAGER_APP_ROW_STATE.NONE,
       },
     ],
     channelNames: SLACK_CHANNEL_NAMES,
   }),
+  [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: ({ agentId }) => {
+    slackManagersAdded.add(agentId);
+
+    return {};
+  },
   [ACT_KIND.SLACK_MANAGER_APP_RENAME]: managerSlackRenamed,
   [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: ({ workspaceId }) => ({
     saved: slackConfigTokensSaved.has(workspaceId),

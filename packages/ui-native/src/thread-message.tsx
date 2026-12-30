@@ -2,6 +2,7 @@ import { CHAT_PIECE, type ChatPiece, chatPieces } from "@repo/features/chat-pict
 import type { SettledSaid } from "@repo/features/inbox-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { MadeThing } from "@repo/features/message-made-model";
+import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { RecordingMark } from "@repo/features/recording-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
@@ -159,6 +160,7 @@ export type ThreadMessage = {
   readonly wordPictures?: Pick<ReadonlySet<string>, "has"> | undefined;
   readonly wordPicture?: ((name: string) => MarkdownWordPicture | undefined) | undefined;
   readonly pictureScope?: ((drawn: ReactNode) => ReactNode) | undefined;
+  readonly quoteHolder?: LinkedMessageKey | undefined;
   readonly stamp?: { readonly words: string; readonly ahead: boolean } | undefined;
   readonly after?: readonly ThreadEvent[] | undefined;
   readonly answered?: ReactNode | undefined;
@@ -340,6 +342,7 @@ export type MessageParts = Pick<
   | "wordPictures"
   | "wordPicture"
   | "pictureScope"
+  | "quoteHolder"
 >;
 
 type AnswerParts = Pick<MessageParts, "stamp" | "answered" | "values">;
@@ -367,7 +370,7 @@ export function MessageBody({
 }: {
   readonly message: Pick<
     MessageParts,
-    "words" | "typed" | "media" | "wordPictures" | "wordPicture" | "pictureScope"
+    "words" | "typed" | "media" | "wordPictures" | "wordPicture" | "pictureScope" | "quoteHolder"
   >;
   readonly drawing: ThreadDrawing;
   readonly width?: number | undefined;
@@ -405,6 +408,7 @@ export function MessageBody({
           words={text}
           quoteLines
           linkCards
+          quoteHolder={message.quoteHolder}
           repository={drawing.repository}
           githubWords={drawing.githubWords}
           onOpenLink={drawing.onOpenLink}

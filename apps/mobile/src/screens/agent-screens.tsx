@@ -72,7 +72,6 @@ import { ORIGIN_ROOT } from "@repo/features/origin-trail-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { cardTitle } from "@repo/features/plain-words";
-import { fullestLimitWords } from "@repo/features/plan-usage-model";
 import {
   MERGE_ACTION,
   MERGE_WORDS,
@@ -1802,6 +1801,7 @@ const AgentConversation = memo(function AgentConversation({
               }
               onOpenElsewhere={address === undefined ? undefined : () => openInSafari(address)}
               onOpenAddress={openInSafari}
+              agentId={id}
               messageLink={messageLink}
               messageMore={readOnly ? undefined : messageActs.more}
               messageGroups={reminders.groups}
@@ -2001,13 +2001,7 @@ const AgentConversation = memo(function AgentConversation({
       pinned: actions.pinned,
       onSettings: () => openSettings(agent),
       onPin: actions.pin,
-      usage:
-        usage === undefined
-          ? undefined
-          : {
-              detail: usage.plan === undefined ? undefined : fullestLimitWords(usage.plan),
-              onOpen: () => openUsage(agent),
-            },
+      onUsage: usage === undefined ? undefined : () => openUsage(agent),
       onCopyLink: address === undefined ? undefined : actions.copyLink,
       onStop: managerStoppable ? actions.stop : undefined,
       onArchive: askArchive,

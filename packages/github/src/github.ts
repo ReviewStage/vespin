@@ -10,7 +10,7 @@ import type {
   RequestParameters,
 } from "@octokit/types";
 import Bottleneck from "bottleneck";
-import { Clock, Context, Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Clock, Context, Duration, Effect, Exit, Layer, Option, Redacted, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import {
   type GitHubFailure,
@@ -70,6 +70,11 @@ const NEXT_PAGE = /rel="next"/u;
 const SSO_HEADER = "x-github-sso";
 
 const GRAPHQL_RESOURCE = "graphql";
+
+const QUEUE_SPAN = {
+  NAME: "github.queue",
+  IDENTITY: "github.identity",
+} as const;
 
 const OAUTH_BASE_URL = "https://github.com";
 const OAUTH_TOKEN_ROUTE = "POST /login/oauth/access_token";
@@ -282,10 +287,28 @@ declare module "@octokit/core" {
   }
 }
 
+type Dequeued = () => void;
+
 interface CallOptions {
+  readonly enqueued: () => Dequeued;
   readonly fetch: ReturnType<typeof githubFetch>;
   readonly signal: AbortSignal;
   readonly parseSuccessResponseBody?: false;
+}
+
+declare module "@octokit/types" {
+  interface RequestRequestOptions {
+    enqueued?: () => Dequeued;
+    dequeued?: Dequeued | undefined;
+  }
+}
+
+function markQueued(octokit: Octokit): Record<string, never> {
+  octokit.hook.before("request", (endpoint) => {
+    endpoint.request.dequeued = endpoint.request.enqueued?.();
+  });
+
+  return {};
 }
 
 function conduct(octokit: Octokit, options: OctokitOptions): Record<string, never> {
@@ -293,6 +316,7 @@ function conduct(octokit: Octokit, options: OctokitOptions): Record<string, neve
 
   if (handed === undefined) return {};
   octokit.hook.wrap("request", async (request, endpoint) => {
+    endpoint.request.dequeued?.();
     await handed.before();
     endpoint.headers["x-github-api-version"] ??= API_VERSION;
     const route = { method: endpoint.method, url: endpoint.url };
@@ -314,7 +338,7 @@ function conduct(octokit: Octokit, options: OctokitOptions): Record<string, neve
   return {};
 }
 
-const GitHubOctokit = Octokit.plugin(paginateRest, conduct, throttling);
+const GitHubOctokit = Octokit.plugin(paginateRest, conduct, throttling, markQueued);
 
 type GitHubOctokitInstance = InstanceType<typeof GitHubOctokit>;
 
@@ -505,6 +529,23 @@ function memberIdentity(identities: Identities, digest: string): IdentityState {
   return state;
 }
 
+function queueSpan(
+  context: Context.Context<never>,
+  identity: GitHubIdentityKind,
+): CallOptions["enqueued"] {
+  const run = Effect.runSyncWith(context);
+
+  return () => {
+    const span = run(
+      Effect.makeSpan(QUEUE_SPAN.NAME, {
+        attributes: { [QUEUE_SPAN.IDENTITY]: identity },
+      }),
+    );
+
+    return () => span.end(run(Clock.currentTimeNanos), Exit.void);
+  };
+}
+
 function mintingFor(grant: InstallationGrant): InstallationAuthOptions {
   const minting: InstallationAuthOptions = {
     type: "installation",
@@ -614,7 +655,12 @@ const make = Effect.fnUntraced(function* (options: GitHubAppOptions) {
   ) =>
     Effect.flatMap(Effect.context<never>(), (context) =>
       Effect.tryPromise({
-        try: (signal) => send({ fetch: githubFetch(client, context, kept), signal }),
+        try: (signal) =>
+          send({
+            fetch: githubFetch(client, context, kept),
+            signal,
+            enqueued: queueSpan(context, identity),
+          }),
         catch: (error) => Option.getOrElse(decodeRejection(error), () => UNREAD_REJECTION),
       }).pipe(
         Effect.catch((rejection) =>

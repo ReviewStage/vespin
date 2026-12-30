@@ -7,7 +7,6 @@ import {
 } from "@repo/features/agent-wire";
 import { agentGlyphState } from "@repo/features/glyph-state";
 import type { NumberedAddress } from "@repo/features/link-grammar";
-import { providerOf } from "@repo/features/model-label";
 import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { selectAgentPinned } from "@repo/host/app-state-reads";
@@ -23,7 +22,6 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { pullRequestLabelOf, TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useMemo } from "react";
-import { useAgentOwner } from "../tasks/agent-box.js";
 import { usageMenuPanel } from "../tasks/agent-context.js";
 import { usePortsMenuEntry } from "../tasks/agent-forward.js";
 import { agentName, choiceLabel, openableWorkers } from "../tasks/agent-model.js";
@@ -87,26 +85,22 @@ function useDrawnTranscript(agentId: string) {
 
 export function AgentTitleMenu({
   agent,
-  agents,
   actions,
   menu,
   onClose,
 }: {
   agent: AgentSummary;
-  agents: AgentsControl;
   actions: AgentActions;
   menu: DrawnMenu;
   onClose: (returnFocus: boolean) => void;
 }): React.JSX.Element {
   const { doors, subject } = actions;
-  const { id, model, runtime, brief } = agent;
+  const { id, brief } = agent;
   const manager = agent.kind === AGENT_KIND.MANAGER;
   const selectPinned = useMemo(() => selectAgentPinned(id), [id]);
   const pinned = useAppStateSlice(selectPinned) === true;
   const onPin = useAgentPinWrite();
-  const owner = useAgentOwner(agent, agents.me);
-  const { context, usage, payer, payerSubscriptionId } = useDrawnTranscript(id);
-  const spender = { provider: providerOf(model), runtime, manager };
+  const { context, usage } = useDrawnTranscript(id);
   const titleGroups = manager ? managerTitleMenuGroups : agentTitleMenuGroups;
 
   return (
@@ -116,10 +110,7 @@ export function AgentTitleMenu({
       groups={titleGroups(doors, {
         subject,
         pin: pinEntries(agent, pinned, onPin, subject),
-        usage:
-          context === undefined
-            ? undefined
-            : usageMenuPanel(context, brief, { usage, payer, payerSubscriptionId, spender, owner }),
+        usage: context === undefined ? undefined : usageMenuPanel(context, brief, usage),
       })}
       onClose={onClose}
     />
@@ -355,13 +346,7 @@ function ListedTaskAgentHead({
         corners={TOOLBAR_CORNERS.FIT}
       />
       {menu.drawn === undefined ? null : (
-        <AgentTitleMenu
-          agent={agent}
-          agents={agents}
-          actions={actions}
-          menu={menu.drawn}
-          onClose={menu.close}
-        />
+        <AgentTitleMenu agent={agent} actions={actions} menu={menu.drawn} onClose={menu.close} />
       )}
       {actions.dialog}
     </>

@@ -5,18 +5,28 @@ import { Database } from "@repo/database/core/query";
 import { getTestDB } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { noNetwork } from "@repo/wire/testing";
+import { BadRequestError } from "@vercel/queue";
 import { sql } from "drizzle-orm";
-import { Clock, Duration, Effect, Layer, Queue } from "effect";
+import { Clock, Duration, Effect, Layer, Logger, Queue } from "effect";
 import { TestClock } from "effect/testing";
+import { unqueuedPullRequestRecheckArmed } from "../github/unqueued-pull-requests.js";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
   type DueCheckHandler,
   dueCheckMoved,
 } from "./due-check-handler.js";
-import { DueCheckRegistry, dueCheckArmed, republishOverdueDueChecks } from "./due-checks.js";
+import {
+  DueCheckRegistry,
+  dueCheckArmed,
+  dueCheckListener,
+  dueChecksQueuedWith,
+  republishOverdueDueChecks,
+} from "./due-checks.js";
 
 const TEST_KIND = "test-deadline";
+
+const QUEUE_KEY_LIMIT = 256;
 
 interface FakeRows {
   readonly deadlines: Map<string, number>;
@@ -248,6 +258,61 @@ it.layer(getTestDB())("a due check", (it) => {
             },
           }),
         );
+      }),
+    ),
+  );
+
+  it.effect("is queued under a key of its own that the queue takes, however long its id", () =>
+    withRows(() =>
+      Effect.gen(function* () {
+        const keys: string[] = [];
+
+        const pull = {
+          userId: "u".repeat(32),
+          agentId: randomUUID(),
+          repository: `${"o".repeat(39)}/${"r".repeat(100)}`,
+          number: 1_000_000,
+          branch: "b".repeat(244),
+          headSha: "a".repeat(40),
+        };
+
+        const queue = dueChecksQueuedWith(async (_topic, _message, { idempotencyKey }) => {
+          keys.push(idempotencyKey);
+
+          return { messageId: null };
+        });
+
+        yield* Effect.gen(function* () {
+          yield* unqueuedPullRequestRecheckArmed(pull, 0);
+          yield* unqueuedPullRequestRecheckArmed(pull, 0);
+          yield* unqueuedPullRequestRecheckArmed({ ...pull, headSha: "c".repeat(40) }, 0);
+        }).pipe(Effect.provide(Layer.provideMerge(dueCheckListener, queue)));
+
+        const [first, again, moved] = keys;
+        assert.equal(keys.length, 3);
+        assert.ok(keys.every((key) => key.length <= QUEUE_KEY_LIMIT));
+        assert.equal(again, first);
+        assert.notEqual(moved, first);
+      }),
+    ),
+  );
+
+  it.effect("the queue refuses is logged by the name of its error, without what it said", () =>
+    withRows((rows) =>
+      Effect.gen(function* () {
+        const logged: unknown[] = [];
+
+        const queue = dueChecksQueuedWith(async () => {
+          throw new BadRequestError("refused key");
+        });
+
+        yield* armedAfter(rows, Duration.minutes(1)).pipe(
+          Effect.provide(
+            Layer.merge(queue, Logger.layer([Logger.make(({ message }) => logged.push(message))])),
+          ),
+        );
+
+        assert.deepEqual(logged.flat(), ["a due check was not armed: BadRequestError"]);
       }),
     ),
   );

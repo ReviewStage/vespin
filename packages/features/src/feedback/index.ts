@@ -8,6 +8,7 @@ export {
 } from "./delivery.js";
 
 export {
+  accountSender,
   CONNECTION_REQUEST_WORDS,
   draftHasWords,
   draftSubmission,
@@ -15,9 +16,12 @@ export {
   FEEDBACK_KIND_CHOICES,
   FEEDBACK_WORDS,
   type FeedbackDraft,
+  type FeedbackSender,
   type FeedbackSignature,
   FRESH_FEEDBACK_DRAFT,
   feedbackSignature,
+  senderCredit,
+  senderEmailInvalid,
   signatureLine,
 } from "./draft.js";
 

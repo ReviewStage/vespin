@@ -1,5 +1,5 @@
 import { MANAGER_CHAT_INTRO, managerChatIntro } from "@repo/features/manager-greeting";
-import { MANAGER_VISIBILITY_WORDS } from "@repo/features/manager-members-view";
+import { MANAGER_SHARING_WORDS, managerEveryoneWords } from "@repo/features/manager-members-view";
 import {
   MANAGER_TEMPLATE_DRAFT,
   MANAGER_TEMPLATES,
@@ -7,6 +7,8 @@ import {
 } from "@repo/features/manager-templates";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { ROW_SEARCH } from "@repo/features/search-score";
+import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
 import { dayRuleText } from "@repo/features/time-format";
 import { HarnessMark } from "@repo/panel/harness-mark";
 import { MANAGER_FACE_SIZE, ManagerFace, ManagerFaceNewSeat } from "@repo/panel/manager-face";
@@ -22,11 +24,9 @@ import {
   Button,
   CARD_LOOK,
   Card,
-  CHOICE_BAR_LOOK,
   CHOICE_DENSITY,
   CHOICE_LOOK,
   CHOICE_SELECT,
-  ChoiceBar,
   ChoiceList,
   type ChoiceOption,
   CodeBlock,
@@ -37,9 +37,11 @@ import {
   CodeBlockTitle,
   Comment,
   type CommentAuthor,
+  type FieldChip,
   FormField,
   LabeledRule,
   MARK_PROVIDER,
+  PickChipsField,
   PROFILE,
   PROVIDER_MARK_SIZE,
   ProductMark,
@@ -160,14 +162,11 @@ const START_OPTIONS: readonly ChoiceOption<typeof SCRATCH | ManagerTemplate>[] =
   }),
 ];
 
-const VISIBILITY = { PUBLIC: "public", PRIVATE: "private" } as const;
-
-const VISIBILITY_ITEMS = [
-  { value: VISIBILITY.PUBLIC, label: MANAGER_VISIBILITY_WORDS.PUBLIC },
+const ACCESS_CHIPS: readonly FieldChip[] = [
   {
-    value: VISIBILITY.PRIVATE,
-    label: MANAGER_VISIBILITY_WORDS.PRIVATE,
-    icon: <GLYPH.PRIVATE_CHANNEL />,
+    id: "everyone",
+    words: managerEveryoneWords(PRODUCT_NAME),
+    mark: <WorkspaceFace size={AVATAR_SIZE.STACK} />,
   },
 ];
 
@@ -442,17 +441,18 @@ function TemplateForm(): React.JSX.Element {
       <FormField label="Name">
         {(control) => <TextField field={control} value={PICKED_TEMPLATE.name} onChange={still} />}
       </FormField>
-      <FormField label={MANAGER_VISIBILITY_WORDS.LABEL}>
-        {() => (
-          <div>
-            <ChoiceBar
-              label={MANAGER_VISIBILITY_WORDS.LABEL}
-              look={CHOICE_BAR_LOOK.SEGMENTED}
-              value={VISIBILITY.PUBLIC}
-              items={VISIBILITY_ITEMS}
-              onChange={still}
-            />
-          </div>
+      <FormField label={MANAGER_SHARING_WORDS.ACCESS}>
+        {(control) => (
+          <PickChipsField
+            search={ROW_SEARCH}
+            field={control}
+            label={MANAGER_SHARING_WORDS.ADD}
+            chips={ACCESS_CHIPS}
+            rows={[]}
+            noMatch={FOLLOWING_WORDS.NO_MATCH}
+            onPick={still}
+            onRemove={still}
+          />
         )}
       </FormField>
       <FormField label="Instructions">

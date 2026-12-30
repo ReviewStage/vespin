@@ -118,7 +118,7 @@ import {
   onAgentSandbox,
   onSessionSandbox,
 } from "./sandbox-placement.js";
-import { claimPooledSandbox } from "./sandbox-pool.js";
+import { claimPooledSandbox, POOL_OF } from "./sandbox-pool.js";
 import { tempDropped, tempPacked, tempThawed, tempUnpacked } from "./sandbox-temp-archive.js";
 import {
   recordedSandboxOpen,
@@ -697,6 +697,7 @@ export interface AgentSandboxOf {
   readonly savedAs?: string;
   readonly drive?: { readonly fork: { readonly base: string }; readonly at: string };
   readonly hostNameFolded?: true;
+  readonly seeded?: true;
 }
 
 export interface OpenedAgentSandbox {
@@ -822,10 +823,9 @@ const opener = (
       const drive =
         id === undefined || saved !== undefined ? undefined : yield* ownDriveStanding(api, id);
 
-      const freshFromBase =
-        id === undefined && saved === undefined && of.snapshot === undefined
-          ? snapshotId
-          : undefined;
+      const fresh = id === undefined && saved === undefined ? snapshotId : undefined;
+      const freshFromBase = of.snapshot === undefined ? fresh : undefined;
+      const pooledFrom = of.seeded === true ? fresh : freshFromBase;
 
       return yield* api
         .getOrCreate({
@@ -845,12 +845,13 @@ const opener = (
         .pipe(
           leftBehindRecorded(api),
           (opened) =>
-            freshFromBase === undefined
+            pooledFrom === undefined
               ? opened
               : claimPooledSandbox(
                   api,
-                  freshFromBase,
+                  pooledFrom,
                   Effect.map(opened, ({ sandbox }) => sandbox),
+                  of.seeded === true ? POOL_OF.SEED : POOL_OF.BASE,
                 ).pipe(Effect.map((sandbox) => ({ sandbox, created: true }))),
           launchStepTimed(LAUNCH_STEP.SANDBOX_OPENED),
           Effect.annotateLogs(stepAnnotations),

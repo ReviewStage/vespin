@@ -1,5 +1,6 @@
-import { INTEGRATION_PROVIDER } from "./integration-wire.js";
+import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "./integration-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
+import { SLACK_APP_PAGE_WORDS } from "./slack-app-page-view.js";
 import { linearReachable, type WorkspaceIntegrations } from "./workspace-integrations-live.js";
 
 export const WORKSPACE_SERVICES = [
@@ -22,13 +23,16 @@ export const WORKSPACE_SERVICE_OPENING = {
   [INTEGRATION_PROVIDER.LINEAR]: "Opening Linear",
 } as const satisfies Record<WorkspaceService, string>;
 
+export const WORKSPACE_SERVICE_LABEL = {
+  [INTEGRATION_PROVIDER.SLACK]: SLACK_APP_PAGE_WORDS.BOT_NAME,
+  [INTEGRATION_PROVIDER.SENTRY]: "Sentry organization",
+  [INTEGRATION_PROVIDER.LINEAR]: "Linear workspace",
+} as const satisfies Record<WorkspaceService, string>;
+
 export interface WorkspaceServiceAccount {
   readonly id: string;
   readonly name: string | undefined;
-  readonly line?: string;
 }
-
-export const LINEAR_CONNECTED_LINE = "Its issues and comments start this workspace's automations";
 
 export function workspaceServiceFromWire(value: string | undefined): WorkspaceService | undefined {
   return WORKSPACE_SERVICES.find((service) => service === value);
@@ -64,8 +68,33 @@ export function workspaceServiceAccounts(
       return linear.organizations.map(({ organizationId, name }) => ({
         id: organizationId,
         name,
-        line: LINEAR_CONNECTED_LINE,
       }));
+  }
+}
+
+export interface WorkspaceServiceManage {
+  readonly label: string;
+  readonly url: string;
+}
+
+export function workspaceServiceManage(
+  service: WorkspaceService,
+  { name }: WorkspaceServiceAccount,
+): WorkspaceServiceManage | undefined {
+  const label = `Manage in ${INTEGRATION_NAME[service]}`;
+
+  switch (service) {
+    case INTEGRATION_PROVIDER.SLACK:
+      return undefined;
+    case INTEGRATION_PROVIDER.SENTRY:
+      return name === undefined
+        ? undefined
+        : {
+            label,
+            url: `https://sentry.io/settings/${encodeURIComponent(name)}/integrations/`,
+          };
+    case INTEGRATION_PROVIDER.LINEAR:
+      return { label, url: "https://linear.app/settings/applications" };
   }
 }
 

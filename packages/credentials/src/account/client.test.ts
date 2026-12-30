@@ -44,7 +44,7 @@ it.effect("the code exchange sends the verifier and redirect as form fields", ()
     const fetch: FakeResponder = async (input, init) => {
       request = new Request(input, init);
 
-      return json({ access_token: "access", refresh_token: "refresh" });
+      return json({ access_token: "access", refresh_token: "refresh", expires_in: 3600 });
     };
 
     const client = new AccountClient({
@@ -59,7 +59,7 @@ it.effect("the code exchange sends the verifier and redirect as form fields", ()
         codeVerifier: "verifier",
         redirectUri: "http://127.0.0.1:49152/callback",
       }),
-      { accessToken: "access", refreshToken: "refresh" },
+      { accessToken: "access", accessTokenExpiresAt: 60 * 60 * 1000, refreshToken: "refresh" },
     );
     assert.ok(request);
     const sent = request;
