@@ -16,17 +16,14 @@ import {
   LINK_SITE_MARK_ASSET,
 } from "./integration-marks.js";
 import {
-  MANAGER_FACE_EDGE_WIDTH,
-  MANAGER_FACE_EMOJI_SCALE,
   MANAGER_FACE_GLYPH_SCALE,
   managerFaceAsset,
-  managerFaceEdge,
-  managerFaceFill,
   managerFaceGlyph,
   managerFaceInk,
 } from "./manager-face-look.js";
 import { TILE_ROUNDING } from "./mark-look.js";
 import { useFacesShowWork } from "./marks.js";
+import { NativeManagerFace } from "./message-row.js";
 import { NativeMachineMark, NativeWorkingMark } from "./native-marks.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { type BrandColors, toneColor } from "./tokens/colors.js";
@@ -94,7 +91,6 @@ function PictureOverLetters({
   ink,
   letters,
   letterScale,
-  edge,
 }: {
   readonly address: string | undefined;
   readonly size: number;
@@ -103,7 +99,6 @@ function PictureOverLetters({
   readonly ink: string;
   readonly letters: string;
   readonly letterScale: number;
-  readonly edge?: string | undefined;
 }) {
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const shown = address !== undefined && address !== failed;
@@ -117,15 +112,7 @@ function PictureOverLetters({
     >
       {shown ? null : (
         <>
-          <View
-            style={[
-              box,
-              { position: "absolute", backgroundColor: ground },
-              edge === undefined
-                ? undefined
-                : { borderWidth: MANAGER_FACE_EDGE_WIDTH, borderColor: edge },
-            ]}
-          />
+          <View style={[box, { position: "absolute", backgroundColor: ground }]} />
           <Text
             allowFontScaling={false}
             style={{ fontSize: size * letterScale, fontWeight: "600", color: ink }}
@@ -244,19 +231,7 @@ export function ChipMarkView({
           />
         );
 
-      if (mark.face.emoji !== undefined)
-        return (
-          <PictureOverLetters
-            address={undefined}
-            size={size}
-            corner={size / 2}
-            ground={managerFaceFill(mark.face, dark)}
-            ink={colors.TEXT}
-            letters={mark.face.emoji}
-            letterScale={MANAGER_FACE_EMOJI_SCALE}
-            edge={managerFaceEdge(dark)}
-          />
-        );
+      if (mark.face.emoji !== undefined) return <NativeManagerFace face={mark.face} size={size} />;
 
       return (
         <MarkImage

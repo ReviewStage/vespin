@@ -273,10 +273,7 @@ export function useMediaView(
   const markAsset = rawMark?.asset;
   const markInkLight = rawMark?.ink?.light;
   const markInkDark = rawMark?.ink?.dark;
-  const markEmoji = rawMark?.emoji?.emoji;
-  const markEmojiFill = rawMark?.emoji?.fill;
-  const markEmojiFillDark = rawMark?.emoji?.fillDark;
-  const markEmojiEdge = rawMark?.emoji?.edge;
+  const markEmoji = rawMark?.emoji;
 
   const mark = useMemo<TitleMark | undefined>(() => {
     if (markAsset === undefined) return undefined;
@@ -287,28 +284,9 @@ export function useMediaView(
         markInkLight !== undefined && markInkDark !== undefined
           ? { light: markInkLight, dark: markInkDark }
           : undefined,
-      emoji:
-        markEmoji !== undefined &&
-        markEmojiFill !== undefined &&
-        markEmojiFillDark !== undefined &&
-        markEmojiEdge !== undefined
-          ? {
-              emoji: markEmoji,
-              fill: markEmojiFill,
-              fillDark: markEmojiFillDark,
-              edge: markEmojiEdge,
-            }
-          : undefined,
+      emoji: markEmoji,
     };
-  }, [
-    markAsset,
-    markInkLight,
-    markInkDark,
-    markEmoji,
-    markEmojiFill,
-    markEmojiFillDark,
-    markEmojiEdge,
-  ]);
+  }, [markAsset, markInkLight, markInkDark, markEmoji]);
 
   useEffect(() => {
     if (set === undefined || viewed === undefined) return;
