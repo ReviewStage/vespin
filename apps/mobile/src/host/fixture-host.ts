@@ -163,6 +163,7 @@ import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { keepIdentity } from "@repo/wire";
+import type { ManagerBackground } from "@repo/wire/agents";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate, Struct } from "effect";
 import type { FixtureScenario } from "./launch-arguments.js";
@@ -432,6 +433,25 @@ function withoutChiefOfStaff(lists: TaskListParts): TaskListParts {
   return { ...lists, taskAgents: agents.filter((agent) => !servesAsChief(agent)) };
 }
 
+function withManagerBackground(
+  lists: TaskListParts,
+  background: ManagerBackground | undefined,
+): TaskListParts {
+  const agents = lists.taskAgents;
+
+  if (background === undefined || agents === undefined) return lists;
+
+  const plain = (agent: ListedAgent) =>
+    agent.kind === AGENT_KIND.MANAGER && agent.background?.kind !== background.kind;
+
+  if (!agents.some(plain)) return lists;
+
+  return {
+    ...lists,
+    taskAgents: agents.map((agent) => (plain(agent) ? { ...agent, background } : agent)),
+  };
+}
+
 function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnapshot {
   const automations = held[LIVE_READ.AUTOMATIONS];
   const listed = automations?.[FIXTURE_IDS.WORKSPACE];
@@ -453,6 +473,8 @@ function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnap
 const EMPTY_TASKS = new WeakSet<object>();
 
 const NO_CHIEF_OF_STAFF = new WeakSet<object>();
+
+const MANAGER_BACKGROUNDS = new WeakMap<object, ManagerBackground>();
 
 const INBOX_STORED = new WeakSet<object>();
 
@@ -1153,6 +1175,10 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
   if (scenario.noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
+  if (scenario.managerBackground !== undefined) {
+    MANAGER_BACKGROUNDS.set(state, scenario.managerBackground);
+  }
+
   if (scenario.unsentSends) UNSENT_SENDS.add(state);
 
   if (scenario.dueReminder && !THREAD_REMINDERS.has(state)) {
@@ -1304,7 +1330,8 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   );
 
   const emptied = EMPTY_TASKS.has(state) ? withoutTasks(landed) : landed;
-  const lists = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
+  const chiefed = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
+  const lists = withManagerBackground(chiefed, MANAGER_BACKGROUNDS.get(state));
 
   stagedLists.add(lists);
   state.update(

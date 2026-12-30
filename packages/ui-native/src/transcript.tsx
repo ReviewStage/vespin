@@ -59,6 +59,7 @@ import { BUTTON_LOOK } from "./button.js";
 import { CallMarkRule } from "./call-mark.js";
 import { useCardStyle } from "./card.js";
 import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
+import { useOverChatBackground } from "./chat-background.js";
 import {
   BUBBLE_CORNER,
   BUBBLE_PADDING,
@@ -3153,6 +3154,7 @@ export function AgentTranscript({
   }, [askIndex]);
   const [askShown, setAskShown] = useState(true);
   const colors = useColors();
+  const overBackground = useOverChatBackground();
   const sidesInset = useStackSideInset();
   const shownTold = useRef(onRowsShown);
   useEffect(() => {
@@ -3545,7 +3547,7 @@ export function AgentTranscript({
   return (
     <SafeAreaView
       edges={sidesInset ? NO_EDGES : SIDE_EDGES}
-      style={[styles.list, { backgroundColor: colors.GROUND }]}
+      style={[styles.list, { backgroundColor: overBackground ? "transparent" : colors.GROUND }]}
     >
       <View
         style={styles.list}

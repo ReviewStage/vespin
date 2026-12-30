@@ -1,4 +1,5 @@
 import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
+import { MANAGER_BACKGROUND_KIND, type ManagerBackground } from "@repo/wire/agents";
 import { Option, Predicate, Schema } from "effect";
 import Constants from "expo-constants";
 import { Settings } from "react-native";
@@ -46,6 +47,7 @@ const LAUNCH_ARGUMENT = {
   SENTRY_TEST: "sentryTest",
   MEDIA_ORIGIN: "mediaOrigin",
   FLAG: "flag",
+  MANAGER_BACKGROUND: "managerBackground",
 } as const;
 
 type LaunchArgument = (typeof LAUNCH_ARGUMENT)[keyof typeof LAUNCH_ARGUMENT];
@@ -109,6 +111,7 @@ export interface FixtureScenario {
   readonly offline: boolean;
   readonly mediaOrigin: string | undefined;
   readonly streamTurn: number | undefined;
+  readonly managerBackground: ManagerBackground | undefined;
 }
 
 const STUB_AUTH_SERVER = "stub";
@@ -279,6 +282,13 @@ export function launchBusyAccountOrigin(): string | undefined {
   return launchLoopbackOrigin(LAUNCH_ARGUMENT.BUSY_ACCOUNT_ORIGIN);
 }
 
+function launchManagerBackground(): ManagerBackground | undefined {
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.MANAGER_BACKGROUND];
+  const kind = Object.values(MANAGER_BACKGROUND_KIND).find((offered) => offered === named);
+
+  return kind === undefined ? undefined : { kind };
+}
+
 export function launchFixtureScenario(): FixtureScenario {
   const onFixture = launchFixtureProfile() !== undefined;
   const inboxLate = onFixture && launchSaysTrue(LAUNCH_ARGUMENT.INBOX_LATE);
@@ -309,6 +319,7 @@ export function launchFixtureScenario(): FixtureScenario {
     offline: launchSaysTrue(LAUNCH_ARGUMENT.OFFLINE),
     mediaOrigin: launchLoopbackOrigin(LAUNCH_ARGUMENT.MEDIA_ORIGIN),
     streamTurn: launchStreamTurn(),
+    managerBackground: launchManagerBackground(),
   };
 }
 

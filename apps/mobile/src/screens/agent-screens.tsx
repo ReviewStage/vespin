@@ -34,6 +34,7 @@ import {
   type ProductOpenedFrom,
 } from "@repo/features/analytics";
 import { appsInUse } from "@repo/features/apps-in-use";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
 import { UNDELIVERED_FILES_LOST } from "@repo/features/inbox-undelivered";
 import {
@@ -103,6 +104,7 @@ import {
   type BarMenuGroup,
   BUTTON_LOOK,
   CHOICE_MARK,
+  ChatBackground,
   ChipMarkProvider,
   ChipPullRequestsProvider,
   Composer,
@@ -129,6 +131,7 @@ import {
   NO_GROUND,
   NO_TOGGLES,
   OriginTrailStrip,
+  OverChatBackground,
   openCuts,
   PictureOriginProvider,
   PULL_REQUEST_LOOK,
@@ -156,6 +159,7 @@ import {
   useChipMarkOf,
   useColors,
   useKept,
+  useShownChatBackground,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
   withEndLine,
@@ -255,6 +259,7 @@ import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { AppReadyCount } from "../app-ready.js";
 import { attachMenu } from "../attach-menu.js";
 import { useDeveloperMode } from "../developer-mode.js";
+import { useFeatureFlag } from "../early-access.js";
 import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
@@ -955,6 +960,8 @@ const AgentConversation = memo(function AgentConversation({
 
   const manager = shown?.kind === AGENT_KIND.MANAGER;
   const chat = manager && !readOnly;
+  const backgrounds = useFeatureFlag(FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS);
+  const background = useShownChatBackground(chat && backgrounds ? shown.background : undefined);
   const developer = useDeveloperMode();
   const chatMade = useMessagesMade(settled && chat ? id : undefined);
   const workspaceStepOf = useWorkspaceStepOf();
@@ -2163,8 +2170,13 @@ const AgentConversation = memo(function AgentConversation({
       ) : (
         <Stack.Screen options={barOptions} />
       )}
+      {background === undefined ? null : (
+        <ChatBackground background={background} face={shown?.face} />
+      )}
       <GlassDock bar={composerBar}>
-        <PictureOriginProvider origin={pictureOrigin}>{transcriptView}</PictureOriginProvider>
+        <PictureOriginProvider origin={pictureOrigin}>
+          <OverChatBackground over={background !== undefined}>{transcriptView}</OverChatBackground>
+        </PictureOriginProvider>
       </GlassDock>
       {asks}
     </>

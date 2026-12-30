@@ -1,0 +1,11 @@
+appId: dev.vespin.ios
+tags: [manager-chat]
+---
+- runFlow:
+    file: subflows/manager-chat-background.yaml
+    env:
+      BACKGROUND: "wash"
+- runFlow:
+    file: subflows/manager-chat-background.yaml
+    env:
+      BACKGROUND: "aurora"
