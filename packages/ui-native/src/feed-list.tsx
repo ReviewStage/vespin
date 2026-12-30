@@ -55,8 +55,9 @@ import {
 import { useServiceReached } from "./offline-read-model.js";
 import { Press } from "./press.js";
 import { RecycledRow } from "./recycled-row.js";
-import { FOLD_HEARD, FOLD_HINT, FOLD_TURN, type SectionFold } from "./row-list.js";
+import { FOLD_HEARD, FOLD_HINT, FOLD_TURN } from "./row-look.js";
 import { InsidePageScroll } from "./scroll.js";
+import type { SectionFold } from "./section-look.js";
 import { NO_SWIPES, OpenSwipeProvider, type RowSwipes, SwipeRow } from "./swipe-row.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, READING_WIDTH, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";

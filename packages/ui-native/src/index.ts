@@ -387,12 +387,20 @@ export {
   ROW_ACTION_TONE,
   type RowAction,
   type RowActionTone,
-  type RowFold,
   type RowSubmenu,
   type RowSwipe,
   TaskRow,
   THREAD_ROW_LOOK,
 } from "./list-row.js";
+
+export type { ListFilter, ListFilters } from "./list-scopes.js";
+
+export {
+  FabricHomeSections,
+  FabricListSection,
+  FabricPartedSections,
+  FabricRowForEach,
+} from "./list-section.js";
 
 export { MachineAskSheet } from "./machine-ask-sheet.js";
 
@@ -596,13 +604,10 @@ export { MESSAGE_MARK_LOOK, type MessageReminded } from "./reminder-mark.js";
 export { ReviewSheet } from "./review-sheet.js";
 
 export {
-  FOOTER_TONE,
-  type FooterTone,
-  footerToneOf,
+  FabricRowList,
+  FabricSidebarRule,
   HomeSections,
   LIST_LOOK,
-  type ListFilter,
-  type ListFilters,
   type ListLook,
   ListSection,
   PartedSections,
@@ -610,10 +615,10 @@ export {
   RowForEach,
   RowList,
   type RowPicking,
-  SECTION_LOOK,
-  type SectionLook,
   SidebarRule,
 } from "./row-list.js";
+
+export type { RowFold } from "./row-look.js";
 
 export {
   agentLead,
@@ -670,6 +675,14 @@ export {
 export { SectionIconSheet } from "./section-icon-picker.js";
 
 export { sectionGlyphColor, sectionInk } from "./section-ink.js";
+
+export {
+  FOOTER_TONE,
+  type FooterTone,
+  footerToneOf,
+  SECTION_LOOK,
+  type SectionLook,
+} from "./section-look.js";
 
 export { type SentPictures, sentPictures } from "./sent-pictures-model.js";
 

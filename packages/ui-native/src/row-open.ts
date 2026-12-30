@@ -19,3 +19,5 @@ export const RowGroupedContext = createContext(false);
 export const RowSearchedContext = createContext<readonly string[]>([]);
 
 export const RowChoosingContext = createContext(false);
+
+export const InRowListContext = createContext(false);
