@@ -12,7 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { createPortal } from "react-dom";
 import { type Actor, actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, BotBadge } from "../actor-ref.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
@@ -63,7 +63,6 @@ function useLinesInView(
 ): ReadonlySet<string> {
   const [inView, setInView] = useState<readonly string[]>([]);
   const latest = useRef(lines);
-  const placed = useRef(false);
   useLayoutEffect(() => {
     latest.current = lines;
   }, [lines]);
@@ -74,8 +73,6 @@ function useLinesInView(
 
     if (box === null || handle === null) return;
     const next = linesInView(box, handle, latest.current);
-
-    if (next.length > 0) placed.current = true;
     setInView((was) => (sameKeys(was, next) ? was : next));
   }, [list, rows]);
 
@@ -91,12 +88,7 @@ function useLinesInView(
     };
 
     box.addEventListener("scroll", soon, { passive: true });
-
-    const sized = new ResizeObserver(() => {
-      if (placed.current) soon();
-      else flushSync(read);
-    });
-
+    const sized = new ResizeObserver(soon);
     sized.observe(box);
 
     for (const held of box.children) sized.observe(held);
