@@ -21,6 +21,7 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
 import {
   GITHUB_TOKEN_STATUS,
   type GitHubTokenSummary,
@@ -837,6 +838,41 @@ function keepGitHubToken(
   return { token: GITHUB_TOKENS.get(state) ?? null };
 }
 
+type RepositoryListings = Readonly<Record<string, { readonly rows: GitHubRepositoriesAnswer }>>;
+
+const APP_REPOSITORIES = new WeakMap<object, RepositoryListings>();
+
+function keepAppRepositories(
+  state: FixtureState,
+  act: PortActCall,
+): PortActResult<typeof ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET> | undefined {
+  if (act.kind !== ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET) return undefined;
+  const { workspaceId, repositories, checked, alsoUnchecked = [] } = act.payload;
+  const held = state.snapshot()[LIVE_READ.REPOSITORY_LISTS][workspaceId]?.rows;
+
+  if (held === undefined) return undefined;
+  const removed = new Set(checked ? alsoUnchecked : repositories);
+
+  const added = new Set(
+    [...held.repositories.map((one) => one.fullName), ...(checked ? repositories : [])].filter(
+      (name) => !removed.has(name),
+    ),
+  );
+
+  const every = [...held.repositories, ...(held.unchecked ?? [])];
+
+  const rows = {
+    ...held,
+    repositories: every.filter((one) => added.has(one.fullName)),
+    unchecked: every.filter((one) => !added.has(one.fullName)),
+  };
+
+  APP_REPOSITORIES.set(state, { ...APP_REPOSITORIES.get(state), [workspaceId]: { rows } });
+  stageFixture(state);
+
+  return rows;
+}
+
 const FIXTURE_BILLING: BillingStatusAnswer = {
   live: true,
   setUp: true,
@@ -1234,6 +1270,10 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     [LIVE_READ.MODELS]: stagedModels(inbox, state),
     [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
     [LIVE_READ.GITHUB_TOKEN]: stagedGitHubToken(state, inbox),
+    [LIVE_READ.REPOSITORY_LISTS]: {
+      ...inbox[LIVE_READ.REPOSITORY_LISTS],
+      ...APP_REPOSITORIES.get(state),
+    },
   };
 
   const withUnsent = withUnsentSends(state, laid);
@@ -2053,6 +2093,10 @@ export function fixtureActs(
         const token = keepGitHubToken(state, act);
 
         if (token !== undefined) return Promise.resolve(token);
+
+        const repositories = keepAppRepositories(state, act);
+
+        if (repositories !== undefined) return Promise.resolve(repositories);
 
         const accounts = keepProviderAccounts(state, act);
 
