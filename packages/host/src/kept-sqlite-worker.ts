@@ -121,6 +121,12 @@ export function serveKeptStore(
         return (await accountHeld()).sql.all(sql, params, other);
       }
 
+      case ACCOUNT_CALL.QUEUE_ROWS: {
+        const [other] = request.args;
+
+        return (await accountHeld()).sql.queueRows(other);
+      }
+
       case ACCOUNT_CALL.BATCH: {
         const [statements, other] = request.args;
 

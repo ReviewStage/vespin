@@ -913,6 +913,7 @@ const queuesTakenBack = Effect.fnUntraced(function* (
   accountTried: boolean,
 ) {
   if (!(yield* Effect.tryPromise(() => files.stands()))) return;
+  yield* Effect.tryPromise(files.tabQueuesUsed.mark);
 
   const left = accountTried
     ? undefined

@@ -10,7 +10,7 @@ import {
   queueReads,
   queuesOf,
 } from "./account-queues.js";
-import { type AccountSql, ATTACHED, DETACHED, OTHER_DATABASE } from "./account-sql.js";
+import type { AccountSql } from "./account-sql.js";
 import { type CacheGenerations, generationDropped } from "./cache-generations.js";
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
@@ -26,13 +26,18 @@ import {
 import {
   CREATE_TABLES,
   heldReadTable,
+  isMigrated,
   type KeptHashes,
   keptHashes,
   keptRowsPlan,
   keptRowsStatements,
   META_ROWS,
+  MIGRATED,
   ROWS_OF_OTHER_KINDS,
+  UNSIZED_HELD_READS_GONE,
+  USER_VERSION,
 } from "./local-tables.js";
+import { ATTACHED, DETACHED, OTHER_DATABASE } from "./other-database.js";
 
 const ACCOUNTS_FOLDER = "accounts";
 
@@ -278,13 +283,22 @@ function prepared(connection: LocalDatabaseConnection, hashes: KeptHashes): void
   connection.exec("PRAGMA synchronous = NORMAL;");
   connection.exec("PRAGMA temp_store = MEMORY;");
   inTransaction(connection, () => {
-    unsizedHeldReadSized(connection);
+    const migrated = isMigrated(connection.prepare(USER_VERSION).all());
+
+    if (!migrated) unsizedHeldReadSized(connection);
     connection.exec(CREATE_TABLES);
-    connection.exec("DELETE FROM held_read WHERE size = 0;");
-    outboxKeptAtAdded(connection);
+
+    if (!migrated) {
+      connection.exec(UNSIZED_HELD_READS_GONE);
+      outboxKeptAtAdded(connection);
+      connection.exec(MIGRATED);
+    }
+
     keptRowsReconciled(connection, hashes);
   });
 }
+
+const ACCOUNT_READS_QUEUES_AGAIN = `PRAGMA ${OTHER_DATABASE}.user_version = 0`;
 
 const queuesIn = (connection: LocalDatabaseConnection, reads: readonly string[]) =>
   queuesOf(reads.map((sql) => connection.prepare(sql).all()));
@@ -293,6 +307,7 @@ function queuesLeftAt(connection: LocalDatabaseConnection, file: string): Queues
   connection.prepare(ATTACHED).run(file);
 
   try {
+    connection.exec(ACCOUNT_READS_QUEUES_AGAIN);
     const columns = columnsByTable(connection.prepare(OTHER_COLUMNS).all());
 
     return queuesIn(connection, queueReads(OTHER_DATABASE, columns));
