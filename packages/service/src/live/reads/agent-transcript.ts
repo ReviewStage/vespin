@@ -39,9 +39,14 @@ import {
 } from "@repo/features/agent-wire";
 import { DEVICE_AGENT_LINE_KIND } from "@repo/features/device-agent-wire";
 import { LIVE_POLL } from "@repo/features/live-wire";
-import { TRANSCRIPT_WINDOW } from "@repo/features/transcript-window";
+import {
+  HELD_REPLY,
+  type HeldReply,
+  heldReplyOf,
+  TRANSCRIPT_WINDOW,
+} from "@repo/features/transcript-window";
 import { readEither } from "@repo/wire/effect";
-import { and, desc, eq, gt, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { Clock, Effect, Option, Result } from "effect";
 import { shownAgentById } from "../../agents/agent-reach.js";
@@ -107,10 +112,32 @@ const HELD_TOOLS = Object.keys(CODER_TOOL_SET).join(" ");
 const retired = (element: SQL) => sql`(${element}->>'type' like 'tool-%'
   and substr(${element}->>'type', 6) <> all(string_to_array(${HELD_TOOLS}, ' ')))`;
 
-function windowPartsOf(target: ConversationTarget, reached: SQL, past: MessageCursor | undefined) {
+const XID_AGES_COMPARED = 2 ** 30;
+
+function mayLackPart(held: HeldReply, writtenBy: SQL, moved: SQL) {
+  const lowestOpen = sql`${held.lowestOpen}::text::bigint`;
+  const lowestOpenNow = sql`pg_snapshot_xmin(pg_current_snapshot())::text::bigint`;
+
+  return or(
+    ne(messages.id, held.messageId),
+    isNotNull(messages.finishedAt),
+    moved,
+    sql`${lowestOpenNow} - ${lowestOpen} not between 0 and ${XID_AGES_COMPARED}::bigint`,
+    sql`age(${writtenBy}) <= age(${lowestOpen}::text::xid8::xid)`,
+  );
+}
+
+function windowPartsOf(
+  target: ConversationTarget,
+  reached: SQL,
+  past: MessageCursor | undefined,
+  held: HeldReply | undefined,
+) {
   const element = queryBuilder
     .select({
       value: sql`held.part`.as("value"),
+      writtenBy: sql`held.xmin`.as("written_by"),
+      place: sql<number>`held.place`.as("place"),
       index: sql<number>`(row_number() over (order by held.place) - 1)::int`.as("index"),
       field: sql<string | null>`case
         when held.part->>'type' = ${REASONING_PART_TYPE}
@@ -178,13 +205,25 @@ function windowPartsOf(target: ConversationTarget, reached: SQL, past: MessageCu
             eq(messages.conversationId, target.conversationId),
             ownedBy(messages.userId, target.userId),
             inArray(messages.id, newest),
+            past === undefined || held === undefined
+              ? undefined
+              : mayLackPart(
+                  held,
+                  sql`${element.writtenBy}`,
+                  sql`${element.index} <> ${element.place}`,
+                ),
             reached,
           ),
         ),
   );
 }
 
-function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor | undefined) {
+function windowOf(
+  target: ConversationTarget,
+  reached: SQL,
+  past: MessageCursor | undefined,
+  placesAsked: boolean,
+) {
   return liveRowsStatement(
     AGENT_TRANSCRIPT_READ.parts.window,
     {
@@ -222,6 +261,9 @@ function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor 
         select count(*)::int from ${heldParts(messages)}
           and not ${retired(sql`held.part`)}
       )`,
+        ...(placesAsked && {
+          places: sql<number>`(select count(*)::int from ${heldParts(messages)})`,
+        }),
       },
       instants: {
         placedAt: messages.placedAt,
@@ -229,10 +271,10 @@ function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor 
         turnStartedAt: sql`coalesce(${turns.startedAt}, ${turns.queuedAt})`,
       },
     },
-    ({ seq, partCount, ...selected }) =>
+    ({ seq, partCount, places, ...selected }) =>
       ownOrder(
         queryBuilder
-          .select({ ...selected, seq, partCount })
+          .select({ ...selected, seq, partCount, ...(places && { places }) })
           .from(messages)
           .innerJoin(conversations, eq(conversations.id, messages.conversationId))
           .leftJoin(user, eq(user.id, messages.senderUserId))
@@ -269,11 +311,13 @@ interface TranscriptParams {
   readonly ownerId: string;
   readonly conversationId: string;
   readonly parentConversationId: string;
+  readonly [HELD_REPLY.QUERY]: string;
 }
 
 function transcriptStatements(params: TranscriptParams, reached: SQL, past?: MessageCursor) {
   const { ownerId: userId, conversationId, parentConversationId } = params;
   const target = { userId, conversationId };
+  const held = params[HELD_REPLY.QUERY];
 
   const written = liveRowsStatement(
     AGENT_TRANSCRIPT_READ.parts.messages,
@@ -515,8 +559,8 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
     boot,
     calls,
     reactions,
-    window: windowOf(target, reached, past),
-    windowParts: windowPartsOf(target, reached, past),
+    window: windowOf(target, reached, past, held !== ""),
+    windowParts: windowPartsOf(target, reached, past, heldReplyOf(held)),
   };
 }
 
