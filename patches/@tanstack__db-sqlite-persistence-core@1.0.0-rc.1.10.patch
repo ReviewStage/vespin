@@ -1,8 +1,29 @@
 diff --git a/dist/cjs/persisted.cjs b/dist/cjs/persisted.cjs
-index 0609cf1484880f1dfb24d2904197904862b1220d..ce0f04a27923149136aaa75ef5e0a36d4f107c87 100644
+index c127a8a841565e7696ea996c5bdb626b9a21d99a..a3796286d5d5c4f1717b783339184fc338f633c0 100644
 --- a/dist/cjs/persisted.cjs
 +++ b/dist/cjs/persisted.cjs
-@@ -2738,7 +2738,10 @@ var PersistedCollectionRuntime = class {
+@@ -1810,7 +1810,7 @@ var PersistedCollectionRuntime = class {
+ 					for (const operation of transaction.operations) recoveredPresence.set(operation.key, operation.type === `delete` ? `absent` : `present`);
+ 				}
+ 			} catch (error) {
+-				if (this.hasExpiredCacheClaim() && !this.isBufferedSyncTransactionCurrent(transaction)) continue;
++				if (this.hasExpiredCacheClaim() && !this.isBufferedSyncTransactionCurrent(transaction, true)) continue;
+ 				transaction.rejectApplied?.(error);
+ 				for (const abandoned of transactions) abandoned.rejectApplied?.(error);
+ 				transactions.length = 0;
+@@ -1956,10 +1956,9 @@ var PersistedCollectionRuntime = class {
+ 		if (!transaction.rejectApplied) throw error;
+ 		transaction.rejectApplied(error);
+ 	}
+-	isBufferedSyncTransactionCurrent(transaction) {
++	isBufferedSyncTransactionCurrent(transaction, expired = false) {
+ 		this.throwIfLifecycleReplaced(transaction.lifecycleGeneration);
+ 		this.throwIfTerminal();
+-		const expired = this.hasExpiredCacheClaim();
+ 		if (transaction.admittedStorageCollectionId !== this.storageCollectionId || this.scopedRecoveryPending || expired) {
+ 			this.rejectBufferedSyncTransaction(transaction, expired);
+ 			return;
+@@ -2818,7 +2817,10 @@ var PersistedCollectionRuntime = class {
  	}
  	buildPersistedIndexSpec(index) {
  		return {
@@ -14,7 +35,7 @@ index 0609cf1484880f1dfb24d2904197904862b1220d..ce0f04a27923149136aaa75ef5e0a36d
  			metadata: {
  				name: index.name ?? null,
  				resolver: toStableSerializable(index.resolver),
-@@ -3655,7 +3658,11 @@ function persistedCollectionOptions(options) {
+@@ -3726,7 +3728,11 @@ function persistedCollectionOptions(options) {
  			...syncOptions,
  			id: collectionId,
  			sync: createWrappedSyncConfig(syncOptions.sync, runtime, persistedReadinessTracker),
@@ -28,10 +49,10 @@ index 0609cf1484880f1dfb24d2904197904862b1220d..ce0f04a27923149136aaa75ef5e0a36d
  		return (0, _tanstack_db.withCollectionConfigFactory)(result, () => persistedCollectionOptions({
  			...options,
 diff --git a/dist/cjs/persisted.d.cts b/dist/cjs/persisted.d.cts
-index d77969ebc8887382d64ea65f654e3b99084d5ded..fb1af4a6e459695e5119b8ede601c2f5a79df762 100644
+index 98c890b7abc87530f97987f983961499b98e37da..c0367647c14fc1f68c8d8483e2660a3ec5cd9b54 100644
 --- a/dist/cjs/persisted.d.cts
 +++ b/dist/cjs/persisted.d.cts
-@@ -375,6 +375,7 @@ export interface PersistenceAdapter {
+@@ -380,6 +380,7 @@ export interface PersistenceAdapter {
      releaseCacheGenerationClaim?: (claimId: string) => Promise<void>;
      renewCacheGenerationClaim?: (storageCollectionId: string, claimId: string) => Promise<number | undefined>;
      getCacheGenerationNow?: () => number;
@@ -39,7 +60,7 @@ index d77969ebc8887382d64ea65f654e3b99084d5ded..fb1af4a6e459695e5119b8ede601c2f5
      /** Atomically certify or apply one source transaction after a lost response. */
      reconcileCommittedTx?: (target: PersistedStorageTarget, tx: PersistedTx, anchor: CommittedTxAnchor) => Promise<ReconciledCommittedTx>;
      loadCollectionMetadata?: (target: PersistedStorageTarget, ctx?: {
-@@ -446,6 +447,7 @@ export interface SQLiteDriver {
+@@ -451,6 +452,7 @@ export interface SQLiteDriver {
      run: (sql: string, params?: ReadonlyArray<unknown>) => Promise<void>;
      transaction: <T>(fn: (transactionDriver: SQLiteDriver) => Promise<T>) => Promise<T>;
      transactionWithDriver?: <T>(fn: (transactionDriver: SQLiteDriver) => Promise<T>) => Promise<T>;
@@ -48,10 +69,10 @@ index d77969ebc8887382d64ea65f654e3b99084d5ded..fb1af4a6e459695e5119b8ede601c2f5
  /**
   * Forwards a driver's shared logical scheduling identity to a transparent
 diff --git a/dist/cjs/sqlite-core-adapter.cjs b/dist/cjs/sqlite-core-adapter.cjs
-index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fabd56df773 100644
+index 4c229600b288555a34d792d19cbab034e086ac6c..ce4a0d0f4083a9323c0319436e80d4cca760e565 100644
 --- a/dist/cjs/sqlite-core-adapter.cjs
 +++ b/dist/cjs/sqlite-core-adapter.cjs
-@@ -110,7 +110,8 @@ function observeSharedLogicalSchedulingSupport(driver, onSupport) {
+@@ -113,7 +113,8 @@ function observeSharedLogicalSchedulingSupport(driver, onSupport) {
  		query: (sql, params = []) => observe(driver.query(sql, params)),
  		run: (sql, params = []) => observe(driver.run(sql, params)),
  		transaction: (fn) => observe(driver.transaction(fn)),
@@ -61,7 +82,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  	};
  }
  var DEFAULT_SCHEMA_VERSION = 1;
-@@ -686,7 +687,7 @@ function compileNativeRefGuard(ref) {
+@@ -689,7 +690,7 @@ function compileNativeRefGuard(ref) {
  	const kinds = createJsonPathVariants(_tanstack_db.IR.getPropRefPropertyPath(ref).map(String)).map((path) => `json_extract(value, ${toSqliteLiteral(`${path}.${require_sqlite_value.PERSISTED_TYPE_TAG}`)})`);
  	return `${kinds.length === 1 ? kinds[0] : `COALESCE(${kinds.join(`, `)})`} IN ('Temporal.Instant', 'Temporal.PlainDate')`;
  }
@@ -70,7 +91,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  	const direct = () => {
  		const candidate = compiled ?? compileSqlExpression(expression);
  		return candidate.supported ? candidate : void 0;
-@@ -695,7 +696,7 @@ function compileSafeSqlPrefilter(expression, compiled) {
+@@ -698,7 +699,7 @@ function compileSafeSqlPrefilter(expression, compiled) {
  	if (expression.type === `ref`) return void 0;
  	if (expression.name === `and` || expression.name === `or`) {
  		if (expression.args.length === 0) return direct();
@@ -79,7 +100,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  		if (expression.name === `or` && candidates.some((candidate) => !candidate)) return void 0;
  		const selected = candidates.filter((candidate) => candidate !== void 0);
  		if (selected.length === 0) return void 0;
-@@ -716,7 +717,7 @@ function compileSafeSqlPrefilter(expression, compiled) {
+@@ -719,7 +720,7 @@ function compileSafeSqlPrefilter(expression, compiled) {
  	if (expression.args.length === 2) {
  		const nativeRef = nativeComparisonRef(expression);
  		if (nativeRef) {
@@ -88,7 +109,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  			const fieldSql = compileSqlExpression(nativeRef, `index-expression`).sql;
  			return {
  				...compiled,
-@@ -739,10 +740,11 @@ function compileSafeSqlPrefilter(expression, compiled) {
+@@ -742,10 +743,11 @@ function compileSafeSqlPrefilter(expression, compiled) {
  				const fieldSql = compileSqlExpression(field, `index-expression`).sql;
  				const literalSql = compileSqlExpression(literal, typeof literal.value === `bigint` ? `index-expression` : `predicate`);
  				const greaterSide = field === left && [`gt`, `gte`].includes(expression.name) || field === right && [`lt`, `lte`].includes(expression.name);
@@ -101,7 +122,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  					params: literalSql.params
  				};
  			}
-@@ -855,7 +857,21 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -858,7 +860,21 @@ var SQLiteCorePersistenceAdapter = class {
  	claimCacheGeneration(collectionId) {
  		return this.runRegular(async () => {
  			await this.ensureInitialized();
@@ -124,7 +145,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  				const expiresAtMs = this.now() + this.cacheGenerationClaimTtlMs;
  				const initialPhysicalId = `${CACHE_GENERATION_ID_PREFIX}${(0, _tanstack_db.safeRandomUUID)()}`;
  				await driver.run(`INSERT INTO cache_generation (logical_id, generation, physical_id, retired)
-@@ -891,7 +907,7 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -894,7 +910,7 @@ var SQLiteCorePersistenceAdapter = class {
  	rotateCacheGeneration(collectionId, claimId, resetMetadata, expectedStorageCollectionId) {
  		return this.runRegular(async () => {
  			await this.ensureInitialized();
@@ -133,7 +154,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  				const now = this.now();
  				const expiresAtMs = now + this.cacheGenerationClaimTtlMs;
  				const claimed = await driver.query(`SELECT physical_id, expires_at_ms
-@@ -957,6 +973,7 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -960,6 +976,7 @@ var SQLiteCorePersistenceAdapter = class {
  	}
  	releaseCacheGenerationClaim(claimId) {
  		return this.runRegular(async () => {
@@ -141,7 +162,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  			await this.ensureInitialized();
  			await this.runInTransaction(async (driver) => {
  				await driver.run(`DELETE FROM cache_generation_claim WHERE claim_id = ?`, [claimId]);
-@@ -971,16 +988,32 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -974,16 +991,32 @@ var SQLiteCorePersistenceAdapter = class {
  		await this.ensureInitialized();
  		return this.runInTransaction(async (driver) => {
  			const now = this.now();
@@ -176,7 +197,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  			await driver.run(`UPDATE cache_generation_claim SET expires_at_ms = ?
             WHERE claim_id = ?`, [expiresAtMs, claimId]);
  			return expiresAtMs;
-@@ -1013,6 +1046,7 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1016,6 +1049,7 @@ var SQLiteCorePersistenceAdapter = class {
  			await driver.run(`DELETE FROM collection_registry WHERE collection_id = ?`, [generation.physical_id]);
  			await driver.run(`DELETE FROM cache_generation WHERE physical_id = ?`, [generation.physical_id]);
  			this.collectionTableCache.delete(generation.physical_id);
@@ -184,7 +205,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  		}
  	}
  	getCacheGenerationNow() {
-@@ -1024,6 +1058,9 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1027,6 +1061,9 @@ var SQLiteCorePersistenceAdapter = class {
  		this.initialized = false;
  		this.collectionTableCache = /* @__PURE__ */ new Map();
  		this.collectionTableLoads = /* @__PURE__ */ new Map();
@@ -194,7 +215,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  		this.runInRegularScope = Object.assign((task) => this.runRegular(() => task(this.hydrationAdapter)), { afterQueuedWork: () => this.resolveScheduler()?.afterQueuedWork() ?? settled(Promise.all([...this.activeUnscheduledHydrations].map(settled))) });
  		const maxBoundParameters = options.driver.maxBoundParameters;
  		if (maxBoundParameters !== void 0 && (!Number.isInteger(maxBoundParameters) || maxBoundParameters < 4)) throw new require_errors.InvalidPersistedCollectionConfigError(`SQLite driver maxBoundParameters must be an integer of at least 4`);
-@@ -1089,33 +1126,99 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1092,33 +1129,99 @@ var SQLiteCorePersistenceAdapter = class {
  		return this.scheduler;
  	}
  	runInTransaction(fn) {
@@ -313,7 +334,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  	}
  	loadSubset(target, options, ctx) {
  		return this.runRegular(() => this.loadSubsetUnscheduled(target, options, ctx));
-@@ -1127,11 +1230,10 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1130,11 +1233,10 @@ var SQLiteCorePersistenceAdapter = class {
  			...ctx,
  			cacheGenerationClaimId: access.claimId
  		} : ctx;
@@ -328,7 +349,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  			await this.touchRequiredIndexes(collectionId, ctx?.requiredIndexSignatures, transactionDriver);
  			if (options.cursor) {
  				const whereCurrentOptions = {
-@@ -1169,23 +1271,17 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1172,12 +1274,11 @@ var SQLiteCorePersistenceAdapter = class {
  			...ctx,
  			cacheGenerationClaimId: access.claimId
  		} : ctx;
@@ -342,7 +363,12 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
 +		return this.runInReadTransaction(async (transactionDriver) => {
 +			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `load a resume snapshot`);
  			if (includeRows) await this.touchRequiredIndexes(collectionId, ctx?.requiredIndexSignatures, transactionDriver);
- 			const rows = includeRows ? await this.loadSubsetInternal(tableMapping, {}, transactionDriver) : [];
+ 			let rows = [];
+ 			if (includeRows) {
+@@ -1190,15 +1291,10 @@ var SQLiteCorePersistenceAdapter = class {
+                WHERE key IN (${batch.map(() => `?`).join(`, `)})`, batch))) rows.push(row);
+ 				}
+ 			}
 -			const { latestRowVersion, keySet, sourceProgressCompatible } = await this.readResumeEvidence(collectionId, transactionDriver);
 +			const { latestRowVersion, keySet, sourceProgressCompatible, latestTerm, latestSeq, resetEpoch } = await this.readResumeState(collectionId, transactionDriver);
  			const collectionMetadataRows = await transactionDriver.query(`SELECT key, value
@@ -356,7 +382,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  			return {
  				rows: rows.map((row) => ({
  					key: row.key,
-@@ -1201,7 +1297,7 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1214,7 +1310,7 @@ var SQLiteCorePersistenceAdapter = class {
  				latestTerm,
  				latestSeq,
  				latestRowVersion,
@@ -365,7 +391,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  			};
  		});
  	}
-@@ -1218,14 +1314,22 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1231,14 +1327,22 @@ var SQLiteCorePersistenceAdapter = class {
  		if (!require_committed_tx_anchor.isValidCommittedTxAnchor(anchor)) throw new Error(`Cannot reconcile a committed transaction without a valid durable anchor`);
  		return this.applyCommittedTxInternal(target, tx, anchor);
  	}
@@ -390,7 +416,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  		const tableMapping = await this.ensureCollectionReady(collectionId, tx.cacheGenerationClaimId);
  		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
  		const tombstoneTableSql = quoteIdentifier(tableMapping.tombstoneTableName);
-@@ -1482,11 +1586,10 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1495,11 +1599,10 @@ var SQLiteCorePersistenceAdapter = class {
  			...ctx,
  			cacheGenerationClaimId: access.claimId
  		} : ctx;
@@ -405,7 +431,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  			return (await transactionDriver.query(`SELECT key, value
           FROM collection_metadata
           WHERE collection_id = ?`, [collectionId])).map((row) => ({
-@@ -1505,11 +1608,10 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1518,11 +1621,10 @@ var SQLiteCorePersistenceAdapter = class {
  			...ctx,
  			cacheGenerationClaimId: access.claimId
  		} : ctx;
@@ -420,7 +446,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  			return decodeStoredSqliteRows(await transactionDriver.query(options?.metadataOnly ? `SELECT key, value, metadata, row_version
               FROM ${collectionTableSql}
               WHERE metadata IS NOT NULL` : `SELECT key, value, metadata, row_version
-@@ -1530,7 +1632,7 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1543,7 +1645,7 @@ var SQLiteCorePersistenceAdapter = class {
  			...ctx,
  			cacheGenerationClaimId: access.claimId
  		} : ctx;
@@ -429,7 +455,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  		const collectionTableSql = quoteIdentifier((await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId)).tableName);
  		const indexName = buildIndexName(collectionId, signature);
  		const indexNameSql = quoteIdentifier(indexName);
-@@ -1539,15 +1641,18 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1552,15 +1654,18 @@ var SQLiteCorePersistenceAdapter = class {
  		const persistedExpressionSql = JSON.stringify(normalizedExpressionSql);
  		const whereSql = spec.whereSql ? normalizeIndexSqlFragment(spec.whereSql) : void 0;
  		const persistedWhereSql = whereSql ?? null;
@@ -453,7 +479,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
             collection_id,
             signature,
             index_name,
-@@ -1588,15 +1693,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1601,15 +1706,15 @@ var SQLiteCorePersistenceAdapter = class {
  	async markIndexRemovedUnscheduled(target, signature, ctx) {
  		const access = require_persisted.resolvePersistedStorageTarget(target, ctx?.cacheGenerationClaimId);
  		const collectionId = access.collectionId;
@@ -472,7 +498,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  			const indexName = (await transactionDriver.query(`SELECT index_name
           FROM persisted_index_registry
           WHERE collection_id = ? AND signature = ?
-@@ -1619,11 +1724,10 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1632,11 +1737,10 @@ var SQLiteCorePersistenceAdapter = class {
  			...ctx,
  			cacheGenerationClaimId: access.claimId
  		} : ctx;
@@ -486,7 +512,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  			await transactionDriver.run(`INSERT INTO leader_term (collection_id, latest_term)
           VALUES (?, ? + 1)
           ON CONFLICT(collection_id) DO UPDATE SET
-@@ -1649,11 +1753,10 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1662,11 +1766,10 @@ var SQLiteCorePersistenceAdapter = class {
  			...ctx,
  			cacheGenerationClaimId: access.claimId
  		} : ctx;
@@ -501,7 +527,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  			const [position, latestRowVersion] = await Promise.all([this.readStreamPosition(collectionId, transactionDriver), this.readLatestRowVersion(collectionId, transactionDriver)]);
  			return {
  				...position,
-@@ -1668,32 +1771,42 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1681,32 +1784,42 @@ var SQLiteCorePersistenceAdapter = class {
         LIMIT 1`, [collectionId]))[0]?.latest_row_version ?? 0;
  	}
  	async readStreamPosition(collectionId, driver) {
@@ -566,7 +592,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  		};
  	}
  	pullSince(target, fromRowVersion, ctx) {
-@@ -1706,13 +1819,12 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1719,13 +1832,12 @@ var SQLiteCorePersistenceAdapter = class {
  			...ctx,
  			cacheGenerationClaimId: access.claimId
  		} : ctx;
@@ -583,7 +609,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  			const [changedRows, deletedRows, latestVersionRows, replayRows, replayAvailabilityRows] = await Promise.all([
  				transactionDriver.query(`SELECT key
           FROM ${collectionTableSql}
-@@ -1771,14 +1883,194 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1784,14 +1896,194 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
@@ -779,7 +805,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  		const orderByCompiled = compileOrderByClauses(options.orderBy);
  		const queryParams = [];
  		let sql = `SELECT key, value, metadata, row_version FROM ${collectionTableSql}`;
-@@ -1829,13 +2121,7 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1842,13 +2134,7 @@ var SQLiteCorePersistenceAdapter = class {
  		if (limit === void 0) return rows.slice(start);
  		return rows.slice(start, start + limit);
  	}
@@ -794,7 +820,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  	async pruneAppliedTxRows(collectionId, driver = this.driver) {
  		if (this.appliedTxPruneMaxAgeSeconds !== void 0 && this.appliedTxPruneMaxAgeSeconds > 0) await driver.run(`DELETE FROM applied_tx
           WHERE collection_id = ?
-@@ -1854,6 +2140,19 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1867,6 +2153,19 @@ var SQLiteCorePersistenceAdapter = class {
           LIMIT ?
         )`, [collectionId, excessRows]);
  	}
@@ -814,7 +840,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  	async ensureCollectionReady(collectionId, cacheGenerationClaimId) {
  		await this.ensureInitialized();
  		const cached = this.collectionTableCache.get(collectionId);
-@@ -1884,14 +2183,26 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1897,14 +2196,26 @@ var SQLiteCorePersistenceAdapter = class {
                       WHERE collection_id = registry.collection_id)
           AND EXISTS (SELECT 1 FROM collection_reset_epoch
                       WHERE collection_id = registry.collection_id)
@@ -843,7 +869,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  		if (!registration) {
  			const tableName = require_persisted.createPersistedTableName(collectionId, `c`);
  			const tombstoneTableName = require_persisted.createPersistedTableName(collectionId, `t`);
-@@ -1919,7 +2230,7 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1932,7 +2243,7 @@ var SQLiteCorePersistenceAdapter = class {
  		const tombstoneTableName = registration.tombstone_table_name;
  		if (registration.schema_version !== this.schemaVersion) await this.handleSchemaMismatch(collectionId, registration.schema_version, this.schemaVersion, tableName, tombstoneTableName, cacheGenerationClaimId);
  		if (registration.setup_complete !== 1) await this.createCollectionTables(collectionId, tableName, tombstoneTableName);
@@ -852,7 +878,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  			if (!(await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0]) {
  				await this.driver.exec(`DROP TABLE IF EXISTS ${quoteIdentifier(tableName)}`);
  				await this.driver.exec(`DROP TABLE IF EXISTS ${quoteIdentifier(tombstoneTableName)}`);
-@@ -2024,7 +2335,16 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -2037,7 +2348,16 @@ var SQLiteCorePersistenceAdapter = class {
           WHERE collection_id = ${collectionIdLiteral};
         END`);
  	}
@@ -871,10 +897,10 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2f3315a0cb49fdcf42a152b176da6fab
  		const collectionTableSql = quoteIdentifier(tableName);
  		const tombstoneTableSql = quoteIdentifier(tombstoneTableName);
 diff --git a/dist/esm/persisted.d.ts b/dist/esm/persisted.d.ts
-index abab15bc705d6bad761d4d08f741d306f6ca5bab..a937f89cd53a9a885107c1c0aaf85d86fafd88c3 100644
+index eb24699cc2a3298bf52fec44dd79cdb144393f3a..27759b3e8097ad8c270968bc3fb228fc7af5985d 100644
 --- a/dist/esm/persisted.d.ts
 +++ b/dist/esm/persisted.d.ts
-@@ -375,6 +375,7 @@ export interface PersistenceAdapter {
+@@ -380,6 +380,7 @@ export interface PersistenceAdapter {
      releaseCacheGenerationClaim?: (claimId: string) => Promise<void>;
      renewCacheGenerationClaim?: (storageCollectionId: string, claimId: string) => Promise<number | undefined>;
      getCacheGenerationNow?: () => number;
@@ -882,7 +908,7 @@ index abab15bc705d6bad761d4d08f741d306f6ca5bab..a937f89cd53a9a885107c1c0aaf85d86
      /** Atomically certify or apply one source transaction after a lost response. */
      reconcileCommittedTx?: (target: PersistedStorageTarget, tx: PersistedTx, anchor: CommittedTxAnchor) => Promise<ReconciledCommittedTx>;
      loadCollectionMetadata?: (target: PersistedStorageTarget, ctx?: {
-@@ -446,6 +447,7 @@ export interface SQLiteDriver {
+@@ -451,6 +452,7 @@ export interface SQLiteDriver {
      run: (sql: string, params?: ReadonlyArray<unknown>) => Promise<void>;
      transaction: <T>(fn: (transactionDriver: SQLiteDriver) => Promise<T>) => Promise<T>;
      transactionWithDriver?: <T>(fn: (transactionDriver: SQLiteDriver) => Promise<T>) => Promise<T>;
@@ -891,10 +917,31 @@ index abab15bc705d6bad761d4d08f741d306f6ca5bab..a937f89cd53a9a885107c1c0aaf85d86
  /**
   * Forwards a driver's shared logical scheduling identity to a transparent
 diff --git a/dist/esm/persisted.js b/dist/esm/persisted.js
-index fa04f8e7230198d74bc6bdf2754fea7b3a0945dd..dd567aa4dc9101faa6662fb94a50d8a726d8baa5 100644
+index 2d7c6167a4f519388355936427f793cd835f2613..6b40275cfdfc94d65185dfa5f5ca9e06fa5b0ee6 100644
 --- a/dist/esm/persisted.js
 +++ b/dist/esm/persisted.js
-@@ -2738,7 +2738,10 @@ var PersistedCollectionRuntime = class {
+@@ -1810,7 +1810,7 @@ var PersistedCollectionRuntime = class {
+ 					for (const operation of transaction.operations) recoveredPresence.set(operation.key, operation.type === `delete` ? `absent` : `present`);
+ 				}
+ 			} catch (error) {
+-				if (this.hasExpiredCacheClaim() && !this.isBufferedSyncTransactionCurrent(transaction)) continue;
++				if (this.hasExpiredCacheClaim() && !this.isBufferedSyncTransactionCurrent(transaction, true)) continue;
+ 				transaction.rejectApplied?.(error);
+ 				for (const abandoned of transactions) abandoned.rejectApplied?.(error);
+ 				transactions.length = 0;
+@@ -1956,10 +1956,9 @@ var PersistedCollectionRuntime = class {
+ 		if (!transaction.rejectApplied) throw error;
+ 		transaction.rejectApplied(error);
+ 	}
+-	isBufferedSyncTransactionCurrent(transaction) {
++	isBufferedSyncTransactionCurrent(transaction, expired = false) {
+ 		this.throwIfLifecycleReplaced(transaction.lifecycleGeneration);
+ 		this.throwIfTerminal();
+-		const expired = this.hasExpiredCacheClaim();
+ 		if (transaction.admittedStorageCollectionId !== this.storageCollectionId || this.scopedRecoveryPending || expired) {
+ 			this.rejectBufferedSyncTransaction(transaction, expired);
+ 			return;
+@@ -2818,7 +2817,10 @@ var PersistedCollectionRuntime = class {
  	}
  	buildPersistedIndexSpec(index) {
  		return {
@@ -906,7 +953,7 @@ index fa04f8e7230198d74bc6bdf2754fea7b3a0945dd..dd567aa4dc9101faa6662fb94a50d8a7
  			metadata: {
  				name: index.name ?? null,
  				resolver: toStableSerializable(index.resolver),
-@@ -3655,7 +3658,11 @@ function persistedCollectionOptions(options) {
+@@ -3726,7 +3728,11 @@ function persistedCollectionOptions(options) {
  			...syncOptions,
  			id: collectionId,
  			sync: createWrappedSyncConfig(syncOptions.sync, runtime, persistedReadinessTracker),
@@ -920,10 +967,10 @@ index fa04f8e7230198d74bc6bdf2754fea7b3a0945dd..dd567aa4dc9101faa6662fb94a50d8a7
  		return withCollectionConfigFactory(result, () => persistedCollectionOptions({
  			...options,
 diff --git a/dist/esm/sqlite-core-adapter.js b/dist/esm/sqlite-core-adapter.js
-index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb68ee8ea1 100644
+index 1a2cb3f6c426642ffae9be209463e49b08eccb28..98ebe890b7116ffa13e9ae07453d6f3d3eb1cc69 100644
 --- a/dist/esm/sqlite-core-adapter.js
 +++ b/dist/esm/sqlite-core-adapter.js
-@@ -110,7 +110,8 @@ function observeSharedLogicalSchedulingSupport(driver, onSupport) {
+@@ -113,7 +113,8 @@ function observeSharedLogicalSchedulingSupport(driver, onSupport) {
  		query: (sql, params = []) => observe(driver.query(sql, params)),
  		run: (sql, params = []) => observe(driver.run(sql, params)),
  		transaction: (fn) => observe(driver.transaction(fn)),
@@ -933,7 +980,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  	};
  }
  var DEFAULT_SCHEMA_VERSION = 1;
-@@ -686,7 +687,7 @@ function compileNativeRefGuard(ref) {
+@@ -689,7 +690,7 @@ function compileNativeRefGuard(ref) {
  	const kinds = createJsonPathVariants(IR.getPropRefPropertyPath(ref).map(String)).map((path) => `json_extract(value, ${toSqliteLiteral(`${path}.${PERSISTED_TYPE_TAG}`)})`);
  	return `${kinds.length === 1 ? kinds[0] : `COALESCE(${kinds.join(`, `)})`} IN ('Temporal.Instant', 'Temporal.PlainDate')`;
  }
@@ -942,7 +989,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  	const direct = () => {
  		const candidate = compiled ?? compileSqlExpression(expression);
  		return candidate.supported ? candidate : void 0;
-@@ -695,7 +696,7 @@ function compileSafeSqlPrefilter(expression, compiled) {
+@@ -698,7 +699,7 @@ function compileSafeSqlPrefilter(expression, compiled) {
  	if (expression.type === `ref`) return void 0;
  	if (expression.name === `and` || expression.name === `or`) {
  		if (expression.args.length === 0) return direct();
@@ -951,7 +998,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  		if (expression.name === `or` && candidates.some((candidate) => !candidate)) return void 0;
  		const selected = candidates.filter((candidate) => candidate !== void 0);
  		if (selected.length === 0) return void 0;
-@@ -716,7 +717,7 @@ function compileSafeSqlPrefilter(expression, compiled) {
+@@ -719,7 +720,7 @@ function compileSafeSqlPrefilter(expression, compiled) {
  	if (expression.args.length === 2) {
  		const nativeRef = nativeComparisonRef(expression);
  		if (nativeRef) {
@@ -960,7 +1007,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  			const fieldSql = compileSqlExpression(nativeRef, `index-expression`).sql;
  			return {
  				...compiled,
-@@ -739,10 +740,11 @@ function compileSafeSqlPrefilter(expression, compiled) {
+@@ -742,10 +743,11 @@ function compileSafeSqlPrefilter(expression, compiled) {
  				const fieldSql = compileSqlExpression(field, `index-expression`).sql;
  				const literalSql = compileSqlExpression(literal, typeof literal.value === `bigint` ? `index-expression` : `predicate`);
  				const greaterSide = field === left && [`gt`, `gte`].includes(expression.name) || field === right && [`lt`, `lte`].includes(expression.name);
@@ -973,7 +1020,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  					params: literalSql.params
  				};
  			}
-@@ -855,7 +857,21 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -858,7 +860,21 @@ var SQLiteCorePersistenceAdapter = class {
  	claimCacheGeneration(collectionId) {
  		return this.runRegular(async () => {
  			await this.ensureInitialized();
@@ -996,7 +1043,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  				const expiresAtMs = this.now() + this.cacheGenerationClaimTtlMs;
  				const initialPhysicalId = `${CACHE_GENERATION_ID_PREFIX}${safeRandomUUID()}`;
  				await driver.run(`INSERT INTO cache_generation (logical_id, generation, physical_id, retired)
-@@ -891,7 +907,7 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -894,7 +910,7 @@ var SQLiteCorePersistenceAdapter = class {
  	rotateCacheGeneration(collectionId, claimId, resetMetadata, expectedStorageCollectionId) {
  		return this.runRegular(async () => {
  			await this.ensureInitialized();
@@ -1005,7 +1052,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  				const now = this.now();
  				const expiresAtMs = now + this.cacheGenerationClaimTtlMs;
  				const claimed = await driver.query(`SELECT physical_id, expires_at_ms
-@@ -957,6 +973,7 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -960,6 +976,7 @@ var SQLiteCorePersistenceAdapter = class {
  	}
  	releaseCacheGenerationClaim(claimId) {
  		return this.runRegular(async () => {
@@ -1013,7 +1060,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  			await this.ensureInitialized();
  			await this.runInTransaction(async (driver) => {
  				await driver.run(`DELETE FROM cache_generation_claim WHERE claim_id = ?`, [claimId]);
-@@ -971,16 +988,32 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -974,16 +991,32 @@ var SQLiteCorePersistenceAdapter = class {
  		await this.ensureInitialized();
  		return this.runInTransaction(async (driver) => {
  			const now = this.now();
@@ -1048,7 +1095,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  			await driver.run(`UPDATE cache_generation_claim SET expires_at_ms = ?
             WHERE claim_id = ?`, [expiresAtMs, claimId]);
  			return expiresAtMs;
-@@ -1013,6 +1046,7 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1016,6 +1049,7 @@ var SQLiteCorePersistenceAdapter = class {
  			await driver.run(`DELETE FROM collection_registry WHERE collection_id = ?`, [generation.physical_id]);
  			await driver.run(`DELETE FROM cache_generation WHERE physical_id = ?`, [generation.physical_id]);
  			this.collectionTableCache.delete(generation.physical_id);
@@ -1056,7 +1103,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  		}
  	}
  	getCacheGenerationNow() {
-@@ -1024,6 +1058,9 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1027,6 +1061,9 @@ var SQLiteCorePersistenceAdapter = class {
  		this.initialized = false;
  		this.collectionTableCache = /* @__PURE__ */ new Map();
  		this.collectionTableLoads = /* @__PURE__ */ new Map();
@@ -1066,7 +1113,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  		this.runInRegularScope = Object.assign((task) => this.runRegular(() => task(this.hydrationAdapter)), { afterQueuedWork: () => this.resolveScheduler()?.afterQueuedWork() ?? settled(Promise.all([...this.activeUnscheduledHydrations].map(settled))) });
  		const maxBoundParameters = options.driver.maxBoundParameters;
  		if (maxBoundParameters !== void 0 && (!Number.isInteger(maxBoundParameters) || maxBoundParameters < 4)) throw new InvalidPersistedCollectionConfigError(`SQLite driver maxBoundParameters must be an integer of at least 4`);
-@@ -1089,33 +1126,99 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1092,33 +1129,99 @@ var SQLiteCorePersistenceAdapter = class {
  		return this.scheduler;
  	}
  	runInTransaction(fn) {
@@ -1185,7 +1232,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  	}
  	loadSubset(target, options, ctx) {
  		return this.runRegular(() => this.loadSubsetUnscheduled(target, options, ctx));
-@@ -1127,11 +1230,10 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1130,11 +1233,10 @@ var SQLiteCorePersistenceAdapter = class {
  			...ctx,
  			cacheGenerationClaimId: access.claimId
  		} : ctx;
@@ -1200,7 +1247,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  			await this.touchRequiredIndexes(collectionId, ctx?.requiredIndexSignatures, transactionDriver);
  			if (options.cursor) {
  				const whereCurrentOptions = {
-@@ -1169,23 +1271,17 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1172,12 +1274,11 @@ var SQLiteCorePersistenceAdapter = class {
  			...ctx,
  			cacheGenerationClaimId: access.claimId
  		} : ctx;
@@ -1214,7 +1261,12 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
 +		return this.runInReadTransaction(async (transactionDriver) => {
 +			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `load a resume snapshot`);
  			if (includeRows) await this.touchRequiredIndexes(collectionId, ctx?.requiredIndexSignatures, transactionDriver);
- 			const rows = includeRows ? await this.loadSubsetInternal(tableMapping, {}, transactionDriver) : [];
+ 			let rows = [];
+ 			if (includeRows) {
+@@ -1190,15 +1291,10 @@ var SQLiteCorePersistenceAdapter = class {
+                WHERE key IN (${batch.map(() => `?`).join(`, `)})`, batch))) rows.push(row);
+ 				}
+ 			}
 -			const { latestRowVersion, keySet, sourceProgressCompatible } = await this.readResumeEvidence(collectionId, transactionDriver);
 +			const { latestRowVersion, keySet, sourceProgressCompatible, latestTerm, latestSeq, resetEpoch } = await this.readResumeState(collectionId, transactionDriver);
  			const collectionMetadataRows = await transactionDriver.query(`SELECT key, value
@@ -1228,7 +1280,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  			return {
  				rows: rows.map((row) => ({
  					key: row.key,
-@@ -1201,7 +1297,7 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1214,7 +1310,7 @@ var SQLiteCorePersistenceAdapter = class {
  				latestTerm,
  				latestSeq,
  				latestRowVersion,
@@ -1237,7 +1289,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  			};
  		});
  	}
-@@ -1218,14 +1314,22 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1231,14 +1327,22 @@ var SQLiteCorePersistenceAdapter = class {
  		if (!isValidCommittedTxAnchor(anchor)) throw new Error(`Cannot reconcile a committed transaction without a valid durable anchor`);
  		return this.applyCommittedTxInternal(target, tx, anchor);
  	}
@@ -1262,7 +1314,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  		const tableMapping = await this.ensureCollectionReady(collectionId, tx.cacheGenerationClaimId);
  		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
  		const tombstoneTableSql = quoteIdentifier(tableMapping.tombstoneTableName);
-@@ -1482,11 +1586,10 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1495,11 +1599,10 @@ var SQLiteCorePersistenceAdapter = class {
  			...ctx,
  			cacheGenerationClaimId: access.claimId
  		} : ctx;
@@ -1277,7 +1329,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  			return (await transactionDriver.query(`SELECT key, value
           FROM collection_metadata
           WHERE collection_id = ?`, [collectionId])).map((row) => ({
-@@ -1505,11 +1608,10 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1518,11 +1621,10 @@ var SQLiteCorePersistenceAdapter = class {
  			...ctx,
  			cacheGenerationClaimId: access.claimId
  		} : ctx;
@@ -1292,7 +1344,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  			return decodeStoredSqliteRows(await transactionDriver.query(options?.metadataOnly ? `SELECT key, value, metadata, row_version
               FROM ${collectionTableSql}
               WHERE metadata IS NOT NULL` : `SELECT key, value, metadata, row_version
-@@ -1530,7 +1632,7 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1543,7 +1645,7 @@ var SQLiteCorePersistenceAdapter = class {
  			...ctx,
  			cacheGenerationClaimId: access.claimId
  		} : ctx;
@@ -1301,7 +1353,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  		const collectionTableSql = quoteIdentifier((await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId)).tableName);
  		const indexName = buildIndexName(collectionId, signature);
  		const indexNameSql = quoteIdentifier(indexName);
-@@ -1539,15 +1641,18 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1552,15 +1654,18 @@ var SQLiteCorePersistenceAdapter = class {
  		const persistedExpressionSql = JSON.stringify(normalizedExpressionSql);
  		const whereSql = spec.whereSql ? normalizeIndexSqlFragment(spec.whereSql) : void 0;
  		const persistedWhereSql = whereSql ?? null;
@@ -1325,7 +1377,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
             collection_id,
             signature,
             index_name,
-@@ -1588,15 +1693,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1601,15 +1706,15 @@ var SQLiteCorePersistenceAdapter = class {
  	async markIndexRemovedUnscheduled(target, signature, ctx) {
  		const access = resolvePersistedStorageTarget(target, ctx?.cacheGenerationClaimId);
  		const collectionId = access.collectionId;
@@ -1344,7 +1396,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  			const indexName = (await transactionDriver.query(`SELECT index_name
           FROM persisted_index_registry
           WHERE collection_id = ? AND signature = ?
-@@ -1619,11 +1724,10 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1632,11 +1737,10 @@ var SQLiteCorePersistenceAdapter = class {
  			...ctx,
  			cacheGenerationClaimId: access.claimId
  		} : ctx;
@@ -1358,7 +1410,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  			await transactionDriver.run(`INSERT INTO leader_term (collection_id, latest_term)
           VALUES (?, ? + 1)
           ON CONFLICT(collection_id) DO UPDATE SET
-@@ -1649,11 +1753,10 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1662,11 +1766,10 @@ var SQLiteCorePersistenceAdapter = class {
  			...ctx,
  			cacheGenerationClaimId: access.claimId
  		} : ctx;
@@ -1373,7 +1425,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  			const [position, latestRowVersion] = await Promise.all([this.readStreamPosition(collectionId, transactionDriver), this.readLatestRowVersion(collectionId, transactionDriver)]);
  			return {
  				...position,
-@@ -1668,32 +1771,42 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1681,32 +1784,42 @@ var SQLiteCorePersistenceAdapter = class {
         LIMIT 1`, [collectionId]))[0]?.latest_row_version ?? 0;
  	}
  	async readStreamPosition(collectionId, driver) {
@@ -1438,7 +1490,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  		};
  	}
  	pullSince(target, fromRowVersion, ctx) {
-@@ -1706,13 +1819,12 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1719,13 +1832,12 @@ var SQLiteCorePersistenceAdapter = class {
  			...ctx,
  			cacheGenerationClaimId: access.claimId
  		} : ctx;
@@ -1455,7 +1507,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  			const [changedRows, deletedRows, latestVersionRows, replayRows, replayAvailabilityRows] = await Promise.all([
  				transactionDriver.query(`SELECT key
           FROM ${collectionTableSql}
-@@ -1771,14 +1883,194 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1784,14 +1896,194 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
@@ -1651,7 +1703,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  		const orderByCompiled = compileOrderByClauses(options.orderBy);
  		const queryParams = [];
  		let sql = `SELECT key, value, metadata, row_version FROM ${collectionTableSql}`;
-@@ -1829,13 +2121,7 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1842,13 +2134,7 @@ var SQLiteCorePersistenceAdapter = class {
  		if (limit === void 0) return rows.slice(start);
  		return rows.slice(start, start + limit);
  	}
@@ -1666,7 +1718,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  	async pruneAppliedTxRows(collectionId, driver = this.driver) {
  		if (this.appliedTxPruneMaxAgeSeconds !== void 0 && this.appliedTxPruneMaxAgeSeconds > 0) await driver.run(`DELETE FROM applied_tx
           WHERE collection_id = ?
-@@ -1854,6 +2140,19 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1867,6 +2153,19 @@ var SQLiteCorePersistenceAdapter = class {
           LIMIT ?
         )`, [collectionId, excessRows]);
  	}
@@ -1686,7 +1738,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  	async ensureCollectionReady(collectionId, cacheGenerationClaimId) {
  		await this.ensureInitialized();
  		const cached = this.collectionTableCache.get(collectionId);
-@@ -1884,14 +2183,26 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1897,14 +2196,26 @@ var SQLiteCorePersistenceAdapter = class {
                       WHERE collection_id = registry.collection_id)
           AND EXISTS (SELECT 1 FROM collection_reset_epoch
                       WHERE collection_id = registry.collection_id)
@@ -1715,7 +1767,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  		if (!registration) {
  			const tableName = createPersistedTableName(collectionId, `c`);
  			const tombstoneTableName = createPersistedTableName(collectionId, `t`);
-@@ -1919,7 +2230,7 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1932,7 +2243,7 @@ var SQLiteCorePersistenceAdapter = class {
  		const tombstoneTableName = registration.tombstone_table_name;
  		if (registration.schema_version !== this.schemaVersion) await this.handleSchemaMismatch(collectionId, registration.schema_version, this.schemaVersion, tableName, tombstoneTableName, cacheGenerationClaimId);
  		if (registration.setup_complete !== 1) await this.createCollectionTables(collectionId, tableName, tombstoneTableName);
@@ -1724,7 +1776,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..6c035c4ec54b667c4634ee33cac4aceb
  			if (!(await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0]) {
  				await this.driver.exec(`DROP TABLE IF EXISTS ${quoteIdentifier(tableName)}`);
  				await this.driver.exec(`DROP TABLE IF EXISTS ${quoteIdentifier(tombstoneTableName)}`);
-@@ -2024,7 +2335,16 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -2037,7 +2348,16 @@ var SQLiteCorePersistenceAdapter = class {
           WHERE collection_id = ${collectionIdLiteral};
         END`);
  	}
