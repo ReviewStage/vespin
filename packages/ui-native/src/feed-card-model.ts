@@ -207,12 +207,23 @@ interface FeedReach {
 export interface FeedReturn {
   readonly begin: (at: FeedReach & { readonly offset: number }) => number | undefined;
   readonly resized: (at: FeedReach) => number | undefined;
-  readonly rested: (offset: number) => void;
-  readonly over: () => void;
+  readonly rested: (offset: number) => boolean;
+  readonly keyboardGone: (offset: number) => boolean;
+  readonly over: () => boolean;
 }
 
 export function feedReturn(): FeedReturn {
   let end: number | undefined;
+  let gone = false;
+
+  const over = () => {
+    const going = end !== undefined;
+    end = undefined;
+
+    return going;
+  };
+
+  const rested = (offset: number) => gone && end !== undefined && offset < end + 1 && over();
 
   const endOf = ({ height, content, top, bottom }: FeedReach) =>
     Math.max(-top, content + bottom - height);
@@ -221,6 +232,7 @@ export function feedReturn(): FeedReturn {
     begin: ({ offset, ...reach }) => {
       const now = endOf(reach);
       end = offset > now ? now : undefined;
+      gone = false;
 
       return end;
     },
@@ -232,11 +244,12 @@ export function feedReturn(): FeedReturn {
 
       return end;
     },
-    rested: (offset) => {
-      if (end !== undefined && Math.abs(offset - end) < 1) end = undefined;
+    rested,
+    keyboardGone: (offset) => {
+      gone = true;
+
+      return rested(offset);
     },
-    over: () => {
-      end = undefined;
-    },
+    over,
   };
 }

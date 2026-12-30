@@ -290,21 +290,35 @@ describe("a feed as the keyboard leaves", () => {
     const phone = { height: 874, top: 116, bottom: 34 };
 
     expect(back.begin({ ...phone, content: 1148, offset: 590 })).toBe(308);
-    back.rested(590);
+    expect(back.rested(590)).toBe(false);
 
     expect(back.resized({ ...phone, content: 1199 })).toBe(359);
+    expect(back.rested(359)).toBe(false);
     expect(back.resized({ ...phone, content: 1166 })).toBe(326);
     expect(back.resized({ ...phone, content: 1166 })).toBeUndefined();
-    back.rested(326);
-
+    expect(back.rested(326)).toBe(false);
+    expect(back.keyboardGone(326)).toBe(true);
     expect(back.resized({ ...phone, content: 1300 })).toBeUndefined();
+  });
+
+  it("keeps the keyboard's room until it reaches its end, where the keyboard goes first", () => {
+    const back = feedReturn();
+    back.begin({ ...seen, content: 2000, offset: 1500 });
+
+    expect(back.keyboardGone(1300)).toBe(false);
+    expect(back.rested(1234)).toBe(true);
+    expect(back.over()).toBe(false);
+
+    back.begin({ ...seen, content: 2000, offset: 1500 });
+    back.keyboardGone(1300);
+
+    expect(back.rested(900)).toBe(true);
   });
 
   it("leaves the reader alone once they scroll, or where it never left", () => {
     const back = feedReturn();
     back.begin({ ...seen, content: 2000, offset: 1500 });
-    back.over();
-
+    expect(back.over()).toBe(true);
     expect(back.resized({ ...seen, content: 2300 })).toBeUndefined();
 
     back.begin({ ...seen, content: 2000, offset: 900 });

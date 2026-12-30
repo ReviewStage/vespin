@@ -274,8 +274,9 @@ function useRowHeldAboveKeyboard(
   place: (key: string) => { readonly top: number; readonly bottom: number } | undefined,
   view: () => { readonly offset: number; readonly height: number } | undefined,
   scrollTo: (offset: number) => void,
-  leaves: () => void,
+  leaves: (room: number) => void,
   returns: () => void,
+  gone: () => void,
 ) {
   const box = useRef<HostInstance>(null);
   const listBottom = useRef<number | undefined>(undefined);
@@ -290,29 +291,27 @@ function useRowHeldAboveKeyboard(
     [],
   );
 
+  const room = useCallback(
+    () => keyboard.current - (windowHeight - (listBottom.current ?? windowHeight)),
+    [windowHeight],
+  );
+
   const clear = useCallback(() => {
     const row = holding === undefined ? undefined : place(holding);
     const at = view();
 
     if (row === undefined || at === undefined) return;
-    const under = windowHeight - (listBottom.current ?? windowHeight);
-
-    const offset = offsetClearOfKeyboard({
-      row,
-      ...at,
-      keyboard: keyboard.current - under,
-      gap: SPACE.S2,
-    });
+    const offset = offsetClearOfKeyboard({ row, ...at, keyboard: room(), gap: SPACE.S2 });
 
     if (offset !== undefined) scrollTo(offset);
-  }, [holding, place, view, scrollTo, windowHeight]);
+  }, [holding, place, view, scrollTo, room]);
 
   useEffect(() => {
     clear();
 
     const shown = Keyboard.addListener("keyboardWillShow", ({ endCoordinates }) => {
       keyboard.current = endCoordinates.height;
-      leaves();
+      leaves(Math.max(0, room()));
       clear();
     });
 
@@ -321,11 +320,14 @@ function useRowHeldAboveKeyboard(
       returns();
     });
 
+    const left = Keyboard.addListener("keyboardDidHide", gone);
+
     return () => {
       shown.remove();
       hidden.remove();
+      left.remove();
     };
-  }, [clear, leaves, returns]);
+  }, [clear, room, leaves, returns, gone]);
 
   return { box, onLayout, clear };
 }
@@ -476,6 +478,12 @@ export function FeedList<Entry>({
 
   const contentHeight = useRef(0);
   const [back] = useState(feedReturn);
+  const [room, setRoom] = useState(0);
+  const roomHeld = useMemo(() => ({ bottom: room }), [room]);
+
+  const letRoomGo = useCallback((done: boolean) => {
+    if (done) setRoom(0);
+  }, []);
 
   const reach = useCallback(() => {
     const at = view();
@@ -489,16 +497,31 @@ export function FeedList<Entry>({
     const at = reach();
     const end = at === undefined ? undefined : back.begin(at);
 
-    if (end !== undefined) scrollTo(end);
+    if (end === undefined) setRoom(0);
+    else scrollTo(end);
   }, [reach, back, scrollTo]);
+
+  const leaveEnd = useCallback(
+    (keyboard: number) => {
+      back.over();
+      setRoom(keyboard);
+    },
+    [back],
+  );
+
+  const keyboardGone = useCallback(
+    () => letRoomGo(back.keyboardGone(scrolledTo.current)),
+    [back, letRoomGo],
+  );
 
   const field = useRowHeldAboveKeyboard(
     holding?.key,
     placeOf,
     view,
     scrollTo,
-    back.over,
+    leaveEnd,
     backAtEnd,
+    keyboardGone,
   );
 
   const { drawn } = landed;
@@ -507,12 +530,12 @@ export function FeedList<Entry>({
   useEffect(() => {
     if (drawnBefore.current === drawn) return;
     drawnBefore.current = drawn;
-    back.over();
+    letRoomGo(back.over());
     const fromTop = scrolledTo.current + top;
 
     if (!reduceMotion && Math.abs(fromTop) >= 1) heard(SCROLLING.ANIMATING, fromTop);
     scrollTo(-top);
-  }, [drawn, back, heard, reduceMotion, scrollTo, top]);
+  }, [drawn, back, letRoomGo, heard, reduceMotion, scrollTo, top]);
 
   const openSwipe = useRef<(() => void) | undefined>(undefined);
 
@@ -522,8 +545,8 @@ export function FeedList<Entry>({
   ) => {
     scrolledTo.current = nativeEvent.contentOffset.y;
 
-    if (phase === SCROLLING.IDLE) back.rested(nativeEvent.contentOffset.y);
-    else back.over();
+    if (phase === SCROLLING.IDLE) letRoomGo(back.rested(nativeEvent.contentOffset.y));
+    else if (phase === SCROLLING.INTERACTING) letRoomGo(back.over());
 
     heard(phase, nativeEvent.contentOffset.y + top);
     lookAround();
@@ -622,6 +645,8 @@ export function FeedList<Entry>({
                   {...feedPlaceHeld(away || holds)}
                   scrollToOverflowEnabled
                   automaticallyAdjustKeyboardInsets
+                  contentInset={roomHeld}
+                  scrollIndicatorInsets={roomHeld}
                   keyboardDismissMode="interactive"
                   keyboardShouldPersistTaps="always"
                   refreshControl={
