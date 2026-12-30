@@ -2,10 +2,11 @@ import { CHANGES_COUNT } from "@repo/features/changed-files";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { ReactNode } from "react";
-import { StyleSheet, type TextStyle, View } from "react-native";
+import { Image, StyleSheet, type TextStyle, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { GLYPH, type Glyph, UNASSIGNED_UNDER } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
+import { type IntegrationMarkAsset, TEMPLATE_MARK_ASSETS } from "./integration-marks.js";
 import { KIND_BADGE_WORDS, type KindBadgeKind } from "./kind-badge.js";
 import { LINE_SIGN, lineCount, lineCountInk } from "./line-counts.js";
 import { MenuButton } from "./menu-button.js";
@@ -15,6 +16,7 @@ import { NativeWorkingFace } from "./native-marks.js";
 import { NativeTaskStatusMark } from "./native-row-marks.js";
 import { NativeText } from "./native-text.js";
 import { Press } from "./press.js";
+import type { PushRowGoes } from "./push-row-goes.js";
 import { FOLD_HEARD, FOLD_TURN, type FoldWords, type RowFold } from "./row-look.js";
 import type { RowSubmenu } from "./row-menu-model.js";
 import { submenuGroups } from "./row-menu-model.js";
@@ -362,4 +364,34 @@ export function NativeStatusRing({
       </View>
     </MenuButton>
   );
+}
+
+export function NativeAssetMark({
+  asset,
+  size,
+}: {
+  readonly asset: IntegrationMarkAsset;
+  readonly size: number;
+}) {
+  const colors = useColors();
+
+  return (
+    <Image
+      source={{ uri: asset }}
+      resizeMode="contain"
+      style={{
+        width: size,
+        height: size,
+        tintColor: TEMPLATE_MARK_ASSETS.has(asset) ? colors.TEXT : undefined,
+      }}
+      accessibilityElementsHidden
+    />
+  );
+}
+
+export function NativeGoesMark({ goes }: { readonly goes: PushRowGoes }) {
+  const colors = useColors();
+  const size = useScaledSize(MARK_SIZE.CHEVRON);
+
+  return <NativeGlyph glyph={goes} size={size} color={colors.TEXT_MUTED} weight="semibold" />;
 }

@@ -50,24 +50,33 @@ import {
 import { BOT_TAG_WORDS, githubLoginName } from "@repo/features/github-login";
 import { pullRequestMarkState, REVIEW_WORDS } from "@repo/features/pull-request-model";
 import { agoText } from "@repo/features/time-format";
-import { isGithubHost } from "@repo/wire";
-import { type ReactElement, useEffect, useMemo, useState } from "react";
+import { type ReactElement, useContext, useEffect, useMemo, useState } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { FieldChip, type FieldMenu, LabelChip } from "./button.js";
 import { font } from "./font.js";
-import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
+import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { menuActContent } from "./glyph-label.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import { useRowInset } from "./layout-margin.js";
 import { LineCounts } from "./line-counts.js";
 import { RowFrame, RowHead } from "./list-row.js";
+import {
+  FabricMarkRow,
+  FabricWriteNoteRow,
+  type MarkRowProps,
+  markRowHeard,
+  type RowCount,
+  type WriteNoteRowProps,
+} from "./mark-row.js";
 import { Avatar, FACE_KIND, type Face, ToneGlyph } from "./marks.js";
 import { useMinute } from "./minute.js";
 import { REVIEW_LOOK } from "./pull-request-look.js";
 import { PULL_REQUEST_SKELETON } from "./pull-request-skeleton-words.js";
-import { GoesMark, PUSH_ROW_GOES } from "./settings-form.js";
+import { PUSH_ROW_GOES } from "./push-row-goes.js";
+import { InRowListContext } from "./row-open.js";
+import { GoesMark } from "./settings-form.js";
 import { Text } from "./text.js";
-import { STATUS_TONE, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
+import { STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
@@ -515,20 +524,6 @@ export function PullRequestHead({
   );
 }
 
-type MarkRowProps = {
-  readonly id: string;
-  readonly mark: MarkLook;
-  readonly title: string;
-  readonly detail?: string | undefined;
-  readonly standing?: string | undefined;
-  readonly face?: Face | undefined;
-  readonly opens?: string | undefined;
-  readonly pushes?: boolean | undefined;
-  readonly count?: RowCount | undefined;
-  readonly onShown?: (() => void) | undefined;
-  readonly rule?: boolean | undefined;
-};
-
 function ShownRow({
   onShown,
   children,
@@ -546,13 +541,6 @@ function ShownRow({
 
   return <Group modifiers={modifiers}>{children}</Group>;
 }
-
-export type RowCount = {
-  readonly words: string;
-  readonly tone: StatusTone;
-  readonly glyph?: Glyph | undefined;
-  readonly heard: string;
-};
 
 function CountWords({ count }: { readonly count: RowCount }) {
   const colors = useColors();
@@ -579,30 +567,12 @@ function CountWords({ count }: { readonly count: RowCount }) {
   );
 }
 
-const OPENS_HEARD = {
-  GITHUB: "Opens on GitHub",
-  WEB: "Opens on the web",
-} as const;
-
-function opensHeard(address: string): string {
-  const host = URL.canParse(address) ? new URL(address).hostname : "";
-
-  return isGithubHost(host) ? OPENS_HEARD.GITHUB : OPENS_HEARD.WEB;
+export function MarkRow(props: MarkRowProps) {
+  return useContext(InRowListContext) ? <FabricMarkRow {...props} /> : <SwiftMarkRow {...props} />;
 }
 
-export function MarkRow({
-  id,
-  mark,
-  title,
-  detail,
-  standing,
-  face,
-  opens,
-  pushes,
-  count,
-  onShown,
-  rule,
-}: MarkRowProps) {
+function SwiftMarkRow(props: MarkRowProps) {
+  const { id, mark, title, detail, face, opens, pushes, count, onShown, rule } = props;
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.FACE);
   const glyph = <ToneGlyph glyph={mark.symbol} tone={mark.tone} textStyle={TYPE_ROLE.ROW_TITLE} />;
@@ -646,34 +616,20 @@ export function MarkRow({
     />
   );
 
-  const framed = (
-    <RowFrame
-      id={id}
-      rule={rule}
-      row={row}
-      heard={{
-        label: title,
-        value: [
-          face?.bot === true && BOT_TAG_WORDS,
-          standing !== detail && standing,
-          detail,
-          count?.heard,
-          opens !== undefined && opensHeard(opens),
-        ],
-      }}
-    />
-  );
+  const framed = <RowFrame id={id} rule={rule} row={row} heard={markRowHeard(props)} />;
 
   return onShown === undefined ? framed : <ShownRow onShown={onShown}>{framed}</ShownRow>;
 }
 
-export function WriteNoteRow({
-  words,
-  said,
-}: {
-  readonly words: string;
-  readonly said?: string | undefined;
-}) {
+export function WriteNoteRow(props: WriteNoteRowProps) {
+  return useContext(InRowListContext) ? (
+    <FabricWriteNoteRow {...props} />
+  ) : (
+    <SwiftWriteNoteRow {...props} />
+  );
+}
+
+function SwiftWriteNoteRow({ words, said }: WriteNoteRowProps) {
   const colors = useColors();
   const inset = useRowInset();
 
