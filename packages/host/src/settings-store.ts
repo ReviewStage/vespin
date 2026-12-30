@@ -475,6 +475,7 @@ const encodePersistedSettings = Schema.encodeSync(PersistedSettingsSchema);
 
 const AccountTokensSchema = Schema.Struct({
   accessToken: Schema.String,
+  accessTokenExpiresAt: Schema.optional(Schema.Number),
   refreshToken: Schema.String,
   sessionToken: Schema.optionalKey(Schema.String),
 });
@@ -1103,6 +1104,7 @@ export class SettingsStore {
 
       const held: AccountTokens = {
         accessToken: account.accessToken,
+        accessTokenExpiresAt: account.accessTokenExpiresAt,
         refreshToken: account.refreshToken,
         ...(account.sessionToken ? { sessionToken: account.sessionToken } : undefined),
       };
@@ -1145,10 +1147,11 @@ export class SettingsStore {
         const account = this.#unwritten;
 
         if (account === undefined) return Effect.succeed(undefined);
-        const { accessToken, refreshToken, sessionToken } = account;
+        const { accessToken, accessTokenExpiresAt, refreshToken, sessionToken } = account;
 
         const held: AccountTokens = {
           accessToken,
+          accessTokenExpiresAt,
           refreshToken,
           ...(sessionToken ? { sessionToken } : undefined),
         };

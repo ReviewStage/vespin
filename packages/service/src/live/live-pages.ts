@@ -2,7 +2,7 @@ import type { LiveStatement } from "@repo/database/core/live-statement";
 import { liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { ORDER } from "@repo/features/live-read";
-import { and, asc, desc, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, getTableName, or, type SQL, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -34,10 +34,16 @@ export interface LivePage {
   readonly first: boolean;
 }
 
+interface PageParentRows {
+  readonly table: PgTable;
+  readonly where: SQL;
+  readonly firstPageWithin?: SQL;
+}
+
 export interface LivePageBinding<Params, Statements> {
   readonly size: number;
   readonly order: PageParentOrder;
-  parents(params: Params): { readonly table: PgTable; readonly where: SQL };
+  parents(params: Params): PageParentRows;
   statements(params: Params, page: LivePage): Statements;
 }
 
@@ -68,12 +74,18 @@ function pastOf(order: PageParentOrder, after: readonly string[]): SQL {
   return or(...past) ?? sql`true`;
 }
 
+const KEEPS_CHECKS_OUT_OF_SORT = sql`offset 0`;
+
+function sortedBeforeChecks(table: PgTable, within: SQL, ordered: readonly SQL[]): SQL {
+  return sql`(select * from ${table} where ${within} order by ${sql.join([...ordered], sql`, `)} ${KEEPS_CHECKS_OUT_OF_SORT}) as ${sql.identifier(getTableName(table))}`;
+}
+
 function parentsStatement<Params>(
   binding: LivePageBinding<Params, unknown>,
   params: Params,
   after: readonly string[] | undefined,
 ): Option.Option<LiveStatement> {
-  const { table, where } = binding.parents(params);
+  const { table, where, firstPageWithin } = binding.parents(params);
 
   const selection = Object.fromEntries(
     binding.order.map(([column], at) => [`o${at}`, sql<string>`${column}::text`.as(`o${at}`)]),
@@ -86,7 +98,11 @@ function parentsStatement<Params>(
   return liveStatementOf(
     queryBuilder
       .select(selection)
-      .from(table)
+      .from(
+        firstPageWithin === undefined || after !== undefined
+          ? table
+          : sortedBeforeChecks(table, firstPageWithin, ordered),
+      )
       .where(and(where, after === undefined ? undefined : pastOf(binding.order, after)))
       .orderBy(...ordered)
       .limit(binding.size + 1),

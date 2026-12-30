@@ -49,7 +49,7 @@ export function slackManagerAppStandingOf(
 }
 
 export function slackTokenFailureOf(
-  answer: { readonly failure?: string } | undefined,
+  answer: { readonly failure?: string | undefined } | undefined,
 ): SlackTokenFailure | undefined {
   return TOKEN_FAILURES.find((each) => each === answer?.failure);
 }

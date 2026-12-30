@@ -3613,6 +3613,74 @@ it.effect(
     }).pipe(Effect.provide(keptPlatform)),
 );
 
+it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
+  "a thread that could not be read is asked again alone with each answer until it is, in an Inbox of several pages asked whole only once, kept %s",
+  (keeping) =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-owed-thread-");
+
+      const items = Array.from({ length: 101 }, (_, index) => ({
+        ...HELD_ITEM,
+        id: `10000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+        updatedAt: HELD_ITEM.updatedAt - index,
+      }));
+
+      const [short = HELD_ITEM] = items.slice(-1);
+
+      const messages = [1, 2, 3].map((at) =>
+        messageRowOf(short, `20000000-0000-4000-8000-${String(at).padStart(12, "0")}`, at),
+      );
+
+      const launch = yield* keptLaunch(root, { ...LISTED, keeping: () => keeping });
+      launch.sealItems(LIVE_ANSWERED);
+      launch.pageItems(
+        [items.slice(0, 100), items.slice(100)].map((page) => ({
+          stamps: page.map((item) =>
+            item === short ? stampOf(item, TASK_ID, { messages: 1 }) : stampOf(item, OTHER_TASK_ID),
+          ),
+          items: page.map((item) => ({ ...ITEM_ROW, ...item })),
+          messages: page.includes(short) ? messages.slice(0, 1) : [],
+        })),
+      );
+      yield* launch.open;
+
+      const passed = Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), settled), {
+        times: 9,
+      });
+
+      const answered = (moved: Parameters<typeof launch.moveItems>[0]) =>
+        Effect.andThen(
+          Effect.sync(() => launch.moveItems(moved)),
+          passed,
+        );
+
+      const row = { ...ITEM_ROW, ...short };
+      yield* passed;
+      yield* answered({
+        stamps: [stampOf(short, TASK_ID, { messages: 3 })],
+        items: [row],
+        messages: messages.slice(2),
+      });
+      yield* answered({});
+      launch.answerItemThread({ items: [row], messages, files: [] });
+      yield* answered({});
+      yield* answered({});
+
+      const thread = `inbox-thread:${short.id}`;
+
+      assert.deepEqual(
+        launch.asked.filter((each) => /^(account-items-page|inbox-thread):/.test(each)),
+        ["account-items-page:1", thread, thread, thread],
+      );
+      assert.deepEqual(
+        keeping === INBOX_KEEPING.LEAN
+          ? yield* keptMessageIds(launch.pool)
+          : heldThreadTold(launch.accountItems),
+        messages.map((message) => message.id),
+      );
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
 it.effect(
   "a message search is answered from the device's chats and Inbox threads, newest first, and only for agents the reader lists in the workspace searched",
   () =>

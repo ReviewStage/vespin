@@ -35,7 +35,18 @@ import {
   MANAGER_THREADS_READ,
 } from "@repo/features/manager-threads-live";
 import { MANAGER_CHAT_PIN_ROWS_READ, MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
-import { and, desc, eq, exists, inArray, not, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  inArray,
+  not,
+  or,
+  type SQL,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import {
@@ -46,7 +57,6 @@ import {
   THREAD_READ_THROUGH,
   THREAD_REPLY_COUNT,
   THREAD_ROOT,
-  THREAD_ROOT_AGENT_ID,
   THREAD_ROOT_MESSAGE_ID,
   THREAD_UNREAD,
   threadAsksReader,
@@ -62,7 +72,7 @@ import { managerChatMessageColumns, SLACK_THREAD_COLUMNS } from "../manager-chat
 import { inThreads, pinnedLeftOut, pinnedShown, shownInThread } from "../thread-shown.js";
 import { managerChatTopics } from "./manager-chat.js";
 import {
-  movedMessages,
+  movedMessageWays,
   standing,
   filesStatement as threadFilesStatement,
   messagesStatement as threadMessagesStatement,
@@ -350,11 +360,16 @@ function rootsOf(where: SQL) {
     .where(where);
 }
 
-function rootsAmong(where: SQL): SQL {
-  return sql`(${THREAD_ROOT.agentId}, ${THREAD_ROOT.id}) in (${rootsOf(where)})`;
+function amongRoots(roots: readonly SQLWrapper[]): SQL {
+  const union = sql.join(
+    roots.map((each) => sql`(${each})`),
+    sql` union `,
+  );
+
+  return sql`(${THREAD_ROOT.agentId}, ${THREAD_ROOT.id}) in (${union})`;
 }
 
-function repliedThreadsOf(moved: SyncMoved): SQL {
+function repliedRootsOf(moved: SyncMoved) {
   const filed = queryBuilder
     .select({ id: attachment.inboxMessageId })
     .from(attachment)
@@ -365,23 +380,21 @@ function repliedThreadsOf(moved: SyncMoved): SQL {
     .from(inboxItem)
     .where(liveKeysIn(inboxItem.id, moved.keys(inboxItemSync, inboxItem.id)));
 
-  return rootsAmong(
-    or(
-      movedMessages(moved),
-      inArray(inboxMessage.id, filed),
-      sql`(${inboxMessage.agentId}, ${inboxMessage.chatId}) in (${asked})`,
-    ) ?? sql`false`,
-  );
+  return [
+    ...movedMessageWays(moved),
+    inArray(inboxMessage.id, filed),
+    sql`(${inboxMessage.agentId}, ${inboxMessage.chatId}) in (${asked})`,
+  ].map(rootsOf);
 }
 
-function markedThreadsOf(moved: SyncMoved): SQL {
-  return (
-    or(
-      rootsAmong(liveKeysIn(inboxMessage.id, moved.keys(laterItemSync, laterItem.messageId))),
-      liveKeysIn(THREAD_ROOT.id, moved.keys(threadReadSync, threadRead.threadId)),
-      liveKeysIn(THREAD_ROOT_AGENT_ID, moved.keys(agentSync, agentTable.id)),
-    ) ?? sql`false`
-  );
+function touchedRootsOf(moved: SyncMoved) {
+  const marked = [
+    liveKeysIn(inboxMessage.id, moved.keys(laterItemSync, laterItem.messageId)),
+    sql`(${inboxMessage.threadRoot} is null and ${liveKeysIn(inboxMessage.chatId, moved.keys(threadReadSync, threadRead.threadId))})`,
+    sql`(${inboxMessage.threadRoot} is null and ${liveKeysIn(inboxMessage.agentId, moved.keys(agentSync, agentTable.id))})`,
+  ];
+
+  return [...repliedRootsOf(moved), ...marked.map(rootsOf)];
 }
 
 function shownIn(userId: string, threads: SQL): SQL {
@@ -404,10 +417,13 @@ function threadRowsParts(userId: string, before: string, claims: string) {
 }
 
 function threadRowsDelta(userId: string, before: string, claims: string, moved: SyncMoved) {
-  const replied = and(beforeOf(before), repliedThreadsOf(moved));
-  const touched = and(beforeOf(before), or(repliedThreadsOf(moved), markedThreadsOf(moved)));
+  const replied = amongRoots(repliedRootsOf(moved));
+  const touched = and(beforeOf(before), amongRoots(touchedRootsOf(moved)));
 
-  const drawn = before === "" ? or(replied, and(touched, claimsReader(userId, claims))) : replied;
+  const drawn =
+    before === ""
+      ? and(touched, or(replied, claimsReader(userId, claims)))
+      : and(beforeOf(before), replied);
 
   const shown = shownIn(userId, sql`${memberThreadsOf(userId, drawn)}`);
 
@@ -526,8 +542,8 @@ function pinRowsParts(userId: string, agentId: string) {
 
 function pinRowsDelta(userId: string, agentId: string, moved: SyncMoved) {
   const page = inPinnedPage(userId, agentId);
-  const replied = and(page, repliedThreadsOf(moved));
-  const touched = and(page, or(repliedThreadsOf(moved), markedThreadsOf(moved)));
+  const replied = and(page, amongRoots(repliedRootsOf(moved)));
+  const touched = and(page, amongRoots(touchedRootsOf(moved)));
 
   const repliedThreads = threadsPinnedOn(
     userId,

@@ -1,15 +1,15 @@
 import type { tasksFindAnswerSchema } from "@repo/features/tasks-view";
-import { keyWordsIn, taskKey, writtenTaskKeyOf } from "@repo/features/workspace-key";
+import { taskKey, writtenTaskKeyOf } from "@repo/features/workspace-key";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { useQueries, useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect } from "react";
 import { tellAct } from "../act.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { useAppStateSlice } from "../use-app-state.js";
 import { taskByNumberQueryOptions } from "./agent-reads.js";
-import { useWordTargets } from "./use-known-names.js";
+import { useWordTarget } from "./use-known-names.js";
 
 function foundStaysFresh(query: {
   readonly state: { readonly data: (typeof tasksFindAnswerSchema)["Type"] | undefined };
@@ -30,27 +30,6 @@ function keyedWorkspace(workspaces: readonly Workspace[], key: string): string |
 
   return named.length === 1 ? named[0]?.slug : undefined;
 }
-
-function keyedTasks(
-  words: string,
-  targets: ReadonlyMap<string, string>,
-  workspaces: readonly Workspace[],
-): readonly { readonly workspace: string; readonly number: number }[] {
-  const keys = new Set(
-    keyWordsIn(words)
-      .map((span) => span.key)
-      .filter((key) => !targets.has(key)),
-  );
-
-  return [...keys].flatMap((key) => {
-    const workspace = keyedWorkspace(workspaces, key);
-    const number = writtenTaskKeyOf(key)?.number;
-
-    return workspace === undefined || number === undefined ? [] : [{ workspace, number }];
-  });
-}
-
-const selectWorkspaces = (state: AppStateSnapshot): readonly Workspace[] => state.tasks.workspaces;
 
 export function useTaskReadIn(taskId: string | undefined): void {
   const row = useTaskListRow(useTaskListCollections().tasks, taskId);
@@ -74,7 +53,7 @@ export function useTaskFound(
 }
 
 export function useKeyTarget(key: string): string | undefined {
-  const target = useWordTargets().get(key);
+  const target = useWordTarget(key);
 
   const select = useCallback(
     (state: AppStateSnapshot) =>
@@ -92,21 +71,4 @@ export function useKeyTarget(key: string): string | undefined {
   useTaskReadIn(found);
 
   return target;
-}
-
-export function useKeysFound(words: string, asked: boolean): void {
-  const targets = useWordTargets();
-  const workspaces = useAppStateSlice(selectWorkspaces);
-
-  const sought = useMemo(
-    () => (!asked || workspaces === undefined ? [] : keyedTasks(words, targets, workspaces)),
-    [asked, words, targets, workspaces],
-  );
-
-  useQueries({
-    queries: sought.map(({ workspace, number }) => ({
-      ...taskByNumberQueryOptions(workspace, number),
-      staleTime: foundStaysFresh,
-    })),
-  });
 }

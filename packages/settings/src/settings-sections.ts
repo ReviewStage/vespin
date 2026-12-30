@@ -105,11 +105,9 @@ function accountDrawn(input: SettingsSectionInput): boolean {
 export const SECTION = {
   MEMBERS: SETTINGS_SECTION.MEMBERS,
   GITHUB_ACCOUNTS: "workspace-github-accounts",
-  SLACK_CONFIG_TOKENS: "slack-config-tokens",
   SLACK_TOKEN_STEPS: "slack-token-steps",
   SLACK_MANAGERS_IN: "slack-managers-in",
   SLACK_MANAGERS_OUT: "slack-managers-out",
-  YOUR_SLACK: "your-slack",
   USAGE_OVERVIEW: SETTINGS_SEARCH_ROW.USAGE_OVERVIEW,
   USAGE_DAILY: "usage-daily",
   USAGE_BREAKDOWN: SETTINGS_SEARCH_ROW.USAGE_BREAKDOWN,
@@ -189,10 +187,6 @@ export const SETTINGS_SECTIONS = {
     found: SECTION_FOUND.PAGE,
     head: "Repositories",
   },
-  [SECTION.SLACK_CONFIG_TOKENS]: {
-    found: SECTION_FOUND.PAGE,
-    head: "Configuration",
-  },
   [SECTION.SLACK_TOKEN_STEPS]: {
     found: SECTION_FOUND.PAGE,
     head: "Add Managers to Slack",
@@ -204,10 +198,6 @@ export const SETTINGS_SECTIONS = {
   [SECTION.SLACK_MANAGERS_OUT]: {
     found: SECTION_FOUND.PAGE,
     head: "Not in Slack",
-  },
-  [SECTION.YOUR_SLACK]: {
-    found: SECTION_FOUND.PAGE,
-    head: "Your Slack",
   },
   [SECTION.USAGE_OVERVIEW]: {
     found: SECTION_FOUND.HEAD,

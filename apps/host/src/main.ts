@@ -260,7 +260,7 @@ const follow = (
 
     const boxArch = yield* arch(runtime);
 
-    const platform = hostPlatform({
+    const platform = yield* hostPlatform({
       os: runtime.os,
       installFolder,
       arch: boxArch,
@@ -477,7 +477,7 @@ const connect = (runtime: HostRuntime, name: string, origin: string) =>
       name,
       platform: runtime.os.platform,
       arch: yield* arch(runtime),
-      machine: runtime.os.machine(),
+      machine: yield* runtime.os.machine,
       version: VERSION,
       shown: showCode,
     });
@@ -655,13 +655,15 @@ function main(
     const { values } = parseArgs({ args: [...rest], options: { again: { type: "boolean" } } });
     const arch = hostArch(runtime.os, process.arch);
 
-    return cursorLogin({
-      stateRoot: runtime.stateRoot,
-      pin: arch === undefined ? undefined : runtime.os.agentClis(arch).cursor,
-      deviceName: runtime.os.deviceName(),
-      again: values.again === true,
-      say: (line) => process.stdout.write(`${line}\n`),
-    });
+    return Effect.flatMap(runtime.os.deviceName, (deviceName) =>
+      cursorLogin({
+        stateRoot: runtime.stateRoot,
+        pin: arch === undefined ? undefined : runtime.os.agentClis(arch).cursor,
+        deviceName,
+        again: values.again === true,
+        say: (line) => process.stdout.write(`${line}\n`),
+      }),
+    );
   }
 
   if (command === COMMAND.CONNECT) {
@@ -670,15 +672,17 @@ function main(
       options: { name: { type: "string" }, origin: { type: "string" } },
     });
 
-    const name = values.name ?? runtime.os.deviceName();
+    const named = values.name === undefined ? runtime.os.deviceName : Effect.succeed(values.name);
 
-    if (name.length === 0) {
-      return Effect.sync(() => process.stderr.write("vespin-host connect needs a --name\n")).pipe(
-        Effect.as(CONNECT_EXIT.USAGE),
-      );
-    }
+    return Effect.flatMap(named, (name) => {
+      if (name.length === 0) {
+        return Effect.sync(() => process.stderr.write("vespin-host connect needs a --name\n")).pipe(
+          Effect.as(CONNECT_EXIT.USAGE),
+        );
+      }
 
-    return connect(runtime, name, (values.origin ?? DEFAULT_SERVICE_ORIGIN).replace(/\/+$/u, ""));
+      return connect(runtime, name, (values.origin ?? DEFAULT_SERVICE_ORIGIN).replace(/\/+$/u, ""));
+    });
   }
 
   return Effect.sync(() =>

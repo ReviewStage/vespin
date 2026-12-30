@@ -13,14 +13,11 @@ export function useLeavePage(): (leave: () => void) => void {
   }, []);
 
   return useCallback((leave) => {
-    if (!fieldsStand()) {
-      leave();
-
-      return;
-    }
-
-    void emptySecretsAndRelease().then(() => {
+    const leaveStanding = () => {
       if (standing.current) leave();
-    });
+    };
+
+    if (fieldsStand()) void emptySecretsAndRelease().then(leaveStanding);
+    else leaveStanding();
   }, []);
 }

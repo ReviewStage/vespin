@@ -10,7 +10,7 @@ import {
   recordSessionSandboxPaused,
   takingSessionSandboxes,
 } from "@repo/database/models/agent-session-sandboxes";
-import { hasOpenTurn, hasTurnAtWork } from "@repo/database/models/turn-state";
+import { hasOpenTurn } from "@repo/database/models/turn-state";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import {
   isCloudProvider,
@@ -130,14 +130,14 @@ const idleNamed = (sandboxName: string) =>
     return idle;
   });
 
-const heldByTurn = (sandboxName: string) =>
+const heldByWork = (sandboxName: string) =>
   Effect.gen(function* () {
     const row = yield* agentSandboxRelease(sandboxName);
 
     if (Option.isNone(row) || row.value.state !== AGENT_SANDBOX_STATE.LIVE) return false;
     const usedBy = earlier(yield* Clock.currentTimeMillis, SANDBOX_LEASE_TTL);
 
-    return row.value.usedAt <= usedBy && (yield* hasTurnAtWork(row.value.conversationId));
+    return row.value.usedAt <= usedBy && row.value.atWork;
   });
 
 const idlePutAway = (sandboxName: string) =>
@@ -162,7 +162,7 @@ export const SANDBOX_IDLE_CHECK: DueCheckHandler = {
       if (yield* idlePutAway(sandboxName)) return DUE_CHECK_ACTED;
 
       const held =
-        (yield* heldByTurn(sandboxName)) || (yield* idleNamed(sandboxName)) !== undefined;
+        (yield* heldByWork(sandboxName)) || (yield* idleNamed(sandboxName)) !== undefined;
 
       return held ? yield* checkedAgain : DUE_CHECK_SETTLED;
     }),

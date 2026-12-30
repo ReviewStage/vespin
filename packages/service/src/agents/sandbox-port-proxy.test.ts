@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import {
   type AddressInfo,
@@ -15,6 +23,7 @@ import { SESSION_CLAIM, withSessionClaim } from "@repo/database/models/session-c
 import { getTestDB } from "@repo/database/testing";
 import {
   SANDBOX_CALL,
+  SANDBOX_GIT_CREDENTIAL,
   SANDBOX_PORT_AUTH,
   SandboxPlanLimit,
   type SandboxService,
@@ -47,6 +56,12 @@ const UNAUTHORIZED = 401;
 const HEARD_ASK = "headers?";
 
 const OK = 200;
+
+const TCP_ESTABLISHED = "01";
+
+const KEEP_ALIVE_TIMER = "02";
+
+const CLOCK_TICKS = 100;
 
 const CLAIM_STEP = Duration.millis(10);
 
@@ -257,7 +272,7 @@ it.effect(
       const bearerFile = `/home/sandbox/${PORT_PROXY.BEARER_FILE}`;
 
       const sandbox = memorySandbox({
-        run: () => ({ exitCode: 0, stdout: `${bearerFile}\n`, stderr: "" }),
+        run: () => ({ exitCode: 0, stdout: `\n\n${bearerFile}\n`, stderr: "" }),
       });
 
       const record = sandbox.stand({ name: "agent-sandbox-port-proxy" });
@@ -294,6 +309,33 @@ it.effect(
 
       assert.ok(sandbox.state.commands.every(({ ask }) => !ask.args.join(" ").includes(bearer)));
     }).pipe(Effect.provideService(PortProxyKey, Redacted.make("fixture-auth-secret-0123456789"))),
+);
+
+const quietTimer = (port: number): string | undefined =>
+  readFileSync("/proc/net/tcp", "utf8")
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/u))
+    .find(
+      ([, local, , state]) =>
+        local?.endsWith(`:${port.toString(16).toUpperCase().padStart(4, "0")}`) === true &&
+        state === TCP_ESTABLISHED,
+    )?.[5];
+
+it.effect.runIf(process.platform === "linux")(
+  "the port proxy has the kernel probe a quiet connection, so one nobody holds any more ends",
+  (t) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const target = yield* upstream;
+        const proxy = yield* runningProxy(t);
+        yield* proxySocket(proxy.with(BEARER), target, "/");
+        const [timer, left] = quietTimer(proxy.port)?.split(":") ?? [];
+
+        assert.equal(timer, KEEP_ALIVE_TIMER);
+        const seconds = Number.parseInt(String(left), 16) / CLOCK_TICKS;
+        assert.ok(seconds > 0 && seconds <= Duration.toSeconds(PORT_PROXY.KEEP_ALIVE));
+      }),
+    ),
 );
 
 it.effect("the port proxy drops its upstream request once the caller leaves", (t) =>
@@ -411,7 +453,9 @@ const instaboxBox = (t: TestContext, routeLocked: PortRouteLock = unlocked) =>
         routedAt: () => `http://127.0.0.1:${gateway}`,
         run: ({ ask }) => {
           if (ask.command === "bash") {
-            return { exitCode: 0, stdout: `${box.bearerFile}\n`, stderr: "" };
+            const kept = existsSync(routeFile) ? readFileSync(routeFile, "utf8") : "";
+
+            return { exitCode: 0, stdout: `${kept}\n\n${box.bearerFile}\n`, stderr: "" };
           }
 
           if (ask.command === "mv") {
@@ -540,6 +584,144 @@ it.effect(
         );
       }),
     ).pipe(Effect.provideService(PortProxyKey, FIXTURE_KEY), Effect.provide(getTestDB())),
+);
+
+it.effect(
+  "a box whose start answers out of shape is refused, and nothing it said is repeated or run",
+  () =>
+    Effect.gen(function* () {
+      const bearerFile = `/home/sandbox/${PORT_PROXY.BEARER_FILE}`;
+      const said = "said-by-the-box";
+
+      const answers = [
+        bearerFile,
+        `\n${said}\n${bearerFile}`,
+        `\n\n/home/$(${said})/${PORT_PROXY.BEARER_FILE}`,
+        `\n\n/home/${said}/elsewhere`,
+        `${said.repeat(2_000)}\n\n${bearerFile}`,
+      ];
+
+      for (const stdout of answers) {
+        const sandbox = memorySandbox({ run: () => ({ exitCode: 0, stdout, stderr: said }) });
+        const { name, running } = sandbox.stand({ name: `agent-sandbox-hostile-${randomUUID()}` });
+
+        const refused = yield* Effect.flip(
+          openPortProxy(sandbox.service, { name, running }, unlocked),
+        );
+
+        assert.equal(refused.message, "the sandbox's port proxy refused: the proxy did not start");
+        assert.equal(sandbox.state.commands.length, 1);
+        assert.equal(sandbox.state.files.length, 0);
+      }
+    }).pipe(Effect.provideService(PortProxyKey, FIXTURE_KEY)),
+);
+
+const scriptedBox = (t: TestContext) =>
+  Effect.gen(function* () {
+    const home = yield* Effect.promise(() => temporaryDirectory(t, "port-proxy-home-"));
+    const port = yield* freePort;
+    const state = join(home, PORT_PROXY.STATE_DIRECTORY);
+
+    const sandbox = memorySandbox(
+      {
+        routedAt: () => `http://127.0.0.1:${port}`,
+        run: ({ ask }) => {
+          const ran = spawnSync(
+            ask.command,
+            ask.args.map((arg) => (arg === String(PORT_PROXY.PORT) ? String(port) : arg)),
+            { encoding: "utf8", env: { ...process.env, HOME: home } },
+          );
+
+          return { exitCode: ran.status ?? 1, stdout: ran.stdout, stderr: ran.stderr };
+        },
+      },
+      { portAuth: SANDBOX_PORT_AUTH.TOKEN_RETURNED_ONCE },
+    );
+
+    const service: SandboxService = {
+      ...sandbox.service,
+      gitCredential: SANDBOX_GIT_CREDENTIAL.HEADER_FILE,
+      writeFiles: (target, files) =>
+        Effect.andThen(
+          sandbox.service.writeFiles(target, files),
+          Effect.sync(() => {
+            for (const { path, contents, mode } of files) writeFileSync(path, contents, { mode });
+          }),
+        ),
+    };
+
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => process.kill(Number(readFileSync(join(state, "pid"), "utf8")))),
+    );
+
+    const { name, running } = sandbox.stand({ name: `agent-sandbox-scripted-${randomUUID()}` });
+
+    return {
+      state,
+      open: Effect.gen(function* () {
+        const before = {
+          commands: sandbox.state.commands.length,
+          files: sandbox.state.files.length,
+          routes: sandbox.state.published.length,
+        };
+
+        const proxy = yield* openPortProxy(service, { name, running }, unlocked);
+
+        return {
+          proxy,
+          asked: {
+            commands: sandbox.state.commands.length - before.commands,
+            files: sandbox.state.files.length - before.files,
+            routes: sandbox.state.published.length - before.routes,
+          },
+        };
+      }),
+    };
+  });
+
+it.effect.runIf(process.platform === "linux")(
+  "a service instance new to a running box takes its proxy, bearer and route in one command, and puts back only what is missing or not its own",
+  (t) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const target = yield* upstream;
+        const box = yield* scriptedBox(t);
+        const reached = (proxy: PortProxy) => hostReached(proxy, target);
+
+        const first = yield* box.open;
+        const second = yield* box.open;
+        assert.deepEqual(second.asked, { commands: 1, files: 0, routes: 0 });
+        assert.equal(second.proxy.url, first.proxy.url);
+        assert.equal(
+          Redacted.value(second.proxy.routeToken ?? Redacted.make("")),
+          Redacted.value(first.proxy.routeToken ?? Redacted.make("unkept")),
+        );
+        assert.equal(yield* reached(second.proxy), `127.0.0.1:${target}`);
+
+        const bearerFile = join(box.state, "bearer");
+        chmodSync(bearerFile, 0o644);
+        const reopened = yield* box.open;
+        assert.deepEqual(reopened.asked, { commands: 1, files: 0, routes: 0 });
+        assert.equal(statSync(bearerFile).mode & 0o777, PORT_PROXY.BEARER_MODE);
+
+        rmSync(bearerFile);
+        const unborne = yield* box.open;
+        assert.deepEqual(unborne.asked, { commands: 2, files: 1, routes: 0 });
+        assert.equal(yield* reached(unborne.proxy), `127.0.0.1:${target}`);
+
+        const rekeyed = yield* box.open.pipe(
+          Effect.provideService(PortProxyKey, Redacted.make("another-auth-secret-0123456789")),
+        );
+
+        assert.deepEqual(rekeyed.asked, { commands: 4, files: 2, routes: 1 });
+        assert.equal(yield* reached(rekeyed.proxy), `127.0.0.1:${target}`);
+        assert.equal((yield* proxyFetch(second.proxy, target, "/")).status, UNAUTHORIZED);
+
+        const stillOnFirstKey = yield* box.open;
+        assert.deepEqual(stillOnFirstKey.asked, rekeyed.asked);
+        assert.equal(yield* reached(stillOnFirstKey.proxy), `127.0.0.1:${target}`);
+      }),
+    ).pipe(Effect.provideService(PortProxyKey, FIXTURE_KEY)),
 );
 
 it.effect(
