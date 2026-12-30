@@ -49,14 +49,7 @@ import { ReplayPrivate } from "./replay-private.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { messageHeadHeard } from "./thread-items-model.js";
 import { useColors } from "./tokens/colors.js";
-import {
-  GLYPH_GAP,
-  LAYOUT_SIZE,
-  MARK_SIZE,
-  RADIUS_OFF_GRID,
-  SPACE,
-  SPACE_OFF_GRID,
-} from "./tokens/space.js";
+import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import { NativeUndeliveredMark } from "./undelivered-mark.js";
 import type { UndeliveredLine } from "./undelivered-menu-model.js";
@@ -484,13 +477,11 @@ export function ThreadMessageRow({
   message,
   opens,
   width,
-  clear,
   drawing,
 }: {
   readonly message: ThreadMessage;
   readonly opens: boolean;
   readonly width: number;
-  readonly clear: boolean;
   readonly drawing: ThreadDrawing;
 }) {
   const colors = useColors();
@@ -521,7 +512,6 @@ export function ThreadMessageRow({
         more={message.more}
         groups={message.menu}
         width={width}
-        ownCorner={clear ? RADIUS_OFF_GRID.BLOCK : undefined}
         undelivered={undelivered}
         foot={
           undelivered === undefined ? undefined : (

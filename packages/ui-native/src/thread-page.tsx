@@ -171,7 +171,6 @@ function ThreadRowView({
   asking,
   replies,
   older,
-  clear,
 }: {
   readonly row: ThreadRow;
   readonly column: number;
@@ -179,7 +178,6 @@ function ThreadRowView({
   readonly asking: ThreadAsking | undefined;
   readonly replies: ThreadReplies | undefined;
   readonly older: ThreadOlderLine | undefined;
-  readonly clear: boolean;
 }) {
   const room = Math.max(0, column - WORDS_INSET - SPACE.S4);
 
@@ -191,7 +189,6 @@ function ThreadRowView({
             message={row.message}
             opens={row.opens}
             width={room}
-            clear={clear}
             drawing={drawing}
           />
         </View>
@@ -317,10 +314,9 @@ export function ThreadPage(props: ThreadPageProps) {
         asking={asking}
         replies={replies}
         older={older}
-        clear={clear}
       />
     ),
-    [drawing, asking, replies, older, clear],
+    [drawing, asking, replies, older],
   );
 
   return (
@@ -416,7 +412,6 @@ export function CatchUpCard(props: CatchUpCardProps) {
         asking={asking}
         replies={undefined}
         older={older}
-        clear={false}
       />
     ),
     [drawing, asking, older],
