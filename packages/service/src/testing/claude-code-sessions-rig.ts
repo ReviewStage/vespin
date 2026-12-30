@@ -71,7 +71,7 @@ import { runnerSandboxApi, runnerTook } from "./runner-sandbox-fake.js";
 
 export const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
-const HOST_IMAGE = `ghcr.io/reviewstage/agent-image@sha256:${"ab".repeat(32)}`;
+const HOST_IMAGE = `ghcr.io/stageinc/agent-image@sha256:${"ab".repeat(32)}`;
 
 export const RUNNER_FILES = [
   { name: RUNNER_UNIT.BUNDLE, contents: new TextEncoder().encode("// the deploy's runner") },

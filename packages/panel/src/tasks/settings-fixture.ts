@@ -668,7 +668,7 @@ function memoryAgent(id: string, title: string, model: string, agoDays: number):
     status: AGENT_STATUS.COMPLETED,
     turnId: null,
     workspaceId: WORKSPACE.STAGE,
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     settledAt: NOW - agoDays * DAY + HOUR,
   };
 }
@@ -1046,9 +1046,9 @@ const STAGED_TOKEN_ROWS = [
 ];
 
 const STAGED_TOKEN_REPOSITORY_SHARES = [
-  { repository: "ReviewStage/vespin", share: 0.53 },
-  { repository: "ReviewStage/web", share: 0.3 },
-  { repository: "ReviewStage/api", share: 0.1 },
+  { repository: "stageinc/vespin", share: 0.53 },
+  { repository: "stageinc/web", share: 0.3 },
+  { repository: "stageinc/api", share: 0.1 },
   { repository: PRIVATE_WORK, privateWork: true, share: 0.06 },
   { repository: null, share: 0.01 },
 ] as const;
@@ -1067,31 +1067,31 @@ const STAGED_SANDBOX_MINUTES = [
 const STAGED_TOKEN_AGENTS = [
   {
     title: "Fix the relay's reconnect backoff",
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     person: FIXTURE_PERSON.CHARLES,
     share: 0.234,
   },
   {
     title: "Usage alerts",
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     person: FIXTURE_PERSON.DEAN,
     share: 0.14,
   },
   {
     title: "Move checkout to the new pricing table",
-    repository: "ReviewStage/web",
+    repository: "stageinc/web",
     person: FIXTURE_PERSON.CHARLES,
     share: 0.127,
   },
   {
     title: "Flaky export test",
-    repository: "ReviewStage/api",
+    repository: "stageinc/api",
     person: FIXTURE_PERSON.CHARLES,
     share: 0.087,
   },
   {
     title: "Dark mode for the dashboard",
-    repository: "ReviewStage/web",
+    repository: "stageinc/web",
     person: FIXTURE_PERSON.DEAN,
     share: 0.069,
   },
@@ -1337,9 +1337,9 @@ function stagedActivityAnswer(range: DayRange, member: string | undefined): Bill
       repoScale === 0
         ? []
         : [
-            { repository: "ReviewStage/vespin", ...repoCounts(19, 12) },
-            { repository: "ReviewStage/web", ...repoCounts(11, 6) },
-            { repository: "ReviewStage/api", ...repoCounts(5, 2) },
+            { repository: "stageinc/vespin", ...repoCounts(19, 12) },
+            { repository: "stageinc/web", ...repoCounts(11, 6) },
+            { repository: "stageinc/api", ...repoCounts(5, 2) },
             { repository: PRIVATE_WORK, privateWork: true, ...repoCounts(2, 1) },
             { repository: null, ...repoCounts(1, 0) },
           ],
@@ -1406,13 +1406,13 @@ let acmeSandboxSetup: WorkspaceSandboxSetupAnswer = {
   },
   setups: [
     {
-      repository: "ReviewStage/api",
+      repository: "stageinc/api",
       script: "uv sync\ndocker compose pull",
       updatedAt: NOW - DAY,
       lastRun: { ranAt: NOW - 2 * HOUR, exitCode: 1, agent: SETUP_RUN_AGENT.LOGIN },
     },
     {
-      repository: "ReviewStage/vespin",
+      repository: "stageinc/vespin",
       script: "pnpm install\ncp .env.example .env\ndocker compose up -d --wait",
       updatedAt: NOW - 2 * HOUR,
       lastRun: { ranAt: NOW - 3 * DAY, exitCode: 0, agent: SETUP_RUN_AGENT.RELAY },
@@ -1421,7 +1421,7 @@ let acmeSandboxSetup: WorkspaceSandboxSetupAnswer = {
   archives: [],
   runActions: [
     {
-      repository: "ReviewStage/vespin",
+      repository: "stageinc/vespin",
       actions: [
         { id: "5b7c1e1a-3f0d-4c55-9a52-0d7f2b9e6a01", label: "Dev server", command: "pnpm dev" },
         {
@@ -1586,19 +1586,19 @@ const ANSWERS: StagedAnswers = {
     month,
     repositories: [
       {
-        repository: "ReviewStage/vespin",
+        repository: "stageinc/vespin",
         amountMicroUsd: 6_850_000,
         sessions: 41,
         billedMinutes: 1_212,
       },
       {
-        repository: "ReviewStage/web",
+        repository: "stageinc/web",
         amountMicroUsd: 3_300_000,
         sessions: 23,
         billedMinutes: 604,
       },
       {
-        repository: "ReviewStage/api",
+        repository: "stageinc/api",
         amountMicroUsd: 1_100_000,
         sessions: 7,
         billedMinutes: 201,
@@ -1616,26 +1616,20 @@ const ANSWERS: StagedAnswers = {
       stagedAgent(
         0,
         "Fix the relay's reconnect backoff",
-        "ReviewStage/vespin",
+        "stageinc/vespin",
         FIXTURE_PERSON.CHARLES,
         2_400_000,
       ),
-      stagedAgent(1, "Usage alerts", "ReviewStage/vespin", FIXTURE_PERSON.DEAN, 1_900_000),
+      stagedAgent(1, "Usage alerts", "stageinc/vespin", FIXTURE_PERSON.DEAN, 1_900_000),
       stagedAgent(
         2,
         "Move checkout to the new pricing table",
-        "ReviewStage/web",
+        "stageinc/web",
         FIXTURE_PERSON.CHARLES,
         1_550_000,
       ),
-      stagedAgent(3, "Flaky export test", "ReviewStage/api", FIXTURE_PERSON.CHARLES, 1_200_000),
-      stagedAgent(
-        4,
-        "Dark mode for the dashboard",
-        "ReviewStage/web",
-        FIXTURE_PERSON.DEAN,
-        980_000,
-      ),
+      stagedAgent(3, "Flaky export test", "stageinc/api", FIXTURE_PERSON.CHARLES, 1_200_000),
+      stagedAgent(4, "Dark mode for the dashboard", "stageinc/web", FIXTURE_PERSON.DEAN, 980_000),
       {
         ...privateWorkAgent(FIXTURE_PERSON.DEAN),
         taskId: null,

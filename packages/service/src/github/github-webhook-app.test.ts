@@ -1040,7 +1040,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         const jwt = `eyJ${"a".repeat(20)}.${"b".repeat(20)}.${"c".repeat(20)}`;
         const token = `ghp_${"f".repeat(36)}`;
         const link = `https://github.com/${RELAY_FULL_NAME}/blob/main/packages/invitations/src/expiry.ts`;
-        const pull = "https://github.com/ReviewStage/vespin/pull/15290";
+        const pull = "https://github.com/stageinc/vespin/pull/15290";
 
         const turnId = yield* endedAt(
           agent,

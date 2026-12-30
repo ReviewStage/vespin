@@ -26,7 +26,7 @@ import { useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useOpenLink } from "../open-link.js";
 
-const REPOSITORY = "ReviewStage/vespin";
+const REPOSITORY = "stageinc/vespin";
 
 const PICKED = {
   name: "Dean Stratakos",
@@ -38,7 +38,7 @@ const LAID_IN = [
   "[@Fix the refresh](https://vespin.dev/stage/agent/a-refresh) about [@iOS app](https://vespin.dev/stage/task/t-ios),",
   "its [@Rollout plan](https://vespin.dev/stage/task/t-ios/page/p-plan), the thread",
   "[@Attachments in the composer](https://vespin.dev/stage/task/t-ios/inbox/i-attach),",
-  "[@#42 Fix the refresh](https://github.com/ReviewStage/vespin/pull/42) by",
+  "[@#42 Fix the refresh](https://github.com/stageinc/vespin/pull/42) by",
   "[@Studio](mention://machine/5c2e8a71-4b9d-4f36-a0e2-7d1b3c5e9f48),",
   "[@Nov 20, 2026](mention://date/2026-11-20). See [Picture 1] and [File: spec.pdf].",
   "Managers: [@iOS engineer](https://vespin.dev/stage/agent/m-glyph),",

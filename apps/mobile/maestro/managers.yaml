@@ -347,9 +347,9 @@ env:
 - tapOn:
     id: "manager-repositories"
 - extendedWaitUntil:
-    visible: "ReviewStage/ledger"
+    visible: "stageinc/ledger"
     timeout: 10000
-- assertVisible: "ReviewStage/vespin"
+- assertVisible: "stageinc/vespin"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-repositories
