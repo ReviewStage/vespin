@@ -5,7 +5,6 @@ import {
   CircleDollarSignIcon,
   GaugeIcon,
   LayoutDashboardIcon,
-  ReceiptIcon,
   ScrollTextIcon,
   UsersIcon,
   WrenchIcon,
@@ -22,7 +21,6 @@ export interface AdminPlace {
 const GLYPH_BY_TAB = {
   [ADMIN_TAB.DASHBOARD]: <LayoutDashboardIcon />,
   [ADMIN_TAB.COST]: <CircleDollarSignIcon />,
-  [ADMIN_TAB.BILLING]: <ReceiptIcon />,
   [ADMIN_TAB.RELIABILITY]: <ActivityIcon />,
   [ADMIN_TAB.AGENTS]: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
   [ADMIN_TAB.TOOLS]: <WrenchIcon />,

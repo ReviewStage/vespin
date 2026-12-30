@@ -176,10 +176,6 @@ const PROFILE_FEATURE = {
     surface: "Settings: Usage",
     entry: "packages/panel/src/settings/usage-page.tsx",
   },
-  [RUN_PROFILE.SETTINGS_BILLING]: {
-    surface: "Settings: Billing",
-    entry: "packages/panel/src/settings/billing-page.tsx",
-  },
   [RUN_PROFILE.SETTINGS_MEMORY]: {
     surface: "Settings: Memory",
     entry: "packages/panel/src/settings/memory-page.tsx",

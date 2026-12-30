@@ -45,7 +45,6 @@ import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
-import { useBillingShown } from "../billing.js";
 import { CallCardDock } from "../call/standing-call.js";
 import { useListEdge, useScreenRef, useScreenSplit } from "../column-split.js";
 import { LinkWorkspaceProvider, useLinkItems, useOpenInTab } from "../copy-link-item.js";
@@ -278,7 +277,6 @@ export function DesktopSettings({
 
   const masked = named || (sub !== undefined && isRepositorySubPage(sub));
   const title = sub !== undefined ? settingsSubTitle(sub) : named ? listed.name : shown.title;
-  const billing = useBillingShown(listed);
   const preloadUsage = useUsagePreload(listed);
 
   const intentOf = (view: SettingsView): PressIntent | undefined => {
@@ -290,7 +288,7 @@ export function DesktopSettings({
   };
 
   const { data: features } = useEarlyAccessFeatures();
-  const rows = settingsRowsInput({ ...settings, billing, features });
+  const rows = settingsRowsInput({ ...settings, features });
 
   const split = useScreenSplit(room);
 
@@ -360,7 +358,7 @@ export function DesktopSettings({
     showStop(stop, true);
   };
 
-  const groups = shownSettingsPageGroups(settings.capabilities, billing);
+  const groups = shownSettingsPageGroups(settings.capabilities);
   const look = settingsLook(room, history.away !== undefined);
   const edge = useListEdge(sidebar);
   const hidden = hiddenColumns(split.columns, step.listed);

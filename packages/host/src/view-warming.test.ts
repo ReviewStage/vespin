@@ -57,8 +57,6 @@ function countedFollows() {
       PROVIDER_KEYS_FOLLOW: follow("providerKeys"),
       PULL_REQUESTS_PART_FOLLOW: follow("pullRequest"),
       TASKS_REPOSITORIES_FOLLOW: follow("repositories"),
-      WORKSPACE_BILLING_FOLLOW: follow("billing"),
-      WORKSPACE_BILLING_USAGE_FOLLOW: follow("billingUsage"),
       WORKSPACE_ENVIRONMENT_FOLLOW: follow("environment"),
       WORKSPACE_INTEGRATIONS_FOLLOW: follow("workspaceIntegrations"),
       WORKSPACE_INVITATIONS_FOLLOW: follow("invitations"),
@@ -211,14 +209,14 @@ it.effect(
       yield* rested(SETTINGS_PAGE.PREFERENCES);
       const kept = pullRequestsOf(standing);
       taken.length = 0;
-      yield* rested(SETTINGS_PAGE.BILLING);
+      yield* rested(SETTINGS_PAGE.HOSTS);
       yield* Scope.close(scope, Exit.void);
 
       assert.deepEqual(none, []);
       assert.deepEqual(kept, [1, 2, 3, 4]);
       assert.deepEqual(
         taken.map((read) => read.split(" ")[0]),
-        ["billing", "billingUsage"],
+        ["hosts", "machines"],
       );
     }),
 );
