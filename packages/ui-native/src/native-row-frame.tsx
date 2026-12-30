@@ -1,7 +1,7 @@
 import { VERB } from "@repo/features/words";
 import { type ReactElement, type ReactNode, useContext, useMemo } from "react";
 import { PixelRatio, StyleSheet, useColorScheme, View, type ViewProps } from "react-native";
-import { useSizeScale } from "./accessibility.js";
+import { useSizeScale, useVoiceOver } from "./accessibility.js";
 import { ConfirmAsk, type RowQuestion } from "./asks.js";
 import { ContextMenu } from "./context-menu.js";
 import { GLYPH } from "./glyph.js";
@@ -24,7 +24,7 @@ import {
   RowWidthContext,
 } from "./row-open.js";
 import { previewTree } from "./row-preview-model.js";
-import { SwipeRow } from "./swipe-row.js";
+import { NO_SWIPES, SwipeRow } from "./swipe-row.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 import {
   CARD_SIZE,
@@ -178,6 +178,7 @@ export function NativeRowFrame({
   const colors = useColors();
   const dark = useColorScheme() === "dark";
   const scale = useSizeScale();
+  const voiceOver = useVoiceOver();
   const width = useContext(RowWidthContext);
   const open = useContext(RowOpenContext);
   const picked = useContext(RowPickContext);
@@ -257,12 +258,17 @@ export function NativeRowFrame({
     testID: testId,
   } as const satisfies ViewProps;
 
+  const swipes =
+    voiceOver && heard !== undefined
+      ? NO_SWIPES
+      : { leading: leadingActions, trailing: trailingActions };
+
   const headed = opened !== undefined && opened !== null;
 
   return (
     <RowDragDrop link={link} onDrop={dropped}>
       {(targeted) => (
-        <SwipeRow swipes={{ leading: leadingActions, trailing: trailingActions }} width={width}>
+        <SwipeRow swipes={swipes} width={width}>
           <ContextMenu groups={drawn} preview={peek}>
             <RowPress onPress={opens}>
               <View {...(headed ? undefined : hears)}>
