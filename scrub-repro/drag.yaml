@@ -1,0 +1,224 @@
+appId: dev.vespin.scrubrepro
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-timeline"
+    timeout: 10000
+- swipe:
+    start: "32%, 93%"
+    end: "52%, 92%"
+    duration: 40
+- extendedWaitUntil:
+    notVisible: "never-shown-40"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "52%, 93%"
+    end: "34%, 92%"
+    duration: 40
+- extendedWaitUntil:
+    notVisible: "never-shown-40"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "34%, 93%"
+    end: "48%, 80%"
+    duration: 40
+- extendedWaitUntil:
+    notVisible: "never-shown-40"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "48%, 93%"
+    end: "38%, 99%"
+    duration: 40
+- extendedWaitUntil:
+    notVisible: "never-shown-40"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "32%, 93%"
+    end: "52%, 92%"
+    duration: 80
+- extendedWaitUntil:
+    notVisible: "never-shown-80"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "52%, 93%"
+    end: "34%, 92%"
+    duration: 80
+- extendedWaitUntil:
+    notVisible: "never-shown-80"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "34%, 93%"
+    end: "48%, 80%"
+    duration: 80
+- extendedWaitUntil:
+    notVisible: "never-shown-80"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "48%, 93%"
+    end: "38%, 99%"
+    duration: 80
+- extendedWaitUntil:
+    notVisible: "never-shown-80"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "32%, 93%"
+    end: "52%, 92%"
+    duration: 150
+- extendedWaitUntil:
+    notVisible: "never-shown-150"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "52%, 93%"
+    end: "34%, 92%"
+    duration: 150
+- extendedWaitUntil:
+    notVisible: "never-shown-150"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "34%, 93%"
+    end: "48%, 80%"
+    duration: 150
+- extendedWaitUntil:
+    notVisible: "never-shown-150"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "48%, 93%"
+    end: "38%, 99%"
+    duration: 150
+- extendedWaitUntil:
+    notVisible: "never-shown-150"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "32%, 93%"
+    end: "52%, 92%"
+    duration: 300
+- extendedWaitUntil:
+    notVisible: "never-shown-300"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "52%, 93%"
+    end: "34%, 92%"
+    duration: 300
+- extendedWaitUntil:
+    notVisible: "never-shown-300"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "34%, 93%"
+    end: "48%, 80%"
+    duration: 300
+- extendedWaitUntil:
+    notVisible: "never-shown-300"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "48%, 93%"
+    end: "38%, 99%"
+    duration: 300
+- extendedWaitUntil:
+    notVisible: "never-shown-300"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "32%, 93%"
+    end: "52%, 92%"
+    duration: 600
+- extendedWaitUntil:
+    notVisible: "never-shown-600"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "52%, 93%"
+    end: "34%, 92%"
+    duration: 600
+- extendedWaitUntil:
+    notVisible: "never-shown-600"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "34%, 93%"
+    end: "48%, 80%"
+    duration: 600
+- extendedWaitUntil:
+    notVisible: "never-shown-600"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "48%, 93%"
+    end: "38%, 99%"
+    duration: 600
+- extendedWaitUntil:
+    notVisible: "never-shown-600"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "32%, 93%"
+    end: "52%, 92%"
+    duration: 1200
+- extendedWaitUntil:
+    notVisible: "never-shown-1200"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "52%, 93%"
+    end: "34%, 92%"
+    duration: 1200
+- extendedWaitUntil:
+    notVisible: "never-shown-1200"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "34%, 93%"
+    end: "48%, 80%"
+    duration: 1200
+- extendedWaitUntil:
+    notVisible: "never-shown-1200"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
+- swipe:
+    start: "48%, 93%"
+    end: "38%, 99%"
+    duration: 1200
+- extendedWaitUntil:
+    notVisible: "never-shown-1200"
+    timeout: 100
+- waitForAnimationToEnd:
+    timeout: 2200
