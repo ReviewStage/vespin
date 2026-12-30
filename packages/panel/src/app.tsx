@@ -72,7 +72,6 @@ import {
 import { TabSwitcher } from "./desktop/tab-switcher.js";
 import { useWorkspaceKeys } from "./desktop/workspace-keys.js";
 import { useExpiredServerToasts } from "./expired-server-toasts.js";
-import { useEarlyAccessFeatures } from "./feature-flags.js";
 import { FeedbackDialog } from "./feedback-dialog.js";
 import { type GitHubConnectControl, GitHubConnectProvider } from "./github-connect.js";
 import { useInboxRoute } from "./inbox-route.js";
@@ -102,16 +101,12 @@ import { useAdminDoor, useAutomationsDoor, usePersonDoor } from "./places/routed
 import { RoutedExitsProvider, useRoutedExits } from "./places/routed-exits.js";
 import { ROUTED_PLACE } from "./places/routed-places.js";
 import { forgetScreenSnapshots } from "./places/screen-snapshots.js";
-import {
-  useFollowedHistory,
-  useFollowedLinks,
-  WindowFollowers,
-} from "./places/window-followers.js";
+import { useFollowedHistory, WindowFollowers } from "./places/window-followers.js";
 import { type TaskVisits, useRoutedStanding } from "./places/window-history.js";
 import { ProposalEditProvider } from "./proposal-edit.js";
 import { forgetAccountReads } from "./query-keys.js";
 import { useOpenHostConnect } from "./settings/host-connect-dialog.js";
-import { settingsRowsInput, shownSettingsView, shownWorkspace } from "./settings/settings-rows.js";
+import { shownSettingsView } from "./settings/settings-rows.js";
 import { type SettingsRoute, useSettingsRoute } from "./settings-link.js";
 import { landOnSettingsRow } from "./settings-search.js";
 import { SHELL_ROOM } from "./shell-room.js";
@@ -203,36 +198,6 @@ function FollowedTabSwitcher(
   props: Omit<ComponentProps<typeof TabSwitcher>, "steps">,
 ): React.JSX.Element | null {
   return <TabSwitcher {...props} steps={useFollowedHistory()} />;
-}
-
-function SettingsPalette({
-  doors,
-  ...palette
-}: Omit<ComponentProps<typeof CommandPalette>, "settings" | "links"> & {
-  doors: SettingsDoors;
-}): React.JSX.Element {
-  const settings = useSettingsPanel(doors);
-  const links = useFollowedLinks();
-  const { data: features } = useEarlyAccessFeatures();
-
-  const billing = useBillingShown(
-    settings?.workspace ? shownWorkspace(settings.workspace) : undefined,
-  );
-
-  return (
-    <CommandPalette
-      {...palette}
-      links={links}
-      settings={{
-        rows:
-          settings === undefined
-            ? undefined
-            : settingsRowsInput({ ...settings, billing, features }),
-        capabilities: settings?.capabilities ?? NO_CAPABILITIES,
-        onViewChange: doors.onViewChange,
-      }}
-    />
-  );
 }
 
 function UpdatedToast(): null {
@@ -777,7 +742,7 @@ function DrawnTask({
                                     />
                                     <WindowNotices />
                                     <ShellRoomContext value={room}>
-                                      <SettingsPalette
+                                      <CommandPalette
                                         available={!accountGated}
                                         tab={tab}
                                         onTabChange={changeTab}

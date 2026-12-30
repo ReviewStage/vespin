@@ -176,7 +176,9 @@ export interface CommentAgent {
   readonly face: ManagerFace | undefined;
 }
 
-export function commentAgents(lines: readonly TaskAgentLine[]): ReadonlyMap<string, CommentAgent> {
+export function commentAgents(
+  lines: readonly Pick<TaskAgentLine, "agent">[],
+): ReadonlyMap<string, CommentAgent> {
   return new Map(
     lines.map(
       ({ agent }) =>

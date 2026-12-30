@@ -173,6 +173,7 @@ import {
   type ChatSender,
   type EndPress,
   type GapCursor,
+  itemKey,
   type OriginPart,
   type PersistentWorking,
   RULE_LOOK,
@@ -186,7 +187,6 @@ import {
   saidByManager,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
-  type TranscriptPlace,
 } from "./transcript-model.js";
 import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
 import { scrolledFromEnd, useTranscriptScroll } from "./transcript-scroll.js";
@@ -353,10 +353,6 @@ const styles = StyleSheet.create({
   headLine: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S1_5 },
   older: { alignItems: "center", gap: SPACE.S2, paddingVertical: SPACE_OFF_GRID.S2_5 },
 });
-
-function itemKey(item: TranscriptItem): string {
-  return JSON.stringify(item.place satisfies TranscriptPlace);
-}
 
 function newestOwnLine(items: readonly TranscriptItem[]): string | undefined {
   return items.findLast((item) => item.kind === TRANSCRIPT_ITEM.SAID && !item.received)?.place.row;
