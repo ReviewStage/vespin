@@ -40,7 +40,7 @@ const thinking = (delegation_id: string, content: string) => ({
 });
 
 it.effect(
-  "a delegation sends its words straight to the agent without suppressing acknowledgement",
+  "a delegation sends its words straight to the agent without suppressing acknowledgment",
   () =>
     Effect.gen(function* () {
       expect(yield* outputsOf([spoken("input", "Run the tests.", 0), delegated("item_1")])).toEqual(
