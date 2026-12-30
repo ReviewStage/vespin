@@ -1,5 +1,5 @@
-import { LINK_DESTINATION, linkOf, readLink } from "@repo/features/link-grammar";
-import { messageCardSource } from "@repo/features/message-card-model";
+import { linkOf, readLink } from "@repo/features/link-grammar";
+import { messageCardLink, messageCardSource } from "@repo/features/message-card-model";
 import {
   type LinkedMessageKey,
   type MessagePreview,
@@ -7,7 +7,6 @@ import {
 } from "@repo/features/message-preview-wire";
 import { TIME_LOOK } from "@repo/features/time-look";
 import { MessageQuoteCard, MessageQuoteCardSkeleton } from "@repo/ui";
-import { isUuid } from "@repo/wire";
 import type { ReactNode } from "react";
 import { WorkspaceRef } from "../desktop/workspace-ref.js";
 import { Time } from "../time.js";
@@ -48,15 +47,6 @@ function placeLine(
       {chip(linkOf(source.chip.place, workspace), source.chip.label)}
     </>
   );
-}
-
-function originalLink(target: string, linked: LinkedMessageKey, preview: MessagePreview): string {
-  const workspace = readLink(target)?.workspace;
-  const { itemId } = preview;
-
-  if (workspace === undefined || itemId === undefined || !isUuid(linked.messageId)) return target;
-
-  return linkOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId, ...linked }, workspace);
 }
 
 type Elsewhere = ReturnType<typeof useElsewhere>;
@@ -110,7 +100,7 @@ function LinkedQuote({
       time={<Time at={preview.at} look={TIME_LOOK.DAY} />}
       source={sourceLine(target, linked, preview, drawing.chip, elsewhere)}
       words={preview.text}
-      onOpen={() => openLink(originalLink(target, linked, preview))}
+      onOpen={() => openLink(messageCardLink(target, linked, preview))}
       onAuthor={author.open}
     >
       {files.length === 0 || drawPictured === undefined

@@ -328,6 +328,39 @@ describe("deduplicatePushRouter", () => {
     ).toMatchObject({ state: { index: 2 } });
   });
 
+  it("takes an open agent page to each message pushed on it, the same one again included, and pushes any other", () => {
+    const router = deduplicatePushRouter(baseRouter());
+    const name = "agents/[id]/index";
+
+    const state = stackState([
+      { key: "agents-0", name: "agents/index" },
+      { key: "agent-1", name, params: { id: "manager", brief: "blank" } },
+    ]);
+
+    const landed = (message: string, landing: string) =>
+      stackState([
+        { key: "agents-0", name: "agents/index" },
+        { key: "agent-1", name, params: { id: "manager", brief: "blank", message, landing } },
+      ]);
+
+    const pushed = (from: StackState, params: Record<string, string>) =>
+      router.getStateForAction?.(from, pushAction(name, params), configOptions);
+
+    expect(pushed(state, { id: "manager", message: "one" })).toEqual({
+      state: landed("one", "1"),
+      affectedRouteKey: "agent-1",
+    });
+    expect(pushed(landed("one", "1"), { id: "manager", message: "one" })).toEqual({
+      state: landed("one", "2"),
+      affectedRouteKey: "agent-1",
+    });
+    expect(pushed(landed("one", "2"), { id: "manager", message: "two" })).toEqual({
+      state: landed("two", "3"),
+      affectedRouteKey: "agent-1",
+    });
+    expect(pushed(state, { id: "other", message: "one" })).toMatchObject({ state: { index: 2 } });
+  });
+
   it("lets a push into a route that holds a navigator through before its nested state is resolved", () => {
     const tabs = stackState([{ key: "agents-index-0", name: "agents/index" }], {
       key: "tabs-stack-1",
