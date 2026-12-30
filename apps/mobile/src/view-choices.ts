@@ -10,18 +10,16 @@ import {
 } from "@repo/features/view-choice-live";
 import type { ViewChoiceKey, ViewChoiceValue } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue as heldRows, standingHolds } from "@repo/host/held-read";
+import { useHeld, viewChoicesQuery } from "@repo/host/react";
 import { heldValue, useHeldValue } from "@repo/ui-native";
 import { Option, Predicate, Schema } from "effect";
 import { randomUUID } from "expo-crypto";
-import { useCallback, useEffect, useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { Settings } from "react-native";
 import { useHostActs } from "./host/host-provider.js";
-import { useLiveFollow } from "./host/live-follow.js";
 import { appState, useAppState } from "./host/use-app-state.js";
-import { useHeld } from "./host/use-held.js";
 import { useWrite } from "./use-write.js";
 
 const NO_CHOICES: readonly ViewChoiceLiveRow[] = [];
@@ -39,10 +37,6 @@ const keptFor = heldValue(launchKeptFor());
 export function forgetKeptViewChoices(): void {
   Settings.set({ [KEPT_FOR_KEY]: null });
   keptFor.set(undefined);
-}
-
-function heldChoices(accountId: string) {
-  return (state: AppStateSnapshot) => state[LIVE_READ.VIEW_CHOICES][accountId];
 }
 
 export interface ViewChoiceControl<Key extends ViewChoiceKey> {
@@ -69,13 +63,11 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   const write = useWrite();
   const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
-  const held = accountId ?? "";
 
-  useLiveFollow(workspaceId === undefined ? undefined : accountId, () =>
-    acts[ACT_KIND.VIEW_CHOICES_FOLLOW](),
+  const choices = useHeld(
+    viewChoicesQuery(accountId, workspaceId === undefined ? { rests: true } : undefined),
   );
 
-  const choices = useHeld(useCallback(heldChoices(held), [held]));
   const rows = heldRows(choices) ?? NO_CHOICES;
   const live = choices.standing === HELD_STANDING.LIVE ? rows : undefined;
   const keptHere = useHeldValue(keptFor) === accountId;
@@ -96,10 +88,7 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   const choose = (chosen: ViewChoiceValue<Key> | null): Promise<boolean> => {
     if (workspaceId === undefined || accountId === undefined) return Promise.resolve(false);
 
-    const state = appState.now();
-
-    const read = state === undefined ? undefined : heldChoices(accountId)(state);
-    const standing = read?.rows ?? NO_CHOICES;
+    const standing = appState.now()?.[LIVE_READ.VIEW_CHOICES][accountId]?.rows ?? NO_CHOICES;
 
     const made = viewChoiceChosen(standing, key, workspaceId, chosen, randomUUID());
 
