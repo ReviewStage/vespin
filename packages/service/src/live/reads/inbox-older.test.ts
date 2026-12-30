@@ -12,6 +12,7 @@ import {
   getTestDB,
   joinWorkspace,
   openAccount,
+  planOf,
   startTask,
 } from "@repo/database/testing";
 import {
@@ -30,11 +31,12 @@ import {
   LIVE_USER_QUERY,
 } from "@repo/features/live-wire";
 import { eq, inArray } from "drizzle-orm";
-import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
+import { Clock, Effect, Layer, Option, Result, Schema, Tracer } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import {
+  accountSettledFrom,
   type InboxAgent,
   markInboxItemRead,
   postInboxThread,
@@ -42,6 +44,7 @@ import {
 } from "../../inbox/inbox-store.js";
 import { hostedAnswer } from "../../testing/hosted-route.js";
 import { liveProcedures } from "../live-procedures.js";
+import { inboxItemsRead } from "./inbox-items.js";
 
 const NOW = Date.parse("2026-10-15T09:00:00Z");
 
@@ -342,7 +345,7 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         yield* TestClock.setTime(NOW);
         const owner = yield* openAccount;
         const now = yield* Clock.currentTimeMillis;
-        const { agent } = yield* openAgent(owner);
+        const { agent, workspaceId } = yield* openAgent(owner);
 
         const [old, oldest, unread, reminded] = yield* postAll(agent, [
           "old",
@@ -399,7 +402,63 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
           },
           { live: [...newest, unread, reminded, old].toSorted(), older: [oldest] },
         );
+
+        const teammate = yield* openAccount;
+        yield* joinWorkspace(workspaceId, teammate);
+        const hidden = yield* openAgent(owner);
+        const elsewhere = yield* openAgent(yield* openAccount);
+
+        const unseen = [
+          ...(yield* postAll(hidden.agent, ["hidden"])),
+          ...(yield* postAll(elsewhere.agent, ["elsewhere"])),
+        ];
+
+        yield* settleAt(unseen, new Date(now));
+        const db = yield* Database;
+        yield* db
+          .update(taskTable)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(taskTable.id, hidden.agent.taskId ?? ""));
+
+        const seen = Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(
+          yield* askRead(INBOX_ITEMS_READ.path, teammate, recent),
+        );
+
+        assert.equal(
+          seen.settledSince,
+          now - DAY - (INBOX_RECENT.SETTLED_COUNT - 2) * 60_000,
+          "newer items a teammate may not see take none of the 25 places",
+        );
       }),
+  );
+
+  it.effect("the newest 25 are found by sorting before each item's access is checked", () =>
+    Effect.gen(function* () {
+      const reader = yield* memberDb(yield* openAccount);
+      const spans: Tracer.NativeSpan[] = [];
+
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          spans.push(span);
+
+          return span;
+        },
+      });
+
+      yield* accountSettledFrom(reader).pipe(Effect.withTracer(tracer));
+
+      const statements = spans.flatMap((span) => span.attributes.get("db.query.text") ?? []);
+      assert.equal(statements.length, 1);
+      const plan = yield* planOf(statements.join());
+
+      const [checks, sort] = ["Subquery Scan on inbox_item", "Sort Key"].map((node) =>
+        plan.indexOf(node),
+      );
+
+      assert.ok(checks !== undefined && sort !== undefined);
+      assert.ok(checks >= 0 && checks < sort, plan);
+    }),
   );
 
   it.effect("an account's items asked from an instant that is no number are refused", () =>
@@ -415,5 +474,51 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         ),
       );
     }),
+  );
+
+  it.effect(
+    "an item's thread mark is looked up by its thread, not among all its reader's marks",
+    () =>
+      Effect.gen(function* () {
+        const client = yield* SqlClient.SqlClient;
+
+        const { stamps } = Option.getOrThrow(
+          inboxItemsRead.statements({
+            userId: yield* openAccount,
+            since: "0",
+            threads: "",
+            settledFrom: "0",
+            settledSince: "0",
+            threadsPaged: "",
+          }),
+        );
+
+        const values = stamps.params.map((value) => `'${String(value)}'`).join(", ");
+
+        const plan = yield* client.withTransaction(
+          Effect.gen(function* () {
+            yield* client.unsafe("set local plan_cache_mode = force_generic_plan");
+            yield* client.unsafe("set local enable_seqscan = off");
+            yield* client.unsafe("set local enable_bitmapscan = off");
+            yield* client.unsafe(`prepare item_stamps as ${stamps.sql}`);
+
+            const lines = yield* client.unsafe<{ readonly "QUERY PLAN": string }>(
+              `explain (costs off) execute item_stamps(${values})`,
+            );
+
+            yield* client.unsafe("deallocate item_stamps");
+
+            return lines.map((line) => line["QUERY PLAN"]);
+          }),
+        );
+
+        const lookups = plan.flatMap((line, at) =>
+          line.includes(" on thread_read") ? [plan[at + 1] ?? ""] : [],
+        );
+
+        assert.ok(lookups.length > 0);
+
+        for (const lookup of lookups) assert.match(lookup, /Index Cond: .*thread_id = /u);
+      }),
   );
 });

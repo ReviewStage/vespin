@@ -1,11 +1,7 @@
-import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { readFailed } from "@repo/features/read-failed";
+import { SLACK_TOKEN_STEP } from "@repo/features/slack-app-page-view";
 import {
   SLACK_CONFIG_TOKEN_REMOVE_QUESTION,
   SLACK_CONFIG_TOKEN_WORDS,
-  slackConfigTokenMissing,
-  slackConfigTokenSaved,
-  slackConfigTokenSteps,
 } from "@repo/features/slack-config-token-view";
 import { SLACK_CONFIG_TOKEN_APPS_URL } from "@repo/features/slack-config-token-wire";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
@@ -16,12 +12,8 @@ import {
   ActionRow,
   ConfirmAsk,
   ConnectionRow,
-  footerToneOf,
-  INTEGRATION_MARK_ASSET,
+  FOOTER_TONE,
   ListSection,
-  PUSH_ROW_GOES,
-  PushRow,
-  TRY_AGAIN_WORDS,
   useAsyncAction,
   useColors,
   WORDS_LOOK,
@@ -42,32 +34,36 @@ function tokenKey(workspaceId: string) {
   return [ACT_KIND.SLACK_CONFIG_TOKEN_READ, workspaceId] as const;
 }
 
-export function SlackConfigTokenSection({
+export function useSlackConfigTokens(workspaceId: string, asked: boolean) {
+  const acts = useHostActs();
+  const accountId = useAppState(selectAccountId);
+
+  return useQuery({
+    queryKey: [...tokenKey(workspaceId), accountId ?? ""],
+    queryFn: () => acts[ACT_KIND.SLACK_CONFIG_TOKEN_READ]({ workspaceId }),
+    enabled: asked,
+  });
+}
+
+export function SlackTokenSteps({
   workspaceId,
   teamName,
-  onRemove,
+  refused,
+  onSaved,
 }: {
   readonly workspaceId: string;
   readonly teamName: string;
-  readonly onRemove: () => void;
+  readonly refused: boolean;
+  readonly onSaved: () => void;
 }) {
   const colors = useColors();
   const acts = useHostActs();
+  const client = useQueryClient();
   const write = useWrite();
-  const accountId = useAppState(selectAccountId);
   const saving = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [refusal, setRefusal] = useState<string | undefined>(undefined);
   const [accessToken, setAccessToken] = useState("");
   const [refreshToken, setRefreshToken] = useState("");
-
-  const read = useQuery({
-    queryKey: [...tokenKey(workspaceId), accountId ?? ""],
-    queryFn: () => acts[ACT_KIND.SLACK_CONFIG_TOKEN_READ]({ workspaceId }),
-  });
-
-  const missing = slackConfigTokenMissing(read.data);
-  const saved = slackConfigTokenSaved(read.data);
-  const failed = !missing && !saved && readFailed(read);
 
   const type = (keep: (words: string) => void) => (words: string) => {
     keep(words);
@@ -98,63 +94,46 @@ export function SlackConfigTokenSection({
       );
 
       if (!went) return;
-      setAccessToken("");
-      setRefreshToken("");
-      await read.refetch();
+      await client.invalidateQueries({ queryKey: tokenKey(workspaceId) });
+      onSaved();
     });
   };
 
   return (
     <ListSection
-      title={SETTINGS_SECTIONS[SECTION.SLACK_CONFIG_TOKENS].head}
-      footer={refusal ?? SLACK_CONFIG_TOKEN_WORDS.NEEDED}
-      footerTone={footerToneOf(refusal)}
+      title={SETTINGS_SECTIONS[SECTION.SLACK_TOKEN_STEPS].head}
+      footer={refusal ?? (refused ? SLACK_CONFIG_TOKEN_WORDS.REFUSED : undefined)}
+      footerTone={FOOTER_TONE.FAILURE}
     >
       <ConnectionRow
-        name={SLACK_CONFIG_TOKEN_WORDS.LABEL}
-        mark={INTEGRATION_MARK_ASSET[INTEGRATION_PROVIDER.SLACK]}
-        lines={
-          missing
-            ? [{ text: slackConfigTokenSteps(teamName) }]
-            : failed
-              ? [{ text: SLACK_CONFIG_TOKEN_WORDS.READ_FAILED, problem: true }]
-              : []
-        }
-        act={failed ? { label: TRY_AGAIN_WORDS, onPress: () => void read.refetch() } : undefined}
+        step={1}
+        name={`${SLACK_TOKEN_STEP.GENERATE}${teamName}`}
+        lines={[]}
+        act={{ label: SLACK_TOKEN_STEP.OPEN_SLACK, onPress: openSlack }}
       />
-      {saved ? (
-        <ActionRow label={SLACK_CONFIG_TOKEN_WORDS.REMOVE} destructive onPress={onRemove} />
-      ) : null}
-      {missing ? (
-        <>
-          <PushRow
-            label={SLACK_CONFIG_TOKEN_WORDS.OPEN}
-            goes={PUSH_ROW_GOES.OUT}
-            onPress={openSlack}
-          />
-          <WordsField
-            look={WORDS_LOOK.SECRET}
-            placeholder={SLACK_CONFIG_TOKEN_WORDS.ACCESS}
-            label={SLACK_CONFIG_TOKEN_WORDS.ACCESS}
-            onWords={type(setAccessToken)}
-            disabled={saving.running}
-            testId={ACCESS_FIELD_ID}
-          />
-          <WordsField
-            look={WORDS_LOOK.SECRET}
-            placeholder={SLACK_CONFIG_TOKEN_WORDS.REFRESH}
-            label={SLACK_CONFIG_TOKEN_WORDS.REFRESH}
-            onWords={type(setRefreshToken)}
-            disabled={saving.running}
-            testId={REFRESH_FIELD_ID}
-          />
-          <ActionRow
-            label={saving.running ? SLACK_CONFIG_TOKEN_WORDS.SAVING : SLACK_CONFIG_TOKEN_WORDS.SAVE}
-            disabled={saving.running || accessToken.trim() === "" || refreshToken.trim() === ""}
-            onPress={save}
-          />
-        </>
-      ) : null}
+      <ConnectionRow step={2} name={SLACK_TOKEN_STEP.PASTE} lines={[]} />
+      <WordsField
+        look={WORDS_LOOK.SECRET}
+        placeholder={SLACK_CONFIG_TOKEN_WORDS.ACCESS}
+        label={SLACK_CONFIG_TOKEN_WORDS.ACCESS}
+        onWords={type(setAccessToken)}
+        disabled={saving.running}
+        testId={ACCESS_FIELD_ID}
+      />
+      <WordsField
+        look={WORDS_LOOK.SECRET}
+        placeholder={SLACK_CONFIG_TOKEN_WORDS.REFRESH}
+        label={SLACK_CONFIG_TOKEN_WORDS.REFRESH}
+        onWords={type(setRefreshToken)}
+        disabled={saving.running}
+        testId={REFRESH_FIELD_ID}
+      />
+      <ActionRow
+        label={saving.running ? SLACK_CONFIG_TOKEN_WORDS.SAVING : SLACK_CONFIG_TOKEN_WORDS.SAVE}
+        disabled={saving.running || accessToken.trim() === "" || refreshToken.trim() === ""}
+        onPress={save}
+      />
+      <ConnectionRow step={3} name={SLACK_TOKEN_STEP.ADD} lines={[]} />
     </ListSection>
   );
 }

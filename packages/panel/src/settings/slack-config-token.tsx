@@ -1,6 +1,7 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SLACK_APP_PAGE_WORDS, SLACK_TOKEN_STEP } from "@repo/features/slack-app-page-view";
 import {
   SLACK_CONFIG_TOKEN_REMOVE_QUESTION,
   type SlackConfigTokenRead,
@@ -55,14 +56,7 @@ export const SLACK_MARK = (
   </SettingsRowMark>
 );
 
-const TOKENS = "Slack tokens";
-
-const STEP = {
-  GENERATE: "Generate your configuration tokens for ",
-  OPEN_SLACK: "Open Slack",
-  PASTE: "Paste your tokens",
-  ADD: "Add your Managers",
-} as const;
+const { TOKENS } = SLACK_APP_PAGE_WORDS;
 
 interface SlackConfigTokenForm {
   readonly description: React.JSX.Element;
@@ -244,7 +238,7 @@ export function SlackTokenSteps({
         leading={<StepMark step={1} />}
         label={
           <>
-            {STEP.GENERATE}
+            {SLACK_TOKEN_STEP.GENERATE}
             <ReplayPrivate>{teamName}</ReplayPrivate>
           </>
         }
@@ -256,13 +250,13 @@ export function SlackTokenSteps({
             href={SLACK_CONFIG_TOKEN_APPS_URL}
             onClick={linkPressOf(openLink, SLACK_CONFIG_TOKEN_APPS_URL)}
           >
-            {STEP.OPEN_SLACK}
+            {SLACK_TOKEN_STEP.OPEN_SLACK}
           </ButtonLink>
         )}
       </SettingsRow>
       <SettingsRow
         leading={<StepMark step={2} />}
-        label={STEP.PASTE}
+        label={SLACK_TOKEN_STEP.PASTE}
         error={form.error}
         below={form.below}
       />
@@ -270,7 +264,7 @@ export function SlackTokenSteps({
         leading={<StepMark step={3} />}
         label={
           <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.INHERIT} tone={TEXT_TONE.MUTED}>
-            {STEP.ADD}
+            {SLACK_TOKEN_STEP.ADD}
           </Text>
         }
       />

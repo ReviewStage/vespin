@@ -977,6 +977,8 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
 
         const thread = { agentId: manager.id, kind: THREAD_KIND.MANAGER_CHAT, threadId: key };
         yield* markThreadRead(eli, thread, new Date(now));
+        yield* markThreadRead(dana, { ...thread, threadId: randomUUID() }, new Date(now));
+        assert.deepEqual(unreadIn(yield* asked("")), [[id, true]]);
         yield* markThreadRead(dana, thread, new Date(now));
         assert.deepEqual(unreadIn(yield* asked(past)), [[id, false]]);
       }),

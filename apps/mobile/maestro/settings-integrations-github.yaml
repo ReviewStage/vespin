@@ -1,7 +1,5 @@
 appId: dev.vespin.ios
 tags: [settings, integrations]
-env:
-  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -14,41 +12,24 @@ env:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element:
-      id: "settings-workspace"
-- tapOn:
-    id: "settings-workspace"
+    element: "Integrations"
+- tapOn: "Integrations"
 - waitForAnimationToEnd
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - repeat:
-          times: 2
-          commands:
-            - swipe:
-                start: "50%, 70%"
-                end: "50%, 35%"
-                duration: 800
-      - waitForAnimationToEnd
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element: "GitHub"
-- takeScreenshot: settings-workspace-github
-- tapOn: "GitHub"
+- tapOn: "GitHub(, .*)?"
 - waitForAnimationToEnd
+- assertVisible: "You"
+- assertVisible: "GitHub account"
+- assertVisible: "dastratakos"
+- assertVisible: "GitHub App"
 - assertVisible: "Manage on GitHub"
 - assertVisible: "ReviewStage(, .*)?"
 - assertVisible: "charleslpan(, .*)?"
-- takeScreenshot: settings-workspace-github-page
+- takeScreenshot: settings-integration-github
 - tapOn: "ReviewStage(, .*)?"
 - waitForAnimationToEnd
 - assertVisible: "vespin(, .*)?"
 - assertVisible: "ledger(, .*)?"
-- takeScreenshot: settings-workspace-github-account
+- takeScreenshot: settings-integration-github-account
 - runFlow:
     file: subflows/back.yaml
 - waitForAnimationToEnd
@@ -59,7 +40,7 @@ env:
 - tapOn: "Remove"
 - waitForAnimationToEnd
 - assertVisible: "Remove charleslpan/stage-scripts?"
-- takeScreenshot: settings-workspace-github-remove
+- takeScreenshot: settings-integration-github-remove
 - tapOn: "Cancel"
 - waitForAnimationToEnd
 - runFlow:
@@ -72,7 +53,7 @@ env:
 - tapOn: "ledger(, .*)?"
 - assertVisible: "Select all"
 - waitForAnimationToEnd
-- takeScreenshot: settings-workspace-github-repositories
+- takeScreenshot: settings-integration-github-repositories
 - runFlow:
     file: subflows/back.yaml
 - waitForAnimationToEnd
@@ -95,15 +76,52 @@ env:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element:
-      id: "settings-workspace"
-- tapOn:
-    id: "settings-workspace"
+    element: "Integrations"
+- tapOn: "Integrations"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "GitHub(, .*)?"
 - tapOn: "GitHub(, .*)?"
 - waitForAnimationToEnd
 - assertVisible: ".*GitHub approval requested.*"
-- assertVisible: "No repositories yet"
-- takeScreenshot: settings-workspace-github-approval
+- takeScreenshot: settings-integration-github-approval
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: "inbox"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/switcher.yaml
+- tapOn: "Bramble.*"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Integrations"
+- tapOn: "Integrations"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "GitHub(, .*)?"
+- tapOn: "GitHub(, .*)?"
+- waitForAnimationToEnd
+- assertVisible: "GitHub App"
+- takeScreenshot: settings-integration-github-unconnected
+- tapOn: "Connect"
+- waitForAnimationToEnd
+- assertVisible: "Move .* here.*"
+- assertVisible: "Connect another account"
+- takeScreenshot: settings-integration-github-elsewhere
+- tapOn:
+    text: "Move .* here.*"
+    index: 0
+- assertVisible: "Move .* to Bramble.*"
+- assertVisible: "Stage workspace loses its repositories."
+- waitForAnimationToEnd
+- takeScreenshot: settings-integration-github-move
+- runFlow:
+    file: subflows/dismiss-ask.yaml
+    env:
+      QUESTION: "Move .* to Bramble.*"

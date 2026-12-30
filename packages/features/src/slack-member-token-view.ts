@@ -1,7 +1,5 @@
 import { PRODUCT_NAME } from "./product-name.js";
 import type { SlackMemberTokenAnswer } from "./slack-member-token-wire.js";
-import type { WorkspaceIntegrations, WorkspaceSlack } from "./workspace-integrations-live.js";
-import type { Workspace } from "./workspace-wire.js";
 
 export const SLACK_MEMBER_TOKEN_WORDS = {
   CONNECTED: `Your replies and reactions from ${PRODUCT_NAME} show in Slack as you.`,
@@ -14,24 +12,6 @@ export const SLACK_MEMBER_TOKEN_WORDS = {
 } as const;
 
 export type SlackMemberTokenRead = SlackMemberTokenAnswer | { readonly failure: string };
-
-export interface ConnectedSlack {
-  readonly workspace: Workspace;
-  readonly team: NonNullable<WorkspaceSlack["team"]>;
-}
-
-export function connectedSlacks(
-  workspaces: readonly Workspace[],
-  integrationsOf: (workspaceId: string) => WorkspaceIntegrations | undefined,
-): readonly ConnectedSlack[] {
-  return workspaces.flatMap((workspace) => {
-    const slack = integrationsOf(workspace.id)?.slack;
-
-    return slack?.configured === true && slack.team !== undefined
-      ? [{ workspace, team: slack.team }]
-      : [];
-  });
-}
 
 export function slackMemberThroughAgents(answer: SlackMemberTokenRead | undefined): boolean {
   return answer !== undefined && !("failure" in answer) && answer.throughAgents === true;
@@ -56,4 +36,19 @@ export function slackMemberLine(
   if (slackMemberThroughAgents(answer)) return SLACK_MEMBER_TOKEN_WORDS.THROUGH_AGENTS;
 
   return connected ? SLACK_MEMBER_TOKEN_WORDS.CONNECTED : SLACK_MEMBER_TOKEN_WORDS.UNCONNECTED;
+}
+
+export interface SlackRepliesStanding {
+  readonly connected: boolean | undefined;
+  readonly throughAgents: boolean;
+  readonly failed: boolean;
+}
+
+export function slackRepliesApart(
+  { connected, throughAgents, failed }: SlackRepliesStanding,
+  agentsConnected: boolean,
+): boolean {
+  return (
+    failed || (connected === true && !throughAgents) || (connected === false && agentsConnected)
+  );
 }

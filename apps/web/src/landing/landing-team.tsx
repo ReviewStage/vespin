@@ -3,7 +3,7 @@ import { FEED_NEED, FEED_NEED_WORDS } from "@repo/features/inbox-feed-model";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
 import { managerAsk } from "@repo/features/manager-greeting";
-import { MANAGER_VISIBILITY_WORDS } from "@repo/features/manager-members-view";
+import { MANAGER_SHARING_WORDS } from "@repo/features/manager-members-view";
 import {
   MANAGER_VIEW,
   MANAGER_VIEW_WORDS,
@@ -21,7 +21,6 @@ import { Time } from "@repo/panel/time";
 import {
   AVATAR_SIZE,
   Avatar,
-  Badge,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
@@ -52,6 +51,7 @@ import {
   TOOLBAR_INSET,
   TOOLBAR_LOOK,
   Toolbar,
+  ToolbarBadge,
 } from "@repo/ui";
 import {
   CheckIcon,
@@ -504,10 +504,12 @@ export function ManagerPageHead({
           manager === MANAGER.CHIEF ? (
             <>
               <span className="ui-landing-head-extra">
-                <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{MANAGER_VISIBILITY_WORDS.PRIVATE}</Badge>
+                <ToolbarBadge icon={<GLYPH.PRIVATE_CHANNEL />}>
+                  {MANAGER_SHARING_WORDS.ONLY_YOU}
+                </ToolbarBadge>
               </span>
               <span className="ui-landing-head-narrow">
-                <PrivateMark label={MANAGER_VISIBILITY_WORDS.PRIVATE} />
+                <PrivateMark label={MANAGER_SHARING_WORDS.ONLY_YOU} />
               </span>
             </>
           ) : undefined

@@ -219,8 +219,6 @@ export const SETTINGS_PAGE_GROUP_HEADING = {
   [SETTINGS_PAGE_GROUP.UNHEADED]: undefined,
 } as const satisfies Record<SettingsPageGroup, string | undefined>;
 
-export const WORKSPACE_CONNECTIONS_HEADING = "Connections";
-
 export const SETTINGS_PAGE_GROUPS: readonly {
   readonly group: SettingsPageGroup;
   readonly pages: readonly SettingsView[];
