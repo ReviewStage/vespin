@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -116,6 +117,7 @@ it.effect("keeps the kept rows and held reads an older build left at older shape
     yield* Effect.scoped(
       Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
         database.exec(`
+          PRAGMA user_version = 0;
           DELETE FROM meta;
           INSERT INTO meta VALUES ('schemaHash', 'older shapes');
           DROP TABLE held_read;
@@ -506,6 +508,7 @@ it.effect("keeps and loads held reads in a database an older build kept them in"
     yield* Effect.scoped(
       Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
         database.exec(`
+          PRAGMA user_version = 0;
           DROP TABLE held_read;
           CREATE TABLE held_read (
             read TEXT NOT NULL,
@@ -537,17 +540,43 @@ it.effect("keeps and loads held reads in a database an older build kept them in"
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
+it.effect("migrates an older build's tables at the first open alone", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    const prepare = vi.spyOn(DatabaseSync.prototype, "prepare");
+    const exec = vi.spyOn(DatabaseSync.prototype, "exec");
+
+    const migrationsAtOpen = Effect.gen(function* () {
+      prepare.mockClear();
+      exec.mockClear();
+      yield* Effect.scoped(openLocalDatabase(root, ACCOUNT));
+
+      return [...prepare.mock.calls, ...exec.mock.calls].flatMap(([sql]) =>
+        /table_info|DELETE FROM held_read/u.test(sql) ? [sql] : [],
+      );
+    });
+
+    assert.deepEqual(yield* migrationsAtOpen, [
+      "PRAGMA table_info(held_read)",
+      "PRAGMA table_info(outbox)",
+      "DELETE FROM held_read WHERE size = 0",
+    ]);
+    assert.deepEqual(yield* migrationsAtOpen, []);
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
 it.effect("lets go of a held read an older build kept in a sized table at the next open", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped();
     const name = { read: "memories", version: 1, key: "workspace-1" };
 
     yield* Effect.scoped(
-      Effect.map(openLocalDatabase(root, ACCOUNT), (database) =>
+      Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
+        database.exec("PRAGMA user_version = 0;");
         database
           .prepare("INSERT INTO held_read (read, key, version, at, json) VALUES (?, ?, ?, ?, ?)")
-          .run(name.read, name.key, name.version, 1, '"unsized"'),
-      ),
+          .run(name.read, name.key, name.version, 1, '"unsized"');
+      }),
     );
 
     const loaded = yield* Effect.scoped(

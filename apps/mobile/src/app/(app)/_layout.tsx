@@ -36,7 +36,7 @@ import {
   useRefusedMessagesKept,
   useRefusedStartsKept,
 } from "../../inbox/use-thread-answer.js";
-import { useInboxWidget } from "../../inbox-widget/use-inbox-widget.js";
+import { InboxWidgetKeeper } from "../../inbox-widget/use-inbox-widget.js";
 import { useInputLagCount } from "../../input-lag.js";
 import { useKeptOpenCount } from "../../kept-open-count.js";
 import { useLaunchLoadCount } from "../../launch-load.js";
@@ -142,7 +142,6 @@ function RootKept({
   usePushRegistration(signedIn);
   useInboxNotifications(signedIn);
   useLiveActivity(signedIn);
-  useInboxWidget(signedIn);
   useSystemActivity(signedIn);
   useRecentOpenedSignOut(signedIn);
   useInboxDraftsSignOut(signedIn);
@@ -339,6 +338,7 @@ export default function GuardedScreens() {
         </Stack.Protected>
       </Stack>
       <RootKept signedIn={signedIn} updateNeeded={updateNeeded} />
+      <InboxWidgetKeeper signedIn={signedIn} />
       <SessionReplayKeeper />
     </>
   );

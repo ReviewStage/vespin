@@ -966,6 +966,8 @@ export { useWindowSizeClass, windowSizeClassNow } from "./use-window-size-class.
 
 export { Video } from "./video.js";
 
+export { WindowDimensionsProvider } from "./window-dimensions.js";
+
 export {
   WINDOW_SIZE_CLASS,
   type WindowSizeClass,
