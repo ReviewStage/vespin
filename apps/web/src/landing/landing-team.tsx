@@ -1,6 +1,6 @@
 import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { CATCH_UP_WORDS, catchUpLeftWords } from "@repo/features/catch-up-model";
-import { FEED_NEED, FEED_NEED_WORDS, INBOX_FEED_WORDS } from "@repo/features/inbox-feed-model";
+import { FEED_NEED, FEED_NEED_WORDS } from "@repo/features/inbox-feed-model";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
 import { managerAsk } from "@repo/features/manager-greeting";
@@ -37,9 +37,6 @@ import {
   ComposerBody,
   ComposerFoot,
   ComposerFrame,
-  GROUP_LOOK,
-  GroupHeader,
-  GroupSectionBody,
   IconButton,
   INLINE_REF_LOOK,
   INLINE_REF_NAME,
@@ -408,31 +405,6 @@ function NoticeCard({ notice }: { notice: LandingNotice }): React.JSX.Element {
   );
 }
 
-const SECTION_OPEN = { open: true, onOpenChange: still } as const;
-
-function FeedSection({
-  label,
-  count,
-  children,
-}: {
-  label: string;
-  count: number;
-  children: ReactNode;
-}): React.JSX.Element {
-  return (
-    <GroupHeader
-      look={GROUP_LOOK.SECTION}
-      label={label}
-      count={count === 0 ? undefined : { value: count }}
-      fold={SECTION_OPEN}
-    >
-      <GroupSectionBody>
-        <div className="ui-landing-feed-cards">{children}</div>
-      </GroupSectionBody>
-    </GroupHeader>
-  );
-}
-
 export function LandingFeed({
   asks,
   notices = [],
@@ -442,21 +414,12 @@ export function LandingFeed({
 }): React.JSX.Element {
   return (
     <div className="ui-landing-feed">
-      <FeedSection
-        label={INBOX_FEED_WORDS.NEEDS_YOUR_CALL}
-        count={asks.filter((each) => !each.answered).length}
-      >
-        {asks.map((each) => (
-          <ManagerAskCard key={each.ask.title} {...each} />
-        ))}
-      </FeedSection>
-      {notices.length === 0 ? null : (
-        <FeedSection label={INBOX_FEED_WORDS.NEEDS_YOUR_LOOK} count={notices.length}>
-          {notices.map((notice) => (
-            <NoticeCard key={notice.title} notice={notice} />
-          ))}
-        </FeedSection>
-      )}
+      {asks.map((each) => (
+        <ManagerAskCard key={each.ask.title} {...each} />
+      ))}
+      {notices.map((notice) => (
+        <NoticeCard key={notice.title} notice={notice} />
+      ))}
     </div>
   );
 }
