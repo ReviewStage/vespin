@@ -1,6 +1,7 @@
+import type { SandboxUnavailable } from "@repo/sandbox";
 import type { InstaboxUsageService, InstaboxUsed } from "@repo/sandbox/instabox-usage";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Array as Arr, Clock, Duration, Effect } from "effect";
+import { Clock, Duration, Effect } from "effect";
 import { pricedHour } from "./instabox-hour-price.js";
 import type { SandboxUsageMeter, SandboxUsageRecord } from "./sandbox-usage-meter.js";
 import { SANDBOX_USAGE_CHECK } from "./usage-queue-bounds.js";
@@ -8,8 +9,6 @@ import { SANDBOX_USAGE_CHECK } from "./usage-queue-bounds.js";
 const HOUR_MS = Duration.toMillis(Duration.hours(1));
 
 const UNCHARGED_LOOK_BACK_MS = Duration.toMillis(Duration.days(1));
-
-const HOURS_READ_AT_ONCE = 4;
 
 function hourOf(instant: number): number {
   return Math.floor(instant / HOUR_MS) * HOUR_MS;
@@ -41,27 +40,25 @@ export function instaboxUsageMeter(usage: InstaboxUsageService): SandboxUsageMet
   const usedBetween = (sandboxName: string, from: number, to: number) =>
     usage.usedIn(sandboxName, { from: new Date(from), to: new Date(to) });
 
-  const closedHours = Effect.fnUntraced(function* (sandboxName: string, from: number, to: number) {
-    if (from >= to) return [];
-    const whole = yield* usedBetween(sandboxName, from, to);
+  const closedHours = (
+    sandboxName: string,
+    from: number,
+    to: number,
+  ): Effect.Effect<readonly SandboxUsageRecord[], SandboxUnavailable> =>
+    Effect.gen(function* () {
+      if (from >= to) return [];
+      const used = yield* usedBetween(sandboxName, from, to);
 
-    if (whole === undefined || whole.runningSeconds === 0) return [];
+      if (used === undefined || used.runningSeconds === 0) return [];
 
-    if (to - from === HOUR_MS) return [hourRecord(sandboxName, from, whole)];
+      if (to - from === HOUR_MS) return [hourRecord(sandboxName, from, used)];
+      const middle = hourOf((from + to) / 2);
 
-    const read = yield* Effect.forEach(
-      Arr.makeBy((to - from) / HOUR_MS, (index) => from + index * HOUR_MS),
-      (hour) =>
-        Effect.map(usedBetween(sandboxName, hour, hour + HOUR_MS), (used) =>
-          used === undefined || used.runningSeconds === 0
-            ? []
-            : [hourRecord(sandboxName, hour, used)],
-        ),
-      { concurrency: HOURS_READ_AT_ONCE },
-    );
-
-    return read.flat();
-  });
+      return [
+        ...(yield* closedHours(sandboxName, from, middle)),
+        ...(yield* closedHours(sandboxName, middle, to)),
+      ];
+    });
 
   return {
     firstCheckDelay: Effect.map(Clock.currentTimeMillis, untilHourSettled),

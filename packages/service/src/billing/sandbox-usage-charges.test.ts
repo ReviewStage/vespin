@@ -455,6 +455,48 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
       }),
   );
 
+  it.effect("charges an Instabox sandbox resumed after a month idle in a few reads", () =>
+    Effect.gen(function* () {
+      const member = yield* openAccount;
+      const acme = yield* openWorkspace(member);
+      const sandboxName = `m_${randomUUID()}`;
+      const instabox = memoryInstaboxUsage();
+
+      yield* recordSandboxOwner({
+        sandboxName,
+        organizationId: acme,
+        agentId: null,
+        userId: member,
+        createdAt: NOW,
+      });
+
+      const checkedAt = (at: string) =>
+        Effect.gen(function* () {
+          yield* TestClock.setTime(Date.parse(at));
+
+          return (yield* consumeSandboxUsageCheck({
+            sandboxName,
+            provider: SANDBOX_PROVIDER.INSTABOX,
+          })).charged;
+        }).pipe(
+          Effect.provide(
+            sandboxUsageMeters.pipe(
+              Layer.provide(Layer.merge(memorySandboxSessions().layer, instabox.layer)),
+            ),
+          ),
+          Effect.provideService(UsageQueues, recordingQueues().service),
+        );
+
+      instabox.hours.push(instaboxHour(sandboxName, "2026-11-16T10:00:00Z", 3_600));
+      assert.equal(yield* checkedAt("2026-11-16T11:05:00Z"), 1);
+
+      instabox.hours.push(instaboxHour(sandboxName, "2026-12-16T10:00:00Z", 3_600));
+      instabox.reads.length = 0;
+      assert.equal(yield* checkedAt("2026-12-16T11:05:00Z"), 1);
+      assert.ok(instabox.reads.length < 25, `${instabox.reads.length} reads`);
+    }),
+  );
+
   it.effect("meters each sandbox by its provider's meter, and one with no meter not at all", () =>
     Effect.gen(function* () {
       const member = yield* openAccount;

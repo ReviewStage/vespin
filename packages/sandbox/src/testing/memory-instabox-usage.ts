@@ -13,6 +13,7 @@ export interface MemoryInstaboxHour extends InstaboxUsed {
 export interface MemoryInstaboxUsage {
   readonly layer: Layer.Layer<InstaboxUsage>;
   readonly hours: MemoryInstaboxHour[];
+  readonly reads: string[];
 }
 
 const NOTHING_USED: InstaboxUsed = {
@@ -25,10 +26,12 @@ const NOTHING_USED: InstaboxUsed = {
 
 export function memoryInstaboxUsage(): MemoryInstaboxUsage {
   const hours: MemoryInstaboxHour[] = [];
+  const reads: string[] = [];
 
   const service: InstaboxUsageService = {
     usedIn: (sandboxName, { from, to }) =>
       Effect.sync(() => {
+        reads.push(`${from.toISOString()}/${to.toISOString()}`);
         const known = hours.filter((hour) => hour.sandboxName === sandboxName);
 
         if (known.length === 0) return undefined;
@@ -48,5 +51,5 @@ export function memoryInstaboxUsage(): MemoryInstaboxUsage {
       }),
   };
 
-  return { layer: Layer.succeed(InstaboxUsage, service), hours };
+  return { layer: Layer.succeed(InstaboxUsage, service), hours, reads };
 }
