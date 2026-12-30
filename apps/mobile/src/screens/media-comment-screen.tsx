@@ -39,8 +39,12 @@ import {
 } from "../dev/media-comment-stage.js";
 import chiefDesktop from "../dev/media-comments/chief-desktop.png";
 import inviteSettings from "../dev/media-comments/invite-settings.png";
+import pullRequestPhone from "../dev/media-comments/pull-request-phone.png";
 import taskDesktop from "../dev/media-comments/task-desktop.png";
 import taskPage from "../dev/media-comments/task-page.png";
+import taskPhoneDark from "../dev/media-comments/task-phone-dark.png";
+import usagePhone from "../dev/media-comments/usage-phone.png";
+import walkthrough from "../dev/media-comments/walkthrough.mp4";
 import {
   launchMediaComments,
   MEDIA_COMMENTS,
@@ -129,11 +133,15 @@ const COMMENTS: readonly MediaComment[] = [
 
 const PIN_FILL = { PERSON: "#4a7a5c", AGENT: "#c96442" } as const;
 
-function stagePicture(asset: number, caption: string | undefined): StagePicture {
+function stagePicture(
+  asset: number,
+  caption: string | undefined,
+  kind: StagePicture["kind"] = "picture",
+): StagePicture {
   const mark = agentTitleMark({ harness: MODEL_PROVIDER.ANTHROPIC });
 
   return {
-    kind: "picture",
+    kind,
     uri: Image.resolveAssetSource(asset)?.uri ?? "",
     title: WORDS.AGENT,
     subtitle: "10:12 AM",
@@ -156,6 +164,33 @@ const PICTURES = SHOTS.map(({ asset }) => stagePicture(asset, undefined));
 
 const CAPTIONED = SHOTS.map(({ asset, caption }) => stagePicture(asset, caption));
 
+const MORE = [
+  { asset: taskPhoneDark, caption: "The task page in dark mode" },
+  { asset: usagePhone, caption: "Usage on a phone" },
+  { asset: pullRequestPhone, caption: "The pull request on a phone" },
+] as const;
+
+const LONG = [...SHOTS, ...MORE, ...SHOTS, ...MORE].map(({ asset, caption }) =>
+  stagePicture(asset, caption),
+);
+
+const RECORDING = stagePicture(walkthrough, "Opening the task from the Inbox", "video");
+
+const PICTURES_OF: Partial<Record<MediaComments, readonly StagePicture[]>> = {
+  [MEDIA_COMMENTS.CORNER_LONG]: LONG,
+  [MEDIA_COMMENTS.CORNER_VIDEO]: [RECORDING, ...CAPTIONED],
+  [MEDIA_COMMENTS.CORNER_ONE_VIDEO]: [RECORDING],
+};
+
+const STRIP_CLEAR = 81;
+
+const STRIP_FADE = 24;
+
+const STRIP_FADES = {
+  LEFT: "linear-gradient(to left, #00000000, #000000)",
+  RIGHT: "linear-gradient(to right, #00000000, #000000)",
+} as const;
+
 const SCRUBBER_ROW = 48;
 
 const PRESS_SIZE = 44;
@@ -164,6 +199,10 @@ const COUNT_SEAT: Partial<Record<MediaComments, "top" | "corner" | "center">> = 
   [MEDIA_COMMENTS.COUNT_TOP]: "top",
   [MEDIA_COMMENTS.COUNT_CORNER]: "corner",
   [MEDIA_COMMENTS.COUNT_CENTER]: "center",
+  [MEDIA_COMMENTS.CORNER_EMPTY]: "corner",
+  [MEDIA_COMMENTS.CORNER_LONG]: "corner",
+  [MEDIA_COMMENTS.CORNER_VIDEO]: "corner",
+  [MEDIA_COMMENTS.CORNER_ONE_VIDEO]: "corner",
 };
 
 const HEADING = "Task page on a phone";
@@ -203,6 +242,10 @@ const styles = StyleSheet.create({
   },
   page: { flex: 1 },
   seat: { position: "absolute" },
+  strip: { flexDirection: "row", justifyContent: "space-between", height: SCRUBBER_ROW },
+  clear: { width: STRIP_CLEAR, backgroundColor: "#000000" },
+  stripEnd: { flexDirection: "row" },
+  fade: { width: STRIP_FADE },
   center: { left: 0, right: 0, alignItems: "center" },
   acts: { flexDirection: "row", gap: SPACE.S2, paddingTop: SPACE.S1 },
 });
@@ -276,7 +319,7 @@ export function MediaCommentScreen() {
   const [mode, setMode] = useState<StageMode>(STAGE_MODE.REST);
   const [ask, setAsk] = useState<StageAsk>({ mode: STAGE_MODE.REST, serial: 0 });
   const [barsHidden, setBarsHidden] = useState(false);
-  const [comments, setComments] = useState(COMMENTS);
+  const [comments, setComments] = useState(variant === MEDIA_COMMENTS.CORNER_EMPTY ? [] : COMMENTS);
   const [words, setWords] = useState("");
   const [draft, setDraft] = useState<StagePoint | undefined>(undefined);
   const [composing, setComposing] = useState(false);
@@ -370,7 +413,11 @@ export function MediaCommentScreen() {
       )
     : [];
 
-  const openSheet = () => askFor(STAGE_MODE.SHEET);
+  const openSheet = () => {
+    askFor(STAGE_MODE.SHEET);
+
+    if (seat !== undefined && open.length === 0) setFocusAsk((was) => was + 1);
+  };
 
   const composer = (
     <Composer
@@ -418,7 +465,12 @@ export function MediaCommentScreen() {
     />
   );
 
-  const footRoom = seat === undefined ? FOOT_ROOM : seat === "center" ? PRESS_SIZE + SPACE.S2 : 0;
+  const footRoom =
+    seat === undefined
+      ? FOOT_ROOM
+      : seat === "center" || variant === MEDIA_COMMENTS.CORNER_ONE_VIDEO
+        ? PRESS_SIZE + SPACE.S2
+        : 0;
 
   const seated = {
     top: { top, right: SPACE.S4 + PRESS_SIZE + SPACE.S2 },
@@ -432,7 +484,7 @@ export function MediaCommentScreen() {
         bar={<FadingBar hidden={barsHidden || (seat !== undefined && resting)}>{bar}</FadingBar>}
       >
         <MediaCommentStage
-          pictures={seat === undefined ? PICTURES : CAPTIONED}
+          pictures={PICTURES_OF[variant] ?? (seat === undefined ? PICTURES : CAPTIONED)}
           footRoom={footRoom}
           composerRoom={COMPOSER_ROOM}
           keyboardMode={pinned ? STAGE_MODE.PIN : STAGE_MODE.SHEET}
@@ -476,6 +528,22 @@ export function MediaCommentScreen() {
           </ElevatedGround>
         </MediaCommentStage>
       </GlassDock>
+      {variant === MEDIA_COMMENTS.CORNER_LONG ? (
+        <View style={[styles.seat, { left: 0, right: 0, bottom }]} pointerEvents="none">
+          <FadingBar hidden={barsHidden || !resting}>
+            <View style={styles.strip}>
+              <View style={styles.stripEnd}>
+                <View style={styles.clear} />
+                <View style={[styles.fade, { backgroundImage: STRIP_FADES.LEFT }]} />
+              </View>
+              <View style={styles.stripEnd}>
+                <View style={[styles.fade, { backgroundImage: STRIP_FADES.RIGHT }]} />
+                <View style={styles.clear} />
+              </View>
+            </View>
+          </FadingBar>
+        </View>
+      ) : null}
       {seat === undefined ? null : (
         <View style={[styles.seat, seated[seat]]} pointerEvents="box-none">
           <FadingBar hidden={barsHidden || !resting}>

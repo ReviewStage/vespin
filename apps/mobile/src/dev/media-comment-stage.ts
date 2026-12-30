@@ -23,7 +23,7 @@ export interface StagePin extends StagePoint {
 }
 
 export interface StagePicture {
-  readonly kind: "picture";
+  readonly kind: "picture" | "video";
   readonly uri: string;
   readonly title: string;
   readonly subtitle: string;

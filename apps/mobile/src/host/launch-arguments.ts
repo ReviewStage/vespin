@@ -242,6 +242,10 @@ export const MEDIA_COMMENTS = {
   COUNT_TOP: 4,
   COUNT_CORNER: 5,
   COUNT_CENTER: 6,
+  CORNER_EMPTY: 7,
+  CORNER_LONG: 8,
+  CORNER_VIDEO: 9,
+  CORNER_ONE_VIDEO: 10,
 } as const;
 
 export type MediaComments = (typeof MEDIA_COMMENTS)[keyof typeof MEDIA_COMMENTS];
