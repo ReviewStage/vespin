@@ -10,22 +10,29 @@ import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-
 import { type CatalogModel, MODEL_PROVIDERS, type ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
-import type { ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
+import {
+  type ModelOption,
+  type PickOption,
+  type SpeedRowChoice,
+  useServiceReached,
+} from "@repo/ui-native";
 import { useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import {
   effortOptions,
   modelOptions,
   useCatalogElsewhere,
-  useModelCatalog,
+  useModelsRead,
 } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
+import { modelsSettled } from "./models-settled.js";
 import { useHeldTranscript, useKeepAgentChoice } from "./use-agent.js";
 import { type AgentPaying, useAgentPaying } from "./use-agent-usage.js";
 
 const NO_MODELS: readonly CatalogModel[] = [];
 
 export interface AgentModelPick {
+  readonly loading: boolean;
   readonly models: readonly ModelOption[];
   readonly efforts: readonly PickOption[];
   readonly model: string | undefined;
@@ -69,7 +76,9 @@ export function useAgentModelPick(
 ): AgentModelPick {
   const acts = useHostActs();
   const send = useWrite();
-  const read = useModelCatalog();
+  const held = useModelsRead();
+  const read = held?.rows;
+  const reached = useServiceReached();
   const [note, setNote] = useState<string | undefined>(undefined);
   const writes = useRef(0);
   const keepChoice = useKeepAgentChoice(agentId);
@@ -77,7 +86,8 @@ export function useAgentModelPick(
   const { own, recorded } = paying;
   const runtime = agent?.runtime;
 
-  const transcript = useHeldTranscript(agentId)?.rows;
+  const heldTranscript = useHeldTranscript(agentId);
+  const transcript = heldTranscript?.rows;
   const messages = transcript?.messages;
   const older = transcript?.before !== undefined;
 
@@ -161,6 +171,7 @@ export function useAgentModelPick(
   };
 
   return {
+    loading: reached && !modelsSettled(held, heldTranscript),
     models,
     efforts: withRunning(
       effortOptions(offered, model),

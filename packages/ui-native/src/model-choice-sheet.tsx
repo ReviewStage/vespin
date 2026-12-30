@@ -7,6 +7,7 @@ import {
   HStack,
   Image,
   NavigationStack,
+  Overlay,
   Popover,
   Section,
   Spacer,
@@ -49,8 +50,10 @@ import {
   type SearchableModel,
 } from "@repo/features/model-search";
 import { MODEL_SPEED, type ModelProvider, type ModelSpeed } from "@repo/features/models-wire";
+import { loadingWords } from "@repo/features/words";
 import { type ReactNode, useState } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { EmptyState } from "./empty-state.js";
 import { MenuPickRow } from "./form-rows.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { softTopEdge } from "./interactions.js";
@@ -67,6 +70,7 @@ const POPOVER_SIZE = LAYOUT_SIZE.MODEL_POPOVER;
 const USAGE_BAR = LAYOUT_SIZE.USAGE_BAR;
 
 const CHOICE_WORDS = {
+  LOADING: loadingWords("the models"),
   MODEL: "Model",
   EFFORT: "Effort",
   OPTIONS: "Options",
@@ -125,6 +129,7 @@ export type ProviderStanding = {
 };
 
 export type ModelChoices = {
+  readonly loading?: boolean | undefined;
   readonly models: readonly ModelOption[];
   readonly model: string | undefined;
   readonly onModel: (model: string) => void;
@@ -401,7 +406,7 @@ function ModelChoiceForm(props: ModelChoiceSheetProps) {
 }
 
 function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) | undefined }) {
-  const { models, model, onModel, efforts, effort, onEffort, onDone } = props;
+  const { loading = false, models, model, onModel, efforts, effort, onEffort, onDone } = props;
   const colors = useColors();
   const field = useNativeState("");
   const [query, setQuery] = useState("");
@@ -412,64 +417,75 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
   return (
     <NavigationStack modifiers={[tint(colors.TEXT)]}>
       <Toolbar>
-        <Form
-          modifiers={[
-            scrollContentBackground("hidden"),
-            background(colors.GROUPED),
-            scrollDismissesKeyboard("interactively"),
-            softTopEdge(),
-            navigationTitle(CHOICE_WORDS.MODEL),
-            navigationBarTitleDisplayMode("inline"),
-            searchable(field, {
-              placement: "navigationBarDrawer",
-              prompt: MODELS_SEARCH_PROMPT,
-              onChange: setQuery,
-            }),
-          ]}
-        >
-          {props.note === undefined ? null : (
-            <Section footer={<SectionFooter words={props.note} tone={FOOTER_TONE.FAILURE} />}>
-              {null}
-            </Section>
-          )}
-          {groups.length === 0 && models.length > 0 ? (
-            <Section>
-              <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{MODELS_NO_MATCH}</Text>
-            </Section>
-          ) : (
-            groups.map((group) => (
-              <HarnessSection
-                key={group.provider}
-                provider={group.provider}
-                standing={props.standingOf?.(group.provider)}
-              >
-                <HarnessModels models={group.models} model={model} onModel={onModel} />
-              </HarnessSection>
-            ))
-          )}
-          {!choosesEffort && props.speed === undefined ? null : (
-            <Section title={CHOICE_WORDS.OPTIONS}>
-              {choosesEffort ? (
-                <MenuPickRow
-                  label={CHOICE_WORDS.EFFORT}
-                  options={efforts}
-                  picked={effort}
-                  onPick={onEffort}
-                />
-              ) : null}
-              {props.speed === undefined ? null : <SpeedRow speed={props.speed} />}
-            </Section>
-          )}
-          {props.mode === undefined ? null : (
-            <Section title={props.mode.title} footer={modeFooter(props.mode)}>
-              <PickRows
-                options={props.mode.options}
-                picked={props.mode.picked}
-                onPick={props.mode.onPick}
-              />
-            </Section>
-          )}
-        </Form>
+        <Overlay>
+          <Form
+            modifiers={[
+              scrollContentBackground("hidden"),
+              background(colors.GROUPED),
+              scrollDismissesKeyboard("interactively"),
+              softTopEdge(),
+              navigationTitle(CHOICE_WORDS.MODEL),
+              navigationBarTitleDisplayMode("inline"),
+              searchable(field, {
+                placement: "navigationBarDrawer",
+                prompt: MODELS_SEARCH_PROMPT,
+                onChange: setQuery,
+              }),
+            ]}
+          >
+            {loading ? null : (
+              <>
+                {props.note === undefined ? null : (
+                  <Section footer={<SectionFooter words={props.note} tone={FOOTER_TONE.FAILURE} />}>
+                    {null}
+                  </Section>
+                )}
+                {groups.length === 0 && models.length > 0 ? (
+                  <Section>
+                    <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{MODELS_NO_MATCH}</Text>
+                  </Section>
+                ) : (
+                  groups.map((group) => (
+                    <HarnessSection
+                      key={group.provider}
+                      provider={group.provider}
+                      standing={props.standingOf?.(group.provider)}
+                    >
+                      <HarnessModels models={group.models} model={model} onModel={onModel} />
+                    </HarnessSection>
+                  ))
+                )}
+                {!choosesEffort && props.speed === undefined ? null : (
+                  <Section title={CHOICE_WORDS.OPTIONS}>
+                    {choosesEffort ? (
+                      <MenuPickRow
+                        label={CHOICE_WORDS.EFFORT}
+                        options={efforts}
+                        picked={effort}
+                        onPick={onEffort}
+                      />
+                    ) : null}
+                    {props.speed === undefined ? null : <SpeedRow speed={props.speed} />}
+                  </Section>
+                )}
+                {props.mode === undefined ? null : (
+                  <Section title={props.mode.title} footer={modeFooter(props.mode)}>
+                    <PickRows
+                      options={props.mode.options}
+                      picked={props.mode.picked}
+                      onPick={props.mode.onPick}
+                    />
+                  </Section>
+                )}
+              </>
+            )}
+          </Form>
+          <Overlay.Content>
+            {loading ? (
+              <EmptyState title={CHOICE_WORDS.LOADING} symbol={GLYPH.MODELS} loading />
+            ) : null}
+          </Overlay.Content>
+        </Overlay>
         {onDone === undefined ? null : (
           <Toolbar.Content>
             <ToolbarItem placement="confirmationAction">

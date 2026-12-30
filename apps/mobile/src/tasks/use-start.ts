@@ -145,7 +145,7 @@ export function useCatalogElsewhere(workspaceId: string | undefined): boolean {
   return workspaceId !== undefined && workspaceId !== shown;
 }
 
-function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
+export function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
   const acts = useHostActs();
   const account = useAppState(selectAccount);
   useLiveFollow(signedInAccountId(account), () => acts[ACT_KIND.AGENTS_MODELS_FOLLOW]());
