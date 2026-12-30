@@ -72,6 +72,7 @@
     "./testing/copy-feedback": "./src/testing/copy-feedback.js",
     "./update-toast": "./src/update-toast.js",
     "./use-app-state": "./src/use-app-state.js",
+    "./use-when-idle": "./src/use-when-idle.js",
     "./auth-page/auth-mark": "./src/auth-page/auth-mark.js",
     "./auth-page/consent-card": "./src/auth-page/consent-card.js",
     "./auth-page/social-sign-in": "./src/auth-page/social-sign-in.js",
