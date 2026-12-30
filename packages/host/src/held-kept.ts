@@ -9,10 +9,12 @@ interface HeldKeptName {
   readonly key: string;
 }
 
+type HeldKeptPlace = Omit<HeldKeptName, "version">;
+
 export interface HeldKeptStore {
   readonly loaded: (name: HeldKeptName) => Effect.Effect<string | undefined>;
   readonly kept: (name: HeldKeptName, json: string, bound: HeldKeptBound) => Effect.Effect<void>;
-  readonly forgotten: (name: Omit<HeldKeptName, "version">) => Effect.Effect<void>;
+  readonly forgotten: (name: HeldKeptPlace) => Effect.Effect<void>;
   readonly stored?: ((name: HeldKeptName) => Effect.Effect<string | undefined>) | undefined;
 }
 
@@ -154,6 +156,9 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
   };
 }
 
+const HELD_READ_AT =
+  "SELECT version, json FROM held_read WHERE read = ? AND key = ? AND version = ?";
+
 const HELD_READ_GONE = "DELETE FROM held_read WHERE read = ? AND key = ?";
 
 const HELD_READ_OVER_ROOM = `DELETE FROM held_read WHERE (read, key) IN (
@@ -174,24 +179,48 @@ function heldTried<A>(step: () => Promise<A>, fallback: A): Effect.Effect<A> {
 }
 
 export function accountHeldKept(sql: AccountSql): HeldKeptStore {
-  const written = (statements: readonly SqlStatement[]) =>
-    heldTried(() => sql.batch(statements), undefined);
+  const { readNow } = sql;
+  const writing = new Set<HeldKeptPlace>();
+
+  const written = (place: HeldKeptPlace, statements: readonly SqlStatement[]) =>
+    heldTried(async () => {
+      writing.add(place);
+
+      try {
+        await sql.batch(statements);
+      } finally {
+        writing.delete(place);
+      }
+    }, undefined);
+
+  const isBeingWritten = ({ read, key }: HeldKeptPlace) =>
+    [...writing].some((place) => place.read === read && place.key === key);
 
   return {
-    loaded: ({ read, version, key }) =>
-      heldTried(async () => {
-        const [row] = decodeKeptRows(
-          await sql.all(
-            "SELECT version, json FROM held_read WHERE read = ? AND key = ? AND version = ?",
-            [read, key, version],
-          ),
-        );
+    loaded: (name) => {
+      const params = [name.read, name.key, name.version];
 
-        return row?.json;
-      }, undefined),
+      const queued = heldTried(
+        async () => decodeKeptRows(await sql.all(HELD_READ_AT, params))[0]?.json,
+        undefined,
+      );
+
+      if (readNow === undefined) return queued;
+
+      const now = tried(() => {
+        const rows = isBeingWritten(name) ? undefined : readNow(HELD_READ_AT, params);
+
+        return rows === undefined ? undefined : { json: decodeKeptRows(rows)[0]?.json };
+      }, undefined);
+
+      return Effect.flatMap(now, (found) =>
+        found === undefined ? queued : Effect.succeed(found.json),
+      );
+    },
     kept: ({ read, version, key }, json, { entries, characters }) =>
       Effect.flatMap(Clock.currentTimeMillis, (at) =>
         written(
+          { read, key },
           json.length > characters
             ? [{ sql: HELD_READ_GONE, params: [read, key] }]
             : [
@@ -207,7 +236,8 @@ export function accountHeldKept(sql: AccountSql): HeldKeptStore {
               ],
         ),
       ),
-    forgotten: ({ read, key }) => written([{ sql: HELD_READ_GONE, params: [read, key] }]),
+    forgotten: ({ read, key }) =>
+      written({ read, key }, [{ sql: HELD_READ_GONE, params: [read, key] }]),
   };
 }
 
