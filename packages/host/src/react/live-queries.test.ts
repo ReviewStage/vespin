@@ -1,0 +1,154 @@
+import { AUTOMATION_FOLLOW } from "@repo/features/automation-view";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { QueryClient } from "@tanstack/react-query";
+import { act, createElement } from "react";
+import { create } from "react-test-renderer";
+import { afterEach, expect, it, vi } from "vitest";
+import { ACT_KIND } from "../acts.js";
+import type { AppStateSnapshot } from "../app-state.js";
+import { appStateStore } from "../app-state-slices.js";
+import { initialAppState } from "../client/app-state-store.js";
+import type { ActPortClient } from "../contract/index.js";
+import { HELD_STANDING } from "../held-read.js";
+import { taskListFollowing } from "../task-list-following.js";
+import { TEST_RUN } from "../testing/app-state.js";
+import {
+  automationRunsQuery,
+  automationWorkspaceRunsQuery,
+  HostDataProvider,
+  type HostFollow,
+  useLiveRead,
+  workspaceAutomationsQuery,
+  workspaceIntegrationsQuery,
+} from "./index.js";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const snapshot = (moved: Partial<AppStateSnapshot> = {}): AppStateSnapshot => ({
+  ...initialAppState(TEST_RUN, false, []),
+  window: { fullScreen: false },
+  version: 1,
+  ...moved,
+});
+
+async function mounted<Read>(useRead: () => Read) {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const appState = appStateStore((tell) => tell());
+  appState.write(snapshot());
+  const opened = vi.fn(() => new Promise<never>(() => undefined));
+  const retried = vi.fn(() => Promise.resolve());
+  const stopped = vi.fn<() => void>();
+  const draws: Read[] = [];
+
+  const acts: Partial<ActPortClient> = {
+    [ACT_KIND.AUTOMATIONS_FOLLOW]: opened,
+    [ACT_KIND.AUTOMATIONS_RETRY]: retried,
+    [ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW]: opened,
+    [ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY]: retried,
+  };
+
+  const follows: HostFollow = (open) => {
+    void open();
+
+    return stopped;
+  };
+
+  function Reader() {
+    draws.push(useRead());
+
+    return null;
+  }
+
+  const props = {
+    client: new QueryClient(),
+    // SAFETY: these queries open and retry the automations and the integrations alone.
+    acts: acts as ActPortClient,
+    follows,
+    appState,
+    taskList: taskListFollowing().collections,
+  };
+
+  const page = await act(async () =>
+    create(createElement(HostDataProvider, props, createElement(Reader))),
+  );
+
+  return {
+    opened,
+    retried,
+    stopped,
+    now: () => draws.at(-1),
+    write: (moved: Partial<AppStateSnapshot>) => act(async () => appState.write(snapshot(moved))),
+    leave: () => act(async () => page.unmount()),
+  };
+}
+
+it("follows a workspace's automations, says a failed read, tries it again, and lets go", async () => {
+  const page = await mounted(() => useLiveRead(workspaceAutomationsQuery("acme")));
+  const key = { kind: AUTOMATION_FOLLOW.WORKSPACE, id: "acme" };
+
+  expect(page.opened.mock.calls).toEqual([[key]]);
+  expect(page.now()?.held).toEqual({ standing: HELD_STANDING.NEVER });
+
+  await page.write({ [LIVE_READ.AUTOMATIONS]: { acme: { failed: true } } });
+  expect(page.now()?.held).toEqual({ standing: HELD_STANDING.NEVER_FAILED });
+  await act(async () => page.now()?.retry());
+  expect(page.retried.mock.calls).toEqual([[key]]);
+
+  await page.write({ [LIVE_READ.AUTOMATIONS]: { acme: { rows: [], failed: true } } });
+  expect(page.now()?.held).toEqual({ standing: HELD_STANDING.LIVE, value: [] });
+
+  await page.write({});
+  expect(page.now()?.held).toEqual({ standing: HELD_STANDING.NEVER });
+
+  await page.leave();
+  expect(page.stopped).toHaveBeenCalledOnce();
+});
+
+it("follows and retries runs and integrations by their own keys, each read from its own slice", async () => {
+  const integrations = {
+    linear: { configured: true, organizations: [] },
+    sentry: { configured: true, installations: [] },
+    slack: { configured: true },
+  };
+
+  const page = await mounted(() => [
+    useLiveRead(automationRunsQuery("nightly")),
+    useLiveRead(automationWorkspaceRunsQuery("acme")),
+    useLiveRead(workspaceIntegrationsQuery("acme")),
+  ]);
+
+  const keys = [
+    [{ kind: AUTOMATION_FOLLOW.RUNS, id: "nightly" }],
+    [{ kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id: "acme" }],
+    [{ workspaceId: "acme" }],
+  ];
+
+  expect(page.opened.mock.calls).toEqual(keys);
+  await act(async () => page.now()?.forEach(({ retry }) => void retry()));
+  expect(page.retried.mock.calls).toEqual(keys);
+
+  await page.write({
+    [LIVE_READ.AUTOMATION_RUNS]: { nightly: { rows: [] } },
+    [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: { acme: { failed: true } },
+    [LIVE_READ.WORKSPACE_INTEGRATIONS]: { acme: { rows: integrations } },
+  });
+  expect(page.now()?.map(({ held }) => held)).toEqual([
+    { standing: HELD_STANDING.LIVE, value: [] },
+    { standing: HELD_STANDING.NEVER_FAILED },
+    { standing: HELD_STANDING.LIVE, value: integrations },
+  ]);
+});
+
+it("opens and retries nothing until a workspace or an automation is named", async () => {
+  const page = await mounted(() => [
+    useLiveRead(workspaceAutomationsQuery(undefined)),
+    useLiveRead(automationRunsQuery(undefined)),
+    useLiveRead(automationWorkspaceRunsQuery(undefined)),
+  ]);
+
+  await act(async () => page.now()?.forEach(({ retry }) => void retry()));
+  expect(page.opened).not.toHaveBeenCalled();
+  expect(page.retried).not.toHaveBeenCalled();
+});
