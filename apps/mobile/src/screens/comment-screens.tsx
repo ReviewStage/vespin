@@ -46,7 +46,15 @@ import {
 import { randomUUID } from "expo-crypto";
 import { type Href, Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useFocusEffect } from "expo-router/react-navigation";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { attachMenu } from "../attach-menu.js";
 import { copyWords } from "../copy-words.js";
 import { useAppState } from "../host/use-app-state.js";
@@ -75,6 +83,7 @@ import {
 } from "../tasks/use-comments.js";
 import { type PageSpot, usePageCommentStart } from "../tasks/use-page-comments.js";
 import { type CommentTask, useCommentTask } from "../tasks/use-tasks.js";
+import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 import { useOnSignOut } from "../use-on-sign-out.js";
 import { PicturesProvider } from "../use-pictures.js";
@@ -344,6 +353,7 @@ function CommentThread({
   readonly pageId: string | undefined;
 }) {
   const half = useSheetAtHalf();
+  const bar = useBarRoom();
   const overview = useCommentTask(taskId);
   const openLink = useOpenLink(overview?.task.workspaceId, LINK_OPENS.OUT_OF_SHEET);
   const comments = useTaskCommentsRead(overview?.task.id, pageId);
@@ -485,8 +495,8 @@ function CommentThread({
       >
         <ThreadPage
           quoted
-          path={path}
-          status={task.status}
+          bar={bar}
+          clear={half}
           title={threadHeading(thread)}
           gone={goneOf(thread.quote, thread.anchor !== undefined || thread.page !== undefined)}
           opening={drawn.opening}
@@ -518,11 +528,9 @@ function CommentThread({
           <ThreadMissing taskId={taskId} pageId={pageId} overview={overview} comments={comments} />
         </Screen>
       ) : threadOpen(thread) || editing !== undefined ? (
-        <GlassDock bar={<Composer {...composer} />}>
-          <Screen clear={half}>{page}</Screen>
-        </GlassDock>
+        <GlassDock bar={<Composer {...composer} />}>{page}</GlassDock>
       ) : (
-        <Screen>{page}</Screen>
+        <GlassDock bar={null}>{page}</GlassDock>
       )}
       {reacting.sheet}
       <ConfirmAsk
@@ -537,6 +545,8 @@ function CommentThread({
     </LinkWorkspace>
   );
 }
+
+const NO_MESSAGES: ComponentProps<typeof ThreadPage>["messages"] = [];
 
 type NewCommentParams = {
   task: string;
@@ -573,6 +583,7 @@ function NewCommentSheet({
   readonly start: NewCommentStart;
 }) {
   const half = useSheetAtHalf();
+  const bar = useBarRoom();
   const openLink = useOpenLink(overview?.task.workspaceId, LINK_OPENS.OUT_OF_SHEET);
   const path = commentPath(overview);
   const dictated = useDictation(start.words, start.onWords);
@@ -598,17 +609,15 @@ function NewCommentSheet({
         <Screen clear={half}>{empty}</Screen>
       ) : (
         <GlassDock bar={<Composer {...composer} />}>
-          <Screen clear={half}>
-            <ThreadPage
-              quoted
-              path={path}
-              status={overview?.task.status}
-              title={heading}
-              messages={[]}
-              repository={overview?.task.repository}
-              onOpenLink={openLink}
-            />
-          </Screen>
+          <ThreadPage
+            quoted
+            bar={bar}
+            clear={half}
+            title={heading}
+            messages={NO_MESSAGES}
+            repository={overview?.task.repository}
+            onOpenLink={openLink}
+          />
         </GlassDock>
       )}
     </LinkWorkspace>

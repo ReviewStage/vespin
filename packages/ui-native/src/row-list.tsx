@@ -133,13 +133,13 @@ import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 
 const NO_NARROWING: ListNarrowing = [];
 
-const FOLD_HEARD = { OPEN: "Expanded", SHUT: "Collapsed" } as const;
+export const FOLD_HEARD = { OPEN: "Expanded", SHUT: "Collapsed" } as const;
 
 const FNV = { OFFSET: 0x811c9dc5, PRIME: 0x01000193, SEPARATOR: 0x1f } as const;
 
-const FOLD_HINT = "Shows or hides the rows it holds";
+export const FOLD_HINT = "Shows or hides the rows it holds";
 
-const FOLD_TURN = { OPEN: 0, FOLDED: -90 } as const;
+export const FOLD_TURN = { OPEN: 0, FOLDED: -90 } as const;
 
 const ADD_TARGET = { WIDTH: PRESS_SIZE, HEIGHT: PRESS_SIZE } as const;
 
@@ -277,7 +277,7 @@ function EmptyRow({ children }: { readonly children: ReactNode }) {
   );
 }
 
-export function ScopeRow({
+function ScopeRow({
   scopes,
   menu,
 }: {
@@ -702,7 +702,7 @@ export function RowForEach<Item>({ data, keyOf, children, onAtEnd }: RowForEachP
   );
 }
 
-export function RunEnd({
+function RunEnd({
   onAtEnd,
   children,
 }: {
@@ -1204,82 +1204,6 @@ function SectionWordsButton({ more }: { readonly more: SectionWordsAct }) {
 export interface SectionFold {
   readonly folded: boolean;
   readonly onFold: (folded: boolean) => void;
-}
-
-export function SectionHeadRow({
-  title,
-  count,
-  fold,
-  children,
-}: {
-  readonly title: string;
-  readonly count?: number | undefined;
-  readonly fold?: SectionFold | undefined;
-  readonly children?: ReactNode;
-}) {
-  const inset = useRowInset();
-  const shown = count === 0 ? undefined : count;
-
-  const head = (
-    <GroupHeader
-      title={title}
-      count={shown}
-      progress={undefined}
-      mark={undefined}
-      glyph={undefined}
-      glyphColor={undefined}
-      emoji={undefined}
-      repository={undefined}
-      owner={undefined}
-      leadColumn={undefined}
-      look={SECTION_LOOK.CAPTION}
-      sidebar={false}
-      folded={fold?.folded}
-      endRoom={false}
-    />
-  );
-
-  return (
-    <VStack
-      alignment="leading"
-      spacing={0}
-      modifiers={[
-        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-        listRowSeparator("hidden"),
-        listRowBackground("clear"),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-      ]}
-    >
-      <HStack
-        modifiers={[
-          padding({
-            leading: inset.lead,
-            trailing: inset.margin,
-            vertical: HEADER_VERTICAL[SECTION_LOOK.CAPTION],
-          }),
-          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        ]}
-      >
-        {fold === undefined ? (
-          head
-        ) : (
-          <Button
-            onPress={() => fold.onFold(!fold.folded)}
-            modifiers={[
-              buttonStyle("plain"),
-              accessibilityAddTraits(["isHeader"]),
-              accessibilityLabel(`${title}${shown === undefined ? "" : `, ${shown}`}`),
-              accessibilityValue(fold.folded ? FOLD_HEARD.SHUT : FOLD_HEARD.OPEN),
-              accessibilityHint(FOLD_HINT),
-            ]}
-          >
-            {head}
-          </Button>
-        )}
-      </HStack>
-      {children}
-    </VStack>
-  );
 }
 
 export function ListSection({

@@ -298,7 +298,7 @@ const AGENTS_HIDDEN = "Agents hidden";
 const SUB_TASKS_SHOWN = "Sub-tasks shown";
 const SUB_TASKS_HIDDEN = "Sub-tasks hidden";
 
-const SWIPE_FILL = {
+export const SWIPE_FILL = {
   [ROW_ACTION_TONE.NEUTRAL]: SYSTEM_COLOR.GRAY,
   [ROW_ACTION_TONE.DESTRUCTIVE]: SYSTEM_COLOR.RED,
   [ROW_ACTION_TONE.READ]: SYSTEM_COLOR.BLUE,
@@ -954,7 +954,7 @@ export function RowFrame({
   return <HStack modifiers={[swipes, ...frameModifiers]}>{menu}</HStack>;
 }
 
-export function useRowSwipes(
+function useRowSwipes(
   trailing: readonly RowSwipe[],
   leading: readonly RowSwipe[],
 ): ModifierConfig | undefined {

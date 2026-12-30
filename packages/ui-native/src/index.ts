@@ -251,20 +251,13 @@ export {
 
 export {
   FEED_CARD_LOOK,
-  FEED_NOTICE_TONE,
-  FeedAskFoot,
   FeedCard,
   type FeedCardEarlier,
   type FeedCardLook,
   type FeedCardMessage,
-  type FeedCatchUp,
-  FeedList,
-  type FeedListSection,
   FeedNotice,
   type FeedPlaceMark,
-  type FeedReadFailure,
   FeedReplyPress,
-  type FeedSwipes,
 } from "./feed-card.js";
 
 export {
@@ -274,6 +267,8 @@ export {
   feedCardSlice,
   feedFootOf,
 } from "./feed-card-model.js";
+
+export { FeedList, type FeedListSection, type FeedReadFailure } from "./feed-list.js";
 
 export { emptySecretsAndRelease, fieldsStand, releaseFields } from "./field-focus.js";
 
@@ -344,6 +339,8 @@ export { InlineHost } from "./inline-host.js";
 export { INTEGRATION_MARK_ASSET, type IntegrationMarkAsset } from "./integration-marks.js";
 
 export type { DroppedFile, DroppedPictures, RowDrop, TakeDroppedPictures } from "./interactions.js";
+
+export { Island } from "./island.js";
 
 export {
   type HeldPicture,
@@ -474,6 +471,8 @@ export {
   type SpeedRowChoice,
   STANDING_TONE,
 } from "./model-choice-sheet.js";
+
+export { NativeAskNote } from "./native-ask-note.js";
 
 export { MarksInFront } from "./native-marks.js";
 
@@ -802,6 +801,8 @@ export {
   swipeCardDragEnabled,
 } from "./swipe-card-model.js";
 
+export type { RowSwipes } from "./swipe-row.js";
+
 export {
   alertFailure,
   askForName,
@@ -844,17 +845,16 @@ export {
 } from "./task-rows.js";
 
 export {
-  CatchUpCard,
   HeldAsk,
   type MessageParts,
   THREAD_MEDIA,
-  type ThreadAsking,
   type ThreadDrawing,
   type ThreadEvent,
   type ThreadMedia,
   type ThreadMessage,
-  ThreadPage,
-} from "./thread-page.js";
+} from "./thread-message.js";
+
+export { CatchUpCard, type ThreadAsking, ThreadPage } from "./thread-page.js";
 
 export { BRAND_COLOR } from "./tokens/brand-colors.js";
 

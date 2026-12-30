@@ -1,6 +1,6 @@
 import type { FlashListRef } from "@shopify/flash-list";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
-import type { ScrollViewInstance } from "react-native";
+import type { NativeScrollEvent, ScrollViewInstance } from "react-native";
 import {
   dockPinsEnd,
   nextIntent,
@@ -10,11 +10,26 @@ import {
   type ScrollEvent,
 } from "./transcript-scroll-model.js";
 
+export function scrolledFromEnd({
+  contentOffset,
+  contentSize,
+  layoutMeasurement,
+  contentInset,
+}: NativeScrollEvent): number {
+  return contentSize.height + contentInset.bottom - (contentOffset.y + layoutMeasurement.height);
+}
+
+const NO_LEAD = () => 0;
+
+export const PAST_END = Number.MAX_SAFE_INTEGER;
+
 export function useTranscriptScroll<Item>({
   list,
   keys,
   opensAtEnd,
   revealTop,
+  topInset = 0,
+  leadOf = NO_LEAD,
   restingFoot,
   reduceMotion,
 }: {
@@ -22,6 +37,8 @@ export function useTranscriptScroll<Item>({
   readonly keys: readonly string[];
   readonly opensAtEnd: boolean;
   readonly revealTop: number;
+  readonly topInset?: number | undefined;
+  readonly leadOf?: ((key: string) => number) | undefined;
   readonly restingFoot: RefObject<number>;
   readonly reduceMotion: boolean;
 }) {
@@ -59,8 +76,9 @@ export function useTranscriptScroll<Item>({
     // SAFETY: FlashList's native scroll ref is the mounted React Native ScrollView's instance (`CompatScroller` names its component type).
     const scroller = list.current?.getNativeScrollRef() as ScrollViewInstance | null | undefined;
 
-    scroller?.scrollToEnd({ animated: false });
-  }, [list, isFollowingEnd]);
+    if (topInset > 0) scroller?.scrollTo({ y: PAST_END, animated: false });
+    else scroller?.scrollToEnd({ animated: false });
+  }, [list, isFollowingEnd, topInset]);
 
   const rowTop = useCallback(
     (key: string) => {
@@ -99,11 +117,15 @@ export function useTranscriptScroll<Item>({
         return undefined;
       const rowsEnd = newest.y + first + newest.height - windowHeight;
       const end = rowsEnd + restingFoot.current;
-      const underBar = top - revealTopNow.current;
+      const underBar = top + leadOf(key) - revealTopNow.current;
 
-      return { offset: Math.min(underBar, end), atEnd: underBar >= end, rowsEnd };
+      return {
+        offset: Math.max(-topInset, Math.min(underBar, end)),
+        atEnd: underBar >= end,
+        rowsEnd,
+      };
     },
-    [list, rowTop, restingFoot],
+    [list, rowTop, leadOf, restingFoot, topInset],
   );
 
   const keepRevealed = useCallback(
@@ -166,25 +188,26 @@ export function useTranscriptScroll<Item>({
       const key = keysNow.current[index];
       const revealed = key === undefined ? undefined : revealedOffset(key);
 
-      if (revealed === undefined) return;
+      if (key === undefined || revealed === undefined) return;
+      const viewOffset = leadOf(key) - revealTopNow.current;
       const animated = !reduceMotion;
       const scrollToIndexStopsShort = revealed.offset > revealed.rowsEnd;
 
       if (scrollToIndexStopsShort)
         list.current?.scrollToOffset({ offset: revealed.offset, animated });
-      else void list.current?.scrollToIndex({ index, viewOffset: -revealTopNow.current, animated });
+      else void list.current?.scrollToIndex({ index, viewOffset, animated });
     },
-    [list, revealedOffset, reduceMotion],
+    [list, leadOf, revealedOffset, reduceMotion],
   );
 
   const holdRow = useCallback(
-    (key: string) => {
+    (key: string, from = scrolledTo.current) => {
       const top = rowTop(key);
 
       intend({
         kind: SCROLL_EVENT.ROW_HELD,
         key,
-        at: top === undefined ? undefined : top - scrolledTo.current,
+        at: top === undefined ? undefined : top - from,
       });
     },
     [intend, rowTop],
@@ -192,8 +215,15 @@ export function useTranscriptScroll<Item>({
 
   const toLatest = useCallback(() => {
     intend({ kind: SCROLL_EVENT.TO_LATEST });
-    list.current?.scrollToEnd({ animated: !reduceMotion });
-  }, [intend, list, reduceMotion]);
+    const first = list.current?.getFirstItemOffset() ?? 0;
+    const newest = list.current?.getLayout(keysNow.current.length - 1);
+    const windowHeight = list.current?.getWindowSize().height ?? 0;
+    const rowsFit = newest !== undefined && first + newest.y + newest.height < windowHeight;
+    const animated = !reduceMotion;
+
+    if (topInset > 0 && rowsFit) list.current?.scrollToOffset({ offset: PAST_END, animated });
+    else list.current?.scrollToEnd({ animated });
+  }, [intend, list, reduceMotion, topInset]);
 
   return {
     followsEnd,

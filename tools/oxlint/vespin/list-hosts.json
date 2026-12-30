@@ -1,10 +1,23 @@
 {
   "kept": {
+    "apps/mobile/src/screens/inbox-feed.tsx": {
+      "ItemCardBox": "A feed card's composer, which is SwiftUI. It mounts once the list rests, never while it scrolls.",
+      "ManagerThreadCard": "The same composer on a Manager thread's card."
+    },
+    "packages/ui-native/src/feed-list.tsx": {
+      "ListEmptyComponent": "The empty state, which stands alone while the list holds no rows, so no scroll mounts it."
+    },
+    "packages/ui-native/src/island.tsx": {
+      "Island": "The one host the kept SwiftUI cards draw in. Each place that draws an Island is kept by its own name."
+    },
     "packages/ui-native/src/transcript.tsx": {
       "ListEmptyComponent": "The empty state, which stands alone while the list holds no rows, so no scroll mounts it."
     }
   },
   "notListRows": {
+    "packages/ui-native/src/thread-page.tsx": {
+      "CatchUpCard": "One card of the Catch up deck, whose composer stands under its list, in no row."
+    },
     "packages/ui-native/src/glass-bar.tsx": {
       "DockedRow": "The row of controls docked over the keyboard: one a screen, in no list."
     }
