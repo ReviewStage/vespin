@@ -605,8 +605,8 @@ test("a member leaving a private Manager is asked before anything is sent", asyn
   expect(removed).toEqual([]);
 });
 
-test("a private manager's Sharing says who pays, masked in replay, and a public one's does not", async () => {
-  const sharing = async (isPrivate: boolean) => {
+test("a private manager's Sharing says who pays, masked in replay, once their name is known, and a public one's does not", async () => {
+  const sharing = async (isPrivate: boolean, directory = [READER, HEIR]) => {
     const shared = answersFor(isPrivate, () => ({ variables: [] }));
 
     await openSettings(
@@ -627,11 +627,11 @@ test("a private manager's Sharing says who pays, masked in replay, and a public 
       [TEAM],
       {
         account: signedInAs({ id: READER.userId, email: READER.email, name: READER.name }).account,
-        [LIVE_READ.WORKSPACE_MEMBERS]: { [TEAM.id]: { rows: { members: [READER, HEIR] } } },
+        [LIVE_READ.WORKSPACE_MEMBERS]: { [TEAM.id]: { rows: { members: directory } } },
       },
     );
     await press("Sharing");
-    await vi.waitFor(() => expect(document.body.textContent).toContain(HEIR.email));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Owner"));
   };
 
   await sharing(true);
@@ -643,6 +643,10 @@ test("a private manager's Sharing says who pays, masked in replay, and a public 
         each.parentElement?.textContent === `Paid by ${HEIR.name}`,
     ),
   ).toBe(true);
+  act(() => root?.unmount());
+
+  await sharing(true, [READER]);
+  expect(document.body.textContent).not.toContain("Paid by");
   act(() => root?.unmount());
 
   await sharing(false);

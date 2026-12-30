@@ -224,24 +224,6 @@ function PersonRow({
   );
 }
 
-function PaidByLine({
-  ownerId,
-  workspaceId,
-  readerId,
-}: {
-  ownerId: string;
-  workspaceId: string;
-  readerId: string | undefined;
-}): React.JSX.Element {
-  const { name } = useWorkspacePerson(ownerId, workspaceId, readerId);
-
-  return (
-    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-      {WORDS.PAID_BY} <ReplayPrivate>{name}</ReplayPrivate>
-    </Text>
-  );
-}
-
 function AddPeople({
   sharing,
   onAdd,
@@ -333,6 +315,7 @@ export function ManagerSharingSection({
 
   const owner = members.find((member) => member.owner);
   const ownsManager = owner !== undefined && owner.userId === readerId;
+  const payer = directory.members?.find((member) => member.userId === owner?.userId);
 
   const sharing: Sharing = {
     agent,
@@ -374,8 +357,10 @@ export function ManagerSharingSection({
             />
           ))}
         </SettingsSection>
-        {sharing.isPrivate && owner !== undefined ? (
-          <PaidByLine ownerId={owner.userId} workspaceId={workspace.id} readerId={readerId} />
+        {sharing.isPrivate && payer !== undefined ? (
+          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+            {WORDS.PAID_BY} <ReplayPrivate>{payer.name}</ReplayPrivate>
+          </Text>
         ) : null}
       </SettingsSection>
       <ManagerMachinesSection
