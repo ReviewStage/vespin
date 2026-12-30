@@ -1,4 +1,4 @@
-import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
@@ -154,8 +154,13 @@ it("matches account and id and clears on replacement or sign-out", async () => {
 
   expect(replacedRead).toBeUndefined();
 
-  followAccount({ id: "account-1", email: "ada@example.com" });
-  followAccount(undefined);
+  followAccount({
+    status: ACCOUNT_STATUS.SIGNED_IN,
+    id: "account-1",
+    email: "ada@example.com",
+    provider: ACCOUNT_PROVIDER.GITHUB,
+  });
+  followAccount({ status: ACCOUNT_STATUS.SIGNED_OUT });
 
   let afterSignOutRead: Subject | undefined;
 

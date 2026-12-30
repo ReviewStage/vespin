@@ -1,3 +1,4 @@
+import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { Href } from "expo-router";
 import { expect, it } from "vitest";
 import { accountGeneration, followAccount } from "../account-session.js";
@@ -112,8 +113,13 @@ it("keeps a picture attached while a description comment is in flight when the s
     }),
   ).toBe(false);
 
-  followAccount({ id: "account-a", email: "ada@example.com" });
-  followAccount(undefined);
+  followAccount({
+    status: ACCOUNT_STATUS.SIGNED_IN,
+    id: "account-a",
+    email: "ada@example.com",
+    provider: ACCOUNT_PROVIDER.GITHUB,
+  });
+  followAccount({ status: ACCOUNT_STATUS.SIGNED_OUT });
   expect(startDraftOf("task-1", differentQuote)).toBeUndefined();
   expect(
     putBackStartDraft("task-1", block, generation, {

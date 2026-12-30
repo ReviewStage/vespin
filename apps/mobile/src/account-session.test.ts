@@ -1,4 +1,4 @@
-import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { ACCOUNT_PROVIDER, ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import type { ActPortClient } from "@repo/host/contract";
 import { act, createElement } from "react";
@@ -16,41 +16,42 @@ import { sendInboxStart, startUnderWay } from "./inbox/inbox-sends.js";
 import { keepPick, pickOf } from "./split-picks.js";
 import { openingThread, sentBack } from "./tasks/comment-refusals.js";
 
-interface Person {
-  readonly id?: string;
-  readonly email: string;
+const SIGNED_OUT: AccountSnapshot = { status: ACCOUNT_STATUS.SIGNED_OUT };
+
+function signedIn(email: string, id?: string): AccountSnapshot {
+  return {
+    status: ACCOUNT_STATUS.SIGNED_IN,
+    ...(id === undefined ? undefined : { id }),
+    email,
+    provider: ACCOUNT_PROVIDER.GITHUB,
+  };
 }
 
-const ADA: Person = { id: "account-a", email: "ada@example.com" };
+const ADA = signedIn("ada@example.com", "account-a");
 
-const BEN: Person = { id: "account-b", email: "ben@example.com" };
+const BEN = signedIn("ben@example.com", "account-b");
 
-function signInAs(person: Person | undefined): void {
-  const account =
-    person === undefined
-      ? { status: ACCOUNT_STATUS.SIGNED_OUT }
-      : { status: ACCOUNT_STATUS.SIGNED_IN, ...person };
-
+function hostSays(account: AccountSnapshot): void {
   // SAFETY: the store and the hook read only the run and the account of the document.
   appState.write({ run: { fixtureMode: false }, account } as AppStateSnapshot);
 }
 
+function Root() {
+  useAccountEnds();
+
+  return null;
+}
+
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  followAccount(undefined);
+  followAccount(SIGNED_OUT);
 });
 
 it.each([
-  ["signs out", undefined],
+  ["signs out", SIGNED_OUT],
   ["gives way to another account", BEN],
 ])("leaves nothing of an account that %s", async (_, next) => {
-  function Root() {
-    useAccountEnds();
-
-    return null;
-  }
-
-  signInAs(ADA);
+  hostSays(ADA);
   let root: ReturnType<typeof create> | undefined;
   await act(async () => {
     root = create(createElement(Root));
@@ -71,7 +72,7 @@ it.each([
   const generation = accountGeneration();
 
   await act(async () => {
-    signInAs(next);
+    hostSays(next);
     await vi.waitFor(() => expect(accountGeneration()).toBe(generation + 1));
   });
 
@@ -91,7 +92,7 @@ it("clears every store when one of them throws", () => {
   const cleared = vi.fn();
   onAccountEnd(cleared);
 
-  followAccount(undefined);
+  followAccount(SIGNED_OUT);
   expect(cleared).toHaveBeenCalledExactlyOnceWith("account-a");
   expect(said).toHaveBeenCalledOnce();
   said.mockRestore();
@@ -101,7 +102,7 @@ it("ends the account an earlier launch kept only once another signs in", async (
   const relaunch = async () => {
     vi.resetModules();
     const { Settings } = await import("react-native");
-    Settings.set({ accountKeptFor: ADA });
+    Settings.set({ accountKeptFor: { id: "account-a", email: "ada@example.com" } });
     const session = await import("./account-session.js");
     const cleared = vi.fn();
     session.onAccountEnd(cleared);
@@ -110,7 +111,7 @@ it("ends the account an earlier launch kept only once another signs in", async (
   };
 
   const same = await relaunch();
-  same.followAccount(undefined);
+  same.followAccount(SIGNED_OUT);
   same.followAccount(ADA);
   expect(same.cleared).not.toHaveBeenCalled();
 
@@ -122,16 +123,46 @@ it("ends the account an earlier launch kept only once another signs in", async (
 it("ends an account known only by its email, and not when its id is learned", () => {
   const cleared = vi.fn();
   onAccountEnd(cleared);
-  const { email } = ADA;
 
-  followAccount({ email });
-  followAccount(undefined);
+  followAccount(signedIn("ada@example.com"));
+  followAccount(SIGNED_OUT);
   expect(cleared).toHaveBeenCalledOnce();
 
-  followAccount({ email });
+  followAccount(signedIn("ada@example.com"));
   followAccount(ADA);
   expect(cleared).toHaveBeenCalledOnce();
 
-  followAccount({ email: BEN.email });
+  followAccount(signedIn("ben@example.com"));
   expect(cleared).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  ["after the failed screen took the app's place", true],
+  ["while the app is still mounted", false],
+])("keeps what the account holds when the host is started again %s", async (_, unmounts) => {
+  const later = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+  const mounted = () => create(createElement(Root));
+  const cleared = vi.fn();
+  onAccountEnd(cleared);
+  hostSays(ADA);
+  let root = await act(async () => mounted());
+  keepPick("/tasks", "task-1");
+
+  if (unmounts) await act(async () => root.unmount());
+  appState.write(undefined);
+  await later();
+
+  hostSays(SIGNED_OUT);
+
+  if (unmounts) root = await act(async () => mounted());
+  await later();
+  hostSays(ADA);
+  await later();
+  expect(cleared).not.toHaveBeenCalled();
+  expect(pickOf("/tasks")).toBe("task-1");
+
+  hostSays(SIGNED_OUT);
+  await later();
+  expect(cleared).toHaveBeenCalledExactlyOnceWith("account-a");
+  await act(async () => root.unmount());
 });
