@@ -120,8 +120,6 @@ export { useWindow } from "./use-window.js";
 
 export { viewChoicesQuery } from "./view-choices.js";
 
-export { workspaceBillingQuery } from "./workspace-billing.js";
-
 export { workspaceInvitationsQuery } from "./workspace-invitations.js";
 
 export { workspaceMembersQuery } from "./workspace-members.js";
