@@ -347,6 +347,38 @@ it.layer(getTestDB())(
               assert.equal(yield* parentOf(dean, hidden), null);
             }),
         );
+
+        it.effect(
+          "never crosses workspaces: a task moved to another leaves its parent and its sub-tasks, and none is made under a parent of another",
+          () =>
+            Effect.gen(function* () {
+              const { dean, taskId: top, workspace } = yield* openSharedTask;
+              const elsewhere = yield* openWorkspace(dean);
+
+              const under = (name: string, parentTaskId: string) =>
+                createTask(dean, { name, organizationId: workspace, parentTaskId });
+
+              const { id: middle } = yield* under("Middle", top);
+              const { id: sibling } = yield* under("Sibling", top);
+              const { id: leaf } = yield* under("Leaf", middle);
+
+              yield* updateTask(dean, middle, { organizationId: workspace });
+              assert.equal(yield* parentOf(dean, middle), top);
+              assert.equal(yield* parentOf(dean, leaf), middle);
+
+              const moved = yield* updateTask(dean, middle, { organizationId: elsewhere });
+              assert.equal(Option.getOrThrow(moved).parentTaskId, undefined);
+              assert.equal((yield* listedTask(dean, middle)).parentTaskId, undefined);
+              assert.equal((yield* listedTask(dean, leaf)).parentTaskId, undefined);
+              assert.equal(yield* parentOf(dean, sibling), top);
+
+              yield* updateTask(dean, top, { organizationId: elsewhere });
+              assert.equal(yield* parentOf(dean, sibling), null);
+
+              const madeAcross = yield* Effect.flip(under("Late", top));
+              assert.equal(madeAcross._tag, "TaskParentUnreached");
+            }),
+        );
       });
       describe("a task's status and priority", () => {
         it.effect("change for every member", () =>

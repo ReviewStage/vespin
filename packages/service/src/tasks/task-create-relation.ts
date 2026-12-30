@@ -158,7 +158,7 @@ function taskStarted(
   holding: readonly string[],
 ): Effect.Effect<
   TaskStartCommitted,
-  StoreFailure | TaskAssigneeNotMember | TaskManagerRefused | TaskIdTaken,
+  StoreFailure | TaskAssigneeNotMember | TaskManagerRefused | TaskParentUnreached | TaskIdTaken,
   DatabaseServices
 > {
   const { id } = started;
