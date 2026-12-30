@@ -4,7 +4,7 @@ private let buttonSize = CGSize(width: 44, height: 40)
 
 private let edgeGap: CGFloat = 8
 
-/// The actions of one message, over its top trailing corner. It lies in the list's scroll view and stays
+/// The actions of one message, over its top trailing corner. It lies over the list's rows and stays
 /// on screen for as long as any of its message does.
 @MainActor
 final class MessageBar: UIView {
@@ -20,11 +20,13 @@ final class MessageBar: UIView {
   static func toggle(on host: ContextMenuView) {
     let stood = standing?.host === host
     standing?.leave()
-    guard !stood, let scroll = listScroll(above: host), let window = scroll.window else { return }
+    guard !stood, let scroll = listScroll(above: host), let window = scroll.window,
+      let content = listContent(of: scroll, above: host)
+    else { return }
     let bar = MessageBar(host: host, scroll: scroll)
     guard bar.fill() else { return }
     standing = bar
-    scroll.addSubview(bar)
+    content.addSubview(bar)
     bar.watch(scroll, window)
     bar.follow()
     bar.alpha = 0
@@ -110,14 +112,14 @@ final class MessageBar: UIView {
   }
 
   func follow() {
-    guard let host, let scroll else { return leave() }
+    guard let host, let scroll, let content = superview else { return leave() }
     let message = host.convert(host.bounds, to: scroll)
     let band = visibleBand(of: scroll)
     let rest = message.minY - bounds.height / 2
     let lowest = max(rest, message.maxY - bounds.height)
     let top = min(max(rest, band.lowerBound + edgeGap), lowest)
     let right = min(message.maxX, scroll.bounds.width - edgeGap * 2)
-    frame.origin = CGPoint(x: max(edgeGap * 2, right - bounds.width), y: top)
+    frame.origin = content.convert(CGPoint(x: max(edgeGap * 2, right - bounds.width), y: top), from: scroll)
   }
 
   func leave() {

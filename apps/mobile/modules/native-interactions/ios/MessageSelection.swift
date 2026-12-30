@@ -26,6 +26,15 @@ func listScroll(above view: UIView) -> UIScrollView? {
   return nil
 }
 
+/// The view the list's rows lie in. React Native looks for touches there alone, never in what lies
+/// beside it in the scroll view.
+@MainActor
+func listContent(of scroll: UIScrollView, above view: UIView) -> UIView? {
+  var ancestor: UIView? = view
+  while let current = ancestor, current.superview !== scroll { ancestor = current.superview }
+  return ancestor
+}
+
 /// The part of the content no bar, composer, or keyboard covers.
 @MainActor
 func visibleBand(of scroll: UIScrollView) -> ClosedRange<CGFloat> {
@@ -238,8 +247,8 @@ private final class SpanRect: UITextSelectionRect {
   override var isVertical: Bool { false }
 }
 
-/// Selects words across the messages of one list, in the text React Native already drew. It lies in the
-/// scroll view over the rows, holds the system's highlight and handles, and takes only touches on them.
+/// Selects words across the messages of one list, in the text React Native already drew. It lies
+/// over the rows, holds the system's highlight and handles, and takes only touches on them.
 @MainActor
 final class MessageSelectionView: UIView, UITextInput, UIEditMenuInteractionDelegate,
   UITextSelectionDisplayInteractionDelegate,
@@ -336,9 +345,11 @@ final class MessageSelectionView: UIView, UITextInput, UIEditMenuInteractionDele
   static func begin(at point: CGPoint, in host: ContextMenuView) -> MessageSelectionView? {
     standing?.end()
     MessageBar.standing?.leave()
-    guard let scroll = listScroll(above: host), let window = scroll.window else { return nil }
+    guard let scroll = listScroll(above: host), let window = scroll.window,
+      let content = listContent(of: scroll, above: host)
+    else { return nil }
     let view = MessageSelectionView(over: scroll)
-    scroll.addSubview(view)
+    content.addSubview(view)
     guard view.start(at: view.convert(point, from: host), window: window) else {
       view.removeFromSuperview()
       return nil

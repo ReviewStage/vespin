@@ -17,6 +17,14 @@ tags: [prototype]
     timeout: 5000
 - waitForAnimationToEnd:
     timeout: 5000
+- swipe:
+    start: "50%, 28%"
+    end: "50%, 92%"
+    duration: 1000
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertNotVisible: "return"
+- takeScreenshot: bar-before
 - tapOn:
     point: "60%, 40%"
 - extendedWaitUntil:
@@ -26,6 +34,13 @@ tags: [prototype]
 - waitForAnimationToEnd:
     timeout: 2000
 - takeScreenshot: bar-end
+- swipe:
+    start: "50%, 60%"
+    end: "50%, 35%"
+    duration: 1500
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: bar-scrolled-0
 - swipe:
     start: "50%, 35%"
     end: "50%, 60%"

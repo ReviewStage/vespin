@@ -24,17 +24,9 @@ tags: [prototype]
     timeout: 5000
 - takeScreenshot: across-word
 - swipe:
-    from:
-      id: "selection-end"
-    direction: DOWN
+    start: "70%, 40%"
+    end: "45%, 47%"
     duration: 2500
-- waitForAnimationToEnd:
-    timeout: 2000
-- swipe:
-    from:
-      id: "selection-end"
-    direction: RIGHT
-    duration: 1500
 - extendedWaitUntil:
     visible: "Copy"
     timeout: 5000

@@ -24,6 +24,8 @@ tags: [prototype]
     timeout: 2000
 - takeScreenshot: bar-chat
 - tapOn: "Reply in thread"
+- runFlow:
+    file: ../subflows/thread-stands.yaml
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: bar-chat-thread
