@@ -6,7 +6,7 @@ import {
 } from "@repo/features/github-held-elsewhere";
 import { githubHoldsWords, repositoryOwners } from "@repo/features/github-holds-words";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
+import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ActionRow,
@@ -26,20 +26,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { useWorkspaces } from "../host/use-app-state.js";
 import { useWorkspaceRepositories, type WorkspaceRepositories } from "../tasks/use-start.js";
 import { refusalOf, useWrite } from "../use-write.js";
-
-export const GITHUB_WORDS = {
-  NAME: "GitHub",
-  APP: "GitHub App",
-  INSTALL: "Install on GitHub",
-  ADD: "Add repositories",
-  CONNECT: "Connect",
-  MANAGE: "Manage on GitHub",
-  REPOSITORIES: "Repositories",
-  EDIT: "Edit repositories",
-  OPENING: "Opening GitHub",
-  READING: loadingWords("the repositories"),
-  READ_FAILED: readFailedWords("the repositories"),
-} as const;
+import { GITHUB_WORDS } from "./github-words.js";
 
 export const GITHUB_MARK = INTEGRATION_MARK_ASSET[INTEGRATION_PROVIDER.GITHUB];
 
