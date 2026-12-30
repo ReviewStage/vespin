@@ -15,7 +15,7 @@ export interface SandboxUsageRecord {
   readonly figures: BeyondCore<UsageFigures>;
 }
 
-export interface SandboxUsageCheck {
+interface SandboxUsageCheck {
   readonly records: readonly SandboxUsageRecord[];
   readonly nextCheckIn?: Duration.Duration;
 }
