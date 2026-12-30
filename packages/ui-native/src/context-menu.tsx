@@ -24,6 +24,8 @@ interface NativeContextMenuProps {
   readonly onPressPreview: () => void;
   readonly taps: boolean;
   readonly onTap: () => void;
+  readonly selectsWords: boolean;
+  readonly selectAsk: number;
   readonly onStartShouldSetResponder: (() => boolean) | undefined;
   readonly children: ReactNode;
 }
@@ -46,6 +48,7 @@ export function ContextMenu({
   corner = 0,
   style,
   onPress,
+  selectAsk,
   children,
 }: {
   readonly groups: readonly LongPressGroup[];
@@ -54,6 +57,7 @@ export function ContextMenu({
   readonly corner?: number | undefined;
   readonly style?: StyleProp<ViewStyle> | undefined;
   readonly onPress?: (() => void) | undefined;
+  readonly selectAsk?: number | undefined;
   readonly children: ReactElement;
 }) {
   const colors = useColors();
@@ -78,6 +82,8 @@ export function ContextMenu({
       onPressPlace={(event) => menuPressAt(groups, event.nativeEvent.path)?.()}
       onPressPreview={() => preview?.onPress()}
       taps={onPress !== undefined}
+      selectsWords={selectAsk !== undefined}
+      selectAsk={selectAsk ?? 0}
       onTap={() => onPress?.()}
       onStartShouldSetResponder={onPress === undefined ? undefined : OWNS_ITS_TAP}
     >

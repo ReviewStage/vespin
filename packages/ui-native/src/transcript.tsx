@@ -95,6 +95,7 @@ import {
   HeldLeadProvider,
   HeldMenu,
   MessageMenu,
+  MessageRowMenu,
   MessageWords,
   type PictureOrigin,
   PictureOriginProvider,
@@ -104,6 +105,7 @@ import {
   useMessageGround,
 } from "./held-menu.js";
 import { InlineHost } from "./inline-host.js";
+import { HOLD_SELECTS } from "./inline-selection.js";
 import { INTEGRATION_MARK_ASSET, INTEGRATION_MARK_TEMPLATE } from "./integration-marks.js";
 import { useKept } from "./kept.js";
 import { KeyboardDockScroll } from "./keyboard-dock.js";
@@ -814,6 +816,17 @@ function ChannelSaid({
         >
           {message}
         </HeldMenu>
+      ) : HOLD_SELECTS && wordsShown ? (
+        <MessageRowMenu
+          words={item.words}
+          at={item.at}
+          link={item.quiet === true ? undefined : drawing.messageLink?.(item.place.row)}
+          more={menu.more}
+          groups={reacting}
+          undelivered={undelivered}
+        >
+          {message}
+        </MessageRowMenu>
       ) : (
         message
       )}

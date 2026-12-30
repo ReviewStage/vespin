@@ -161,6 +161,14 @@ public final class NativeInteractionsModule: Module {
         view.taps = taps
       }
 
+      Prop("selectsWords") { (view: ContextMenuView, selects: Bool) in
+        view.selectsWords = selects
+      }
+
+      Prop("selectAsk") { (view: ContextMenuView, ask: Int) in
+        view.selectAsk = ask
+      }
+
       Prop("corner") { (view: ContextMenuView, corner: Double) in
         view.corner = CGFloat(corner)
       }

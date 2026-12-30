@@ -18,6 +18,7 @@ import { ContextMenu } from "./context-menu.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { glyphBox } from "./glyph-box-model.js";
 import { heldMenuFrame } from "./held-menu-model.js";
+import { HOLD_SELECTS, SELECTS_INLINE } from "./inline-selection.js";
 import {
   KEEP_ACT,
   KEEP_SYMBOL,
@@ -52,6 +53,7 @@ const COPY_MESSAGE = "Copy message";
 const styles = StyleSheet.create({
   host: { alignSelf: "stretch" },
   hugs: { alignSelf: "flex-start" },
+  besideMore: { flexDirection: "row", alignItems: "center" },
   unseen: { opacity: 0 },
   acts: { flexDirection: "row" },
   act: { width: PRESS_SIZE, height: PRESS_SIZE, alignItems: "center", justifyContent: "center" },
@@ -486,6 +488,57 @@ function messageMenuContent(
   };
 }
 
+function selectDoor(
+  redraw: (selecting: boolean) => void,
+  ask: (next: (asked: number) => number) => void,
+): (() => void) | undefined {
+  if (HOLD_SELECTS) return undefined;
+
+  return SELECTS_INLINE ? () => ask((asked) => asked + 1) : () => redraw(true);
+}
+
+function MoreMark() {
+  const colors = useColors();
+  const size = useScaledSize(MARK_SIZE.GLYPH);
+
+  return (
+    <View style={styles.act}>
+      <SymbolView
+        name={glyphSymbol(GLYPH.MORE)}
+        size={glyphBox(GLYPH.MORE, size)}
+        tintColor={colors.TEXT_MUTED}
+      />
+    </View>
+  );
+}
+
+export function MessageRowMenu({
+  words,
+  at,
+  link,
+  more = [],
+  groups = [],
+  undelivered,
+  children,
+}: {
+  readonly words: string;
+  readonly at: number | undefined;
+  readonly link?: string | undefined;
+  readonly more?: readonly HeldAct[] | undefined;
+  readonly groups?: readonly LongPressGroup[] | undefined;
+  readonly undelivered?: UndeliveredLine | undefined;
+  readonly children: ReactElement;
+}) {
+  const acts = useMessageActs(words, link, more, undefined);
+  const ground = useMessageGround();
+
+  return (
+    <HeldMenu {...messageMenuContent(acts, groups, at, undelivered)} ground={ground}>
+      {children}
+    </HeldMenu>
+  );
+}
+
 export function MessageMenu({
   words,
   at,
@@ -512,8 +565,23 @@ export function MessageMenu({
   readonly children: ReactElement;
 }) {
   const [selecting, setSelecting] = useRecycledRowState(false);
-  const acts = useMessageActs(words, link, more, () => setSelecting(true));
+  const [selectAsk, setSelectAsk] = useRecycledRowState(0);
+  const acts = useMessageActs(words, link, more, selectDoor(setSelecting, setSelectAsk));
   const ground = useMessageGround();
+  const content = messageMenuContent(acts, groups, at, undelivered);
+
+  const held = (
+    <HeldMenu
+      {...content}
+      width={width}
+      hugs={hugs}
+      ownCorner={ownCorner}
+      ground={ground}
+      selectAsk={SELECTS_INLINE ? selectAsk : undefined}
+    >
+      {children}
+    </HeldMenu>
+  );
 
   return (
     <MessageActsDoor value={acts}>
@@ -521,16 +589,20 @@ export function MessageMenu({
         <Selecting words={words} onDone={() => setSelecting(false)}>
           {children}
         </Selecting>
+      ) : HOLD_SELECTS && ownCorner !== undefined ? (
+        <View style={styles.besideMore}>
+          <MenuButton
+            label={MESSAGE_ACT_WORDS.MORE}
+            title={content.title}
+            groups={[content.acts.map(heldItem), ...content.groups]}
+            testId="message-more"
+          >
+            <MoreMark />
+          </MenuButton>
+          {held}
+        </View>
       ) : (
-        <HeldMenu
-          {...messageMenuContent(acts, groups, at, undelivered)}
-          width={width}
-          hugs={hugs}
-          ownCorner={ownCorner}
-          ground={ground}
-        >
-          {children}
-        </HeldMenu>
+        held
       )}
       {foot}
     </MessageActsDoor>
@@ -672,6 +744,7 @@ export function HeldMenu({
   reaches = true,
   hugs,
   ownCorner,
+  selectAsk,
   children,
 }: {
   readonly acts: readonly HeldAct[];
@@ -682,6 +755,7 @@ export function HeldMenu({
   readonly ownCorner?: number | undefined;
   readonly ground?: readonly string[] | undefined;
   readonly reaches?: boolean | undefined;
+  readonly selectAsk?: number | undefined;
   readonly children: ReactElement;
 }) {
   const groups = [...own, ...useContext(LeadGroupsDoor)];
@@ -692,7 +766,7 @@ export function HeldMenu({
 
   if (ownCorner !== undefined)
     return (
-      <ContextMenu groups={allGroups} title={title} corner={ownCorner}>
+      <ContextMenu groups={allGroups} title={title} corner={ownCorner} selectAsk={selectAsk}>
         {children}
       </ContextMenu>
     );
@@ -729,7 +803,13 @@ export function HeldMenu({
         { marginHorizontal: -across, marginVertical: -down },
       ]}
     >
-      <ContextMenu groups={allGroups} title={title} corner={corner} style={styles.host}>
+      <ContextMenu
+        groups={allGroups}
+        title={title}
+        corner={corner}
+        style={styles.host}
+        selectAsk={selectAsk}
+      >
         {content}
       </ContextMenu>
     </View>
@@ -791,7 +871,8 @@ export function CopyWordsMenu({
   readonly children: ReactElement;
 }) {
   const [selecting, setSelecting] = useRecycledRowState(false);
-  const acts = useMessageActs(words, undefined, [], () => setSelecting(true));
+  const [selectAsk, setSelectAsk] = useRecycledRowState(0);
+  const acts = useMessageActs(words, undefined, [], selectDoor(setSelecting, setSelectAsk));
   const ground = useMessageGround();
 
   if (selecting)
@@ -802,7 +883,13 @@ export function CopyWordsMenu({
     );
 
   return (
-    <HeldMenu acts={acts} width={width} hugs={hugs} ground={ground}>
+    <HeldMenu
+      acts={acts}
+      width={width}
+      hugs={hugs}
+      ground={ground}
+      selectAsk={SELECTS_INLINE ? selectAsk : undefined}
+    >
       {children}
     </HeldMenu>
   );
