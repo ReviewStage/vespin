@@ -96,6 +96,8 @@ export { sandboxSizeQuery } from "./sandbox-size.js";
 
 export type { HostFollow } from "./shared-follows.js";
 
+export { shownAgentQuery } from "./shown-agent.js";
+
 export { taskCommentsQuery } from "./task-comments.js";
 
 export { taskHistoryQuery } from "./task-history.js";
