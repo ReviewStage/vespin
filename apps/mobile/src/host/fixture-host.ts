@@ -715,11 +715,13 @@ function stagedModels(
   if (accountId === undefined || !PROVIDER_ACCOUNTS.has(state)) return read;
 
   const unconnected = Object.entries(read[accountId] ?? {}).map(([workspaceId, answer]) => {
-    const models = answer.rows?.models.map((model) =>
+    if (answer.rows === undefined) return [workspaceId, answer] as const;
+
+    const models = answer.rows.models.map((model) =>
       model.provider === MODEL_PROVIDER.CURSOR ? { ...model, credentialMissing: true } : model,
     );
 
-    return [workspaceId, models === undefined ? answer : { ...answer, rows: { models } }] as const;
+    return [workspaceId, { ...answer, rows: { ...answer.rows, models } }] as const;
   });
 
   return { ...read, [accountId]: Object.fromEntries(unconnected) };

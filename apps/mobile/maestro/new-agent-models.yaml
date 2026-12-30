@@ -57,6 +57,9 @@ tags: [agents]
 - tapOn: ".*Gemini 4 Hydrogen"
 - assertVisible: "Model"
 - assertVisible: "Search models"
+- assertVisible:
+    text: ".*Gemini 4 Hydrogen.*"
+    selected: true
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-models-picked
 - tapOn: "Search models"
