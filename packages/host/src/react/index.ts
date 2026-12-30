@@ -25,6 +25,8 @@ export { type LiveReadFollow, type LiveReadQuery, liveReadQuery } from "./live-r
 
 export { type LiveReadHeld, useFollowHold, useHeld, useLiveRead } from "./live-reads.js";
 
+export { agentFollowersQuery, machinesQuery } from "./manager-machines.js";
+
 export { poolRowsQuery, usePoolRows } from "./pool-rows.js";
 
 export type { HostFollow } from "./shared-follows.js";

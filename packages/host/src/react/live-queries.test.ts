@@ -13,11 +13,13 @@ import { HELD_STANDING } from "../held-read.js";
 import { taskListFollowing } from "../task-list-following.js";
 import { TEST_RUN } from "../testing/app-state.js";
 import {
+  agentFollowersQuery,
   automationRunsQuery,
   automationWorkspaceRunsQuery,
   githubTokenQuery,
   HostDataProvider,
   type HostFollow,
+  machinesQuery,
   repositoryListQuery,
   tokenRepositoriesQuery,
   useLiveRead,
@@ -56,6 +58,10 @@ async function mounted<Read>(useRead: () => Read) {
     [ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_RETRY]: retried,
     [ACT_KIND.GITHUB_TOKEN_FOLLOW]: opened,
     [ACT_KIND.GITHUB_TOKEN_RETRY]: retried,
+    [ACT_KIND.AGENTS_FOLLOWERS_FOLLOW]: opened,
+    [ACT_KIND.AGENTS_FOLLOWERS_RETRY]: retried,
+    [ACT_KIND.MACHINES_FOLLOW]: opened,
+    [ACT_KIND.MACHINES_RETRY]: retried,
   };
 
   const follows: HostFollow = (open) => {
@@ -175,12 +181,36 @@ it("follows and retries GitHub's repositories by workspace, and its token by acc
   ]);
 });
 
+it("follows and retries a manager's followers by workspace and agent, and machines by account", async () => {
+  const page = await mounted(() => [
+    useLiveRead(agentFollowersQuery("acme", "scout")),
+    useLiveRead(machinesQuery("ada")),
+  ]);
+
+  const keys = [[{ workspaceId: "acme", agentId: "scout" }], [undefined]];
+
+  expect(page.opened.mock.calls).toEqual(keys);
+  await act(async () => page.now()?.forEach(({ retry }) => void retry()));
+  expect(page.retried.mock.calls).toEqual(keys);
+
+  await page.write({
+    [LIVE_READ.AGENT_FOLLOWERS]: { acme: { scout: { failed: true }, other: { rows: [] } } },
+    [LIVE_READ.MACHINES]: { ada: { rows: [] }, grace: { failed: true } },
+  });
+  expect(page.now()?.map(({ held }) => held)).toEqual([
+    { standing: HELD_STANDING.NEVER_FAILED },
+    { standing: HELD_STANDING.LIVE, value: [] },
+  ]);
+});
+
 it("opens and retries nothing until a workspace, an automation, or an account is named", async () => {
   const page = await mounted(() => [
     useLiveRead(workspaceAutomationsQuery(undefined)),
     useLiveRead(automationRunsQuery(undefined)),
     useLiveRead(automationWorkspaceRunsQuery(undefined)),
     useLiveRead(githubTokenQuery(undefined)),
+    useLiveRead(agentFollowersQuery(undefined, "scout")),
+    useLiveRead(machinesQuery(undefined)),
   ]);
 
   await act(async () => page.now()?.forEach(({ retry }) => void retry()));
