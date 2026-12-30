@@ -138,6 +138,21 @@ export function useFollowHold(): (query: LiveReadQuery<LiveReadName>) => () => v
   );
 }
 
+export function useReadAgain(): <Read extends LiveReadName>(
+  query: LiveReadQuery<Read, RetriedFollow<Read>>,
+) => Promise<void> {
+  const acts = useHostActs();
+
+  return useCallback(
+    async (query) => {
+      const follow = query.asked?.follow;
+
+      if (follow !== undefined) await askRetry(acts, follow.retry, follow.key);
+    },
+    [acts],
+  );
+}
+
 export function useHeld<Read extends LiveReadName>(
   asked: LiveReadQuery<Read>,
 ): HeldRead<AppHostReads[Read]> {
@@ -214,7 +229,7 @@ export function useHeldList<Read extends LiveReadName>(
 export function useLiveReads<Read extends LiveReadName>(
   asked: readonly LiveReadQuery<Read, RetriedFollow<Read>>[],
 ): readonly Omit<LiveReadHeld<AppHostReads[Read]>, "retrying">[] {
-  const acts = useHostActs();
+  const readAgain = useReadAgain();
   const { queries } = useSameQuery({ key: hashKey(asked.map(({ key }) => key)), queries: asked });
   const helds = useHeldList<Read>(queries);
 
@@ -223,12 +238,11 @@ export function useLiveReads<Read extends LiveReadName>(
       helds.map((held, at) => ({
         held,
         retry: async () => {
-          const follow = queries[at]?.asked?.follow;
+          const query = queries[at];
 
-          if (follow !== undefined)
-            await askRetry(acts, follow.retry, follow.key).catch(() => undefined);
+          if (query !== undefined) await readAgain(query).catch(() => undefined);
         },
       })),
-    [acts, helds, queries],
+    [helds, queries, readAgain],
   );
 }

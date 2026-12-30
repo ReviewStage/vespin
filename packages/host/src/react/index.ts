@@ -36,6 +36,7 @@ export {
   useHeldList,
   useLiveRead,
   useLiveReads,
+  useReadAgain,
 } from "./live-reads.js";
 
 export { agentFollowersQuery, machinesQuery } from "./manager-machines.js";
@@ -44,11 +45,20 @@ export { modelsQuery } from "./models.js";
 
 export { poolRowsQuery, usePoolRows } from "./pool-rows.js";
 
+export {
+  pullRequestChecksQuery,
+  pullRequestConversationQuery,
+  pullRequestQuery,
+  reviewOptionsQuery,
+} from "./pull-request.js";
+
 export { pullRequestChangesQuery } from "./pull-request-changes.js";
 
 export { pullRequestChaptersQuery } from "./pull-request-chapters.js";
 
 export { pullRequestViewedQuery } from "./pull-request-viewed.js";
+
+export { readerThreadsQuery } from "./reader-threads.js";
 
 export { sandboxSetupQuery } from "./sandbox-setup.js";
 
