@@ -25,9 +25,11 @@ import { Equal } from "effect";
 import {
   DEVICE_DRAFT_STORAGE,
   type DraftStores,
+  draftStores,
   forgetDraftsKept,
   isDevicePlace,
   keepDraftsIn,
+  layUnderWritten,
 } from "../kept-draft-files.js";
 import type { HeldPicture } from "../use-attached-pictures.js";
 
@@ -331,6 +333,15 @@ export function keepPictures(
 export function followDraftsAccount(accountId: string, stores: DraftStores): void {
   keepDraftsIn(accountId, stores);
   DRAFTS.own({ id: accountId });
+}
+
+export async function restoreDrafts(stores: DraftStores, idle: () => Promise<void>): Promise<void> {
+  const [words, files] = await Promise.all([stores.words.read(), stores.files.read()]);
+  await idle();
+
+  if (draftStores() !== stores) return;
+  DRAFTS.store();
+  layUnderWritten(words, files);
 }
 
 export function forgetDraftsAccount(): void {

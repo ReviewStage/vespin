@@ -3,7 +3,13 @@ import type { DraftPicks } from "@repo/features/inbox-draft";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { AppState } from "react-native";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { type DraftStores, draftStores, type KeptStore } from "../kept-draft-files.js";
+import type {
+  DraftStores,
+  KeptDraftFiles,
+  KeptDraftWords,
+  KeptStore,
+  KeptUndeliveredFiles,
+} from "../kept-draft-files.js";
 import type { HeldPicture } from "../use-attached-pictures.js";
 import {
   agentDraftPlace,
@@ -23,11 +29,16 @@ import {
   localAgentDrafts,
   localDraftAgents,
   type PictureOf,
+  restoreDrafts,
 } from "./composer-drafts.js";
 
 const pictureOf: PictureOf = (file) => ({ id: file.name, file });
 
-function storeInMemory<Kept>(): KeptStore<Kept> {
+interface MemoryStore<Kept> extends KeptStore<Kept> {
+  readonly kept: () => readonly Kept[];
+}
+
+function storeInMemory<Kept>(): MemoryStore<Kept> {
   const held = new Map<string, Kept>();
 
   return {
@@ -35,20 +46,27 @@ function storeInMemory<Kept>(): KeptStore<Kept> {
       if (kept === undefined) held.delete(key);
       else held.set(key, kept);
     },
-    read: () => [...held.values()],
+    kept: () => [...held.values()],
+    read: async () => [...held.values()],
     forget: () => held.clear(),
   };
 }
 
-function deviceInMemory(): DraftStores {
-  return { words: storeInMemory(), files: storeInMemory(), undelivered: storeInMemory() };
+function deviceInMemory() {
+  return {
+    words: storeInMemory<KeptDraftWords>(),
+    files: storeInMemory<KeptDraftFiles>(),
+    undelivered: storeInMemory<KeptUndeliveredFiles>(),
+  };
 }
 
-function signIn(device = deviceInMemory(), accountId = "account-a"): DraftStores {
+function signIn(device = deviceInMemory(), accountId = "account-a") {
   followDraftsAccount(accountId, device);
 
   return device;
 }
+
+const idle = () => Promise.resolve();
 
 function keepDraft(agentId: string, thread: string | undefined, { words }: { words: string }) {
   editDraft(agentDraftPlace(agentId, thread), (was) => ({ ...was, text: words }));
@@ -196,6 +214,7 @@ async function relaunched(device: DraftStores) {
   vi.resetModules();
   const drafts = await import("./composer-drafts.js");
   drafts.followDraftsAccount("account-a", device);
+  await drafts.restoreDrafts(device, idle);
 
   return drafts;
 }
@@ -248,10 +267,10 @@ it("forgets the drafts kept on the device when the account signs out", () => {
   keepPictures("agent-f", undefined, [
     { id: "picture-f", file: { name: "Picture 1", mediaType: "image/png", data: "iVBORw0KGgo=" } },
   ]);
-  expect([device.words.read().length, device.files.read().length]).toEqual([1, 1]);
+  expect([device.words.kept().length, device.files.kept().length]).toEqual([1, 1]);
 
   forgetDraftsAccount();
-  expect([device.words.read().length, device.files.read().length]).toEqual([0, 0]);
+  expect([device.words.kept().length, device.files.kept().length]).toEqual([0, 0]);
 });
 
 function typing() {
@@ -282,7 +301,7 @@ function typing() {
 
   return {
     heard,
-    onDevice: () => device.words.read().map((kept) => kept.text),
+    onDevice: () => device.words.kept().map((kept) => kept.text),
     leaveApp: () => left?.(),
   };
 }
@@ -350,13 +369,13 @@ it("shows and keeps none of an account's drafts to the account signed in after i
   const second = signIn(deviceInMemory(), "account-b");
   expect([keptDraft("agent-s", undefined), localAgentDrafts()]).toEqual([undefined, []]);
   keepDraft("agent-s", undefined, { words: "Theirs" });
-  expect(first.words.read().map((kept) => kept.text)).not.toContain("Theirs");
-  expect(second.words.read().map((kept) => kept.text)).toEqual(["Theirs"]);
+  expect(first.words.kept().map((kept) => kept.text)).not.toContain("Theirs");
+  expect(second.words.kept().map((kept) => kept.text)).toEqual(["Theirs"]);
   forgetDraftsAccount();
-  expect(second.words.read()).toEqual([]);
+  expect(second.words.kept()).toEqual([]);
 });
 
-it("marks a picture kept without its words, leaving the draft's time as it was", () => {
+it("marks a picture kept without its words, leaving the draft's time as it was", async () => {
   const device = deviceInMemory();
 
   const place = {
@@ -371,13 +390,14 @@ it("marks a picture kept without its words, leaving the draft's time as it was",
     updatedAt: 5,
   });
   signIn(device);
+  await restoreDrafts(device, idle);
 
   expect(localAgentDrafts()).toMatchObject([
     { text: "[Picture 1] ", attachmentCount: 1, updatedAt: 5 },
   ]);
   expect(keptPictures("agent-m", undefined, pictureOf)).toHaveLength(1);
   forgetDraftsAccount();
-  expect(draftStores().files.read()).toEqual([]);
+  expect(device.files.kept()).toEqual([]);
 });
 
 it("lets the oldest draft go, pictures too, once the device holds more than it keeps", async () => {
@@ -393,6 +413,7 @@ it("lets the oldest draft go, pictures too, once the device holds more than it k
   }
 
   signIn(device);
+  await restoreDrafts(device, idle);
   keepDraft("agent-new", undefined, { words: "Newest" });
   await Promise.resolve();
 
@@ -400,6 +421,59 @@ it("lets the oldest draft go, pictures too, once the device holds more than it k
   expect(after.localAgentDrafts()).toHaveLength(200);
   expect(after.keptDraft("agent-1", undefined)).toBeUndefined();
   expect(after.keptPictures("agent-200", undefined, pictureOf)).toHaveLength(1);
-  expect(device.files.read().map((kept) => kept.place.agentId)).toEqual(["agent-200"]);
+  expect(device.files.kept().map((kept) => kept.place.agentId)).toEqual(["agent-200"]);
+  forgetDraftsAccount();
+});
+
+it("restores kept drafts under what was typed before they were read, telling an open box", async () => {
+  const device = deviceInMemory();
+  const file = { name: "Picture 1", mediaType: "image/png", data: "iVBORw0KGgo=" } as const;
+
+  for (const agentId of ["agent-open", "agent-typed"]) {
+    const place = agentDraftPlace(agentId, undefined);
+    const key = `agent:${agentId}`;
+    device.words.write(key, { place, text: "Kept", choices: [], values: [], updatedAt: 5 });
+    device.files.write(key, { place, files: [file], updatedAt: 5 });
+  }
+
+  const read = vi.spyOn(device.words, "read");
+  signIn(device);
+  expect(read).not.toHaveBeenCalled();
+  expect(localAgentDrafts()).toEqual([]);
+  const open = vi.fn();
+  const typed = vi.fn();
+  const stopOpen = heardAgentDraft("agent-open", undefined, open);
+  const stopTyped = heardAgentDraft("agent-typed", undefined, typed);
+  keepTypedDraft("agent-typed", undefined, { words: "Typed" });
+  await restoreDrafts(device, idle);
+
+  expect(open).toHaveBeenLastCalledWith("Kept [Picture 1] ");
+  expect(typed).toHaveBeenLastCalledWith("Typed [Picture 1] ");
+  expect(keptPictures("agent-typed", undefined, pictureOf)).toHaveLength(1);
+  expect(device.words.kept().map((kept) => kept.text)).toEqual(["Kept", "Typed"]);
+  stopOpen();
+  stopTyped();
+  forgetDraftsAccount();
+});
+
+it("restores nothing read for an account that signed out meanwhile", async () => {
+  const device = deviceInMemory();
+  const place = agentDraftPlace("agent-o", undefined);
+  device.words.write("agent:agent-o", {
+    place,
+    text: "Only mine",
+    choices: [],
+    values: [],
+    updatedAt: 5,
+  });
+  signIn(device);
+
+  await restoreDrafts(device, async () => {
+    forgetDraftsAccount();
+    signIn(deviceInMemory(), "account-b");
+  });
+
+  expect(localAgentDrafts()).toEqual([]);
+  expect(device.words.kept()).toEqual([]);
   forgetDraftsAccount();
 });

@@ -2,17 +2,24 @@ import { selectAccountId } from "@repo/host/app-state-reads";
 
 import { Option, Schema } from "effect";
 import { Directory, File, Paths } from "expo-file-system";
-import { followDraftsAccount, forgetDraftsAccount } from "./agents/composer-drafts.js";
+import { useEffect, useSyncExternalStore } from "react";
+import {
+  followDraftsAccount,
+  forgetDraftsAccount,
+  restoreDrafts,
+} from "./agents/composer-drafts.js";
 import { useAppState } from "./host/use-app-state.js";
 import { restoreUndeliveredFiles } from "./inbox/undelivered.js";
 import { clearInboxDrafts } from "./inbox/use-thread-answer.js";
 import {
   type DraftStores,
+  draftStores,
   type KeptStore,
   keptDraftFilesSchema,
   keptDraftWordsSchema,
   keptUndeliveredFilesSchema,
 } from "./kept-draft-files.js";
+import { hearLaunchPhases, LAUNCH_PHASE, launchPhaseNoted } from "./launch-phases.js";
 
 const ROOT = {
   WORDS: "draft-words",
@@ -28,8 +35,15 @@ const KEEP_FAILED = "A draft was not kept on the device.";
 
 let queue: Promise<void> = Promise.resolve();
 
-function inTurn(work: () => Promise<void> | void): void {
-  queue = queue.then(work).catch((cause: unknown) => console.error(KEEP_FAILED, cause));
+function failed(cause: unknown): void {
+  console.error(KEEP_FAILED, cause);
+}
+
+function inTurn<Done>(work: () => Promise<Done> | Done): Promise<Done> {
+  const done = queue.then(work);
+  queue = done.then(() => undefined, failed);
+
+  return done;
 }
 
 function deviceFolder<Kept>(
@@ -67,38 +81,45 @@ function deviceFolder<Kept>(
     }
   };
 
+  const readAll = async (): Promise<readonly Kept[]> => {
+    try {
+      forgetOthers();
+    } catch (cause: unknown) {
+      failed(cause);
+    }
+
+    if (!folder.exists) return [];
+
+    const read = await Promise.all(
+      folder.list().map(async (entry) => {
+        if (!(entry instanceof File)) return [];
+
+        try {
+          return Option.toArray(decode(await entry.text()));
+        } catch (cause: unknown) {
+          failed(cause);
+
+          return [];
+        }
+      }),
+    );
+
+    return read.flat();
+  };
+
   return {
     write: (key: string, kept: Kept | undefined): void => {
       const queued = waiting.has(key);
       waiting.set(key, kept);
 
-      if (!queued) inTurn(() => written(key));
+      if (!queued) void inTurn(() => written(key));
     },
-    read: (): readonly Kept[] => {
-      try {
-        forgetOthers();
-      } catch (cause: unknown) {
-        console.error(KEEP_FAILED, cause);
-      }
-
-      if (!folder.exists) return [];
-
-      return folder.list().flatMap((entry) => {
-        if (!(entry instanceof File)) return [];
-
-        try {
-          return Option.toArray(decode(entry.textSync()));
-        } catch (cause: unknown) {
-          console.error(KEEP_FAILED, cause);
-
-          return [];
-        }
+    read: () => inTurn(readAll),
+    forget: (): void => {
+      void inTurn(() => {
+        if (root.exists) root.delete();
       });
     },
-    forget: (): void =>
-      inTurn(() => {
-        if (root.exists) root.delete();
-      }),
   };
 }
 
@@ -110,39 +131,67 @@ function deviceDraftStores(accountId: string): DraftStores {
   };
 }
 
-function moveCachedDraftFiles(): void {
+async function moveCachedDraftFiles(): Promise<void> {
   const cached = new Directory(Paths.cache, ROOT.FILES);
   const kept = new Directory(Paths.document, ROOT.FILES);
 
   try {
-    if (cached.exists && !kept.exists) cached.moveSync(kept);
+    if (cached.exists && !kept.exists) await cached.move(kept);
   } catch (cause: unknown) {
-    console.error(KEEP_FAILED, cause);
+    failed(cause);
   }
 }
 
+function idle(): Promise<void> {
+  return new Promise((resolve) => {
+    requestIdleCallback(() => resolve());
+  });
+}
+
 let keptFor: string | undefined;
+
+let unread: DraftStores | undefined;
 
 function keepDraftsOf(accountId: string): void {
   if (accountId === keptFor) return;
 
   if (keptFor !== undefined) clearInboxDrafts();
   keptFor = accountId;
-  moveCachedDraftFiles();
-  const stores = deviceDraftStores(accountId);
-  followDraftsAccount(accountId, stores);
-  restoreUndeliveredFiles(accountId, stores.undelivered.read());
+  unread = deviceDraftStores(accountId);
+  followDraftsAccount(accountId, unread);
+}
+
+async function restoreDraftsOf(accountId: string): Promise<void> {
+  const stores = unread;
+
+  if (stores === undefined) return;
+  unread = undefined;
+  await idle();
+  await inTurn(moveCachedDraftFiles);
+  await restoreDrafts(stores, idle);
+  const undelivered = await stores.undelivered.read();
+
+  if (draftStores() === stores) restoreUndeliveredFiles(accountId, undelivered);
 }
 
 function forgetDraftsOf(): void {
   if (keptFor === undefined) return;
   keptFor = undefined;
+  unread = undefined;
   forgetDraftsAccount();
 }
 
 export function useKeptDrafts(signedIn: boolean): void {
   const accountId = useAppState(selectAccountId);
 
+  const drawn = useSyncExternalStore(hearLaunchPhases, () =>
+    launchPhaseNoted(LAUNCH_PHASE.FIRST_FRAME),
+  );
+
   if (!signedIn) forgetDraftsOf();
   else if (accountId !== undefined) keepDraftsOf(accountId);
+
+  useEffect(() => {
+    if (drawn && signedIn && accountId !== undefined) restoreDraftsOf(accountId).catch(failed);
+  }, [drawn, signedIn, accountId]);
 }
