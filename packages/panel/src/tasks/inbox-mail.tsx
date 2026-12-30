@@ -1,14 +1,12 @@
 import type { AgentSummary, ListedAgent } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { isVideoType } from "@repo/features/conversation-picture-wire";
-import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { filesMarked } from "@repo/features/file-marker";
 import { cardPutOff, DECK_START, deckView } from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { FEED_ENTRY, type FeedManagerThread } from "@repo/features/inbox-feed-model";
 import {
   holderName,
-  holderTask,
   type InboxAnyHolder,
   inboxLatestMarkdown,
   inboxPreviewMarkdown,
@@ -18,7 +16,6 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
 import type { MessageFileChip } from "@repo/features/message-files";
 import { mediaCommentReplyOf } from "@repo/features/transcript-lines";
-import { PATH_OPENS } from "@repo/features/words";
 import { APP_COMMAND, commandKeys, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
@@ -76,7 +73,6 @@ import {
   useState,
 } from "react";
 import { useAppCommand } from "../app-commands.js";
-import { EntityGlyph } from "../entities/entity-glyph.js";
 import { FEED_CARD_LOOK, FeedCardLookContext } from "../feed-card.js";
 import type { InboxMailThread } from "../inbox-route.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
@@ -127,7 +123,6 @@ const MAIL_WORDS = {
   BACK_PLACE: "the thread list",
   DONE: "Done",
   LATER: "Later",
-  OPEN_CHAT: "Open chat",
   PREVIOUS: "Previous thread",
   NEXT: "Next thread",
   FAILED_TITLE: "Couldn't load your Inbox",
@@ -716,8 +711,6 @@ function MailPanes({
     </NewAboveFrame>
   );
 
-  const task = current?.kind === FEED_ENTRY.TASK_THREAD ? holderTask(current.holder) : undefined;
-
   const detailPane =
     current === undefined ? (
       <EmptyState icon={<GLYPH.INBOX />} title={MAIL_WORDS.NONE_OPEN} />
@@ -750,21 +743,6 @@ function MailPanes({
                 disabled={putLater === undefined}
                 onClick={putLater}
               />
-              {task === undefined ? (
-                <FoldingButton
-                  label={MAIL_WORDS.OPEN_CHAT}
-                  icon={<GLYPH.COMMENT />}
-                  size={BUTTON_SIZE.COMPACT}
-                  onClick={() => tasks.agentView.onOpen(cardAgentId(current))}
-                />
-              ) : (
-                <FoldingButton
-                  label={PATH_OPENS.TASK}
-                  icon={<EntityGlyph kind={ENTITY_KIND.PLAN} />}
-                  size={BUTTON_SIZE.COMPACT}
-                  onClick={() => tasks.onShowTask(task.id)}
-                />
-              )}
             </span>
             <Pager
               axis={PAGER_AXIS.HORIZONTAL}

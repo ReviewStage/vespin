@@ -64,13 +64,7 @@ import type { PanelSpan } from "../panel-spans.js";
 import { installSurfaceOpenRecorder } from "../surface-open-span.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState, signedInAs } from "../testing/app-state.js";
-import {
-  appWindowAt,
-  drawAppWindow,
-  layAppState,
-  letAppWindowGo,
-  settleWindow,
-} from "../testing/app-window.js";
+import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
 import {
   composerEditor,
   editorBundleLanded,
@@ -992,7 +986,6 @@ test("Mail heads a thread with its subject, draws no place strip, and its toolba
 
   fakeActPort({
     [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
-    [ACT_KIND.TASKS_SELECT]: () => Promise.resolve(true),
     [ACT_KIND.LATER_PUT]: (params) => {
       put.push(params);
 
@@ -1045,10 +1038,6 @@ test("Mail heads a thread with its subject, draws no place strip, and its toolba
   ]);
   expect(rows()).toHaveLength(1);
   expect(thread()?.querySelector("h2")?.textContent).toBe(BUTTON.title);
-
-  pressNamed("button", "Open task");
-  await settleWindow();
-  expect(appWindowAt()).toBe(`/${ACME.slug}/task/${TASK_ID}`);
 });
 
 test("Mail on a Manager's Inbox tab opens one of its threads and steps to the next, on the Manager's page", async () => {
