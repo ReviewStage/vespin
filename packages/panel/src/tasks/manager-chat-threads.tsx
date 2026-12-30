@@ -331,7 +331,7 @@ export function ThreadResolveButton({
 }): ReactNode {
   const select = useMemo(() => selectHeldChatThread(agentId, root), [agentId, root]);
   const thread = useAppStateSlice(select)?.rows;
-  const threads = useResolvedThreads(agentId);
+  const threads = useResolvedThreads(agentId, useChatAsks()?.readerId);
   const replies = thread?.messages ?? [];
 
   const waiting = useThreadWaits(agentId, root);
