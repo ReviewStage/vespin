@@ -14,7 +14,7 @@ P
 xcrun -sdk iphonesimulator swiftc -parse-as-library -swift-version 5 -Onone -target arm64-apple-ios26.0-simulator "$S" -o "$2/Scrub"
 cp test.mp4 "$2/"
 cat > "$2/Info.plist" <<'P'
-<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.vespin.scrubrepro</string><key>CFBundleExecutable</key><string>Scrub</string><key>CFBundleName</key><string>Scrub</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1</string><key>CFBundleShortVersionString</key><string>1</string><key>UILaunchScreen</key><dict/><key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict><key>MinimumOSVersion</key><string>26.0</string></dict></plist>
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.vespin.scrubrepro</string><key>CFBundleExecutable</key><string>Scrub</string><key>CFBundleName</key><string>Scrub</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1</string><key>CFBundleShortVersionString</key><string>1</string><key>UILaunchScreen</key><dict/><key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict><key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict><key>MinimumOSVersion</key><string>26.0</string></dict></plist>
 P
 codesign -s - --force "$2"
 echo built "$2"

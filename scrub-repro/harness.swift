@@ -12,17 +12,24 @@
   return nil
 }
 @main final class HarnessApp: UIResponder, UIApplicationDelegate {
+  func application(_ a: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+    let c = UISceneConfiguration(name: nil, sessionRole: session.role)
+    c.delegateClass = HarnessScene.self
+    return c
+  }
+}
+final class HarnessScene: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
   var timer: Timer?
-  func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-    let w = UIWindow(frame: UIScreen.main.bounds); window = w
+  func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+    guard let scene = scene as? UIWindowScene else { return }
+    let w = UIWindow(windowScene: scene); window = w
     w.rootViewController = UIViewController(); w.makeKeyAndVisible()
     let src = UserDefaults.standard.string(forKey: "url").flatMap(URL.init(string:)) ?? Bundle.main.url(forResource: "test", withExtension: "mp4")!
     let e = PictureEntry(kind: .video, headers: [:], source: src, place: .zero, title: "Test", subtitle: nil, caption: nil, mark: nil, first: nil)
     let v = PictureViewerController(entries: [e], index: 0)
     v.modalPresentationStyle = .overFullScreen
     DispatchQueue.main.async { w.rootViewController!.present(v, animated: false) { self.watch(v) } }
-    return true
   }
   func watch(_ v: PictureViewerController) {
     let slider = firstView(UISlider.self, v.view)!
