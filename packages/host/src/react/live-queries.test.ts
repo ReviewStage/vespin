@@ -178,7 +178,7 @@ it("follows and retries GitHub's repositories by workspace, and its token by acc
   ]);
 });
 
-it("follows and retries the account's models, reading one workspace's", async () => {
+it("follows and retries the account's models, reading no other account's or workspace's", async () => {
   const page = await mounted(() => useLiveRead(modelsQuery("ada", "acme")));
 
   expect(page.opened.mock.calls).toEqual([[undefined]]);
@@ -186,7 +186,10 @@ it("follows and retries the account's models, reading one workspace's", async ()
   expect(page.retried.mock.calls).toEqual([[undefined]]);
 
   await page.write({
-    [LIVE_READ.MODELS]: { ada: { acme: { failed: true }, other: { rows: { models: [] } } } },
+    [LIVE_READ.MODELS]: {
+      ada: { acme: { failed: true }, other: { rows: { models: [] } } },
+      grace: { acme: { rows: { models: [] } } },
+    },
   });
   expect(page.now()?.held).toEqual({ standing: HELD_STANDING.NEVER_FAILED });
 
