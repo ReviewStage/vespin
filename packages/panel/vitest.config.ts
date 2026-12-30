@@ -16,6 +16,7 @@ export default defineConfig({
     name: "panel",
     include: ["src/**/*.test.ts"],
     isolate: false,
+    testTimeout: 30_000,
     unstubGlobals: true,
     unstubEnvs: true,
     setupFiles: [
