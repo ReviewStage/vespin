@@ -14,6 +14,7 @@ import {
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useBoldText, useScaledSize } from "./accessibility.js";
 import type { TitleMark } from "./bar-title-model.js";
+import { useOverChatBackground } from "./chat-background.js";
 import { ContextMenu } from "./context-menu.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { glyphBox } from "./glyph-box-model.js";
@@ -617,8 +618,10 @@ export function MessageWashProvider({
 export function useMessageGround(): readonly string[] {
   const ground = useColors().GROUND;
   const washes = useContext(WashDoor);
+  const over = useOverChatBackground();
+  const painted = [ground, ...washes];
 
-  return [ground, ...washes];
+  return over ? painted.map(() => "transparent") : painted;
 }
 
 export function heldItem(act: HeldAct): RowAction {

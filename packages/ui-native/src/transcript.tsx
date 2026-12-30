@@ -1601,6 +1601,7 @@ function OpeningCard({
   const { open } = card;
   const look = CARD_LOOK[card.lead];
   const cardStyle = useCardStyle();
+  const overBackground = useOverChatBackground();
 
   return (
     <View style={cardStyle}>
@@ -1608,7 +1609,7 @@ function OpeningCard({
         words={item.words}
         link={drawing.messageLink?.(item.place.row)}
         width={rowWidth(drawing.column)}
-        surface={colors.SURFACE}
+        surface={overBackground ? "transparent" : colors.SURFACE}
         undelivered={drawing.undelivered?.(item.place.row)}
       >
         <Press
