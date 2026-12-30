@@ -1614,7 +1614,7 @@ function composed(
         : { agent: { ...agent, background: answer.background } };
     });
 
-  const managerChanged = agentWrite<ManagerChangeParams>(
+  const managerChangeSent = agentWrite<ManagerChangeParams>(
     (request) => () => {
       if ("credentialSource" in request) return { credentialSource: request.credentialSource };
 
@@ -1627,6 +1627,19 @@ function composed(
         ? photoKept(agentId, request.photo)
         : asked(client.changeManager(agentId, request)),
   );
+
+  const managerChanged: typeof managerChangeSent = {
+    ...managerChangeSent,
+    send: (input, sent) =>
+      Effect.map(managerChangeSent.send(input, sent), (written) => {
+        if (!("photo" in input && "answer" in written && "agent" in written.answer)) return written;
+        const { background } = written.answer.agent;
+
+        const standsAs: FieldChange<AgentRow> = () => ({ background: background ?? null });
+
+        return { ...written, standsAs };
+      }),
+  };
 
   const archived = agentWrite<AgentArchiveParams>(
     ({ archived: archive }) => {

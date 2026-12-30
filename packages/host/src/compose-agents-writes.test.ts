@@ -91,6 +91,7 @@ const listed = Effect.gen(function* () {
 
   const harness = yield* subject({
     pool,
+    agentListed: () => AGENT_SUMMARY,
   });
 
   return {
@@ -269,27 +270,26 @@ it.effect("a created Manager draws on the press, stands once made, and goes wher
   }),
 );
 
-it.effect(
-  "a manager's photo is sent apart from its other changes and answers with the kept one",
-  () =>
-    Effect.gen(function* () {
-      const { acts, client } = yield* subject({ agentListed: () => AGENT_SUMMARY });
-      const photo = { upload: "signed", mediaType: "image/jpeg" } as const;
+it.effect("a manager's photo is sent apart from its other changes and draws once kept", () =>
+  Effect.gen(function* () {
+    const { acts, client, row } = yield* listed;
+    const photo = { upload: "signed", mediaType: "image/jpeg" } as const;
 
-      const background = {
-        kind: MANAGER_BACKGROUND_KIND.PHOTO,
-        dark: "0197f3a0-0000-7000-8000-00000000000d",
-        light: "0197f3a0-0000-7000-8000-00000000000e",
-      };
+    const background = {
+      kind: MANAGER_BACKGROUND_KIND.PHOTO,
+      dark: "0197f3a0-0000-7000-8000-00000000000d",
+      light: "0197f3a0-0000-7000-8000-00000000000e",
+    };
 
-      const kept = vi.spyOn(client, "managerPhoto").mockReturnValue(Effect.succeed(REFUSED));
-      assert.deepEqual(yield* acts.AGENTS_MANAGER_CHANGE({ agentId: AGENT_ID, photo }), REFUSED);
+    const kept = vi.spyOn(client, "managerPhoto").mockReturnValue(Effect.succeed(REFUSED));
+    assert.deepEqual(yield* acts.AGENTS_MANAGER_CHANGE({ agentId: AGENT_ID, photo }), REFUSED);
 
-      kept.mockReturnValue(Effect.succeed({ background }));
-      const answer = yield* acts.AGENTS_MANAGER_CHANGE({ agentId: AGENT_ID, photo });
-      assert.deepEqual("agent" in answer && answer.agent.background, background);
-      assert.deepEqual(kept.mock.calls[1], [AGENT_ID, photo]);
-    }),
+    kept.mockReturnValue(Effect.succeed({ background }));
+    yield* Effect.forkChild(acts.AGENTS_MANAGER_CHANGE({ agentId: AGENT_ID, photo }));
+    yield* settled;
+    assert.deepEqual(row()?.background, background);
+    assert.deepEqual(kept.mock.calls[1], [AGENT_ID, photo]);
+  }),
 );
 
 it.effect(
