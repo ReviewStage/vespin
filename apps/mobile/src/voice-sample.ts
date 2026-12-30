@@ -5,6 +5,7 @@ import { setAudioModeAsync, setIsAudioActiveAsync, useAudioPlayer } from "expo-a
 import { useNavigation } from "expo-router";
 import { useEffect, useRef } from "react";
 import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
+import { useCallStands } from "./voice-call.js";
 
 function sampleAddress(voice: LiveVoice): string {
   return new URL(voiceSamplePath(voice), new URL(PANEL_ASSET_BASE, SERVICE_ORIGIN)).href;
@@ -13,6 +14,7 @@ function sampleAddress(voice: LiveVoice): string {
 export function useVoiceSample(): (voice: LiveVoice) => void {
   const player = useAudioPlayer();
   const navigation = useNavigation();
+  const calling = useCallStands();
   const presses = useRef(0);
 
   useEffect(
@@ -24,6 +26,12 @@ export function useVoiceSample(): (voice: LiveVoice) => void {
     [navigation, player],
   );
 
+  useEffect(() => {
+    if (!calling) return;
+    presses.current += 1;
+    player.pause();
+  }, [calling, player]);
+
   useEffect(
     () => () => {
       presses.current += 1;
@@ -32,6 +40,7 @@ export function useVoiceSample(): (voice: LiveVoice) => void {
   );
 
   return (voice) => {
+    if (calling) return;
     const press = ++presses.current;
 
     void setAudioModeAsync({ playsInSilentMode: true })
