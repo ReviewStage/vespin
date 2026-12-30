@@ -618,7 +618,7 @@ export function workspaceKeysCaption(workspace: Workspace): string {
   const shared = `Shared with everyone in ${workspace.name}`;
 
   return managesWorkspace(workspace)
-    ? `${shared}. Coding agents use these after your own, and managers when set to Workspace.`
+    ? `${shared}. Fallback for coding agents, and used by managers switched to workspace keys.`
     : `${shared}. Managed by workspace admins.`;
 }
 
