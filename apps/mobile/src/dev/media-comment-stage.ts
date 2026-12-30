@@ -27,6 +27,7 @@ export interface StagePicture {
   readonly uri: string;
   readonly title: string;
   readonly subtitle: string;
+  readonly caption?: string;
   readonly markAsset?: string;
 }
 

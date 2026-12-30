@@ -235,7 +235,14 @@ export function launchSwipeCard(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.SWIPE_CARD);
 }
 
-export const MEDIA_COMMENTS = { COMPOSER: 1, PINS: 2, DOCK: 3 } as const;
+export const MEDIA_COMMENTS = {
+  COMPOSER: 1,
+  PINS: 2,
+  DOCK: 3,
+  COUNT_TOP: 4,
+  COUNT_CORNER: 5,
+  COUNT_CENTER: 6,
+} as const;
 
 export type MediaComments = (typeof MEDIA_COMMENTS)[keyof typeof MEDIA_COMMENTS];
 

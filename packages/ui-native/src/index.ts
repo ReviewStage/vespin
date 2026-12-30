@@ -419,6 +419,7 @@ export {
   WorkingMark,
 } from "./marks.js";
 export {
+  CommentCountPill,
   CommentCountPress,
   CommentPillDock,
   SplitCommentBar,

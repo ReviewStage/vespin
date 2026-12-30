@@ -41,9 +41,15 @@ const styles = StyleSheet.create({
 
 const HIT = SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle());
 
-function CountWords({ count }: { readonly count: number }) {
+function CountWords({
+  count,
+  glyph = MARK_SIZE.LEAD,
+}: {
+  readonly count: number;
+  readonly glyph?: number | undefined;
+}) {
   const colors = useColors();
-  const size = useScaledSize(MARK_SIZE.LEAD);
+  const size = useScaledSize(glyph);
 
   return (
     <HStack spacing={GLYPH_GAP.COMPACT}>
@@ -82,6 +88,40 @@ export function CommentCountPress({ count, onPress }: CountPress) {
         <CountWords count={count} />
       </HStack>
     </Button>
+  );
+}
+
+export function CommentCountPill({
+  count,
+  onPress,
+  compact = false,
+}: CountPress & { readonly compact?: boolean | undefined }) {
+  return (
+    <Host matchContents ignoreSafeArea="all">
+      <Button
+        onPress={onPress}
+        modifiers={[
+          buttonStyle("plain"),
+          accessibilityLabel(`${WORDS.COMMENTS}, ${count}`),
+          accessibilityIdentifier("media-comment-count"),
+        ]}
+      >
+        <HStack
+          modifiers={[
+            padding({ horizontal: compact ? SPACE.S2 : SPACE.S3 }),
+            frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
+            SwiftModifiers.contentShape(SwiftModifiers.shapes.capsule()),
+            glassEffect({
+              glass: { variant: "regular", interactive: true },
+              // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+              shape: "capsule",
+            }),
+          ]}
+        >
+          <CountWords count={count} glyph={compact ? MARK_SIZE.GLYPH : MARK_SIZE.LEAD} />
+        </HStack>
+      </Button>
+    </Host>
   );
 }
 

@@ -5,6 +5,7 @@ import {
   BUTTON_LOOK,
   BUTTON_SIZE,
   Button,
+  CommentCountPill,
   CommentCountPress,
   CommentPillDock,
   Composer,
@@ -40,7 +41,11 @@ import chiefDesktop from "../dev/media-comments/chief-desktop.png";
 import inviteSettings from "../dev/media-comments/invite-settings.png";
 import taskDesktop from "../dev/media-comments/task-desktop.png";
 import taskPage from "../dev/media-comments/task-page.png";
-import { launchMediaComments, MEDIA_COMMENTS } from "../host/launch-arguments.js";
+import {
+  launchMediaComments,
+  MEDIA_COMMENTS,
+  type MediaComments,
+} from "../host/launch-arguments.js";
 import { useOpenLink } from "../open-link.js";
 
 const WORDS = {
@@ -124,7 +129,7 @@ const COMMENTS: readonly MediaComment[] = [
 
 const PIN_FILL = { PERSON: "#4a7a5c", AGENT: "#c96442" } as const;
 
-function stagePicture(asset: number): StagePicture {
+function stagePicture(asset: number, caption: string | undefined): StagePicture {
   const mark = agentTitleMark({ harness: MODEL_PROVIDER.ANTHROPIC });
 
   return {
@@ -132,11 +137,34 @@ function stagePicture(asset: number): StagePicture {
     uri: Image.resolveAssetSource(asset)?.uri ?? "",
     title: WORDS.AGENT,
     subtitle: "10:12 AM",
+    ...(caption === undefined ? undefined : { caption }),
     ...(mark === undefined ? undefined : { markAsset: mark.asset }),
   };
 }
 
-const PICTURES = [taskPage, taskDesktop, inviteSettings, chiefDesktop].map(stagePicture);
+const SHOTS = [
+  {
+    asset: taskPage,
+    caption: "The task page on a phone. Long sub-task names fade out before the date.",
+  },
+  { asset: taskDesktop, caption: "The same task on desktop" },
+  { asset: inviteSettings, caption: "Invite settings" },
+  { asset: chiefDesktop, caption: "The Inbox on desktop" },
+] as const;
+
+const PICTURES = SHOTS.map(({ asset }) => stagePicture(asset, undefined));
+
+const CAPTIONED = SHOTS.map(({ asset, caption }) => stagePicture(asset, caption));
+
+const SCRUBBER_ROW = 48;
+
+const PRESS_SIZE = 44;
+
+const COUNT_SEAT: Partial<Record<MediaComments, "top" | "corner" | "center">> = {
+  [MEDIA_COMMENTS.COUNT_TOP]: "top",
+  [MEDIA_COMMENTS.COUNT_CORNER]: "corner",
+  [MEDIA_COMMENTS.COUNT_CENTER]: "center",
+};
 
 const HEADING = "Task page on a phone";
 
@@ -174,6 +202,8 @@ const styles = StyleSheet.create({
     borderRadius: GRABBER.HEIGHT / 2,
   },
   page: { flex: 1 },
+  seat: { position: "absolute" },
+  center: { left: 0, right: 0, alignItems: "center" },
   acts: { flexDirection: "row", gap: SPACE.S2, paddingTop: SPACE.S1 },
 });
 
@@ -222,7 +252,7 @@ function FadingBar({
   readonly hidden: boolean;
   readonly children: ReactNode;
 }) {
-  const [opacity] = useState(() => new Animated.Value(1));
+  const [opacity] = useState(() => new Animated.Value(hidden ? 0 : 1));
 
   useEffect(() => {
     Animated.timing(opacity, {
@@ -259,6 +289,8 @@ export function MediaCommentScreen() {
   const pinned = variant === MEDIA_COMMENTS.PINS;
   const shown = tabbed ? comments.filter((each) => each.resolved === showsResolved) : open;
   const resting = mode === STAGE_MODE.REST;
+  const seat = COUNT_SEAT[variant];
+  const { top, bottom } = useSafeAreaInsets();
 
   const askFor = (next: StageMode) => setAsk((was) => ({ mode: next, serial: was.serial + 1 }));
 
@@ -386,12 +418,22 @@ export function MediaCommentScreen() {
     />
   );
 
+  const footRoom = seat === undefined ? FOOT_ROOM : seat === "center" ? PRESS_SIZE + SPACE.S2 : 0;
+
+  const seated = {
+    top: { top, right: SPACE.S4 + PRESS_SIZE + SPACE.S2 },
+    corner: { bottom: bottom + (SCRUBBER_ROW - PRESS_SIZE) / 2, right: SPACE.S4 },
+    center: { ...StyleSheet.flatten(styles.center), bottom },
+  };
+
   return (
     <View style={styles.ground}>
-      <GlassDock bar={<FadingBar hidden={barsHidden}>{bar}</FadingBar>}>
+      <GlassDock
+        bar={<FadingBar hidden={barsHidden || (seat !== undefined && resting)}>{bar}</FadingBar>}
+      >
         <MediaCommentStage
-          pictures={PICTURES}
-          footRoom={FOOT_ROOM}
+          pictures={seat === undefined ? PICTURES : CAPTIONED}
+          footRoom={footRoom}
           composerRoom={COMPOSER_ROOM}
           keyboardMode={pinned ? STAGE_MODE.PIN : STAGE_MODE.SHEET}
           ask={ask}
@@ -434,6 +476,13 @@ export function MediaCommentScreen() {
           </ElevatedGround>
         </MediaCommentStage>
       </GlassDock>
+      {seat === undefined ? null : (
+        <View style={[styles.seat, seated[seat]]} pointerEvents="box-none">
+          <FadingBar hidden={barsHidden || !resting}>
+            <CommentCountPill count={open.length} onPress={openSheet} compact={seat === "top"} />
+          </FadingBar>
+        </View>
+      )}
     </View>
   );
 }
