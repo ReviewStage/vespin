@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ANCHOR_REACH,
+  dockedInset,
   dockPinsEnd,
   nextIntent,
   offsetShowing,
@@ -138,6 +139,14 @@ describe("a field typed in inside a thread", () => {
     expect(offsetShowing({ top: 20, bottom: 50 }, view, 40, 8)).toBe(0);
     expect(offsetShowing({ top: 20, bottom: 50 }, view, 40, 8, -116)).toBe(-64);
   });
+});
+
+it("keeps the composer's room when the bar's height changes", () => {
+  const foot = { dock: 72, safeArea: 34 };
+
+  expect(dockedInset(56, { ...foot, keyboard: 0 })).toEqual({ top: 56, bottom: 106 });
+  expect(dockedInset(70, { ...foot, keyboard: 0 })).toEqual({ top: 70, bottom: 106 });
+  expect(dockedInset(70, { ...foot, keyboard: 336 })).toEqual({ top: 70, bottom: 408 });
 });
 
 it("counts a row as below the view once it starts past the composer", () => {

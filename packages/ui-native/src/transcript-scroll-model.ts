@@ -140,6 +140,18 @@ export function rowBelowView(
   return row.top - scrolledTo >= view.height - view.foot;
 }
 
+interface DockedInset {
+  readonly top: number;
+  readonly bottom: number;
+}
+
+export function dockedInset(
+  top: number,
+  foot: { readonly dock: number; readonly safeArea: number; readonly keyboard: number },
+): DockedInset {
+  return { top, bottom: foot.dock + Math.max(foot.safeArea, foot.keyboard) };
+}
+
 export function offsetShowing(
   field: { readonly top: number; readonly bottom: number },
   view: { readonly top: number; readonly bottom: number },

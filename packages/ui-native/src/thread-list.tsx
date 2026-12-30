@@ -47,7 +47,13 @@ import type { ThreadEvent, ThreadMessage } from "./thread-message.js";
 import { useColors } from "./tokens/colors.js";
 import { SPACE } from "./tokens/space.js";
 import { PAST_END, scrolledFromEnd, useTranscriptScroll } from "./transcript-scroll.js";
-import { offsetShowing, rowBelowView, rowInView, SCROLL_EVENT } from "./transcript-scroll-model.js";
+import {
+  dockedInset,
+  offsetShowing,
+  rowBelowView,
+  rowInView,
+  SCROLL_EVENT,
+} from "./transcript-scroll-model.js";
 import { TypedFieldContext, type TypedFieldHolder } from "./typed-field.js";
 
 const CONTENT_EDGE = SPACE.S3;
@@ -244,7 +250,6 @@ export function ThreadList({
 
   const topInset = bar ?? 0;
   const revealTop = topInset + CONTENT_EDGE;
-  const inset = useMemo(() => ({ top: topInset }), [topInset]);
   const [openedOffset] = useState(() => ({ x: 0, y: -topInset }));
   const restingFoot = useRef<number>(footRoom);
 
@@ -267,6 +272,16 @@ export function ThreadList({
   const keyboard = useDockKeyboard();
   const dock = useDockRoom();
   const covered = Math.max(0, bottom - keyboard) + dock;
+
+  const insetNow =
+    docked && bar !== undefined
+      ? dockedInset(topInset, { dock, safeArea: bottom, keyboard })
+      : { top: topInset, bottom: 0 };
+
+  const [inset, setInset] = useState(insetNow);
+
+  if (inset.top !== topInset) setInset(insetNow);
+
   const coveredNow = useRef(covered);
 
   useEffect(() => {
@@ -359,6 +374,12 @@ export function ThreadList({
   useEffect(() => {
     olderNow.current = onOlderShown;
   }, [onOlderShown]);
+
+  const settled = placed || rows.length === 0;
+
+  useEffect(() => {
+    if (settled) keepPlace();
+  }, [settled, keepPlace]);
 
   const look = useCallback(() => {
     lookAway();
