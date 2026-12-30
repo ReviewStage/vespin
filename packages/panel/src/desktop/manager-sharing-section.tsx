@@ -30,9 +30,6 @@ import {
   SettingsRowsSkeleton,
   SettingsRowValue,
   SettingsSection,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
   useConfirmDialog,
   wholeWordsHint,
 } from "@repo/ui";
@@ -313,9 +310,7 @@ export function ManagerSharingSection({
     return <SharingSkeleton />;
   }
 
-  const owner = members.find((member) => member.owner);
-  const ownsManager = owner !== undefined && owner.userId === readerId;
-  const payer = directory.members?.find((member) => member.userId === owner?.userId);
+  const ownsManager = members.some((member) => member.owner && member.userId === readerId);
 
   const sharing: Sharing = {
     agent,
@@ -357,11 +352,6 @@ export function ManagerSharingSection({
             />
           ))}
         </SettingsSection>
-        {sharing.isPrivate && payer !== undefined ? (
-          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {WORDS.PAID_BY} <ReplayPrivate>{payer.name}</ReplayPrivate>
-          </Text>
-        ) : null}
       </SettingsSection>
       <ManagerMachinesSection
         agentId={agent.id}

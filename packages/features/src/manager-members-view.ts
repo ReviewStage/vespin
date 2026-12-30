@@ -74,7 +74,6 @@ export const MANAGER_SHARING_WORDS = {
   UNREAD: "Couldn't load who has access.",
   ONLY_YOU: "Only you",
   LIMITED: "Limited access",
-  PAID_BY: "Paid by",
 } as const;
 
 export function managerIsOnlyYours(agent: {
