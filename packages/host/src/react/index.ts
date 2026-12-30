@@ -9,6 +9,8 @@ export {
   useHostActs,
 } from "./host-data.js";
 
+export { hostsQuery } from "./hosts.js";
+
 export { integrationToolsQuery } from "./integration-tools.js";
 
 export { type ItemMarked, useItemMarked } from "./item-marks.js";
