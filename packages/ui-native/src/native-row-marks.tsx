@@ -1,13 +1,14 @@
+import type { UsageHold } from "@repo/features/agent-status";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import { PENDING_WORD } from "@repo/features/pending-review";
 import { TASK_STATUS_TONE, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
-import { dueText, sinceText } from "@repo/features/time-format";
+import { distanceText, dueText, sinceText } from "@repo/features/time-format";
 import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { GLYPH } from "./glyph.js";
-import { useAgeWhile, useMinuteWhile, useToday } from "./minute.js";
+import { useAgeWhile, useMinute, useMinuteWhile, useToday } from "./minute.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeText } from "./native-text.js";
 import { ReplayPrivate } from "./replay-private.js";
@@ -57,6 +58,21 @@ export function NativeRowDue({ at }: { readonly at: number }) {
   );
 }
 
+export function NativeUsageHoldMark({ hold }: { readonly hold: UsageHold }) {
+  const colors = useColors();
+  const size = useScaledSize(MARK_SIZE.SMALL_GLYPH);
+  const now = useMinute();
+
+  return (
+    <View style={styles.timed}>
+      <NativeGlyph glyph={GLYPH.TIME} size={size} color={colors.ATTENTION} />
+      <NativeText numberOfLines={1} style={[styles.time, { color: colors.TEXT_MUTED }]}>
+        {distanceText(Math.max(0, hold.resetsAt - now))}
+      </NativeText>
+    </View>
+  );
+}
+
 export function NativeUnreadDot({ unread }: { readonly unread: boolean }) {
   const colors = useColors();
   const size = useScaledSize(MARK_SIZE.UNREAD);
@@ -94,9 +110,15 @@ export function NativeFailedMark() {
   );
 }
 
-export function NativeTaskStatusMark({ status }: { readonly status: TaskStatus }) {
+export function NativeTaskStatusMark({
+  status,
+  size: given = MARK_SIZE.GLYPH,
+}: {
+  readonly status: TaskStatus;
+  readonly size?: number | undefined;
+}) {
   const colors = useColors();
-  const size = useScaledSize(MARK_SIZE.GLYPH);
+  const size = useScaledSize(given);
 
   return (
     <View accessible accessibilityLabel={TASK_STATUS_WORDS[status]}>

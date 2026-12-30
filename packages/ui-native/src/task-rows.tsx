@@ -28,7 +28,6 @@ import {
   padding,
   redacted,
 } from "@expo/ui/swift-ui/modifiers";
-import type { UsageHold } from "@repo/features/agent-status";
 import type { PullRequestState } from "@repo/features/agent-wire";
 import {
   VERSION_CHANGE_HEARD,
@@ -39,20 +38,13 @@ import type { VersionUnit } from "@repo/features/description-version-diff";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
-import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
-import {
-  STARTED_STANDING,
-  type StartedAgentsStanding,
-  startedHeard,
-  startedShown,
-} from "@repo/features/task-agents-model";
+import { STARTED_STANDING, startedShown } from "@repo/features/task-agents-model";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard } from "@repo/features/time-format";
-import { usageHoldWords } from "@repo/features/usage-limit-words";
 import { type WriteVia, writeViaWords } from "@repo/features/write-via";
 import { type ReactElement, type ReactNode, useContext, useRef, useState } from "react";
 import {
@@ -63,13 +55,17 @@ import {
   View,
 } from "react-native";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
-import type { RowQuestion } from "./asks.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button, type ReactionPill, ReactionPills } from "./button.js";
+import {
+  FabricAgentRow,
+  FabricLinkRow,
+  FabricPlaceRow,
+  FabricRelationRow,
+} from "./fabric-task-rows.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
-import type { RowDrop } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import { LineCounts } from "./line-counts.js";
 import { lineCountsHeard } from "./line-counts-model.js";
@@ -77,12 +73,9 @@ import {
   FoldChevron,
   type LongPressGroup,
   RailWell,
-  ROW_ACTION_TONE,
   type RowAction,
   RowFrame,
   RowHead,
-  type RowSubmenu,
-  type RowSwipe,
   RowTime,
   rowPlacement,
   StatusRing,
@@ -101,20 +94,33 @@ import { ProblemLine } from "./problem-line.js";
 import { ReminderDue } from "./reminder-mark.js";
 import { useRollingCount } from "./rolling-count.js";
 import {
-  type FoldWords,
   foldActions,
   ROW_HEAD_LOOK,
   ROW_TEST_ID,
   type RowActs,
-  type RowFold,
-  type RowHeadLook,
   TaskRowLookContext,
   useNestColumn,
   useOnHomeColumn,
 } from "./row-look.js";
-import { RowGroupedContext, RowSystemLookContext } from "./row-open.js";
-import type { RowPreview } from "./row-preview-model.js";
+import { InRowListContext, RowGroupedContext, RowSystemLookContext } from "./row-open.js";
 import { useImageInk, useRowInk } from "./selection-ink.js";
+import {
+  AGENT_ROW_STATE,
+  AGENT_UNREAD,
+  type AgentRowProps,
+  agentHeard,
+  LINE_PART,
+  LINK_HEAD_LOOK,
+  LINK_ROW_LOOK,
+  LINK_ROW_TONE,
+  type LinkRowLook,
+  type LinkRowProps,
+  linkInk,
+  type PlaceRowProps,
+  pullRequestActions,
+  type RelationRowProps,
+  startedFold,
+} from "./task-rows-look.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, toneWash, useColors } from "./tokens/colors.js";
 import {
@@ -133,6 +139,13 @@ import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
 import { UsageHoldMark } from "./usage-hold-mark.js";
 import { ViaMark } from "./via-mark.js";
 
+export {
+  LINK_ROW_LOOK,
+  LINK_ROW_TONE,
+  type LinkRowLook,
+  type LinkRowTone,
+} from "./task-rows-look.js";
+
 const WORDS_SKELETON = {
   LINES: [
     "Xxxxx xxx xxxxxx xxxx xxxxxxx xxxx xxx xxxxx xxxxxxx",
@@ -143,42 +156,10 @@ const WORDS_SKELETON = {
 
 const OPENS_NOTHING = (): void => undefined;
 
-const LINE_PART = "· ";
-
-const OPEN_PULL_REQUEST = "Open pull request";
-
-export const LINK_ROW_TONE = {
-  PLAIN: "plain",
-  ATTENTION: "attention",
-  QUIET: "quiet",
-} as const;
-
-export type LinkRowTone = (typeof LINK_ROW_TONE)[keyof typeof LINK_ROW_TONE];
-
-export const LINK_ROW_LOOK = {
-  LIST: "list",
-  HOME: "home",
-} as const;
-
-export type LinkRowLook = (typeof LINK_ROW_LOOK)[keyof typeof LINK_ROW_LOOK];
-
-const LINK_HEAD_LOOK = {
-  [LINK_ROW_LOOK.LIST]: ROW_HEAD_LOOK.LIST,
-  [LINK_ROW_LOOK.HOME]: ROW_HEAD_LOOK.HOME,
-} as const satisfies Record<LinkRowLook, RowHeadLook>;
-
 const LINK_GLYPH_STYLE = {
   [LINK_ROW_LOOK.LIST]: TYPE_ROLE.ROW_LINE,
   [LINK_ROW_LOOK.HOME]: TYPE_ROLE.ROW_TITLE,
 } as const satisfies Record<LinkRowLook, TypeRole>;
-
-function linkInk(colors: BrandColors, tone: LinkRowTone): string {
-  if (tone === LINK_ROW_TONE.ATTENTION) return colors.ATTENTION;
-
-  if (tone === LINK_ROW_TONE.QUIET) return colors.TEXT_MUTED;
-
-  return colors.TEXT_BODY;
-}
 
 function EndWords({
   words,
@@ -318,76 +299,6 @@ export function TaskHead(props: TaskHeadProps) {
   );
 }
 
-const AGENT_ROW_STATE = {
-  WORKING: "working",
-  FAILED: "failed",
-  REST: "rest",
-} as const;
-
-type AgentRowState = (typeof AGENT_ROW_STATE)[keyof typeof AGENT_ROW_STATE];
-
-type AgentRowProps = {
-  readonly id: string;
-  readonly name: string;
-  readonly harness?: ModelProvider | undefined;
-  readonly face?: ManagerFace | undefined;
-  readonly state: AgentRowState;
-  readonly usageHold?: UsageHold | undefined;
-  readonly runsOn?: string | undefined;
-  readonly runsOnGlyph?: Glyph | undefined;
-  readonly task?: string | undefined;
-  readonly pullRequest?:
-    | {
-        readonly number: number;
-        readonly state: PullRequestState;
-        readonly queued?: true | undefined;
-        readonly additions: number;
-        readonly deletions: number;
-        readonly onPress: () => void;
-      }
-    | undefined;
-  readonly trailingActions?: readonly RowSwipe[] | undefined;
-  readonly leadingActions?: readonly RowSwipe[] | undefined;
-  readonly menu?: readonly LongPressGroup[] | undefined;
-  readonly preview?: RowPreview | undefined;
-  readonly question?: RowQuestion | undefined;
-  readonly depth?: number | undefined;
-  readonly fold?: RowFold | undefined;
-  readonly started?: StartedAgentsStanding | undefined;
-  readonly unread?: boolean | undefined;
-  readonly onDrop?: ((drop: RowDrop) => void) | undefined;
-};
-
-const AGENT_UNREAD = "Unread";
-
-const STARTED_SHOWN = "Agents it started shown";
-const STARTED_HIDDEN = "Agents it started hidden";
-
-function startedFold(name: string): FoldWords {
-  return { show: `Show agents started by ${name}`, hide: `Hide agents started by ${name}` };
-}
-
-function agentHeard(props: AgentRowProps) {
-  const { name, state, usageHold, runsOn, task, started, pullRequest, fold, unread } = props;
-
-  return {
-    label: name,
-    value: [
-      unread === true && AGENT_UNREAD,
-      state === AGENT_ROW_STATE.WORKING && GLYPH_STATE_WORDS[GLYPH_STATE.WORKING],
-      state === AGENT_ROW_STATE.FAILED && GLYPH_STATE_WORDS[GLYPH_STATE.FAILED],
-      usageHold !== undefined && usageHoldWords(undefined, usageHold, Date.now()),
-      runsOn,
-      task,
-      (started?.working ?? 0) > 0 && startedHeard(started?.working ?? 0, STARTED_STANDING.WORKING),
-      (started?.failed ?? 0) > 0 && startedHeard(started?.failed ?? 0, STARTED_STANDING.FAILED),
-      pullRequest !== undefined &&
-        `Pull request #${pullRequest.number}, ${pullRequestMarkLabel(pullRequest)}, ${lineCountsHeard(pullRequest.additions, pullRequest.deletions)}`,
-      fold !== undefined && (fold.open ? STARTED_SHOWN : STARTED_HIDDEN),
-    ],
-  };
-}
-
 function PullRequestMark({
   pullRequest,
 }: {
@@ -418,20 +329,6 @@ function PullRequestMark({
   );
 }
 
-function pullRequestActions(pullRequest: AgentRowProps["pullRequest"]): readonly RowAction[] {
-  if (pullRequest === undefined) return [];
-
-  return [
-    {
-      label: OPEN_PULL_REQUEST,
-      symbol: GLYPH.PULL_REQUEST,
-      detail: `#${pullRequest.number} · ${pullRequestMarkLabel(pullRequest)}`,
-      tone: ROW_ACTION_TONE.NEUTRAL,
-      onPress: pullRequest.onPress,
-    },
-  ];
-}
-
 function AgentStateWords({
   working,
   words,
@@ -459,6 +356,14 @@ function AgentStateWords({
 }
 
 export function AgentRow(props: AgentRowProps) {
+  return useContext(InRowListContext) ? (
+    <FabricAgentRow {...props} />
+  ) : (
+    <SwiftAgentRow {...props} />
+  );
+}
+
+function SwiftAgentRow(props: AgentRowProps) {
   const { id, name, harness, state, usageHold, runsOn, pullRequest, task, fold, started } = props;
   const depth = props.depth ?? 0;
   const colors = useColors();
@@ -665,20 +570,15 @@ export function ThreadLinkRow(props: ThreadLinkRowProps) {
   );
 }
 
-type RelationRowProps = {
-  readonly id: string;
-  readonly name: string;
-  readonly status: TaskStatus | undefined;
-  readonly relation?: string | undefined;
-  readonly relationMark?: { readonly glyph: Glyph; readonly attention: boolean } | undefined;
-  readonly faded?: boolean | undefined;
-  readonly trailingActions?: readonly RowSwipe[] | undefined;
-  readonly statusMenu?: RowSubmenu | undefined;
-  readonly menu?: readonly LongPressGroup[] | undefined;
-  readonly question?: RowQuestion | undefined;
-};
+export function RelationRow(props: RelationRowProps) {
+  return useContext(InRowListContext) ? (
+    <FabricRelationRow {...props} />
+  ) : (
+    <SwiftRelationRow {...props} />
+  );
+}
 
-export function RelationRow({
+function SwiftRelationRow({
   id,
   name,
   status,
@@ -741,17 +641,11 @@ export function RelationRow({
   );
 }
 
-type LinkRowProps = {
-  readonly symbol: Glyph;
-  readonly label: string;
-  readonly detail?: string | undefined;
-  readonly tone?: LinkRowTone | undefined;
-  readonly onPress: () => void;
-  readonly menu?: readonly LongPressGroup[] | undefined;
-  readonly look?: LinkRowLook | undefined;
-};
+export function LinkRow(props: LinkRowProps) {
+  return useContext(InRowListContext) ? <FabricLinkRow {...props} /> : <SwiftLinkRow {...props} />;
+}
 
-export function LinkRow({
+function SwiftLinkRow({
   symbol,
   label,
   detail,
@@ -1022,14 +916,15 @@ export function AddRow({
   );
 }
 
-type PlaceRowProps = {
-  readonly id: string;
-  readonly symbol: Glyph;
-  readonly label: string;
-  readonly count?: number | undefined;
-};
+export function PlaceRow(props: PlaceRowProps) {
+  return useContext(InRowListContext) ? (
+    <FabricPlaceRow {...props} />
+  ) : (
+    <SwiftPlaceRow {...props} />
+  );
+}
 
-export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
+function SwiftPlaceRow({ id, symbol, label, count }: PlaceRowProps) {
   const colors = useColors();
   const counted = count !== undefined && count > 0;
 
