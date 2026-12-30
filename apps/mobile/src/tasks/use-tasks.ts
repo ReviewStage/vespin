@@ -912,6 +912,20 @@ export function useWorkspaceTasksRead(workspaceId: string | undefined): Workspac
   return useMemo(() => ({ tasks, read: read.status === WINDOW_READ.ROWS }), [tasks, read.status]);
 }
 
+function useTaskDocument(taskId: string | undefined) {
+  const acts = useHostActs();
+  useLiveFollow(taskId, (id) => acts[ACT_KIND.TASKS_HELD_FOLLOW]({ taskId: id }));
+
+  return useHeldFirst(
+    useCallback(
+      (state: AppStateSnapshot) =>
+        taskId === undefined ? undefined : state[LIVE_READ.HELD_TASK][taskId],
+      [taskId],
+    ),
+    taskId === undefined ? undefined : { kind: ACT_KIND.TASKS_HELD_FOLLOW, key: { taskId } },
+  );
+}
+
 export function useTaskOverview(
   named: string | undefined,
   reading = true,
@@ -927,17 +941,8 @@ export function useTaskOverview(
 
   const taskId = listedId ?? idNamed(named);
   const relations = useTaskRelationWrites();
-  useLiveFollow(taskId, (id) => acts[ACT_KIND.TASKS_HELD_FOLLOW]({ taskId: id }));
+  const document = useTaskDocument(taskId);
   useLiveFollow(taskId, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }));
-
-  const document = useHeldFirst(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        taskId === undefined ? undefined : state[LIVE_READ.HELD_TASK][taskId],
-      [taskId],
-    ),
-    taskId === undefined ? undefined : { kind: ACT_KIND.TASKS_HELD_FOLLOW, key: { taskId } },
-  );
 
   const pages = useHeldFirst(
     useCallback(
@@ -1045,6 +1050,45 @@ export function useTaskOverview(
     acts,
     reading,
   ]);
+}
+
+export type CommentTask = Pick<TaskOverview, "task" | "document" | "documentRetry" | "workspace">;
+
+export function useCommentTask(
+  named: string | undefined,
+  readsDocument = false,
+): CommentTask | undefined {
+  const acts = useHostActs();
+  const chosen = useTasksWorkspace();
+  const workspaces = useAppState(selectWorkspaces);
+  const listedId = useHeldTasksNamed(named)[0]?.id;
+  const listedTask = useTaskRow(listedId);
+  const taskId = listedId ?? idNamed(named);
+
+  const document = useTaskDocument(readsDocument || listedTask === undefined ? taskId : undefined);
+
+  useEffect(() => {
+    if (listedTask !== undefined) listedOnce.add(listedTask.id);
+  }, [listedTask]);
+
+  const read = valueHeld(document);
+  const own = read !== undefined && "task" in read ? read.task : undefined;
+
+  const task = listedTask ?? (taskId === undefined || listedOnce.has(taskId) ? undefined : own);
+
+  if (task === undefined) return undefined;
+
+  return {
+    task,
+    document: own,
+    documentRetry:
+      document.standing === HELD_STANDING.NEVER_FAILED
+        ? () => {
+            acts[ACT_KIND.TASKS_HELD_RETRY]({ taskId: task.id }).catch(documentRetryLost);
+          }
+        : undefined,
+    workspace: workspaces?.find((each) => each.id === task.workspaceId) ?? chosen,
+  };
 }
 
 export function useTaskReadOnOpen(task: Pick<TaskSummary, "id" | "agents"> | undefined): void {

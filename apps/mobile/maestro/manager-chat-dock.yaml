@@ -23,6 +23,11 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Clear the release backlog.*"
     timeout: 15000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertNotVisible: "Inbox, \\d+ waiting"
 - tapOn:
     id: "composer-field"
 - assertVisible: "space"

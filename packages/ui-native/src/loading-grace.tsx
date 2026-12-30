@@ -1,6 +1,8 @@
 import { Group } from "@expo/ui/swift-ui";
 import { opacity } from "@expo/ui/swift-ui/modifiers";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
+import { View } from "react-native";
+import { InRowListContext } from "./row-open.js";
 
 const LOADING_GRACE_MS = 150;
 
@@ -16,8 +18,22 @@ export function useLoadingGraceOver(): boolean {
   return over;
 }
 
-export function LoadingGrace({ children }: { readonly children: ReactNode }) {
-  const over = useLoadingGraceOver();
+export function ShownOnceOver({
+  over,
+  children,
+}: {
+  readonly over: boolean;
+  readonly children: ReactNode;
+}) {
+  const shown = over ? 1 : 0;
 
-  return <Group modifiers={[opacity(over ? 1 : 0)]}>{children}</Group>;
+  return useContext(InRowListContext) ? (
+    <View style={{ opacity: shown }}>{children}</View>
+  ) : (
+    <Group modifiers={[opacity(shown)]}>{children}</Group>
+  );
+}
+
+export function LoadingGrace({ children }: { readonly children: ReactNode }) {
+  return <ShownOnceOver over={useLoadingGraceOver()}>{children}</ShownOnceOver>;
 }

@@ -38,8 +38,10 @@ an import someone would plausibly reach for again.
 - `allow` lists path prefixes from the repository's root where the entry still
   stands: the one component that owns it.
 - `baseline` (optional, per entry) maps a file to how many places it may still
-  hold. It may only shrink: a file holding more fails, and so does one holding
-  fewer until its count is lowered or its row deleted at 0.
+  hold. It may only shrink, against the base commit too, so a name added to a
+  file the base holds starts clean, and one with uses left brings its own file.
+  A file holding more fails, and so does one holding fewer until its count is
+  lowered or its row deleted at 0.
 
 A file the schema refuses (a missing or unknown field, a count below 1) fails
 the lint run, naming the file. No disable comment silences the rule:

@@ -1,12 +1,10 @@
 import type { ESTree } from "@oxlint/plugins";
 
 import { calleeName, childNodesOf, isFunction } from "./jsx.ts";
-import { TYPESCRIPT_SOURCE } from "./repository-path.ts";
+import { isUiSurface, TYPESCRIPT_SOURCE } from "./repository-path.ts";
 import { isTestOrSupportFile } from "./test-guard.ts";
 
 type Node = ESTree.Node;
-
-export const INSTANT_ROOTS = ["apps/mobile/", "packages/panel/", "packages/ui-native/"];
 
 export const PRESS_HANDLERS: ReadonlySet<string> = new Set([
   "onPress",
@@ -53,11 +51,7 @@ const READ_CALLS: ReadonlySet<string> = new Set([
 ]);
 
 export function watchesInstantFeel(file: string): boolean {
-  return (
-    INSTANT_ROOTS.some((root) => file.startsWith(root)) &&
-    TYPESCRIPT_SOURCE.test(file) &&
-    !isTestOrSupportFile(file)
-  );
+  return isUiSurface(file) && TYPESCRIPT_SOURCE.test(file) && !isTestOrSupportFile(file);
 }
 
 function contains(outer: Node, inner: Node): boolean {

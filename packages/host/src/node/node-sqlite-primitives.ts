@@ -1,4 +1,8 @@
+import type { StatementSync } from "node:sqlite";
+import { LRUCache } from "lru-cache";
 import type { SqlitePrimitives, SqliteRow } from "../kept-sqlite.js";
+
+const PREPARED_STATEMENTS_KEPT = 100;
 
 function readAs(rows: readonly unknown[]): readonly SqliteRow[] {
   // SAFETY: the kept collections' tables hold text, integers in a double's safe range, and null, which `node:sqlite` reads as text, numbers, and null.
@@ -19,6 +23,11 @@ export function nodeSqlitePrimitives(
 ): SqlitePrimitives {
   const database = new (nodeSqlite().DatabaseSync)(file);
 
+  const statements = new LRUCache<string, StatementSync>({
+    max: PREPARED_STATEMENTS_KEPT,
+    memoMethod: (sql) => database.prepare(sql),
+  });
+
   const call = <T>(step: () => T): T => {
     const started = performance.now();
 
@@ -33,11 +42,12 @@ export function nodeSqlitePrimitives(
     exec: async (sql) => {
       call(() => database.exec(sql));
     },
-    all: async (sql, params) => readAs(call(() => database.prepare(sql).all(...params))),
+    all: async (sql, params) => readAs(call(() => statements.memo(sql).all(...params))),
     run: async (sql, params) => {
-      call(() => database.prepare(sql).run(...params));
+      call(() => statements.memo(sql).run(...params));
     },
     close: async () => {
+      statements.clear();
       call(() => database.close());
     },
   };

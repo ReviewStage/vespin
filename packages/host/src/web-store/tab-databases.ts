@@ -1,5 +1,3 @@
-import { Schema } from "effect";
-
 const STORE_PREFIX = "vespin.local";
 
 export const DATABASE_VERSION = 1;
@@ -71,10 +69,6 @@ export interface MetaRecord {
   readonly key: string;
   readonly value: string;
 }
-
-export const decodeMeta = Schema.decodeUnknownOption(
-  Schema.Struct({ key: Schema.String, value: Schema.String }),
-);
 
 export function storeName(accountId: string): string {
   return `${STORE_PREFIX}:${accountId}`;

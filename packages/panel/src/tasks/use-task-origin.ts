@@ -1,24 +1,17 @@
-import type { AgentStatus } from "@repo/features/agent-wire";
-import type { ManagerFace } from "@repo/features/manager-face";
+import type { ListedAgent } from "@repo/features/agent-wire";
 import { agentName } from "@repo/features/model-label";
 import type { TaskSummary } from "@repo/features/task-wire";
-import { useLiveQuery } from "@tanstack/react-db";
+import { type ChangeMessage, deepEquals } from "@tanstack/react-db";
 import { useCallback, useMemo } from "react";
 import { type Actor, type OriginAgent, originActor } from "../actor-model.js";
-import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import {
+  useTaskListCollections,
+  useTaskListRow,
+  useTaskListRowsOf,
+} from "../task-list-collections.js";
 import { agentActorState, providerOf } from "./agent-model.js";
 
-interface ListedAgent {
-  readonly id: string;
-  readonly taskId: string | null;
-  readonly title: string | null;
-  readonly model: string;
-  readonly status: AgentStatus;
-  readonly automationName?: string | undefined;
-  readonly face?: ManagerFace | undefined;
-}
-
-function originAgentOf(agent: ListedAgent, taskName: string | undefined): OriginAgent {
+function originAgentOf(agent: ListedAgent): OriginAgent {
   const { taskId } = agent;
 
   return {
@@ -27,68 +20,39 @@ function originAgentOf(agent: ListedAgent, taskName: string | undefined): Origin
     state: agentActorState(agent.status),
     ...(agent.face === undefined ? undefined : { face: agent.face }),
     ...(taskId === null ? undefined : { taskId }),
-    ...(taskName === undefined ? undefined : { taskName }),
     ...(agent.automationName === undefined ? undefined : { automationName: agent.automationName }),
   };
 }
 
-function useOriginAgent(agentId: string | undefined): OriginAgent | undefined {
-  const { tasks, agents } = useTaskListCollections();
-  const agent = useTaskListRow(agents, agentId);
-  const task = useTaskListRow(tasks, agent?.taskId ?? undefined);
+function originAgentMoved(change: ChangeMessage<ListedAgent, string>): boolean {
+  const was = change.previousValue;
 
-  return useMemo(
-    () => (agent === undefined ? undefined : originAgentOf(agent, task?.name)),
-    [agent, task],
+  return (
+    change.type !== "update" ||
+    was === undefined ||
+    !deepEquals(originAgentOf(was), originAgentOf(change.value))
   );
+}
+
+function useOriginAgent(agentId: string | undefined): OriginAgent | undefined {
+  const agent = useTaskListRow(useTaskListCollections().agents, agentId);
+
+  return useMemo(() => (agent === undefined ? undefined : originAgentOf(agent)), [agent]);
 }
 
 type OriginTask = Pick<TaskSummary, "origin">;
 
-const NO_ORIGIN_AGENTS: ReadonlyMap<string, OriginAgent> = new Map();
-
 export function useTaskOrigin(asked: boolean): (task: OriginTask) => Actor | undefined {
-  const collections = useTaskListCollections();
-
-  const { data: listedAgents } = useLiveQuery((q) =>
-    asked
-      ? q.from({ agent: collections.agents }).select(({ agent }) => ({
-          id: agent.id,
-          taskId: agent.taskId,
-          title: agent.title,
-          model: agent.model,
-          status: agent.status,
-          automationName: agent.automationName,
-          face: agent.face,
-        }))
-      : undefined,
-  );
-
-  const { data: listedTasks } = useLiveQuery((q) =>
-    asked
-      ? q.from({ task: collections.tasks }).select(({ task }) => ({ id: task.id, name: task.name }))
-      : undefined,
-  );
-
-  const agents = useMemo(() => {
-    if (listedAgents === undefined || listedTasks === undefined) return NO_ORIGIN_AGENTS;
-    const names = new Map(listedTasks.map((task) => [task.id, task.name]));
-
-    return new Map(
-      listedAgents.map((agent) => [
-        agent.id,
-        originAgentOf(agent, agent.taskId === null ? undefined : names.get(agent.taskId)),
-      ]),
-    );
-  }, [listedAgents, listedTasks]);
+  const agentRows = useTaskListRowsOf(useTaskListCollections().agents, originAgentMoved, asked);
 
   return useCallback(
     (task: OriginTask) => {
       const agentId = task.origin?.agentId;
+      const agent = agentId === undefined ? undefined : agentRows.read(agentId);
 
-      return originActor(task.origin, agentId === undefined ? undefined : agents.get(agentId));
+      return originActor(task.origin, agent === undefined ? undefined : originAgentOf(agent));
     },
-    [agents],
+    [agentRows],
   );
 }
 

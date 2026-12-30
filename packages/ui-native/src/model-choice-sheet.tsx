@@ -6,6 +6,8 @@ import {
   Host,
   HStack,
   Image,
+  NavigationDestination,
+  NavigationLink,
   NavigationStack,
   Popover,
   Section,
@@ -21,13 +23,14 @@ import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityIdentifier,
   accessibilityLabel,
-  background,
   buttonStyle,
+  containerBackground,
   fixedSize,
   font,
   foregroundStyle,
   frame,
   lineLimit,
+  listRowBackground,
   monospacedDigit,
   navigationBarTitleDisplayMode,
   navigationTitle,
@@ -40,31 +43,39 @@ import {
   searchable,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
+import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import { FAST_WORD, SPEED_LABEL, SPEED_WORD } from "@repo/features/model-effort";
 import {
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
+  MORE_MODELS_LABEL,
   matchingModels,
+  modelsByProvider,
+  moreModels,
+  type ProviderModels,
   type SearchableModel,
 } from "@repo/features/model-search";
 import { MODEL_SPEED, type ModelProvider, type ModelSpeed } from "@repo/features/models-wire";
 import { type ReactNode, useState } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { useComposerHold } from "./composer-hold.js";
 import { MenuPickRow } from "./form-rows.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { softTopEdge } from "./interactions.js";
 import { HarnessMark } from "./marks.js";
-import { FOOTER_TONE, SectionFooter } from "./row-list.js";
+import { SectionFooter } from "./row-list.js";
+import { FOOTER_TONE } from "./section-look.js";
 import { type PickOption, PickRows, ToggleRow } from "./settings-form.js";
 import { Text } from "./text.js";
 import { ElevatedGround, useColors } from "./tokens/colors.js";
-import { LAYOUT_SIZE, MARK_SIZE, SPACE } from "./tokens/space.js";
+import { LAYOUT_SIZE, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const POPOVER_SIZE = LAYOUT_SIZE.MODEL_POPOVER;
 
 const USAGE_BAR = LAYOUT_SIZE.USAGE_BAR;
+
+const MORE_PAGE = "more-models";
 
 const CHOICE_WORDS = {
   MODEL: "Model",
@@ -137,19 +148,6 @@ export type ModelChoices = {
   readonly note?: string | undefined;
 };
 
-function byHarness(models: readonly ModelOption[], query: string) {
-  const groups = new Map<ModelProvider, ModelOption[]>();
-
-  for (const model of matchingModels(models, query)) {
-    const group = groups.get(model.provider);
-
-    if (group === undefined) groups.set(model.provider, [model]);
-    else group.push(model);
-  }
-
-  return [...groups].map(([provider, found]) => ({ provider, models: found }));
-}
-
 function modeFooter(mode: ModeChoice) {
   if (mode.note !== undefined)
     return <SectionFooter words={mode.note} tone={FOOTER_TONE.FAILURE} />;
@@ -218,9 +216,7 @@ function HarnessModels({
         disabled: option.disabled,
       }))}
       picked={model}
-      onPick={(id) => {
-        if (id !== model) onModel(id);
-      }}
+      onPick={onModel}
     />
   );
 }
@@ -344,7 +340,7 @@ function HarnessSection({
   readonly standing: ProviderStanding | undefined;
   readonly children: ReactNode;
 }) {
-  const title = HARNESS_SPEC[harnessOfProvider(provider)].shortName;
+  const title = harnessNameOf(provider);
 
   if (standing === undefined) return <Section title={title}>{children}</Section>;
 
@@ -400,52 +396,165 @@ function ModelChoiceForm(props: ModelChoiceSheetProps) {
   );
 }
 
+function MoreLink() {
+  const colors = useColors();
+  const size = useScaledSize(MARK_SIZE.GLYPH);
+
+  return (
+    <NavigationLink
+      value={MORE_PAGE}
+      modifiers={[accessibilityLabel(MORE_MODELS_LABEL), listRowBackground(colors.RAISED)]}
+    >
+      <HStack spacing={SPACE_OFF_GRID.S2_5}>
+        <Image
+          {...glyphImage(GLYPH.ADD)}
+          size={size}
+          color={colors.TEXT_MUTED}
+          modifiers={[frame({ width: size, height: size })]}
+        />
+        <Text modifiers={[foregroundStyle(colors.TEXT)]}>{MORE_MODELS_LABEL}</Text>
+        <Spacer />
+      </HStack>
+    </NavigationLink>
+  );
+}
+
+function useModelSearch() {
+  const field = useNativeState("");
+  const open = useNativeState(false);
+  const [query, setQuery] = useState("");
+
+  return {
+    query,
+    field: searchable(field, {
+      placement: "navigationBarDrawer",
+      displayMode: "always",
+      prompt: MODELS_SEARCH_PROMPT,
+      isPresented: open,
+      onChange: setQuery,
+    }),
+    end: () => {
+      open.value = false;
+      field.value = "";
+      setQuery("");
+    },
+  };
+}
+
+type ModelSearch = ReturnType<typeof useModelSearch>;
+
+function ModelPage({
+  title,
+  search,
+  children,
+}: {
+  readonly title: string;
+  readonly search: ModelSearch;
+  readonly children: ReactNode;
+}) {
+  const colors = useColors();
+
+  return (
+    <ZStack
+      modifiers={[
+        containerBackground(colors.GROUPED, "navigation"),
+        navigationTitle(title),
+        navigationBarTitleDisplayMode("inline"),
+        search.field,
+      ]}
+    >
+      <Form
+        key={search.query.trim() === "" ? "all" : "found"}
+        modifiers={[
+          scrollContentBackground("hidden"),
+          scrollDismissesKeyboard("interactively"),
+          softTopEdge(),
+        ]}
+      >
+        {children}
+      </Form>
+    </ZStack>
+  );
+}
+
+function ModelSections({
+  groups,
+  model,
+  standingOf,
+  onModel,
+}: {
+  readonly groups: readonly ProviderModels<ModelOption>[];
+  readonly model: string | undefined;
+  readonly standingOf: ModelChoices["standingOf"];
+  readonly onModel: (model: string) => void;
+}) {
+  const colors = useColors();
+
+  if (groups.length === 0) {
+    return (
+      <Section>
+        <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{MODELS_NO_MATCH}</Text>
+      </Section>
+    );
+  }
+
+  return groups.map((group) => (
+    <HarnessSection
+      key={group.provider}
+      provider={group.provider}
+      standing={standingOf?.(group.provider)}
+    >
+      <HarnessModels models={group.models} model={model} onModel={onModel} />
+    </HarnessSection>
+  ));
+}
+
 function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) | undefined }) {
   const { models, model, onModel, efforts, effort, onEffort, onDone } = props;
   const colors = useColors();
-  const field = useNativeState("");
-  const [query, setQuery] = useState("");
+  const search = useModelSearch();
+  const moreSearch = useModelSearch();
+  const [path, setPath] = useState<string[]>([]);
   const choosesEffort = efforts.length > 1;
 
-  const groups = byHarness(models, query);
+  const more = moreModels(models);
+
+  const found = (query: string) => modelsByProvider(matchingModels(models, query));
+
+  const pickModel = (id: string) => {
+    if (id !== model) onModel(id);
+  };
+
+  const turnTo = (pages: string[]) => {
+    if (pages.length === 0) {
+      search.end();
+      moreSearch.end();
+    }
+
+    setPath(pages);
+  };
 
   return (
-    <NavigationStack modifiers={[tint(colors.TEXT)]}>
+    <NavigationStack path={path} onPathChange={turnTo} modifiers={[tint(colors.TEXT)]}>
       <Toolbar>
-        <Form
-          modifiers={[
-            scrollContentBackground("hidden"),
-            background(colors.GROUPED),
-            scrollDismissesKeyboard("interactively"),
-            softTopEdge(),
-            navigationTitle(CHOICE_WORDS.MODEL),
-            navigationBarTitleDisplayMode("inline"),
-            searchable(field, {
-              placement: "navigationBarDrawer",
-              prompt: MODELS_SEARCH_PROMPT,
-              onChange: setQuery,
-            }),
-          ]}
-        >
+        <ModelPage title={CHOICE_WORDS.MODEL} search={search}>
           {props.note === undefined ? null : (
             <Section footer={<SectionFooter words={props.note} tone={FOOTER_TONE.FAILURE} />}>
               {null}
             </Section>
           )}
-          {groups.length === 0 && models.length > 0 ? (
+          {models.length === 0 ? null : (
+            <ModelSections
+              groups={found(search.query)}
+              model={model}
+              standingOf={props.standingOf}
+              onModel={pickModel}
+            />
+          )}
+          {more.length === 0 || search.query.trim() !== "" ? null : (
             <Section>
-              <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{MODELS_NO_MATCH}</Text>
+              <MoreLink />
             </Section>
-          ) : (
-            groups.map((group) => (
-              <HarnessSection
-                key={group.provider}
-                provider={group.provider}
-                standing={props.standingOf?.(group.provider)}
-              >
-                <HarnessModels models={group.models} model={model} onModel={onModel} />
-              </HarnessSection>
-            ))
           )}
           {!choosesEffort && props.speed === undefined ? null : (
             <Section title={CHOICE_WORDS.OPTIONS}>
@@ -469,7 +578,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
               />
             </Section>
           )}
-        </Form>
+        </ModelPage>
         {onDone === undefined ? null : (
           <Toolbar.Content>
             <ToolbarItem placement="confirmationAction">
@@ -478,12 +587,31 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
           </Toolbar.Content>
         )}
       </Toolbar>
+      <NavigationDestination value={MORE_PAGE}>
+        <ModelPage title={MORE_MODELS_LABEL} search={moreSearch}>
+          <ModelSections
+            groups={moreSearch.query.trim() === "" ? more : found(moreSearch.query)}
+            model={model}
+            standingOf={props.standingOf}
+            onModel={(id) => {
+              turnTo([]);
+              pickModel(id);
+            }}
+          />
+        </ModelPage>
+      </NavigationDestination>
     </NavigationStack>
   );
 }
 
 export function ModelChoicePopover(props: ModelChoicePopoverProps) {
   const { chip, presented, onDismiss } = props;
+  const [opening, setOpening] = useState({ presented, count: 0 });
+  useComposerHold(presented);
+
+  if (opening.presented !== presented) {
+    setOpening({ presented, count: presented ? opening.count + 1 : opening.count });
+  }
 
   return (
     <Popover
@@ -495,7 +623,7 @@ export function ModelChoicePopover(props: ModelChoicePopoverProps) {
       <Popover.Trigger>{chip}</Popover.Trigger>
       <Popover.Content>
         <ElevatedGround>
-          <PopoverChoices {...props} />
+          <PopoverChoices key={opening.count} {...props} />
         </ElevatedGround>
       </Popover.Content>
     </Popover>

@@ -12,16 +12,9 @@ import {
   shrunkBaseline,
 } from "./baseline.ts";
 import { suppressionLines } from "./press-guard.ts";
-import { PLUGIN_DIRECTORY, REPOSITORY_ROOT } from "./repository-path.ts";
+import { PLUGIN_DIRECTORY, REPOSITORY_ROOT, UI_SURFACE_ROOTS } from "./repository-path.ts";
 
 export const HOOK_DEPS_SOURCE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/u;
-
-export const HOOK_DEPS_DIRS = [
-  "packages/panel",
-  "packages/ui",
-  "apps/mobile",
-  "packages/ui-native",
-] as const;
 
 export const HOOK_DEP_RULE = {
   EXHAUSTIVE_DEPS: "react-hooks/exhaustive-deps",
@@ -119,7 +112,7 @@ function parseOxlintDiagnostics(stdout: string): readonly HookDepViolation[] {
 
 export function runHookDepsOxlint(
   root: string = REPOSITORY_ROOT,
-  targets: readonly string[] = HOOK_DEPS_DIRS,
+  targets: readonly string[] = UI_SURFACE_ROOTS,
 ): readonly HookDepViolation[] {
   const result = spawnSync(
     OXLINT_BIN,

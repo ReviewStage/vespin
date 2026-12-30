@@ -191,6 +191,7 @@ export function tabStoresLeft(
   };
 
   return {
+    usedAgain: files.tabQueuesUsed,
     queues: () => queuesLeft(databases, accountId),
     cached: (sql) => cachedLeft(databases, accountId, sql),
     collections: copied(DATABASE_FILE, COLLECTIONS_TABLE),

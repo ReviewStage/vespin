@@ -231,12 +231,6 @@ export function takesGatewayBaseUrl(provider: ProviderKeyProvider, kind: Provide
   );
 }
 
-export function savesOpenAiKey(keys: readonly ProviderKeySummary[]): boolean {
-  const key = keys.find((one) => one.provider === PROVIDER_KEY_PROVIDER.OPENAI);
-
-  return key !== undefined && key.status !== PROVIDER_KEY_STATUS.UNREADABLE;
-}
-
 export function hasConnectedProvider(
   answer: ProviderKeysAnswer,
   provider?: ProviderKeyProvider,

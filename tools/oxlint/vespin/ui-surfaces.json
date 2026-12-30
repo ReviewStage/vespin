@@ -1,0 +1,8 @@
+[
+  "packages/panel/",
+  "packages/ui/",
+  "packages/ui-native/",
+  "apps/mobile/",
+  "apps/web/src/",
+  "apps/desktop/src/renderer/"
+]

@@ -5,6 +5,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
+import { testAppState, underHost } from "../testing/host-data.js";
 import { appState, followAppStateInto, useAppState } from "./use-app-state.js";
 
 type Delivered = Parameters<Parameters<AppStateBridgeReads["onAppState"]>[0]>[0];
@@ -23,9 +24,7 @@ it("lets go every read of the account that left, and keeps the host's document",
 
   const following = followAppStateInto(
     {
-      requestAppState: () =>
-        // SAFETY: the follow reads only the document's version and its account.
-        Promise.resolve({ version: 1, account: signedInAs("dana") } as AppStateSnapshot),
+      requestAppState: () => Promise.resolve(testAppState({ account: signedInAs("dana") })),
       onAppState: (heard) => {
         deliver = heard;
 
@@ -53,18 +52,25 @@ it("draws a reader again only when its own answer moves, and keeps the document 
 
   const write = (version: number, updateNeeded: boolean) =>
     act(async () => {
-      // SAFETY: the store and its reader read only the version, the run, and the network.
-      appState.write({
-        version,
-        run: { fixtureMode: false },
-        network: { updateNeeded },
-      } as AppStateSnapshot);
+      appState.write(
+        testAppState({
+          version,
+          network: {
+            online: true,
+            reachable: true,
+            ...(updateNeeded ? { updateNeeded } : undefined),
+          },
+        }),
+      );
       await new Promise((told) => setTimeout(told, 0));
     });
 
   await write(1, false);
   const drawn: unknown[] = [];
-  const selectNetwork = (state: AppStateSnapshot) => ({ needed: state.network.updateNeeded });
+
+  const selectNetwork = (state: AppStateSnapshot) => ({
+    needed: state.network.updateNeeded === true,
+  });
 
   function Reader() {
     drawn.push(useAppState(selectNetwork));
@@ -72,7 +78,7 @@ it("draws a reader again only when its own answer moves, and keeps the document 
     return null;
   }
 
-  const page = await act(async () => create(createElement(Reader)));
+  const page = await act(async () => create(underHost(new QueryClient(), createElement(Reader))));
   expect(drawn).toEqual([{ needed: false }]);
 
   await write(2, false);

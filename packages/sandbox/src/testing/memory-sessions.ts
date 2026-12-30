@@ -27,7 +27,7 @@ export function memorySandboxSessions(): MemorySandboxSessions {
 
         for (const session of gone) sessions.splice(sessions.indexOf(session), 1);
 
-        return { sessions: gone.filter((session) => session.ended !== undefined) };
+        return gone.filter((session) => session.ended !== undefined);
       }),
   };
 

@@ -17,8 +17,10 @@ import {
   EmptyState,
   FOOTER_TONE,
   GLYPH,
+  glyphSymbol,
   ListSection,
   LoadingRow,
+  MenuRow,
   type PickOption,
   PickRows,
   SCREEN_GROUND,
@@ -36,7 +38,11 @@ import { refusalOf, useWrite } from "../use-write.js";
 import { useGitHubListing, useTokenRepositories } from "./github-repositories.js";
 import { GITHUB_WORDS } from "./github-words.js";
 
-const SAVE = "Save";
+const BAR_WORDS = {
+  EDIT: "Edit",
+  CANCEL: "Cancel",
+  SAVE: "Save",
+} as const;
 
 export function useRepositoryChoice(workspaceId: string) {
   const acts = useHostActs();
@@ -90,16 +96,53 @@ export function useRepositoryChoice(workspaceId: string) {
         repositoriesToggled(names, checked),
       ),
     save,
+    reset: () => {
+      setAppDraft(NO_REPOSITORY_DRAFT);
+      setTokenDraft(NO_REPOSITORY_DRAFT);
+      saving.clear();
+    },
   };
 }
 
 type RepositoryChoice = ReturnType<typeof useRepositoryChoice>;
 
+export interface RepositoryEditMode {
+  readonly editing: boolean;
+  readonly editable: boolean;
+  readonly setEditing: (editing: boolean) => void;
+}
+
+interface RepositoryListPlace {
+  readonly access: GitHubAccess;
+  readonly login?: string | undefined;
+}
+
+function repositoryListRead(
+  { listing, tokens, lists }: RepositoryChoice,
+  { access, login }: RepositoryListPlace,
+) {
+  const tokenShown = access === GITHUB_ACCESS.TOKEN;
+  const failed = listing.failed || (tokenShown && tokens.failed);
+  const reading = listing.answer === undefined || (tokenShown && !tokens.read);
+  const list = login === undefined ? lists[access] : ownedBy(lists[access], login);
+  const listed = !(failed || reading) || (tokenShown && tokens.read && list.rows.length > 0);
+
+  return { failed, reading, list, listed };
+}
+
+export function repositoriesEditable(choice: RepositoryChoice, place: RepositoryListPlace) {
+  const { list, listed } = repositoryListRead(choice, place);
+
+  return listed && list.rows.some((one) => one.disabled === undefined);
+}
+
 export function RepositoryChoiceScreen({
   choice,
+  mode,
   children,
 }: {
   readonly choice: RepositoryChoice;
+  readonly mode?: RepositoryEditMode | undefined;
   readonly children: (query: string) => ReactNode;
 }) {
   const colors = useColors();
@@ -107,13 +150,28 @@ export function RepositoryChoiceScreen({
   const [query, setQuery] = useState("");
   const kept = useKeptWords(changed && !saving.running);
   const close = useCloseSheet(kept);
+  const [cancelAsked, setCancelAsked] = useState(false);
+  const editing = mode?.editing ?? true;
 
   const save = () =>
     void choice.save().then((saved) => {
       if (!saved) return;
+
+      if (mode !== undefined) {
+        mode.setEditing(false);
+
+        return;
+      }
+
       kept.release();
       close();
     });
+
+  const stopEditing = () => {
+    setCancelAsked(false);
+    choice.reset();
+    mode?.setEditing(false);
+  };
 
   return (
     <>
@@ -124,23 +182,46 @@ export function RepositoryChoiceScreen({
           onCancelButtonPress={() => setQuery("")}
         />
       </Stack.Screen>
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          variant="prominent"
-          tintColor={colors.ACCENT}
-          disabled={!changed || saving.running}
-          onPress={save}
-        >
-          {SAVE}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+      {mode?.editing === true ? (
+        <Stack.Toolbar placement="left">
+          <Stack.Toolbar.Button
+            icon={glyphSymbol(GLYPH.CLOSE)}
+            accessibilityLabel={BAR_WORDS.CANCEL}
+            disabled={saving.running}
+            onPress={() => (changed ? setCancelAsked(true) : stopEditing())}
+          >
+            {BAR_WORDS.CANCEL}
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : null}
+      {editing ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            variant="prominent"
+            tintColor={colors.ACCENT}
+            disabled={!changed || saving.running}
+            onPress={save}
+          >
+            {BAR_WORDS.SAVE}
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : mode?.editable === true ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button onPress={() => mode.setEditing(true)}>
+            {BAR_WORDS.EDIT}
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : null}
       <ConfirmAsk
         title={DISCARD_CHANGES_WORDS.QUESTION}
         act={DISCARD_CHANGES_WORDS.DISCARD}
         destructive
-        presented={kept.asking}
-        onAct={kept.discard}
-        onDismiss={kept.stay}
+        presented={kept.asking || cancelAsked}
+        onAct={kept.asking ? kept.discard : stopEditing}
+        onDismiss={() => {
+          setCancelAsked(false);
+          kept.stay();
+        }}
       />
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>{children(query)}</SettingsForm>
@@ -153,20 +234,15 @@ export function RepositoryAccessSections({
   choice,
   access,
   login,
+  mode,
   query,
-}: {
+}: RepositoryListPlace & {
   readonly choice: RepositoryChoice;
-  readonly access: GitHubAccess;
-  readonly login?: string | undefined;
+  readonly mode?: RepositoryEditMode | undefined;
   readonly query: string;
 }) {
   const { listing, tokens, saving } = choice;
-  const tokenShown = access === GITHUB_ACCESS.TOKEN;
-  const failed = listing.failed || (tokenShown && tokens.failed);
-  const reading = listing.answer === undefined || (tokenShown && !tokens.read);
-  const every = choice.lists[access];
-  const list = login === undefined ? every : ownedBy(every, login);
-  const listed = !(failed || reading) || (tokenShown && tokens.read && list.rows.length > 0);
+  const { failed, reading, list, listed } = repositoryListRead(choice, { access, login });
 
   return (
     <>
@@ -188,7 +264,13 @@ export function RepositoryAccessSections({
           )}
         </ListSection>
       ) : null}
-      {listed ? (
+      {!listed ? null : mode?.editing === false ? (
+        <AddedRepositoriesSection
+          list={list}
+          query={query}
+          onAdd={mode.editable ? () => mode.setEditing(true) : undefined}
+        />
+      ) : (
         <RepositoryChecklistSection
           list={list}
           ownerShown={login === undefined}
@@ -197,8 +279,69 @@ export function RepositoryAccessSections({
           disabled={saving.running}
           onToggle={(names, checked) => choice.toggle(access, names, checked)}
         />
-      ) : null}
+      )}
     </>
+  );
+}
+
+function AddedRepositoriesSection({
+  list,
+  query,
+  onAdd,
+}: {
+  readonly list: RepositoryChecklist;
+  readonly query: string;
+  readonly onAdd: (() => void) | undefined;
+}) {
+  const sought = query.trim().toLowerCase();
+
+  const shown = list.checked.filter((fullName) =>
+    repositoryNames(fullName).name.toLowerCase().includes(sought),
+  );
+
+  const none = list.checked.length === 0;
+
+  return (
+    <RepositoryListSection
+      fullNames={shown}
+      count={list.checked.length}
+      footer={
+        none
+          ? REPOSITORY_CHOICE_WORDS.NONE
+          : shown.length === 0
+            ? REPOSITORY_CHOICE_WORDS.NO_MATCH
+            : undefined
+      }
+    >
+      {none && onAdd !== undefined ? <ActionRow label={GITHUB_WORDS.ADD} onPress={onAdd} /> : null}
+    </RepositoryListSection>
+  );
+}
+
+export function RepositoryListSection({
+  fullNames,
+  count,
+  footer,
+  children,
+}: {
+  readonly fullNames: readonly string[];
+  readonly count: number;
+  readonly footer: string | undefined;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <ListSection title={GITHUB_WORDS.REPOSITORIES} count={count} footer={footer}>
+      {fullNames.map((fullName) => (
+        <MenuRow
+          key={fullName}
+          label={repositoryNames(fullName).name}
+          symbol={GLYPH.REPOSITORY}
+          lead={{ kind: CHOICE_MARK.REPOSITORY, repository: fullName, picture: undefined }}
+          acts={[]}
+        />
+      ))}
+      {children}
+    </ListSection>
   );
 }
 

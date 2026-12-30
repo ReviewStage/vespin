@@ -39,7 +39,7 @@ import { NativeText as Text } from "./native-text.js";
 import type { PictureRef } from "./picture-source.js";
 import { Press } from "./press.js";
 import { useRecycledRowState } from "./recycled-row.js";
-import type { ThreadMessage } from "./thread-page.js";
+import type { ThreadMessage } from "./thread-message.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";

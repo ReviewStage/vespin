@@ -741,7 +741,7 @@ const createdRecorded = (
       const owned = yield* recordAgentSandboxOwner(sandboxName, agentId, recordedAt);
 
       if (!owned && Option.isNone(yield* agentSandboxSiteOf(agentId))) return true;
-      yield* bookSandboxUsageCheck(sandboxName);
+      yield* bookSandboxUsageCheck({ sandboxName, provider: api.provider });
 
       return false;
     }).pipe(

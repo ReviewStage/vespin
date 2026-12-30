@@ -567,7 +567,8 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
 
         const refused = yield* Effect.exit(
           Effect.provideService(open, UsageQueues, {
-            check: () => Effect.die(new Error("usage check not published")),
+            check: () => Effect.void,
+            book: () => Effect.die(new Error("usage check not published")),
           }),
         );
 
@@ -1938,7 +1939,8 @@ it.layer(getTestDB())("a drive-era agent's sandbox stopped before the move to di
 
         const opened = yield* Effect.exit(reopened(sandboxes, sessionId)).pipe(
           Effect.provideService(UsageQueues, {
-            check: () => Effect.die(new Error("usage check not published")),
+            check: () => Effect.void,
+            book: () => Effect.die(new Error("usage check not published")),
           }),
         );
 

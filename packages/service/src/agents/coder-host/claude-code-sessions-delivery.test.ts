@@ -686,6 +686,35 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
   );
 
   it.effect(
+    "a runner launched for a line that has long waited gets its own full grace to take it, and is replaced past it",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const deliver = sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        yield* TestClock.adjust(Duration.sum(TURN_DELIVERY.TAKE_GRACE, Duration.seconds(1)));
+        yield* deliver;
+        expect(api.commands).toHaveLength(1);
+
+        yield* TestClock.adjust(TURN_DELIVERY.BUSY_AGAIN);
+        expect(yield* deliver).toBe(TURN_HANDOVER.AWAITED);
+        expect(api.commands).toHaveLength(1);
+
+        yield* TestClock.adjust(TURN_DELIVERY.TAKE_GRACE);
+        yield* deliver;
+        expect(api.commands).toHaveLength(2);
+      }),
+  );
+
+  it.effect(
     "a line sent again on a new turn after its launch failed waits its own full retry window",
     () =>
       Effect.gen(function* () {

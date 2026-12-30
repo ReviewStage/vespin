@@ -1073,6 +1073,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const openKept = (session: KeepingSession, stand: Effect.Effect<void>, stopped: number) =>
       Effect.gen(function* () {
+        const onDisk = local !== undefined && (yield* local.keepsOnDisk);
         const stillSignedIn = () => stopped === capabilitiesStopped;
         const signedInId = account.signedIn() ? accountId() : undefined;
 
@@ -1080,7 +1081,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         inboxKeeping = composedKeeping;
 
         if (signedInId === undefined || local === undefined) return false;
-        inboxKeeping = inboxKeepingOf(local.keepsInbox, true);
+        inboxKeeping = inboxKeepingOf(local.keepsInbox, onDisk);
 
         const waiting = yield* local.open(signedInId, agents.refused, {
           drawn: listDrawn,

@@ -74,7 +74,7 @@ export function variableKind(variable: WorkspaceVariable): VariableKind {
 }
 
 export const CLOUD_SCRIPT_WORDS = {
-  INSTALL_CAPTION: "Install tools in every new cloud sandbox, runs with sudo.",
+  INSTALL_CAPTION: "Runs with sudo in every new cloud sandbox.",
   INSTALL_NONE: "No install script yet",
   SETUP_NONE: "No setup scripts yet",
   REPOSITORY_SETUP_NONE: "No setup script yet",

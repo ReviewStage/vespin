@@ -352,7 +352,7 @@ patchedDependencies:
     hash: 432debfd125caf81909c9275cfdd598ade84336060776bb3d41154a65033d7f5
     path: patches/@computesdk__vercel@1.7.67.patch
   '@expo/ui@58.0.27':
-    hash: 3dc96bddc0c9170593b0214041f792f4600464cbbdb617a198349b68d3ff5354
+    hash: 59818de017979b9f14df43b53f80e79ca8a63eb00bda90b92112415cabc0c656
     path: patches/@expo__ui@58.0.27.patch
   '@formatjs/intl-datetimeformat@8.0.3':
     hash: 03c611dff8a1c2edea6cb22898ef1964b12e66e81daa933eafef074085f425f3
@@ -732,7 +732,7 @@ importers:
         version: 0.10.1
       '@expo/ui':
         specifier: 'catalog:'
-        version: 58.0.27(patch_hash=3dc96bddc0c9170593b0214041f792f4600464cbbdb617a198349b68d3ff5354)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+        version: 58.0.27(patch_hash=59818de017979b9f14df43b53f80e79ca8a63eb00bda90b92112415cabc0c656)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       '@formatjs/intl-datetimeformat':
         specifier: 8.0.3
         version: 8.0.3(patch_hash=03c611dff8a1c2edea6cb22898ef1964b12e66e81daa933eafef074085f425f3)
@@ -1556,6 +1556,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.0.4
+      lru-cache:
+        specifier: 11.5.4
+        version: 11.5.4
       shiki:
         specifier: 4.8.3
         version: 4.8.3
@@ -1563,9 +1566,27 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
+      '@tanstack/react-db':
+        specifier: 'catalog:'
+        version: 1.0.0-rc.1.5(react@19.2.8)(typescript@7.0.2)
+      '@tanstack/react-query':
+        specifier: 'catalog:'
+        version: 5.109.0(@types/react@19.2.18)(react@19.2.8)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.2.18
+      '@types/react-test-renderer':
+        specifier: 19.3.1
+        version: 19.3.1
+      react:
+        specifier: 'catalog:'
+        version: 19.2.8
+      react-test-renderer:
+        specifier: 19.2.8
+        version: 19.2.8(react@19.2.8)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -2181,7 +2202,7 @@ importers:
     dependencies:
       '@expo/ui':
         specifier: 'catalog:'
-        version: 58.0.27(patch_hash=3dc96bddc0c9170593b0214041f792f4600464cbbdb617a198349b68d3ff5354)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+        version: 58.0.27(patch_hash=59818de017979b9f14df43b53f80e79ca8a63eb00bda90b92112415cabc0c656)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       '@repo/brand':
         specifier: workspace:*
         version: link:../brand
@@ -11312,6 +11333,11 @@ packages:
       '@types/react':
         optional: true
 
+  react-test-renderer@19.2.8:
+    resolution: {integrity: sha512-GHKPaDRaNYU24PHTLG8Bx8VMY9t+qNfxQbt/Yjp7aMWBkKU6766SR0n6TnYu7P5I1MfEuAMUadqiyDHyI4Yy9Q==}
+    peerDependencies:
+      react: ^19.2.8
+
   react-test-renderer@19.3.0:
     resolution: {integrity: sha512-AUxgv+hRbqjRgx4xVwiWL6cvDDKPAva1VWLXQIMoevqQn9us//C5TX9LEnBGH47D0zvJpjwjxb1umzgOMvE8Wg==}
     peerDependencies:
@@ -14231,7 +14257,7 @@ snapshots:
 
   '@expo/sudo-prompt@9.3.2': {}
 
-  '@expo/ui@58.0.27(patch_hash=3dc96bddc0c9170593b0214041f792f4600464cbbdb617a198349b68d3ff5354)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)':
+  '@expo/ui@58.0.27(patch_hash=59818de017979b9f14df43b53f80e79ca8a63eb00bda90b92112415cabc0c656)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)':
     dependencies:
       expo: 58.0.23(@babel/core@7.29.7)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.17)(expo-router@58.0.30)(react-dom@19.2.8)(react-native-webview@14.0.1)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)(typescript@7.0.2)
       react: 19.3.0
@@ -19111,7 +19137,7 @@ snapshots:
       sf-symbols-typescript: 2.2.0
       standard-navigation: 0.0.5
     optionalDependencies:
-      '@expo/ui': 58.0.27(patch_hash=3dc96bddc0c9170593b0214041f792f4600464cbbdb617a198349b68d3ff5354)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+      '@expo/ui': 58.0.27(patch_hash=59818de017979b9f14df43b53f80e79ca8a63eb00bda90b92112415cabc0c656)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       expo-symbols: 58.0.4(patch_hash=3e021b5b48de4d77b2c561684810f503c93394e081747073961e42e036be882c)(expo-font@58.0.11)(expo@58.0.23)(react-native@0.88.1)(react@19.3.0)
       react-dom: 19.2.8(react@19.3.0)
       react-native-gesture-handler: 3.5.0(react-native@0.88.1)(react@19.3.0)
@@ -21988,6 +22014,12 @@ snapshots:
       tslib: 2.8.1
     optionalDependencies:
       '@types/react': 19.2.18
+
+  react-test-renderer@19.2.8(react@19.2.8):
+    dependencies:
+      react: 19.2.8
+      react-is: 19.3.1
+      scheduler: 0.27.0
 
   react-test-renderer@19.3.0(react@19.3.0):
     dependencies:

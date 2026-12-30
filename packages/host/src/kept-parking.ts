@@ -10,7 +10,7 @@ export interface Parked<Database> extends Parking {
   readonly close: () => Promise<void>;
 }
 
-class KeptStoreClosed extends Error {
+export class KeptStoreClosed extends Error {
   constructor() {
     super("the kept store closed");
   }

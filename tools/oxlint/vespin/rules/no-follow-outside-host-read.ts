@@ -2,11 +2,14 @@ import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 import {
   FOLLOW_OPENERS,
+  HOST_READ_BASELINE,
+  HOST_READ_BASELINE_FILE,
   isHoldDoor,
   isReadKind,
   isWatchedSource,
   namesHoldDoor,
 } from "../shared/host-read-guard.ts";
+import { reportRatchet, staleBaselineMessage } from "../shared/ratchet.ts";
 import { repositoryPathOf } from "../shared/repository-path.ts";
 import { literalText } from "../shared/test-guard.ts";
 
@@ -42,15 +45,16 @@ export const noFollowOutsideHostReadRule = defineRule({
     type: "problem",
     docs: {
       description:
-        "Disallow reading data a surface shows outside a live read's query, and importing the door the live reads hold their reads open by anywhere else.",
+        "Disallow reading data a surface shows outside a live read's query, and importing the door the live reads hold their reads open by anywhere else, from a baseline that only shrinks.",
     },
     messages: {
       newRead:
-        "`{{what}}` reads server data outside a live read's query. Read server data through a live read's query (`packages/panel/src/live-reads.ts`), over the app-state slice the host fills for the read (`@repo/host`'s `live-collection.ts`).",
+        "`{{what}}` reads server data outside a live read's query. Read server data through a live read's query (`packages/panel/src/live-reads.ts`), over the app-state slice the host fills for the read (`@repo/host`'s `live-collection.ts`); in the iOS app, through `useLiveRead` from `@repo/host/react`. This file holds more than `tools/oxlint/vespin/host-read-baseline.json` allows.",
       newPoll:
-        "`{{what}}` polls a promise, which reads server data outside a live read's query. Read server data through a live read's query (`packages/panel/src/live-reads.ts`), which the host keeps current, rather than asking again on a timer.",
+        "`{{what}}` polls a promise, which reads server data outside a live read's query. Read server data through a live read's query (`packages/panel/src/live-reads.ts`), or in the iOS app `useLiveRead` from `@repo/host/react`, which the host keeps current, rather than asking again on a timer. This file holds more than `tools/oxlint/vespin/host-read-baseline.json` allows.",
       doorImport:
         "`{{source}}` is the door the live reads' queries hold their reads open by, which no other module imports. Read server data through a live read's query (`packages/panel/src/live-reads.ts`) instead.",
+      staleBaseline: staleBaselineMessage(HOST_READ_BASELINE_FILE),
     },
   },
   createOnce(context) {
@@ -58,6 +62,7 @@ export const noFollowOutsideHostReadRule = defineRule({
     let repeats: { node: ESTree.Node; what: string }[] = [];
     let runsPromise = false;
     let door = false;
+    let file = "";
 
     function noteImport(node: ESTree.Node, source: string | undefined): void {
       if (source !== undefined && namesHoldDoor(source)) {
@@ -67,7 +72,7 @@ export const noFollowOutsideHostReadRule = defineRule({
 
     return {
       before() {
-        const file = repositoryPathOf(context.filename);
+        file = repositoryPathOf(context.filename);
         if (!isWatchedSource(file)) return false;
         reads = [];
         repeats = [];
@@ -103,15 +108,22 @@ export const noFollowOutsideHostReadRule = defineRule({
         if (REPEATERS.get(object)?.has(name)) repeats.push({ node, what: `${object}.${name}` });
         if (PROMISE_RUNNERS.get(object)?.has(name)) runsPromise = true;
       },
-      "Program:exit"() {
+      "Program:exit"(program) {
         if (door) return;
         const polls = runsPromise ? repeats : [];
-        for (const { node, what } of reads) {
-          context.report({ node, messageId: "newRead", data: { what } });
-        }
-        for (const { node, what } of polls) {
-          context.report({ node, messageId: "newPoll", data: { what } });
-        }
+        const places = [
+          ...reads.map(({ node, what }) => ({
+            node,
+            messageId: "newRead" as const,
+            data: { what },
+          })),
+          ...polls.map(({ node, what }) => ({
+            node,
+            messageId: "newPoll" as const,
+            data: { what },
+          })),
+        ];
+        reportRatchet((place) => context.report(place), program, file, places, HOST_READ_BASELINE);
       },
     };
   },

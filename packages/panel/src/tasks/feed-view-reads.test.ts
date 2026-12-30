@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { KeptPane } from "@repo/ui";
 import { act, createElement, type ReactNode, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
@@ -59,12 +60,18 @@ function Card({ id }: { id: string }): ReactNode {
   return createElement("div", { ref: useViewedCard(id) });
 }
 
-function Feed({ onView }: { onView: (key: string) => void }): ReactNode {
+function Feed({
+  shown = true,
+  onView,
+}: {
+  shown?: boolean;
+  onView: (key: string) => void;
+}): ReactNode {
   const root = useRef<HTMLDivElement | null>(null);
 
   const reads = useFeedViewReads({
     root,
-    shown: true,
+    shown,
     activityOf: () => undefined,
     onView,
   });
@@ -98,4 +105,54 @@ test("A card filling half the feed it stands in is read once it has stood there 
 
   assert.deepEqual(read, ["tall"]);
   act(() => root.unmount());
+});
+
+test("The feed runs no timer while it is not looked at, and asks a card for a whole second again after", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("IntersectionObserver", ScreenObserver);
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  const read: string[] = [];
+  const onView = (key: string) => read.push(key);
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  const draw = (pageShown: boolean, shown: boolean) =>
+    act(async () => {
+      root.render(
+        createElement(KeptPane, {
+          shown: pageShown,
+          children: createElement(Feed, { shown, onView }),
+        }),
+      );
+    });
+
+  const look = (focused: boolean) =>
+    act(async () => {
+      focus.mockReturnValue(focused);
+      window.dispatchEvent(new Event(focused ? "focus" : "blur"));
+    });
+
+  const pauses = [
+    { away: () => draw(false, true), back: () => draw(true, true) },
+    { away: () => draw(true, false), back: () => draw(true, true) },
+    { away: () => look(false), back: () => look(true) },
+  ];
+
+  await draw(true, true);
+  act(() => vi.advanceTimersByTime(600));
+
+  for (const { away, back } of pauses) {
+    assert.equal(vi.getTimerCount(), 1);
+    await away();
+    assert.equal(vi.getTimerCount(), 0);
+    act(() => vi.advanceTimersByTime(5_000));
+    await back();
+    act(() => vi.advanceTimersByTime(800));
+    assert.deepEqual(read, []);
+  }
+
+  act(() => vi.advanceTimersByTime(200));
+  assert.deepEqual(read, ["tall"]);
+  act(() => root.unmount());
+  assert.equal(vi.getTimerCount(), 0);
 });
