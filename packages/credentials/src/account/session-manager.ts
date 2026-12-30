@@ -1,3 +1,4 @@
+import { AccountRefreshUnanswered } from "@repo/features";
 import { desktopSessionPageUrl } from "@repo/features/desktop-session-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SIGN_IN_FAILURE, type SignInFailure } from "@repo/features/words";
@@ -219,7 +220,7 @@ export class AccountSessionManager {
 
   readonly #options: AccountSessionManagerOptions;
   readonly refreshOnce: () => Effect.Effect<void>;
-  readonly renewOnce: () => Effect.Effect<void>;
+  readonly renewOnce: () => Effect.Effect<void, AccountRefreshUnanswered>;
   readonly #changesPubSub: PubSub.PubSub<AccountSnapshot>;
   readonly changes: Effect.Effect<Stream.Stream<AccountSnapshot>, never, Scope.Scope>;
   #account: AccountSnapshot = { status: ACCOUNT_STATUS.SIGNED_OUT };
@@ -428,14 +429,14 @@ export class AccountSessionManager {
       }
 
       if (!accessTokenNeedsRefresh(identity.failure)) return;
-      yield* this.renewOnce();
+      yield* Effect.ignore(this.renewOnce());
       const standing = this.#lifecycle;
 
       if (standing.kind === ACCOUNT_LIFECYCLE.SIGNING_OUT) yield* Fiber.await(standing.fiber);
     });
   }
 
-  #renew(): Effect.Effect<void> {
+  #renew(): Effect.Effect<void, AccountRefreshUnanswered> {
     return Effect.gen({ self: this }, function* () {
       const generation = this.#generation;
       const stored = yield* this.#options.store.readAccount();
@@ -465,6 +466,10 @@ export class AccountSessionManager {
         if (accountFailureAction(failure) === ACCOUNT_FAILURE_ACTION.SIGN_OUT) {
           this.#options.report(RENEWAL_REFUSED);
           yield* this.#signOutRefused(generation);
+        }
+
+        if (Predicate.isTagged(failure, "AccountTransportError")) {
+          return yield* new AccountRefreshUnanswered({ errorName: failure.errorName });
         }
 
         return;
@@ -930,7 +935,7 @@ export class AccountSessionManager {
       if (!accessTokenNeedsRefresh(read.failure)) return standingOf(read.failure);
 
       if (!this.#isCurrent(generation)) return ACCOUNT_STANDING.UNKNOWN;
-      yield* this.renewOnce();
+      yield* Effect.ignore(this.renewOnce());
       const renewed = yield* this.#options.store.readAccount();
 
       if (renewed === undefined || renewed.accessToken === held.accessToken) {
