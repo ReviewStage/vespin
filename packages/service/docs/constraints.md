@@ -18,6 +18,9 @@ you are changing.
 - Read a caller's address from `x-real-ip` first. Vercel overwrites it, so it
   cannot be forged.
 - Whoever holds `BETTER_AUTH_PROXY_SECRET` can mint sessions.
+- Keep `POST /account/claude/login` and `/account/claude/login/finish` refusing.
+  Released desktops and iPhones still send them, and a Claude plan connects only
+  through a token from `claude setup-token`.
 
 ## GitHub
 

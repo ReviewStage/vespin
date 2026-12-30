@@ -119,27 +119,9 @@ const WORDS = {
 const AGENT_KEY_ROUTE = {
   PASTE: "/agent-key",
   CHATGPT: "/chatgpt-sign-in",
-  CLAUDE: "/claude-sign-in",
   GEMINI: "/gemini-sign-in",
   USAGE_CAP: "/usage-cap",
 } as const;
-
-const PLAN_ADD_ROUTE = {
-  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: AGENT_KEY_ROUTE.CLAUDE,
-  [PROVIDER_KEY_PROVIDER.OPENAI]: AGENT_KEY_ROUTE.CHATGPT,
-  [PROVIDER_KEY_PROVIDER.GOOGLE]: AGENT_KEY_ROUTE.GEMINI,
-} as const satisfies Record<PlanProvider, string>;
-
-function planSignInRoute(provider: PlanProvider, subscriptionId: string) {
-  switch (provider) {
-    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
-      return { pathname: AGENT_KEY_ROUTE.CLAUDE, params: { subscriptionId } } as const;
-    case PROVIDER_KEY_PROVIDER.OPENAI:
-      return { pathname: AGENT_KEY_ROUTE.CHATGPT } as const;
-    case PROVIDER_KEY_PROVIDER.GOOGLE:
-      return { pathname: AGENT_KEY_ROUTE.GEMINI, params: { subscriptionId } } as const;
-  }
-}
 
 export const PASTE_KIND = {
   TOKEN: "token",
@@ -149,7 +131,7 @@ export const PASTE_KIND = {
 
 export type PasteKind = (typeof PASTE_KIND)[keyof typeof PASTE_KIND];
 
-export function agentKeyPasteRoute(
+function agentKeyPasteRoute(
   provider: CredentialProvider,
   kind: PasteKind,
   replacing?: string | undefined,
@@ -164,6 +146,20 @@ export function agentKeyPasteRoute(
       ...(scope === undefined ? undefined : { scope }),
     },
   } as const;
+}
+
+function planRoute(provider: PlanProvider, replacing?: string) {
+  switch (provider) {
+    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
+      return agentKeyPasteRoute(provider, PASTE_KIND.TOKEN, replacing);
+    case PROVIDER_KEY_PROVIDER.OPENAI:
+      return { pathname: AGENT_KEY_ROUTE.CHATGPT } as const;
+    case PROVIDER_KEY_PROVIDER.GOOGLE:
+      return {
+        pathname: AGENT_KEY_ROUTE.GEMINI,
+        params: replacing === undefined ? {} : { subscriptionId: replacing },
+      } as const;
+  }
 }
 
 interface Removal {
@@ -412,7 +408,7 @@ function PlanSection({
 
   const [expiresAt] = plan.resetCreditExpiries ?? [];
 
-  const reconnect = () => router.push(planSignInRoute(provider, plan.id));
+  const reconnect = () => router.push(planRoute(provider, plan.id));
 
   const fix = stands
     ? undefined
@@ -606,7 +602,7 @@ function AddCredentialRow({
       acts={[
         {
           label: `${CREDENTIAL_WORDS.ADD} ${HARNESS_PLAN[provider].planName}`,
-          onPress: () => router.push(PLAN_ADD_ROUTE[provider]),
+          onPress: () => router.push(planRoute(provider)),
         },
         { label: CREDENTIAL_WORDS.ADD_API_KEY, onPress: onAddKey },
         ...(takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY)
