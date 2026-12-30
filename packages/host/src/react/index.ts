@@ -43,6 +43,8 @@ export {
   useReadAgain,
 } from "./live-reads.js";
 
+export { machineAsksQuery } from "./machine-asks.js";
+
 export { agentFollowersQuery, machinesQuery } from "./manager-machines.js";
 
 export { modelsQuery } from "./models.js";
