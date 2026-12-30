@@ -4,6 +4,24 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.76.1 — 2026-12-30
+
+### Improvements
+
+- Long lists load faster the first time a large workspace syncs
+  ([#17532](https://github.com/stageinc/vespin/pull/17532))
+- Machines added with the install command download the VM image before their
+  first agent starts
+  ([#17449](https://github.com/stageinc/vespin/pull/17449))
+- Updates to the VM image on those machines download only what changed
+  ([#17440](https://github.com/stageinc/vespin/pull/17440))
+
+### Misc
+
+- Updated app updates and VM image downloads to use Vespin's new GitHub address,
+  `stageinc/vespin`
+  ([#17662](https://github.com/stageinc/vespin/pull/17662))
+
 ## 0.76.0 — 2026-12-30
 
 ### Connect a Claude plan with a setup token
