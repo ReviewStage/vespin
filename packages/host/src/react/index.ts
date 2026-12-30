@@ -2,6 +2,8 @@ export { type ActVariables, actMutation, useActMutation } from "./act-mutations.
 
 export { agentOriginQuery } from "./agent-origin.js";
 
+export { agentWorkspaceToolsQuery } from "./agent-tools.js";
+
 export {
   type AppStateReads,
   HostDataProvider,
