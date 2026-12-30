@@ -203,6 +203,7 @@ interface FakeSmolvmOptions {
   readonly goneOn?: "start" | "resume" | "stop";
   readonly hostMemoryAvailableMb?: number;
   readonly capacityHeld?: () => void;
+  readonly trimAsked?: (answer: (status: number, value: FakeSmolvmAnswer) => void) => void;
 }
 
 const chunkOf = (
@@ -555,6 +556,14 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
           return state === SMOLVM_MACHINE_STATE.RUNNING
             ? answer(409, { error: "stop the machine first", code: "CONFLICT" })
             : answer(200, { base: SEED_BASE, sizeBytes: SEED_BYTES, sha256: "" });
+        }
+
+        if (
+          action === "exec" &&
+          options.trimAsked !== undefined &&
+          decodeExecAsk(body).command[0] === "fstrim"
+        ) {
+          return options.trimAsked(answer);
         }
 
         if (action === "exec") return answer(200, execAnswer(decodeExecAsk(body).command));
@@ -1051,7 +1060,11 @@ describe("composeSandboxRequests", () => {
       before: "running",
       after: "stopped",
       answer: { kind: SANDBOX_REQUEST_KIND.PAUSE },
-      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/stop`],
+      sent: [
+        `GET ${MACHINES}/${SANDBOX}`,
+        `POST ${MACHINES}/${SANDBOX}/exec`,
+        `POST ${MACHINES}/${SANDBOX}/stop`,
+      ],
     },
     {
       name: "resumes a VM still pausing that it is asked to start, never starting it",
@@ -1091,7 +1104,11 @@ describe("composeSandboxRequests", () => {
       before: "running",
       after: "stopped",
       answer: { kind: SANDBOX_REQUEST_KIND.STOP },
-      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/stop`],
+      sent: [
+        `GET ${MACHINES}/${SANDBOX}`,
+        `POST ${MACHINES}/${SANDBOX}/exec`,
+        `POST ${MACHINES}/${SANDBOX}/stop`,
+      ],
     },
     {
       name: "reads a stopped VM",
@@ -2005,7 +2022,11 @@ describe("composeSandboxRequests", () => {
       kind: SANDBOX_REQUEST_KIND.PAUSE,
       before: SMOLVM_MACHINE_STATE.RUNNING,
       options: { goneOn: "stop" },
-      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/stop`],
+      sent: [
+        `GET ${MACHINES}/${SANDBOX}`,
+        `POST ${MACHINES}/${SANDBOX}/exec`,
+        `POST ${MACHINES}/${SANDBOX}/stop`,
+      ],
     },
     {
       name: "answers a stop of a VM smolvm no longer holds as missing",
@@ -2019,7 +2040,11 @@ describe("composeSandboxRequests", () => {
       kind: SANDBOX_REQUEST_KIND.STOP,
       before: SMOLVM_MACHINE_STATE.RUNNING,
       options: { goneOn: "stop" },
-      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/stop`],
+      sent: [
+        `GET ${MACHINES}/${SANDBOX}`,
+        `POST ${MACHINES}/${SANDBOX}/exec`,
+        `POST ${MACHINES}/${SANDBOX}/stop`,
+      ],
     },
   ] as const)("$name", ({ kind, before, options, sent }) =>
     Effect.gen(function* () {
@@ -2031,6 +2056,65 @@ describe("composeSandboxRequests", () => {
       expect(touched(calls)).toEqual(sent);
       expect(vm.machines.has(SANDBOX)).toBe(false);
     }),
+  );
+
+  it.effect.each([
+    {
+      name: "fstrim exits non-zero",
+      status: 200,
+      value: { exitCode: 1, stdout: "", stderr: "the discard operation is not supported" },
+    },
+    {
+      name: "smolvm refuses the exec",
+      status: 409,
+      value: { error: "machine is not running", code: "CONFLICT" },
+    },
+  ])("trims a VM's storage as root and still stops it when $name", ({ status, value }) =>
+    Effect.gen(function* () {
+      const vm = fakeVm();
+
+      const { outcomes, calls } = yield* answeringAll(
+        vm,
+        [{ kind: SANDBOX_REQUEST_KIND.STOP }],
+        SMOLVM_MACHINE_STATE.RUNNING,
+        { trimAsked: (answer) => answer(status, value) },
+      );
+
+      expect(outcomes).toEqual([done({ kind: SANDBOX_REQUEST_KIND.STOP })]);
+      expect(calls.find((call) => call.path.endsWith("/exec"))?.body).toEqual({
+        command: ["fstrim", "/storage"],
+        user: "root",
+        timeoutSeconds: 8,
+        autoStart: false,
+      });
+      expect(touched(calls)).toEqual([
+        `GET ${MACHINES}/${SANDBOX}`,
+        `POST ${MACHINES}/${SANDBOX}/exec`,
+        `POST ${MACHINES}/${SANDBOX}/stop`,
+      ]);
+      expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.STOPPED);
+    }),
+  );
+
+  it.effect.each([SANDBOX_REQUEST_KIND.PAUSE, SANDBOX_REQUEST_KIND.STOP])(
+    "answers a %s once a trim that never answers has had ten seconds",
+    (kind) =>
+      Effect.gen(function* () {
+        const trim = Promise.withResolvers<void>();
+
+        const host = yield* hosting([{ id: REQUEST_ID, kind, args: {} }], {
+          machines: [[SANDBOX, SMOLVM_MACHINE_STATE.RUNNING]],
+          restarted: false,
+          trimAsked: () => trim.resolve(),
+        });
+
+        yield* Effect.promise(() => trim.promise);
+        yield* TestClock.adjust(Duration.seconds(10));
+        yield* Deferred.await(host.settled);
+
+        expect(host.outcomes).toEqual([done({ kind })]);
+        expect(host.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.STOPPED);
+      }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 
   it.effect("applies a resent stdin write once, and the next write after it", () =>

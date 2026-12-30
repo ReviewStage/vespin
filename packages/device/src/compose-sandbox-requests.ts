@@ -122,6 +122,12 @@ const ROOT = "root";
 
 const STEP_EXEC_SECONDS = 90;
 
+const STORAGE_TRIM = {
+  COMMAND: ["fstrim", "/storage"],
+  EXEC_SECONDS: 8,
+  WITHIN: Duration.seconds(10),
+} as const;
+
 const MAKE_USER = [
   "set -eu",
   'user="$1"',
@@ -1083,12 +1089,21 @@ const vmAnswers = (
       }),
     );
 
+  const storageTrimmed = (name: string) =>
+    smolvmExec(socket, name, {
+      command: STORAGE_TRIM.COMMAND,
+      user: ROOT,
+      timeoutSeconds: STORAGE_TRIM.EXEC_SECONDS,
+    }).pipe(Effect.timeout(STORAGE_TRIM.WITHIN), Effect.ignore);
+
   const halted = (
     name: string,
     kind: typeof SANDBOX_REQUEST_KIND.PAUSE | typeof SANDBOX_REQUEST_KIND.STOP,
   ) =>
     standing(name).pipe(
-      Effect.flatMap((machine) => (isRunning(machine) ? stoppedNow(name) : Effect.void)),
+      Effect.flatMap((machine) =>
+        isRunning(machine) ? Effect.andThen(storageTrimmed(name), stoppedNow(name)) : Effect.void,
+      ),
       Effect.andThen(following.forgotten(name)),
       Effect.as<SandboxOutcome>({ outcome: SANDBOX_OUTCOME.DONE, answer: { kind } }),
     );
