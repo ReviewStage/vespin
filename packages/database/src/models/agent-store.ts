@@ -51,6 +51,7 @@ import { type WriteVia, writeViaOf } from "@repo/features/write-via";
 import {
   isUuid,
   optionalReadingUnknown,
+  readingUnknownAs,
   SANDBOX_PROVIDER_KEYS,
   type SandboxProviderKey,
   StoredSandboxProviderSchema,
@@ -61,6 +62,7 @@ import {
   type WireValue,
   WireValueSchema,
 } from "@repo/wire";
+import { managerBackgroundSchema } from "@repo/wire/agents";
 import {
   and,
   asc,
@@ -334,6 +336,7 @@ const AGENT_COLUMNS = {
   credentialSource: agentTable.credentialSource,
   kind: agentTable.kind,
   face: agentTable.face,
+  background: agentTable.background,
   managerRole: agentTable.managerRole,
   isPrivate: AGENT_IS_PRIVATE,
   privateManagerId: AGENT_PRIVATE_MANAGER_ID,
@@ -461,6 +464,11 @@ const StartedFromColumnSchema = Schema.NullOr(
 
 const AuthorColumnSchema = Schema.Literals(Object.values(AGENT_AUTHOR));
 
+const ManagerBackgroundColumnSchema = readingUnknownAs(
+  Schema.NullOr(managerBackgroundSchema),
+  null,
+);
+
 const AGENT_ROW_DECODERS = {
   userId: Schema.String,
   automationOrigin: AutomationOriginColumnSchema,
@@ -469,6 +477,7 @@ const AGENT_ROW_DECODERS = {
   archivedBy: ArchivedByColumnSchema,
   disabledServers: DisabledServersColumnSchema,
   face: Schema.NullOr(managerFaceSchema),
+  background: ManagerBackgroundColumnSchema,
   sandboxProvider: StoredSandboxProviderSchema,
 };
 
@@ -478,6 +487,7 @@ type AgentOptionalColumn =
   | "source"
   | "personalName"
   | "face"
+  | "background"
   | "managerRole"
   | "managerTemplate"
   | "instructions"
@@ -848,6 +858,24 @@ const updateManagerFaceRow = findRowOption({
     db
       .updateAgents(
         { face: drawableManagerFace(face) },
+        and(ownedAgent(agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
+      )
+      .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
+});
+
+const ManagerBackgroundWriteSchema = Schema.Struct({
+  db: MemberDatabaseSchema,
+  agentId: Schema.String,
+  background: Schema.NullOr(managerBackgroundSchema),
+});
+
+const updateManagerBackgroundRow = findRowOption({
+  Request: ManagerBackgroundWriteSchema,
+  decode: AGENT_ROW_DECODERS,
+  execute: ({ db, agentId, background }) =>
+    db
+      .updateAgents(
+        { background },
         and(ownedAgent(agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
       )
       .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
@@ -3404,6 +3432,15 @@ export function updateManagerFaceCommitted(
 ): AgentStoreEffect<Option.Option<AgentCommitted>> {
   return Effect.map(
     updateManagerFaceRow({ db, agentId, face }),
+    Option.map(({ txid, ...agent }) => ({ agent, txid })),
+  );
+}
+
+export function updateManagerBackgroundCommitted(
+  write: typeof ManagerBackgroundWriteSchema.Type,
+): AgentStoreEffect<Option.Option<AgentCommitted>> {
+  return Effect.map(
+    updateManagerBackgroundRow(write),
     Option.map(({ txid, ...agent }) => ({ agent, txid })),
   );
 }
