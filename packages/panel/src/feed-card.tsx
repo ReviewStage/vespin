@@ -30,7 +30,7 @@ import { ICON_SIZE } from "@repo/ui/icons";
 import { createContext, type ReactNode, type Ref, useContext, useState } from "react";
 import { REMINDER_MARK_TONE, ReminderMark } from "./tasks/reminder-mark.js";
 
-export interface FeedCardReminder {
+interface FeedCardReminder {
   readonly at?: number | undefined;
   readonly onRemove?: (() => void) | undefined;
 }
@@ -74,7 +74,7 @@ function FoldToggle({ fold }: { fold: FeedCardFold }): React.JSX.Element {
   );
 }
 
-export interface FeedCardDrop {
+interface FeedCardDrop {
   readonly target: DropTargetHandlers;
   readonly overlay: ReactNode;
 }
