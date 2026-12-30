@@ -17,6 +17,7 @@ import {
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  Animation,
   accessibilityAddTraits,
   accessibilityElement,
   accessibilityHidden,
@@ -25,6 +26,7 @@ import {
   accessibilityLabel,
   accessibilityValue,
   alignmentGuide,
+  animation,
   aspectRatio,
   background,
   buttonStyle,
@@ -59,7 +61,7 @@ import type { ConnectAgent } from "@repo/features/write-via";
 import { Array as Arr } from "effect";
 import { type ReactElement, type ReactNode, useContext, useState } from "react";
 import { useColorScheme } from "react-native";
-import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useReduceMotion, useScaledSize } from "./accessibility.js";
 import { addressWords } from "./address-words-model.js";
 import { AppIconMark } from "./app-icon-mark.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
@@ -274,13 +276,16 @@ export function PressedRow({
 export function SettingsForm({
   clear = false,
   spacing = FORM_SPACING.REGULAR,
+  unfolded = false,
   children,
 }: {
   readonly clear?: boolean | undefined;
   readonly spacing?: FormSpacing;
+  readonly unfolded?: boolean | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
+  const reduceMotion = useReduceMotion();
   const sheetFit = useSheetFit();
   const reading = useReadingColumn();
 
@@ -297,6 +302,7 @@ export function SettingsForm({
         font({ textStyle: TYPE_ROLE.ROW_TITLE }),
         softTopEdge(),
         keepsPlace(),
+        ...(reduceMotion ? [] : [animation(Animation.default, unfolded)]),
       ]}
     >
       {children}
