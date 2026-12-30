@@ -80,6 +80,15 @@ export const fromMessageSchema = EffectSchema.Struct({
 
 export type FromMessage = typeof fromMessageSchema.Type;
 
+export const originRunSchema = EffectSchema.Struct({
+  runId: EffectSchema.String,
+  automationId: EffectSchema.String,
+  name: EffectSchema.String,
+  firedAt: countedNumber,
+});
+
+export type OriginRun = typeof originRunSchema.Type;
+
 export const AGENT_BRIEF = {
   DESCRIPTION: "plan",
   PROMPT: "task",
@@ -206,6 +215,7 @@ export const agentSummarySchema = EffectSchema.Struct({
   source: optionalReadingUnknown(agentSourceSchema),
   credentialSource: optionalReadingUnknown(agentCredentialSourceSchema),
   fromMessage: optionalReadingUnknown(fromMessageSchema),
+  originRun: optionalReadingUnknown(originRunSchema),
   owner: optionalReadingUnknown(agentOwnerSchema),
   from: EffectSchema.optionalKey(
     EffectSchema.Struct({
