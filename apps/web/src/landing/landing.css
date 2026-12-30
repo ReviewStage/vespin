@@ -986,19 +986,25 @@
 
   .ui-landing-phone-app {
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
     height: 100%;
-    padding-top: 54px;
+    padding: 54px 0 var(--ui-space-20);
     box-sizing: border-box;
     color: var(--ui-color-text);
   }
 
-  .ui-landing-phone-places {
+  .ui-landing-phone-note {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--ui-tight-gap);
+    padding: var(--ui-space-4);
+  }
+
+  .ui-landing-phone-note-end {
     display: flex;
     align-items: center;
-    gap: var(--ui-space-12);
-    padding: var(--ui-space-8) var(--ui-space-12) var(--ui-space-20);
-    background: var(--ui-color-ground);
+    gap: var(--ui-tight-gap);
   }
 
   .ui-landing-starts {
@@ -1121,7 +1127,7 @@
   }
 
   .ui-landing-manager-head > *,
-  .ui-landing-inbox-head[data-ruled="true"] {
+  .ui-landing-inbox-head {
     border-bottom: 1px solid var(--ui-color-border);
   }
 
@@ -1161,7 +1167,7 @@
   .ui-landing-roster {
     display: flex;
     flex-direction: column;
-    gap: var(--ui-list-gap);
+    gap: var(--ui-section-gap);
   }
 
   .ui-landing-ask-presses {
@@ -1193,11 +1199,18 @@
     border-bottom: 1px solid var(--ui-color-border);
   }
 
+  .ui-landing-feed-cards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-block-gap);
+    min-width: 0;
+  }
+
   .ui-landing-feed {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: var(--ui-block-gap);
+    gap: var(--ui-section-gap);
     min-height: 0;
     overflow: hidden;
     padding: var(--ui-section-gap) var(--ui-hero-reading-room, var(--ui-block-gap));
@@ -1314,15 +1327,6 @@
     display: flex;
     justify-content: flex-end;
     gap: var(--ui-control-gap);
-  }
-
-  .ui-landing-phone-feed {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-block-gap);
-    min-height: 0;
-    overflow: hidden;
-    padding: var(--ui-row-inset) var(--ui-space-12);
   }
 
   @container (width < 1000px) {
