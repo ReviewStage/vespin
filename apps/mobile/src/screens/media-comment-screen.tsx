@@ -37,9 +37,9 @@ import {
   type StagePin,
   type StagePoint,
 } from "../dev/media-comment-stage.js";
+import automationsPhone from "../dev/media-comments/automations-phone.png";
 import chiefDesktop from "../dev/media-comments/chief-desktop.png";
 import inviteSettings from "../dev/media-comments/invite-settings.png";
-import pullRequestPhone from "../dev/media-comments/pull-request-phone.png";
 import taskDesktop from "../dev/media-comments/task-desktop.png";
 import taskPage from "../dev/media-comments/task-page.png";
 import taskPhoneDark from "../dev/media-comments/task-phone-dark.png";
@@ -167,7 +167,7 @@ const CAPTIONED = SHOTS.map(({ asset, caption }) => stagePicture(asset, caption)
 const MORE = [
   { asset: taskPhoneDark, caption: "The task page in dark mode" },
   { asset: usagePhone, caption: "Usage on a phone" },
-  { asset: pullRequestPhone, caption: "The pull request on a phone" },
+  { asset: automationsPhone, caption: "Automations on a phone" },
 ] as const;
 
 const LONG = [...SHOTS, ...MORE, ...SHOTS, ...MORE].map(({ asset, caption }) =>
