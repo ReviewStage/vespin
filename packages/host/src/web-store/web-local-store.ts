@@ -1,6 +1,6 @@
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import type { KeptAnswer, KeptLoad, KeptName, QueuedEntry, RowsStore } from "@repo/sync";
-import { Clock, Effect, Exit, Option, Schema } from "effect";
+import { Clock, Effect, Option, Schema } from "effect";
 import { accountCollections, openAccountDatabase, queuesLeftBy } from "../account-database.js";
 import { HELD_KEPT_CHARACTERS, type HeldKeptStore } from "../held-kept.js";
 import {
@@ -634,29 +634,21 @@ function outboxReplaced(database: IDBDatabase, entry: QueuedEntry): Promise<void
   });
 }
 
-async function outboxRestored(database: IDBDatabase): Promise<readonly QueuedEntry[]> {
-  const records = await inTransaction(
-    database,
-    [QUEUE_STORE.OUTBOX],
-    "readonly",
-    async (transaction) => recordsOf(transaction.objectStore(QUEUE_STORE.OUTBOX)),
-  );
+function outboxRestored(database: IDBDatabase): Promise<readonly QueuedEntry[]> {
+  return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
+    const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
 
-  const decoded = records.map(({ seq, record }) => ({ seq, entry: decodeOutbox(record) }));
-  const unread = decoded.filter(({ entry }) => Option.isNone(entry));
+    return (await recordsOf(outbox)).flatMap(({ seq, record }) => {
+      const entry = decodeOutbox(record);
 
-  if (unread.length > 0) {
-    await inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
-      for (const { seq } of unread) transaction.objectStore(QUEUE_STORE.OUTBOX).delete(seq);
+      if (Option.isNone(entry)) outbox.delete(seq);
+
+      return Option.match(entry, {
+        onNone: () => [],
+        onSome: ({ name, key, input, at }) => [{ name, key, input, laidAt: at }],
+      });
     });
-  }
-
-  return decoded.flatMap(({ entry }) =>
-    Option.match(entry, {
-      onNone: () => [],
-      onSome: ({ name, key, input, at }) => [{ name, key, input, laidAt: at }],
-    }),
-  );
+  });
 }
 
 async function refusedWritten(database: IDBDatabase, entries: readonly unknown[]): Promise<void> {
@@ -960,6 +952,7 @@ export function webLocalStore({
         const name = storeName(accountId);
         const failed = (cause: unknown) => new LocalDatabaseFailed({ accountId, cause });
         const hash = yield* keptRowsHash;
+        yield* Effect.sync(() => void forgetTabStores(databases, accountId));
         yield* Effect.forkScoped(
           Effect.andThen(
             earlyForgone(disk, accountId),
@@ -1071,12 +1064,7 @@ export function webLocalStore({
           queues,
           collections: lock.granted ? webKeptCollections(disk, kept, accountId) : Effect.undefined,
         };
-      }).pipe(
-        Effect.onExitIf(
-          (exit) => !Exit.hasInterrupts(exit),
-          () => Effect.sync(() => void forgetTabStores(databases, accountId)),
-        ),
-      ),
+      }),
     forget: (accountId) =>
       Effect.andThen(
         Effect.andThen(

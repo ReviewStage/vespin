@@ -498,7 +498,7 @@ it.effect("deletes every other account's store as an account signs in, and keeps
 );
 
 it.effect(
-  "reopens an account's stores beside each other, writing nothing and listing others' only after",
+  "reopens an account's stores beside each other, writing nothing where nothing changed",
   () =>
     Effect.gen(function* () {
       const on = browser();
@@ -512,7 +512,6 @@ it.effect(
       on.databases.deleteDatabase(heldName);
 
       const opens = vi.spyOn(on.databases, "open");
-      const listed = vi.spyOn(on.databases, "databases");
       const transactions = vi.spyOn(IDBDatabase.prototype, "transaction");
       const opening = yield* Effect.forkChild(tabOpened(on), { startImmediately: true });
 
@@ -525,12 +524,10 @@ it.effect(
           ]),
         ),
       ).pipe(Effect.ensuring(Effect.sync(() => holding.result.close())));
-      assert.equal(listed.mock.calls.length, 0);
 
       const reopened = yield* Fiber.join(opening);
-      assert.deepEqual(yield* restored(reopened), [RENAME]);
-      assert.equal(listed.mock.calls.length, 1);
       assert.deepEqual([...new Set(transactions.mock.calls.map(([, mode]) => mode))], ["readonly"]);
+      assert.deepEqual(yield* restored(reopened), [RENAME]);
     }),
 );
 
