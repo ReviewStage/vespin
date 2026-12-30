@@ -9,6 +9,7 @@ import {
   type ListedAgent,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
@@ -21,6 +22,7 @@ import { KeptPane } from "@repo/ui";
 import { holdFrames, settleFrames } from "@repo/ui/testing/frames";
 import { relayout } from "@repo/ui/testing/resize-observer";
 import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import { MANAGER_BACKGROUND_KIND } from "@repo/wire/agents";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -34,6 +36,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { RoutedExitsProvider } from "../places/routed-exits.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { ShellRoomContext } from "../stage-room.js";
@@ -892,4 +896,30 @@ test("Call pressed on a Manager's Inbox tab leaves the reader on Inbox", async (
   await settleFrames();
 
   expect(held.of(MANAGER.id).view.state).toBe(MANAGER_VIEW.INBOX);
+});
+
+test("a manager's chosen background draws behind its chat alone, only with the flag on", async () => {
+  const background = { kind: MANAGER_BACKGROUND_KIND.AURORA };
+
+  const mounted = await mountManagerPage(true, undefined, false, undefined, {
+    ...MANAGER,
+    background,
+  });
+
+  const drawn = () => mounted.container.querySelector<HTMLElement>(".manager-chat-background");
+
+  expect(drawn()).toBeNull();
+
+  let stop = () => {};
+
+  act(() => {
+    stop = installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS]));
+  });
+  expect(drawn()?.dataset.kind).toBe(MANAGER_BACKGROUND_KIND.AURORA);
+
+  act(() => mounted.held.of(MANAGER.id).view.setState(() => MANAGER_VIEW.OVERVIEW));
+  await settleQueries();
+  expect(drawn()).toBeNull();
+
+  act(() => stop());
 });
