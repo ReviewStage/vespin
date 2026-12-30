@@ -39,7 +39,6 @@ import { type AppSettingsView, appSettingsView } from "@repo/settings/wire";
 import { Array as Arr, Predicate } from "effect";
 import type { ReadonlyRecord } from "effect/Record";
 import {
-  type AppHistories,
   type AppHostRead,
   type AppInboxItems,
   type AppInboxStarts,
@@ -1051,12 +1050,6 @@ export function selectRefusedAgents(state: AppStateSnapshot): readonly string[] 
       ? [agentId]
       : [],
   );
-}
-
-export function selectTaskHistory(
-  taskId: string,
-): (state: AppStateSnapshot) => AppHistories[string] | undefined {
-  return (state) => state[LIVE_READ.HISTORY][taskId];
 }
 
 export function selectPoolThread(
