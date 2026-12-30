@@ -27,7 +27,6 @@ import {
   workspaceMonthMemberTotals,
   workspaceMonthRepositoryTotals,
   workspaceMonthTopAgents,
-  workspaceMonthTotals,
   workspaceRangeSandboxDayTotals,
 } from "../usage-charges.js";
 
@@ -87,8 +86,8 @@ it.layer(getTestDB())("the usage ledger", (it) => {
       assert.equal(yield* recordUsageCharges([first]), 1);
       assert.equal(yield* recordUsageCharges([{ ...first, amountMicroUsd: 9_999 }, other]), 1);
 
-      assert.deepEqual(yield* workspaceMonthTotals(acme, NOVEMBER), [
-        { kind: USAGE_KIND.SANDBOX_SESSION, amountMicroUsd: 2_900 },
+      assert.deepEqual(yield* workspaceMonthMemberTotals(acme, NOVEMBER), [
+        { userId: owner, amountMicroUsd: 2_900 },
       ]);
     }),
   );
@@ -106,8 +105,8 @@ it.layer(getTestDB())("the usage ledger", (it) => {
         sessionCharge(globex, owner, 700_000, "2026-11-15T00:00:00Z"),
       ]);
 
-      assert.deepEqual(yield* workspaceMonthTotals(acme, NOVEMBER), [
-        { kind: USAGE_KIND.SANDBOX_SESSION, amountMicroUsd: 3_000 },
+      assert.deepEqual(yield* workspaceMonthMemberTotals(acme, NOVEMBER), [
+        { userId: owner, amountMicroUsd: 3_000 },
       ]);
     }),
   );
