@@ -6,6 +6,8 @@ export { agentWorkspaceToolsQuery } from "./agent-tools.js";
 
 export { heldTaskQuery } from "./held-task.js";
 
+export { holderInboxQuery } from "./holder-inbox.js";
+
 export {
   type AppStateReads,
   HostDataProvider,
@@ -16,6 +18,8 @@ export {
 } from "./host-data.js";
 
 export { hostsQuery } from "./hosts.js";
+
+export { useInboxItemsRetry } from "./inbox-items.js";
 
 export { inboxThreadOlderQuery } from "./inbox-thread-older.js";
 
