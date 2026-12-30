@@ -62,6 +62,7 @@ const roots: Root[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
+  vi.useRealTimers();
 });
 
 function wordsRead(container: HTMLElement): string {
@@ -618,6 +619,8 @@ test("shows filtered empty state with one-click reset when a person has no usage
 });
 
 test("formats zero-baseline Est. API value trends in dollars, not microdollars", async () => {
+  vi.useFakeTimers({ now: new Date("2026-11-30T12:00:00.000Z"), toFake: ["Date"] });
+
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
