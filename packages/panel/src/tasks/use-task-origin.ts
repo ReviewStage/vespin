@@ -43,16 +43,16 @@ function useOriginAgent(agentId: string | undefined): OriginAgent | undefined {
 type OriginTask = Pick<TaskSummary, "origin">;
 
 export function useTaskOrigin(asked: boolean): (task: OriginTask) => Actor | undefined {
-  const agentOf = useTaskListRowsOf(useTaskListCollections().agents, originAgentMoved, asked);
+  const agentRows = useTaskListRowsOf(useTaskListCollections().agents, originAgentMoved, asked);
 
   return useCallback(
     (task: OriginTask) => {
       const agentId = task.origin?.agentId;
-      const agent = agentId === undefined ? undefined : agentOf(agentId);
+      const agent = agentId === undefined ? undefined : agentRows.read(agentId);
 
       return originActor(task.origin, agent === undefined ? undefined : originAgentOf(agent));
     },
-    [agentOf],
+    [agentRows],
   );
 }
 

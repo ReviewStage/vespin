@@ -760,15 +760,20 @@ function useMovesOf<Row extends object>(rows: AskedRows<Row>, listening = true):
   return moves;
 }
 
+interface KeyedRows<Row extends object> {
+  readonly read: (key: string) => Row | undefined;
+  readonly revision: number;
+}
+
 export function useTaskListRowsOf<Row extends object>(
   collection: Collection<Row, string>,
   moved: (change: ChangeMessage<Row, string>) => boolean,
   listening: boolean,
-): (key: string) => Row | undefined {
+): KeyedRows<Row> {
   const rows = useMemo(() => askedRows(collection, moved), [collection, moved]);
-  const moves = useMovesOf(rows, listening);
+  const revision = useMovesOf(rows, listening);
 
-  return useCallback((key: string) => rows.read(key), [rows, moves]);
+  return useMemo(() => ({ read: rows.read, revision }), [rows, revision]);
 }
 
 export function useTaskListRows(typedNames: TaskNames = NO_NAMES_TYPED): TaskListRows {
