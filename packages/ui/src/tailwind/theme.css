@@ -333,6 +333,7 @@
   --spacing-repository-lines: calc(6.5 * var(--ui-space-24));
   --container-dialog-confirm: min(var(--ui-dialog-confirm-width), 100%);
   --container-dialog-wide: min(var(--ui-dialog-wide-width), 100%);
+  --container-dialog-message: min(var(--ui-dialog-message-width), 100%);
   --container-dialog-composer: min(var(--ui-dialog-composer-width), 100%);
   --container-dialog-composer-reach: calc(100% + 2 * var(--ui-space-12));
   --container-dialog-sections: min(var(--ui-dialog-sections-width), 100%);
