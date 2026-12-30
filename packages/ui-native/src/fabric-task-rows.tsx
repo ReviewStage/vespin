@@ -1,17 +1,25 @@
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
-import { pullRequestMarkState } from "@repo/features/pull-request-model";
+import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { STARTED_STANDING, startedShown } from "@repo/features/task-agents-model";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import { type ReactNode, useContext } from "react";
 import { StyleSheet, View } from "react-native";
-import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import { GLYPH, type Glyph } from "./glyph.js";
-import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
+import { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
+import { useRowInset } from "./layout-margin.js";
+import { NativeAvatar } from "./message-row.js";
+import { useAgeWhile } from "./minute.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeWorkingMark } from "./native-marks.js";
 import { NativeRowFrame } from "./native-row-frame.js";
 import { NativeRowHead } from "./native-row-head.js";
-import { NativeFailedMark, NativeUsageHoldMark } from "./native-row-marks.js";
+import {
+  NativeFailedMark,
+  NativeRowDue,
+  NativeRowTime,
+  NativeUsageHoldMark,
+} from "./native-row-marks.js";
 import {
   NativeAgentTile,
   NativeFoldChevron,
@@ -42,11 +50,23 @@ import {
   type LinkRowProps,
   linkInk,
   type PlaceRowProps,
+  type PullRequestRowProps,
   pullRequestActions,
+  pullRequestCounts,
+  pullRequestHeard,
+  pullRequestStateInk,
   type RelationRowProps,
+  type SectionMoreRowProps,
   startedFold,
+  type ThreadLinkRowProps,
+  threadLinkHeard,
+  VERSION_WRITER,
+  type VersionRowProps,
+  type VersionWriter,
+  versionHeard,
+  versionSaid,
 } from "./task-rows-look.js";
-import { useColors } from "./tokens/colors.js";
+import { toneWash, useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
   LEAD_COLUMN,
@@ -57,6 +77,7 @@ import {
 } from "./tokens/space.js";
 import { STATUS_TONE } from "./tokens/status-tone.js";
 import { ROLE_SIZE } from "./tokens/type.js";
+import { NativeViaMark } from "./via-mark.js";
 
 const LINK_GLYPH_SIZE = {
   [LINK_ROW_LOOK.LIST]: ROLE_SIZE.ROW_LINE,
@@ -68,6 +89,7 @@ const styles = StyleSheet.create({
   under: { flexDirection: "row", alignItems: "center", gap: SPACE.S1 },
   underStacked: { gap: SPACE_OFF_GRID.S0_5 },
   parts: { gap: SPACE_OFF_GRID.S0_5 },
+  version: { gap: ROW_INSET.THREAD_LINE_GAP },
   whole: { flexShrink: 0 },
 });
 
@@ -122,7 +144,13 @@ function RowLine({
   );
 }
 
-function Quiet({ lines, children }: { readonly lines?: number; readonly children: ReactNode }) {
+function Quiet({
+  lines,
+  children,
+}: {
+  readonly lines?: number | undefined;
+  readonly children: ReactNode;
+}) {
   const colors = useColors();
 
   return (
@@ -430,6 +458,185 @@ export function FabricPlaceRow({ id, symbol, label, count }: PlaceRowProps) {
           ink={colors.TEXT_BODY}
           end={counted === undefined ? null : <EndWords words={counted} ink={colors.ATTENTION} />}
         />
+      }
+    />
+  );
+}
+
+export function FabricThreadLinkRow(props: ThreadLinkRowProps) {
+  const { title, holder, line, unread, done, at, due } = props;
+  const colors = useColors();
+  const stacked = useAccessibilitySize();
+  const home = useOnHomeColumn();
+  const headLook = home ? ROW_HEAD_LOOK.AGENTS : ROW_HEAD_LOOK.LIST;
+  const now = useAgeWhile(at, useVoiceOver());
+  const look = INBOX_LINE_LOOK[line];
+
+  return (
+    <NativeRowFrame
+      {...props}
+      testId={ROW_TEST_ID.THREAD}
+      vertical={headLook.vertical}
+      dot={!home}
+      column={headLook.column}
+      rule={headLook.rule}
+      heard={threadLinkHeard(props, now)}
+      row={
+        <View style={styles.parts}>
+          <NativeRowHead
+            look={headLook}
+            dot={!home}
+            unread={unread}
+            faded={done}
+            lead={
+              <NativeToneGlyph
+                glyph={look?.symbol ?? GLYPH.THREAD}
+                tone={look?.tone ?? STATUS_TONE.NEUTRAL}
+                size={ROLE_SIZE.ROW_TITLE}
+              />
+            }
+            title={title}
+            ink={unread ? colors.TEXT : colors.TEXT_BODY}
+            end={due === undefined ? <NativeRowTime at={at} /> : <NativeRowDue at={due} />}
+          />
+          <RowLine>
+            <Quiet lines={stacked ? undefined : 1}>{holder}</Quiet>
+          </RowLine>
+        </View>
+      }
+    />
+  );
+}
+
+export function FabricPullRequestRow(props: PullRequestRowProps) {
+  const { title, number, onPress } = props;
+  const counts = pullRequestCounts(props);
+  const colors = useColors();
+  const grouped = useContext(RowGroupedContext);
+  const stacked = useAccessibilitySize();
+  const railSize = useScaledSize(MARK_SIZE.ROW_RAIL);
+  const look = PULL_REQUEST_LOOK[pullRequestMarkState(props)];
+
+  return (
+    <NativeRowFrame
+      onPress={onPress}
+      dot={false}
+      column={grouped ? LEAD_COLUMN.RAIL : undefined}
+      heard={pullRequestHeard(props)}
+      row={
+        <View style={styles.parts}>
+          <NativeRowHead
+            dot={false}
+            unread={false}
+            faded={false}
+            lead={
+              <NativeRailWell size={railSize} fill={toneWash(colors, look.tone)}>
+                <NativeToneGlyph glyph={look.symbol} tone={look.tone} size={ROLE_SIZE.ROW_LINE} />
+              </NativeRailWell>
+            }
+            title={title}
+            ink={colors.TEXT}
+          />
+          <RowLine>
+            <View style={styles.whole}>
+              <Quiet>{`#${number}`}</Quiet>
+            </View>
+            {counts === undefined ? null : (
+              <NativeLineCounts {...counts} size={ROLE_SIZE.ROW_LINE} />
+            )}
+            {stacked ? null : <Between />}
+            <RowWords
+              weight="500"
+              ink={pullRequestStateInk(colors, look.tone)}
+              lines={stacked ? undefined : 1}
+            >
+              {pullRequestMarkLabel(props)}
+            </RowWords>
+          </RowLine>
+        </View>
+      }
+    />
+  );
+}
+
+export function FabricSectionMoreRow({ label, expanded = false, onPress }: SectionMoreRowProps) {
+  const colors = useColors();
+  const inset = useRowInset();
+  const grouped = useContext(RowGroupedContext);
+  const railWidth = useScaledSize(MARK_SIZE.ROW_RAIL);
+  const chevron = useScaledSize(MARK_SIZE.SMALL_GLYPH);
+
+  return (
+    <NativeRowFrame
+      onPress={onPress}
+      dot={false}
+      column={grouped ? LEAD_COLUMN.RAIL : undefined}
+      indent={grouped ? 0 : inset.lead - inset.text}
+      heard={{ label, value: [] }}
+      row={
+        <View
+          style={[
+            styles.line,
+            {
+              gap: GLYPH_GAP.COMPACT,
+              paddingLeft: grouped ? railWidth + SPACE_OFF_GRID.S2_5 : 0,
+            },
+          ]}
+        >
+          <RowWords weight="600" ink={colors.ACCENT_TEXT}>
+            {label}
+          </RowWords>
+          <NativeGlyph
+            glyph={expanded ? GLYPH.UNFOLDED : GLYPH.FOLDED}
+            size={chevron}
+            color={colors.ACCENT_TEXT}
+          />
+        </View>
+      }
+    />
+  );
+}
+
+function VersionMark({ writer }: { readonly writer: VersionWriter }) {
+  const colors = useColors();
+  const size = useScaledSize(MARK_SIZE.LEAD);
+
+  switch (writer.kind) {
+    case VERSION_WRITER.PERSON:
+      return <NativeAvatar name={writer.face.name} picture={writer.face.picture} size={size} />;
+    case VERSION_WRITER.AGENT:
+      return <NativeAgentTile harness={writer.harness} size={size} />;
+    case VERSION_WRITER.EARLIER:
+      return <LeadGlyph symbol={GLYPH.HISTORY} ink={colors.TEXT_MUTED} />;
+  }
+}
+
+export function FabricVersionRow(props: VersionRowProps) {
+  const { writer, name, via, at, onPress, menu } = props;
+  const colors = useColors();
+  const stacked = useAccessibilitySize();
+  const now = useAgeWhile(at, useVoiceOver());
+
+  return (
+    <NativeRowFrame
+      onPress={onPress}
+      menu={menu}
+      heard={versionHeard(props, now)}
+      row={
+        <View style={styles.version}>
+          <NativeRowHead
+            unread={false}
+            faded={false}
+            lead={<VersionMark writer={writer} />}
+            title={name}
+            after={via === undefined ? undefined : <NativeViaMark via={via} />}
+            ink={colors.TEXT}
+            end={<NativeRowTime at={at} />}
+          />
+          <RowLine>
+            <Quiet lines={stacked ? undefined : 2}>{versionSaid(props)}</Quiet>
+          </RowLine>
+        </View>
       }
     />
   );
