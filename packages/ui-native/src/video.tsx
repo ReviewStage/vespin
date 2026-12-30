@@ -506,7 +506,7 @@ function PlayingVideo({
         {standsAlone(marks) ? (
           <VideoStepList
             marks={marks}
-            currentTimeMs={currentTime * MS_PER_SECOND}
+            currentTimeMs={Math.round(currentTime * MS_PER_SECOND)}
             ready={ready}
             onSeek={seekTo}
           />
