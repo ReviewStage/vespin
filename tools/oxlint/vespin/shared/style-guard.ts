@@ -134,7 +134,7 @@ export const STYLE_RULES: Readonly<
   },
   [STYLE_RULE.LAYOUT_MOTION]: {
     refuses:
-      "a transition of a size or a place in the layout (width, height, padding, margin, inset, font size, or `all`): it re-shapes the text on every frame, so a size lands at once and what travels moves by `transform`, `opacity`, or `clip-path`. The public site's bar (`.ui-landing-bar-in`) alone glides",
+      "a transition of a size or a place in the layout (width, height, padding, margin, inset, font size, or `all`): it re-shapes the text on every frame, so a size lands at once and what travels moves by `transform`, `opacity`, or `clip-path`. The public site's bar (`.ui-landing-bar-in`) and the Context fold in Usage & Cost (`.ui-disclosure-glide`) alone glide",
     fix: "animate `transform`, `opacity`, or `clip-path`, or let the layout jump",
     backlog: true,
   },
@@ -766,7 +766,7 @@ function cssRuleOf(declaration: CssDeclaration, block: CssBlock): StyleRule | un
 
 const LAYOUT_PROPERTY =
   /^(?:all|(?:min-|max-)?(?:width|height|inline-size|block-size)|(?:padding|margin|inset)(?:-[a-z-]+)?|top|right|bottom|left|font-size|line-height|letter-spacing|word-spacing|gap|row-gap|column-gap|flex(?:-(?:basis|grow|shrink))?|grid-(?:template|auto)(?:-[a-z]+)?)$/u;
-const GLIDING_BAR = /\.ui-landing-bar-in\b/u;
+const GLIDING = /\.ui-(?:landing-bar-in|disclosure-glide)\b/u;
 const NATIVE_MOTION_UTILITY = /^snap-(?:x|y|both|mandatory|proximity)$/u;
 
 function transitionsLayout(property: string, value: string): boolean {
@@ -780,7 +780,7 @@ function movesLayout({ property, value }: CssDeclaration, block: CssBlock): bool
   if (block.preludes.some((prelude) => /^@(?:-webkit-)?keyframes\b/u.test(prelude))) {
     return LAYOUT_PROPERTY.test(property);
   }
-  const gliding = splitTopLevel(selectorOf(block), /,/u).every((part) => GLIDING_BAR.test(part));
+  const gliding = splitTopLevel(selectorOf(block), /,/u).every((part) => GLIDING.test(part));
   return !gliding && transitionsLayout(property, value);
 }
 

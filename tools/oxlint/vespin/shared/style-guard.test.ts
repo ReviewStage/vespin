@@ -36,7 +36,7 @@ it("a transition of a size or a place in the layout is refused, in a sheet and i
   ]);
 });
 
-it("a transition of transform, opacity, or color passes, and so does the site bar's glide", () => {
+it("a transition of transform, opacity, or color passes, and so do the site bar's and the Context fold's glides", () => {
   expect(
     sheet(".pane { transition: transform var(--ui-spring), background-color var(--width); }"),
   ).toEqual([]);
@@ -45,6 +45,7 @@ it("a transition of transform, opacity, or color passes, and so does the site ba
     [],
   );
   expect(sheet(".ui-landing-bar-in { transition: width var(--ui-spring); }")).toEqual([]);
+  expect(sheet(".ui-disclosure-glide { transition: height var(--ui-motion-pane); }")).toEqual([]);
 });
 
 it("a motion the browser owns is refused", () => {
