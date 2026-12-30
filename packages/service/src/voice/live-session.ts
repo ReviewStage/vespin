@@ -9,8 +9,6 @@ const LIVE_SESSION = {
   MODEL: "gpt-live-1.2",
   TRANSPORT: "webrtc",
   DELEGATION: "client",
-  WAKE_POLICY: "speech",
-  IDLE_TIMEOUT_S: 10,
 } as const;
 
 export const LIVE_INPUT_ROLE = {
@@ -112,8 +110,6 @@ function sessionParams(input: LiveSessionInput): LiveCreateParams {
       },
       store: false,
       audio: { output: { voice: input.voice } },
-      wake_policy: { type: LIVE_SESSION.WAKE_POLICY },
-      idle_timeout_s: LIVE_SESSION.IDLE_TIMEOUT_S,
       client: {
         data_channel: {
           allowed_client_events: [...PANEL_DATA_CHANNEL.CLIENT_EVENTS],
