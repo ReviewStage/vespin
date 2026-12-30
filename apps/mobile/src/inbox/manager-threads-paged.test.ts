@@ -4,13 +4,13 @@ import type {
   ManagerThreadView,
 } from "@repo/features/manager-threads-live";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING } from "@repo/host/held-read";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { appState } from "../host/use-app-state.js";
+import { testAppState, underHost } from "../testing/host-data.js";
 import { type ManagerThreadsPaged, useManagerThreadsPagedOver } from "./manager-threads-paged.js";
 
 afterEach(() => {
@@ -25,11 +25,16 @@ async function mounted(more: readonly boolean[]) {
   const answers = [...more];
   const client = new QueryClient();
 
-  // SAFETY: the store reads the run, and the hook only the account.
-  appState.write({
-    run: { fixtureMode: false },
-    account: { status: ACCOUNT_STATUS.SIGNED_IN, id: "ada" },
-  } as AppStateSnapshot);
+  appState.write(
+    testAppState({
+      account: {
+        status: ACCOUNT_STATUS.SIGNED_IN,
+        id: "ada",
+        email: "ada@example.com",
+        provider: "github",
+      },
+    }),
+  );
 
   const device = vi.fn(async () => ({ more: answers.shift() ?? false }));
 
@@ -45,8 +50,7 @@ async function mounted(more: readonly boolean[]) {
     return null;
   }
 
-  const drawn = (page: ManagerThreadsPageView) =>
-    createElement(QueryClientProvider, { client }, createElement(Feed, { page }));
+  const drawn = (page: ManagerThreadsPageView) => underHost(client, createElement(Feed, { page }));
 
   const feed = await act(async () => create(drawn({ threads: [] })));
 
