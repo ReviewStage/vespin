@@ -1,6 +1,7 @@
 import AVKit
 import ExpoModulesCore
 import ExpoUI
+import PostHog
 import SwiftUI
 import UIKit
 
@@ -13,44 +14,11 @@ internal struct ReplayPrivateModifier: ViewModifier, Record {
   }
 }
 
-internal struct ReplayShownGlyphModifier: ViewModifier, Record {
-  static let name = "vespinReplayShownGlyph"
-
-  @Field var systemName: String? = nil
-  @Field var assetName: String? = nil
-  @Field var color: UIColor? = nil
+internal struct ReplayShownModifier: ViewModifier, Record {
+  static let name = "vespinReplayShown"
 
   func body(content: Content) -> some View {
-    content.hidden().overlay(ReplayShownGlyph(image: image, color: color ?? .label))
-  }
-
-  private var image: UIImage? {
-    if let systemName { return UIImage(systemName: systemName) }
-    if let assetName { return UIImage(named: assetName) }
-    return nil
-  }
-}
-
-private struct ReplayShownGlyph: UIViewRepresentable {
-  let image: UIImage?
-  let color: UIColor
-
-  func makeUIView(context: Context) -> UIImageView {
-    let view = UIImageView()
-    view.contentMode = .scaleAspectFit
-    view.accessibilityIdentifier = ReplayChrome.noMask
-    view.isAccessibilityElement = false
-    view.isUserInteractionEnabled = false
-    return view
-  }
-
-  func updateUIView(_ view: UIImageView, context: Context) {
-    view.image = image
-    view.tintColor = color
-  }
-
-  func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIImageView, context: Context) -> CGSize? {
-    proposal.replacingUnspecifiedDimensions()
+    content.postHogNoMask()
   }
 }
 

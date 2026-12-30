@@ -31,11 +31,11 @@ private enum ModifierName {
   static let sparedMarks = SparedMarksModifier.name
   static let cornerDot = CornerDotModifier.name
   static let replayPrivate = ReplayPrivateModifier.name
-  static let replayShownGlyph = ReplayShownGlyphModifier.name
+  static let replayShown = ReplayShownModifier.name
   static let all = [
     cellFocusRingOff, prominentInk, fillOffProminence, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
     keepsPlace, floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, dropOnRow, rowMenu, rowSwipes, rowHeard, headerMenu,
-    rowTime, workingBreath, dictationWave, sparedMarks, cornerDot, replayPrivate, replayShownGlyph,
+    rowTime, workingBreath, dictationWave, sparedMarks, cornerDot, replayPrivate, replayShown,
   ]
 }
 
@@ -135,8 +135,8 @@ public final class NativeInteractionsModule: Module {
       ViewModifierRegistry.register(ModifierName.replayPrivate) { params, appContext, _ in
         return try ReplayPrivateModifier(from: params, appContext: appContext)
       }
-      ViewModifierRegistry.register(ModifierName.replayShownGlyph) { params, appContext, _ in
-        return try ReplayShownGlyphModifier(from: params, appContext: appContext)
+      ViewModifierRegistry.register(ModifierName.replayShown) { params, appContext, _ in
+        return try ReplayShownModifier(from: params, appContext: appContext)
       }
     }
 

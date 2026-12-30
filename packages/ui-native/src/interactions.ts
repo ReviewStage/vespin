@@ -34,7 +34,7 @@ const MODIFIER = {
   SPARED_MARKS: "vespinSparedMarks",
   CORNER_DOT: "vespinCornerDot",
   REPLAY_PRIVATE: "vespinReplayPrivate",
-  REPLAY_SHOWN_GLYPH: "vespinReplayShownGlyph",
+  REPLAY_SHOWN: "vespinReplayShown",
 } as const;
 
 export const BAR_KIND = { COLUMN: "column", STACK: "stack" } as const;
@@ -93,11 +93,8 @@ export function replayPrivate(): ModifierConfig {
   return createModifier(MODIFIER.REPLAY_PRIVATE, {});
 }
 
-export function replayShownGlyph(
-  image: { readonly assetName: string } | { readonly systemName: string },
-  color: string,
-): ModifierConfig {
-  return createModifier(MODIFIER.REPLAY_SHOWN_GLYPH, { ...image, color });
+export function replayShown(): ModifierConfig {
+  return createModifier(MODIFIER.REPLAY_SHOWN, {});
 }
 
 export function cellFocusRingOff(): ModifierConfig {

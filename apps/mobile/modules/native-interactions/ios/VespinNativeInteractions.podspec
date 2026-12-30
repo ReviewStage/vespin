@@ -13,6 +13,7 @@ Pod::Spec.new do |s|
   s.dependency 'ExpoModulesCore'
   s.dependency 'ExpoUI'
   s.dependency 'React-RCTFabric'
+  s.dependency 'posthog-react-native-plugin'
   s.frameworks = 'GameController', 'AVKit'
 
   s.source_files = '*.{h,swift,mm}'

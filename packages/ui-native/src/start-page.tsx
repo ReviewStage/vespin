@@ -37,7 +37,7 @@ import type { ComposerSend } from "./composer-press.js";
 import { font } from "./font.js";
 import { GlassDock } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
-import { dropPictures, replayShownGlyph, type TakeDroppedPictures } from "./interactions.js";
+import { dropPictures, replayShown, type TakeDroppedPictures } from "./interactions.js";
 import { choiceContent, type MenuChoice } from "./list-row.js";
 import { HarnessMark } from "./marks.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
@@ -83,17 +83,12 @@ function ChipMark({
 }
 
 function ChipOpens({ children }: { readonly children: ReactNode }) {
-  const colors = useColors();
-
   return (
     <HStack spacing={SPACE.S1}>
       {children}
       <Image
         {...glyphImage(GLYPH.MENU_OPENS)}
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_LINE }),
-          replayShownGlyph(glyphImage(GLYPH.MENU_OPENS), colors.TEXT),
-        ]}
+        modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), replayShown()]}
       />
     </HStack>
   );
