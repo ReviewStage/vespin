@@ -211,13 +211,13 @@ const WORDS_GLYPH = [
   GLYPH,
   "inline-block h-[1em] text-center whitespace-nowrap [--ui-inline-ref-glyph-side:1em]",
   "[&>*]:align-top! [&>*]:mt-[calc(var(--ui-inline-ref-glyph-side)/2-50%)]",
-  "[&_svg]:inline-block [&_:is(.ui-status-glyph,.ui-manager-face,.ui-app-icon,.ui-avatar,.ui-manager-face-glyph,.ui-manager-face-disc,.ui-manager-face-emoji)]:inline-block",
+  "[&_svg]:inline-block [&_:is(.ui-status-glyph,.ui-manager-face,.ui-app-icon,.ui-avatar,.ui-manager-face-glyph,.ui-manager-face-emoji)]:inline-block",
   "[&_:is(.ui-status-glyph,.ui-manager-face)>*]:align-top [&_.ui-app-icon>svg]:align-top",
   "[&_.ui-avatar]:select-auto [&_.ui-avatar]:[container-type:size] [&_img::selection]:bg-transparent",
   "[&_.ui-avatar>*]:static [&_.ui-avatar>*]:inline-block [&_.ui-avatar>*]:align-top [&_.ui-avatar>*+*]:-ms-[100%]",
   "[&_[data-slot=avatar-fallback]]:leading-[100cqh] [&_.ui-avatar-glyph]:inline-block [&_.ui-avatar-glyph]:align-top",
   "[&_[data-letter]]:invisible [&_[data-letter]]:before:visible [&_[data-letter]]:before:absolute [&_[data-letter]]:before:inset-0 [&_[data-letter]]:before:content-[attr(data-letter)]",
-  "[&_:is(.ui-avatar-glyph,.ui-manager-face-glyph,.ui-manager-face-disc)]:leading-0 [&_:is(.ui-avatar-glyph,.ui-manager-face-glyph,.ui-manager-face-disc)]:before:inline-block [&_:is(.ui-avatar-glyph,.ui-manager-face-glyph,.ui-manager-face-disc)]:before:h-full [&_:is(.ui-avatar-glyph,.ui-manager-face-glyph,.ui-manager-face-disc)]:before:align-middle [&_:is(.ui-avatar-glyph,.ui-manager-face-glyph,.ui-manager-face-disc)>*]:align-middle",
+  "[&_:is(.ui-avatar-glyph,.ui-manager-face-glyph)]:leading-0 [&_:is(.ui-avatar-glyph,.ui-manager-face-glyph)]:before:inline-block [&_:is(.ui-avatar-glyph,.ui-manager-face-glyph)]:before:h-full [&_:is(.ui-avatar-glyph,.ui-manager-face-glyph)]:before:align-middle [&_:is(.ui-avatar-glyph,.ui-manager-face-glyph)>*]:align-middle",
 ].join(" ");
 
 const WORDS_GLYPH_STAND = "align-[-0.125em] leading-none after:inline-block after:h-[1em]";
