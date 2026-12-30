@@ -26,12 +26,12 @@ import {
   type HostInstance,
   type LayoutChangeEvent,
   PixelRatio,
+  type ScaledSize,
   ScrollView,
   type ScrollViewInstance,
   StyleSheet,
   type TextLayoutEvent,
   type TextStyle,
-  useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
@@ -130,6 +130,7 @@ import {
   TEXT_SIZE,
 } from "./tokens/type.js";
 import { standsAlone, Video } from "./video.js";
+import { withWindowDimensions } from "./window-dimensions.js";
 
 const HEADING_LOOK: Readonly<Record<1 | 2 | 3 | 4 | 5 | 6, TextStyle>> = {
   1: { fontSize: TEXT_SIZE.TITLE_3, fontWeight: "600" },
@@ -1897,7 +1898,7 @@ function noWordPicture(): undefined {
   return undefined;
 }
 
-export function Markdown({
+function MarkdownInWindow({
   words,
   look = MARKDOWN_LOOK.MESSAGE,
   repository = null,
@@ -1921,9 +1922,9 @@ export function Markdown({
   linkCards = false,
   quoteHolder,
   hugged = false,
-}: MarkdownProps) {
+  window: { fontScale, width },
+}: MarkdownProps & { readonly window: ScaledSize }) {
   const colors = useColors();
-  const { fontScale, width } = useWindowDimensions();
   const markOf = useChipMarkOf();
   const viewPictures = usePicturesView();
   const row = useRecycledRow();
@@ -2038,3 +2039,5 @@ export function Markdown({
     </PictureSetProvider>
   );
 }
+
+export const Markdown = withWindowDimensions<MarkdownProps>(MarkdownInWindow);

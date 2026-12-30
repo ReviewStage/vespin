@@ -34,7 +34,7 @@ import {
 } from "electron";
 import type { HostFacts } from "../../host/host-contract";
 import { followAccountInReports } from "../../process-sentry";
-import { flagEnabledAtLaunch, followAccountInPostHog, openPostHog } from "../feature-flags";
+import { flagEnabledAtLaunch, postHogLayer } from "../feature-flags";
 import { registerDesktopIpc } from "../ipc/register-desktop-ipc";
 import { reloadLinedWindows } from "../ipc/window-lines";
 import { moveToApplications } from "../move-to-applications";
@@ -98,6 +98,14 @@ const launchSteps = (services: DesktopServices): Layer.Layer<never> => {
     ),
   );
 
+  const postHogMembers = state.changes.pipe(
+    Stream.map((held) => ({
+      accountId: signedInAccountId(held.account),
+      sharing: sharesUsageData(held),
+      workspaceId: held.workspaceId,
+    })),
+  );
+
   return layersInOrder([
     Layer.effectDiscard(Effect.sync(() => registerDesktopIpc(services))),
     effectServiceLayer(telemetry, report),
@@ -109,6 +117,7 @@ const launchSteps = (services: DesktopServices): Layer.Layer<never> => {
         Effect.addFinalizer(() => host.stop),
       ),
     ),
+    postHogLayer(config, init, postHogMembers),
     Layer.effectDiscard(Effect.sync(() => updates.start())),
     serviceLayer(windows, report),
     Layer.effectDiscard(Effect.forkScoped(appearance)),
@@ -137,8 +146,6 @@ export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.
         report: config.report,
       });
 
-      const posthog = yield* openPostHog(config, init);
-
       let link: HostLink | undefined;
 
       const askHost: HostLink["tell"] = (say) => link?.tell(say);
@@ -163,22 +170,6 @@ export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.
 
       yield* followAccountInReports(Sentry, state.changes);
       yield* followUsageDataInReports(state);
-
-      if (posthog !== undefined) {
-        yield* Effect.forkScoped(
-          followAccountInPostHog(
-            posthog,
-            config,
-            state.changes.pipe(
-              Stream.map((held) => ({
-                accountId: signedInAccountId(held.account),
-                sharing: sharesUsageData(held),
-                workspaceId: held.workspaceId,
-              })),
-            ),
-          ),
-        );
-      }
 
       const native = createNativeNode({ config, state });
 
@@ -343,7 +334,7 @@ export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.
         nativeDirectory: nativeDirectory(),
         translated: app.runningUnderARM64Translation,
         installSupported: updateEngine !== undefined,
-        accountDatabase: flagEnabledAtLaunch(posthog, FEATURE_FLAG.ACCOUNT_DATABASE, config),
+        accountDatabase: flagEnabledAtLaunch(FEATURE_FLAG.ACCOUNT_DATABASE, config),
       };
 
       const inMain = hostInMain({
@@ -355,7 +346,7 @@ export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.
       });
 
       const host = yield* hostLink({
-        ...(flagEnabledAtLaunch(posthog, FEATURE_FLAG.DESKTOP_HOST_PROCESS, config)
+        ...(flagEnabledAtLaunch(FEATURE_FLAG.DESKTOP_HOST_PROCESS, config)
           ? { run: hostInUtilityProcess(config.resourceDirectory), runAtFailedLaunch: inMain }
           : { run: inMain }),
         channel: () => new MessageChannelMain(),

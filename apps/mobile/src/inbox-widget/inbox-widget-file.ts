@@ -1,6 +1,5 @@
 import {
   type InboxWidgetSnapshot,
-  type InboxWidgetSource,
   inboxWidgetAfterSettle,
   inboxWidgetSnapshot,
   inboxWidgetSnapshotJson,
@@ -14,10 +13,9 @@ import {
   writeAppGroupFile,
 } from "../app-group.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
+import { inboxWidgetWaitingOver } from "./inbox-widget-waiting.js";
 
 const IDLE_TIMEOUT_MS = 2_000;
-
-let waiting: InboxWidgetSource | undefined;
 
 function logRefusal(cause: unknown): void {
   console.error("The Inbox widget's snapshot was not kept.", cause);
@@ -33,36 +31,29 @@ function keepJson(json: string): void {
   redraw();
 }
 
-function keepWaiting(): void {
-  const move = waiting;
-  waiting = undefined;
+const waiting = inboxWidgetWaitingOver({
+  keep: (source) => {
+    try {
+      keepJson(inboxWidgetSnapshotJson(inboxWidgetSnapshot(source)));
+    } catch (error) {
+      logRefusal(error);
+    }
+  },
+  whenIdle: (then) => requestIdleCallback(then, { timeout: IDLE_TIMEOUT_MS }),
+});
 
-  if (move === undefined) return;
-
-  try {
-    keepJson(inboxWidgetSnapshotJson(inboxWidgetSnapshot(move)));
-  } catch (error) {
-    logRefusal(error);
-  }
-}
+export const {
+  hold: holdInboxWidget,
+  keepSoon: keepInboxWidgetSoon,
+  keepNow: keepInboxWidgetNow,
+} = waiting;
 
 function keepInboxWidget(snapshot: InboxWidgetSnapshot): void {
   keepJson(inboxWidgetSnapshotJson(snapshot));
 }
 
-export function keepInboxWidgetSoon(move: InboxWidgetSource): void {
-  const scheduled = waiting !== undefined;
-  waiting = move;
-
-  if (!scheduled) requestIdleCallback(keepWaiting, { timeout: IDLE_TIMEOUT_MS });
-}
-
-export function keepInboxWidgetNow(): void {
-  keepWaiting();
-}
-
 onAccountEnd(() => {
-  waiting = undefined;
+  waiting.drop();
 
   try {
     removeAppGroupFile(APP_GROUP_FILE.INBOX_WIDGET);
@@ -73,7 +64,7 @@ onAccountEnd(() => {
 });
 
 export function settleInboxWidget(itemId: string): void {
-  keepWaiting();
+  waiting.keepNow();
   const file = readAppGroupFile(APP_GROUP_FILE.INBOX_WIDGET);
   const snapshot = file === undefined ? undefined : inboxWidgetSnapshotOf(file);
 

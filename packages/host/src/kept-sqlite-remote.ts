@@ -45,6 +45,7 @@ export const KEPT_WORDS_CALL = {
 export const ACCOUNT_CALL = {
   OPEN: "accountOpen",
   ALL: "accountAll",
+  QUEUE_ROWS: "accountQueueRows",
   BATCH: "accountBatch",
   STORE: "accountStore",
   CLOSE: "accountClose",
@@ -68,6 +69,7 @@ export type KeptStoreArgument = Parameters<AdapterMethods[AdapterCall]>[number];
 export type KeptStoreValue =
   | Awaited<ReturnType<AdapterMethods[AdapterCall]>>
   | readonly SqliteRow[]
+  | readonly (readonly SqliteRow[])[]
   | KeptStoreSize
   | undefined;
 
@@ -105,6 +107,11 @@ export const keptStoreRequestSchema = Schema.Union([
     id: Schema.Number,
     call: Schema.Literal(ACCOUNT_CALL.ALL),
     args: Schema.Tuple([Schema.String, sqliteParamsSchema, otherSchema]),
+  }),
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literal(ACCOUNT_CALL.QUEUE_ROWS),
+    args: Schema.Tuple([Schema.String]),
   }),
   Schema.Struct({
     id: Schema.Number,
@@ -434,6 +441,11 @@ export async function portedAccountStore(
         sent(
           { id: nextId(), call: ACCOUNT_CALL.ALL, args: [sql, params, other] },
           sqliteRowsSchema,
+        ),
+      queueRows: (other) =>
+        sent(
+          { id: nextId(), call: ACCOUNT_CALL.QUEUE_ROWS, args: [other] },
+          Schema.Array(sqliteRowsSchema),
         ),
       batch: (statements, other) =>
         sent({ id: nextId(), call: ACCOUNT_CALL.BATCH, args: [statements, other] }, Schema.Void),

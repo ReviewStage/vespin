@@ -669,12 +669,18 @@ function rowsKeptFrom<Rows>(query: Query | undefined, rows: Rows): Rows {
   return drawn === undefined ? rows : shareAppState(drawn as Rows, rows);
 }
 
+const AT_REST = "at-rest";
+
+function restingKey<Read extends LiveReadName>(read: Read): LiveReadKey<Read> {
+  return depthOf(read) === 0 ? [read, AT_REST] : [read];
+}
+
 function liveReadQuery<Read extends LiveReadName>(
   read: Read,
   ids: readonly LiveReadId[] | undefined,
   meta?: QueryMeta,
 ) {
-  const queryKey: LiveReadKey<Read> = ids === undefined ? [read] : [read, ...ids];
+  const queryKey: LiveReadKey<Read> = ids === undefined ? restingKey(read) : [read, ...ids];
 
   return queryOptions({
     queryKey,
@@ -996,7 +1002,8 @@ export const installedSkillContentQuery = (
     workspaceId === undefined || skillId === undefined ? undefined : [workspaceId, skillId],
   );
 
-export const inboxItemsQuery = () => liveReadQuery(LIVE_READ.INBOX_ITEMS, []);
+export const inboxItemsQuery = (followed = true) =>
+  liveReadQuery(LIVE_READ.INBOX_ITEMS, followed ? [] : undefined);
 
 export const inboxFoundQuery = (place: InboxSearchPlace | undefined) =>
   liveReadQuery(LIVE_READ.INBOX_FOUND, place === undefined ? undefined : [place]);

@@ -8,7 +8,7 @@ const settings = new Map<string, unknown>();
 
 export const Settings = {
   get: (key) => settings.get(key),
-  set: (next) => {
-    for (const [key, value] of Object.entries(next)) settings.set(key, value);
+  set: (values) => {
+    for (const [key, value] of Object.entries(values)) settings.set(key, value);
   },
 } satisfies Pick<typeof NativeSettings, "get" | "set">;
