@@ -189,7 +189,6 @@ import { useLinkedSendAsk } from "./linked-send-ask.js";
 import { LogGap } from "./log-gap.js";
 import {
   AsksInThreadProvider,
-  asksReader,
   ChatMessageAsk,
   ChatThreadBox,
   type ManagerAsks,
@@ -198,6 +197,7 @@ import {
   useChatAsks,
   useMessageResolve,
   useRevealedAskRead,
+  useThreadWaits,
   withThreadAsks,
 } from "./manager-chat-ask.js";
 import { type ChatEdit, useChatEdit } from "./manager-chat-edit.js";
@@ -354,8 +354,7 @@ function useThreadResolveItem(
   const { resolved, thread } = doors;
   const replies = thread?.replies.get(message.id);
 
-  const waiting = asksReader(useChatAsks(), [
-    message.id,
+  const waiting = useThreadWaits(doors.agentId, message.id, [
     ...(message.thread?.asked ?? []),
     ...(replies ?? []).map((reply) => reply.message.id),
   ]);

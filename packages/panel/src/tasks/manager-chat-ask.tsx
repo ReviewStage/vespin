@@ -29,6 +29,7 @@ import {
 } from "@repo/features/manager-chat-thread-summary";
 import type { ManagerChatLine } from "@repo/features/manager-chat-view";
 import { setupItemAsked } from "@repo/features/setup-card-model";
+import { selectHeldChatThread } from "@repo/host/app-state-reads";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -234,12 +235,28 @@ function readerAskOf(
   return undefined;
 }
 
-export function asksReader(asks: ManagerAsks | undefined, messages: readonly string[]): boolean {
+function asksReader(asks: ManagerAsks | undefined, messages: readonly string[]): boolean {
   return messages.some((id) => {
     const item = asks?.byMessage.get(id);
 
     return item !== undefined && chatAskOf(item, asks?.readerId)?.kind === CHAT_ASK.READER;
   });
+}
+
+export function useThreadWaits(
+  agentId: string,
+  root: string,
+  messages: readonly string[] = NO_IDS,
+): boolean {
+  const select = useMemo(() => selectHeldChatThread(agentId, root), [agentId, root]);
+  const thread = useAppStateSlice(select)?.rows;
+
+  return asksReader(withThreadAsks(useChatAsks(), thread?.asks, agentId), [
+    root,
+    ...(thread?.root?.thread?.asked ?? []),
+    ...(thread?.messages ?? []).map((message) => message.id),
+    ...messages,
+  ]);
 }
 
 function picksAnswer(asks: ManagerAsks, item: InboxItem): boolean {
