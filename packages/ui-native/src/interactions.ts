@@ -130,10 +130,7 @@ export function barSubtitle(
     titleGap: ROW_INSET.GUTTER,
     titleMarkInk: titleMark?.ink?.light ?? "",
     titleMarkInkDark: titleMark?.ink?.dark ?? "",
-    titleEmoji: titleMark?.emoji?.emoji ?? "",
-    titleEmojiFill: titleMark?.emoji?.fill ?? "",
-    titleEmojiFillDark: titleMark?.emoji?.fillDark ?? "",
-    titleEmojiEdge: titleMark?.emoji?.edge ?? "",
+    titleEmoji: titleMark?.emoji ?? "",
     runs: inked.map((run) =>
       run.ink === undefined ? { text: run.words } : { text: run.words, color: run.ink },
     ),
@@ -206,7 +203,7 @@ export type DroppedFile = typeof DroppedFileSchema.Type;
 
 export type RowDrop = typeof RowDropSchema.Type;
 
-const decodeRowDrop = Schema.decodeUnknownOption(RowDropSchema);
+export const decodeRowDrop = Schema.decodeUnknownOption(RowDropSchema);
 
 const PressedPlaceSchema = Schema.Struct({ path: Schema.Array(Schema.Number) });
 

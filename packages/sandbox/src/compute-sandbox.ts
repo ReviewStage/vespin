@@ -30,7 +30,6 @@ import {
   sandboxRefusal,
 } from "./refusal.js";
 import {
-  BeforeSandboxDelete,
   SANDBOX_LEASE_TTL,
   SANDBOX_PUT_AWAY_GRACE,
   SANDBOX_STOP_AFTER,
@@ -671,8 +670,6 @@ export function computeSandbox(
   const deleted = (name: string) =>
     Effect.gen(function* () {
       forgetReached(name);
-      const before = yield* BeforeSandboxDelete;
-      yield* before({ name, provider: providerName });
       yield* called(SANDBOX_CALL.DELETE, () => provider.instances.destroy(name)).pipe(
         Effect.catchIf(isGone, () => Effect.void),
       );

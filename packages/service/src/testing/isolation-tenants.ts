@@ -48,7 +48,7 @@ import { COMPUTER_ACTION, MACHINE_COMMAND_KIND } from "@repo/features/machine-co
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
-import { memorySandbox, memorySandboxSessions, memoryVercelSnapshots } from "@repo/sandbox/testing";
+import { memorySandbox, memoryVercelSnapshots } from "@repo/sandbox/testing";
 import {
   ACTION_RESULT_STATUS,
   MESSAGE_AUTHOR,
@@ -463,7 +463,6 @@ export const isolationServicesOf = (held: { readonly now: boolean }) =>
       }),
       sandbox.layer,
       Layer.succeed(HostSandbox, hostSandboxOver(sandbox.service)),
-      memorySandboxSessions().layer,
       memoryVercelSnapshots().layer,
       githubReaching(installations).layer,
       blobs.layer,

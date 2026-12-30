@@ -1,0 +1,146 @@
+diff --git a/dist/cjs/live-query-observer.cjs b/dist/cjs/live-query-observer.cjs
+index 24e2ed73d4cc1c933746502f58c794592310981c..04f031de772592ad13f272153c1d3a94d2be7243 100644
+--- a/dist/cjs/live-query-observer.cjs
++++ b/dist/cjs/live-query-observer.cjs
+@@ -3,6 +3,7 @@ const require_error_message = require("./error-message.cjs");
+ const require_callbacks = require("./utils/callbacks.cjs");
+ const require_live_query_primitives = require("./live-query-primitives.cjs");
+ const require_lifecycle = require("./collection/lifecycle.cjs");
++const require_utils = require("./utils.cjs");
+ var DISABLED_SNAPSHOT = {
+ 	state: void 0,
+ 	data: void 0,
+@@ -19,6 +20,14 @@ var DISABLED_SNAPSHOT = {
+ 	isSyncError: false,
+ 	health: void 0
+ };
++function sameHealth(a, b) {
++	if (a === b) return true;
++	if (!a || !b) return false;
++	return a.collectionId === b.collectionId && a.kind === b.kind && a.status === b.status && a.hasErrors === b.hasErrors && a.failureReason === b.failureReason && a.error === b.error && a.reloading === b.reloading && a.sources.length === b.sources.length && a.sources.every((source, index) => sameHealth(source, b.sources[index]));
++}
++function sameReattachedSnapshot(a, b) {
++	return a.collection === b.collection && a.layoutRevision === b.layoutRevision && a.status === b.status && a.isEnabled === b.isEnabled && sameHealth(a.health, b.health) && require_utils.deepEquals(a.data, b.data);
++}
+ var LiveQueryObserverImpl = class {
+ 	constructor(collection, wholesale, client, queryHash, onPreload, suspendUntilReady) {
+ 		this.P = true;
+@@ -30,6 +39,7 @@ var LiveQueryObserverImpl = class {
+ 		this.bv = false;
+ 		this.a5 = false;
+ 		this.a7 = false;
++		this.detachedSnapshot = void 0;
+ 		this.ba = null;
+ 		this.disposed = false;
+ 		if (collection && (!Number.isFinite(collection._stateRevision) || !Number.isFinite(collection._layoutRevision))) throw new Error(/* @__PURE__ */ require_error_message.devBuild() && process.env.NODE_ENV !== `production` ? `LiveQueryObserver requires finite Collection row and layout revision clocks` : require_error_message.codedMessage(262));
+@@ -60,6 +70,7 @@ var LiveQueryObserverImpl = class {
+ 		this.e?.sync(forServerSnapshot);
+ 		if (!this.a7) this.ep(collection);
+ 		if (this.ds !== forServerSnapshot && this.e?.seed && require_live_query_primitives.isFailedStatus(this.aH ?? collection.status)) this.P = true;
++		if (this.P && this.detachedSnapshot && !this.a7 && collection.status === `cleaned-up`) return this.b0 = this.detachedSnapshot;
+ 		if (this.P) {
+ 			const entries = this.cp(collection);
+ 			let rows = this.dr;
+@@ -87,6 +98,8 @@ var LiveQueryObserverImpl = class {
+ 				...require_live_query_primitives.getLiveQueryStatusFlags(status, health),
+ 				isEnabled: true
+ 			};
++			if (this.detachedSnapshot && sameReattachedSnapshot(this.detachedSnapshot, this.b0)) this.b0 = this.detachedSnapshot;
++			if (this.a7) this.detachedSnapshot = void 0;
+ 			this.P = false;
+ 		}
+ 		return this.b0;
+@@ -258,6 +271,7 @@ var LiveQueryObserverImpl = class {
+ 		}
+ 	}
+ 	ch() {
++		if (this.a7 && this.b0 !== DISABLED_SNAPSHOT) this.detachedSnapshot = this.b0;
+ 		const release = this.ba;
+ 		const unregister = this.e?.gA();
+ 		this.ba = null;
+diff --git a/dist/cjs/query/compiler/index.cjs b/dist/cjs/query/compiler/index.cjs
+index e764f5c8c6d6b6414b623dd11e328596bc9de309..b3492a5b2885488e1e5dfb5c26eb7da041550bb4 100644
+--- a/dist/cjs/query/compiler/index.cjs
++++ b/dist/cjs/query/compiler/index.cjs
+@@ -145,7 +145,7 @@ function compileQueryInternal([rawQuery, inputs, collections, subscriptions, cal
+ 	const unionRows = query.from.type === `unionAll`;
+ 	if (query.fnSelect) pipeline = require_select.processSelect(pipeline, (row) => {
+ 		const selected = query.fnSelect(require_route_metadata.stripInternalCallbackMetadata(row));
+-		validateFnSelectResult(selected);
++		if (require_error_message.devBuild()) validateFnSelectResult(selected);
+ 		const routing = row[require_route_metadata.INCLUDES_ROUTING];
+ 		if (!routing || !require_route_metadata.isPublicContainer(selected)) return selected;
+ 		const result = copySelectedRow(selected);
+diff --git a/dist/esm/live-query-observer.js b/dist/esm/live-query-observer.js
+index 8133e5f5896bec61abf05aea14957e6b58f9f079..d3d7ca0b5e380250cd88ff816046e75fc688c391 100644
+--- a/dist/esm/live-query-observer.js
++++ b/dist/esm/live-query-observer.js
+@@ -3,6 +3,7 @@ import { codedMessage, devBuild } from "./error-message.js";
+ import { runAllCallbacks } from "./utils/callbacks.js";
+ import { getLiveQueryStatusFlags, getPublicCollection, isFailedStatus, isSingleResultCollection } from "./live-query-primitives.js";
+ import { describeProblem } from "./collection/lifecycle.js";
++import { deepEquals } from "./utils.js";
+ var DISABLED_SNAPSHOT = {
+ 	state: void 0,
+ 	data: void 0,
+@@ -19,6 +20,14 @@ var DISABLED_SNAPSHOT = {
+ 	isSyncError: false,
+ 	health: void 0
+ };
++function sameHealth(a, b) {
++	if (a === b) return true;
++	if (!a || !b) return false;
++	return a.collectionId === b.collectionId && a.kind === b.kind && a.status === b.status && a.hasErrors === b.hasErrors && a.failureReason === b.failureReason && a.error === b.error && a.reloading === b.reloading && a.sources.length === b.sources.length && a.sources.every((source, index) => sameHealth(source, b.sources[index]));
++}
++function sameReattachedSnapshot(a, b) {
++	return a.collection === b.collection && a.layoutRevision === b.layoutRevision && a.status === b.status && a.isEnabled === b.isEnabled && sameHealth(a.health, b.health) && deepEquals(a.data, b.data);
++}
+ var LiveQueryObserverImpl = class {
+ 	constructor(collection, wholesale, client, queryHash, onPreload, suspendUntilReady) {
+ 		this.P = true;
+@@ -30,6 +39,7 @@ var LiveQueryObserverImpl = class {
+ 		this.bv = false;
+ 		this.a5 = false;
+ 		this.a7 = false;
++		this.detachedSnapshot = void 0;
+ 		this.ba = null;
+ 		this.disposed = false;
+ 		if (collection && (!Number.isFinite(collection._stateRevision) || !Number.isFinite(collection._layoutRevision))) throw new Error(/* @__PURE__ */ devBuild() && process.env.NODE_ENV !== `production` ? `LiveQueryObserver requires finite Collection row and layout revision clocks` : codedMessage(262));
+@@ -60,6 +70,7 @@ var LiveQueryObserverImpl = class {
+ 		this.e?.sync(forServerSnapshot);
+ 		if (!this.a7) this.ep(collection);
+ 		if (this.ds !== forServerSnapshot && this.e?.seed && isFailedStatus(this.aH ?? collection.status)) this.P = true;
++		if (this.P && this.detachedSnapshot && !this.a7 && collection.status === `cleaned-up`) return this.b0 = this.detachedSnapshot;
+ 		if (this.P) {
+ 			const entries = this.cp(collection);
+ 			let rows = this.dr;
+@@ -87,6 +98,8 @@ var LiveQueryObserverImpl = class {
+ 				...getLiveQueryStatusFlags(status, health),
+ 				isEnabled: true
+ 			};
++			if (this.detachedSnapshot && sameReattachedSnapshot(this.detachedSnapshot, this.b0)) this.b0 = this.detachedSnapshot;
++			if (this.a7) this.detachedSnapshot = void 0;
+ 			this.P = false;
+ 		}
+ 		return this.b0;
+@@ -258,6 +271,7 @@ var LiveQueryObserverImpl = class {
+ 		}
+ 	}
+ 	ch() {
++		if (this.a7 && this.b0 !== DISABLED_SNAPSHOT) this.detachedSnapshot = this.b0;
+ 		const release = this.ba;
+ 		const unregister = this.e?.gA();
+ 		this.ba = null;
+diff --git a/dist/esm/query/compiler/index.js b/dist/esm/query/compiler/index.js
+index 4521fea7c8bfe0efa4764d0a07abb345c60afe0e..8dcc737f4299ef8741f7e020cb7840618e8d463c 100644
+--- a/dist/esm/query/compiler/index.js
++++ b/dist/esm/query/compiler/index.js
+@@ -145,7 +145,7 @@ function compileQueryInternal([rawQuery, inputs, collections, subscriptions, cal
+ 	const unionRows = query.from.type === `unionAll`;
+ 	if (query.fnSelect) pipeline = processSelect(pipeline, (row) => {
+ 		const selected = query.fnSelect(stripInternalCallbackMetadata(row));
+-		validateFnSelectResult(selected);
++		if (devBuild()) validateFnSelectResult(selected);
+ 		const routing = row[INCLUDES_ROUTING];
+ 		if (!routing || !isPublicContainer(selected)) return selected;
+ 		const result = copySelectedRow(selected);

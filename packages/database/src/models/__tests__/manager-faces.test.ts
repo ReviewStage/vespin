@@ -28,7 +28,8 @@ it.layer(getTestDB())("the face a manager starts with", (it) => {
         const owner = yield* openAccount;
         const workspace = yield* openWorkspace(owner);
 
-        const [made, character, other] = yield* Effect.all([
+        const [made, character, other, another] = yield* Effect.all([
+          openManagerAgent(owner, workspace),
           openManagerAgent(owner, workspace),
           openManagerAgent(owner, workspace),
           openManagerAgent(owner, workspace),
@@ -41,14 +42,18 @@ it.layer(getTestDB())("the face a manager starts with", (it) => {
         yield* wear(other.id, first);
         const second = yield* pickManagerFace(made.id, workspace, undefined);
 
-        for (const face of [first, second]) {
+        const { RED, BLUE } = MANAGER_FACE_COLOR;
+        yield* wear(another.id, { ...second, color: second.color === RED ? BLUE : RED });
+        const third = yield* pickManagerFace(made.id, workspace, undefined);
+
+        for (const face of [first, second, third]) {
           expect(face.emoji).toBeDefined();
           expect(Schema.is(managerFacePickSchema)(face)).toBe(true);
           expect(drawableManagerFace(face)).toEqual(face);
         }
 
-        expect([second.emoji, second.color]).not.toEqual([first.emoji, first.color]);
-        expect(yield* faceWornBy(made.id)).toEqual(second);
+        expect(new Set([first.emoji, second.emoji, third.emoji]).size).toBe(3);
+        expect(yield* faceWornBy(made.id)).toEqual(third);
         expect(yield* faceWornBy(character.id)).toEqual(cat);
       }),
     );

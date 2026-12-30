@@ -484,6 +484,7 @@ const merge = extendTailwindMerge({
       container: [
         "dialog-confirm",
         "dialog-wide",
+        "dialog-message",
         "dialog-composer",
         "dialog-composer-reach",
         "dialog-sections",

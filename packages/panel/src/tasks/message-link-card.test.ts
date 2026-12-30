@@ -3,6 +3,9 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { CHIP_REACH } from "@repo/features/chip-reach";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import type { InboxRow } from "@repo/features/inbox-digest";
+import { FEED_ENTRY, type FeedManagerThread } from "@repo/features/inbox-feed-model";
+import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
 import {
   INBOX_IMAGE_TYPE,
   INBOX_MESSAGE_AUTHOR,
@@ -22,14 +25,21 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { entityHasCard } from "../entities/entity-card.js";
 import { fakeActPort, fakeAppBridge } from "../testing/app-bridge.js";
 import { handState, stateWith } from "../testing/app-state.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import {
+  advanceFakeTimers,
+  settleQueries,
+  testQueryClientNow,
+  withQueryClient,
+} from "../testing/copy-feedback.js";
 import { cardMessageWords } from "./card-message-words.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import { MessageChipCard, UnreadMessageCard } from "./chip-cards.js";
 import { ChipCards } from "./chip-cards-place.js";
 import { ClosedChipCard } from "./chip-reach.js";
 import { MessageWords } from "./inbox-message.js";
-import { FallbackQuoteHolder } from "./message-preview-read.js";
+import { FallbackQuoteHolder, QuoteHolder } from "./message-preview-read.js";
+import { SentMessageWords } from "./skill-chip.js";
+import { useFeedTitle } from "./stored-title.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import { OpenLinkProvider } from "./use-open-link.js";
 
@@ -618,4 +628,142 @@ test("the card of an Inbox thread's message opens that thread at the message", a
       place: { kind: LINK_DESTINATION.INBOX_ITEM, agentId: MANAGER_ID, itemId, messageId },
     },
   ]);
+});
+
+test("a message chip keeps its author and quote card when a later read of the message goes unanswered", async () => {
+  handState({});
+  let answered = true;
+  let reads = 0;
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => {
+      reads += 1;
+
+      return Promise.resolve(
+        answered ? { preview: PREVIEW } : { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      );
+    },
+  });
+
+  const container = await mount(
+    createElement(TranscriptWords, { text: `[@Message from Product](${MESSAGE_URL}) look here` }),
+  );
+
+  expect(container.querySelector("[data-mention-ref]")?.textContent).toContain(
+    "Message from Dean Stratakos",
+  );
+
+  answered = false;
+  await act(() => testQueryClientNow().refetchQueries());
+  await settle();
+
+  expect(reads).toBeGreaterThan(1);
+  expect(container.querySelector("[data-mention-ref]")?.textContent).toContain(
+    "Message from Dean Stratakos",
+  );
+  expect(container.querySelector('[data-message-quote="read"]')).not.toBeNull();
+});
+
+test("an Inbox row and thread title name a linked message's author from the copy kept with the message that links it", async () => {
+  const root = {
+    ...managerMessage(`[@Message from Product](${MESSAGE_URL}) look here`),
+    agentId: MANAGER_ID,
+  };
+
+  const entry: FeedManagerThread<InboxAnyHolder, InboxRow> = {
+    kind: FEED_ENTRY.MANAGER_THREAD,
+    key: root.id,
+    activityAt: root.createdAt,
+    unread: false,
+    due: false,
+    thread: {
+      agentId: MANAGER_ID,
+      rootId: root.id,
+      rootSeq: root.seq,
+      latestSeq: root.seq,
+      replyCount: 0,
+      managerTitle: "Product",
+      managerFace: null,
+      lastActivityAt: root.createdAt,
+      doneThrough: null,
+      unread: false,
+      readThrough: null,
+      markedUnread: false,
+      remindAt: null,
+      remindThrough: null,
+      root,
+      replies: [],
+      askedEarlier: [],
+    },
+    asks: [],
+    dueAsks: [],
+  };
+
+  handState({});
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: (params: { readonly holderMessageId?: string }) =>
+      Promise.resolve(
+        params.holderMessageId === root.id
+          ? { preview: PREVIEW }
+          : { failure: AGENT_CALL_FAILURE.NOT_FOUND },
+      ),
+  });
+
+  function Title(): ReactNode {
+    return useFeedTitle(entry)?.drawn;
+  }
+
+  const row = await mount(
+    createElement(SentMessageWords, {
+      agentId: MANAGER_ID,
+      messageId: root.id,
+      files: [],
+      words: root.text,
+      clip: 160,
+    }),
+  );
+
+  const title = await mount(createElement(Title));
+
+  for (const drawn of [row, title]) {
+    expect(drawn.querySelector("[data-mention-ref]")?.textContent).toContain(
+      "Message from Dean Stratakos",
+    );
+  }
+});
+
+test("rereads for a quote not kept yet stop when the service goes unanswered", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+
+  try {
+    handState({});
+    let heldReads = 0;
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: (params: { readonly holderMessageId?: string }) => {
+        if (params.holderMessageId !== undefined) heldReads += 1;
+
+        return Promise.resolve({
+          failure: heldReads > 1 ? AGENT_CALL_FAILURE.UNANSWERED : AGENT_CALL_FAILURE.NOT_FOUND,
+        });
+      },
+    });
+
+    await mount(
+      createElement(
+        QuoteHolder,
+        { value: { agentId: MANAGER_ID, messageId: "holder" } },
+        createElement(TranscriptWords, { text: `[@Message](${MESSAGE_URL}) look here` }),
+      ),
+    );
+
+    for (let step = 0; step < 10; step += 1) await advanceFakeTimers(2_000);
+    const settledReads = heldReads;
+    expect(settledReads).toBeGreaterThan(1);
+
+    for (let step = 0; step < 10; step += 1) await advanceFakeTimers(2_000);
+    expect(heldReads).toBe(settledReads);
+  } finally {
+    vi.useRealTimers();
+  }
 });

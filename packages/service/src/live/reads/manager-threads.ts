@@ -49,6 +49,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
+import { filesStatement } from "../../inbox/inbox-store.js";
 import {
   THREAD_LAST_ACTIVE,
   THREAD_LATEST_SEQ,
@@ -74,7 +75,6 @@ import { managerChatTopics } from "./manager-chat.js";
 import {
   movedMessageWays,
   standing,
-  filesStatement as threadFilesStatement,
   messagesStatement as threadMessagesStatement,
 } from "./messages.js";
 import { lostReachWhere } from "./task-reach.js";
@@ -412,7 +412,7 @@ function threadRowsParts(userId: string, before: string, claims: string) {
       claimed === undefined ? MANAGER_THREADS_PAGE : undefined,
     ),
     messages: threadMessagesStatement(userId, shown),
-    files: threadFilesStatement(shown),
+    files: filesStatement(shown),
   };
 }
 
@@ -430,7 +430,7 @@ function threadRowsDelta(userId: string, before: string, claims: string, moved: 
   return {
     threads: threadRowsStatement(userId, touched, undefined),
     messages: threadMessagesStatement(userId, shown),
-    files: threadFilesStatement(shown),
+    files: filesStatement(shown),
   };
 }
 
@@ -536,7 +536,7 @@ function pinRowsParts(userId: string, agentId: string) {
   return {
     threads: pinnedThreadRowsStatement(userId, agentId, undefined),
     messages: threadMessagesStatement(userId, shown),
-    files: threadFilesStatement(shown),
+    files: filesStatement(shown),
   };
 }
 
@@ -567,7 +567,7 @@ function pinRowsDelta(userId: string, agentId: string, moved: SyncMoved) {
   return {
     threads: pinnedThreadRowsStatement(userId, agentId, touched),
     messages: threadMessagesStatement(userId, shown),
-    files: threadFilesStatement(shown),
+    files: filesStatement(shown),
   };
 }
 

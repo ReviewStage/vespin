@@ -10,7 +10,9 @@ import {
 import { agoText, provenanceText } from "@repo/features/time-format";
 import { CONNECT_AGENT, connectAgentOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccount, selectMcpClients } from "@repo/host/app-state-reads";
+import { selectAccount } from "@repo/host/app-state-reads";
+import { heldValue } from "@repo/host/held-read";
+import { mcpClientsQuery, useHeld } from "@repo/host/react";
 import {
   ActionRow,
   ConfirmAsk,
@@ -23,7 +25,7 @@ import {
 } from "@repo/ui-native";
 
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { appTitle } from "../../../app-title.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useAppState } from "../../../host/use-app-state.js";
@@ -64,9 +66,7 @@ function McpAppPage({
   const [asking, setAsking] = useState(false);
   const now = useMinute();
 
-  const held = useAppState(useCallback(selectMcpClients(accountId), [accountId]));
-
-  const clients = held?.rows?.clients;
+  const clients = heldValue(useHeld(mcpClientsQuery(accountId)))?.clients;
 
   const client =
     clients === undefined

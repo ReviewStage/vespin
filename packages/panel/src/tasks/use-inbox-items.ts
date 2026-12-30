@@ -12,9 +12,9 @@ import {
 } from "@repo/host/inbox-rows";
 import { POOL_INDEX, POOL_KIND, type PoolRow } from "@repo/host/pool-rows";
 import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
-import type { QueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { inboxItemsQuery, retryLiveRead, useHeld } from "../live-reads.js";
+import { inboxItemsQuery, poolRowsQuery, retryLiveRead, useHeld } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
 import { appStateIn, useAppStateSlice } from "../use-app-state.js";
 
@@ -96,7 +96,9 @@ export function useInboxItems(reach: InboxItemsReach, asked = true): HeldRead<Ap
   const readerId = useAppStateSlice(selectInboxReader);
   const lean = stored === true;
   const fed = useHeld(inboxItemsQuery(!lean));
-  const window = usePoolRows(POOL_KIND.INBOX_THREAD, reach, lean && asked ? readerId : undefined);
+  const keptFor = lean && asked ? readerId : undefined;
+  const window = usePoolRows(POOL_KIND.INBOX_THREAD, reach, keptFor);
+  useQuery({ ...poolRowsQuery(POOL_KIND.INBOX_THREAD, reach, keptFor), notifyOnChangeProps: [] });
   const kept = useMemo(() => heldOfWindow(window), [window]);
 
   return lean ? kept : fed;

@@ -11,12 +11,13 @@ function markLabel(count: number, unread: boolean): string {
 }
 
 const UNREAD_DOT =
-  "ui-picture-comment-unread pointer-events-none absolute -top-ui-4 -right-ui-4 size-corner-badge-glyph rounded-disc border-2 border-ground bg-accent-ink";
+  "ui-picture-comment-unread pointer-events-none absolute -right-ui-4 size-corner-badge-glyph rounded-disc border-2 border-ground bg-accent-ink";
 
 export const PICTURE_COMMENT_MARK_PLACE = {
   CORNER: "corner",
   EDGE: "edge",
   OVERHANG: "overhang",
+  INLINE: "inline",
 } as const;
 
 export type PictureCommentMarkPlace =
@@ -26,6 +27,14 @@ const MARK_PLACE_CLASS = {
   [PICTURE_COMMENT_MARK_PLACE.CORNER]: "absolute top-ui-6 right-ui-6",
   [PICTURE_COMMENT_MARK_PLACE.EDGE]: "absolute -top-ui-8 -right-ui-8",
   [PICTURE_COMMENT_MARK_PLACE.OVERHANG]: "relative -top-ui-8 -ms-ui-8 shrink-0 self-start",
+  [PICTURE_COMMENT_MARK_PLACE.INLINE]: "relative ms-ui-4 shrink-0 self-center",
+} as const satisfies Record<PictureCommentMarkPlace, string>;
+
+const UNREAD_DOT_TOP = {
+  [PICTURE_COMMENT_MARK_PLACE.CORNER]: "-top-ui-4",
+  [PICTURE_COMMENT_MARK_PLACE.EDGE]: "-top-ui-4",
+  [PICTURE_COMMENT_MARK_PLACE.OVERHANG]: "-top-ui-4",
+  [PICTURE_COMMENT_MARK_PLACE.INLINE]: "top-0",
 } as const satisfies Record<PictureCommentMarkPlace, string>;
 
 const MARK =
@@ -54,16 +63,22 @@ export function PictureCommentMark({
       <CommentsIcon aria-hidden="true" />
       <span aria-hidden="true">{cappedCount(count)}</span>
       <span className="sr-only">{markLabel(count, unread)}</span>
-      {unread ? <span className={UNREAD_DOT} aria-hidden="true" /> : null}
+      {unread ? (
+        <span className={`${UNREAD_DOT} ${UNREAD_DOT_TOP[place]}`} aria-hidden="true" />
+      ) : null}
     </>
   );
 
   if (onPress === undefined) {
-    return <span className={`${mark} pointer-events-none`}>{words}</span>;
+    return (
+      <span className={`${mark} pointer-events-none`} data-place={place}>
+        {words}
+      </span>
+    );
   }
 
   return (
-    <button type="button" className={`${mark} ${MARK_PRESS}`} onClick={onPress}>
+    <button type="button" className={`${mark} ${MARK_PRESS}`} data-place={place} onClick={onPress}>
       {words}
     </button>
   );

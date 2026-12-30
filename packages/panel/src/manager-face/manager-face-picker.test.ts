@@ -8,8 +8,10 @@ import {
 import { BugIcon, RocketIcon } from "@repo/ui/icons";
 import { mount } from "@repo/ui/testing/mount";
 import { act, createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, test, vi } from "vitest";
 import { settle, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
+import { MANAGER_FACE_SIZE, ManagerFace as ManagerFaceMark } from "./manager-face.js";
 import { ManagerFacePicker, ManagerFaceWell } from "./manager-face-picker.js";
 
 const CAT: ManagerFace = {
@@ -34,17 +36,32 @@ function activeTab(): string | null | undefined {
 }
 
 async function drawPicker(face: ManagerFace | undefined, recent: readonly ManagerFace[] = []) {
+  const onChange = vi.fn<(next: ManagerFace) => void>();
+
   mount(
     withQueryClient(
       createElement(ManagerFacePicker, {
         face,
         recent: { read: () => recent, write: vi.fn() },
         toneMemory: TONE_MEMORY,
-        onChange: vi.fn(),
+        onChange,
       }),
     ),
   );
   await settle();
+
+  return onChange;
+}
+
+async function press(label: string) {
+  const choice = await vi.waitFor(() => {
+    const found = document.querySelector<HTMLElement>(`button[aria-label="${label}"]`);
+    expect(found).toBeTruthy();
+
+    return found;
+  });
+
+  await act(async () => choice?.click());
 }
 
 test.each([
@@ -67,6 +84,57 @@ test("Recent, in Icons, leaves out a character picked before", async () => {
     expect(document.querySelector('button[aria-label="Blue rocket"]')).toBeTruthy(),
   );
   expect(document.querySelector('button[aria-label="Blue cat"]')).toBeNull();
+});
+
+test.each([
+  { worn: "no face", face: undefined, color: MANAGER_FACE_COLOR.GRAY },
+  { worn: "a blue face", face: CAT, color: MANAGER_FACE_COLOR.BLUE },
+])("one press picks an emoji over $worn, in $color for Slack", async ({ face, color }) => {
+  const onChange = await drawPicker(face);
+  await press("brain");
+
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ color, emoji: "🧠" }));
+});
+
+test("an emoji with skin tones asks for the tone alone, and a tone picks it", async () => {
+  const onChange = await drawPicker(CAT);
+  await press("waving hand");
+
+  expect(onChange).not.toHaveBeenCalled();
+  expect(document.querySelector('button[aria-label="Teal"]')).toBeNull();
+
+  await press("Dark skin tone");
+  expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...CAT, emoji: "👋🏿" });
+});
+
+test("in Recent, an emoji is picked in one press, and an icon still asks for its color", async () => {
+  const onChange = await drawPicker(CAT, [
+    { ...CAT, color: MANAGER_FACE_COLOR.PINK, emoji: "🚀" },
+    ROCKET,
+  ]);
+
+  act(() => tabs()[1]?.click());
+  await press("🚀");
+  expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...CAT, emoji: "🚀" });
+
+  await press("Blue rocket");
+  expect(onChange).toHaveBeenCalledOnce();
+  await press("Teal");
+  expect(onChange).toHaveBeenLastCalledWith({ ...ROCKET, color: MANAGER_FACE_COLOR.TEAL });
+});
+
+test("an emoji face is drawn the same whatever its color", () => {
+  const drawn = [MANAGER_FACE_COLOR.PINK, MANAGER_FACE_COLOR.GREEN].map((color) =>
+    renderToStaticMarkup(
+      createElement(ManagerFaceMark, {
+        face: { ...CAT, color, emoji: "🚀" },
+        size: MANAGER_FACE_SIZE.ROW,
+      }),
+    ),
+  );
+
+  expect(drawn[0]).toContain("🚀");
+  expect(drawn[0]).toBe(drawn[1]);
 });
 
 test("a Manager that wears a character is still drawn in it", () => {

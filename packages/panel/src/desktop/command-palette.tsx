@@ -68,6 +68,7 @@ import type {
 } from "@repo/features/workspace-wire";
 import type { AppInboxTask } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldRead, heldValue, standingHolds } from "@repo/host/held-read";
+import type { LiveReadHeld } from "@repo/host/react";
 import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import type { SettingsSearchEntry } from "@repo/settings/settings-sections";
 import {
@@ -168,12 +169,7 @@ import { useEarlyAccessFeatures } from "../feature-flags.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
 import { type CopyLink, inSidePanel } from "../links-at-hand.js";
 import type { LinkAtHand } from "../links-at-hand-model.js";
-import {
-  type LiveReadHeld,
-  repositoryPathsQuery,
-  useLiveRead,
-  workspaceMembersQuery,
-} from "../live-reads.js";
+import { repositoryPathsQuery, useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { MemberDirectory, useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { PANEL_SPAN, useKeystrokeSpans } from "../panel-spans.js";

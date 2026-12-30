@@ -165,6 +165,7 @@
         "body.instructions",
         "body.credentialSource",
         "body.personalName",
+        "body.background",
         "body.model",
         "body.effort",
         "body.contextWindow"
@@ -419,6 +420,7 @@
         "body.clientKey",
         "body.words",
         "body.attachments",
+        "body.to",
         "body.held",
         "body.along",
         "body.entry",

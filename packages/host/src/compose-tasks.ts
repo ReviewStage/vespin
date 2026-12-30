@@ -2703,6 +2703,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         ? undefined
         : { creatorActor: origin.actor, creatorAgentId: origin.agentId ?? null }),
       ...(task.fromMessage === undefined ? undefined : { fromMessage: task.fromMessage }),
+      ...(task.originRun === undefined ? undefined : { originRun: task.originRun }),
       parentTaskId: task.parentTaskId ?? null,
       ...(task.mode === undefined ? undefined : { mode: task.mode }),
       ...((task.blockedBy ?? []).some(blocksNow) ? { blocked: true } : undefined),

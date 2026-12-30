@@ -108,7 +108,7 @@ function ContextFold({
           </span>
         </span>
       </DisclosureSummary>
-      <DisclosureBody inset={DISCLOSURE_BODY.NONE}>
+      <DisclosureBody inset={DISCLOSURE_BODY.NONE} glides>
         <div className="flex flex-col gap-block-gap pt-block-gap">
           <Facts>
             {rows.map((row) => (

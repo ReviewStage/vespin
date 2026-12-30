@@ -1,8 +1,9 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { TASKS_READ } from "@repo/features/tasks-view";
-import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount, selectAppSettingsView, selectModels } from "@repo/host/app-state-reads";
+import { selectAccount, selectAppSettingsView } from "@repo/host/app-state-reads";
+import { HELD_STANDING } from "@repo/host/held-read";
+import { modelsQuery, useHeld } from "@repo/host/react";
 import {
   SETUP_GATE,
   type SetupGate,
@@ -13,8 +14,6 @@ import {
 } from "@repo/settings";
 
 import { useEffect, useState } from "react";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
 import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { useTaskListHoldsAnyTask } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
@@ -33,7 +32,6 @@ type UseSetupGateResult = {
 };
 
 export function useSetupGate(signedIn: boolean): UseSetupGateResult {
-  const acts = useHostActs();
   const [startedHere, setStartedHere] = useState<string>();
   const account = useAppState(selectAccount);
   const accountId = signedIn ? signedInAccountId(account) : undefined;
@@ -45,7 +43,6 @@ export function useSetupGate(signedIn: boolean): UseSetupGateResult {
   const workspacesFailed = useAppState(selectWorkspacesFailed) ?? false;
 
   const modelsWorkspace = useTasksWorkspace()?.id;
-  const models = useAppState(selectModels(modelsWorkspace));
   const listed = useTaskListHoldsAnyTask();
 
   const finished = settings?.setupFinished === true;
@@ -61,15 +58,18 @@ export function useSetupGate(signedIn: boolean): UseSetupGateResult {
 
   const invited = setupInvitedOf(workspaces, workspacesFailed);
 
+  const owable = !finished && (fresh || started || invited === true);
+
+  const models = useHeld(
+    modelsQuery(accountId, modelsWorkspace, owable ? undefined : { rests: true }),
+  );
+
   const agent =
-    models?.rows !== undefined
-      ? models.rows.models.some((model) => model.credentialMissing !== true)
-      : models?.failed === true
+    "value" in models
+      ? models.value.models.some((model) => model.credentialMissing !== true)
+      : models.standing === HELD_STANDING.NEVER_FAILED
         ? true
         : undefined;
-
-  const owable = !finished && (fresh || started || invited === true);
-  useLiveFollow(owable ? accountId : undefined, () => acts[ACT_KIND.AGENTS_MODELS_FOLLOW]());
 
   const reading = {
     id: accountId,

@@ -13,7 +13,6 @@ import {
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_SCOPE, type AutomationWorkspaceRun } from "@repo/features/automation-wire";
-import { BILLING_USAGE_KIND, type BillingStatusAnswer } from "@repo/features/billing-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
@@ -614,7 +613,7 @@ function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppSt
 const MERGED_FOLLOW_UP = {
   number: 131,
   title: "Let an owner resend an invite that expired from the members page, with a fresh link",
-  url: "https://github.com/ReviewStage/vespin/pull/131",
+  url: "https://github.com/stageinc/vespin/pull/131",
 } as const;
 
 const MERGED = new WeakMap<
@@ -871,25 +870,6 @@ function keepAppRepositories(
   stageFixture(state);
 
   return rows;
-}
-
-const FIXTURE_BILLING: BillingStatusAnswer = {
-  live: true,
-  setUp: true,
-  blocked: false,
-  usage: [{ kind: BILLING_USAGE_KIND.SANDBOX_SESSION, amountMicroUsd: 12_480_000 }],
-  includedMicroUsd: 20_000_000,
-  owedMicroUsd: 0,
-};
-
-function stagedBilling(
-  held: AppStateSnapshot,
-): AppStateSnapshot[typeof LIVE_READ.WORKSPACE_BILLING] {
-  const billing = held[LIVE_READ.WORKSPACE_BILLING];
-
-  if (billing[FIXTURE_IDS.WORKSPACE]?.rows !== undefined) return billing;
-
-  return { ...billing, [FIXTURE_IDS.WORKSPACE]: { rows: FIXTURE_BILLING } };
 }
 
 const KEPT_SENDS = new WeakMap<object, ReadonlyMap<string, readonly SendingMessage[]>>();
@@ -1268,7 +1248,6 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     network: stagedNetwork(held, scenario.updateNeeded === true),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, state),
     [LIVE_READ.MODELS]: stagedModels(inbox, state),
-    [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
     [LIVE_READ.GITHUB_TOKEN]: stagedGitHubToken(state, inbox),
     [LIVE_READ.REPOSITORY_LISTS]: {
       ...inbox[LIVE_READ.REPOSITORY_LISTS],

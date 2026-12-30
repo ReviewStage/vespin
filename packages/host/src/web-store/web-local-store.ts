@@ -2,7 +2,11 @@ import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import type { KeptAnswer, KeptLoad, KeptName, QueuedEntry, RowsStore } from "@repo/sync";
 import { Clock, Effect, Option, Schema } from "effect";
 import { accountCollections, openAccountDatabase, queuesLeftBy } from "../account-database.js";
-import { HELD_KEPT_CHARACTERS, type HeldKeptStore } from "../held-kept.js";
+import {
+  HELD_KEPT_CHARACTERS_A_SWEEP,
+  HELD_KEPT_CHARACTERS_SWEPT_TO,
+  type HeldKeptStore,
+} from "../held-kept.js";
 import {
   KEEPS_INBOX,
   keepsInboxOf,
@@ -429,6 +433,7 @@ function heldReadWritten(
   record: HeldReadRecord,
   bound: { readonly entries: number; readonly characters: number },
   answeredSince: (gone: { readonly at: number; readonly tab: string }) => boolean,
+  sweepsAfter: (size: number) => boolean,
 ): Promise<void> {
   return inTransaction(database, HELD_STORES, "readwrite", async (transaction) => {
     const store = transaction.objectStore(HELD_READ_STORE);
@@ -465,12 +470,14 @@ function heldReadWritten(
       store.delete(primaryKey);
     }
 
+    if (!sweepsAfter(record.size)) return;
+
     let total = 0;
 
     for (const { key, primaryKey } of (await indexKeys(age, null)).toReversed()) {
       total += Option.match(decodeAge(key), { onNone: () => 0, onSome: ([, size]) => size });
 
-      if (total > HELD_KEPT_CHARACTERS) store.delete(primaryKey);
+      if (total > HELD_KEPT_CHARACTERS_SWEPT_TO) store.delete(primaryKey);
     }
   });
 }
@@ -527,6 +534,16 @@ function tabHeld(
   const open = () => standing.open && rows.open;
   const writes = () => standing.writes && open();
   const loads = new Map<string, Map<string, number>>();
+  let unswept = HELD_KEPT_CHARACTERS_A_SWEEP;
+
+  const sweepsAfter = (size: number) => {
+    unswept += size;
+    const sweeps = unswept > HELD_KEPT_CHARACTERS_A_SWEEP;
+
+    if (sweeps) unswept = 0;
+
+    return sweeps;
+  };
 
   const loadedAt = (read: string, key: string, at: number) => {
     const keys = loads.get(read) ?? new Map<string, number>();
@@ -558,7 +575,18 @@ function tabHeld(
           gone.tab === tab || (since !== undefined && since > gone.at);
 
         return heldTried(
-          () => heldReadWritten(standing.database, keyRange, record, bound, answeredSince),
+          () =>
+            heldReadWritten(
+              standing.database,
+              keyRange,
+              record,
+              bound,
+              answeredSince,
+              sweepsAfter,
+            ).catch((cause) => {
+              unswept = HELD_KEPT_CHARACTERS_A_SWEEP;
+              throw cause;
+            }),
           undefined,
         );
       }),
@@ -906,7 +934,7 @@ const accountOpened = (databases: IDBFactory, files: AccountFiles, accountId: st
   }).pipe(
     Effect.catch((failure) =>
       Effect.as(
-        reportUnexpected(ACCOUNT_UNOPENED, { cause: failureKind(failure.cause) }),
+        reportUnexpected(ACCOUNT_UNOPENED, { cause: failureKind(failure.cause) }, failure.cause),
         undefined,
       ),
     ),
@@ -925,7 +953,7 @@ const queuesTakenBack = Effect.fnUntraced(function* (
     : yield* Effect.tryPromise(() => queuesLeftBy(files.open)).pipe(
         Effect.catch((failure) =>
           Effect.as(
-            reportUnexpected(QUEUES_LEFT_UNREAD, { cause: failureKind(failure) }),
+            reportUnexpected(QUEUES_LEFT_UNREAD, { cause: failureKind(failure) }, failure),
             undefined,
           ),
         ),

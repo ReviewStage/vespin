@@ -1,11 +1,13 @@
+import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { createAutomation } from "@repo/database/models/automation-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
-import { recordAgentSandboxOwner } from "@repo/database/models/sandbox-owners";
+import { recordAgentSandboxOwner, sandboxOwnersNamed } from "@repo/database/models/sandbox-owners";
 import { addTaskBlock } from "@repo/database/models/task-block-store";
+import { recordUsageCharges } from "@repo/database/models/usage-charges";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
@@ -25,6 +27,7 @@ import {
   openWorkspace,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
+import { USAGE_KIND } from "@repo/database/usage-vocabulary";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -35,7 +38,6 @@ import { PRIVATE_WORK } from "@repo/features/billing-wire";
 import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { SESSION_END } from "@repo/sandbox/vercel-usage";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
@@ -43,7 +45,6 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { workspaceMemberRemove } from "../accounts/workspace-member-operations.js";
 import { billingBreakdown, billingTokens } from "../billing/billing.js";
-import { chargedSessions } from "../billing/sandbox-session-charges.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { memberOpenAsks, WAITS_ON } from "../inbox/inbox-store.js";
 import {
@@ -392,21 +393,17 @@ it.layer(services)("a private Manager's members", (it) => {
           const sandboxName = `agent-sandbox-${randomUUID()}`;
           const at = Date.parse(stoppedAt);
           yield* recordAgentSandboxOwner(sandboxName, manager.id, new Date(at));
-          yield* chargedSessions([
+          const paidBy = (yield* sandboxOwnersNamed([sandboxName])).get(sandboxName);
+          assert(paidBy !== undefined);
+          yield* recordUsageCharges([
             {
-              id: `sbx_${randomUUID()}`,
-              sandboxName,
-              ended: SESSION_END.STOPPED,
-              status: SESSION_END.STOPPED,
-              region: "iad1",
-              vcpus: 4,
-              memoryMb: 8192,
-              createdAt: at,
-              startedAt: at,
-              stoppedAt: at,
-              durationMs: 60_000,
-              activeCpuMs: 0,
-              networkTransfer: { ingressBytes: 0, egressBytes: 0 },
+              organizationId: paidBy.organizationId,
+              userId: paidBy.userId,
+              kind: USAGE_KIND.SANDBOX_SESSION,
+              sourceId: `sbx_${randomUUID()}`,
+              occurredAt: new Date(at),
+              amountMicroUsd: 2_827,
+              figures: { sandboxName, billedMinutes: 1, durationMs: 60_000 },
             },
           ]);
         });

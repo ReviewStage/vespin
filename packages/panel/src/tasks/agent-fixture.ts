@@ -526,7 +526,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
         "bash",
         "fixture-label-push",
         { command: "git push", description: "Push the branch" },
-        { stdout: "", stderr: "To github.com:ReviewStage/vespin.git", exitCode: 0 },
+        { stdout: "", stderr: "To github.com:stageinc/vespin.git", exitCode: 0 },
       ),
       {
         type: "text",

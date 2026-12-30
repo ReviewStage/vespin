@@ -23,7 +23,7 @@ tags: [settings, integrations]
 - assertVisible: "GitHub personal access token"
 - assertVisible: "GitHub App"
 - assertVisible: "Manage on GitHub"
-- assertVisible: "ReviewStage(, .*)?"
+- assertVisible: "stageinc(, .*)?"
 - assertVisible: "charleslpan(, .*)?"
 - takeScreenshot: settings-integration-github
 - tapOn: "Add"
@@ -54,7 +54,7 @@ tags: [settings, integrations]
 - tapOn: "Disconnect token"
 - waitForAnimationToEnd
 - assertVisible: "Add"
-- tapOn: "ReviewStage(, .*)?"
+- tapOn: "stageinc(, .*)?"
 - waitForAnimationToEnd
 - assertVisible: "vespin(, .*)?"
 - assertVisible: "ledger(, .*)?"

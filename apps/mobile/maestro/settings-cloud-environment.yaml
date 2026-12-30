@@ -14,7 +14,7 @@ env:
 - scrollUntilVisible:
     element: "Setup scripts"
 - assertVisible: "Install script"
-- assertVisible: "ReviewStage/vespin"
+- assertVisible: "stageinc/vespin"
 - waitForAnimationToEnd
 - takeScreenshot: settings-cloud-environment-scripts
 - tapOn: "Install script"
@@ -25,7 +25,7 @@ env:
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
-- tapOn: "ReviewStage/vespin"
+- tapOn: "stageinc/vespin"
 - waitForAnimationToEnd
 - assertVisible: "Setup script"
 - takeScreenshot: settings-cloud-environment-setup-script

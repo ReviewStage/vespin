@@ -3,9 +3,9 @@ import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import { CloseKeysContext } from "@repo/ui";
 import { ErrorBoundary, RELOAD_ROOM } from "@repo/ui/error-boundary";
 import type { ReactNode } from "react";
+import { PanelHostData } from "./host-data.js";
 import { LiveReadSubscription } from "./live-reads.js";
-import { QueryProvider } from "./query-client.js";
-import { TaskListCollectionsProvider } from "./task-list-collections.js";
+import { queryClient } from "./query-client.js";
 
 export function PanelRoot({
   failure,
@@ -20,12 +20,10 @@ export function PanelRoot({
 }) {
   return (
     <ErrorBoundary failure={failure} room={RELOAD_ROOM.WINDOW} onReload={onReload}>
-      <QueryProvider>
-        <TaskListCollectionsProvider collections={taskList}>
-          <LiveReadSubscription />
-          <CloseKeysContext value={commandKeys(APP_COMMAND.CLOSE_TAB)}>{children}</CloseKeysContext>
-        </TaskListCollectionsProvider>
-      </QueryProvider>
+      <PanelHostData client={queryClient} taskList={taskList}>
+        <LiveReadSubscription />
+        <CloseKeysContext value={commandKeys(APP_COMMAND.CLOSE_TAB)}>{children}</CloseKeysContext>
+      </PanelHostData>
     </ErrorBoundary>
   );
 }

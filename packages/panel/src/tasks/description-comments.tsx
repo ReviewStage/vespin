@@ -136,6 +136,7 @@ import { VIRTUAL_ROWS_ANCHOR, VirtualRows, type VirtualRowsHandle } from "@repo/
 import { useSelector } from "@tanstack/react-store";
 import { Equal } from "effect";
 import {
+  type ComponentProps,
   type CSSProperties,
   type ReactNode,
   type RefObject,
@@ -168,6 +169,7 @@ import {
 import { useLinkItems } from "../copy-link-item.js";
 import type { DescriptionEditorHandle } from "../description-editor/contract.js";
 import type { MenuAction } from "../desktop/action-menu.js";
+import { modEnterSends } from "../enter-sends.js";
 import { confirmFailure, failureShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { MarkdownMessage } from "../markdown-message.js";
@@ -1154,7 +1156,7 @@ function PostedComment({
 }
 
 interface CommentHold {
-  readonly open: boolean;
+  readonly nowLabel: string;
   readonly onHold: (words: string, attachments: readonly AgentAttachment[]) => boolean;
 }
 
@@ -1198,6 +1200,12 @@ function ReplyField({
     maxLength: DESCRIPTION_COMMENT_BOUNDS.MAX_WORDS_CHARS,
     onLeave: onCancel,
     onSubmit: () => submit(),
+    onKey: (event) => {
+      if (review === undefined || !modEnterSends(event)) return false;
+      send();
+
+      return true;
+    },
     focus: autoFocus,
     holder: { attachments: held, update: (next) => setHeld(next) },
   });
@@ -1282,7 +1290,7 @@ function ReplyField({
     files.set([]);
   };
 
-  const submit = review?.open === true ? hold : send;
+  const submit = review === undefined ? send : hold;
 
   const retry = () => {
     if (unsent.length === 0) return;
@@ -1340,9 +1348,13 @@ function ReplyField({
         review={
           review === undefined
             ? NO_REVIEW
-            : review.open
-              ? { kind: COMMENT_REVIEW.OPEN, addLabel: PAGE_REVIEW_WORDS.ADD }
-              : { kind: COMMENT_REVIEW.CAN_START, onStart: hold }
+            : {
+                kind: COMMENT_REVIEW.ADDS,
+                addLabel: PAGE_REVIEW_WORDS.ADD,
+                onAdd: hold,
+                nowLabel: review.nowLabel,
+                onNow: send,
+              }
         }
         send={{
           label: label === COMMENT_WORDS.ADD ? COMMENT_WORDS.COMMENT : COMMENT_WORDS.REPLY,
@@ -1681,7 +1693,7 @@ function ThreadCard({
               review === undefined || (thread.page === undefined && thread.media === undefined)
                 ? undefined
                 : {
-                    open: review.held.length > 0,
+                    nowLabel: PAGE_REVIEW_WORDS.POST_NOW,
                     onHold: (words, attachments) => review.holdReply(thread, words, attachments),
                   }
             }
@@ -1774,7 +1786,7 @@ export function NewCommentCard({
             review === undefined
               ? undefined
               : {
-                  open: review.open,
+                  nowLabel: review.nowLabel,
                   onHold: (words, attachments) => {
                     if (!review.onHold(words, attachments)) return false;
                     onCancel();
@@ -4127,7 +4139,7 @@ export function PageCommentLayer({
                 review === undefined
                   ? undefined
                   : {
-                      open: review.held.length > 0,
+                      nowLabel: PAGE_REVIEW_WORDS.POST_NOW,
                       onHold: (words, attachments) => {
                         review.hold({
                           clientKey: crypto.randomUUID(),
@@ -4440,6 +4452,15 @@ function mediaDraftOn(mediaId: string) {
   return { quote: mediaId, scope: DESCRIPTION_COMMENT_SCOPE.MEDIA } as const;
 }
 
+type MediaPinProps = Omit<ComponentProps<typeof HeldPin>, "held">;
+
+interface PinnedMediaComment {
+  readonly id: string;
+  readonly region: MediaRegionBox | undefined;
+  readonly timestampMs: number | undefined;
+  readonly drawPin: (pin: MediaPinProps) => React.JSX.Element;
+}
+
 export function MediaCommentLayer({
   control,
   doors,
@@ -4509,34 +4530,53 @@ export function MediaCommentLayer({
   const openThreads = control.threads.filter((thread) => openThread(thread));
   const opened = control.threads.find((thread) => thread.id === open);
 
-  const openThreadById = (thread: DescriptionCommentThread) => {
+  const unposted = (shownReview?.held ?? []).filter(
+    (comment) => !control.threads.some((thread) => thread.id === comment.clientKey),
+  );
+
+  const heldOpened = unposted.find((comment) => comment.clientKey === open);
+
+  const openComment = ({ id, timestampMs }: PinnedMediaComment) => {
     if (locked) return;
-    const next = open === thread.id ? undefined : thread.id;
+    const next = open === id ? undefined : id;
     onOpen(next);
 
-    if (next !== undefined && thread.media?.timestampMs !== undefined) {
-      onSeek?.(thread.media.timestampMs);
-    }
+    if (next !== undefined && timestampMs !== undefined) onSeek?.(timestampMs);
   };
 
-  const regions = openThreads.flatMap((thread) => {
-    const region = thread.media?.region;
+  const pinned: readonly PinnedMediaComment[] = [
+    ...openThreads.map((thread) => ({
+      id: thread.id,
+      region: thread.media?.region,
+      timestampMs: thread.media?.timestampMs,
+      drawPin: (pin: MediaPinProps) => <PagePin threads={[thread]} doors={doors} {...pin} />,
+    })),
+    ...unposted.map((comment) => ({
+      id: comment.clientKey,
+      region: comment.region,
+      timestampMs: comment.timestampMs,
+      drawPin: (pin: MediaPinProps) => <HeldPin held={[comment]} {...pin} />,
+    })),
+  ];
+
+  const regions = pinned.flatMap((comment) => {
+    const { id, region, timestampMs, drawPin } = comment;
 
     if (region === undefined) return [];
-    const isOpen = open === thread.id;
-    const isPointed = pointed === thread.id;
+    const isOpen = open === id;
+    const isPointed = pointed === id;
 
     const dimmed =
       video &&
       videoTimeMs !== undefined &&
-      thread.media?.timestampMs !== undefined &&
+      timestampMs !== undefined &&
       !isOpen &&
       !isPointed &&
-      Math.abs(thread.media.timestampMs - videoTimeMs) > VIDEO_TIMESTAMP_WINDOW_MS;
+      Math.abs(timestampMs - videoTimeMs) > VIDEO_TIMESTAMP_WINDOW_MS;
 
     return [
       {
-        id: thread.id,
+        id,
         region,
         open: isOpen,
         pointed: isPointed,
@@ -4544,19 +4584,17 @@ export function MediaCommentLayer({
         label: COMMENT_WORDS.OPEN_THREAD,
         pin: (
           <span
-            ref={keptPin(pins.current, thread.id)}
+            ref={keptPin(pins.current, id)}
             className="page-comment-pin"
             data-stands={COMMENT_PIN_STANDS.INSIDE}
           >
-            <PagePin
-              threads={[thread]}
-              doors={doors}
-              open={isOpen}
-              stands={COMMENT_PIN_STANDS.INSIDE}
-              onOpen={() => openThreadById(thread)}
-              onHint={(over) => onPointed(over ? thread.id : undefined)}
-              cardAt={() => regionAnchor(thread.id, region)}
-            />
+            {drawPin({
+              open: isOpen,
+              stands: COMMENT_PIN_STANDS.INSIDE,
+              onOpen: () => openComment(comment),
+              onHint: (over) => onPointed(over ? id : undefined),
+              cardAt: () => regionAnchor(id, region),
+            })}
           </span>
         ),
       },
@@ -4595,6 +4633,33 @@ export function MediaCommentLayer({
         }
       </CommentFloat>
       <CommentFloat
+        kind={COMMENT_FLOAT.THREADS}
+        locked={locked}
+        open={heldOpened !== undefined}
+        anchor={() =>
+          heldOpened?.region === undefined
+            ? undefined
+            : regionAnchor(heldOpened.clientKey, heldOpened.region)
+        }
+        onClose={() => onOpen(undefined)}
+      >
+        {(close) =>
+          heldOpened === undefined ? null : (
+            <HeldComments
+              held={[heldOpened]}
+              review={{
+                ...reviewing,
+                remove: (clientKey) => {
+                  onOpen(undefined);
+                  reviewing.remove(clientKey);
+                },
+              }}
+              onClose={close}
+            />
+          )
+        }
+      </CommentFloat>
+      <CommentFloat
         kind={COMMENT_FLOAT.NEW}
         open={pending !== undefined}
         anchor={() => mediaRegionViewportBox(media, pending?.region)}
@@ -4627,7 +4692,7 @@ export function MediaCommentLayer({
                 shownReview === undefined
                   ? undefined
                   : {
-                      open: shownReview.held.length > 0,
+                      nowLabel: PAGE_REVIEW_WORDS.POST_NOW,
                       onHold: (words, attachments) => {
                         shownReview.hold({
                           region: pending.region,
@@ -4658,9 +4723,9 @@ export function MediaCommentLayer({
         onBeforePick={onBeforePick}
         onPick={onPick}
         onRegionPress={(id) => {
-          const found = openThreads.find((each) => each.id === id);
+          const found = pinned.find((each) => each.id === id);
 
-          if (found !== undefined) openThreadById(found);
+          if (found !== undefined) openComment(found);
         }}
         onRegionHover={onPointed}
       />

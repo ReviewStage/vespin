@@ -239,8 +239,8 @@ test("feedCardMessageHasMedia detects media, inline word pictures, drawn media, 
 });
 
 it("keeps the feed's rows mounted as a focused field starts holding the feed's place", () => {
-  const before = feedPlaceHeld(false, 0);
-  const after = feedPlaceHeld(true, 0);
+  const before = feedPlaceHeld(false);
+  const after = feedPlaceHeld(true);
 
   expect(before.maintainVisibleContentPosition.disabled).toBe(true);
   expect(after.maintainVisibleContentPosition.disabled).toBe(false);

@@ -6,7 +6,7 @@ import { act, createElement, createRef } from "react";
 import { ScrollView } from "react-native";
 import { create } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { FEED_ROW, feedPlaceHeld } from "./feed-card-model.js";
+import { FEED_ROW, feedCardHeld } from "./feed-card-model.js";
 
 const WINDOW = { width: 400, height: 800 };
 
@@ -49,7 +49,7 @@ it("keeps the first card in place when a section head under the bar gets shorter
     data: ROWS,
     renderItem: () => null,
     keyExtractor: ({ key }) => key,
-    ...feedPlaceHeld(true, BAR),
+    ...feedCardHeld(true, BAR),
   });
 
   manager.updateLayoutParams(WINDOW, 0);

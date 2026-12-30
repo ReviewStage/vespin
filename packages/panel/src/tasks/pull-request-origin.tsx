@@ -423,6 +423,7 @@ function OriginMessageCard({
       >
         <SentMessageWords
           agentId={from.agentId}
+          messageId={message.id}
           files={chatFileChips(message)}
           words={message.text}
         />

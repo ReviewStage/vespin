@@ -1,17 +1,8 @@
-import { LIVE_READ } from "@repo/features/live-wire";
 import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
-import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import type { ActPortClient } from "@repo/host/contract";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useLiveRead, workspaceMembersQuery } from "@repo/host/react";
 
-import { useCallback, useMemo } from "react";
-import { useLiveFollow } from "./live-follow.js";
-import { useAppState } from "./use-app-state.js";
-
-type MembersActs = Pick<
-  ActPortClient,
-  typeof ACT_KIND.WORKSPACE_MEMBERS_FOLLOW | typeof ACT_KIND.WORKSPACE_MEMBERS_RETRY
->;
+import { useMemo } from "react";
 
 export interface HeldMembers {
   readonly members: readonly WorkspaceMember[] | undefined;
@@ -20,42 +11,17 @@ export interface HeldMembers {
   readonly retry: () => void;
 }
 
-export function useHeldMembersOver(
-  acts: MembersActs,
-  workspaceId: string | undefined,
-): HeldMembers {
-  useLiveFollow(workspaceId, (id) => acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }));
+export function useHeldMembers(workspaceId: string | undefined): HeldMembers {
+  const { held, retry } = useLiveRead(workspaceMembersQuery(workspaceId));
 
-  const data = useAppState(
-    useCallback(
-      (state: AppStateSnapshot) => {
-        const held =
-          workspaceId === undefined ? undefined : state[LIVE_READ.WORKSPACE_MEMBERS][workspaceId];
+  return useMemo(() => {
+    const people = heldValue(held);
 
-        return {
-          members: held?.rows?.members,
-          former: held?.rows?.former,
-          failed: held?.failed === true,
-        };
-      },
-      [workspaceId],
-    ),
-  );
-
-  const retry = useCallback(() => {
-    if (workspaceId === undefined) return;
-    acts[ACT_KIND.WORKSPACE_MEMBERS_RETRY]({ workspaceId }).catch((cause: unknown) =>
-      console.error("Failed to refetch members.", cause),
-    );
-  }, [acts, workspaceId]);
-
-  return useMemo(
-    () => ({
-      members: data?.members,
-      former: data?.former,
-      failed: data?.failed === true,
-      retry,
-    }),
-    [data, retry],
-  );
+    return {
+      members: people?.members,
+      former: people?.former,
+      failed: held.standing === HELD_STANDING.NEVER_FAILED,
+      retry: () => void retry(),
+    };
+  }, [held, retry]);
 }

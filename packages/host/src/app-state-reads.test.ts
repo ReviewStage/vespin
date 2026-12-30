@@ -4,9 +4,7 @@ import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
 import { rootOfThreadRead } from "@repo/features/manager-chat-thread-read";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import {
   APP_SETTING_DEFAULTS,
   NO_EXPERIMENTS,
@@ -23,7 +21,6 @@ import {
   openThreadAskIn,
   selectHeldChat,
   selectHeldChatThread,
-  selectItemMarks,
   selectMessageSlice,
   selectPullRequestsOnGitHub,
   selectReaderThreads,
@@ -164,67 +161,6 @@ it("the account's attention goes on counting the threads it last answered while 
   assert.deepEqual(
     { whileFailed, afterAnother, afterGone },
     { whileFailed: counted, afterAnother: [], afterGone: [] },
-  );
-});
-
-function itemRow(id: string, seq: number, clientKey: string | null): PooledMessage {
-  return {
-    ...messageRow(id, seq, {
-      itemId: ITEM.id,
-      agentId: null,
-      chatId: null,
-      clientKey,
-      reactionKinds: [MANAGER_CHAT_REACTION.THUMBS_UP],
-      reactionCounts: [1],
-      reactionsReacted: [false],
-      reactionEmoji: ["👍"],
-      reactorKinds: [MANAGER_CHAT_REACTION.THUMBS_UP],
-      reactorNames: ["Grace"],
-      reactorUserIds: ["user-g"],
-    }),
-    pinnedById: null,
-    files: [],
-    topLevel: true,
-  };
-}
-
-function withItemRows(applied: boolean): AppState {
-  const state = initialAppState(TEST_RUN, true, []);
-
-  return {
-    ...state,
-    version: 1,
-    syncApplied: applied ? [SYNC_FAMILY.MESSAGES.switch] : [],
-    [LIVE_READ.POOL_ROWS]: {
-      [POOL_KIND.MESSAGE]: {
-        [POOL_INDEX.ITEM]: {
-          [ITEM.id]: {
-            rows: [
-              itemRow("5b1c2d3e-0000-4000-8000-000000000001", 4, null),
-              itemRow("pending-reply-key", UNSEQUENCED, "pending-reply-key"),
-            ],
-          },
-        },
-      },
-    },
-  };
-}
-
-it("an Inbox item's marks are read only from its sequenced rows, and only once the device keeps messages", () => {
-  const select = selectItemMarks([ITEM.id]);
-
-  const marked = (applied: boolean) =>
-    [...select(withItemRows(applied))].map(([id, message]) => [
-      id,
-      message.reactions?.map((reaction) => [reaction.kind, reaction.count]),
-    ]);
-
-  assert.deepEqual(
-    { kept: marked(true), notKept: marked(false) },
-    {
-      kept: [["5b1c2d3e-0000-4000-8000-000000000001", [[MANAGER_CHAT_REACTION.THUMBS_UP, 1]]]],
-      notKept: [],
-    },
   );
 });
 

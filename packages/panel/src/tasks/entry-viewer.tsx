@@ -1,4 +1,4 @@
-import type { FileChip } from "@repo/features/attachment-model";
+import { dataUrlMediaType, type FileChip, pictureFileName } from "@repo/features/attachment-model";
 import { githubImageOf } from "@repo/features/github-image";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { ProviderMark } from "@repo/ui";
@@ -11,10 +11,7 @@ import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { type GitHubPictureScope, githubPictureQuery } from "./pull-request-pictures.js";
 import { useOpenLink } from "./use-open-link.js";
 
-const PICTURE_WORDS = {
-  OPEN_ON_GITHUB: "Open on GitHub",
-  UNNAMED: "Picture",
-} as const;
+const OPEN_ON_GITHUB = "Open on GitHub";
 
 function picturesOf(html: string, dark: boolean): readonly RenderingPicture[] {
   const seen = new Set<string>();
@@ -27,17 +24,6 @@ function picturesOf(html: string, dark: boolean): readonly RenderingPicture[] {
   });
 }
 
-function viewerName(alt: string, mediaType: string): string {
-  const words = alt.trim() === "" ? PICTURE_WORDS.UNNAMED : alt.trim();
-  const extension = mediaType.slice(mediaType.indexOf("/") + 1).replace(/\+.*$/u, "");
-
-  return `${words.replaceAll(/[/\\:]/gu, "-")}.${extension}`;
-}
-
-function mediaTypeOf(url: string): string {
-  return /^data:([^;,]+)/u.exec(url)?.[1] ?? "application/octet-stream";
-}
-
 function heldFiles(
   pictures: readonly RenderingPicture[],
   reads: readonly (PictureRead | undefined)[],
@@ -46,8 +32,8 @@ function heldFiles(
     const state = reads[index];
 
     if (state?.kind !== PICTURE_STATE.READY) return [];
-    const mediaType = mediaTypeOf(state.url);
-    const file = { name: viewerName(alt, mediaType), mediaType, url: state.url };
+    const mediaType = dataUrlMediaType(state.url);
+    const file = { name: pictureFileName(alt, mediaType), mediaType, url: state.url };
 
     return [{ src, original, file }];
   });
@@ -79,7 +65,7 @@ export function EntryViewer({
   const at = files.findIndex((each) => each.src === src);
 
   const action: ViewerAction = {
-    label: PICTURE_WORDS.OPEN_ON_GITHUB,
+    label: OPEN_ON_GITHUB,
     icon: <ProviderMark provider={INTEGRATION_PROVIDER.GITHUB} />,
     address: (file) => files.find((each) => each.file === file)?.original,
     onOpen: openLink,

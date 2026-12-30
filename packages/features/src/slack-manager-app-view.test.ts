@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  slackInstalledHandleWords,
   slackManagerAppRenameRefusal,
   slackManagerAppStandingOf,
   slackTokenFailureOf,
@@ -32,7 +33,7 @@ test("a rename is refused in the words its answer calls for, and a taken one in 
 
   for (const unexplained of [{ handle: null }, { failure: "unanswered" }]) {
     expect(slackManagerAppRenameRefusal(unexplained)).toBe(
-      "This Manager's Slack app couldn't be renamed. Try again.",
+      "This manager's Slack app couldn't be renamed. Try again.",
     );
   }
 });
@@ -46,6 +47,16 @@ test("only a missing or refused token sends the member to their Slack tokens", (
   );
 
   expect(sent).toEqual([TOKEN_MISSING, TOKEN_REFUSED]);
+});
+
+test("only an installed app with a handle is named by it", () => {
+  const { NONE, CREATED, INSTALLED } = SLACK_MANAGER_APP_ROW_STATE;
+  const handle = "Release bot";
+
+  expect(slackInstalledHandleWords({ state: INSTALLED, handle })).toBe("@Release bot");
+  expect(slackInstalledHandleWords({ state: INSTALLED })).toBeUndefined();
+  expect(slackInstalledHandleWords({ state: CREATED, handle })).toBeUndefined();
+  expect(slackInstalledHandleWords({ state: NONE })).toBeUndefined();
 });
 
 test("a Manager's standing is its own row, and none where the read failed", () => {

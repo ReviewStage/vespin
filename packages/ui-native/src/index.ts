@@ -383,16 +383,24 @@ export {
 export {
   ListRow,
   type LongPressGroup,
-  LongPressMenu,
   ROW_ACTION_TONE,
   type RowAction,
   type RowActionTone,
-  type RowFold,
   type RowSubmenu,
   type RowSwipe,
   TaskRow,
-  THREAD_ROW_LOOK,
 } from "./list-row.js";
+
+export type { ListFilter, ListFilters } from "./list-scopes.js";
+
+export {
+  FabricHomeSections,
+  FabricListSection,
+  FabricPartedSections,
+  FabricRowForEach,
+} from "./list-section.js";
+
+export { LongPressMenu } from "./long-press-menu.js";
 
 export { MachineAskSheet } from "./machine-ask-sheet.js";
 
@@ -404,6 +412,8 @@ export {
 } from "./manager-face-picker.js";
 
 export { recentFaces } from "./manager-face-picker-model.js";
+
+export type { RowCount } from "./mark-row.js";
 
 export {
   DiffExcerpt,
@@ -473,6 +483,8 @@ export {
 } from "./model-choice-sheet.js";
 
 export { NativeAskNote } from "./native-ask-note.js";
+
+export { LOADING_ROW_LOOK } from "./native-form-rows.js";
 
 export { MarksInFront } from "./native-marks.js";
 
@@ -565,11 +577,12 @@ export {
   MergeActRow,
   type MergeMethodChoice,
   PullRequestHead,
-  type RowCount,
   WriteNoteRow,
 } from "./pull-request-page.js";
 
 export { ConversationSkeleton, PullRequestHeadSkeleton } from "./pull-request-skeleton.js";
+
+export { PUSH_ROW_GOES, type PushRowGoes } from "./push-row-goes.js";
 
 export {
   type PushTransitionEvents,
@@ -596,13 +609,10 @@ export { MESSAGE_MARK_LOOK, type MessageReminded } from "./reminder-mark.js";
 export { ReviewSheet } from "./review-sheet.js";
 
 export {
-  FOOTER_TONE,
-  type FooterTone,
-  footerToneOf,
+  FabricRowList,
+  FabricSidebarRule,
   HomeSections,
   LIST_LOOK,
-  type ListFilter,
-  type ListFilters,
   type ListLook,
   ListSection,
   PartedSections,
@@ -610,10 +620,10 @@ export {
   RowForEach,
   RowList,
   type RowPicking,
-  SECTION_LOOK,
-  type SectionLook,
   SidebarRule,
 } from "./row-list.js";
+
+export type { RowFold } from "./row-look.js";
 
 export {
   agentLead,
@@ -671,6 +681,14 @@ export { SectionIconSheet } from "./section-icon-picker.js";
 
 export { sectionGlyphColor, sectionInk } from "./section-ink.js";
 
+export {
+  FOOTER_TONE,
+  type FooterTone,
+  footerToneOf,
+  SECTION_LOOK,
+  type SectionLook,
+} from "./section-look.js";
+
 export { type SentPictures, sentPictures } from "./sent-pictures-model.js";
 
 export {
@@ -689,7 +707,6 @@ export {
   FORM_SPACING,
   FollowerRow,
   type FormSpacing,
-  LOADING_ROW_LOOK,
   LoadingRow,
   MemberRow,
   type MemberRowAct,
@@ -701,9 +718,7 @@ export {
   PersonPickRows,
   type PickOption,
   PickRows,
-  PUSH_ROW_GOES,
   PushRow,
-  type PushRowGoes,
   ReadFailedSection,
   ROW_GROUND,
   type RowGround,
@@ -838,8 +853,6 @@ export {
   VERSION_WRITER,
   VersionRow,
   type VersionWriter,
-  WORDS_EDGE,
-  type WordsEdge,
   WordsRow,
   WordsRowSkeleton,
 } from "./task-rows.js";
@@ -855,6 +868,8 @@ export {
 } from "./thread-message.js";
 
 export { CatchUpCard, type ThreadAsking, ThreadPage } from "./thread-page.js";
+
+export { THREAD_ROW_LOOK } from "./thread-row-look.js";
 
 export { BRAND_COLOR } from "./tokens/brand-colors.js";
 
@@ -973,6 +988,8 @@ export {
   type WindowSizeClass,
   windowSizeClass,
 } from "./window-size-class.js";
+
+export { WORDS_EDGE, type WordsEdge } from "./words-row.js";
 
 export {
   type MentionMember,

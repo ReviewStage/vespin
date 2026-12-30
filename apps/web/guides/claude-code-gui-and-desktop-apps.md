@@ -72,7 +72,7 @@ It ships web, iOS, and Android apps too. T3 Connect, its remote access service, 
 
 ## Vespin
 
-[Vespin](https://github.com/ReviewStage/vespin) is a Slack-style workspace and decision inbox (macOS, web, iOS) with a Chief of Staff bot that delegates your work to a team of agents and managers. Instead of babysitting a sidebar of chats, agents only post to [your inbox](https://vespin.dev/docs/inbox) when they need a decision. Each agent runs in its own cloud sandbox by default, or [on your own Mac or Linux server](https://vespin.dev/docs/machines).
+[Vespin](https://github.com/stageinc/vespin) is a Slack-style workspace and decision inbox (macOS, web, iOS) with a Chief of Staff bot that delegates your work to a team of agents and managers. Instead of babysitting a sidebar of chats, agents only post to [your inbox](https://vespin.dev/docs/inbox) when they need a decision. Each agent runs in its own cloud sandbox by default, or [on your own Mac or Linux server](https://vespin.dev/docs/machines).
 
 It's a bigger shift from the terminal than the other five. You need a Vespin account, and PRs are GitHub-only. The Mac app requires Apple silicon and macOS 14 (no Windows or Linux desktop app, though the web app works anywhere), and the iPhone app is [a TestFlight beta](https://testflight.apple.com/join/GFCeHZ9K). If you want to watch each session's raw terminal, Orca is a better fit.
 

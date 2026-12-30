@@ -67,7 +67,7 @@ const DEAN = refOf("DEAN");
 
 const MODEL = "anthropic/claude-opus-5.5";
 
-const REPOSITORY = "ReviewStage/vespin";
+const REPOSITORY = "stageinc/vespin";
 
 const SUBJECTS = [
   "Invite links",
