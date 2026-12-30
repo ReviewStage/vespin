@@ -80,7 +80,7 @@ final class HarnessScene: UIResponder, UIWindowSceneDelegate {
   func rest(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
   while !slider.isEnabled || player.timeControlStatus != .playing { await rest(50) }
   let top = slider.maximumValue - 12
-  var bad = 0
+  var bad = 0, stuck = 0
   for round in 1...rounds {
     await rest(Int.random(in: 100...900, using: &seed))
     let holds = [0, 0, 20, 400].randomElement(using: &seed)!
@@ -116,7 +116,34 @@ final class HarnessScene: UIResponder, UIWindowSceneDelegate {
     }
     let result = clockAt >= 0 && pictureAt >= 0 ? "OK" : "BAD"
     if result == "BAD" { bad += 1 }
+    // A slow seek is over by the next round, so three in a row with the player paused is the freeze.
+    stuck = result == "BAD" && player.timeControlStatus == .paused ? stuck + 1 : 0
     hlog(String(format: "SOAK %d %@ clock=%.2f picture=%.2f frames=%d hold=%d grabs=%d restores=%d steps=%d status=%d rate=%.1f label=%@", round, result, clockAt, pictureAt, seen.count, holds, grabs, restores ? 1 : 0, steps, player.timeControlStatus.rawValue, player.rate, play.accessibilityLabel ?? ""))
+    if stuck == 3 {
+      await probe(player, layer: layer)
+      hlog("SOAK DONE rounds=\(round) bad=\(bad) FROZEN")
+      return
+    }
   }
   hlog("SOAK DONE rounds=\(rounds) bad=\(bad)")
+}
+
+/// Asks a frozen player what still works: its item, a fresh seek, then play().
+@MainActor func probe(_ player: AVPlayer, layer: AVPlayerLayer) async {
+  func rest(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+  func say(_ what: String) {
+    let item = player.currentItem
+    hlog("PROBE \(what) t=\(player.currentTime().seconds) status=\(player.timeControlStatus.rawValue) rate=\(player.rate) item=\(item?.status.rawValue ?? -1) error=\(String(describing: item?.error)) empty=\(item?.isPlaybackBufferEmpty ?? false) keepUp=\(item?.isPlaybackLikelyToKeepUp ?? false) picture=\(picture(layer))")
+  }
+  say("frozen")
+  player.seek(to: CMTime(seconds: 60, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { finished in
+    Task { @MainActor in hlog("PROBE fresh seek done finished=\(finished)") }
+  }
+  await rest(3000)
+  say("3s after a fresh seek")
+  player.play()
+  await rest(1000)
+  say("1s after play")
+  await rest(2000)
+  say("3s after play")
 }
