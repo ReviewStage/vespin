@@ -19,7 +19,7 @@ import {
   VIEWED_KIND,
 } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { cachedPicture, cachedPlayed } from "./cached-media.js";
 import { type AttachedPictures, deleteSaved } from "./use-attached-pictures.js";
 import type { MentionPills } from "./use-mention-offer.js";
@@ -88,6 +88,12 @@ function useHeldPictureFiles(
 export interface PillFieldHeld {
   readonly pills: ComposerPills;
   readonly mentions: MentionPills;
+}
+
+export function useFieldLetGo(field: RefObject<PillFieldHandle | null>, covered: boolean): void {
+  useEffect(() => {
+    if (covered) field.current?.blur();
+  }, [field, covered]);
 }
 
 export function usePillField(
