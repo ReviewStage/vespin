@@ -265,11 +265,12 @@ function TitleRow({
     sending.current = next;
     setRefused(false);
     mutate(agents.rename.ask(agent.id, next), {
-      onSettled: (answer) => {
+      onSettled: (answer, error) => {
         sending.current = undefined;
 
         if (answer === undefined || agents.rename.refused(answer)) {
           setRefused(true);
+          agents.rename.onRefused?.(answer, error, { subjectId: agent.id, name: next });
 
           return;
         }

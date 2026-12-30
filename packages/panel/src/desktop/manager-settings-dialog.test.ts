@@ -351,13 +351,19 @@ test("a Manager's title row saves trimmed on Enter and is left alone on Escape o
 
 test("a title that was not saved says so and keeps what was typed", async () => {
   personalNamesOn();
-  drawBody({});
+  const onRefused = vi.fn();
+  drawBody({ agents: { ...AGENTS, rename: { ...AGENTS.rename, onRefused } } });
 
   await type(TITLE, "Ship lead");
   await keyOn(TITLE, "Enter");
 
   await vi.waitFor(() => expect(document.body.textContent).toContain(RENAME_FAILED));
   expect(fieldAt(TITLE).value).toBe("Ship lead");
+  expect(onRefused).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    null,
+    { subjectId: MANAGER.id, name: "Ship lead" },
+  );
 });
 
 test("a Manager's face in General opens the face picker, and a pick is saved and closes it", async () => {
