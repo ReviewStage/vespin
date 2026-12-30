@@ -63,7 +63,6 @@ import {
   ChoiceBar,
   COMMENT_PIN_LOOK,
   COMMENT_PIN_STANDS,
-  COMPOSER_LOOK,
   CONFIRM_LOSS,
   Comment,
   type CommentAuthor,
@@ -185,6 +184,13 @@ import { AgentActorRef, type AgentSubject, agentSubject, NOTHING_HELD } from "./
 import { attachmentChips } from "./attached-file-chips.js";
 import { useHandedWords } from "./box-words.js";
 import { CommentCard } from "./comment-card.js";
+import {
+  COMMENT_FIELD,
+  COMMENT_MODE,
+  COMMENT_REVIEW,
+  CommentComposer,
+  NO_REVIEW,
+} from "./comment-composer.js";
 import { useCommentEditHistory } from "./comment-edit-history.js";
 import { COMMENT_FLOAT, CommentFloat } from "./comment-float.js";
 import {
@@ -206,7 +212,6 @@ import {
 } from "./comment-focus.js";
 import { CommentMenu } from "./comment-menu.js";
 import { CommentsTo, ReviewTo } from "./comment-recipients.js";
-import { REPLY_LOOK, REPLY_VARIANT, type ReplyVariant } from "./comment-variant.js";
 import {
   CommentFiles,
   useCommentFileChips,
@@ -236,7 +241,7 @@ import {
 import { useMediaReview } from "./media-review.js";
 import { listedSubject } from "./mentioned-agent-card.js";
 import { useMentionedPlace } from "./mentioned-place.js";
-import { MessageBox, useMessageBox } from "./message-box.js";
+import { useMessageBox } from "./message-box.js";
 import { keyedLinks, MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 import { pagePinGroups } from "./page-pin-groups.js";
 import {
@@ -994,16 +999,11 @@ function CommentEditField({
   });
 
   return (
-    <MessageBox
-      box={box}
-      look={REPLY_LOOK[REPLY_VARIANT.EDIT]}
-      className="comment-field comment-editing"
-      data-variant={REPLY_VARIANT.EDIT}
-      beforeSend={
-        <Button variant={BUTTON_VARIANT.QUIET} onClick={onCancel}>
-          {COMMENT_WORDS.CANCEL}
-        </Button>
-      }
+    <CommentComposer
+      mode={COMMENT_MODE.EDIT}
+      field={{ kind: COMMENT_FIELD.MESSAGE, box, words: value }}
+      review={NO_REVIEW}
+      onCancel={onCancel}
       send={{ label: COMMENT_WORDS.SAVE, empty: false, held: box.files.reading }}
     />
   );
@@ -1152,7 +1152,7 @@ function PostedComment({
   return <CommentBody chips={useCommentFileChips(taskId, files)} words={words} folded={folded} />;
 }
 
-interface CommentReview {
+interface CommentHold {
   readonly open: boolean;
   readonly onHold: (words: string, attachments: readonly AgentAttachment[]) => boolean;
 }
@@ -1164,7 +1164,7 @@ function ReplyField({
   onCancel,
   autoFocus,
   failure,
-  variant = REPLY_VARIANT.REPLY,
+  mode = COMMENT_MODE.REPLY,
   review,
   files: opening,
   toOf,
@@ -1179,8 +1179,8 @@ function ReplyField({
   onCancel?: (() => void) | undefined;
   autoFocus: boolean;
   failure?: string | undefined;
-  variant?: ReplyVariant;
-  review?: CommentReview | undefined;
+  mode?: typeof COMMENT_MODE.NEW | typeof COMMENT_MODE.REPLY;
+  review?: CommentHold | undefined;
   files?: readonly AgentAttachment[] | undefined;
   toOf: (words: string) => ReactNode;
 }): React.JSX.Element {
@@ -1281,15 +1281,7 @@ function ReplyField({
     files.set([]);
   };
 
-  const holds = review?.open === true;
-  const submit = holds ? hold : send;
-
-  const other =
-    review === undefined || holds ? undefined : (
-      <Button disabled={words.trim() === "" || files.reading || unsent.length > 0} onClick={hold}>
-        {PAGE_REVIEW_WORDS.START}
-      </Button>
-    );
+  const submit = review?.open === true ? hold : send;
 
   const retry = () => {
     if (unsent.length === 0) return;
@@ -1310,59 +1302,53 @@ function ReplyField({
   return (
     <div className="ui-ct__composer flex flex-col gap-tight-gap">
       {toOf(words)}
-      <MessageBox
-        box={box}
-        look={COMPOSER_LOOK.BARE}
-        className="comment-field"
-        data-variant={variant}
-        data-held={files.attachments.length > 0 || files.reading || box.dictating}
-        data-words={words !== ""}
-        {...files.drop.target}
-        head={
-          unsent.length === 0 ? null : (
-            <div className="comment-unsent" data-unsent="">
-              {unsent.map((each) => (
-                <CommentBody
-                  key={each.key}
-                  chips={attachmentChips(each.attachments)}
-                  words={each.words}
-                />
-              ))}
-              <ErrorState
-                onRetry={retry}
-                failure={failureShown({
-                  surface: FAILURE_SURFACE.DESCRIPTION_COMMENT_SEND,
-                  cause:
-                    failure === undefined ? FAILURE_CONDITION.NOT_KEPT : FAILURE_CONDITION.REFUSED,
-                })}
-                also={
-                  <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={discard.ask}>
-                    {COMMENT_WORDS.DISCARD}
-                  </TextButton>
-                }
-              >
-                {failure ??
-                  (unsent.length === 1 ? COMMENT_WORDS.NOT_SENT : COMMENT_WORDS.NOT_SENT_MANY)}
-              </ErrorState>
-              <ConfirmDialog
-                open
-                confirm={discard}
-                question={unsent.length === 1 ? DISCARD_QUESTION : DISCARD_MANY_QUESTION}
-              />
-            </div>
-          )
+      {unsent.length === 0 ? null : (
+        <div className="comment-unsent" data-unsent="">
+          {unsent.map((each) => (
+            <CommentBody
+              key={each.key}
+              chips={attachmentChips(each.attachments)}
+              words={each.words}
+            />
+          ))}
+          <ErrorState
+            onRetry={retry}
+            failure={failureShown({
+              surface: FAILURE_SURFACE.DESCRIPTION_COMMENT_SEND,
+              cause: failure === undefined ? FAILURE_CONDITION.NOT_KEPT : FAILURE_CONDITION.REFUSED,
+            })}
+            also={
+              <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={discard.ask}>
+                {COMMENT_WORDS.DISCARD}
+              </TextButton>
+            }
+          >
+            {failure ??
+              (unsent.length === 1 ? COMMENT_WORDS.NOT_SENT : COMMENT_WORDS.NOT_SENT_MANY)}
+          </ErrorState>
+          <ConfirmDialog
+            open
+            confirm={discard}
+            question={unsent.length === 1 ? DISCARD_QUESTION : DISCARD_MANY_QUESTION}
+          />
+        </div>
+      )}
+      <CommentComposer
+        mode={mode}
+        field={{ kind: COMMENT_FIELD.MESSAGE, box, words }}
+        review={
+          review === undefined
+            ? NO_REVIEW
+            : review.open
+              ? { kind: COMMENT_REVIEW.OPEN, addLabel: PAGE_REVIEW_WORDS.ADD }
+              : { kind: COMMENT_REVIEW.CAN_START, onStart: hold }
         }
-        actions={other}
         send={{
-          label: holds
-            ? PAGE_REVIEW_WORDS.ADD
-            : label === COMMENT_WORDS.ADD
-              ? COMMENT_WORDS.COMMENT
-              : COMMENT_WORDS.REPLY,
+          label: label === COMMENT_WORDS.ADD ? COMMENT_WORDS.COMMENT : COMMENT_WORDS.REPLY,
           empty: words.trim() === "",
           held: files.reading || unsent.length > 0,
         }}
-        notes={[
+        note={
           unsent.length === 0 && failure !== undefined
             ? {
                 words: failure,
@@ -1372,8 +1358,8 @@ function ReplyField({
                   refused: true,
                 }),
               }
-            : undefined,
-        ]}
+            : undefined
+        }
       />
     </div>
   );
@@ -1764,7 +1750,7 @@ export function NewCommentCard({
     attachments: readonly AgentAttachment[],
   ) => Promise<boolean>;
   onCancel: () => void;
-  review?: CommentReview | undefined;
+  review?: CommentHold | undefined;
   files?: readonly AgentAttachment[] | undefined;
   toOf: (words: string) => ReactNode;
 }): React.JSX.Element {
@@ -1782,7 +1768,7 @@ export function NewCommentCard({
           toOf={toOf}
           autoFocus
           onCancel={onCancel}
-          variant={REPLY_VARIANT.FIRST}
+          mode={COMMENT_MODE.NEW}
           review={
             review === undefined
               ? undefined
@@ -1825,7 +1811,7 @@ function PendingCard({
   begin: (first: FirstComment) => DescriptionCommentStart;
   onStarted: (threadId: string) => void;
   onCancel: () => void;
-  review?: CommentReview | undefined;
+  review?: CommentHold | undefined;
   files?: readonly AgentAttachment[] | undefined;
 }): React.JSX.Element {
   return (

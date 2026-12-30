@@ -5,9 +5,14 @@ import { BUTTON_SIZE, IconButton, Tooltip } from "@repo/ui";
 import { CheckIcon, RotateCcwIcon } from "lucide-react";
 import { createContext, type ReactNode, useContext, useRef } from "react";
 import { DRAFT_PLACE, useDraft } from "../composer-drafts.js";
+import {
+  COMMENT_FIELD,
+  COMMENT_MODE,
+  CommentComposer,
+  NO_REVIEW,
+  overCommentBound,
+} from "./comment-composer.js";
 import { type HeldBodies, heldBodies } from "./comment-drafts.js";
-import { CommentEditor, overCommentBound } from "./comment-editor.js";
-import { REPLY_VARIANT } from "./comment-variant.js";
 import {
   PullRequestWriteNote,
   type PullRequestWrites,
@@ -123,19 +128,22 @@ function ReplyBox({ controls }: { controls: ThreadControls }): React.JSX.Element
   };
 
   return (
-    <CommentEditor
-      variant={REPLY_VARIANT.REPLY}
-      label={THREAD_WORDS.REPLY}
-      placeholder={THREAD_WORDS.REPLY}
-      value={words}
-      onChange={(text) => update((was) => ({ ...was, text }))}
-      busy={out !== undefined}
-      onSubmit={send}
+    <CommentComposer
+      mode={COMMENT_MODE.REPLY}
+      field={{
+        kind: COMMENT_FIELD.MARKDOWN,
+        label: THREAD_WORDS.REPLY,
+        placeholder: THREAD_WORDS.REPLY,
+        value: words,
+        onChange: (text) => update((was) => ({ ...was, text })),
+        onSubmit: send,
+        busy: out !== undefined,
+      }}
+      review={NO_REVIEW}
       send={{
         label: THREAD_WORDS.REPLY,
         empty: blank,
         held: out !== undefined && !sending,
-        onSend: send,
         busy: sending,
         busyLabel: THREAD_WORDS.REPLYING,
       }}
