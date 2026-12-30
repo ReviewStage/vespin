@@ -7,7 +7,9 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { QueuedEntry } from "@repo/sync";
 import { Effect, Layer, type Scope } from "effect";
 import { afterEach, vi } from "vitest";
+import { accountCollections } from "./account-database.js";
 import { DEVICE_KEPT_KINDS } from "./device-stored.js";
+import { keptWordsInMemory } from "./kept-words.js";
 import type { LocalStoreBackendSeam } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
@@ -286,6 +288,36 @@ it.live("copies the search words at a later launch when the first could not read
     writeFileSync(file, words);
     assert.deepEqual((yield* launched(root, true)(keptBy)).said, FILLED.said);
   }).pipe(Effect.scoped, Effect.provide(localPlatform)),
+);
+
+it.effect("opens the search words once, at the first search", () =>
+  Effect.gen(function* () {
+    let opens = 0;
+
+    const kept = yield* accountCollections(
+      {
+        words: async () => {
+          opens += 1;
+
+          return keptWordsInMemory();
+        },
+        collections: async () => ({
+          keep: () => assert.fail("no kind is kept here"),
+          close: () => Promise.resolve(),
+        }),
+      },
+      { kept: DEVICE_KEPT_KINDS },
+      ACCOUNT,
+    );
+
+    assert.ok(kept !== undefined);
+    assert.equal(opens, 0);
+
+    yield* Effect.promise(() => kept.words.replaced([SAID]));
+    const said = yield* Effect.promise(() => kept.words.threadsSaying(["ship"]));
+    assert.deepEqual([...said.keys()], FILLED.said);
+    assert.equal(opens, 1);
+  }).pipe(Effect.scoped),
 );
 
 it.live("opens afresh over a file that is no database", () =>
