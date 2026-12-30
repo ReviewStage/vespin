@@ -109,6 +109,7 @@ export interface PillFieldHandle {
   readonly rewrite: (words: string) => void;
   readonly place: (pills: readonly Pill[]) => void;
   readonly take: () => Promise<TakenWords>;
+  readonly focused: () => boolean;
   readonly focus: () => void;
   readonly blur: () => void;
 }
@@ -167,6 +168,7 @@ export function PillField({
   const colors = useColors();
   const native = useRef<NativePillFieldDoors>(null);
   const focusedFirst = useRef(false);
+  const focused = useRef(false);
   const laidOut = useRef(false);
   const newest = useRef(0);
   const told = useRef<{ markdown: string | undefined }>({ markdown: value });
@@ -306,6 +308,7 @@ export function PillField({
           },
         };
       },
+      focused: () => focused.current,
       focus: () => void native.current?.focus(),
       blur: () => void native.current?.blur(),
     }),
@@ -350,6 +353,7 @@ export function PillField({
         focusFirst();
       }}
       onFocusChange={({ nativeEvent }) => {
+        focused.current = nativeEvent.focused;
         fieldRow?.heard(nativeEvent.focused);
         onFocusChange?.(nativeEvent.focused);
       }}
