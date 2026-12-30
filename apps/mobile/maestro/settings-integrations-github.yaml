@@ -76,6 +76,16 @@ tags: [settings, integrations]
 - waitForAnimationToEnd
 - assertVisible: "Edit"
 - assertNotVisible: "handbook(, .*)?"
+- tapOn: "Edit"
+- waitForAnimationToEnd
+- tapOn: "handbook(, .*)?"
+- tapOn: "Save"
+- waitForAnimationToEnd
+- assertVisible: "Edit"
+- assertVisible: "handbook(, .*)?"
+- assertNotVisible: "Select all"
+- assertNotVisible: "Deselect all"
+- takeScreenshot: settings-integration-github-account-saved
 - runFlow:
     file: subflows/back.yaml
 - waitForAnimationToEnd
