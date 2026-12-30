@@ -5,11 +5,12 @@ import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { settingsView } from "@repo/settings/testing";
 import { expect, test } from "vitest";
 import { settingsSearchEntries } from "../settings-search.js";
-import { settingsPageShown, settingsRowsInput } from "./settings-rows.js";
+import { settingsPageShown, settingsRowsInput, shownSettingsView } from "./settings-rows.js";
 
-test("Usage stands while billing is not live, and Billing waits on it", () => {
-  assert.equal(settingsPageShown(SETTINGS_VIEW.USAGE, [], false), true);
-  assert.equal(settingsPageShown(SETTINGS_VIEW.BILLING, [], false), false);
+test("Settings lists Usage and no Billing, and a link to Billing lands on Account", () => {
+  assert.equal(settingsPageShown(SETTINGS_VIEW.USAGE, []), true);
+  assert.equal(settingsPageShown(SETTINGS_VIEW.BILLING, []), false);
+  assert.equal(shownSettingsView(SETTINGS_VIEW.BILLING, []), SETTINGS_VIEW.ACCOUNT);
 });
 
 test("search finds an early access feature by the name PostHog lists it under", () => {

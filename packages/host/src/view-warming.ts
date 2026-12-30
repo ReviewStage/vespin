@@ -41,8 +41,6 @@ type WarmedActs = Pick<
   | "PROVIDER_KEYS_FOLLOW"
   | "PULL_REQUESTS_PART_FOLLOW"
   | "TASKS_REPOSITORIES_FOLLOW"
-  | "WORKSPACE_BILLING_FOLLOW"
-  | "WORKSPACE_BILLING_USAGE_FOLLOW"
   | "WORKSPACE_ENVIRONMENT_FOLLOW"
   | "WORKSPACE_INTEGRATIONS_FOLLOW"
   | "WORKSPACE_INVITATIONS_FOLLOW"
@@ -90,11 +88,6 @@ function settingsHolds(acts: WarmedActs, page: SettingsPage, workspaceId: string
       ];
     case SETTINGS_PAGE.MEMORY:
       return [acts.MEMORIES_FOLLOW.hold(workspace)];
-    case SETTINGS_PAGE.BILLING:
-      return [
-        acts.WORKSPACE_BILLING_FOLLOW.hold(workspace),
-        acts.WORKSPACE_BILLING_USAGE_FOLLOW.hold(workspace),
-      ];
     case SETTINGS_PAGE.HOSTS:
       return [acts.HOSTS_FOLLOW.hold(undefined), acts.MACHINES_FOLLOW.hold(undefined)];
     case SETTINGS_PAGE.MCP:

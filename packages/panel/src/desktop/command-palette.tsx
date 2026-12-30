@@ -153,7 +153,6 @@ import {
 } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { type SettingsDoors, useSettingsPanel } from "../app-settings.js";
-import { useBillingShown } from "../billing.js";
 import {
   COMMAND_PLACE,
   commandWords,
@@ -177,7 +176,7 @@ import { useAutomationsDoor, useInboxDoor, useSearchDoor } from "../places/route
 import { useFollowedLinks } from "../places/window-followers.js";
 import { Highlighted } from "../search-field.js";
 import { settingsPageOf } from "../settings/pages.js";
-import { settingsPageShown, settingsRowsInput, shownWorkspace } from "../settings/settings-rows.js";
+import { settingsPageShown, settingsRowsInput } from "../settings/settings-rows.js";
 import {
   landOnSettingsRow,
   resultPageWord,
@@ -1553,22 +1552,19 @@ function useOpenThingKeys(
 
 function settingsPageRows(
   capabilities: readonly HostCapability[],
-  billing: boolean,
   open: (page: SettingsView) => void,
 ): readonly PaletteRow[] {
-  return SETTINGS_PAGE_LIST.filter((page) => settingsPageShown(page, capabilities, billing)).map(
-    (page) => {
-      const { title, icon } = settingsPageOf(page);
+  return SETTINGS_PAGE_LIST.filter((page) => settingsPageShown(page, capabilities)).map((page) => {
+    const { title, icon } = settingsPageOf(page);
 
-      return {
-        icon,
-        label: title,
-        terms: [title],
-        keywords: [title, SETTINGS_WORD, ...settingsPageFormerTitles(page)],
-        onChoose: () => open(page),
-      };
-    },
-  );
+    return {
+      icon,
+      label: title,
+      terms: [title],
+      keywords: [title, SETTINGS_WORD, ...settingsPageFormerTitles(page)],
+      onChoose: () => open(page),
+    };
+  });
 }
 
 function settingRows(
@@ -1884,7 +1880,6 @@ const PaletteBody = memo(function PaletteBody({
   standingDoor,
 }: PaletteDrawn & PaletteStanding): React.JSX.Element {
   const phone = usePhoneRoom();
-  const billing = useBillingShown(tasks.workspace);
   const inboxWaiting = useInboxWaitingTasks();
   const directory = useWorkspaceDirectory(tasks.workspace);
   const [kept, setTyped] = useState(() => typedAfresh(opening));
@@ -2275,7 +2270,7 @@ const PaletteBody = memo(function PaletteBody({
       ].map((row) => ({ ...row, loose: true })),
     ],
     [PALETTE_FILTER.SETTINGS]: () => [
-      settingsPageRows(settings.capabilities, billing, openPage),
+      settingsPageRows(settings.capabilities, openPage),
       settingRows(settings.rows, land),
     ],
   } as const satisfies Record<
@@ -2560,16 +2555,11 @@ function OpenPalette({
   const links = useFollowedLinks();
   const { data: features } = useEarlyAccessFeatures();
 
-  const billing = useBillingShown(
-    settings?.workspace ? shownWorkspace(settings.workspace) : undefined,
-  );
-
   const drawn: PaletteDrawn = {
     ...standing,
     links,
     settings: {
-      rows:
-        settings === undefined ? undefined : settingsRowsInput({ ...settings, billing, features }),
+      rows: settings === undefined ? undefined : settingsRowsInput({ ...settings, features }),
       capabilities: settings?.capabilities ?? NO_CAPABILITIES,
       onViewChange: doors.onViewChange,
     },
