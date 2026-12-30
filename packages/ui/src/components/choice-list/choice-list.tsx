@@ -474,7 +474,7 @@ function ChoiceRow({
         rows ? (compact ? ROWS_ROW_COMPACT : ROWS_ROW) : CARD,
         rows && flush && ROWS_ROW_FLUSH,
         !rows && (checked ? CARD_RING.picked : CARD_RING.rest),
-        option.detail !== undefined && "opacity-55",
+        (option.detail !== undefined || (rows && option.disabled === true)) && "opacity-55",
       )}
       data-checked={checked}
       data-unavailable={option.detail === undefined ? undefined : true}

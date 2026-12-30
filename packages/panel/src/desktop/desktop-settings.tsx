@@ -41,7 +41,6 @@ import {
   useRovingKeys,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
@@ -51,6 +50,8 @@ import { LinkWorkspaceProvider, useLinkItems, useOpenInTab } from "../copy-link-
 import { useEarlyAccessFeatures } from "../feature-flags.js";
 import type { NavigationHistory, WindowHistory } from "../places/window-history.js";
 import { revealWithin, scrollerOf } from "../scroll-within.js";
+import { openMockPage } from "../settings/github-repositories-mock.js";
+import { useMockOwnPage } from "../settings/github-repositories-mockup.js";
 import { settingsPageOf, shownSettingsPageGroups } from "../settings/pages.js";
 import { SettingsPanel, type SettingsPanelProps } from "../settings/settings-panel.js";
 import { settingsRowsInput, shownWorkspace } from "../settings/settings-rows.js";
@@ -267,8 +268,11 @@ export function DesktopSettings({
 
   const { sub, onSubChange } = settings;
 
-  const app =
-    settings.view === SETTINGS_VIEW.CONNECTED_ACCOUNTS
+  const mockPage = useMockOwnPage();
+
+  const app = mockPage
+    ? undefined
+    : settings.view === SETTINGS_VIEW.CONNECTED_ACCOUNTS
       ? INTEGRATION_PROVIDER_LIST.find((each) => each === sub)
       : undefined;
 
@@ -276,7 +280,15 @@ export function DesktopSettings({
     sub === undefined && settings.view === SETTINGS_VIEW.WORKSPACE && listed !== undefined;
 
   const masked = named || (sub !== undefined && isRepositorySubPage(sub));
-  const title = sub !== undefined ? settingsSubTitle(sub) : named ? listed.name : shown.title;
+
+  const title = mockPage
+    ? "Repositories"
+    : sub !== undefined
+      ? settingsSubTitle(sub)
+      : named
+        ? listed.name
+        : shown.title;
+
   const preloadUsage = useUsagePreload(listed);
 
   const intentOf = (view: SettingsView): PressIntent | undefined => {
@@ -450,7 +462,7 @@ export function DesktopSettings({
       >
         {onList === undefined ? null : <OfflineStrip />}
         <SettingsPage
-          key={sub ?? settings.view}
+          key={mockPage ? "mock" : (sub ?? settings.view)}
           subject={sub ?? settings.view}
           title={title}
           mark={
@@ -467,7 +479,14 @@ export function DesktopSettings({
                 : undefined
           }
           lead={
-            sub !== undefined && onSubChange !== undefined ? (
+            mockPage ? (
+              <BackButton
+                label="GitHub"
+                place="GitHub"
+                onBack={() => openMockPage(false)}
+                keys={commandKeys(APP_COMMAND.BACK)}
+              />
+            ) : sub !== undefined && onSubChange !== undefined ? (
               <PageBack view={settings.view} onBack={() => onSubChange(undefined)} />
             ) : onList === undefined ? undefined : (
               <ListBack onList={onList} />

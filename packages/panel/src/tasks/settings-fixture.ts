@@ -112,6 +112,7 @@ import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { fixtureAdminRead } from "../admin/admin-fixture.js";
+import { mockWorkspace } from "../settings/github-repositories-mock.js";
 import { FIXTURE_MANAGER_ID, stagedAutomationRunsDaily } from "./automations-fixture.js";
 
 const NOW = Date.parse("2026-10-24T09:00:00Z");
@@ -333,6 +334,7 @@ export function settingsTasksView(
     workspaces: list.workspaces.map((workspace) => ({
       ...workspace,
       memberCount: MEMBERS.get(workspace.id)?.length ?? 1,
+      ...(workspace.id === WORKSPACE.STAGE ? mockWorkspace()?.workspace : undefined),
     })),
   };
 }
@@ -1713,6 +1715,7 @@ const STAGED_REPOSITORIES: AppRepositoryLists = Object.fromEntries(
         repositories: workspace === WORKSPACE.STAGE ? ACME_REPOSITORIES : [],
         unchecked: workspace === WORKSPACE.STAGE ? ACME_UNCHECKED : [],
         installationUrl: "https://github.com/apps/vespin-agent/installations/new",
+        ...(workspace === WORKSPACE.STAGE ? mockWorkspace()?.lists : undefined),
       },
     },
   ]),
@@ -1874,7 +1877,7 @@ const STAGED_GITHUB_TOKEN: AppGitHubTokens = {
 
 const STAGED_TOKEN_REPOSITORIES: AppTokenRepositories = {
   [WORKSPACE.STAGE]: {
-    rows: [
+    rows: mockWorkspace()?.held ?? [
       {
         fullName: "charleslpan/stage-scripts",
         addedBy: LIVED_IN_PEOPLE.CHARLES.name,

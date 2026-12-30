@@ -74,6 +74,7 @@ import { focusSearchField } from "../search-field.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { CustomMcpServersSection } from "./custom-mcp-servers.js";
+import { RepositoriesMockup, useMockOwnPage } from "./github-repositories-mockup.js";
 import { GitHubTokenRow } from "./github-token-row.js";
 import { IntegrationProviderPage } from "./integration-provider-page.js";
 import { ReadFailed } from "./marks.js";
@@ -453,7 +454,11 @@ function AppPage({
       <IntegrationProviderPage provider={provider} underYou={workspace !== undefined} />
     );
 
+  const mockPage = useMockOwnPage();
+
   if (workspace === undefined) return yours;
+
+  if (mockPage) return <RepositoriesMockup workspace={workspace} />;
 
   switch (provider) {
     case INTEGRATION_PROVIDER.SLACK:

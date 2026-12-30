@@ -59,6 +59,8 @@ import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { useHeldElsewhere } from "../onboarding/setup-github.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { GitHubRepositoriesEditor, useEditsRepositories } from "./github-repositories-editor.js";
+import { mockDesign } from "./github-repositories-mock.js";
+import { RepositoriesMockup } from "./github-repositories-mockup.js";
 import { useConnectSize } from "./integration-provider-page.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
@@ -258,7 +260,9 @@ function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Elem
       ) : connected ? null : (
         <SettingsSection empty={githubApprovalLine(workspace) ?? NO_ACCOUNT_WORDS} />
       )}
-      {editing ? (
+      {mockDesign() !== undefined ? (
+        <RepositoriesMockup workspace={workspace} />
+      ) : editing ? (
         <GitHubRepositoriesEditor
           workspaceId={workspace.id}
           connected={connected}
