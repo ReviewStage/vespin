@@ -231,6 +231,30 @@ it("follows and retries the account's models, reading no other account's or work
   expect(page.now()?.held).toEqual({ standing: HELD_STANDING.LIVE, value: { models: [] } });
 });
 
+it("reads the models it rests on without following them, and follows once it stops resting", async () => {
+  let resting = true;
+
+  const page = await mounted(() =>
+    useLiveRead(modelsQuery("ada", "acme", resting ? { rests: true } : undefined)),
+  );
+
+  const live = { standing: HELD_STANDING.LIVE, value: { models: [] } };
+
+  await page.write({ [LIVE_READ.MODELS]: { ada: { acme: { rows: { models: [] } } } } });
+  expect(page.now()?.held).toEqual(live);
+  expect(page.opened).not.toHaveBeenCalled();
+
+  resting = false;
+  await page.draw();
+  expect(page.now()?.held).toEqual(live);
+  expect(page.opened.mock.calls).toEqual([[undefined]]);
+
+  resting = true;
+  await page.draw();
+  expect(page.now()?.held).toEqual(live);
+  expect(page.stopped).toHaveBeenCalledOnce();
+});
+
 it("opens and retries nothing until a workspace, an automation, or an account is named", async () => {
   const page = await mounted(() => [
     useLiveRead(workspaceAutomationsQuery(undefined)),
