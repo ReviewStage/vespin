@@ -7,6 +7,8 @@ export type PictureSource = {
   readonly headers?: Readonly<Record<string, string>>;
 };
 
+export type LiveHeaders = () => Promise<PictureSource["headers"] | undefined>;
+
 export interface PictureDisk {
   readonly exists: (file: string) => boolean;
   readonly fileOf: (uri: string) => Promise<string | undefined>;
@@ -80,15 +82,19 @@ export function createKeptPictures(disk: PictureDisk) {
     return hit === undefined ? shared(uri, false, () => disk.fileOf(uri)) : Promise.resolve(hit);
   }
 
-  async function readAhead(source: PictureSource): Promise<void> {
-    if (isDataPicture(source.uri) || reads.get(source.uri)?.downloads === true) return;
+  async function readAhead(uri: string, liveHeaders: LiveHeaders): Promise<void> {
+    if (isDataPicture(uri) || reads.get(uri)?.downloads === true) return;
     const started = generation;
-    const kept = await warm(source.uri);
+    const kept = await warm(uri);
 
     if (kept !== undefined || started !== generation) return;
-    await shared(source.uri, true, async () =>
-      (await disk.download(source)) ? disk.fileOf(source.uri) : undefined,
-    );
+    await shared(uri, true, async () => {
+      const headers = await liveHeaders();
+
+      if (headers === undefined) return undefined;
+
+      return (await disk.download({ uri, headers })) ? disk.fileOf(uri) : undefined;
+    });
   }
 
   function forget(): void {
