@@ -208,6 +208,7 @@ it("opens and retries nothing until a workspace, an automation, or an account is
     useLiveRead(workspaceAutomationsQuery(undefined)),
     useLiveRead(automationRunsQuery(undefined)),
     useLiveRead(automationWorkspaceRunsQuery(undefined)),
+    useLiveRead(workspaceIntegrationsQuery(undefined)),
     useLiveRead(githubTokenQuery(undefined)),
     useLiveRead(repositoryListQuery(undefined)),
     useLiveRead(modelsQuery(undefined, "acme")),
