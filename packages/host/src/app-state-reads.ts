@@ -43,7 +43,6 @@ import {
   type AppManagerChatThread,
   type AppMessageSends,
   type AppPoolThreads,
-  type AppProviderKeyList,
   type AppQueuedMessageSend,
   type AppRefusedMessageSend,
   type AppState,
@@ -1185,18 +1184,6 @@ export const selectModels = keyedSelect(
         : state[LIVE_READ.MODELS][accountId]?.[workspaceId];
     },
 );
-
-export function selectProviderKeys(
-  workspaceId: string | undefined,
-): (state: AppStateSnapshot) => AppHostRead<AppProviderKeyList> | undefined {
-  return (state) => {
-    const accountId = signedInAccountId(state.account);
-
-    return accountId === undefined || workspaceId === undefined
-      ? undefined
-      : state[LIVE_READ.PROVIDER_KEYS][accountId]?.[workspaceId];
-  };
-}
 
 const NO_CHAT_ASKS: ReadonlyMap<string, InboxItem> = new Map();
 

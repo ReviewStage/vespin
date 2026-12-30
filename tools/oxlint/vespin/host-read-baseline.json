@@ -1,5 +1,4 @@
 {
-  "apps/mobile/src/agent-keys/agent-keys.tsx": 2,
   "apps/mobile/src/agents/use-agent.ts": 13,
   "apps/mobile/src/host/compose-mobile.ts": 2,
   "apps/mobile/src/host/mobile-runtime.ts": 1,
