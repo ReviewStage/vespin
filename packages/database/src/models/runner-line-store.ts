@@ -21,6 +21,7 @@ import { Cause, DateTime, Duration, Effect, Option, Predicate, Schema } from "ef
 import { SqlClient, SqlSchema } from "effect/sql";
 import { isSqlError, type SqlError } from "effect/sql/SqlError";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import type { ScopedDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { type RunnerLineFile, runnerLine } from "../schemas/runner-line.js";
@@ -258,6 +259,30 @@ const findWaiting = SqlSchema.findOneOption({
         .limit(1),
     ),
 });
+
+const findLaunchOffered = (db: ScopedDatabase) =>
+  SqlSchema.findOneOption({
+    Request: Schema.Struct({ agentId: Schema.String, launch: Schema.Number }),
+    Result: Schema.Struct({ at: Schema.Date }),
+    execute: ({ agentId, launch }) =>
+      Database.use((raw) =>
+        raw
+          .select({ at: runnerLine.createdAt })
+          .from(runnerLine)
+          .where(
+            and(
+              inArray(
+                runnerLine.agentId,
+                db.selectAgents({ id: agentTable.id }, eq(agentTable.id, agentId)),
+              ),
+              eq(runnerLine.launch, launch),
+              isNull(runnerLine.lineId),
+            ),
+          )
+          .orderBy(asc(runnerLine.seq))
+          .limit(1),
+      ),
+  });
 
 const findFirstWaiting = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
@@ -681,6 +706,17 @@ export function runnerLineWaitingSince(
   return Effect.map(
     findWaiting({ userId, agentId }),
     Option.map((row) => row.since),
+  );
+}
+
+export function runnerLaunchOfferedAt(
+  db: ScopedDatabase,
+  id: string,
+  launch: number,
+): RunnerLineEffect<Option.Option<Date>> {
+  return Effect.map(
+    findLaunchOffered(db)({ agentId: id, launch }),
+    Option.map((row) => row.at),
   );
 }
 
