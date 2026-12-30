@@ -72,6 +72,7 @@ tags: [agents, managers, account]
 - waitForAnimationToEnd
 - tapOn: "256K"
 - waitForAnimationToEnd
+- assertNotVisible: "1M"
 - assertVisible: "256K"
 - takeScreenshot: model-picker-context-standard
 - runFlow:
