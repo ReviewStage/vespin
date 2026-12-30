@@ -43,7 +43,6 @@ import {
   remindInboxItem,
 } from "../../inbox/inbox-store.js";
 import { hostedAnswer } from "../../testing/hosted-route.js";
-import { pageParents } from "../live-pages.js";
 import { liveProcedures } from "../live-procedures.js";
 import { inboxItemsRead } from "./inbox-items.js";
 
@@ -155,7 +154,7 @@ const pageOf = (answer: typeof INBOX_OLDER_READ.answer.Type) => ({
   next: answer.next,
 });
 
-const sortsBeforeChecks = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+const statementsOf = <A, E, R>(read: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const spans: Tracer.NativeSpan[] = [];
 
@@ -170,9 +169,15 @@ const sortsBeforeChecks = <A, E, R>(read: Effect.Effect<A, E, R>) =>
 
     yield* read.pipe(Effect.withTracer(tracer));
 
-    const statements = spans.flatMap((span) => span.attributes.get("db.query.text") ?? []);
-    assert.equal(statements.length, 1);
-    const plan = yield* planOf(statements.join());
+    return spans.flatMap((span) => span.attributes.get("db.query.text") ?? []).map(String);
+  });
+
+const sortsBeforeChecks = (statements: readonly string[]) =>
+  Effect.gen(function* () {
+    const [statement, ...others] = statements;
+    assert.ok(statement !== undefined);
+    assert.deepEqual(others, []);
+    const plan = yield* planOf(statement);
 
     const [checks, sort] = ["Subquery Scan on inbox_item", "Sort Key"].map((node) =>
       plan.indexOf(node),
@@ -520,24 +525,25 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
 
   it.effect("a first page is sorted before each item's access is checked", () =>
     Effect.gen(function* () {
-      const userId = yield* openAccount;
-      const page = inboxItemsRead.delta?.page;
-      assert.ok(page !== undefined);
+      const reader = yield* openAccount;
 
-      yield* sortsBeforeChecks(
-        pageParents(
-          page,
-          { userId, settledFrom: "0", settledSince: "0", since: "0", threadsPaged: "" },
-          0,
-          undefined,
+      const statements = yield* statementsOf(
+        askRead(
+          `${INBOX_ITEMS_READ.path}?${INBOX_RECENT.SETTLED_FROM}=0&${LIVE_POLL.SYNC}=&${LIVE_POLL.PAGE}=`,
+          reader,
+          {},
         ),
       );
+
+      yield* sortsBeforeChecks(statements.filter((statement) => statement.includes('as "o0"')));
     }),
   );
 
   it.effect("the newest 25 are found by sorting before each item's access is checked", () =>
     Effect.gen(function* () {
-      yield* sortsBeforeChecks(accountSettledFrom(yield* memberDb(yield* openAccount)));
+      const db = yield* memberDb(yield* openAccount);
+
+      yield* sortsBeforeChecks(yield* statementsOf(accountSettledFrom(db)));
     }),
   );
 
