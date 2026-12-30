@@ -55,13 +55,3 @@ export const UsageFiguresSchema = Schema.Union([
 ]);
 
 export type UsageFigures = typeof UsageFiguresSchema.Type;
-
-export const INCLUDED_USAGE_MICRO_USD = 10_000_000;
-
-export function billableMicroUsd(usageMicroUsd: number): number {
-  return Math.max(0, usageMicroUsd - INCLUDED_USAGE_MICRO_USD);
-}
-
-export function withinIncludedUsage(usageMicroUsd: number): boolean {
-  return usageMicroUsd < INCLUDED_USAGE_MICRO_USD;
-}
