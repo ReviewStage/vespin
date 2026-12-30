@@ -83,7 +83,7 @@ interface PartitionedSlice {
 interface SlicePartition {
   readonly join: (slice: PartitionedSlice) => void;
   readonly leave: (slice: PartitionedSlice) => void;
-  readonly refile: (slice: PartitionedSlice) => void;
+  readonly refile: (slice: PartitionedSlice, readFrom: AppStateSnapshot | undefined) => void;
 }
 
 function slicePartition(source: AppStateSource): SlicePartition {
@@ -102,11 +102,12 @@ function slicePartition(source: AppStateSource): SlicePartition {
     }
   };
 
-  const file = (slice: PartitionedSlice) => {
+  const file = (slice: PartitionedSlice, readFrom: AppStateSnapshot | undefined) => {
     const entries = slice.entries();
     unfile(slice);
     filed.set(slice, entries);
-    unsettled.add(slice);
+
+    if (readFrom === undefined || readFrom !== told) unsettled.add(slice);
 
     for (const entry of entries.keys()) {
       const readers = byEntry.get(entry) ?? new Set();
@@ -133,14 +134,19 @@ function slicePartition(source: AppStateSource): SlicePartition {
   const heard = (state: AppStateSnapshot | undefined) => {
     const slices = reached(state);
     told = state;
-    unsettled.clear();
 
-    for (const slice of slices) if (filed.has(slice)) slice.heard(told);
+    for (const slice of slices) unsettled.add(slice);
+
+    for (const slice of slices) {
+      unsettled.delete(slice);
+
+      if (filed.has(slice)) slice.heard(told);
+    }
   };
 
   return {
     join: (slice) => {
-      file(slice);
+      file(slice, undefined);
       stop ??= source.hear(heard);
     },
     leave: (slice) => {
@@ -153,8 +159,8 @@ function slicePartition(source: AppStateSource): SlicePartition {
       stop = undefined;
       told = undefined;
     },
-    refile: (slice) => {
-      if (filed.has(slice)) file(slice);
+    refile: (slice, readFrom) => {
+      if (filed.has(slice)) file(slice, readFrom);
     },
   };
 }
@@ -168,15 +174,15 @@ function appStateSlice<Slice>(
   let moved = false;
   const readers = new Set<() => void>();
 
-  const take = (next: SliceRead<Slice>) => {
+  const take = (next: SliceRead<Slice>, readFrom: AppStateSnapshot | undefined) => {
     if (next.slice !== read.slice) moved = true;
     read = next;
-    partition.refile(partitioned);
+    partition.refile(partitioned, readFrom);
   };
 
   const sliced = (state: AppStateSnapshot | undefined): Slice | undefined => {
     if (state === undefined) {
-      if (read !== NOTHING_READ) take(NOTHING_READ);
+      if (read !== NOTHING_READ) take(NOTHING_READ, undefined);
 
       return undefined;
     }
@@ -185,7 +191,7 @@ function appStateSlice<Slice>(
 
     const entries = new Map<AppStateEntry, AppStateSnapshot[AppStateEntry]>();
     const slice = shareAppState(read.slice, select(notingEntries(state, entries)));
-    take({ whole: readsBesideEntries(state, entries) ? state : undefined, slice, entries });
+    take({ whole: readsBesideEntries(state, entries) ? state : undefined, slice, entries }, state);
 
     return slice;
   };
@@ -197,12 +203,12 @@ function appStateSlice<Slice>(
         sliced(state);
       } catch {
         moved = true;
-        partition.refile(partitioned);
+        partition.refile(partitioned, undefined);
       }
 
       const heardByEveryWrite = read.entries.size === 0;
 
-      if (heardByEveryWrite) partition.refile(partitioned);
+      if (heardByEveryWrite) partition.refile(partitioned, undefined);
 
       if (!moved) return;
       moved = false;

@@ -25,8 +25,9 @@ async function mounted(more: readonly boolean[]) {
   const answers = [...more];
   const client = new QueryClient();
 
-  // SAFETY: the hook reads only the account.
+  // SAFETY: the store reads the run, and the hook only the account.
   appState.write({
+    run: { fixtureMode: false },
     account: { status: ACCOUNT_STATUS.SIGNED_IN, id: "ada" },
   } as AppStateSnapshot);
 

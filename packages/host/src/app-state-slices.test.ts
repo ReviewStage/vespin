@@ -211,8 +211,14 @@ it("tells a write to no slice whose entries it left alone, however many are foll
   expect(heardNetwork).not.toHaveBeenCalled();
   expect(networkRead.mock.calls.length).toBeLessThanOrEqual(2);
 
-  write(counted(5, at(5, true).network));
+  const updating = at(5, true).network;
+  write(counted(5, updating));
   expect(heardNetwork).toHaveBeenCalledTimes(50);
+
+  networkRead.mockClear();
+  write(counted(6, updating));
+  expect(heardNetwork).toHaveBeenCalledTimes(50);
+  expect(networkRead.mock.calls.length).toBeLessThanOrEqual(2);
 });
 
 it("wakes a reader by the entry its selection reads now, not the one it read first", () => {
@@ -262,4 +268,26 @@ it("wakes a reader once its selection stops throwing, though nothing it read bef
   tell();
   expect(heard).toHaveBeenCalledTimes(1);
   expect(slice.now()).toBe(true);
+});
+
+it("tells the next write to the slices a throwing reader kept the last one from", () => {
+  const { state, tell } = store();
+  state.write(at(1));
+
+  const throwing = vi.fn<() => void>(() => {
+    throw new Error("reader failed");
+  });
+
+  const heard = vi.fn<() => void>();
+  state.slice((read) => read.network.updateNeeded).subscribe(throwing);
+  state.slice(selectNetwork).subscribe(heard);
+  tell();
+
+  state.write(at(2, true));
+  expect(tell).toThrow("reader failed");
+  expect(heard).not.toHaveBeenCalled();
+
+  state.write(at(3, true));
+  tell();
+  expect(heard).toHaveBeenCalledTimes(1);
 });
