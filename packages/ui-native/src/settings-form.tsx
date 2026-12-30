@@ -92,6 +92,7 @@ import {
   MANAGER_FACE_SEAT,
   MachineMark,
   ManagerFace,
+  PrivateMark,
   RepositoryPicture,
   WorkingMark,
 } from "./marks.js";
@@ -1095,6 +1096,7 @@ export type PickOption = {
   readonly id: string;
   readonly label: string;
   readonly hint?: string | undefined;
+  readonly lock?: string | undefined;
   readonly symbol?: Glyph | undefined;
   readonly mark?: ReactNode | undefined;
   readonly lead?: ChoiceMark | undefined;
@@ -1139,7 +1141,7 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
           }}
           modifiers={[
             accessibilityLabel(option.label),
-            ...(option.hint === undefined ? [] : [accessibilityValue(option.hint)]),
+            ...spokenValue(option.lock, option.hint),
             ...(pickedIds.includes(option.id) ? [accessibilityAddTraits(["isSelected"])] : []),
             disabled(option.disabled === true),
             listRowBackground(colors.RAISED),
@@ -1155,13 +1157,16 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
                 <Image {...glyphImage(option.symbol)} color={colors.TEXT_MUTED} />
               ))}
             <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
-              <Text
-                modifiers={[
-                  foregroundStyle(option.disabled === true ? colors.TEXT_MUTED : colors.TEXT),
-                ]}
-              >
-                {option.label}
-              </Text>
+              <HStack alignment="firstTextBaseline" spacing={GLYPH_GAP.REGULAR}>
+                <Text
+                  modifiers={[
+                    foregroundStyle(option.disabled === true ? colors.TEXT_MUTED : colors.TEXT),
+                  ]}
+                >
+                  {option.label}
+                </Text>
+                {option.lock === undefined ? null : <PrivateMark />}
+              </HStack>
               {option.hint === undefined ? null : (
                 <Text
                   modifiers={[

@@ -278,20 +278,16 @@ function AccountChecklistSection({
   const onApp = repositories.filter((one) => one.onApp && !one.locked);
   const every = onApp.every((one) => one.checked);
 
-  const options = repositories.map((one): PickOption => {
-    const hints = [
-      one.private === true ? REPOSITORY_CHOICE_WORDS.PRIVATE : undefined,
-      one.note,
-    ].filter((part) => part !== undefined);
-
-    return {
+  const options = repositories.map(
+    (one): PickOption => ({
       id: one.fullName,
       label: repositoryNames(one.fullName).name,
-      hint: hints.length === 0 ? undefined : hints.join(" · "),
+      lock: one.private === true ? REPOSITORY_CHOICE_WORDS.PRIVATE : undefined,
+      hint: one.note,
       lead: { kind: CHOICE_MARK.REPOSITORY, repository: one.fullName, picture: undefined },
       disabled: disabled || one.locked,
-    };
-  });
+    }),
+  );
 
   return (
     <ListSection title={login} footer={emptyWords(account)}>
