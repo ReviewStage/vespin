@@ -4,7 +4,7 @@ import { NOT_RESOLVED } from "@repo/features/inbox-write-words";
 import { ACT_KIND } from "@repo/host/acts";
 import { expect, it, vi } from "vitest";
 import { refusedWords } from "./refused-words.js";
-import { resolveWrite } from "./resolve-write.js";
+import { resolveManyWrite, resolveWrite } from "./resolve-write.js";
 
 const item: InboxItem = {
   id: "item",
@@ -58,4 +58,23 @@ it("offers its undo on a thread that needs a reply", () => {
   expect(item.needsReply).toBe(true);
   expect(settled).toHaveBeenCalledExactlyOnceWith([thread]);
   expect(withdraw).toHaveBeenCalledOnce();
+});
+
+it("offers one undo for the needs-reply threads a batch resolved, though another had changed", async () => {
+  const changed = { item: { ...item, id: "changed" }, key: "changed-press" };
+  const settled = vi.fn(() => vi.fn());
+
+  const acts = {
+    [ACT_KIND.AGENTS_INBOX_CLOSE]: async ({ itemId }: { readonly itemId: string }) => ({
+      item,
+      taken: itemId === item.id,
+    }),
+  };
+
+  const { request, saying } = resolveManyWrite(acts, [thread, changed], settled);
+  await request();
+
+  expect(saying.refused()).toBeUndefined();
+  saying.done();
+  expect(settled).toHaveBeenCalledExactlyOnceWith([thread]);
 });
