@@ -241,7 +241,7 @@ function TaskPreview({
   markdown?: typeof inboxPreviewMarkdown;
 }): React.JSX.Element {
   const { nameOf } = useInboxStanding({ holder, item }, readerId);
-  const { words, files } = markdown(item, nameOf);
+  const { messageId, words, files } = markdown(item, nameOf);
 
   const onLine = new Set(
     clippedLineFiles(words, files, PREVIEW_CHARS).map((file) => file.attachmentId),
@@ -265,7 +265,13 @@ function TaskPreview({
   );
 
   return (
-    <SentMessageWords agentId={item.agentId} files={chips} words={words} clip={PREVIEW_CHARS} />
+    <SentMessageWords
+      agentId={item.agentId}
+      messageId={messageId}
+      files={chips}
+      words={words}
+      clip={PREVIEW_CHARS}
+    />
   );
 }
 
@@ -295,7 +301,13 @@ function ThreadPreview({
   const words = writer === undefined ? said : `${writer}: ${said}`;
 
   const drawn = (
-    <SentMessageWords agentId={message.agentId} files={files} words={words} clip={PREVIEW_CHARS} />
+    <SentMessageWords
+      agentId={message.agentId}
+      messageId={message.id}
+      files={files}
+      words={words}
+      clip={PREVIEW_CHARS}
+    />
   );
 
   if (reply === undefined) return drawn;
