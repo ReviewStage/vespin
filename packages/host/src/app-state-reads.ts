@@ -6,7 +6,6 @@ import {
   type ManagerChatSending,
 } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
-import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
 import type { InboxFields, InboxItemReads, InboxRow } from "@repo/features/inbox-digest";
 import {
   agentHolder,
@@ -1309,9 +1308,3 @@ export const selectAgentDefault = keyedSelect(
       );
     },
 );
-
-export function selectRepositoryList(
-  scope: string,
-): (state: AppStateSnapshot) => AppHostRead<GitHubRepositoriesAnswer> | undefined {
-  return (state) => state[LIVE_READ.REPOSITORY_LISTS][scope];
-}
