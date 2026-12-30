@@ -32,6 +32,7 @@ import {
   INBOX_ITEMS_READ,
   INBOX_OLDER_READ,
   INBOX_SEARCH_READ,
+  INBOX_THREAD_READ,
   TASK_INBOX_READ,
 } from "@repo/features/inbox-live";
 import {
@@ -71,7 +72,7 @@ import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
 import { type EntityPool, entityPool } from "@repo/sync";
 import { isRecord, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Duration, Effect, Option, Predicate, Schema, type Scope, Stream } from "effect";
+import { Deferred, Duration, Effect, Option, Predicate, Schema, type Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
   type AppState,
@@ -218,9 +219,9 @@ function fakeService() {
   let accountLive: typeof LIVE_ANSWERED | typeof LIVE_SIGNED_OUT | undefined;
   let itemsLive: typeof LIVE_ANSWERED | undefined;
 
-  let itemsPages:
-    | readonly Partial<Record<(typeof ITEMS_PARTS)[number], readonly unknown[]>>[]
-    | undefined;
+  let itemsPages: readonly ItemsPage[] | undefined;
+  let itemsMoved = Deferred.makeUnsafe<ItemsPage>();
+  let itemThread: Readonly<Record<(typeof SCOPE_PARTS)[number], readonly unknown[]>> | undefined;
 
   let itemsLastPageGate: Effect.Effect<void> = Effect.void;
   const itemsBySync: ItemsBySync = { rows: new Map(), at: new Map(), messages: new Map() };
@@ -331,9 +332,14 @@ function fakeService() {
       return poll === true ? live.account.poll(after) : Effect.succeed(live.account.first());
     });
 
-  const itemsPage = (pages: NonNullable<typeof itemsPages>, n: number) => {
+  const itemsPage = (pages: NonNullable<typeof itemsPages>, n: number, past?: string) => {
     const last = n === pages.length - 1;
-    const sync = { next: ITEMS_PAGED_AT, ...(last ? undefined : { page: String(n + 1) }) };
+
+    const sync = {
+      ...(past === undefined ? undefined : { past }),
+      next: ITEMS_PAGED_AT,
+      ...(last ? undefined : { page: String(n + 1) }),
+    };
 
     return {
       url: LIVE_POLL_URL,
@@ -366,7 +372,10 @@ function fakeService() {
 
     if (named !== undefined) asked.push(`account-items-page:${named}`);
 
-    if (sync === ITEMS_PAGED_AT && named === undefined) return Effect.never;
+    if (sync === ITEMS_PAGED_AT && named === undefined) {
+      return Effect.map(Deferred.await(itemsMoved), (moved) => itemsPage([moved], 0, sync));
+    }
+
     const n = named === undefined ? 0 : Number(named);
     const answered = Effect.succeed(itemsPage(pages, n));
 
@@ -499,6 +508,14 @@ function fakeService() {
                   onNone: () => answer,
                   onSome: (fields) => ("failure" in fields ? fields : { ...fields, settledSince }),
                 }),
+            );
+          case INBOX_THREAD_READ.name:
+            asked.push(`inbox-thread:${params.id}`);
+
+            return Effect.succeed(
+              itemThread === undefined
+                ? { failure: AGENT_CALL_FAILURE.UNANSWERED }
+                : sealedAnswer(itemThread),
             );
           case INBOX_OLDER_READ.name: {
             asked.push(`inbox-older:${params.before ?? ""}`);
@@ -1069,13 +1086,18 @@ function fakeService() {
       itemsGate = gate;
     },
     pageItems: (
-      pages:
-        | readonly Partial<Record<(typeof ITEMS_PARTS)[number], readonly unknown[]>>[]
-        | undefined,
+      pages: readonly ItemsPage[] | undefined,
       lastPageGate: Effect.Effect<void> = Effect.void,
     ) => {
       itemsPages = pages;
       itemsLastPageGate = lastPageGate;
+    },
+    moveItems: (moved: ItemsPage) => {
+      Deferred.doneUnsafe(itemsMoved, Effect.succeed(moved));
+      itemsMoved = Deferred.makeUnsafe();
+    },
+    answerItemThread: (thread: typeof itemThread) => {
+      itemThread = thread;
     },
     leaveWritesUnanswered: (unanswered: boolean) => {
       writesUnanswered = unanswered;
@@ -1127,6 +1149,8 @@ const TRANSCRIPT_PARTS = [
 const SCOPE_PARTS = ["items", "messages", "files"] as const;
 const ACCOUNT_PARTS = ["items", "taskless", "tasks", "automations", "failedRuns"] as const;
 const ITEMS_PARTS = ["stamps", "items", "messages", "files"] as const;
+
+type ItemsPage = Partial<Record<(typeof ITEMS_PARTS)[number], readonly unknown[]>>;
 
 const ITEMS_PAGED_AT = "50";
 const MEMORIES_PARTS = ["memories"] as const;
