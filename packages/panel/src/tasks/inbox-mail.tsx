@@ -246,7 +246,7 @@ function TaskPreview({
   markdown?: typeof inboxPreviewMarkdown;
 }): React.JSX.Element {
   const { nameOf } = useInboxStanding({ holder, item }, readerId);
-  const { words, files } = markdown(item, nameOf);
+  const { messageId, words, files } = markdown(item, nameOf);
 
   const onLine = new Set(
     clippedLineFiles(words, files, PREVIEW_CHARS).map((file) => file.attachmentId),
@@ -272,7 +272,7 @@ function TaskPreview({
   return (
     <SentMessageWords
       agentId={item.agentId}
-      messageId={item.digest.tail.at(-1)?.id}
+      messageId={messageId}
       files={chips}
       words={words}
       clip={PREVIEW_CHARS}

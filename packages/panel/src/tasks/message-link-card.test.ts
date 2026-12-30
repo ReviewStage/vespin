@@ -25,14 +25,19 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { entityHasCard } from "../entities/entity-card.js";
 import { fakeActPort, fakeAppBridge } from "../testing/app-bridge.js";
 import { handState, stateWith } from "../testing/app-state.js";
-import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
+import {
+  advanceFakeTimers,
+  settleQueries,
+  testQueryClientNow,
+  withQueryClient,
+} from "../testing/copy-feedback.js";
 import { cardMessageWords } from "./card-message-words.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import { MessageChipCard, UnreadMessageCard } from "./chip-cards.js";
 import { ChipCards } from "./chip-cards-place.js";
 import { ClosedChipCard } from "./chip-reach.js";
 import { MessageWords } from "./inbox-message.js";
-import { FallbackQuoteHolder } from "./message-preview-read.js";
+import { FallbackQuoteHolder, QuoteHolder } from "./message-preview-read.js";
 import { SentMessageWords } from "./skill-chip.js";
 import { useFeedTitle } from "./stored-title.js";
 import { TranscriptWords } from "./transcript-blocks.js";
@@ -724,5 +729,41 @@ test("an Inbox row and thread title name a linked message's author from the copy
     expect(drawn.querySelector("[data-mention-ref]")?.textContent).toContain(
       "Message from Dean Stratakos",
     );
+  }
+});
+
+test("rereads for a quote not kept yet stop when the service goes unanswered", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+
+  try {
+    handState({});
+    let heldReads = 0;
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: (params: { readonly holderMessageId?: string }) => {
+        if (params.holderMessageId !== undefined) heldReads += 1;
+
+        return Promise.resolve({
+          failure: heldReads > 1 ? AGENT_CALL_FAILURE.UNANSWERED : AGENT_CALL_FAILURE.NOT_FOUND,
+        });
+      },
+    });
+
+    await mount(
+      createElement(
+        QuoteHolder,
+        { value: { agentId: MANAGER_ID, messageId: "holder" } },
+        createElement(TranscriptWords, { text: `[@Message](${MESSAGE_URL}) look here` }),
+      ),
+    );
+
+    for (let step = 0; step < 10; step += 1) await advanceFakeTimers(2_000);
+    const settledReads = heldReads;
+    expect(settledReads).toBeGreaterThan(1);
+
+    for (let step = 0; step < 10; step += 1) await advanceFakeTimers(2_000);
+    expect(heldReads).toBe(settledReads);
+  } finally {
+    vi.useRealTimers();
   }
 });

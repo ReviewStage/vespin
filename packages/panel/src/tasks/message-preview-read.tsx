@@ -149,7 +149,7 @@ const messagePreviewQuery = (linked: LinkedMessageKey, holder: LinkedMessageKey 
       holder !== undefined &&
       query.state.data !== undefined &&
       !("preview" in query.state.data) &&
-      query.state.dataUpdateCount <= QUOTE_REREAD.TIMES
+      query.state.dataUpdateCount + query.state.errorUpdateCount <= QUOTE_REREAD.TIMES
         ? QUOTE_REREAD.EVERY_MS
         : false,
   });
