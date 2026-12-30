@@ -1,6 +1,6 @@
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import type { KeptAnswer, KeptLoad, KeptName, QueuedEntry, RowsStore } from "@repo/sync";
-import { Clock, Effect, Option, Schema } from "effect";
+import { Clock, Effect, Exit, Option, Schema } from "effect";
 import { accountCollections, openAccountDatabase, queuesLeftBy } from "../account-database.js";
 import { HELD_KEPT_CHARACTERS, type HeldKeptStore } from "../held-kept.js";
 import {
@@ -20,10 +20,10 @@ import {
   META_KEY,
 } from "../local-database.js";
 import { LOCAL_QUEUE, type LocalQueue, LocalQueueReadFailed } from "../local-queues.js";
+import { metaIn } from "../local-tables.js";
 import {
   DATABASE_VERSION,
   type DraftRecord,
-  decodeMeta,
   GENERATION_KEY,
   HELD_DATABASE_VERSION,
   HELD_GONE_AGE,
@@ -332,20 +332,25 @@ async function keptRowsUpgraded(transaction: IDBTransaction): Promise<void> {
   }
 }
 
-function hashKept(database: IDBDatabase, hash: string): Promise<void> {
+function metaRead(database: IDBDatabase, store: string): Promise<ReadonlyMap<string, string>> {
+  return inTransaction(database, [store], "readonly", async (transaction) =>
+    metaIn(await requested(transaction.objectStore(store).getAll())),
+  );
+}
+
+async function hashKept(database: IDBDatabase, hash: string): Promise<void> {
+  const stored = await metaRead(database, STORE.META);
+  const generation = stored.get(META_KEY.ROWS_GENERATION);
+  const hashStands = stored.get(META_KEY.SCHEMA_HASH) === hash;
+
+  if (hashStands && generation === KEPT_ROWS_GENERATION_VALUE) return;
+
   return inTransaction(database, LOAD_STORES, "readwrite", async (transaction) => {
     const meta = transaction.objectStore(STORE.META);
-    // SAFETY: `meta` holds only the records this module puts.
-    const stored = (await requested(meta.get(META_KEY.SCHEMA_HASH))) as MetaRecord | undefined;
 
-    // SAFETY: `meta` holds only the records this module puts.
-    const generation = (await requested(meta.get(META_KEY.ROWS_GENERATION))) as
-      | MetaRecord
-      | undefined;
-
-    if (keptRowsBroken(generation?.value)) {
+    if (keptRowsBroken(generation)) {
       for (const store of ANSWER_STORES) transaction.objectStore(store).clear();
-    } else if (stored?.value !== hash) {
+    } else if (!hashStands) {
       await keptRowsUpgraded(transaction);
     }
 
@@ -361,30 +366,30 @@ function hashKept(database: IDBDatabase, hash: string): Promise<void> {
   });
 }
 
-function generationKept(database: IDBDatabase): Promise<string> {
-  return inTransaction(database, [STORE.META], "readwrite", async (transaction) => {
-    const meta = transaction.objectStore(STORE.META);
-    const stored = decodeMeta(await requested(meta.get(GENERATION_KEY)));
+async function generationKept(database: IDBDatabase): Promise<string> {
+  const stored = (await metaRead(database, STORE.META)).get(GENERATION_KEY);
 
-    if (Option.isSome(stored)) return stored.value.value;
+  if (stored !== undefined) return stored;
+
+  return inTransaction(database, [STORE.META], "readwrite", async (transaction) => {
     const record: MetaRecord = { key: GENERATION_KEY, value: crypto.randomUUID() };
-    meta.put(record);
+    transaction.objectStore(STORE.META).put(record);
 
     return record.value;
   });
 }
 
-function queuesGenerationKept(database: IDBDatabase, generation: string): Promise<void> {
-  return inTransaction(database, QUEUE_STORES, "readwrite", async (transaction) => {
-    const meta = transaction.objectStore(QUEUE_STORE.META);
-    const stored = decodeMeta(await requested(meta.get(GENERATION_KEY)));
+async function queuesGenerationKept(database: IDBDatabase, generation: string): Promise<void> {
+  const stored = await metaRead(database, QUEUE_STORE.META);
 
-    if (Option.isSome(stored) && stored.value.value === generation) return;
+  if (stored.get(GENERATION_KEY) === generation) return;
+
+  return inTransaction(database, QUEUE_STORES, "readwrite", async (transaction) => {
     transaction.objectStore(QUEUE_STORE.OUTBOX).clear();
     transaction.objectStore(QUEUE_STORE.REFUSED).clear();
     transaction.objectStore(QUEUE_STORE.DRAFT).clear();
     const record: MetaRecord = { key: GENERATION_KEY, value: generation };
-    meta.put(record);
+    transaction.objectStore(QUEUE_STORE.META).put(record);
   });
 }
 
@@ -629,21 +634,29 @@ function outboxReplaced(database: IDBDatabase, entry: QueuedEntry): Promise<void
   });
 }
 
-function outboxRestored(database: IDBDatabase): Promise<readonly QueuedEntry[]> {
-  return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
-    const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
+async function outboxRestored(database: IDBDatabase): Promise<readonly QueuedEntry[]> {
+  const records = await inTransaction(
+    database,
+    [QUEUE_STORE.OUTBOX],
+    "readonly",
+    async (transaction) => recordsOf(transaction.objectStore(QUEUE_STORE.OUTBOX)),
+  );
 
-    return (await recordsOf(outbox)).flatMap(({ seq, record }) => {
-      const entry = decodeOutbox(record);
+  const decoded = records.map(({ seq, record }) => ({ seq, entry: decodeOutbox(record) }));
+  const unread = decoded.filter(({ entry }) => Option.isNone(entry));
 
-      if (Option.isNone(entry)) outbox.delete(seq);
-
-      return Option.match(entry, {
-        onNone: () => [],
-        onSome: ({ name, key, input, at }) => [{ name, key, input, laidAt: at }],
-      });
+  if (unread.length > 0) {
+    await inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
+      for (const { seq } of unread) transaction.objectStore(QUEUE_STORE.OUTBOX).delete(seq);
     });
-  });
+  }
+
+  return decoded.flatMap(({ entry }) =>
+    Option.match(entry, {
+      onNone: () => [],
+      onSome: ({ name, key, input, at }) => [{ name, key, input, laidAt: at }],
+    }),
+  );
 }
 
 async function refusedWritten(database: IDBDatabase, entries: readonly unknown[]): Promise<void> {
@@ -947,7 +960,6 @@ export function webLocalStore({
         const name = storeName(accountId);
         const failed = (cause: unknown) => new LocalDatabaseFailed({ accountId, cause });
         const hash = yield* keptRowsHash;
-        yield* Effect.sync(() => void forgetTabStores(databases, accountId));
         yield* Effect.forkScoped(
           Effect.andThen(
             earlyForgone(disk, accountId),
@@ -1002,13 +1014,13 @@ export function webLocalStore({
 
         if (made) yield* Effect.promise(besideForgotten);
 
-        if (standing.writes) {
-          yield* Effect.tryPromise({ try: () => hashKept(database, hash), catch: failed });
-        }
+        const rowsHashed = standing.writes
+          ? Effect.tryPromise({ try: () => hashKept(database, hash), catch: failed })
+          : Effect.void;
 
-        const held = !standing.open
-          ? undefined
-          : yield* openedFor(databases, heldName, HELD_DATABASE_VERSION, heldUpgraded).pipe(
+        const heldOpened = !standing.open
+          ? Effect.undefined
+          : openedFor(databases, heldName, HELD_DATABASE_VERSION, heldUpgraded).pipe(
               Effect.flatMap((opened) => standingOver(opened, lock.granted)),
               Effect.map((heldStanding) =>
                 tabHeld(heldStanding, standing, keyRange, crypto.randomUUID()),
@@ -1021,10 +1033,10 @@ export function webLocalStore({
               ),
             );
 
-        const queues =
+        const queuesOpened =
           !standing.writes || !standing.open
-            ? undefined
-            : yield* Effect.tryPromise(() => generationKept(database)).pipe(
+            ? Effect.undefined
+            : Effect.tryPromise(() => generationKept(database)).pipe(
                 Effect.flatMap((generation) =>
                   openedFor(databases, queuesName, QUEUES_DATABASE_VERSION, queuesUpgraded).pipe(
                     Effect.flatMap((opened) => standingOver(opened, lock.granted)),
@@ -1049,13 +1061,22 @@ export function webLocalStore({
                 ),
               );
 
+        const [, held, queues] = yield* Effect.all([rowsHashed, heldOpened, queuesOpened], {
+          concurrency: "unbounded",
+        });
+
         return {
           rows: tabRows(standing, keyRange, hash),
           held,
           queues,
           collections: lock.granted ? webKeptCollections(disk, kept, accountId) : Effect.undefined,
         };
-      }),
+      }).pipe(
+        Effect.onExitIf(
+          (exit) => !Exit.hasInterrupts(exit),
+          () => Effect.sync(() => void forgetTabStores(databases, accountId)),
+        ),
+      ),
     forget: (accountId) =>
       Effect.andThen(
         Effect.andThen(
