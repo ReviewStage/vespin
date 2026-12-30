@@ -36,7 +36,7 @@ const EXTENSION_SCHEME = {
   SAFARI: "safari-web-extension",
 } as const;
 
-const EXTENSION_SCHEMES: ReadonlySet<string> = new Set(Object.values(EXTENSION_SCHEME));
+export const EXTENSION_SCHEMES: ReadonlySet<string> = new Set(Object.values(EXTENSION_SCHEME));
 
 const REFUSAL_KEYWORD = {
   INLINE: "inline",
