@@ -12,6 +12,7 @@ import {
   ChoiceList,
   CONFIRM_LOSS,
   ConfirmDialog,
+  DIALOG_SIZE,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
@@ -194,6 +195,7 @@ export function useLinkedSendAsk(place: QuotePlace, chat: LinkedSendChat): Linke
       <ConfirmDialog
         open
         confirm={confirm}
+        size={DIALOG_SIZE.WIDE}
         question={{
           title: LINKED_SEND_WORDS.TITLE,
           verb: LINKED_SEND_WORDS.SEND,
