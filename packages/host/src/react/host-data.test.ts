@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
@@ -12,7 +13,7 @@ import type { AppStateSnapshot } from "../app-state.js";
 import { appStateStore } from "../app-state-slices.js";
 import { initialAppState } from "../client/app-state-store.js";
 import type { ActPortClient } from "../contract/index.js";
-import { HELD_STANDING, type HeldRead } from "../held-read.js";
+import { HELD_STANDING, type HeldRead, heldValue } from "../held-read.js";
 import type { KeptNowRead } from "../kept-now.js";
 import { POOL_INDEX, POOL_KIND, type PoolRow, type PoolRowsFollow } from "../pool-rows.js";
 import { type ReadWindow, WINDOW_READ } from "../read-window.js";
@@ -23,6 +24,7 @@ import {
   type HostDataProviderProps,
   type HostFollow,
   type LiveReadQuery,
+  liveReadQuery,
   poolRowsQuery,
   useActMutation,
   useAppState,
@@ -243,6 +245,47 @@ it("reads nothing kept where the host hands no kept read", () => {
   draw(host.within(createElement(Thread, { query: threadQuery(THREAD_ID), drawn })));
 
   expect(drawn).toEqual([{ standing: HELD_STANDING.NEVER }]);
+});
+
+it("hands back the task rows it drew before, once the read is cleared and laid anew unchanged", () => {
+  const host = standing();
+  const drawn: HeldRead<unknown>[] = [];
+
+  const heldTask = () => ({
+    rows: {
+      task: {
+        id: "task-1",
+        workspaceId: "workspace-1",
+        name: "Invite links",
+        createdAt: 1,
+        updatedAt: 2,
+        repository: null,
+        description: { body: "Send the invites.", assumptions: [] },
+      },
+    },
+  });
+
+  const write = (version: number, held: AppStateSnapshot[typeof LIVE_READ.HELD_TASK]) =>
+    host.appState.write({ ...EMPTY, version, [LIVE_READ.HELD_TASK]: held });
+
+  function Reader({ taskId }: { readonly taskId: string }) {
+    drawn.push(useHeld(liveReadQuery(LIVE_READ.HELD_TASK, { ids: [taskId] })));
+
+    return null;
+  }
+
+  write(2, { "task-1": heldTask() });
+  draw(host.within(createElement(Reader, { taskId: "task-1" })));
+  const first = drawn.at(-1);
+
+  act(() => write(3, {}));
+  expect(drawn.at(-1)).toEqual({ standing: HELD_STANDING.NEVER });
+  draw(host.within(createElement(Reader, { taskId: "task-2" })));
+  act(() => write(4, { "task-1": heldTask() }));
+  draw(host.within(createElement(Reader, { taskId: "task-1" })));
+
+  assert(first !== undefined && "value" in first);
+  expect(heldValue(drawn.at(-1) ?? first)).toBe(first.value);
 });
 
 it("opens one follow for every screen on a read, and stops it as the last one leaves", () => {

@@ -6,11 +6,14 @@ import type { Task, TaskTreeAnswer } from "@repo/features/task-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { NO_REPOSITORY } from "@repo/host/app-state";
 import { heldValue } from "@repo/host/held-read";
+import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
+import { usePoolRows } from "@repo/host/react";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   heldTaskQuery,
+  poolRowsQuery,
   readHeld,
   repositoryPathsQuery,
   useHeld,
@@ -175,5 +178,31 @@ test("a live read's retry reads again what the component shows, following its ke
   expect(retried).toEqual([
     { workspaceId: "workspace-relay" },
     { workspaceId: "workspace-personal" },
+  ]);
+});
+
+test("a read drawn through the panel's query and the host's own opens one follow", async () => {
+  const followed: unknown[] = [];
+  fakeActPort({
+    [ACT_KIND.POOL_ROWS_FOLLOW]: (key) => {
+      followed.push(key);
+
+      return new Promise<never>(() => undefined);
+    },
+  });
+  writeAppState(document);
+
+  function Reader(): null {
+    useHeld(poolRowsQuery(POOL_KIND.INBOX_THREAD, POOL_INDEX.WHOLE, "user-dana"));
+    usePoolRows(POOL_KIND.INBOX_THREAD, POOL_INDEX.WHOLE, "user-dana");
+
+    return null;
+  }
+
+  root = createRoot(window.document.createElement("div"));
+  await act(async () => root?.render(withQueryClient(createElement(Reader))));
+
+  expect(followed).toEqual([
+    { kind: POOL_KIND.INBOX_THREAD, index: POOL_INDEX.WHOLE, value: "user-dana" },
   ]);
 });

@@ -11,7 +11,7 @@ export {
 
 export { type LiveReadFollow, type LiveReadQuery, liveReadQuery } from "./live-read-query.js";
 
-export { type LiveReadHeld, useHeld, useLiveRead } from "./live-reads.js";
+export { type LiveReadHeld, useFollowHold, useHeld, useLiveRead } from "./live-reads.js";
 
 export { poolRowsQuery, usePoolRows } from "./pool-rows.js";
 

@@ -1,3 +1,4 @@
+import { hashKey } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import type {
   AppHostRead,
@@ -61,9 +62,13 @@ export function liveReadQuery<Read extends LiveReadName, const Follow extends Li
 ): LiveReadQuery<Read, Follow> {
   return {
     [LIVE_READ_QUERY]: read,
-    key: JSON.stringify(asked === undefined ? [read] : [read, asked.ids, asked.follow]),
+    key: hashKey(asked === undefined ? [read] : [read, asked.ids, asked.follow]),
     asked,
   };
+}
+
+export function liveReadNameOf<Read extends LiveReadName>(query: LiveReadQuery<Read>): Read {
+  return query[LIVE_READ_QUERY];
 }
 
 export function heldAt<Read extends LiveReadName>(
@@ -71,7 +76,7 @@ export function heldAt<Read extends LiveReadName>(
   query: LiveReadQuery<Read>,
 ): AppHostRead<AppHostReads[Read]> | undefined {
   if (query.asked === undefined) return undefined;
-  let at: unknown = state[query[LIVE_READ_QUERY]];
+  let at: unknown = state[liveReadNameOf(query)];
 
   for (const id of query.asked.ids) {
     at =
