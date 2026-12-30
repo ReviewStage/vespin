@@ -90,6 +90,7 @@ const pressBeside = () =>
   userEvent.click(need(".attachment-viewer-body"), { position: { x: 5, y: 300 } });
 
 async function openViewer() {
+  localStorage.clear();
   await page.viewport(1200, 800);
   const onClose = vi.fn();
 
@@ -179,6 +180,30 @@ test("an arrow key moves the caret in a typed comment, and works the viewer once
   await expect.poll(() => drawn(FIELD)).toBeNull();
   await press("{ArrowRight}");
   await expect.poll(shownPicture).toBe("picture-1.svg");
+});
+
+test("a caret moved just after a comment field takes focus stays where it went", async () => {
+  await openViewer();
+  await pickPoint();
+  await press("ac");
+
+  const field = need(FIELD);
+  const heldBack = new AbortController();
+  onTestFinished(() => heldBack.abort());
+  field.blur();
+  window.addEventListener("selectionchange", (event) => event.stopImmediatePropagation(), {
+    capture: true,
+    signal: heldBack.signal,
+  });
+
+  field.focus();
+  const editorFocusSettled = new Promise((resolve) => setTimeout(resolve, 20));
+  document.getSelection()?.modify("move", "backward", "character");
+  await editorFocusSettled;
+  heldBack.abort();
+
+  await press("b");
+  expect(field.textContent).toBe("abc");
 });
 
 test.each([
