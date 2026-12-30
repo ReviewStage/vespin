@@ -1,7 +1,7 @@
 import { Context, type Effect } from "effect";
 import type { SandboxUnavailable } from "../vocabulary.js";
 
-export interface UsageWindow {
+interface UsageWindow {
   readonly from: Date;
   readonly to: Date;
 }
