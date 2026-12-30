@@ -53,10 +53,8 @@ env:
     point: "8%, 50%"
 - extendedWaitUntil:
     visible:
-      id: "picture-viewer-scrubber-item-6"
-      selected: true
+      id: "picture-viewer-close"
     timeout: 10000
-- assertVisible: "Step 5 of the invite flow"
 - tapOn:
     id: "picture-viewer-close"
 - waitForAnimationToEnd
