@@ -207,7 +207,8 @@ const builderOwned = (workspaceId: string, name: string) =>
       userId: null,
       createdAt: yield* DateTime.nowAsDate,
     });
-    yield* bookSandboxUsageCheck(name).pipe(
+    const { provider } = yield* Sandbox;
+    yield* bookSandboxUsageCheck({ sandboxName: name, provider }).pipe(
       Effect.mapError(
         () => new SandboxUnavailable({ retryable: true, detail: "its usage check was not booked" }),
       ),

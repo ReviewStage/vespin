@@ -1,4 +1,4 @@
-import type { SandboxSessionFigures } from "@repo/database/usage-vocabulary";
+import type { VercelSessionFigures } from "@repo/database/usage-vocabulary";
 import { type SandboxSession, SESSION_END } from "@repo/sandbox/vercel-usage";
 import { Duration } from "effect";
 
@@ -36,7 +36,7 @@ const BYTES_A_TRANSFER_GB = 1_000_000_000;
 
 export interface PricedSession {
   readonly amountMicroUsd: number;
-  readonly figures: Omit<SandboxSessionFigures, "sandboxName">;
+  readonly figures: Omit<VercelSessionFigures, "sandboxName">;
 }
 
 function ranMs(session: SandboxSession): number {
