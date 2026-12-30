@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { PULL_REQUEST_PART } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { COMMENT_SUBJECT } from "@repo/features/tasks-view";
 import { type Collection, createCollection } from "@tanstack/react-db";
 import { focusManager, onlineManager, QueryClient } from "@tanstack/react-query";
-import { act, createElement, type ReactElement, type ReactNode } from "react";
+import { act, createElement, type ReactElement, type ReactNode, useEffect } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import {
   afterEach,
@@ -37,10 +38,12 @@ import {
   laterQuery,
   liveReadQuery,
   poolRowsQuery,
+  pullRequestChangesQuery,
   taskCommentsQuery,
   taskHistoryQuery,
   useActMutation,
   useAppState,
+  useFollowHold,
   useHeld,
   useLiveRead,
   usePoolRows,
@@ -652,4 +655,52 @@ it("tells the queries when the app comes to the front, until the provider leaves
   page = undefined;
   expect(stop).toHaveBeenCalledTimes(1);
   expect(focusManager.isFocused()).toBe(true);
+});
+
+it("reads and asks again a pull request's changes at rest, while its follow is held apart", async () => {
+  const key = { workspaceId: "acme", repository: "acme/web", number: 42 };
+  const part = { part: PULL_REQUEST_PART.CHANGES, ...key };
+  const followed = vi.fn(() => new Promise<never>(() => undefined));
+  const retried = vi.fn(() => Promise.resolve());
+
+  const acts: Partial<ActPortClient> = {
+    [ACT_KIND.PULL_REQUESTS_PART_FOLLOW]: followed,
+    [ACT_KIND.PULL_REQUESTS_PART_RETRY]: retried,
+  };
+
+  // SAFETY: these readers open and retry a pull request's changes alone.
+  const host = standing({ acts: acts as ActPortClient });
+  const changes = { pullRequest: null };
+  host.appState.write({
+    ...EMPTY,
+    version: 2,
+    [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: {
+      acme: { "acme/web": { 42: { rows: changes } } },
+    },
+  });
+
+  let held: HeldRead<unknown> | undefined;
+  let retry: () => void = () => undefined;
+
+  function Changes() {
+    ({ held, retry } = useLiveRead(pullRequestChangesQuery(key, { rests: true })));
+
+    return null;
+  }
+
+  function Follow() {
+    const hold = useFollowHold();
+    useEffect(() => hold(pullRequestChangesQuery(key)), [hold]);
+
+    return null;
+  }
+
+  draw(host.within(createElement(Changes)));
+  expect(held).toEqual({ standing: HELD_STANDING.LIVE, value: changes });
+  await act(async () => retry());
+  expect(retried.mock.calls).toEqual([[part]]);
+  expect(followed).not.toHaveBeenCalled();
+
+  draw(host.within(createElement(Changes), createElement(Follow)));
+  expect(followed.mock.calls).toEqual([[part]]);
 });
