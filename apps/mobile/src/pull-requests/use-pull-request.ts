@@ -60,7 +60,7 @@ export function partIn<Part>(
   return slice[key.workspaceId]?.[key.repository]?.[String(key.number)];
 }
 
-export function partFollow(part: PullRequestPart, key: PullRequestKey): KeptFollow {
+function partFollow(part: PullRequestPart, key: PullRequestKey): KeptFollow {
   const { workspaceId, repository, number } = key;
 
   return {
