@@ -3,7 +3,7 @@ import type { SyncTopic } from "@repo/database/sync/notification";
 import { Clock, Duration, Effect, Option } from "effect";
 import { LaneCaller, LookLane } from "../sync/lane.js";
 import type { LookGate } from "../sync/tail.js";
-import { Sync } from "../sync/watch.js";
+import { type AnyWake, Sync } from "../sync/watch.js";
 
 const CURSOR_CHARS = 32;
 
@@ -51,6 +51,16 @@ export interface Holding<A> extends Held<A> {
 
 const IGNORE_STANDING = () => undefined;
 
+interface HeldBack<A> {
+  readonly holds: (standing: A) => boolean;
+  readonly released: (ownWake: boolean) => Effect.Effect<boolean>;
+}
+
+const NEVER_HELD_BACK: HeldBack<unknown> = {
+  holds: () => false,
+  released: () => Effect.succeed(true),
+};
+
 const UNGATED: Effect.Effect<Option.Option<LookGate>> = Effect.succeedNone;
 
 function heldWhile<A, E, R>(
@@ -62,6 +72,7 @@ function heldWhile<A, E, R>(
   edge: ClockEdge<A>,
   stood: (standing: A) => void,
   gated: Effect.Effect<Option.Option<LookGate>> = UNGATED,
+  heldBack: HeldBack<A> = NEVER_HELD_BACK,
 ): Effect.Effect<Option.Option<Held<A>>, E, R> {
   const again = Effect.withTracerEnabled(read, false);
 
@@ -74,31 +85,37 @@ function heldWhile<A, E, R>(
       const viewer = Option.flatMap(caller, ({ userId }) => userId);
       const woken = new Set<string>();
       let heardAt = Option.none<number>();
+      let anyNext = yield* watch.nextOfAny;
       let standing = yield* read;
       stood(standing);
 
       while (!moved(standing)) {
         const at = edge(standing);
+        const holds = heldBack.holds(standing);
+
+        const next = holds
+          ? anyNext
+          : Effect.map(watch.next, (txids): AnyWake => ({ txids, own: true }));
 
         const wait =
           at === undefined
-            ? Effect.map(watch.next, Option.some)
+            ? Effect.map(next, Option.some)
             : Effect.flatMap(Clock.currentTimeMillis, (now) =>
-                Effect.timeoutOption(watch.next, Duration.millis(Math.max(0, at - now))),
+                Effect.timeoutOption(next, Duration.millis(Math.max(0, at - now))),
               );
 
-        const heard = yield* wait;
+        const wake = yield* wait;
+        const heard = Option.map(wake, ({ txids }) => txids);
+        anyNext = yield* watch.nextOfAny;
 
         for (const txid of Option.getOrElse(heard, () => NO_TXIDS)) woken.add(txid);
         heardAt = Option.isSome(heard) ? yield* watch.heardAt : Option.none();
 
         if (Option.isSome(heard) && Option.isSome(gate) && (yield* gate.value.unmoved(heard.value)))
           continue;
-        standing = yield* lane.woken(
-          again,
-          Option.getOrElse(heard, () => NO_TXIDS),
-          viewer,
-        );
+
+        if (holds && !(yield* heldBack.released(Option.exists(wake, ({ own }) => own)))) continue;
+        standing = yield* lane.woken(again, [...woken], viewer);
         stood(standing);
       }
 
@@ -125,6 +142,7 @@ export function heldOrStanding<A, E, R>(
   poll: Duration.Duration,
   hold: Duration.Duration,
   gated: Effect.Effect<Option.Option<LookGate>> = UNGATED,
+  heldBack: HeldBack<A> = NEVER_HELD_BACK,
 ): Effect.Effect<Holding<A>, E, R> {
   return Effect.suspend(() => {
     let last = Option.none<A>();
@@ -147,6 +165,7 @@ export function heldOrStanding<A, E, R>(
         last = Option.some(standing);
       },
       gated,
+      heldBack,
     );
 
     return Effect.flatMap(held, (woken) => {
