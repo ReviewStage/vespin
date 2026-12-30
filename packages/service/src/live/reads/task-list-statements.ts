@@ -14,7 +14,7 @@ import { fromMessageReachedBy } from "@repo/database/models/from-message";
 import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
 import { AGENT_HOME_REPOSITORY, TASK_HOME_REPOSITORY } from "@repo/database/models/home-repository";
 import { lastSettledTurnAt } from "@repo/database/models/message-reads";
-import { agentWorksForSeenBy } from "@repo/database/models/origins";
+import { agentWorksForSeenBy, originRunReachedBy } from "@repo/database/models/origins";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
 import { MANAGER_IS_PRIVATE, taskReadableBy } from "@repo/database/models/workspace-store";
@@ -33,6 +33,7 @@ import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { AGENT_SANDBOX_STATE, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
 import { member, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { originLink } from "@repo/database/schemas/origin";
 import { task } from "@repo/database/schemas/task";
 import { workspaceSandboxSize } from "@repo/database/schemas/workspace-sandbox-size";
 import {
@@ -171,6 +172,11 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
         creatorActor: task.creatorActor,
         creatorAgentId: task.creatorAgentId,
         fromMessage: fromMessageReachedBy(userId, task.fromMessage),
+        originRun: originRunReachedBy(
+          Viewer.cases.Member.make({ userId }),
+          originLink.taskId,
+          task.id,
+        ),
         parentTaskId: task.parentTaskId,
         subTaskCount: subTaskCountOf(db, false),
         finishedSubTaskCount: subTaskCountOf(db, true),
@@ -334,6 +340,11 @@ export function agentsStatement(
         startedFrom: agentTable.startedFrom,
         source: agentTable.source,
         fromMessage: fromMessageReachedBy(userId, agentTable.fromMessage),
+        originRun: originRunReachedBy(
+          Viewer.cases.Member.make({ userId }),
+          originLink.agentId,
+          agentTable.id,
+        ),
         runtime: sql<
           typeof conversations.runtime._.data | null
         >`coalesce(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY.PENDING}::text ->> 'to', ${conversations.runtime})`,

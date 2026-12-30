@@ -152,6 +152,8 @@ export {
   messageAttachmentsSchema,
   NATIVE_AGENT_RUNTIMES,
   type NativeAgentRuntime,
+  type OriginRun,
+  originRunSchema,
   PULL_REQUEST_STATE,
   type PullRequestState,
   startBranchSchema,

@@ -70,6 +70,7 @@ function startingRow(
     startedFrom: null,
     source: null,
     fromMessage: null,
+    originRun: null,
     pinnedAt: null,
     pinPosition: null,
     createdAt: now,

@@ -123,6 +123,8 @@ export {
   managerNoticeSchema,
   NATIVE_AGENT_RUNTIMES,
   type NativeAgentRuntime,
+  type OriginRun,
+  originRunSchema,
 } from "./agent-summary.js";
 
 export {
