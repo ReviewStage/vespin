@@ -23,7 +23,7 @@ import { threadIn, useReaderThreadsPage } from "./reader-threads.js";
 
 const CHAT_MARK_REFUSED = "Couldn't mark the chat. Try again.";
 
-const THREAD_MARK_REFUSED = "Couldn't mark the thread. Try again.";
+export const THREAD_MARK_REFUSED = "Couldn't mark the thread. Try again.";
 
 export function threadMarkRefused(
   answer: ActResult<typeof ACT_KIND.AGENTS_MARK_READ>,
