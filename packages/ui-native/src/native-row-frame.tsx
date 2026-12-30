@@ -45,7 +45,7 @@ const styles = StyleSheet.create({
   rule: { position: "absolute", bottom: 0, height: CARD_SIZE.EDGE },
 });
 
-interface RowPlace {
+export interface RowPlace {
   readonly vertical?: number | undefined;
   readonly indent?: number | undefined;
   readonly dot?: boolean | undefined;
@@ -72,7 +72,7 @@ function RowFill({ across, corner }: { readonly across: number; readonly corner:
   );
 }
 
-function RowGround({
+export function RowGround({
   vertical = ROW_INSET.VERTICAL,
   indent = 0,
   dot = true,

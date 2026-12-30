@@ -413,6 +413,8 @@ export {
 
 export { recentFaces } from "./manager-face-picker-model.js";
 
+export type { RowCount } from "./mark-row.js";
+
 export {
   DiffExcerpt,
   type ExcerptRow,
@@ -481,6 +483,8 @@ export {
 } from "./model-choice-sheet.js";
 
 export { NativeAskNote } from "./native-ask-note.js";
+
+export { LOADING_ROW_LOOK } from "./native-form-rows.js";
 
 export { MarksInFront } from "./native-marks.js";
 
@@ -573,11 +577,12 @@ export {
   MergeActRow,
   type MergeMethodChoice,
   PullRequestHead,
-  type RowCount,
   WriteNoteRow,
 } from "./pull-request-page.js";
 
 export { ConversationSkeleton, PullRequestHeadSkeleton } from "./pull-request-skeleton.js";
+
+export { PUSH_ROW_GOES, type PushRowGoes } from "./push-row-goes.js";
 
 export {
   type PushTransitionEvents,
@@ -702,7 +707,6 @@ export {
   FORM_SPACING,
   FollowerRow,
   type FormSpacing,
-  LOADING_ROW_LOOK,
   LoadingRow,
   MemberRow,
   type MemberRowAct,
@@ -714,9 +718,7 @@ export {
   PersonPickRows,
   type PickOption,
   PickRows,
-  PUSH_ROW_GOES,
   PushRow,
-  type PushRowGoes,
   ReadFailedSection,
   ROW_GROUND,
   type RowGround,
@@ -851,8 +853,6 @@ export {
   VERSION_WRITER,
   VersionRow,
   type VersionWriter,
-  WORDS_EDGE,
-  type WordsEdge,
   WordsRow,
   WordsRowSkeleton,
 } from "./task-rows.js";
@@ -988,6 +988,8 @@ export {
   type WindowSizeClass,
   windowSizeClass,
 } from "./window-size-class.js";
+
+export { WORDS_EDGE, type WordsEdge } from "./words-row.js";
 
 export {
   type MentionMember,
