@@ -3219,9 +3219,16 @@ test("resolving a thread folds it to one line, neighbors fold together across da
   const renderWith = async (
     messages: readonly ManagerChatLiveMessage[],
     threads: Readonly<Record<string, { rows: readonly Message[] }>> = {},
+    listed: readonly ReturnType<typeof threadRow>[] = [],
   ) => {
+    const staged = stagedChatReads({ chats: { [MANAGER]: { rows: { messages } } } });
+
     const patch = {
-      ...stagedChatReads({ chats: { [MANAGER]: { rows: { messages } } } }),
+      ...staged,
+      [LIVE_READ.POOL_ROWS]: {
+        ...staged[LIVE_READ.POOL_ROWS],
+        [POOL_KIND.MANAGER_THREAD]: { [POOL_INDEX.WHOLE]: { "user-dana": { rows: listed } } },
+      },
       [LIVE_READ.POOL_THREAD]: { [MANAGER]: threads },
     };
 
@@ -3317,8 +3324,19 @@ test("resolving a thread folds it to one line, neighbors fold together across da
   await press(buttons(resolvedThreadsWords(2))[0]);
   await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.REOPEN_SHORT).length, 2));
 
+  const first = asked("00000003", 3, "First thread.", 3 * day + 1);
+
+  await renderWith([plain, later, first], {}, [
+    { ...threadRow("root", []), agentId: MANAGER, rootId: "00000003", lastActivityAt: 5 * day },
+  ]);
+  await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 1));
+  assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 1);
+
+  await press(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE)[0]);
+  await drawn(() => assert.equal(buttons(resolvedThreadsWords(2)).length, 1));
+
   const answered = { ...later, thread: { ...later.thread, count: 3, lastAt: 4 * day + 2 } };
-  await renderWith([plain, answered, asked("00000003", 3, "First thread.", 3 * day + 1)]);
+  await renderWith([plain, answered, first]);
   await drawn(() => assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 1));
   await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 1));
 
@@ -3340,7 +3358,7 @@ test("resolving a thread folds it to one line, neighbors fold together across da
     updatedAt: 2_000,
   });
 
-  await renderWith([plain, answered, asked("00000003", 3, "First thread.", 3 * day + 1)], {
+  await renderWith([plain, answered, first], {
     "00000004": { rows: [asking, kept("later-row", "00000004", 4, {})] },
   });
   await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 1));

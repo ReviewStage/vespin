@@ -11,6 +11,7 @@ import { useMutationCalls } from "../mutation-calls.js";
 import { keptKey, useKeptFollowed } from "../use-kept.js";
 import { keptRecord } from "./kept-schema.js";
 import { THREAD_MARK_REFUSED } from "./manager-chat-looks.js";
+import { threadIn, useReaderThreadsPage } from "./reader-threads.js";
 
 export type ResolvedMarks = Readonly<Record<string, number>>;
 
@@ -58,7 +59,10 @@ export interface ResolvedThreads {
   readonly reopen: (root: string) => void;
 }
 
-export function useResolvedThreads(agentId: string): ResolvedThreads | undefined {
+export function useResolvedThreads(
+  agentId: string,
+  readerId: string | undefined,
+): ResolvedThreads | undefined {
   const offered = useFeatureFlag(FEATURE_FLAG.RESOLVE_MANAGER_THREADS) === true;
   const [marks, , change] = useKeptFollowed(RESOLVED_THREADS, NONE_RESOLVED);
 
@@ -66,21 +70,30 @@ export function useResolvedThreads(agentId: string): ResolvedThreads | undefined
     pressMutation(ACT_KIND.AGENTS_MARK_READ, { words: () => THREAD_MARK_REFUSED }),
   );
 
+  const listed = useReaderThreadsPage(readerId);
+
+  const latestOf = useCallback(
+    (root: string, { lastAt }: ThreadStanding) =>
+      Math.max(lastAt, threadIn(listed, agentId, root)?.lastActivityAt ?? 0),
+    [listed, agentId],
+  );
+
   const holds = useCallback(
-    (root: string, { count, lastAt }: ThreadStanding) => {
+    (root: string, standing: ThreadStanding) => {
       const through = marks[`${agentId}/${root}`];
 
-      return through !== undefined && count > 0 && lastAt <= through;
+      return through !== undefined && standing.count > 0 && latestOf(root, standing) <= through;
     },
-    [agentId, marks],
+    [agentId, marks, latestOf],
   );
 
   const resolve = useCallback(
-    (root: string, { lastAt }: ThreadStanding) => {
-      change((held) => ({ ...held, [`${agentId}/${root}`]: lastAt }));
+    (root: string, standing: ThreadStanding) => {
+      const through = latestOf(root, standing);
+      change((held) => ({ ...held, [`${agentId}/${root}`]: through }));
       markThread({ agentId, thread: root, readMark: READ_MARK.READ });
     },
-    [agentId, change, markThread],
+    [agentId, change, markThread, latestOf],
   );
 
   const reopen = useCallback(

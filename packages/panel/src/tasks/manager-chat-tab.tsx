@@ -1404,7 +1404,7 @@ function useManagerChatBox({
 
   const edit = useChatEdit(editBox);
   const deleteThread = useChatThreadDelete(agent.id);
-  const resolved = useResolvedThreads(agent.id);
+  const resolved = useResolvedThreads(agent.id, control.me);
   const later = useMessageLaters();
   const made = useMessagesMade(agent.id);
 
