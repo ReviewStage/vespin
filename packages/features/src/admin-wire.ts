@@ -43,10 +43,6 @@ export interface AdminDayQuery {
   readonly scope?: string;
 }
 
-export interface AdminBillingQuery {
-  readonly month?: string;
-}
-
 export interface AdminWorkspacesQuery {
   readonly scope?: string;
   readonly kind?: string;
