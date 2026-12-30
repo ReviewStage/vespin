@@ -66,7 +66,7 @@ function need(selector: string): HTMLElement {
 const CARD = ".ui-rect-float:not([inert])";
 const PICTURE = ".ui-zoom-image";
 const CAPTURE = ".ui-media-comment-capture";
-const FIELD = ".comment-field [contenteditable=true]";
+const FIELD = ".comment-composer [contenteditable=true]";
 
 const shownPicture = () => drawn(PICTURE)?.getAttribute("alt");
 const zoomOf = () => drawn(PICTURE)?.dataset.zoom;
@@ -274,7 +274,9 @@ test("an open comment stays while a held reply on it is edited, and closes once 
   await userEvent.click(page.getByRole("button", { name: "Comment actions" }).last());
   await userEvent.click(page.getByRole("menuitem", { name: /^Edit/ }));
 
-  const edited = () => drawn(`${CARD} .comment-editing [contenteditable=true]`)?.textContent;
+  const edited = () =>
+    drawn(`${CARD} .comment-composer[data-mode=edit] [contenteditable=true]`)?.textContent;
+
   await expect.poll(edited).toBe("Use 8px");
 
   await pressPicture();
@@ -285,7 +287,7 @@ test("an open comment stays while a held reply on it is edited, and closes once 
   expect(edited()).toBe("Use 8px");
   expect(onClose).not.toHaveBeenCalled();
 
-  await userEvent.click(need(`${CARD} .comment-editing [contenteditable=true]`));
+  await userEvent.click(need(`${CARD} .comment-composer[data-mode=edit] [contenteditable=true]`));
   await press("{Escape}");
   await expect.poll(edited).toBeUndefined();
   await pressPicture();

@@ -8,8 +8,13 @@ import { isComposingKey } from "@repo/ui/composing-key";
 import { useState } from "react";
 import { type CommentLines, commentLinesLabel } from "./changes-model.js";
 import { CommentCard } from "./comment-card.js";
-import { CommentEditor, overCommentBound } from "./comment-editor.js";
-import { REPLY_VARIANT } from "./comment-variant.js";
+import {
+  COMMENT_FIELD,
+  COMMENT_MODE,
+  COMMENT_REVIEW,
+  CommentComposer,
+  overCommentBound,
+} from "./comment-composer.js";
 import {
   PullRequestWriteNote,
   type ReadAgain,
@@ -23,7 +28,6 @@ const LINE_WORDS = {
   FIELD: "Comment",
   PLACEHOLDER: "Add a comment",
   SINGLE: "Add single comment",
-  START: "Start a review",
   ADD: "Add review comment",
   SENDING: "Commenting",
   REFRESH: "Refresh changes",
@@ -93,47 +97,47 @@ export function LineComment({
       }}
       composer={
         <div className="ui-ct__composer flex flex-col gap-control-gap">
-          <CommentEditor
-            variant={REPLY_VARIANT.FIRST}
-            label={LINE_WORDS.FIELD}
-            placeholder={LINE_WORDS.PLACEHOLDER}
-            value={body}
-            onChange={onBody}
-            busy={sending}
-            focus
-            onSubmit={() => send(first)}
-            onCancel={() => {
-              if (!sending) onClose();
+          <CommentComposer
+            mode={COMMENT_MODE.NEW}
+            field={{
+              kind: COMMENT_FIELD.MARKDOWN,
+              label: LINE_WORDS.FIELD,
+              placeholder: LINE_WORDS.PLACEHOLDER,
+              value: body,
+              onChange: onBody,
+              onSubmit: () => send(first),
+              onLeave: () => {
+                if (!sending) onClose();
+              },
+              busy: sending,
+              focus: true,
+              suggestion,
             }}
-            suggestion={suggestion}
-            actions={
-              <>
-                {headSha === undefined || writes.note?.kind === WRITE_NOTE.WORDS ? (
-                  <Button onClick={onRefresh}>{LINE_WORDS.REFRESH}</Button>
-                ) : null}
-                {holding ? null : (
-                  <Button
-                    disabled={blank || sending || headSha === undefined}
-                    busy={sending && sentAs === REVIEW_COMMENT_MODE.REVIEW}
-                    busyLabel={LINE_WORDS.SENDING}
-                    onClick={() => send(REVIEW_COMMENT_MODE.REVIEW)}
-                  >
-                    {LINE_WORDS.START}
-                  </Button>
-                )}
-              </>
+            review={
+              holding
+                ? { kind: COMMENT_REVIEW.OPEN, addLabel: LINE_WORDS.ADD }
+                : {
+                    kind: COMMENT_REVIEW.CAN_START,
+                    onStart: () => send(REVIEW_COMMENT_MODE.REVIEW),
+                    busy: sending && sentAs === REVIEW_COMMENT_MODE.REVIEW,
+                    busyLabel: LINE_WORDS.SENDING,
+                  }
             }
             send={{
-              label: holding ? LINE_WORDS.ADD : LINE_WORDS.SINGLE,
+              label: LINE_WORDS.SINGLE,
               empty: blank,
               held: headSha === undefined || (sending && sentAs !== first),
-              onSend: () => send(first),
               busy: sending && sentAs === first,
               busyLabel: LINE_WORDS.SENDING,
             }}
           />
           {headSha === undefined ? <p className={NOTE_CLASS}>{LINE_WORDS.NO_HEAD}</p> : null}
           <PullRequestWriteNote writes={writes} className={NOTE_CLASS} />
+          {headSha === undefined || writes.note?.kind === WRITE_NOTE.WORDS ? (
+            <div className="flex">
+              <Button onClick={onRefresh}>{LINE_WORDS.REFRESH}</Button>
+            </div>
+          ) : null}
         </div>
       }
     />
