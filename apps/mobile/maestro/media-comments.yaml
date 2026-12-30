@@ -10,7 +10,7 @@ env:
       mediaComments: ${VARIANT}
 - extendedWaitUntil:
     visible:
-      id: "picture-viewer-scrubber"
+      id: "picture-viewer-close"
     timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: media-comments-${VARIANT}-resting

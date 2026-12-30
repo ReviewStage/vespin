@@ -32,6 +32,7 @@ import {
   STAGE_MODE,
   type StageAsk,
   type StageMode,
+  type StagePicture,
   type StagePin,
   type StagePoint,
 } from "../dev/media-comment-stage.js";
@@ -41,7 +42,6 @@ import taskDesktop from "../dev/media-comments/task-desktop.png";
 import taskPage from "../dev/media-comments/task-page.png";
 import { launchMediaComments, MEDIA_COMMENTS } from "../host/launch-arguments.js";
 import { useOpenLink } from "../open-link.js";
-import type { ShownPicture } from "../picture-viewer-module.js";
 
 const WORDS = {
   ADD_COMMENT: "Add a comment",
@@ -124,36 +124,19 @@ const COMMENTS: readonly MediaComment[] = [
 
 const PIN_FILL = { PERSON: "#4a7a5c", AGENT: "#c96442" } as const;
 
-function shownPicture(asset: number, title: string, caption: string | null): ShownPicture {
+function stagePicture(asset: number): StagePicture {
   const mark = agentTitleMark({ harness: MODEL_PROVIDER.ANTHROPIC });
 
   return {
     kind: "picture",
     uri: Image.resolveAssetSource(asset)?.uri ?? "",
-    headers: null,
-    x: 0,
-    y: 0,
-    width: 0,
-    height: 0,
-    title,
+    title: WORDS.AGENT,
     subtitle: "10:12 AM",
-    caption,
-    markAsset: mark?.asset ?? null,
-    markInkLight: mark?.ink?.light ?? null,
-    markInkDark: mark?.ink?.dark ?? null,
-    markEmoji: null,
-    markEmojiFill: null,
-    markEmojiFillDark: null,
-    markEmojiEdge: null,
+    ...(mark === undefined ? undefined : { markAsset: mark.asset }),
   };
 }
 
-const PICTURES = [
-  shownPicture(taskPage, WORDS.AGENT, null),
-  shownPicture(taskDesktop, WORDS.AGENT, null),
-  shownPicture(inviteSettings, WORDS.AGENT, null),
-  shownPicture(chiefDesktop, WORDS.AGENT, null),
-];
+const PICTURES = [taskPage, taskDesktop, inviteSettings, chiefDesktop].map(stagePicture);
 
 const HEADING = "Task page on a phone";
 

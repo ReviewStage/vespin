@@ -1,7 +1,6 @@
 import { requireNativeView } from "expo";
 import type { ComponentType, ReactNode } from "react";
 import type { ColorValue, NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
-import type { ShownPicture } from "../picture-viewer-module.js";
 
 export const STAGE_MODE = { REST: "rest", SHEET: "sheet", PIN: "pin" } as const;
 
@@ -23,8 +22,16 @@ export interface StagePin extends StagePoint {
   readonly label: string;
 }
 
+export interface StagePicture {
+  readonly kind: "picture";
+  readonly uri: string;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly markAsset?: string;
+}
+
 interface MediaCommentStageProps {
-  readonly pictures: readonly ShownPicture[];
+  readonly pictures: readonly StagePicture[];
   readonly footRoom: number;
   readonly composerRoom: number;
   readonly keyboardMode: StageMode;
