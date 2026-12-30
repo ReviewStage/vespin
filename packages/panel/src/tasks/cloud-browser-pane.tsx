@@ -109,7 +109,7 @@ import { COMMENT_FLOAT, CommentFloat } from "./comment-float.js";
 import { pinStands } from "./comment-focus.js";
 import { ToAgents } from "./comment-recipients.js";
 import { FILE_VIEW_HISTORY_CLASS } from "./file-history-class.js";
-import { CommentReviewPress } from "./page-review.js";
+import { CommentReviewPress, PAGE_REVIEW_WORDS } from "./page-review.js";
 import { useSandboxOpen } from "./use-workspace-agents.js";
 import { useWindowAccount, windowAccountOf } from "./window-account.js";
 
@@ -944,7 +944,7 @@ export function CloudBrowserPane({
                     phone
                       ? undefined
                       : {
-                          open: review.held.length > 0,
+                          nowLabel: PAGE_REVIEW_WORDS.SEND_NOW,
                           onHold: (words, files) => {
                             const held = review.hold(noteOf(writing, words, files));
 

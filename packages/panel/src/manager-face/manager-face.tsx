@@ -54,13 +54,9 @@ const WORKING_SEATS: ReadonlySet<ManagerFaceSize> = new Set([
 ]);
 
 function faceDrawing(face: ManagerFaceValue, working: boolean, maskId: string): ReactNode {
-  const fill = FILL_CLASS[face.color];
-
   if (face.emoji !== undefined) {
     return (
-      <span
-        className={`ui-manager-face-disc flex size-full items-center justify-center overflow-hidden rounded-disc bg-current ${fill}`}
-      >
+      <span className="ui-manager-face-glyph flex size-full items-center justify-center">
         <span className="ui-manager-face-emoji font-emoji text-foreground">{face.emoji}</span>
       </span>
     );
@@ -78,7 +74,7 @@ function faceDrawing(face: ManagerFaceValue, working: boolean, maskId: string): 
 
   return (
     <Drawing
-      className={`ui-manager-face-body block size-full ${fill}`}
+      className={`ui-manager-face-body block size-full ${FILL_CLASS[face.color]}`}
       mood={working ? MOOD.WORKING : MOOD.RESTING}
       color="currentColor"
       size="100%"

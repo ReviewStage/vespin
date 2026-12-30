@@ -51,6 +51,7 @@ import {
   readSlackBot,
   setSlackNotifications,
 } from "./slack-bot-operations.js";
+import { slackWorkspaceBotOver } from "./slack-workspace-bot.js";
 
 const KNOWN_EMAIL = "known@app.test";
 const POSTED = { channel: "D0001", ts: "1700000000.000100" };
@@ -208,16 +209,29 @@ it.layer(getTestDB())("the Slack bot", (it) => {
         const shared = yield* forWorkspace(workspace);
         yield* shared.reply("C0001", "1.0", CONTENT);
 
+        const emoji = yield* forAgent({
+          ...manager,
+          face: { character: "cat", color: "blue", emoji: "🚀" },
+        });
+
+        yield* emoji.reply("C0001", "1.0", CONTENT);
+
         assert.deepEqual(bearers, [
           "Bearer xoxb-manager",
           "Bearer xoxb-manager",
           "Bearer xoxb-shared",
+          "Bearer xoxb-manager",
         ]);
         assert.deepEqual(
-          [bodies[0], bodies[2]].map((body) => [body?.get("username"), body?.get("icon_url")]),
+          [bodies[0], bodies[2], bodies[3]].map((body) => [
+            body?.get("username"),
+            body?.get("icon_url"),
+            body?.get("icon_emoji"),
+          ]),
           [
-            [null, "https://app.test/api/slack/manager-face?character=cat&color=blue&v=4"],
-            [null, null],
+            [null, "https://app.test/api/slack/manager-face?character=cat&color=blue&v=5", null],
+            [null, null, null],
+            [null, null, ":rocket:"],
           ],
         );
       }).pipe(Effect.provide(recordingSlack(bearers, bodies)));
@@ -326,7 +340,8 @@ it.layer(getTestDB())("the Slack bot", (it) => {
     const transfer = slackFileTransferFake();
 
     return Effect.gen(function* () {
-      const bot = yield* slackBotOver(slack, transfer).forWorkspace(randomUUID());
+      const face = { icon_emoji: ":rocket:" };
+      const bot = slackWorkspaceBotOver(randomUUID(), slack, transfer, face);
 
       const sent = yield* bot.reply("C0001", "1.0", {
         ...CONTENT,
@@ -339,12 +354,14 @@ it.layer(getTestDB())("the Slack bot", (it) => {
           words: message.initial_comment ?? message.text,
           files: message.files,
           thread: message.thread_ts,
+          icon: message.icon_emoji,
         })),
         [
           {
             words: CONTENT.text,
             files: JSON.stringify([{ id: "F0001", title: "shot.png" }]),
             thread: "1.0",
+            icon: ":rocket:",
           },
         ],
       );
@@ -445,7 +462,8 @@ it.layer(getTestDB())("the Slack bot", (it) => {
       };
 
       return Effect.gen(function* () {
-        const bot = yield* slackBotOver(slack, transfer).forWorkspace(randomUUID());
+        const face = { icon_emoji: ":rocket:" };
+        const bot = slackWorkspaceBotOver(randomUUID(), slack, transfer, face);
 
         const refused = yield* Effect.all([
           Effect.flip(bot.post("C0002", CONTENT)),

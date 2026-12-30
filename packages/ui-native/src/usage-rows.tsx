@@ -4,8 +4,10 @@ import {
   accessibilityElement,
   accessibilityLabel,
   accessibilityValue,
+  fixedSize,
   foregroundStyle,
   frame,
+  lineLimit,
   listRowBackground,
   monospacedDigit,
   onGeometryChange,
@@ -26,7 +28,7 @@ import {
 } from "@repo/features/agent-usage-model";
 import type { AgentBrief, AgentContext } from "@repo/features/agent-wire";
 import { useState } from "react";
-import { useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { FOLD_HEARD, FoldCaret } from "./fold-caret.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
@@ -123,13 +125,16 @@ export function ContextRows({
   context,
   brief,
   now,
+  open,
+  onToggle,
 }: {
   readonly context: AgentContext;
   readonly brief: AgentBrief | undefined;
   readonly now: number;
+  readonly open: boolean;
+  readonly onToggle: () => void;
 }) {
   const colors = useColors();
-  const [open, setOpen] = useState(false);
   const rows = contextRows(context, brief);
   const label = contextFullLine(context);
   const total = contextTotalLine(context);
@@ -141,7 +146,7 @@ export function ContextRows({
         value={[total, open ? FOLD_HEARD.OPEN : FOLD_HEARD.SHUT]}
         onPress={() => {
           buzz(BUZZ.SELECTION);
-          setOpen(!open);
+          onToggle();
         }}
       >
         <VStack alignment="leading" spacing={SPACE.S2}>
@@ -180,36 +185,42 @@ export function ModelCostRow({
   const colors = useColors();
   const markSize = useScaledSize(LEAD_COLUMN.FORM.mark);
   const keySize = useScaledSize(MARK_SIZE.SMALL_GLYPH);
-  const heard = [payer, tokens, cost].filter((part) => part !== undefined).join(", ");
+  const large = useAccessibilitySize();
+  const oneLine = large ? [] : [lineLimit(1)];
+
+  const under = [
+    font({ textStyle: TYPE_ROLE.ROW_LINE }),
+    foregroundStyle(colors.TEXT_MUTED),
+    ...oneLine,
+  ];
+
+  const heard = [payer, cost, tokens].filter((part) => part !== undefined).join(", ");
 
   const words = (
     <VStack alignment="leading" spacing={SPACE.S1}>
-      <Text modifiers={[foregroundStyle(colors.TEXT)]}>{model}</Text>
+      <Text modifiers={[foregroundStyle(colors.TEXT), ...oneLine]}>{model}</Text>
       {payer === undefined ? null : (
         <HStack spacing={SPACE.S1}>
           {onApiKey ? (
             <Image {...glyphImage(GLYPH.KEY)} size={keySize} color={colors.TEXT_MUTED} />
           ) : null}
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_LINE }),
-              foregroundStyle(colors.TEXT_MUTED),
-            ]}
-          >
-            {payer}
-          </Text>
+          <Text modifiers={under}>{payer}</Text>
         </HStack>
       )}
     </VStack>
   );
 
   const end = (
-    <HStack spacing={SPACE.S3}>
-      <Text modifiers={[foregroundStyle(VALUE_INK), monospacedDigit()]}>{tokens}</Text>
+    <VStack
+      alignment={large ? "leading" : "trailing"}
+      spacing={SPACE.S1}
+      modifiers={large ? [] : [fixedSize({ horizontal: true, vertical: false })]}
+    >
       {cost === undefined ? null : (
         <Text modifiers={[foregroundStyle(colors.TEXT), monospacedDigit()]}>{cost}</Text>
       )}
-    </HStack>
+      <Text modifiers={[...under, monospacedDigit()]}>{tokens}</Text>
+    </VStack>
   );
 
   return (

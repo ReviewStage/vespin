@@ -2,7 +2,6 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   anyHarnessReady,
   CHATGPT_USAGE_URL,
-  CLAUDE_LOGIN_WORDS,
   CREDENTIAL_WORDS,
   type Credential,
   type CredentialProvider,
@@ -13,7 +12,6 @@ import {
   credentialMoved,
   credentialRenamed,
   credentialsOf,
-  GEMINI_PLAN_LOGIN_WORDS,
   HARNESS_INFO,
   HARNESS_PLAN,
   HARNESSES_DRAWN,
@@ -114,30 +112,16 @@ import { refusalOf, useWrite } from "../use-write.js";
 
 const WORDS = {
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
-  ADD_CLAUDE_PLAN: CLAUDE_LOGIN_WORDS.SIGN_IN,
-  ADD_CODEX_PLAN: "Sign in with ChatGPT",
-  ADD_GEMINI_PLAN: GEMINI_PLAN_LOGIN_WORDS.SIGN_IN,
+  ADD_PLAN_OR_KEY: "Add plan or key",
   READING: "Loading your keys",
 } as const;
 
 const AGENT_KEY_ROUTE = {
   PASTE: "/agent-key",
   CHATGPT: "/chatgpt-sign-in",
-  CLAUDE: "/claude-sign-in",
   GEMINI: "/gemini-sign-in",
   USAGE_CAP: "/usage-cap",
 } as const;
-
-function planSignInRoute(provider: PlanProvider, subscriptionId: string) {
-  switch (provider) {
-    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
-      return { pathname: AGENT_KEY_ROUTE.CLAUDE, params: { subscriptionId } } as const;
-    case PROVIDER_KEY_PROVIDER.OPENAI:
-      return { pathname: AGENT_KEY_ROUTE.CHATGPT } as const;
-    case PROVIDER_KEY_PROVIDER.GOOGLE:
-      return { pathname: AGENT_KEY_ROUTE.GEMINI, params: { subscriptionId } } as const;
-  }
-}
 
 export const PASTE_KIND = {
   TOKEN: "token",
@@ -147,7 +131,7 @@ export const PASTE_KIND = {
 
 export type PasteKind = (typeof PASTE_KIND)[keyof typeof PASTE_KIND];
 
-export function agentKeyPasteRoute(
+function agentKeyPasteRoute(
   provider: CredentialProvider,
   kind: PasteKind,
   replacing?: string | undefined,
@@ -162,6 +146,20 @@ export function agentKeyPasteRoute(
       ...(scope === undefined ? undefined : { scope }),
     },
   } as const;
+}
+
+function planRoute(provider: PlanProvider, replacing?: string) {
+  switch (provider) {
+    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
+      return agentKeyPasteRoute(provider, PASTE_KIND.TOKEN, replacing);
+    case PROVIDER_KEY_PROVIDER.OPENAI:
+      return { pathname: AGENT_KEY_ROUTE.CHATGPT } as const;
+    case PROVIDER_KEY_PROVIDER.GOOGLE:
+      return {
+        pathname: AGENT_KEY_ROUTE.GEMINI,
+        params: replacing === undefined ? {} : { subscriptionId: replacing },
+      } as const;
+  }
 }
 
 interface Removal {
@@ -410,7 +408,7 @@ function PlanSection({
 
   const [expiresAt] = plan.resetCreditExpiries ?? [];
 
-  const reconnect = () => router.push(planSignInRoute(provider, plan.id));
+  const reconnect = () => router.push(planRoute(provider, plan.id));
 
   const fix = stands
     ? undefined
@@ -574,6 +572,53 @@ function KeyRow({
   );
 }
 
+function AddCredentialRow({
+  provider,
+  onAddKey,
+}: {
+  readonly provider: CredentialProvider;
+  readonly onAddKey: () => void;
+}) {
+  const router = useRouter();
+  const testId = `add-credential-${provider}`;
+
+  if (!keepsPlan(provider)) {
+    return (
+      <ActionRow
+        ground={ROW_GROUND.SYSTEM}
+        label={CREDENTIAL_WORDS.ADD_API_KEY}
+        symbol={GLYPH.ADD}
+        onPress={onAddKey}
+        testId={testId}
+      />
+    );
+  }
+
+  return (
+    <ActionMenuRow
+      ground={ROW_GROUND.SYSTEM}
+      label={WORDS.ADD_PLAN_OR_KEY}
+      symbol={GLYPH.ADD}
+      acts={[
+        {
+          label: `${CREDENTIAL_WORDS.ADD} ${HARNESS_PLAN[provider].planName}`,
+          onPress: () => router.push(planRoute(provider)),
+        },
+        { label: CREDENTIAL_WORDS.ADD_API_KEY, onPress: onAddKey },
+        ...(takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY)
+          ? [
+              {
+                label: CREDENTIAL_WORDS.ADD_CUSTOM_ENDPOINT,
+                onPress: () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.ENDPOINT)),
+              },
+            ]
+          : []),
+      ]}
+      testId={testId}
+    />
+  );
+}
+
 function ProviderSections({
   provider,
   title,
@@ -659,46 +704,7 @@ function ProviderSections({
         ) : null,
       )}
       <ListSection title={credentials.length === 0 ? title : undefined}>
-        {provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? (
-          <ActionRow
-            ground={ROW_GROUND.SYSTEM}
-            label={WORDS.ADD_CLAUDE_PLAN}
-            symbol={GLYPH.ADD}
-            onPress={() => router.push(AGENT_KEY_ROUTE.CLAUDE)}
-          />
-        ) : null}
-        {provider === PROVIDER_KEY_PROVIDER.OPENAI ? (
-          <ActionRow
-            ground={ROW_GROUND.SYSTEM}
-            label={WORDS.ADD_CODEX_PLAN}
-            symbol={GLYPH.ADD}
-            onPress={() => router.push(AGENT_KEY_ROUTE.CHATGPT)}
-          />
-        ) : null}
-        {provider === PROVIDER_KEY_PROVIDER.GOOGLE ? (
-          <ActionRow
-            ground={ROW_GROUND.SYSTEM}
-            label={WORDS.ADD_GEMINI_PLAN}
-            symbol={GLYPH.ADD}
-            onPress={() => router.push(AGENT_KEY_ROUTE.GEMINI)}
-          />
-        ) : null}
-        <ActionRow
-          ground={ROW_GROUND.SYSTEM}
-          label={CREDENTIAL_WORDS.ADD_API_KEY}
-          symbol={GLYPH.ADD}
-          onPress={addKey}
-          testId={`add-api-key-${provider}`}
-        />
-        {takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY) ? (
-          <ActionRow
-            ground={ROW_GROUND.SYSTEM}
-            label={CREDENTIAL_WORDS.ADD_CUSTOM_ENDPOINT}
-            symbol={GLYPH.ADD}
-            onPress={() => router.push(agentKeyPasteRoute(provider, PASTE_KIND.ENDPOINT))}
-            testId={`add-custom-endpoint-${provider}`}
-          />
-        ) : null}
+        <AddCredentialRow provider={provider} onAddKey={addKey} />
       </ListSection>
       <OtherWorkspaceConnections provider={provider} answer={answer} />
     </>

@@ -41,30 +41,17 @@ export function useLiveFollow(
   }, [key]);
 }
 
-export function useLiveFollows(
-  keys: readonly string[],
-  open: (key: string) => Promise<OpenedFollow>,
-  scope?: string,
-) {
-  useLiveFollowsOf(keys, Object.is, open, scope);
-}
-
 export function useLiveFollowsOf<Key>(
   keys: readonly Key[],
   same: (one: Key, other: Key) => boolean,
   open: (key: Key) => Promise<OpenedFollow>,
-  scope?: string,
 ) {
   const opening = useEffectEvent(open);
   const sameAs = useEffectEvent(same);
   const held = useRef<{ key: Key; release: () => void }[]>([]);
-  const heldScope = useRef(scope);
   useEffect(() => {
-    const moved = heldScope.current !== scope;
-    heldScope.current = scope;
-
     held.current = held.current.filter(({ key, release }) => {
-      if (!moved && keys.some((each) => sameAs(each, key))) return true;
+      if (keys.some((each) => sameAs(each, key))) return true;
       release();
 
       return false;

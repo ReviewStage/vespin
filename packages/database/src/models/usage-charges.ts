@@ -10,7 +10,12 @@ import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
 import { sandboxOwnerTable } from "../schemas/sandbox-owner.js";
 import { usageChargeTable } from "../schemas/usage-charge.js";
-import { USAGE_KIND, UsageFiguresSchema, usageKindSchema } from "../usage-vocabulary.js";
+import {
+  USAGE_KIND,
+  UsageFiguresSchema,
+  type UsageKind,
+  usageKindSchema,
+} from "../usage-vocabulary.js";
 import { agentAutomationRunSql } from "./agent-name.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 import { PRIMARY_REPOSITORY } from "./primary-repository.js";
@@ -300,6 +305,28 @@ const findAgentTotals = (viewer: WorkspaceDatabase) =>
       }),
   });
 
+const SOURCE_TIMES_END = "9";
+
+const findLatestOfSource = SqlSchema.findAll({
+  Request: Schema.Struct({ kind: usageKindSchema, sourcePrefix: Schema.String }),
+  Result: Schema.Struct({ occurredAt: Schema.Date }),
+  execute: ({ kind, sourcePrefix }) =>
+    Database.use((db) =>
+      db
+        .select({ occurredAt: usageChargeTable.occurredAt })
+        .from(usageChargeTable)
+        .where(
+          and(
+            eq(usageChargeTable.kind, kind),
+            gte(usageChargeTable.sourceId, sourcePrefix),
+            lt(usageChargeTable.sourceId, `${sourcePrefix}${SOURCE_TIMES_END}`),
+          ),
+        )
+        .orderBy(desc(usageChargeTable.sourceId))
+        .limit(1),
+    ),
+});
+
 const findEarliest = SqlSchema.findAll({
   Request: Schema.Struct({ organizationId: Schema.String, member: Schema.NullOr(Schema.String) }),
   Result: Schema.Struct({ occurredAt: Schema.Date }),
@@ -332,6 +359,13 @@ export function recordUsageCharges(charges: readonly UsageCharge[]): AgentStoreE
   return Effect.map(Effect.forEach(Arr.chunksOf(charges, WRITE_CHUNK), insertCharges), (recorded) =>
     recorded.reduce((total, chunk) => total + chunk.length, 0),
   );
+}
+
+export function latestChargeOccurredAt(
+  kind: UsageKind,
+  sourcePrefix: string,
+): AgentStoreEffect<Date | undefined> {
+  return Effect.map(findLatestOfSource({ kind, sourcePrefix }), (rows) => rows[0]?.occurredAt);
 }
 
 export function workspaceMonthTotals(

@@ -56,13 +56,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { PICTURE_STATE, pictureStateOf } from "@repo/ui/picture-read";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQueries } from "@tanstack/react-query";
-import {
-  AnimatePresence,
-  domMax,
-  type HTMLMotionProps,
-  LazyMotion,
-  MotionConfig,
-} from "motion/react";
+import { AnimatePresence, type HTMLMotionProps, LazyMotion, MotionConfig } from "motion/react";
 import {
   Fragment,
   type ReactNode,
@@ -75,6 +69,7 @@ import {
 import { useAppCommand } from "../app-commands.js";
 import { FEED_CARD_LOOK, FeedCardLookContext } from "../feed-card.js";
 import type { InboxMailThread } from "../inbox-route.js";
+import { loadDomMax } from "../load-dom-max.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { revealWithin } from "../scroll-within.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
@@ -246,7 +241,7 @@ function TaskPreview({
   markdown?: typeof inboxPreviewMarkdown;
 }): React.JSX.Element {
   const { nameOf } = useInboxStanding({ holder, item }, readerId);
-  const { words, files } = markdown(item, nameOf);
+  const { messageId, words, files } = markdown(item, nameOf);
 
   const onLine = new Set(
     clippedLineFiles(words, files, PREVIEW_CHARS).map((file) => file.attachmentId),
@@ -270,7 +265,13 @@ function TaskPreview({
   );
 
   return (
-    <SentMessageWords agentId={item.agentId} files={chips} words={words} clip={PREVIEW_CHARS} />
+    <SentMessageWords
+      agentId={item.agentId}
+      messageId={messageId}
+      files={chips}
+      words={words}
+      clip={PREVIEW_CHARS}
+    />
   );
 }
 
@@ -300,7 +301,13 @@ function ThreadPreview({
   const words = writer === undefined ? said : `${writer}: ${said}`;
 
   const drawn = (
-    <SentMessageWords agentId={message.agentId} files={files} words={words} clip={PREVIEW_CHARS} />
+    <SentMessageWords
+      agentId={message.agentId}
+      messageId={message.id}
+      files={files}
+      words={words}
+      clip={PREVIEW_CHARS}
+    />
   );
 
   if (reply === undefined) return drawn;
@@ -679,7 +686,7 @@ function MailPanes({
       <ScrollArea ref={list}>
         <div className="p-row-inset">
           <ReplayPrivate>
-            <LazyMotion features={domMax}>
+            <LazyMotion features={loadDomMax}>
               <MotionConfig reducedMotion="user" transition={ROW_GLIDE}>
                 <List
                   label={MAIL_WORDS.LIST}

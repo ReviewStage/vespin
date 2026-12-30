@@ -86,7 +86,7 @@ function ContextFold({
 
   return (
     <Disclosure open={open} onOpenChange={setOpen}>
-      <DisclosureSummary look={DISCLOSURE_SUMMARY.TRANSCRIPT}>
+      <DisclosureSummary look={DISCLOSURE_SUMMARY.BLOCK}>
         <span className="flex w-full flex-col gap-control-gap text-caption">
           <span className="flex w-full items-center gap-ui-4 tabular-nums">
             <span className="font-ui-semibold text-foreground">{contextFullLine(context)}</span>
@@ -108,7 +108,7 @@ function ContextFold({
           </span>
         </span>
       </DisclosureSummary>
-      <DisclosureBody inset={DISCLOSURE_BODY.NONE}>
+      <DisclosureBody inset={DISCLOSURE_BODY.NONE} glides>
         <div className="flex flex-col gap-block-gap pt-block-gap">
           <Facts>
             {rows.map((row) => (

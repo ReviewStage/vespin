@@ -1,10 +1,11 @@
 import { AsyncIteratorClass } from "@orpc/client";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
+import { testAppState, underHost } from "../testing/host-data.js";
 import { type HeldMembers, useHeldMembersOver } from "./held-members.js";
 import { appState } from "./use-app-state.js";
 
@@ -17,8 +18,7 @@ it("fills a workspace's members where no other screen follows them", async () =>
   const client = new QueryClient();
 
   const lay = (workspaceMembers: AppStateSnapshot["workspaceMembers"]) =>
-    // SAFETY: the store and the hook read only the run and the members' slice of the document.
-    appState.write({ run: { fixtureMode: false }, workspaceMembers } as AppStateSnapshot);
+    appState.write(testAppState({ workspaceMembers }));
 
   lay({});
 
@@ -43,7 +43,7 @@ it("fills a workspace's members where no other screen follows them", async () =>
   }
 
   await act(async () => {
-    create(createElement(QueryClientProvider, { client }, createElement(Reader)));
+    create(underHost(client, createElement(Reader)));
   });
 
   expect(held?.members).toEqual([ADA]);

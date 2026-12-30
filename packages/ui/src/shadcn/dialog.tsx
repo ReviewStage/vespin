@@ -57,16 +57,14 @@ function DialogContent({
   className,
   children,
   viewport,
-  keepMounted = false,
   ...props
 }: DialogPrimitive.Popup.Props & {
   viewport?: Omit<DialogPrimitive.Viewport.Props, "children"> | undefined;
-  keepMounted?: boolean | undefined;
 }) {
   const { className: viewportClassName, ...room } = viewport ?? {};
 
   return (
-    <DialogPortal keepMounted={keepMounted}>
+    <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Viewport
         data-slot="dialog-viewport"

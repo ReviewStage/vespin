@@ -59,6 +59,7 @@ export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoo
 
   return {
     keepsInbox,
+    keepsOnDisk: Effect.succeed(true),
     open: (accountId) =>
       Effect.flatMap(accountChosen, (chosen) =>
         account !== undefined && chosen

@@ -7,6 +7,7 @@ import {
   type SlackFileSender,
   type SlackMessage,
   type SlackMessageContent,
+  type SlackOwnFace,
   type SlackSendFailure,
   type SlackSentFile,
   SlackShareUnread,
@@ -49,25 +50,21 @@ export function contentArgs(content: SlackMessageContent) {
   >;
 }
 
-function faceArgs(ownFace: string | undefined) {
-  return ownFace === undefined ? undefined : { icon_url: ownFace };
-}
-
-function postArgs(content: SlackMessageContent, ownFace: string | undefined) {
+function postArgs(content: SlackMessageContent, ownFace: SlackOwnFace | undefined) {
   return {
     ...contentArgs(content),
     unfurl_links: "false",
     unfurl_media: "false",
-    ...faceArgs(ownFace),
+    ...ownFace,
   } satisfies Record<string, string>;
 }
 
-function shareArgs(content: SlackMessageContent, ownFace: string | undefined) {
+function shareArgs(content: SlackMessageContent, ownFace: SlackOwnFace | undefined) {
   return {
     ...(content.blocks.length === 0
       ? { initial_comment: content.text }
       : { blocks: JSON.stringify(content.blocks) }),
-    ...faceArgs(ownFace),
+    ...ownFace,
   } satisfies Record<string, string>;
 }
 
@@ -152,7 +149,7 @@ function postedMessage(
   api: SlackWebApi,
   place: SlackPlace,
   content: SlackMessageContent,
-  ownFace: string | undefined,
+  ownFace: SlackOwnFace | undefined,
 ): Effect.Effect<SlackMessage, SlackBotFailure> {
   return api(SLACK_METHOD.CHAT_POST_MESSAGE, {
     channel: place.channel,
@@ -223,7 +220,7 @@ export const messageWithUploaded = Effect.fnUntraced(function* (
   place: SlackPlace,
   wanted: SlackMessageContent,
   { sent, unsent }: SlackUploadedFiles,
-  ownFace: string | undefined,
+  ownFace: SlackOwnFace | undefined,
 ) {
   const content = withUnsentSaid(wanted, unsent);
   const [first] = sent;
@@ -276,7 +273,7 @@ export function sentMessage(
   transfer: SlackFileSender | undefined,
   place: SlackPlace,
   content: SlackMessageContent,
-  ownFace: string | undefined,
+  ownFace: SlackOwnFace | undefined,
 ): Effect.Effect<SlackMessage, SlackBotFailure | SlackShareUnread> {
   return Effect.flatMap(uploadedFiles(api, transfer, content.files ?? []), (uploaded) =>
     messageWithUploaded(api, place, content, uploaded, ownFace),

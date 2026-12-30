@@ -118,6 +118,7 @@ function LinkedQuote({
         : drawing.inside(
             drawPictured({
               agentId: linked.agentId,
+              messageId: linked.messageId,
               itemId: preview.itemId,
               text: preview.text,
               typed: true,

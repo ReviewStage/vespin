@@ -43,8 +43,6 @@ import { type IntegrationToolReads, useIntegrationTools } from "./use-integratio
 
 const UNREAD_HEALTH: ConnectionHealth = { kind: CONNECTION_HEALTH.CHECKING };
 
-const NONE_READ: readonly string[] = [];
-
 const NONE_OFF: readonly string[] = [];
 
 function grantWords(label: string): string {
@@ -350,13 +348,12 @@ function useIntegrationsPage(active: boolean) {
   const [asked, setAsked] = useState<ServerRow | undefined>(undefined);
 
   const tools = useIntegrationTools(
-    active
-      ? namedServers({
-          statusOf: statuses.statusOf,
-          accountsOf: statuses.accountsOf,
-          standing: (status) => status === INTEGRATION_STATUS.CONNECTED,
-        }).map((server) => server.connection)
-      : NONE_READ,
+    namedServers({
+      statusOf: statuses.statusOf,
+      accountsOf: statuses.accountsOf,
+      standing: (status) => status === INTEGRATION_STATUS.CONNECTED,
+    }).map((server) => server.connection),
+    active ? undefined : { rests: true },
   );
 
   const healthOf = (server: string): ConnectionHealth => {

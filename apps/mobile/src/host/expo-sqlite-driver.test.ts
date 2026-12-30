@@ -541,6 +541,19 @@ it.live("queues a write from the background, holding no file open once it is wri
   }).pipe(Effect.scoped, Effect.provide(device)),
 );
 
+it.live("a held read the one account database keeps loads with no async step", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
+    const { held } = yield* Effect.flatMap(sqliteBackend(root), (backend) => backend.open(ACCOUNT));
+
+    if (held === undefined) return yield* Effect.die("the phone keeps no held reads");
+    const name = { read: "pages", version: 1, key: "task-a" };
+    yield* held.kept(name, '["Notes"]', { entries: 10, characters: 100 });
+
+    expect(Effect.runSync(held.loaded(name))).toBe('["Notes"]');
+  }).pipe(Effect.scoped, Effect.provide(deviceWith(true))),
+);
+
 const phoneContract = (name: string, accountDatabase: boolean) =>
   replicaStorageContract(
     name,

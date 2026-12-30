@@ -502,6 +502,7 @@ function PlayingVideo({
             ref={view}
             player={player}
             nativeControls={full}
+            allowsVideoFrameAnalysis={full}
             onFullscreenEnter={() => setFull(true)}
             onFullscreenExit={closeFullScreen}
             onPictureInPictureStart={startFloating}
