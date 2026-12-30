@@ -50,6 +50,7 @@ export const IOS_TEXT_SIZE = {
   SUBHEADLINE: 15,
   FOOTNOTE: 13,
   CAPTION: 12,
+  CAPTION_2: 11,
 };
 
 export const IOS_LINE_HEIGHT = { SCALE: 1.193, MESSAGE: 25, INBOX_PREVIEW: 20 };

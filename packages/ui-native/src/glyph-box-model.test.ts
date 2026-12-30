@@ -9,6 +9,9 @@ test("a glyph's box is larger than its font size by what its image stands past i
   expect(glyphBox(GLYPH.COPY, 100)).toBeCloseTo(141);
   expect(glyphBox(GLYPH.LINK, 100)).toBeCloseTo(126);
   expect(glyphBox(GLYPH.SHARE, 100)).toBeCloseTo(135);
+  expect(glyphBox(GLYPH.SETTINGS, 100)).toBeCloseTo(130);
+  expect(glyphBox(GLYPH.SEARCH, 100)).toBeCloseTo(118);
+  expect(glyphBox(GLYPH.ADD, 100)).toBeCloseTo(106);
   expect(glyphBox(GLYPH.MORE, 100)).toBe(100);
 });
 

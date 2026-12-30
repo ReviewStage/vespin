@@ -47,17 +47,11 @@ import {
   tint,
   zIndex,
 } from "@expo/ui/swift-ui/modifiers";
-import type { UsageHold } from "@repo/features/agent-status";
-import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import type { InboxLineKind } from "@repo/features/inbox-list-model";
-import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import type { ModelProvider } from "@repo/features/models-wire";
 import type { MatchRange } from "@repo/features/search-tokens";
-import { TASK_AGENTS_STATUS, type TaskAgentsStatus } from "@repo/features/task-agents-model";
-import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
+import { TASK_AGENTS_STATUS } from "@repo/features/task-agents-model";
 import type { TaskStatus } from "@repo/features/task-wire";
-import { sinceHeard, sinceText } from "@repo/features/time-format";
-import { usageHoldWords } from "@repo/features/usage-limit-words";
+import { sinceText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
 import { Fragment, type ReactElement, type ReactNode, useContext, useMemo } from "react";
 import { PixelRatio, useColorScheme } from "react-native";
@@ -67,9 +61,9 @@ import {
   useSizeScale,
   useVoiceOver,
 } from "./accessibility.js";
-import type { RowLineage } from "./agent-tree-model.js";
 import { RowAsking, type RowQuestion } from "./asks.js";
 import { FabricListRow } from "./fabric-list-row.js";
+import { FabricTaskRow } from "./fabric-task-row.js";
 import { FoldCaretButton } from "./fold-caret.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
@@ -91,18 +85,16 @@ import {
   sparedMarks,
 } from "./interactions.js";
 import { keptDrawing, useKept } from "./kept.js";
-import { KIND_BADGE, KIND_BADGE_HEARD, KindBadge, type KindBadgeKind } from "./kind-badge.js";
+import { KIND_BADGE, KindBadge } from "./kind-badge.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
 import { menuInks } from "./long-press-menu.js";
 import {
   AgentTile,
   Avatar,
-  type Face,
   FailedMark,
   ManagerFace,
   PrivateMark,
   SubTaskProgress,
-  subTasksHeard,
   TaskStatusMark,
   ToneGlyph,
   UnassignedMark,
@@ -122,7 +114,6 @@ import {
   type RowActs,
   type RowFold,
   type RowHeadLook,
-  type RowHeard,
   SWIPE_FILL,
   TaskRowLookContext,
   useNestColumn,
@@ -162,10 +153,17 @@ import {
 import { previewTree } from "./row-preview-model.js";
 import { markedWordsMarkdown, searchedTitleMarkdown } from "./searched-title-model.js";
 import {
-  pullRequestRowMark,
-  type TaskRowPullRequest,
-  taskRowAgentsHeard,
-} from "./task-row-model.js";
+  AGENTS_FOLD,
+  AGENTS_OF,
+  SPARED_DROPS,
+  SPARED_PIECE,
+  type SparedPieceKind,
+  SUB_TASK_FOLD,
+  SUB_TASKS_OF,
+  type TaskRowProps,
+  taskHeard,
+} from "./task-row-look.js";
+import { pullRequestRowMark, type TaskRowPullRequest } from "./task-row-model.js";
 import { Text } from "./text.js";
 import {
   type ListRowProps,
@@ -174,7 +172,6 @@ import {
   THREAD_ROW_LOOK,
   threadHeard,
   titleInk,
-  UNREAD_WORDS,
 } from "./thread-row-look.js";
 import { type BrandColors, STATUS_TONE, toneColor, toneWash, useColors } from "./tokens/colors.js";
 import {
@@ -212,52 +209,7 @@ const TITLE_LOOK = {
 
 type RowTestId = (typeof ROW_TEST_ID)[keyof typeof ROW_TEST_ID];
 
-const AGENTS_SHOWN = "Agents shown";
-const AGENTS_HIDDEN = "Agents hidden";
-const SUB_TASKS_SHOWN = "Sub-tasks shown";
-const SUB_TASKS_HIDDEN = "Sub-tasks hidden";
-
 const EMPTY_TREE = JSON.stringify({ groups: [] });
-
-type TaskRowLead =
-  | {
-      readonly status: TaskStatus;
-      readonly statusMenu?: RowSubmenu | undefined;
-      readonly agent?: undefined;
-    }
-  | {
-      readonly status?: undefined;
-      readonly statusMenu?: undefined;
-      readonly agent: {
-        readonly kind: KindBadgeKind;
-        readonly badged?: boolean | undefined;
-        readonly face?: ManagerFaceValue | undefined;
-        readonly harness?: ModelProvider | undefined;
-        readonly working: boolean;
-        readonly lock?: string | undefined;
-      };
-    };
-
-type TaskRowProps = RowActs &
-  TaskRowLead & {
-    readonly id: string;
-    readonly name: string;
-    readonly unread?: boolean | undefined;
-    readonly finished?: boolean | undefined;
-    readonly agents?: TaskAgentsStatus | undefined;
-    readonly pullRequest?: TaskRowPullRequest | undefined;
-    readonly blocked?: boolean | undefined;
-    readonly subTasks?: { readonly finished: number; readonly total: number } | undefined;
-    readonly assignee?: Face | undefined;
-    readonly unassigned?: boolean | undefined;
-    readonly at?: number | undefined;
-    readonly usageHold?: UsageHold | undefined;
-    readonly taskKey?: string | undefined;
-    readonly fold?: RowFold | undefined;
-    readonly agentsFold?: RowFold | undefined;
-    readonly depth?: number | undefined;
-    readonly lineage?: RowLineage | undefined;
-  };
 
 export function actionButton(
   action: RowAction,
@@ -1331,71 +1283,6 @@ function SwiftListRow(props: ListRowProps) {
   );
 }
 
-function taskHeard(props: TaskRowProps, moment: number): RowHeard {
-  const {
-    name,
-    status,
-    agent,
-    agentsFold,
-    unread = false,
-    blocked = false,
-    agents,
-    pullRequest,
-    taskKey,
-    fold,
-    subTasks,
-    assignee,
-    unassigned = false,
-    at,
-    usageHold,
-  } = props;
-
-  return {
-    label: name,
-    value: [
-      agent === undefined ? undefined : KIND_BADGE_HEARD[agent.kind],
-      agent?.lock,
-      unread && UNREAD_WORDS,
-      status === undefined ? undefined : TASK_STATUS_WORDS[status],
-      agent?.working === true && GLYPH_STATE_WORDS[GLYPH_STATE.WORKING],
-      usageHold !== undefined && usageHoldWords(undefined, usageHold, moment),
-      blocked && BLOCKED_WORDS,
-      subTasks === undefined ? undefined : subTasksHeard(subTasks.finished, subTasks.total),
-      ...taskRowAgentsHeard(agents, pullRequest),
-      assignee?.name,
-      unassigned && NO_ASSIGNEE_HEARD,
-      at === undefined ? undefined : sinceHeard(at, moment),
-      taskKey,
-      fold !== undefined && (fold.open ? SUB_TASKS_SHOWN : SUB_TASKS_HIDDEN),
-      agentsFold !== undefined && (agentsFold.open ? AGENTS_SHOWN : AGENTS_HIDDEN),
-    ],
-  };
-}
-
-const NO_ASSIGNEE_HEARD = "No assignee";
-
-const BLOCKED_WORDS = "Blocked";
-
-const SPARED_PIECE = {
-  PRIVATE: "private",
-  BADGE: "badge",
-  BLOCKED: "blocked",
-  SUB_TASKS: "sub-tasks",
-  PULL_REQUEST: "pull-request",
-  AGENTS: "agents",
-} as const;
-
-type SparedPiece = (typeof SPARED_PIECE)[keyof typeof SPARED_PIECE];
-
-const SPARED_DROPS: Readonly<Record<SparedPiece, number | undefined>> = {
-  [SPARED_PIECE.PRIVATE]: undefined,
-  [SPARED_PIECE.BADGE]: 1,
-  [SPARED_PIECE.BLOCKED]: undefined,
-  [SPARED_PIECE.SUB_TASKS]: undefined,
-  [SPARED_PIECE.PULL_REQUEST]: 2,
-  [SPARED_PIECE.AGENTS]: 3,
-};
-
 const END_GAP = SPACE_OFF_GRID.S1_5;
 
 function PullRequestStateMark({ pullRequest }: { readonly pullRequest: TaskRowPullRequest }) {
@@ -1424,14 +1311,6 @@ function TaskAgentsMark({ agents }: Pick<TaskRowProps, "agents">) {
     }
   }
 }
-
-const SUB_TASK_FOLD: FoldWords = { show: "Show sub-tasks", hide: "Hide sub-tasks" };
-
-const SUB_TASKS_OF = "Sub-tasks of";
-
-const AGENTS_FOLD: FoldWords = { show: "Show agents", hide: "Hide agents" };
-
-const AGENTS_OF = "Agents of";
 
 const FOLD_TARGET = PRESS_SIZE;
 
@@ -1541,6 +1420,10 @@ export function StatusRing({
 }
 
 export function TaskRow(props: TaskRowProps) {
+  return useContext(InRowListContext) ? <FabricTaskRow {...props} /> : <SwiftTaskRow {...props} />;
+}
+
+function SwiftTaskRow(props: TaskRowProps) {
   const {
     id,
     name,
@@ -1607,7 +1490,7 @@ export function TaskRow(props: TaskRowProps) {
   const kept =
     props.assignee !== undefined || props.unassigned === true || timed || taskKey !== undefined;
 
-  const pieceOf = (key: SparedPiece, mark: ReactNode): readonly RowSparedMark[] =>
+  const pieceOf = (key: SparedPieceKind, mark: ReactNode): readonly RowSparedMark[] =>
     mark === null || mark === undefined ? [] : [{ key, mark, drops: SPARED_DROPS[key] }];
 
   const spared: RowSpared = {
