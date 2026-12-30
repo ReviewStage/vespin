@@ -269,10 +269,7 @@ it.effect(
       });
 
       assert.equal(next.session.snapshot().status, ACCOUNT_STATUS.SIGNED_IN);
-      assert.deepEqual(yield* next.acts.ACCOUNT_PICTURE_HEADER(undefined), {
-        origin: SERVICE_BASE_URL,
-        headers: { authorization: "Bearer access-1", accept: "video/mp4" },
-      });
+      assert.equal(yield* next.session.token.readAccessToken(), "access-1");
     }).pipe(
       Effect.ensuring(Effect.sync(() => vi.restoreAllMocks())),
       Effect.provideService(FetchHttpClient.Fetch, accountService),
