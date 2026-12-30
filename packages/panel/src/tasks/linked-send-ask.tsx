@@ -195,7 +195,7 @@ export function useLinkedSendAsk(place: QuotePlace, chat: LinkedSendChat): Linke
       <ConfirmDialog
         open
         confirm={confirm}
-        size={DIALOG_SIZE.WIDE}
+        size={DIALOG_SIZE.MESSAGE}
         question={{
           title: LINKED_SEND_WORDS.TITLE,
           verb: LINKED_SEND_WORDS.SEND,
