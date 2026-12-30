@@ -131,6 +131,7 @@ export function deviceSeams(): DeviceSeams {
       ),
       protectUntilFirstUnlock,
       keptOpenBegun,
+      requestIdleCallback,
     ),
     keepLine: keepHostLine,
     renewalWindow,
