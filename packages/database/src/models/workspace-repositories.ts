@@ -266,15 +266,15 @@ const uncheckRows = SqlSchema.void({
     ),
 });
 
-const UncheckedWriteSchema = Schema.Struct({
-  userId: Schema.NullOr(Schema.String),
+const MemberWriteSchema = Schema.Struct({
+  userId: Schema.String,
   organizationId: Schema.String,
   repositoryIds: RepositoryIdsSchema,
   now: Schema.Date,
 });
 
 const rememberUnchecked = SqlSchema.void({
-  Request: Schema.Struct({ ...UncheckedWriteSchema.fields, userId: Schema.String }),
+  Request: MemberWriteSchema,
   execute: ({ userId, organizationId, repositoryIds, now }) =>
     Database.use((db) =>
       db
@@ -302,7 +302,7 @@ const rememberUnchecked = SqlSchema.void({
 });
 
 const forgetUnchecked = SqlSchema.void({
-  Request: UncheckedWriteSchema,
+  Request: MemberWriteSchema,
   execute: ({ userId, organizationId, repositoryIds }) =>
     Database.use((db) =>
       db
@@ -314,19 +314,10 @@ const forgetUnchecked = SqlSchema.void({
               sql`lower(${workspaceUncheckedAppRepository.repository})`,
               namesOf(repositoryIds),
             ),
-            userId === null
-              ? undefined
-              : workspaceReachableBy(userId, workspaceUncheckedAppRepository.organizationId),
+            workspaceReachableBy(userId, workspaceUncheckedAppRepository.organizationId),
           ),
         ),
     ),
-});
-
-const checkRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
-  write: typeof UncheckedWriteSchema.Type,
-): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
-  yield* forgetUnchecked(write);
-  yield* dropTakenOverTokens(write.organizationId, yield* checkRows(write));
 });
 
 const claimCarryOver = SqlSchema.findAll({
@@ -352,16 +343,44 @@ const claimCarryOver = SqlSchema.findAll({
     ),
 });
 
-const findUncheckedNames = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: Schema.Struct({ repository: Schema.String }),
-  execute: (organizationId) =>
+const findUncheckedIds = SqlSchema.findAll({
+  Request: Schema.Struct({ organizationId: Schema.String, repositoryIds: RepositoryIdsSchema }),
+  Result: Schema.Struct({ id: Schema.Number }),
+  execute: ({ organizationId, repositoryIds }) =>
     Database.use((db) =>
       db
-        .select({ repository: workspaceUncheckedAppRepository.repository })
-        .from(workspaceUncheckedAppRepository)
-        .where(eq(workspaceUncheckedAppRepository.organizationId, organizationId)),
+        .select({ id: githubRepository.id })
+        .from(githubRepository)
+        .innerJoin(
+          workspaceUncheckedAppRepository,
+          sql`lower(${workspaceUncheckedAppRepository.repository}) = ${loweredName}`,
+        )
+        .where(
+          and(
+            eq(workspaceUncheckedAppRepository.organizationId, organizationId),
+            inArray(githubRepository.id, [...repositoryIds]),
+          ),
+        ),
     ),
+});
+
+const checkUnlessUnchecked = /* @__PURE__ */ Effect.fnUntraced(function* (
+  organizationId: string,
+  granted: readonly RepositorySighting[],
+  now: Date,
+): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
+  if (granted.length === 0) return;
+  const grantedIds = granted.map((one) => one.id);
+
+  const unchecked = new Set(
+    (yield* findUncheckedIds({ organizationId, repositoryIds: grantedIds })).map((row) => row.id),
+  );
+
+  const repositoryIds = grantedIds.filter((id) => !unchecked.has(id));
+
+  if (repositoryIds.length === 0) return;
+  const checked = yield* checkRows({ userId: null, organizationId, repositoryIds, now });
+  yield* dropTakenOverTokens(organizationId, checked);
 });
 
 export function checkedAppRepositoryIds(
@@ -389,7 +408,12 @@ export const setAppRepositoriesChecked = /* @__PURE__ */ Effect.fnUntraced(funct
 
   yield* inTransaction(
     checked
-      ? checkRepositories({ ...write, userId: db.userId })
+      ? Effect.andThen(
+          forgetUnchecked({ ...write, userId: db.userId }),
+          Effect.flatMap(checkRows({ ...write, userId: db.userId }), (rows) =>
+            dropTakenOverTokens(workspaceId, rows),
+          ),
+        )
       : Effect.andThen(
           uncheckRows({ ...write, db }),
           rememberUnchecked({ ...write, userId: db.userId }),
@@ -420,14 +444,7 @@ export const checkGrantedAppRepositories = /* @__PURE__ */ Effect.fnUntraced(fun
   if (Option.isNone(workspace)) return;
 
   yield* noteGitHubRepositories(granted);
-  yield* inTransaction(
-    checkRepositories({
-      userId: null,
-      organizationId: workspace.value.organizationId,
-      repositoryIds: granted.map((one) => one.id),
-      now,
-    }),
-  );
+  yield* inTransaction(checkUnlessUnchecked(workspace.value.organizationId, granted, now));
 });
 
 export const carryOverUnchecked = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -444,17 +461,7 @@ export const carryOverUnchecked = /* @__PURE__ */ Effect.fnUntraced(function* (
 
       if (claimed.length === 0) return;
 
-      const unchecked = new Set(
-        (yield* findUncheckedNames(organizationId)).map((row) => row.repository.toLowerCase()),
-      );
-
-      const repositoryIds = granted.flatMap((one) =>
-        unchecked.has(one.fullName.toLowerCase()) ? [] : [one.id],
-      );
-
-      if (repositoryIds.length === 0) return;
-      const checked = yield* checkRows({ userId: null, organizationId, repositoryIds, now });
-      yield* dropTakenOverTokens(organizationId, checked);
+      yield* checkUnlessUnchecked(organizationId, granted, now);
     }),
   );
 });

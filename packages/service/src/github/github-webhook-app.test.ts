@@ -18,6 +18,7 @@ import { createAutomation, listAutomationRuns } from "@repo/database/models/auto
 import { registerDevice } from "@repo/database/models/device-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { recordGitHubMentionAgent } from "@repo/database/models/github-mention-store";
+import { noteGitHubRepository } from "@repo/database/models/github-repositories";
 import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
 import {
   claimedRedPullRequestNotice,
@@ -790,7 +791,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
   );
 
   it.effect(
-    "a repository granted or created on GitHub is checked in the installation's workspace alone, even one unchecked or on a member's token before, and the others stay as they were",
+    "a repository granted or created on GitHub is checked in the installation's workspace alone and leaves a member's token, one a member unchecked stays unchecked, and a late grant keeps a newer name",
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
@@ -799,25 +800,20 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         const [installation, other] = [installationOfRelay(), installationOfRelay()];
         yield* connectWorkspaceGitHub(workspace, { ...installation, repositories: [] });
         yield* connectWorkspaceGitHub(elsewhere, { ...other, repositories: [] });
-        const [granted, created, kept] = [8_810_001, 8_810_002, 8_810_003];
+        const [granted, created, hidden] = [8_810_001, 8_810_002, 8_810_003];
         const nameOf = (id: number) => `acme/repository-${id}`;
-        const seen = (id: number) => ({ id, fullName: nameOf(id), updatedAt: new Date(1) });
+        const renamed = `${nameOf(granted)}-renamed`;
         const owners = yield* memberDb(owner);
+        yield* noteGitHubRepository({ id: granted, fullName: renamed, updatedAt: new Date(1) });
+        yield* addWorkspaceTokenRepositories(owners, workspace, [renamed], new Date(1));
+
         yield* setAppRepositoriesChecked(
           owners,
           workspace,
-          [seen(granted), seen(kept)],
-          true,
-          new Date(1),
-        );
-        yield* setAppRepositoriesChecked(
-          owners,
-          workspace,
-          [seen(granted), seen(kept)],
+          [{ id: hidden, fullName: `${nameOf(hidden)}-renamed`, updatedAt: new Date(1) }],
           false,
           new Date(2),
         );
-        yield* addWorkspaceTokenRepositories(owners, workspace, [nameOf(granted)], new Date(3));
         const github = githubReaching([installation]);
 
         const added = yield* answer(
@@ -826,7 +822,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           delivery("installation_repositories", {
             action: "added",
             installation: { id: installation.id },
-            repositories_added: [{ id: granted, full_name: nameOf(granted) }],
+            repositories_added: [granted, hidden].map((id) => ({ id, full_name: nameOf(id) })),
           }),
         );
 
@@ -846,10 +842,18 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           }),
         );
 
+        const [named] = yield* Database.use((db) =>
+          db
+            .select({ fullName: githubRepository.fullName })
+            .from(githubRepository)
+            .where(eq(githubRepository.id, granted)),
+        );
+
         expect([added.status, made.status]).toEqual([200, 200]);
         expect(yield* checkedAppRepositoryIds(workspace)).toEqual(new Set([granted, created]));
         expect(yield* checkedAppRepositoryIds(elsewhere)).toEqual(new Set());
         expect(yield* listWorkspaceTokenRepositories(owners, workspace)).toEqual([]);
+        expect(named?.fullName).toBe(renamed);
       }),
   );
 

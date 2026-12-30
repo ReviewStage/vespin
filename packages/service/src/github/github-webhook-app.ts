@@ -588,10 +588,13 @@ const actOnDelivery = /* @__PURE__ */ Effect.fnUntraced(function* ({
     if (read === undefined) return hostedJsonResponse(200, { read: 0 });
 
     if ("repositories_added" in read) {
-      const updatedAt = yield* DateTime.nowAsDate;
       yield* checkGranted(
         read.installation.id,
-        read.repositories_added.map((one) => ({ id: one.id, fullName: one.full_name, updatedAt })),
+        read.repositories_added.map((one) => ({
+          id: one.id,
+          fullName: one.full_name,
+          updatedAt: new Date(0),
+        })),
       );
     }
 
