@@ -4,18 +4,19 @@ import {
   INTEGRATION_PROVIDER,
   INTEGRATION_STATUS,
 } from "@repo/features/integration-wire";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import {
+  slackManagerGroups,
+  SLACK_APP_PAGE_WORDS as WORDS,
+} from "@repo/features/slack-app-page-view";
 import {
   SLACK_CONFIG_TOKEN_WORDS,
   slackConfigTokenMissing,
   slackConfigTokenSaved,
 } from "@repo/features/slack-config-token-view";
-import {
-  SLACK_MANAGER_APP_ROW_STATE,
-  type SlackManagerAppRow,
-} from "@repo/features/slack-manager-app-wire";
+import type { SlackManagerAppRow } from "@repo/features/slack-manager-app-wire";
+import { slackRepliesApart } from "@repo/features/slack-member-token-view";
 import { MANAGER_WORDS } from "@repo/features/task-standing-words";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { WorkspaceSlack } from "@repo/features/workspace-integrations-live";
@@ -57,7 +58,6 @@ import { useAgentFace } from "../tasks/use-known-names.js";
 import { IntegrationProviderPage, useConnectSize } from "./integration-provider-page.js";
 import {
   ManagerSlackSetupRow,
-  SLACK_ASK_TO_CONNECT,
   slackManagerAppsQuery,
   useManagerSlackSetup,
 } from "./manager-slack-app-row.js";
@@ -70,22 +70,14 @@ import {
   slackConfigTokenQuery,
   useSignedInAccountId,
 } from "./slack-config-token.js";
-import {
-  SlackMemberTokenRow,
-  slackRepliesApart,
-  useSlackMemberConnect,
-} from "./slack-member-token-row.js";
+import { SlackMemberTokenRow, useSlackMemberConnect } from "./slack-member-token-row.js";
 import { ConnectButton, useSlackConnect } from "./workspace-integrations.js";
 
 const SLACK = INTEGRATION_PROVIDER.SLACK;
 
 const MANAGERS_HEADING = "Managers";
 
-const BOT_NAME = `${PRODUCT_NAME} Slack bot`;
-
-const BOT_FIRST = `Connect the ${BOT_NAME} first`;
-
-const NO_MANAGERS = "No Managers";
+const { BOT_NAME } = WORDS;
 
 const MANAGERS_SKELETON = [
   { described: false, mark: SETTINGS_ROW_MARK_WIDTH, controls: [SETTINGS_SKELETON_CONTROL.BUTTON] },
@@ -177,7 +169,7 @@ function BotRow({
                 <ReplayPrivate>{team.name}</ReplayPrivate>
               </AccountWords>
             ),
-          description: team === undefined && !manages ? SLACK_ASK_TO_CONNECT : undefined,
+          description: team === undefined && !manages ? WORDS.ASK_TO_CONNECT : undefined,
           error: refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT),
           control:
             team === undefined && manages ? (
@@ -275,14 +267,10 @@ function ManagersGroup({
   const missing = slackConfigTokenMissing(tokens.data);
   const unread = readFailed(tokens) && !saved && !missing;
 
-  const inSlack = managers.filter(({ state }) => state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED);
-
-  const notInSlack = managers.filter(
-    ({ state }) => state !== SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
-  );
-
-  const unmade = notInSlack.filter(({ state }) => state === SLACK_MANAGER_APP_ROW_STATE.NONE);
-  const listed = missing ? notInSlack.filter((manager) => !unmade.includes(manager)) : notInSlack;
+  const { inSlack, notInSlack, asksTokens } = slackManagerGroups(managers, {
+    botConnected: team !== undefined,
+    tokensMissing: missing,
+  });
 
   const rowsOf = (rows: readonly SlackManagerAppRow[]) =>
     rows.map((manager) => (
@@ -300,7 +288,10 @@ function ManagersGroup({
       )}
       {team === undefined ? (
         notInSlack.length === 0 ? null : (
-          <SettingsSection {...settingsSectionHead(SECTION.SLACK_MANAGERS_OUT)} empty={BOT_FIRST} />
+          <SettingsSection
+            {...settingsSectionHead(SECTION.SLACK_MANAGERS_OUT)}
+            empty={WORDS.BOT_FIRST}
+          />
         )
       ) : (
         <>
@@ -314,16 +305,14 @@ function ManagersGroup({
               />
             </SettingsSection>
           ) : null}
-          {missing && unmade.length > 0 ? (
-            <SlackTokenSteps workspaceId={workspaceId} teamName={team.name} />
-          ) : null}
-          {listed.length === 0 && !saved ? null : (
+          {asksTokens ? <SlackTokenSteps workspaceId={workspaceId} teamName={team.name} /> : null}
+          {notInSlack.length === 0 && !saved ? null : (
             <SettingsSection
               {...settingsSectionHead(SECTION.SLACK_MANAGERS_OUT)}
               action={saved ? <SlackTokensMenu workspaceId={workspaceId} /> : undefined}
-              empty={listed.length === 0 ? NO_MANAGERS : undefined}
+              empty={notInSlack.length === 0 ? WORDS.NO_MANAGERS : undefined}
             >
-              {rowsOf(listed)}
+              {rowsOf(notInSlack)}
             </SettingsSection>
           )}
         </>
