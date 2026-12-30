@@ -3,8 +3,8 @@ import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link
 import { formatUsd } from "@repo/features/number-format";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useReadAgain, workspaceBillingQuery } from "@repo/host/react";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
   EmptyState,
@@ -20,7 +20,6 @@ import {
 } from "@repo/ui-native";
 
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { useHostActs } from "../../../host/host-provider.js";
 import { useWorkspaces } from "../../../host/use-app-state.js";
 import { openInSafari } from "../../../open-link.js";
 import { useHeldBilling } from "../../../settings-billing.js";
@@ -89,7 +88,7 @@ function BillingPage({
   readonly workspace: Workspace;
   readonly link: string;
 }) {
-  const acts = useHostActs();
+  const readAgain = useReadAgain();
   const held = useHeldBilling(workspace);
   const status = heldValue(held);
 
@@ -102,8 +101,8 @@ function BillingPage({
             symbol={GLYPH.FAILED}
             readFailed
             retry={() =>
-              void acts[ACT_KIND.WORKSPACE_BILLING_RETRY]({ workspaceId: workspace.id }).catch(
-                (cause: unknown) => console.error("Failed to refetch billing.", cause),
+              void readAgain(workspaceBillingQuery(workspace.id)).catch((cause: unknown) =>
+                console.error("Failed to refetch billing.", cause),
               )
             }
           />
