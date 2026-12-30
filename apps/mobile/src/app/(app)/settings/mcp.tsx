@@ -11,7 +11,8 @@ import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { loadingWords } from "@repo/features/words";
 import { CONNECT_AGENT, CONNECT_APP_NAME, connectAgentOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccount, selectMcpClients } from "@repo/host/app-state-reads";
+import { selectAccount } from "@repo/host/app-state-reads";
+import { mcpClientsQuery, useLiveRead } from "@repo/host/react";
 import {
   ActionRow,
   CHOICE_MARK,
@@ -29,13 +30,13 @@ import {
 } from "@repo/ui-native";
 
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { copyWords } from "../../../copy-words.js";
 import { useHostActs } from "../../../host/host-provider.js";
-import { useLiveFollow } from "../../../host/live-follow.js";
 import { useAppState } from "../../../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite } from "../../../use-write.js";
+import { heldSectionRead } from "../../../workspace-variables.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
@@ -99,11 +100,10 @@ function McpPage({ accountId }: { readonly accountId: string }) {
   const { revoked: revokedId } = useLocalSearchParams<{ revoked?: string }>();
   const [revoked, setRevoked] = useState<ReadonlyMap<string, McpClient>>(new Map());
   const [signedOutAt, setSignedOutAt] = useState<number | null | undefined>(undefined);
-  useLiveFollow(accountId, () => acts[ACT_KIND.MCP_CLIENTS_FOLLOW]());
+  const { held, retry } = useLiveRead(mcpClientsQuery(accountId));
+  const read = heldSectionRead(held, () => void retry());
 
-  const held = useAppState(useCallback(selectMcpClients(accountId), [accountId]));
-
-  const clients = held?.rows?.clients;
+  const clients = read.data?.clients;
   const live = clients === undefined ? [] : listedMcpClients(clients);
 
   const cameBack =
@@ -154,18 +154,13 @@ function McpPage({ accountId }: { readonly accountId: string }) {
       },
     );
 
-  const retryRead = () =>
-    void acts[ACT_KIND.MCP_CLIENTS_RETRY]().catch((cause: unknown) =>
-      console.error("Failed to refetch connected apps.", cause),
-    );
-
   const mcpSection =
     clients === undefined ? (
-      held?.failed === true ? (
+      read.failed ? (
         <ReadFailedSection
           title={MCP_CLIENTS_WORDS.TITLE}
           words={MCP_CLIENTS_WORDS.READ_FAILED}
-          onRetry={retryRead}
+          onRetry={read.retry}
         />
       ) : (
         <ListSection title={MCP_CLIENTS_WORDS.TITLE}>
@@ -220,7 +215,7 @@ function McpPage({ accountId }: { readonly accountId: string }) {
 
   const cliSection =
     clients === undefined ? (
-      held?.failed === true ? (
+      read.failed ? (
         <ListSection title={CLI_WORDS.TITLE} footer={CLI_WORDS.READ_FAILED}>
           <InstallRow />
         </ListSection>
