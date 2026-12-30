@@ -72,7 +72,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, GlyphImage, LookIcon, menuActContent } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
-import { keepsPlace, replayPrivate, softTopEdge } from "./interactions.js";
+import { keepsPlace, softTopEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import {
   actionButton,
@@ -272,12 +272,10 @@ export function PressedRow({
 }
 
 export function SettingsForm({
-  privateContent = false,
   clear = false,
   spacing = FORM_SPACING.REGULAR,
   children,
 }: {
-  readonly privateContent?: boolean | undefined;
   readonly clear?: boolean | undefined;
   readonly spacing?: FormSpacing;
   readonly children: ReactNode;
@@ -290,7 +288,6 @@ export function SettingsForm({
     <Form
       modifiers={[
         ...reading.modifiers,
-        ...(privateContent ? [replayPrivate()] : []),
         ...(spacing === FORM_SPACING.COMPACT ? [listSectionSpacing("compact")] : []),
         ...(sheetFit === null ? [] : [sheetFit]),
         scrollContentBackground("hidden"),

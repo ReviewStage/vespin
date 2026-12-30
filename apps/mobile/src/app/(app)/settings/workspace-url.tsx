@@ -108,7 +108,7 @@ function WorkspaceUrlPage({ workspace }: { readonly workspace: Workspace }) {
         onDismiss={kept.stay}
       />
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent>
+        <SettingsForm>
           <ListSection footer={said ?? `${LINK_HOME.HOST}/${slug}`} footerTone={footerToneOf(said)}>
             <WordsField
               look={WORDS_LOOK.LINE}

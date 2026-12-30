@@ -190,7 +190,7 @@ function SharedWith({
 
   return (
     <>
-      <SettingsForm privateContent>
+      <SettingsForm>
         <ListSection>
           {isPrivate ? null : (
             <MenuRow
@@ -263,7 +263,7 @@ export function ManagerSharingScreen() {
       <PushedBar title={WORDS.HEAD} />
       <Screen ground={SCREEN_GROUND.GROUPED}>
         {sharing === undefined ? (
-          <SettingsForm privateContent>
+          <SettingsForm>
             <SharingUnread read={read} />
           </SettingsForm>
         ) : (
@@ -316,7 +316,7 @@ function AddablePeople({
   }
 
   return (
-    <SettingsForm privateContent>
+    <SettingsForm>
       <ListSection>
         <PersonPickRows
           options={found}
@@ -348,7 +348,7 @@ export function AddManagerPeopleScreen() {
       </Stack.Screen>
       <Screen ground={SCREEN_GROUND.GROUPED}>
         {sharing === undefined ? (
-          <SettingsForm privateContent>
+          <SettingsForm>
             <SharingUnread read={read} />
           </SettingsForm>
         ) : (
