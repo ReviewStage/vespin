@@ -74,7 +74,7 @@ export const HELD_KEPT_CHARACTERS = 16 * 1024 * 1024;
 
 export const HELD_KEPT_CHARACTERS_A_SWEEP = 1024 * 1024;
 
-const HELD_KEPT_CHARACTERS_SWEPT_TO = HELD_KEPT_CHARACTERS - HELD_KEPT_CHARACTERS_A_SWEEP;
+export const HELD_KEPT_CHARACTERS_SWEPT_TO = HELD_KEPT_CHARACTERS - HELD_KEPT_CHARACTERS_A_SWEEP;
 
 const keptRowSchema = Schema.Struct({ version: Schema.Number, json: Schema.String });
 

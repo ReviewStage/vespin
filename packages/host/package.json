@@ -23,6 +23,7 @@
     "./thread-view": "./src/thread-view.js",
     "./sending-line": "./src/sending-line.js",
     "./read-window": "./src/read-window.js",
+    "./held-kept": "./src/held-kept.js",
     "./held-read": "./src/held-read.js",
     "./kept-now": "./src/kept-now.js",
     "./warm-view": "./src/warm-view.js",
