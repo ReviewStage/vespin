@@ -1,4 +1,5 @@
 import type { SqlitePrimitives, SqliteRow, SqliteValue } from "./kept-sqlite.js";
+import type { KeptReadNow } from "./local-database.js";
 
 export const OTHER_DATABASE = "other";
 
@@ -18,6 +19,7 @@ export interface AccountSql {
     other?: string,
   ) => Promise<readonly SqliteRow[]>;
   readonly batch: (statements: readonly SqlStatement[], other?: string) => Promise<void>;
+  readonly readNow?: KeptReadNow | undefined;
 }
 
 export type Holding = <A>(step: (primitives: SqlitePrimitives) => Promise<A>) => Promise<A>;
