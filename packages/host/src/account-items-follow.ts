@@ -22,7 +22,6 @@ import {
   INBOX_ITEMS_ROWS,
   KEPT_HOLDERS,
   NO_ITEMS,
-  readOnceGone,
 } from "./account-items-stored.js";
 import type { AppInboxItems, AppInboxRead } from "./app-state.js";
 import {
@@ -606,13 +605,7 @@ export function followAccountItems(
           owed.left(decoded, laid.missed);
           const keptAt = owed.none() ? standing : undefined;
           const after = heldAfter(was, decoded, laid.items, standing);
-          const gone = new Set(standing?.gone ?? []);
-
-          const dropped = after.dropped.map((row) => {
-            const drawn = items.row(row.id) ?? row;
-
-            return gone.has(row.id) ? readOnceGone(drawn) : drawn;
-          });
+          const dropped = after.dropped.map((row) => items.row(row.id) ?? row);
 
           yield* taken(was, after.held, after.sent, after.placed, standing, keptAt);
 
