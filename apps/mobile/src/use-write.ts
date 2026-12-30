@@ -25,11 +25,11 @@ import {
 } from "@repo/ui-native";
 import { Predicate } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { accountGeneration, onAccountEnd } from "./account-session.js";
 import { reportShownFailure } from "./crash-reports.js";
 import { useHostActs } from "./host/host-provider.js";
 import { appState, useAppState } from "./host/use-app-state.js";
 import { type InPlace, type InPlaceFailure, saidInPlace } from "./refusal-place.js";
-import { clearShakeUndo } from "./shake-undo/shake-undo.js";
 import type { WriteSubject, WriteSubjectKind } from "./write-subject.js";
 
 export { WRITE_SUBJECT } from "./write-subject.js";
@@ -69,7 +69,8 @@ export const OFFLINE_MARKS: ReadonlySet<LiveMark | undefined> = new Set([
 ]);
 
 const offlineAlert = createOfflineAlertGate();
-let sessionGeneration = 0;
+
+onAccountEnd(() => offlineAlert.reset());
 
 const selectOfflineRefused = (state: AppStateSnapshot) => state.network.offlineRefused ?? 0;
 
@@ -94,16 +95,6 @@ export function useOfflineNotice(): void {
   }, [refused, acts]);
 }
 
-export function useNoticeForAccount(): void {
-  const accountId = useAppState(selectAccountId);
-
-  useEffect(() => {
-    sessionGeneration += 1;
-    offlineAlert.reset();
-    clearShakeUndo();
-  }, [accountId]);
-}
-
 export function useWrite(): Write {
   const mark = useAppState(selectLiveMark);
   const markNow = useRef(mark);
@@ -114,18 +105,18 @@ export function useWrite(): Write {
   const write: Write = useCallback(
     <Answer>(act: () => PromiseLike<Answer>, saying: WriteSaying<Answer> = {}) => {
       const send = (): Promise<boolean> => {
-        const startedGeneration = sessionGeneration;
+        const startedGeneration = accountGeneration();
         const subjects = saying.subject === undefined ? [] : [saying.subject].flat();
         const sent = subjects.map((subject) => ({ subject, count: sentAnew(subject) }));
 
         const again = () => {
-          if (sessionGeneration !== startedGeneration) return;
+          if (accountGeneration() !== startedGeneration) return;
 
           if (sent.every(({ subject, count }) => stillNewest(subject, count))) void send();
         };
 
         const failed = (words: string, failure: InPlaceFailure<Answer>, retry: boolean): false => {
-          if (sessionGeneration !== startedGeneration) return false;
+          if (accountGeneration() !== startedGeneration) return false;
           buzz(BUZZ.ERROR);
           reportShownFailure(writeFailureReport(failure, appState.now()));
           const unreached = failure.kind === FAILURE_KIND.UNEXPECTED;
@@ -167,7 +158,7 @@ export function useWrite(): Write {
               return failed(words, { ...refusedAnswer(answer), answer }, retry);
             }
 
-            if (sessionGeneration !== startedGeneration) return false;
+            if (accountGeneration() !== startedGeneration) return false;
 
             if (saying.went !== undefined) buzz(saying.went);
             saying.done?.();

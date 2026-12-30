@@ -83,7 +83,6 @@ import {
   useAttachedPictures,
 } from "../use-attached-pictures.js";
 import { useComposerPills } from "../use-composer-pills.js";
-import { useOnSignOut } from "../use-on-sign-out.js";
 import { useKnownPictureThumbnails } from "../use-pictures.js";
 import { ranTypedCommand, type SkillCommands } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
@@ -108,14 +107,6 @@ type MessageAct =
   | typeof ACT_KIND.AGENTS_MESSAGE;
 
 type MessageAnswer = Awaited<ReturnType<ReturnType<typeof useHostActs>[MessageAct]>>;
-
-function forgetHeldSends(): void {
-  heldSends.clear();
-}
-
-export function useHeldSendsSignOut(signedIn: boolean): void {
-  useOnSignOut(signedIn, forgetHeldSends);
-}
 
 export function heldFiles(lineId: string): readonly AgentAttachment[] {
   return heldSends.get(lineId)?.pictures.map(({ file }) => file) ?? [];

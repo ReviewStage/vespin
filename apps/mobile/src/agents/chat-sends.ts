@@ -4,6 +4,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { ActPortClient } from "@repo/host/contract";
 import { BUZZ } from "@repo/ui-native/haptics-model";
 import { sentPictures } from "@repo/ui-native/sent-pictures-model";
+import { onAccountEnd } from "../account-session.js";
 import type { HeldPicture } from "../use-attached-pictures.js";
 import type { Write } from "../use-write.js";
 
@@ -14,6 +15,8 @@ export interface Sent {
 }
 
 export const heldSends = sentPictures<Sent>();
+
+onAccountEnd(() => heldSends.clear());
 
 interface ChatAgain {
   readonly acts: Pick<ActPortClient, typeof ACT_KIND.AGENTS_CHAT_SEND>;

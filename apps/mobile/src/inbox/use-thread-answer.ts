@@ -78,18 +78,17 @@ import { useSelector } from "@tanstack/react-store";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { onAccountEnd } from "../account-session.js";
 import { foldThreadAsks } from "../agents/composer-drafts.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useAppState } from "../host/use-app-state.js";
 import { replyLetGo, replyPressed } from "../reply-drawn.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { donateManagerSuggestion } from "../share-suggestion.js";
-import { useOnSignOut } from "../use-on-sign-out.js";
 import { useWrite } from "../use-write.js";
 import {
   type AskPlace,
   changeInboxSends,
-  clearInboxSends,
   holdDraft,
   type InboxSends,
   inboxAnswerOf,
@@ -102,7 +101,6 @@ import {
   withoutInboxPicks,
 } from "./inbox-answers.js";
 import {
-  clearStarts,
   sendInboxReply,
   sendInboxStart,
   startUnderWay,
@@ -263,17 +261,6 @@ export function pressFromNotification(press: ThreadPushPress): void {
   changeInboxSends(press.itemId, (was) => ({ ...was, pressed: press }));
 }
 
-export function clearInboxDrafts(): void {
-  clearInboxSends();
-  refusedMessagesKept.clear();
-  refusedStartsKept.clear();
-  clearStarts();
-}
-
-export function useInboxDraftsSignOut(signedIn: boolean): void {
-  useOnSignOut(signedIn, clearInboxDrafts);
-}
-
 function useReader(): InboxReader | undefined {
   const account = useAppState(selectAccount);
 
@@ -349,6 +336,8 @@ function useStartsOut(): ReadonlyMap<string, readonly StartSending[]> {
 
 const refusedStartsKept = new Set<string>();
 
+onAccountEnd(() => refusedStartsKept.clear());
+
 export function useRefusedStartsKept(): void {
   const data = useAppState(selectInboxStarts);
   const refused = data?.refused;
@@ -376,6 +365,8 @@ export function useRefusedStartsKept(): void {
 }
 
 const refusedMessagesKept = new Set<string>();
+
+onAccountEnd(() => refusedMessagesKept.clear());
 
 export function useRefusedMessagesKept(): void {
   const refused = useAppState(selectRefusedMessageSends);

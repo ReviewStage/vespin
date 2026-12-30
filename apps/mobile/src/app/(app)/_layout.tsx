@@ -16,10 +16,9 @@ import {
 import { Stack, useIsFocused } from "expo-router";
 import { type ComponentProps, type ReactElement, useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { useChiefAsksSignOut } from "../../agents/chief-ask.js";
-import { useHandedAgentSignOut } from "../../agents/handed-agent.js";
+import "../../account-stores.js";
+import { useAccountEnds } from "../../account-session.js";
 import { MachineAsks } from "../../agents/machine-asks.js";
-import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
 import { useAppNotReadyCount } from "../../app-ready.js";
 import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
 import { useKeptDrafts } from "../../device-draft-files.js";
@@ -31,11 +30,7 @@ import {
 } from "../../host/launch-arguments.js";
 import { useAppState } from "../../host/use-app-state.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
-import {
-  useInboxDraftsSignOut,
-  useRefusedMessagesKept,
-  useRefusedStartsKept,
-} from "../../inbox/use-thread-answer.js";
+import { useRefusedMessagesKept, useRefusedStartsKept } from "../../inbox/use-thread-answer.js";
 import { InboxWidgetKeeper } from "../../inbox-widget/use-inbox-widget.js";
 import { useInputLagCount } from "../../input-lag.js";
 import { useKeptOpenCount } from "../../kept-open-count.js";
@@ -44,24 +39,18 @@ import { useLiveActivity } from "../../live-activity/use-live-activity.js";
 import { MenuCommands } from "../../menu-commands/menu-commands.js";
 import { useNotificationPrompt } from "../../notification-permission.js";
 import { useInboxNotifications } from "../../notifications.js";
-import { useFixtureRun, useKeptStandingSignOut, usePushRegistration } from "../../push-device.js";
+import { useFixtureRun, usePushRegistration } from "../../push-device.js";
 import { useResumeLoadCount } from "../../resume-load.js";
-import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
-import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
 import { SessionReplayKeeper } from "../../session-replay.js";
 import { useSetupGate } from "../../setup/use-setup-gate.js";
 import { useShakeUndo } from "../../shake-undo/shake-undo.js";
-import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
+import { ShareSheetSnapshot } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
 import { useHoldPlacesStanding, useHoldSheetCovers } from "../../split-columns.js";
-import { useSplitPicksSignOut } from "../../split-picks.js";
 import { deduplicatePushRouter } from "../../stack-router.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
-import { useCommentRefusalsSignOut } from "../../tasks/comment-refusals.js";
-import { useHandedTaskSignOut } from "../../tasks/handed-task.js";
-import { usePageDraftsSignOut } from "../../tasks/use-page-comments.js";
-import { useNoticeForAccount, useOfflineNotice } from "../../use-write.js";
+import { useOfflineNotice } from "../../use-write.js";
 import { useWorkspaceShownTold } from "../../workspace-shown.js";
 
 const SHEET_ROUTE = {
@@ -143,25 +132,12 @@ function RootKept({
   useInboxNotifications(signedIn);
   useLiveActivity(signedIn);
   useSystemActivity(signedIn);
-  useRecentOpenedSignOut(signedIn);
-  useInboxDraftsSignOut(signedIn);
-  useSplitPicksSignOut(signedIn);
-  useChiefAsksSignOut(signedIn);
-  usePageDraftsSignOut(signedIn);
-  useKeptStandingSignOut(signedIn);
-  useCommentDraftsSignOut(signedIn);
-  useCommentRefusalsSignOut(signedIn);
-  useHeldSendsSignOut(signedIn);
-  useHandedAgentSignOut(signedIn);
-  useHandedTaskSignOut(signedIn);
   useCrashReports();
   useCrashReportAccount();
-  useNoticeForAccount();
   useOfflineNotice();
   useShakeUndo();
   useRefusedStartsKept();
   useRefusedMessagesKept();
-  useShareSheetSignOut();
   useHostConnectLink(signedIn && !updateNeeded);
   useWorkspaceShownTold(signedIn);
 
@@ -176,7 +152,8 @@ const selectUpdateNeeded = (state: AppStateSnapshot) => state.network.updateNeed
 export default function GuardedScreens() {
   const signedIn = useAppState(selectSignedInNow) ?? false;
 
-  useKeptDrafts(signedIn);
+  useAccountEnds();
+  useKeptDrafts();
 
   const updateNeeded = useAppState(selectUpdateNeeded) ?? false;
 

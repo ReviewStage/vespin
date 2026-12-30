@@ -3,6 +3,7 @@ import type { PictureSourceParams } from "@repo/features/picture-source-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { File } from "expo-file-system";
 import { Image } from "expo-image";
+import { onAccountEnd } from "./account-session.js";
 import type { useHostActs } from "./host/host-provider.js";
 import { createKeptPictures, isDataPicture, type PictureSource } from "./kept-pictures.js";
 import type { PictureShown } from "./picture-shown.js";
@@ -97,7 +98,9 @@ export async function pictureFile(
   return file;
 }
 
-export async function forgetPictureFiles(): Promise<void> {
+onAccountEnd(() => {
   pictures.forget();
-  await Promise.all([Image.clearDiskCache(), Image.clearMemoryCache()]);
-}
+  Promise.all([Image.clearDiskCache(), Image.clearMemoryCache()]).catch((cause: unknown) =>
+    console.error("The account's pictures were not cleared.", cause),
+  );
+});

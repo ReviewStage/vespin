@@ -30,7 +30,6 @@ import {
 import { useState } from "react";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useAppState } from "../../../host/use-app-state.js";
-import { clearAccountNotifications } from "../../../notifications.js";
 import { useSignOut } from "../../../sign-out.js";
 import { useUsageDataSwitch } from "../../../usage-data-switch.js";
 import { refusalOf, useWrite } from "../../../use-write.js";
@@ -82,9 +81,7 @@ export default function AccountScreen() {
       });
 
   const deleteNow = () =>
-    void deletion.run(() =>
-      acts[ACT_KIND.ACCOUNT_DELETE]().then(() => clearAccountNotifications()),
-    );
+    void deletion.run(() => acts[ACT_KIND.ACCOUNT_DELETE]().then(() => undefined));
 
   const goneWith = accountDeleteWorkspacesWords(workspaces, listStatus === TASKS_READ.READY);
 

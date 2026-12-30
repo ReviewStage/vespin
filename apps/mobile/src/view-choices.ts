@@ -18,6 +18,7 @@ import { Option, Predicate, Schema } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo } from "react";
 import { Settings } from "react-native";
+import { onAccountEnd } from "./account-session.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
 import { appState, useAppState } from "./host/use-app-state.js";
@@ -36,10 +37,10 @@ function launchKeptFor(): string | undefined {
 
 const keptFor = heldValue(launchKeptFor());
 
-export function forgetKeptViewChoices(): void {
+onAccountEnd(() => {
   Settings.set({ [KEPT_FOR_KEY]: null });
   keptFor.set(undefined);
-}
+});
 
 function heldChoices(accountId: string) {
   return (state: AppStateSnapshot) => state[LIVE_READ.VIEW_CHOICES][accountId];

@@ -8,7 +8,8 @@ import { ACT_KIND } from "@repo/host/acts";
 import { alertFailure, BUZZ, buzz } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
 import type { Href } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { accountGeneration, onAccountEnd } from "../account-session.js";
 import { useHostActs } from "../host/host-provider.js";
 import { type AttachedPictures, useAttachedPictures } from "../use-attached-pictures.js";
 import { useWrite } from "../use-write.js";
@@ -34,22 +35,7 @@ const WHOLE_PAGE = "";
 
 const pageDrafts = new Map<string, Map<string, Map<string, PageDraft>>>();
 
-let wasSignedIn = false;
-
-let signOuts = 0;
-
-function followPageDraftsAccount(signedIn: boolean): void {
-  if (wasSignedIn && !signedIn) {
-    pageDrafts.clear();
-    signOuts += 1;
-  }
-
-  wasSignedIn = signedIn;
-}
-
-export function usePageDraftsSignOut(signedIn: boolean): void {
-  useEffect(() => followPageDraftsAccount(signedIn), [signedIn]);
-}
+onAccountEnd(() => pageDrafts.clear());
 
 function draftOf(spot: PageSpot): PageDraft | undefined {
   return pageDrafts
@@ -162,7 +148,7 @@ export function usePageCommentStart(taskId: string, spot: PageSpot, field: Href)
       };
 
       keepDraft(spot, undefined);
-      const sentUnder = signOuts;
+      const sentUnder = accountGeneration();
       openingThread(start.threadId);
       const { element } = spot;
 
@@ -185,11 +171,11 @@ export function usePageCommentStart(taskId: string, spot: PageSpot, field: Href)
           inPlace: (why, noticed) => {
             const since = draftOf(spot);
 
-            if (sentUnder === signOuts && putsBack(since)) {
+            if (sentUnder === accountGeneration() && putsBack(since)) {
               keepDraft(spot, { words: kept, pictures: carried, sent: start, note: why });
             }
 
-            if (sentUnder === signOuts && sentBack(start.threadId, field)) return;
+            if (sentUnder === accountGeneration() && sentBack(start.threadId, field)) return;
 
             if (!noticed) alertFailure({ message: why });
           },

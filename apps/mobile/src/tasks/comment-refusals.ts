@@ -1,5 +1,5 @@
 import type { Href } from "expo-router";
-import { useEffect } from "react";
+import { onAccountEnd } from "../account-session.js";
 
 const standing = new Map<string, (to: Href) => void>();
 
@@ -7,20 +7,10 @@ const opening = new Set<string>();
 
 const early = new Map<string, Href>();
 
-let wasSignedIn = false;
-
-function followRefusalsAccount(signedIn: boolean): void {
-  if (wasSignedIn && !signedIn) {
-    opening.clear();
-    early.clear();
-  }
-
-  wasSignedIn = signedIn;
-}
-
-export function useCommentRefusalsSignOut(signedIn: boolean): void {
-  useEffect(() => followRefusalsAccount(signedIn), [signedIn]);
-}
+onAccountEnd(() => {
+  opening.clear();
+  early.clear();
+});
 
 export function openingThread(threadId: string): void {
   early.delete(threadId);

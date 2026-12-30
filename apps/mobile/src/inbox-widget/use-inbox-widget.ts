@@ -7,13 +7,7 @@ import { useLaunchSettled } from "../host/host-provider.js";
 import { useAppState } from "../host/use-app-state.js";
 import { useChosenInbox } from "../inbox/inbox-groups.js";
 import { useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
-import { useOnSignOut } from "../use-on-sign-out.js";
-import {
-  forgetInboxWidget,
-  holdInboxWidget,
-  keepInboxWidgetNow,
-  keepInboxWidgetSoon,
-} from "./inbox-widget-file.js";
+import { holdInboxWidget, keepInboxWidgetNow, keepInboxWidgetSoon } from "./inbox-widget-file.js";
 
 function useInboxWidget(signedIn: boolean): void {
   const { chosen, workspaces } = useChosenInbox();
@@ -40,7 +34,6 @@ function useInboxWidget(signedIn: boolean): void {
 
     return () => subscription.remove();
   }, []);
-  useOnSignOut(signedIn, forgetInboxWidget);
 }
 
 export function InboxWidgetKeeper({ signedIn }: { readonly signedIn: boolean }): null {

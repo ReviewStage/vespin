@@ -1,7 +1,6 @@
 import { iosTabOfGroup } from "@repo/features/ios-app-links";
 import { useQuickActionRouting } from "expo-quick-actions/router";
 import { useSegments } from "expo-router";
-import { useAccountFiles } from "../../../account-files.js";
 import { hearChiefQuickAction, useChiefAsks } from "../../../agents/chief-ask.js";
 import { useAppReadyFallback } from "../../../app-ready.js";
 import { ChatWarmup } from "../../../chat-warmup.js";
@@ -30,7 +29,6 @@ export default function TabsLayout() {
 
 function TabsKept() {
   useMemberPicturesFollow();
-  useAccountFiles();
   useSidebarChoiceLapse();
   useQuickActionRouting(hearChiefQuickAction);
   useAppReadyFallback();

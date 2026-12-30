@@ -4,11 +4,11 @@ import {
   managerSuggestionSeedsOf,
   type ShareDestinations,
 } from "@repo/features/ios-share-wire";
+import { accountGeneration, onAccountEnd } from "./account-session.js";
 import { systemActivityModule } from "./system-activity/system-activity-module.js";
 
 const donatedAt = new Map<string, number>();
 const inFlight = new Set<string>();
-let generation = 0;
 let queue: Promise<void> = Promise.resolve();
 
 function enqueue(work: () => Promise<void>): void {
@@ -20,12 +20,12 @@ async function runDonation(
   runGeneration: number,
   label: string,
 ): Promise<void> {
-  if (generation !== runGeneration) return;
+  if (accountGeneration() !== runGeneration) return;
 
   try {
     const donated = await systemActivityModule.donateManager(donation);
 
-    if (donated && generation === runGeneration) {
+    if (donated && accountGeneration() === runGeneration) {
       donatedAt.set(donation.conversationId, Date.now());
     }
   } catch (cause: unknown) {
@@ -39,7 +39,7 @@ export function donateManagerSuggestion(
   input: Parameters<typeof managerSuggestionDonationOf>[0],
 ): void {
   const donation = managerSuggestionDonationOf(input);
-  const runGeneration = generation;
+  const runGeneration = accountGeneration();
   inFlight.add(donation.conversationId);
   enqueue(() =>
     runDonation(donation, runGeneration, "Failed to donate a Manager share suggestion."),
@@ -55,13 +55,13 @@ export function seedManagerSuggestions(destinations: ShareDestinations): void {
 
   if (seeds.length === 0) return;
 
-  const runGeneration = generation;
+  const runGeneration = accountGeneration();
 
   for (const seed of seeds) inFlight.add(seed.conversationId);
 
   enqueue(async () => {
     for (const seed of seeds) {
-      if (generation !== runGeneration) {
+      if (accountGeneration() !== runGeneration) {
         inFlight.delete(seed.conversationId);
         continue;
       }
@@ -71,8 +71,7 @@ export function seedManagerSuggestions(destinations: ShareDestinations): void {
   });
 }
 
-export function clearManagerSuggestions(): void {
-  generation += 1;
+onAccountEnd(() => {
   donatedAt.clear();
   inFlight.clear();
   enqueue(async () => {
@@ -82,4 +81,4 @@ export function clearManagerSuggestions(): void {
       console.error("Failed to clear Manager share suggestions.", cause);
     }
   });
-}
+});

@@ -71,6 +71,7 @@
     "anti-slop-effect/no-service-constructor-imports": "error",
     "anti-slop-effect/prefer-effect-match": "error",
     "anti-slop-effect/no-manual-tag-comparison": "error",
+    "vespin/account-end-loaded": "error",
     "vespin/agent-box-reads-agent": "error",
     "vespin/app-state-through-slice": "error",
     "vespin/archive-through-agent-change": "error",

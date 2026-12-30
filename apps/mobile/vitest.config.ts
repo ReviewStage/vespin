@@ -10,6 +10,10 @@ export default defineConfig({
         replacement: fileURLToPath(new URL("./scripts/app-state-stand-in.ts", import.meta.url)),
       },
       {
+        find: /^expo-file-system$/,
+        replacement: fileURLToPath(new URL("./scripts/file-system-stand-in.ts", import.meta.url)),
+      },
+      {
         find: /^@repo\/ui-native$/,
         replacement: fileURLToPath(new URL("./scripts/ui-native-stand-in.ts", import.meta.url)),
       },

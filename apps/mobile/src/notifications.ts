@@ -30,6 +30,7 @@ import {
 import { useRouter } from "expo-router";
 import { useEffect } from "react";
 import { AppState } from "react-native";
+import { onAccountEnd } from "./account-session.js";
 import { useHostActs, useHostCount } from "./host/host-provider.js";
 import { refusedWords } from "./inbox/refused-words.js";
 import { useOnTabHeld } from "./inbox/use-held-route.js";
@@ -198,9 +199,8 @@ export function useInboxNotifications(signedIn: boolean): void {
   }, [signedIn, response, router, onTab, acts, write, count]);
 }
 
-export function clearAccountNotifications(): Promise<void> {
-  return Promise.all([dismissAllNotificationsAsync(), setBadgeCountAsync(0)]).then(
-    () => undefined,
-    (cause: unknown) => console.error("The account's notifications were not cleared.", cause),
+onAccountEnd(() => {
+  Promise.all([dismissAllNotificationsAsync(), setBadgeCountAsync(0)]).catch((cause: unknown) =>
+    console.error("The account's notifications were not cleared.", cause),
   );
-}
+});

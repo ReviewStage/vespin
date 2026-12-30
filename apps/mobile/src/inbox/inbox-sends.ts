@@ -14,6 +14,7 @@ import {
 import { selectQueuedMessageSends, selectRefusedMessageSends } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { BUZZ } from "@repo/ui-native";
+import { onAccountEnd } from "../account-session.js";
 import { appState } from "../host/use-app-state.js";
 import type { Write } from "../use-write.js";
 import { refusedWords } from "./refused-words.js";
@@ -148,12 +149,10 @@ export function sendInboxReply(
 
 const starting = new Map<string, string>();
 
+onAccountEnd(() => starting.clear());
+
 export function startUnderWay(itemId: string): boolean {
   return starting.has(itemId);
-}
-
-export function clearStarts(): void {
-  starting.clear();
 }
 
 export async function sendInboxStart(

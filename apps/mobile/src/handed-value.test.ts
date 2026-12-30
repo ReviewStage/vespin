@@ -1,9 +1,10 @@
-import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
+import { followAccount } from "./account-session.js";
 import { handedValue } from "./handed-value.js";
 import { appState } from "./host/use-app-state.js";
 
@@ -95,23 +96,8 @@ it("matches account and id and clears on replacement or sign-out", async () => {
     return null;
   }
 
-  function SignOutWatcher({ signedIn }: { readonly signedIn: boolean }) {
-    mailbox.useSignOut(signedIn);
-
-    return null;
-  }
-
-  let watcher: ReturnType<typeof create> | undefined;
-
   await act(async () => {
     create(createElement(QueryClientProvider, { client }, createElement(Writer)));
-    watcher = create(
-      createElement(
-        QueryClientProvider,
-        { client },
-        createElement(SignOutWatcher, { signedIn: true }),
-      ),
-    );
   });
 
   const first: Subject = { id: "item-1", name: "First" };
@@ -168,15 +154,13 @@ it("matches account and id and clears on replacement or sign-out", async () => {
 
   expect(replacedRead).toBeUndefined();
 
-  await act(async () => {
-    watcher?.update(
-      createElement(
-        QueryClientProvider,
-        { client },
-        createElement(SignOutWatcher, { signedIn: false }),
-      ),
-    );
+  followAccount({
+    status: ACCOUNT_STATUS.SIGNED_IN,
+    id: "account-1",
+    email: "ada@example.com",
+    provider: ACCOUNT_PROVIDER.GITHUB,
   });
+  followAccount({ status: ACCOUNT_STATUS.SIGNED_OUT });
 
   let afterSignOutRead: Subject | undefined;
 

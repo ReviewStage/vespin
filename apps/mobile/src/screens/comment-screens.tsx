@@ -47,6 +47,7 @@ import { randomUUID } from "expo-crypto";
 import { type Href, Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useFocusEffect } from "expo-router/react-navigation";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { onAccountEnd } from "../account-session.js";
 import { attachMenu } from "../attach-menu.js";
 import { copyWords } from "../copy-words.js";
 import { useAppState } from "../host/use-app-state.js";
@@ -59,7 +60,6 @@ import { LinkWorkspace } from "../tasks/link-standings.js";
 import {
   type CommentReply,
   commentAgents,
-  forgetStartDrafts,
   type StartSpan,
   threadMessages,
   threadOpen,
@@ -75,7 +75,6 @@ import {
 import { type PageSpot, usePageCommentStart } from "../tasks/use-page-comments.js";
 import { type TaskOverview, useTaskOverview } from "../tasks/use-tasks.js";
 import { useDictation } from "../use-dictation.js";
-import { useOnSignOut } from "../use-on-sign-out.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { TaskMissing } from "./task-missing.js";
 
@@ -221,15 +220,10 @@ const selectedSpans = new Map<string, MeasuredBlock>();
 
 const refusedBlocks = new Map<string, MeasuredBlock>();
 
-function forgetCommentDrafts(): void {
-  forgetStartDrafts();
+onAccountEnd(() => {
   selectedSpans.clear();
   refusedBlocks.clear();
-}
-
-export function useCommentDraftsSignOut(signedIn: boolean): void {
-  useOnSignOut(signedIn, forgetCommentDrafts);
-}
+});
 
 function routedBlock(from: string, to: string, quote: string): StartSpan | undefined {
   const start = Number(from);

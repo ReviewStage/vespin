@@ -1,5 +1,6 @@
 import { changeSignal } from "@repo/ui-native/held-value";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { onAccountEnd } from "./account-session.js";
 import type { SplitTab } from "./split-route.js";
 
 const picked = new Map<SplitTab, string>();
@@ -23,13 +24,10 @@ export function useSplitPicked(tab: SplitTab): string | undefined {
   return useSyncExternalStore(changed.subscribe, () => picked.get(tab));
 }
 
-export function useSplitPicksSignOut(signedIn: boolean): void {
-  useEffect(() => {
-    if (signedIn) return;
-    picked.clear();
-    changed.tell();
-  }, [signedIn]);
-}
+onAccountEnd(() => {
+  picked.clear();
+  changed.tell();
+});
 
 type TransitionEnd = { readonly data: { readonly closing: boolean } };
 

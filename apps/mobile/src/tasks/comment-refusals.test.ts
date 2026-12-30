@@ -1,14 +1,10 @@
+import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { Href } from "expo-router";
 import { expect, it } from "vitest";
+import { accountGeneration, followAccount } from "../account-session.js";
 import type { HeldPicture } from "../use-attached-pictures.js";
 import { openingThread, putsBack, sentBack, standingThread } from "./comment-refusals.js";
-import {
-  forgetStartDrafts,
-  keepStartDraft,
-  putBackStartDraft,
-  startDraftGeneration,
-  startDraftOf,
-} from "./comment-start-drafts.js";
+import { keepStartDraft, putBackStartDraft, startDraftOf } from "./comment-start-drafts.js";
 
 const pathname = "/task-comment/new";
 
@@ -48,8 +44,6 @@ it("puts a refused draft back only when the newer draft holds no words and no pi
 });
 
 it("keeps a picture attached while a description comment is in flight when the send is refused", () => {
-  forgetStartDrafts();
-
   const block = { from: 0, to: 12, quote: "Ship on time" };
   const sent = { words: "First try", files: [], key: "k-1", threadId: "th-1" };
 
@@ -60,7 +54,7 @@ it("keeps a picture attached while a description comment is in flight when the s
     sent: undefined,
   });
 
-  const generation = startDraftGeneration();
+  const generation = accountGeneration();
   keepStartDraft("task-1", block, undefined);
 
   keepStartDraft("task-1", block, {
@@ -119,5 +113,20 @@ it("keeps a picture attached while a description comment is in flight when the s
     }),
   ).toBe(false);
 
-  forgetStartDrafts();
+  followAccount({
+    status: ACCOUNT_STATUS.SIGNED_IN,
+    id: "account-a",
+    email: "ada@example.com",
+    provider: ACCOUNT_PROVIDER.GITHUB,
+  });
+  followAccount({ status: ACCOUNT_STATUS.SIGNED_OUT });
+  expect(startDraftOf("task-1", differentQuote)).toBeUndefined();
+  expect(
+    putBackStartDraft("task-1", block, generation, {
+      quote: block.quote,
+      words: sent.words,
+      pictures: [],
+      sent,
+    }),
+  ).toBe(false);
 });

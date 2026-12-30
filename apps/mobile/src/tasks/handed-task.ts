@@ -10,7 +10,6 @@ import { taskListedOnce } from "./use-tasks.js";
 
 const handedTask = handedValue<TaskSummary>();
 
-export const useHandedTaskSignOut = handedTask.useSignOut;
 export const useHandTask = handedTask.useHand;
 
 export function useHandedTask(taskId: string | undefined): TaskSummary | undefined {

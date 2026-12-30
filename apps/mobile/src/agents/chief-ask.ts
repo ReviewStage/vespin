@@ -5,6 +5,7 @@ import type { Action } from "expo-quick-actions";
 import { type NativeStackNavigationProp, useNavigation, usePathname, useRouter } from "expo-router";
 import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
+import { onAccountEnd } from "../account-session.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { showPickedPage } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useShownAgent } from "../split-route.js";
@@ -91,19 +92,11 @@ export function forgetChiefAsk(): void {
   tell();
 }
 
-let wasSignedIn = false;
-
-export function useChiefAsksSignOut(signedIn: boolean): void {
-  useEffect(() => {
-    if (wasSignedIn && !signedIn) {
-      owed = undefined;
-      laid.clear();
-      tell();
-    }
-
-    wasSignedIn = signedIn;
-  }, [signedIn]);
-}
+onAccountEnd(() => {
+  owed = undefined;
+  laid.clear();
+  tell();
+});
 
 export function hearChiefQuickAction(action: Action): boolean {
   if (action.id !== IOS_CHIEF_ASK.QUICK_ACTION) return false;
