@@ -1176,10 +1176,16 @@ export function ComposerFoot(props: ComposerProps) {
   );
 }
 
-export function ComposerInDeck(props: ComposerProps) {
+function useBarMeasure() {
   const measure = useContext(DockBarMeasure);
 
   useEffect(() => () => measure?.(0), [measure]);
+
+  return measure;
+}
+
+export function ComposerInDeck(props: ComposerProps) {
+  const measure = useBarMeasure();
 
   return (
     <GlassComposer
@@ -1192,7 +1198,16 @@ export function ComposerInDeck(props: ComposerProps) {
 }
 
 export function ComposerInCard(props: ComposerProps) {
-  return <GlassComposer props={props} above={props.above} margin={undefined} />;
+  const measure = useBarMeasure();
+
+  return (
+    <GlassComposer
+      props={props}
+      above={props.above}
+      margin={undefined}
+      onFieldHeight={measure === undefined ? undefined : (height) => measure(height + BAR_EDGE)}
+    />
+  );
 }
 
 function GlassComposer({
@@ -1200,11 +1215,13 @@ function GlassComposer({
   above,
   margin,
   onBarHeight,
+  onFieldHeight,
 }: {
   readonly props: ComposerProps;
   readonly above: ReactNode | undefined;
   readonly margin: { readonly horizontal: number; readonly bottom: number } | undefined;
   readonly onBarHeight?: ((height: number) => void) | undefined;
+  readonly onFieldHeight?: ((height: number) => void) | undefined;
 }) {
   const { onDropPictures } = props;
   const parts = useComposerParts(props);
@@ -1226,6 +1243,19 @@ function GlassComposer({
     ...swap,
   ];
 
+  const field = dictating ? (
+    <DictationStrip
+      dictation={props.dictation}
+      onSend={sendDictation}
+      sendLabel={props.sendLabel}
+    />
+  ) : (
+    <VStack alignment="leading" spacing={FIELD_ROW_GAP}>
+      <FieldLine props={props} parts={parts} />
+      {box ? <ComposerRow props={props} parts={parts} /> : null}
+    </VStack>
+  );
+
   return (
     <VStack spacing={SPACE.S2}>
       {above ?? null}
@@ -1235,16 +1265,15 @@ function GlassComposer({
             <BarHead inPlace={margin !== undefined}>{props.head}</BarHead>
           </HostedRoomInset>
         )}
-        {dictating ? (
-          <DictationStrip
-            dictation={props.dictation}
-            onSend={sendDictation}
-            sendLabel={props.sendLabel}
-          />
+        {onFieldHeight === undefined ? (
+          field
         ) : (
-          <VStack alignment="leading" spacing={FIELD_ROW_GAP}>
-            <FieldLine props={props} parts={parts} />
-            {box ? <ComposerRow props={props} parts={parts} /> : null}
+          <VStack
+            alignment="leading"
+            spacing={0}
+            modifiers={[onGeometryChange(({ height }) => onFieldHeight(height))]}
+          >
+            {field}
           </VStack>
         )}
       </VStack>
