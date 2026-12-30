@@ -108,15 +108,6 @@ export interface TouchBound {
 
 export class Sandbox extends Context.Service<Sandbox, SandboxService>()("@repo/sandbox/Sandbox") {}
 
-export interface SandboxDeleting {
-  readonly name: string;
-  readonly provider: string;
-}
-
-export const BeforeSandboxDelete = Context.Reference<
-  (deleting: SandboxDeleting) => Effect.Effect<void>
->("@repo/sandbox/BeforeSandboxDelete", { defaultValue: () => () => Effect.void });
-
 export const SANDBOX_LEASE_TTL = Duration.seconds(60);
 
 export const SANDBOX_STOP_AFTER = Duration.minutes(10);

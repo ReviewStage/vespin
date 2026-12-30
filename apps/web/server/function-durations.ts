@@ -8,7 +8,6 @@ import { TURN_DELIVERY } from "@repo/service/agents/coder-host/turn-delivery-bou
 import { SANDBOX_RELEASE } from "@repo/service/agents/sandbox-release-bounds";
 import { WORKSPACE_MCP_FUNCTION, WORKSPACE_MCP_PATH } from "@repo/service/agents/workspace-mcp/app";
 import { AUTOMATION_RUNS } from "@repo/service/automations/automation-run-bounds";
-import { SANDBOX_USAGE_CHECK } from "@repo/service/billing/usage-queue-bounds";
 import {
   PULL_REQUEST_CHAPTERS_FUNCTION,
   PULL_REQUEST_CHAPTERS_ROUTE_PATHS,
@@ -162,13 +161,6 @@ const QUEUE_CONSUMERS: readonly FunctionDefinition[] = [
     routes: [routeKeyOf(BASE_SNAPSHOT_BUILD.PATH)],
     dispatches: false,
     queueTopic: BASE_SNAPSHOT_BUILD.TOPIC,
-  },
-  {
-    file: routeKeyOf(SANDBOX_USAGE_CHECK.PATH),
-    maxDuration: SANDBOX_USAGE_CHECK.MAX_DURATION_SECONDS,
-    routes: [routeKeyOf(SANDBOX_USAGE_CHECK.PATH)],
-    dispatches: false,
-    queueTopic: SANDBOX_USAGE_CHECK.TOPIC,
   },
 ];
 

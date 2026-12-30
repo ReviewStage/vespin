@@ -43,7 +43,6 @@ import {
   type SessionClaimLost,
   withSessionClaim,
 } from "@repo/database/models/session-claims";
-import { causeKind } from "@repo/runtime/effect";
 import {
   isCloudProvider,
   isSandboxError,
@@ -79,7 +78,6 @@ import {
   Result,
   Schedule,
 } from "effect";
-import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { DUE_CHECK } from "../due-checks/due-check-bounds.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
@@ -742,7 +740,6 @@ const createdRecorded = (
       const owned = yield* recordAgentSandboxOwner(sandboxName, agentId, recordedAt);
 
       if (!owned && Option.isNone(yield* agentSandboxSiteOf(agentId))) return true;
-      yield* bookSandboxUsageCheck({ sandboxName, provider: api.provider });
 
       return false;
     }).pipe(
@@ -961,21 +958,7 @@ export const pausedResumed = (api: SandboxService, sessionId: string) =>
       if (id === undefined) return undefined;
       yield* recordedSandboxUse(recorded.name);
 
-      const [resumed] = yield* Effect.all(
-        [
-          api.resume(id),
-          bookSandboxUsageCheck({ sandboxName: recorded.name, provider: api.provider }).pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning(
-                `a resumed sandbox's usage check was not booked: ${causeKind(cause)}`,
-              ),
-            ),
-          ),
-        ],
-        { concurrency: 2 },
-      );
-
-      return resumed;
+      return yield* api.resume(id);
     }),
   ).pipe(Effect.mapError(sandboxErrorOfClaimed));
 
