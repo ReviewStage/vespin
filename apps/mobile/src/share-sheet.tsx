@@ -24,8 +24,9 @@ import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 
 import { useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
+import { onAccountEnd } from "./account-session.js";
 import { askChief } from "./agents/chief-ask.js";
 import { useChiefOfStaff } from "./agents/use-managers.js";
 import {
@@ -42,7 +43,7 @@ import { useAppState, useWorkspaces } from "./host/use-app-state.js";
 import { useChosenInbox } from "./inbox/inbox-groups.js";
 import { useMemberPictureUrls } from "./member-pictures.js";
 import { draftPictureUris } from "./share/draft-pictures.js";
-import { clearManagerSuggestions, seedManagerSuggestions } from "./share-suggestion.js";
+import { seedManagerSuggestions } from "./share-suggestion.js";
 import { useAgentWindowRead, useRecentTasksRead, useTaskWindowRead } from "./tasks/task-windows.js";
 
 const SHARE_SERVICE = {
@@ -293,18 +294,8 @@ export function useOpenKeptShare(tabInFront: boolean): void {
   }, [accountId, tabInFront, router]);
 }
 
-export function useShareSheetSignOut(): void {
-  const account = useAppState(selectAccount);
-  const accountId = signedInAccountId(account);
-  const signedInBefore = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (accountId === undefined && signedInBefore.current !== undefined) {
-      removeAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT);
-      removeAppGroupFile(APP_GROUP_FILE.SHARE_DRAFT);
-      removeDraftPictures();
-      clearManagerSuggestions();
-    }
-
-    signedInBefore.current = accountId;
-  }, [accountId]);
-}
+onAccountEnd(() => {
+  removeAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT);
+  removeAppGroupFile(APP_GROUP_FILE.SHARE_DRAFT);
+  removeDraftPictures();
+});

@@ -6,8 +6,7 @@ import { AppState } from "react-native";
 import { useAppState } from "../host/use-app-state.js";
 import { useChosenInbox } from "../inbox/inbox-groups.js";
 import { useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
-import { useOnSignOut } from "../use-on-sign-out.js";
-import { forgetInboxWidget, keepInboxWidgetNow, keepInboxWidgetSoon } from "./inbox-widget-file.js";
+import { keepInboxWidgetNow, keepInboxWidgetSoon } from "./inbox-widget-file.js";
 
 export function useInboxWidget(signedIn: boolean): void {
   const { chosen, workspaces } = useChosenInbox();
@@ -30,5 +29,4 @@ export function useInboxWidget(signedIn: boolean): void {
 
     return () => subscription.remove();
   }, []);
-  useOnSignOut(signedIn, forgetInboxWidget);
 }

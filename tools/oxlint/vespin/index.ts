@@ -1,5 +1,6 @@
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
+import { accountEndLoadedRule } from "./rules/account-end-loaded.ts";
 import { agentBoxReadsAgentRule } from "./rules/agent-box-reads-agent.ts";
 import { appStateThroughSliceRule } from "./rules/app-state-through-slice.ts";
 import { archiveThroughAgentChangeRule } from "./rules/archive-through-agent-change.ts";
@@ -66,6 +67,7 @@ import { writeThroughMutationRule } from "./rules/write-through-mutation.ts";
 const antiSlopPlugin = eslintCompatPlugin({
   meta: { name: "vespin" },
   rules: {
+    "account-end-loaded": accountEndLoadedRule,
     "agent-box-reads-agent": agentBoxReadsAgentRule,
     "archive-through-agent-change": archiveThroughAgentChangeRule,
     "ask-beside-screen": askBesideScreenRule,

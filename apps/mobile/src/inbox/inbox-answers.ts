@@ -8,6 +8,7 @@ import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import type { InboxSending } from "@repo/features/inbox-writes";
 import type { Draft } from "@repo/host/composer-drafts";
 import { createStore, Store, useSelector } from "@tanstack/react-store";
+import { onAccountEnd } from "../account-session.js";
 import {
   agentDraftPlace,
   agentsOf,
@@ -40,6 +41,8 @@ export type AskPlace = InboxDraftPlace | ThreadPlace;
 const NO_SENDS: InboxSends = { sending: new Map(), note: undefined };
 
 const sends = new Store<ReadonlyMap<string, InboxSends>>(new Map());
+
+onAccountEnd(() => sends.setState(() => new Map()));
 
 const inboxDrafts = listedDrafts(COMPOSER_DRAFT_PLACE.INBOX);
 
@@ -199,10 +202,6 @@ export function holdDraft(
 export function discardInboxDraft(place: InboxDraftPlace): void {
   discardDraft(place);
   changeInboxSends(place.itemId, (was) => ({ ...was, note: undefined }));
-}
-
-export function clearInboxSends(): void {
-  sends.setState(() => new Map());
 }
 
 export function useLocalInboxDrafts(): readonly ListedComposerDraft[] {

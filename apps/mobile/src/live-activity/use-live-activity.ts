@@ -6,8 +6,10 @@ import {
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { onAccountEnd } from "../account-session.js";
 import { SERVICE_ORIGIN } from "../host/compose-mobile.js";
 import { APP_VERSION, useHostActs } from "../host/host-provider.js";
 import {
@@ -16,8 +18,8 @@ import {
   launchLiveActivity,
   launchStubsAuthServer,
 } from "../host/launch-arguments.js";
+import { useAppState } from "../host/use-app-state.js";
 import { registeredPushDevice, useFixtureRun, usePushDeviceKey } from "../push-device.js";
-import { useOnSignOut } from "../use-on-sign-out.js";
 import { type KeptPhone, liveActivityModule } from "./live-activity-module.js";
 
 const FIXTURE_TURN_AGES = { REFRESH: 94_000, ACTIVITIES: 612_000, INVITES: 8_000 } as const;
@@ -139,12 +141,12 @@ function useActivityTokens(): UseActivityTokensResult {
   return { start, activity, ends, told };
 }
 
-function endLiveActivities(): void {
+onAccountEnd(() => {
   liveActivityModule.keepPhone(null);
   liveActivityModule
     .endAll()
     .catch((cause: unknown) => console.error("The Live Activity was not ended.", cause));
-}
+});
 
 export function useLiveActivity(signedIn: boolean): void {
   const acts = useHostActs();
@@ -152,6 +154,7 @@ export function useLiveActivity(signedIn: boolean): void {
   const key = usePushDeviceKey();
   const { start, activity, ends, told } = useActivityTokens();
   const phone = signedIn ? key : undefined;
+  const accountId = useAppState(selectAccountId);
   useEffect(() => {
     if (phone === undefined || start === undefined) return;
     registeredPushDevice(acts, phone)
@@ -165,7 +168,7 @@ export function useLiveActivity(signedIn: boolean): void {
       .then(logRefusal, (cause: unknown) =>
         console.error("The Live Activity's push-to-start token was not sent.", cause),
       );
-  }, [acts, phone, start]);
+  }, [acts, accountId, phone, start]);
   useEffect(() => {
     if (phone === undefined || fixture) return undefined;
     const module = liveActivityModule;
@@ -191,7 +194,7 @@ export function useLiveActivity(signedIn: boolean): void {
     return () => {
       live = false;
     };
-  }, [acts, phone, fixture]);
+  }, [acts, accountId, phone, fixture]);
   useEffect(() => {
     if (phone === undefined || activity === undefined) return;
     registeredPushDevice(acts, phone)
@@ -205,7 +208,7 @@ export function useLiveActivity(signedIn: boolean): void {
       .then(logRefusal, (cause: unknown) =>
         console.error("The Live Activity's token was not sent.", cause),
       );
-  }, [acts, phone, activity]);
+  }, [acts, accountId, phone, activity]);
   const telling = useRef(new Set<EndedActivity>());
   const missed = useRef(false);
   const [retries, setRetries] = useState(0);
@@ -250,7 +253,6 @@ export function useLiveActivity(signedIn: boolean): void {
       );
     }
   }, [acts, phone, activity, ends, told, retries]);
-  useOnSignOut(signedIn, endLiveActivities);
   useEffect(() => {
     if (!fixture) return;
 

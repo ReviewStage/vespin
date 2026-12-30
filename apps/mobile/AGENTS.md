@@ -39,6 +39,8 @@ A shell in React, drawn by SwiftUI through `@expo/ui`. Its logic lives in
   member's content, a name, or a secret.
 - Index an account's content in Spotlight only while it is signed in, and empty
   the index on sign-out.
+- Clear what belongs to an account with `onAccountEnd`, called beside the state
+  and loaded by `src/account-stores.ts`. It runs on sign-out and on a switch.
 - Every write goes through `useWrite`. What went is silent. What did not says
   why, in place where it can.
 - Rows, menus, and words match the desktop panel's.

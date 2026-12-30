@@ -8,6 +8,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { randomUUID } from "expo-crypto";
 import { Directory, File, Paths } from "expo-file-system";
 import { downloadAsync } from "expo-file-system/legacy";
+import { onAccountEnd } from "./account-session.js";
 import type { useHostActs } from "./host/host-provider.js";
 
 const FILES_FOLDER = "service-files";
@@ -204,8 +205,8 @@ async function readServiceFile(
   }
 }
 
-export function forgetServiceFiles(): void {
+onAccountEnd(() => {
   const folder = new Directory(Paths.cache, FILES_FOLDER);
 
   if (folder.exists) folder.delete();
-}
+});

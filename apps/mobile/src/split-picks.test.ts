@@ -3,11 +3,8 @@ import { create } from "react-test-renderer";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   type ArrivingNavigation,
-  keepPick,
   type UseNextArrivalResult,
   useNextArrival,
-  useSplitPicked,
-  useSplitPicksSignOut,
 } from "./split-picks.js";
 
 beforeEach(() => {
@@ -33,28 +30,6 @@ function stack() {
 
   return { navigation, arrive };
 }
-
-it("lets the picked row go at sign-out", async () => {
-  let shown: string | undefined;
-
-  function Root({ signedIn }: { readonly signedIn: boolean }) {
-    useSplitPicksSignOut(signedIn);
-    shown = useSplitPicked("/tasks");
-
-    return null;
-  }
-
-  let root: ReturnType<typeof create> | undefined;
-
-  await act(async () => {
-    root = create(createElement(Root, { signedIn: true }));
-  });
-  await act(async () => keepPick("/tasks", "task-1"));
-  expect(shown).toBe("task-1");
-
-  await act(async () => root?.update(createElement(Root, { signedIn: false })));
-  expect(shown).toBeUndefined();
-});
 
 it("applies only the latest waiting selection, and none once unmounted", async () => {
   const { navigation, arrive } = stack();

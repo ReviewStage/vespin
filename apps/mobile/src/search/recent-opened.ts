@@ -8,7 +8,7 @@ import { Option, Schema } from "effect";
 import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback } from "react";
 import { Settings } from "react-native";
-import { useOnSignOut } from "../use-on-sign-out.js";
+import { onAccountEnd } from "../account-session.js";
 
 const RECENT_KEY = "searchRecent";
 
@@ -29,6 +29,8 @@ export function forgetRecentOpened(): void {
   keep([]);
 }
 
+onAccountEnd(forgetRecentOpened);
+
 export function useRecentOpened(): readonly RecentOpened[] {
   return useHeldValue(recent);
 }
@@ -45,8 +47,4 @@ export function useNoteOpened(opened: RecentOpened | undefined): void {
       keep(withOpened(recent.read(), { kind, id, workspaceId }));
     }, [kind, id, workspaceId]),
   );
-}
-
-export function useRecentOpenedSignOut(signedIn: boolean): void {
-  useOnSignOut(signedIn, forgetRecentOpened);
 }

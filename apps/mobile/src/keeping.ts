@@ -24,7 +24,7 @@ import { Image } from "expo-image";
 import { Asset, requestPermissionsAsync } from "expo-media-library";
 import { useMemo } from "react";
 import { Share } from "react-native";
-import { cachedFile } from "./cached-media.js";
+import { cachedFile, mediaFolder } from "./cached-media.js";
 import { useHostActs } from "./host/host-provider.js";
 import { createLoaderPicture } from "./loader-picture.js";
 import { PICTURE_ORIGIN } from "./picture-origin.js";
@@ -181,7 +181,7 @@ const fetching = new Map<string, Promise<string>>();
 
 async function fetchedFile(source: string): Promise<string> {
   const digest = await digestStringAsync(CryptoDigestAlgorithm.SHA256, source);
-  const folder = new Directory(Paths.cache, `${FETCHED_PREFIX}-${digest}`);
+  const folder = mediaFolder(`${FETCHED_PREFIX}-${digest}`);
   const [fetched] = folder.exists ? folder.list().filter((each) => each instanceof File) : [];
 
   if (fetched !== undefined) return fetched.uri;
@@ -263,7 +263,7 @@ const loaderPicture = createLoaderPicture({
   extensionOf: pictureExtension,
   digest: (source) => digestStringAsync(CryptoDigestAlgorithm.SHA256, source),
   namedUri: (folderName, fileName) => {
-    const folder = new Directory(Paths.cache, folderName);
+    const folder = mediaFolder(folderName);
     folder.create({ intermediates: true, idempotent: true });
 
     return new File(folder, fileName).uri;

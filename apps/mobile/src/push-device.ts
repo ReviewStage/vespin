@@ -21,6 +21,7 @@ import {
 } from "expo-notifications";
 import { useEffect, useState } from "react";
 import { Settings } from "react-native";
+import { onAccountEnd } from "./account-session.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useAppState } from "./host/use-app-state.js";
 import {
@@ -28,7 +29,6 @@ import {
   type NotificationStanding,
   useNotificationPermission,
 } from "./notification-permission.js";
-import { useOnSignOut } from "./use-on-sign-out.js";
 import { useWrite } from "./use-write.js";
 
 const BUILD_ENVIRONMENT: PushEnvironment = __DEV__
@@ -133,6 +133,10 @@ let registration: { readonly token: string; readonly done: Promise<void> } | und
 
 let lastRegister: Promise<void> = Promise.resolve();
 
+onAccountEnd(() => {
+  registration = undefined;
+});
+
 export function registeredPushDevice(acts: ActPortClient, key: PushDeviceKey): Promise<void> {
   const bundleId = Constants.expoConfig?.ios?.bundleIdentifier;
 
@@ -161,16 +165,11 @@ export function registeredPushDevice(acts: ActPortClient, key: PushDeviceKey): P
 export function usePushRegistration(signedIn: boolean): void {
   const acts = useHostActs();
   const key = usePushDeviceKey();
+  const accountId = useAppState(selectAccountId);
   useEffect(() => {
-    if (!signedIn) {
-      registration = undefined;
-
-      return;
-    }
-
-    if (key === undefined) return;
+    if (!signedIn || key === undefined) return;
     void registeredPushDevice(acts, key);
-  }, [acts, signedIn, key]);
+  }, [acts, signedIn, accountId, key]);
 }
 
 export function unregisterPushDevice(acts: ActPortClient, fixture: boolean): Promise<void> {
@@ -235,13 +234,7 @@ function keepStanding(accountId: string, token: string, standing: PushDeviceStat
   });
 }
 
-function forgetKeptStanding(): void {
-  Settings.set({ [KEPT_STANDING_KEY]: null });
-}
-
-export function useKeptStandingSignOut(signedIn: boolean): void {
-  useOnSignOut(signedIn, forgetKeptStanding);
-}
+onAccountEnd(() => Settings.set({ [KEPT_STANDING_KEY]: null }));
 
 export function usePushDeviceStanding(key: PushDeviceKey | undefined): UsePushDeviceStandingResult {
   const acts = useHostActs();

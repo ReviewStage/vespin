@@ -6,6 +6,7 @@ import {
   inboxWidgetSnapshotJson,
   inboxWidgetSnapshotOf,
 } from "@repo/features/inbox-widget-model";
+import { onAccountEnd } from "../account-session.js";
 import {
   APP_GROUP_FILE,
   readAppGroupFile,
@@ -60,7 +61,7 @@ export function keepInboxWidgetNow(): void {
   keepWaiting();
 }
 
-export function forgetInboxWidget(): void {
+onAccountEnd(() => {
   waiting = undefined;
 
   try {
@@ -69,7 +70,7 @@ export function forgetInboxWidget(): void {
   } catch (error) {
     logRefusal(error);
   }
-}
+});
 
 export function settleInboxWidget(itemId: string): void {
   keepWaiting();

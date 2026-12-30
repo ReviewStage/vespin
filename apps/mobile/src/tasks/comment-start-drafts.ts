@@ -1,6 +1,7 @@
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import type { DescriptionBlock } from "@repo/features/description-blocks";
 import { DESCRIPTION_COMMENT_SCOPE } from "@repo/features/description-comment-wire";
+import { accountGeneration, onAccountEnd } from "../account-session.js";
 import type { HeldPicture } from "../use-attached-pictures.js";
 import { putsBack } from "./comment-refusals.js";
 
@@ -29,19 +30,10 @@ type ScopeDrafts = Map<number, Map<number, StartDraft>>;
 
 const startDrafts = new Map<string, Map<StartScope, ScopeDrafts>>();
 
+onAccountEnd(() => startDrafts.clear());
+
 export function scopeOf(block: StartSpan): StartScope {
   return block.scope ?? DESCRIPTION_COMMENT_SCOPE.BLOCK;
-}
-
-let startDraftsForgotten = 0;
-
-export function startDraftGeneration(): number {
-  return startDraftsForgotten;
-}
-
-export function forgetStartDrafts(): void {
-  startDrafts.clear();
-  startDraftsForgotten += 1;
 }
 
 function heldDraftAt(taskId: string, block: StartSpan | undefined): StartDraft | undefined {
@@ -81,10 +73,10 @@ export function keepStartDraft(
 export function putBackStartDraft(
   taskId: string,
   block: StartSpan,
-  forgotten: number,
+  sentUnder: number,
   draft: StartDraft,
 ): boolean {
-  if (forgotten !== startDraftsForgotten) return false;
+  if (sentUnder !== accountGeneration()) return false;
   const now = heldDraftAt(taskId, block);
   const ours = now === undefined || (now.quote === draft.quote && putsBack(now));
 

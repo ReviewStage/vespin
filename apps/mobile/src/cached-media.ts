@@ -3,8 +3,21 @@ import { PLAYED_EXTENSION } from "@repo/features/conversation-picture-wire";
 import { fileSafeName } from "@repo/features/file-safe-name";
 import { PICTURE_FILE_EXTENSIONS, pictureExtension } from "@repo/ui-native";
 import { Directory, File, Paths } from "expo-file-system";
+import { onAccountEnd } from "./account-session.js";
+
+const MEDIA_FOLDER = "account-media";
 
 const WRITING_SUFFIX = ".writing";
+
+onAccountEnd(() => {
+  const folder = mediaFolder();
+
+  if (folder.exists) folder.delete();
+});
+
+export function mediaFolder(...names: readonly string[]): Directory {
+  return new Directory(Paths.cache, MEDIA_FOLDER, ...names);
+}
 
 export const KEPT_MEDIA = {
   PICTURE: "picture",
@@ -49,6 +62,7 @@ function once(file: File, base64: string): Promise<string> {
   const under = writing.get(file.uri);
 
   if (under !== undefined) return under;
+  file.parentDirectory.create({ intermediates: true, idempotent: true });
   const write = written(file, base64).finally(() => writing.delete(file.uri));
   writing.set(file.uri, write);
 
@@ -64,12 +78,12 @@ export async function cachedPlayed(
   const extension = PLAYED_EXTENSION.get(contentType);
   const name = extension === undefined ? `${prefix}-${id}` : `${prefix}-${id}.${extension}`;
 
-  return once(new File(Paths.cache, name), base64);
+  return once(new File(mediaFolder(), name), base64);
 }
 
 export function keptMedia(prefix: string, id: string): KeptMedia | undefined {
   for (const [extension, kind] of KEPT_KIND) {
-    const file = new File(Paths.cache, `${prefix}-${id}.${extension}`);
+    const file = new File(mediaFolder(), `${prefix}-${id}.${extension}`);
 
     if (file.exists) return { uri: file.uri, bytes: file.size, kind };
   }
@@ -87,7 +101,7 @@ export async function cachedPicture(
 
   if (extension === undefined) return undefined;
 
-  return once(new File(Paths.cache, `${prefix}-${id}.${extension}`), base64);
+  return once(new File(mediaFolder(), `${prefix}-${id}.${extension}`), base64);
 }
 
 export async function cachedFile(
@@ -98,9 +112,7 @@ export async function cachedFile(
   base64: string,
   place?: string,
 ): Promise<string> {
-  const owner = new Directory(Paths.cache, `${prefix}-${id}`);
-  const folder = place === undefined ? owner : new Directory(owner, place);
-  folder.create({ intermediates: true, idempotent: true });
+  const folder = mediaFolder(`${prefix}-${id}`, ...(place === undefined ? [] : [place]));
   const safe = fileSafeName(name, UNNAMED);
   const pdf = mediaType === AGENT_ATTACHMENT_TYPE.PDF;
 

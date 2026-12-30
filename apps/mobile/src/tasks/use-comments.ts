@@ -47,6 +47,7 @@ import {
 import { randomUUID } from "expo-crypto";
 import { File } from "expo-file-system";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { accountGeneration } from "../account-session.js";
 import { type ReactionOffering, useReactionOffers } from "../agents/use-reaction-offers.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -63,19 +64,17 @@ import { usePictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { commentMarks, commentReactParams } from "./comment-reactions.js";
 import {
-  forgetStartDrafts,
   keepStartDraft,
   putBackStartDraft,
   type SentStart,
   type StartDraft,
   type StartSpan,
   scopeOf,
-  startDraftGeneration,
   startDraftOf,
 } from "./comment-start-drafts.js";
 import type { TaskAgentLine } from "./use-tasks.js";
 
-export { forgetStartDrafts, type StartSpan };
+export type { StartSpan };
 
 const NO_THREADS: readonly DescriptionCommentThread[] = [];
 
@@ -825,7 +824,7 @@ export function useCommentStart(
       }
 
       inFlight.current = true;
-      const forgotten = startDraftGeneration();
+      const sentUnder = accountGeneration();
       const files = pictures.files ?? [];
       const carried = heldPictures.current;
       const repeated = sameSend(sent, kept, files) ? sent : undefined;
@@ -861,9 +860,9 @@ export function useCommentStart(
           refused: startRefusal,
           unanswered: COMMENT_NOTE.NOT_POSTED,
           inPlace: (why, noticed) => {
-            if (forgotten !== startDraftGeneration()) return;
+            if (sentUnder !== accountGeneration()) return;
 
-            putBackStartDraft(taskId, block, forgotten, {
+            putBackStartDraft(taskId, block, sentUnder, {
               quote,
               words: kept,
               pictures: carried,

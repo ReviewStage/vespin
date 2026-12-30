@@ -2,10 +2,10 @@ import { selectAccountId } from "@repo/host/app-state-reads";
 
 import { Option, Schema } from "effect";
 import { Directory, File, Paths } from "expo-file-system";
+import { onAccountEnd } from "./account-session.js";
 import { followDraftsAccount, forgetDraftsAccount } from "./agents/composer-drafts.js";
 import { useAppState } from "./host/use-app-state.js";
 import { restoreUndeliveredFiles } from "./inbox/undelivered.js";
-import { clearInboxDrafts } from "./inbox/use-thread-answer.js";
 import {
   type DraftStores,
   type KeptStore,
@@ -125,8 +125,6 @@ let keptFor: string | undefined;
 
 function keepDraftsOf(accountId: string): void {
   if (accountId === keptFor) return;
-
-  if (keptFor !== undefined) clearInboxDrafts();
   keptFor = accountId;
   moveCachedDraftFiles();
   const stores = deviceDraftStores(accountId);
@@ -134,15 +132,14 @@ function keepDraftsOf(accountId: string): void {
   restoreUndeliveredFiles(accountId, stores.undelivered.read());
 }
 
-function forgetDraftsOf(): void {
-  if (keptFor === undefined) return;
+onAccountEnd((endedAccountId) => {
+  if (keptFor !== endedAccountId) return;
   keptFor = undefined;
   forgetDraftsAccount();
-}
+});
 
-export function useKeptDrafts(signedIn: boolean): void {
+export function useKeptDrafts(): void {
   const accountId = useAppState(selectAccountId);
 
-  if (!signedIn) forgetDraftsOf();
-  else if (accountId !== undefined) keepDraftsOf(accountId);
+  if (accountId !== undefined) keepDraftsOf(accountId);
 }

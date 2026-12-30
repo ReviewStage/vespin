@@ -7,6 +7,7 @@ import { heldValue, useHeldValue } from "@repo/ui-native";
 import { Option, Schema } from "effect";
 import { useEffect } from "react";
 import { Settings } from "react-native";
+import { onAccountEnd } from "./account-session.js";
 import { useAppState } from "./host/use-app-state.js";
 
 const KEPT_NAME_KEY = "chosenWorkspaceName";
@@ -24,10 +25,10 @@ const kept = heldValue<KeptName | undefined>(
   Option.getOrUndefined(Schema.decodeUnknownOption(keptNameSchema)(Settings.get(KEPT_NAME_KEY))),
 );
 
-export function forgetKeptWorkspaceName(): void {
+onAccountEnd(() => {
   Settings.set({ [KEPT_NAME_KEY]: null });
   kept.set(undefined);
-}
+});
 
 export function useKeptWorkspaceName(name: string | undefined): string | undefined {
   const account = useAppState(selectAccount);
