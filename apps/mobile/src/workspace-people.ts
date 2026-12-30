@@ -10,10 +10,6 @@ export function heldMembers(workspaceId: string) {
   return (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_MEMBERS][workspaceId];
 }
 
-export function heldInvitations(workspaceId: string) {
-  return (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_INVITATIONS][workspaceId];
-}
-
 export function useBackWhenGone(gone: boolean): () => void {
   const router = useRouter();
   const leavePage = useLeavePage();

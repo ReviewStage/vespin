@@ -23,6 +23,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useLiveRead, workspaceInvitationsQuery } from "@repo/host/react";
 import {
   ActionRow,
   askForName,
@@ -53,7 +54,7 @@ import { useAppState, useWorkspaces } from "../../../host/use-app-state.js";
 import { useHeld } from "../../../host/use-held.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { refusalOf, useWrite } from "../../../use-write.js";
-import { heldInvitations, heldMembers } from "../../../workspace-people.js";
+import { heldMembers } from "../../../workspace-people.js";
 import { pickWorkspacePhoto } from "../../../workspace-photo.js";
 import { selectPhotos, switcherWorkspace } from "../../../workspace-switcher.js";
 
@@ -113,12 +114,13 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
   const photos = useAppState(selectPhotos);
   const readerId = account === undefined ? undefined : signedInAccountId(account);
   useLiveFollow(workspaceId, (id) => acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }));
-  useLiveFollow(manages ? workspaceId : undefined, (id) =>
-    acts[ACT_KIND.WORKSPACE_INVITATIONS_FOLLOW]({ workspaceId: id }),
-  );
 
   const membersHeld = useHeld(useCallback(heldMembers(workspaceId), [workspaceId]));
-  const invitationsHeld = useHeld(useCallback(heldInvitations(workspaceId), [workspaceId]));
+
+  const { held: invitationsHeld } = useLiveRead(
+    workspaceInvitationsQuery(manages ? workspaceId : undefined),
+  );
+
   const members = heldValue(membersHeld)?.members;
   const invitations = heldValue(invitationsHeld);
   const membersFailed = membersHeld.standing === HELD_STANDING.NEVER_FAILED;
