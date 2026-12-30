@@ -35,7 +35,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { KeptAnswer, KeptLoad, QueuedEntry } from "@repo/sync";
 import { Context, Deferred, Effect, ErrorReporter, Exit, Fiber, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { IDBDatabase, IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
 import { KEPT_TURN, keptTurnIds, type Turn } from "./support/kept-turns";
 
@@ -531,6 +531,40 @@ it.effect("deletes every other account's store as an account signs in, and keeps
     assert.deepEqual(yield* lee.loaded, keptLoad([SECOND], "2"));
     assert.equal(yield* (yield* tabOpened(on)).loaded, undefined);
   }),
+);
+
+it.effect(
+  "reopens an account's stores beside each other, writing nothing where nothing changed",
+  () =>
+    Effect.gen(function* () {
+      const on = browser();
+      const first = yield* tabOpened(on);
+      yield* (yield* queuesOf(first)).outbox.added(RENAME);
+      yield* first.close;
+
+      const heldName = `vespin.local:${ACCOUNT}:held`;
+      const holding = on.databases.open(heldName);
+      yield* Effect.promise(() => vi.waitFor(() => assert.equal(holding.readyState, "done")));
+      on.databases.deleteDatabase(heldName);
+
+      const opens = vi.spyOn(on.databases, "open");
+      const transactions = vi.spyOn(IDBDatabase.prototype, "transaction");
+      const opening = yield* Effect.forkChild(tabOpened(on), { startImmediately: true });
+
+      yield* Effect.promise(() =>
+        vi.waitFor(() =>
+          assert.deepEqual(opens.mock.calls.map(([name]) => name).toSorted(), [
+            `vespin.local:${ACCOUNT}`,
+            heldName,
+            `vespin.local:${ACCOUNT}:queues`,
+          ]),
+        ),
+      ).pipe(Effect.ensuring(Effect.sync(() => holding.result.close())));
+
+      const reopened = yield* Fiber.join(opening);
+      assert.deepEqual([...new Set(transactions.mock.calls.map(([, mode]) => mode))], ["readonly"]);
+      assert.deepEqual(yield* restored(reopened), [RENAME]);
+    }),
 );
 
 it.effect(
