@@ -47,6 +47,7 @@ const ACCOUNT_DATABASE_REPORT = {
   DAMAGED: "host.accountDatabase.damaged",
   QUEUES_UNREAD: "host.accountDatabase.queuesUnread",
   UNCOPIED: "host.accountDatabase.uncopied",
+  MARK_UNCLEARED: "host.accountDatabase.markUncleared",
 } as const;
 
 export const COLLECTIONS_TABLE = "collection_registry";
@@ -297,7 +298,8 @@ const tablesReady = Effect.fnUntraced(function* (
     ]),
   );
 
-  if (marked && Option.isSome(read)) yield* Effect.tryPromise(usedAgain.cleared);
+  if (marked && Option.isSome(read))
+    yield* attempted(ACCOUNT_DATABASE_REPORT.MARK_UNCLEARED, usedAgain.cleared);
 });
 
 function countsAfterDamage(salvaged: QueuesLeft, left: QueuesLeft | undefined): OpenCounts {

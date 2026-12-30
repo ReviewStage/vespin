@@ -1024,6 +1024,17 @@ it.effect("opens the tab's own stores again only after a launch the one database
     assert.deepEqual(yield* launch({}), { outbox: ["key-1"], opens: 0 });
 
     yield* launch({ held: refused }, "key-2");
+    const marker = join(directory, "vc", ACCOUNT, "a.tab-queues-used");
+    yield* Effect.promise(async () => {
+      await rm(marker);
+      await mkdir(join(marker, "undeletable"), { recursive: true });
+    });
+    assert.deepEqual((yield* launch({})).outbox, ["key-1", "key-2"]);
+
+    yield* Effect.promise(async () => {
+      await rm(marker, { recursive: true });
+      await appendFile(marker, "");
+    });
     const after = yield* launch({});
     assert.deepEqual(after.outbox, ["key-1", "key-2"]);
     assert.ok(after.opens > 0);
