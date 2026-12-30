@@ -17,7 +17,6 @@
   "apps/mobile/src/inbox/use-inbox-feed.tsx": 1,
   "apps/mobile/src/inbox/use-inbox.ts": 5,
   "apps/mobile/src/inbox/use-thread-older.ts": 1,
-  "apps/mobile/src/integrations/signed-in-workspace.ts": 1,
   "apps/mobile/src/integrations/use-integrations-page.tsx": 1,
   "apps/mobile/src/screens/automation-page-screens.tsx": 1,
   "apps/mobile/src/screens/inbox-screens.tsx": 1,

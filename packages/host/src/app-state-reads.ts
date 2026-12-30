@@ -19,7 +19,6 @@ import {
 import { inboxInOrder } from "@repo/features/inbox-live";
 import { INBOX_SEARCH_PLACE, type InboxSearchPlace } from "@repo/features/inbox-service-search";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
-import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
@@ -1208,13 +1207,6 @@ export function selectProviderKeys(
       ? undefined
       : state[LIVE_READ.PROVIDER_KEYS][accountId]?.[workspaceId];
   };
-}
-
-export function selectIntegrations(
-  workspaceId: string | undefined,
-): (state: AppStateSnapshot) => AppHostRead<IntegrationStatusesAnswer> | undefined {
-  return (state) =>
-    workspaceId === undefined ? undefined : state[LIVE_READ.INTEGRATIONS][workspaceId];
 }
 
 export function selectWorkspaceMemories(
