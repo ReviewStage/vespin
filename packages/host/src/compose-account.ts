@@ -63,6 +63,7 @@ export interface AccountComposer extends Composer {
   accessState: Effect.Effect<AppAccessSlice>;
   refreshAccess: Effect.Effect<void>;
   forgetAccess: Effect.Effect<void>;
+  settleProductEvents: Effect.Effect<void>;
   link: (links: AccountLinks) => Effect.Effect<void>;
 }
 
@@ -227,6 +228,10 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
       ),
     );
 
+  const settleProductEvents: Effect.Effect<void> = Effect.suspend(() =>
+    session.tokensOpened() ? settings.flushProductEvents : settings.dropProductEvents,
+  );
+
   const recordSignInStart: Effect.Effect<void> = Effect.suspend(() => {
     settings.recordProductEvent(PRODUCT_EVENT.ACCOUNT_ACTION, {
       account_action: PRODUCT_ACCOUNT_ACTION.SIGN_IN_START,
@@ -314,7 +319,7 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
         settings.recordProductEvent(PRODUCT_EVENT.ACCOUNT_ACTION, {
           account_action: PRODUCT_ACCOUNT_ACTION.SIGN_OUT,
         });
-        yield* settings.flushProductEvents;
+        yield* settleProductEvents;
 
         return yield* refusedAs(SIGN_OUT_REFUSED)(session.signOut());
       }),
@@ -387,6 +392,7 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
     accessState: Effect.sync(access.current),
     refreshAccess: Effect.asVoid(FiberSet.run(accessReads, access.refresh)),
     forgetAccess: access.forget,
+    settleProductEvents,
     link: (next) => Effect.asVoid(late.set(next)),
     lifetime: Effect.gen(function* () {
       const changes = yield* session.changes;

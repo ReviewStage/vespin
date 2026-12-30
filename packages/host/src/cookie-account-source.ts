@@ -494,6 +494,7 @@ const openCookieSession = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return {
     snapshot: () => account,
+    tokensOpened: () => true,
     changes: PubSub.subscribe(changesPubSub).pipe(Effect.map(Stream.fromSubscription)),
     initialize: Effect.gen(function* () {
       const asked = generation;

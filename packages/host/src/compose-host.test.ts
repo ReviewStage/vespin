@@ -9,6 +9,7 @@ import {
   HOSTED_SERVICE_PATH,
   IDEMPOTENCY_KEY,
 } from "@repo/features";
+import { PRODUCT_ACCOUNT_ACTION, PRODUCT_EVENT } from "@repo/features/analytics";
 import { INTEGRATION_CALL_FAILURE } from "@repo/features/integration-view";
 import { INTEGRATION_LANDING, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LIVE_POLL_URL, LIVE_READ } from "@repo/features/live-wire";
@@ -1105,8 +1106,13 @@ describe("the account's local database", () => {
     }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 
+  interface SentCount {
+    readonly authorization: string | null;
+    readonly body: string;
+  }
+
   const promptAccountService =
-    (revoked: string[]): typeof globalThis.fetch =>
+    (revoked: string[], counted: SentCount[] = []): typeof globalThis.fetch =>
     async (input, init) => {
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
@@ -1121,12 +1127,18 @@ describe("the account's local database", () => {
 
       if (pathname.endsWith("/oauth2/revoke")) revoked.push(await request.text());
 
+      if (pathname === HOSTED_SERVICE_PATH.EVENTS)
+        counted.push({
+          authorization: request.headers.get("authorization"),
+          body: await request.text(),
+        });
+
       return new Response(null, { status: 200 });
     };
 
   const openedAt = (built: Context.Context<HostAssemblyTag | HostOpeningTag>) =>
     Effect.gen(function* () {
-      const { acts, gateway } = Context.get(built, HostAssemblyTag);
+      const { acts, gateway, drain } = Context.get(built, HostAssemblyTag);
       const told: string[] = [];
       const statuses: string[] = [];
       gateway.on(
@@ -1143,6 +1155,7 @@ describe("the account's local database", () => {
 
       return {
         acts,
+        drain,
         told,
         statuses,
         holdsTask: () => told.at(-1)?.includes(ACME_TASK.id) === true,
@@ -1162,6 +1175,7 @@ describe("the account's local database", () => {
         `${stateRoot}/settings.json`,
         JSON.stringify({
           version: 2,
+          usageData: true,
           account: { id, email, provider, tokenCipher: Buffer.from(TOKENS).toString("base64") },
         }),
       );
@@ -1270,6 +1284,42 @@ describe("the account's local database", () => {
     ),
   );
 
+  it.effect("sends an ordinary sign-out's count before the account goes", () => {
+    const counted: SentCount[] = [];
+
+    return Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+      const host = yield* waitingAtPrompt(stateRoot, () => undefined);
+      yield* Deferred.succeed(host.prompt, TOKENS);
+      yield* settled(() => host.written().length === 2);
+      yield* host.acts.ACCOUNT_SIGN_OUT(undefined);
+
+      assert.deepEqual(
+        counted.flatMap(({ authorization, body }) =>
+          body.includes(PRODUCT_ACCOUNT_ACTION.SIGN_OUT) ? [authorization] : [],
+        ),
+        ["Bearer access"],
+      );
+    }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, promptAccountService([], counted)),
+      Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+    );
+  });
+
+  it.effect("quits without waiting for the Keychain prompt", () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+      const host = yield* waitingAtPrompt(stateRoot, () => undefined);
+      const quitting = yield* Effect.forkScoped(host.drain());
+      yield* settled(() => quitting.pollUnsafe() !== undefined);
+      assert.equal(quitting.pollUnsafe() !== undefined, true);
+      assert.equal((yield* Fiber.join(quitting)).settled, true);
+    }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, promptAccountService([])),
+      Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+    ),
+  );
+
   it.effect("a token read that fails after one opened leaves the store open to queued writes", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -1325,6 +1375,7 @@ describe("the account's local database", () => {
     "keeps the second person signed in when the first's prompt is allowed afterwards",
     () => {
       const revoked: string[] = [];
+      const counted: SentCount[] = [];
 
       return Effect.gen(function* () {
         const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
@@ -1350,6 +1401,17 @@ describe("the account's local database", () => {
         assert.equal(revoked.length, 1);
         assert.equal(revoked[0]?.includes("refresh-sam"), false);
         assert.equal(host.statuses.at(-1)?.includes("sam@example.com"), true);
+        yield* host.drain();
+        assert.equal(counted.length > 0, true);
+
+        assert.deepEqual(
+          counted.filter(
+            ({ body }) =>
+              body.includes(PRODUCT_ACCOUNT_ACTION.SIGN_OUT) ||
+              body.includes(PRODUCT_EVENT.APP_LAUNCH),
+          ),
+          [],
+        );
         const stored = yield* fileSystem.readFileString(`${stateRoot}/settings.json`);
         assert.equal(stored.includes("sam@example.com"), true);
 
@@ -1362,7 +1424,7 @@ describe("the account's local database", () => {
           { first: undefined, drawn: false, sent: 0 },
         );
       }).pipe(
-        Effect.provideService(FetchHttpClient.Fetch, promptAccountService(revoked)),
+        Effect.provideService(FetchHttpClient.Fetch, promptAccountService(revoked, counted)),
         Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
       );
     },

@@ -256,6 +256,10 @@ export class AccountSessionManager {
     return this.#account;
   }
 
+  get tokensOpened(): boolean {
+    return !this.#unopened;
+  }
+
   initialize(account: AccountSnapshot): void {
     this.#account = account;
     this.#unopened =

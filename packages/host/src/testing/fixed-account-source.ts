@@ -19,6 +19,7 @@ export function fixedAccountSource(
 
   const session: AccountSession = {
     snapshot: () => account,
+    tokensOpened: () => true,
     changes: Effect.succeed(Stream.empty),
     initialize: Effect.succeed(account),
     beginSignIn: () => Effect.succeed(account),

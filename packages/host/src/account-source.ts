@@ -30,6 +30,7 @@ export interface AccountSourceHost {
 
 export interface AccountSession {
   readonly snapshot: () => AccountSnapshot;
+  readonly tokensOpened: () => boolean;
   readonly changes: Effect.Effect<Stream.Stream<AccountSnapshot>, never, Scope.Scope>;
   readonly initialize: Effect.Effect<AccountSnapshot>;
   readonly returnedFromSignIn?: Effect.Effect<boolean> | undefined;

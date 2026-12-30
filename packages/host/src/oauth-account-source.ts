@@ -149,6 +149,7 @@ const openOAuthSession = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return {
     snapshot: () => session.snapshot,
+    tokensOpened: () => session.tokensOpened,
     changes: session.changes,
     initialize: Effect.gen(function* () {
       const initial: AccountSnapshot = runMode.requiresAccount
