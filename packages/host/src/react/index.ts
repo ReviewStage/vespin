@@ -53,6 +53,8 @@ export { machineAsksQuery } from "./machine-asks.js";
 
 export { agentFollowersQuery, machinesQuery } from "./manager-machines.js";
 
+export { memoriesQuery } from "./memories.js";
+
 export { modelsQuery } from "./models.js";
 
 export { poolRowsQuery, usePoolRows } from "./pool-rows.js";
