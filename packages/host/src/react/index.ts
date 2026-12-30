@@ -59,6 +59,8 @@ export { memoriesQuery } from "./memories.js";
 
 export { modelsQuery } from "./models.js";
 
+export { pagesQuery } from "./pages.js";
+
 export { poolRowsQuery, usePoolRows } from "./pool-rows.js";
 
 export {
