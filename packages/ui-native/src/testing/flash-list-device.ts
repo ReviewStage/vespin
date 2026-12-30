@@ -19,4 +19,16 @@ class Value {
   }
 }
 
-export const Animated = { Value, View };
+export const ScrollView = View;
+
+export const RefreshControl = View;
+
+export const I18nManager = { isRTL: false };
+
+export const Animated = {
+  Value,
+  View,
+  ScrollView,
+  createAnimatedComponent: <Component>(component: Component): Component => component,
+  event: () => () => {},
+};
