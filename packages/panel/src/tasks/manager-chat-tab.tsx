@@ -291,7 +291,7 @@ interface ChatDoors {
   readonly pin: ChatPin;
   readonly edit: ChatEdit;
   readonly deleteThread: ChatThreadDelete;
-  readonly resolved: ResolvedThreads;
+  readonly resolved: ResolvedThreads | undefined;
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
   readonly later: MessageLaters;
   readonly made: ChatMade;
@@ -351,7 +351,8 @@ function useThreadResolveItem(
   message: ManagerChatLiveMessage,
   doors: ChatDoors,
 ): MenuAction | undefined {
-  const replies = doors.thread?.replies.get(message.id);
+  const { resolved, thread } = doors;
+  const replies = thread?.replies.get(message.id);
 
   const waiting = asksReader(useChatAsks(), [
     message.id,
@@ -359,7 +360,8 @@ function useThreadResolveItem(
     ...(replies ?? []).map((reply) => reply.message.id),
   ]);
 
-  if (doors.thread === undefined || message.threadRoot !== null || waiting) return undefined;
+  if (resolved === undefined || thread === undefined || message.threadRoot !== null || waiting)
+    return undefined;
   const standing = threadStandingOf(message, replies);
 
   return standing.count === 0
@@ -367,7 +369,7 @@ function useThreadResolveItem(
     : {
         label: CHAT_THREAD_RESOLVE_WORDS.RESOLVE,
         icon: <GLYPH.RESOLVED aria-hidden="true" />,
-        onSelect: () => doors.resolved.resolve(message.id, standing),
+        onSelect: () => resolved.resolve(message.id, standing),
       };
 }
 
@@ -1826,7 +1828,7 @@ function ManagerChatTabBody({
 
   const rows = useMemo(() => {
     const folded =
-      finding || opener === undefined
+      finding || opener === undefined || resolved === undefined
         ? laidRows
         : withResolvedFolds(laidRows, (line) => resolved.holds(line.message.id, standingOf(line)));
 
@@ -1850,12 +1852,12 @@ function ManagerChatTabBody({
   useRevealedAskRead(sought, shown);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(NONE_UNFOLDED);
   const [unfoldedFor, setUnfoldedFor] = useState<number | undefined>(undefined);
-  const [foldedFor, setFoldedFor] = useState(resolved.marks);
+  const [foldedFor, setFoldedFor] = useState(resolved?.marks);
 
-  if (foldedFor !== resolved.marks) {
-    setFoldedFor(resolved.marks);
+  if (foldedFor !== resolved?.marks) {
+    setFoldedFor(resolved?.marks);
 
-    if (resolvedSince(foldedFor, resolved.marks)) setUnfolded(NONE_UNFOLDED);
+    if (resolvedSince(foldedFor, resolved?.marks)) setUnfolded(NONE_UNFOLDED);
   }
 
   if (asked !== undefined && asked.ask !== unfoldedFor) {
@@ -2016,7 +2018,7 @@ function ManagerChatTabBody({
                 grouped={lines.length > 1}
                 open={opener?.open === line.message.id}
                 onOpen={() => openRoot?.(line.message.id)}
-                onReopen={() => resolved.reopen(line.message.id)}
+                onReopen={() => resolved?.reopen(line.message.id)}
               />
             ))}
       </>
