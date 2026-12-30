@@ -49,7 +49,7 @@ export const MESSAGING_AGENT = {
   face: {
     character: MANAGER_FACE_CHARACTER.GHOST,
     color: MANAGER_FACE_COLOR.PURPLE,
-    glyph: "bug",
+    emoji: "🐛",
   },
 } as const;
 
