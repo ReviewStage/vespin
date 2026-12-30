@@ -85,7 +85,7 @@ const desktopAccount = (input: {
   readonly consent: OpenConsent;
   readonly signedIn: boolean;
   readonly screensInProcess?: boolean;
-  readonly decrypt?: () => Effect.Effect<never, EncryptedStorageUnavailable>;
+  readonly decrypt?: (cipherText: Uint8Array) => Effect.Effect<string, EncryptedStorageUnavailable>;
   readonly capabilities?: {
     readonly startCapabilities: Effect.Effect<void>;
     readonly stopCapabilities: Effect.Effect<void>;
@@ -251,7 +251,11 @@ it.effect(
       yield* Deferred.fail(answered, new EncryptedStorageUnavailable());
       yield* Fiber.join(asked);
       yield* Fiber.join(refreshed);
-      assert.equal(denied.session.snapshot().status, ACCOUNT_STATUS.SIGNED_OUT);
+      yield* until(() => gate.includes("stop"));
+      assert.deepEqual(denied.session.snapshot(), {
+        status: ACCOUNT_STATUS.SIGNED_OUT,
+        unopened: true,
+      });
       assert.equal(gate[0], "close kept");
       assert.deepEqual(new Set(gate), new Set(["close kept", "stop", "no token"]));
 

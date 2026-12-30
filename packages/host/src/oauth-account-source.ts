@@ -1,9 +1,4 @@
-import {
-  AccountClient,
-  type AccountRenewalWindow,
-  AccountSessionManager,
-  type StoredAccount,
-} from "@repo/credentials";
+import { AccountClient, type AccountRenewalWindow, AccountSessionManager } from "@repo/credentials";
 import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
 import {
   AccountRefreshFailed,
@@ -112,15 +107,8 @@ const openOAuthSession = /* @__PURE__ */ Effect.fnUntraced(function* (
     ...(renewalWindow === undefined ? undefined : { renewalWindow }),
   });
 
-  const readStoredAccount = (): Effect.Effect<StoredAccount | undefined> =>
-    store.readAccount().pipe(
-      Effect.orElseSucceed(() => undefined),
-      Effect.tap((stored) =>
-        stored === undefined && sealed && session.snapshot.status === ACCOUNT_STATUS.SIGNED_IN
-          ? host.closeKept
-          : Effect.void,
-      ),
-    );
+  const readStoredAccount = () =>
+    session.readOpened(Effect.orElseSucceed(store.readAccount(), () => undefined));
 
   const token: AccountToken = {
     readAccessToken: () =>

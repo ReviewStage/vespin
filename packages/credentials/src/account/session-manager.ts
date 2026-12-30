@@ -226,6 +226,8 @@ export class AccountSessionManager {
   readonly changes: Effect.Effect<Stream.Stream<AccountSnapshot>, never, Scope.Scope>;
   #account: AccountSnapshot = { status: ACCOUNT_STATUS.SIGNED_OUT };
   #generation = 0;
+  #unopened = false;
+  #left: Deferred.Deferred<void> | undefined;
   #unanswered: { readonly refreshToken: string; readonly deadline: number } | undefined;
   #lifecycle: SessionLifecycle = IDLE;
   #session:
@@ -256,6 +258,51 @@ export class AccountSessionManager {
 
   initialize(account: AccountSnapshot): void {
     this.#account = account;
+    this.#unopened =
+      this.#options.closeKept !== undefined && account.status === ACCOUNT_STATUS.SIGNED_IN;
+  }
+
+  readOpened<E>(
+    read: Effect.Effect<StoredAccount | undefined, E>,
+  ): Effect.Effect<StoredAccount | undefined, E> {
+    return Effect.gen({ self: this }, function* () {
+      const stored = yield* read;
+
+      if (this.#unopened) yield* this.#settleOpening(stored !== undefined);
+
+      if (this.#left === undefined) return stored;
+      yield* Deferred.await(this.#left);
+
+      return undefined;
+    });
+  }
+
+  #readStored(): Effect.Effect<StoredAccount | undefined> {
+    return this.readOpened(this.#options.store.readAccount());
+  }
+
+  #settleOpening(opened: boolean): Effect.Effect<void> {
+    return Effect.suspend(() => {
+      this.#unopened = false;
+
+      if (opened) return Effect.void;
+      const { closeKept = Effect.void, stopCapabilities } = this.#options;
+      const generation = this.#generation;
+      const left = Deferred.makeUnsafe<void>();
+      this.#left = left;
+
+      const leaving = Effect.gen({ self: this }, function* () {
+        yield* Deferred.into(closeKept, left);
+
+        if (!this.#isCurrent(generation)) return;
+        this.#generation += 1;
+        this.#account = { status: ACCOUNT_STATUS.SIGNED_OUT, unopened: true };
+        yield* stopCapabilities;
+        yield* this.#publishChange();
+      });
+
+      return Effect.asVoid(Effect.forkDetach(leaving));
+    }).pipe(Effect.uninterruptible);
   }
 
   cancelSignIn(): void {
@@ -334,6 +381,7 @@ export class AccountSessionManager {
   #clearAccount(): Effect.Effect<Effect.Effect<StoredAccount | undefined>> {
     return Effect.gen({ self: this }, function* () {
       this.#generation += 1;
+      this.#unopened = false;
       this.#endTrip();
       this.#session?.cancel();
       this.#account = { status: ACCOUNT_STATUS.SIGNED_OUT };
@@ -369,7 +417,7 @@ export class AccountSessionManager {
             ),
       );
 
-      const stored = yield* this.#options.store.readAccount();
+      const stored = yield* this.#readStored();
 
       if (!stored) {
         return yield* Effect.fail(
@@ -408,28 +456,11 @@ export class AccountSessionManager {
     });
   }
 
-  #leaveUnopened(): Effect.Effect<void> {
-    return Effect.gen({ self: this }, function* () {
-      const { closeKept, stopCapabilities } = this.#options;
-      const generation = this.#generation;
-
-      if (closeKept === undefined || this.#account.status !== ACCOUNT_STATUS.SIGNED_IN) return;
-      yield* closeKept;
-
-      if (!this.#isCurrent(generation)) return;
-      this.#account = { status: ACCOUNT_STATUS.SIGNED_OUT };
-      yield* stopCapabilities;
-      yield* this.#publishChange();
-    });
-  }
-
   refresh(): Effect.Effect<void> {
     return Effect.gen({ self: this }, function* () {
-      const stored = yield* this.#options.store.readAccount();
+      const stored = yield* this.#readStored();
 
-      if (!this.#options.requiresAccount) return;
-
-      if (!stored) return yield* this.#leaveUnopened();
+      if (!stored || !this.#options.requiresAccount) return;
       const generation = this.#generation;
 
       const identity = yield* Effect.result(
@@ -438,7 +469,7 @@ export class AccountSessionManager {
 
       if (Result.isSuccess(identity)) {
         if (sameIdentity(stored, identity.success)) return;
-        const current = yield* this.#options.store.readAccount();
+        const current = yield* this.#readStored();
 
         if (current?.refreshToken !== stored.refreshToken) return;
 
@@ -460,7 +491,7 @@ export class AccountSessionManager {
   #renew(): Effect.Effect<void> {
     return Effect.gen({ self: this }, function* () {
       const generation = this.#generation;
-      const stored = yield* this.#options.store.readAccount();
+      const stored = yield* this.#readStored();
 
       if (!stored || !this.#options.requiresAccount || !this.#isCurrent(generation)) return;
       const window = this.#options.renewalWindow;
@@ -717,7 +748,7 @@ export class AccountSessionManager {
 
   #continueToSession(): Effect.Effect<string | undefined> {
     return Effect.gen({ self: this }, function* () {
-      const stored = yield* this.#options.store.readAccount();
+      const stored = yield* this.#readStored();
 
       if (!stored || stored.sessionToken !== undefined || this.#session) return undefined;
       const page = yield* Deferred.make<string | undefined>();
@@ -791,7 +822,7 @@ export class AccountSessionManager {
         codeVerifier: input.codeVerifier,
       });
 
-      const stored = yield* this.#options.store.readAccount();
+      const stored = yield* this.#readStored();
 
       const ours =
         stored !== undefined &&
@@ -862,7 +893,7 @@ export class AccountSessionManager {
       use: (tokens) =>
         Effect.gen({ self: this }, function* () {
           const identity = yield* this.#options.client.userInfo(tokens.accessToken, provider);
-          const replaced = options.again ? yield* this.#options.store.readAccount() : undefined;
+          const replaced = options.again ? yield* this.#readStored() : undefined;
 
           if (!this.#isCurrent(generation)) return yield* Effect.fail(new SignInCanceled());
 
@@ -915,6 +946,8 @@ export class AccountSessionManager {
       const next = yield* this.#options.store.setAccount(stored, write);
 
       if (!this.#isCurrent(generation)) return false;
+      this.#unopened = false;
+      this.#left = undefined;
       this.#account = next;
       yield* this.#publishChange();
 
@@ -942,7 +975,7 @@ export class AccountSessionManager {
       const standingOf = (failure: AccountClientFailure) =>
         accountNotFound(failure) ? ACCOUNT_STANDING.GONE : ACCOUNT_STANDING.UNKNOWN;
 
-      const held = yield* this.#options.store.readAccount();
+      const held = yield* this.#readStored();
 
       if (held === undefined || !sameAccount(stored, held)) return ACCOUNT_STANDING.UNKNOWN;
       const read = yield* Effect.result(client.userInfo(held.accessToken, held.provider));
@@ -953,7 +986,7 @@ export class AccountSessionManager {
 
       if (!this.#isCurrent(generation)) return ACCOUNT_STANDING.UNKNOWN;
       yield* this.renewOnce();
-      const renewed = yield* this.#options.store.readAccount();
+      const renewed = yield* this.#readStored();
 
       if (renewed === undefined || renewed.accessToken === held.accessToken) {
         return ACCOUNT_STANDING.UNKNOWN;
@@ -974,7 +1007,7 @@ export class AccountSessionManager {
   #freshSession(): Effect.Effect<string, NoStoredAccount> {
     return Effect.gen({ self: this }, function* () {
       const landed = yield* this.obtainSession().pipe(Effect.orElseSucceed(() => false));
-      const stored = landed ? yield* this.#options.store.readAccount() : undefined;
+      const stored = landed ? yield* this.#readStored() : undefined;
 
       if (stored?.sessionToken === undefined) {
         return yield* Effect.fail(

@@ -71,12 +71,13 @@ export const { heldLines, keptLines } = LINES;
 
 export function useDraftsOwner(
   account: { readonly id?: string | undefined; readonly email: string } | undefined,
+  filesStay = false,
 ): void {
   const id = account?.id;
   const email = account?.email;
   useLayoutEffect(() => {
-    DRAFTS.own(email === undefined ? undefined : { id, email });
-  }, [id, email]);
+    DRAFTS.own(email === undefined ? undefined : { id, email }, { filesStay });
+  }, [id, email, filesStay]);
   useEffect(() => {
     const heard = (event: StorageEvent) => {
       if (!isDraftWordsKey(event.key)) LINES.reread();

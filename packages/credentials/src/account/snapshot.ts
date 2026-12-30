@@ -18,7 +18,10 @@ export const ACCOUNT_STATUS = {
 } as const;
 
 export const accountSnapshotSchema = Schema.Union([
-  Schema.Struct({ status: Schema.Literal(ACCOUNT_STATUS.SIGNED_OUT) }),
+  Schema.Struct({
+    status: Schema.Literal(ACCOUNT_STATUS.SIGNED_OUT),
+    unopened: Schema.optionalKey(Schema.Literal(true)),
+  }),
   Schema.Struct({ status: Schema.Literal(ACCOUNT_STATUS.SIGNING_IN) }),
   Schema.Struct({
     status: Schema.Literal(ACCOUNT_STATUS.SIGNED_IN),

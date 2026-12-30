@@ -839,7 +839,10 @@ function AppWindow(): React.JSX.Element {
   useTerminalsOwner(accountKey);
   useHandedDropsOwner(accountKey);
   useToastsOwner(accountKey);
-  useDraftsOwner(account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined);
+  useDraftsOwner(
+    account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined,
+    account?.status === ACCOUNT_STATUS.SIGNED_OUT && account.unopened === true,
+  );
   const fixtureMode = run?.fixtureMode === true;
   useEffect(() => {
     if (!fixtureMode || accountKey === undefined) return;

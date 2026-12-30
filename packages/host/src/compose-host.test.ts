@@ -1020,7 +1020,7 @@ describe("the account's local database", () => {
     }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 
-  const keepsTask = (stateRoot: string, accountId: string) =>
+  const keepsTask = (stateRoot: string, accountId: string, text: string = ACME_TASK.id) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -1035,7 +1035,7 @@ describe("the account's local database", () => {
         ),
       );
 
-      return texts.some((text) => text.includes(ACME_TASK.id));
+      return texts.some((kept) => kept.includes(text));
     });
 
   it.effect("another account signed in on the same host gets none of the first's kept rows", () =>
@@ -1112,7 +1112,9 @@ describe("the account's local database", () => {
       const { pathname } = new URL(request.url);
 
       if (pathname.endsWith("/oauth2/token"))
-        return Response.json({ access_token: "access-sam", refresh_token: "refresh-sam" });
+        return (await request.text()).includes("grant_type=refresh_token")
+          ? Response.json({ access_token: "access-renewed", refresh_token: "refresh-renewed" })
+          : Response.json({ access_token: "access-sam", refresh_token: "refresh-sam" });
 
       if (pathname.endsWith("/oauth2/userinfo"))
         return request.headers.get("authorization") === "Bearer access-sam"
@@ -1144,12 +1146,23 @@ describe("the account's local database", () => {
       return {
         acts,
         told,
+        statuses,
         holdsTask: () => told.at(-1)?.includes(ACME_TASK.id) === true,
         signedOut: () => statuses.some((each) => each.includes(ACCOUNT_STATUS.SIGNED_OUT)),
       };
     });
 
-  const waitingAtPrompt = (stateRoot: string, retiring: () => void) =>
+  const waitingAtPrompt = (
+    stateRoot: string,
+    retiring: () => void,
+    {
+      service = listedService(() => false),
+      decryptRenewed = CIPHER.decrypt,
+    }: {
+      readonly service?: ReturnType<typeof listedService>;
+      readonly decryptRenewed?: SecretCipher["decrypt"];
+    } = {},
+  ) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const { id, email, provider } = SIGNED_IN;
@@ -1182,13 +1195,12 @@ describe("the account's local database", () => {
       assert.equal(yield* keepsTask(stateRoot, id), true);
 
       const prompt = yield* Deferred.make<string, EncryptedStorageUnavailable>();
-      const service = listedService(() => false);
 
       const cipher = Layer.succeed(SecretCipherTag, {
         ...CIPHER,
         decrypt: (sealed) =>
           Effect.flatMap(CIPHER.decrypt(sealed), (plain) =>
-            plain === TOKENS ? Deferred.await(prompt) : Effect.succeed(plain),
+            plain === TOKENS ? Deferred.await(prompt) : decryptRenewed(sealed),
           ),
       });
 
@@ -1237,7 +1249,12 @@ describe("the account's local database", () => {
 
       assert.equal(written().length, 0);
 
-      return { ...host, prompt, written };
+      const sentAs = (token: string) =>
+        service.requests.some(
+          (request) => request.headers.get("authorization") === `Bearer ${token}`,
+        );
+
+      return { ...host, prompt, written, sentAs };
     });
 
   it.effect("sends what was written while the Keychain prompt waited once it is allowed", () =>
@@ -1257,6 +1274,95 @@ describe("the account's local database", () => {
       Effect.provideService(FetchHttpClient.Fetch, promptAccountService([])),
       Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
     ),
+  );
+
+  it.effect("a token read that fails after one opened leaves the store open to queued writes", () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+      let failedReads = 0;
+
+      const host = yield* waitingAtPrompt(stateRoot, () => undefined, {
+        service: recordingHttpClient(
+          (request) =>
+            new Response(null, { status: request.pathname.includes(ACME_TASK.id) ? 401 : 503 }),
+        ),
+        decryptRenewed: () =>
+          Effect.suspend(() => {
+            failedReads += 1;
+
+            return Effect.fail(new EncryptedStorageUnavailable());
+          }),
+      });
+
+      yield* Deferred.succeed(host.prompt, TOKENS);
+      yield* settled(() => host.written().length === 2 && failedReads > 0);
+      assert.equal(host.written().length, 2);
+      assert.equal(failedReads > 0, true);
+
+      yield* Effect.forkScoped(
+        host.acts.AGENTS_MESSAGE({
+          agentId: ACME_AGENT.id,
+          text: "Then to production",
+          clientKey: "b4a2d3e5-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+        }),
+      );
+
+      const later = keepsTask(stateRoot, SIGNED_IN.id, "Then to production");
+      yield* Effect.repeat(later, { until: (kept) => kept === true, times: 200 });
+      assert.equal(yield* later, true);
+      assert.equal(host.holdsTask(), true);
+      assert.equal(host.signedOut(), false);
+    }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, promptAccountService([])),
+      Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+    ),
+  );
+
+  it.effect(
+    "keeps the second person signed in when the first's prompt is allowed afterwards",
+    () => {
+      const revoked: string[] = [];
+
+      return Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { id, provider } = SIGNED_IN;
+        const host = yield* waitingAtPrompt(stateRoot, () => undefined);
+        const signingOut = yield* Effect.forkScoped(host.acts.ACCOUNT_SIGN_OUT(undefined));
+        yield* settled(host.signedOut);
+        const kept = fileSystem.exists(`${stateRoot}/accounts/${id}`);
+        yield* Effect.repeat(kept, { until: (exists) => !exists, times: 1_000 });
+        yield* settled(() => !host.holdsTask());
+        assert.equal(host.holdsTask(), false);
+        host.told.length = 0;
+        host.statuses.length = 0;
+
+        const signedIn = yield* host.acts.ACCOUNT_BEGIN_SIGN_IN({ provider });
+        assert.equal(JSON.stringify(signedIn).includes("sam@example.com"), true);
+        assert.equal(revoked.length, 0);
+
+        yield* Deferred.succeed(host.prompt, TOKENS);
+        yield* Fiber.join(signingOut);
+
+        assert.equal(revoked.length, 1);
+        assert.equal(revoked[0]?.includes("refresh-sam"), false);
+        assert.equal(host.statuses.at(-1)?.includes("sam@example.com"), true);
+        const stored = yield* fileSystem.readFileString(`${stateRoot}/settings.json`);
+        assert.equal(stored.includes("sam@example.com"), true);
+
+        assert.deepEqual(
+          {
+            first: yield* keepsTask(stateRoot, id),
+            drawn: host.told.some((each) => each.includes(ACME_TASK.id)),
+            sent: host.written().length,
+          },
+          { first: undefined, drawn: false, sent: 0 },
+        );
+      }).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, promptAccountService(revoked)),
+        Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+      );
+    },
   );
 
   const PROMPT_ANSWER = { DENY: "a Deny", SIGN_OUT: "a sign-out" } as const;
@@ -1303,7 +1409,8 @@ describe("the account's local database", () => {
         const keptBefore = yield* keepsTask(stateRoot, id);
         const openedBefore = opened;
         yield* host.acts.ACCOUNT_BEGIN_SIGN_IN({ provider });
-        yield* settled(() => opened > openedBefore);
+        yield* settled(() => opened > openedBefore && host.sentAs("access-sam"));
+        assert.equal(host.sentAs("access-sam"), true);
 
         assert.deepEqual(
           {

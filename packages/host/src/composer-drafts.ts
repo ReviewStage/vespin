@@ -515,7 +515,10 @@ export interface ComposerDrafts {
   readonly drop: (drop: (place: DraftPlace) => boolean) => void;
   readonly store: () => void;
   readonly foldAsks: (items: readonly InboxItem[]) => void;
-  readonly own: (account: DraftsAccount | undefined) => void;
+  readonly own: (
+    account: DraftsAccount | undefined,
+    leaving?: { readonly filesStay: boolean },
+  ) => void;
   readonly returned: () => void;
   readonly closed: () => void;
   readonly keepFirst: (accountId: string, drafts: readonly KeptDraft[]) => void;
@@ -892,7 +895,7 @@ export function composerDrafts(storage: DraftStorage): ComposerDrafts {
         owned({ drop: (place) => Equal.equals(place, kept.place) });
       }
     },
-    own: (account) => {
+    own: (account, { filesStay } = { filesStay: false }) => {
       const id = account?.id;
       const email = account?.email;
       const owner = id ?? email;
@@ -906,6 +909,7 @@ export function composerDrafts(storage: DraftStorage): ComposerDrafts {
         signedInAs !== undefined &&
         signedInAs !== owner &&
         !adopted &&
+        !filesStay &&
         (owner === undefined || !storage.wordsOutliveSignOut)
       ) {
         forgetSignedOut(signedInAs);
