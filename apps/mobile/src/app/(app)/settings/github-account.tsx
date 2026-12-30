@@ -24,8 +24,8 @@ import {
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { GITHUB_WORDS } from "../../../github/github-connection.js";
 import { useGitHubListing, useTokenRepositories } from "../../../github/github-repositories.js";
+import { GITHUB_WORDS } from "../../../github/github-words.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useWorkspaces } from "../../../host/use-app-state.js";
 import { useWrite } from "../../../use-write.js";
