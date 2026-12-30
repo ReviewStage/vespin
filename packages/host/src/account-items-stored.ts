@@ -163,10 +163,6 @@ interface FirstPage {
 
 const NO_FIRST_PAGE: FirstPage = { keys: [], messages: [], words: [] };
 
-export function readOnceGone(row: PlacedInboxItem): PlacedInboxItem {
-  return row.unread === true ? { ...row, unread: false } : row;
-}
-
 function goneThreads(
   pool: EntityPool,
   ids: readonly string[],
@@ -177,7 +173,7 @@ function goneThreads(
     ids.flatMap((id) => {
       const row = collection.get(id);
 
-      return row === undefined ? [] : [readOnceGone(placedItem(threadItemOf(row), row.taskId))];
+      return row === undefined ? [] : [placedItem(threadItemOf(row), row.taskId)];
     }),
   );
 }
