@@ -1,3 +1,4 @@
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerChatLine } from "@repo/features/manager-chat-view";
 import { READ_MARK } from "@repo/features/read-mark";
@@ -5,6 +6,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { Schema } from "effect";
 import { useCallback, useMemo } from "react";
 import { pressMutation } from "../act-mutations.js";
+import { useFeatureFlag } from "../feature-flags.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { keptKey, useKeptFollowed } from "../use-kept.js";
 import { keptRecord } from "./kept-schema.js";
@@ -42,7 +44,10 @@ export function threadStandingOf(
   };
 }
 
-export function resolvedSince(was: ResolvedMarks, now: ResolvedMarks): boolean {
+export function resolvedSince(
+  was: ResolvedMarks = NONE_RESOLVED,
+  now: ResolvedMarks = NONE_RESOLVED,
+): boolean {
   return Object.entries(now).some(([key, through]) => was[key] !== through);
 }
 
@@ -53,7 +58,8 @@ export interface ResolvedThreads {
   readonly reopen: (root: string) => void;
 }
 
-export function useResolvedThreads(agentId: string): ResolvedThreads {
+export function useResolvedThreads(agentId: string): ResolvedThreads | undefined {
+  const offered = useFeatureFlag(FEATURE_FLAG.RESOLVE_MANAGER_THREADS) === true;
   const [marks, , change] = useKeptFollowed(RESOLVED_THREADS, NONE_RESOLVED);
 
   const { mutate: markThread } = useMutationCalls(
@@ -85,5 +91,8 @@ export function useResolvedThreads(agentId: string): ResolvedThreads {
     [agentId, change],
   );
 
-  return useMemo(() => ({ marks, holds, resolve, reopen }), [marks, holds, resolve, reopen]);
+  return useMemo(
+    () => (offered ? { marks, holds, resolve, reopen } : undefined),
+    [offered, marks, holds, resolve, reopen],
+  );
 }

@@ -23,6 +23,7 @@ import {
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { inboxItemOfRow, inboxRowOf } from "@repo/features/inbox-digest";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
@@ -63,10 +64,12 @@ import { TRACE_TRIGGER } from "@repo/ui";
 import { MESSAGE_ROLE, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { act, createElement, createRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { SIDE_BUNDLES } from "../bundle-loader.js";
 import { DRAFT_PLACE, useDraftsOwner, useDraftWriter } from "../composer-drafts.js";
 import { installShownFailureReporter } from "../failure-report.js";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { type FakeActPort, fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState, writeExperiments } from "../testing/app-state.js";
 import { settleWindow } from "../testing/app-window.js";
@@ -3167,8 +3170,17 @@ test("a Manager held at a usage limit mid-turn keeps the work it did open to its
   assert.ok(!text.includes("hit its limit"), text);
 });
 
-test("resolving a thread folds it to one line, neighbors fold together across days, resolving again folds an open group, and a newer reply reopens it", async () => {
+function resolveFlag(): (on: boolean) => void {
+  const flags = fixtureFlagClient();
+  onTestFinished(installFlagClient(flags));
+
+  return (on) =>
+    act(() => flags.updateEarlyAccessFeatureEnrollment(FEATURE_FLAG.RESOLVE_MANAGER_THREADS, on));
+}
+
+test("resolving a thread folds it to one line, neighbors fold together across days, resolving again folds an open group, and a newer reply reopens it, only with the flag on", async () => {
   installScrollIntoView();
+  const flag = resolveFlag();
   window.localStorage.clear();
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
   const control = agentsControl({ agents: [manager] });
@@ -3246,6 +3258,10 @@ test("resolving a thread folds it to one line, neighbors fold together across da
 
   await renderWith([plain, later, asked("00000003", 3, "First thread.", 3 * day + 1)]);
 
+  await drawn(() => assert.ok(container.textContent?.includes("Second thread.")));
+  assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 0);
+
+  flag(true);
   await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 2));
   await press(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE)[0]);
 
@@ -3258,10 +3274,17 @@ test("resolving a thread folds it to one line, neighbors fold together across da
   assert.equal(checks(), 1);
 
   await press(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE)[0]);
-  const fold = buttons(resolvedThreadsWords(2))[0];
+  await drawn(() => assert.equal(buttons(resolvedThreadsWords(2)).length, 1));
   assert.ok(!container.textContent?.includes("First thread."), container.textContent ?? "");
 
-  await press(fold);
+  flag(false);
+  await drawn(() => assert.ok(container.textContent?.includes("First thread.")));
+  assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 0);
+  assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.RESOLVE).length, 0);
+
+  flag(true);
+  await drawn(() => assert.equal(buttons(resolvedThreadsWords(2)).length, 1));
+  await press(buttons(resolvedThreadsWords(2))[0]);
   assert.ok(container.textContent?.includes("First thread."));
   await drawn(() => assert.equal(buttons(CHAT_THREAD_RESOLVE_WORDS.REOPEN_SHORT).length, 2));
   assert.equal(checks(), 0);
@@ -3286,7 +3309,8 @@ test("resolving a thread folds it to one line, neighbors fold together across da
   await drawn(() => assert.equal(container.querySelectorAll(".ui-resolved-thread").length, 0));
 });
 
-test("a thread's head offers Resolve over an unread mention, and not while an ask waits on the reader", async () => {
+test("a thread's head offers Resolve over an unread mention, and not while an ask waits on the reader, only with the flag on", async () => {
+  const flag = resolveFlag();
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
   const control = agentsControl({ agents: [manager], me: "user-dana" });
   const askedId = "5e6f7a8b";
@@ -3391,6 +3415,9 @@ test("a thread's head offers Resolve over an unread mention, and not while an as
     container.querySelector(`[aria-label="${CHAT_THREAD_RESOLVE_WORDS.RESOLVE}"]`) !== null;
 
   await draw(new Map());
+  assert.equal(offered(), false);
+
+  flag(true);
   assert.equal(offered(), true);
 
   await draw(new Map([[askedId, waiting]]));
@@ -3419,6 +3446,7 @@ test("a thread's head offers Resolve over an unread mention, and not while an as
 
 test("a link to a reply in a folded thread unfolds the threads folded with it", async () => {
   installScrollIntoView();
+  resolveFlag()(true);
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
   const control = agentsControl({ agents: [manager], me: "user-dana" });
   const onOpen = vi.fn();

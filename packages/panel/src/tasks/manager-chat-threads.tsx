@@ -332,7 +332,7 @@ export function ThreadResolveButton({
 }): ReactNode {
   const select = useMemo(() => selectHeldChatThread(agentId, root), [agentId, root]);
   const thread = useAppStateSlice(select)?.rows;
-  const { holds, resolve, reopen } = useResolvedThreads(agentId);
+  const threads = useResolvedThreads(agentId);
   const replies = thread?.messages ?? [];
 
   const waiting = asksReader(withThreadAsks(useChatAsks(), thread?.asks, agentId), [
@@ -341,7 +341,7 @@ export function ThreadResolveButton({
     ...replies.map((message) => message.id),
   ]);
 
-  if (thread?.root === undefined) return null;
+  if (threads === undefined || thread?.root === undefined) return null;
 
   const standing = threadStandingOf(
     thread.root,
@@ -349,7 +349,7 @@ export function ThreadResolveButton({
   );
 
   if (standing.count === 0) return null;
-  const resolved = holds(root, standing);
+  const resolved = threads.holds(root, standing);
 
   if (waiting && !resolved) return null;
   const label = resolved ? CHAT_THREAD_RESOLVE_WORDS.REOPEN : CHAT_THREAD_RESOLVE_WORDS.RESOLVE;
@@ -362,12 +362,12 @@ export function ThreadResolveButton({
         pressed={resolved}
         onClick={() => {
           if (resolved) {
-            reopen(root);
+            threads.reopen(root);
 
             return;
           }
 
-          resolve(root, standing);
+          threads.resolve(root, standing);
           onResolved();
         }}
       />
