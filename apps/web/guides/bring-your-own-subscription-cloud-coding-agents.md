@@ -97,7 +97,7 @@ Anthropic [lets you sign in to the unmodified Claude Code](https://code.claude.c
 
 Google [allows the unmodified Antigravity harness](https://antigravity.google/docs/faq) inside another interface. It doesn't allow Antigravity logins to be used directly in other software.
 
-Ask any tool on this page, ours included, where it keeps your login and whether the agent can read it. In Vespin, plan tokens are stored and [the agent can read them](how-vespin-isolates-coding-agents.md). Talyn says it [keeps the token outside the sandbox](https://www.talyn.dev/features/agents).
+Ask any tool on this page, ours included, where it keeps your login and whether the agent can read it. In Vespin, plan tokens are stored and the agent can read them. Talyn says it [keeps the token outside the sandbox](https://www.talyn.dev/features/agents).
 
 ## Where Vespin fits
 

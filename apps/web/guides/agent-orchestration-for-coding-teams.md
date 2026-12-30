@@ -3,7 +3,7 @@ title: Agent orchestration for coding teams
 description: How to route work to several coding agents, keep them out of each other's files, answer their questions, and get their pull requests merged. Includes a comparison of eight tools.
 published: 2026-12-29
 updated: 2026-12-29
-related: [run-coding-agents-in-parallel, how-vespin-isolates-coding-agents, how-the-vespin-inbox-works]
+related: [run-coding-agents-in-parallel]
 faq:
   - q: What is agent orchestration for coding?
     a: Splitting engineering work into tasks, giving each one to a coding agent, and tracking it until its pull request is merged or closed. A person, a script, or another agent can do the coordinating.
@@ -113,9 +113,9 @@ Replicas and Vespin are the closest to each other: named managers that can start
 
 [Vespin](https://vespin.dev) is a Slack-style workspace and decision inbox (macOS, web, iOS) with a Chief of Staff bot that delegates work to a team of agents. You can also add shared managers for areas like infra or docs. Agents run Claude Code, Codex, Antigravity, or Grok Build on your own plans or API keys. It's Apache-2.0.
 
-A manager's agents report to it, and it asks you when it needs a decision. The question shows up in its chat and in [your Inbox](how-the-vespin-inbox-works.md), and you can answer in either. With our GitHub App installed, failed checks and review comments go back to the agent that opened the pull request.
+A manager's agents report to it, and it asks you when it needs a decision. The question shows up in its chat and in [your Inbox](https://vespin.dev/docs/inbox), and you can answer in either. With our GitHub App installed, failed checks and review comments go back to the agent that opened the pull request.
 
-The trade-offs: we tell agents to work on a branch and not merge unless you ask, but [we don't enforce it](how-vespin-isolates-coding-agents.md#branches-and-pull-requests), so turn on branch protection. Cloud sandboxes have no network firewall, and a manager uses tokens on your plan every time it wakes up. If you only run one task at a time, skip the manager and run Claude Code or Codex directly.
+The trade-offs: we tell agents to work on a branch and not merge unless you ask, but we don't enforce it, so turn on branch protection. Cloud sandboxes have no network firewall, and a manager uses tokens on your plan every time it wakes up. If you only run one task at a time, skip the manager and run Claude Code or Codex directly.
 
 ## Start with one area
 

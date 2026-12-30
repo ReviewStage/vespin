@@ -3,7 +3,7 @@ title: How to run AI coding agents from your phone
 description: Run Claude Code, Codex, and other coding agents from an iPhone or Android phone, in the cloud or on your own computer.
 published: 2026-12-29
 updated: 2026-12-29
-related: [how-the-vespin-inbox-works, where-vespin-agents-run, run-coding-agents-in-parallel]
+related: [run-coding-agents-in-parallel]
 faq:
   - q: Does the agent run on my phone?
     a: No. With every app on this page, it runs on a cloud machine or on your own computer. The phone is the remote.
@@ -85,7 +85,7 @@ Then pick your Mac under **Machine** when you start an agent from your phone. If
 
 ### Answer the inbox
 
-Open **Catch up** on the Home screen to go through what's waiting on you, one card at a time. Pick an option or type a reply and tap **Send**, or tap **Skip** to come back later. [How the Vespin Inbox works](how-the-vespin-inbox-works.md) covers each ask type.
+Open **Catch up** on the Home screen to go through what's waiting on you, one card at a time. Pick an option or type a reply and tap **Send**, or tap **Skip** to come back later. [The Inbox docs](https://vespin.dev/docs/inbox) cover each ask type.
 
 The iPhone app sends push notifications for each ask, including decision options. The web app can't notify you once closed. If you're on Android and need push alerts, use one of the native apps above.
 

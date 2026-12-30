@@ -90,7 +90,7 @@ This works for two or three agents. After that, you spend your time checking whi
 
 [Vespin](https://vespin.dev) runs the native Claude Code, Codex, and Antigravity harnesses on your own plans or API keys. You pick a model for each agent, and the model decides the harness. Antigravity's models are listed under Gemini.
 
-Each cloud agent gets its own sandbox and checkout, so you don't manage worktrees. Cross-review isn't automatic: start a second agent on the same task with a different model and ask it to review the pull request. When an agent needs a decision, it posts to your [Inbox](how-the-vespin-inbox-works.md).
+Each cloud agent gets its own sandbox and checkout, so you don't manage worktrees. Cross-review isn't automatic: start a second agent on the same task with a different model and ask it to review the pull request. When an agent needs a decision, it posts to your [Inbox](https://vespin.dev/docs/inbox).
 
 New agents start on **Full access**, so they don't ask before running commands. You can change that in **Settings › Agents**.
 
