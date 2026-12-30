@@ -15,7 +15,7 @@ import { protectUntilFirstUnlock } from "../file-protection-module.js";
 import { keptOpenBegun } from "../kept-open.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
-import { captureAppEvent, flagEnabledAtLaunch } from "../session-replay.js";
+import { captureAppEvent, flagOnAtLaunch } from "../session-replay.js";
 import { onAppActiveChanged } from "./app-active.js";
 import { openSheetUntilClosed, openSignInSheet, webAuthSession } from "./auth-session.js";
 import type { DeviceSeams } from "./compose-mobile.js";
@@ -127,7 +127,7 @@ export function deviceSeams(): DeviceSeams {
     setBadgeCount,
     localDatabaseDriver: keptFilesProtected(
       expoSqliteDriver(openDatabaseSync, openDatabaseAsync, onAwayChanged, () =>
-        flagEnabledAtLaunch(FEATURE_FLAG.ACCOUNT_DATABASE),
+        Promise.resolve(flagOnAtLaunch(FEATURE_FLAG.ACCOUNT_DATABASE)),
       ),
       protectUntilFirstUnlock,
       keptOpenBegun,
