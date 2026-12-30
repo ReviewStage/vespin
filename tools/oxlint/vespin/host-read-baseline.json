@@ -8,7 +8,6 @@
   "apps/mobile/src/inbox/use-inbox.ts": 5,
   "apps/mobile/src/inbox/use-thread-older.ts": 1,
   "apps/mobile/src/screens/inbox-screens.tsx": 1,
-  "apps/mobile/src/screens/person-screens.tsx": 2,
   "apps/mobile/src/tasks/chip-names.ts": 1,
   "apps/mobile/src/tasks/use-found-task.ts": 1,
   "apps/mobile/src/tasks/use-tasks.ts": 6,
