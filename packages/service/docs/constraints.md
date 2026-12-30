@@ -71,6 +71,8 @@ you are changing.
   whole and clears a key it does not know.
 - Leave `updated_at` null on a write that carries no preferences, or a Mac that
   never synced takes the empty copy over its own.
+- Anything new that stores a page's version number joins the exceptions in
+  `prunePageVersions`, or the version it names is deleted under it.
 - An unknown outcome is not a refusal: a refused call is `output-error`, an
   unknown one `output-available` with its envelope.
 
