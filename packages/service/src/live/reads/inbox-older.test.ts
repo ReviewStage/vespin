@@ -154,6 +154,39 @@ const pageOf = (answer: typeof INBOX_OLDER_READ.answer.Type) => ({
   next: answer.next,
 });
 
+const statementsOf = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const spans: Tracer.NativeSpan[] = [];
+
+    const tracer = Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options);
+        spans.push(span);
+
+        return span;
+      },
+    });
+
+    yield* read.pipe(Effect.withTracer(tracer));
+
+    return spans.flatMap((span) => span.attributes.get("db.query.text") ?? []).map(String);
+  });
+
+const sortsBeforeChecks = (statements: readonly string[]) =>
+  Effect.gen(function* () {
+    const [statement, ...others] = statements;
+    assert.ok(statement !== undefined);
+    assert.deepEqual(others, []);
+    const plan = yield* planOf(statement);
+
+    const [checks, sort] = ["Subquery Scan on inbox_item", "Sort Key"].map((node) =>
+      plan.indexOf(node),
+    );
+
+    assert.ok(checks !== undefined && sort !== undefined);
+    assert.ok(checks >= 0 && checks < sort, plan);
+  });
+
 it.layer(getTestDB())("the account's older inbox items", (it) => {
   it.effect(
     "read none of a teammate's item the account may not see, nor of another workspace's",
@@ -432,32 +465,85 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
       }),
   );
 
-  it.effect("the newest 25 are found by sorting before each item's access is checked", () =>
+  it.effect(
+    "a first page and the next split items of one instant with none lost, repeated, or unseen by a teammate",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW);
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const shared = yield* openAgent(owner);
+        yield* joinWorkspace(shared.workspaceId, teammate);
+        const hidden = yield* openAgent(owner);
+        const elsewhere = yield* openAgent(yield* openAccount);
+
+        const items = yield* postAll(
+          shared.agent,
+          Array.from({ length: 103 }, (_, index) => `item-${index}`),
+        );
+
+        const unseen = [
+          ...(yield* postAll(hidden.agent, ["hidden"])),
+          ...(yield* postAll(elsewhere.agent, ["elsewhere"])),
+        ];
+
+        const db = yield* Database;
+        yield* db
+          .update(inboxItem)
+          .set({ updatedAt: new Date(NOW) })
+          .where(inArray(inboxItem.id, items));
+        yield* db
+          .update(inboxItem)
+          .set({ updatedAt: new Date(NOW + DAY) })
+          .where(inArray(inboxItem.id, unseen));
+        yield* db
+          .update(taskTable)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(taskTable.id, hidden.agent.taskId ?? ""));
+
+        const read = (page: string) =>
+          Effect.map(
+            askRead(
+              `${INBOX_ITEMS_READ.path}?${INBOX_RECENT.SETTLED_FROM}=${NOW}&${LIVE_POLL.SYNC}=&${LIVE_POLL.PAGE}=${page}`,
+              teammate,
+              {},
+            ),
+            (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries.stamps,
+          );
+
+        const first = yield* read("");
+        const next = first.sync?.page;
+        assert.ok(next !== undefined);
+        const second = yield* read(next);
+        const newestFirst = items.toSorted().toReversed();
+
+        assert.deepEqual(idsOf(first).toSorted(), newestFirst.slice(0, 100).toSorted());
+        assert.deepEqual(idsOf(second).toSorted(), newestFirst.slice(100).toSorted());
+        assert.equal(second.sync?.page, undefined);
+      }),
+  );
+
+  it.effect("a first page is sorted before each item's access is checked", () =>
     Effect.gen(function* () {
-      const reader = yield* memberDb(yield* openAccount);
-      const spans: Tracer.NativeSpan[] = [];
+      const reader = yield* openAccount;
 
-      const tracer = Tracer.make({
-        span(options) {
-          const span = new Tracer.NativeSpan(options);
-          spans.push(span);
-
-          return span;
-        },
-      });
-
-      yield* accountSettledFrom(reader).pipe(Effect.withTracer(tracer));
-
-      const statements = spans.flatMap((span) => span.attributes.get("db.query.text") ?? []);
-      assert.equal(statements.length, 1);
-      const plan = yield* planOf(statements.join());
-
-      const [checks, sort] = ["Subquery Scan on inbox_item", "Sort Key"].map((node) =>
-        plan.indexOf(node),
+      const statements = yield* statementsOf(
+        askRead(
+          `${INBOX_ITEMS_READ.path}?${INBOX_RECENT.SETTLED_FROM}=0&${LIVE_POLL.SYNC}=&${LIVE_POLL.PAGE}=`,
+          reader,
+          {},
+        ),
       );
 
-      assert.ok(checks !== undefined && sort !== undefined);
-      assert.ok(checks >= 0 && checks < sort, plan);
+      yield* sortsBeforeChecks(statements.filter((statement) => statement.includes('as "o0"')));
+    }),
+  );
+
+  it.effect("the newest 25 are found by sorting before each item's access is checked", () =>
+    Effect.gen(function* () {
+      const db = yield* memberDb(yield* openAccount);
+
+      yield* sortsBeforeChecks(yield* statementsOf(accountSettledFrom(db)));
     }),
   );
 

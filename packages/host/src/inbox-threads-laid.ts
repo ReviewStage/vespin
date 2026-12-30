@@ -1,3 +1,4 @@
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   type AccountInboxItemsLiveRows,
   INBOX_THREAD_READ,
@@ -41,9 +42,47 @@ export function threadPageOf(
   return answer.older === undefined ? { item } : { item, older: answer.older };
 }
 
+function unanswered(answer: InboxThreadLiveAnswer | LiveFailure): boolean {
+  return "failure" in answer && answer.failure !== AGENT_CALL_FAILURE.NOT_FOUND;
+}
+
 export interface ThreadsLaid {
   readonly items: readonly InboxItem[];
-  readonly whole: boolean;
+  readonly missed: readonly string[];
+}
+
+export interface ThreadsOwed {
+  readonly joined: (
+    rows: AccountInboxItemsLiveRows,
+    standing: SyncStanding | undefined,
+  ) => AccountInboxItemsLiveRows;
+  readonly left: (rows: AccountInboxItemsLiveRows, missed: readonly string[]) => void;
+  readonly none: () => boolean;
+}
+
+export function threadsOwed(): ThreadsOwed {
+  let owed: Pick<AccountInboxItemsLiveRows, "stamps" | "items"> = { stamps: [], items: [] };
+
+  return {
+    joined: (rows, standing) => {
+      if (owed.items.length === 0 || answersWhole(standing)) return rows;
+      const settled = new Set([...rows.items.map((item) => item.id), ...(standing?.gone ?? [])]);
+      const still = (row: { readonly id: string }) => !settled.has(row.id);
+
+      return {
+        ...rows,
+        stamps: [...owed.stamps.filter(still), ...rows.stamps],
+        items: [...owed.items.filter(still), ...rows.items],
+      };
+    },
+    left: (rows, missed) => {
+      const ids = new Set(missed);
+      const short = (row: { readonly id: string }) => ids.has(row.id);
+
+      owed = { stamps: rows.stamps.filter(short), items: rows.items.filter(short) };
+    },
+    none: () => owed.items.length === 0,
+  };
 }
 
 export function threadsLaid(
@@ -56,11 +95,11 @@ export function threadsLaid(
     if (standing?.paged === true && standing.carried !== undefined) {
       return Effect.map(inboxOfLiveRowsInSlices(rows, INBOX_PREP_SLICE), (items) => ({
         items,
-        whole: true,
+        missed: [],
       }));
     }
 
-    return Effect.succeed({ items: inboxOfLiveRows(rows), whole: true });
+    return Effect.succeed({ items: inboxOfLiveRows(rows), missed: [] });
   }
 
   const laid = inboxOfLiveRowsLaid(rows, held);
@@ -68,25 +107,25 @@ export function threadsLaid(
 
   const short = laid.filter((item) => inboxThreadShort(item, counts.get(item.id) ?? 0));
 
-  if (short.length === 0) return Effect.succeed({ items: laid, whole: true });
+  if (short.length === 0) return Effect.succeed({ items: laid, missed: [] });
 
   return Effect.map(
     Effect.forEach(
       short,
-      (item) => Effect.map(read(item.id), (answer) => [item.id, threadPageOf(answer)] as const),
+      (item) => Effect.map(read(item.id), (answer) => [item.id, answer] as const),
       { concurrency: SHORT_READS },
     ),
-    (pages) => {
-      const read = new Map(pages);
+    (answers) => {
+      const pages = new Map(answers.map(([id, answer]) => [id, threadPageOf(answer)]));
 
       const items = laid.map((item) => {
-        const page = read.get(item.id);
+        const page = pages.get(item.id);
         const thread = page?.item.thread;
 
         return thread === undefined ? item : { ...item, thread };
       });
 
-      return { items, whole: pages.every(([, page]) => page !== undefined) };
+      return { items, missed: answers.flatMap(([id, answer]) => (unanswered(answer) ? [id] : [])) };
     },
   );
 }

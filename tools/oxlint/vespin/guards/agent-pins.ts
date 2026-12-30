@@ -9,6 +9,7 @@ const CURSOR_SDK = "@cursor/sdk";
 const RUNNER = "packages/agent-runner";
 const HOST_DOCKERFILE = "apps/web/agent-image/host.Dockerfile";
 const PROVISION_COMMON = "apps/web/agent-image/provision-common.sh";
+const PROVISION_HARNESSES = "apps/web/agent-image/provision-harnesses.sh";
 const HOST_IMAGE_PIN = "apps/web/agent-image/host-image.json";
 const HOST_IMAGE_DIGEST = /^ghcr\.io\/[a-z0-9-]+\/agent-image@sha256:[0-9a-f]{64}$/u;
 const SHA256_HEX = /^[0-9a-f]{64}$/u;
@@ -21,11 +22,11 @@ const AGY_ARCHIVES: ReadonlyMap<string, string> = new Map([
 ]);
 
 const IMAGE_ARGS = {
-  CLAUDE_AGENT_SDK_VERSION: "CLAUDE_CODE_PIN.SDK_VERSION",
-  CLAUDE_CODE_VERSION: "CLAUDE_CODE_PIN.VERSION",
-  CODEX_VERSION: "CODEX_PIN.VERSION",
-  CURSOR_SDK_VERSION: "CURSOR_SDK_PIN.VERSION",
-  PLAYWRIGHT_VERSION: "PLAYWRIGHT_PIN.VERSION",
+  CLAUDE_AGENT_SDK_VERSION: PROVISION_HARNESSES,
+  CLAUDE_CODE_VERSION: PROVISION_HARNESSES,
+  CODEX_VERSION: PROVISION_HARNESSES,
+  CURSOR_SDK_VERSION: PROVISION_HARNESSES,
+  PLAYWRIGHT_VERSION: PROVISION_COMMON,
 } as const;
 
 interface NodeDownload {
@@ -57,7 +58,7 @@ interface AgentPins {
   readonly agyBuilds: readonly HostCliPin[];
   readonly pinnedAgy: string;
   readonly agyUsageReadAt: string;
-  readonly provisionPins: Readonly<Record<string, string>>;
+  readonly provisionPins: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly hostNodeDownloads: readonly NodeDownload[];
   readonly hostDockerfile: string;
   readonly pinnedHostImage: string;
@@ -124,8 +125,12 @@ function pinProblems(pins: AgentPins): readonly string[] {
     CURSOR_SDK_VERSION: pins.pinnedCursorSdk,
     PLAYWRIGHT_VERSION: pins.pinnedPlaywright,
   };
-  for (const [arg, pin] of Object.entries(IMAGE_ARGS) as [keyof typeof IMAGE_ARGS, string][]) {
-    differ(`${PROVISION_COMMON}'s ${arg} against ${pin}`, pins.provisionPins[arg], pinned[arg]);
+  for (const [arg, file] of Object.entries(IMAGE_ARGS) as [keyof typeof IMAGE_ARGS, string][]) {
+    differ(
+      `${file}'s ${arg} against ${RUNNER}/src/pins.ts`,
+      pins.provisionPins[file]?.[arg],
+      pinned[arg],
+    );
   }
   for (const node of pins.hostNodeDownloads) {
     if (
@@ -258,7 +263,12 @@ async function readPins(root: string): Promise<AgentPins> {
     agyBuilds: agyBuilds(pins),
     pinnedAgy: text(agy.VERSION, "AGY_PIN.VERSION"),
     agyUsageReadAt: text(agy.USAGE_READ_AT, "AGY_PIN.USAGE_READ_AT"),
-    provisionPins: assignedValues(root, PROVISION_COMMON, /^readonly ([A-Z_]+)=(\S+)$/gmu),
+    provisionPins: Object.fromEntries(
+      [PROVISION_COMMON, PROVISION_HARNESSES].map((file) => [
+        file,
+        assignedValues(root, file, /^readonly ([A-Z_]+)=(\S+)$/gmu),
+      ]),
+    ),
     hostNodeDownloads: nodeDownloads(pins),
     hostDockerfile: readFileSync(path.join(root, HOST_DOCKERFILE), "utf8"),
     pinnedHostImage: text(hostImagePin.image, `${HOST_IMAGE_PIN}'s image`),

@@ -990,6 +990,7 @@ function sameIdentity(stored: StoredAccount, identity: AccountIdentity): boolean
 function mergedIdentity(stored: StoredAccount, identity: AccountIdentity): StoredAccount {
   return {
     accessToken: stored.accessToken,
+    accessTokenExpiresAt: stored.accessTokenExpiresAt,
     refreshToken: stored.refreshToken,
     ...(stored.sessionToken ? { sessionToken: stored.sessionToken } : undefined),
     ...identity,

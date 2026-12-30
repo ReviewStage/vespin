@@ -8,15 +8,24 @@ import { noNetwork } from "@repo/wire/testing";
 import { sql } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer, Queue } from "effect";
 import { TestClock } from "effect/testing";
+import { unqueuedPullRequestRecheckArmed } from "../github/unqueued-pull-requests.js";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
   type DueCheckHandler,
   dueCheckMoved,
 } from "./due-check-handler.js";
-import { DueCheckRegistry, dueCheckArmed, republishOverdueDueChecks } from "./due-checks.js";
+import {
+  DueCheckRegistry,
+  dueCheckArmed,
+  dueCheckListener,
+  dueChecksQueuedWith,
+  republishOverdueDueChecks,
+} from "./due-checks.js";
 
 const TEST_KIND = "test-deadline";
+
+const QUEUE_KEY_LIMIT = 256;
 
 interface FakeRows {
   readonly deadlines: Map<string, number>;
@@ -248,6 +257,41 @@ it.layer(getTestDB())("a due check", (it) => {
             },
           }),
         );
+      }),
+    ),
+  );
+
+  it.effect("is queued under a key of its own that the queue takes, however long its id", () =>
+    withRows(() =>
+      Effect.gen(function* () {
+        const keys: string[] = [];
+
+        const pull = {
+          userId: "u".repeat(32),
+          agentId: randomUUID(),
+          repository: `${"o".repeat(39)}/${"r".repeat(100)}`,
+          number: 1_000_000,
+          branch: "b".repeat(244),
+          headSha: "a".repeat(40),
+        };
+
+        const queue = dueChecksQueuedWith(async (_topic, _message, { idempotencyKey }) => {
+          keys.push(idempotencyKey);
+
+          return { messageId: null };
+        });
+
+        yield* Effect.gen(function* () {
+          yield* unqueuedPullRequestRecheckArmed(pull, 0);
+          yield* unqueuedPullRequestRecheckArmed(pull, 0);
+          yield* unqueuedPullRequestRecheckArmed({ ...pull, headSha: "c".repeat(40) }, 0);
+        }).pipe(Effect.provide(Layer.provideMerge(dueCheckListener, queue)));
+
+        const [first, again, moved] = keys;
+        assert.equal(keys.length, 3);
+        assert.ok(keys.every((key) => key.length <= QUEUE_KEY_LIMIT));
+        assert.equal(again, first);
+        assert.notEqual(moved, first);
       }),
     ),
   );

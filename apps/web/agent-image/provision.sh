@@ -139,14 +139,22 @@ provision_workspace() {
   install -d -o "$DEFAULT_USER" -g "$(id -gn "$DEFAULT_USER")" -m 0755 /workspace
 }
 
-hold_service_starts
-step provision_base
-step provision_packages
-step provision_playwright
-step provision_harnesses
-step provision_gh
-step provision_git_credential
-step provision_docker_wrapper
-step provision_agent_sudo
-step provision_runner
-step provision_workspace
+case "${1:-}" in
+  system)
+    hold_service_starts
+    step provision_base
+    step provision_packages
+    step provision_playwright
+    step provision_git_credential
+    step provision_agent_sudo
+    step provision_workspace
+    ;;
+  agents)
+    source "$SOURCE/provision-harnesses.sh"
+    step provision_harnesses
+    step provision_gh
+    step provision_docker_wrapper
+    step provision_runner
+    ;;
+  *) echo "usage: provision.sh system|agents" >&2; exit 2 ;;
+esac

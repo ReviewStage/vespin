@@ -10,6 +10,10 @@ ADD --checksum=sha256:33c37be234ba8bee041961047b19160f4d7d0f164e8e246f78bdd10fef
 
 FROM node-${TARGETARCH} AS node
 
+# Only what the system layer reads: a file added here rebuilds that layer whenever it changes.
+FROM scratch AS system-files
+COPY provision.sh provision-common.sh tmux.conf /
+
 FROM debian:trixie-20261123-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 ENV LANG=C.UTF-8
@@ -19,8 +23,11 @@ RUN --mount=type=bind,from=node,source=/node.tar.gz,target=/tmp/node.tar.gz \
     tar -xzf /tmp/node.tar.gz --strip-components=1 -C /usr/local \
       --exclude=CHANGELOG.md --exclude=LICENSE --exclude=README.md
 
+RUN --mount=type=bind,from=system-files,target=/tmp/agent-image \
+    bash /tmp/agent-image/provision.sh system
+
 RUN --mount=type=bind,target=/tmp/agent-image \
-    bash /tmp/agent-image/provision.sh
+    bash /tmp/agent-image/provision.sh agents
 
 USER ubuntu
 ENV HOME=/vercel

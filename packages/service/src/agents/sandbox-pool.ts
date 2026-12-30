@@ -1,4 +1,4 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import { type DatabaseServices, inTransaction, type StoreFailure } from "@repo/database/core/query";
 import { readyBaseSnapshotFor } from "@repo/database/models/base-snapshots";
 import {
   beginSandboxInPool,
@@ -18,7 +18,7 @@ import {
   SandboxUnavailable,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Array as Arr, Config, Data, DateTime, Duration, Effect, Option } from "effect";
+import { Array as Arr, Config, Data, DateTime, Duration, Effect, Option, Predicate } from "effect";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
@@ -44,7 +44,18 @@ const SEEDED_KEPT = Duration.hours(4);
 
 const IMAGE_UNREAD = "the agents' image could not be read";
 
+const HOLDER_GONE = "what asked for a pooled sandbox no longer needs one";
+
 class PoolSlotLost extends Data.TaggedError("PoolSlotLost") {}
+
+class PoolHolderGone extends Data.TaggedError("PoolHolderGone") {}
+
+type HolderWrite = Effect.Effect<boolean, StoreFailure, DatabaseServices>;
+
+export interface PoolHolder {
+  readonly takes: (sandboxName: string) => HolderWrite;
+  readonly returns: HolderWrite;
+}
 
 const basePoolSize = Config.all({
   asked: Config.option(Config.Int(POOL_SIZE_CONFIG.BASE)),
@@ -146,13 +157,45 @@ const filled = Effect.fnUntraced(function* (api: SandboxService, pool: SandboxPo
 const refilledLater = (api: SandboxService, pool: SandboxPool, size: number) =>
   afterResponse("a sandbox pool's refill", refilled(api, pool, size));
 
-const returnedToPool = (api: SandboxService, pool: SandboxPool, name: string) =>
-  Effect.flatMap(DateTime.nowAsDate, (now) => returnSandboxToPool(pool, name, now)).pipe(
+const heldOrGone = (write: HolderWrite) =>
+  Effect.flatMap(write, (held) => (held ? Effect.void : Effect.fail(new PoolHolderGone())));
+
+const claimedFor = (pool: SandboxPool, holder: PoolHolder | undefined) =>
+  holder === undefined
+    ? claimSandboxInPool(pool)
+    : inTransaction(
+        Effect.tap(
+          claimSandboxInPool(pool),
+          Option.match({
+            onNone: () => Effect.void,
+            onSome: (name) => heldOrGone(holder.takes(name)),
+          }),
+        ),
+      );
+
+const returnedToPool = (
+  api: SandboxService,
+  pool: SandboxPool,
+  name: string,
+  holder: PoolHolder | undefined,
+) =>
+  Effect.gen(function* () {
+    const returned = returnSandboxToPool(pool, name, yield* DateTime.nowAsDate);
+
+    yield* holder === undefined
+      ? returned
+      : inTransaction(Effect.andThen(heldOrGone(holder.returns), returned));
+  }).pipe(
+    Effect.catchTag("PoolHolderGone", () => pooledDeleted(api, name)),
     Effect.catch((failure) => Effect.andThen(logStoreFailure(failure), pooledDeleted(api, name))),
   );
 
-const claimedAndResumed = Effect.fnUntraced(function* (api: SandboxService, pool: SandboxPool) {
-  const claimed = yield* claimSandboxInPool(pool);
+const claimedAndResumed = Effect.fnUntraced(function* (
+  api: SandboxService,
+  pool: SandboxPool,
+  holder: PoolHolder | undefined,
+) {
+  const claimed = yield* claimedFor(pool, holder);
 
   if (Option.isNone(claimed)) return undefined;
   const name = claimed.value;
@@ -162,7 +205,7 @@ const claimedAndResumed = Effect.fnUntraced(function* (api: SandboxService, pool
     .pipe(
       Effect.catch((failure) =>
         isStartLimited(failure)
-          ? Effect.andThen(returnedToPool(api, pool, name), Effect.fail(failure))
+          ? Effect.andThen(returnedToPool(api, pool, name, holder), Effect.fail(failure))
           : Effect.as(
               Effect.logWarning(`a pooled sandbox did not resume: ${failure.message}`),
               undefined,
@@ -182,15 +225,19 @@ export const claimPooledSandbox = Effect.fnUntraced(function* <E, R>(
   snapshotId: string,
   coldCreate: Effect.Effect<OpenedSandbox, E, R>,
   of: PoolOf = POOL_OF.BASE,
+  holder?: PoolHolder,
 ): Effect.fn.Return<OpenedSandbox, E | SandboxUnavailable, R | DatabaseServices> {
   const size = api.provider === SANDBOX_PROVIDER.INSTABOX ? yield* POOL_SIZE[of] : 0;
 
   if (size <= 0) return yield* coldCreate;
   const pool = { ...homeOf(api), snapshotId };
 
-  const pooled = yield* claimedAndResumed(api, pool).pipe(
+  const pooled = yield* claimedAndResumed(api, pool, holder).pipe(
+    Effect.catchTag("PoolHolderGone", () =>
+      Effect.fail(new SandboxUnavailable({ retryable: false, detail: HOLDER_GONE })),
+    ),
     Effect.catch((failure) =>
-      isStartLimited(failure)
+      Predicate.isTagged(failure, "SandboxUnavailable")
         ? Effect.fail(failure)
         : Effect.as(Effect.logWarning(`a sandbox pool was not read: ${failure._tag}`), undefined),
     ),
