@@ -1255,7 +1255,9 @@ function useLiveReadSubscription(): void {
 
       if (query.isActive() && !followed) {
         const queryKey: LiveReadKey<LiveReadName> = [live.read, ...live.ids];
-        follows.set(query, holdFollow(hostQueryOf({ queryKey, meta: query.meta })));
+        const newestReader = query.observers.at(-1);
+        const { meta } = newestReader?.options ?? query;
+        follows.set(query, holdFollow(hostQueryOf({ queryKey, meta })));
       }
 
       if (!query.isActive() && followed) letGo(query);

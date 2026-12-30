@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { Task, TaskTreeAnswer } from "@repo/features/task-wire";
+import { COMMENT_SUBJECT } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { NO_REPOSITORY } from "@repo/host/app-state";
 import { heldValue } from "@repo/host/held-read";
@@ -12,6 +13,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import {
+  descriptionCommentsQuery,
   heldTaskQuery,
   poolRowsQuery,
   readHeld,
@@ -205,4 +207,37 @@ test("a read drawn through the panel's query and the host's own opens one follow
   expect(followed).toEqual([
     { kind: POOL_KIND.INBOX_THREAD, index: POOL_INDEX.WHOLE, value: "user-dana" },
   ]);
+});
+
+test("a reader that turns to comments already in the cache follows them by their own subject", async () => {
+  const followed: unknown[] = [];
+  fakeActPort({
+    [ACT_KIND.TASKS_COMMENTS_FOLLOW]: (key) => {
+      followed.push(key);
+
+      return new Promise<never>(() => undefined);
+    },
+  });
+  writeAppState({
+    ...document,
+    [LIVE_READ.DESCRIPTION_COMMENTS]: {
+      [COMMENT_SUBJECT.DESCRIPTION]: {},
+      [COMMENT_SUBJECT.PAGE]: {},
+      [COMMENT_SUBJECT.MEDIA]: { "media-1": { rows: [] }, "media-2": { rows: [] } },
+    },
+  });
+
+  function Comments({ mediaId }: { mediaId: string }): null {
+    useHeld(descriptionCommentsQuery({ mediaId }));
+
+    return null;
+  }
+
+  root = createRoot(window.document.createElement("div"));
+
+  for (const mediaId of ["media-1", "media-2"]) {
+    await act(async () => root?.render(withQueryClient(createElement(Comments, { mediaId }))));
+  }
+
+  expect(followed).toEqual([{ mediaId: "media-1" }, { mediaId: "media-2" }]);
 });
