@@ -30,7 +30,6 @@ import {
   slackAgentThreadSync,
   userSync,
 } from "@repo/database/sync/tables";
-import { SCOPE_INBOX_PARTS } from "@repo/features/inbox-live";
 import { ORDER } from "@repo/features/live-read";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -62,8 +61,9 @@ import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
 import {
+  filesStatement,
+  filesWhere,
   itemWindowMessages,
-  NOT_A_PAIRED_BEFORE,
   WAITS_ON,
   WAITS_ON_NAME,
 } from "../../inbox/inbox-store.js";
@@ -316,39 +316,6 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
       },
     },
     (selection) => queryBuilder.select(selection).from(inboxMessage).where(where),
-  );
-}
-
-function ofMessages(where: SQL): SQL {
-  return inArray(
-    attachment.inboxMessageId,
-    queryBuilder.select({ id: inboxMessage.id }).from(inboxMessage).where(where),
-  );
-}
-
-export function filesStatement(where: SQL) {
-  return filesWhere(ofMessages(where));
-}
-
-function filesWhere(where: SQL) {
-  return liveRowsStatement(
-    SCOPE_INBOX_PARTS.files,
-    {
-      ordered: false,
-      columns: {
-        attachmentId: attachment.id,
-        messageId: attachment.inboxMessageId,
-        name: columnAs<string>(attachment.name),
-        mediaType: attachment.contentType,
-        width: attachment.width,
-        height: attachment.height,
-        marks: attachment.marks,
-        comparison: attachment.comparison,
-        position: attachment.position,
-      },
-    },
-    (selection) =>
-      queryBuilder.select(selection).from(attachment).where(and(where, NOT_A_PAIRED_BEFORE)),
   );
 }
 
