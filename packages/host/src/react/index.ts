@@ -99,6 +99,8 @@ export {
   useTaskListRowsOf,
 } from "./task-list.js";
 
+export { transcriptQuery } from "./transcript.js";
+
 export { useAppState, useAppStateSlice } from "./use-app-state.js";
 
 export { useWindow } from "./use-window.js";
