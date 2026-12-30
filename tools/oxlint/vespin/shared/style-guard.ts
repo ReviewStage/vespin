@@ -766,7 +766,7 @@ function cssRuleOf(declaration: CssDeclaration, block: CssBlock): StyleRule | un
 
 const LAYOUT_PROPERTY =
   /^(?:all|(?:min-|max-)?(?:width|height|inline-size|block-size)|(?:padding|margin|inset)(?:-[a-z-]+)?|top|right|bottom|left|font-size|line-height|letter-spacing|word-spacing|gap|row-gap|column-gap|flex(?:-(?:basis|grow|shrink))?|grid-(?:template|auto)(?:-[a-z]+)?)$/u;
-const GLIDING = /\.ui-(?:landing-bar-in|disclosure-glide)\b/u;
+const GLIDING = /\.ui-(?:landing-bar-in|disclosure-glide)(?![\w-])[^\s>+~]*$/u;
 const NATIVE_MOTION_UTILITY = /^snap-(?:x|y|both|mandatory|proximity)$/u;
 
 function transitionsLayout(property: string, value: string): boolean {

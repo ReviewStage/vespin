@@ -23,6 +23,9 @@ it("a transition of a size or a place in the layout is refused, in a sheet and i
   expect(sheet(".ui-landing-bar-in, .pane { transition: width var(--ui-spring); }")).toEqual([
     "layout-motion",
   ]);
+  expect(sheet(".ui-disclosure-glide .row { transition: width var(--ui-spring); }")).toEqual([
+    "layout-motion",
+  ]);
   expect(classes("flex min-w-0 transition-[opacity,height] ease-motion-exit")).toEqual([
     "layout-motion",
   ]);
