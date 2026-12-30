@@ -1,7 +1,8 @@
 import type { SentrySendSpan } from "@repo/features/sentry-tracing";
 import { FAILURE_SURFACE, type FailureSurface, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import type { PortActKind, SettingUpdatePayload } from "@repo/host/contract";
+import type { ActPortClient, PortActKind, SettingUpdatePayload } from "@repo/host/contract";
+import { actMutation as hostActMutation } from "@repo/host/react";
 import type { AppSettingField, AppSettingValue } from "@repo/settings";
 import { mutationOptions } from "@tanstack/react-query";
 import { Predicate } from "effect";
@@ -15,11 +16,18 @@ import {
 } from "./act.js";
 import { tracedSend } from "./send-traces.js";
 
+// SAFETY: every property read is a kind of the port, sent by `sendAct` with that kind's own payload.
+const SENT_ACTS: ActPortClient = new Proxy({} as ActPortClient, {
+  get:
+    <Kind extends PortActKind>(_none: ActPortClient, kind: Kind) =>
+    (variables: ActVariables<Kind>) =>
+      sendAct(kind, variables),
+});
+
 export function actMutation<Kind extends PortActKind>(kind: Kind) {
-  return mutationOptions<ActResult<Kind>, Error, ActVariables<Kind>>({
-    mutationKey: [kind],
-    mutationFn: (variables) => sendAct(kind, variables),
-  });
+  return mutationOptions<ActResult<Kind>, Error, ActVariables<Kind>>(
+    hostActMutation(SENT_ACTS, kind),
+  );
 }
 
 export function sendMutation<Kind extends PortActKind>(
