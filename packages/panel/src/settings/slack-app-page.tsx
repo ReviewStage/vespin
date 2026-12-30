@@ -243,7 +243,7 @@ function ManagersGroup({
       <SettingsGroup title={MANAGERS_HEADING}>
         <SettingsSection>
           <ReadFailed
-            line={readFailedWords("your Managers")}
+            line={readFailedWords("your managers")}
             surface={FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP}
             error={read.error}
             onRetry={() => void read.refetch()}
@@ -257,7 +257,7 @@ function ManagersGroup({
     return (
       <SettingsGroup title={MANAGERS_HEADING}>
         <SettingsSection>
-          <SettingsRowsSkeleton label={loadingWords("your Managers")} rows={MANAGERS_SKELETON} />
+          <SettingsRowsSkeleton label={loadingWords("your managers")} rows={MANAGERS_SKELETON} />
         </SettingsSection>
       </SettingsGroup>
     );
