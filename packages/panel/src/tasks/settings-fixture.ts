@@ -13,6 +13,7 @@ import {
   type BillingDailyUsageAnswer,
   type BillingStatusAnswer,
   type BillingTokensAnswer,
+  PRIVATE_WORK,
 } from "@repo/features/billing-wire";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import {
@@ -951,6 +952,16 @@ function stagedBillingDaily(month: string): BillingDailyUsageAnswer {
   };
 }
 
+function privateWorkAgent(person: Person) {
+  return {
+    agentId: `private-work:${person.userId}`,
+    title: PRIVATE_WORK,
+    repository: null,
+    privateWork: true,
+    userId: person.userId,
+  };
+}
+
 function stagedAgent(
   index: number,
   title: string,
@@ -1037,7 +1048,8 @@ const STAGED_TOKEN_ROWS = [
 const STAGED_TOKEN_REPOSITORY_SHARES = [
   { repository: "ReviewStage/vespin", share: 0.53 },
   { repository: "ReviewStage/web", share: 0.3 },
-  { repository: "ReviewStage/api", share: 0.16 },
+  { repository: "ReviewStage/api", share: 0.1 },
+  { repository: PRIVATE_WORK, privateWork: true, share: 0.06 },
   { repository: null, share: 0.01 },
 ] as const;
 
@@ -1211,8 +1223,8 @@ function stagedTokensAnswer(
     days: stagedTokenDays(days, rows),
     sandboxDays: stagedSandboxDays(days, scale, member),
     repositories: hasTokens
-      ? STAGED_TOKEN_REPOSITORY_SHARES.map(({ repository, share }) => ({
-          repository,
+      ? STAGED_TOKEN_REPOSITORY_SHARES.map(({ share, ...row }) => ({
+          ...row,
           ...scaledCounts(total, share),
         }))
       : [],
@@ -1226,19 +1238,30 @@ function stagedTokensAnswer(
       : [],
     agents: !hasTokens
       ? []
-      : STAGED_TOKEN_AGENTS.flatMap(({ title, repository, person, share }, index) =>
-          (member !== undefined && person.userId !== member) || !activeUsers.has(person.userId)
-            ? []
-            : [
+      : [
+          ...STAGED_TOKEN_AGENTS.flatMap(({ title, repository, person, share }, index) =>
+            (member !== undefined && person.userId !== member) || !activeUsers.has(person.userId)
+              ? []
+              : [
+                  {
+                    agentId: `7a1c0e00-0000-4000-8000-00000000001${index}`,
+                    title,
+                    repository,
+                    userId: person.userId,
+                    ...scaledCounts(agentBase, share),
+                  },
+                ],
+          ),
+          ...((member === undefined || member === FIXTURE_PERSON.DEAN.userId) &&
+          activeUsers.has(FIXTURE_PERSON.DEAN.userId)
+            ? [
                 {
-                  agentId: `7a1c0e00-0000-4000-8000-00000000001${index}`,
-                  title,
-                  repository,
-                  userId: person.userId,
-                  ...scaledCounts(agentBase, share),
+                  ...privateWorkAgent(FIXTURE_PERSON.DEAN),
+                  ...scaledCounts(agentBase, 0.06),
                 },
-              ],
-        ),
+              ]
+            : []),
+        ],
     rows,
   };
 }
@@ -1316,7 +1339,8 @@ function stagedActivityAnswer(range: DayRange, member: string | undefined): Bill
         : [
             { repository: "ReviewStage/vespin", ...repoCounts(19, 12) },
             { repository: "ReviewStage/web", ...repoCounts(11, 6) },
-            { repository: "ReviewStage/api", ...repoCounts(7, 3) },
+            { repository: "ReviewStage/api", ...repoCounts(5, 2) },
+            { repository: PRIVATE_WORK, privateWork: true, ...repoCounts(2, 1) },
             { repository: null, ...repoCounts(1, 0) },
           ],
   };
@@ -1579,9 +1603,16 @@ const ANSWERS: StagedAnswers = {
       },
       {
         repository: "ReviewStage/api",
-        amountMicroUsd: 2_000_000,
-        sessions: 12,
-        billedMinutes: 361,
+        amountMicroUsd: 1_100_000,
+        sessions: 7,
+        billedMinutes: 201,
+      },
+      {
+        repository: PRIVATE_WORK,
+        privateWork: true,
+        amountMicroUsd: 900_000,
+        sessions: 5,
+        billedMinutes: 160,
       },
       { repository: null, amountMicroUsd: 250_000, sessions: 1, billedMinutes: 48 },
     ],
@@ -1609,6 +1640,13 @@ const ANSWERS: StagedAnswers = {
         FIXTURE_PERSON.DEAN,
         980_000,
       ),
+      {
+        ...privateWorkAgent(FIXTURE_PERSON.DEAN),
+        taskId: null,
+        amountMicroUsd: 900_000,
+        sessions: 5,
+        billedMinutes: 160,
+      },
     ],
   }),
   [ACT_KIND.WORKSPACE_BILLING_TOKENS]: (asked) =>

@@ -3,6 +3,7 @@ import {
   type BillingActivityAnswer,
   type BillingTokenSource,
   type BillingTokensAnswer,
+  PRIVATE_WORK,
 } from "@repo/features/billing-wire";
 import { type DayRange, sameRange } from "@repo/features/day-range";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
@@ -20,7 +21,6 @@ import {
   ChoiceBar,
   GAP,
   type RepositoryPictures,
-  RepositoryRowMark,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
   SettingsRow,
@@ -55,6 +55,7 @@ import {
   SOURCE_LABEL,
   sumListPriceMicroUsd,
 } from "./usage-format.js";
+import { UsageRepositoryMark } from "./usage-repository-mark.js";
 
 const BREAKDOWN = {
   MODEL: "model",
@@ -252,8 +253,8 @@ function repositoryLines(
     )
     .map((row) => ({
       key: row.repository ?? WORDS.NO_REPOSITORY,
-      mark: <RepositoryRowMark repository={row.repository} pictures={pictures} />,
-      label: row.repository ?? WORDS.NO_REPOSITORY,
+      mark: <UsageRepositoryMark row={row} pictures={pictures} />,
+      label: row.privateWork === true ? PRIVATE_WORK : (row.repository ?? WORDS.NO_REPOSITORY),
       detail: detailOf([...activityWords(counts.get(row.repository)), cachedWords(row)]),
       tokens: tokensOf(row),
     }));
@@ -286,15 +287,18 @@ function agentLines(
   return agents.map((row) => ({
     key: row.agentId,
     mark: undefined,
-    label: (
-      <MentionName
-        mention={{ kind: MENTION_KIND.AGENT, agentId: row.agentId }}
-        name={row.title ?? WORDS.UNTITLED}
-        workspaceStep={named.workspaceStep}
-      />
-    ),
+    label:
+      row.privateWork === true ? (
+        PRIVATE_WORK
+      ) : (
+        <MentionName
+          mention={{ kind: MENTION_KIND.AGENT, agentId: row.agentId }}
+          name={row.title ?? WORDS.UNTITLED}
+          workspaceStep={named.workspaceStep}
+        />
+      ),
     detail: detailOf([
-      row.repository ?? WORDS.NO_REPOSITORY,
+      row.privateWork === true ? undefined : (row.repository ?? WORDS.NO_REPOSITORY),
       member === undefined ? named.nameOf?.(row.userId) : undefined,
       cachedWords(row),
     ]),

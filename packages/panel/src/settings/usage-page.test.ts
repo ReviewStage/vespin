@@ -4,6 +4,7 @@ import {
   BILLING_TOKEN_SOURCE,
   type BillingActivityAnswer,
   type BillingTokensAnswer,
+  PRIVATE_WORK,
 } from "@repo/features/billing-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { catalogIdOf, providerOf } from "@repo/features/model-label";
@@ -281,7 +282,10 @@ function activityAnswer(
   };
 }
 
-function mountUsage(workspace: Workspace) {
+function mountUsage(
+  workspace: Workspace,
+  shown: (answer: BillingTokensAnswer) => BillingTokensAnswer = (answer) => answer,
+) {
   const asked: {
     kind: string;
     userId: string | undefined;
@@ -296,7 +300,7 @@ function mountUsage(workspace: Workspace) {
 
         return Promise.resolve({
           status: FAKE_ANSWER.DONE,
-          value: tokensAnswer(from, to, userId, provider),
+          value: shown(tokensAnswer(from, to, userId, provider)),
         });
       }
 
@@ -539,6 +543,68 @@ test("shows the Source breakdown tab and updates it when filtered by person", as
     expect(container.textContent).not.toContain("Interactive");
     expect(container.textContent).not.toContain("Managers");
   });
+});
+
+test("private work reads as plain text under its payer in Agent and Repository, with no link, mark, or name of its own", async () => {
+  const counts = { inputTokens: 8_000, outputTokens: 2_000, cachedInputTokens: 4_000 };
+
+  const { container } = mountUsage(ACME, (answer) => ({
+    ...answer,
+    repositories: [
+      ...answer.repositories,
+      { repository: "acme/secret", privateWork: true, ...counts },
+    ],
+    agents: [
+      ...answer.agents,
+      {
+        agentId: "private-work:user-theo",
+        title: "Secret launch",
+        repository: null,
+        privateWork: true,
+        userId: "user-theo",
+        ...counts,
+      },
+    ],
+  }));
+
+  const pressTab = async (name: string) => {
+    const tab = await vi.waitFor(() => {
+      const found = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === name,
+      );
+
+      expect(found).toBeDefined();
+
+      return found;
+    });
+
+    act(() => tab?.click());
+  };
+
+  const privateRow = () =>
+    vi.waitFor(() => {
+      const label = [...container.querySelectorAll<HTMLElement>(".ph-mask")].find(
+        (each) => each.textContent === PRIVATE_WORK,
+      );
+
+      const row = label?.closest<HTMLElement>(".ui-settings-row");
+      expect(row).toBeTruthy();
+
+      return row;
+    });
+
+  await pressTab("Agent");
+  const agent = await privateRow();
+  expect(agent?.textContent).toContain("Theo Lindqvist · 50% cached");
+  expect(agent?.textContent).not.toContain("No repository");
+  expect(agent?.querySelector("a, button")).toBeNull();
+  expect(container.innerHTML).not.toMatch(/private-work:|Secret launch/);
+
+  await pressTab("Repository");
+  const repository = await privateRow();
+  expect(repository?.querySelector("a, button, img")).toBeNull();
+  expect(repository?.querySelector(".lucide-lock")).not.toBeNull();
+  expect(container.innerHTML).not.toContain("acme/secret");
 });
 
 test("shows Est. API value in Overview, Daily usage toggle, and Breakdown rows", async () => {
