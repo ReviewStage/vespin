@@ -4,7 +4,6 @@
   "apps/mobile/src/app/(app)/settings/mcp.tsx": 1,
   "apps/mobile/src/app/(app)/settings/skill-edit.tsx": 1,
   "apps/mobile/src/app/(app)/settings/skill.tsx": 1,
-  "apps/mobile/src/app/(app)/settings/skills.tsx": 1,
   "apps/mobile/src/inbox/use-inbox.ts": 3,
   "apps/mobile/src/inbox/use-thread-answer.ts": 2,
   "apps/mobile/src/screens/inbox-feed.tsx": 1,
