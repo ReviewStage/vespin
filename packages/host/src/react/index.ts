@@ -33,6 +33,7 @@ export {
   useHeld,
   useLiveRead,
   useLiveReads,
+  useReadAgain,
 } from "./live-reads.js";
 
 export { agentFollowersQuery, machinesQuery } from "./manager-machines.js";
@@ -40,6 +41,13 @@ export { agentFollowersQuery, machinesQuery } from "./manager-machines.js";
 export { modelsQuery } from "./models.js";
 
 export { poolRowsQuery, usePoolRows } from "./pool-rows.js";
+
+export {
+  pullRequestChecksQuery,
+  pullRequestConversationQuery,
+  pullRequestQuery,
+  reviewOptionsQuery,
+} from "./pull-request.js";
 
 export { pullRequestChangesQuery } from "./pull-request-changes.js";
 
