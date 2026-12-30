@@ -67,6 +67,8 @@ export { personMachinesQuery } from "./person-machines.js";
 
 export { poolRowsQuery, usePoolRows } from "./pool-rows.js";
 
+export { providerKeysQuery } from "./provider-keys.js";
+
 export {
   pullRequestChecksQuery,
   pullRequestConversationQuery,
