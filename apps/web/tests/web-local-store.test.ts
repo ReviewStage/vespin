@@ -5,7 +5,12 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { accountDatabaseOf, accountStoreOver } from "@repo/host/account-store";
 import { DEVICE_KEPT_KINDS } from "@repo/host/device-stored";
-import { KEEPS_INBOX, type LocalQueues, type LocalStoreBackendSeam } from "@repo/host/effect";
+import {
+  KEEPS_INBOX,
+  type LocalQueues,
+  LocalStoreBackend,
+  type LocalStoreBackendSeam,
+} from "@repo/host/effect";
 import {
   keptCollectionsOver,
   keptSqliteStore,
@@ -24,10 +29,11 @@ import {
   type TabLocks,
   usableOpfsDisk,
   webLocalStore,
+  webStoreLayer,
 } from "@repo/host/web-store";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { KeptAnswer, KeptLoad, QueuedEntry } from "@repo/sync";
-import { Deferred, Effect, ErrorReporter, Exit, Fiber, Scope } from "effect";
+import { Context, Deferred, Effect, ErrorReporter, Exit, Fiber, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
@@ -49,6 +55,7 @@ const RENAME: QueuedEntry = {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const answer = (change: Partial<KeptAnswer>): KeptAnswer => ({
@@ -729,6 +736,33 @@ it.effect("keeps the inbox whole in memory at once where the browser refuses OPF
       { disk, keepsInbox: store.keepsInbox },
       { disk: undefined, keepsInbox: KEEPS_INBOX.NEVER },
     );
+  }),
+);
+
+it.effect("stands the store before OPFS answers, and learns of a refusal at the first open", () =>
+  Effect.gen(function* () {
+    const { databases, keyRange, locks } = browser();
+    const directory = Promise.withResolvers<never>();
+    let answered = false;
+
+    vi.stubGlobal("indexedDB", databases);
+    vi.stubGlobal("IDBKeyRange", keyRange);
+    vi.stubGlobal("navigator", { locks, storage: { getDirectory: () => directory.promise } });
+
+    const built = yield* Layer.build(webStoreLayer(memoryOf().memory));
+    const backend = Context.getUnsafe(built, LocalStoreBackend);
+
+    const onDisk = yield* Effect.forkChild(
+      Effect.tap(backend.keepsOnDisk, () => Effect.sync(() => assert.ok(answered))),
+      { startImmediately: true },
+    );
+
+    answered = true;
+    directory.reject(new DOMException("private window", "SecurityError"));
+
+    assert.equal(yield* Fiber.join(onDisk), false);
+    const opened = yield* backend.open(ACCOUNT);
+    assert.equal(yield* opened.collections, undefined);
   }),
 );
 

@@ -940,6 +940,7 @@ export function webLocalStore({
 }: WebLocalStoreSeam): LocalStoreBackendSeam {
   return {
     keepsInbox: disk === undefined ? KEEPS_INBOX.NEVER : keepsInboxOf(kept),
+    keepsOnDisk: Effect.succeed(disk !== undefined),
     open: (accountId) =>
       Effect.gen(function* () {
         const name = storeName(accountId);
