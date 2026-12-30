@@ -5,8 +5,9 @@ import { Database } from "@repo/database/core/query";
 import { getTestDB } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { noNetwork } from "@repo/wire/testing";
+import { BadRequestError } from "@vercel/queue";
 import { sql } from "drizzle-orm";
-import { Clock, Duration, Effect, Layer, Queue } from "effect";
+import { Clock, Duration, Effect, Layer, Logger, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import { unqueuedPullRequestRecheckArmed } from "../github/unqueued-pull-requests.js";
 import {
@@ -292,6 +293,26 @@ it.layer(getTestDB())("a due check", (it) => {
         assert.ok(keys.every((key) => key.length <= QUEUE_KEY_LIMIT));
         assert.equal(again, first);
         assert.notEqual(moved, first);
+      }),
+    ),
+  );
+
+  it.effect("the queue refuses is logged by the name of its error, without what it said", () =>
+    withRows((rows) =>
+      Effect.gen(function* () {
+        const logged: unknown[] = [];
+
+        const queue = dueChecksQueuedWith(async () => {
+          throw new BadRequestError("refused key");
+        });
+
+        yield* armedAfter(rows, Duration.minutes(1)).pipe(
+          Effect.provide(
+            Layer.merge(queue, Logger.layer([Logger.make(({ message }) => logged.push(message))])),
+          ),
+        );
+
+        assert.deepEqual(logged.flat(), ["a due check was not armed: BadRequestError"]);
       }),
     ),
   );

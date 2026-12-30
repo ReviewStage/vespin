@@ -155,15 +155,16 @@ const queuedDueChecks = (sending: QueueSend): DueChecksService => ({
     Effect.gen(function* () {
       const sent = sendOf(message, caughtUpAt, yield* Clock.currentTimeMillis);
 
-      return yield* Effect.tryPromise(() =>
-        sending(DUE_CHECK.TOPIC, message, {
-          idempotencyKey: sent.idempotencyKey,
-          delaySeconds: Duration.toSeconds(sent.delay),
-          retentionSeconds: Math.ceil(Duration.toSeconds(sent.retention)),
-        }),
-      ).pipe(
+      return yield* Effect.tryPromise({
+        try: () =>
+          sending(DUE_CHECK.TOPIC, message, {
+            idempotencyKey: sent.idempotencyKey,
+            delaySeconds: Duration.toSeconds(sent.delay),
+            retentionSeconds: Math.ceil(Duration.toSeconds(sent.retention)),
+          }),
+        catch: (failure) => new DueCheckNotPublished({ reason: failureKind(failure) }),
+      }).pipe(
         Effect.timeoutOption(DUE_CHECK.PUBLISH_WAIT),
-        Effect.mapError((failure) => new DueCheckNotPublished({ reason: failureKind(failure) })),
         Effect.flatMap((published) =>
           Option.isSome(published)
             ? Effect.void
