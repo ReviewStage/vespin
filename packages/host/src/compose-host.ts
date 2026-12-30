@@ -1261,6 +1261,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     yield* account.link({
       startCapabilities: openCapabilities,
       stopCapabilities: closeCapabilities,
+      closeKept: local?.left ?? Effect.void,
     });
 
     const concerns = {
@@ -1369,7 +1370,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         awaitSettled: Effect.void,
         persistUnresolved: Effect.succeed(0),
       },
-      settings.flushProductEvents,
+      account.settleProductEvents,
     );
 
     const drain = yield* hostDrain(drainSteps, report);

@@ -117,6 +117,23 @@ it.each([
   },
 );
 
+it("keeps an account's files where its sign-in was never opened", async () => {
+  const kept = device();
+  const drafts = composerDrafts(kept.storage(true));
+  drafts.own({ id: "account-a" });
+  drafts.update(place, () => ({ ...EMPTY_DRAFT, text: "Mine", attachments: [picture] }));
+  await settled();
+
+  drafts.own(undefined, { filesStay: true });
+  await settled();
+  expect(drafts.drafts.state).toEqual([]);
+
+  drafts.own({ id: "account-b" });
+  await settled();
+  expect(drafts.drafts.state).toEqual([]);
+  expect(kept.files("account-a")).toHaveLength(1);
+});
+
 it("has the last words stored before a closing page goes on, and starts the next one from them", () => {
   const kept = device();
   const drafts = composerDrafts(kept.storage(true));

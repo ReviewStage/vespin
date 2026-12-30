@@ -45,6 +45,7 @@ function tellingStore(store: AccountStore, sink: IssuedTokenSink): AccountStore 
 
   return {
     readAccount: () => store.readAccount().pipe(Effect.tap(afterRead)),
+    accountToRevoke: () => store.accountToRevoke(),
     setAccount: (account: StoredAccount, write?: AccountWrite) =>
       store.setAccount(account, write).pipe(Effect.tap(() => issue(account))),
     clearAccount: () => store.clearAccount().pipe(Effect.tap(() => tell(undefined))),

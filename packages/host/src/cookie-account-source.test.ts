@@ -92,6 +92,7 @@ function scene(initial: Partial<ServiceState> = {}) {
   const host: AccountSourceHost = {
     store: {
       readAccount: () => Effect.die("the cookie source reads no stored account"),
+      accountToRevoke: () => Effect.die("the cookie source reads no stored account"),
       setAccount: () => Effect.die("the cookie source stores no account"),
       clearAccount: () =>
         Effect.sync(() => {
@@ -109,6 +110,7 @@ function scene(initial: Partial<ServiceState> = {}) {
     openExternal: async () => undefined,
     startCapabilities: Effect.sync(() => void gate.push("open")),
     stopCapabilities: Effect.sync(() => void gate.push("close")),
+    closeKept: Effect.sync(() => void gate.push("close kept")),
   };
 
   const open = Effect.gen(function* () {

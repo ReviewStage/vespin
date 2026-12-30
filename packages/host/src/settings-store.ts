@@ -18,7 +18,17 @@ import {
   type WireValue,
 } from "@repo/wire";
 import { declareReader } from "@repo/wire/effect";
-import { Data, Effect, Exit, Option, Result, Schema, Semaphore, type Types } from "effect";
+import {
+  Data,
+  Deferred,
+  Effect,
+  Exit,
+  Option,
+  Result,
+  Schema,
+  Semaphore,
+  type Types,
+} from "effect";
 import { Base64 } from "effect/encoding";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -106,6 +116,17 @@ interface PersistedAccount {
   name?: string;
   pictureUrl?: string;
   provider: AccountProvider;
+}
+
+function openedAccount(account: PersistedAccount, tokens: AccountTokens): StoredAccount {
+  return {
+    ...tokens,
+    ...(account.id ? { id: account.id } : undefined),
+    email: account.email,
+    ...(account.name ? { name: account.name } : undefined),
+    ...(account.pictureUrl ? { pictureUrl: account.pictureUrl } : undefined),
+    provider: account.provider,
+  };
 }
 
 function accountTokens(account: StoredAccount): AccountTokens {
@@ -612,6 +633,7 @@ export class SettingsStore {
   readonly #writer: string | undefined;
   #held: PersistedSettings | undefined;
   #opened: { readonly cipherText: string; readonly tokens: AccountTokens } | undefined;
+  #replaced = Deferred.makeUnsafe<undefined>();
   readonly #reads = Semaphore.makeUnsafe(1);
   #carried: WireRecord = {};
   readonly #writes = Semaphore.makeUnsafe(1);
@@ -982,16 +1004,20 @@ export class SettingsStore {
 
       if (keptSinceOpening?.tokenCipher !== account.tokenCipher) return yield* this.readAccount();
 
-      if (tokens === undefined) return undefined;
+      return tokens === undefined ? undefined : openedAccount(account, tokens);
+    });
+  }
 
-      return {
-        ...tokens,
-        ...(account.id ? { id: account.id } : undefined),
-        email: account.email,
-        ...(account.name ? { name: account.name } : undefined),
-        ...(account.pictureUrl ? { pictureUrl: account.pictureUrl } : undefined),
-        provider: account.provider,
-      };
+  accountToRevoke(): Effect.Effect<Effect.Effect<StoredAccount | undefined>, PlatformError> {
+    return Effect.gen({ self: this }, function* () {
+      const { account } = yield* this.#load();
+
+      if (account === undefined || this.#vault !== undefined || this.#unwritten !== undefined)
+        return Effect.succeed(yield* this.readAccount());
+
+      return Effect.map(this.#decryptTokens(account.tokenCipher), (tokens) =>
+        tokens === undefined ? undefined : openedAccount(account, tokens),
+      );
     });
   }
 
@@ -1005,7 +1031,13 @@ export class SettingsStore {
         return text === undefined ? undefined : vaultTokensFor(text, account.email);
       }
 
-      const tokens = yield* this.#decryptTokens(account.tokenCipher);
+      const tokens =
+        this.#held?.account?.tokenCipher === account.tokenCipher
+          ? yield* Effect.raceFirst(
+              this.#decryptTokens(account.tokenCipher),
+              Deferred.await(this.#replaced),
+            )
+          : undefined;
 
       if (tokens !== undefined && vault !== undefined)
         yield* this.#moveIntoVault(vault, account, tokens);
@@ -1053,17 +1085,24 @@ export class SettingsStore {
   }
 
   accountSnapshot(): Effect.Effect<AccountSnapshot, PlatformError> {
-    return Effect.map(this.readAccount(), (account) =>
-      account
-        ? {
-            status: ACCOUNT_STATUS.SIGNED_IN,
-            ...(account.id ? { id: account.id } : undefined),
-            email: account.email,
-            ...(account.name ? { name: account.name } : undefined),
-            ...(account.pictureUrl ? { pictureUrl: account.pictureUrl } : undefined),
-            provider: account.provider,
-          }
-        : { status: ACCOUNT_STATUS.SIGNED_OUT },
+    const named: Effect.Effect<Omit<PersistedAccount, "tokenCipher"> | undefined, PlatformError> =
+      this.#vault === undefined
+        ? Effect.map(this.#load(), (persisted) => this.#unwritten ?? persisted.account)
+        : this.readAccount();
+
+    return named.pipe(
+      Effect.map((account) =>
+        account
+          ? {
+              status: ACCOUNT_STATUS.SIGNED_IN,
+              ...(account.id ? { id: account.id } : undefined),
+              email: account.email,
+              ...(account.name ? { name: account.name } : undefined),
+              ...(account.pictureUrl ? { pictureUrl: account.pictureUrl } : undefined),
+              provider: account.provider,
+            }
+          : { status: ACCOUNT_STATUS.SIGNED_OUT },
+      ),
     );
   }
 
@@ -1285,9 +1324,15 @@ export class SettingsStore {
   }
 
   #hold(persisted: PersistedSettings): void {
+    const before = this.#held?.account?.tokenCipher;
     this.#held = persisted;
 
     if (persisted.account?.tokenCipher !== this.#opened?.cipherText) this.#opened = undefined;
+
+    if (persisted.account?.tokenCipher !== before) {
+      Deferred.doneUnsafe(this.#replaced, Exit.succeed(undefined));
+      this.#replaced = Deferred.makeUnsafe<undefined>();
+    }
   }
 
   #decryptTokens(cipherText: string): Effect.Effect<AccountTokens | undefined> {

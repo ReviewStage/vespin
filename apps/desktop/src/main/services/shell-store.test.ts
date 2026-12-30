@@ -29,10 +29,8 @@ it("lets go of the last account's workspace when the host follows none", () => {
   const store = storeTelling(() => undefined);
   store.follow(SHOWN);
 
-  const { workspaceId: _, ...signedOut } = {
-    ...SHOWN,
-    account: { status: ACCOUNT_STATUS.SIGNED_OUT },
-  };
+  const left: FollowedState = { ...SHOWN, account: { status: ACCOUNT_STATUS.SIGNED_OUT } };
+  const { workspaceId: _, ...signedOut } = left;
 
   // SAFETY: a port drops a field set to undefined, so this is what main hears.
   store.follow(signedOut as FollowedState);

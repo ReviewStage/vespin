@@ -1132,7 +1132,7 @@ export function DesktopShell({
   if (!updateNeeded && setup !== SETUP_GATE.NONE && signedInId !== undefined) {
     return (
       <ScrollArea>
-        <div className="desktop-onboarding relative">
+        <div className="desktop-onboarding relative flex min-h-full flex-col">
           <div className="desktop-drag-strip absolute inset-x-0 top-0" />
           {setup === SETUP_GATE.OWED ? (
             <LazyBoundary
@@ -1149,7 +1149,9 @@ export function DesktopShell({
                 }}
               />
             </LazyBoundary>
-          ) : null}
+          ) : (
+            <SpinnerRegion label={loadingWords("your workspaces")} />
+          )}
         </div>
       </ScrollArea>
     );

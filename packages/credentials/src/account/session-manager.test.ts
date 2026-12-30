@@ -94,6 +94,7 @@ function manager(options: {
       client: options.client ?? fixtureClient,
       store: {
         readAccount: () => Effect.sync(() => stored),
+        accountToRevoke: () => Effect.sync(() => Effect.succeed(stored)),
         setAccount: (next) =>
           Effect.sync(() => {
             stored = next;
@@ -119,6 +120,9 @@ function manager(options: {
       }),
       stopCapabilities: Effect.sync(() => {
         events.push("stop");
+      }),
+      closeKept: Effect.sync(() => {
+        events.push("close kept");
       }),
     });
 

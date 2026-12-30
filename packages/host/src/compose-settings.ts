@@ -70,6 +70,7 @@ export interface SettingsComposer extends Composer {
   readonly workspaceShown: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
   readonly preferenceRows: PreferenceRows;
   flushProductEvents: Effect.Effect<void>;
+  dropProductEvents: Effect.Effect<void>;
   link: (links: SettingsLinks) => Effect.Effect<void>;
 }
 
@@ -552,6 +553,7 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
         store.forgetAccountRead();
       },
       flushProductEvents: productEvents.flush,
+      dropProductEvents: productEvents.drop,
       link: (next) => Effect.asVoid(late.set(next)),
       lifetime: Effect.gen(function* () {
         const sharesUsageData = yield* Effect.map(

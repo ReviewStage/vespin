@@ -11,7 +11,12 @@ export class DeletionSessionExpired extends Data.TaggedError("DeletionSessionExp
 export interface AccountSourceHost {
   readonly store: Pick<
     SettingsStore,
-    "readAccount" | "setAccount" | "clearAccount" | "accountSnapshot" | "settleSessionAccount"
+    | "readAccount"
+    | "accountToRevoke"
+    | "setAccount"
+    | "clearAccount"
+    | "accountSnapshot"
+    | "settleSessionAccount"
   >;
   readonly accountBaseUrl: string;
   readonly hostedServiceBaseUrl: string;
@@ -20,10 +25,12 @@ export interface AccountSourceHost {
   readonly openExternal: (url: string) => Promise<void>;
   readonly startCapabilities: Effect.Effect<void>;
   readonly stopCapabilities: Effect.Effect<void>;
+  readonly closeKept: Effect.Effect<void>;
 }
 
 export interface AccountSession {
   readonly snapshot: () => AccountSnapshot;
+  readonly tokensOpened: () => boolean;
   readonly changes: Effect.Effect<Stream.Stream<AccountSnapshot>, never, Scope.Scope>;
   readonly initialize: Effect.Effect<AccountSnapshot>;
   readonly returnedFromSignIn?: Effect.Effect<boolean> | undefined;
