@@ -1019,6 +1019,7 @@ private final class PlaybackBar: UIVisualEffectView {
   private var muted = false
   private var scrubbing = false
   private var seeking = false
+  private var latestSeek = 0
   private var resumes = false
 
   init(onActivity: @escaping () -> Void) {
@@ -1165,7 +1166,8 @@ private final class PlaybackBar: UIVisualEffectView {
 
   private func endScrub() {
     scrubbing = false
-    resume()
+    // AVPlayer can hold a seek open until a newer one replaces it, so the lift always sends its own.
+    seek()
   }
 
   private func resume() {
@@ -1176,18 +1178,20 @@ private final class PlaybackBar: UIVisualEffectView {
   }
 
   private func scrubbed() {
-    seek()
+    if !seeking { seek() }
     refresh()
   }
 
   private func seek() {
-    guard !seeking, let player else { return }
+    guard let player else { return }
     seeking = true
+    latestSeek += 1
+    let current = latestSeek
     let target = timeline.value
     let time = CMTime(seconds: Double(target), preferredTimescale: 600)
     player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
       Task { @MainActor in
-        guard let self, self.player === player else { return }
+        guard let self, self.player === player, self.latestSeek == current else { return }
         self.seeking = false
         if self.timeline.value != target { self.seek() } else { self.resume() }
       }
