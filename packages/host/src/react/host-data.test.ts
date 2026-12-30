@@ -39,6 +39,7 @@ import {
   liveReadQuery,
   poolRowsQuery,
   pullRequestChangesQuery,
+  readerThreadsQuery,
   taskCommentsQuery,
   taskHistoryQuery,
   useActMutation,
@@ -471,6 +472,54 @@ it("follows and asks again a task's history by its task, and only reads it from 
 
   await act(async () => retry());
   expect(retried.mock.calls).toEqual([[{ taskId: "task-1" }]]);
+});
+
+it("follows an account's threads once for every reader, only reads them from one that rests, and reads no other account's", async () => {
+  const host = standing();
+  const rows: readonly PoolRow[] = [];
+  host.appState.write({
+    ...EMPTY,
+    version: 2,
+    [LIVE_READ.POOL_ROWS]: {
+      [POOL_KIND.MANAGER_THREAD]: { [POOL_INDEX.WHOLE]: { dana: { rows } } },
+    },
+  });
+
+  const key = { kind: POOL_KIND.MANAGER_THREAD, index: POOL_INDEX.WHOLE, value: "dana" };
+  let read: ReturnType<typeof useLiveRead<typeof LIVE_READ.POOL_ROWS>> | undefined;
+
+  function Reader({
+    accountId,
+    rests,
+  }: {
+    readonly accountId: string | undefined;
+    readonly rests?: true;
+  }) {
+    read = useLiveRead(readerThreadsQuery(accountId, rests && { rests }));
+
+    return null;
+  }
+
+  draw(host.within(createElement(Reader, { accountId: undefined })));
+  expect(read?.held).toEqual({ standing: HELD_STANDING.NEVER });
+
+  draw(host.within(createElement(Reader, { accountId: "dana", rests: true })));
+  expect(read?.held).toEqual({ standing: HELD_STANDING.LIVE, value: rows });
+  expect(host.followed).not.toHaveBeenCalled();
+
+  await act(async () => read?.retry());
+  expect(host.retried.mock.calls).toEqual([[key]]);
+
+  draw(
+    host.within(
+      createElement(Reader, { accountId: "dana" }),
+      createElement(Reader, { accountId: "dana" }),
+    ),
+  );
+  expect(host.followed.mock.calls).toEqual([[key]]);
+
+  draw(host.within(createElement(Reader, { accountId: "sam" })));
+  expect(read?.held).toEqual({ standing: HELD_STANDING.NEVER });
 });
 
 it("follows the later list only for a signed-in account, reads no other account's, and asks a failed read again", async () => {
