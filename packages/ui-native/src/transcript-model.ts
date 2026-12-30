@@ -881,6 +881,12 @@ function pieceOf(place: TranscriptPlace, piece: TranscriptPiece): TranscriptPlac
   return { ...place, piece };
 }
 
+export function itemKey({ place }: Pick<TranscriptItem, "place">): string {
+  const { message, row, member, piece, work } = place;
+
+  return `${piece}:${work ?? ""}:${member ?? ""}:${message.length}:${message}${row}`;
+}
+
 function callBody(
   input: ToolBlock,
   output: ToolBlock | undefined,
