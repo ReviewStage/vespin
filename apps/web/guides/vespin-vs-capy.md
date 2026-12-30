@@ -3,7 +3,7 @@ title: "Vespin vs. Capy"
 description: How Vespin and Capy differ on agents, price, license, machines, and code review, and when to pick Capy.
 published: 2026-12-29
 updated: 2026-12-29
-related: [run-coding-agents-in-parallel, where-vespin-agents-run, how-the-vespin-inbox-works]
+related: [run-coding-agents-in-parallel]
 faq:
   - q: Is Capy open source?
     a: No, and [Capy's own fact page](https://capy.ai/llm-info) says so. Vespin is, under [Apache-2.0](https://github.com/ReviewStage/vespin/blob/main/LICENSE).
@@ -70,7 +70,7 @@ In Vespin, you message your Chief of Staff and it hands the work to other agents
 
 Capy's version is a [Captain](https://docs.capy.ai/captains). It runs a crew of threads, keeps its plan and rules in files, and can work toward a number like a test pass rate. You can cap what it spends.
 
-The bigger difference is how you find out an agent needs you. Vespin puts every decision, to-do, and review in [one inbox](how-the-vespin-inbox-works.md), and you answer there. Capy marks the thread "Needs you", and a Captain collects those requests for its own crew.
+The bigger difference is how you find out an agent needs you. Vespin puts every decision, to-do, and review in [one inbox](https://vespin.dev/docs/inbox), and you answer there. Capy marks the thread "Needs you", and a Captain collects those requests for its own crew.
 
 ## When to pick Capy
 

@@ -3,7 +3,7 @@ title: Vespin vs. Claude Code
 description: Vespin runs Claude Code. Use Claude Code directly for solo work, or Vespin to share agents with a team and run Codex or Antigravity too.
 published: 2026-12-29
 updated: 2026-12-29
-related: [run-claude-code-in-the-cloud, run-coding-agents-in-parallel, how-the-vespin-inbox-works]
+related: [run-claude-code-in-the-cloud, run-coding-agents-in-parallel]
 faq:
   - q: Is Vespin a replacement for Claude Code?
     a: No. Vespin starts Claude Code for you, in a cloud sandbox or on your own machine. You can keep using `claude` in your terminal on the same repositories.
@@ -42,7 +42,7 @@ We build Vespin, and we checked every detail about Claude Code here against Anth
 
 For one task at a time, `claude` in a terminal is one install and one sign-in, while Vespin adds another account and a GitHub connection. If you like watching every step and steering in real time, stay in the terminal. If you work inside VS Code or JetBrains, Claude Code has extensions for both and Vespin doesn't.
 
-Anthropic's cloud is also more locked down. Claude Code on the web [limits network access by default and keeps Git credentials outside the sandbox](https://code.claude.com/docs/en/claude-code-on-the-web#security-and-isolation). A Vespin sandbox has open internet access, and [your GitHub token and model credentials live inside it](how-vespin-isolates-coding-agents.md#credentials).
+Anthropic's cloud is also more locked down. Claude Code on the web [limits network access by default and keeps Git credentials outside the sandbox](https://code.claude.com/docs/en/claude-code-on-the-web#security-and-isolation). A Vespin sandbox has open internet access, and your GitHub token and model credentials live inside it.
 
 You can run parallel agents without Vespin, too. [Agent view](https://code.claude.com/docs/en/agent-view) tracks local sessions on your machine and flags which ones need input. [Projects](https://code.claude.com/docs/en/claude-projects) spawns cloud sessions from one thread, keeps context across them, and tracks pull requests. [Remote Control](https://code.claude.com/docs/en/remote-control) lets you steer a local session from your phone. If you work solo and only use Claude, try those first.
 
@@ -54,7 +54,7 @@ A [manager](/docs/managers) is a long-lived agent that owns an area like infra o
 
 ### One decision inbox
 
-When you're running ten agents at once, a list of identical chats breaks down. Agents post to your [inbox](how-the-vespin-inbox-works.md) only when they need a decision, a manual step, or a review. You answer there and the agent keeps going. Anyone in the workspace can answer, so an agent doesn't stall waiting for the person who started it.
+When you're running ten agents at once, a list of identical chats breaks down. Agents post to your [inbox](https://vespin.dev/docs/inbox) only when they need a decision, a manual step, or a review. You answer there and the agent keeps going. Anyone in the workspace can answer, so an agent doesn't stall waiting for the person who started it.
 
 ### Every repo, and your Mac
 

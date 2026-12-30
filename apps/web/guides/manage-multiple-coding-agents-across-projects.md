@@ -3,7 +3,7 @@ title: How to manage multiple coding agents across projects
 description: Six ways to keep track of coding agents working in several repositories, what each one is good at, and where it falls short.
 published: 2026-12-29
 updated: 2026-12-29
-related: [run-coding-agents-in-parallel, how-the-vespin-inbox-works, where-vespin-agents-run]
+related: [run-coding-agents-in-parallel]
 faq:
   - q: Can one agent change several repositories?
     a: Yes, in some tools. Grok Build's cloud agents and Vespin's agents can open a pull request in each repository they change. Copilot can work across repositories in one organization when it runs in a cloud sandbox, but it opens one pull request per task. On your own machine, `claude --add-dir ../other-repo` lets Claude Code edit a second folder.

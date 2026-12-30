@@ -73,7 +73,7 @@ You pay by the minute, starting at $0.004, and seats are free. The cheapest plan
 
 ## Vespin
 
-Vespin is a Slack-style workspace and decision inbox (macOS, web, and iOS in [TestFlight](https://testflight.apple.com/join/GFCeHZ9K)). You tell your Chief of Staff what you want, and it delegates the work to Claude Code, Codex, Antigravity, or Grok Build agents. Each agent runs in [its own cloud sandbox](how-vespin-isolates-coding-agents.md) or on [your own machine](where-vespin-agents-run.md), and anything that needs your call lands in [your inbox](how-the-vespin-inbox-works.md).
+Vespin is a Slack-style workspace and decision inbox (macOS, web, and iOS in [TestFlight](https://testflight.apple.com/join/GFCeHZ9K)). You tell your Chief of Staff what you want, and it delegates the work to Claude Code, Codex, Antigravity, or Grok Build agents. Each agent runs in [its own cloud sandbox](https://vespin.dev/docs/cloud-environment) or on [your own machine](https://vespin.dev/docs/machines), and anything that needs your call lands in [your inbox](https://vespin.dev/docs/inbox).
 
 It's [Apache-2.0](https://github.com/ReviewStage/vespin) and free for now.
 

@@ -3,7 +3,7 @@ title: Conductor alternatives for running coding agents
 description: Conductor isn't shutting down. Here's when to stay with it, and what to use for open source, Windows, Linux, cloud agents, or a team.
 published: 2026-12-29
 updated: 2026-12-29
-related: [run-coding-agents-in-parallel, where-vespin-agents-run]
+related: [run-coding-agents-in-parallel]
 faq:
   - q: Is Conductor shutting down?
     a: No. It announced a wind-down on November 4, 2026, when it joined Meta, and [called it off on November 13](https://www.conductor.build/changelog/0.94.2-conductor-is-back).
@@ -71,6 +71,6 @@ Reading every transcript stops working after a few agents. Four of these tools h
 
 Conductor added [Conductors](https://www.conductor.build/changelog/0.107.0-introducing-conductors) on December 18. Capy has [Captains](https://docs.capy.ai/captains), and you make one per area or feature. Orca Bots keep a list of their jobs and ask you on the one that needs an answer.
 
-Vespin is a Slack-style workspace built around this. Your Chief of Staff delegates to [managers](https://vespin.dev/docs/managers), which each own an area of the codebase and remember what they learn about it. Their questions go to [one decision inbox](how-the-vespin-inbox-works.md) instead of a chat per agent. That's a lot of setup for two agents. Use T3 Code or Conductor for that.
+Vespin is a Slack-style workspace built around this. Your Chief of Staff delegates to [managers](https://vespin.dev/docs/managers), which each own an area of the codebase and remember what they learn about it. Their questions go to [one decision inbox](https://vespin.dev/docs/inbox) instead of a chat per agent. That's a lot of setup for two agents. Use T3 Code or Conductor for that.
 
 Vespin runs Claude Code, Codex, Antigravity (listed in the app as Gemini), and Grok Build. If you need OpenCode or Muse Code, use one of the others. For more tools, see [our guide to running agents in parallel](run-coding-agents-in-parallel.md).

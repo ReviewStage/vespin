@@ -3,7 +3,7 @@ title: How to run Antigravity in the cloud
 description: Run Google Antigravity off your laptop with Google's Remote Agents, a server of your own, a CI job, or Vespin.
 published: 2026-12-29
 updated: 2026-12-29
-related: [run-claude-code-in-the-cloud, run-codex-in-the-cloud, where-vespin-agents-run]
+related: [run-claude-code-in-the-cloud, run-codex-in-the-cloud]
 faq:
   - q: Can I run it on the free plan?
     a: Yes. Google offers Remote Agents on every personal plan, Free included. Free and Google AI Plus have a weekly limit and include Gemini Helium and Gemini Hydrogen. Paid Google AI Pro and Ultra add more models and refresh every 5 hours, up to a higher weekly limit. Google lists the differences on its [plans page](https://antigravity.google/docs/plans/).
@@ -72,7 +72,7 @@ Nobody is there to approve anything, so a tool call that needs approval is denie
 
 ## How we run it in Vespin
 
-[Vespin](https://vespin.dev) is an open-source (Apache-2.0), Slack-style workspace for coding agents. It runs Antigravity, Claude Code, Codex, and Grok Build, and agents from different providers can work on one task. Each cloud agent gets its own sandbox and checkout, works on a branch, and opens a pull request. Questions and reviews go to [your inbox](how-the-vespin-inbox-works.md).
+[Vespin](https://vespin.dev) is an open-source (Apache-2.0), Slack-style workspace for coding agents. It runs Antigravity, Claude Code, Codex, and Grok Build, and agents from different providers can work on one task. Each cloud agent gets its own sandbox and checkout, works on a branch, and opens a pull request. Questions and reviews go to [your inbox](https://vespin.dev/docs/inbox).
 
 1. Download the Mac app or open [vespin.dev/app](https://vespin.dev/app), sign in, and connect GitHub in Settings › Integrations.
 2. In Settings › Agents, find Gemini and connect your Google AI plan: sign in with Google, then paste the code Google shows. Or add a Gemini API key from Google AI Studio. The key's Google Cloud project needs billing set up to run Gemini 4 Neon.
