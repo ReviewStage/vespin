@@ -22,7 +22,6 @@ export const INTEGRATIONS_PAGE_WORDS = {
 export const INTEGRATION_ROW_WORDS = {
   CHECKING: "Checking…",
   NOT_OPENED: "Your browser could not be opened to sign in. Try again.",
-  GITHUB_SIGN_IN: "Uses your GitHub sign-in",
   CONNECT: "Connect",
   RECONNECT: VERB.RECONNECT,
   DISCONNECT: "Disconnect",

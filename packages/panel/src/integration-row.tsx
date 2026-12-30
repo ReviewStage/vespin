@@ -76,7 +76,6 @@ const ROW_LINE = {
   TOOLS_NOT_READ: readFailedWords("the tools"),
   CONNECTING: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.PENDING],
   NOT_OPENED: INTEGRATION_ROW_WORDS.NOT_OPENED,
-  GITHUB_SIGN_IN: INTEGRATION_ROW_WORDS.GITHUB_SIGN_IN,
 } as const;
 
 const ROW_ACT = {
@@ -496,7 +495,6 @@ export function IntegrationRow({
       <MenuRow
         thing={name}
         actions={actions}
-        {...(bySignIn ? { heading: ROW_LINE.GITHUB_SIGN_IN } : undefined)}
         row={{
           controls: SETTINGS_ROW_CONTROLS.BESIDE,
           label: fixedLabel ?? label,
@@ -573,6 +571,7 @@ function linkRowLines(standings: readonly RowStanding[]) {
 export function IntegrationLinkRow({
   provider,
   rows,
+  workspaceNames = [],
   statuses,
   healthOf,
   tokens = NO_TOKENS,
@@ -580,6 +579,7 @@ export function IntegrationLinkRow({
 }: {
   provider: IntegrationProvider;
   rows: readonly ServerRow[];
+  workspaceNames?: readonly string[] | undefined;
   statuses: IntegrationStatuses;
   healthOf: (server: string) => ConnectionHealth;
   tokens?: readonly string[];
@@ -588,9 +588,11 @@ export function IntegrationLinkRow({
   const standings = rows.map((row) => standingOf(row, statuses, healthOf));
   const { warning, note } = linkRowLines(standings);
 
-  const names = standings.flatMap(({ row, status }) =>
+  const ownNames = standings.flatMap(({ row, status }) =>
     heldStatus(status) && row.accountName !== undefined ? [row.accountName] : [],
   );
+
+  const names = ownNames.length > 0 ? ownNames : workspaceNames;
 
   return (
     <SettingsLinkRow
