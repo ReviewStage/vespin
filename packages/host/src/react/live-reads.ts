@@ -40,39 +40,44 @@ function useSameQuery<Query extends { readonly key: string }>(query: Query): Que
   return same ? held : query;
 }
 
-interface Seed<Read extends LiveReadName> {
-  readonly query: LiveReadQuery<Read>;
+type SelectSlice<Slice> = (state: AppStateSnapshot) => Slice | undefined;
+
+interface Seed<Slice> {
+  readonly key: string;
+  readonly select: SelectSlice<Slice>;
   readonly accountKey: string | undefined;
-  readonly kept: AppHostRead<AppHostReads[Read]> | undefined;
+  readonly kept: Slice | undefined;
 }
 
-function useKeptFirst<Read extends LiveReadName>(
-  query: LiveReadQuery<Read>,
-  accountKey: string | undefined,
-): AppHostRead<AppHostReads[Read]> | undefined {
+export function useKeptFirst<Slice>(
+  query: LiveReadQuery<LiveReadName>,
+  select: SelectSlice<Slice>,
+): Slice | undefined {
   const { appState, keptNow } = useHostData();
-  const live = useAppState(useCallback((state: AppStateSnapshot) => heldAt(state, query), [query]));
+  const accountKey = useAccountKey();
+  const live = useAppState(select);
+  const { key } = query;
 
-  const seedOf = (): Seed<Read> => {
+  const seedOf = (): Seed<Slice> => {
     const state = appState.now();
     const follow = query.asked?.follow;
 
     return {
-      query,
+      key,
+      select,
       accountKey,
       kept:
         live !== undefined || state === undefined || follow === undefined || keptNow === undefined
           ? undefined
-          : heldAt(keptNow(state, [follow]), query),
+          : select(keptNow(state, [follow])),
     };
   };
 
   const [held, hold] = useState(seedOf);
   let seed = held;
 
-  if (held.query !== query || held.accountKey !== accountKey) seed = seedOf();
-  else if (live !== undefined && held.kept !== undefined)
-    seed = { query, accountKey, kept: undefined };
+  if (held.key !== key || held.select !== select || held.accountKey !== accountKey) seed = seedOf();
+  else if (live !== undefined && held.kept !== undefined) seed = { ...held, kept: undefined };
 
   if (seed !== held) hold(seed);
 
@@ -158,8 +163,8 @@ export function useHeld<Read extends LiveReadName>(
 ): HeldRead<AppHostReads[Read]> {
   const hold = useFollowHold();
   const query = useSameQuery(asked);
-  const accountKey = useAccountKey();
-  const data = useSameRows(query, useKeptFirst(query, accountKey));
+  const select = useCallback((state: AppStateSnapshot) => heldAt(state, query), [query]);
+  const data = useSameRows(query, useKeptFirst(query, select));
 
   useEffect(() => hold(query), [hold, query]);
 
