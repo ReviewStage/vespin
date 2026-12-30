@@ -5,7 +5,6 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { recordUsageCharges, type UsageCharge } from "@repo/database/models/usage-charges";
-import { recordStripeCustomer } from "@repo/database/models/workspace-billing";
 import { agentTable } from "@repo/database/schemas/agent";
 import { managerMember } from "@repo/database/schemas/manager-member";
 import { turns } from "@repo/database/schemas/storage";
@@ -36,62 +35,21 @@ import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { BILLING_TOKEN_SOURCE, PRIVATE_WORK } from "@repo/features/billing-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
-import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { eq, inArray } from "drizzle-orm";
-import { Effect, Layer, Redacted } from "effect";
+import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
-import { HostedEnvironment } from "../environment.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
-import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import {
   billingActivity,
   billingBreakdown,
   billingDailyUsage,
   billingMemberUsage,
-  billingPortal,
-  billingSetup,
+  billingSession,
   billingStatus,
   billingTokens,
 } from "./billing.js";
-import { BillingEnvironment, type BillingEnvironmentValues } from "./billing-environment.js";
-
-const ORIGIN = "https://vespin.test";
-
-const HOSTED = Layer.succeed(HostedEnvironment, {
-  ...noHostedEnvironment,
-  deploymentOrigin: ORIGIN,
-});
-
-interface SentToStripe {
-  readonly path: string;
-  readonly form: URLSearchParams;
-}
-
-function stripe() {
-  const sent: SentToStripe[] = [];
-
-  const layer = fakeHttpClientLayer((url, init) => {
-    const path = new URL(url).pathname;
-    sent.push({ path, form: new URLSearchParams(String(init.body)) });
-
-    return new Response(JSON.stringify({ url: `https://stripe.test${path}` }), { status: 200 });
-  });
-
-  return { layer, sent };
-}
-
-function environment(live: boolean): Layer.Layer<BillingEnvironment> {
-  const values: BillingEnvironmentValues = {
-    live,
-    stripeSecretKey: Redacted.make("stripe-test-key"),
-    stripeWebhookSecret: undefined,
-    exemptWorkspaceId: undefined,
-  };
-
-  return Layer.succeed(BillingEnvironment, values);
-}
 
 function sessionCharge(
   organizationId: string,
@@ -127,162 +85,88 @@ function sessionCharge(
 
 it.layer(getTestDB())("a workspace's billing", (it) => {
   it.effect(
-    "opens Checkout in setup mode, and once set up opens the Portal on the workspace's customer",
+    "answers an admin that billing is off and opens no session, refusing an outsider and a member who is no owner or admin",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
-        const acme = yield* openWorkspace(owner);
-        const fake = stripe();
-        const services = Layer.mergeAll(fake.layer, environment(true), HOSTED);
-
-        assert.deepEqual(
-          yield* billingPortal(yield* memberDb(owner), acme).pipe(
-            Effect.provide(services),
-            Effect.flip,
-          ),
-          HOSTED_REFUSAL.NOT_FOUND,
-        );
-        assert.deepEqual(
-          yield* billingSetup(yield* memberDb(owner), acme).pipe(Effect.provide(services)),
-          {
-            url: "https://stripe.test/v1/checkout/sessions",
-          },
-        );
-        assert.deepEqual(Object.fromEntries(fake.sent[0]?.form ?? []), {
-          mode: "setup",
-          currency: "usd",
-          client_reference_id: acme,
-          success_url: `${ORIGIN}/app`,
-          cancel_url: `${ORIGIN}/app`,
-          customer_creation: "always",
-        });
-
-        const customer = `cus_${randomUUID()}`;
-        yield* recordStripeCustomer(acme, customer);
-
-        assert.equal(
-          (yield* billingStatus(yield* memberDb(owner), acme).pipe(Effect.provide(services))).setUp,
-          true,
-        );
-        yield* billingSetup(yield* memberDb(owner), acme).pipe(Effect.provide(services));
-        assert.equal(fake.sent[1]?.form.get("customer"), customer);
-        assert.deepEqual(
-          yield* billingPortal(yield* memberDb(owner), acme).pipe(Effect.provide(services)),
-          {
-            url: "https://stripe.test/v1/billing_portal/sessions",
-          },
-        );
-        assert.deepEqual(Object.fromEntries(fake.sent[2]?.form ?? []), {
-          customer,
-          return_url: `${ORIGIN}/app`,
-        });
-      }),
-  );
-
-  it.effect("refuses an outsider and a member who is no owner or admin, and calls no Stripe", () =>
-    Effect.gen(function* () {
-      const owner = yield* openAccount;
-      const member = yield* openAccount;
-      const outsider = yield* openAccount;
-      const acme = yield* openWorkspace(owner);
-      yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
-      yield* recordStripeCustomer(acme, `cus_${randomUUID()}`);
-      const fake = stripe();
-      const services = Layer.mergeAll(fake.layer, environment(true), HOSTED);
-
-      for (const [caller, refusal] of [
-        [outsider, HOSTED_REFUSAL.NOT_FOUND],
-        [member, HOSTED_REFUSAL.NOT_PERMITTED],
-      ] as const) {
-        assert.deepEqual(
-          yield* billingStatus(yield* memberDb(caller), acme).pipe(
-            Effect.provide(services),
-            Effect.flip,
-          ),
-          refusal,
-        );
-        assert.deepEqual(
-          yield* billingSetup(yield* memberDb(caller), acme).pipe(
-            Effect.provide(services),
-            Effect.flip,
-          ),
-          refusal,
-        );
-        assert.deepEqual(
-          yield* billingPortal(yield* memberDb(caller), acme).pipe(
-            Effect.provide(services),
-            Effect.flip,
-          ),
-          refusal,
-        );
-      }
-
-      assert.deepEqual(fake.sent, []);
-    }),
-  );
-
-  it.effect(
-    "answers an owner every member's usage, summing to the status's total, and a member their own alone",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
-
-        const [owner, member, outsider] = [
-          yield* openAccount,
-          yield* openAccount,
-          yield* openAccount,
-        ];
-
+        const member = yield* openAccount;
+        const outsider = yield* openAccount;
         const acme = yield* openWorkspace(owner);
         yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
 
-        yield* recordUsageCharges([
-          sessionCharge(acme, owner, 1_000_000),
-          sessionCharge(acme, member, 250_000),
-          sessionCharge(acme, member, 50_000),
-          sessionCharge(acme, null, 7_000),
-        ]);
+        assert.deepEqual(yield* billingStatus(yield* memberDb(owner), acme), {
+          live: false,
+          setUp: false,
+          blocked: false,
+          usage: [],
+          includedMicroUsd: 0,
+          owedMicroUsd: 0,
+        });
 
-        const services = environment(true);
+        for (const [caller, refusal] of [
+          [owner, HOSTED_REFUSAL.UNAVAILABLE],
+          [outsider, HOSTED_REFUSAL.NOT_FOUND],
+          [member, HOSTED_REFUSAL.NOT_PERMITTED],
+        ] as const) {
+          assert.deepEqual(
+            yield* Effect.flip(billingSession(yield* memberDb(caller), acme)),
+            refusal,
+          );
+        }
 
-        const owners = yield* billingMemberUsage(yield* memberDb(owner), acme).pipe(
-          Effect.provide(services),
-        );
-
-        assert.deepEqual(
-          new Map(owners.members.map((row) => [row.userId, row.amountMicroUsd])),
-          new Map([
-            [owner, 1_000_000],
-            [member, 300_000],
-            [null, 7_000],
-          ]),
-        );
-
-        const status = yield* billingStatus(yield* memberDb(owner), acme).pipe(
-          Effect.provide(services),
-        );
-
-        assert.equal(
-          owners.members.reduce((sum, row) => sum + row.amountMicroUsd, 0),
-          status.usage.reduce((sum, row) => sum + row.amountMicroUsd, 0),
-        );
-
-        assert.deepEqual(
-          yield* billingMemberUsage(yield* memberDb(member), acme).pipe(Effect.provide(services)),
-          {
-            live: true,
-            members: [{ userId: member, amountMicroUsd: 300_000 }],
-          },
-        );
-
-        assert.deepEqual(
-          yield* billingMemberUsage(yield* memberDb(outsider), acme).pipe(
-            Effect.provide(services),
-            Effect.flip,
-          ),
-          HOSTED_REFUSAL.NOT_FOUND,
-        );
+        for (const [caller, refusal] of [
+          [outsider, HOSTED_REFUSAL.NOT_FOUND],
+          [member, HOSTED_REFUSAL.NOT_PERMITTED],
+        ] as const) {
+          assert.deepEqual(
+            yield* Effect.flip(billingStatus(yield* memberDb(caller), acme)),
+            refusal,
+          );
+        }
       }),
+  );
+
+  it.effect("answers an owner every member's usage, and a member their own alone", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
+
+      const [owner, member, outsider] = [
+        yield* openAccount,
+        yield* openAccount,
+        yield* openAccount,
+      ];
+
+      const acme = yield* openWorkspace(owner);
+      yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
+
+      yield* recordUsageCharges([
+        sessionCharge(acme, owner, 1_000_000),
+        sessionCharge(acme, member, 250_000),
+        sessionCharge(acme, member, 50_000),
+        sessionCharge(acme, null, 7_000),
+      ]);
+
+      const owners = yield* billingMemberUsage(yield* memberDb(owner), acme);
+
+      assert.deepEqual(
+        new Map(owners.members.map((row) => [row.userId, row.amountMicroUsd])),
+        new Map([
+          [owner, 1_000_000],
+          [member, 300_000],
+          [null, 7_000],
+        ]),
+      );
+
+      assert.deepEqual(yield* billingMemberUsage(yield* memberDb(member), acme), {
+        live: false,
+        members: [{ userId: member, amountMicroUsd: 300_000 }],
+      });
+
+      assert.deepEqual(
+        yield* billingMemberUsage(yield* memberDb(outsider), acme).pipe(Effect.flip),
+        HOSTED_REFUSAL.NOT_FOUND,
+      );
+    }),
   );
 
   it.effect(
@@ -301,11 +185,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           sessionCharge(acme, member, 50_000),
         ]);
 
-        const services = environment(true);
-
-        const owners = yield* billingDailyUsage(yield* memberDb(owner), acme, "2026-11").pipe(
-          Effect.provide(services),
-        );
+        const owners = yield* billingDailyUsage(yield* memberDb(owner), acme, "2026-11");
 
         assert.deepEqual(
           new Map(owners.days.map((row) => [row.userId, [row.day, row.amountMicroUsd]])),
@@ -316,18 +196,14 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         );
         assert.deepEqual(owners.months, ["2026-12", "2026-11", "2026-10"]);
 
-        const members = yield* billingDailyUsage(yield* memberDb(member), acme, undefined).pipe(
-          Effect.provide(services),
-        );
+        const members = yield* billingDailyUsage(yield* memberDb(member), acme, undefined);
 
         assert.deepEqual(
           { month: members.month, months: members.months, days: members.days },
           { month: "2026-12", months: ["2026-12", "2026-11", "2026-10"], days: [] },
         );
 
-        const november = yield* billingDailyUsage(yield* memberDb(member), acme, "2026-11").pipe(
-          Effect.provide(services),
-        );
+        const november = yield* billingDailyUsage(yield* memberDb(member), acme, "2026-11");
 
         assert.deepEqual(november.days, [
           { day: "2026-11-15", userId: member, amountMicroUsd: 50_000 },
@@ -910,9 +786,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           });
         }
 
-        const billed = yield* billingDailyUsage(reader, acme, undefined).pipe(
-          Effect.provide(environment(true)),
-        );
+        const billed = yield* billingDailyUsage(reader, acme, undefined);
 
         expect(billed.month).toBe("2026-11");
         expect(billed.days.map((row) => [row.day, row.amountMicroUsd])).toEqual([
@@ -1111,7 +985,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
             ),
             breakdown: yield* billingBreakdown(reader, acme, month.month),
             activity: yield* billingActivity(reader, acme, month),
-            spend: yield* billingMemberUsage(reader, acme).pipe(Effect.provide(environment(true))),
+            spend: yield* billingMemberUsage(reader, acme),
           };
         });
 
@@ -1208,14 +1082,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
             [joined, 4_000],
           ]),
         );
-
-        const status = yield* billingStatus(yield* memberDb(admin), acme).pipe(
-          Effect.provide(environment(true)),
-        );
-
-        expect(status.usage).toEqual([
-          { kind: USAGE_KIND.SANDBOX_SESSION, amountMicroUsd: 54_321 },
-        ]);
 
         const sent = JSON.stringify(outside);
 

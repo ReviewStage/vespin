@@ -32,7 +32,6 @@ function seams(asked: string[], viewer: AdminViewer | null = ADMIN): AdminProced
     readCatalog: behind("catalog"),
     readMetrics: behind("metrics"),
     readCost: behind("cost"),
-    readBilling: behind("billing"),
     readUsers: behind("users"),
     readUser: behind("user"),
     readDay: behind("day"),

@@ -128,20 +128,8 @@ export function adminDayKey(value: string | undefined): string | undefined {
   return value !== undefined && isUtcDayKey(value) ? value : undefined;
 }
 
-const UTC_MONTH_KEY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
-
-function isUtcMonthKey(value: string): boolean {
-  return UTC_MONTH_KEY_PATTERN.test(value);
-}
-
 export function utcMonthKey(epochMs: number): string {
   return new Date(epochMs).toISOString().slice(0, 7);
-}
-
-export function adminMonthKey(value: string | undefined, now: number): string | undefined {
-  if (value === undefined) return utcMonthKey(now);
-
-  return isUtcMonthKey(value) ? value : undefined;
 }
 
 export function adminId(value: string | undefined): string | undefined {

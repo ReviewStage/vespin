@@ -14,7 +14,6 @@ import { sandboxReleasesFromEnvironment } from "./agents/session-sandboxes.js";
 import { bearerCallersLayer } from "./auth/bearer-callers.js";
 import { signInRevocationFromEnvironment } from "./auth/sign-in-revocation.js";
 import { automationCadenceFromEnvironment } from "./automations/automation-run-consumer.js";
-import { billingEnvironment } from "./billing/billing-environment.js";
 import {
   sandboxUsageMeters,
   usageChargedOnDelete,
@@ -82,7 +81,6 @@ export const webServices = Layer.mergeAll(
   FetchHttpClient.layer,
   webSqlClient,
   hostedEnvironment,
-  billingEnvironment,
   githubApp,
   signInRevocationFromEnvironment.pipe(Layer.provide(githubApp)),
   settledTurnListener.pipe(

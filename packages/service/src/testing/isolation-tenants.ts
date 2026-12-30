@@ -85,7 +85,6 @@ import { HostSandbox } from "../agents/machine/host-sandbox.js";
 import { sessionSandboxesLayer } from "../agents/session-sandboxes.js";
 import { agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { HOST_VERSION, hostSecretHash } from "../auth/device-secret.js";
-import { BillingEnvironment } from "../billing/billing-environment.js";
 import { RUN_STATUS } from "../core.js";
 import { DiscordServer, discordServerOver } from "../discord/discord-server.js";
 import { HostedEnvironment } from "../environment.js";
@@ -459,12 +458,6 @@ export const isolationServicesOf = (held: { readonly now: boolean }) =>
       Layer.succeed(HostedEnvironment, {
         ...noHostedEnvironment,
         providerKeyEncryptionKeys: AGENT_KEY_RING,
-      }),
-      Layer.succeed(BillingEnvironment, {
-        live: false,
-        stripeSecretKey: undefined,
-        stripeWebhookSecret: undefined,
-        exemptWorkspaceId: undefined,
       }),
       sandbox.layer,
       Layer.succeed(HostSandbox, hostSandboxOver(sandbox.service)),

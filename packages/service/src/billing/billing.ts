@@ -6,7 +6,6 @@ import {
   workspaceMonthMemberTotals,
   workspaceMonthRepositoryTotals,
   workspaceMonthTopAgents,
-  workspaceMonthTotals,
   workspaceRangeSandboxDayTotals,
 } from "@repo/database/models/usage-charges";
 import {
@@ -15,12 +14,10 @@ import {
   workspaceAgentsStartedByDay,
   workspaceMergedPullRequests,
 } from "@repo/database/models/workspace-activity";
-import { workspaceBilling } from "@repo/database/models/workspace-billing";
 import {
   type WorkspaceTokenTotal,
   workspaceTokenTotals,
 } from "@repo/database/models/workspace-token-usage";
-import { billableMicroUsd, INCLUDED_USAGE_MICRO_USD } from "@repo/database/usage-vocabulary";
 import {
   BILLING_PLAN_PAYERS,
   BILLING_RANGE_MAX_DAYS,
@@ -52,77 +49,37 @@ import { catalogIdOf, providerOf } from "@repo/features/model-label";
 import { standardModelIdOf } from "@repo/features/models-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { Clock, type DateTime, Effect, Option } from "effect";
-import type * as HttpClient from "effect/http/HttpClient";
+import { Clock, type DateTime, Effect } from "effect";
 import { workspaceAs } from "../accounts/workspace-access.js";
 import { costOfTurns } from "../agents/coder-host/usage.js";
-import { HostedEnvironment } from "../environment.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { ModelCatalog, type OfferedModel } from "../providers/model-catalog.js";
-import { BillingEnvironment } from "./billing-environment.js";
-import { createPortalSession, createSetupCheckout, type StripeCallFailed } from "./stripe.js";
-
-const RETURN_PATH = "/app";
-
-function upstreamRefusal(failure: StripeCallFailed) {
-  return Effect.as(
-    Effect.logError(
-      `Stripe refused a billing call: ${failure.path} answered ${failure.status ?? "nothing"}: ${failure.message}`,
-    ),
-    HOSTED_REFUSAL.UPSTREAM_ERROR,
-  ).pipe(Effect.flip);
-}
-
-const liveStripe = Effect.fn("web/liveStripe")(function* () {
-  const { live, stripeSecretKey } = yield* BillingEnvironment;
-  const { deploymentOrigin: origin } = yield* HostedEnvironment;
-
-  if (!live || stripeSecretKey === undefined || origin === undefined) {
-    return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-  }
-
-  return { key: stripeSecretKey, returnUrl: `${origin}${RETURN_PATH}` };
-});
 
 export const billingStatus = Effect.fn("web/billingStatus")(function* (
   db: MemberDatabase,
   workspaceId: string,
-): Effect.fn.Return<BillingStatusAnswer, HostedRefusal, DatabaseServices | BillingEnvironment> {
-  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
-  const { live } = yield* BillingEnvironment;
-
-  const billing = Option.getOrUndefined(
-    yield* hostedStoreOrUnavailable(workspaceBilling(workspace.id)),
-  );
-
-  const now = yield* Clock.currentTimeMillis;
-  const usage = yield* hostedStoreOrUnavailable(workspaceMonthTotals(workspace.id, new Date(now)));
-  const totalMicroUsd = usage.reduce((sum, each) => sum + each.amountMicroUsd, 0);
+): Effect.fn.Return<BillingStatusAnswer, HostedRefusal, DatabaseServices> {
+  yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
 
   return {
-    live,
-    setUp: billing?.stripeCustomerId != null,
-    blocked: billing?.blockedAt != null,
-    usage,
-    includedMicroUsd: INCLUDED_USAGE_MICRO_USD,
-    owedMicroUsd: billableMicroUsd(totalMicroUsd),
+    live: false,
+    setUp: false,
+    blocked: false,
+    usage: [],
+    includedMicroUsd: 0,
+    owedMicroUsd: 0,
   };
 });
 
 export const billingMemberUsage = Effect.fn("web/billingMemberUsage")(function* (
   db: MemberDatabase,
   workspaceId: string,
-): Effect.fn.Return<
-  BillingMemberUsageAnswer,
-  HostedRefusal,
-  DatabaseServices | BillingEnvironment
-> {
+): Effect.fn.Return<BillingMemberUsageAnswer, HostedRefusal, DatabaseServices> {
   const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
-  const { live } = yield* BillingEnvironment;
   const now = yield* Clock.currentTimeMillis;
 
   const totals = yield* hostedStoreOrUnavailable(
@@ -130,7 +87,7 @@ export const billingMemberUsage = Effect.fn("web/billingMemberUsage")(function* 
   );
 
   return {
-    live,
+    live: false,
     members: managesWorkspace(workspace)
       ? totals
       : totals.filter((row) => row.userId === db.userId),
@@ -169,9 +126,8 @@ export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
   db: MemberDatabase,
   workspaceId: string,
   month: string | undefined,
-): Effect.fn.Return<BillingDailyUsageAnswer, HostedRefusal, DatabaseServices | BillingEnvironment> {
+): Effect.fn.Return<BillingDailyUsageAnswer, HostedRefusal, DatabaseServices> {
   const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
-  const { live } = yield* BillingEnvironment;
   const now = yield* Clock.currentTimeMillis;
   const member = managesWorkspace(scoped.workspace) ? null : db.userId;
   const current = utcMonthName(new Date(now));
@@ -189,7 +145,7 @@ export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
     read,
   );
 
-  return { live, month: read, months, generatedAt: now, days };
+  return { live: false, month: read, months, generatedAt: now, days };
 });
 
 function privateWorkAgent(payerId: string) {
@@ -679,52 +635,11 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
   };
 });
 
-export const billingSetup = Effect.fn("web/billingSetup")(function* (
+export const billingSession = Effect.fn("web/billingSession")(function* (
   db: MemberDatabase,
   workspaceId: string,
-): Effect.fn.Return<
-  BillingSessionAnswer,
-  HostedRefusal,
-  DatabaseServices | BillingEnvironment | HostedEnvironment | HttpClient.HttpClient
-> {
-  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
-  const stripe = yield* liveStripe();
+): Effect.fn.Return<BillingSessionAnswer, HostedRefusal, DatabaseServices> {
+  yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
 
-  const billing = Option.getOrUndefined(
-    yield* hostedStoreOrUnavailable(workspaceBilling(workspace.id)),
-  );
-
-  const url = yield* createSetupCheckout(stripe.key, {
-    workspaceId: workspace.id,
-    stripeCustomerId: billing?.stripeCustomerId ?? null,
-    returnUrl: stripe.returnUrl,
-  }).pipe(Effect.catchTag("StripeCallFailed", upstreamRefusal));
-
-  return { url };
-});
-
-export const billingPortal = Effect.fn("web/billingPortal")(function* (
-  db: MemberDatabase,
-  workspaceId: string,
-): Effect.fn.Return<
-  BillingSessionAnswer,
-  HostedRefusal,
-  DatabaseServices | BillingEnvironment | HostedEnvironment | HttpClient.HttpClient
-> {
-  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
-  const stripe = yield* liveStripe();
-
-  const billing = Option.getOrUndefined(
-    yield* hostedStoreOrUnavailable(workspaceBilling(workspace.id)),
-  );
-
-  if (billing?.stripeCustomerId == null) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-  const url = yield* createPortalSession(
-    stripe.key,
-    billing.stripeCustomerId,
-    stripe.returnUrl,
-  ).pipe(Effect.catchTag("StripeCallFailed", upstreamRefusal));
-
-  return { url };
+  return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 });

@@ -185,13 +185,6 @@ export function localAgentRefused(
   };
 }
 
-export function billingRequired(
-  billingRefusal: BillingRefusal,
-  billingManager: boolean,
-): HostedRefusal {
-  return { ...HOSTED_REFUSAL.BILLING_REQUIRED, billingRefusal, billingManager };
-}
-
 export function approvalSettled(approvalStatus: ApprovalStatus): HostedRefusal {
   return { ...HOSTED_REFUSAL.APPROVAL_SETTLED, approvalStatus };
 }
