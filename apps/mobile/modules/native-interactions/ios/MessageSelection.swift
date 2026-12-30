@@ -664,6 +664,13 @@ final class MessageSelectionView: UIView, UITextInput, UIEditMenuInteractionDele
     gestureRecognizer === outsideTap
   }
 
+  /// The edit menu may lie in the same window, and a tap on it must not end what it acts on.
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    guard gestureRecognizer === outsideTap, let window, let touched = touch.view else { return true }
+    guard let layer = window.subviews.first(where: { self.isDescendant(of: $0) }) else { return true }
+    return touched === window || touched.isDescendant(of: layer)
+  }
+
   // MARK: The edit menu
 
   func editMenuInteraction(
@@ -676,7 +683,7 @@ final class MessageSelectionView: UIView, UITextInput, UIEditMenuInteractionDele
     guard let whole = wholeMessages(),
       NSRange(location: whole.0.whole, length: whole.1.whole - whole.0.whole) != picked
     else { return UIMenu(children: [copy]) }
-    let all = UIAction(title: "Select Message") { [weak self] _ in
+    let all = UIAction(title: "Select All") { [weak self] _ in
       self?.pick(whole.0, whole.1)
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self?.raiseMenu() }
     }

@@ -39,6 +39,12 @@ tags: [prototype]
     visible: "Copy"
     timeout: 5000
 - takeScreenshot: across-dragged
+- tapOn: "Select All"
+- extendedWaitUntil:
+    visible: "Copy"
+    timeout: 5000
+- assertNotVisible: "Select All"
+- takeScreenshot: across-all
 - tapOn: "Copy"
 - waitForAnimationToEnd:
     timeout: 3000
