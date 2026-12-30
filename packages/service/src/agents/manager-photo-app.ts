@@ -41,6 +41,7 @@ import {
 } from "../storage/attachment-uploads.js";
 import { BlobStore, type BlobStoreFailure } from "../storage/blob-store.js";
 import {
+  CLIENT_UPLOAD_PURPOSE,
   type ClientUploadUnkeyed,
   claimedClientUpload,
   presignClientUpload,
@@ -139,7 +140,9 @@ const uploadEndpoint = /* @__PURE__ */ Effect.fn("web/managerPhotoUpload")(funct
 
   return hostedJsonResponse(
     HOSTED_HTTP_STATUS.OK,
-    yield* answered(presignClientUpload(db.userId, asked)),
+    yield* answered(
+      presignClientUpload(db.userId, { ...asked, purpose: CLIENT_UPLOAD_PURPOSE.MANAGER_PHOTO }),
+    ),
   );
 });
 
@@ -156,7 +159,10 @@ const keptPhoto = (
 ) =>
   withAttachmentUploads(
     Effect.gen(function* () {
-      const claimed = yield* claimedClientUpload(db.userId, asked);
+      const claimed = yield* claimedClientUpload(db.userId, {
+        ...asked,
+        purpose: CLIENT_UPLOAD_PURPOSE.MANAGER_PHOTO,
+      });
 
       if (Option.isNone(claimed)) return yield* new UploadNotKept();
       const { blobKey } = claimed.value;

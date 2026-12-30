@@ -22,6 +22,7 @@ import { Clock, Effect, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import sharp from "sharp";
+import { CLIENT_UPLOAD_PURPOSE, presignClientUpload } from "../storage/client-uploads.js";
 import {
   AGENT,
   fakeAgentSessions,
@@ -203,6 +204,29 @@ it.layer(getTestDB())("a manager's photo background, over HTTP", (it) => {
         });
         expect(yield* at.filesOf(manager.id)).toEqual([]);
       }),
+  );
+
+  it.effect("does not take, or delete, a file uploaded as an attachment", () =>
+    Effect.gen(function* () {
+      const { owner, workspaceId, ...at } = yield* opened;
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      const bytes = yield* photoBytes("#3366cc");
+
+      const { upload, url } = yield* presignClientUpload(owner, {
+        purpose: CLIENT_UPLOAD_PURPOSE.ATTACHMENT,
+        mediaType: "image/jpeg",
+        byteCount: bytes.byteLength,
+      }).pipe(Effect.provide(at.blobs.layer));
+
+      at.blobs.acceptUpload(url, "image/jpeg", bytes);
+
+      expect(yield* at.keeps(owner, manager.id, upload)).toEqual({
+        status: 409,
+        body: { error: "upload-not-kept" },
+      });
+      expect(at.blobs.objects.has(new URL(url).pathname.slice(1))).toBe(true);
+      expect(yield* at.filesOf(manager.id)).toEqual([]);
+    }),
   );
 
   it.effect("replacing or removing it queues the old files for purge", () =>

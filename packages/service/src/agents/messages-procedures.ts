@@ -101,7 +101,7 @@ import {
   postChatReplyToSlack,
   redrawChatAskInSlack,
 } from "../slack/slack-chat-mirror.js";
-import { presignClientUpload } from "../storage/client-uploads.js";
+import { CLIENT_UPLOAD_PURPOSE, presignClientUpload } from "../storage/client-uploads.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
 import { shownAgentById } from "./agent-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
@@ -535,7 +535,7 @@ const attachmentUploadProcedure = handle(
   hostedOperations["messages.attachmentUpload"],
   function* ({ input, userId }) {
     const presigned = yield* hostedStoreOrUnavailable(
-      presignClientUpload(userId, input).pipe(
+      presignClientUpload(userId, { ...input, purpose: CLIENT_UPLOAD_PURPOSE.ATTACHMENT }).pipe(
         Effect.map(Option.some),
         Effect.catchTag("ClientUploadUnkeyed", () =>
           Effect.as(
