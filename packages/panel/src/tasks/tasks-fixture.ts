@@ -132,7 +132,7 @@ const FIXTURE_TASK: Task = {
   name: FIXTURE_TASK_NAME,
   createdAt: CALL_AT - 2 * DAY - 2 * HOUR,
   updatedAt: CALL_AT,
-  repository: "ReviewStage/vespin",
+  repository: "stageinc/vespin",
   createdBy: FIXTURE_PERSON.DEAN,
   status: TASK_STATUS.IN_PROGRESS,
   priority: TASK_PRIORITY.HIGH,
@@ -268,7 +268,7 @@ const FIXTURE_OTHER_TASKS: readonly TaskSummary[] = [
     name: "Billing export",
     createdAt: CALL_AT - 4 * DAY - 6 * HOUR,
     updatedAt: CALL_AT - DAY - 2 * HOUR,
-    repository: "ReviewStage/ledger",
+    repository: "stageinc/ledger",
     createdBy: FIXTURE_PERSON.CHARLES,
   },
   {
@@ -277,7 +277,7 @@ const FIXTURE_OTHER_TASKS: readonly TaskSummary[] = [
     name: "Usage alerts",
     createdAt: CALL_AT - 3 * DAY - 7 * HOUR,
     updatedAt: CALL_AT - DAY - 5 * HOUR,
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     createdBy: FIXTURE_PERSON.CHARLES,
   },
 ];
@@ -371,7 +371,7 @@ function subTask(
     name,
     createdAt: CALL_AT - 2 * DAY,
     updatedAt: CALL_AT - updatedAgo,
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     createdBy: FIXTURE_PERSON.DEAN,
     assignee: FIXTURE_PERSON.DEAN,
     status,
@@ -461,7 +461,7 @@ const FIXTURE_OVERVIEW_TASK: ListedTasksView = {
   taskAgents: OVERVIEW_AGENTS.map((agent) => ({
     ...agent,
     workspaceId: FIXTURE_FIRST.id,
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     settledAt: agent.createdAt,
   })),
 };

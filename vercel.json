@@ -504,7 +504,7 @@
           "src": "/download/?",
           "status": 302,
           "headers": {
-            "Location": "https://github.com/ReviewStage/vespin/releases/latest/download/Vespin.dmg"
+            "Location": "https://github.com/stageinc/vespin/releases/latest/download/Vespin.dmg"
           }
         },
         {

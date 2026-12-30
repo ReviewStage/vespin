@@ -102,7 +102,7 @@ Capy runs its own agent, not the Claude Code CLI. A connected Claude Pro or Max 
 
 Vespin is a workspace built around a decision inbox. Your Chief of Staff routes requests to [managers](https://vespin.dev/docs/managers) that each own an area, such as releases or the backend, and keep context between tasks. They start Claude Code, Codex, Antigravity, or Grok Build agents, each cloud agent in its own sandbox. Decisions and to-dos land in [the inbox](https://vespin.dev/docs/inbox), so you don't have to open every transcript.
 
-Vespin is free and [open source](https://github.com/ReviewStage/vespin). There's a Mac app for Apple silicon, a web app, and an iPhone app in [TestFlight beta](https://testflight.apple.com/join/GFCeHZ9K).
+Vespin is free and [open source](https://github.com/stageinc/vespin). There's a Mac app for Apple silicon, a web app, and an iPhone app in [TestFlight beta](https://testflight.apple.com/join/GFCeHZ9K).
 
 Setup takes more work than a desktop app: you connect GitHub and a model plan before your first task, and it only supports GitHub repositories. If you want to read every line as an agent works, a manager in the middle will get in your way.
 

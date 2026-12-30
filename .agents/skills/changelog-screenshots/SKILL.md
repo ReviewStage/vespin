@@ -120,7 +120,7 @@ Every picture, whatever it shows:
   own timestamps draw "Dec 31, 1969" and "Working… 146h". A running turn
   started seconds before launch reads "Working… 20s".
 - Invented data in the Stage world (`WORLD.md`): the Stage workspace,
-  `ReviewStage/vespin`, Stage's Managers and their stories, from
+  `stageinc/vespin`, Stage's Managers and their stories, from
   `@repo/demo`. Model ids from the repository's real catalog.
 - Positive states: everything connected, checks passing, work done or
   moving. An error, an empty list, a disconnected service, or a "Connect"

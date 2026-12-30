@@ -68,7 +68,7 @@ import { ActionMenu, type MenuAction, type MenuEntry } from "./action-menu.js";
 import { OfflineMark } from "./offline-mark.js";
 import { usePlacePreload } from "./place-preload.js";
 
-const ISSUES_URL = "https://github.com/ReviewStage/vespin/issues";
+const ISSUES_URL = "https://github.com/stageinc/vespin/issues";
 
 const NOBODY_SIGNED_IN: Actor = { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED };
 

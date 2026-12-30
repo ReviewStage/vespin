@@ -1,4 +1,4 @@
-export const RELEASE_REPOSITORY = "ReviewStage/vespin";
+export const RELEASE_REPOSITORY = "stageinc/vespin";
 
 export const HOST_INSTALL_PATH = {
   COMMAND_LINK: [".local", "bin", "vespin-host"],
