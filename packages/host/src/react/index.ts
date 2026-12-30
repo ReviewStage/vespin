@@ -11,6 +11,8 @@ export {
 
 export { integrationToolsQuery } from "./integration-tools.js";
 
+export { type ItemMarked, useItemMarked } from "./item-marks.js";
+
 export { laterQuery } from "./later.js";
 
 export {
