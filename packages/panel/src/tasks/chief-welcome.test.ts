@@ -40,7 +40,15 @@ function askWords(room: ShellRoom, start: ChiefStart = START): string {
       createElement(
         ShellRoomContext.Provider,
         { value: room },
-        createElement(ChiefStartCard, { agentId: "chief", taskId: null, start }),
+        createElement(ChiefStartCard, {
+          agentId: "chief",
+          taskId: null,
+          start,
+          hire: { hiring: false, hired: [], ready: true, hire: () => undefined },
+          hiring: false,
+          hired: [],
+          suggest: () => undefined,
+        }),
       ),
     ),
   );
@@ -63,7 +71,7 @@ test("on a phone the Chief of Staff's asks show their whole title and drop the d
   }
 });
 
-test("the setup checklist puts the connections first, then making Managers and the cloud environment that need them, then the first task", () => {
+test("the setup checklist puts the connections first, then making managers and the cloud environment that need them, then the first task", () => {
   const words = askWords(SHELL_ROOM.WIDE, {
     ...START,
     shown: CHIEF_START_SHOWN.CHECKLIST,
@@ -96,7 +104,14 @@ async function startRead(workspaces: Workspace[], status: TasksRead): Promise<Ch
   let start: ChiefStart | undefined;
 
   function Reader(): null {
-    start = useChiefStart({ model: "", machine: AGENT_MACHINE.DEVICE }, [], false, false, true);
+    start = useChiefStart(
+      { model: "", machine: AGENT_MACHINE.DEVICE },
+      [],
+      false,
+      false,
+      false,
+      true,
+    );
 
     return null;
   }

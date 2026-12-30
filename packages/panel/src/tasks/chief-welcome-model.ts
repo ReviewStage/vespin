@@ -3,7 +3,7 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/mana
 export const CHIEF_START = {
   SETUP_TITLE: "Get set up",
   ASKS_TITLE: "Try one of these",
-  MANAGERS: "Create your Managers",
+  MANAGERS: "Create your managers",
   ENVIRONMENT: "Set up your cloud environment",
   AGENT: "Connect an agent",
   GITHUB: "Connect GitHub",
@@ -13,6 +13,7 @@ export const CHIEF_START = {
 
 export const CHIEF_START_SHOWN = {
   NONE: "none",
+  HIRE: "hire",
   CHECKLIST: "checklist",
   ASKS: "asks",
 } as const;
@@ -25,9 +26,12 @@ export interface ChiefSetupState {
   readonly agentLeft: boolean | undefined;
   readonly repositoryLeft: boolean | undefined;
   readonly written: boolean;
+  readonly empty: boolean;
 }
 
-export function chiefStartShown({ written, ...left }: ChiefSetupState): ChiefStartShown {
+export function chiefStartShown({ written, empty, ...left }: ChiefSetupState): ChiefStartShown {
+  if (left.managersLeft === true && empty) return CHIEF_START_SHOWN.HIRE;
+
   const steps = Object.values(left);
 
   if (steps.includes(true)) return CHIEF_START_SHOWN.CHECKLIST;
@@ -131,7 +135,7 @@ export function chiefAsks(repositories: readonly string[]): readonly ChiefAsk[] 
 
 export const MANAGERS_ASK: ChiefAsk = ask(
   CHIEF_ASK_KIND.MANAGERS,
-  "Look through my repositories and suggest the Managers I need.",
+  "Look through my repositories and suggest the managers I need.",
   undefined,
   "",
   "",

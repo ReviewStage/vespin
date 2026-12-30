@@ -136,6 +136,7 @@ export const RUN_PROFILE = {
   INBOX_MANAGER_ASKED: "inbox-manager-asked",
   INBOX_MANAGER_LIMIT: "inbox-manager-limit",
   INBOX_MANAGER_WORKING: "inbox-manager-working",
+  INBOX_HIRE_TEAM: "inbox-hire-team",
   INBOX_ASKS: "inbox-asks",
   INBOX_DEVICE_MESSAGES: "inbox-device-messages",
   TASKS_OPEN: "tasks-open",

@@ -49,6 +49,7 @@ import {
   MANAGERS_ASK,
 } from "./chief-welcome-model.js";
 import { useConnectAgent } from "./connect-agent-banner.js";
+import { type Hired, HiredTeam, HireTeam, type TeamHire } from "./hire-team.js";
 import {
   type RepositoryMend,
   RepositoryMendDetail,
@@ -95,6 +96,7 @@ export function useChiefStart(
   models: readonly CatalogModel[] | undefined,
   modelsFailed: boolean,
   written: boolean,
+  empty: boolean,
   hears: boolean,
 ): ChiefStart {
   const { workspaceId } = useMemberDirectory();
@@ -152,6 +154,7 @@ export function useChiefStart(
     agentLeft: modelsUnread ? undefined : unpaid !== undefined,
     repositoryLeft,
     written,
+    empty,
   };
 
   return {
@@ -242,6 +245,19 @@ function AgentStep({
   );
 }
 
+function GitHubStep({ mend }: { mend: RepositoryMend }): React.JSX.Element {
+  return (
+    <ListRow
+      leading={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
+      title={mend.state.label}
+      description={<RepositoryMendDetail mend={mend} />}
+      descriptionWraps
+      chevron
+      onPress={mend.open}
+    />
+  );
+}
+
 function DoneStep({ title }: { title: string }): React.JSX.Element {
   return (
     <ListRow
@@ -302,14 +318,7 @@ function Checklist({
       {repositoryLeft === false ? (
         <DoneStep title={CHIEF_START.GITHUB} />
       ) : mend === undefined ? null : (
-        <ListRow
-          leading={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
-          title={mend.state.label}
-          description={<RepositoryMendDetail mend={mend} />}
-          descriptionWraps
-          chevron
-          onPress={mend.open}
-        />
+        <GitHubStep mend={mend} />
       )}
       <AskStep
         title={CHIEF_START.MANAGERS}
@@ -346,16 +355,56 @@ function StartCard({ title, children }: { title: string; children: ReactNode }):
   );
 }
 
+function Connections({ start }: { start: ChiefStart }): React.JSX.Element | null {
+  const { unpaid, models, mend, repositoryLeft } = start;
+  const agentLeft = unpaid !== undefined && models !== undefined;
+  const githubLeft = repositoryLeft === true && mend !== undefined;
+
+  if (!agentLeft && !githubLeft) return null;
+
+  return (
+    <List label={CHIEF_START.SETUP_TITLE} variant={LIST_VARIANT.CARD}>
+      {agentLeft ? <AgentStep models={models} unpaid={unpaid} /> : null}
+      {githubLeft ? <GitHubStep mend={mend} /> : null}
+    </List>
+  );
+}
+
 export function ChiefStartCard({
   agentId,
   taskId,
   start,
+  hire,
+  hiring,
+  hired,
+  suggest,
 }: {
   agentId: string;
   taskId: string | null;
   start: ChiefStart;
+  hire: TeamHire;
+  hiring: boolean;
+  hired: readonly Hired[];
+  suggest: (words: string) => void;
 }): React.JSX.Element | null {
   const fill = useFill(agentId, taskId);
+
+  if (hiring) {
+    const unpaid = start.unpaid !== undefined;
+
+    return (
+      <HireTeam
+        hire={hire}
+        connections={<Connections start={start} />}
+        unpaid={unpaid}
+        suggest={
+          unpaid || start.repositoryLeft !== false ? undefined : () => suggest(MANAGERS_ASK.words)
+        }
+      />
+    );
+  }
+
+  if (hired.length > 0) return <HiredTeam hired={hired} />;
 
   if (start.shown === CHIEF_START_SHOWN.NONE) return null;
   const checklist = start.shown === CHIEF_START_SHOWN.CHECKLIST;
