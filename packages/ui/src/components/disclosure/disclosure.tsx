@@ -283,15 +283,13 @@ const BODY_INSET = {
 
 export function DisclosureBody({
   inset = DISCLOSURE_BODY.INDENTED,
-  glides,
   children,
 }: {
   inset?: DisclosureBodyInset;
-  glides?: boolean;
   children: ReactNode;
 }): React.JSX.Element | null {
   return (
-    <TraceCollapsibleContent className={BODY_INSET[inset]} data-inset={inset} glides={glides}>
+    <TraceCollapsibleContent className={BODY_INSET[inset]} data-inset={inset}>
       {children}
     </TraceCollapsibleContent>
   );
