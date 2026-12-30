@@ -5,7 +5,6 @@
   "apps/mobile/src/app/(app)/settings/mcp-connect.tsx": 1,
   "apps/mobile/src/app/(app)/settings/mcp.tsx": 2,
   "apps/mobile/src/app/(app)/settings/memory-edit.tsx": 3,
-  "apps/mobile/src/app/(app)/settings/memory.tsx": 2,
   "apps/mobile/src/app/(app)/settings/skill-edit.tsx": 1,
   "apps/mobile/src/app/(app)/settings/skills.tsx": 3,
   "apps/mobile/src/host/compose-mobile.ts": 2,
