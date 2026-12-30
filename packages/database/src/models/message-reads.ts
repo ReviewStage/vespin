@@ -28,7 +28,6 @@ import {
   gte,
   inArray,
   isNotNull,
-  isNull,
   lt,
   lte,
   max,
@@ -1107,24 +1106,6 @@ export function lastSettledTurnAt(conversationId: SQLWrapper): SQL<Date | null> 
     .select({ settledAt: sql<Date | null>`max(${turns.settledAt})` })
     .from(turns)
     .where(eq(turns.conversationId, conversationId))})`;
-}
-
-export function lastMessagedByReaderAt(
-  conversationId: SQLWrapper,
-  userId: string,
-): SQL<Date | null> {
-  return sql<Date | null>`(${queryBuilder
-    .select({ messagedAt: sql<Date | null>`max(${messages.createdAt})` })
-    .from(messages)
-    .where(
-      and(
-        eq(messages.conversationId, conversationId),
-        eq(messages.role, MESSAGE_ROLE.USER),
-        eq(messages.sender, MESSAGE_SENDER.MEMBER),
-        eq(messages.senderUserId, userId),
-        isNull(messages.withdrawnAt),
-      ),
-    )})`;
 }
 
 const LAST_SETTLED_TURN_ROW_DECODERS = {

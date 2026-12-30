@@ -331,7 +331,6 @@
     "readMessageQuote"
   ],
   "packages/database/src/models/message-reads.ts": [
-    "lastMessagedByReaderAt",
     "latestTurnOf",
     "latestTurnsOf",
     "listGitHubPullRequestWakes",
