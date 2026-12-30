@@ -177,11 +177,11 @@ function turnOnFailedWords(answer: ThisMacHostSetAnswerView | undefined): string
 
 type DeleteFoldersWordsResult = { readonly label: string; readonly detail: string };
 
-const KEPT_VMS_WORDS =
-  "Left unchecked, its VMs are stopped and kept, and a paused one stays paused, keeping its memory on disk.";
+const DELETED_WORK_WORDS =
+  "Work in them that wasn't pushed is lost. Leave this unchecked to keep them on this Mac.";
 
 const KEPT_DEVICE_VMS_WORDS =
-  "Its VMs are deleted either way, and work in them that wasn't pushed goes with them.";
+  "Its agents' virtual machines are deleted either way, and work in them that wasn't pushed is lost.";
 
 function keptDeviceFoldersWords(count: number): DeleteFoldersWordsResult {
   return {
@@ -193,14 +193,14 @@ function keptDeviceFoldersWords(count: number): DeleteFoldersWordsResult {
 function deleteFoldersWords(count: number): DeleteFoldersWordsResult {
   if (count === 0) {
     return {
-      label: "Delete any VMs it ran agents in",
-      detail: `Work in them that wasn't pushed goes with them. ${KEPT_VMS_WORDS}`,
+      label: "Delete its agents' virtual machines",
+      detail: DELETED_WORK_WORDS,
     };
   }
 
   return {
-    label: `Delete its agents' ${count === 1 ? "folder" : `${count} folders`} in ~/.vespin/agents and any VMs it ran agents in`,
-    detail: `Work in them that wasn't pushed goes with them. ${KEPT_VMS_WORDS}`,
+    label: `Delete its agents' ${count === 1 ? "folder" : `${count} folders`} in ~/.vespin/agents and their virtual machines`,
+    detail: DELETED_WORK_WORDS,
   };
 }
 

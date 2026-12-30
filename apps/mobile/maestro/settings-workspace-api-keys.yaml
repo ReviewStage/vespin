@@ -29,7 +29,7 @@ tags: [settings, account, workspace]
     id: "settings-workspace-api-keys"
 - waitForAnimationToEnd
 - assertVisible:
-    text: "Shared with everyone in Stage\\. Fallback for coding agents.*"
+    text: "Shared with everyone in Stage\\. Coding agents use these after your own.*"
 - assertVisible: "(?i)Workspace API keys"
 - assertVisible: "gateway.example.com"
 - assertVisible: "Grok Build rejected this key\\."

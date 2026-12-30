@@ -198,11 +198,11 @@ export const CREDENTIAL_WORDS = {
   COMMAND: "command",
   TOKEN_INVALID: "Token rejected",
   TOKEN_QUOTA: "Out of usage on your Claude plan.",
-  TOKEN_UNREADABLE: "This sign-in can no longer be read. Sign in again.",
+  TOKEN_UNREADABLE: "This sign-in can no longer be loaded. Sign in again.",
   TOKEN_REFUSED_BY_ORG:
     "Your organization turned off Claude subscription access for Claude Code. Ask an Anthropic admin to turn it back on, or add an API key.",
   SIGN_IN_EXPIRED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED],
-  CHATGPT_UNREADABLE: "This sign-in can no longer be read.",
+  CHATGPT_UNREADABLE: "This sign-in can no longer be loaded.",
   CHATGPT_INELIGIBLE:
     "OpenAI says this account's plan doesn't include Codex. Sign in again to use another.",
   GEMINI_FREE_TIER:
@@ -603,7 +603,7 @@ export function keyLineWords(
     case PROVIDER_KEY_STATUS.QUOTA_EXCEEDED:
       return `Out of credit at ${name}.`;
     case PROVIDER_KEY_STATUS.UNREADABLE:
-      return "This key can no longer be read.";
+      return "This key can no longer be loaded.";
   }
 }
 
@@ -618,7 +618,7 @@ export function workspaceKeysCaption(workspace: Workspace): string {
   const shared = `Shared with everyone in ${workspace.name}`;
 
   return managesWorkspace(workspace)
-    ? `${shared}. Fallback for coding agents, and used by Managers switched to workspace keys.`
+    ? `${shared}. Coding agents use these after your own, and managers when set to Workspace.`
     : `${shared}. Managed by workspace admins.`;
 }
 

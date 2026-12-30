@@ -12,7 +12,7 @@ const FAILURE_WORDS: Record<SlackManagerAppFailure, string> = {
     "Add your Slack app configuration tokens, then try again.",
   [SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED]:
     "Slack refused your configuration tokens. Paste new ones, then try again.",
-  [SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED]: "Slack turned down this Manager's app.",
+  [SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED]: "Slack turned down this manager's app.",
   [SLACK_MANAGER_APP_FAILURE.NAME_REFUSED]: "Slack doesn't allow this name. Try another.",
   [SLACK_MANAGER_APP_FAILURE.SLACK_UNANSWERED]: "Slack didn't answer. Try again.",
 };
@@ -22,8 +22,8 @@ export const SLACK_MANAGER_APP_WORDS = {
   INSTALLED_AS: "Installed as",
   CREATED_AS: "Created as",
   RENAME_TITLE: "Rename Slack app",
-  RENAME_FAILED: "This Manager's Slack app couldn't be renamed. Try again.",
-  READ_FAILED: "Couldn't load this Manager's Slack app.",
+  RENAME_FAILED: "This manager's Slack app couldn't be renamed. Try again.",
+  READ_FAILED: "Couldn't load this manager's Slack app.",
 } as const;
 
 export const SLACK_HANDLE_TOO_LONG_WORDS = `Use ${SLACK_MANAGER_HANDLE_MAX_CHARS} characters or fewer.`;

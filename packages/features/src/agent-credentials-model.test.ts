@@ -263,7 +263,7 @@ describe("workspace API keys", () => {
   };
 
   it("tells a member who manages them, and hides them from a personal workspace without any", () => {
-    expect(workspaceKeysCaption(workspace)).toContain("Fallback for coding agents");
+    expect(workspaceKeysCaption(workspace)).toContain("Coding agents use these after your own");
     expect(workspaceKeysCaption({ ...workspace, role: WORKSPACE_ROLE.MEMBER })).toBe(
       "Shared with everyone in Acme. Managed by workspace admins.",
     );

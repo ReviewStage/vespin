@@ -1571,7 +1571,7 @@ test("a team workspace with no keys draws one row, and Add API key opens the pro
 
   await vi.waitFor(() => expect(container.textContent).toContain("No keys yet"));
   expect(container.textContent).toContain(
-    "Shared with everyone in Acme. Fallback for coding agents, and used by Managers switched to workspace keys.",
+    "Shared with everyone in Acme. Coding agents use these after your own, and managers when set to Workspace.",
   );
   expect(container.textContent).not.toMatch(/Claude|Codex|Gemini|Grok Build/);
 

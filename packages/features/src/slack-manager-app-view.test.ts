@@ -32,7 +32,7 @@ test("a rename is refused in the words its answer calls for, and a taken one in 
 
   for (const unexplained of [{ handle: null }, { failure: "unanswered" }]) {
     expect(slackManagerAppRenameRefusal(unexplained)).toBe(
-      "This Manager's Slack app couldn't be renamed. Try again.",
+      "This manager's Slack app couldn't be renamed. Try again.",
     );
   }
 });
