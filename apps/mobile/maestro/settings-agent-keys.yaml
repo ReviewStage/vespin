@@ -46,7 +46,7 @@ tags: [settings]
 - waitForAnimationToEnd
 - tapOn:
     text: "Add API key"
-    index: -1
+    index: 0
 - waitForAnimationToEnd
 - assertVisible: "Anthropic API key"
 - takeScreenshot: settings-agent-key-api
@@ -95,7 +95,7 @@ tags: [settings]
 - waitForAnimationToEnd
 - tapOn:
     text: "Add API key"
-    index: -1
+    index: 0
 - waitForAnimationToEnd
 - assertVisible: "Gemini API key"
 - takeScreenshot: settings-agent-key-gemini
