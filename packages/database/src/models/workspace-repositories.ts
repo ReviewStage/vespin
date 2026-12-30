@@ -1,7 +1,7 @@
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { and, eq, inArray, isNotNull, isNull, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
 import {
@@ -205,6 +205,12 @@ const checkRows = SqlSchema.findAll({
   },
 });
 
+const namesOf = (repositoryIds: readonly number[]) =>
+  queryBuilder
+    .select({ name: loweredName })
+    .from(githubRepository)
+    .where(inArray(githubRepository.id, [...repositoryIds]));
+
 const deleteTokenRows = SqlSchema.findAll({
   Request: Schema.Struct({ organizationId: Schema.String, repositoryIds: RepositoryIdsSchema }),
   Result: Schema.Struct({ repository: Schema.String }),
@@ -215,13 +221,7 @@ const deleteTokenRows = SqlSchema.findAll({
         .where(
           and(
             eq(workspaceTokenRepository.organizationId, organizationId),
-            inArray(
-              sql`lower(${workspaceTokenRepository.repository})`,
-              db
-                .select({ name: loweredName })
-                .from(githubRepository)
-                .where(inArray(githubRepository.id, [...repositoryIds])),
-            ),
+            inArray(sql`lower(${workspaceTokenRepository.repository})`, namesOf(repositoryIds)),
           ),
         )
         .returning({ repository: workspaceTokenRepository.repository }),
@@ -264,6 +264,69 @@ const uncheckRows = SqlSchema.void({
         inArray(workspaceRepository.githubRepositoryId, [...repositoryIds]),
       ),
     ),
+});
+
+const UncheckedWriteSchema = Schema.Struct({
+  userId: Schema.NullOr(Schema.String),
+  organizationId: Schema.String,
+  repositoryIds: RepositoryIdsSchema,
+  now: Schema.Date,
+});
+
+const rememberUnchecked = SqlSchema.void({
+  Request: Schema.Struct({ ...UncheckedWriteSchema.fields, userId: Schema.String }),
+  execute: ({ userId, organizationId, repositoryIds, now }) =>
+    Database.use((db) =>
+      db
+        .insert(workspaceUncheckedAppRepository)
+        .select((qb) =>
+          qb
+            .select({
+              id: sql<string>`gen_random_uuid()`.as("id"),
+              organizationId: sql<string>`${organizationId}::text`.as("organization_id"),
+              repository: githubRepository.fullName,
+              uncheckedByUserId: sql<string>`${userId}::text`.as("unchecked_by_user_id"),
+              uncheckedAt: sql<Date>`${now.toISOString()}::timestamptz`.as("unchecked_at"),
+            })
+            .from(githubRepository)
+            .where(
+              and(
+                inArray(githubRepository.id, [...repositoryIds]),
+                workspaceReachableBy(userId, sql`${organizationId}`),
+              ),
+            )
+            .orderBy(githubRepository.id),
+        )
+        .onConflictDoNothing(),
+    ),
+});
+
+const forgetUnchecked = SqlSchema.void({
+  Request: UncheckedWriteSchema,
+  execute: ({ userId, organizationId, repositoryIds }) =>
+    Database.use((db) =>
+      db
+        .delete(workspaceUncheckedAppRepository)
+        .where(
+          and(
+            eq(workspaceUncheckedAppRepository.organizationId, organizationId),
+            inArray(
+              sql`lower(${workspaceUncheckedAppRepository.repository})`,
+              namesOf(repositoryIds),
+            ),
+            userId === null
+              ? undefined
+              : workspaceReachableBy(userId, workspaceUncheckedAppRepository.organizationId),
+          ),
+        ),
+    ),
+});
+
+const checkRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
+  write: typeof UncheckedWriteSchema.Type,
+): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
+  yield* forgetUnchecked(write);
+  yield* dropTakenOverTokens(write.organizationId, yield* checkRows(write));
 });
 
 const claimCarryOver = SqlSchema.findAll({
@@ -322,13 +385,48 @@ export const setAppRepositoriesChecked = /* @__PURE__ */ Effect.fnUntraced(funct
     now,
   };
 
-  if (!checked) return yield* uncheckRows({ ...write, db });
-
   yield* noteGitHubRepositories(repositories);
+
   yield* inTransaction(
-    Effect.flatMap(checkRows({ ...write, userId: db.userId }), (rows) =>
-      dropTakenOverTokens(workspaceId, rows),
+    checked
+      ? checkRepositories({ ...write, userId: db.userId })
+      : Effect.andThen(
+          uncheckRows({ ...write, db }),
+          rememberUnchecked({ ...write, userId: db.userId }),
+        ),
+  );
+});
+
+const findWorkspaceOfInstallation = SqlSchema.findOneOption({
+  Request: Schema.Number,
+  Result: Schema.Struct({ organizationId: Schema.String }),
+  execute: (installationId) =>
+    Database.use((db) =>
+      db
+        .select({ organizationId: githubInstallation.organizationId })
+        .from(githubInstallation)
+        .where(eq(githubInstallation.installationId, installationId)),
     ),
+});
+
+export const checkGrantedAppRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
+  installationId: number,
+  granted: readonly RepositorySighting[],
+  now: Date,
+): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
+  if (granted.length === 0) return;
+  const workspace = yield* findWorkspaceOfInstallation(installationId);
+
+  if (Option.isNone(workspace)) return;
+
+  yield* noteGitHubRepositories(granted);
+  yield* inTransaction(
+    checkRepositories({
+      userId: null,
+      organizationId: workspace.value.organizationId,
+      repositoryIds: granted.map((one) => one.id),
+      now,
+    }),
   );
 });
 

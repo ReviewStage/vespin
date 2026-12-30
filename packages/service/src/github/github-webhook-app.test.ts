@@ -23,6 +23,14 @@ import {
   claimedRedPullRequestNotice,
   releasedRedPullRequestNotice,
 } from "@repo/database/models/red-pull-requests";
+import {
+  checkedAppRepositoryIds,
+  setAppRepositoriesChecked,
+} from "@repo/database/models/workspace-repositories";
+import {
+  addWorkspaceTokenRepositories,
+  listWorkspaceTokenRepositories,
+} from "@repo/database/models/workspace-token-repository-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
@@ -37,6 +45,7 @@ import {
   openHost,
   openManagerAgent,
   openRunningTurn,
+  openWorkspace,
   startTask,
   updateTask,
 } from "@repo/database/testing";
@@ -780,6 +789,70 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       }),
   );
 
+  it.effect(
+    "a repository granted or created on GitHub is checked in the installation's workspace alone, even one unchecked or on a member's token before, and the others stay as they were",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        const elsewhere = yield* openWorkspace(yield* openGithubUser());
+        const [installation, other] = [installationOfRelay(), installationOfRelay()];
+        yield* connectWorkspaceGitHub(workspace, { ...installation, repositories: [] });
+        yield* connectWorkspaceGitHub(elsewhere, { ...other, repositories: [] });
+        const [granted, created, kept] = [8_810_001, 8_810_002, 8_810_003];
+        const nameOf = (id: number) => `acme/repository-${id}`;
+        const seen = (id: number) => ({ id, fullName: nameOf(id), updatedAt: new Date(1) });
+        const owners = yield* memberDb(owner);
+        yield* setAppRepositoriesChecked(
+          owners,
+          workspace,
+          [seen(granted), seen(kept)],
+          true,
+          new Date(1),
+        );
+        yield* setAppRepositoriesChecked(
+          owners,
+          workspace,
+          [seen(granted), seen(kept)],
+          false,
+          new Date(2),
+        );
+        yield* addWorkspaceTokenRepositories(owners, workspace, [nameOf(granted)], new Date(3));
+        const github = githubReaching([installation]);
+
+        const added = yield* answer(
+          github,
+          SECRET,
+          delivery("installation_repositories", {
+            action: "added",
+            installation: { id: installation.id },
+            repositories_added: [{ id: granted, full_name: nameOf(granted) }],
+          }),
+        );
+
+        const made = yield* answer(
+          github,
+          SECRET,
+          delivery("repository", {
+            action: "created",
+            installation: { id: installation.id },
+            repository: {
+              id: created,
+              name: `repository-${created}`,
+              full_name: nameOf(created),
+              owner: { login: "acme" },
+              updated_at: "2026-12-30T00:00:00Z",
+            },
+          }),
+        );
+
+        expect([added.status, made.status]).toEqual([200, 200]);
+        expect(yield* checkedAppRepositoryIds(workspace)).toEqual(new Set([granted, created]));
+        expect(yield* checkedAppRepositoryIds(elsewhere)).toEqual(new Set());
+        expect(yield* listWorkspaceTokenRepositories(owners, workspace)).toEqual([]);
+      }),
+  );
+
   it.effect("repositories granted on GitHub build the seed of the workspace's Mac", () =>
     Effect.gen(function* () {
       const owner = yield* openGithubUser();
@@ -799,6 +872,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         delivery("installation_repositories", {
           action: "added",
           installation: { id: installation.id },
+          repositories_added: [],
         }),
       );
 
