@@ -163,6 +163,28 @@ describe("workspaceRepositories", () => {
     expect(choice(before, added).tokenRequest).toBeUndefined();
     expect(choice(after, added).tokenRequest).toBeUndefined();
   });
+
+  it("ticks a repository again in one go once the App has let it go but the save failed", () => {
+    const relay = (held: ReturnType<typeof choice>) => [rowNamed(held.accounts, "Acme/relay")];
+    const unticked = repositoriesChosen(relay(choice()), false)(NO_REPOSITORY_DRAFT);
+
+    const appSaved = {
+      answer: {
+        installed: true,
+        repositories: [],
+        unchecked: [repository("Acme", "relay")],
+        installationUrl: "https://github.com/apps/vespin/installations/new",
+      },
+    };
+
+    const again = repositoriesChosen(relay(choice(unticked, appSaved)), true)(unticked);
+
+    expect(choice(again, appSaved).appRequest).toEqual({
+      workspaceId: "workspace",
+      repositories: ["Acme/relay"],
+      checked: true,
+    });
+  });
 });
 
 describe("shownRepositoryAccounts", () => {

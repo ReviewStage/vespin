@@ -276,6 +276,7 @@ export interface WorkspaceRepository {
   readonly fullName: string;
   readonly private?: boolean | undefined;
   readonly checked: boolean;
+  readonly saved: boolean;
   readonly onApp: boolean;
   readonly locked: boolean;
   readonly note?: string | undefined;
@@ -350,6 +351,11 @@ export function workspaceRepositories({
   const tokenSaved = tokenChecklist(answer, tokenListed, onApp);
   const token = drafted(tokenSaved, draft);
   const checked = new Set([...app.checked, ...token.checked].map((one) => one.toLowerCase()));
+
+  const saved = new Set(
+    [...appSaved.checked, ...tokenSaved.checked].map((one) => one.toLowerCase()),
+  );
+
   const byName = new Map<string, WorkspaceRepository>();
 
   for (const { fullName, private: hidden, disabled: note } of token.rows) {
@@ -359,6 +365,7 @@ export function workspaceRepositories({
       fullName,
       private: hidden,
       checked: checked.has(key),
+      saved: saved.has(key),
       onApp: false,
       locked: note !== undefined,
       note,
@@ -372,6 +379,7 @@ export function workspaceRepositories({
       fullName,
       private: hidden,
       checked: checked.has(key),
+      saved: saved.has(key),
       onApp: true,
       locked: !manages,
     });
@@ -410,7 +418,9 @@ export function repositoriesChosen(repositories: readonly WorkspaceRepository[],
 
       if (one.locked || one.checked === checked) continue;
 
-      if (!next.delete(key)) next.set(key, checked);
+      const drafted = next.delete(key);
+
+      if (!drafted || (checked && !one.saved)) next.set(key, checked);
     }
 
     return next;
