@@ -7,7 +7,6 @@ import { keptNotificationsAnswer } from "@repo/device/node";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { sharesUsageData } from "@repo/host/app-state";
 import { PUSH } from "@repo/host/contract";
-import { layersInOrder } from "@repo/host/effect";
 import {
   confirmingHold,
   type DesktopQuit,
@@ -18,7 +17,6 @@ import {
   type UnsavedWorkHolders,
   unsavedWorkHolders,
 } from "@repo/host/quit";
-import { effectServiceLayer, serviceLayer } from "@repo/host/service-layer";
 import { APP_SETTING_SCHEMA } from "@repo/settings";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import * as Sentry from "@sentry/electron/main";
@@ -50,6 +48,7 @@ import { windowPushes } from "../window/window-pushes";
 import type { DesktopConfig } from "./desktop-config";
 import { type HostLink, hostInMain, hostInUtilityProcess, hostLink } from "./desktop-host-link";
 import { keychain } from "./keychain-service";
+import { launchSteps } from "./launch-steps";
 import { watchLaunchGate } from "./launch-trace";
 import { mainLoopStalls } from "./main-loop-stalls";
 import { createNativeNode, type NativeNode } from "./native-node";
@@ -85,9 +84,8 @@ export class DesktopTag extends Context.Service<DesktopTag, DesktopServices>()(
   "@repo/desktop/Desktop",
 ) {}
 
-const launchSteps = (services: DesktopServices): Layer.Layer<never> => {
+const launchLayer = (services: DesktopServices): Layer.Layer<never> => {
   const { config, state, telemetry, native, updates, windows, host } = services;
-  const { report } = config;
 
   const appearance = Stream.runForEach(state.changes, ({ run }) =>
     Effect.andThen(
@@ -106,22 +104,17 @@ const launchSteps = (services: DesktopServices): Layer.Layer<never> => {
     })),
   );
 
-  return layersInOrder([
-    Layer.effectDiscard(Effect.sync(() => registerDesktopIpc(services))),
-    effectServiceLayer(telemetry, report),
-    serviceLayer(native, report),
-    Layer.effectDiscard(Effect.sync(() => windows.openPanel())),
-    Layer.effectDiscard(
-      Effect.andThen(
-        host.stood,
-        Effect.addFinalizer(() => host.stop),
-      ),
-    ),
-    postHogLayer(config, init, postHogMembers),
-    Layer.effectDiscard(Effect.sync(() => updates.start())),
-    serviceLayer(windows, report),
-    Layer.effectDiscard(Effect.forkScoped(appearance)),
-  ]);
+  return launchSteps({
+    registerIpc: () => registerDesktopIpc(services),
+    telemetry,
+    native,
+    windows,
+    host,
+    postHog: postHogLayer(config, init, postHogMembers),
+    updates,
+    appearance,
+    report: config.report,
+  });
 };
 
 export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.Layer<DesktopTag> {
@@ -422,7 +415,7 @@ export function composeDesktop(config: DesktopConfig, quit: DesktopQuit): Layer.
     }),
   );
 
-  return Layer.unwrap(Effect.map(DesktopTag, launchSteps)).pipe(
+  return Layer.unwrap(Effect.map(DesktopTag, launchLayer)).pipe(
     Layer.provideMerge(assembly),
     Layer.provideMerge(mainErrorReporting),
   );
