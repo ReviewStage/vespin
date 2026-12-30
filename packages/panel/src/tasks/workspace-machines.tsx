@@ -20,6 +20,7 @@ import {
   HoverCardNote,
   HoverCardRow,
   STATUS_TONE,
+  useKeptShownNow,
   type WordsMark,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -49,10 +50,18 @@ function workspaceMachinesQuery(workspaceId: string | undefined) {
       workspaceId === undefined
         ? Promise.reject(new Error("No workspace is listed."))
         : askAct(ACT_KIND.WORKSPACE_MACHINES_READ, { workspaceId }),
-    enabled: workspaceId !== undefined,
     staleTime: Duration.toMillis(FRESH_FOR),
     refetchInterval: Duration.toMillis(FRESH_FOR),
     retry: false,
+  });
+}
+
+function useMachinesRead(workspaceId: string | undefined, asked: boolean) {
+  const shown = useKeptShownNow();
+
+  return useQuery({
+    ...workspaceMachinesQuery(workspaceId),
+    enabled: shown && asked && workspaceId !== undefined,
   });
 }
 
@@ -67,10 +76,7 @@ export function useWorkspaceMachines(
   workspaceId: string | undefined,
   asked = true,
 ): WorkspaceMachines {
-  const read = useQuery({
-    ...workspaceMachinesQuery(workspaceId),
-    enabled: asked && workspaceId !== undefined,
-  });
+  const read = useMachinesRead(workspaceId, asked);
 
   return {
     machines: read.data?.machines ?? [],
@@ -89,10 +95,7 @@ function useMachine(machineId: string | undefined, slug: string): MachineRead {
   const workspaces = useAppStateSlice(selectWorkspaces);
   const workspace = workspaces === undefined ? undefined : workspaceOfSlug(workspaces, slug);
 
-  const read = useQuery({
-    ...workspaceMachinesQuery(workspace?.id),
-    enabled: machineId !== undefined && workspace !== undefined,
-  });
+  const read = useMachinesRead(workspace?.id, machineId !== undefined);
 
   return {
     machine: read.data?.machines.find((each) => each.id === machineId),

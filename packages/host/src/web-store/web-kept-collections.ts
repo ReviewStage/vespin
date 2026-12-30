@@ -1,6 +1,7 @@
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import type { BrowserWASQLiteDatabase } from "@tanstack/browser-db-sqlite-persistence";
 import { Duration, Effect, Option, Schema, type Scope } from "effect";
+import type { QueuesUsedAgain } from "../account-database.js";
 import { type Closable, earlyOpenings } from "../early-openings.js";
 import {
   type AccountDatabase,
@@ -24,6 +25,8 @@ export const DATABASE_FILE = "c.sqlite";
 export const WORDS_FILE = "w.sqlite";
 
 const ACCOUNT_FILE = "a.sqlite";
+
+const TAB_QUEUES_USED = "a.tab-queues-used";
 
 const SIDECARS = ["", "-journal", "-wal", "-shm"] as const;
 
@@ -326,6 +329,7 @@ export interface AccountFiles {
   readonly beside: (file: string) => Promise<KeptWordsDatabase | undefined>;
   readonly stands: () => Promise<boolean>;
   readonly removed: () => Promise<void>;
+  readonly tabQueuesUsed: QueuesUsedAgain & { readonly mark: () => Promise<void> };
 }
 
 export function accountFilesOn(
@@ -365,6 +369,15 @@ export function accountFilesOn(
           ?.removeEntry(`${ACCOUNT_FILE}${sidecar}`, { recursive: false })
           .catch(unlessGone);
       }
+    },
+    tabQueuesUsed: {
+      mark: async () => {
+        await (await folder()).getFileHandle(TAB_QUEUES_USED, { create: true });
+      },
+      marked: () => stands(TAB_QUEUES_USED),
+      cleared: async () => {
+        await (await folder()).removeEntry(TAB_QUEUES_USED, { recursive: false }).catch(unlessGone);
+      },
     },
   };
 }

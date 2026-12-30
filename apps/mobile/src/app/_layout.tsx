@@ -11,6 +11,7 @@ import {
   LinkStandingsProvider,
   RowPickContext,
   useColors,
+  WindowDimensionsProvider,
 } from "@repo/ui-native";
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
@@ -229,20 +230,22 @@ function RootLayout() {
   return (
     <ThemeProvider value={theme}>
       <FocusRemoval />
-      <HostProvider>
-        <AppTheme />
-        <LinkStandingsProvider useStandings={useAppLinkStandings}>
-          <InboxGroupsProvider>
-            <ServiceReachedByPhone>
-              <VoiceCallProvider>
-                <UnderOfflineStrip>
-                  <KeptScreens />
-                </UnderOfflineStrip>
-              </VoiceCallProvider>
-            </ServiceReachedByPhone>
-          </InboxGroupsProvider>
-        </LinkStandingsProvider>
-      </HostProvider>
+      <WindowDimensionsProvider>
+        <HostProvider>
+          <AppTheme />
+          <LinkStandingsProvider useStandings={useAppLinkStandings}>
+            <InboxGroupsProvider>
+              <ServiceReachedByPhone>
+                <VoiceCallProvider>
+                  <UnderOfflineStrip>
+                    <KeptScreens />
+                  </UnderOfflineStrip>
+                </VoiceCallProvider>
+              </ServiceReachedByPhone>
+            </InboxGroupsProvider>
+          </LinkStandingsProvider>
+        </HostProvider>
+      </WindowDimensionsProvider>
     </ThemeProvider>
   );
 }
