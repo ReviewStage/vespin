@@ -158,7 +158,6 @@ export {
   SlackMemberRefusal,
   type SlackMessage,
   type SlackMessageContent,
-  type SlackOwnFace,
   type SlackSendFailure,
   type SlackSpeaker,
   type SlackTeammate,
