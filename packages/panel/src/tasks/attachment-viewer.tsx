@@ -157,7 +157,7 @@ const VIEWER_CHORD = {
   CLOSE: { key: SHORTCUT_KEY.ESCAPE, bare: true },
 } as const satisfies Record<string, ShortcutChord>;
 
-const EMPTY_COMMENT_FIELD = '.comment-field[data-words="false"][data-held="false"]';
+const EMPTY_COMMENT_FIELD = '.comment-composer[data-words="false"][data-held="false"]';
 
 function inEmptyComment(event: React.KeyboardEvent): boolean {
   return event.target instanceof Element && event.target.closest(EMPTY_COMMENT_FIELD) !== null;
