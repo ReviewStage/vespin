@@ -1,5 +1,6 @@
 import type { MouseEvent, ReactNode } from "react";
 import { cappedCount } from "../count-figure/count-figure.js";
+import { useWithinOneLine } from "../inline-ref/inline-ref-fit.js";
 import {
   PICTURE_COMMENT_MARK_PLACE,
   PictureCommentMark,
@@ -101,12 +102,15 @@ export function PictureCommentCount({
   onPress?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
   children: ReactNode;
 }): React.JSX.Element {
-  const align = place === PICTURE_COMMENT_MARK_PLACE.OVERHANG ? "" : " align-top";
+  const withinOneLine = useWithinOneLine();
+  const overhangs = place === PICTURE_COMMENT_MARK_PLACE.OVERHANG;
+  const align = overhangs ? "" : " align-top";
+  const drawnPlace = overhangs && withinOneLine ? PICTURE_COMMENT_MARK_PLACE.INLINE : place;
 
   return (
     <span className={`ui-picture-comment-count relative inline-flex max-w-full${align}`}>
       {children}
-      <PictureCommentMark count={count} unread={unread} place={place} onPress={onPress} />
+      <PictureCommentMark count={count} unread={unread} place={drawnPlace} onPress={onPress} />
     </span>
   );
 }
