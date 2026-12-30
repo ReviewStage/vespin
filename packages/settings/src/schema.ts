@@ -234,7 +234,7 @@ export const APP_SETTING_SCHEMA = {
   voice: choiceSetting({
     field: "voice",
     id: APP_SETTING_ID.VOICE,
-    label: "Default voice",
+    label: "Voice",
     values: OFFERED_VOICE_LIST,
     token: (voice) => voice,
     optionLabel: voiceOptionLabel,

@@ -12,7 +12,6 @@ import { IconButton, SettingsSection, Tooltip } from "@repo/ui";
 import { GLYPH, PlayIcon } from "@repo/ui/icons";
 import { useSamplePlayer } from "./sample-player.js";
 import { SchemaSettingRows } from "./schema-rows.js";
-import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 const SAMPLE = {
   PLAY: "Play the voice",
@@ -45,7 +44,7 @@ export function VoiceSection({ view }: { view: SettingsRowsInput }): React.JSX.E
   }
 
   return (
-    <SettingsSection {...settingsSectionHead(SECTION.VOICE)}>
+    <SettingsSection>
       <SchemaSettingRows
         page={SCHEMA_SETTINGS_PAGE.AGENTS}
         section={SETTING_SECTION.VOICE}

@@ -263,7 +263,8 @@ env:
 - assertVisible: "Follow-up behavior"
 - takeScreenshot: settings-agents
 - scrollUntilVisible:
-    element: "Play the voice"
+    element:
+      id: "settings-voice"
     centerElement: true
 - waitForAnimationToEnd
 - takeScreenshot: settings-agents-voice
@@ -313,7 +314,7 @@ env:
 - waitForAnimationToEnd
 - assertVisible:
     id: "settings-voice"
-    text: "Default voice.*"
+    text: "Voice.*"
 - assertVisible: ".*Vesper"
 - takeScreenshot: settings-voice-picked
 - tapOn:

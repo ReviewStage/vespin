@@ -23,6 +23,8 @@ import { useState } from "react";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useSettingsRowsInput } from "../../../settings-rows-input.js";
 import { useWrite, WRITE_SUBJECT } from "../../../use-write.js";
+import { useCallStands } from "../../../voice-call.js";
+import { useVoiceSample } from "../../../voice-sample.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
@@ -32,6 +34,8 @@ export default function VoiceScreen() {
   const acts = useHostActs();
   const write = useWrite();
   const view = useSettingsRowsInput();
+  const playSample = useVoiceSample();
+  const calling = useCallStands();
   const [query, setQuery] = useState("");
 
   if (view === undefined) return null;
@@ -48,6 +52,8 @@ export default function VoiceScreen() {
 
   const pick = (token: string) => {
     const value = settingFromOption(FIELD, token, view);
+
+    if (value !== undefined && !calling) playSample(value);
     void write(() => acts[ACT_KIND.SETTING_UPDATE]({ field: FIELD, value }), {
       refused: actionRefused,
       retry: true,
