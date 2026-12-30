@@ -9,6 +9,13 @@ export {
   useHostActs,
 } from "./host-data.js";
 
+export {
+  automationRunsQuery,
+  automationWorkspaceRunsQuery,
+  workspaceAutomationsQuery,
+  workspaceIntegrationsQuery,
+} from "./live-queries.js";
+
 export { type LiveReadFollow, type LiveReadQuery, liveReadQuery } from "./live-read-query.js";
 
 export { type LiveReadHeld, useFollowHold, useHeld, useLiveRead } from "./live-reads.js";

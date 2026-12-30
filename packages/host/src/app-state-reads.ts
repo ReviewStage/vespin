@@ -1269,28 +1269,6 @@ export function selectIntegrations(
     workspaceId === undefined ? undefined : state[LIVE_READ.INTEGRATIONS][workspaceId];
 }
 
-export function selectWorkspaceAutomations(
-  workspaceId: string,
-): (state: AppStateSnapshot) => AppStateSnapshot[typeof LIVE_READ.AUTOMATIONS][string] | undefined {
-  return (state) => state[LIVE_READ.AUTOMATIONS][workspaceId];
-}
-
-export function selectAutomationRuns(
-  automationId: string,
-): (
-  state: AppStateSnapshot,
-) => AppStateSnapshot[typeof LIVE_READ.AUTOMATION_RUNS][string] | undefined {
-  return (state) => state[LIVE_READ.AUTOMATION_RUNS][automationId];
-}
-
-export function selectWorkspaceRuns(
-  workspaceId: string,
-): (
-  state: AppStateSnapshot,
-) => AppStateSnapshot[typeof LIVE_READ.AUTOMATION_WORKSPACE_RUNS][string] | undefined {
-  return (state) => state[LIVE_READ.AUTOMATION_WORKSPACE_RUNS][workspaceId];
-}
-
 export function selectWorkspaceMemories(
   workspaceId: string,
   managerId?: string,
