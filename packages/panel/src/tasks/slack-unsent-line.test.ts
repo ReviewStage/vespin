@@ -18,10 +18,10 @@ import { taskListFollowing } from "@repo/host/task-list-following";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
+import { PanelHostData } from "../host-data.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
 import { SlackUnsentLine } from "./slack-unsent-line.js";
 
@@ -129,8 +129,9 @@ function mountLine(
   act(() =>
     root?.render(
       withQueryClient(
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
+        createElement(PanelHostData, {
+          client: testQueryClientNow(),
+          taskList: following.collections,
           children: createElement(SlackUnsentLine, {
             message,
             manager: { agentId: MANAGER.id, name: "Release manager" },

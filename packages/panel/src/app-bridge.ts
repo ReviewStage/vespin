@@ -61,6 +61,11 @@ export function actPort(): ActPortClient {
   return installedActPort;
 }
 
+// SAFETY: every property read is the installed port's own, so this answers as that client does.
+export const INSTALLED_ACTS: ActPortClient = new Proxy({} as ActPortClient, {
+  get: (_none, kind: keyof ActPortClient) => actPort()[kind],
+});
+
 interface PushEntry {
   readonly listener: (payload: PushEvent["payload"]) => void;
 }

@@ -18,10 +18,10 @@ import { act, type ComponentProps, createElement, type ReactNode, useState } fro
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { useAppCommand } from "../app-commands.js";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
+import { PanelHostData } from "../host-data.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { stateWith } from "../testing/app-state.js";
-import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
+import { testQueryClientNow, withQueryClient, writeAppState } from "../testing/copy-feedback.js";
 import { holdMotion, releaseMotion } from "../testing/motion-held.js";
 import { useWindowEscape } from "../window-escape.js";
 import { AttachmentViewer } from "./attachment-viewer.js";
@@ -115,8 +115,9 @@ async function draw(
   await act(async () =>
     root?.render(
       withQueryClient(
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
+        createElement(PanelHostData, {
+          client: testQueryClientNow(),
+          taskList: following.collections,
           children: createElement(Window, null, drawn),
         }),
       ),

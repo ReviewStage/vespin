@@ -6,7 +6,8 @@ import {
   followAppStateOver,
   shareAppState,
 } from "@repo/host/app-state-reads";
-import { type AppStateSlices, appStateSlices } from "@repo/host/app-state-slices";
+import { type AppStateSource, appStateSlices } from "@repo/host/app-state-slices";
+import type { AppStateReads } from "@repo/host/react";
 import {
   CODE_UNIT_INDEX,
   type TaskListAsks,
@@ -20,7 +21,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Data, Effect, Predicate } from "effect";
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { appBridge } from "./app-bridge.js";
 import { QUERY_ROOT } from "./query-keys.js";
 import { rendererPromise } from "./renderer-runtime.js";
@@ -72,6 +73,8 @@ export {
   supportAccessStanding,
   type TasksStanding,
 } from "@repo/host/app-state-reads";
+
+export { useAppStateSlice } from "@repo/host/react";
 
 class AppStateUnread extends Data.TaggedError("AppStateUnread")<{
   readonly cause: unknown;
@@ -311,7 +314,7 @@ interface DocumentHearing {
 
 const documentHearings = new WeakMap<QueryClient, DocumentHearing>();
 
-const slicesOf = new WeakMap<QueryClient, AppStateSlices>();
+const readsOf = new WeakMap<QueryClient, AppStateReads>();
 
 function isAppStateQuery(queryKey: readonly unknown[]): boolean {
   return queryKey.length === 1 && queryKey[0] === QUERY_ROOT.APP_STATE;
@@ -345,17 +348,18 @@ export function onDocumentWritten(
   };
 }
 
-function slicesIn(client: QueryClient): AppStateSlices {
-  const held = slicesOf.get(client);
+export function appStateReadsIn(client: QueryClient): AppStateReads {
+  const held = readsOf.get(client);
 
   if (held !== undefined) return held;
 
-  const made = appStateSlices({
+  const source: AppStateSource = {
     now: () => appStateIn(client),
     hear: (heard) => onDocumentWritten(client, heard),
-  });
+  };
 
-  slicesOf.set(client, made);
+  const made = { ...source, slice: appStateSlices(source) };
+  readsOf.set(client, made);
 
   return made;
 }
@@ -364,7 +368,7 @@ export function useAppStateMoved<Slice>(
   select: (state: AppStateSnapshot) => Slice,
   moved: (now: Slice | undefined, was: Slice | undefined) => void,
 ): void {
-  const slice = slicesIn(useQueryClient())(select);
+  const slice = appStateReadsIn(useQueryClient()).slice(select);
   const latest = useRef(moved);
   useLayoutEffect(() => {
     latest.current = moved;
@@ -378,12 +382,4 @@ export function useAppStateMoved<Slice>(
       latest.current(was, before);
     });
   }, [slice]);
-}
-
-export function useAppStateSlice<Slice>(
-  select: (state: AppStateSnapshot) => Slice,
-): Slice | undefined {
-  const slice = slicesIn(useQueryClient())(select);
-
-  return useSyncExternalStore(slice.subscribe, slice.now, slice.now);
 }

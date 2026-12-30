@@ -21,10 +21,15 @@ import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { installFlagClient } from "../feature-flags.js";
 import { fixtureFlagClient } from "../feature-flags-fixture.js";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
+import { PanelHostData } from "../host-data.js";
 import { type AnyAct, fakeActPort } from "../testing/app-bridge.js";
 import { handState, writeExperiments } from "../testing/app-state.js";
-import { settle, settledWrites, withQueryClient } from "../testing/copy-feedback.js";
+import {
+  settle,
+  settledWrites,
+  testQueryClientNow,
+  withQueryClient,
+} from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { forgetToasts } from "../toast.js";
 import { ForwardMenuAction, ForwardProvider, useForward } from "./forward-message.js";
@@ -177,8 +182,9 @@ async function draw(
   await act(async () => {
     root.render(
       withQueryClient(
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
+        createElement(PanelHostData, {
+          client: testQueryClientNow(),
+          taskList: following.collections,
           children: createElement(LinkWorkspaceProvider, {
             value: "acme",
             children: createElement(ForwardProvider, {

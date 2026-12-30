@@ -1,4 +1,5 @@
 import type { AdminMetricsWindow } from "@repo/features/admin-wire";
+import { taskListFollowing } from "@repo/host/task-list-following";
 import { forgetTabStores } from "@repo/host/web-store";
 import type { AdminFixture } from "@repo/panel/admin/admin-fixture";
 import { useAdminSignOut } from "@repo/panel/admin/admin-queries";
@@ -14,10 +15,14 @@ import {
   windowFromLocation,
   windowHref,
 } from "@repo/panel/admin/routing";
+import { PanelHostData } from "@repo/panel/host-data";
+import { queryClient } from "@repo/panel/query-client";
 import { useCallback, useEffect, useState } from "react";
 import { SignInCard } from "./admin/chrome/gate-cards";
 import { WebAdminDoors } from "./admin/web-admin-doors";
 import { authClient } from "./auth-client";
+
+const { collections: NO_TASK_LIST } = taskListFollowing();
 
 export function AdminDashboard({
   fixture,
@@ -25,9 +30,11 @@ export function AdminDashboard({
   fixture?: AdminFixture | undefined;
 }): React.JSX.Element {
   return (
-    <WebAdminDoors fixtureReads={fixture?.reads}>
-      <AdminDashboardPage fixtureViewer={fixture?.viewer} />
-    </WebAdminDoors>
+    <PanelHostData client={queryClient} taskList={NO_TASK_LIST}>
+      <WebAdminDoors fixtureReads={fixture?.reads}>
+        <AdminDashboardPage fixtureViewer={fixture?.viewer} />
+      </WebAdminDoors>
+    </PanelHostData>
   );
 }
 

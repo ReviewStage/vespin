@@ -8,11 +8,12 @@ import {
 } from "@repo/features/agent-wire";
 import type { ListedPullRequest, TaskSummary } from "@repo/features/task-wire";
 import { taskListFollowing } from "@repo/host/task-list-following";
+import { QueryClient } from "@tanstack/react-query";
 import { act, createElement, Profiler, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { actorName } from "../actor-model.js";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
+import { PanelHostData } from "../host-data.js";
 import { PullRequestOrigin } from "./pull-request-origin.js";
 import { useTaskOrigin } from "./use-task-origin.js";
 
@@ -67,8 +68,9 @@ function mounted(following: ReturnType<typeof taskListFollowing>) {
   const draw = (children: ReactNode) =>
     act(() =>
       root.render(
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
+        createElement(PanelHostData, {
+          client: new QueryClient(),
+          taskList: following.collections,
           children: createElement(
             Profiler,
             {
