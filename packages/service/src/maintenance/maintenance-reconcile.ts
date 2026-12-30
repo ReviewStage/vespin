@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
+import { pruneMemoryRecalls } from "@repo/database/models/memory-recall-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry, VercelSnapshots } from "@repo/sandbox";
@@ -50,20 +51,20 @@ class ReconcileStepsFailed extends Data.TaggedError("ReconcileStepsFailed")<{
   readonly answer: ReconcileAnswer;
 }> {}
 
-const syncLogPruned = (now: number) =>
-  Effect.gen(function* () {
-    const until =
-      (yield* Clock.currentTimeMillis) + Duration.toMillis(MAINTENANCE_RECONCILE.SYNC_LOG_BUDGET);
+const prunedInBatches =
+  <E, R>(prune: (now: Date) => Effect.Effect<number, E, R>, budget: Duration.Duration) =>
+  (now: number): Effect.Effect<number, E, R> =>
+    Effect.gen(function* () {
+      const until = (yield* Clock.currentTimeMillis) + Duration.toMillis(budget);
+      let pruned = 0;
 
-    let pruned = 0;
+      while (true) {
+        const batch = yield* prune(new Date(now));
+        pruned += batch;
 
-    while (true) {
-      const batch = yield* pruneSyncLog(new Date(now));
-      pruned += batch;
-
-      if (batch === 0 || (yield* Clock.currentTimeMillis) >= until) return pruned;
-    }
-  });
+        if (batch === 0 || (yield* Clock.currentTimeMillis) >= until) return pruned;
+      }
+    });
 
 const RECONCILE_STEPS: readonly ReconcileStep[] = [
   {
@@ -75,7 +76,10 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
         MAINTENANCE_RECONCILE.OVERDUE_PER_KIND,
       ),
   },
-  { name: "pruneSyncLog", caught: syncLogPruned },
+  {
+    name: "pruneSyncLog",
+    caught: prunedInBatches(pruneSyncLog, MAINTENANCE_RECONCILE.SYNC_LOG_BUDGET),
+  },
   {
     name: "republishTurns",
     caught: (now) => republishQueuedTurns(now, MAINTENANCE_RECONCILE.TURN_QUEUED_FOR),
@@ -85,6 +89,10 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
     caught: (now) => Effect.map(releaseUnusedSandboxes(now), (swept) => swept.published),
   },
   { name: "releaseDeletedSandboxes", caught: releaseDeletedSandboxes },
+  {
+    name: "pruneMemoryRecalls",
+    caught: prunedInBatches(pruneMemoryRecalls, MAINTENANCE_RECONCILE.MEMORY_RECALL_BUDGET),
+  },
   { name: "pruneMachineAsks", caught: pruneMachineAsks },
   { name: "pruneSandboxRecords", caught: pruneSandboxNamespaceRecords },
   { name: "sandboxPool", caught: reconcileSandboxPool },

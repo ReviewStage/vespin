@@ -16,7 +16,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
+import { MEMORY_BOUNDS, MEMORY_RECALL_WINDOW_DAYS } from "@repo/features/memory-wire";
 import {
   agentPageOwner,
   PAGE_SHOWER,
@@ -25,15 +25,15 @@ import {
 } from "@repo/features/page-wire";
 import { PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
 import { READ_MARK } from "@repo/features/read-mark";
-import { eq } from "drizzle-orm";
-import { Clock, Effect, Option } from "effect";
+import { asc, eq } from "drizzle-orm";
+import { Clock, Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { attachment, descriptionCommentThread } from "../../schemas/attachment.js";
 import { user } from "../../schemas/auth.js";
-import { memory } from "../../schemas/memory.js";
+import { memory, memoryRecall } from "../../schemas/memory.js";
 import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
@@ -100,7 +100,12 @@ import {
   readMediaCopiesCommentThreads,
   startMediaCommentThread,
 } from "../media-comments.js";
-import { logMemoryRecalls, tallyMemoryRecalls } from "../memory-recall-store.js";
+import {
+  logMemoryRecalls,
+  MEMORY_RECALL_PRUNE,
+  pruneMemoryRecalls,
+  tallyMemoryRecalls,
+} from "../memory-recall-store.js";
 import {
   countMemoriesIn,
   forgetMemory,
@@ -2228,6 +2233,93 @@ it.layer(getTestDB())(
             recalls30d: 1,
             lastRecalledAt: recalledAt,
           });
+        }),
+      );
+
+      const WINDOW = Duration.toMillis(Duration.days(MEMORY_RECALL_WINDOW_DAYS));
+      const NOW = Date.UTC(2027, 0, 1);
+
+      const recallAt = (
+        { workspaceId, source }: Effect.Success<typeof openRecalling>,
+        memoryId: string,
+        instants: readonly number[],
+      ) =>
+        Database.use((db) =>
+          db.insert(memoryRecall).values(
+            instants.map((at) => ({
+              organizationId: workspaceId,
+              memoryId,
+              ...source,
+              recalledAt: new Date(at),
+            })),
+          ),
+        );
+
+      const recallsOf = (memoryId: string) =>
+        Effect.map(
+          Database.use((db) =>
+            db
+              .select({ at: memoryRecall.recalledAt })
+              .from(memoryRecall)
+              .where(eq(memoryRecall.memoryId, memoryId))
+              .orderBy(asc(memoryRecall.recalledAt)),
+          ),
+          (rows) => rows.map((row) => row.at.getTime()),
+        );
+
+      it.effect(
+        "pruning drops only recalls past the window, and changes no workspace's tallies",
+        () =>
+          Effect.gen(function* () {
+            yield* TestClock.setTime(NOW);
+            const one = yield* openRecalling;
+            const other = yield* openRecalling;
+            const opens = NOW - WINDOW;
+
+            yield* recallAt(one, one.deploys, [opens - 2, opens - 1, opens, NOW - 1]);
+            yield* recallAt(one, one.tests, [opens - 3, opens - 2]);
+            yield* recallAt(other, other.deploys, [opens - 9, opens - 8]);
+
+            const tallies = Effect.all([
+              tallyMemoryRecalls(one.workspaceId, [one.deploys, one.tests]),
+              tallyMemoryRecalls(other.workspaceId, [other.deploys, other.tests]),
+            ]);
+
+            const before = yield* tallies;
+            yield* pruneMemoryRecalls(new Date(NOW));
+
+            assert.deepEqual(yield* recallsOf(one.deploys), [opens, NOW - 1]);
+            assert.deepEqual(yield* recallsOf(one.tests), [opens - 2]);
+            assert.deepEqual(yield* recallsOf(other.deploys), [opens - 8]);
+            assert.deepEqual(yield* tallies, before);
+            assert.deepEqual(before[0].get(one.deploys), {
+              recalls30d: 2,
+              lastRecalledAt: NOW - 1,
+            });
+            assert.deepEqual(before[1].get(other.deploys), {
+              recalls30d: 0,
+              lastRecalledAt: opens - 8,
+            });
+            assert.equal(yield* pruneMemoryRecalls(new Date(NOW)), 0);
+          }),
+      );
+
+      it.effect("a prune deletes one bounded batch, and the next takes what it left", () =>
+        Effect.gen(function* () {
+          const recalling = yield* openRecalling;
+          const opens = NOW - WINDOW;
+          yield* pruneMemoryRecalls(new Date(NOW));
+
+          yield* recallAt(
+            recalling,
+            recalling.deploys,
+            Array.from({ length: MEMORY_RECALL_PRUNE.ROWS + 3 }, (_, index) => opens - 1 - index),
+          );
+
+          assert.equal(yield* pruneMemoryRecalls(new Date(NOW)), MEMORY_RECALL_PRUNE.ROWS);
+          assert.equal(yield* pruneMemoryRecalls(new Date(NOW)), 2);
+          assert.equal(yield* pruneMemoryRecalls(new Date(NOW)), 0);
+          assert.deepEqual(yield* recallsOf(recalling.deploys), [opens - 1]);
         }),
       );
     });
