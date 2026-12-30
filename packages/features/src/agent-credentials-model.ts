@@ -177,7 +177,6 @@ export const CREDENTIAL_WORDS = {
   DELETE_KEY: "Delete key",
   DELETING: "Deleting",
   REPLACE_KEY: "Replace key",
-  REPLACE_TOKEN: "Replace token",
   RUN_SETUP_TOKEN: "Run this in a terminal",
   PASTE_TOKEN: "Paste the token it prints",
   CREATE_KEY: "Create an API key",
@@ -428,7 +427,7 @@ export interface PlanActs {
 export const PLAN_ACTS = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
     renamed: true,
-    replace: CREDENTIAL_WORDS.REPLACE_TOKEN,
+    replace: CREDENTIAL_WORDS.RECONNECT,
     chatGpt: false,
   },
   [PROVIDER_KEY_PROVIDER.OPENAI]: {
@@ -450,8 +449,6 @@ export function planFixAddsKey(provider: PlanProvider, plan: SubscriptionKeySumm
 }
 
 export function planFixWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
-  if (provider === PROVIDER_KEY_PROVIDER.ANTHROPIC) return CREDENTIAL_WORDS.REPLACE_TOKEN;
-
   return provider === PROVIDER_KEY_PROVIDER.OPENAI && plan.status === PROVIDER_KEY_STATUS.INELIGIBLE
     ? CREDENTIAL_WORDS.SIGN_IN_AGAIN
     : CREDENTIAL_WORDS.RECONNECT;
