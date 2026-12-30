@@ -1,7 +1,7 @@
 .agent-page[data-background] {
   --chat-glass: color-mix(in srgb, var(--ui-color-ground) 55%, transparent);
   --chat-glass-card: color-mix(in srgb, var(--ui-color-ground) 68%, transparent);
-  --chat-glass-edge: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 12%));
+  --chat-glass-edge: var(--ui-color-chat-glass-edge);
   position: relative;
   isolation: isolate;
 }
@@ -19,7 +19,7 @@
   background: var(--chat-glass-card);
 }
 
-.agent-page[data-background] .ui-channel-message:has([data-chat-ask] button) {
+.agent-page[data-background] .ui-channel-message[data-asks] {
   background: var(--chat-glass-card);
   box-shadow: 0 0 0 1px var(--chat-glass-edge);
 }
@@ -33,48 +33,30 @@
   inset: 0;
 }
 
-/* The lightness of each color is set here, never taken from the face, so text over it keeps at
-   least 4.5:1 whatever the face's color. */
 .manager-chat-background[data-kind="wash"] {
-  --wash: light-dark(
-    oklch(from currentcolor 0.967 calc(c * 0.5) h),
-    oklch(from currentcolor 0.285 calc(c * 1.1) h)
-  );
   background:
-    radial-gradient(90% 80% at 8% 0%, var(--wash), transparent),
+    radial-gradient(90% 80% at 8% 0%, var(--ui-color-chat-wash), transparent),
     radial-gradient(
       75% 65% at 100% 104%,
-      color-mix(in srgb, var(--wash) 65%, transparent),
+      color-mix(in srgb, var(--ui-color-chat-wash) 65%, transparent),
       transparent
     );
 }
 
 .manager-chat-background[data-kind="aurora"] {
-  background: light-dark(
-    oklch(from currentcolor 0.98 calc(c * 0.15) h),
-    oklch(from currentcolor 0.16 calc(c * 0.3) h)
-  );
+  background: var(--ui-color-chat-aurora-ground);
 }
 
 .manager-chat-background [data-hue="own"] {
-  fill: light-dark(
-    oklch(from currentcolor 0.967 calc(c * 0.5) h),
-    oklch(from currentcolor 0.28 calc(c * 1.3) h)
-  );
+  fill: var(--ui-color-chat-aurora-own);
 }
 
 .manager-chat-background [data-hue="after"] {
-  fill: light-dark(
-    oklch(from currentcolor 0.967 calc(c * 0.5) calc(h + 45)),
-    oklch(from currentcolor 0.265 calc(c * 1.3) calc(h + 45))
-  );
+  fill: var(--ui-color-chat-aurora-after);
 }
 
 .manager-chat-background [data-hue="before"] {
-  fill: light-dark(
-    oklch(from currentcolor 0.96 calc(c * 0.45) calc(h - 45)),
-    oklch(from currentcolor 0.28 calc(c * 0.8) calc(h - 45))
-  );
+  fill: var(--ui-color-chat-aurora-before);
 }
 
 @media (prefers-reduced-transparency: reduce) {
