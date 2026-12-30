@@ -973,7 +973,7 @@ test("a Manager's Inbox tab offers the Inbox views over its own items, and the v
   expect(chosenView()).toBe("Feed");
 });
 
-test("Mail heads a thread with its subject, draws no place strip, and its toolbar puts it in Later and opens the thread below", async () => {
+test("Mail heads a thread with its subject, draws no place strip, and its toolbar puts it in Later and opens the thread below, until a refusal puts it back", async () => {
   const asking: InboxItem = {
     ...SENDER,
     addressed: true,
@@ -983,13 +983,14 @@ test("Mail heads a thread with its subject, draws no place strip, and its toolba
   handInbox([asking, BUTTON], [], true, TASKS);
   showMail();
   const put: unknown[] = [];
+  const answer = Promise.withResolvers<never>();
 
   fakeActPort({
     [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
     [ACT_KIND.LATER_PUT]: (params) => {
       put.push(params);
 
-      return new Promise(() => undefined);
+      return answer.promise;
     },
   });
 
@@ -1038,6 +1039,11 @@ test("Mail heads a thread with its subject, draws no place strip, and its toolba
   ]);
   expect(rows()).toHaveLength(1);
   expect(thread()?.querySelector("h2")?.textContent).toBe(BUTTON.title);
+
+  answer.reject(new Error("The service is down."));
+  await settleWindow();
+
+  expect(rows()).toHaveLength(2);
 });
 
 test("Mail on a Manager's Inbox tab opens one of its threads and steps to the next, on the Manager's page", async () => {
