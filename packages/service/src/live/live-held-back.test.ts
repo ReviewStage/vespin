@@ -22,6 +22,7 @@ import { viewChoicesRead } from "./reads/view-choices.js";
 const COALESCE = Duration.millis(100);
 const HEARTBEAT = Duration.seconds(15);
 const OPEN_FOR = 20;
+const OWN_WRITE = "1";
 
 const instance = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -51,12 +52,12 @@ const instance = Effect.gen(function* () {
     ),
   };
 
-  const looks = yield* Ref.make(0);
+  const looks = yield* Ref.make<readonly (readonly string[])[]>([]);
 
   const lane: LookLaneService = {
-    woken: (look) =>
+    woken: (look, txids) =>
       Effect.andThen(
-        Ref.update(looks, (count) => count + 1),
+        Ref.update(looks, (taken) => [...taken, txids]),
         look,
       ),
     wrote: () => Effect.void,
@@ -105,9 +106,9 @@ const instance = Effect.gen(function* () {
     return id;
   });
 
-  const committed = (userId: string) =>
+  const committed = (userId: string, txid = OWN_WRITE) =>
     Effect.suspend(() =>
-      Queue.offer(payloads, JSON.stringify({ t: [[TOPIC.ACCOUNT, userId]], x: "1" })),
+      Queue.offer(payloads, JSON.stringify({ t: [[TOPIC.ACCOUNT, userId]], x: txid })),
     );
 
   const dropped = Effect.suspend(() => Queue.end(payloads));
@@ -121,7 +122,7 @@ const WAKES: readonly {
   readonly by: string;
   readonly wake: (on: Instance) => Effect.Effect<unknown>;
 }[] = [
-  { by: "a commit on another topic", wake: ({ committed }) => committed("someone-else") },
+  { by: "a commit on another topic", wake: ({ committed }) => committed("someone-else", "2") },
   { by: "the next heartbeat, with no other commit", wake: () => TestClock.adjust(HEARTBEAT) },
   { by: "the listener's return after its connection drops", wake: ({ dropped }) => dropped },
 ];
@@ -135,7 +136,7 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
           Effect.scoped(
             Effect.gen(function* () {
               const on = yield* instance;
-              const { ask, asked, committed, heldBack, transactions, wait } = on;
+              const { ask, asked, committed, heldBack, looks, transactions, wait } = on;
               const reader = yield* openUser;
               const { next: past } = yield* ask(reader, "");
               const key = VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW;
@@ -162,6 +163,11 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
               yield* transactions(OPEN_FOR);
               yield* woken;
               assert.deepEqual((yield* Fiber.join(waiting)).ids, [id]);
+
+              if (!atFirstLook) {
+                const sent = (yield* Ref.get(looks)).at(-1);
+                assert.ok(sent?.includes(OWN_WRITE), "the look that sends it names its write");
+              }
             }),
           ),
       );
@@ -189,14 +195,14 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
           const waiting = yield* wait(reader, past);
 
           yield* transactions(OPEN_FOR);
-          yield* committed("someone-else");
+          yield* committed("someone-else", "2");
           yield* TestClock.adjust(COALESCE);
           const answered = yield* Fiber.join(waiting);
           assert.deepEqual(answered.ids, [first]);
 
           const rest = yield* wait(reader, answered.next);
           yield* transactions(OPEN_FOR * 3);
-          yield* committed("someone-else");
+          yield* committed("someone-else", "2");
           yield* TestClock.adjust(COALESCE);
           assert.deepEqual((yield* Fiber.join(rest)).ids, [second]);
           assert.equal(idle.pollUnsafe(), undefined);
@@ -227,7 +233,7 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
 
           const rest = yield* wait(reader, answered.next);
           yield* transactions(OPEN_FOR * 4);
-          yield* committed("someone-else");
+          yield* committed("someone-else", "2");
           yield* TestClock.adjust(COALESCE);
           assert.deepEqual((yield* Fiber.join(rest)).ids, [newer]);
         }),
@@ -257,7 +263,7 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
 
         const settling = Effect.gen(function* () {
           yield* transactions(OPEN_FOR);
-          yield* committed("someone-else");
+          yield* committed("someone-else", "2");
           yield* TestClock.adjust(COALESCE);
         });
 
@@ -265,13 +271,13 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
           yield* settling;
           yield* Queue.take(asked);
           yield* transactions(1);
-          assert.equal(yield* Ref.get(looks), 0);
+          assert.deepEqual(yield* Ref.get(looks), []);
         }
 
         yield* transactions(OPEN_FOR * 2);
         yield* settling;
         assert.deepEqual((yield* Fiber.join(waiting)).ids, [own]);
-        assert.equal(yield* Ref.get(looks), 1);
+        assert.equal((yield* Ref.get(looks)).length, 1);
       }),
     ),
   );
@@ -293,7 +299,7 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
         const id = yield* heldBack(reader, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR * 2);
         const waiting = yield* wait(reader, past);
         yield* transactions(OPEN_FOR * 2);
-        yield* committed("someone-else");
+        yield* committed("someone-else", "2");
         yield* TestClock.adjust(COALESCE);
         assert.deepEqual((yield* Fiber.join(waiting)).ids, [id]);
       }),
@@ -317,17 +323,17 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
           yield* transactions(OPEN_FOR);
 
           for (const _ of [1, 2]) {
-            yield* committed("someone-else");
+            yield* committed("someone-else", "2");
             yield* TestClock.adjust(COALESCE);
             yield* Queue.take(asked);
             yield* transactions(1);
-            assert.equal(yield* Ref.get(looks), 0);
+            assert.deepEqual(yield* Ref.get(looks), []);
           }
 
           yield* wake(on, reader);
           yield* TestClock.adjust(COALESCE);
           assert.deepEqual((yield* Fiber.join(waiting)).ids, [id]);
-          assert.equal(yield* Ref.get(looks), 1);
+          assert.equal((yield* Ref.get(looks)).length, 1);
         }),
       ),
     );

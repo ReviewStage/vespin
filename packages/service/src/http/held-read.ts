@@ -115,11 +115,7 @@ function heldWhile<A, E, R>(
           continue;
 
         if (holds && !(yield* heldBack.released(Option.exists(wake, ({ own }) => own)))) continue;
-        standing = yield* lane.woken(
-          again,
-          Option.getOrElse(heard, () => NO_TXIDS),
-          viewer,
-        );
+        standing = yield* lane.woken(again, [...woken], viewer);
         stood(standing);
       }
 
