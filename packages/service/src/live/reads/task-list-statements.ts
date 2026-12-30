@@ -316,6 +316,7 @@ export function agentsStatement(
         messagedAt: sql<null>`null::bigint`,
         personalName: agentTable.personalName,
         face: agentTable.face,
+        background: agentTable.background,
         managerRole: agentTable.managerRole,
         isPrivate: MANAGER_IS_PRIVATE,
         brief: AGENT_BRIEF_OF_ROW,

@@ -154,6 +154,7 @@ export {
   type AgentTurnChangesAnswer,
   agentAnswerSchema,
   agentArchiveRequestSchema,
+  agentBackgroundRequestSchema,
   agentChatHoldSchema,
   agentCredentialSourceRequestSchema,
   agentDeleteAnswerSchema,

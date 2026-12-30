@@ -90,6 +90,7 @@ export {
   agentArchiverSchema,
   agentAttachmentSchema,
   agentAttachmentsSchema,
+  agentBackgroundRequestSchema,
   agentChatHoldSchema,
   agentCredentialSourceRequestSchema,
   agentCredentialSourceSchema,

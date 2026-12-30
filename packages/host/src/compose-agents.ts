@@ -1604,6 +1604,8 @@ function composed(
     (request) => () => {
       if ("credentialSource" in request) return { credentialSource: request.credentialSource };
 
+      if ("background" in request) return { background: request.background };
+
       return "personalName" in request ? { personalName: request.personalName || null } : {};
     },
     ({ agentId, ...request }) => asked(client.changeManager(agentId, request)),
