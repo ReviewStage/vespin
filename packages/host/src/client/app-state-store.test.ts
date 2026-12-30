@@ -30,3 +30,32 @@ it("an unpackaged build reads flags and never records, and reads none offline or
   assert.deepEqual(word({ ...online, permitted: false }), { flags: false, permitted: false });
   assert.deepEqual(word({ ...online, halted: true }), { flags: false, permitted: false });
 });
+
+it("a patch that hands a slice back is not walked, and moves neither it nor the document", () => {
+  const app = testAppState();
+  let walked = 0;
+
+  const waiting = new Proxy(app.snapshot().inbox.waiting, {
+    ownKeys: (held) => {
+      walked += 1;
+
+      return Reflect.ownKeys(held);
+    },
+    getOwnPropertyDescriptor: (held, key) => {
+      walked += 1;
+
+      return Reflect.getOwnPropertyDescriptor(held, key);
+    },
+  });
+
+  app.update({ inbox: { ...app.snapshot().inbox, waiting } });
+  const held = app.snapshot();
+  walked = 0;
+  app.update({ inbox: held.inbox });
+  assert.equal(app.snapshot(), held);
+
+  app.update({ inbox: held.inbox, network: { online: false, reachable: false } });
+  assert.equal(app.snapshot().inbox, held.inbox);
+  assert.equal(app.snapshot().version, held.version + 1);
+  assert.equal(walked, 0);
+});
