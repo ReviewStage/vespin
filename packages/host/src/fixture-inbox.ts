@@ -5383,6 +5383,7 @@ const REPOSITORIES: GitHubRepositoriesAnswer = {
     listedRepository("ReviewStage/vespin", "relay"),
     listedRepository("ReviewStage/ledger", "ledger"),
   ],
+  unchecked: [listedRepository("ReviewStage/handbook", "handbook")],
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
 

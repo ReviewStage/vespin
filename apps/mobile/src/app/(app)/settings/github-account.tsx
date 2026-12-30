@@ -1,12 +1,17 @@
 import { activeGitHubAccounts } from "@repo/features/github-held-elsewhere";
-import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import {
+  GITHUB_ACCESS,
+  type GitHubRepositoriesAnswer,
+} from "@repo/features/github-repositories-wire";
 import {
   listedGitHubAccounts,
+  ownedBy,
   REPOSITORY_CHOICE_WORDS,
   removeRepositoryQuestion,
   repositoryNames,
   tokenRepositoryOwners,
 } from "@repo/features/github-repository-choice";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -26,6 +31,11 @@ import { useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { useGitHubListing, useTokenRepositories } from "../../../github/github-repositories.js";
 import { GITHUB_WORDS } from "../../../github/github-words.js";
+import {
+  RepositoryChecklistSection,
+  RepositoryChoiceScreen,
+  useRepositoryChoice,
+} from "../../../github/repository-choice-screen.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useWorkspaces } from "../../../host/use-app-state.js";
 import { useWrite } from "../../../use-write.js";
@@ -54,30 +64,60 @@ export default function GitHubAccountScreen() {
   );
 }
 
-function AppAccountPage({
-  workspace,
-  login,
-}: {
+interface AppAccount {
   readonly workspace: Workspace;
   readonly login: string;
-}) {
-  const { answer, failed, retry } = useGitHubListing(workspace.id);
+}
 
-  const account =
-    answer === undefined
-      ? undefined
-      : listedGitHubAccounts(answer, activeGitHubAccounts(workspace)).find(
-          (each) => each.login === login,
-        );
+function appAccountOf(
+  answer: GitHubRepositoriesAnswer | undefined,
+  { workspace, login }: AppAccount,
+) {
+  return answer === undefined
+    ? undefined
+    : listedGitHubAccounts(answer, activeGitHubAccounts(workspace)).find(
+        (each) => each.login === login,
+      );
+}
+
+function AppAccountPage(app: AppAccount) {
+  const { answer, failed, retry } = useGitHubListing(app.workspace.id);
+  const account = appAccountOf(answer, app);
+
+  if (account !== undefined && managesWorkspace(app.workspace)) {
+    return <AppAccountChoicePage {...app} />;
+  }
 
   return (
     <AccountPage
-      login={login}
+      login={app.login}
       read={answer !== undefined}
       failed={failed}
       retry={retry}
       repositories={account?.repositories.map(({ fullName }) => ({ fullName, removable: false }))}
     />
+  );
+}
+
+function AppAccountChoicePage({ workspace, login }: AppAccount) {
+  const choice = useRepositoryChoice(workspace.id);
+
+  return (
+    <>
+      <Stack.Screen options={{ title: login }} />
+      <RepositoryChoiceScreen choice={choice}>
+        {(query) => (
+          <RepositoryChecklistSection
+            list={ownedBy(choice.lists[GITHUB_ACCESS.APP], login)}
+            ownerShown={false}
+            query={query}
+            refusal={choice.saving.refusal}
+            disabled={choice.saving.running}
+            onToggle={(names, checked) => choice.toggle(GITHUB_ACCESS.APP, names, checked)}
+          />
+        )}
+      </RepositoryChoiceScreen>
+    </>
   );
 }
 
