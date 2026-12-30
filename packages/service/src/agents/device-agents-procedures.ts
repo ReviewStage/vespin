@@ -81,7 +81,7 @@ import {
   deviceSandboxRequestsFor,
   settledDeviceAgentLine,
 } from "./device-agent.js";
-import { macSeedWarmed } from "./host-workspace-seed.js";
+import { macSeedWarmed, pinnedImage } from "./host-workspace-seed.js";
 import { removeAccountHost } from "./hosts-procedures.js";
 import { settleLostHostTurns } from "./lost-host-turns.js";
 
@@ -357,21 +357,29 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       yield* followed(context.db, input.deviceId);
       const { update, updateFailure } = input;
       const { db } = context;
-      yield* keptOrNotFound(
-        yield* hostedStoreOrUnavailable(
-          hostWrite(
-            db,
-            beatDevice(db, { update, updateFailure }),
-            macSeedWarmed(db.userId, db.deviceId),
-          ),
+
+      const beaten = yield* hostedStoreOrUnavailable(
+        hostWrite(
+          db,
+          beatDevice(db, { update, updateFailure }),
+          macSeedWarmed(db.userId, db.deviceId),
         ),
       );
+
+      if (Option.isNone(beaten)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
       const openLaunches = yield* hostedStoreOrUnavailable(openDeviceAgentLaunches(db));
 
       const release = newerReleaseFor(context.request);
 
-      return { ...DONE, openLaunches, ...(release === undefined ? undefined : { release }) };
+      const image = beaten.value.takesVmAgents ? yield* pinnedImage : Option.none<string>();
+
+      return {
+        ...DONE,
+        openLaunches,
+        ...(release === undefined ? undefined : { release }),
+        ...(Option.isNone(image) ? undefined : { image: image.value }),
+      };
     }),
     lines: deviceAgents.lines.effect(function* ({ context, input }) {
       yield* followed(context.db, input.deviceId);

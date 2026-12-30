@@ -5,7 +5,13 @@ import { createRoot, type Root } from "react-dom/client";
 import type { AppPlatform } from "../app-platform.js";
 import { fakeAppBridge, fakeAppBridgeCalls } from "./app-bridge.js";
 import { DESKTOP_LINKS, fakeAppPlatform, QUIET_PANEL } from "./app-platform.js";
-import { readAppState, settleQueries, withQueryClient, writeAppState } from "./copy-feedback.js";
+import {
+  actInTest,
+  readAppState,
+  settleQueries,
+  withQueryClient,
+  writeAppState,
+} from "./copy-feedback.js";
 import { type TestWindowRouter, windowRouter } from "./window-router.js";
 
 const FLUSHES = 8;
@@ -19,7 +25,7 @@ let shown: TestWindowRouter | undefined;
 export async function settleWindow(): Promise<void> {
   for (let flush = 0; flush < FLUSHES; flush += 1) {
     await settleQueries();
-    await act(async () => undefined);
+    await actInTest(async () => undefined);
   }
 }
 
