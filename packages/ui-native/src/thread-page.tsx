@@ -181,6 +181,13 @@ const RUN_GAP = SPACE.S2;
 
 const WORDS_INSET = SPACE.S4 + MESSAGE_SEAT;
 
+const DUE_WASH = {
+  PAGE: { inset: 0, cornerRadius: RADIUS_OFF_GRID.BLOCK },
+  CARD: { inset: SPACE.S2, cornerRadius: SPACE.S4 },
+} as const;
+
+type DueWash = (typeof DUE_WASH)[keyof typeof DUE_WASH];
+
 const PAGE_GAP = SPACE_OFF_GRID.S7;
 
 const THREAD_END = "thread-end";
@@ -1121,6 +1128,7 @@ export type ThreadDrawing = Pick<
 function MessageView({
   message,
   head,
+  dueWash,
   repository,
   githubWords,
   onOpenLink,
@@ -1132,6 +1140,7 @@ function MessageView({
 }: ThreadDrawing & {
   readonly message: ThreadMessage;
   readonly head: boolean;
+  readonly dueWash: DueWash;
 }) {
   const colors = useColors();
   const room = useFirstMeasureBound(WORDS_INSET + SPACE.S4).maxWidth;
@@ -1179,11 +1188,12 @@ function MessageView({
             ]),
         ...(due
           ? [
-              padding({ vertical: SPACE.S1 }),
+              padding({ vertical: SPACE.S1, horizontal: -dueWash.inset }),
               background(
                 colors.ATTENTION_TINT,
-                SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS_OFF_GRID.BLOCK }),
+                SwiftModifiers.shapes.roundedRectangle({ cornerRadius: dueWash.cornerRadius }),
               ),
+              padding({ horizontal: dueWash.inset }),
             ]
           : []),
       ]}
@@ -1308,6 +1318,7 @@ function NewLine() {
 function ThreadRunViews({
   runs,
   drawing,
+  dueWash,
   asking,
   replies,
   older,
@@ -1319,6 +1330,7 @@ function ThreadRunViews({
 }: {
   readonly runs: readonly (readonly ThreadMessage[])[];
   readonly drawing: ThreadDrawing;
+  readonly dueWash: DueWash;
   readonly asking: ThreadAsking | undefined;
   readonly replies: ThreadPageProps["replies"];
   readonly older: ThreadOlderLine | undefined;
@@ -1340,7 +1352,7 @@ function ThreadRunViews({
         <ThreadRun runId={first.id} onFrame={asks ? onAskRun : undefined}>
           {run.map((message, index) => (
             <VStack key={message.id} alignment="leading" spacing={SPACE.S4}>
-              <MessageView message={message} head={index === 0} {...drawing} />
+              <MessageView message={message} head={index === 0} dueWash={dueWash} {...drawing} />
               {(message.after ?? []).map((event) => (
                 <EventLine key={event.key} event={event} />
               ))}
@@ -1673,6 +1685,7 @@ function ThreadPageBody(props: ThreadPageProps) {
               <ThreadRunViews
                 runs={shown}
                 drawing={drawing}
+                dueWash={DUE_WASH.PAGE}
                 asking={asking}
                 replies={replies}
                 older={older}
@@ -1897,6 +1910,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
             <ThreadRunViews
               runs={shown}
               drawing={drawing}
+              dueWash={DUE_WASH.CARD}
               asking={undefined}
               replies={undefined}
               older={older}
