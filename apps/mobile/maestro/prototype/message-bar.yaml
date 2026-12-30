@@ -1,0 +1,56 @@
+appId: dev.vespin.ios
+tags: [prototype]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
+- runFlow:
+    file: ../subflows/dock-queue.yaml
+- tapOn:
+    id: "composer-field"
+- inputText: "Hold the release until the changelog is in. It should name every change a member can see, in the order they will meet it.\n\nStart with the invite flow. An expired link now opens a page that says who to ask, and a resend keeps the pending membership.\n\nThen the member list. It sorts by name, shows who is still pending, and an admin can withdraw an invite from the row.\n\nLeave out the migration. Nobody outside the team sees it, and it already ran on preview without a problem.\n\nSay what happens to a link that was already sent. It keeps working until the new one goes out, and then it opens the page for an expired link.\n\nName the email too. It now carries the name of the person who invited you, and the button says which workspace it joins.\n\nAdd one line on the audit log. Every resend is written there with who asked for it and when, and an owner can read it from Settings.\n\nCheck the screenshots before you attach them. The old ones still show the wrong count beside the pending section.\n\nKeep each entry to two sentences. If one needs more, link to the docs page and let the reader decide how far to go.\n\nOnce that reads well, post the draft in the thread and wait for a yes before you publish it anywhere.\n\nAfter it is out, watch the error rate for an hour and write down anything that moved. Changelog ends here."
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: ".*Changelog ends here."
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn:
+    point: "60%, 40%"
+- extendedWaitUntil:
+    visible:
+      id: "message-bar-more"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: bar-end
+- swipe:
+    start: "50%, 35%"
+    end: "50%, 60%"
+    duration: 1500
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: bar-scrolled-1
+- swipe:
+    start: "50%, 35%"
+    end: "50%, 60%"
+    duration: 1500
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: bar-scrolled-2
+- swipe:
+    start: "50%, 60%"
+    end: "50%, 35%"
+    duration: 1500
+- assertVisible:
+    id: "message-bar-more"
+- tapOn:
+    id: "message-bar-more"
+- extendedWaitUntil:
+    visible: "Copy message"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: bar-menu

@@ -1,21 +1,39 @@
 import UIKit
 
-// Prototype only. `-inlineSelection double` or `-inlineSelection hold` at launch picks the gesture.
-enum InlineSelectionGesture: String {
-  case double
-  case hold
-
-  static let chosen = UserDefaults.standard.string(forKey: "inlineSelection")
-    .flatMap(InlineSelectionGesture.init(rawValue:))
-}
-
 private let attachmentCharacter = "\u{FFFC}"
 
 private let unseenCharacters: Set<Character> = ["\u{200B}", "\u{2060}"]
 
 private let gripReach: CGFloat = 24
 
+private let edgeReach: CGFloat = 70
+
+private let edgeSpeed: CGFloat = 900
+
+private let edgeSlack: CGFloat = 12
+
+private let tightGap: CGFloat = 5
+
 private let paragraphClass: AnyClass? = NSClassFromString("RCTParagraphComponentView")
+
+@MainActor
+func listScroll(above view: UIView) -> UIScrollView? {
+  var ancestor = view.superview
+  while let current = ancestor {
+    if let scroll = current as? UIScrollView { return scroll }
+    ancestor = current.superview
+  }
+  return nil
+}
+
+/// The part of the content no bar, composer, or keyboard covers.
+@MainActor
+func visibleBand(of scroll: UIScrollView) -> ClosedRange<CGFloat> {
+  let top = scroll.contentOffset.y + max(scroll.safeAreaInsets.top, scroll.adjustedContentInset.top)
+  let bottom = scroll.contentOffset.y + scroll.bounds.height
+    - max(scroll.safeAreaInsets.bottom, scroll.adjustedContentInset.bottom)
+  return top...max(top, bottom)
+}
 
 @MainActor
 private func paragraphText(_ view: UIView) -> NSAttributedString? {
@@ -23,22 +41,28 @@ private func paragraphText(_ view: UIView) -> NSAttributedString? {
   return view.value(forKey: "attributedText") as? NSAttributedString
 }
 
-/// One React Native paragraph, laid out again exactly as React Native lays it out to draw it.
+/// One React Native paragraph, laid out again exactly as React Native lays it out to draw it. It keeps
+/// its words once its row is recycled, so a selection can run past what is mounted.
 @MainActor
 private final class Passage {
-  let view: UIView
+  let row: String
+  let place: Int
+  weak var view: UIView?
   let storage: NSTextStorage
   let manager = NSLayoutManager()
   let container: NSTextContainer
-  let start: Int
-  let named: [String]
+  let joint: String
+  var start = 0
+  private var named: [Int: String] = [:]
 
   var length: Int { storage.length }
   var end: Int { start + length }
 
-  init(view: UIView, text: NSAttributedString, start: Int) {
+  init(row: String, place: Int, view: UIView, text: NSAttributedString, joint: String) {
+    self.row = row
+    self.place = place
     self.view = view
-    self.start = start
+    self.joint = joint
     storage = NSTextStorage(attributedString: text)
     container = NSTextContainer(size: view.bounds.size)
     container.lineFragmentPadding = 0
@@ -46,21 +70,53 @@ private final class Passage {
     manager.usesFontLeading = false
     manager.addTextContainer(container)
     storage.addLayoutManager(manager)
-    named = Passage.names(under: view)
+    nameChips(in: view)
   }
 
-  private static func names(under view: UIView) -> [String] {
-    paragraphs(under: view, nested: true).map { paragraphText($0)?.string ?? "" }
+  private func nameChips(in view: UIView) {
+    let chips = Passage.chips(under: view)
+    guard !chips.isEmpty else { return }
+    storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: length)) { value, range, _ in
+      guard value != nil else { return }
+      let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+      let box = manager.boundingRect(forGlyphRange: glyphs, in: container)
+      let middle = CGPoint(x: box.midX, y: box.midY)
+      let chip = chips.first { $0.convert($0.bounds, to: view).insetBy(dx: -1, dy: -4).contains(middle) }
+      named[range.location] = chip?.says
+    }
   }
 
-  static func paragraphs(under view: UIView, nested: Bool) -> [UIView] {
+  private static func chips(under view: UIView) -> [ContextMenuView] {
+    view.subviews.flatMap { child -> [ContextMenuView] in
+      if let chip = child as? ContextMenuView, !chip.says.isEmpty { return [chip] }
+      return chips(under: child)
+    }
+  }
+
+  static func paragraphs(under view: UIView) -> [UIView] {
     guard let paragraphClass else { return [] }
     return view.subviews.flatMap { child -> [UIView] in
       if child.isHidden || child.alpha < 0.01 { return [] }
       if child.isKind(of: paragraphClass) { return [child] }
-      if !nested, child is ContextMenuView { return [] }
-      return paragraphs(under: child, nested: nested)
+      if child is ContextMenuView { return [] }
+      return paragraphs(under: child)
     }
+  }
+
+  static func joint(from above: CGRect?, to box: CGRect) -> String {
+    guard let above else { return "\n\n" }
+    if box.minY < above.midY { return " " }
+    return box.minY - above.maxY < tightGap ? "\n" : "\n\n"
+  }
+
+  func opens(at point: CGPoint) -> Bool {
+    guard holds(point) else { return false }
+    let index = manager.characterIndex(
+      for: point, in: container, fractionOfDistanceBetweenInsertionPoints: nil)
+    guard index < length else { return false }
+    let role = storage.attribute(
+      NSAttributedString.Key("AccessibilityRole"), at: index, effectiveRange: nil) as? String
+    return role == "link" || role == "button"
   }
 
   func holds(_ point: CGPoint) -> Bool {
@@ -119,7 +175,7 @@ private final class Passage {
   }
 
   func caret(at offset: Int) -> CGRect {
-    guard length > 0 else { return CGRect(x: 0, y: 0, width: 2, height: view.bounds.height) }
+    guard length > 0 else { return CGRect(x: 0, y: 0, width: 2, height: container.size.height) }
     let atEnd = offset >= length
     let glyph = manager.glyphIndexForCharacter(at: atEnd ? length - 1 : offset)
     let box = manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
@@ -127,15 +183,17 @@ private final class Passage {
   }
 
   func copied(_ range: NSRange) -> String {
-    let words = storage.string as NSString
-    var next = words.substring(to: range.location).components(separatedBy: attachmentCharacter).count - 1
     var copied = ""
-    for character in words.substring(with: range) {
-      if String(character) == attachmentCharacter {
-        copied += next < named.count ? named[next] : ""
-        next += 1
-      } else if !unseenCharacters.contains(character) {
-        copied.append(character == "\u{00A0}" ? " " : character)
+    (storage.string as NSString).enumerateSubstrings(
+      in: range, options: .byComposedCharacterSequences
+    ) { character, place, _, _ in
+      guard let character else { return }
+      if character == attachmentCharacter {
+        copied += self.named[place.location] ?? ""
+      } else if character == "\u{00A0}" {
+        copied += " "
+      } else {
+        copied += character.filter { !unseenCharacters.contains($0) }
       }
     }
     return copied
@@ -180,54 +238,78 @@ private final class SpanRect: UITextSelectionRect {
   override var isVertical: Bool { false }
 }
 
-/// Selects words in the text React Native already drew in `host`. Nothing of the message is redrawn:
-/// this lies over it, holds the system's highlight and handles, and takes only the touches on them.
+/// Selects words across the messages of one list, in the text React Native already drew. It lies in the
+/// scroll view over the rows, holds the system's highlight and handles, and takes only touches on them.
 @MainActor
 final class MessageSelectionView: UIView, UITextInput, UIEditMenuInteractionDelegate,
   UITextSelectionDisplayInteractionDelegate,
   UIGestureRecognizerDelegate
 {
-  private static weak var standing: MessageSelectionView?
+  private struct Spot {
+    let passage: Passage
+    let offset: Int
 
-  private weak var host: UIView?
+    @MainActor var whole: Int { passage.start + min(offset, passage.length) }
+  }
+
+  private(set) static weak var standing: MessageSelectionView?
+
+  private weak var scroll: UIScrollView?
   private var passages: [Passage] = []
-  private var picked = NSRange(location: 0, length: 0)
+  private var from: Spot?
+  private var to: Spot?
+  private var anchor: Spot?
+  private var wordStart: Spot?
+  private var wordEnd: Spot?
   private var display: UITextSelectionDisplayInteraction?
   private lazy var editMenu = UIEditMenuInteraction(delegate: self)
   private let handlePress = UILongPressGestureRecognizer()
   private var outsideTap: UITapGestureRecognizer?
   private var loupe: UITextLoupeSession?
-  private var anchor = 0
   private var reach = CGVector.zero
   private let startGrip = UIView()
   private let endGrip = UIView()
+  private var watches: [NSKeyValueObservation] = []
+  private var drawn: [CGRect] = []
+  private var stale = false
+  private var edgeLink: CADisplayLink?
+  private var finger: CGPoint?
+  private var fingerFrom: CGPoint?
+  private var follow: ((CGPoint) -> Void)?
 
   private(set) var dragging = false
 
+  private var picked: NSRange {
+    guard let from, let to else { return NSRange(location: 0, length: 0) }
+    let start = from.whole
+    return NSRange(location: start, length: max(0, to.whole - start))
+  }
+
   static func word(at point: CGPoint, in host: UIView) -> Bool {
-    Passage.paragraphs(under: host, nested: false).contains { view in
+    reads(point, in: host) { passage, local in passage.holds(local) && passage.word(at: local) != nil }
+  }
+
+  static func link(at point: CGPoint, in host: UIView) -> Bool {
+    reads(point, in: host) { passage, local in passage.opens(at: local) }
+  }
+
+  private static func reads(
+    _ point: CGPoint, in host: UIView, _ check: (Passage, CGPoint) -> Bool
+  ) -> Bool {
+    Passage.paragraphs(under: host).contains { view in
       guard let text = paragraphText(view), text.length > 0 else { return false }
       let local = view.convert(point, from: host)
       guard view.bounds.insetBy(dx: -4, dy: -2).contains(local) else { return false }
-      let passage = Passage(view: view, text: text, start: 0)
-      return passage.holds(local) && passage.word(at: local) != nil
+      return check(Passage(row: "", place: 0, view: view, text: text, joint: ""), local)
     }
   }
 
-  init(over host: UIView) {
-    self.host = host
-    super.init(frame: host.bounds)
-    autoresizingMask = [.flexibleWidth, .flexibleHeight]
+  init(over scroll: UIScrollView) {
+    self.scroll = scroll
+    super.init(frame: CGRect(origin: .zero, size: scroll.contentSize))
     backgroundColor = .clear
     isAccessibilityElement = false
-
-    var start = 0
-    for view in Passage.paragraphs(under: host, nested: false) {
-      guard let text = paragraphText(view), text.length > 0 else { continue }
-      let passage = Passage(view: view, text: text, start: start)
-      passages.append(passage)
-      start = passage.end + 1
-    }
+    layer.zPosition = 1
 
     for (grip, id) in [(startGrip, "selection-start"), (endGrip, "selection-end")] {
       grip.isUserInteractionEnabled = false
@@ -251,14 +333,23 @@ final class MessageSelectionView: UIView, UITextInput, UIEditMenuInteractionDele
 
   // MARK: Beginning and ending
 
-  func begin(nearest point: CGPoint) -> Bool {
-    guard let host, let window = host.window, let passage = self.passage(nearest: point),
-      let word = passage.word(at: passage.view.convert(point, from: host), chips: true)
-    else { return false }
+  static func begin(at point: CGPoint, in host: ContextMenuView) -> MessageSelectionView? {
+    standing?.end()
+    MessageBar.standing?.leave()
+    guard let scroll = listScroll(above: host), let window = scroll.window else { return nil }
+    let view = MessageSelectionView(over: scroll)
+    scroll.addSubview(view)
+    guard view.start(at: view.convert(point, from: host), window: window) else {
+      view.removeFromSuperview()
+      return nil
+    }
+    standing = view
+    return view
+  }
 
-    if MessageSelectionView.standing !== self { MessageSelectionView.standing?.end() }
-    MessageSelectionView.standing = self
-    host.addSubview(self)
+  private func start(at point: CGPoint, window: UIWindow) -> Bool {
+    gather()
+    guard let word = self.word(nearest: point) else { return false }
 
     let display = UITextSelectionDisplayInteraction(textInput: self, delegate: self)
     addInteraction(display)
@@ -271,15 +362,28 @@ final class MessageSelectionView: UIView, UITextInput, UIEditMenuInteractionDele
     window.addGestureRecognizer(tap)
     outsideTap = tap
 
-    anchor = passage.start + word.location
-    wordSpan = NSRange(location: anchor, length: word.length)
-    pick(wordSpan)
+    if let scroll {
+      watches = [
+        scroll.observe(\.contentOffset) { [weak self] _, _ in
+          MainActor.assumeIsolated { self?.followRows() }
+        },
+        scroll.observe(\.contentSize) { [weak self] _, _ in
+          MainActor.assumeIsolated { self?.changed() }
+        },
+      ]
+    }
+
+    wordStart = word.0
+    wordEnd = word.1
+    pick(word.0, word.1)
     UISelectionFeedbackGenerator().selectionChanged()
     return true
   }
 
   func end() {
     if MessageSelectionView.standing === self { MessageSelectionView.standing = nil }
+    letGo()
+    watches = []
     loupe?.invalidate()
     loupe = nil
     editMenu.dismissMenu()
@@ -287,43 +391,196 @@ final class MessageSelectionView: UIView, UITextInput, UIEditMenuInteractionDele
     outsideTap = nil
     display?.isActivated = false
     removeFromSuperview()
-    onEnd?()
   }
 
-  var onEnd: (() -> Void)?
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    guard window == nil, MessageSelectionView.standing === self else { return }
+    DispatchQueue.main.async { self.end() }
+  }
 
-  var stillDrawn: Bool {
-    guard let host else { return false }
-    return passages.allSatisfy { passage in
-      passage.view.isDescendant(of: host) && passage.view.bounds.size == passage.container.size
-        && paragraphText(passage.view)?.string == passage.storage.string
+  // MARK: Following the rows
+
+  /// A row was mounted, recycled, or laid out again. The words are read once the pass is over.
+  func changed() {
+    guard !stale else { return }
+    stale = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.superview != nil else { return }
+      self.reread()
     }
+  }
+
+  private func followRows() {
+    guard let scroll, drawn != frames(of: ContextMenuView.hosts(in: scroll)) else { return }
+    reread()
+  }
+
+  private func reread() {
+    stale = false
+    guard let scroll else { return }
+    frame = CGRect(origin: .zero, size: scroll.contentSize)
+    gather()
+    display?.setNeedsSelectionUpdate()
+    placeGrips()
+  }
+
+  private func frames(of hosts: [ContextMenuView]) -> [CGRect] {
+    hosts.map { $0.convert($0.bounds, to: self) }
+  }
+
+  /// Joins the paragraphs mounted now to those already read. What is mounted is always one run of the
+  /// list, so a new paragraph belongs beside the neighbour it is mounted next to.
+  private func gather() {
+    guard let scroll else { return }
+    let hosts = ContextMenuView.hosts(in: scroll)
+    drawn = frames(of: hosts)
+
+    var mounted: [Passage] = []
+    var places: [String: Int] = [:]
+    for host in hosts {
+      var above: CGRect?
+      for view in Passage.paragraphs(under: host) {
+        guard let text = paragraphText(view), text.length > 0 else { continue }
+        let box = convert(view.bounds, from: view)
+        let place = places[host.row, default: 0]
+        places[host.row] = place + 1
+        let joint = Passage.joint(from: above, to: box)
+        above = box
+
+        let read = passages.first { $0.row == host.row && $0.place == place }
+        if let read, read.view === view, read.container.size == view.bounds.size,
+          read.storage.string == text.string
+        {
+          mounted.append(read)
+        } else {
+          let passage = Passage(row: host.row, place: place, view: view, text: text, joint: joint)
+          mounted.append(passage)
+          if let read { swap(read, for: passage) }
+        }
+      }
+    }
+
+    let known = Set(passages.map(ObjectIdentifier.init))
+    if passages.isEmpty {
+      passages = mounted
+    } else if let first = mounted.first(where: { known.contains(ObjectIdentifier($0)) }) {
+      var at = passages.firstIndex { $0 === first } ?? 0
+      for passage in mounted {
+        if let index = passages.firstIndex(where: { $0 === passage }) {
+          at = index + 1
+        } else {
+          passages.insert(passage, at: at)
+          at += 1
+        }
+      }
+    }
+
+    let shown = Set(mounted.map(ObjectIdentifier.init))
+    var start = 0
+    for passage in passages {
+      if !shown.contains(ObjectIdentifier(passage)) { passage.view = nil }
+      passage.start = start
+      start = passage.end + 1
+    }
+  }
+
+  private func swap(_ old: Passage, for new: Passage) {
+    guard let index = passages.firstIndex(where: { $0 === old }) else { return }
+    passages[index] = new
+    let moved = { (spot: Spot?) -> Spot? in
+      guard let spot, spot.passage === old else { return spot }
+      return Spot(passage: new, offset: min(spot.offset, new.length))
+    }
+    from = moved(from)
+    to = moved(to)
+    anchor = moved(anchor)
+    wordStart = moved(wordStart)
+    wordEnd = moved(wordEnd)
   }
 
   // MARK: Holding a word, then sliding
 
-  private var wordSpan = NSRange(location: 0, length: 0)
-
-  func slide(to point: CGPoint) {
-    guard let host, let passage = self.passage(nearest: point),
-      let word = passage.word(at: passage.view.convert(point, from: host), chips: true)
-    else { return }
-    let there = NSRange(location: passage.start + word.location, length: word.length)
-    pick(NSUnionRange(wordSpan, there))
+  private func word(nearest point: CGPoint) -> (Spot, Spot)? {
+    guard let passage = self.passage(nearest: point), let view = passage.view,
+      let word = passage.word(at: view.convert(point, from: self), chips: true)
+    else { return nil }
+    return (Spot(passage: passage, offset: word.location), Spot(passage: passage, offset: NSMaxRange(word)))
   }
 
-  func raiseMenu() {
+  func slide(to finger: CGPoint) {
+    track(finger) { [weak self] point in
+      guard let self, let word = self.word(nearest: point), let wordStart = self.wordStart,
+        let wordEnd = self.wordEnd
+      else { return }
+      self.pick(
+        word.0.whole < wordStart.whole ? word.0 : wordStart,
+        word.1.whole > wordEnd.whole ? word.1 : wordEnd)
+    }
+  }
+
+  func settle() {
+    letGo()
+    raiseMenu()
+  }
+
+  private func raiseMenu() {
     let box = pickedBox()
     guard !box.isNull else { return }
     editMenu.presentEditMenu(
       with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: box.midX, y: box.minY)))
   }
 
-  private func pick(_ range: NSRange) {
-    guard range.length > 0, range != picked else { return }
-    picked = range
+  private func pick(_ from: Spot, _ to: Spot) {
+    let before = picked
+    guard to.whole > from.whole else { return }
+    self.from = from
+    self.to = to
+    guard picked != before else { return }
     display?.setNeedsSelectionUpdate()
     placeGrips()
+  }
+
+  // MARK: Scrolling while a finger holds the edge
+
+  /// `finger` is in the window, so the words under a still finger change as the list scrolls.
+  private func track(_ finger: CGPoint, _ follow: @escaping (CGPoint) -> Void) {
+    if fingerFrom == nil { fingerFrom = finger }
+    self.finger = finger
+    self.follow = follow
+    follow(convert(finger, from: nil))
+    guard edgeLink == nil else { return }
+    let link = CADisplayLink(target: self, selector: #selector(scrollAtEdge(_:)))
+    link.add(to: .main, forMode: .common)
+    edgeLink = link
+  }
+
+  private func letGo() {
+    edgeLink?.invalidate()
+    edgeLink = nil
+    finger = nil
+    fingerFrom = nil
+    follow = nil
+  }
+
+  @objc private func scrollAtEdge(_ link: CADisplayLink) {
+    guard let scroll, let finger, let fingerFrom, let follow,
+      hypot(finger.x - fingerFrom.x, finger.y - fingerFrom.y) > edgeSlack
+    else { return }
+    let seen = visibleBand(of: scroll)
+    let at = scroll.convert(finger, from: nil).y
+    let past = at < seen.lowerBound + edgeReach
+      ? at - seen.lowerBound - edgeReach
+      : max(0, at - seen.upperBound + edgeReach)
+    guard past != 0 else { return }
+    let share = max(-1, min(1, past / edgeReach))
+    let step = share * edgeSpeed * CGFloat(link.targetTimestamp - link.timestamp)
+    let least = -scroll.adjustedContentInset.top
+    let most = max(least, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+    let next = max(least, min(most, scroll.contentOffset.y + step))
+    guard next != scroll.contentOffset.y else { return }
+    scroll.contentOffset.y = next
+    follow(convert(finger, from: nil))
   }
 
   private func placeGrips() {
@@ -338,7 +595,8 @@ final class MessageSelectionView: UIView, UITextInput, UIEditMenuInteractionDele
 
   private func handle(at point: CGPoint) -> UIView? {
     guard picked.length > 0 else { return nil }
-    let near = [startGrip, endGrip].map { grip -> (UIView, CGFloat) in
+    let ends = [(startGrip, from), (endGrip, to)].filter { $0.1?.passage.view != nil }.map { $0.0 }
+    let near = ends.map { grip -> (UIView, CGFloat) in
       let caret = self.caret(at: grip === startGrip ? picked.location : NSMaxRange(picked))
       let across = max(caret.minX - point.x, 0, point.x - caret.maxX)
       let down = max(caret.minY - point.y, 0, point.y - caret.maxY)
@@ -362,29 +620,32 @@ final class MessageSelectionView: UIView, UITextInput, UIEditMenuInteractionDele
       editMenu.dismissMenu()
       let isStart = grip === startGrip
       let moving = caret(at: isStart ? picked.location : NSMaxRange(picked))
-      anchor = isStart ? NSMaxRange(picked) : picked.location
+      anchor = isStart ? to : from
       reach = CGVector(dx: moving.midX - point.x, dy: moving.midY - point.y)
       loupe = UITextLoupeSession.begin(
         at: CGPoint(x: moving.midX, y: moving.midY), fromSelectionWidgetView: nil, in: self)
     case .changed:
       guard dragging else { return }
-      let aimed = CGPoint(x: point.x + reach.dx, y: point.y + reach.dy)
-      guard let offset = self.offset(nearest: aimed) else { return }
-      let range = NSRange(location: min(anchor, offset), length: abs(anchor - offset))
-      if range.length > 0, range != picked {
-        pick(range)
-        UISelectionFeedbackGenerator().selectionChanged()
-      }
-      loupe?.move(to: aimed, withCaretRect: caret(at: offset), trackingCaret: true)
+      track(press.location(in: nil)) { [weak self] point in self?.drag(to: point) }
     case .ended, .cancelled, .failed:
       guard dragging else { return }
       dragging = false
+      letGo()
       loupe?.invalidate()
       loupe = nil
       raiseMenu()
     default:
       break
     }
+  }
+
+  private func drag(to point: CGPoint) {
+    let aimed = CGPoint(x: point.x + reach.dx, y: point.y + reach.dy)
+    guard let anchor, let spot = self.spot(nearest: aimed) else { return }
+    let before = picked
+    if spot.whole < anchor.whole { pick(spot, anchor) } else { pick(anchor, spot) }
+    if picked != before { UISelectionFeedbackGenerator().selectionChanged() }
+    loupe?.move(to: aimed, withCaretRect: caret(at: spot.whole), trackingCaret: true)
   }
 
   @objc private func tappedWindow(_ tap: UITapGestureRecognizer) {
@@ -412,10 +673,11 @@ final class MessageSelectionView: UIView, UITextInput, UIEditMenuInteractionDele
   ) -> UIMenu? {
     let words = copied(picked)
     let copy = UIAction(title: "Copy") { _ in UIPasteboard.general.string = words }
-    let whole = wholeRange()
-    guard picked != whole else { return UIMenu(children: [copy]) }
-    let all = UIAction(title: "Select All") { [weak self] _ in
-      self?.pick(whole)
+    guard let whole = wholeMessages(),
+      NSRange(location: whole.0.whole, length: whole.1.whole - whole.0.whole) != picked
+    else { return UIMenu(children: [copy]) }
+    let all = UIAction(title: "Select Message") { [weak self] _ in
+      self?.pick(whole.0, whole.1)
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self?.raiseMenu() }
     }
     return UIMenu(children: [copy, all])
@@ -435,58 +697,82 @@ final class MessageSelectionView: UIView, UITextInput, UIEditMenuInteractionDele
     NSRange(location: 0, length: passages.last?.end ?? 0)
   }
 
-  private func passage(nearest point: CGPoint) -> Passage? {
-    guard let host else { return nil }
-    return passages.min { distance(from: point, to: $0, in: host) < distance(from: point, to: $1, in: host) }
+  private func wholeMessages() -> (Spot, Spot)? {
+    guard let from, let to, let first = passages.first(where: { $0.row == from.passage.row }),
+      let last = passages.last(where: { $0.row == to.passage.row })
+    else { return nil }
+    return (Spot(passage: first, offset: 0), Spot(passage: last, offset: last.length))
   }
 
-  private func distance(from point: CGPoint, to passage: Passage, in host: UIView) -> CGFloat {
-    let box = passage.view.convert(passage.view.bounds, to: host)
-    let across = max(box.minX - point.x, 0, point.x - box.maxX)
-    let down = max(box.minY - point.y, 0, point.y - box.maxY)
-    return down * 1000 + across
+  private func passage(nearest point: CGPoint) -> Passage? {
+    var nearest: Passage?
+    var least = CGFloat.infinity
+    for passage in passages {
+      guard let view = passage.view else { continue }
+      let box = convert(view.bounds, from: view)
+      let across = max(box.minX - point.x, 0, point.x - box.maxX)
+      let down = max(box.minY - point.y, 0, point.y - box.maxY)
+      let away = down * 1000 + across
+      if away < least {
+        least = away
+        nearest = passage
+      }
+    }
+    return nearest
   }
 
   private func passage(holding offset: Int) -> Passage? {
     passages.last { $0.start <= offset } ?? passages.first
   }
 
-  private func offset(nearest point: CGPoint) -> Int? {
-    guard let passage = self.passage(nearest: point) else { return nil }
-    return passage.start + passage.offset(at: passage.view.convert(point, from: self))
+  private func spot(nearest point: CGPoint) -> Spot? {
+    guard let passage = self.passage(nearest: point), let view = passage.view else { return nil }
+    return Spot(passage: passage, offset: passage.offset(at: view.convert(point, from: self)))
   }
 
+  private func offset(nearest point: CGPoint) -> Int? {
+    spot(nearest: point)?.whole
+  }
+
+  /// An end whose row is not mounted stands beyond the edge it left by.
   private func caret(at offset: Int) -> CGRect {
     guard let passage = self.passage(holding: offset) else { return .zero }
-    return convert(passage.caret(at: min(offset - passage.start, passage.length)), from: passage.view)
+    if let view = passage.view {
+      return convert(passage.caret(at: min(offset - passage.start, passage.length)), from: view)
+    }
+    let mounted = passages.first { $0.view != nil }
+    let above = passage.start < (mounted?.start ?? 0)
+    return CGRect(x: 0, y: above ? -10_000 : bounds.maxY + 10_000, width: 2, height: 20)
   }
 
   private func boxes(for range: NSRange) -> [CGRect] {
     passages.flatMap { passage -> [CGRect] in
+      guard let view = passage.view else { return [] }
       let part = NSIntersectionRange(range, NSRange(location: passage.start, length: passage.length))
       guard part.length > 0 else { return [] }
       return passage.rects(for: NSRange(location: part.location - passage.start, length: part.length))
-        .map { convert($0, from: passage.view) }
+        .map { convert($0, from: view) }
     }
   }
 
   private func pickedBox() -> CGRect {
     let whole = boxes(for: picked).reduce(CGRect.null) { $0.union($1) }
-    guard let window, !whole.isNull else { return whole }
-    let seen = whole.intersection(convert(window.bounds, from: window))
+    guard let scroll, !whole.isNull else { return whole }
+    let band = visibleBand(of: scroll)
+    let seen = whole.intersection(
+      CGRect(x: 0, y: band.lowerBound, width: bounds.width, height: band.upperBound - band.lowerBound))
     return seen.isNull || seen.isEmpty ? whole : seen
   }
 
   private func copied(_ range: NSRange) -> String {
     var copied = ""
-    var above: CGRect?
+    var above: Passage?
     for passage in passages {
       let part = NSIntersectionRange(range, NSRange(location: passage.start, length: passage.length))
       guard part.length > 0 else { continue }
-      let box = convert(passage.view.bounds, from: passage.view)
-      if let above { copied += box.minY < above.midY ? " " : "\n\n" }
+      if let above { copied += above.row == passage.row ? passage.joint : "\n\n" }
       copied += passage.copied(NSRange(location: part.location - passage.start, length: part.length))
-      above = box
+      above = passage
     }
     return copied
   }
@@ -502,7 +788,12 @@ final class MessageSelectionView: UIView, UITextInput, UIEditMenuInteractionDele
   var selectedTextRange: UITextRange? {
     get { picked.length > 0 ? TextSpan(picked) : nil }
     set {
-      if let span = newValue as? TextSpan { pick(span.range) }
+      guard let span = newValue as? TextSpan, let first = self.passage(holding: span.range.location),
+        let last = self.passage(holding: NSMaxRange(span.range))
+      else { return }
+      pick(
+        Spot(passage: first, offset: span.range.location - first.start),
+        Spot(passage: last, offset: NSMaxRange(span.range) - last.start))
     }
   }
 
@@ -579,8 +870,10 @@ final class MessageSelectionView: UIView, UITextInput, UIEditMenuInteractionDele
   func selectionRects(for range: UITextRange) -> [UITextSelectionRect] {
     guard let span = range as? TextSpan else { return [] }
     let boxes = self.boxes(for: span.range)
+    let starts = self.passage(holding: span.range.location)?.view != nil
+    let ends = self.passage(holding: NSMaxRange(span.range))?.view != nil
     return boxes.enumerated().map { index, box in
-      SpanRect(box, first: index == 0, last: index == boxes.count - 1)
+      SpanRect(box, first: starts && index == 0, last: ends && index == boxes.count - 1)
     }
   }
 

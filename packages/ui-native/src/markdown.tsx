@@ -465,7 +465,7 @@ function MentionChip({
 
   return (
     <View style={chipDrop(drawing, markSize)}>
-      <ContextMenu key={menuKey} {...menu} corner={RADIUS.S}>
+      <ContextMenu key={menuKey} {...menu} corner={RADIUS.S} says={name}>
         <View
           accessible
           accessibilityRole={onPress === undefined ? "text" : "link"}

@@ -105,7 +105,6 @@ import {
   useMessageGround,
 } from "./held-menu.js";
 import { InlineHost } from "./inline-host.js";
-import { HOLD_SELECTS } from "./inline-selection.js";
 import { INTEGRATION_MARK_ASSET, INTEGRATION_MARK_TEMPLATE } from "./integration-marks.js";
 import { useKept } from "./kept.js";
 import { KeyboardDockScroll } from "./keyboard-dock.js";
@@ -669,7 +668,6 @@ function ChannelSaid({
       via={item.via}
       onOpenLink={drawing.onOpenLink}
       reminded={drawing.messageReminded?.(item)}
-      onOpen={thread === undefined || open === undefined ? undefined : () => open(thread.root)}
     >
       {item.answer === undefined ||
       (item.answer.stamp === undefined && item.answer.ask === undefined)
@@ -816,7 +814,7 @@ function ChannelSaid({
         >
           {message}
         </HeldMenu>
-      ) : HOLD_SELECTS && wordsShown ? (
+      ) : wordsShown ? (
         <MessageRowMenu
           words={item.words}
           at={item.at}

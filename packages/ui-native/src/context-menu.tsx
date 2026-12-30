@@ -25,7 +25,10 @@ interface NativeContextMenuProps {
   readonly taps: boolean;
   readonly onTap: () => void;
   readonly selectsWords: boolean;
-  readonly selectAsk: number;
+  readonly showsBar: boolean;
+  readonly barLabels: readonly string[];
+  readonly row: string;
+  readonly says: string;
   readonly onStartShouldSetResponder: (() => boolean) | undefined;
   readonly children: ReactNode;
 }
@@ -41,6 +44,14 @@ const OWNS_ITS_TAP = () => true;
 const NativeContextMenu: ComponentType<NativeContextMenuProps> =
   requireNativeView<NativeContextMenuProps>(MODULE, VIEW);
 
+const NO_LABELS: readonly string[] = [];
+
+export interface MessageHold {
+  readonly row: string;
+  readonly selects: boolean;
+  readonly bar: readonly string[] | undefined;
+}
+
 export function ContextMenu({
   groups,
   title,
@@ -48,7 +59,8 @@ export function ContextMenu({
   corner = 0,
   style,
   onPress,
-  selectAsk,
+  message,
+  says = "",
   children,
 }: {
   readonly groups: readonly LongPressGroup[];
@@ -57,7 +69,8 @@ export function ContextMenu({
   readonly corner?: number | undefined;
   readonly style?: StyleProp<ViewStyle> | undefined;
   readonly onPress?: (() => void) | undefined;
-  readonly selectAsk?: number | undefined;
+  readonly message?: MessageHold | undefined;
+  readonly says?: string | undefined;
   readonly children: ReactElement;
 }) {
   const colors = useColors();
@@ -82,9 +95,12 @@ export function ContextMenu({
       onPressPlace={(event) => menuPressAt(groups, event.nativeEvent.path)?.()}
       onPressPreview={() => preview?.onPress()}
       taps={onPress !== undefined}
-      selectsWords={selectAsk !== undefined}
-      selectAsk={selectAsk ?? 0}
       onTap={() => onPress?.()}
+      selectsWords={message?.selects === true}
+      showsBar={message?.bar !== undefined}
+      barLabels={message?.bar ?? NO_LABELS}
+      row={message?.row ?? ""}
+      says={says}
       onStartShouldSetResponder={onPress === undefined ? undefined : OWNS_ITS_TAP}
     >
       {children}

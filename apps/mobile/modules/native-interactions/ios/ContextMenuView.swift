@@ -7,26 +7,48 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate, UIGestu
   let onTap = EventDispatcher()
 
   var menu = "" {
-    didSet { if menu != oldValue { checkSelection() } }
-  }
-
-  var selectsWords = false {
-    didSet { if selectsWords != oldValue { listenForSelecting() } }
-  }
-
-  var selectAsk = 0 {
     didSet {
-      guard selectAsk > oldValue else { return }
-      owesSelecting = true
-      startOwedSelecting()
+      if menu != oldValue, MessageBar.standing?.host === self { MessageBar.standing?.refill() }
     }
   }
 
-  private var selecting: MessageSelectionView?
-  private var selectingPress: UIGestureRecognizer?
-  private var heldAt = CGPoint.zero
-  private var menuOpen = false
-  private var owesSelecting = false
+  /// The words a chip stands for where the text around it is copied.
+  var says = ""
+
+  /// The list row this message is drawn in, which outlives this view.
+  var row = "" {
+    didSet {
+      guard row != oldValue else { return }
+      if MessageBar.standing?.host === self { MessageBar.standing?.leave() }
+      MessageSelectionView.standing?.changed()
+    }
+  }
+
+  var selectsWords = false {
+    didSet {
+      hold.isEnabled = selectsWords
+      if selectsWords { ContextMenuView.selecting.add(self) } else { ContextMenuView.selecting.remove(self) }
+    }
+  }
+
+  var showsBar = false {
+    didSet { barTap.isEnabled = showsBar }
+  }
+
+  var barLabels: [String] = []
+
+  private static let selecting = NSHashTable<ContextMenuView>.weakObjects()
+
+  static func hosts(in scroll: UIScrollView) -> [ContextMenuView] {
+    selecting.allObjects
+      .filter { $0.window != nil && $0.bounds.height > 0 && $0.isDescendant(of: scroll) }
+      .map { ($0, $0.convert(CGPoint.zero, to: scroll)) }
+      .sorted { ($0.1.y, $0.1.x) < ($1.1.y, $1.1.x) }
+      .map(\.0)
+  }
+
+  private let hold = UILongPressGestureRecognizer()
+  private let barTap = UITapGestureRecognizer()
 
   var corner: CGFloat = 0
 
@@ -43,128 +65,96 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate, UIGestu
     tap.isEnabled = false
     addGestureRecognizer(tap)
     MenuHoldGuard.guarding(self)
+    hold.minimumPressDuration = 0.4
+    hold.addTarget(self, action: #selector(heldWord(_:)))
+    hold.isEnabled = false
+    hold.delegate = self
+    addGestureRecognizer(hold)
+    barTap.addTarget(self, action: #selector(tappedMessage))
+    barTap.isEnabled = false
+    barTap.delegate = self
+    addGestureRecognizer(barTap)
   }
 
   @objc private func tapped() {
     onTap()
   }
 
-  // Prototype: selecting words in place.
-
-  private func listenForSelecting() {
-    if let selectingPress { removeGestureRecognizer(selectingPress) }
-    selectingPress = nil
-    guard selectsWords, let gesture = InlineSelectionGesture.chosen else { return }
-    let press: UIGestureRecognizer
-    switch gesture {
-    case .double:
-      let double = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
-      double.numberOfTapsRequired = 2
-      press = double
-    case .hold:
-      let hold = UILongPressGestureRecognizer(target: self, action: #selector(heldWord(_:)))
-      hold.minimumPressDuration = 0.4
-      press = hold
-    }
-    press.delegate = self
-    addGestureRecognizer(press)
-    selectingPress = press
-  }
-
-  private func select(at point: CGPoint) -> Bool {
-    selecting?.end()
-    let view = MessageSelectionView(over: self)
-    guard view.begin(nearest: point) else { return false }
-    view.onEnd = { [weak self, weak view] in
-      if self?.selecting === view { self?.selecting = nil }
-    }
-    selecting = view
-    return true
-  }
-
-  @objc private func doubleTapped(_ tap: UITapGestureRecognizer) {
-    guard select(at: tap.location(in: self)) else { return }
-    cancelReactPresses(above: self)
-    selecting?.raiseMenu()
+  @objc private func tappedMessage() {
+    MessageBar.toggle(on: self)
   }
 
   @objc private func heldWord(_ hold: UILongPressGestureRecognizer) {
     switch hold.state {
     case .began:
       cancelReactPresses(above: self)
-      _ = select(at: hold.location(in: self))
+      _ = MessageSelectionView.begin(at: hold.location(in: self), in: self)
     case .changed:
-      selecting?.slide(to: hold.location(in: self))
+      MessageSelectionView.standing?.slide(to: hold.location(in: nil))
     case .ended, .cancelled:
-      selecting?.raiseMenu()
+      MessageSelectionView.standing?.settle()
     default:
       break
     }
   }
 
-  private func startOwedSelecting() {
-    guard owesSelecting, !menuOpen, window != nil else { return }
-    owesSelecting = false
-    if select(at: heldAt) { selecting?.raiseMenu() }
-  }
-
-  private func checkSelection() {
-    if let selecting, !selecting.stillDrawn { selecting.end() }
-  }
-
   override func layoutSubviews() {
     super.layoutSubviews()
-    checkSelection()
+    if selectsWords { MessageSelectionView.standing?.changed() }
+    if MessageBar.standing?.host === self { MessageBar.standing?.follow() }
   }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    if window == nil { selecting?.end() }
+    if selectsWords { MessageSelectionView.standing?.changed() }
+    if window == nil, MessageBar.standing?.host === self { MessageBar.standing?.leave() }
   }
 
   override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-    guard gestureRecognizer === selectingPress else {
-      return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    let point = gestureRecognizer.location(in: self)
+    if gestureRecognizer === hold {
+      return MessageSelectionView.standing?.dragging != true && MessageSelectionView.word(at: point, in: self)
     }
-    return selecting?.dragging != true
-      && MessageSelectionView.word(at: gestureRecognizer.location(in: self), in: self)
+    if gestureRecognizer === barTap {
+      return MessageSelectionView.standing == nil && isBare(at: point)
+    }
+    return super.gestureRecognizerShouldBegin(gestureRecognizer)
+  }
+
+  /// Whether nothing under a tap has a press of its own: a link, a chip, a picture, or a button.
+  private func isBare(at point: CGPoint) -> Bool {
+    var under = hitTest(point, with: nil)
+    while let view = under, view !== self {
+      if view is UIControl { return false }
+      if let held = view as? ContextMenuView {
+        if !held.selectsWords { return false }
+        if MessageSelectionView.link(at: held.convert(point, from: self), in: held) { return false }
+      }
+      if !view.accessibilityTraits.isDisjoint(with: [.button, .link]) { return false }
+      under = view.superview
+    }
+    return !MessageSelectionView.link(at: point, in: self)
   }
 
   func gestureRecognizer(
     _ gestureRecognizer: UIGestureRecognizer,
     shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
   ) -> Bool {
-    guard gestureRecognizer is UILongPressGestureRecognizer else { return true }
-    if otherGestureRecognizer is UIPanGestureRecognizer { return false }
-    return otherGestureRecognizer.view === self || otherGestureRecognizer.view?.isDescendant(of: self) != true
-  }
-
-  func contextMenuInteraction(
-    _ interaction: UIContextMenuInteraction,
-    willEndFor configuration: UIContextMenuConfiguration,
-    animator: (any UIContextMenuInteractionAnimating)?
-  ) {
-    let ended = { [weak self] in
-      self?.menuOpen = false
-      self?.startOwedSelecting()
+    if gestureRecognizer === hold {
+      if otherGestureRecognizer is UIPanGestureRecognizer { return false }
+      return otherGestureRecognizer.view === self || otherGestureRecognizer.view?.isDescendant(of: self) != true
     }
-    if let animator { animator.addCompletion { ended() } } else { ended() }
+    return gestureRecognizer === barTap
   }
 
   func contextMenuInteraction(
     _ interaction: UIContextMenuInteraction,
     configurationForMenuAtLocation location: CGPoint
   ) -> UIContextMenuConfiguration? {
-    if selecting?.dragging == true { return nil }
-    if selectsWords, InlineSelectionGesture.chosen == .hold,
-      MessageSelectionView.word(at: location, in: self)
-    {
-      return nil
-    }
+    if selectsWords || showsBar { return nil }
     let built = treeUIMenu(menu) { [weak self] place in self?.onPressPlace(["path": place]) }
     guard built != nil || treeHasPreview(menu) else { return nil }
     InputWatch.menuBuilt()
-    heldAt = location
     let json = menu
     let tall = treeHasPreview(json) || corner == 0 ? nil : tallPreviewController(self, menu: json)
     let preview: UIContextMenuContentPreviewProvider? =
@@ -194,8 +184,6 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate, UIGestu
     animator: (any UIContextMenuInteractionAnimating)?
   ) {
     cancelReactPresses(above: self)
-    menuOpen = true
-    selecting?.end()
   }
 
   func contextMenuInteraction(

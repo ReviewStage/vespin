@@ -6,7 +6,6 @@ tags: [prototype]
     arguments:
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
-      inlineSelection: double
 - extendedWaitUntil:
     visible: "Waiting on you · 1 approval"
     timeout: 30000
@@ -19,39 +18,28 @@ tags: [prototype]
       BELOW: "Build teammate invitations"
 - waitForAnimationToEnd:
     timeout: 5000
-- doubleTapOn: "A resend mints a fresh link.*"
+- longPressOn: "Keep the old link working until the new one is sent."
 - extendedWaitUntil:
     visible: "Copy"
     timeout: 5000
-- takeScreenshot: inline-selection-double-word
+- takeScreenshot: across-word
+- swipe:
+    from:
+      id: "selection-end"
+    direction: DOWN
+    duration: 2500
+- waitForAnimationToEnd:
+    timeout: 2000
 - swipe:
     from:
       id: "selection-end"
     direction: RIGHT
     duration: 1500
-- waitForAnimationToEnd:
-    timeout: 2000
-- swipe:
-    from:
-      id: "selection-end"
-    direction: DOWN
-    duration: 1500
 - extendedWaitUntil:
     visible: "Copy"
     timeout: 5000
-- takeScreenshot: inline-selection-double-dragged
+- takeScreenshot: across-dragged
 - tapOn: "Copy"
 - waitForAnimationToEnd:
-    timeout: 2000
-- longPressOn: "A resend mints a fresh link.*"
-- assertVisible: "Copy message"
-- waitForAnimationToEnd:
-    timeout: 2000
-- takeScreenshot: inline-selection-double-menu
-- tapOn: "Select text"
-- extendedWaitUntil:
-    visible: "Copy"
-    timeout: 5000
-- takeScreenshot: inline-selection-double-from-menu
-- waitForAnimationToEnd:
-    timeout: 2000
+    timeout: 3000
+- takeScreenshot: across-copied

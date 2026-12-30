@@ -165,8 +165,20 @@ public final class NativeInteractionsModule: Module {
         view.selectsWords = selects
       }
 
-      Prop("selectAsk") { (view: ContextMenuView, ask: Int) in
-        view.selectAsk = ask
+      Prop("showsBar") { (view: ContextMenuView, shows: Bool) in
+        view.showsBar = shows
+      }
+
+      Prop("barLabels") { (view: ContextMenuView, labels: [String]) in
+        view.barLabels = labels
+      }
+
+      Prop("row") { (view: ContextMenuView, row: String) in
+        view.row = row
+      }
+
+      Prop("says") { (view: ContextMenuView, says: String) in
+        view.says = says
       }
 
       Prop("corner") { (view: ContextMenuView, corner: Double) in
