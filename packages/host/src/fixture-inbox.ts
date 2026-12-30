@@ -48,7 +48,6 @@ import {
 } from "@repo/features/agent-view";
 import {
   AGENT_ATTACHMENT_TYPE,
-  AGENT_FAILURE,
   AGENT_KIND,
   AGENT_RUNTIME,
   AGENT_STATUS,
@@ -1974,6 +1973,7 @@ const MANAGER_REPOSITORIES = ["stageinc/vespin", "stageinc/ledger"] as const;
 const RELEASE_MANAGER_FACE = {
   character: MANAGER_FACE_CHARACTER.PLANET,
   color: MANAGER_FACE_COLOR.BLUE,
+  glyph: "rocket",
 } as const;
 
 const MANAGER: AgentSummary = {
@@ -2007,7 +2007,11 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     kind: AGENT_KIND.MANAGER,
     isPrivate: true,
     fromMessage: fromManagerChat(MANAGER_ASKED.DOCS),
-    face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.GREEN },
+    face: {
+      character: MANAGER_FACE_CHARACTER.MUG,
+      color: MANAGER_FACE_COLOR.GREEN,
+      glyph: "book-open",
+    },
   },
   {
     ...agentOn(AGENT.TRIAGE_MANAGER, "", "Triage manager", AGENT_STATUS.COMPLETED, 2 * DAY),
@@ -2020,7 +2024,11 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     startedBy: CHARLES,
     taskId: null,
     kind: AGENT_KIND.MANAGER,
-    face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.ORANGE },
+    face: {
+      character: MANAGER_FACE_CHARACTER.PLANET,
+      color: MANAGER_FACE_COLOR.ORANGE,
+      glyph: "bell",
+    },
   },
 ];
 
@@ -2033,7 +2041,7 @@ const CHIEF_OF_STAFF: AgentSummary = {
   kind: AGENT_KIND.MANAGER,
   managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
   isPrivate: true,
-  face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.BLUE },
+  face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.TEAL, glyph: "compass" },
 };
 
 const RELAY_CHIEF_OF_STAFF: AgentSummary = {
@@ -2042,10 +2050,7 @@ const RELAY_CHIEF_OF_STAFF: AgentSummary = {
   turnId: null,
 };
 
-const MANAGER_PINS = [
-  { agentId: AGENT.DOCS_MANAGER, taskId: null, pinnedAt: LANDED - DAY },
-  { agentId: AGENT.ALERTS_MANAGER, taskId: null, pinnedAt: LANDED - 12 * DAY },
-];
+const MANAGER_PINS: readonly { agentId: string; taskId: null; pinnedAt: number }[] = [];
 
 const ALERTS_FAILED_AGO = 70 * MINUTE;
 
@@ -2072,11 +2077,21 @@ function sweepAgo(index: number): number {
   return 40 * MINUTE - index * MINUTE;
 }
 
+const APART_TITLES: ReadonlySet<string> = new Set([
+  "Paginate the audit log export",
+  "Drop the legacy invite table",
+  "Cache workspace logos at the edge",
+]);
+
 const SWEEP_AGENTS: readonly AgentSummary[] = RELEASE_SWEEP.map(({ title, status }, index) => ({
   ...agentOn(sweepId(index), "", title, status, sweepAgo(index)),
   taskId: sweepId(100 + index),
-  startedByAgentId: AGENT.MANAGER,
-  fromMessage: fromManagerChat(MANAGER_ASKED.SWEEP),
+  ...(APART_TITLES.has(title)
+    ? undefined
+    : {
+        startedByAgentId: AGENT.MANAGER,
+        fromMessage: fromManagerChat(MANAGER_ASKED.SWEEP),
+      }),
 }));
 
 const SWEEP_PULL_REQUESTS = SWEEP_AGENTS.flatMap((agent, index) =>
@@ -2103,14 +2118,13 @@ const SWEEP_PULL_REQUESTS = SWEEP_AGENTS.flatMap((agent, index) =>
 const ALERTS_TURN = "d637f97a-b2e3-4f0c-87ce-e3f4051627b5";
 
 const FAILED_ALERTS_AGENT: AgentSummary = {
-  ...agentOn(AGENT.ALERTS, LISTED.ALERTS, "Wire usage alerts", AGENT_STATUS.FAILED, 2 * HOUR),
+  ...agentOn(AGENT.ALERTS, LISTED.ALERTS, "Wire usage alerts", AGENT_STATUS.COMPLETED, 2 * HOUR),
   readThrough: LANDED - 2 * HOUR,
   turnId: ALERTS_TURN,
   turn: {
     id: ALERTS_TURN,
     queuedAt: LANDED - 2 * HOUR,
-    status: TURN_STATUS.FAILED,
-    failure: AGENT_FAILURE.SANDBOX,
+    status: TURN_STATUS.SETTLED,
   },
 };
 
@@ -2180,7 +2194,7 @@ const RELEASE_WORK = [
 
 const SWEEP_TASKS: readonly TaskSummary[] = RELEASE_WORK.map(
   ({ work, agoMs, asked, opened }, index) => {
-    const { pinnedAt: _pinned, ...digest } = DIGEST_TASK;
+    const { pinnedAt: _pinned, fromMessage: _from, manager: _manager, ...digest } = DIGEST_TASK;
     const running = work.status === AGENT_STATUS.RUNNING;
 
     return {
@@ -2197,8 +2211,9 @@ const SWEEP_TASKS: readonly TaskSummary[] = RELEASE_WORK.map(
       },
       createdAt: LANDED - agoMs - MINUTE,
       updatedAt: LANDED - agoMs + MINUTE,
-      fromMessage: fromManagerChat(asked),
-      manager: RELEASE_MANAGER_REF,
+      ...(APART_TITLES.has(work.title)
+        ? undefined
+        : { fromMessage: fromManagerChat(asked), manager: RELEASE_MANAGER_REF }),
     };
   },
 );
@@ -2319,35 +2334,6 @@ const LISTED_TASKS: readonly TaskSummary[] = [
 const STAGED_TASK_IDS: ReadonlySet<string> = new Set(
   [...OWN_TASKS, ...LISTED_TASKS].map((task) => task.id),
 );
-
-const LISTED_SECTIONS: NonNullable<TasksView["taskSections"]> = {
-  sections: [
-    {
-      id: LISTED.SECTION,
-      workspaceId: FIXTURE_IDS.WORKSPACE,
-      title: "Launch",
-      createdAt: LANDED - 8 * DAY,
-    },
-    {
-      id: LISTED.SECTION_GLYPH,
-      workspaceId: FIXTURE_IDS.WORKSPACE,
-      title: "Experiments",
-      icon: { kind: TASK_SECTION_ICON_KIND.GLYPH, glyph: TASK_SECTION_GLYPH.ROCKET },
-      createdAt: LANDED - 7 * DAY,
-    },
-    {
-      id: LISTED.SECTION_EMOJI,
-      workspaceId: FIXTURE_IDS.WORKSPACE,
-      title: "Ideas",
-      icon: { kind: TASK_SECTION_ICON_KIND.EMOJI, emoji: "💡" },
-      createdAt: LANDED - 6 * DAY,
-    },
-  ],
-  entries: [{ taskId: LISTED.LAUNCH, sectionId: LISTED.SECTION, addedAt: LANDED - 8 * DAY }],
-  agentEntries: [
-    { agentId: AGENT.TRIAGE_MANAGER, sectionId: LISTED.SECTION_GLYPH, addedAt: LANDED - DAY },
-  ],
-};
 
 const INVITES_PULL_REQUEST = {
   number: 128,
@@ -3217,7 +3203,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
       ),
       ...MANAGER_PINS,
     ],
-    taskSections: LISTED_SECTIONS,
+    taskSections: { sections: [], entries: [], agentEntries: [] },
     workspaces: list.workspaces.some((workspace) => workspace.id === FIXTURE_IDS.WORKSPACE)
       ? list.workspaces
       : [
