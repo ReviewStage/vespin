@@ -210,16 +210,17 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const { fresh: freshTail } = yield* SyncTail;
   const waking = { tables: query.reads.map((table) => table.name), anyTopic: [], topics };
 
-  const released = Effect.map(
-    freshTail,
-    Option.match({
-      onNone: () => true,
-      onSome: (view) =>
-        from === undefined ||
-        !tailCovers(view, from) ||
-        syncWindowOf(tailRowsFrom(view, from), waking).rows.length > 0,
-    }),
-  );
+  const released = (ownWake: boolean) =>
+    Effect.map(
+      freshTail,
+      Option.match({
+        onNone: () => ownWake,
+        onSome: (view) =>
+          from === undefined ||
+          !tailCovers(view, from) ||
+          syncWindowOf(tailRowsFrom(view, from), waking).rows.length > 0,
+      }),
+    );
 
   const looked: Effect.Effect<DeltaStanding, HostedRefusal, DatabaseServices> = Effect.gen(
     function* () {

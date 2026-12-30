@@ -3,9 +3,14 @@ import { Context, type Duration, Effect, Option, type Scope } from "effect";
 
 const NO_TXIDS: readonly string[] = [];
 
+export interface AnyWake {
+  readonly txids: readonly string[];
+  readonly own: boolean;
+}
+
 export interface SyncWatch {
   readonly next: Effect.Effect<readonly string[]>;
-  readonly nextOfAny: Effect.Effect<Effect.Effect<readonly string[]>>;
+  readonly nextOfAny: Effect.Effect<Effect.Effect<AnyWake>>;
   readonly heardAt: Effect.Effect<Option.Option<number>>;
 }
 
@@ -19,7 +24,11 @@ export interface SyncService {
 export const clockWatch = (fallback: Duration.Duration): SyncWatch => {
   const next = Effect.as(Effect.sleep(fallback), NO_TXIDS);
 
-  return { next, nextOfAny: Effect.succeed(next), heardAt: Effect.succeed(Option.none()) };
+  return {
+    next,
+    nextOfAny: Effect.succeed(Effect.map(next, (txids) => ({ txids, own: true }))),
+    heardAt: Effect.succeed(Option.none()),
+  };
 };
 
 const CLOCK_SYNC: SyncService = {

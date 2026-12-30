@@ -422,8 +422,9 @@ const nextOf = (
         : yield* Effect.race(woken, Effect.as(Effect.sleep(fallback), false));
 
     yield* Metric.update(notified ? SYNC_METRIC.WAKES : SYNC_METRIC.FALLBACK_WAKES, 1);
+    const own = !notified || Deferred.isDoneUnsafe(watcher.woken);
 
-    return taken(watcher);
+    return { txids: taken(watcher), own };
   });
 
 const watchOn =
@@ -453,7 +454,7 @@ const watchOn =
       );
 
       return {
-        next: nextOf(watcher, listening, fallback),
+        next: Effect.map(nextOf(watcher, listening, fallback), ({ txids }) => txids),
         nextOfAny: Effect.sync(() =>
           nextOf(watcher, listening, fallback, Deferred.await(hub.stirred)),
         ),

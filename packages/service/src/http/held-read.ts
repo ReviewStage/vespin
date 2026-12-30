@@ -3,7 +3,7 @@ import type { SyncTopic } from "@repo/database/sync/notification";
 import { Clock, Duration, Effect, Option } from "effect";
 import { LaneCaller, LookLane } from "../sync/lane.js";
 import type { LookGate } from "../sync/tail.js";
-import { Sync } from "../sync/watch.js";
+import { type AnyWake, Sync } from "../sync/watch.js";
 
 const CURSOR_CHARS = 32;
 
@@ -53,12 +53,12 @@ const IGNORE_STANDING = () => undefined;
 
 interface HeldBack<A> {
   readonly holds: (standing: A) => boolean;
-  readonly released: Effect.Effect<boolean>;
+  readonly released: (ownWake: boolean) => Effect.Effect<boolean>;
 }
 
 const NEVER_HELD_BACK: HeldBack<unknown> = {
   holds: () => false,
-  released: Effect.succeed(true),
+  released: () => Effect.succeed(true),
 };
 
 const UNGATED: Effect.Effect<Option.Option<LookGate>> = Effect.succeedNone;
@@ -92,7 +92,10 @@ function heldWhile<A, E, R>(
       while (!moved(standing)) {
         const at = edge(standing);
         const holds = heldBack.holds(standing);
-        const next = holds ? anyNext : watch.next;
+
+        const next = holds
+          ? anyNext
+          : Effect.map(watch.next, (txids): AnyWake => ({ txids, own: true }));
 
         const wait =
           at === undefined
@@ -101,7 +104,8 @@ function heldWhile<A, E, R>(
                 Effect.timeoutOption(next, Duration.millis(Math.max(0, at - now))),
               );
 
-        const heard = yield* wait;
+        const wake = yield* wait;
+        const heard = Option.map(wake, ({ txids }) => txids);
         anyNext = yield* watch.nextOfAny;
 
         for (const txid of Option.getOrElse(heard, () => NO_TXIDS)) woken.add(txid);
@@ -110,7 +114,7 @@ function heldWhile<A, E, R>(
         if (Option.isSome(heard) && Option.isSome(gate) && (yield* gate.value.unmoved(heard.value)))
           continue;
 
-        if (holds && !(yield* heldBack.released)) continue;
+        if (holds && !(yield* heldBack.released(Option.exists(wake, ({ own }) => own)))) continue;
         standing = yield* lane.woken(
           again,
           Option.getOrElse(heard, () => NO_TXIDS),

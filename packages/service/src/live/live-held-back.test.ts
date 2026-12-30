@@ -41,10 +41,14 @@ const instance = Effect.gen(function* () {
   const sync = Context.get(yield* Layer.build(Layer.provide(syncHub, listener)), Sync);
   const tail = Context.get(yield* Layer.build(syncTail), SyncTail);
   const asked = yield* Queue.unbounded<void>();
+  const failing = yield* Ref.make(false);
 
   const counted = {
     ...tail,
-    fresh: Effect.tap(tail.fresh, () => Queue.offer(asked, undefined)),
+    fresh: Effect.tap(
+      Effect.flatMap(Ref.get(failing), (fails) => (fails ? Effect.succeedNone : tail.fresh)),
+      () => Queue.offer(asked, undefined),
+    ),
   };
 
   const looks = yield* Ref.make(0);
@@ -108,7 +112,7 @@ const instance = Effect.gen(function* () {
 
   const dropped = Effect.suspend(() => Queue.end(payloads));
 
-  return { ask, asked, committed, dropped, heldBack, looks, transactions, wait };
+  return { ask, asked, committed, dropped, failing, heldBack, looks, transactions, wait };
 });
 
 type Instance = Effect.Success<typeof instance>;
@@ -295,4 +299,37 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
       }),
     ),
   );
+
+  for (const { by, wake } of [
+    { by: "its own commit", wake: ({ committed }: Instance, reader: string) => committed(reader) },
+    { by: "a reconnect", wake: ({ dropped }: Instance) => dropped },
+  ]) {
+    it.effect(`is looked for on ${by} alone while the tail cannot be read`, () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const on = yield* instance;
+          const { ask, asked, committed, failing, heldBack, looks, transactions, wait } = on;
+          const reader = yield* openUser;
+          const { next: past } = yield* ask(reader, "");
+          const id = yield* heldBack(reader, VIEW_CHOICE_KEY.MANAGER_SORT, OPEN_FOR);
+          const waiting = yield* wait(reader, past);
+          yield* Ref.set(failing, true);
+          yield* transactions(OPEN_FOR);
+
+          for (const _ of [1, 2]) {
+            yield* committed("someone-else");
+            yield* TestClock.adjust(COALESCE);
+            yield* Queue.take(asked);
+            yield* transactions(1);
+            assert.equal(yield* Ref.get(looks), 0);
+          }
+
+          yield* wake(on, reader);
+          yield* TestClock.adjust(COALESCE);
+          assert.deepEqual((yield* Fiber.join(waiting)).ids, [id]);
+          assert.equal(yield* Ref.get(looks), 1);
+        }),
+      ),
+    );
+  }
 });
