@@ -31,6 +31,7 @@ import {
 } from "./agent-pictures.js";
 import { CommandRef, SENT_COMMAND_NAMES } from "./command-ref.js";
 import { markedPictureFiles, WordFilesContext } from "./file-chips.js";
+import { QuoteHolder } from "./message-preview-read.js";
 import type { SkillSource } from "./skill-picker.js";
 import { opensFile, SkillRef, type SkillSubject, type SkillWithFile } from "./skill-ref.js";
 import { type TranscriptElement, TranscriptWords } from "./transcript-blocks.js";
@@ -296,12 +297,14 @@ export function clippedLineFiles<
 
 export function SentMessageWords({
   agentId,
+  messageId,
   itemId,
   files,
   words,
   clip,
 }: {
   agentId: string;
+  messageId: string | undefined;
   itemId?: string | undefined;
   files: readonly MessageFileChip[];
   words: string;
@@ -311,12 +314,19 @@ export function SentMessageWords({
 
   const shown = useMemo(() => lineFiles(words, files, clip), [words, files, clip]);
 
+  const holder = useMemo(
+    () => (messageId === undefined ? undefined : { agentId, messageId }),
+    [agentId, messageId],
+  );
+
   return (
-    <AgentPicturesProvider value={pictures}>
-      <WordFilesOf files={shown.files} words={shown.words}>
-        <SentWords text={shown.words} line={clip !== undefined} />
-      </WordFilesOf>
-    </AgentPicturesProvider>
+    <QuoteHolder value={holder}>
+      <AgentPicturesProvider value={pictures}>
+        <WordFilesOf files={shown.files} words={shown.words}>
+          <SentWords text={shown.words} line={clip !== undefined} />
+        </WordFilesOf>
+      </AgentPicturesProvider>
+    </QuoteHolder>
   );
 }
 

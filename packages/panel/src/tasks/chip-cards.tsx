@@ -572,6 +572,7 @@ function saysAnything(found: FoundMessage): boolean {
 function MessageCard({
   found,
   agentId,
+  messageId,
   agent,
   agentName,
   face,
@@ -579,6 +580,7 @@ function MessageCard({
 }: {
   found: FoundMessage;
   agentId: string;
+  messageId: string;
   agent: AgentSummary | undefined;
   agentName: string;
   face: ManagerFace | undefined;
@@ -605,7 +607,7 @@ function MessageCard({
       />
       {drawWords !== undefined && saysAnything(found) ? (
         <HoverCardNote blocks>
-          <ReplayPrivate>{drawWords({ ...found, agentId })}</ReplayPrivate>
+          <ReplayPrivate>{drawWords({ ...found, agentId, messageId })}</ReplayPrivate>
         </HoverCardNote>
       ) : excerpt === "" ? null : (
         <HoverCardNote>
@@ -683,6 +685,7 @@ function LinkedMessageCard({
       <MessageCard
         found={found}
         agentId={agentId}
+        messageId={messageId}
         agent={agent}
         agentName={agentName}
         face={face}
@@ -698,6 +701,7 @@ function LinkedMessageCard({
       <MessageCard
         found={previewFound(preview.preview, author, authorFace, directory, readerId)}
         agentId={agentId}
+        messageId={messageId}
         agent={agent}
         agentName={placeName}
         face={face}

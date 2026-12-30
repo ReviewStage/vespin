@@ -270,7 +270,13 @@ function TaskPreview({
   );
 
   return (
-    <SentMessageWords agentId={item.agentId} files={chips} words={words} clip={PREVIEW_CHARS} />
+    <SentMessageWords
+      agentId={item.agentId}
+      messageId={item.digest.tail.at(-1)?.id}
+      files={chips}
+      words={words}
+      clip={PREVIEW_CHARS}
+    />
   );
 }
 
@@ -300,7 +306,13 @@ function ThreadPreview({
   const words = writer === undefined ? said : `${writer}: ${said}`;
 
   const drawn = (
-    <SentMessageWords agentId={message.agentId} files={files} words={words} clip={PREVIEW_CHARS} />
+    <SentMessageWords
+      agentId={message.agentId}
+      messageId={message.id}
+      files={files}
+      words={words}
+      clip={PREVIEW_CHARS}
+    />
   );
 
   if (reply === undefined) return drawn;
