@@ -154,7 +154,7 @@ it("matches account and id and clears on replacement or sign-out", async () => {
 
   expect(replacedRead).toBeUndefined();
 
-  followAccount("account-1");
+  followAccount({ id: "account-1", email: "ada@example.com" });
   followAccount(undefined);
 
   let afterSignOutRead: Subject | undefined;

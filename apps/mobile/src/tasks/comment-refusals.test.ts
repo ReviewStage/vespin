@@ -112,7 +112,7 @@ it("keeps a picture attached while a description comment is in flight when the s
     }),
   ).toBe(false);
 
-  followAccount("account-a");
+  followAccount({ id: "account-a", email: "ada@example.com" });
   followAccount(undefined);
   expect(startDraftOf("task-1", differentQuote)).toBeUndefined();
   expect(
