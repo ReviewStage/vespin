@@ -224,6 +224,7 @@ import {
   MODEL_SPEED_SUFFIX,
   type ModelChoice,
   type ModelsAnswer,
+  NO_EFFORT,
 } from "@repo/features/models-wire";
 import { PAGE_OWNER, PAGE_SHOWER, type PageLine } from "@repo/features/page-wire";
 import {
@@ -5225,7 +5226,14 @@ const MODELS: ModelsAnswer = {
     listedModel("google/gemini-4-neon", "Gemini 4 Neon", { featured: true }),
     listedModel("google/gemini-4-hydrogen", "Gemini 4 Hydrogen"),
     listedModel("google/gemini-4-carbon", "Gemini 4 Carbon"),
-    listedModel("cursor/composer-2.5", "Composer 2.5", { credentialMissing: true }),
+    listedModel("cursor/composer-2.5", "Composer 2.5", { featured: true, efforts: [NO_EFFORT] }),
+    listedModel("cursor/auto", "Auto", { featured: true, efforts: [NO_EFFORT] }),
+    listedModel("cursor/grok-4.7", "Grok 4.7", { featured: true }),
+    listedModel("cursor/muse-spark-1.3", "Muse Spark 1.3"),
+    listedModel("cursor/muse-ember-1.1", "Muse Ember 1.1"),
+    listedModel("cursor/muse-wonder", "Muse Wonder"),
+    listedModel("cursor/amazon-ergo", "Amazon Ergo"),
+    listedModel("cursor/gemini-helium", "Gemini Helium"),
   ],
 };
 
