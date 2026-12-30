@@ -53,7 +53,7 @@ export interface PullRequestParts {
   readonly conversation: HeldAnswer<RepositoryOverviewConversationAnswerView>;
 }
 
-export function partIn<Part>(
+function partIn<Part>(
   slice: AppRepositoryPullRequestHeld<Part>,
   key: PullRequestKey,
 ): AppHostRead<Part> | undefined {
