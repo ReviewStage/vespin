@@ -857,7 +857,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       }),
   );
 
-  it.effect("repositories granted on GitHub build the seed of the workspace's Mac", () =>
+  it.effect("repositories granted or created on GitHub build the seed of the workspace's Mac", () =>
     Effect.gen(function* () {
       const owner = yield* openGithubUser();
       const mac = yield* openHost(owner);
@@ -870,8 +870,10 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       const installation = installationOfRelay();
       yield* connectWorkspaceGitHub(mac.organizationId, installation);
 
+      const github = githubReaching([installation]);
+
       const granted = yield* answer(
-        githubReaching([installation]),
+        github,
         SECRET,
         delivery("installation_repositories", {
           action: "added",
@@ -881,6 +883,24 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       );
 
       expect(granted.status).toBe(200);
+      expect(SEEDS_ASKED).toEqual([mac]);
+
+      SEEDS_ASKED.length = 0;
+      yield* answer(
+        github,
+        SECRET,
+        delivery("repository", {
+          action: "created",
+          installation: { id: installation.id },
+          repository: {
+            id: 8_810_004,
+            name: "seeded",
+            full_name: "acme/seeded",
+            owner: { login: "acme" },
+            updated_at: "2026-12-30T00:00:00Z",
+          },
+        }),
+      );
       expect(SEEDS_ASKED).toEqual([mac]);
     }),
   );

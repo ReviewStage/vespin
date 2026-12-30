@@ -349,15 +349,16 @@ const noteSighting = /* @__PURE__ */ Effect.fnUntraced(function* (
 const checkGranted = /* @__PURE__ */ Effect.fnUntraced(function* (
   installationId: number,
   granted: readonly RepositorySighting[],
-): Effect.fn.Return<void, HostedRefusal, DatabaseServices> {
+): Effect.fn.Return<void, HostedRefusal, DatabaseServices | HttpClient.HttpClient> {
   const now = yield* DateTime.nowAsDate;
   yield* hostedStoreOrUnavailable(checkGrantedAppRepositories(installationId, granted, now));
+  yield* installationMacSeedsWarmed(installationId);
 });
 
 const checkCreated = /* @__PURE__ */ Effect.fnUntraced(function* (
   payload: UnparsedWireValue,
   sighting: RepositorySighting,
-): Effect.fn.Return<void, HostedRefusal, DatabaseServices> {
+): Effect.fn.Return<void, HostedRefusal, DatabaseServices | HttpClient.HttpClient> {
   const read = yield* decodeGitHubDelivery(GITHUB_WEBHOOK_EVENT.REPOSITORY, payload);
 
   if (read?.action !== REPOSITORY_ACTION.CREATED || read.installation === undefined) return;
@@ -587,7 +588,7 @@ const actOnDelivery = /* @__PURE__ */ Effect.fnUntraced(function* ({
 
     if (read === undefined) return hostedJsonResponse(200, { read: 0 });
 
-    if ("repositories_added" in read) {
+    if (read.action === GRANT_CHANGE_ACTION.ADDED && "repositories_added" in read) {
       yield* checkGranted(
         read.installation.id,
         read.repositories_added.map((one) => ({
@@ -612,10 +613,6 @@ const actOnDelivery = /* @__PURE__ */ Effect.fnUntraced(function* ({
       read.action === GRANT_CHANGE_ACTION.REMOVED
     ) {
       yield* installationSeedsBuilt(read.installation.id);
-    }
-
-    if (read.action === GRANT_CHANGE_ACTION.ADDED) {
-      yield* installationMacSeedsWarmed(read.installation.id);
     }
 
     return hostedJsonResponse(200, { read: 0 });
