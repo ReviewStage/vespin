@@ -1,9 +1,11 @@
-import { Capsule, HStack, Image, Overlay, Rectangle, VStack } from "@expo/ui/swift-ui";
+import { Capsule, Group, HStack, Image, Overlay, Rectangle, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  Animation,
   accessibilityElement,
   accessibilityLabel,
   accessibilityValue,
+  animation,
   foregroundStyle,
   frame,
   listRowBackground,
@@ -26,7 +28,7 @@ import {
 } from "@repo/features/agent-usage-model";
 import type { AgentBrief, AgentContext } from "@repo/features/agent-wire";
 import { useState } from "react";
-import { useScaledSize } from "./accessibility.js";
+import { useReduceMotion, useScaledSize } from "./accessibility.js";
 import { FOLD_HEARD, FoldCaret } from "./fold-caret.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
@@ -129,13 +131,14 @@ export function ContextRows({
   readonly now: number;
 }) {
   const colors = useColors();
+  const reduceMotion = useReduceMotion();
   const [open, setOpen] = useState(false);
   const rows = contextRows(context, brief);
   const label = contextFullLine(context);
   const total = contextTotalLine(context);
 
   return (
-    <>
+    <Group modifiers={reduceMotion ? [] : [animation(Animation.default, open)]}>
       <PressedRow
         label={label}
         value={[total, open ? FOLD_HEARD.OPEN : FOLD_HEARD.SHUT]}
@@ -165,7 +168,7 @@ export function ContextRows({
             <ValueRow key={stat.label} label={stat.label} value={stat.value} />
           ))
         : null}
-    </>
+    </Group>
   );
 }
 

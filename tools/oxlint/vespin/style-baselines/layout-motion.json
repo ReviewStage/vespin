@@ -1,4 +1,5 @@
 {
   "packages/ui/src/components/agent-pointer/agent-pointer.css": 1,
-  "packages/ui/src/components/toast/toast.css": 1
+  "packages/ui/src/components/toast/toast.css": 1,
+  "packages/ui/src/components/trace/trace.tsx": 1
 }
