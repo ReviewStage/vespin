@@ -5,6 +5,7 @@ import { type SparedFit, type SparedGaps, sparedFit, sparedShows } from "./spare
 const styles = StyleSheet.create({
   room: { flexGrow: 1, flexShrink: 0, flexBasis: 0, flexDirection: "row", alignItems: "center" },
   between: { flexGrow: 1 },
+  end: { flexDirection: "row", alignItems: "center" },
   dropped: { position: "absolute", opacity: 0 },
 });
 
@@ -63,14 +64,12 @@ export function NativeSparedMarks({
   const firstEnd = end.find(({ drops = 0 }) => sparedShows(drops, fit.dropped));
 
   return (
-    <View
-      ref={room}
-      onLayout={measure}
-      style={[styles.room, { minWidth: fit.least, paddingRight: gaps.endInset }]}
-    >
+    <View ref={room} onLayout={measure} style={[styles.room, { minWidth: fit.least }]}>
       {after.map((piece) => draw(piece, 0))}
       <View style={styles.between} />
-      {end.map((piece) => draw(piece, piece === firstEnd ? 0 : gaps.withinEnd))}
+      <View style={[styles.end, { marginRight: gaps.endInset }]}>
+        {end.map((piece) => draw(piece, piece === firstEnd ? 0 : gaps.withinEnd))}
+      </View>
     </View>
   );
 }
