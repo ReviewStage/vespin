@@ -55,6 +55,7 @@ export const HOSTED_API_ERROR = {
   ALLOWED_COMMANDS_FULL: "allowed-commands-full",
   ID_TAKEN: "id-taken",
   UPLOAD_NOT_KEPT: "upload-not-kept",
+  PHOTO_REFUSED: "photo-refused",
   SANDBOX_SIZE_FIXED: "sandbox-size-fixed",
   TRIGGER_UNAVAILABLE: "trigger-unavailable",
   TRIGGER_NOT_CONNECTED: "trigger-not-connected",

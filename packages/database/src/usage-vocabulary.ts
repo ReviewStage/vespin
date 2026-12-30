@@ -32,8 +32,6 @@ const VercelSessionFiguresSchema = Schema.Struct({
   transferMicroUsdPerGb: Schema.Number,
 });
 
-export type VercelSessionFigures = typeof VercelSessionFiguresSchema.Type;
-
 const InstaboxHourFiguresSchema = Schema.Struct({
   ...SandboxUsageFiguresSchema.fields,
   provider: Schema.Literal(SANDBOX_PROVIDER.INSTABOX),
@@ -45,8 +43,6 @@ const InstaboxHourFiguresSchema = Schema.Struct({
   memoryMicroUsdPerGibHour: Schema.Number,
   egressMicroUsdPerGib: Schema.Number,
 });
-
-export type InstaboxHourFigures = typeof InstaboxHourFiguresSchema.Type;
 
 export const UsageFiguresSchema = Schema.Union([
   VercelSessionFiguresSchema,

@@ -1,0 +1,23 @@
+:root {
+  --ui-color-chat-glass-edge: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 12%));
+  --ui-color-chat-wash: light-dark(
+    oklch(from currentcolor 0.967 calc(c * 0.5) h),
+    oklch(from currentcolor 0.285 calc(c * 1.1) h)
+  );
+  --ui-color-chat-aurora-ground: light-dark(
+    oklch(from currentcolor 0.98 calc(c * 0.15) h),
+    oklch(from currentcolor 0.16 calc(c * 0.3) h)
+  );
+  --ui-color-chat-aurora-own: light-dark(
+    oklch(from currentcolor 0.967 calc(c * 0.5) h),
+    oklch(from currentcolor 0.28 calc(c * 1.3) h)
+  );
+  --ui-color-chat-aurora-after: light-dark(
+    oklch(from currentcolor 0.967 calc(c * 0.5) calc(h + 45)),
+    oklch(from currentcolor 0.265 calc(c * 1.3) calc(h + 45))
+  );
+  --ui-color-chat-aurora-before: light-dark(
+    oklch(from currentcolor 0.96 calc(c * 0.45) calc(h - 45)),
+    oklch(from currentcolor 0.28 calc(c * 0.8) calc(h - 45))
+  );
+}

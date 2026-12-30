@@ -169,7 +169,6 @@
   "src/automations/automation-webhook-app.test.ts": 1360,
   "src/automations/automations-procedures.test.ts": 15087,
   "src/billing/billing.test.ts": 1985,
-  "src/billing/sandbox-usage-charges.test.ts": 1291,
   "src/browser-live/desktop.test.ts": 2,
   "src/browser-live/pick.test.ts": 4,
   "src/browser-live/relay.test.ts": 1755,

@@ -1,6 +1,5 @@
 import { assert, it } from "@effect/vitest";
 import { Duration, Effect, Redacted } from "effect";
-import { BeforeSandboxDelete } from "../sandbox.js";
 import type { SandboxCreate } from "../vocabulary.js";
 import { sandboxProviderContract } from "./provider-contract.js";
 import { vercelProvider } from "./vercel-provider.js";
@@ -123,20 +122,10 @@ it.effect("a file read from a sandbox deleted elsewhere is SandboxGone, never a 
   }),
 );
 
-it.effect("a destroy bills the sandbox first and keeps only a snapshot someone saved", () =>
+it.effect("a destroy keeps only a snapshot someone saved", () =>
   Effect.gen(function* () {
     const transport = vercelTransport();
     const sandboxes = vercelOn(transport);
-    const billedAfter: number[] = [];
-
-    const destroyed = (name: string) =>
-      sandboxes
-        .destroy(name)
-        .pipe(
-          Effect.provideService(BeforeSandboxDelete, () =>
-            Effect.sync(() => void billedAfter.push(transport.requests.length)),
-          ),
-        );
 
     const deletes = () =>
       transport.requests
@@ -144,14 +133,13 @@ it.effect("a destroy bills the sandbox first and keeps only a snapshot someone s
         .map(({ query }) => query.get("deleteOrphanSnapshots"));
 
     const plain = yield* sandboxes.create(ASK);
-    yield* destroyed(plain.name);
-    assert.deepStrictEqual(billedAfter, [1]);
+    yield* sandboxes.destroy(plain.name);
     assert.deepStrictEqual(deletes(), ["true"]);
 
     const forked = yield* sandboxes.create(ASK);
     assert.isDefined(sandboxes.snapshot);
     yield* sandboxes.snapshot(forked);
-    yield* destroyed(forked.name);
+    yield* sandboxes.destroy(forked.name);
     assert.deepStrictEqual(deletes(), ["true", null]);
   }),
 );
