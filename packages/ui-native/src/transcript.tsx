@@ -59,7 +59,7 @@ import { BUTTON_LOOK } from "./button.js";
 import { CallMarkRule } from "./call-mark.js";
 import { useCardStyle } from "./card.js";
 import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
-import { useOverChatBackground } from "./chat-background.js";
+import { RedWordsBacking, useOverChatBackground } from "./chat-background.js";
 import {
   BUBBLE_CORNER,
   BUBBLE_PADDING,
@@ -2145,19 +2145,23 @@ function WorkerRow({ item, drawing }: { readonly item: WorkerItem; readonly draw
         <StandingMark standing={endStanding(item)} />
       </Press>
       {item.failure === undefined ? null : (
-        <View style={[styles.body, styles.failure]}>
-          <SymbolView
-            name={glyphSymbol(GLYPH.FAILED)}
-            size={size}
-            tintColor={colors.DANGER}
-            accessibilityElementsHidden
-          />
-          <Text
-            selectable
-            style={{ flex: 1, fontSize: ROLE_SIZE.ROW_LINE, color: colors.DANGER_TEXT }}
-          >
-            {item.failure}
-          </Text>
+        <View style={styles.body}>
+          <RedWordsBacking>
+            <View style={styles.failure}>
+              <SymbolView
+                name={glyphSymbol(GLYPH.FAILED)}
+                size={size}
+                tintColor={colors.DANGER}
+                accessibilityElementsHidden
+              />
+              <Text
+                selectable
+                style={{ flex: 1, fontSize: ROLE_SIZE.ROW_LINE, color: colors.DANGER_TEXT }}
+              >
+                {item.failure}
+              </Text>
+            </View>
+          </RedWordsBacking>
         </View>
       )}
       {item.open && !opens ? (
