@@ -8,16 +8,21 @@ export type UsageKind = (typeof USAGE_KIND)[keyof typeof USAGE_KIND];
 
 export const usageKindSchema = Schema.Literals(Object.values(USAGE_KIND));
 
-const SandboxSessionFiguresSchema = Schema.Struct({
+const SandboxUsageFiguresSchema = Schema.Struct({
   sandboxName: Schema.String,
+  billedMinutes: Schema.Number,
+  durationMs: Schema.Number,
+  provider: Schema.optionalKey(Schema.String),
+});
+
+const VercelSessionFiguresSchema = Schema.Struct({
+  ...SandboxUsageFiguresSchema.fields,
   status: Schema.String,
   region: Schema.String,
   vcpus: Schema.Number,
   memoryMb: Schema.Number,
   startedAt: Schema.NullOr(Schema.Number),
   stoppedAt: Schema.NullOr(Schema.Number),
-  durationMs: Schema.Number,
-  billedMinutes: Schema.Number,
   activeCpuMs: Schema.NullOr(Schema.Number),
   ingressBytes: Schema.NullOr(Schema.Number),
   egressBytes: Schema.NullOr(Schema.Number),
@@ -26,9 +31,12 @@ const SandboxSessionFiguresSchema = Schema.Struct({
   transferMicroUsdPerGb: Schema.Number,
 });
 
-export type SandboxSessionFigures = typeof SandboxSessionFiguresSchema.Type;
+export type VercelSessionFigures = typeof VercelSessionFiguresSchema.Type;
 
-export const UsageFiguresSchema = SandboxSessionFiguresSchema;
+export const UsageFiguresSchema = Schema.Union([
+  VercelSessionFiguresSchema,
+  SandboxUsageFiguresSchema,
+]);
 
 export type UsageFigures = typeof UsageFiguresSchema.Type;
 

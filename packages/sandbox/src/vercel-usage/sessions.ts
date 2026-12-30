@@ -1,5 +1,5 @@
 import { Context, type Effect } from "effect";
-import type { SandboxError } from "../vocabulary.js";
+import type { SandboxUnavailable } from "../vocabulary.js";
 
 export const SESSION_END = {
   STOPPED: "stopped",
@@ -27,13 +27,13 @@ export interface SandboxSession {
     | undefined;
 }
 
-export type EndedSessions =
-  | { readonly sessions: readonly SandboxSession[] }
-  | { readonly unread: SandboxError };
-
 export interface SandboxSessionsService {
-  readonly sessionsOf: (name: string) => Effect.Effect<readonly SandboxSession[], SandboxError>;
-  readonly endedBeforeDelete: (name: string) => Effect.Effect<EndedSessions>;
+  readonly sessionsOf: (
+    name: string,
+  ) => Effect.Effect<readonly SandboxSession[], SandboxUnavailable>;
+  readonly endedBeforeDelete: (
+    name: string,
+  ) => Effect.Effect<readonly SandboxSession[], SandboxUnavailable>;
 }
 
 export class SandboxSessions extends Context.Service<SandboxSessions, SandboxSessionsService>()(
