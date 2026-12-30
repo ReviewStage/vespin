@@ -58,15 +58,20 @@ export function workspaceIntegrationsQuery(workspaceId: string) {
   });
 }
 
-export function repositoryListQuery(workspaceId: string) {
-  return liveReadQuery(LIVE_READ.REPOSITORY_LISTS, {
-    ids: [workspaceId],
-    follow: {
-      kind: ACT_KIND.TASKS_REPOSITORIES_FOLLOW,
-      retry: ACT_KIND.TASKS_REPOSITORIES_RETRY,
-      key: { workspaceId },
-    },
-  });
+export function repositoryListQuery(workspaceId: string | undefined) {
+  return liveReadQuery(
+    LIVE_READ.REPOSITORY_LISTS,
+    workspaceId === undefined
+      ? undefined
+      : {
+          ids: [workspaceId],
+          follow: {
+            kind: ACT_KIND.TASKS_REPOSITORIES_FOLLOW,
+            retry: ACT_KIND.TASKS_REPOSITORIES_RETRY,
+            key: { workspaceId },
+          },
+        },
+  );
 }
 
 export function tokenRepositoriesQuery(workspaceId: string) {

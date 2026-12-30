@@ -20,6 +20,7 @@ import {
   HostDataProvider,
   type HostFollow,
   machinesQuery,
+  modelsQuery,
   repositoryListQuery,
   tokenRepositoriesQuery,
   useLiveRead,
@@ -62,6 +63,8 @@ async function mounted<Read>(useRead: () => Read) {
     [ACT_KIND.AGENTS_FOLLOWERS_RETRY]: retried,
     [ACT_KIND.MACHINES_FOLLOW]: opened,
     [ACT_KIND.MACHINES_RETRY]: retried,
+    [ACT_KIND.AGENTS_MODELS_FOLLOW]: opened,
+    [ACT_KIND.AGENTS_MODELS_RETRY]: retried,
   };
 
   const follows: HostFollow = (open) => {
@@ -203,6 +206,25 @@ it("follows and retries a manager's followers by workspace and agent, and machin
   ]);
 });
 
+it("follows and retries the account's models, reading no other account's or workspace's", async () => {
+  const page = await mounted(() => useLiveRead(modelsQuery("ada", "acme")));
+
+  expect(page.opened.mock.calls).toEqual([[undefined]]);
+  await act(async () => page.now()?.retry());
+  expect(page.retried.mock.calls).toEqual([[undefined]]);
+
+  await page.write({
+    [LIVE_READ.MODELS]: {
+      ada: { acme: { failed: true }, other: { rows: { models: [] } } },
+      grace: { acme: { rows: { models: [] } } },
+    },
+  });
+  expect(page.now()?.held).toEqual({ standing: HELD_STANDING.NEVER_FAILED });
+
+  await page.write({ [LIVE_READ.MODELS]: { ada: { acme: { rows: { models: [] } } } } });
+  expect(page.now()?.held).toEqual({ standing: HELD_STANDING.LIVE, value: { models: [] } });
+});
+
 it("opens and retries nothing until a workspace, an automation, or an account is named", async () => {
   const page = await mounted(() => [
     useLiveRead(workspaceAutomationsQuery(undefined)),
@@ -211,6 +233,9 @@ it("opens and retries nothing until a workspace, an automation, or an account is
     useLiveRead(githubTokenQuery(undefined)),
     useLiveRead(agentFollowersQuery(undefined, "scout")),
     useLiveRead(machinesQuery(undefined)),
+    useLiveRead(repositoryListQuery(undefined)),
+    useLiveRead(modelsQuery(undefined, "acme")),
+    useLiveRead(modelsQuery("ada", undefined)),
   ]);
 
   await act(async () => page.now()?.forEach(({ retry }) => void retry()));

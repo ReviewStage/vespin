@@ -6,7 +6,6 @@ import {
   type ManagerChatSending,
 } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
-import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
 import type { InboxFields, InboxItemReads, InboxRow } from "@repo/features/inbox-digest";
 import {
   agentHolder,
@@ -302,9 +301,6 @@ export const selectReaderThreads = keyedSelect((accountId: string) =>
 
 export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MCP_CLIENTS][accountId];
-
-export const selectGitHubToken = (accountId: string) => (state: AppStateSnapshot) =>
-  state[LIVE_READ.GITHUB_TOKEN][accountId];
 
 export const LIVE_MARK = {
   MAC_OFFLINE: "mac-offline",
@@ -1303,9 +1299,3 @@ export const selectAgentDefault = keyedSelect(
       );
     },
 );
-
-export function selectRepositoryList(
-  scope: string,
-): (state: AppStateSnapshot) => AppHostRead<GitHubRepositoriesAnswer> | undefined {
-  return (state) => state[LIVE_READ.REPOSITORY_LISTS][scope];
-}
