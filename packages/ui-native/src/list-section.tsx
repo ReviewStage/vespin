@@ -488,6 +488,14 @@ function FootWords({ section }: { readonly section: ListSectionProps }) {
 
   if (failure) return <NativeProblemLine text={footer} />;
 
+  if (unread) {
+    return (
+      <RowWords size={ROLE_SIZE.TIME} ink={colors.TEXT_MUTED}>
+        {OFFLINE_READ.title}
+      </RowWords>
+    );
+  }
+
   const act =
     footerLink === undefined
       ? footerAct
@@ -500,7 +508,7 @@ function FootWords({ section }: { readonly section: ListSectionProps }) {
   return (
     <View style={[styles.line, styles.foot]}>
       <RowWords size={ROLE_SIZE.TIME} ink={danger ? colors.DANGER : colors.TEXT_MUTED}>
-        {unread ? OFFLINE_READ.title : footer}
+        {footer}
       </RowWords>
       {act === undefined ? null : (
         <Press onPress={act.onPress} accessibilityRole="button" accessibilityLabel={act.heard}>

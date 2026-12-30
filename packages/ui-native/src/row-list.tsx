@@ -1585,13 +1585,17 @@ export function FabricRowList({
   );
 
   const { heard, away, rest, drawn } = landed;
+  const scrolledTo = useRef(-top);
   const drawnBefore = useRef(drawn);
 
   useEffect(() => {
     if (drawnBefore.current === drawn) return;
     drawnBefore.current = drawn;
+    const fromTop = scrolledTo.current + top;
+
+    if (!reduceMotion && Math.abs(fromTop) >= 1) heard(SCROLLING.ANIMATING, fromTop);
     list.current?.scrollToOffset({ offset: -top, animated: !reduceMotion });
-  }, [drawn, reduceMotion, top]);
+  }, [drawn, heard, reduceMotion, top]);
 
   const heads = useMemo(
     () =>
@@ -1607,7 +1611,6 @@ export function FabricRowList({
     keysNow.current = items.map(itemKey);
   }, [items]);
 
-  const scrolledTo = useRef(-top);
   const listHeight = useRef(0);
 
   const sightOf = useCallback((key: string) => {
