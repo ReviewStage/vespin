@@ -576,6 +576,9 @@ function fakeService() {
     startFrom: unasked,
     createManager: unasked,
     attachmentUpload: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    managerPhotoUpload: unasked,
+    managerPhoto: unasked,
+    managerBackgroundPicture: unasked,
     messagesNow: (agentId, after, callId) =>
       Effect.andThen(
         Effect.suspend(() => pageGate),

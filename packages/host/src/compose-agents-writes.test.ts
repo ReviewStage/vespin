@@ -270,6 +270,29 @@ it.effect("a created Manager draws on the press, stands once made, and goes wher
 );
 
 it.effect(
+  "a manager's photo is sent apart from its other changes and answers with the kept one",
+  () =>
+    Effect.gen(function* () {
+      const { acts, client } = yield* subject({ agentListed: () => AGENT_SUMMARY });
+      const photo = { upload: "signed", mediaType: "image/jpeg" } as const;
+
+      const background = {
+        kind: MANAGER_BACKGROUND_KIND.PHOTO,
+        dark: "0197f3a0-0000-7000-8000-00000000000d",
+        light: "0197f3a0-0000-7000-8000-00000000000e",
+      };
+
+      const kept = vi.spyOn(client, "managerPhoto").mockReturnValue(Effect.succeed(REFUSED));
+      assert.deepEqual(yield* acts.AGENTS_MANAGER_CHANGE({ agentId: AGENT_ID, photo }), REFUSED);
+
+      kept.mockReturnValue(Effect.succeed({ background }));
+      const answer = yield* acts.AGENTS_MANAGER_CHANGE({ agentId: AGENT_ID, photo });
+      assert.deepEqual("agent" in answer && answer.agent.background, background);
+      assert.deepEqual(kept.mock.calls[1], [AGENT_ID, photo]);
+    }),
+);
+
+it.effect(
   "a stop reads as canceled on the press, holds once taken, and goes back where refused or where a turn still runs",
   () =>
     Effect.gen(function* () {

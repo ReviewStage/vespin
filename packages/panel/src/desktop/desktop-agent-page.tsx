@@ -1013,6 +1013,7 @@ function OwnAgentPage({
               >
                 {background === undefined ? null : (
                   <ManagerChatBackground
+                    agentId={agent.id}
                     background={background}
                     color={agent.face?.color ?? MANAGER_FACE_COLOR.GRAY}
                   />

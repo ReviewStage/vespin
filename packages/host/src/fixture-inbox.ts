@@ -6448,7 +6448,9 @@ export function agentChangeOf(
     case ACT_KIND.AGENTS_MANAGER_CHANGE: {
       const { agentId, ...change } = act.payload;
 
-      return "instructions" in change ? undefined : { agentId, change: managerChangeOf(change) };
+      return "instructions" in change || "photo" in change
+        ? undefined
+        : { agentId, change: managerChangeOf(change) };
     }
 
     case ACT_KIND.AGENTS_FACE: {
@@ -7956,6 +7958,8 @@ const ANSWERS: StagedAnswers = {
     const held = stagedAgent(agentId);
 
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+
+    if ("photo" in change) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
     if (!("instructions" in change)) return { agent: { ...held, ...managerChangeOf(change) } };
     managerInstructions.set(agentId, change.instructions);
