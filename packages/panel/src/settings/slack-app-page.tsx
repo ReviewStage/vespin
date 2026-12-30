@@ -1,9 +1,4 @@
-import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
-import {
-  INTEGRATION_NAME,
-  INTEGRATION_PROVIDER,
-  INTEGRATION_STATUS,
-} from "@repo/features/integration-wire";
+import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -339,16 +334,10 @@ export function SlackAppPage({ workspace }: { workspace: Workspace }): React.JSX
             />
           </SettingsSection>
         </SettingsGroup>
-      ) : slack === undefined ? null : (
+      ) : slack === undefined || (!slack.configured && slack.team === undefined) ? null : (
         <SettingsGroup title={SETTINGS_SCOPE_HEADING.WORKSPACE}>
-          <SettingsSection
-            empty={
-              slack.configured
-                ? undefined
-                : INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(INTEGRATION_NAME[SLACK])
-            }
-          >
-            {slack.configured ? <BotRow workspace={workspace} team={team} /> : null}
+          <SettingsSection>
+            <BotRow workspace={workspace} team={slack.team} />
           </SettingsSection>
         </SettingsGroup>
       )}

@@ -55,6 +55,7 @@ function mountSlack(
   acts: Parameters<typeof fakeActPort>[0],
   team: { team?: { id: string; name: string } } = { team: { id: "T0ACME", name: "Acme Slack" } },
   shown: "page" | "list" = "page",
+  configured = true,
 ) {
   const slack = INTEGRATION_PROVIDER.SLACK;
 
@@ -65,7 +66,7 @@ function mountSlack(
         [WORKSPACE_ID]: {
           rows: {
             linear: { configured: false, organizations: [] },
-            slack: { configured: true, ...team },
+            slack: { configured, ...team },
             sentry: { configured: false, installations: [] },
           },
         },
@@ -185,6 +186,22 @@ test("Managers wait for the bot, and the one already in Slack stays listed", asy
     "Connect the Vespin Slack bot first",
   );
   expect(named(container, "Add to Slack")).toBeUndefined();
+});
+
+test("Slack's Workspace section is left out when the bot is not configured and not connected", async () => {
+  const container = mountSlack(INTEGRATION_STATUS.DISCONNECTED, {}, {}, "page", false);
+
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect([...container.querySelectorAll("h2")].map((head) => head.textContent)).toEqual(["You"]);
+  expect(container.textContent).not.toContain("isn't available here");
+});
+
+test("a connected Slack bot stays listed when the bot is no longer configured", async () => {
+  const container = mountSlack(INTEGRATION_STATUS.DISCONNECTED, {}, undefined, "page", false);
+
+  await vi.waitFor(() =>
+    expect(sectionTitled(container, "Workspace")?.textContent).toContain("Acme Slack"),
+  );
 });
 
 test("the token steps stand in for Managers with no Slack app until the tokens are saved", async () => {
