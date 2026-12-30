@@ -36,10 +36,6 @@ const MonthSchema = Schema.Struct({
   to: Schema.Date,
 });
 
-const KindTotalSchema = Schema.Struct({ kind: usageKindSchema, amountMicroUsd: Schema.Number });
-
-export type UsageKindTotal = typeof KindTotalSchema.Type;
-
 const MemberTotalSchema = Schema.Struct({
   userId: Schema.NullOr(Schema.String),
   amountMicroUsd: Schema.Number,
@@ -135,20 +131,6 @@ const MINUTES =
 const OWNED = eq(sandboxOwnerTable.sandboxName, sql`${usageChargeTable.figures} ->> 'sandboxName'`);
 
 const SANDBOX_SOURCE_SQL = sql<BillingTokenSource>`case when ${agentAutomationRunSql(agentTable)} or ${agentTable.automationRunId} is not null then ${literal(BILLING_TOKEN_SOURCE.AUTOMATION)} when ${agentTable.kind} = ${literal(AGENT_KIND.MANAGER)} then ${literal(BILLING_TOKEN_SOURCE.MANAGER)} else ${literal(BILLING_TOKEN_SOURCE.INTERACTIVE)} end`;
-
-const findKindTotals = SqlSchema.findAll({
-  Request: MonthSchema,
-  Result: KindTotalSchema,
-  execute: (month) =>
-    Database.use((db) =>
-      db
-        .select({ kind: usageChargeTable.kind, amountMicroUsd: SUMMED })
-        .from(usageChargeTable)
-        .where(inMonth(month))
-        .groupBy(usageChargeTable.kind)
-        .orderBy(usageChargeTable.kind),
-    ),
-});
 
 const findMemberTotals = SqlSchema.findAll({
   Request: MonthSchema,
@@ -332,13 +314,6 @@ export function recordUsageCharges(charges: readonly UsageCharge[]): AgentStoreE
   return Effect.map(Effect.forEach(Arr.chunksOf(charges, WRITE_CHUNK), insertCharges), (recorded) =>
     recorded.reduce((total, chunk) => total + chunk.length, 0),
   );
-}
-
-export function workspaceMonthTotals(
-  organizationId: string,
-  instant: Date,
-): AgentStoreEffect<readonly UsageKindTotal[]> {
-  return findKindTotals({ organizationId, ...utcMonthOf(instant) });
 }
 
 export function workspaceMonthMemberTotals(

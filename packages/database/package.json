@@ -188,7 +188,6 @@
     "./models/usage-charges": "./src/models/usage-charges.js",
     "./models/workspace-token-usage": "./src/models/workspace-token-usage.js",
     "./models/workspace-activity": "./src/models/workspace-activity.js",
-    "./models/workspace-billing": "./src/models/workspace-billing.js",
     "./schemas": "./src/schemas/index.js",
     "./schemas/account-provider-key": "./src/schemas/account-provider-key.js",
     "./schemas/custom-mcp-server": "./src/schemas/custom-mcp-server.js",
