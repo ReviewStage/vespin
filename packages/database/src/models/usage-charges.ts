@@ -321,7 +321,7 @@ const findEarliest = SqlSchema.findAll({
     ),
 });
 
-export function utcMonthOf(instant: Date) {
+function utcMonthOf(instant: Date) {
   const year = instant.getUTCFullYear();
   const month = instant.getUTCMonth();
 

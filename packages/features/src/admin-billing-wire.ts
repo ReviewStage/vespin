@@ -1,6 +1,6 @@
 import type { AdminBillingFigures } from "./admin-answer-wire.js";
 
-export interface AdminBillingWorkspace extends AdminBillingFigures {
+interface AdminBillingWorkspace extends AdminBillingFigures {
   id: string;
   name: string;
   personal: boolean;
