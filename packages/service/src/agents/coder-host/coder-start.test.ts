@@ -528,7 +528,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
       }),
   );
 
-  it.effect("Managers made with no face picked each wear an icon of their own", () =>
+  it.effect("Managers made with no face picked each wear an emoji of their own", () =>
     Effect.gen(function* () {
       const { owner, workspaceId } = yield* openConnectedWorkspace;
       const { agentSessions } = fakeAgentSessions();
@@ -548,8 +548,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         }),
       );
 
-      assert.ok(faces.every((face) => face?.glyph !== undefined));
-      assert.equal(new Set(faces.map((face) => `${face?.color} ${face?.glyph}`)).size, 3);
+      assert.ok(faces.every((face) => face?.emoji !== undefined && face.glyph === undefined));
+      assert.equal(new Set(faces.map((face) => `${face?.color} ${face?.emoji}`)).size, 3);
     }),
   );
 
