@@ -162,8 +162,8 @@ describe("threadLookSends", () => {
 });
 
 describe("commentRecipients", () => {
-  it("names the shower first, then agents in the thread, then agents mentioned, each once", () => {
-    const [shower, asked, mentioned] = [
+  it("names the agents in a thread, or the manager where it has none, then agents mentioned, each once, and with no manager the shower first", () => {
+    const [answered, asked, mentioned] = [
       "11111111-1111-4111-8111-111111111111",
       "22222222-2222-4222-8222-222222222222",
       "33333333-3333-4333-8333-333333333333",
@@ -178,7 +178,7 @@ describe("commentRecipients", () => {
         },
         entry(
           DESCRIPTION_COMMENT_ENTRY.COMMENT,
-          { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: shower },
+          { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: answered },
           3,
         ),
       ],
@@ -188,8 +188,21 @@ describe("commentRecipients", () => {
       .map((id) => `[@Agent](https://vespin.dev/acme/agent/${id})`)
       .join(" ");
 
-    expect(commentRecipients(shower, [{ thread, words }])).toEqual([shower, asked, mentioned]);
-    expect(commentRecipients(undefined, [{ words: "No one in particular." }])).toEqual([]);
+    const to = "44444444-4444-4444-8444-444444444444";
+    const shownBy = "55555555-5555-4555-8555-555555555555";
+    const managed = { to, shownBy };
+
+    expect(commentRecipients(managed, [{ thread, words }])).toEqual([asked, answered, mentioned]);
+    expect(commentRecipients(managed, [{ words }])).toEqual([to, mentioned, asked]);
+
+    expect(commentRecipients({ shownBy }, [{ thread, words }])).toEqual([
+      shownBy,
+      asked,
+      answered,
+      mentioned,
+    ]);
+
+    expect(commentRecipients({}, [{ words: "No one in particular." }])).toEqual([]);
   });
 });
 

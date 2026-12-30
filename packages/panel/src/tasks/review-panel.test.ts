@@ -33,7 +33,7 @@ const SHOWER: AgentSummary = {
 
 const CONTROL: DescriptionCommentsControl = {
   taskId: undefined,
-  shownBy: SHOWER.id,
+  to: SHOWER.id,
   threads: [],
   read: true,
   failed: false,
@@ -94,7 +94,8 @@ test("a review names the agent it goes to, and a pull request's names no one", (
   openReview(
     createElement(CommentReviewPress, {
       review: REVIEW,
-      toOf: (summary) => createElement(ReviewTo, { control: CONTROL, held: [], summary }),
+      toOf: (summary) =>
+        createElement(ReviewTo, { control: CONTROL, held: [{ words: "Tighten this." }], summary }),
       pendingOf: () => null,
     }),
   );
