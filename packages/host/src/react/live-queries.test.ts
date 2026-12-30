@@ -18,6 +18,7 @@ import {
   githubTokenQuery,
   HostDataProvider,
   type HostFollow,
+  modelsQuery,
   repositoryListQuery,
   tokenRepositoriesQuery,
   useLiveRead,
@@ -56,6 +57,8 @@ async function mounted<Read>(useRead: () => Read) {
     [ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_RETRY]: retried,
     [ACT_KIND.GITHUB_TOKEN_FOLLOW]: opened,
     [ACT_KIND.GITHUB_TOKEN_RETRY]: retried,
+    [ACT_KIND.AGENTS_MODELS_FOLLOW]: opened,
+    [ACT_KIND.AGENTS_MODELS_RETRY]: retried,
   };
 
   const follows: HostFollow = (open) => {
@@ -175,12 +178,34 @@ it("follows and retries GitHub's repositories by workspace, and its token by acc
   ]);
 });
 
+it("follows and retries the account's models, reading no other account's or workspace's", async () => {
+  const page = await mounted(() => useLiveRead(modelsQuery("ada", "acme")));
+
+  expect(page.opened.mock.calls).toEqual([[undefined]]);
+  await act(async () => page.now()?.retry());
+  expect(page.retried.mock.calls).toEqual([[undefined]]);
+
+  await page.write({
+    [LIVE_READ.MODELS]: {
+      ada: { acme: { failed: true }, other: { rows: { models: [] } } },
+      grace: { acme: { rows: { models: [] } } },
+    },
+  });
+  expect(page.now()?.held).toEqual({ standing: HELD_STANDING.NEVER_FAILED });
+
+  await page.write({ [LIVE_READ.MODELS]: { ada: { acme: { rows: { models: [] } } } } });
+  expect(page.now()?.held).toEqual({ standing: HELD_STANDING.LIVE, value: { models: [] } });
+});
+
 it("opens and retries nothing until a workspace, an automation, or an account is named", async () => {
   const page = await mounted(() => [
     useLiveRead(workspaceAutomationsQuery(undefined)),
     useLiveRead(automationRunsQuery(undefined)),
     useLiveRead(automationWorkspaceRunsQuery(undefined)),
     useLiveRead(githubTokenQuery(undefined)),
+    useLiveRead(repositoryListQuery(undefined)),
+    useLiveRead(modelsQuery(undefined, "acme")),
+    useLiveRead(modelsQuery("ada", undefined)),
   ]);
 
   await act(async () => page.now()?.forEach(({ retry }) => void retry()));
