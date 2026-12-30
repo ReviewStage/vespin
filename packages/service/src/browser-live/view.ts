@@ -130,4 +130,4 @@ export function openView(
 }
 
 export const send = (view: LiveView, message: BrowserLiveServerMessage) =>
-  view.viewer.send({ text: JSON.stringify(message) });
+  Effect.ignore(view.viewer.send({ text: JSON.stringify(message) }));

@@ -1,4 +1,4 @@
-import { type Cause, Deferred, Effect, Option, Queue, type Scope, Stream } from "effect";
+import { type Cause, Effect, Option, Predicate, Queue, type Scope, Stream } from "effect";
 import * as Socket from "effect/socket/Socket";
 import type { WebSocket } from "ws";
 
@@ -8,12 +8,14 @@ export const SOCKET_CLOSE_CODE = {
   POLICY_VIOLATION: 1008,
 } as const;
 
+const INBOUND_FRAMES = 16;
+
 export type VoiceFrame = { readonly text: string } | { readonly bytes: Uint8Array };
 
 export interface VoiceSocket {
   readonly next: Effect.Effect<Option.Option<VoiceFrame>>;
   readonly frames: Stream.Stream<VoiceFrame>;
-  readonly send: (frame: VoiceFrame) => Effect.Effect<void>;
+  readonly send: (frame: VoiceFrame) => Effect.Effect<void, Socket.SocketError>;
   readonly close: (code: number, reason?: string | undefined) => Effect.Effect<void>;
 }
 
@@ -28,47 +30,27 @@ export function voiceSocket(socket: WebSocket): Effect.Effect<VoiceSocket, never
       { openTimeout: 0 },
     );
 
-    const inbound = yield* Queue.make<VoiceFrame, Cause.Done>();
-    const writer = yield* platform.writer;
-    const standing = yield* Deferred.make<void>();
-    let reading = false;
+    const inbound = yield* Queue.bounded<VoiceFrame, Cause.Done>(INBOUND_FRAMES);
 
-    const receive = (data: Uint8Array | string): void => {
-      Queue.offerUnsafe(inbound, data instanceof Uint8Array ? { bytes: data } : { text: data });
-    };
+    const read = Effect.scoped(
+      Effect.gen(function* () {
+        const reader = yield* platform.reader;
 
-    yield* Effect.forkScoped(
-      Effect.ensuring(
-        Effect.ignore(
-          Effect.scoped(
-            Effect.gen(function* () {
-              const reader = yield* platform.reader;
-              reading = true;
-              Deferred.doneUnsafe(standing, Effect.void);
-
-              while (true) {
-                const batch = yield* reader.pull;
-
-                for (const data of batch) {
-                  receive(data);
-                }
-              }
-            }),
-          ),
-        ),
-        Effect.andThen(
-          Effect.sync(() => {
-            reading = false;
-            Deferred.doneUnsafe(standing, Effect.void);
-          }),
-          Queue.end(inbound),
-        ),
-      ),
+        while (true) {
+          const batch = yield* reader.pull;
+          yield* Queue.offerAll(
+            inbound,
+            batch.map(
+              (data): VoiceFrame => (Predicate.isString(data) ? { text: data } : { bytes: data }),
+            ),
+          );
+        }
+      }),
     );
-    yield* Deferred.await(standing);
 
-    const write = (chunk: string | Uint8Array | Socket.CloseEvent): Effect.Effect<void> =>
-      Effect.suspend(() => (reading ? Effect.ignore(writer.write(chunk)) : Effect.void));
+    yield* Effect.forkScoped(Effect.ensuring(Effect.ignore(read), Queue.end(inbound)), {
+      startImmediately: true,
+    });
 
     return {
       next: Queue.take(inbound).pipe(
@@ -76,8 +58,19 @@ export function voiceSocket(socket: WebSocket): Effect.Effect<VoiceSocket, never
         Effect.catchTag("Done", () => Effect.succeed(Option.none<VoiceFrame>())),
       ),
       frames: Stream.fromQueue(inbound),
-      send: (frame) => write("text" in frame ? frame.text : frame.bytes),
-      close: (code, reason) => write(new Socket.CloseEvent(code, reason)),
+      send: (frame) =>
+        Effect.callback((resume) => {
+          socket.send("text" in frame ? frame.text : frame.bytes, (cause) =>
+            resume(
+              cause
+                ? Effect.fail(
+                    new Socket.SocketError({ reason: new Socket.SocketWriteError({ cause }) }),
+                  )
+                : Effect.void,
+            ),
+          );
+        }),
+      close: (code, reason) => Effect.sync(() => socket.close(code, reason)),
     };
   });
 }

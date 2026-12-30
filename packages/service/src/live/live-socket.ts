@@ -117,7 +117,7 @@ export function answerLiveSocket(
       yield* FiberSet.run(
         asks,
         Effect.flatMap(answerAsk(ask, headers, answerer), (answer) =>
-          socket.send({ text: JSON.stringify(answer) }),
+          Effect.ignore(socket.send({ text: JSON.stringify(answer) })),
         ),
       );
     }

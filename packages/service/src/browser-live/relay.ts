@@ -125,7 +125,9 @@ export function relayBrowserTab(
     yield* Queue.end(view.queues.inputs);
 
     if (end === VIEWER_LEFT) return;
-    yield* send(view, { type: BROWSER_LIVE_SERVER.CLOSED, reason: end });
+    yield* Effect.forkScoped(send(view, { type: BROWSER_LIVE_SERVER.CLOSED, reason: end }), {
+      startImmediately: true,
+    });
     yield* viewer.close(BROWSER_LIVE_CLOSE_CODE[end]);
   });
 }

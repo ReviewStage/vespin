@@ -14,6 +14,7 @@ import {
   type Scope,
   Stream,
 } from "effect";
+import type { SocketError } from "effect/socket/Socket";
 import type { PortProxyRefused } from "../agents/sandbox-port-proxy.js";
 import type { SandboxOpen } from "../agents/terminal/agent-sandbox.js";
 import { EXCESS_KEYS } from "../core.js";
@@ -126,7 +127,10 @@ function closeFor(
   });
 }
 
-function deviceToBridge(device: RelaySocket, bridge: RelaySocket): Effect.Effect<PipeEnd> {
+function deviceToBridge(
+  device: RelaySocket,
+  bridge: RelaySocket,
+): Effect.Effect<PipeEnd, SocketError> {
   return Effect.as(
     Stream.runForEach(device.frames, (frame) => {
       if (!("text" in frame) || Result.isFailure(readDeviceFrame(jsonOf(frame.text)))) {
@@ -160,7 +164,7 @@ function bridgeToDevice(
       return device.send({ text: frame.text });
     }),
     PIPE_END.BRIDGE_LEFT,
-  );
+  ).pipe(Effect.orElseSucceed(() => PIPE_END.DEVICE_LEFT));
 }
 
 export function relayTunnel(
@@ -243,7 +247,12 @@ export function relayTunnel(
       return yield* unanswered(notReady);
     }
 
-    const end = yield* Effect.raceAll([deviceToBridge(device, bridge), Fiber.join(fromBridge)]);
+    const bridgeEnd = Fiber.join(fromBridge);
+
+    const end = yield* Effect.raceAll([
+      Effect.catch(deviceToBridge(device, bridge), () => bridgeEnd),
+      bridgeEnd,
+    ]);
 
     yield* bridge.close(NORMAL_CLOSE);
 

@@ -279,6 +279,31 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a live browser tab rela
       }),
   );
 
+  it.effect("a viewer that stopped draining is still closed when its tab goes", () =>
+    Effect.gen(function* () {
+      const panel = yield* scriptedViewer;
+      const store = world({ connect: () => Effect.never });
+      store.close();
+
+      yield* Effect.scoped(
+        relayBrowserTab(
+          {
+            ...panel.viewer,
+            send: (frame) => Effect.andThen(panel.viewer.send(frame), Effect.never),
+          },
+          ASK,
+          reachedTab(),
+          store.deps,
+        ),
+      );
+
+      assert.deepEqual(panel.messages(), [
+        { type: BROWSER_LIVE_SERVER.CLOSED, reason: BROWSER_LIVE_CLOSE_REASON.GONE },
+      ]);
+      assert.deepEqual(panel.closed, [BROWSER_LIVE_CLOSE_CODE[BROWSER_LIVE_CLOSE_REASON.GONE]]);
+    }),
+  );
+
   const KEY_A = {
     type: BROWSER_LIVE_CLIENT.KEY,
     action: BROWSER_LIVE_KEY_ACTION.DOWN,

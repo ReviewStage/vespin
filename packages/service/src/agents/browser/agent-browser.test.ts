@@ -11,7 +11,7 @@ import {
   SandboxUnavailable,
 } from "@repo/sandbox";
 import { sandboxRegistryOver } from "@repo/sandbox/testing";
-import { Clock, Context, Duration, Effect, Fiber, Layer } from "effect";
+import { Clock, Context, Duration, Effect, Fiber, Layer, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
   FAKE_IMAGE,
@@ -23,9 +23,12 @@ import {
 } from "../../testing/agent-browser-fake.js";
 import { PORT_PROXY_SOURCE } from "../sandbox-port-proxy.js";
 import { agentBrowserOver, BROWSER_UNREACHABLE } from "./agent-browser.js";
+import { CDP_FAILURE } from "./browser-cdp.js";
 import { startBrowser } from "./sandbox-browser.js";
 
 const SESSION = "wrun_browser_connect";
+
+const STALLED_SESSION = "wrun_browser_stalled_fixture";
 
 const RETRIED_SESSION = "wrun_browser_retried";
 
@@ -126,6 +129,33 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a browser connect", (it
           proxy: sandbox.ran.filter(({ ask }) => ask.args.includes(PORT_PROXY_SOURCE)).length,
         },
         { browser: 1, proxy: 1 },
+      );
+    }),
+  );
+
+  it.effect("times out a command its browser never takes off the socket", () =>
+    Effect.gen(function* () {
+      const sandbox = fakeSandboxApi({ status: "running" });
+      yield* recordedFakeSandbox(yield* openAccount, STALLED_SESSION);
+
+      const browser = agentBrowserOver(
+        { dial: () => Effect.succeed({ messages: Stream.never, send: () => Effect.never }) },
+        FAKE_IMAGE,
+        Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const session = yield* browser.connect(STALLED_SESSION);
+
+          const asking = yield* Effect.forkChild(Effect.flip(session.pages), {
+            startImmediately: true,
+          });
+
+          yield* TestClock.adjust(Duration.minutes(1));
+
+          assert.equal((yield* Fiber.join(asking)).kind, CDP_FAILURE.TIMED_OUT);
+        }),
       );
     }),
   );
