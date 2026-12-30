@@ -34,7 +34,14 @@ import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { HarnessMark } from "./marks.js";
-import { PressedRow, RowLead, VALUE_INK, ValueRow, WordsAndEnd } from "./settings-form.js";
+import {
+  PressedRow,
+  ROW_GROUND,
+  RowLead,
+  VALUE_INK,
+  ValueRow,
+  WordsAndEnd,
+} from "./settings-form.js";
 import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -142,6 +149,7 @@ export function ContextRows({
   return (
     <>
       <PressedRow
+        ground={ROW_GROUND.SYSTEM}
         label={label}
         value={[total, open ? FOLD_HEARD.OPEN : FOLD_HEARD.SHUT]}
         onPress={() => {
