@@ -141,7 +141,6 @@ function watchPageGone(): () => boolean {
   let gone = false;
 
   window.addEventListener("pagehide", () => (gone = true), { capture: true });
-  window.addEventListener("pageshow", () => (gone = false), { capture: true });
 
   return () => gone;
 }

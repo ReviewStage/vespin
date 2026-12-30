@@ -29,39 +29,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("a read that fails as its page goes is not reported, and one on a page that is back is", async () => {
-  const reported = () => reportShownFailure(UNREAD_TRANSCRIPT)?.eventId !== undefined;
-
-  await vi.waitFor(() => expect(reported()).toBe(true));
-
-  window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
-  expect(reported()).toBe(false);
-
-  window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
-  expect(reported()).toBe(true);
-});
-
-test("an unexpected failure as the page goes is not reported, and one on a page that is back is", async () => {
-  const sent: (string | undefined)[] = [];
-
-  const fail = (reason: string) =>
-    Effect.runSync(reportUnexpected(reason, {}).pipe(Effect.provide(errorReporting)));
-
-  await vi.waitFor(() => expect(getClient()).toBeDefined());
-  getClient()?.on("beforeSendEvent", (event) => {
-    sent.push(event.exception?.values?.[0]?.value);
-  });
-
-  fail("open");
-  window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
-  fail("gone");
-  window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
-  fail("back");
-
-  await vi.waitFor(() => expect(sent).toContain("back"));
-  expect(sent).toEqual(["open", "back"]);
-});
-
 test("an error thrown in a browser extension's script is not reported, and one in the page's is", async () => {
   const sent: (string | undefined)[] = [];
 
@@ -122,4 +89,31 @@ test("Sentry starts only once the tab is idle, and sends what was reported befor
   await vi.waitFor(() => expect(getClient()).not.toBe(earlierClient));
   await vi.waitFor(() => expect(recorded).toHaveBeenCalledOnce());
   expect(lastEventId()).not.toBe(earlierEvent);
+});
+
+test("nothing that fails as the page goes is reported, nor once a restored page is loading again", async () => {
+  const sent: (string | undefined)[] = [];
+  const shown = () => reportShownFailure(UNREAD_TRANSCRIPT)?.eventId !== undefined;
+
+  const fail = (reason: string) =>
+    Effect.runSync(reportUnexpected(reason, {}).pipe(Effect.provide(errorReporting)));
+
+  await vi.waitFor(() => expect(shown()).toBe(true));
+  getClient()?.on("beforeSendEvent", (event) => {
+    sent.push(event.exception?.values?.[0]?.value);
+  });
+
+  fail("open");
+  await vi.waitFor(() => expect(sent).toEqual(["open"]));
+
+  window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+  fail("gone");
+  expect(shown()).toBe(false);
+
+  window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  fail("restored");
+  expect(shown()).toBe(false);
+
+  await getClient()?.flush();
+  expect(sent).toEqual(["open"]);
 });
