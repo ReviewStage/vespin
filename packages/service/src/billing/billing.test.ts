@@ -7,9 +7,11 @@ import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { recordUsageCharges, type UsageCharge } from "@repo/database/models/usage-charges";
 import { recordStripeCustomer } from "@repo/database/models/workspace-billing";
 import { agentTable } from "@repo/database/schemas/agent";
+import { managerMember } from "@repo/database/schemas/manager-member";
 import { turns } from "@repo/database/schemas/storage";
 import {
   getTestDB,
+  joinManager,
   joinWorkspace,
   madeManagerInPlace,
   openAccount,
@@ -31,7 +33,7 @@ import {
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
-import { BILLING_TOKEN_SOURCE } from "@repo/features/billing-wire";
+import { BILLING_TOKEN_SOURCE, PRIVATE_WORK } from "@repo/features/billing-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
@@ -895,79 +897,235 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
   );
 
   it.effect(
-    "names a private Manager's agent to its members alone, and counts its usage for every admin",
+    "shows a private manager's usage to its members in full, and to anyone else as one Private work row under who pays",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
-        const [owner, admin] = [yield* openAccount, yield* openAccount];
-        const acme = yield* openWorkspace(owner);
-        yield* joinWorkspace(acme, admin, WORKSPACE_ROLE.ADMIN);
-        const manager = yield* openPrivateManager(owner, acme);
-        const { id: taskId } = yield* openPrivateTask(owner, acme, manager.id, "Private work");
-        const agentId = yield* openTaskAgent(owner, acme, taskId);
-        const title = "Private agent";
-        const at = new Date("2026-11-10T00:00:00Z");
         const db = yield* Database;
+        const at = new Date("2026-11-10T00:00:00Z");
+        const [admin, owner, joined] = [yield* openAccount, yield* openAccount, yield* openAccount];
+        const stranger = yield* openAccount;
+        const acme = yield* openWorkspace(admin);
+        const elsewhere = yield* openWorkspace(stranger);
+        yield* joinWorkspace(acme, owner, WORKSPACE_ROLE.MEMBER);
+        yield* joinWorkspace(acme, joined, WORKSPACE_ROLE.ADMIN);
 
-        const [agent] = yield* db
-          .update(agentTable)
-          .set({ title })
-          .where(eq(agentTable.id, agentId))
-          .returning({ conversationId: agentTable.conversationId });
+        const manager = yield* openPrivateManager(owner, acme);
+        yield* joinManager(manager.id, joined);
+        const task = yield* openPrivateTask(owner, acme, manager.id, "Acquire Globex");
+        const first = yield* openTaskAgent(owner, acme, task.id);
+        const second = yield* openTaskAgent(owner, acme, task.id);
+        const joineds = yield* openTaskAgent(joined, acme, task.id);
+        const open = yield* openAgentOnOwnTask(owner, acme);
 
-        assert.ok(agent);
+        const ran = Effect.fnUntraced(function* (
+          agentId: string,
+          userId: string,
+          title: string,
+          repository: string | undefined,
+          size: number,
+        ) {
+          const [agent] = yield* db
+            .update(agentTable)
+            .set({ title, createdAt: at })
+            .where(eq(agentTable.id, agentId))
+            .returning({ conversationId: agentTable.conversationId });
 
-        yield* db.insert(turns).values({
-          userId: owner,
-          conversationId: agent.conversationId,
-          origin: TURN_ORIGIN.TYPED,
-          status: TURN_STATUS.SETTLED,
-          model: "anthropic/priced",
-          usage: {
-            inputTokens: 1_000,
-            outputTokens: 100,
-            cachedInputTokens: 0,
-            reasoningTokens: 0,
-          },
-          queuedAt: at,
-          startedAt: at,
-          settledAt: at,
+          assert.ok(agent);
+
+          if (repository !== undefined) {
+            yield* db.update(agentTable).set({ repository }).where(eq(agentTable.id, agentId));
+          }
+
+          yield* db.insert(turns).values({
+            userId,
+            conversationId: agent.conversationId,
+            origin: TURN_ORIGIN.TYPED,
+            status: TURN_STATUS.SETTLED,
+            model: "anthropic/priced",
+            usage: {
+              inputTokens: size,
+              outputTokens: 0,
+              cachedInputTokens: 0,
+              reasoningTokens: 0,
+            },
+            queuedAt: at,
+            startedAt: at,
+            settledAt: at,
+          });
+
+          const charge = sessionCharge(acme, userId, size);
+          yield* recordSandboxOwner({
+            sandboxName: charge.figures.sandboxName,
+            organizationId: acme,
+            agentId,
+            userId,
+            createdAt: charge.occurredAt,
+          });
+          yield* recordUsageCharges([charge]);
         });
 
-        const charge = sessionCharge(acme, owner, 1_000_000);
-        yield* recordSandboxOwner({
-          sandboxName: charge.figures.sandboxName,
-          organizationId: acme,
-          agentId,
-          userId: owner,
-          createdAt: charge.occurredAt,
-        });
-        yield* recordUsageCharges([charge]);
+        yield* ran(manager.id, owner, "Secret manager", undefined, 1);
+        yield* ran(first, owner, "Secret first", "acme/secret-one", 20);
+        yield* ran(second, owner, "Secret second", "acme/secret-two", 300);
+        yield* ran(joineds, joined, "Secret third", "acme/secret-one", 4_000);
+        yield* ran(open, owner, "Open agent", "acme/api", 50_000);
+
+        const merged = {
+          title: "Secret pull request",
+          url: "https://github.com/acme/api/pull/7",
+          state: PULL_REQUEST_STATE.MERGED,
+          checks: CHECK_SUMMARY.NONE,
+          additions: 1,
+          deletions: 1,
+          changedFiles: 1,
+          mergedAt: at.getTime(),
+        };
+
+        yield* openedPullRequest(owner, first, { ...merged, number: 7 }, "acme/secret-one");
+        yield* openedPullRequest(owner, first, { ...merged, number: 8 }, "acme/api");
+        yield* openedPullRequest(owner, open, { ...merged, number: 8 }, "acme/api");
 
         const readBy = Effect.fnUntraced(function* (userId: string) {
           const reader = yield* memberDb(userId);
+          const month = { month: "2026-11" };
 
           return {
-            tokens: yield* billingTokens(reader, acme, { month: "2026-11" }).pipe(
+            tokens: yield* billingTokens(reader, acme, month).pipe(
               Effect.provide(modelCatalogOf([])),
             ),
-            breakdown: yield* billingBreakdown(reader, acme, "2026-11"),
+            breakdown: yield* billingBreakdown(reader, acme, month.month),
+            activity: yield* billingActivity(reader, acme, month),
+            spend: yield* billingMemberUsage(reader, acme).pipe(Effect.provide(environment(true))),
           };
         });
 
-        const { tokens, breakdown } = yield* readBy(owner);
-        expect(tokens.agents).toMatchObject([{ agentId, title, inputTokens: 1_000 }]);
-        expect(breakdown.agents).toMatchObject([
-          { agentId, title, taskId, amountMicroUsd: 1_000_000 },
+        const full = yield* readBy(joined);
+        const outside = yield* readBy(admin);
+
+        expect(full.breakdown.agents.map((row) => [row.agentId, row.title])).toEqual([
+          [open, "Open agent"],
+          [joineds, "Secret third"],
+          [second, "Secret second"],
+          [first, "Secret first"],
+          [manager.id, "Secret manager"],
+        ]);
+        expect(full.tokens.agents.map((row) => row.agentId)).toEqual(
+          full.breakdown.agents.map((row) => row.agentId),
+        );
+
+        for (const { repositories } of [full.breakdown, full.tokens, full.activity]) {
+          expect(repositories.map((row) => row.repository)).toEqual(
+            expect.arrayContaining(["acme/api", "acme/secret-one", "acme/secret-two"]),
+          );
+        }
+
+        const rolledUp = (userId: string) => ({
+          agentId: `private-work:${userId}`,
+          title: PRIVATE_WORK,
+          repository: null,
+          privateWork: true,
+          userId,
+        });
+
+        expect(outside.breakdown.agents).toEqual([
+          expect.objectContaining({ agentId: open, title: "Open agent", amountMicroUsd: 50_000 }),
+          {
+            ...rolledUp(joined),
+            taskId: null,
+            amountMicroUsd: 4_000,
+            sessions: 1,
+            billedMinutes: 1,
+          },
+          { ...rolledUp(owner), taskId: null, amountMicroUsd: 321, sessions: 3, billedMinutes: 3 },
+        ]);
+        expect(outside.breakdown.repositories).toEqual([
+          { repository: "acme/api", amountMicroUsd: 50_000, sessions: 1, billedMinutes: 1 },
+          {
+            repository: PRIVATE_WORK,
+            privateWork: true,
+            amountMicroUsd: 4_321,
+            sessions: 4,
+            billedMinutes: 4,
+          },
         ]);
 
-        expect(yield* readBy(admin)).toEqual({
-          tokens: { ...tokens, agents: tokens.agents.map((row) => ({ ...row, title: null })) },
-          breakdown: {
-            ...breakdown,
-            agents: breakdown.agents.map((row) => ({ ...row, title: null, taskId: null })),
-          },
+        const counts = { outputTokens: 0, cachedInputTokens: 0 };
+        expect(outside.tokens.agents).toEqual([
+          expect.objectContaining({ agentId: open, inputTokens: 50_000 }),
+          { ...rolledUp(joined), inputTokens: 4_000, ...counts },
+          { ...rolledUp(owner), inputTokens: 321, ...counts },
+        ]);
+        expect(outside.tokens.repositories).toEqual([
+          { repository: "acme/api", inputTokens: 50_000, ...counts },
+          { repository: PRIVATE_WORK, privateWork: true, inputTokens: 4_321, ...counts },
+        ]);
+        expect(new Set(outside.activity.repositories)).toEqual(
+          new Set([
+            { repository: "acme/api", agentsStarted: 1, pullRequestsMerged: 1 },
+            {
+              repository: PRIVATE_WORK,
+              privateWork: true,
+              agentsStarted: 3,
+              pullRequestsMerged: 1,
+            },
+          ]),
+        );
+
+        const totalsOf = ({ tokens, activity, spend }: typeof full) => ({
+          rows: new Set(tokens.rows),
+          days: new Set(tokens.days),
+          sandboxDays: new Set(tokens.sandboxDays),
+          sources: tokens.sources,
+          plans: tokens.plans,
+          spend: new Set(spend.members),
+          members: new Set(activity.members),
+          agentsStarted: activity.agentsStarted,
+          pullRequestsMerged: activity.pullRequestsMerged,
         });
+
+        expect(totalsOf(outside)).toEqual(totalsOf(full));
+        expect(
+          new Map(outside.spend.members.map((row) => [row.userId, row.amountMicroUsd])),
+        ).toEqual(
+          new Map([
+            [owner, 50_321],
+            [joined, 4_000],
+          ]),
+        );
+
+        const status = yield* billingStatus(yield* memberDb(admin), acme).pipe(
+          Effect.provide(environment(true)),
+        );
+
+        expect(status.usage).toEqual([
+          { kind: USAGE_KIND.SANDBOX_SESSION, amountMicroUsd: 54_321 },
+        ]);
+
+        const sent = JSON.stringify(outside);
+
+        for (const hidden of [manager.id, task.id, first, second, joineds, "ecret", "Globex"]) {
+          expect(sent).not.toContain(hidden);
+        }
+
+        const removed = yield* memberDb(joined);
+        yield* db.delete(managerMember).where(eq(managerMember.userId, joined));
+        expect((yield* billingBreakdown(removed, acme, "2026-11")).agents).toEqual(
+          outside.breakdown.agents,
+        );
+
+        const foreign = yield* memberDb(stranger);
+
+        for (const refused of [
+          Effect.asVoid(billingBreakdown(foreign, acme, "2026-11")),
+          Effect.asVoid(billingActivity(foreign, acme, {})),
+          Effect.asVoid(billingTokens(foreign, acme, {})).pipe(Effect.provide(modelCatalogOf([]))),
+        ]) {
+          expect(yield* Effect.flip(refused)).toEqual(HOSTED_REFUSAL.NOT_FOUND);
+        }
+
+        const own = yield* billingBreakdown(foreign, elsewhere, "2026-11");
+        expect([own.agents, own.repositories]).toEqual([[], []]);
       }),
   );
 });

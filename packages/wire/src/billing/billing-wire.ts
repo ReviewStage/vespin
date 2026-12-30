@@ -13,6 +13,10 @@ export const BILLING_QUERY = {
   PROVIDER: "provider",
 } as const;
 
+export const PRIVATE_WORK = "Private work";
+
+const privateWorkField = { privateWork: EffectSchema.optionalKey(EffectSchema.Boolean) };
+
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 const DAY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -91,6 +95,7 @@ export const billingBreakdownAnswerSchema = EffectSchema.Struct({
   repositories: EffectSchema.Array(
     EffectSchema.Struct({
       repository: EffectSchema.NullOr(EffectSchema.String),
+      ...privateWorkField,
       amountMicroUsd: EffectSchema.Number,
       sessions: EffectSchema.Number,
       billedMinutes: EffectSchema.Number,
@@ -102,6 +107,7 @@ export const billingBreakdownAnswerSchema = EffectSchema.Struct({
       title: EffectSchema.NullOr(EffectSchema.String),
       taskId: EffectSchema.NullOr(EffectSchema.String),
       repository: EffectSchema.NullOr(EffectSchema.String),
+      ...privateWorkField,
       userId: EffectSchema.String,
       amountMicroUsd: EffectSchema.Number,
       sessions: EffectSchema.Number,
@@ -166,6 +172,7 @@ export const billingTokensAnswerSchema = EffectSchema.Struct({
   repositories: EffectSchema.Array(
     EffectSchema.Struct({
       repository: EffectSchema.NullOr(EffectSchema.String),
+      ...privateWorkField,
       ...tokenCountsFields,
     }),
   ),
@@ -184,6 +191,7 @@ export const billingTokensAnswerSchema = EffectSchema.Struct({
       agentId: EffectSchema.String,
       title: EffectSchema.NullOr(EffectSchema.String),
       repository: EffectSchema.NullOr(EffectSchema.String),
+      ...privateWorkField,
       userId: EffectSchema.String,
       ...tokenCountsFields,
     }),
@@ -234,6 +242,7 @@ export const billingActivityAnswerSchema = EffectSchema.Struct({
   repositories: EffectSchema.Array(
     EffectSchema.Struct({
       repository: EffectSchema.NullOr(EffectSchema.String),
+      ...privateWorkField,
       ...activityCountsFields,
     }),
   ),
