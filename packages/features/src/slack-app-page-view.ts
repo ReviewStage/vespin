@@ -5,7 +5,6 @@ const BOT_NAME = `${PRODUCT_NAME} Slack bot`;
 
 export const SLACK_APP_PAGE_WORDS = {
   BOT_NAME,
-  BOT_USE: `Mention or DM @${PRODUCT_NAME} in Slack`,
   BOT_FIRST: `Connect the ${BOT_NAME} first`,
   ASK_TO_CONNECT: "An owner or admin needs to connect Slack to this workspace.",
   NO_MANAGERS: "No managers",
