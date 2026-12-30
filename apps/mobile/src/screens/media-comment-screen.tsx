@@ -1,0 +1,456 @@
+import { identityLetter } from "@repo/brand/identity";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import {
+  agentTitleMark,
+  BUTTON_LOOK,
+  BUTTON_SIZE,
+  Button,
+  CommentCountPress,
+  CommentPillDock,
+  Composer,
+  DICTATION_PHASE,
+  ElevatedGround,
+  GLYPH,
+  GlassDock,
+  InlineHost,
+  SCOPE_LOOK,
+  ScopePicker,
+  Screen,
+  SPACE,
+  SPACE_OFF_GRID,
+  SplitCommentBar,
+  type ThreadMessage,
+  ThreadPage,
+  useColors,
+} from "@repo/ui-native";
+import { useRouter } from "expo-router";
+import { type ReactNode, useEffect, useState } from "react";
+import { Animated, Image, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  MediaCommentStage,
+  STAGE_MODE,
+  type StageAsk,
+  type StageMode,
+  type StagePin,
+  type StagePoint,
+} from "../dev/media-comment-stage.js";
+import chiefDesktop from "../dev/media-comments/chief-desktop.png";
+import inviteSettings from "../dev/media-comments/invite-settings.png";
+import taskDesktop from "../dev/media-comments/task-desktop.png";
+import taskPage from "../dev/media-comments/task-page.png";
+import { launchMediaComments, MEDIA_COMMENTS } from "../host/launch-arguments.js";
+import { useOpenLink } from "../open-link.js";
+import type { ShownPicture } from "../picture-viewer-module.js";
+
+const WORDS = {
+  ADD_COMMENT: "Add a comment",
+  REPLY: "Reply",
+  RESOLVE: "Resolve",
+  REOPEN: "Reopen",
+  OPEN: "Open",
+  RESOLVED: "Resolved",
+  COMMENTS: "Comments",
+  PHOTO: "Photo library",
+  AGENT: "Invite emails",
+} as const;
+
+const PATH = ["Teammate invitations"];
+
+const MINUTE = 60_000;
+
+const OPENED_AT = Date.now();
+
+const PREVIEW_HEIGHT = 150;
+
+const STAGE_TOP_GAP = SPACE.S1;
+
+const SHEET_GAP = SPACE.S3;
+
+const SHEET_RADIUS = 28;
+
+const GRABBER = { WIDTH: 36, HEIGHT: 5 } as const;
+
+const FOOT_ROOM = 48 + SPACE_OFF_GRID.S2_5 + SPACE.S2;
+
+const COMPOSER_ROOM = 92 + SPACE_OFF_GRID.S2_5;
+
+const FADE_MS = 250;
+
+const DEAN = { name: "Dean Stratakos", id: "user-dean", agent: false } as const;
+
+const CHARLES = { name: "Charles Pan", id: "user-charles", agent: false } as const;
+
+const AGENT = {
+  name: WORDS.AGENT,
+  id: "agent-invite-emails",
+  agent: true,
+  harness: MODEL_PROVIDER.ANTHROPIC,
+} as const;
+
+interface MediaComment {
+  readonly id: string;
+  readonly writer: ThreadMessage["writer"];
+  readonly at: number;
+  readonly words: string;
+  readonly resolved: boolean;
+  readonly pin?: StagePoint | undefined;
+}
+
+const COMMENTS: readonly MediaComment[] = [
+  {
+    id: "media-comment-1",
+    writer: CHARLES,
+    at: OPENED_AT - 26 * MINUTE,
+    words: "Sub-task names fade out before the date. Can they wrap to two lines here?",
+    resolved: false,
+    pin: { x: 0.64, y: 0.62 },
+  },
+  {
+    id: "media-comment-2",
+    writer: AGENT,
+    at: OPENED_AT - 9 * MINUTE,
+    words: "Yes. Names wrap to two lines on a phone now, and the date stays on the first line.",
+    resolved: false,
+  },
+  {
+    id: "media-comment-3",
+    writer: CHARLES,
+    at: OPENED_AT - 64 * MINUTE,
+    words: "The title is cut off on a small phone.",
+    resolved: true,
+  },
+];
+
+const PIN_FILL = { PERSON: "#4a7a5c", AGENT: "#c96442" } as const;
+
+function shownPicture(asset: number, title: string, caption: string | null): ShownPicture {
+  const mark = agentTitleMark({ harness: MODEL_PROVIDER.ANTHROPIC });
+
+  return {
+    kind: "picture",
+    uri: Image.resolveAssetSource(asset)?.uri ?? "",
+    headers: null,
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+    title,
+    subtitle: "10:12 AM",
+    caption,
+    markAsset: mark?.asset ?? null,
+    markInkLight: mark?.ink?.light ?? null,
+    markInkDark: mark?.ink?.dark ?? null,
+    markEmoji: null,
+    markEmojiFill: null,
+    markEmojiFillDark: null,
+    markEmojiEdge: null,
+  };
+}
+
+const PICTURES = [
+  shownPicture(taskPage, WORDS.AGENT, null),
+  shownPicture(taskDesktop, WORDS.AGENT, null),
+  shownPicture(inviteSettings, WORDS.AGENT, null),
+  shownPicture(chiefDesktop, WORDS.AGENT, null),
+];
+
+const HEADING = "Task page on a phone";
+
+const nothing = () => undefined;
+
+const ADD_MENU = {
+  actions: [{ label: WORDS.PHOTO, symbol: GLYPH.IMAGE, onPress: nothing }],
+};
+
+const DICTATION = {
+  phase: DICTATION_PHASE.IDLE,
+  onStart: nothing,
+  onCancel: nothing,
+  onFinish: nothing,
+  readPower: nothing,
+};
+
+const styles = StyleSheet.create({
+  ground: { flex: 1, backgroundColor: "#000000" },
+  sheet: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: -SPACE.S6,
+    overflow: "hidden",
+    borderTopLeftRadius: SHEET_RADIUS,
+    borderTopRightRadius: SHEET_RADIUS,
+    borderCurve: "continuous",
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  grabberRow: { height: SPACE.S5, alignItems: "center", paddingTop: SPACE_OFF_GRID.S1_5 },
+  grabber: {
+    width: GRABBER.WIDTH,
+    height: GRABBER.HEIGHT,
+    borderRadius: GRABBER.HEIGHT / 2,
+  },
+  page: { flex: 1 },
+  acts: { flexDirection: "row", gap: SPACE.S2, paddingTop: SPACE.S1 },
+});
+
+function Act({ label, onPress }: { readonly label: string; readonly onPress: () => void }) {
+  return (
+    <InlineHost matchContents>
+      <Button
+        label={label}
+        look={BUTTON_LOOK.BORDERED}
+        size={BUTTON_SIZE.SMALL}
+        onPress={onPress}
+      />
+    </InlineHost>
+  );
+}
+
+function CommentSheet({ children }: { readonly children: ReactNode }) {
+  const { top } = useSafeAreaInsets();
+  const colors = useColors();
+
+  return (
+    <View
+      collapsable={false}
+      testID="media-comment-sheet"
+      style={[
+        styles.sheet,
+        {
+          top: top + STAGE_TOP_GAP + PREVIEW_HEIGHT + SHEET_GAP,
+          backgroundColor: colors.GROUND,
+          borderColor: colors.CHIP_EDGE,
+        },
+      ]}
+    >
+      <View style={styles.grabberRow}>
+        <View style={[styles.grabber, { backgroundColor: colors.CHIP_EDGE_STRONG }]} />
+      </View>
+      <View style={styles.page}>{children}</View>
+    </View>
+  );
+}
+
+function FadingBar({
+  hidden,
+  children,
+}: {
+  readonly hidden: boolean;
+  readonly children: ReactNode;
+}) {
+  const [opacity] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    Animated.timing(opacity, {
+      toValue: hidden ? 0 : 1,
+      duration: FADE_MS,
+      useNativeDriver: true,
+    }).start();
+  }, [hidden, opacity]);
+
+  return (
+    <Animated.View style={{ opacity }} pointerEvents={hidden ? "none" : "auto"}>
+      {children}
+    </Animated.View>
+  );
+}
+
+export function MediaCommentScreen() {
+  const variant = launchMediaComments() ?? MEDIA_COMMENTS.COMPOSER;
+  const router = useRouter();
+  const openLink = useOpenLink();
+  const [mode, setMode] = useState<StageMode>(STAGE_MODE.REST);
+  const [ask, setAsk] = useState<StageAsk>({ mode: STAGE_MODE.REST, serial: 0 });
+  const [barsHidden, setBarsHidden] = useState(false);
+  const [comments, setComments] = useState(COMMENTS);
+  const [words, setWords] = useState("");
+  const [draft, setDraft] = useState<StagePoint | undefined>(undefined);
+  const [composing, setComposing] = useState(false);
+  const [replying, setReplying] = useState(false);
+  const [focusAsk, setFocusAsk] = useState(0);
+  const [showsResolved, setShowsResolved] = useState(false);
+
+  const open = comments.filter((comment) => !comment.resolved);
+  const tabbed = variant === MEDIA_COMMENTS.DOCK;
+  const pinned = variant === MEDIA_COMMENTS.PINS;
+  const shown = tabbed ? comments.filter((each) => each.resolved === showsResolved) : open;
+  const resting = mode === STAGE_MODE.REST;
+
+  const askFor = (next: StageMode) => setAsk((was) => ({ mode: next, serial: was.serial + 1 }));
+
+  const moved = (next: StageMode) => {
+    setMode(next);
+
+    if (next !== STAGE_MODE.REST) return;
+    setComposing(false);
+    setReplying(false);
+    setDraft(undefined);
+  };
+
+  const settle = (id: string, resolved: boolean) =>
+    setComments((was) => was.map((each) => (each.id === id ? { ...each, resolved } : each)));
+
+  const reply = () => {
+    setReplying(true);
+    setComposing(true);
+    setFocusAsk((was) => was + 1);
+  };
+
+  const send = (typed: string): boolean => {
+    if (typed.trim() === "") return false;
+
+    setComments((was) => [
+      ...was,
+      {
+        id: `media-comment-sent-${was.length}`,
+        writer: DEAN,
+        at: Date.now(),
+        words: typed.trim(),
+        resolved: false,
+        pin: draft,
+      },
+    ]);
+    setWords("");
+    setDraft(undefined);
+    setShowsResolved(false);
+
+    if (mode === STAGE_MODE.PIN) askFor(STAGE_MODE.REST);
+
+    return true;
+  };
+
+  const messages = shown.map(
+    (comment): ThreadMessage => ({
+      id: comment.id,
+      writer: comment.writer,
+      at: comment.at,
+      words: comment.words,
+      typed: !comment.writer.agent,
+      media: [],
+      held: tabbed ? (
+        <View style={styles.acts}>
+          {comment.resolved ? null : <Act label={WORDS.REPLY} onPress={reply} />}
+          <Act
+            label={comment.resolved ? WORDS.REOPEN : WORDS.RESOLVE}
+            onPress={() => settle(comment.id, !comment.resolved)}
+          />
+        </View>
+      ) : undefined,
+    }),
+  );
+
+  const pins = pinned
+    ? open.flatMap((comment): readonly StagePin[] =>
+        comment.pin === undefined
+          ? []
+          : [
+              {
+                ...comment.pin,
+                letter: identityLetter(comment.writer.name),
+                fill: comment.writer.agent ? PIN_FILL.AGENT : PIN_FILL.PERSON,
+                label: comment.writer.name,
+              },
+            ],
+      )
+    : [];
+
+  const openSheet = () => askFor(STAGE_MODE.SHEET);
+
+  const composer = (
+    <Composer
+      placeholder={replying ? WORDS.REPLY : WORDS.ADD_COMMENT}
+      words={words}
+      onWords={setWords}
+      onSend={send}
+      addMenu={ADD_MENU}
+      dictation={DICTATION}
+      autoFocus={tabbed}
+      focusAsk={focusAsk}
+      trailing={
+        variant === MEDIA_COMMENTS.COMPOSER && resting ? (
+          <CommentCountPress count={open.length} onPress={openSheet} />
+        ) : undefined
+      }
+    />
+  );
+
+  const bar = pinned ? (
+    <SplitCommentBar count={open.length} onPress={openSheet}>
+      {composer}
+    </SplitCommentBar>
+  ) : tabbed && !composing ? (
+    <CommentPillDock
+      count={open.length}
+      onPress={openSheet}
+      onComment={() => {
+        setComposing(true);
+        askFor(STAGE_MODE.SHEET);
+      }}
+    />
+  ) : (
+    composer
+  );
+
+  const thread = (
+    <ThreadPage
+      quoted
+      path={PATH}
+      title={HEADING}
+      messages={messages}
+      repository={null}
+      onOpenLink={openLink}
+    />
+  );
+
+  return (
+    <View style={styles.ground}>
+      <GlassDock bar={<FadingBar hidden={barsHidden}>{bar}</FadingBar>}>
+        <MediaCommentStage
+          pictures={PICTURES}
+          footRoom={FOOT_ROOM}
+          composerRoom={COMPOSER_ROOM}
+          keyboardMode={pinned ? STAGE_MODE.PIN : STAGE_MODE.SHEET}
+          ask={ask}
+          pins={pins}
+          onClose={() => {
+            if (router.canGoBack()) router.back();
+          }}
+          onMode={(event) => moved(event.nativeEvent.mode)}
+          onBars={(event) => setBarsHidden(event.nativeEvent.hidden)}
+          onPin={(event) => setDraft({ x: event.nativeEvent.x, y: event.nativeEvent.y })}
+          style={StyleSheet.absoluteFill}
+        >
+          <ElevatedGround>
+            <CommentSheet>
+              <Screen>
+                {tabbed ? (
+                  <ScopePicker
+                    label={WORDS.COMMENTS}
+                    look={SCOPE_LOOK.SEGMENTED}
+                    scopes={[
+                      {
+                        label: WORDS.OPEN,
+                        selected: !showsResolved,
+                        onPress: () => setShowsResolved(false),
+                      },
+                      {
+                        label: WORDS.RESOLVED,
+                        selected: showsResolved,
+                        onPress: () => setShowsResolved(true),
+                      },
+                    ]}
+                  >
+                    {thread}
+                  </ScopePicker>
+                ) : (
+                  thread
+                )}
+              </Screen>
+            </CommentSheet>
+          </ElevatedGround>
+        </MediaCommentStage>
+      </GlassDock>
+    </View>
+  );
+}

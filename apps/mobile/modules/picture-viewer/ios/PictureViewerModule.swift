@@ -100,7 +100,7 @@ private let dragToClose: CGFloat = 110
 
 private let flingToClose: CGFloat = 800
 
-private func fitted(_ size: CGSize, in rect: CGRect) -> CGRect {
+func fitted(_ size: CGSize, in rect: CGRect) -> CGRect {
   guard size.width > 0, size.height > 0 else { return rect }
   let scale = min(rect.width / size.width, rect.height / size.height)
   let fit = CGSize(width: size.width * scale, height: size.height * scale)
@@ -305,6 +305,19 @@ protocol ViewerPage: UIViewController {
   func hidePicture(_ hidden: Bool)
   func setChromeHidden(_ hidden: Bool)
   func carry(_ transform: CGAffineTransform)
+  func restingFrame() -> CGRect?
+  func round(_ radius: CGFloat)
+  func hold(_ room: UIEdgeInsets)
+}
+
+struct ViewerEmbedding {
+  let footRoom: CGFloat
+  let onClose: () -> Void
+  let onBars: (Bool) -> Void
+  let onShown: (Int) -> Void
+  let onPaging: () -> Void
+  let onZoomed: (Bool) -> Void
+  let onFitted: () -> Void
 }
 
 private func videoAsset(_ entry: PictureEntry) -> AVURLAsset {
@@ -364,6 +377,15 @@ final class VideoPage: UIViewController, ViewerPage {
   func setChromeHidden(_ hidden: Bool) {}
 
   func carry(_ transform: CGAffineTransform) { stage.transform = transform }
+
+  func restingFrame() -> CGRect? {
+    let size = playing.playerLayer.isReadyForDisplay ? playing.playerLayer.videoRect.size : entry.first?.size
+    return size.map { fitted($0, in: view.bounds) }
+  }
+
+  func round(_ radius: CGFloat) {}
+
+  func hold(_ room: UIEdgeInsets) {}
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -447,6 +469,9 @@ final class PicturePage: UIViewController, ViewerPage, UIScrollViewDelegate, UIG
   private let onTap: () -> Void
   private let onDecoded: ((UIImage) -> Void)?
   private let hasFullImage: Bool
+  private var room: UIEdgeInsets = .zero
+  var onFitted: () -> Void = {}
+  var onZoomed: (Bool) -> Void = { _ in }
 
   init(entry: PictureEntry, index: Int, initial: UIImage? = nil, chromeHidden: Bool = false, onTap: @escaping () -> Void, onDecoded: ((UIImage) -> Void)? = nil) {
     self.entry = entry
@@ -479,6 +504,24 @@ final class PicturePage: UIViewController, ViewerPage, UIScrollViewDelegate, UIG
   }
 
   func carry(_ transform: CGAffineTransform) { scroll.transform = transform }
+
+  func restingFrame() -> CGRect? {
+    imageView.image.map { fitted($0.size, in: view.bounds.inset(by: room)) }
+  }
+
+  func round(_ radius: CGFloat) {
+    imageView.clipsToBounds = true
+    imageView.layer.cornerCurve = .continuous
+    imageView.layer.cornerRadius = radius
+  }
+
+  func hold(_ room: UIEdgeInsets) {
+    guard room != self.room else { return }
+    self.room = room
+    if isViewLoaded, !zoomedIn { fitPicture() }
+  }
+
+  func resetZoom() { scroll.zoomScale = scroll.minimumZoomScale }
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -522,19 +565,25 @@ final class PicturePage: UIViewController, ViewerPage, UIScrollViewDelegate, UIG
 
   private func fitPicture() {
     scroll.zoomScale = scroll.minimumZoomScale
-    let size = imageView.image.map { fitted($0.size, in: scroll.bounds).size } ?? scroll.bounds.size
+    let size = imageView.image.map { fitted($0.size, in: scroll.bounds.inset(by: room)).size } ?? scroll.bounds.size
     imageView.frame = CGRect(origin: .zero, size: size)
     scroll.contentSize = size
     centerPicture()
+    onFitted()
   }
 
   private func centerPicture() {
     let x = max(0, (scroll.bounds.width - scroll.contentSize.width) / 2)
     let y = max(0, (scroll.bounds.height - scroll.contentSize.height) / 2)
-    imageView.center = CGPoint(x: scroll.contentSize.width / 2 + x, y: scroll.contentSize.height / 2 + y)
+    let restingY = (scroll.bounds.height - imageView.bounds.height) / 2
+    let shift = restingY > 0 ? (room.top - room.bottom) / 2 * min(1, y / restingY) : 0
+    imageView.center = CGPoint(x: scroll.contentSize.width / 2 + x, y: scroll.contentSize.height / 2 + y + shift)
   }
 
-  func scrollViewDidZoom(_ scrollView: UIScrollView) { centerPicture() }
+  func scrollViewDidZoom(_ scrollView: UIScrollView) {
+    centerPicture()
+    onZoomed(zoomedIn)
+  }
 
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
@@ -1281,7 +1330,7 @@ private final class VideoMenuButton: UIButton {
   }
 }
 
-private final class PassThroughView: UIView {
+final class PassThroughView: UIView {
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     let hit = super.hitTest(point, with: event)
     return hit === self ? nil : hit
@@ -1315,9 +1364,12 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private var bottomBarBottomConstraint: NSLayoutConstraint?
   private let decoded = NSCache<NSNumber, UIImage>()
   fileprivate var zoom: PictureZoom?
+  private let embedding: ViewerEmbedding?
+  private var shrunk = false
 
-  init(entries: [PictureEntry], index: Int) {
+  init(entries: [PictureEntry], index: Int, embedding: ViewerEmbedding? = nil) {
     self.entries = entries
+    self.embedding = embedding
     decoded.countLimit = decodedCacheCount
     decoded.totalCostLimit = decodedCacheBytes
     super.init(transitionStyle: .scroll, navigationOrientation: .horizontal, options: [.interPageSpacing: pageGap])
@@ -1346,6 +1398,41 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   func hidePicture(_ hidden: Bool) { shown?.hidePicture(hidden) }
 
+  private func leave() {
+    if let embedding { embedding.onClose() } else { dismiss(animated: true) }
+  }
+
+  private var pictureRoom: UIEdgeInsets {
+    guard let embedding else { return .zero }
+    let strip = entries.count > 1 ? (isCompactVertical ? scrubberCompactHeight : scrubberHeight) : 0
+    return UIEdgeInsets(
+      top: view.safeAreaInsets.top + topBarButtonSize + playbackGap,
+      left: 0,
+      bottom: view.safeAreaInsets.bottom + embedding.footRoom + strip + playbackGap,
+      right: 0
+    )
+  }
+
+  func shrink(to frame: CGRect, from rest: CGRect, corner: CGFloat, chrome: CGFloat) {
+    guard let page = shown, rest.width > 0, rest.height > 0 else { return }
+    let scale = frame.width / rest.width
+    let middle = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+    page.carry(
+      CGAffineTransform(
+        translationX: frame.midX - middle.x - (rest.midX - middle.x) * scale,
+        y: frame.midY - middle.y - (rest.midY - middle.y) * scale
+      ).scaledBy(x: scale, y: scale)
+    )
+    page.round(corner / max(scale, 0.01))
+    for bar in [topBar, captionBox, bottomBar] { bar.alpha = barsHidden ? 0 : chrome }
+  }
+
+  func setShrunk(_ shrunk: Bool) {
+    self.shrunk = shrunk
+    (shown as? PicturePage)?.resetZoom()
+    shown?.setChromeHidden(shrunk || barsHidden)
+  }
+
   private var ground: UIColor { barsHidden ? .black : .systemBackground }
 
   private func showDrag(_ progress: CGFloat) {
@@ -1364,6 +1451,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
     drag.addTarget(self, action: #selector(dragged(_:)))
     drag.delegate = self
+    drag.isEnabled = embedding == nil
     view.addGestureRecognizer(drag)
 
     placeTopBar()
@@ -1404,7 +1492,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     closeConfig.baseForegroundColor = .label
     let close = UIButton(
       configuration: closeConfig,
-      primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) }
+      primaryAction: UIAction { [weak self] _ in self?.leave() }
     )
     close.translatesAutoresizingMaskIntoConstraints = false
     close.accessibilityIdentifier = "picture-viewer-close"
@@ -1473,12 +1561,13 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     scrubberHeightConstraint?.constant = compact ? scrubberCompactHeight : scrubberHeight
     bottomBarBottomConstraint?.constant = bottomInset
     topBar.isHidden = barsHidden
-    topBar.alpha = barsHidden ? 0 : 1
+    topBar.alpha = barsHidden || shrunk ? 0 : 1
   }
 
   private var bottomInset: CGFloat {
-    guard entries.count > 1 else { return -playbackGap }
-    return isCompactVertical ? -scrubberCompactBottomInset : 0
+    let foot = embedding?.footRoom ?? 0
+    guard entries.count > 1 else { return -playbackGap - foot }
+    return (isCompactVertical ? -scrubberCompactBottomInset : 0) - foot
   }
 
   private func placeBottomBar() {
@@ -1517,6 +1606,9 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
+    if embedding != nil {
+      for case let page as ViewerPage in children { page.hold(pictureRoom) }
+    }
     let wraps = min(view.layoutMarginsGuide.layoutFrame.width, captionMostWidth) - captionPadding * 2
     guard wraps > 0, captionLabel.preferredMaxLayoutWidth != wraps else { return }
     captionLabel.preferredMaxLayoutWidth = wraps
@@ -1559,7 +1651,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     if entries[index].kind == .video {
       return VideoPage(entry: entries[index], index: index, onTap: { [weak self] in self?.toggleBars() })
     }
-    return PicturePage(
+    let page = PicturePage(
       entry: entries[index],
       index: index,
       initial: decoded.object(forKey: NSNumber(value: index)),
@@ -1567,6 +1659,12 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       onTap: { [weak self] in self?.toggleBars() },
       onDecoded: { [weak self] image in self?.rememberDecoded(image, at: index) }
     )
+    if let embedding {
+      page.onFitted = embedding.onFitted
+      page.onZoomed = embedding.onZoomed
+      if isViewLoaded { page.hold(pictureRoom) }
+    }
+    return page
   }
 
   private func rememberDecoded(_ image: UIImage, at index: Int) {
@@ -1595,6 +1693,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     captionLabel.text = entry.caption
     captionBox.isHidden = entry.caption == nil || barsHidden
     follow((shown as? VideoPage)?.player)
+    embedding?.onShown(index)
   }
 
   private func follow(_ player: AVPlayer?) {
@@ -1609,7 +1708,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   private func restLater() {
     rest?.cancel()
-    guard playback.isPlaying, !barsHidden, !UIAccessibility.isVoiceOverRunning else { return }
+    guard playback.isPlaying, !barsHidden, !shrunk, !UIAccessibility.isVoiceOverRunning else { return }
     rest = Task { [weak self] in
       try? await Task.sleep(for: .seconds(restSeconds))
       guard !Task.isCancelled, let self else { return }
@@ -1659,6 +1758,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   }
 
   func pageViewController(_ pageViewController: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
+    embedding?.onPaging()
     for case let pending as ViewerPage in pendingViewControllers {
       pending.setChromeHidden(barsHidden)
     }
@@ -1666,6 +1766,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   func pageViewController(_ pageViewController: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
     shown?.setChromeHidden(barsHidden)
+    if !completed, let at = shown?.index { embedding?.onShown(at) }
     if completed, let at = shown?.index {
       sharing?.cancel()
       name(at)
@@ -1676,6 +1777,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private func toggleBars() {
     barsHidden.toggle()
     let hiding = barsHidden
+    embedding?.onBars(hiding)
     let captioned = shown?.entry.caption != nil
     for case let page as ViewerPage in children {
       page.setChromeHidden(hiding)
@@ -1812,6 +1914,23 @@ struct ShownPicture: Record {
   @Field var markEmojiEdge: String?
 }
 
+extension ShownPicture {
+  var mark: TitleMark? {
+    guard let asset = markAsset, !asset.isEmpty else { return nil }
+    let ink: TitleMarkInk? = {
+      guard let light = markInkLight, !light.isEmpty, let dark = markInkDark, !dark.isEmpty else { return nil }
+      return TitleMarkInk(light: light, dark: dark)
+    }()
+    let emoji: TitleMarkEmoji? = {
+      guard let text = markEmoji, !text.isEmpty,
+            let fill = markEmojiFill, !fill.isEmpty,
+            let fillDark = markEmojiFillDark, !fillDark.isEmpty else { return nil }
+      return TitleMarkEmoji(emoji: text, fill: fill, fillDark: fillDark, edge: markEmojiEdge ?? "")
+    }()
+    return TitleMark(asset: asset, ink: ink, emoji: emoji)
+  }
+}
+
 private final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate, UIViewControllerAnimatedTransitioning {
   private weak var viewer: PictureViewerController?
   private let thumbnail: () -> Thumbnail?
@@ -1892,6 +2011,38 @@ public final class PictureViewerModule: Module {
   public func definition() -> ModuleDefinition {
     Name("PictureViewer")
 
+    View(PictureStageView.self) {
+      Events("onClose", "onMode", "onBars", "onPin")
+
+      Prop("pictures") { (view: PictureStageView, pictures: [ShownPicture]) in
+        view.pictures = pictures
+      }
+
+      Prop("footRoom") { (view: PictureStageView, value: Double) in
+        view.footRoom = CGFloat(value)
+      }
+
+      Prop("composerRoom") { (view: PictureStageView, value: Double) in
+        view.composerRoom = CGFloat(value)
+      }
+
+      Prop("keyboardMode") { (view: PictureStageView, value: String) in
+        view.keyboardMode = StageMode(rawValue: value) ?? .sheet
+      }
+
+      Prop("ask") { (view: PictureStageView, ask: StageAsk) in
+        view.ask = ask
+      }
+
+      Prop("pins") { (view: PictureStageView, pins: [StagePin]) in
+        view.pins = pins
+      }
+
+      OnViewDidUpdateProps { (view: PictureStageView) in
+        view.settle()
+      }
+    }
+
     AsyncFunction("show") { (pictures: [ShownPicture], index: Int) -> Bool in
       guard pictures.indices.contains(index) else { return false }
 
@@ -1909,21 +2060,7 @@ public final class PictureViewerModule: Module {
         guard let source = URL(string: shown.uri) else { return nil }
         let place = CGRect(x: shown.x, y: shown.y, width: shown.width, height: shown.height)
         let caption = shown.caption.flatMap { $0.isEmpty ? nil : $0 }
-        let mark = shown.markAsset.flatMap { asset -> TitleMark? in
-          guard !asset.isEmpty else { return nil }
-          let ink: TitleMarkInk? = {
-            guard let light = shown.markInkLight, !light.isEmpty,
-                  let dark = shown.markInkDark, !dark.isEmpty else { return nil }
-            return TitleMarkInk(light: light, dark: dark)
-          }()
-          let emoji: TitleMarkEmoji? = {
-            guard let text = shown.markEmoji, !text.isEmpty,
-                  let fill = shown.markEmojiFill, !fill.isEmpty,
-                  let fillDark = shown.markEmojiFillDark, !fillDark.isEmpty else { return nil }
-            return TitleMarkEmoji(emoji: text, fill: fill, fillDark: fillDark, edge: shown.markEmojiEdge ?? "")
-          }()
-          return TitleMark(asset: asset, ink: ink, emoji: emoji)
-        }
+        let mark = shown.mark
         guard let kind = ViewedKind(rawValue: shown.kind) else { return nil }
         let first = switch kind {
         case .picture: thumbnail(at: place, under: presenter.view, in: window)?.image

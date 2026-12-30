@@ -1,0 +1,45 @@
+appId: dev.vespin.ios
+tags: [media]
+env:
+  VARIANT: ${VARIANT || '1'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      mediaComments: ${VARIANT}
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-scrubber"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: media-comments-${VARIANT}-resting
+- runFlow:
+    when:
+      true: ${VARIANT != '3'}
+    commands:
+      - tapOn:
+          id: "composer-field"
+- runFlow:
+    when:
+      true: ${VARIANT == '3'}
+    commands:
+      - tapOn:
+          id: "media-comment-start"
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${VARIANT == '2'}
+    commands:
+      - tapOn:
+          point: 42%, 22%
+      - waitForAnimationToEnd
+- takeScreenshot: media-comments-${VARIANT}-expanded
+- tapOn:
+    point: 5%, 15%
+- waitForAnimationToEnd
+- takeScreenshot: media-comments-${VARIANT}-restored
+- tapOn:
+    id: "media-comment-count"
+- waitForAnimationToEnd
+- takeScreenshot: media-comments-${VARIANT}-comments

@@ -10,6 +10,7 @@ import { Redirect } from "expo-router";
 import {
   launchAgent,
   launchCatchUp,
+  launchMediaComments,
   launchPillField,
   launchPullRequest,
   launchSharePage,
@@ -25,6 +26,8 @@ const SHARE_PAGE_ROUTE = "/share-page";
 
 const SWIPE_CARD_ROUTE = "/swipe-card";
 
+const MEDIA_COMMENTS_ROUTE = "/media-comments";
+
 function homeRoute(): string {
   return appSidebarNow()
     ? iosRouteOnTab(SPLIT_TAB.TASKS, IOS_TAB.TASKS)
@@ -37,6 +40,8 @@ function launchedHref(): string | undefined {
   if (launchSharePage()) return SHARE_PAGE_ROUTE;
 
   if (launchSwipeCard()) return SWIPE_CARD_ROUTE;
+
+  if (launchMediaComments() !== undefined) return MEDIA_COMMENTS_ROUTE;
 
   if (launchCatchUp()) return iosRouteOnTab(IOS_CATCH_UP_ROUTE, undefined);
   const agent = launchAgent();

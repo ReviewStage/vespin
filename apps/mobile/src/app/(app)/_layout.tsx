@@ -24,6 +24,7 @@ import { useAppNotReadyCount } from "../../app-ready.js";
 import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
 import { useKeptDrafts } from "../../device-draft-files.js";
 import {
+  launchMediaComments,
   launchPillField,
   launchSharePage,
   launchStubsAuthServer,
@@ -191,7 +192,11 @@ export default function GuardedScreens() {
   const { gate, mayCome: setupMayCome } = useSetupGate(app);
   const tabsStand = app && gate === SETUP_GATE.NONE;
   useHoldPlacesStanding(
-    tabsStand && !launchSharePage() && !launchPillField() && !launchSwipeCard(),
+    tabsStand &&
+      !launchSharePage() &&
+      !launchPillField() &&
+      !launchSwipeCard() &&
+      launchMediaComments() === undefined,
   );
 
   const fixture = useFixtureRun();
@@ -300,6 +305,9 @@ export default function GuardedScreens() {
           </Stack.Protected>
           <Stack.Protected guard={launchSwipeCard()}>
             <Stack.Screen name="swipe-card" options={{ headerShown: false }} />
+          </Stack.Protected>
+          <Stack.Protected guard={launchMediaComments() !== undefined}>
+            <Stack.Screen name="media-comments" options={{ headerShown: false }} />
           </Stack.Protected>
           <Stack.Protected guard={launchSharePage()}>
             <Stack.Screen name="share-page" options={{ presentation: sheetPresentation }} />

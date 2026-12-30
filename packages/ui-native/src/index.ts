@@ -338,13 +338,9 @@ export { type HomeTileShown, HomeTiles } from "./home-tiles.js";
 export { HostedCard } from "./hosted-views.js";
 
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
-
 export { InlineHost } from "./inline-host.js";
-
 export { INTEGRATION_MARK_ASSET, type IntegrationMarkAsset } from "./integration-marks.js";
-
 export type { DroppedFile, DroppedPictures, RowDrop, TakeDroppedPictures } from "./interactions.js";
-
 export {
   type HeldPicture,
   heldPicture,
@@ -356,13 +352,9 @@ export {
   PICTURE_FILE_EXTENSIONS,
   pictureExtension,
 } from "./keep-model.js";
-
 export { keptItems, keptMembers, useKept } from "./kept.js";
-
 export { type KeyField, KeyHeardContext } from "./key-heard.js";
-
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
-
 export {
   NO_WRITES,
   newestValue,
@@ -372,17 +364,13 @@ export {
   writeSent,
   writeSettled,
 } from "./latest-writes-model.js";
-
 export { changesSubtitle } from "./line-counts.js";
-
 export { type LinkStandingOf, LinkStandingsProvider } from "./link-standings.js";
-
 export {
   LINKED_MESSAGE,
   type LinkedMessageRead,
   LinkedMessagesProvider,
 } from "./linked-messages.js";
-
 export {
   ListRow,
   type LongPressGroup,
@@ -396,18 +384,14 @@ export {
   TaskRow,
   THREAD_ROW_LOOK,
 } from "./list-row.js";
-
 export { MachineAskSheet } from "./machine-ask-sheet.js";
-
 export {
   type ManagerFaceDraft,
   ManagerFaceRow,
   ManagerFaceSheet,
   useManagerFaceDraft,
 } from "./manager-face-picker.js";
-
 export { recentFaces } from "./manager-face-picker-model.js";
-
 export {
   DiffExcerpt,
   type ExcerptRow,
@@ -416,14 +400,11 @@ export {
   type MarkdownVideo,
   type MarkdownWordPicture,
 } from "./markdown.js";
-
 export {
   type MarkedWords,
   markdownShows,
 } from "./markdown-model.js";
-
 export { MarkdownPage } from "./markdown-page.js";
-
 export {
   AgentTile,
   Avatar,
@@ -437,6 +418,11 @@ export {
   UnreadDot,
   WorkingMark,
 } from "./marks.js";
+export {
+  CommentCountPress,
+  CommentPillDock,
+  SplitCommentBar,
+} from "./media-comment-bar.js";
 
 export { type MediaReadSeams, type MediaReads, mediaReads } from "./media-reads-model.js";
 

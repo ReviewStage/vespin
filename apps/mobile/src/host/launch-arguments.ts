@@ -37,6 +37,7 @@ const LAUNCH_ARGUMENT = {
   BUSY_RENDER: "busyRender",
   PILL_FIELD: "pillField",
   SWIPE_CARD: "swipeCard",
+  MEDIA_COMMENTS: "mediaComments",
   CATCH_UP: "catchUp",
   QUEUED_ANSWERS: "queuedAnswers",
   STREAM_TURN: "streamTurn",
@@ -232,6 +233,17 @@ export function launchPillField(): boolean {
 
 export function launchSwipeCard(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.SWIPE_CARD);
+}
+
+export const MEDIA_COMMENTS = { COMPOSER: 1, PINS: 2, DOCK: 3 } as const;
+
+export type MediaComments = (typeof MEDIA_COMMENTS)[keyof typeof MEDIA_COMMENTS];
+
+export function launchMediaComments(): MediaComments | undefined {
+  if (launchFixtureProfile() === undefined) return undefined;
+  const named = Number(LAUNCH[LAUNCH_ARGUMENT.MEDIA_COMMENTS]);
+
+  return Object.values(MEDIA_COMMENTS).find((variant) => variant === named);
 }
 
 export function launchCatchUp(): boolean {
