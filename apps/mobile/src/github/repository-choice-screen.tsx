@@ -54,7 +54,7 @@ function useRepositoryChoice(workspace: Workspace) {
   const [draft, setDraft] = useState(NO_REPOSITORY_DRAFT);
   const saving = useAsyncAction(() => ACT_UNREACHED_WORDS);
 
-  const { accounts, appRequest, tokenRequest } = workspaceRepositories({
+  const { accounts, tokenRequests, appRequest } = workspaceRepositories({
     workspaceId: workspace.id,
     manages: managesWorkspace(workspace),
     accounts: activeGitHubAccounts(workspace),
@@ -65,20 +65,19 @@ function useRepositoryChoice(workspace: Workspace) {
 
   const save = () =>
     saving.run(async () => {
-      if (appRequest !== undefined) {
+      for (const request of tokenRequests) {
         const refused = await refusalOf(write, () =>
-          acts[ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET](appRequest),
+          acts[ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET](request),
         );
 
         if (refused !== undefined) return refused;
 
-        if (appRequest.checked) setDraft(repositoriesSettled(appRequest.repositories));
-        tokens.retry();
+        if (request.added) setDraft(repositoriesSettled(request.repositories));
       }
 
-      if (tokenRequest !== undefined) {
+      if (appRequest !== undefined) {
         const refused = await refusalOf(write, () =>
-          acts[ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET](tokenRequest),
+          acts[ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET](appRequest),
         );
 
         if (refused !== undefined) return refused;
@@ -100,7 +99,7 @@ function useRepositoryChoice(workspace: Workspace) {
     },
     editable:
       tokens.read && accounts.some(({ repositories }) => repositories.some((one) => !one.locked)),
-    changed: appRequest !== undefined || tokenRequest !== undefined,
+    changed: appRequest !== undefined || tokenRequests.length > 0,
     saving,
     choose: (repositories: readonly WorkspaceRepository[], checked: boolean) =>
       setDraft(repositoriesChosen(repositories, checked)),

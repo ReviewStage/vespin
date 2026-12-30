@@ -6,7 +6,7 @@ import {
   type WorkspaceTokenRepository,
 } from "./github-repositories-wire.js";
 import { loadingWords, noMatchWords, readFailedWords, TERM } from "./words.js";
-import type { WorkspaceGithubInstallation } from "./workspace-wire.js";
+import { TOKEN_REPOSITORIES_MAX, type WorkspaceGithubInstallation } from "./workspace-wire.js";
 
 export const REPOSITORY_CHOICE_WORDS = {
   APP: "GitHub App",
@@ -237,6 +237,20 @@ function tokenRequest(workspaceId: string, { checked, unchecked }: RepositoryCha
   };
 }
 
+function tokenRequests(workspaceId: string, { checked, unchecked }: RepositoryChanges) {
+  const count = Math.ceil(Math.max(checked.length, unchecked.length) / TOKEN_REPOSITORIES_MAX);
+
+  return Array.from({ length: count }, (_, index) => {
+    const start = index * TOKEN_REPOSITORIES_MAX;
+    const end = start + TOKEN_REPOSITORIES_MAX;
+
+    return tokenRequest(workspaceId, {
+      checked: checked.slice(start, end),
+      unchecked: unchecked.slice(start, end),
+    });
+  });
+}
+
 export function repositoryChoice({
   workspaceId,
   answer,
@@ -404,8 +418,8 @@ export function workspaceRepositories({
       answer === undefined ? [] : listedGitHubAccounts(answer, accounts).map(({ login }) => login),
     ),
     checked: checked.size,
+    tokenRequests: tokenRequests(workspaceId, tokenChanges),
     appRequest: hasChanges(appChanges) ? appRequest(workspaceId, appChanges) : undefined,
-    tokenRequest: hasChanges(tokenChanges) ? tokenRequest(workspaceId, tokenChanges) : undefined,
   };
 }
 
