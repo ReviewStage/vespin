@@ -125,13 +125,16 @@ export function ContextRows({
   context,
   brief,
   now,
+  open,
+  onToggle,
 }: {
   readonly context: AgentContext;
   readonly brief: AgentBrief | undefined;
   readonly now: number;
+  readonly open: boolean;
+  readonly onToggle: () => void;
 }) {
   const colors = useColors();
-  const [open, setOpen] = useState(false);
   const rows = contextRows(context, brief);
   const label = contextFullLine(context);
   const total = contextTotalLine(context);
@@ -143,7 +146,7 @@ export function ContextRows({
         value={[total, open ? FOLD_HEARD.OPEN : FOLD_HEARD.SHUT]}
         onPress={() => {
           buzz(BUZZ.SELECTION);
-          setOpen(!open);
+          onToggle();
         }}
       >
         <VStack alignment="leading" spacing={SPACE.S2}>
