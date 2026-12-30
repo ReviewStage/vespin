@@ -10,10 +10,12 @@ import {
   FACE_PICKER_WORDS,
   FACE_TAB,
   faceGroups,
+  faceLabel,
   faceToSave,
   openingColor,
   openingFace,
   openingTab,
+  pickedEmojiFace,
   swatchRows,
   withFaceColor,
 } from "./manager-face-picker-model.js";
@@ -148,7 +150,6 @@ describe("manager-face-picker-model", () => {
 
     expect(groups[0]?.name).toBe(FACE_PICKER_WORDS.RECENT);
     expect(groups[0]?.cells).toHaveLength(1);
-    expect(groups[0]?.cells[0]?.disc).toBe(true);
     expect(groups[0]?.cells[0]?.picked).toBe(true);
     expect(groups[1]?.name).toBe("Smileys & People");
   });
@@ -248,6 +249,17 @@ describe("manager-face-picker-model", () => {
       ...character,
       color: MANAGER_FACE_COLOR.TEAL,
     });
+  });
+
+  it("picks an emoji in the color already worn, else gray, and never recolors or names one", () => {
+    const cat = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE };
+    const fox = { ...cat, emoji: "🦊" };
+
+    expect(pickedEmojiFace({ ...cat, glyph: "rocket" }, "🦊")).toEqual(fox);
+    expect(pickedEmojiFace(undefined, "🦊").color).toBe(MANAGER_FACE_COLOR.GRAY);
+    expect(withFaceColor(fox, MANAGER_FACE_COLOR.TEAL)).toEqual(fox);
+    expect(faceLabel(fox)).toBe("🦊");
+    expect(faceLabel(cat)).toBe("Blue cat");
   });
 
   it("saves a face only when it changed", () => {

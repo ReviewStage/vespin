@@ -26,12 +26,7 @@ import {
   UNASSIGNED_UNDER,
 } from "./glyph.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
-import {
-  managerFaceAsset,
-  managerFaceEdge,
-  managerFaceFill,
-  managerFaceGlyph,
-} from "./manager-face-look.js";
+import { managerFaceAsset, managerFaceGlyph } from "./manager-face-look.js";
 import { HARNESS_MARK_ASSET, REPOSITORY_CORNER } from "./mark-look.js";
 import { sectionGlyphColor } from "./section-ink.js";
 import {
@@ -176,19 +171,12 @@ export type ChoiceLook =
   | {
       readonly kind: typeof MENU_ICON.EMOJI;
       readonly emoji: string;
-      readonly disc?: EmojiDisc | undefined;
     }
   | {
       readonly kind: typeof MENU_ICON.MARK;
       readonly asset: string;
       readonly sized: boolean;
     };
-
-type EmojiDisc = {
-  readonly light: string;
-  readonly dark: string;
-  readonly edge?: string | undefined;
-};
 
 export function markLook(mark: ChoiceMark): ChoiceLook {
   switch (mark.kind) {
@@ -250,11 +238,6 @@ export function markLook(mark: ChoiceMark): ChoiceLook {
         : {
             kind: MENU_ICON.EMOJI,
             emoji: mark.face.emoji,
-            disc: {
-              light: managerFaceFill(mark.face, false),
-              dark: managerFaceFill(mark.face, true),
-              edge: managerFaceEdge(false),
-            },
           };
     }
 
@@ -392,7 +375,6 @@ type MenuIcon =
       readonly kind: typeof MENU_ICON.EMOJI;
       readonly emoji: string;
       readonly size: number;
-      readonly disc?: EmojiDisc | undefined;
     };
 
 export type MenuNode =
@@ -498,7 +480,6 @@ function choiceIcon(choice: LedItem, inks: MenuInks): MenuIcon | undefined {
         kind: MENU_ICON.EMOJI,
         emoji: look.emoji,
         size: MARK_SIZE.MENU_PHOTO,
-        disc: look.disc,
       };
     case MENU_ICON.PHOTO:
       return {
