@@ -57,3 +57,41 @@ export function workspaceIntegrationsQuery(workspaceId: string) {
     },
   });
 }
+
+export function repositoryListQuery(workspaceId: string) {
+  return liveReadQuery(LIVE_READ.REPOSITORY_LISTS, {
+    ids: [workspaceId],
+    follow: {
+      kind: ACT_KIND.TASKS_REPOSITORIES_FOLLOW,
+      retry: ACT_KIND.TASKS_REPOSITORIES_RETRY,
+      key: { workspaceId },
+    },
+  });
+}
+
+export function tokenRepositoriesQuery(workspaceId: string) {
+  return liveReadQuery(LIVE_READ.TOKEN_REPOSITORIES, {
+    ids: [workspaceId],
+    follow: {
+      kind: ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_FOLLOW,
+      retry: ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_RETRY,
+      key: { workspaceId },
+    },
+  });
+}
+
+export function githubTokenQuery(accountId: string | undefined) {
+  return liveReadQuery(
+    LIVE_READ.GITHUB_TOKEN,
+    accountId === undefined
+      ? undefined
+      : {
+          ids: [accountId],
+          follow: {
+            kind: ACT_KIND.GITHUB_TOKEN_FOLLOW,
+            retry: ACT_KIND.GITHUB_TOKEN_RETRY,
+            key: undefined,
+          },
+        },
+  );
+}

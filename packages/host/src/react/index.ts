@@ -12,6 +12,9 @@ export {
 export {
   automationRunsQuery,
   automationWorkspaceRunsQuery,
+  githubTokenQuery,
+  repositoryListQuery,
+  tokenRepositoriesQuery,
   workspaceAutomationsQuery,
   workspaceIntegrationsQuery,
 } from "./live-queries.js";
