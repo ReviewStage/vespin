@@ -1,5 +1,6 @@
 import { queueRowsIn } from "./account-queues.js";
 import type { SqlitePrimitives, SqliteRow, SqliteValue } from "./kept-sqlite.js";
+import type { KeptReadNow } from "./local-database.js";
 import { ATTACHED, DETACHED } from "./other-database.js";
 
 export interface SqlStatement {
@@ -15,6 +16,7 @@ export interface AccountSql {
   ) => Promise<readonly SqliteRow[]>;
   readonly queueRows: (other: string) => Promise<readonly (readonly SqliteRow[])[]>;
   readonly batch: (statements: readonly SqlStatement[], other?: string) => Promise<void>;
+  readonly readNow?: KeptReadNow | undefined;
 }
 
 export type Holding = <A>(step: (primitives: SqlitePrimitives) => Promise<A>) => Promise<A>;

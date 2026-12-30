@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { QueuedEntry } from "@repo/sync";
 import { Effect, Layer, type Scope } from "effect";
 import { afterEach, vi } from "vitest";
+import { accountCollections } from "./account-database.js";
 import { DEVICE_KEPT_KINDS } from "./device-stored.js";
+import { keptWordsInMemory } from "./kept-words.js";
 import type { LocalStoreBackendSeam } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
@@ -168,17 +170,27 @@ it.live("reads the earlier queues under one attach, and only once they were used
     yield* launched(root, false)(added(["k1"]));
     const prepare = vi.spyOn(DatabaseSync.prototype, "prepare");
     const exec = vi.spyOn(DatabaseSync.prototype, "exec");
+    const all = vi.spyOn(StatementSync.prototype, "all");
+    const run = vi.spyOn(StatementSync.prototype, "run");
 
     const opened = Effect.gen(function* () {
-      prepare.mockClear();
-      exec.mockClear();
+      for (const spy of [prepare, exec, all, run]) spy.mockClear();
 
       const outbox = yield* launched(
         root,
         true,
       )((store) => Effect.flatMap(queuesOf(store), (queues) => queues.outbox.restored));
 
-      const ran = [...prepare.mock.calls, ...exec.mock.calls].map(([sql]) => sql);
+      const textOf = new Map(
+        prepare.mock.calls.map(([sql], at) => [prepare.mock.results[at]?.value, sql]),
+      );
+
+      const ran = [
+        ...[...all.mock.contexts, ...run.mock.contexts].map(
+          (statement) => textOf.get(statement) ?? assert.fail("a statement ran unprepared"),
+        ),
+        ...exec.mock.calls.map(([sql]) => sql),
+      ];
 
       return {
         outbox: outbox.map(({ key }) => key),
@@ -276,6 +288,36 @@ it.live("copies the search words at a later launch when the first could not read
     writeFileSync(file, words);
     assert.deepEqual((yield* launched(root, true)(keptBy)).said, FILLED.said);
   }).pipe(Effect.scoped, Effect.provide(localPlatform)),
+);
+
+it.effect("opens the search words once, at the first search", () =>
+  Effect.gen(function* () {
+    let opens = 0;
+
+    const kept = yield* accountCollections(
+      {
+        words: async () => {
+          opens += 1;
+
+          return keptWordsInMemory();
+        },
+        collections: async () => ({
+          keep: () => assert.fail("no kind is kept here"),
+          close: () => Promise.resolve(),
+        }),
+      },
+      { kept: DEVICE_KEPT_KINDS },
+      ACCOUNT,
+    );
+
+    assert.ok(kept !== undefined);
+    assert.equal(opens, 0);
+
+    yield* Effect.promise(() => kept.words.replaced([SAID]));
+    const said = yield* Effect.promise(() => kept.words.threadsSaying(["ship"]));
+    assert.deepEqual([...said.keys()], FILLED.said);
+    assert.equal(opens, 1);
+  }).pipe(Effect.scoped),
 );
 
 it.live("opens afresh over a file that is no database", () =>

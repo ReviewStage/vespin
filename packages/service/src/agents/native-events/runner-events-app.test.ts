@@ -1026,6 +1026,64 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   );
 
   it.effect(
+    "a 404 from the custom endpoint a Codex key names opens no issue, where one from OpenAI opens one",
+    () =>
+      Effect.gen(function* () {
+        const reported: unknown[] = [];
+
+        const reporting = ErrorReporter.layer([
+          ErrorReporter.make(({ attributes }) => {
+            reported.push(attributes.agentId);
+          }),
+        ]);
+
+        const post = yield* standingWith({}, reporting);
+
+        const refusedOn = (baseUrl: string | null) =>
+          Effect.gen(function* () {
+            const agent = yield* agentOn(HARNESS.CODEX, ["Keep requests clean."]);
+
+            const key = yield* saveProviderKey({
+              userId: agent.userId,
+              workspaceId: agent.workspaceId,
+              provider: PROVIDER_KEY_PROVIDER.OPENAI,
+              kind: PROVIDER_KEY_KIND.API_KEY,
+              sealed: { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-key" },
+              hint: "sk…",
+              fastAccess: null,
+              now: new Date(0),
+              placement: { baseUrl },
+            });
+
+            yield* agentPaidBy(agent.agentId, AGENT_PAYER.API_KEY, key);
+            yield* post(
+              agent.bearer,
+              refusedLaunch(agent.lineId, 0, {
+                message: "unexpected status 404 Not Found: Model is not supported",
+                codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 404 } },
+                additionalDetails: null,
+              }),
+            );
+
+            return agent;
+          });
+
+        const gateway = yield* refusedOn("https://gateway.example.com/v1");
+        const straight = yield* refusedOn(null);
+
+        const turnsOf = yield* Effect.forEach([gateway, straight], (agent) =>
+          transcriptOf(agent.target.conversationId),
+        );
+
+        assert.deepEqual(
+          turnsOf.map((each) => each.turns.map((turn) => turn.status)),
+          [[TURN_STATUS.FAILED], [TURN_STATUS.FAILED]],
+        );
+        assert.deepEqual(reported, [straight.agentId]);
+      }),
+  );
+
+  it.effect(
     "a limit a Codex turn reaches is written to the subscription its agent runs on, and the account's first stands",
     () =>
       Effect.gen(function* () {

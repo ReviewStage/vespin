@@ -456,6 +456,11 @@ export const webKeptCollections = (
       yield* Effect.logWarning("the kept words' store did not open, so they stay in memory");
     }
 
+    if (Option.isSome(words))
+      yield* Effect.addFinalizer(() =>
+        Effect.promise(() => words.value.close().catch(() => undefined)),
+      );
+
     const database = opening.value;
     disk.early?.remembered(accountId, wordsKept);
 
@@ -466,7 +471,9 @@ export const webKeptCollections = (
       wordsKept
         ? {
             place: databasePath(accountId, WORDS_FILE),
-            open: Option.isSome(words) ? () => Promise.resolve(words.value) : undefined,
+            open: Option.isSome(words)
+              ? () => Promise.resolve({ ...words.value, close: () => Promise.resolve() })
+              : undefined,
           }
         : undefined,
     );

@@ -173,6 +173,7 @@ import {
   type ChatSender,
   type EndPress,
   type GapCursor,
+  itemKey,
   type OriginPart,
   type PersistentWorking,
   RULE_LOOK,
@@ -186,7 +187,6 @@ import {
   saidByManager,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
-  type TranscriptPlace,
 } from "./transcript-model.js";
 import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
 import { useTranscriptScroll } from "./transcript-scroll.js";
@@ -361,10 +361,6 @@ function fromEnd({
   contentInset,
 }: NativeScrollEvent): number {
   return contentSize.height + contentInset.bottom - (contentOffset.y + layoutMeasurement.height);
-}
-
-function itemKey(item: TranscriptItem): string {
-  return JSON.stringify(item.place satisfies TranscriptPlace);
 }
 
 function newestOwnLine(items: readonly TranscriptItem[]): string | undefined {

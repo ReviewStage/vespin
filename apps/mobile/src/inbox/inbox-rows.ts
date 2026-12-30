@@ -214,8 +214,12 @@ export function useThreadsMessages(
     if (rows === undefined) return NO_THREADS_MESSAGES;
     const byThread = new Map<string, ThreadMessage[]>();
 
-    for (const row of rows)
-      byThread.set(row.threadId, [...(byThread.get(row.threadId) ?? []), row]);
+    for (const row of rows) {
+      const held = byThread.get(row.threadId);
+
+      if (held === undefined) byThread.set(row.threadId, [row]);
+      else held.push(row);
+    }
 
     return new Map(
       [...byThread].map(([threadId, held]) => [threadId, threadOfRows(held)] as const),

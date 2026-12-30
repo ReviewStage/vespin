@@ -378,6 +378,42 @@ it.effect(
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
+it.effect("closes the words store with the account when nothing was searched", () =>
+  Effect.gen(function* () {
+    const onDisk = diskIn(yield* temporaryDirectoryScoped("web-kept-"));
+    let live = 0;
+
+    const disk: CollectionsDisk = {
+      ...onDisk,
+      words: async (path) => {
+        const words = await onDisk.words?.(path);
+        assert.ok(words !== undefined);
+        live += 1;
+
+        return {
+          ...words,
+          close: async () => {
+            live -= 1;
+            await words.close();
+          },
+        };
+      },
+    };
+
+    const store = webLocalStore({ ...browser(), kept: KEPT_WITH_INBOX, disk });
+
+    const whileOpen = yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* (yield* store.open(ACCOUNT)).collections;
+
+        return live;
+      }),
+    );
+
+    assert.deepEqual({ whileOpen, afterClose: live }, { whileOpen: 1, afterClose: 0 });
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
 it.effect(
   "keeps a tab's words in memory when their store never opens, and still forgets the account at a sign-out",
   () =>

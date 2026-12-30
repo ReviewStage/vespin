@@ -64,7 +64,6 @@ import {
   COMMENT_PIN_LOOK,
   COMMENT_PIN_STANDS,
   CONFIRM_LOSS,
-  Comment,
   type CommentAuthor,
   CommentPin,
   type CommentPinStands,
@@ -3439,13 +3438,6 @@ const PAGE_TOP: FrameBox = { left: 0, top: 0, right: 0, bottom: 0 };
 
 const NO_PREVIEW_FILES: readonly Pick<FileChip, "name" | "mediaType">[] = [];
 
-interface PreviewEntry {
-  readonly head: Pick<Parameters<typeof Comment>[0], "author" | "nameRef" | "status" | "time">;
-  readonly quote?: string | undefined;
-  readonly words: string;
-  readonly files?: readonly Pick<FileChip, "name" | "mediaType">[] | undefined;
-}
-
 function PinPreview({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <HoverCard>
@@ -3456,22 +3448,25 @@ function PinPreview({ children }: { children: ReactNode }): React.JSX.Element {
   );
 }
 
-function PreviewComment({
-  head,
+function PreviewBody({
   quote,
   words,
   files = NO_PREVIEW_FILES,
-}: PreviewEntry): React.JSX.Element {
+}: {
+  quote?: string | undefined;
+  words: string;
+  files?: readonly Pick<FileChip, "name" | "mediaType">[] | undefined;
+}): React.JSX.Element {
   const shown = useWordFiles(
     files.map((file) => ({ name: file.name, mediaType: file.mediaType, url: "" })),
     words,
   );
 
   return (
-    <Comment {...head}>
+    <>
       {quote === undefined ? null : <QuoteLine words={quote} label={COMMENT_WORDS.SHOW_ELEMENT} />}
       <CommentWords words={words} files={shown.named} />
-    </Comment>
+    </>
   );
 }
 
@@ -3485,18 +3480,17 @@ function ThreadPreview({
   now: number;
 }): React.JSX.Element | null {
   const first = thread.entries.find((entry) => entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT);
-  const fallback: DescriptionCommentWriter = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER };
-  const { author, nameRef } = useWriter(first?.writer ?? fallback, agents);
 
   if (first === undefined) return null;
 
   return (
-    <PreviewComment
-      head={{ author, nameRef, time: <Time at={first.at} now={now} /> }}
-      quote={thread.scope === DESCRIPTION_COMMENT_SCOPE.WORDS ? thread.quote : undefined}
-      words={ownWordsOf(thread, first.words ?? "")}
-      files={first.files}
-    />
+    <WrittenComment writer={first.writer} agents={agents} at={first.at} now={now}>
+      <PreviewBody
+        quote={thread.scope === DESCRIPTION_COMMENT_SCOPE.WORDS ? thread.quote : undefined}
+        words={ownWordsOf(thread, first.words ?? "")}
+        files={first.files}
+      />
+    </WrittenComment>
   );
 }
 
@@ -3740,13 +3734,18 @@ export function HeldPin({
         first === undefined ? null : (
           <PinPreview>
             {held.map((comment) => (
-              <PreviewComment
+              <CommentThreadMessage
                 key={comment.clientKey}
-                head={{ author, nameRef, status: <PendingWords /> }}
-                quote={comment.element?.words === true ? comment.element.quote : undefined}
-                words={heldWords(comment)}
-                files={comment.attachments}
-              />
+                author={author}
+                nameRef={nameRef}
+                status={<PendingWords />}
+              >
+                <PreviewBody
+                  quote={comment.element?.words === true ? comment.element.quote : undefined}
+                  words={heldWords(comment)}
+                  files={comment.attachments}
+                />
+              </CommentThreadMessage>
             ))}
           </PinPreview>
         )
@@ -3787,11 +3786,9 @@ function DraftPin({
       onHover={onHint}
       preview={
         <PinPreview>
-          <PreviewComment
-            head={{ author, nameRef, status: <DraftWords /> }}
-            words={words}
-            files={files}
-          />
+          <CommentThreadMessage author={author} nameRef={nameRef} status={<DraftWords />}>
+            <PreviewBody words={words} files={files} />
+          </CommentThreadMessage>
         </PinPreview>
       }
     />

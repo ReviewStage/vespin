@@ -4,6 +4,7 @@ import { Store, useSelector } from "@tanstack/react-store";
 import { useEffect, useLayoutEffect } from "react";
 import { overlayHoldsKeyboard } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
+import { useSteadyDoor } from "../steady-door.js";
 import { ROUTED_PLACE, type RoutedPlace } from "./routed-places.js";
 import { type Place, sameScreen } from "./window-steps.js";
 
@@ -98,7 +99,7 @@ function snapOnLeavingPane(event: PointerEvent): void {
 export function useScreenSnapshot(place: Place): string | undefined {
   return useSelector(
     snapshots,
-    (held) => held.find((each) => sameScreen(each.place, place))?.picture,
+    (held) => held.find((each) => sameScreen(each.place, place) && reaches(each.place))?.picture,
   );
 }
 
@@ -111,7 +112,10 @@ export function useScreenSnapshots({
   routed: RoutedPlace | undefined;
   reachable: (place: Place) => boolean;
 }): void {
-  const shown = NEVER_CAPTURED.has(routed) ? undefined : place;
+  const captured = appPlatform().captureScreen !== undefined && !NEVER_CAPTURED.has(routed);
+  const shown = captured ? place : undefined;
+  const capturing = shown !== undefined;
+  const reachesNow = useSteadyDoor(reachable);
 
   useLayoutEffect(() => {
     if (shown === undefined) return undefined;
@@ -128,9 +132,11 @@ export function useScreenSnapshots({
     };
   }, [shown]);
 
-  usePressAway(NO_LAYER, () => null, { onPressAway: snapScreen });
+  usePressAway(NO_LAYER, () => null, { onPressAway: capturing ? snapScreen : undefined });
 
   useEffect(() => {
+    if (!capturing) return undefined;
+
     window.addEventListener("keydown", snapOnChord, true);
     window.addEventListener("pointerout", snapOnLeavingPane, true);
 
@@ -138,16 +144,11 @@ export function useScreenSnapshots({
       window.removeEventListener("keydown", snapOnChord, true);
       window.removeEventListener("pointerout", snapOnLeavingPane, true);
     };
-  }, []);
+  }, [capturing]);
 
   useEffect(() => {
-    reaches = reachable;
-    snapshots.setState((held) => {
-      const left = held.filter((each) => reachable(each.place));
-
-      return left.length === held.length ? held : left;
-    });
-  });
+    reaches = reachesNow;
+  }, [reachesNow]);
 
   useEffect(() => onDrawnThemeChange(forgetScreenSnapshots), []);
 }
