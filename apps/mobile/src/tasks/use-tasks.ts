@@ -1,7 +1,6 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { LINK_DESTINATION, taskNumberOf } from "@repo/features/link-grammar";
-import { LIVE_READ } from "@repo/features/live-wire";
-import { PAGE_OWNER, type PageLine } from "@repo/features/page-wire";
+import type { PageLine } from "@repo/features/page-wire";
 import { PERSON_PAGE_WORDS } from "@repo/features/person-page-words";
 import { READ_MARK } from "@repo/features/read-mark";
 import { readMarkStay } from "@repo/features/read-mark-stay";
@@ -75,6 +74,7 @@ import {
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, taskListStanding, heldValue as valueHeld } from "@repo/host/held-read";
+import { heldTaskQuery, pagesQuery, useHeld, useReadAgain } from "@repo/host/react";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { newestTaskFirst, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
@@ -90,9 +90,7 @@ import {
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHostActs, useWholeListRead } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
 import { useAppState } from "../host/use-app-state.js";
-import { useHeldFirst } from "../host/use-held.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { logRefused } from "../log-refused.js";
 import { type ListedMember, useListedMembers, useMemberPictures } from "../member-pictures.js";
@@ -913,24 +911,26 @@ export function useWorkspaceTasksRead(workspaceId: string | undefined): Workspac
 }
 
 function useTaskDocument(taskId: string | undefined) {
-  const acts = useHostActs();
-  useLiveFollow(taskId, (id) => acts[ACT_KIND.TASKS_HELD_FOLLOW]({ taskId: id }));
+  const document = useHeld(heldTaskQuery(taskId));
+  const readAgain = useReadAgain();
 
-  return useHeldFirst(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        taskId === undefined ? undefined : state[LIVE_READ.HELD_TASK][taskId],
-      [taskId],
-    ),
-    taskId === undefined ? undefined : { kind: ACT_KIND.TASKS_HELD_FOLLOW, key: { taskId } },
+  const documentRetry = useMemo(
+    () =>
+      document.standing === HELD_STANDING.NEVER_FAILED
+        ? () => {
+            readAgain(heldTaskQuery(taskId)).catch(documentRetryLost);
+          }
+        : undefined,
+    [document.standing, readAgain, taskId],
   );
+
+  return { document, documentRetry };
 }
 
 export function useTaskOverview(
   named: string | undefined,
   reading = true,
 ): TaskOverview | undefined {
-  const acts = useHostActs();
   const workspace = useTasksWorkspace();
   const listedId = useHeldTasksNamed(named)[0]?.id;
 
@@ -941,17 +941,8 @@ export function useTaskOverview(
 
   const taskId = listedId ?? idNamed(named);
   const relations = useTaskRelationWrites();
-  const document = useTaskDocument(taskId);
-  useLiveFollow(taskId, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }));
-
-  const pages = useHeldFirst(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        taskId === undefined ? undefined : state[LIVE_READ.PAGES][PAGE_OWNER.TASK][taskId],
-      [taskId],
-    ),
-    taskId === undefined ? undefined : { kind: ACT_KIND.TASKS_PAGES_FOLLOW, key: { taskId } },
-  );
+  const { document, documentRetry } = useTaskDocument(taskId);
+  const pages = useHeld(pagesQuery(taskId === undefined ? undefined : { taskId }));
 
   const heldRow = useTaskRow(listedId);
   const read = valueHeld(document);
@@ -1003,13 +994,6 @@ export function useTaskOverview(
 
     const listedWaiting = agents.reduce((sum, line) => sum + line.waiting, 0);
 
-    const documentRetry =
-      document.standing === HELD_STANDING.NEVER_FAILED
-        ? () => {
-            acts[ACT_KIND.TASKS_HELD_RETRY]({ taskId: task.id }).catch(documentRetryLost);
-          }
-        : undefined;
-
     return {
       task,
       document: read !== undefined && "task" in read ? read.task : undefined,
@@ -1037,6 +1021,7 @@ export function useTaskOverview(
     agentsListed,
     waiting,
     document,
+    documentRetry,
     read,
     pages,
     taskWorkspace,
@@ -1047,7 +1032,6 @@ export function useTaskOverview(
     setAssignee,
     placing,
     relations,
-    acts,
     reading,
   ]);
 }
@@ -1058,14 +1042,15 @@ export function useCommentTask(
   named: string | undefined,
   readsDocument = false,
 ): CommentTask | undefined {
-  const acts = useHostActs();
   const chosen = useTasksWorkspace();
   const workspaces = useAppState(selectWorkspaces);
   const listedId = useHeldTasksNamed(named)[0]?.id;
   const listedTask = useTaskRow(listedId);
   const taskId = listedId ?? idNamed(named);
 
-  const document = useTaskDocument(readsDocument || listedTask === undefined ? taskId : undefined);
+  const { document, documentRetry } = useTaskDocument(
+    readsDocument || listedTask === undefined ? taskId : undefined,
+  );
 
   useEffect(() => {
     if (listedTask !== undefined) listedOnce.add(listedTask.id);
@@ -1081,12 +1066,7 @@ export function useCommentTask(
   return {
     task,
     document: own,
-    documentRetry:
-      document.standing === HELD_STANDING.NEVER_FAILED
-        ? () => {
-            acts[ACT_KIND.TASKS_HELD_RETRY]({ taskId: task.id }).catch(documentRetryLost);
-          }
-        : undefined,
+    documentRetry,
     workspace: workspaces?.find((each) => each.id === task.workspaceId) ?? chosen,
   };
 }
