@@ -9,6 +9,8 @@ export {
   useHostActs,
 } from "./host-data.js";
 
+export { integrationToolsQuery } from "./integration-tools.js";
+
 export { laterQuery } from "./later.js";
 
 export {
@@ -23,7 +25,13 @@ export {
 
 export { type LiveReadFollow, type LiveReadQuery, liveReadQuery } from "./live-read-query.js";
 
-export { type LiveReadHeld, useFollowHold, useHeld, useLiveRead } from "./live-reads.js";
+export {
+  type LiveReadHeld,
+  useFollowHold,
+  useHeld,
+  useLiveRead,
+  useLiveReads,
+} from "./live-reads.js";
 
 export { modelsQuery } from "./models.js";
 
