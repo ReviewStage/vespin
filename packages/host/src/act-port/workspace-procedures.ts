@@ -15,7 +15,7 @@ import { declaredAnswer } from "./declared-acts.js";
 export interface WorkspaceProceduresDependencies {
   openExternal: OpenExternal;
   githubLanding?: string;
-  slackLanding?: string;
+  integrationLanding?: string;
 }
 
 const SENTRY_ORIGINS: readonly string[] = ["https://sentry.io"];
@@ -49,7 +49,7 @@ export function workspaceProcedures(
   dependencies: WorkspaceProceduresDependencies,
   acts: ConnectActs,
 ) {
-  const { openExternal, githubLanding, slackLanding } = dependencies;
+  const { openExternal, githubLanding, integrationLanding } = dependencies;
 
   const opened = <E>(url: string, allowed: boolean, refused: () => E, landing?: string) =>
     allowed
@@ -77,7 +77,7 @@ export function workspaceProcedures(
         input,
       );
 
-      yield* opened(url, isAt(LINEAR_ORIGINS, url), () => errors.REFUSED());
+      yield* opened(url, isAt(LINEAR_ORIGINS, url), () => errors.REFUSED(), integrationLanding);
     }),
     [WORKSPACE_ACT_KIND.WORKSPACE_SENTRY_INSTALL]: actPort[
       WORKSPACE_ACT_KIND.WORKSPACE_SENTRY_INSTALL
@@ -88,7 +88,7 @@ export function workspaceProcedures(
         input,
       );
 
-      yield* opened(url, isAt(SENTRY_ORIGINS, url), () => errors.REFUSED());
+      yield* opened(url, isAt(SENTRY_ORIGINS, url), () => errors.REFUSED(), integrationLanding);
     }),
     [WORKSPACE_ACT_KIND.WORKSPACE_BILLING_SETUP]: actPort[
       WORKSPACE_ACT_KIND.WORKSPACE_BILLING_SETUP
@@ -121,7 +121,7 @@ export function workspaceProcedures(
         input,
       );
 
-      yield* opened(url, isAt(SLACK_ORIGINS, url), () => errors.REFUSED(), slackLanding);
+      yield* opened(url, isAt(SLACK_ORIGINS, url), () => errors.REFUSED(), integrationLanding);
     }),
     [ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: actPort[
       ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL
@@ -151,7 +151,12 @@ export function workspaceProcedures(
       );
 
       if (!("url" in answer)) return yield* Effect.fail(errors.REFUSED());
-      yield* opened(answer.url, isAt(SLACK_ORIGINS, answer.url), () => errors.REFUSED());
+      yield* opened(
+        answer.url,
+        isAt(SLACK_ORIGINS, answer.url),
+        () => errors.REFUSED(),
+        integrationLanding,
+      );
     }),
   };
 }

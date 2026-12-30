@@ -290,9 +290,20 @@ export function accountReads<Name extends string>(
   });
 }
 
-const RECENT_READS = 8;
+const RECENT_READS = 32;
+
+const RECENT_FOLLOWED = 8;
+
+const RECENT_BYTES = 8 * 1024 * 1024;
+
+const RECENT_BUDGET: HeldBudget = {
+  reads: RECENT_READS,
+  bytes: RECENT_BYTES,
+  bytesEach: RECENT_BYTES / 4,
+};
 
 interface LetGo<Key> {
+  readonly paused: (key: Key) => Effect.Effect<void>;
   readonly pause: boolean;
   readonly kept: (recent: readonly Key[]) => readonly Key[];
 }
@@ -310,7 +321,7 @@ function heldReads<Key>(
   read: (key: Key) => Effect.Effect<void>,
   closed: (key: Key) => Effect.Effect<void>,
   ended: Effect.Effect<void>,
-  letGo: LetGo<Key> = { pause: false, kept: (recent) => recent.slice(-RECENT_READS) },
+  letGo: LetGo<Key>,
 ): Effect.Effect<HeldReads<Key>, never, Scope.Scope> {
   return Effect.gen(function* () {
     const fibers = yield* FiberMap.make<Key>();
@@ -341,7 +352,15 @@ function heldReads<Key>(
         }
 
         recent = [...kept];
+
+        for (const paused of recent.slice(0, -RECENT_FOLLOWED)) {
+          yield* FiberMap.remove(fibers, paused);
+          yield* letGo.paused(paused);
+        }
       });
+
+    const recentlyFollowed = (key: Key) =>
+      !letGo.pause && recent.slice(-RECENT_FOLLOWED).some((other) => Equal.equals(other, key));
 
     return {
       hold: (key) =>
@@ -354,7 +373,7 @@ function heldReads<Key>(
       held: (key) => holdersOf(key) > 0,
       reopen: (key) =>
         Effect.suspend(() =>
-          holdersOf(key) > 0 || (!letGo.pause && recent.some((other) => Equal.equals(other, key)))
+          holdersOf(key) > 0 || recentlyFollowed(key)
             ? FiberMap.run(fibers, key, read(key))
             : Effect.void,
         ),
@@ -412,7 +431,13 @@ export interface HeldBudget {
   readonly bytesEach: number;
 }
 
+export interface KeptRead<Rows = unknown> {
+  readonly path: readonly string[];
+  readonly rows: Effect.Effect<Rows | undefined>;
+}
+
 export interface HeldRows<Key, Rows> {
+  readonly now: (key: Key) => KeptRead<Rows>;
   readonly rowsOf: (key: Key) => Rows | undefined;
   readonly lay: (key: Key, rows: Rows) => void;
   readonly paged: (key: Key, step: (rows: Rows | undefined) => Rows | undefined) => boolean;
@@ -420,7 +445,7 @@ export interface HeldRows<Key, Rows> {
   readonly unserve: (key: Key) => void;
 }
 
-function withKeyLaid<Read extends object>(
+export function withKeyLaid<Read extends object>(
   keyed: SliceLevel,
   path: readonly string[],
   read: Read | undefined,
@@ -442,13 +467,13 @@ function withKeyLaid<Read extends object>(
     : { ...keyed, [id]: read };
 }
 
-type SliceLevel = ReadonlyRecord<string, unknown>;
+export type SliceLevel = ReadonlyRecord<string, unknown>;
 
 function isSliceLevel(value: unknown): value is SliceLevel {
   return Predicate.isObjectOrArray(value);
 }
 
-function readAt<Level extends object>(
+export function readAt<Level extends object>(
   keyed: Level,
   path: readonly string[],
 ): AppHostRead<unknown> | undefined {
@@ -477,6 +502,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
   readonly kept: HeldKeeping<Key, AppHostReads[Slice]>;
   readonly denied?: ((rows: AppHostReads[Slice]) => boolean) | undefined;
   readonly keptFails?: boolean | undefined;
+  readonly now?: (key: Key) => Effect.Effect<AppHostReads[Slice] | undefined> | undefined;
 }): Effect.Effect<HeldSlice<Key> & HeldRows<Key, AppHostReads[Slice]>, never, Scope.Scope> {
   return Effect.gen(function* () {
     let held = options.empty;
@@ -490,6 +516,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
     const lay = (key: Key, read: AppHostRead<AppHostReads[Slice]> | undefined) => {
       // SAFETY: a read laid at a key's path keeps the slice's own shape, which that path is declared by.
       held = withKeyLaid(held, options.path(key), read) as AppState[Slice];
+      MutableHashMap.remove(sizes, key);
       options.tell(held);
     };
 
@@ -607,10 +634,9 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         return size;
       });
 
-    const budget = options.budget;
+    const budget = options.budget ?? RECENT_BUDGET;
 
     const kept = (recent: readonly Key[]): readonly Key[] => {
-      if (budget === undefined) return recent.slice(-RECENT_READS);
       const keeping: Key[] = [];
       let bytes = 0;
 
@@ -694,7 +720,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         Effect.suspend(() => (options.gate() ? options.follow(key, answers(key)) : Effect.void)),
       (key) =>
         Effect.sync(() => {
-          MutableHashMap.remove(sizes, key);
           MutableHashMap.remove(served, key);
           lay(key, undefined);
         }),
@@ -705,14 +730,21 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         held = options.empty;
         options.tell(held);
       }),
-      { pause: options.pause === true, kept },
+      {
+        pause: options.pause === true,
+        kept,
+        paused: (key) =>
+          Effect.sync(() => {
+            const rows = answers(key).rows();
+
+            if (rows !== undefined && readOf(key)?.kept !== true) lay(key, { rows, kept: true });
+          }),
+      },
     );
 
     return {
       hold: (key) =>
         Effect.gen(function* () {
-          MutableHashMap.remove(sizes, key);
-
           if (keptAnswers === undefined) return yield* reads.hold(key);
           yield* layKept(key);
           yield* reads.hold(key);
@@ -724,10 +756,20 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           );
         }),
       held: reads.held,
+      now: (key) => ({
+        path: options.path(key),
+        rows: Effect.suspend(() => {
+          if (!options.gate() || MutableHashMap.has(forgotten, key)) return Effect.undefined;
+          const read = readOf(key);
+
+          if (read !== undefined) return Effect.succeed(answers(key).rows());
+
+          return options.now?.(key) ?? keptAnswers?.loaded(key) ?? Effect.undefined;
+        }),
+      }),
       retry: (key) => Effect.andThen(Effect.sync(answers(key).retried), reads.reopen(key)),
       rowsOf: (key) => answers(key).rows(),
       lay: (key, rows) => {
-        MutableHashMap.remove(sizes, key);
         relay(key, rows);
       },
       paged: (key, step) => {
@@ -738,7 +780,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         const answered = was === undefined ? undefined : step(was);
 
         if (answered !== undefined) MutableHashMap.set(served, key, answered);
-        MutableHashMap.remove(sizes, key);
         relay(key, rows);
 
         if (keptAnswers !== undefined && answered !== undefined) {
@@ -752,7 +793,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           Effect.andThen(
             Effect.sync(() => {
               MutableHashMap.set(forgotten, key, true);
-              MutableHashMap.remove(sizes, key);
               MutableHashMap.remove(served, key);
               lay(key, undefined);
             }),

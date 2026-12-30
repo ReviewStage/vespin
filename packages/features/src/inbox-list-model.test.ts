@@ -3,11 +3,19 @@ import { expect, test } from "vitest";
 import { inboxRowOf } from "./inbox-digest.js";
 import {
   ANSWER_TONE,
+  agentHolder,
   agentThreadsLine,
+  holderDisplayName,
+  holderName,
   INBOX_EVENT_WORDS,
+  INBOX_SHOW,
+  inboxList,
   inboxPreviewMarkdown,
   inboxThreadEventsShown,
+  inboxWaitingAt,
   nodOnOpen,
+  openItems,
+  readersItem,
   sentStamp,
 } from "./inbox-list-model.js";
 import {
@@ -38,6 +46,23 @@ function notice(revision: number): InboxItem {
     updatedAt: 1,
   };
 }
+
+test("a Manager's inbox row shows its personal name, or its title where it has none", () => {
+  const holder = (personalName?: string | null) =>
+    agentHolder({
+      id: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+      name: "Performance",
+      personalName,
+      model: "anthropic/claude-opus-5.5",
+      workspaceId: "workspace-1",
+      repository: null,
+    });
+
+  expect(holderDisplayName(holder("Alex"))).toBe("Alex");
+  expect(holderName(holder("Alex"))).toBe("Performance");
+  expect(holderDisplayName(holder(null))).toBe("Performance");
+  expect(holderDisplayName(holder())).toBe("Performance");
+});
 
 const EMPTY = { note: "", attachments: [] };
 
@@ -224,4 +249,44 @@ test("either pick of a two-option decide stamps the same tone", () => {
   );
 
   assert.deepEqual(tones, [ANSWER_TONE.AHEAD, ANSWER_TONE.AHEAD]);
+});
+
+test("a thread that names nobody waits on no reader, in the count and in Needs me, and stays open to anyone's answer", () => {
+  const { startedBy: _, ...unaddressed } = notice(1);
+
+  const asking = inboxRowOf({
+    ...unaddressed,
+    needsReply: true,
+    thread: [
+      {
+        id: "9a2f6c1e-3b4d-4e5f-9a6b-7c8d9e0f1a29",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Ship without the audit log line?",
+        createdAt: 1,
+        ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
+      },
+    ],
+  });
+
+  const groups = [
+    {
+      holder: {
+        agent: {
+          id: asking.agentId,
+          name: "Deployer",
+          workspaceId: "ws-1",
+          model: "model-1",
+          repository: null,
+        },
+      },
+      items: [asking],
+    },
+  ];
+
+  expect(inboxWaitingAt(groups, READER, 3).waiting.get(undefined)?.total ?? 0).toBe(0);
+  expect(
+    inboxList(groups, { show: INBOX_SHOW.NEEDS_ME, chosen: undefined, readerId: READER }).items,
+  ).toEqual([]);
+  expect(openItems(groups).map(({ item }) => item.id)).toEqual([asking.id]);
+  expect(readersItem(asking, READER)).toBe(true);
 });

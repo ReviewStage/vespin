@@ -1,11 +1,11 @@
 import {
   BROWSER_LIVE_ABNORMAL_CLOSE,
-  BROWSER_LIVE_PORT_CHANNEL,
   BROWSER_LIVE_PORT_MESSAGE,
   type BrowserLiveTarget,
   browserLivePortOutboundSchema,
   browserLivePortTicketSchema,
 } from "@repo/features/browser-live-acts";
+import { BROWSER_LIVE_PORT_CHANNEL } from "@repo/features/live-port-channels";
 import { ACT_KIND } from "@repo/host/acts";
 import { isRecord, unparsedWire } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";

@@ -1,5 +1,5 @@
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
-import { memberDb, scopedDb } from "@repo/database/core/scoped-db";
+import { scopedDb } from "@repo/database/core/scoped-db";
 import { type Agent, readChosenIdHolder } from "@repo/database/models/agent-store";
 import {
   AGENT_PRIVATE_MANAGER_ID,
@@ -19,7 +19,7 @@ export type AgentViewer = typeof Viewer.cases.Agent.Type;
 type ManagerId = string | null;
 
 export const PUBLIC_READ_ONLY =
-  "Not done: you work for a private Manager, which reads public agents, tasks, and automations but changes, starts, and messages none.";
+  "Not done: you work for a Manager with limited access, which reads the agents, tasks, and automations everyone in the workspace can open but changes, starts, and messages none.";
 
 type Opened = Pick<Agent, "id" | "managerRole" | "privateManagerId">;
 
@@ -97,9 +97,9 @@ function heldByOwn(viewer: AgentViewer, { taskId, agentId }: HeldBy): boolean {
   return taskId === null ? agentId === viewer.agentId : taskId === viewer.scope.taskId;
 }
 
-const holderOpenedBy = (userId: string, { taskId, agentId }: HeldBy) =>
+const holderOpenedBy = (viewer: AgentViewer, { taskId, agentId }: HeldBy) =>
   Effect.gen(function* () {
-    const db = yield* memberDb(userId);
+    const db = yield* viewerDb(viewer);
 
     const taskOpenedBy = (id: string) =>
       Effect.map(
@@ -134,7 +134,7 @@ export const holderRefusal = (
 ): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> => {
   if (viewer === undefined || heldByOwn(viewer, held)) return Effect.succeed(undefined);
 
-  return Effect.map(holderOpenedBy(viewer.userId, held), (managerId) => {
+  return Effect.map(holderOpenedBy(viewer, held), (managerId) => {
     if (managerId === undefined || !readsUnder(viewer, managerId)) return hidden;
 
     return use === SIDE_USE.READ || writesUnder(viewer, managerId) ? undefined : PUBLIC_READ_ONLY;

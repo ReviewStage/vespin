@@ -7,11 +7,10 @@ import {
   type TasksGroup,
 } from "@repo/features/tasks-page-model";
 import { readAlike } from "@repo/features/turn-rows";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { useHeldOrder } from "../tasks/use-held-order.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-
-const NO_TASKS: ReadonlySet<string> = new Set();
+import { selectPendingTasks, useAppStateSlice } from "../use-app-state.js";
 
 const LAID_OUT_DEPTH = 2;
 
@@ -43,17 +42,18 @@ function sameTasksOrder(was: HeldTasksView, now: HeldTasksView): boolean {
 }
 
 export function useHeldTasks(
-  tasks: Pick<TasksControl, "pendingTasks" | "shown">,
+  tasks: Pick<TasksControl, "shown">,
   listed: readonly TaskSummary[],
   view: HeldTasksView,
   group: (tasks: readonly TaskSummary[]) => readonly TasksGroup[],
   groupInputs: readonly unknown[],
 ): readonly TasksGroup[] {
   const live = new Map(listed.map((task) => [task.id, task] as const));
-  const waited = useRef<ReadonlySet<string>>(tasks.pendingTasks ?? NO_TASKS);
+  const pendingIds = useAppStateSlice(selectPendingTasks);
+  const pending = useMemo(() => new Set<string>(pendingIds), [pendingIds]);
+  const waited = useRef<ReadonlySet<string>>(pending);
 
-  const moving = (task: TaskSummary) =>
-    tasks.pendingTasks?.has(task.id) === true || waited.current.has(task.id);
+  const moving = (task: TaskSummary) => pending.has(task.id) || waited.current.has(task.id);
 
   const placed = (held: ReadonlyMap<string, TaskSummary>) =>
     listed.map((task) => (moving(task) ? task : (held.get(task.id) ?? task)));
@@ -63,7 +63,7 @@ export function useHeldTasks(
     tasks.shown,
     {
       sameOrder: sameTasksOrder,
-      inputs: [listed, tasks.pendingTasks, waited.current, ...groupInputs],
+      inputs: [listed, pending, waited.current, ...groupInputs],
       draw: (places) =>
         group(placed(places)).map((each) => ({
           ...each,
@@ -82,7 +82,7 @@ export function useHeldTasks(
   const laidOut = useRef(groups);
   const steady = readAlike(laidOut.current, groups, LAID_OUT_DEPTH) ? laidOut.current : groups;
   useLayoutEffect(() => {
-    waited.current = tasks.pendingTasks ?? NO_TASKS;
+    waited.current = pending;
     laidOut.current = steady;
   });
 

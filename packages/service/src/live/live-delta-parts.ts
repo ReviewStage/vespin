@@ -11,11 +11,10 @@ import { managerEveryoneSync } from "@repo/database/sync/tables";
 import type { AnyLiveRead, LiveReadParams } from "@repo/features/live-read";
 import {
   LIVE_FIRST_PAGE,
-  LIVE_POLL_URL,
   LIVE_READ_HOLD,
   type SealedLiveQueryWire,
 } from "@repo/features/live-wire";
-import { Clock, Effect, Record as EffectRecord, Option, Predicate } from "effect";
+import { Effect, Record as EffectRecord, Option, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { heldOrStanding } from "../http/held-read.js";
 import {
@@ -28,6 +27,7 @@ import { countLook, LOOK_KIND, SyncTail, tailCovers, tailRowsFrom } from "../syn
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-span.js";
 import { pageParents, pageTokenOf } from "./live-pages.js";
 import {
+  emptyParts,
   LIVE_POLL_HOLD,
   PARTS_READ,
   type PartsRead,
@@ -67,7 +67,6 @@ function wholeBecause(standing: {
   readonly floor: number | undefined;
   readonly rows: number;
   readonly admissionMoved: boolean;
-  readonly moved: boolean;
   readonly withheldHealedAt: number | undefined;
 }): WholeReason | undefined {
   if (standing.from === undefined) return WHOLE_REASON.NO_SYNC;
@@ -79,8 +78,6 @@ function wholeBecause(standing: {
   if (standing.rows > SYNC_LOG.MOST) return WHOLE_REASON.TOO_FAR_BEHIND;
 
   if (standing.admissionMoved) return WHOLE_REASON.ADMISSION_MOVED;
-
-  if (standing.moved) return WHOLE_REASON.MOVED;
 
   const healedAt = standing.withheldHealedAt;
 
@@ -100,26 +97,6 @@ function syncedParts<Part extends string>(
     const ofPart = gone.get(part) ?? [];
 
     return { ...delta, sync, ...(ofPart.length !== 0 && { gone: ofPart }) };
-  });
-}
-
-function unmovedParts<Part extends string>(parts: readonly Part[]): Effect.Effect<ReadParts<Part>> {
-  return Effect.map(Clock.currentTimeMillis, (now) => {
-    const none: SealedLiveQueryWire = {
-      capability: LIVE_POLL_URL,
-      queryFingerprint: LIVE_POLL_URL,
-      expiresAt: now,
-      rows: [],
-    };
-
-    // SAFETY: every part named is answered, and no other.
-    return {
-      url: LIVE_POLL_URL,
-      queries: Object.fromEntries(parts.map((part) => [part, none])) as Record<
-        Part,
-        SealedLiveQueryWire
-      >,
-    };
   });
 }
 
@@ -208,6 +185,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   params: LiveReadParams<Read>,
   sync: string,
   paged: boolean,
+  unheld: boolean,
   client: string,
 ) {
   const delta = query.delta;
@@ -273,7 +251,6 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
         floor: window.floor,
         rows: window.rows.length,
         admissionMoved,
-        moved: delta.wholeOnMove && window.rows.some((row) => row.reached),
         withheldHealedAt,
       });
 
@@ -288,7 +265,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
       if (standing.whole) return { standing, narrowed: Option.none() };
 
       const narrowed =
-        standing.window.rows.length === 0 || delta.wholeOnMove
+        standing.window.rows.length === 0
           ? Option.none()
           : Option.some(yield* narrowedParts<Read>(delta, params, standing.window.rows));
 
@@ -306,7 +283,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
     standing.whole || Option.exists(narrowed, carriesAny);
 
   const { standing, narrowed } =
-    past === undefined
+    past === undefined || unheld
       ? yield* look
       : (yield* heldOrStanding(
           look,
@@ -320,7 +297,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
     yield* Effect.annotateCurrentSpan({
       [LIVE_ANSWER_ATTRIBUTE.WHOLE_BECAUSE]: standing.because,
       [LIVE_ANSWER_ATTRIBUTE.CLIENT]: client,
-      [LIVE_ANSWER_ATTRIBUTE.HELD]: past !== undefined,
+      [LIVE_ANSWER_ATTRIBUTE.HELD]: past !== undefined && !unheld,
     });
   }
 
@@ -353,12 +330,10 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
 
   const { read, gone } = Option.isSome(narrowed)
     ? narrowed.value
-    : delta.wholeOnMove
-      ? {
-          read: yield* unmovedParts<PartOf<Read>>(EffectRecord.keys(query.declaration.parts)),
-          gone: new Map<PartOf<Read>, readonly string[]>(),
-        }
-      : yield* narrowedParts<Read>(delta, params, standing.window.rows);
+    : {
+        read: yield* emptyParts(query.declaration),
+        gone: new Map<PartOf<Read>, readonly string[]>(),
+      };
 
   const queries = syncedParts(read.queries, { past: String(past), next, ...heldBack }, gone);
 
@@ -406,7 +381,11 @@ export const liveDeltaParts = /* @__PURE__ */ Effect.fnUntraced(
   function* <Read extends AnyLiveRead>(
     query: BoundLiveRead<Read>,
     params: LiveReadParams<Read>,
-    asked: { readonly sync: string | undefined; readonly page: string | undefined },
+    asked: {
+      readonly sync: string | undefined;
+      readonly page: string | undefined;
+      readonly unheld: boolean;
+    },
     client: string,
   ) {
     const page = query.delta?.page;
@@ -414,7 +393,7 @@ export const liveDeltaParts = /* @__PURE__ */ Effect.fnUntraced(
     if (asked.page === undefined || asked.page === LIVE_FIRST_PAGE) {
       const paged = asked.page === LIVE_FIRST_PAGE;
 
-      return yield* deltaParts(query, params, asked.sync ?? "", paged, client);
+      return yield* deltaParts(query, params, asked.sync ?? "", paged, asked.unheld, client);
     }
 
     if (page === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);

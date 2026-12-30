@@ -18,6 +18,7 @@ import { agentQueue, queuedMessage } from "../schemas/agent-queue.js";
 import { agentRunnerLeaseTable } from "../schemas/agent-runner-lease.js";
 import { agentWakeupTable } from "../schemas/agent-wakeup.js";
 import { automation, automationRun } from "../schemas/automation.js";
+import { claudeSessionBlob, SESSION_FILE_PREFIX } from "../schemas/claude-session-entry.js";
 import { sessionClaimTable } from "../schemas/session-claim.js";
 import { turns } from "../schemas/storage.js";
 import {
@@ -72,6 +73,10 @@ const openClonedState = Effect.gen(function* () {
   yield* db
     .insert(sessionClaimTable)
     .values({ sessionId, holder: randomUUID(), heldUntil: HELD_UNTIL });
+  yield* db.insert(claudeSessionBlob).values({
+    key: `${SESSION_FILE_PREFIX}/${agent.conversationId}/${randomUUID()}.jsonl.gz`,
+    conversationId: agent.conversationId,
+  });
   yield* db
     .insert(queuedMessage)
     .values({ id: queuedMessageId, agentId, userId, position: 0, text: "Next step" });
@@ -133,6 +138,11 @@ const standingOf = (state: ClonedState) =>
       .from(sessionClaimTable)
       .where(eq(sessionClaimTable.sessionId, state.sessionId));
 
+    const files = yield* db
+      .select()
+      .from(claudeSessionBlob)
+      .where(eq(claudeSessionBlob.conversationId, state.conversationId));
+
     const queued = yield* db
       .select()
       .from(queuedMessage)
@@ -162,6 +172,7 @@ const standingOf = (state: ClonedState) =>
       turn: turn?.status,
       leases: leases.length,
       claims: claims.length,
+      files: files.length,
       queued: queued.length,
       wakeups: wakeups.length,
       paused: queue?.pausedBecause ?? null,
@@ -174,6 +185,7 @@ const UNTOUCHED = {
   turn: TURN_STATUS.RUNNING,
   leases: 1,
   claims: 1,
+  files: 1,
   queued: 1,
   wakeups: 1,
   paused: QUEUE_PAUSE.TURN_FAILED,
@@ -185,6 +197,7 @@ const SCRUBBED = {
   turn: TURN_STATUS.CANCELED,
   leases: 0,
   claims: 0,
+  files: 0,
   queued: 0,
   wakeups: 0,
   paused: null,

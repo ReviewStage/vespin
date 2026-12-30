@@ -3,7 +3,9 @@ import { queryBuilder } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
 import { childConversationId } from "@repo/database/models/ids";
+import { heldParts } from "@repo/database/models/message-parts";
 import { type MessageCursor, messageStandingNow } from "@repo/database/models/message-reads";
+import { ownedBy } from "@repo/database/models/owned-by";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
@@ -11,6 +13,7 @@ import { agentMessageReaction } from "@repo/database/schemas/agent-message-react
 import { agentQueue } from "@repo/database/schemas/agent-queue";
 import { oauthClient, user } from "@repo/database/schemas/auth";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
+import { messagePart } from "@repo/database/schemas/message-part";
 import { conversations, messages, standingLine, turns } from "@repo/database/schemas/storage";
 import { voiceCallTable } from "@repo/database/schemas/voice-call";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
@@ -41,7 +44,7 @@ import { readEither } from "@repo/wire/effect";
 import { and, desc, eq, gt, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { Clock, Effect, Option, Result } from "effect";
-import { reachedAgentById } from "../../agents/agent-reach.js";
+import { shownAgentById } from "../../agents/agent-reach.js";
 import { CUT_END_CHARS, CUT_TOOLS, REASONING_PART_TYPE } from "../../agents/coder-host/part-cut.js";
 import { CODER_TOOL_SET } from "../../agents/coder-host/tool-set.js";
 import { cursorOfWire, cursorToWire } from "../../agents/coder-host/transcript.js";
@@ -107,27 +110,25 @@ const retired = (element: SQL) => sql`(${element}->>'type' like 'tool-%'
 function windowPartsOf(target: ConversationTarget, reached: SQL, past: MessageCursor | undefined) {
   const element = queryBuilder
     .select({
-      value: sql`element.value`.as("value"),
-      index: sql<number>`(row_number() over (order by element.ordinality) - 1)::int`.as("index"),
+      value: sql`held.part`.as("value"),
+      index: sql<number>`(row_number() over (order by held.place) - 1)::int`.as("index"),
       field: sql<string | null>`case
-        when element.value->>'type' = ${REASONING_PART_TYPE}
-          and jsonb_typeof(element.value->'text') = 'string' then ${PART_CUT_FIELD.TEXT}
-        when element.value->>'type' in (${CUT_TOOL_TYPES})
-          and element.value->'output' is not null then ${PART_CUT_FIELD.OUTPUT}
+        when held.part->>'type' = ${REASONING_PART_TYPE}
+          and jsonb_typeof(held.part->'text') = 'string' then ${PART_CUT_FIELD.TEXT}
+        when held.part->>'type' in (${CUT_TOOL_TYPES})
+          and held.part->'output' is not null then ${PART_CUT_FIELD.OUTPUT}
       end`.as("field"),
       words: sql<string | null>`case
-        when element.value->>'type' = ${REASONING_PART_TYPE}
-          and jsonb_typeof(element.value->'text') = 'string' then element.value->>'text'
-        when element.value->>'type' in (${CUT_TOOL_TYPES})
-          and jsonb_typeof(element.value->'output') = 'string' then element.value->>'output'
-        when element.value->>'type' in (${CUT_TOOL_TYPES})
-          and element.value->'output' is not null then (element.value->'output')::text
+        when held.part->>'type' = ${REASONING_PART_TYPE}
+          and jsonb_typeof(held.part->'text') = 'string' then held.part->>'text'
+        when held.part->>'type' in (${CUT_TOOL_TYPES})
+          and jsonb_typeof(held.part->'output') = 'string' then held.part->>'output'
+        when held.part->>'type' in (${CUT_TOOL_TYPES})
+          and held.part->'output' is not null then (held.part->'output')::text
       end`.as("words"),
     })
-    .from(
-      sql`jsonb_array_elements(${messages.parts}) with ordinality as element(value, ordinality)`,
-    )
-    .where(sql`not ${retired(sql`element.value`)}`)
+    .from(sql`${messagePart} as held`)
+    .where(and(sql`held.message_id = ${messages.id}`, sql`not ${retired(sql`held.part`)}`))
     .as("part");
 
   const cut = sql`coalesce(length(${element.words}) > ${AGENT_BOUNDS.MAX_PART_CHARS}, false)`;
@@ -138,7 +139,7 @@ function windowPartsOf(target: ConversationTarget, reached: SQL, past: MessageCu
     .where(
       and(
         eq(windowMessage.conversationId, target.conversationId),
-        eq(windowMessage.userId, target.userId),
+        ownedBy(windowMessage.userId, target.userId),
         standingLine(windowMessage),
         pastCursor(windowMessage, past),
       ),
@@ -155,7 +156,7 @@ function windowPartsOf(target: ConversationTarget, reached: SQL, past: MessageCu
         index: sql<number>`${element.index}`,
         part: sql<
           PartRow["part"]
-        >`case when ${cut} then ${element.value} - ${element.field} else ${element.value} end`,
+        >`case when ${cut} then (${element.value} - ${element.field}) #- '{canonical,output}' else ${element.value} end`,
         cutField: sql<PartRow["cutField"]>`case when ${cut} then ${element.field} end`,
         bytes: sql<number | null>`case when ${cut} then octet_length(${element.words}) end`,
         head: sql<
@@ -175,7 +176,7 @@ function windowPartsOf(target: ConversationTarget, reached: SQL, past: MessageCu
         .where(
           and(
             eq(messages.conversationId, target.conversationId),
-            eq(messages.userId, target.userId),
+            ownedBy(messages.userId, target.userId),
             inArray(messages.id, newest),
             reached,
           ),
@@ -218,8 +219,8 @@ function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor 
         turnFiles: turns.files,
         seq: asNumber(sql`${messages.seq}`),
         partCount: sql<number>`(
-        select count(*)::int from jsonb_array_elements(${messages.parts}) as held(value)
-        where not ${retired(sql`held.value`)}
+        select count(*)::int from ${heldParts(messages)}
+          and not ${retired(sql`held.part`)}
       )`,
       },
       instants: {
@@ -245,11 +246,14 @@ function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor 
               eq(takingJournal.clientId, sql`${messages.turnId}::text`),
             ),
           )
-          .leftJoin(turns, and(eq(turns.id, messages.turnId), eq(turns.userId, messages.userId)))
+          .leftJoin(
+            turns,
+            and(eq(turns.id, messages.turnId), eq(turns.conversationId, messages.conversationId)),
+          )
           .where(
             and(
               eq(messages.conversationId, target.conversationId),
-              eq(messages.userId, target.userId),
+              ownedBy(messages.userId, target.userId),
               standingLine(messages),
               pastCursor(messages, past),
               reached,
@@ -287,7 +291,7 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
         .where(
           and(
             eq(messages.conversationId, conversationId),
-            eq(messages.userId, userId),
+            ownedBy(messages.userId, userId),
             standingLine(messages),
             reached,
           ),
@@ -309,7 +313,9 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
       queryBuilder
         .select({ status, rows, stopped: STOPPED.as("stopped"), changedAt })
         .from(turns)
-        .where(and(eq(turns.conversationId, conversationId), eq(turns.userId, userId), reached))
+        .where(
+          and(eq(turns.conversationId, conversationId), ownedBy(turns.userId, userId), reached),
+        )
         .groupBy(turns.status),
   );
 
@@ -328,7 +334,7 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
         .select(selection)
         .from(conversations)
         .where(
-          and(eq(conversations.id, conversationId), eq(conversations.userId, userId), reached),
+          and(eq(conversations.id, conversationId), ownedBy(conversations.userId, userId), reached),
         ),
   );
 
@@ -342,7 +348,7 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
         .where(
           and(
             eq(agentTable.conversationId, parentConversationId),
-            eq(agentTable.userId, userId),
+            ownedBy(agentTable.userId, userId),
             reached,
           ),
         ),
@@ -369,7 +375,7 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
         .where(
           and(
             eq(conversations.parentConversationId, parentConversationId),
-            eq(conversations.userId, userId),
+            ownedBy(conversations.userId, userId),
             reached,
           ),
         ),
@@ -386,7 +392,7 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
         .where(
           and(
             eq(agentTable.conversationId, parentConversationId),
-            eq(agentTable.userId, userId),
+            ownedBy(agentTable.userId, userId),
             reached,
           ),
         ),
@@ -412,7 +418,7 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
           .where(
             and(
               eq(agentTable.conversationId, conversationId),
-              eq(agentTable.userId, userId),
+              ownedBy(agentTable.userId, userId),
               eq(deviceAgentLine.userId, userId),
               eq(deviceAgentLine.kind, DEVICE_AGENT_LINE_KIND.LAUNCH),
               reached,
@@ -443,7 +449,7 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
           .where(
             and(
               eq(agentTable.conversationId, conversationId),
-              eq(agentTable.userId, userId),
+              ownedBy(agentTable.userId, userId),
               reached,
             ),
           ),
@@ -461,7 +467,7 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
         .where(
           and(
             eq(agentTable.conversationId, conversationId),
-            eq(agentTable.userId, userId),
+            ownedBy(agentTable.userId, userId),
             reached,
           ),
         ),
@@ -491,7 +497,7 @@ function transcriptStatements(params: TranscriptParams, reached: SQL, past?: Mes
         .where(
           and(
             eq(agentTable.conversationId, conversationId),
-            eq(agentTable.userId, userId),
+            ownedBy(agentTable.userId, userId),
             reached,
           ),
         )
@@ -622,7 +628,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
-      const { agent, target } = yield* reachedAgentById(yield* memberDb(userId), id);
+      const { agent, target } = yield* shownAgentById(yield* memberDb(userId), id);
 
       return {
         ownerId: target.userId,
@@ -638,7 +644,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
     params[TRANSCRIPT_HEAD.QUERY] !== TRANSCRIPT_HEAD.ASKED
       ? Effect.succeed({})
       : Effect.gen(function* () {
-          const { agent, target } = yield* reachedAgentById(
+          const { agent, target } = yield* shownAgentById(
             yield* memberDb(params.userId),
             params.id,
           );

@@ -1,6 +1,9 @@
 import {
   CLAUDE_CODE_TOOL,
   CLAUDE_CODE_UNRECORDED_TOOL,
+  CODEX_TOOL,
+  CURSOR_TOOL,
+  GEMINI_TOOL,
   mcpToolPrefix,
 } from "@repo/agent-runner/protocol";
 import { WORKSPACE_MCP_SERVER_NAMES } from "@repo/wire";
@@ -75,6 +78,8 @@ export const AGENT_TOOL = {
   LIST_SLACK_CHANNELS: "list_slack_channels",
   READ_SLACK: "read_slack",
   REACT_SLACK: "react_slack",
+  LIST_DISCORD_CHANNELS: "list_discord_channels",
+  READ_DISCORD: "read_discord",
   DRAFT_MCP_SERVER: "draft_mcp_server",
   SEND_FEEDBACK: "send_feedback",
   SCHEDULE_WAKEUP: "schedule_wakeup",
@@ -189,7 +194,7 @@ export function isShowMediaTool(tool: string): boolean {
   return tool === AGENT_TOOL.SHOW_MEDIA || tool === RETIRED_TOOL.SHOW_IMAGE;
 }
 
-export { CLAUDE_CODE_TOOL, CLAUDE_CODE_UNRECORDED_TOOL };
+export { CLAUDE_CODE_TOOL, CLAUDE_CODE_UNRECORDED_TOOL, CODEX_TOOL, CURSOR_TOOL, GEMINI_TOOL };
 
 export const UNKNOWN_TOOL = "unknown_tool";
 
@@ -205,42 +210,14 @@ export function claudeCodeWorkspaceTool(name: string): string | undefined {
   return undefined;
 }
 
-export const CODEX_TOOL = {
-  COMMAND_EXECUTION: "commandExecution",
-  FILE_CHANGE: "fileChange",
-  MCP_TOOL_CALL: "mcpToolCall",
-  WEB_SEARCH: "webSearch",
-  TODO_LIST: "todoList",
-  SUBAGENT: "collabAgentToolCall",
-  IMAGE_VIEW: "imageView",
-  SLEEP: "clockSleep",
+const GEMINI_WEB_TOOL = {
+  SEARCH: "search_web",
+  READ_URL: "read_url_content",
+  BROWSER: "browser_subagent",
 } as const;
 
-export const CURSOR_TOOL = {
-  SHELL: "cursorShell",
-  READ: "cursorRead",
-  WRITE: "cursorWrite",
-  EDIT: "cursorEdit",
-  DELETE: "cursorDelete",
-  LS: "cursorLs",
-  GLOB: "cursorGlob",
-  GREP: "cursorGrep",
-  SEM_SEARCH: "cursorSemSearch",
-  READ_LINTS: "cursorReadLints",
-  WEB_SEARCH: "cursorWebSearch",
-  WEB_FETCH: "cursorWebFetch",
-  UPDATE_TODOS: "cursorUpdateTodos",
-  CREATE_PLAN: "cursorCreatePlan",
-  TASK: "cursorTask",
-  MCP: "cursorMcp",
-} as const;
+const GEMINI_WEB_TOOLS: ReadonlySet<string> = new Set(Object.values(GEMINI_WEB_TOOL));
 
-export const GEMINI_TOOL = {
-  COMMAND: "geminiCommand",
-  READ: "geminiRead",
-  EDIT: "geminiEdit",
-  DELETE: "geminiDelete",
-  MOVE: "geminiMove",
-  PLAN: "geminiPlan",
-  TOOL: "geminiTool",
-} as const;
+export function isGeminiWebTool(name: string): boolean {
+  return GEMINI_WEB_TOOLS.has(name);
+}

@@ -22,8 +22,8 @@ import {
   type AgentThreadsLine,
   type InboxDecideAsk,
   type InboxKnownAsk,
-  inboxItemPutOff,
   knownAsk,
+  waitsOnReaderNow,
 } from "./inbox-list-model.js";
 import {
   answeredAsk,
@@ -35,7 +35,7 @@ import {
   openAskOf,
   recommendedLabels,
 } from "./inbox-wire.js";
-import type { ManagerChatLiveMessage } from "./manager-chat-live.js";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 import {
   type ThreadRead,
   threadLineMessage,
@@ -50,6 +50,7 @@ import { countWords } from "./words.js";
 export const CATCH_UP_WORDS = {
   TITLE: "Catch up",
   SEND: "Send",
+  SENT: "Sent",
   SKIP: "Skip",
   SKIP_DETAIL: "for now",
   UNDO: "Undo",
@@ -108,6 +109,7 @@ export interface CatchUpDeck {
 
 export const CATCH_UP_SEND = {
   SENDS: "sends",
+  ALREADY_SENT: "already-sent",
   BLOCKED: "blocked",
 } as const;
 
@@ -117,6 +119,7 @@ export type CatchUpSend =
       readonly draft: InboxDraft;
       readonly detail: string | undefined;
     }
+  | { readonly kind: typeof CATCH_UP_SEND.ALREADY_SENT }
   | { readonly kind: typeof CATCH_UP_SEND.BLOCKED; readonly words: string };
 
 type AnswerAsk = Extract<InboxKnownAsk, { type: typeof INBOX_ASK.ANSWER }>;
@@ -168,6 +171,17 @@ export interface CatchUpChat {
   readonly readThrough: number | null;
 }
 
+function saysNothing({ text, attachments, answers }: ManagerChatLiveMessage): boolean {
+  return text.trim() === "" && attachments.length === 0 && (answers ?? null) === null;
+}
+
+function drawnInChat(message: ManagerChatLiveMessage): boolean {
+  return (
+    message.settlesAsk !== true ||
+    (message.authorKind === MANAGER_CHAT_AUTHOR.PERSON && !saysNothing(message))
+  );
+}
+
 export function catchUpChat(
   { key, thread = [], chatThread }: Pick<InboxItem, "key" | "thread" | "chatThread">,
   listed: ManagerThreadView | undefined,
@@ -179,11 +193,10 @@ export function catchUpChat(
     listed === undefined ? undefined : [listed.root, ...listed.askedEarlier, ...listed.replies];
 
   const known = withThreadReplies(held, threadMessagesOf(read))
-    .filter(
-      (message) => (message.threadRoot ?? message.id) === chatThread && message.settlesAsk !== true,
-    )
+    .filter((message) => (message.threadRoot ?? message.id) === chatThread && drawnInChat(message))
     .toSorted((one, other) => one.seq - other.seq);
 
+  const counted = known.filter((message) => message.settlesAsk !== true).length;
   const own = new Set(thread.flatMap(({ id, clientKey }) => [id, clientKey ?? id]));
   const whole = read !== undefined && read.before === undefined && (read.gaps ?? []).length === 0;
 
@@ -191,7 +204,7 @@ export function catchUpChat(
     ? 0
     : listed === undefined
       ? undefined
-      : Math.max(0, listed.replyCount + 1 - known.length);
+      : Math.max(0, listed.replyCount + 1 - counted);
 
   return {
     messages: known.filter(
@@ -259,10 +272,6 @@ export function catchUpFold(
   return { from: lines.find((line) => starts.has(line.id))?.id, newFrom };
 }
 
-function waitsOnReader(row: InboxRow, readerId: string | undefined, now: number): boolean {
-  return threadNeedsReader(row, readerId) && !inboxItemPutOff(row, now);
-}
-
 function entryAsks<Holder, Item extends InboxRow, Agent extends FeedAgent>(
   entry: FeedEntry<Holder, Item, Agent>,
   keeps: (row: InboxRow) => boolean,
@@ -305,7 +314,7 @@ export function catchUpAsks<Holder, Item extends InboxRow, Agent extends FeedAge
   return [
     ...new Set(
       feedOrder(undefined, entries).entries.flatMap((entry) =>
-        entryAsks(entry, (row) => waitsOnReader(row, readerId, now)),
+        entryAsks(entry, (row) => waitsOnReaderNow(row, readerId, now)),
       ),
     ),
   ];
@@ -580,13 +589,21 @@ export function catchUpTally(
   return status === undefined ? summary : `${summary}\n${status}`;
 }
 
-export function catchUpSend(thread: readonly InboxMessage[], draft: InboxDraft): CatchUpSend {
+export function catchUpSend(
+  thread: readonly InboxMessage[],
+  draft: InboxDraft,
+  sentInRun: boolean,
+): CatchUpSend {
   const ask = openAskOf(thread)?.ask;
   const known = ask !== undefined && knownAsk(ask) ? ask : undefined;
   const doing = known?.type === INBOX_ASK.DO;
   const sent = inboxThreadSend(thread, draft, doing, doing);
 
   if (sent === undefined) {
+    const unwritten = draft.note.trim() === "" && draft.attachments.length === 0;
+
+    if (sentInRun && ask === undefined && unwritten) return { kind: CATCH_UP_SEND.ALREADY_SENT };
+
     return { kind: CATCH_UP_SEND.BLOCKED, words: blockedWords(thread, draft) };
   }
 

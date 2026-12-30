@@ -9,6 +9,7 @@ import {
 import { bareMentionMatches } from "@repo/features/bare-mention";
 import { readerZone } from "@repo/features/date-mention";
 import { entityOfDestination } from "@repo/features/entity-kind";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { LINK_DESTINATION, MENTION_SIGIL } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MENTION_FROM, typedMentionKind } from "@repo/features/mention-kind";
@@ -36,7 +37,7 @@ import {
   pullRequestCandidate,
   type RepositoryPath,
 } from "@repo/features/mention-offer";
-import { agentName, providerOf } from "@repo/features/model-label";
+import { mentionedAgentNames, providerOf } from "@repo/features/model-label";
 import { PAGE_OWNER, type PageLine, type PagePlace } from "@repo/features/page-wire";
 import { mentionPill, type Pill } from "@repo/features/pill-words";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
@@ -68,9 +69,11 @@ import {
 } from "@repo/ui-native";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { appStateQuery } from "./host/app-state-query.js";
+import { allowedAppsQuery } from "./allowed-apps.js";
+import { useFeatureFlag } from "./early-access.js";
 import { useHostActs, useHostCount } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
+import { useAppState } from "./host/use-app-state.js";
 import { useIntegrationsRead } from "./integrations/signed-in-workspace.js";
 import { useIntegrationTools } from "./integrations/use-integration-tools.js";
 import { useMemberFaces } from "./member-pictures.js";
@@ -119,8 +122,6 @@ const FROM_GLYPH = {
 
 const PATHS_QUERY_ROOT = "mention-repository-paths";
 
-const ALLOWED_APPS_QUERY_ROOT = "mention-allowed-apps";
-
 const NO_SERVERS: readonly NamedServer[] = [];
 
 function selectIntegrationTools(
@@ -128,8 +129,6 @@ function selectIntegrationTools(
 ): AppStateSnapshot[typeof LIVE_READ.INTEGRATION_TOOLS] {
   return state[LIVE_READ.INTEGRATION_TOOLS];
 }
-
-const ALLOWED_APPS_FRESH_MS = 30_000;
 
 async function repositoryPaths(
   acts: ReturnType<typeof useHostActs>,
@@ -213,6 +212,7 @@ function useFoundAgents(
   const acts = useHostActs();
   const rested = useRestedWords(words);
   const models = useModelCatalog()?.models;
+  const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME);
 
   const { data } = useQuery({
     queryKey: [FOUND_AGENTS_QUERY_ROOT, workspaceId, rested],
@@ -241,7 +241,7 @@ function useFoundAgents(
               ...agentCandidate(
                 {
                   id: agent.id,
-                  name: agentName(agent, models),
+                  ...mentionedAgentNames(agent, personalNames, models),
                   detail: agent.taskId === null ? undefined : tasks?.get(agent.taskId)?.name,
                 },
                 step,
@@ -251,7 +251,7 @@ function useFoundAgents(
               summary: agent,
             }),
           ),
-    [words, step, data, models, tasks],
+    [words, step, data, personalNames, models, tasks],
   );
 }
 
@@ -335,10 +335,7 @@ function useMentionState(
   useLiveFollow(readTask, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }));
   useLiveFollow(readAgent, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ agentId: id }));
 
-  const pagePool = useQuery({
-    ...appStateQuery,
-    select: asking ? selectPagePool : selectNoPages,
-  }).data;
+  const pagePool = useAppState(asking ? selectPagePool : selectNoPages);
 
   const ownPages = useMemo(
     (): PagePlace | undefined =>
@@ -378,23 +375,13 @@ function useMentionState(
       ),
   });
 
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const accountId = signedInAccountId(account);
   const readsApps = asking && place.apps === true && accountId !== undefined;
 
-  const { data: allowedApps, isPending: appsPending } = useQuery({
-    queryKey: [ALLOWED_APPS_QUERY_ROOT, accountId],
-    enabled: readsApps,
-    staleTime: ALLOWED_APPS_FRESH_MS,
-    retry: false,
-    queryFn: async () => {
-      const answer = await acts[ACT_KIND.HOSTS_ALLOWED_APPS]({});
-
-      if ("failure" in answer) throw new Error("The apps your machines allow could not be read.");
-
-      return answer.machines;
-    },
-  });
+  const { data: allowedApps, isPending: appsPending } = useQuery(
+    allowedAppsQuery(acts, accountId, readsApps),
+  );
 
   const readsServers = asking && place.servers === true;
   const integrationsRead = useIntegrationsRead(readsServers);
@@ -413,7 +400,7 @@ function useMentionState(
   );
 
   const toolsWorkspaceId = integrationsRead.workspaceId;
-  const allToolsHeld = useQuery({ ...appStateQuery, select: selectIntegrationTools }).data;
+  const allToolsHeld = useAppState(selectIntegrationTools);
   const toolsHeld = toolsWorkspaceId === undefined ? undefined : allToolsHeld?.[toolsWorkspaceId];
 
   const taskPullRequests = useTaskPullRequestsRow(readTask);

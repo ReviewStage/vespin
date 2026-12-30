@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { dirname } from "node:path";
-import { agyPath } from "@repo/agent-runner/agy-install";
 import {
   AGY_USAGE_ARGS,
   agyUsageWindows,
@@ -23,12 +22,19 @@ import { Sandbox } from "@repo/sandbox";
 import { DateTime, Duration, Effect, Option, Redacted } from "effect";
 import { agentUserCommand } from "../agents/agent-user-command.js";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
+import {
+  type CredentialFolder,
+  ranWithCredentialFolder,
+  type SecretEnv,
+  secretEnv,
+} from "../agents/credential-folder.js";
 import { onAccountSandbox } from "../agents/sandbox-placement.js";
 import {
   AGY_BOX_ENV,
-  AGY_FILES,
   AGY_HOME,
   AGY_INSTALLED,
+  agyFilesIn,
+  agyRun,
   planBoxClaimed,
   planBoxDeletedLater,
 } from "./gemini-plan-box.js";
@@ -44,36 +50,55 @@ const READ_WITHIN = { SIGNED_IN: Duration.seconds(15), FRESH_BOX: Duration.secon
 
 const WINDOW_SPENT_PERCENT = 100;
 
-const USAGE_SCRIPT = `exec ${shellQuoted(agyPath())} ${AGY_USAGE_ARGS.join(" ")}`;
+const inAgyHome = (...lines: readonly string[]) =>
+  ["set -eu", `cd ${shellQuoted(AGY_HOME)}`, ...lines].join("\n");
+
+const usageScript = (folder: CredentialFolder) => inAgyHome(agyRun(folder, AGY_USAGE_ARGS));
 
 const fileWritten = (variable: string, file: string): string =>
   `if [ -n "\${${variable}:-}" ]; then mkdir -p ${shellQuoted(dirname(file))}; printf %s "$${variable}" > ${shellQuoted(file)}; fi`;
 
-const SIGNED_IN_USAGE_SCRIPT = [
-  "set -eu",
-  "umask 077",
-  fileWritten(RUNNER_ENV.AGY_TOKEN, AGY_FILES.TOKEN),
-  fileWritten(RUNNER_ENV.AGY_AUTH_STATE, AGY_FILES.AUTH_STATE),
-  `unset ${RUNNER_ENV.AGY_TOKEN} ${RUNNER_ENV.AGY_AUTH_STATE}`,
-  `{ ${AGY_INSTALLED}; } > /dev/null`,
-  USAGE_SCRIPT,
-].join("\n");
+function signedInUsageScript(folder: CredentialFolder): string {
+  const { token, authState } = agyFilesIn(folder);
+
+  return inAgyHome(
+    "umask 077",
+    fileWritten(RUNNER_ENV.AGY_TOKEN, token),
+    fileWritten(RUNNER_ENV.AGY_AUTH_STATE, authState),
+    `unset ${RUNNER_ENV.AGY_TOKEN} ${RUNNER_ENV.AGY_AUTH_STATE}`,
+    `{ ${AGY_INSTALLED}; } > /dev/null`,
+    agyRun(folder, AGY_USAGE_ARGS),
+  );
+}
+
+const USAGE_FAILURES = [
+  ["Eligibility check failed", "account ineligible or unverified"],
+  ["no quota summary is available", "no quota summary"],
+  ["retrieving quota summary:", "quota request failed"],
+] as const;
+
+const QUOTA_STATUS = /\(code (\d{3})\)/u;
+
+function usageFailureOf(stderr: string): string {
+  const kind = USAGE_FAILURES.find(([said]) => stderr.includes(said))?.[1] ?? "unknown";
+  const status = kind === "quota request failed" ? QUOTA_STATUS.exec(stderr)?.[1] : undefined;
+
+  return status === undefined ? kind : `${kind} with ${status}`;
+}
 
 const usagePrinted = /* @__PURE__ */ Effect.fnUntraced(function* (
   sandboxName: string,
-  script: string,
+  scriptIn: (folder: CredentialFolder) => string,
   within: Duration.Duration,
-  env: Readonly<Record<string, string>> = {},
+  secrets?: SecretEnv,
 ) {
   const api = yield* Sandbox;
 
-  const ran = yield* api.run(
-    sandboxName,
+  const ran = yield* ranWithCredentialFolder(api, sandboxName, (folder) =>
     agentUserCommand({
       command: "sh",
-      args: ["-c", script],
-      cwd: AGY_HOME,
-      env: { ...AGY_BOX_ENV, ...env },
+      args: ["-c", scriptIn(folder)],
+      env: { ...AGY_BOX_ENV, ...folder.opened(secrets) },
       within,
     }),
   );
@@ -81,18 +106,21 @@ const usagePrinted = /* @__PURE__ */ Effect.fnUntraced(function* (
   const windows = ran.exitCode === 0 ? agyUsageWindows(ran.stdout) : undefined;
 
   if (windows === undefined) {
-    yield* Effect.logWarning(`A Google AI plan's usage was not read: agy exited ${ran.exitCode}`);
+    yield* Effect.logWarning(
+      `A Google AI plan's usage was not read: agy exited ${ran.exitCode}: ${usageFailureOf(ran.stderr)}`,
+    );
   }
 
   return windows ?? [];
 });
 
-const signedInEnv = ({ token, authState }: GeminiPlanFiles) => ({
-  [RUNNER_ENV.AGY_TOKEN]: Redacted.value(token),
-  ...(authState === undefined
-    ? undefined
-    : { [RUNNER_ENV.AGY_AUTH_STATE]: Redacted.value(authState) }),
-});
+const signedInEnv = ({ token, authState }: GeminiPlanFiles) =>
+  secretEnv({
+    [RUNNER_ENV.AGY_TOKEN]: Redacted.value(token),
+    ...(authState === undefined
+      ? undefined
+      : { [RUNNER_ENV.AGY_AUTH_STATE]: Redacted.value(authState) }),
+  });
 
 export interface SignedInPlan {
   readonly subscriptionId: string;
@@ -102,7 +130,7 @@ export interface SignedInPlan {
 export const keepSignedInUsage = /* @__PURE__ */ Effect.fnUntraced(
   function* (userId: string, plan: SignedInPlan, sandboxName: string) {
     const asked = yield* DateTime.nowAsDate;
-    const windows = yield* usagePrinted(sandboxName, USAGE_SCRIPT, READ_WITHIN.SIGNED_IN);
+    const windows = yield* usagePrinted(sandboxName, usageScript, READ_WITHIN.SIGNED_IN);
 
     if (windows.length === 0) return;
     yield* setPlanUsageWindows(userId, plan.subscriptionId, windows, asked, null, plan.savedAt);
@@ -122,7 +150,7 @@ const usageInFreshBox = (files: GeminiPlanFiles, fromBase: AgentBaseSeam) =>
       }),
     ),
     ({ name }) =>
-      usagePrinted(name, SIGNED_IN_USAGE_SCRIPT, READ_WITHIN.FRESH_BOX, signedInEnv(files)),
+      usagePrinted(name, signedInUsageScript, READ_WITHIN.FRESH_BOX, signedInEnv(files)),
     ({ name }) => planBoxDeletedLater(name),
   );
 

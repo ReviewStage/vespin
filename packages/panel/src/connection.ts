@@ -4,7 +4,8 @@ import { ServiceReached } from "@repo/ui";
 import { createElement, type ReactNode } from "react";
 import { useAppStateSlice } from "./use-app-state.js";
 
-const selectConnected = (state: AppStateSnapshot): boolean => networkConnected(state.network);
+export const selectConnected = (state: AppStateSnapshot): boolean =>
+  networkConnected(state.network);
 
 export function useConnected(): boolean {
   return useAppStateSlice(selectConnected) ?? true;

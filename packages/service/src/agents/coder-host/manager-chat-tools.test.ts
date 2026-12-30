@@ -24,24 +24,31 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { MESSAGE_SENDER, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
+  joinWorkspace,
   openAccount,
+  openChiefOfStaff,
   openInboxItem,
   openManagerAgent,
+  openPrivateManager,
   openWorkspace,
 } from "@repo/database/testing";
 import { VOICE_SPEAKER } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { INBOX_ASK, INBOX_ASK_STATUS } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { isRecord, isWireArray, type WireRecord } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Result } from "effect";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
 import { openAsksInThread } from "../../inbox/inbox-store.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
 import { postChatReplyToSlack, redrawChatAskInSlack } from "../../slack/slack-chat-mirror.js";
 import { runSendSlackMessage } from "../../slack/slack-message-tool.js";
 import { fakeAgentSessions } from "../../testing/agents-app-support.js";
+import { posthogConfigured, posthogServing } from "../../testing/posthog-flags.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
-import { runEditChat, runReadChatThread } from "./manager-chat-tools.js";
+import { readForwards } from "./forwarded-messages.js";
+import { runEditChat, runReadChatThread, runSearchChat } from "./manager-chat-tools.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const SAID_AT = new Date("2026-12-09T12:00:00Z");
@@ -440,7 +447,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
 
         const sent = yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey },
-          unparsedWire({ text: "On it", channel: SLACK_THREAD.channelId }),
+          unparsedWire({ text: "On it", channel: SLACK_THREAD.channelId, thread: "new" }),
           () => Promise.reject(new Error("the sandbox was opened")),
         ).pipe(Effect.provide(Layer.succeed(SlackBot, slack)));
 
@@ -523,5 +530,151 @@ it.layer(getTestDB())("chat_read_thread", (it) => {
           ],
         });
       }),
+  );
+});
+
+it.layer(getTestDB())("chat_search across chats", (it) => {
+  const turnForwarding = posthogServing(FEATURE_FLAG.MESSAGE_FORWARDING);
+
+  const rowsOf = (answer: WireRecord): readonly WireRecord[] =>
+    isWireArray(answer.messages) ? answer.messages.filter(isRecord) : [];
+
+  const searched = (manager: Agent, filters: WireRecord, more: WireRecord = {}) =>
+    runSearchChat(callOf(manager), unparsedWire({ keywords: "on it", filters, ...more }));
+
+  const foundBy = (manager: Agent, filters: WireRecord) =>
+    Effect.map(searched(manager, filters), (answer) => {
+      assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(answer));
+
+      return rowsOf(answer)
+        .map((row) => String(row.message_id))
+        .toSorted();
+    });
+
+  const openChats = Effect.gen(function* () {
+    const { owner, workspaceId, manager: shared } = yield* openChat;
+    const teammate = yield* openAccount;
+    yield* joinWorkspace(workspaceId, teammate);
+    const other = yield* openManagerAgent(teammate, workspaceId);
+    const secret = yield* openPrivateManager(owner, workspaceId);
+    const chief = yield* openChiefOfStaff(owner, workspaceId);
+    const teammatesSecret = yield* openPrivateManager(teammate, workspaceId);
+    const teammatesChief = yield* openChiefOfStaff(teammate, workspaceId);
+    const elsewhere = yield* openManagerAgent(owner, yield* openWorkspace(owner));
+
+    yield* written(shared, "shared00", undefined);
+    yield* written(other, "other000", { person: teammate });
+    yield* written(other, "other001", undefined, "other000");
+    yield* written(secret, "secret00", undefined);
+    yield* written(chief, "chief000", undefined);
+    yield* written(teammatesSecret, "tsecret0", undefined);
+    yield* written(teammatesChief, "tchief00", undefined);
+    yield* written(elsewhere, "elsewher", undefined);
+
+    return { shared, other, secret, chief, teammatesSecret, teammatesChief, elsewhere };
+  });
+
+  it.effect("finds only the messages of chats the calling Manager can open", () =>
+    Effect.gen(function* () {
+      const chats = yield* openChats;
+      const { shared, other, secret, chief, elsewhere } = chats;
+      const open = ["other000", "other001", "shared00"];
+
+      expect(yield* foundBy(shared, {})).toEqual(["shared00"]);
+      expect(yield* foundBy(shared, { in: "all" })).toEqual(open);
+      expect(yield* foundBy(other, { in: "all" })).toEqual(open);
+      expect(yield* foundBy(secret, { in: "all" })).toEqual([...open, "secret00"].toSorted());
+      expect(yield* foundBy(chief, { in: "all" })).toEqual(
+        [...open, "chief000", "secret00"].toSorted(),
+      );
+      expect(yield* foundBy(elsewhere, { in: "all" })).toEqual(["elsewher"]);
+
+      expect(yield* foundBy(shared, { in: other.id })).toEqual(["other000", "other001"]);
+      expect(yield* foundBy(shared, { in: "all", from: "me" })).toEqual(["shared00"]);
+      expect(yield* foundBy(shared, { in: other.id, from: "me" })).toEqual([]);
+      expect(yield* foundBy(shared, { in: "all", from: "product" })).toEqual([
+        "other001",
+        "shared00",
+      ]);
+
+      for (const closed of [
+        secret,
+        chief,
+        chats.teammatesSecret,
+        chats.teammatesChief,
+        elsewhere,
+        { id: randomUUID() },
+        { id: "no-id" },
+      ]) {
+        const answer = yield* searched(shared, { in: closed.id });
+        expect(answer.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(answer.reason).toContain(`${closed.id} is no Manager whose chat you can open`);
+      }
+
+      for (const closed of [chats.teammatesSecret, chats.teammatesChief]) {
+        const answer = yield* searched(chief, { in: closed.id });
+        expect(answer.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+      }
+    }),
+  );
+
+  it.effect("names each result's Manager and a link that forward and chat_read_thread take", () =>
+    Effect.gen(function* () {
+      const { shared, other, secret } = yield* openChats;
+
+      const [first, ...rest] = rowsOf(
+        yield* searched(shared, { in: `https://vespin.dev/acme/agent/${other.id}` }),
+      );
+
+      expect(rest).toHaveLength(1);
+      expect(first).toMatchObject({
+        message_id: "other001",
+        from: "Product",
+        thread: "other000",
+        manager: { id: other.id },
+        link: expect.stringMatching(new RegExp(`/agent/${other.id}/message/other001$`, "u")),
+      });
+
+      const link = String(first?.link);
+      turnForwarding(shared.userId, true);
+
+      const forwarded = yield* readForwards(shared, [link]).pipe(Effect.provide(posthogConfigured));
+
+      expect(Result.isSuccess(forwarded)).toBe(true);
+
+      const thread = yield* runReadChatThread(callOf(shared), unparsedWire({ message_id: link }));
+      expect(rowsOf(thread).map((row) => [row.message_id, row.from])).toEqual([
+        ["other000", "Ada Lovelace"],
+        ["other001", "Product"],
+      ]);
+
+      const closed = yield* runReadChatThread(
+        callOf(shared),
+        unparsedWire({
+          message_id: `https://vespin.dev/acme/agent/${secret.id}/message/secret00`,
+        }),
+      );
+
+      expect(closed.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+    }),
+  );
+
+  it.effect("pages by time across chats", () =>
+    Effect.gen(function* () {
+      const { shared } = yield* openChats;
+      const paged = { sort: "timestamp", limit: 2 };
+      const first = yield* searched(shared, { in: "all" }, paged);
+
+      const second = yield* searched(
+        shared,
+        { in: "all" },
+        { ...paged, cursor: first.next_cursor ?? "" },
+      );
+
+      const seen = [first, second].map((page) => rowsOf(page).map((row) => row.message_id));
+
+      expect(seen).toEqual([["other001", "other000"], ["shared00"]]);
+      expect(second.next_cursor).toBeUndefined();
+    }),
   );
 });

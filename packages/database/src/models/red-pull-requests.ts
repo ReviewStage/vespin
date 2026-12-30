@@ -1,7 +1,20 @@
 import { AGENT_KIND, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { TASK_SETTLED } from "@repo/features/task-wire";
 import { TURN_UNFINISHED } from "@repo/wire";
-import { and, desc, eq, exists, inArray, isNull, lt, not, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  not,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -128,7 +141,14 @@ const managedPullRequests = (where: SQL | undefined, order: SQL, limit: number) 
           isNull(manager.archivedAt),
         ),
       )
-      .where(and(MANAGED_OPEN_PULL_REQUESTS, where))
+      .where(
+        and(
+          isNotNull(prAgent.userId),
+          isNotNull(manager.userId),
+          MANAGED_OPEN_PULL_REQUESTS,
+          where,
+        ),
+      )
       .orderBy(order, desc(prAgent.createdAt))
       .limit(limit),
   );

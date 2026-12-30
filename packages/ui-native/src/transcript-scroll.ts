@@ -2,6 +2,7 @@ import type { FlashListRef } from "@shopify/flash-list";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import type { ScrollViewInstance } from "react-native";
 import {
+  dockPinsEnd,
   nextIntent,
   openedIntent,
   SCROLL_EVENT,
@@ -9,28 +10,42 @@ import {
   type ScrollEvent,
 } from "./transcript-scroll-model.js";
 
-export const REVEAL_POSITION = 0.35;
-
 export function useTranscriptScroll<Item>({
   list,
   keys,
   opensAtEnd,
+  revealTop,
+  restingFoot,
   reduceMotion,
 }: {
   readonly list: RefObject<FlashListRef<Item> | null>;
   readonly keys: readonly string[];
   readonly opensAtEnd: boolean;
+  readonly revealTop: number;
+  readonly restingFoot: RefObject<number>;
   readonly reduceMotion: boolean;
 }) {
   const intent = useRef(openedIntent(opensAtEnd));
   const [followsEnd, setFollowsEnd] = useState(opensAtEnd);
   const scrolledTo = useRef(0);
   const keysNow = useRef(keys);
+  const revealTopNow = useRef(revealTop);
 
-  const intend = useCallback((event: ScrollEvent) => {
-    intent.current = nextIntent(intent.current, event);
-    setFollowsEnd(intent.current.kind === SCROLL_INTENT.FOLLOW_END);
-  }, []);
+  useEffect(() => {
+    revealTopNow.current = revealTop;
+  }, [revealTop]);
+
+  const intend = useCallback(
+    (event: ScrollEvent) => {
+      const followed = intent.current.kind === SCROLL_INTENT.FOLLOW_END;
+      intent.current = nextIntent(intent.current, event);
+      const follows = intent.current.kind === SCROLL_INTENT.FOLLOW_END;
+
+      if (followed && !follows) list.current?.prepareForLayoutAnimationRender();
+      setFollowsEnd(follows);
+    },
+    [list],
+  );
 
   useEffect(() => {
     keysNow.current = keys;
@@ -58,19 +73,6 @@ export function useTranscriptScroll<Item>({
     [list],
   );
 
-  const revealedAt = useCallback(
-    (key: string) => {
-      const index = keysNow.current.indexOf(key);
-      const height = index < 0 ? undefined : list.current?.getLayout(index)?.height;
-      const windowHeight = list.current?.getWindowSize().height;
-
-      return height === undefined || windowHeight === undefined
-        ? undefined
-        : (windowHeight - height) * REVEAL_POSITION;
-    },
-    [list],
-  );
-
   const keepRowAt = useCallback(
     (key: string, at: number | undefined) => {
       const top = rowTop(key);
@@ -79,6 +81,39 @@ export function useTranscriptScroll<Item>({
       list.current?.scrollToOffset({ offset: top - at, animated: false });
     },
     [list, rowTop],
+  );
+
+  const revealedOffset = useCallback(
+    (key: string) => {
+      const top = rowTop(key);
+      const first = list.current?.getFirstItemOffset();
+      const newest = list.current?.getLayout(keysNow.current.length - 1);
+      const windowHeight = list.current?.getWindowSize().height;
+
+      if (
+        top === undefined ||
+        first === undefined ||
+        newest === undefined ||
+        windowHeight === undefined
+      )
+        return undefined;
+      const rowsEnd = newest.y + first + newest.height - windowHeight;
+      const end = rowsEnd + restingFoot.current;
+      const underBar = top - revealTopNow.current;
+
+      return { offset: Math.min(underBar, end), atEnd: underBar >= end, rowsEnd };
+    },
+    [list, rowTop, restingFoot],
+  );
+
+  const keepRevealed = useCallback(
+    (key: string) => {
+      const revealed = revealedOffset(key);
+
+      if (revealed === undefined) return;
+      list.current?.scrollToOffset({ offset: revealed.offset, animated: false });
+    },
+    [list, revealedOffset],
   );
 
   const keepPlace = useCallback(() => {
@@ -94,14 +129,53 @@ export function useTranscriptScroll<Item>({
 
         return;
       case SCROLL_INTENT.REVEAL:
-        keepRowAt(now.key, revealedAt(now.key));
+        keepRevealed(now.key);
 
         return;
       case SCROLL_INTENT.DRAGGED:
       case SCROLL_INTENT.FREE:
         return;
     }
-  }, [holdEnd, keepRowAt, revealedAt]);
+  }, [holdEnd, keepRowAt, keepRevealed]);
+
+  const contentHeight = useRef(0);
+
+  const keepPlaceAsContentMoves = useCallback(
+    (height: number, fromEnd: number) => {
+      const content = { was: contentHeight.current, now: height };
+      const window = list.current?.getWindowSize().height;
+      contentHeight.current = height;
+
+      const pinned = window !== undefined && dockPinsEnd(content, { height: window, fromEnd });
+
+      if (isFollowingEnd() && pinned) return;
+      keepPlace();
+    },
+    [list, isFollowingEnd, keepPlace],
+  );
+
+  const settleReveal = useCallback(() => {
+    const now = intent.current;
+
+    if (now.kind === SCROLL_INTENT.REVEAL && revealedOffset(now.key)?.atEnd === true)
+      intend({ kind: SCROLL_EVENT.SETTLED, fromEnd: 0 });
+  }, [intend, revealedOffset]);
+
+  const revealRow = useCallback(
+    (index: number) => {
+      const key = keysNow.current[index];
+      const revealed = key === undefined ? undefined : revealedOffset(key);
+
+      if (revealed === undefined) return;
+      const animated = !reduceMotion;
+      const scrollToIndexStopsShort = revealed.offset > revealed.rowsEnd;
+
+      if (scrollToIndexStopsShort)
+        list.current?.scrollToOffset({ offset: revealed.offset, animated });
+      else void list.current?.scrollToIndex({ index, viewOffset: -revealTopNow.current, animated });
+    },
+    [list, revealedOffset, reduceMotion],
+  );
 
   const holdRow = useCallback(
     (key: string) => {
@@ -129,6 +203,9 @@ export function useTranscriptScroll<Item>({
     holdEnd,
     holdRow,
     keepPlace,
+    keepPlaceAsContentMoves,
+    settleReveal,
+    revealRow,
     rowTop,
     toLatest,
   };

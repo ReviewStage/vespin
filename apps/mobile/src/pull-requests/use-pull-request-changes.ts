@@ -5,11 +5,11 @@ import type { RepositoryChangesAnswerView } from "@repo/features/pull-request-vi
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldAnswer, heldValue } from "@repo/host/held-read";
-import { useFocusEffect } from "expo-router";
 import { useCallback, useMemo } from "react";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
-import { useHeld } from "../host/use-held.js";
-import { type PullRequestKey, partIn } from "./use-pull-request.js";
+import { useHeld, useHeldFirst } from "../host/use-held.js";
+import { useStandingEffect } from "../standing-effect.js";
+import { type PullRequestKey, partFollow, partIn } from "./use-pull-request.js";
 
 export interface PullRequestChanges {
   readonly files: readonly AgentChangedFile[] | undefined;
@@ -38,7 +38,7 @@ export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
   const follow = useHostFollow();
   const { workspaceId, repository, number } = key;
   const part = PULL_REQUEST_PART.CHANGES;
-  useFocusEffect(
+  useStandingEffect(
     useCallback(
       () =>
         follow(
@@ -49,7 +49,7 @@ export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
     ),
   );
 
-  const held = useHeld(
+  const held = useHeldFirst(
     useCallback(
       (state: AppStateSnapshot) =>
         partIn(state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES], {
@@ -59,6 +59,7 @@ export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
         }),
       [workspaceId, repository, number],
     ),
+    partFollow(part, key),
   );
 
   return useMemo(() => {
@@ -106,7 +107,7 @@ export function usePullRequestChangesHeld(key: PullRequestKey): PullRequestChang
   const partAnswer = heldValue(heldAnswer(part));
   const partHeld = partAnswer !== undefined;
 
-  useFocusEffect(
+  useStandingEffect(
     useCallback(() => {
       if (!partHeld) return undefined;
 

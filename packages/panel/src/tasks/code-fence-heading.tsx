@@ -7,9 +7,11 @@ import {
 } from "@repo/features/code-fence";
 import { ROW_SEARCH } from "@repo/features/search-score";
 import {
-  CODE_CARD_TITLE,
-  CodeCardHeader,
-  type CodeCardTitle,
+  CodeBlockActions,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockTitle,
+  CodeBlockTitlePicker,
   type MenuRow,
   POPOVER_ALIGN,
   POPOVER_SIDE,
@@ -29,22 +31,22 @@ const LANGUAGE_MENU = {
 } as const;
 
 export interface FenceHeading {
-  readonly glyph: ReactNode;
+  readonly icon: ReactNode;
   readonly title: string;
-  readonly titleIs: CodeCardTitle;
+  readonly mono: boolean;
 }
 
 export function fenceHeading(language: string): FenceHeading {
   if (suggests(language)) {
-    return { glyph: undefined, title: fenceTitle(language), titleIs: CODE_CARD_TITLE.WORDS };
+    return { icon: undefined, title: fenceTitle(language), mono: false };
   }
 
   const { extension, name } = codeLanguage(language);
 
   return {
-    glyph: name === undefined ? undefined : <FileTypeIcon name={`code.${extension}`} />,
+    icon: name === undefined ? undefined : <FileTypeIcon name={`code.${extension}`} />,
     title: fenceTitle(language),
-    titleIs: name === undefined ? CODE_CARD_TITLE.NAME : CODE_CARD_TITLE.WORDS,
+    mono: name === undefined,
   };
 }
 
@@ -68,44 +70,49 @@ export function EditorCodeHeader({ block }: { block: EditorCodeBlock }): React.J
 
   return (
     <span ref={held} className="contents">
-      <CodeCardHeader
-        glyph={heading.glyph}
-        title={heading.title}
-        titleIs={heading.titleIs}
-        copied={block.code}
-        copy={copyThroughShell}
-        picker={{
-          label: `${LANGUAGE_MENU.LABEL}: ${heading.title}`,
-          open,
-          menuId,
-          onPress: () => setOpen(!open),
-          menu: drawn.mounted ? (
-            <SearchableMenu
-              search={ROW_SEARCH}
-              leaving={drawn.leaving}
-              ref={drawn.ref}
-              id={menuId}
-              label={LANGUAGE_MENU.LABEL}
-              placeholder={LANGUAGE_MENU.PLACEHOLDER}
-              rows={LANGUAGE_ROWS}
-              value={codeLanguageChoice(block.language)?.id}
-              noMatch={LANGUAGE_MENU.NO_MATCH}
-              align={POPOVER_ALIGN.START}
-              side={POPOVER_SIDE.BELOW}
-              width={POPOVER_WIDTH.NARROW}
-              replayUnmasked
-              onPick={(id) => {
-                setOpen(false);
-                block.setLanguage(id);
-              }}
-              onClose={close}
-              onLeave={(left) => {
-                if (!(left instanceof Node && held.current?.contains(left))) setOpen(false);
-              }}
-            />
-          ) : null,
-        }}
-      />
+      <CodeBlockHeader>
+        <CodeBlockTitle mono={heading.mono}>
+          <CodeBlockTitlePicker
+            icon={heading.icon}
+            label={`${LANGUAGE_MENU.LABEL}: ${heading.title}`}
+            open={open}
+            menuId={menuId}
+            onPress={() => setOpen(!open)}
+            menu={
+              drawn.mounted ? (
+                <SearchableMenu
+                  search={ROW_SEARCH}
+                  leaving={drawn.leaving}
+                  ref={drawn.ref}
+                  id={menuId}
+                  label={LANGUAGE_MENU.LABEL}
+                  placeholder={LANGUAGE_MENU.PLACEHOLDER}
+                  rows={LANGUAGE_ROWS}
+                  value={codeLanguageChoice(block.language)?.id}
+                  noMatch={LANGUAGE_MENU.NO_MATCH}
+                  align={POPOVER_ALIGN.START}
+                  side={POPOVER_SIDE.BELOW}
+                  width={POPOVER_WIDTH.NARROW}
+                  replayUnmasked
+                  onPick={(id) => {
+                    setOpen(false);
+                    block.setLanguage(id);
+                  }}
+                  onClose={close}
+                  onLeave={(left) => {
+                    if (!(left instanceof Node && held.current?.contains(left))) setOpen(false);
+                  }}
+                />
+              ) : null
+            }
+          >
+            {heading.title}
+          </CodeBlockTitlePicker>
+        </CodeBlockTitle>
+        <CodeBlockActions>
+          <CodeBlockCopyButton value={block.code} copy={copyThroughShell} />
+        </CodeBlockActions>
+      </CodeBlockHeader>
     </span>
   );
 }

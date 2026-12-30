@@ -21,12 +21,8 @@ import { USAGE_KIND } from "../../usage-vocabulary.js";
 import { recordSandboxOwner } from "../sandbox-owners.js";
 import {
   earliestWorkspaceUsage,
-  markUsageChargesSent,
   recordUsageCharges,
   type UsageCharge,
-  unsentChargeIdsOf,
-  unsentSandboxChargeIds,
-  unsentUsageChargesOf,
   workspaceMonthDayTotals,
   workspaceMonthMemberTotals,
   workspaceMonthRepositoryTotals,
@@ -292,75 +288,6 @@ it.layer(getTestDB())("the usage ledger", (it) => {
           ["acme/web"],
         );
       }),
-  );
-
-  it.effect(
-    "reads the charges not yet sent by their row ids or their items' ids, and none once stamped sent",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const acme = yield* openWorkspace(owner);
-
-        const charges = [
-          sessionCharge(acme, owner, 100, "2026-11-10T00:00:00Z"),
-          sessionCharge(acme, owner, 200, "2026-11-11T00:00:00Z"),
-        ];
-
-        yield* recordUsageCharges(charges);
-        const sources = charges.map((charge) => charge.sourceId);
-        const ids = yield* unsentChargeIdsOf(USAGE_KIND.SANDBOX_SESSION, [...sources, "sbx_none"]);
-        const unsent = yield* unsentUsageChargesOf([...ids, randomUUID()]);
-
-        assert.deepEqual(unsent.map((charge) => charge.amountMicroUsd).toSorted(), [100, 200]);
-        assert.deepEqual(
-          unsent.map((charge) => charge.organizationId),
-          [acme, acme],
-        );
-
-        yield* markUsageChargesSent(ids.slice(0, 1), NOVEMBER);
-
-        assert.deepEqual(
-          yield* unsentChargeIdsOf(USAGE_KIND.SANDBOX_SESSION, sources),
-          ids.slice(1),
-        );
-        assert.deepEqual(
-          (yield* unsentUsageChargesOf(ids)).map((charge) => charge.id),
-          ids.slice(1),
-        );
-      }),
-  );
-
-  it.effect("reads a sandbox's session charges not yet sent by its name alone", () =>
-    Effect.gen(function* () {
-      const owner = yield* openAccount;
-      const acme = yield* openWorkspace(owner);
-      const sandboxName = `agent-sandbox-${randomUUID()}`;
-
-      const ofSandbox = (amountMicroUsd: number) => {
-        const made = sessionCharge(acme, owner, amountMicroUsd, "2026-11-10T00:00:00Z");
-
-        return { ...made, figures: { ...made.figures, sandboxName } };
-      };
-
-      const charges = [
-        ofSandbox(100),
-        ofSandbox(200),
-        sessionCharge(acme, owner, 300, "2026-11-10T00:00:00Z"),
-      ];
-
-      yield* recordUsageCharges(charges);
-
-      const ids = yield* unsentChargeIdsOf(
-        USAGE_KIND.SANDBOX_SESSION,
-        charges.slice(0, 2).map((charge) => charge.sourceId),
-      );
-
-      assert.deepEqual(yield* unsentSandboxChargeIds(sandboxName), ids);
-
-      yield* markUsageChargesSent(ids.slice(0, 1), NOVEMBER);
-
-      assert.deepEqual(yield* unsentSandboxChargeIds(sandboxName), ids.slice(1));
-    }),
   );
 
   it.effect(

@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { conversations } from "../schemas/storage.js";
+import { ownedBy } from "./owned-by.js";
 import type { ConversationTarget } from "./writer.js";
 
 type ChildTitleEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -22,7 +23,7 @@ const findTitles = SqlSchema.findAll({
         .where(
           and(
             inArray(conversations.id, [...childConversationIds]),
-            eq(conversations.userId, userId),
+            ownedBy(conversations.userId, userId),
             eq(conversations.parentConversationId, parentConversationId),
             isNotNull(conversations.title),
           ),

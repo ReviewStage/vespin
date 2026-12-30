@@ -6,13 +6,14 @@ import {
   integrationStatusesOfLive,
 } from "@repo/features/integration-live";
 import type {
+  GitHubSignInView,
   IntegrationAccountView,
   IntegrationRenameParams,
-  IntegrationStatusView,
 } from "@repo/features/integration-view";
 import {
+  type GitHubSignInStanding,
+  INTEGRATION_PROVIDER,
   INTEGRATION_STATUS,
-  type IntegrationStatus,
   integrationLabelUnread,
   integrationStatusesAnswerSchema,
 } from "@repo/features/integration-wire";
@@ -49,7 +50,7 @@ export interface IntegrationsFollowDependencies {
     poll: boolean,
     after?: string,
   ) => Effect.Effect<IntegrationStatusesLiveAnswer | LiveReadUnanswered>;
-  readonly github: Effect.Effect<IntegrationStatusView>;
+  readonly github: Effect.Effect<GitHubSignInView>;
   readonly settle: (workspaceId: string) => Effect.Effect<void>;
   readonly gate: () => boolean;
   readonly focus: WindowFocus;
@@ -118,7 +119,7 @@ function followIntegrations(
     const labelAsked = new Set<string>();
     let pendingDrawn = new Set<string>();
     let beside: Beside | undefined;
-    let github: IntegrationStatus | undefined;
+    let github: GitHubSignInStanding | undefined;
     let taken = false;
     let txWait: TxWait | undefined;
 
@@ -135,6 +136,15 @@ function followIntegrations(
       for (const row of unnamed) labelAsked.add(row.id);
 
       if (unnamed.length > 0) Queue.offerUnsafe(settleAsked, undefined);
+    };
+
+    const githubUnnamed = () =>
+      github?.status === INTEGRATION_STATUS.CONNECTED && github.login === undefined;
+
+    const askGithubLogin = () => {
+      if (!githubUnnamed() || labelAsked.has(INTEGRATION_PROVIDER.GITHUB)) return;
+      labelAsked.add(INTEGRATION_PROVIDER.GITHUB);
+      Queue.offerUnsafe(settleAsked, undefined);
     };
 
     const askPending = () => {
@@ -170,8 +180,9 @@ function followIntegrations(
 
     const askGithub = Effect.map(dependencies.github, (answer) => {
       if ("status" in answer) {
-        github = answer.status;
+        github = answer;
         draw();
+        askGithubLogin();
       } else if (github === undefined) answers.unanswered();
     });
 
@@ -198,7 +209,14 @@ function followIntegrations(
       ),
     );
     yield* Effect.forkScoped(
-      Stream.fromQueue(settleAsked).pipe(Stream.runForEach(() => dependencies.settle(workspaceId))),
+      Stream.fromQueue(settleAsked).pipe(
+        Stream.runForEach(() =>
+          Effect.andThen(
+            dependencies.settle(workspaceId),
+            Effect.suspend(() => (githubUnnamed() ? askGithub : Effect.void)),
+          ),
+        ),
+      ),
     );
     let gone = false;
 

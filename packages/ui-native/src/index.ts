@@ -1,6 +1,11 @@
 export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
-export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
+export {
+  AccountBarItem,
+  AccountButton,
+  type BarAccount,
+  SidebarAccountRow,
+} from "./account-button.js";
 
 export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-row.js";
 
@@ -14,20 +19,21 @@ export {
   type AgentTreeTop,
 } from "./agent-tree.js";
 
+export { ANSWER_FIELD, typedValue } from "./answer-field-model.js";
+
 export {
-  ANSWER_FIELD,
   type AnswerField,
-  type AnswerFieldKind,
   AnswerFields,
   ASK_GLYPH,
   type AskAct,
   AskActs,
   HeadedAsk,
   OpenAskCard,
-  StepList,
 } from "./ask-card.js";
 
 export { AskNote } from "./ask-note.js";
+
+export { StepList } from "./ask-rows.js";
 
 export {
   ConfirmAsk,
@@ -74,16 +80,9 @@ export {
   StatusChip,
 } from "./button.js";
 
-export {
-  CallAccessory,
-  CallCardRow,
-  type CallPresses,
-  COMPOSER_CALL,
-  type ComposerCall,
-  type StandingCallCard,
-} from "./call.js";
+export { CallDock, type DockedCall } from "./call.js";
 
-export { Card } from "./card.js";
+export { Card, NativeCard } from "./card.js";
 
 export type { CaretAtWord, CaretBareContext } from "./caret-at-word.js";
 
@@ -104,13 +103,14 @@ export {
   chatMessageMenu,
 } from "./chat-message-menu-model.js";
 
+export { ChatReactionPickSheet } from "./chat-reaction-offers.js";
+
 export {
   type ChatReact,
   type ChatReactionPicking,
-  ChatReactionPickSheet,
   chatReactionGroups,
   chatReactionPills,
-} from "./chat-reaction-offers.js";
+} from "./chat-reaction-offers-model.js";
 
 export {
   AppIconAskProvider,
@@ -144,6 +144,8 @@ export {
 } from "./choice-list.js";
 
 export { CHOICE_MEDIA, type ChoiceMedia, type ChoiceMediaKind } from "./choice-media.js";
+
+export { CODE_LANGUAGE } from "./code-runs.js";
 
 export { type ColumnWidth, listColumnWidth, PAGE_LEAST_WIDTH } from "./column-width-model.js";
 
@@ -199,6 +201,8 @@ export { diffLineText } from "./diff-view-model.js";
 
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
+export { DockGuestHost, DockGuestPage } from "./dock-guest.js";
+
 export {
   DockedPane,
   DockedTray,
@@ -235,6 +239,8 @@ export {
 
 export { EditHistorySheet } from "./edit-history-sheet.js";
 
+export { EmojiTonesProvider, useEmojiTones } from "./emoji-tones.js";
+
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
 export {
@@ -269,7 +275,7 @@ export {
   feedFootOf,
 } from "./feed-card-model.js";
 
-export { releaseFields } from "./field-focus.js";
+export { emptySecretsAndRelease, fieldsStand, releaseFields } from "./field-focus.js";
 
 export { type FiringLook, firingLook } from "./firing-look.js";
 
@@ -278,6 +284,7 @@ export {
   DATE_PICK_PART,
   DatePickRow,
   MenuPickRow,
+  SegmentedRow,
   WORDS_LOOK,
   WordsField,
 } from "./form-rows.js";
@@ -327,6 +334,8 @@ export {
 export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-value.js";
 
 export { type HomeTileShown, HomeTiles } from "./home-tiles.js";
+
+export { HostedCard } from "./hosted-views.js";
 
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
@@ -400,7 +409,6 @@ export {
   type MarkdownFile,
   type MarkdownVideo,
   type MarkdownWordPicture,
-  Picture,
 } from "./markdown.js";
 
 export {
@@ -442,6 +450,8 @@ export { MESSAGE_HIT_LEAD, type MessageHitLead, MessageHitRow } from "./message-
 
 export { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 
+export { MessageQuoteCard, MessageQuoteCardSkeleton } from "./message-quote-card.js";
+
 export type { MessageFaces } from "./message-row.js";
 
 export { useMinute, useToday } from "./minute.js";
@@ -452,9 +462,11 @@ export {
   ModelChoiceSheet,
   type ModelChoices,
   type ModelOption,
+  type ProviderStanding,
   type SpeedChoice,
   SpeedRow,
   type SpeedRowChoice,
+  STANDING_TONE,
 } from "./model-choice-sheet.js";
 
 export { MarksInFront } from "./native-marks.js";
@@ -489,6 +501,8 @@ export {
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 
 export { PersonHead } from "./person-head.js";
+
+export { Picture } from "./picture.js";
 
 export { PictureSet, type SetPicture } from "./picture-set.js";
 
@@ -560,6 +574,8 @@ export {
 export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
 export { type QuickAddPending, QuickAddRows } from "./quick-add.js";
+
+export { type RawTextLook, RawTextSheet } from "./raw-text-sheet.js";
 
 export {
   type ReadingColumn,
@@ -655,12 +671,16 @@ export { type SentPictures, sentPictures } from "./sent-pictures-model.js";
 export {
   AccountHead,
   AccountRow,
+  ActionMenuRow,
   ActionRow,
+  AppPurposeRow,
   AUTOMATION_ROW_LOOK,
   AutomationRow,
+  ButtonsRow,
   CodeRow,
   type ConnectionLine,
   ConnectionRow,
+  CopyRow,
   FORM_SPACING,
   FollowerRow,
   type FormSpacing,
@@ -670,6 +690,7 @@ export {
   type MemberRowAct,
   MenuRow,
   type MenuRowAct,
+  MeterRow,
   NoteRow,
   type PersonPickOption,
   PersonPickRows,
@@ -679,8 +700,11 @@ export {
   PushRow,
   type PushRowGoes,
   ReadFailedSection,
+  ROW_GROUND,
+  type RowGround,
   ScriptRow,
   SettingsForm,
+  StepperRow,
   ToggleRow,
   ValueRow,
   type WorkspacePickOption,
@@ -791,9 +815,7 @@ export { takeDropped } from "./take-dropped.js";
 
 export {
   AddRow,
-  AGENT_ROW_STATE,
   AgentRow,
-  type AgentRowState,
   FailedReadRow,
   FieldRow,
   LINK_ROW_LOOK,
@@ -905,6 +927,7 @@ export {
   toggledAt,
   transcriptItems,
   transcriptOriginOf,
+  type UsageHoldReading,
   withEndLine,
   withSending,
   withWaitingLine,
@@ -915,7 +938,11 @@ export type { UsageLimitReset } from "./transcript-notice.js";
 
 export { TranscriptWarmup } from "./transcript-warmup.js";
 
-export { type UndeliveredLine, UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
+export { NativeUndeliveredReply, UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
+
+export type { UndeliveredLine } from "./undelivered-menu-model.js";
+
+export { ContextRows, ModelCostRow } from "./usage-rows.js";
 
 export {
   ASYNC_ACTION_STAGE,
@@ -948,11 +975,8 @@ export {
 
 export {
   adminAction,
-  BarLeadTitle,
   newWorkspaceAction,
   SWITCHER_LOOK,
-  SWITCHER_SETTINGS,
-  type SwitcherAccount,
   type SwitcherAction,
   type SwitcherLook,
   switcherHeard,
@@ -960,7 +984,6 @@ export {
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
-  workspaceSettingsAction,
 } from "./workspace-switcher.js";
 
 export { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";

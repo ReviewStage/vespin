@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { it, vi } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
@@ -15,6 +15,7 @@ import { postMachineAsk } from "@repo/database/models/machine-command-ask-store"
 import {
   claimMachineCommand,
   queueMachineCommand,
+  settleMachineCommand,
 } from "@repo/database/models/machine-command-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { storeWriter } from "@repo/database/models/writer";
@@ -67,12 +68,20 @@ import { MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
 import { agentPageOwner, PAGE_SHOWER } from "@repo/features/page-wire";
 import { AGENT_PAGES_READ } from "@repo/features/task-pages-live";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_ORIGIN, type WireBoundaryInput } from "@repo/wire";
+import {
+  CANONICAL_TOOL,
+  type CanonicalPartField,
+  type StoredToolPart,
+  TOOL_PART_STATE,
+  toolPartType,
+} from "@repo/wire/ui-messages";
 import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Fiber, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HOST_VM_AWAY_DETAIL, launchStoppedDetail } from "../agents/coder-host/status.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import { TURN_FAILURE } from "../core.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
@@ -374,6 +383,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
           writer,
           agent.conversationId,
           yield* Clock.currentTimeMillis,
+          TURN_FAILURE.MACHINE_AWAY,
           HOST_VM_AWAY_DETAIL,
         );
 
@@ -417,6 +427,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         writer,
         agent.conversationId,
         yield* Clock.currentTimeMillis,
+        TURN_FAILURE.MODEL,
         launchStoppedDetail(DEVICE_LAUNCH_STEP.FETCHING, DEVICE_LAUNCH_UNSTARTED.GITHUB_SIGN_IN),
       );
 
@@ -535,6 +546,92 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
       }),
   );
 
+  it.effect(
+    "polls held at once by two callers each build their own statements once however often they look, and whole ones once a rewind takes the cursor away",
+    () =>
+      Effect.gen(function* () {
+        const built = vi.spyOn(agentTranscriptRead, "statements");
+        yield* Effect.addFinalizer(() => Effect.sync(() => built.mockRestore()));
+
+        const opened = () =>
+          Effect.gen(function* () {
+            const owner = yield* openUser;
+            const task = yield* startTask(owner, { name: "Teammate invitations" });
+
+            const { agent } = Option.getOrThrow(
+              yield* createAgent(owner, {
+                taskId: task.id,
+                idempotencyKey: randomUUID(),
+                model: "anthropic/claude-opus-5.5",
+                effort: "high",
+                repository: "acme/relay",
+                descriptionSnapshot: "# Teammate invitations\n",
+                prompt: null,
+                runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              }),
+            );
+
+            yield* (yield* Database)
+              .update(conversations)
+              .set({ journalRevision: 4 })
+              .where(eq(conversations.id, agent.conversationId));
+
+            const asked = { bearer: owner, agentId: agent.id, poll: true };
+
+            const read = (polled: ReturnType<typeof askTranscript>) =>
+              Effect.map(polled, ({ body }) =>
+                Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body),
+              );
+
+            const first = yield* read(askTranscript({ ...asked, cursor: AGENT_CURSOR_START }));
+            const after = liveDigestOf(first.queries);
+            const cursor = first.queries.window.cursor?.next;
+            assert.ok(after !== undefined && cursor !== undefined);
+
+            return { owner, agent, cursor, held: read(askTranscript({ ...asked, after, cursor })) };
+          });
+
+        const one = yield* opened();
+        const other = yield* opened();
+        built.mockClear();
+
+        const pastsOf = (caller: typeof one) =>
+          built.mock.calls.flatMap(([params, past]) =>
+            params.conversationId === caller.agent.conversationId && params.userId === caller.owner
+              ? [past]
+              : [],
+          );
+
+        const held = yield* Effect.forkChild(
+          Effect.all([one.held, other.held], { concurrency: "unbounded" }),
+        );
+
+        for (let look = 0; look < 4; look += 1) yield* TestClock.adjust(Duration.seconds(1));
+
+        assert.deepEqual([pastsOf(one), pastsOf(other)], [[one.cursor], [other.cursor]]);
+
+        for (const { agent } of [one, other]) {
+          yield* (yield* Database)
+            .update(conversations)
+            .set({ journalRevision: 5, rewoundRevision: 5 })
+            .where(eq(conversations.id, agent.conversationId));
+        }
+
+        yield* TestClock.adjust(Duration.seconds(25));
+        const answers = yield* Fiber.join(held);
+
+        assert.deepEqual(
+          answers.map(({ queries }) => queries.window.cursor?.past),
+          [undefined, undefined],
+        );
+
+        assert.deepEqual(
+          [one, other].map((caller) => [...new Set(pastsOf(caller).slice(1))]),
+          [[undefined], [undefined]],
+        );
+      }),
+  );
+
   it.effect("a line from a Slack teammate with no account reads as Slack's", () =>
     Effect.gen(function* () {
       const owner = yield* openUser;
@@ -595,6 +692,57 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
       };
 
       assert.deepEqual(yield* senders(), [{ sender: MESSAGE_SENDER.SLACK, senderName: "Hunter" }]);
+    }),
+  );
+
+  it.effect("a call whose output is cut leaves its canonical output out too", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const task = yield* startTask(owner, { name: "Build log" });
+
+      const { agent } = Option.getOrThrow(
+        yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: "# Build log\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        }),
+      );
+
+      const input = { command: "pnpm build" };
+      const output = "built one more file\n".repeat(1_000);
+      const canonical = { tool: CANONICAL_TOOL.BASH, input, traits: { name: "Bash" } };
+      const { OUTPUT_AVAILABLE: state } = TOOL_PART_STATE;
+      const call = { type: toolPartType("Bash"), toolCallId: "call-1", state, input };
+
+      const stored: StoredToolPart & CanonicalPartField = {
+        ...call,
+        output,
+        canonical: { ...canonical, output: { stdout: output } },
+      };
+
+      yield* (yield* Database).insert(messages).values({
+        userId: owner,
+        conversationId: agent.conversationId,
+        seq: 1,
+        clientId: randomUUID(),
+        role: MESSAGE_ROLE.ASSISTANT,
+        parts: [stored],
+        placedAt: new Date(0),
+      });
+
+      const { body } = yield* askTranscript({ bearer: owner, agentId: agent.id });
+      const answer = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body);
+
+      const parts = Schema.decodeUnknownSync(
+        Schema.Array(Schema.Struct({ part: Schema.Unknown, cutField: Schema.String })),
+      )(answer.queries.windowParts?.rows);
+
+      assert.deepEqual(parts, [{ part: { ...call, canonical }, cutField: "output" }]);
     }),
   );
 
@@ -687,7 +835,7 @@ const openDevice = (userId: string) =>
 
 it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
   it.effect(
-    "an account's Mac commands and asks past their sync id answer what moved, a claimed command as gone, and nothing of another device's or another account's",
+    "an account's Mac commands and asks past their sync id answer what moved, a claimed command as standing, an answered one as gone, and nothing of another device's or another account's",
     () =>
       Effect.gen(function* () {
         const [dana, eli] = [yield* openUser, yield* openUser];
@@ -719,13 +867,17 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
         yield* queueMachineCommand(eli, theirs, eliMac);
         yield* queueMachineCommand(dana, shell("ls"), danaPhone);
         const since = new Date(0);
-        yield* claimMachineCommand(
-          yield* memberDb(dana),
-          first.id,
-          since,
-          [MACHINE_COMMAND_KIND.SHELL],
-          danaMac,
-        );
+
+        for (const { id } of [first, second]) {
+          yield* claimMachineCommand(
+            yield* memberDb(dana),
+            id,
+            since,
+            [MACHINE_COMMAND_KIND.SHELL],
+            danaMac,
+          );
+        }
+
         yield* claimMachineCommand(
           yield* memberDb(eli),
           theirs.id,
@@ -746,6 +898,7 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
 
         yield* ask(dana, first.id, danaMac);
         yield* ask(eli, theirs.id, eliMac);
+        yield* settleMachineCommand(yield* memberDb(dana), first.id, { refused: "Not run." });
 
         const commandsMoved = yield* askParts(
           MACHINE_COMMANDS_READ,

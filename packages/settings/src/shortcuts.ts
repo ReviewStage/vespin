@@ -60,6 +60,7 @@ export const APP_COMMAND = {
   NEXT_INBOX_ITEM: "next-inbox-item",
   EXIT_AGENT_THREADS: "exit-agent-threads",
   CLOSE_THREAD: "close-thread",
+  CLOSE_COMMENT: "close-comment",
   REPLY_TO_SELECTION: "reply-to-selection",
   INBOX_SHORTCUTS: "inbox-shortcuts",
   SET_STATUS: "set-status",
@@ -470,6 +471,10 @@ export const APP_SHORTCUTS = {
     label: "Close thread",
     chord: { key: SHORTCUT_KEY.ESCAPE, bare: true },
   },
+  [APP_COMMAND.CLOSE_COMMENT]: {
+    label: "Close comment",
+    chord: { key: SHORTCUT_KEY.ESCAPE, bare: true },
+  },
   [APP_COMMAND.PREVIOUS_INBOX_ITEM]: {
     label: "Previous inbox item",
     chord: { key: SHORTCUT_KEY.K, plain: true },
@@ -556,6 +561,7 @@ export const IN_CONTEXT_KEY = {
   MENTION_OPEN: "in-context-mention-open",
   MESSAGE_REACT: "in-context-message-react",
   MESSAGE_THREAD: "in-context-message-thread",
+  MESSAGE_FORWARD: "in-context-message-forward",
   MESSAGE_EDIT: "in-context-message-edit",
   MESSAGE_COPY: "in-context-message-copy",
   MESSAGE_PIN: "in-context-message-pin",
@@ -704,6 +710,10 @@ export const IN_CONTEXT_SHORTCUTS = {
     label: "Reply in thread",
     chord: { key: SHORTCUT_KEY.T, plain: true },
   },
+  [IN_CONTEXT_KEY.MESSAGE_FORWARD]: {
+    label: "Forward message",
+    chord: { key: SHORTCUT_KEY.F, plain: true },
+  },
   [IN_CONTEXT_KEY.MESSAGE_EDIT]: {
     label: "Edit message",
     chord: { key: SHORTCUT_KEY.E, plain: true },
@@ -788,6 +798,7 @@ export const APP_SHORTCUT_GROUPS = [
       APP_COMMAND.DELETE,
       APP_COMMAND.EXIT_AGENT_THREADS,
       APP_COMMAND.CLOSE_THREAD,
+      APP_COMMAND.CLOSE_COMMENT,
     ],
   },
   {

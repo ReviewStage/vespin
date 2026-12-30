@@ -239,6 +239,10 @@ function inboxRaw(agentId: string, message: InboxMessage): RawOffer {
     text: message.text,
     ask: message,
     versions: { agentId, message: { id: message.id, editedAt: null } },
+    createdBy:
+      message.author === INBOX_MESSAGE_AUTHOR.AGENT
+        ? { agentId, messageId: message.id }
+        : undefined,
   };
 }
 
@@ -299,6 +303,7 @@ export function AskAnswerMessage({
       itemId: item.id,
       ...(stored && { messageId: message.id }),
     },
+    forwards: stored ? { agentId: item.agentId, messageId: message.id } : undefined,
     later,
     removeDue: onRemoveDue,
     ...offered,
@@ -582,6 +587,7 @@ export function HeldItemMessage({
     raw: inboxRaw(item.agentId, message),
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id, messageId: message.id },
+    forwards: { agentId: item.agentId, messageId: message.id },
     onMarkUnread,
     later,
     ...offered,

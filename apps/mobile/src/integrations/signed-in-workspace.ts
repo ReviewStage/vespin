@@ -1,15 +1,15 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectIntegrations } from "@repo/host/app-state-reads";
-import { useQuery } from "@tanstack/react-query";
+
 import { useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 
-function useSignedInWorkspace() {
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+export function useSignedInWorkspace() {
+  const account = useAppState(selectAccount);
   const workspaceId = useTasksWorkspace()?.id;
   const accountId = signedInAccountId(account);
 
@@ -27,7 +27,7 @@ export function useIntegrationsRead(active = true) {
     acts[ACT_KIND.INTEGRATIONS_FOLLOW]({ workspaceId: id }),
   );
   const select = useMemo(() => selectIntegrations(workspaceId), [workspaceId]);
-  const held = useQuery({ ...appStateQuery, select }).data;
+  const held = useAppState(select);
 
   return { accountId, workspaceId, held };
 }

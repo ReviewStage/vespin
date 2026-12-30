@@ -1,10 +1,11 @@
-import type { AgentStatus, ListedAgent } from "@repo/features/agent-wire";
+import type { ListedAgent } from "@repo/features/agent-wire";
 import type { Entity, KnownNames } from "@repo/features/entity-kind";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
-import { agentName, modelLabel } from "@repo/features/model-label";
+import { mentionedAgentNames, modelLabel } from "@repo/features/model-label";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { storedTitle } from "@repo/features/plain-words";
 import type { TaskStatus, TaskSummary } from "@repo/features/task-wire";
@@ -20,9 +21,9 @@ import {
   not,
   useLiveQuery,
 } from "@tanstack/react-db";
-
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useAutomation } from "../automation-directory.js";
+import { useFeatureFlag } from "../feature-flags.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { memoizedSelect, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
@@ -223,7 +224,11 @@ const taskNames = new WeakMap<
   Derivation<ReadonlyMap<string, string>>
 >();
 
-const agentNames = new WeakMap<Collection<ListedAgent, string>, Derivation<AgentNames>>();
+type AgentNamesHeld = WeakMap<Collection<ListedAgent, string>, Derivation<AgentNames>>;
+
+const agentTitles: AgentNamesHeld = new WeakMap();
+
+const agentPersonalNames: AgentNamesHeld = new WeakMap();
 
 const taskNumbers = new WeakMap<
   Collection<TaskSummary, string>,
@@ -243,8 +248,8 @@ function taskNamesOf(tasks: Collection<TaskSummary, string>) {
   );
 }
 
-function agentNamesOf(agents: Collection<ListedAgent, string>) {
-  return sharedOf(agentNames, agents, (collection) =>
+function agentNamesOf(agents: Collection<ListedAgent, string>, personalNames: boolean) {
+  return sharedOf(personalNames ? agentPersonalNames : agentTitles, agents, (collection) =>
     derivationOf(
       collection,
       (rows): AgentNames => {
@@ -253,7 +258,7 @@ function agentNamesOf(agents: Collection<ListedAgent, string>) {
         const automations = new Map<string, string>();
 
         for (const agent of rows) {
-          named.set(agent.id, agentName(agent));
+          named.set(agent.id, mentionedAgentNames(agent, personalNames).name);
           agentModels.set(agent.id, agent.model);
 
           if (agent.automationId !== undefined && agent.automationName !== undefined) {
@@ -269,7 +274,7 @@ function agentNamesOf(agents: Collection<ListedAgent, string>) {
         const was = change.previousValue;
 
         return (
-          held.agents.get(change.key) !== agentName(agent) ||
+          held.agents.get(change.key) !== mentionedAgentNames(agent, personalNames).name ||
           held.agentModels.get(change.key) !== agent.model ||
           (was !== undefined &&
             (was.automationId !== agent.automationId ||
@@ -441,14 +446,17 @@ export function useAgentFace(agentId: string | undefined): ManagerFace | undefin
   return useTaskListRow(useTaskListCollections().agents, agentId)?.face;
 }
 
-export function useAgentStatus(agentId: string): AgentStatus | undefined {
-  return useTaskListRow(useTaskListCollections().agents, agentId)?.status;
+export function useAgentStanding(
+  agentId: string,
+): Pick<ListedAgent, "status" | "turn"> | undefined {
+  return useTaskListRow(useTaskListCollections().agents, agentId);
 }
 
 export function useKnownNames(automationId?: string): KnownNames {
   const collections = useTaskListCollections();
   const tasks = useDerived(taskNamesOf(collections.tasks));
-  const listed = useDerived(agentNamesOf(collections.agents));
+  const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME) === true;
+  const listed = useDerived(agentNamesOf(collections.agents, personalNames));
   const place = useAppStateSlice(selectPlaceNames) ?? NO_PLACE_NAMES;
   const held = heldNamesOf(tasks, listed, place);
   const agents = agentsNamedBy(held.agents, held.agentModels, useMentionedPlace().models);
@@ -507,6 +515,7 @@ export function useNamesOf(named: Entity | LinkDestination): KnownNames {
   const agent = useTaskListRow(agents, ids.agentId);
   const startedBy = useStartedByName(ids.automationId);
   const models = useMentionedPlace().models;
+  const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME) === true;
   const { pageId, itemId } = ids;
 
   const selectTitles = useCallback(
@@ -546,11 +555,14 @@ export function useNamesOf(named: Entity | LinkDestination): KnownNames {
     () => ({
       ...place,
       tasks: task === undefined ? NO_NAMES : new Map([[task.id, task.name]]),
-      agents: agent === undefined ? NO_NAMES : new Map([[agent.id, agentName(agent, models)]]),
+      agents:
+        agent === undefined
+          ? NO_NAMES
+          : new Map([[agent.id, mentionedAgentNames(agent, personalNames, models).name]]),
       agentModels: agent === undefined ? NO_NAMES : new Map([[agent.id, agent.model]]),
       people,
       automations,
     }),
-    [place, task, agent, models, people, automations],
+    [place, task, agent, personalNames, models, people, automations],
   );
 }

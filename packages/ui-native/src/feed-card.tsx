@@ -48,6 +48,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useWindowDimensions } from "react-native";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
@@ -71,7 +72,7 @@ import {
   feedCardMessageHasMedia,
   feedCardMessageWords,
   feedFootOf,
-  rowsHoldingField,
+  feedRowsDrawn,
 } from "./feed-card-model.js";
 import { type FieldRow, FieldRowContext } from "./field-row.js";
 import { font } from "./font.js";
@@ -82,22 +83,16 @@ import { HostedRoom, HostedViews } from "./hosted-views.js";
 import { holdsPlace, keepsFieldInView, softTopEdge, stackScrollEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import { RowTime, useRowSwipes } from "./list-row.js";
-import {
-  AgentTile,
-  FailedMark,
-  PRIVATE_WORD,
-  PrivateMark,
-  TaskStatusMark,
-  UnreadDot,
-} from "./marks.js";
+import { AgentTile, FailedMark, PrivateMark, TaskStatusMark, UnreadDot } from "./marks.js";
 import { useAgeWhile } from "./minute.js";
 import {
   ALWAYS_RESTING,
   type ListNarrowing,
+  type ListNewAbove,
   type ListRest,
   NewAbovePill,
+  sameNarrowing,
   useListNewAbove,
-  useRowsHeldWhileMoving,
 } from "./new-above.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
@@ -109,7 +104,7 @@ import type { RowSwipe } from "./row-menu-model.js";
 import { InsidePageScroll } from "./scroll.js";
 import { Text } from "./text.js";
 import {
-  MessageAnswer,
+  HostedMessageAnswer,
   MessageBody,
   type ThreadDrawing,
   type ThreadMedia,
@@ -482,6 +477,10 @@ function feedRowKey<Entry>(row: FeedRowOf<Entry>): string {
   return row.key;
 }
 
+function entryKeys<Entry>(rows: readonly FeedRowOf<Entry>[]): readonly string[] {
+  return rows.flatMap((row) => (row.kind === FEED_ROW.ENTRY ? [row.key] : []));
+}
+
 function feedRows<Entry>(
   sections: readonly FeedListSection<Entry>[],
   keyOf: (entry: Entry) => string,
@@ -515,15 +514,35 @@ function heldAfter(
   return was?.key === held.key ? undefined : was;
 }
 
-function useRowsHoldingField<Row extends { readonly key: string }>(
-  next: readonly Row[],
+function useFeedRowsDrawn<Row extends { readonly key: string }>(
+  latest: readonly Row[],
+  narrowing: ListNarrowing,
+  { motion, drawn: shown }: Pick<ListNewAbove, "motion" | "drawn">,
   holding: string | undefined,
 ): readonly Row[] {
-  const [drawn, setDrawn] = useState({ next, holding, rows: next });
+  const moving = useSyncExternalStore(motion.onMove, motion.moving);
 
-  if (drawn.next === next && drawn.holding === holding) return drawn.rows;
-  const rows = rowsHoldingField(drawn.rows, next, holding);
-  setDrawn({ next, holding, rows });
+  const [held, setHeld] = useState({ rows: latest, latest, moving, narrowing, shown, holding });
+
+  if (
+    held.latest === latest &&
+    held.moving === moving &&
+    held.narrowing === narrowing &&
+    held.shown === shown &&
+    held.holding === holding
+  ) {
+    return held.rows;
+  }
+
+  const rows = feedRowsDrawn({
+    drawn: held.rows,
+    latest,
+    moving,
+    released: held.shown !== shown || !sameNarrowing(held.narrowing, narrowing),
+    holding,
+  });
+
+  setHeld({ rows, latest, moving, narrowing, shown, holding });
 
   return rows;
 }
@@ -584,8 +603,6 @@ export function FeedList<Entry>({
   const colors = useColors();
   const listed = useMemo(() => feedRows(sections, keyOf), [sections, keyOf]);
   const [holding, setHolding] = useState<HeldField | undefined>(undefined);
-  const rows = useRowsHoldingField(listed, holding?.key);
-  const holds = holding !== undefined && rows.some((row) => row.key === holding.key);
   const lettingGo = holding !== undefined && holding.scope !== scope ? holding.key : undefined;
 
   const fieldRows = useMemo(() => {
@@ -631,10 +648,7 @@ export function FeedList<Entry>({
   const fieldRowOf = fieldRows.of;
   const entryRowOf = entryRows.of;
 
-  const keys = useMemo(
-    () => rows.flatMap((row) => (row.kind === FEED_ROW.ENTRY ? [row.key] : [])),
-    [rows],
-  );
+  const listedKeys = useMemo(() => entryKeys(listed), [listed]);
 
   const chosenScope = scopes?.scopes.find((each) => each.selected)?.label;
   const chosenOrder = order?.scopes.find((each) => each.selected)?.label;
@@ -644,15 +658,17 @@ export function FeedList<Entry>({
     [chosenScope, chosenOrder, sections],
   );
 
-  const landed = useListNewAbove(keys, folds, undefined);
-  const drawnRows = useRowsHeldWhileMoving(rows, folds, landed);
+  const landed = useListNewAbove(listedKeys, folds, undefined);
+  const drawnRows = useFeedRowsDrawn(listed, folds, landed, holding?.key);
+  const holds = holding !== undefined && drawnRows.some((row) => row.key === holding.key);
+  const keys = useMemo(() => entryKeys(drawnRows), [drawnRows]);
   const rowKeys = useMemo(() => drawnRows.map(feedRowKey), [drawnRows]);
 
   useEffect(() => {
-    const listedKeys = new Set(rowKeys);
+    const drawnKeys = new Set(rowKeys);
 
     for (const held of [fieldRows.held, entryRows.held]) {
-      for (const key of held.keys()) if (!listedKeys.has(key)) held.delete(key);
+      for (const key of held.keys()) if (!drawnKeys.has(key)) held.delete(key);
     }
   }, [rowKeys, fieldRows, entryRows]);
 
@@ -773,11 +789,11 @@ export type FeedPlaceMark =
       readonly status?: undefined;
       readonly face?: ManagerFaceValue | undefined;
       readonly harness?: ModelProvider | undefined;
-      readonly isPrivate?: boolean | undefined;
+      readonly lock?: string | undefined;
     };
 
-function isPrivatePlace(mark: FeedPlaceMark | undefined): boolean {
-  return mark !== undefined && mark.status === undefined && mark.isPrivate === true;
+function placeLock(mark: FeedPlaceMark | undefined): string | undefined {
+  return mark === undefined || mark.status !== undefined ? undefined : mark.lock;
 }
 
 function PlaceMark({ mark }: { readonly mark: FeedPlaceMark }) {
@@ -834,7 +850,7 @@ function FeedContext({
           <Text modifiers={[...muted, lineLimit(large ? CONTEXT_LINES.ACCESSIBILITY : 1)]}>
             {place}
           </Text>
-          {isPrivatePlace(mark) ? <PrivateMark /> : null}
+          {placeLock(mark) === undefined ? null : <PrivateMark />}
         </HStack>
       )}
     </HStack>
@@ -1090,7 +1106,7 @@ function FeedMessageRow({
     >
       {head ? writerHead : null}
       <HostedRoom width={room}>
-        <MessageAnswer
+        <HostedMessageAnswer
           message={{ stamp: message.stamp, answered: message.answered, values: message.values }}
         />
       </HostedRoom>
@@ -1262,7 +1278,7 @@ export function FeedCard({
     unread ? UNREAD_WORDS : undefined,
     need ?? settled,
     place,
-    isPrivatePlace(mark) ? PRIVATE_WORD : undefined,
+    placeLock(mark),
     newest === undefined ? undefined : `${newest.writer.name}: ${plainWords(newest.words)}`,
     shownAt === undefined ? undefined : sinceHeard(shownAt, heardAt),
   ]);

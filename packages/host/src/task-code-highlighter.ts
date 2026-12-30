@@ -1,68 +1,53 @@
-import langBash from "@shikijs/langs/bash";
-import langC from "@shikijs/langs/c";
-import langCpp from "@shikijs/langs/cpp";
-import langCss from "@shikijs/langs/css";
-import langGo from "@shikijs/langs/go";
-import langHtml from "@shikijs/langs/html";
-import langJava from "@shikijs/langs/java";
-import langJavascript from "@shikijs/langs/javascript";
-import langJson from "@shikijs/langs/json";
-import langJsx from "@shikijs/langs/jsx";
-import langKotlin from "@shikijs/langs/kotlin";
-import langMarkdown from "@shikijs/langs/markdown";
-import langPython from "@shikijs/langs/python";
-import langRuby from "@shikijs/langs/ruby";
-import langRust from "@shikijs/langs/rust";
-import langSql from "@shikijs/langs/sql";
-import langSwift from "@shikijs/langs/swift";
-import langToml from "@shikijs/langs/toml";
-import langTsx from "@shikijs/langs/tsx";
-import langTypescript from "@shikijs/langs/typescript";
-import langYaml from "@shikijs/langs/yaml";
 import githubDarkDefault from "@shikijs/themes/github-dark-default";
 import githubLightDefault from "@shikijs/themes/github-light-default";
-import {
-  createHighlighterCoreSync,
-  type HighlighterCore,
-  type LanguageRegistration,
-} from "shiki/core";
+import { createHighlighterCoreSync, type HighlighterCore, type LanguageInput } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 
-const GRAMMARS: readonly (readonly LanguageRegistration[])[] = [
-  langBash,
-  langC,
-  langCpp,
-  langCss,
-  langGo,
-  langHtml,
-  langJava,
-  langJavascript,
-  langJson,
-  langJsx,
-  langKotlin,
-  langMarkdown,
-  langPython,
-  langRuby,
-  langRust,
-  langSql,
-  langSwift,
-  langToml,
-  langTsx,
-  langTypescript,
-  langYaml,
+interface Grammar {
+  readonly names: readonly string[];
+  readonly load: LanguageInput;
+}
+
+const GRAMMARS: readonly Grammar[] = [
+  {
+    names: ["bash", "sh", "shell", "shellscript", "zsh"],
+    load: () => import("@shikijs/langs/bash"),
+  },
+  { names: ["c"], load: () => import("@shikijs/langs/c") },
+  { names: ["cpp", "c++"], load: () => import("@shikijs/langs/cpp") },
+  { names: ["cpp-macro"], load: () => import("@shikijs/langs/cpp-macro") },
+  { names: ["css"], load: () => import("@shikijs/langs/css") },
+  { names: ["glsl"], load: () => import("@shikijs/langs/glsl") },
+  { names: ["go"], load: () => import("@shikijs/langs/go") },
+  { names: ["graphql", "gql"], load: () => import("@shikijs/langs/graphql") },
+  { names: ["html"], load: () => import("@shikijs/langs/html") },
+  { names: ["java"], load: () => import("@shikijs/langs/java") },
+  { names: ["javascript", "js", "cjs", "mjs"], load: () => import("@shikijs/langs/javascript") },
+  { names: ["json"], load: () => import("@shikijs/langs/json") },
+  { names: ["jsx"], load: () => import("@shikijs/langs/jsx") },
+  { names: ["kotlin", "kt", "kts"], load: () => import("@shikijs/langs/kotlin") },
+  { names: ["lua"], load: () => import("@shikijs/langs/lua") },
+  { names: ["markdown", "md"], load: () => import("@shikijs/langs/markdown") },
+  { names: ["python", "py"], load: () => import("@shikijs/langs/python") },
+  { names: ["regexp", "regex"], load: () => import("@shikijs/langs/regexp") },
+  { names: ["ruby", "rb", "haml"], load: () => import("@shikijs/langs/ruby") },
+  { names: ["rust", "rs"], load: () => import("@shikijs/langs/rust") },
+  { names: ["sql"], load: () => import("@shikijs/langs/sql") },
+  { names: ["swift"], load: () => import("@shikijs/langs/swift") },
+  { names: ["toml"], load: () => import("@shikijs/langs/toml") },
+  { names: ["tsx"], load: () => import("@shikijs/langs/tsx") },
+  { names: ["typescript", "ts", "cts", "mts"], load: () => import("@shikijs/langs/typescript") },
+  { names: ["xml"], load: () => import("@shikijs/langs/xml") },
+  { names: ["yaml", "yml"], load: () => import("@shikijs/langs/yaml") },
 ];
 
-const GRAMMAR_NAMED: ReadonlyMap<string, readonly LanguageRegistration[]> = new Map(
-  GRAMMARS.flatMap((grammar) =>
-    grammar.flatMap((language) =>
-      [language.name, ...(language.aliases ?? [])].map((name) => [name, grammar] as const),
-    ),
-  ),
+const GRAMMAR_NAMED: ReadonlyMap<string, LanguageInput> = new Map(
+  GRAMMARS.flatMap(({ names, load }) => names.map((name) => [name, load] as const)),
 );
 
 export interface TaskCodeHighlighter {
   readonly core: HighlighterCore;
-  readonly languageNamed: (name: string) => string | undefined;
+  readonly languageNamed: (name: string) => Promise<string | undefined>;
 }
 
 export function createTaskCodeHighlighter(): TaskCodeHighlighter {
@@ -72,12 +57,12 @@ export function createTaskCodeHighlighter(): TaskCodeHighlighter {
     engine: createJavaScriptRegexEngine(),
   });
 
-  const languageNamed = (name: string): string | undefined => {
+  const languageNamed = async (name: string): Promise<string | undefined> => {
     const grammar = GRAMMAR_NAMED.get(name);
 
     if (grammar === undefined) return undefined;
 
-    if (!core.getLoadedLanguages().includes(name)) core.loadLanguageSync([...grammar]);
+    if (!core.getLoadedLanguages().includes(name)) await core.loadLanguage(grammar);
 
     return name;
   };

@@ -9,6 +9,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
 import { machineName } from "@repo/features/machine-name";
+import { connectedModels, modelsRunOn } from "@repo/features/model-connect";
 import {
   choiceAtModel,
   effortDescription,
@@ -24,6 +25,7 @@ import {
 import {
   type CatalogModel,
   type MacOffer,
+  MODEL_PROVIDERS,
   type ModelChoice,
   type ModelsAnswer,
   macsIn,
@@ -54,12 +56,12 @@ import {
   type SpeedRowChoice,
   useServiceReached,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { randomUUID } from "expo-crypto";
 import { useMemo, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
 import { useMenuRepositoryPictures } from "../menu-photos.js";
@@ -86,6 +88,7 @@ export interface ModelPick {
   readonly pickModel: (model: string) => void;
   readonly pickEffort: (effort: string) => void;
   readonly speed: SpeedRowChoice | undefined;
+  readonly device: MacOffer | undefined;
   readonly devices: readonly MacOffer[];
   readonly failed: string | undefined;
   readonly retry: () => void;
@@ -103,6 +106,7 @@ export function modelOptions(
     provider: model.provider,
     terms,
     searchOnly,
+    disabled: model.credentialMissing === true,
     lead: { kind: CHOICE_MARK.HARNESS, provider: model.provider },
   }));
 }
@@ -120,11 +124,11 @@ export function effortOptions(
 
 export function useDevicePlatform(deviceId: string | undefined): DevicePlatform | undefined {
   const acts = useHostActs();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const following = deviceId === undefined ? undefined : signedInAccountId(account);
   useLiveFollow(following, () => acts[ACT_KIND.AGENTS_MODELS_FOLLOW]());
   const workspaceId = useTasksWorkspace()?.id;
-  const { data } = useQuery({ ...appStateQuery, select: selectModels(workspaceId) });
+  const data = useAppState(selectModels(workspaceId));
 
   if (deviceId === undefined) return undefined;
 
@@ -135,32 +139,57 @@ export function useModelCatalog(): ModelsAnswer | undefined {
   return useModelsRead()?.rows;
 }
 
+export function useCatalogElsewhere(workspaceId: string | undefined): boolean {
+  const shown = useTasksWorkspace()?.id;
+
+  return workspaceId !== undefined && workspaceId !== shown;
+}
+
 function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
   const acts = useHostActs();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   useLiveFollow(signedInAccountId(account), () => acts[ACT_KIND.AGENTS_MODELS_FOLLOW]());
   const workspaceId = useTasksWorkspace()?.id;
 
-  return useQuery({ ...appStateQuery, select: selectModels(workspaceId) }).data;
+  return useAppState(selectModels(workspaceId));
 }
 
-export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice): ModelPick {
+export function useModelPick(
+  workspaceId: string | undefined,
+  runsOn: string,
+  seed?: ModelChoice,
+): ModelPick {
   const acts = useHostActs();
   const held = useModelsRead();
   const reached = useServiceReached();
   const read = held?.rows;
 
-  const { data: fallback } = useQuery({
-    ...appStateQuery,
-    select: selectAgentDefault(workspaceId),
-  });
+  const fallback = useAppState(selectAgentDefault(workspaceId));
 
   const [picked, setPicked] = useState<ModelChoice | undefined>(seed);
-  const catalog = read?.models ?? NO_MODELS;
+
+  const devices = pickableMacs(
+    macsIn(read?.macs ?? NO_DEVICES, read?.teammateMacs, workspaceId),
+  ).filter((device) => device.setup === undefined);
+
+  const device = devices.find(({ deviceId }) => deviceId === runsOn);
+
+  const elsewhere = useCatalogElsewhere(workspaceId);
+
+  const catalog = useMemo(
+    () =>
+      modelsRunOn(read?.models, elsewhere ? { providers: MODEL_PROVIDERS } : device) ?? NO_MODELS,
+    [read?.models, elsewhere, device],
+  );
 
   const shown = picked ?? fallback;
   const model = shown === undefined ? undefined : readModelChoice(catalog, shown.model).base;
-  const models = useMemo(() => modelOptions(catalog, model), [catalog, model]);
+
+  const models = useMemo(
+    () => modelOptions(connectedModels(catalog, model), model),
+    [catalog, model],
+  );
+
   const speeds = shown === undefined ? undefined : speedRead(catalog, shown.model);
 
   const pickAt = (id: string) => {
@@ -187,9 +216,8 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
             picked: speeds.speed,
             onPick: (speed) => pickAt(speeds.idAt(speed)),
           },
-    devices: pickableMacs(macsIn(read?.macs ?? NO_DEVICES, read?.teammateMacs, workspaceId)).filter(
-      (device) => device.setup === undefined,
-    ),
+    device,
+    devices,
     failed: reached && held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
     retry: () => {
       acts[ACT_KIND.AGENTS_MODELS_RETRY]().catch(logRefused("Reading the models again"));

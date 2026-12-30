@@ -22,7 +22,7 @@ import {
 } from "../machine/agent-machine.js";
 import { runsInSandbox } from "../machine/in-sandbox.js";
 import { AGY_SIGN_IN } from "../sandbox-credentials.js";
-import { PLAN_REFUSAL } from "../sessions/agent-sessions.js";
+import { PLAN_REFUSAL, RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 import {
   deploymentKeyRing,
   launchPayerOf,
@@ -124,7 +124,10 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       const executable = layout.agyExecutable;
 
       if (!runsInSandbox(agent) && executable === undefined) {
-        return yield* new LaunchRefused({ reason: "no agy" });
+        return yield* new LaunchRefused({
+          reason: "no agy",
+          runtimeRefusal: RUNTIME_REFUSAL.HARNESS_MISSING,
+        });
       }
 
       const mode = yield* launchModeOn(agent, layout, RUNNER_HARNESS.GEMINI);
@@ -191,9 +194,6 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
   return {
     harness: RUNNER_HARNESS.GEMINI,
-    sessionsOnDisk: true,
-    sessionsInPlace: true,
-    cutsSession: false,
     launch,
     config,
     ahead,

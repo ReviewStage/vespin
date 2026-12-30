@@ -64,7 +64,6 @@ import { temporaryDirectory } from "@repo/wire/testing";
 import { FOLDER_FALLBACK_PART } from "@repo/wire/ui-messages";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
-import { vi } from "vitest";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import { MESSAGE_CHANNEL } from "../../core.js";
 import { HostedEnvironment } from "../../environment.js";
@@ -128,7 +127,7 @@ const SUITE = Layer.merge(getTestDB(), sandboxes.layer);
 const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_REPOSITORY = `${RELAY.owner}/${RELAY.name}`;
 
-const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 23 }, (_, index) => ({
+const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 24 }, (_, index) => ({
   id: 8_000 + index,
   login: RELAY.owner,
   accountId: 80_000 + index,
@@ -423,6 +422,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           idempotencyKey: randomUUID(),
           workspaceId,
           name: "Billing",
+          personalName: " Ada ",
           repositories: [RELAY_REPOSITORY],
           runsOn: { machine: AGENT_MACHINE.VERCEL },
           model: AGENT_DEFAULT_CHOICE.model,
@@ -450,6 +450,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             agent.organizationId,
             agent.userId,
             agent.title,
+            agent.personalName,
             agent.prompt,
             agent.face,
             agent.repository,
@@ -461,6 +462,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             workspaceId,
             owner,
             "Billing",
+            "Ada",
             null,
             { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
             null,
@@ -496,7 +498,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             "Send exactly these as separate messages in your chat, filling in the braces:",
             "Hi, I'm Billing.",
             "I'll be in charge of {one line on what your instructions have you own}.",
-            'Call `chat_send` once per line, in this order, each with `thread_ts` "new", `intent` `quiet`, and no ask.',
+            'Call `chat_send` once per line, in this order, each with `thread` "new", `intent` `quiet`, and no ask.',
           ].join("\n"),
           "a new Manager says hi and the charge its instructions give it, asking the member nothing",
         );
@@ -505,10 +507,16 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           ...request,
           idempotencyKey: randomUUID(),
           name: MANAGER_TEMPLATE_DRAFT.backend.name,
+          personalName: "  ",
           instructions: MANAGER_TEMPLATE_DRAFT.backend.instructions,
         }).pipe(Effect.provide(services));
 
         const templatedAgent = Option.getOrThrow(yield* readAgent(owner, templated.agent.id));
+        assert.deepEqual(
+          [started.success.agent.personalName, templated.agent.personalName],
+          ["Ada", undefined],
+        );
+        assert.equal(templatedAgent.personalName, null);
         assert.equal(templatedAgent.managerTemplate, "backend");
         assert.equal(templatedAgent.instructions, null);
         assert.ok(
@@ -518,6 +526,31 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           "an untouched template Manager stores its template key and still introduces its charge",
         );
       }),
+  );
+
+  it.effect("Managers made with no face picked each wear an icon of their own", () =>
+    Effect.gen(function* () {
+      const { owner, workspaceId } = yield* openConnectedWorkspace;
+      const { agentSessions } = fakeAgentSessions();
+
+      const faces = yield* Effect.forEach(["Billing", "Releases", "Docs"], (name) =>
+        Effect.gen(function* () {
+          const made = yield* startManager(agentSessions, owner, {
+            idempotencyKey: randomUUID(),
+            workspaceId,
+            name,
+            runsOn: { machine: AGENT_MACHINE.VERCEL },
+            model: AGENT_DEFAULT_CHOICE.model,
+            effort: "high",
+          }).pipe(Effect.provide(services));
+
+          return Option.getOrThrow(yield* readAgent(owner, made.agent.id)).face;
+        }),
+      );
+
+      assert.ok(faces.every((face) => face?.glyph !== undefined));
+      assert.equal(new Set(faces.map((face) => `${face?.color} ${face?.glyph}`)).size, 3);
+    }),
   );
 
   it.effect(
@@ -1083,10 +1116,6 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const sideName = `${side.owner}/${side.name}`;
         const onToken = workspaceCheckout(root, sideName);
         writeFileSync(join(onToken.checkout, "invites.ts"), "export const ttl = 9;\n");
-        vi.stubEnv("BETTER_AUTH_SECRET", "fixture-session-secret-of-the-carry-test");
-        t.onTestFinished(() => {
-          vi.unstubAllEnvs();
-        });
 
         const github = githubReaching([installation], GITHUB_APP_WITH_TOKENS, {}, (request) =>
           new URL(request.url).pathname.toLowerCase() === `/repos/${sideName}` &&

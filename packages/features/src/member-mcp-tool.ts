@@ -39,7 +39,7 @@ export const MEMBER_MCP_TOOL = {
   LIST_MANAGER_MEMBERS: "list_manager_members",
   ADD_MANAGER_MEMBER: "add_manager_member",
   REMOVE_MANAGER_MEMBER: "remove_manager_member",
-  MAKE_MANAGER_PRIVATE: "make_manager_private",
+  LIMIT_MANAGER_ACCESS: "limit_manager_access",
   LIST_MANAGER_SERVERS: "list_manager_servers",
   SET_MANAGER_SERVERS: "set_manager_servers",
   MESSAGE_AGENT: AGENT_TOOL.MESSAGE_AGENT,

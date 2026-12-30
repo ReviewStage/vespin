@@ -9,6 +9,7 @@ import {
 import { Schema } from "effect";
 import { DEVICE_VMS_UNAVAILABLE_WHY, deviceVmsUnavailableSchema } from "./device-agent-wire.js";
 import { isThisMac, THIS_MAC, type ThisMac } from "./machine-name.js";
+import { madeOnUse } from "./made-on-use.js";
 import { dueText } from "./time-format.js";
 
 const AGENTS_MACHINE = "the agent's machine";
@@ -24,14 +25,16 @@ const PROVIDER_NAME = {
   [CONNECTION_LOST_PROVIDER.GOOGLE]: "Google",
 } as const satisfies Record<ConnectionLostProvider, string>;
 
-const TOKENS = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 0 });
+const TOKENS = madeOnUse(
+  () => new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 0 }),
+);
 
 export const NEW_SESSION_WORDS = "New session. The agent no longer has the messages above.";
 
 export function compactedWords(notice: CompactedNotice): string {
   return notice.tokensBefore === null
     ? "Compacted the conversation"
-    : `Compacted the conversation from ${TOKENS.format(notice.tokensBefore)} tokens`;
+    : `Compacted the conversation from ${TOKENS().format(notice.tokensBefore)} tokens`;
 }
 
 export function movedTo(mark: AgentMovedMark, thisMac: ThisMac): string | undefined {

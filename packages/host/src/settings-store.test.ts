@@ -22,6 +22,7 @@ import {
   KEEP_AWAKE,
   PULL_REQUEST_OPEN,
   SOUND_WHEN,
+  snapshotAccountPreferences,
   THEME,
   WORKING_STYLE,
 } from "@repo/settings";
@@ -293,6 +294,38 @@ test("mode, working style and voice stay with the workspace they were chosen in,
   expect((await reopened.showWorkspace(TEST_ACCOUNT.email, "workspace-b")).moved).toBe(false);
 });
 
+test("Developer mode turned on before it followed the account stays on at the first sync, and then follows the account", async (t) => {
+  const directory = await temporaryDirectory(t, "settings-");
+  const store = storeIn(directory);
+  await store.setAccount(TEST_ACCOUNT);
+  await store.set("developerMode", true);
+  await store.setAccountPreferencesSyncBaseline(TEST_ACCOUNT.email, {});
+
+  const held = JSON.parse(await readSettingsFile(directory));
+  held.accountPreferencesSync.fields = held.accountPreferencesSync.fields.filter(
+    (field: string) => field !== "developerMode",
+  );
+  await fs.writeFile(path.join(directory, SETTINGS_FILE_NAME), JSON.stringify(held));
+
+  const updated = storeIn(directory);
+
+  const follow = async (remote: AccountPreferences) => {
+    const preferences = await updated.accountPreferencesSyncBaseline(TEST_ACCOUNT.email);
+    assert(preferences !== undefined);
+
+    return updated.applyAccountPreferences(
+      snapshotAccountPreferences(remote, await updated.accountPreferences()),
+      { accountEmail: TEST_ACCOUNT.email, preferences },
+    );
+  };
+
+  await follow({});
+  expect(await updated.get("developerMode")).toBe(true);
+
+  await follow({ developerMode: false });
+  expect(await updated.get("developerMode")).toBe(false);
+});
+
 test("round-trips an encrypted account without exposing either token in snapshots", async (t) => {
   const directory = await temporaryDirectory(t, "settings-");
   const store = storeIn(directory);
@@ -315,6 +348,40 @@ test("round-trips an encrypted account without exposing either token in snapshot
   const settings = JSON.stringify(await reopened.snapshot());
   assert.equal(settings.includes(TEST_ACCOUNT.accessToken), false);
   assert.equal(settings.includes(TEST_ACCOUNT.refreshToken), false);
+});
+
+test("a read that was opening one account's tokens answers with the account kept meanwhile", async (t) => {
+  const directory = await temporaryDirectory(t, "settings-");
+  await storeIn(directory).setAccount(TEST_ACCOUNT);
+  const another = { ...TEST_ACCOUNT, accessToken: "another-token", email: "another@example.com" };
+  const asked = Promise.withResolvers<void>();
+  const opens = Promise.withResolvers<void>();
+  const cipher = testCipher();
+  let reads = 0;
+
+  const store = storeIn(directory, {
+    cipher: {
+      ...cipher,
+      decrypt: (sealed) => {
+        reads += 1;
+
+        if (reads > 1) return cipher.decrypt(sealed);
+        asked.resolve();
+
+        return Effect.andThen(
+          Effect.promise(() => opens.promise),
+          cipher.decrypt(sealed),
+        );
+      },
+    },
+  });
+
+  const read = store.readAccount();
+  await asked.promise;
+  await store.setAccount(another);
+  opens.resolve();
+
+  assert.deepEqual(await read, another);
 });
 
 test("where the platform keeps the tokens, the settings file keeps only who is signed in, and a sign-out clears the vault", async (t) => {
@@ -349,9 +416,7 @@ test("tokens an older build sealed are moved into the vault on the first read, s
 
   const opensNothing: SecretCipher = {
     ...testCipher(),
-    decrypt: () => {
-      throw new Error("The old key is gone.");
-    },
+    decrypt: () => Effect.fail(new EncryptedStorageUnavailable()),
   };
 
   assert.deepEqual(
@@ -551,3 +616,37 @@ it.effect("two stores on one file, as two browser tabs are, each keep the other'
     assert.equal(reopened.zoom, 150);
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
+
+test("the saved tokens are opened once, and dropped with their account", async (t) => {
+  const directory = await temporaryDirectory(t, "settings-");
+  const sealed = testCipher();
+  const opened: string[] = [];
+
+  const store = storeIn(directory, {
+    cipher: {
+      ...sealed,
+      decrypt: (cipherText) =>
+        Effect.tap(sealed.decrypt(cipherText), (plain) =>
+          Effect.sync(() => {
+            opened.push(plain);
+          }),
+        ),
+    },
+  });
+
+  const other = { ...TEST_ACCOUNT, id: "other", email: "other@example.com", accessToken: "other" };
+  await store.setAccount(TEST_ACCOUNT);
+  assert.deepEqual(await store.readAccount(), TEST_ACCOUNT);
+  assert.deepEqual(await store.readAccount(), TEST_ACCOUNT);
+  assert.equal(opened.length, 1);
+
+  await store.setAccount(other);
+  assert.deepEqual(await store.readAccount(), other);
+  assert.equal(opened.length, 2);
+
+  await store.clearAccount();
+  assert.equal(await store.readAccount(), undefined);
+  await store.setAccount(TEST_ACCOUNT);
+  assert.deepEqual(await store.readAccount(), TEST_ACCOUNT);
+  assert.equal(opened.length, 3);
+});

@@ -4,6 +4,7 @@ import { hintedControlOf } from "../tooltip/hint.js";
 export interface PressAway {
   readonly onPressAway?: (() => void) | undefined;
   readonly holds?: ((target: Node) => boolean) | undefined;
+  readonly onRelease?: boolean | undefined;
 }
 
 function onLayerCard(target: Node, layer: HTMLElement | null): boolean {
@@ -26,7 +27,7 @@ function onLayerCard(target: Node, layer: HTMLElement | null): boolean {
 export function usePressAway(
   layer: RefObject<HTMLElement | null>,
   anchor: () => Element | null | undefined,
-  { onPressAway, holds }: PressAway,
+  { onPressAway, holds, onRelease = false }: PressAway,
 ): void {
   const latest = useRef({ anchor, onPressAway, holds });
   latest.current = { anchor, onPressAway, holds };
@@ -34,7 +35,7 @@ export function usePressAway(
   useEffect(() => {
     if (!hearing) return undefined;
 
-    const pressed = (event: PointerEvent) => {
+    const pressed = (event: MouseEvent) => {
       const { target } = event;
 
       if (!(target instanceof Node)) return;
@@ -50,8 +51,9 @@ export function usePressAway(
       own.onPressAway?.();
     };
 
-    document.addEventListener("pointerdown", pressed, true);
+    const heard = onRelease ? "click" : "pointerdown";
+    document.addEventListener(heard, pressed, true);
 
-    return () => document.removeEventListener("pointerdown", pressed, true);
-  }, [hearing, layer]);
+    return () => document.removeEventListener(heard, pressed, true);
+  }, [hearing, layer, onRelease]);
 }

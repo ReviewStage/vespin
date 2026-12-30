@@ -16,7 +16,11 @@ import { gzippedLines, readSessionFile } from "./session-file.js";
 
 const TRANSCRIPT_TIMEOUT_MS = 90_000;
 
+const FILE_READ_TIMEOUT_MS = 25_000;
+
 const FILES_KEPT_WITHIN = Duration.seconds(30);
+
+const LISTED_SUBAGENTS_READ_AHEAD = 7;
 
 const decodePage = Schema.decodeUnknownSync(RunnerTranscriptPageSchema);
 const decodeSessions = Schema.decodeUnknownSync(RunnerTranscriptSessionsSchema);
@@ -57,6 +61,10 @@ export const sessionFilesKept = (store: Pick<TranscriptStore, "keepFiles">) =>
     Effect.catch(() => Effect.logWarning("agent-runner: a session's file was not uploaded")),
   );
 
+function idOf({ projectKey, sessionId, subpath }: SessionKey): string {
+  return JSON.stringify([projectKey, sessionId, subpath]);
+}
+
 export function transcriptStore(
   url: string,
   bearer: Redacted.Redacted,
@@ -73,7 +81,7 @@ export function transcriptStore(
     );
 
   const fileOf = (key: SessionKey): SessionFile => {
-    const name = JSON.stringify([key.projectKey, key.sessionId, key.subpath]);
+    const name = idOf(key);
     const held = files.get(name) ?? { key: keyOf(key), gzip: undefined, unkept: false, appends: 0 };
     files.set(name, held);
 
@@ -148,13 +156,14 @@ export function transcriptStore(
   const downloaded = async (key: SessionKey, fromLatestCompaction: boolean) => {
     const file = fileOf(key);
     const { appends } = file;
+    const signal = AbortSignal.timeout(FILE_READ_TIMEOUT_MS);
 
     const { url: fileUrl } = decodeFile(
-      await post({ call: RUNNER_TRANSCRIPTS.CALL.READ_FILE, key: file.key }),
+      await post({ call: RUNNER_TRANSCRIPTS.CALL.READ_FILE, key: file.key }, signal),
     );
 
     if (fileUrl === null) return undefined;
-    const response = await fetch(fileUrl, { signal: AbortSignal.timeout(TRANSCRIPT_TIMEOUT_MS) });
+    const response = await fetch(fileUrl, { signal });
 
     if (!response.ok) throw new TranscriptRefused(response.status);
     const gzip = Buffer.from(await response.arrayBuffer());
@@ -295,6 +304,49 @@ export function transcriptStore(
       );
 
       return [...answer.subkeys];
+    },
+  };
+}
+
+type SubagentStore = Required<Pick<SessionStore, "load" | "listSubkeys">>;
+
+export function subagentsReadOnceListed<Store extends SubagentStore>(store: Store): Store {
+  const reads = new Map<string, ReturnType<SubagentStore["load"]>>();
+  let unread: SessionKey[] = [];
+
+  const readAhead = () => {
+    for (const key of unread.splice(0, LISTED_SUBAGENTS_READ_AHEAD - reads.size)) {
+      const read = store.load(key);
+      read.catch(() => undefined);
+      reads.set(idOf(key), read);
+    }
+  };
+
+  return {
+    ...store,
+    listSubkeys: async (key) => {
+      const subkeys = await store.listSubkeys(key);
+      reads.clear();
+      unread = subkeys.map((subpath) => ({ ...key, subpath }));
+      readAhead();
+
+      return subkeys;
+    },
+    load: (key) => {
+      const id = idOf(key);
+      const read = reads.get(id);
+
+      if (read === undefined) return store.load(key);
+
+      for (const listed of reads.keys()) {
+        reads.delete(listed);
+
+        if (listed === id) break;
+      }
+
+      readAhead();
+
+      return read;
     },
   };
 }

@@ -29,12 +29,12 @@ import {
 import { INBOX_REACH, INBOX_WHOLE, type InboxReach } from "@repo/host/inbox-rows";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { useMinute } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { useAwayFromFront } from "../away-from-front.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useAgentRow, useAgentWindow } from "../tasks/task-windows.js";
 import { useChosenInbox } from "./inbox-groups.js";
 import { useInboxStanding } from "./inbox-standing.js";
@@ -105,9 +105,9 @@ function useFeedEntries(scope: FeedScope): FeedEntriesRead {
   const managerThreads = useManagerThreads(threadsOn);
   const threads = threadsOn ? managerThreads.standing : HELD_STANDING.LIVE;
   const managers = useWorkspaceManagers(workspaceId);
-  const paged = useManagerThreadsPaged(threadsOn ? managerThreads.page : undefined);
+  const paged = useManagerThreadsPaged(threadsOn ? managerThreads : undefined);
   const { onAtEnd, retryOlder } = paged;
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const readerId = useAppState(selectAccountId);
   const now = useMinute();
 
   const agents = useAgentWindow(

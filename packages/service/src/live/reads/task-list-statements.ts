@@ -62,9 +62,10 @@ import {
 import { BOOT_PHASE, type WireBootPhase } from "@repo/features/agent-boot";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/agent-sandbox-wire";
 import { type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
-import { NO_TASK_OWNER, TASK_LIST_READ } from "@repo/features/task-list-live";
+import { NO_OWNER } from "@repo/features/owner-wire";
+import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import { TASK_BLOCK_RELATION, TASK_SETTLED } from "@repo/features/task-wire";
-import { SANDBOX_LEASE_TTL } from "@repo/sandbox";
+import { SANDBOX_STOP_AFTER } from "@repo/sandbox";
 import { Viewer } from "@repo/wire";
 import {
   and,
@@ -156,7 +157,7 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
         workspaceId: task.organizationId,
         name: task.name,
         repository: TASK_HOME_REPOSITORY,
-        ownerId: sql<string>`coalesce(${task.userId}, ${NO_TASK_OWNER})`,
+        ownerId: sql<string>`coalesce(${task.userId}, ${NO_OWNER})`,
         ownerName: outerJoined(user.name),
         assigneeId: task.assigneeId,
         assigneeName: outerJoined(assignee.name),
@@ -237,17 +238,28 @@ export function liveTaskOf(userId: string, since: Date): SQL {
   );
 }
 
-function liveAgentOf(db: ScopedQueries, userId: string, since: Date): SQL {
-  return inArray(agentTable.taskId, db.selectTasks({ id: task.id }, liveTaskOf(userId, since)));
-}
-
-export function listedAgentOf(db: ScopedQueries, userId: string, since: Date): SQL {
+function listedAgentWhere(onLiveTask: SQL, since: Date): SQL {
   const onNoTask = and(
     isNull(agentTable.taskId),
     or(isNull(agentTable.archivedAt), gte(agentTable.archivedAt, since)),
   );
 
-  return or(liveAgentOf(db, userId, since), onNoTask) ?? sql`false`;
+  return or(onLiveTask, onNoTask) ?? sql`false`;
+}
+
+export function listedAgentOf(db: ScopedQueries, userId: string, since: Date): SQL {
+  const liveTasks = db.selectTasks({ id: task.id }, liveTaskOf(userId, since));
+
+  return listedAgentWhere(inArray(agentTable.taskId, liveTasks), since);
+}
+
+export function movedAgentListedOf(db: ScopedQueries, userId: string, since: Date): SQL {
+  const itsLiveTask = db.selectTasks(
+    { id: task.id },
+    and(eq(task.id, agentTable.taskId), liveTaskOf(userId, since)),
+  );
+
+  return listedAgentWhere(exists(itsLiveTask), since);
 }
 
 export function issuesStatement() {
@@ -295,6 +307,7 @@ export function agentsStatement(
         >`case when ${PENDING_CHOICE} is null then ${agentTable.contextWindow} else coalesce(${PENDING_CHOICE} ->> 'contextWindow', ${CONTEXT_WINDOW.LONG}) end`,
         title: agentTable.title,
         kind: agentTable.kind,
+        personalName: agentTable.personalName,
         face: agentTable.face,
         managerRole: agentTable.managerRole,
         isPrivate: MANAGER_IS_PRIVATE,
@@ -303,7 +316,7 @@ export function agentsStatement(
         repositories: REPOSITORIES_OF_AGENT,
         cwd: agentTable.cwd,
         sandboxVcpus: SANDBOX_VCPUS_OF_AGENT,
-        starterId: agentTable.userId,
+        starterId: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`,
         starterName: outerJoined(starter.name),
         worksFor: agentWorksForSeenBy(userId),
         startedByAgentId: agentTable.startedByAgentId,
@@ -435,7 +448,7 @@ const SANDBOX_STATE_AT_OF_AGENT = sql<Date | null>`coalesce(${agentSandboxTable.
 
 const SANDBOX_RUNS_UNTIL_OF_AGENT = sql<number | null>`case
   when ${agentSandboxTable.state} = ${AGENT_SANDBOX_STATE.LIVE} and ${agentSandboxTable.bootingSince} is null
-  then floor(extract(epoch from (${agentSandboxTable.usedAt} at time zone 'UTC')) * 1000)::float8 + ${Duration.toMillis(SANDBOX_LEASE_TTL)} end`;
+  then floor(extract(epoch from (${agentSandboxTable.usedAt} at time zone 'UTC')) * 1000)::float8 + ${Duration.toMillis(SANDBOX_STOP_AFTER)} end`;
 
 const PENDING_APPROVALS_OF_AGENT = sql<
   AgentRow["pendingApprovals"]

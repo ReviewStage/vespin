@@ -16,8 +16,8 @@ import { selectAccount } from "@repo/host/app-state-reads";
 import { BUZZ } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useIntegrationsRead } from "../integrations/signed-in-workspace.js";
 import { useWrite } from "../use-write.js";
 import { useManagerMembers } from "./use-manager-members.js";
@@ -47,7 +47,7 @@ export function useManagerConnections(agentId: string): ManagerConnections {
   const write = useWrite();
   const client = useQueryClient();
   const [saving, setSaving] = useState<ManagerServerChange | undefined>(undefined);
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const accountId = signedInAccountId(account);
   const { workspaceId, held: integrations } = useIntegrationsRead();
   const read = useManagerMembers(agentId);

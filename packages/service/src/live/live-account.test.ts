@@ -6,6 +6,12 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { addSound } from "@repo/database/models/account-sounds";
 import { writeMemberPreferences } from "@repo/database/models/account-store";
 import {
+  changeMachine,
+  registerDevice,
+  removeMachine,
+  saveCommandDeviceSettings,
+} from "@repo/database/models/device-store";
+import {
   approveHostPairing,
   openHostPairing,
   pollHostPairing,
@@ -16,7 +22,9 @@ import {
   installSkill,
 } from "@repo/database/models/installed-skill-store";
 import { queueMachineCommand } from "@repo/database/models/machine-command-store";
+import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { keepRunsOnPick } from "@repo/database/models/runs-on-pick";
+import { markThreadRead } from "@repo/database/models/thread-reads";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
@@ -25,6 +33,7 @@ import { task } from "@repo/database/schemas/task";
 import {
   acceptInvitation,
   asMember,
+  DEVICE_LAYOUT,
   fakeWorkspaceSeams,
   getTestDB,
   joinWorkspace,
@@ -34,6 +43,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import {
   ACCOUNT_PREFERENCES_READ,
   accountPreferencesOfLiveRows,
@@ -61,7 +71,9 @@ import {
   MACHINE_COMMANDS_READ,
   machineCommandsOfLiveRows,
 } from "@repo/features/machine-command-live";
-import { MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
+import { MACHINE_COMMAND_KIND, MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
+import { MACHINES_READ } from "@repo/features/machine-live";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { SOUND_CLIP_SLOT, SOUND_CLIP_TYPE } from "@repo/features/sound-clip-wire";
 import { WORKSPACES_READ, workspacesOf } from "@repo/features/workspace-live";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
@@ -344,7 +356,7 @@ it.layer(getTestDB())("the account's workspaces' live read", (it) => {
 
 it.layer(getTestDB())("the account's hosts' live read", (it) => {
   it.effect(
-    "the account is answered its own hosts polled, with the install script's address, never a teammate's, a host it removed no more, and one whose box never collected its secret until its pairing lapses; past a sync id, held while only a teammate's host moves, and whole once a box collects its secret",
+    "the account is answered its own hosts polled, with the install script's address, never a teammate's, a host it removed no more, and one whose box never collected its secret until its pairing lapses; past a sync id, held while only a teammate's host moves, and the one host that moved once a box collects its secret or a host is removed",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -370,7 +382,7 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
             return id;
           });
 
-        yield* enrolled(owner, "fra-03");
+        const kept = yield* enrolled(owner, "fra-03");
         const removed = yield* enrolled(owner, "ams-01");
         const teammateBox = yield* enrolled(teammate, "teammate-box");
         yield* removeHost(yield* memberDb(owner), removed);
@@ -436,14 +448,85 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
         const collected = yield* pollHostPairing(pollSecretHash, `secret-${randomUUID()}`);
         assert.equal(collected.status, HOST_PAIRING_POLL_STATUS.APPROVED);
         const moved = yield* askHosts(next);
-        assert.equal(moved.sync?.past, undefined, "a move answers every host whole");
+        assert.equal(moved.sync?.past, next);
         assert.deepEqual(
           hostsOfLiveRows(
             Schema.decodeUnknownSync(HOSTS_READ.rows)({ hosts: moved.rows }).hosts,
             lapse,
           ).map((host) => host.name),
-          ["fra-03", "lis-02"],
+          ["lis-02"],
+          "the deleted pairing names its host, which no longer lapses",
         );
+
+        yield* removeHost(yield* memberDb(owner), kept);
+        const left = yield* askHosts(moved.sync?.next ?? "");
+        assert.deepEqual([left.rows, left.gone], [[], [kept]]);
+      }),
+  );
+});
+
+it.layer(getTestDB())("the account's machines' live read", (it) => {
+  it.effect(
+    "past a sync id, a machine's move answers it and the machines it may take the default from, never a teammate's, and a removed one gone",
+    () =>
+      Effect.gen(function* () {
+        const [owner, teammate] = [yield* openUser, yield* openUser];
+        yield* joinWorkspace(yield* openWorkspace(owner), teammate);
+
+        const registered = (userId: string, name: string, commands: boolean) =>
+          Effect.gen(function* () {
+            const id = randomUUID();
+            yield* registerDevice(userId, { id, name, ...DEVICE_LAYOUT });
+
+            if (commands) {
+              yield* saveCommandDeviceSettings(yield* memberDb(userId), id, {
+                commandMode: MACHINE_COMMAND_MODE.ALWAYS,
+                alwaysAllowedApps: [],
+                computerUse: false,
+              });
+            }
+
+            yield* TestClock.adjust("1 second");
+
+            return id;
+          });
+
+        const laptop = yield* registered(owner, "laptop", true);
+        const studio = yield* registered(owner, "studio", true);
+        const plain = yield* registered(owner, "plain", false);
+        const theirs = yield* registered(teammate, "theirs", true);
+
+        const askMachines = (sync: string) =>
+          Effect.map(askHeld(owner, "/api/live/machines", sync), (body) => {
+            const part = Schema.decodeUnknownSync(MACHINES_READ.answer)(body).queries.machines;
+
+            const { machines } = Schema.decodeUnknownSync(MACHINES_READ.rows)({
+              machines: part.rows,
+            });
+
+            return {
+              part,
+              next: part.sync?.next ?? "",
+              defaults: Object.fromEntries(machines.map((row) => [row.id, row.isDefault])),
+            };
+          });
+
+        const whole = yield* askMachines("");
+        assert.deepEqual(whole.defaults, { [laptop]: true, [studio]: false, [plain]: false });
+
+        yield* changeMachine(yield* memberDb(teammate), theirs, { computerUse: true });
+        yield* changeMachine(yield* memberDb(owner), studio, { makeDefault: true });
+        const moved = yield* askMachines(whole.next);
+        assert.equal(moved.part.sync?.past, whole.next);
+        assert.deepEqual(
+          moved.defaults,
+          { [laptop]: false, [studio]: true },
+          "the machine that lost the default did not move itself",
+        );
+
+        yield* removeMachine(yield* memberDb(owner), studio);
+        const removed = yield* askMachines(moved.next);
+        assert.deepEqual([removed.defaults, removed.part.gone], [{ [laptop]: true }, [studio]]);
       }),
   );
 });
@@ -821,6 +904,83 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
           [idsOf(moved.stamps), moved.stamps.gone, idsOf(moved.items), moved.items.gone, waitsOn],
           [[handed], [read], [handed], [read], [eli]],
         );
+      }),
+  );
+
+  it.effect(
+    "a Manager's unread ask past the window a build holds is answered read once its thread is, to the member who read it alone",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId } = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(workspaceId, eli);
+        const manager = yield* openChiefOfStaff(dana, workspaceId);
+        const now = yield* Clock.currentTimeMillis;
+        const key = randomUUID();
+
+        yield* writeManagerChatMessage(yield* memberDb(dana), {
+          agentId: manager.id,
+          id: key,
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+          authorUserId: null,
+          authorName: "Chief of Staff",
+          text: "Approve the merge?",
+          attachments: [],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date(now),
+        });
+
+        const { id } = Result.getOrThrow(
+          yield* postInboxThread(
+            { userId: dana, taskId: null, agentId: manager.id },
+            { key, title: "Approve the merge?", body: "Approve the merge?", onChatRow: true },
+          ),
+        );
+
+        const settledAt = new Date(now - 2 * 86_400_000);
+        yield* db
+          .update(inboxItem)
+          .set({ status: INBOX_STATUS.CLOSED, updatedAt: settledAt, settledAt })
+          .where(eq(inboxItem.id, id));
+
+        const asked = (sync: string) =>
+          Effect.map(
+            askHeld(
+              dana,
+              `/api/live/inbox-items?${INBOX_RECENT.SETTLED_FROM}=${now - 86_400_000}`,
+              sync,
+            ),
+            (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
+          );
+
+        const unreadIn = ({ stamps }: Effect.Success<ReturnType<typeof asked>>) =>
+          (stamps.rows ?? []).map((row) => {
+            // SAFETY: a stamps part's rows are the read's own rows, each naming whether it is unread.
+            const { id: stamped, unread } = row as {
+              readonly id: string;
+              readonly unread: boolean;
+            };
+
+            return [stamped, unread];
+          });
+
+        const whole = yield* asked("");
+        assert.deepEqual(unreadIn(whole), [[id, true]]);
+        const past = whole.stamps.sync?.next;
+        assert.ok(past !== undefined);
+
+        const thread = { agentId: manager.id, kind: THREAD_KIND.MANAGER_CHAT, threadId: key };
+        yield* markThreadRead(eli, thread, new Date(now));
+        yield* markThreadRead(dana, { ...thread, threadId: randomUUID() }, new Date(now));
+        assert.deepEqual(unreadIn(yield* asked("")), [[id, true]]);
+        yield* markThreadRead(dana, thread, new Date(now));
+        assert.deepEqual(unreadIn(yield* asked(past)), [[id, false]]);
       }),
   );
 

@@ -15,6 +15,7 @@ import {
   type StatusStart,
   type StatusTurn,
   startingGraceEnd,
+  turnHeld,
   turnStoppable,
 } from "./agent-status.js";
 import { agentTurnView, archivedByView } from "./agent-turn-view.js";
@@ -56,6 +57,7 @@ import {
 } from "./live-read.js";
 import { LIVE_READ, LIVE_USER_QUERY, SEARCH_LIVE_READ } from "./live-wire.js";
 import { managerFaceSchema } from "./manager-face.js";
+import { NO_OWNER } from "./owner-wire.js";
 import { readMarkOf } from "./read-mark.js";
 import { SANDBOX_SIZE } from "./sandbox-size.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
@@ -89,8 +91,6 @@ import {
 } from "./task-wire.js";
 
 const plan = taskSummarySchema.fields;
-
-export const NO_TASK_OWNER = "";
 
 const taskLiveRowSchema = EffectSchema.Struct({
   id: plan.id,
@@ -189,6 +189,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   saidAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   notice: optionalReadingUnknown(EffectSchema.NullOr(managerNoticeSchema)),
   messagedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  personalName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   face: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
   managerRole: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
@@ -224,7 +225,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   ),
 });
 
-export const TASK_LIVE_WINDOW_MILLIS = 30 * 24 * 60 * 60 * 1000;
+export const TASK_LIVE_WINDOW_MILLIS = 7 * 24 * 60 * 60 * 1000;
 
 export function standsLive(
   plan: Pick<TaskLiveRow, "status" | "updatedAt" | "pinnedAt">,
@@ -399,7 +400,9 @@ export type TaskListLiveRows = typeof TASK_LIST_READ.rows.Type;
 
 type TaskLiveRow = typeof taskLiveRowSchema.Type;
 
-type AgentLiveRow = typeof agentLiveRowSchema.Type;
+export type AgentLiveRow = typeof agentLiveRowSchema.Type & {
+  readonly pending?: true;
+};
 
 export interface GracedAgent {
   readonly row: AgentLiveRow;
@@ -471,7 +474,7 @@ export function pullRequestLinesOf(rows: readonly AgentLiveRow[]): readonly Task
   );
 }
 
-type StandingAgent = Parameters<typeof standingFailures>[0][number];
+type StandingAgent = Parameters<typeof standingFailures>[0][number] & { readonly held: boolean };
 
 export interface AgentsTally {
   readonly standing: readonly StandingAgent[];
@@ -497,6 +500,7 @@ export function agentsTallyOf(
           {
             createdAt: row.createdAt,
             status: statusOf(row, pastGrace),
+            held: turnHeld(agentTurnOf(row)),
             at: turnOf(row) === undefined ? undefined : (row.settledAt ?? undefined),
             failure: row.turnFailure ?? undefined,
           },
@@ -540,7 +544,7 @@ export function summaryOfTally(
 
   return {
     total: standing.length,
-    working: standing.filter(({ status }) => agentAtWork(status)).length,
+    working: standing.filter(({ status, held }) => agentAtWork(status) && !held).length,
     failed: standingFailures(standing, latest("latestStart")),
     activityAt: latest("activityAt"),
     pullRequestTotal: tally?.pullRequestTotal ?? 0,
@@ -610,8 +614,8 @@ export function taskSummaryOf(
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     repository: row.repository,
-    ...(row.ownerId === NO_TASK_OWNER ? undefined : { ownerId: row.ownerId }),
-    ...(row.ownerId === NO_TASK_OWNER || row.ownerName === null
+    ...(row.ownerId === NO_OWNER ? undefined : { ownerId: row.ownerId }),
+    ...(row.ownerId === NO_OWNER || row.ownerName === null
       ? undefined
       : { createdBy: { userId: row.ownerId, name: row.ownerName } }),
     ...originOf(row),
@@ -731,6 +735,9 @@ function agentSummaryOf(
     ...(row.kind === AGENT_KIND.MANAGER && row.markedUnread === true
       ? { markedUnread: true as const }
       : undefined),
+    ...(row.kind === AGENT_KIND.MANAGER && row.personalName != null
+      ? { personalName: row.personalName }
+      : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && row.face !== undefined && row.face !== null
       ? { face: row.face }
       : undefined),
@@ -766,6 +773,7 @@ function agentSummaryOf(
     ...(continuedBy === undefined ? undefined : { continuedBy }),
     ...(started === undefined ? undefined : { runStartedAt: started }),
     ...(stoppable ? undefined : { stoppable: false }),
+    ...(row.pending === undefined ? undefined : { pending: row.pending }),
     ...(row.sandboxOpen === undefined ? undefined : { sandboxOpen: row.sandboxOpen }),
     ...sandboxOf(row),
     ...(permissionMode === undefined || permissionMode === AGENT_PERMISSION_MODE.FULL_ACCESS

@@ -1,7 +1,6 @@
 {
   "apps/mobile/src/agents/use-agent-ports.ts": 1,
   "apps/mobile/src/agents/use-agent-run.ts": 1,
-  "apps/mobile/src/host/app-state-query.ts": 1,
   "apps/mobile/src/push-device.ts": 1,
   "apps/mobile/src/use-pictures.tsx": 1,
   "packages/panel/src/admin/admin-queries.ts": 1,

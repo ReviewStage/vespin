@@ -1,7 +1,7 @@
 import { selectAccountId } from "@repo/host/app-state-reads";
-import { useQuery } from "@tanstack/react-query";
+
 import { useCallback, useEffect, useState } from "react";
-import { appStateQuery } from "./host/app-state-query.js";
+import { useAppState } from "./host/use-app-state.js";
 
 interface Handed<Value> {
   readonly accountId: string;
@@ -24,7 +24,7 @@ export function handedValue<Value extends { readonly id: string }>(): HandedValu
   }
 
   function useHand(): (value: Value) => void {
-    const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+    const accountId = useAppState(selectAccountId);
 
     return useCallback(
       (value) => {
@@ -35,7 +35,7 @@ export function handedValue<Value extends { readonly id: string }>(): HandedValu
   }
 
   function useTake(id: string | undefined): Value | undefined {
-    const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+    const accountId = useAppState(selectAccountId);
 
     const [taken] = useState(() =>
       id !== undefined &&

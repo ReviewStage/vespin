@@ -1,5 +1,6 @@
 export interface SessionReplayBootstrap {
   permitted: boolean;
+  flags: boolean;
   appVersion: string;
   packaged: boolean;
   accountId?: string | undefined;

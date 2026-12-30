@@ -20,6 +20,7 @@ import {
   accountPreferencesParts,
   DIFF_DISPLAY_FIELDS,
   experimentChoicesFrom,
+  GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   introsSeenAnswered,
   NO_EXPERIMENTS,
   onboardingSurveyFrom,
@@ -34,7 +35,6 @@ import { isRecord, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
 import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";
-import { chiefOfStaffRoundsArmed } from "../agents/chief-of-staff-round-clock.js";
 import { markedRunnable, unconnectedProviders } from "../agents/coder-host/agent-runtime-choice.js";
 import { accountModelChoices } from "../agents/coder-host/start.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
@@ -76,6 +76,7 @@ const PLAIN_PREFERENCE_FIELDS = [
   "newAgentServersOff",
   "workspaceOrder",
   "inbox",
+  "developerMode",
   ...DIFF_DISPLAY_FIELDS,
 ] as const satisfies readonly (AccountPreferenceField & keyof AccountPreferencesWrite)[];
 
@@ -165,7 +166,7 @@ function snapshotAnswer(
     ),
     agent,
     chaptersModel: row?.chaptersModel ?? CHAPTERS_MODEL_DEFAULT,
-    experiments: row?.experiments ?? NO_EXPERIMENTS,
+    experiments: { ...(row?.experiments ?? NO_EXPERIMENTS), ...GRADUATED_ACCOUNT_EXPERIMENTS_ON },
     ...(updatedAt === undefined ? undefined : { updatedAt: updatedAt.getTime() }),
   };
 }
@@ -340,10 +341,6 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (write.setupFinished === true) {
     yield* afterResponse("Chiefs of Staff at setup's finish", chiefsOfStaffEnsured(db.userId));
-  }
-
-  if (write.experiments !== undefined) {
-    yield* afterResponse("Chief of Staff rounds", chiefOfStaffRoundsArmed(db.userId));
   }
 
   if (

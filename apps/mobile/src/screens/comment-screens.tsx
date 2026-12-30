@@ -42,13 +42,14 @@ import {
   TRY_AGAIN_WORDS,
   useColors,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { randomUUID } from "expo-crypto";
-import { type Href, Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { type Href, Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { attachMenu } from "../attach-menu.js";
 import { copyWords } from "../copy-words.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
 import { LINK_OPENS, useOpenLink } from "../open-link.js";
@@ -64,6 +65,7 @@ import {
   threadOpen,
   useCommentActs,
   useCommentMedia,
+  useCommentReactions,
   useCommentReply,
   useCommentSettle,
   useCommentStart,
@@ -347,8 +349,9 @@ function CommentThread({
   const media = useCommentMedia(overview?.task.id, thread);
   const settle = useCommentSettle(taskId);
   const pictureOf = useMemberPictures();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const readerId = account === undefined ? undefined : signedInAccountId(account);
+  const reacting = useCommentReactions(taskId, id, thread, readerId);
   const router = useRouter();
 
   const leave = useCallback(() => {
@@ -434,7 +437,7 @@ function CommentThread({
             symbol: GLYPH.EDIT,
             tone: ROW_ACTION_TONE.NEUTRAL,
             onPress: () => {
-              if (replyDictated.dictation.phase === DICTATION_PHASE.RECORDING) {
+              if (replyDictated.dictation?.phase === DICTATION_PHASE.RECORDING) {
                 replyDictated.dictation.onFinish();
               }
 
@@ -461,7 +464,9 @@ function CommentThread({
   };
 
   const drawn =
-    thread === undefined ? undefined : threadMessages(thread, agents, pictureOf, media, menuOf);
+    thread === undefined
+      ? undefined
+      : threadMessages(thread, agents, pictureOf, media, menuOf, reacting.offersOf);
 
   const question =
     commentActsOf.deleting === undefined
@@ -516,6 +521,7 @@ function CommentThread({
       ) : (
         <Screen>{page}</Screen>
       )}
+      {reacting.sheet}
       <ConfirmAsk
         title={question?.title}
         message={question?.message}

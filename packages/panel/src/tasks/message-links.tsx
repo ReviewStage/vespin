@@ -58,13 +58,23 @@ export function useMessageAsked(agentId: string): MessageReveal | undefined {
   return reveal?.agentId === agentId ? reveal : undefined;
 }
 
+interface TranscriptLine {
+  readonly id: string;
+  readonly clientId?: string | undefined;
+}
+
+export function transcriptLineOf<Line extends TranscriptLine>(
+  transcript: readonly Line[] | undefined,
+  messageId: string,
+): Line | undefined {
+  return transcript?.find(({ id, clientId }) => id === messageId || clientId === messageId);
+}
+
 export function asksTranscriptLine(
   asked: MessageReveal | undefined,
-  transcript: readonly { readonly id: string }[] | undefined,
+  transcript: readonly TranscriptLine[] | undefined,
 ): boolean {
-  return (
-    asked !== undefined && transcript?.some((message) => message.id === asked.messageId) === true
-  );
+  return asked !== undefined && transcriptLineOf(transcript, asked.messageId) !== undefined;
 }
 
 export function useItemMessageAsked(itemId: string): MessageReveal | undefined {
@@ -99,9 +109,10 @@ export function useMessageReveal(input: {
   loadOlder: () => void;
   pages: number;
   settled: boolean;
+  rowOf?: ((messageId: string) => string | undefined) | undefined;
   drawn: (messageId: string) => boolean;
   bringIn?: ((messageId: string, then: (row: HTMLElement) => void) => boolean) | undefined;
-  gone: () => void;
+  gone?: (() => void) | undefined;
 }): void {
   const { agentId, itemId, shown, caughtUp, pages, settled } = input;
   const standing = useContext(MessageRevealContext);
@@ -141,16 +152,17 @@ export function useMessageReveal(input: {
       standing?.onRevealed(asked.ask);
     };
 
-    const held = input.drawn(asked.messageId);
+    const messageId = input.rowOf?.(asked.messageId) ?? asked.messageId;
+    const held = input.drawn(messageId);
     const since = seen.current.get(asked.ask) ?? pages;
 
     if (held && input.bringIn !== undefined) {
       if (bringing.current === asked.ask) return;
 
-      const brought = input.bringIn(asked.messageId, (row) => {
+      const brought = input.bringIn(messageId, (row) => {
         bringing.current = undefined;
 
-        if (page.now()) lit(messageElement(row, asked.messageId) ?? row, true);
+        if (page.now()) lit(messageElement(row, messageId) ?? row, true);
       });
 
       if (brought) {
@@ -160,7 +172,7 @@ export function useMessageReveal(input: {
       }
     }
 
-    const element = held ? messageElement(document, asked.messageId) : undefined;
+    const element = held ? messageElement(document, messageId) : undefined;
 
     if (element !== undefined) {
       lit(element, false);
@@ -176,7 +188,7 @@ export function useMessageReveal(input: {
       return;
     }
 
-    if (caughtUp && (settled || pages > since)) {
+    if (input.gone !== undefined && caughtUp && (settled || pages > since)) {
       answered.current = asked.ask;
       input.gone();
       standing?.onRevealed(asked.ask);

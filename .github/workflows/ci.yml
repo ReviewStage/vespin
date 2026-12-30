@@ -81,18 +81,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - slice: service 1/6
-            task: test:vitest --filter=@repo/service -- --shard=1/6
-          - slice: service 2/6
-            task: test:vitest --filter=@repo/service -- --shard=2/6
-          - slice: service 3/6
-            task: test:vitest --filter=@repo/service -- --shard=3/6
-          - slice: service 4/6
-            task: test:vitest --filter=@repo/service -- --shard=4/6
-          - slice: service 5/6
-            task: test:vitest --filter=@repo/service -- --shard=5/6
-          - slice: service 6/6
-            task: test:vitest --filter=@repo/service -- --shard=6/6
+          - slice: service 1/10
+            task: test:vitest --filter=@repo/service -- --shard=1/10
+          - slice: service 2/10
+            task: test:vitest --filter=@repo/service -- --shard=2/10
+          - slice: service 3/10
+            task: test:vitest --filter=@repo/service -- --shard=3/10
+          - slice: service 4/10
+            task: test:vitest --filter=@repo/service -- --shard=4/10
+          - slice: service 5/10
+            task: test:vitest --filter=@repo/service -- --shard=5/10
+          - slice: service 6/10
+            task: test:vitest --filter=@repo/service -- --shard=6/10
+          - slice: service 7/10
+            task: test:vitest --filter=@repo/service -- --shard=7/10
+          - slice: service 8/10
+            task: test:vitest --filter=@repo/service -- --shard=8/10
+          - slice: service 9/10
+            task: test:vitest --filter=@repo/service -- --shard=9/10
+          - slice: service 10/10
+            task: test:vitest --filter=@repo/service -- --shard=10/10
           - slice: panel 1/2
             task: test:vitest --filter=@repo/panel -- --shard=1/2
           - slice: panel 2/2
@@ -101,8 +109,10 @@ jobs:
             task: test:vitest --filter=@repo/web
           - slice: database
             task: test:vitest --filter=@repo/database
+          - slice: ui, host, desktop and mobile
+            task: test:vitest --filter=@repo/ui --filter=@repo/host --filter=@repo/desktop --filter=@repo/mobile
           - slice: the rest
-            task: test:vitest --filter=!@repo/service --filter=!@repo/panel --filter=!@repo/web --filter=!@repo/database
+            task: test:vitest --filter=!@repo/service --filter=!@repo/panel --filter=!@repo/web --filter=!@repo/database --filter=!@repo/ui --filter=!@repo/host --filter=!@repo/desktop --filter=!@repo/mobile
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/setup
@@ -161,6 +171,43 @@ jobs:
       - run: pnpm --filter @repo/web db:migrate
       - name: The migrations end at the declared schema
         run: pnpm exec vitest run apps/web/tests/storage-schema.test.ts apps/web/tests/drizzle-schema.test.ts
+
+  web-e2e:
+    name: Web E2E (${{ matrix.shard }}/2)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Look for a change the web app's fixtures can show
+        id: changed
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
+          else
+            files=.github/workflows/ci.yml
+          fi
+          if [ "$(wc -l <<< "$files")" -ge 300 ] || grep -Eq "$PATHS" <<< "$files"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          PATHS: ^(apps/web/|packages/(brand|demo|features|host|panel|runtime|settings|sync|ui|wire)/|pnpm-lock\.yaml$|\.github/(actions/|workflows/ci\.yml$))
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: steps.changed.outputs.run == 'true'
+      - uses: ./.github/actions/setup
+        if: steps.changed.outputs.run == 'true'
+      - uses: ./.github/actions/chromium
+        if: steps.changed.outputs.run == 'true'
+      - run: pnpm test:e2e --shard=${{ matrix.shard }}/2
+        if: steps.changed.outputs.run == 'true'
 
   agent-image-host:
     name: Agent image (host, ${{ matrix.arch }})
@@ -355,7 +402,7 @@ jobs:
   ci:
     name: CI
     if: ${{ always() }}
-    needs: [portable, tests, postgres, agent-image-host, agent-image-host-publish, merge-group-head]
+    needs: [portable, tests, postgres, web-e2e, agent-image-host, agent-image-host-publish, merge-group-head]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

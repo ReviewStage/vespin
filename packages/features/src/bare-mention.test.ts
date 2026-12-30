@@ -65,6 +65,15 @@ describe("bareMentionMatches", () => {
     expect(twoWords?.rows.map((row) => row.name)).toEqual(["Release manager"]);
   });
 
+  it("matches a Manager by its personal name or its role", () => {
+    const alex = agentCandidate({ id: "m-alex", name: "Alex", role: "Performance" }, WORKSPACE);
+
+    for (const typed of ["Ask alex", "Ask perf"]) {
+      const found = bareMentionMatches([...ALL, alex], typed, "", "u-ada");
+      expect(found?.rows.map((row) => row.name)).toEqual(["Alex"]);
+    }
+  });
+
   it("allows 2-letter exact first names while suppressing 2-letter prefixes", () => {
     const exactTwo = bareMentionMatches(ALL, "Hey bo", "", "u-ada");
     expect(exactTwo?.rows.map((row) => row.name)).toEqual(["Bo Li"]);
@@ -118,5 +127,30 @@ describe("bareMentionMatches", () => {
     expect(bareMentionMatches(extra, "नमस्ते प्रिया", "", "u-ada")?.rows.map((r) => r.name)).toEqual([
       "प्रिया शर्मा",
     ]);
+  });
+
+  it("reads each candidate's name once, however many keys are typed", () => {
+    const { name, ...rest } = personCandidate(
+      { userId: "u-grace", name: "Grace Hopper" },
+      false,
+      WORKSPACE,
+    );
+
+    let reads = 0;
+
+    const candidate = {
+      ...rest,
+      get name() {
+        reads += 1;
+
+        return name;
+      },
+    };
+
+    for (const typed of ["Ask g", "Ask gr", "Ask gra", "Ask grac"]) {
+      bareMentionMatches([candidate], typed, "", "u-ada");
+    }
+
+    expect(reads).toBe(1);
   });
 });

@@ -1,10 +1,19 @@
+import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import type { KeepCollection, StoredKind } from "@repo/sync";
-import { Context, Data, Effect, Option, Path, Predicate, Schema, type Scope } from "effect";
+import { Context, Data, Effect, Option, Path, Schema, type Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
+import {
+  columnsByTable,
+  handoverStatements,
+  OTHER_COLUMNS,
+  type QueuesLeft,
+  queueReads,
+  queuesOf,
+} from "./account-queues.js";
+import { type AccountSql, ATTACHED, DETACHED, OTHER_DATABASE } from "./account-sql.js";
 import { type CacheGenerations, generationDropped } from "./cache-generations.js";
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
-import { keptRowSchemas } from "./kept-lists.js";
 import type { Parking } from "./kept-parking.js";
 import {
   type KeptWords,
@@ -14,19 +23,28 @@ import {
   keptWordsThrough,
   parkedWords,
 } from "./kept-words.js";
-import { DEVICE_KEPT_KINDS } from "./sync-switches.js";
+import {
+  CREATE_TABLES,
+  heldReadTable,
+  type KeptHashes,
+  keptHashes,
+  keptRowsPlan,
+  keptRowsStatements,
+  META_ROWS,
+  ROWS_OF_OTHER_KINDS,
+} from "./local-tables.js";
 
 const ACCOUNTS_FOLDER = "accounts";
 
-const DATABASE_FILE = "local.sqlite";
+export const DATABASE_FILE = "local.sqlite";
 
-const COLLECTIONS_FILE = "collections.sqlite";
+export const ACCOUNT_DATABASE_FILE = "account.sqlite";
 
-const WORDS_FILE = "words.sqlite";
+const QUEUES_LEFT_UNREAD = "host.localDatabase.queuesLeftUnread";
 
-const KEPT_FILES = [COLLECTIONS_FILE, WORDS_FILE];
+export const COLLECTIONS_FILE = "collections.sqlite";
 
-const SQLITE_SIDECARS = ["-wal", "-shm", "-journal", ""];
+export const WORDS_FILE = "words.sqlite";
 
 const NOT_PARKED = Promise.resolve(undefined);
 
@@ -34,102 +52,12 @@ const FOLDER_MODE = 0o700;
 
 const FILE_MODE = 0o600;
 
-export const META_KEY = {
-  SCHEMA_HASH: "schemaHash",
-  ROWS_GENERATION: "rowsGeneration",
-} as const;
-
-const heldReadTable = (name: string) => `CREATE TABLE ${name} (
-  read TEXT NOT NULL,
-  key TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  at INTEGER NOT NULL,
-  size INTEGER NOT NULL DEFAULT 0,
-  json TEXT NOT NULL,
-  PRIMARY KEY (read, key)
-) WITHOUT ROWID;
-`;
-
-const CREATE_TABLES = `
-CREATE TABLE IF NOT EXISTS row (
-  kind TEXT NOT NULL,
-  key TEXT NOT NULL,
-  row TEXT NOT NULL,
-  PRIMARY KEY (kind, key)
-) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS held (
-  read TEXT NOT NULL,
-  workspace TEXT NOT NULL,
-  kind TEXT NOT NULL,
-  key TEXT NOT NULL,
-  position INTEGER NOT NULL,
-  PRIMARY KEY (read, workspace, key)
-) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS held_row ON held (kind, key);
-CREATE TABLE IF NOT EXISTS cursor (
-  read TEXT NOT NULL,
-  workspace TEXT NOT NULL,
-  cursor TEXT,
-  PRIMARY KEY (read, workspace)
-) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS outbox (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  idempotency_key TEXT NOT NULL UNIQUE,
-  input TEXT NOT NULL,
-  kept_at INTEGER
-);
-CREATE TABLE IF NOT EXISTS refused (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  entry TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS draft (
-  task TEXT PRIMARY KEY,
-  draft TEXT NOT NULL
-) WITHOUT ROWID;
-${heldReadTable("IF NOT EXISTS held_read")}CREATE TABLE IF NOT EXISTS meta (
-  key TEXT PRIMARY KEY,
-  value TEXT NOT NULL
-) WITHOUT ROWID;
-`;
-
-const CLEAR_CACHED_LISTS = `
-DELETE FROM row;
-DELETE FROM held;
-DELETE FROM cursor;
-`;
-
-const LISTS_READ_AGAIN_WHOLE = `
-DELETE FROM held WHERE NOT EXISTS (SELECT 1 FROM row WHERE row.kind = held.kind AND row.key = held.key);
-UPDATE cursor SET cursor = NULL;
-`;
-
 const HELD_READ_SIZED = heldReadTable("held_read_sized");
 
 const HELD_READ_SIZED_IN_PLACE = `
 DROP TABLE held_read;
 ALTER TABLE held_read_sized RENAME TO held_read;
 `;
-
-const decodeJson = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown));
-
-const keptRowGuards: ReadonlyMap<string, (text: string) => boolean> = new Map(
-  Object.entries(keptRowSchemas.fields).map(([kind, schema]) => {
-    const stands = Schema.is(schema);
-
-    return [kind, (text: string) => Option.exists(decodeJson(text), stands)];
-  }),
-);
-
-const KEPT_ROWS_BREAKING_GENERATION = 2;
-
-const STORED_ROWS_GENERATION_BEFORE_KEPT = 2;
-
-const storedRowSchema = Schema.Struct({
-  kind: Schema.String,
-  key: Schema.String,
-  row: Schema.String,
-});
 
 const unsizedHeldReadSchema = Schema.Struct({
   read: Schema.String,
@@ -141,7 +69,13 @@ const unsizedHeldReadSchema = Schema.Struct({
 
 const decodeUnsizedHeldReads = Schema.decodeUnknownSync(Schema.Array(unsizedHeldReadSchema));
 
-const decodeStoredRows = Schema.decodeUnknownSync(Schema.Array(storedRowSchema));
+export {
+  KEPT_ROWS_GENERATION_VALUE,
+  keptRowStands,
+  keptRowsBroken,
+  keptRowsHash,
+  META_KEY,
+} from "./local-tables.js";
 
 export type LocalDatabaseValue = null | number | bigint | string | Uint8Array;
 
@@ -162,6 +96,12 @@ export interface LocalDatabaseConnection {
       ) => Promise<readonly LocalDatabaseRow[]>)
     | undefined;
   readonly close: () => void;
+}
+
+export interface AccountDatabase {
+  readonly sql: AccountSql;
+  readonly collections: () => Promise<KeptCollectionsDatabase>;
+  readonly close: () => Promise<void>;
 }
 
 export interface KeptStoreSize {
@@ -196,29 +136,27 @@ export interface KeptCollectionsDriver {
   readonly heldRows?: number | undefined;
 }
 
-export type KeepsKind = (name: StoredKind["name"]) => boolean;
-
-export const KEEPS_EVERY_KIND: KeepsKind = () => true;
-
 export const keepsKind = (kept: KeptKinds, stored: StoredKind) =>
   kept === KEPT_KINDS.EVERY || kept.has(stored.name);
 
-export const keepsNoKind = (kept: KeptKinds, keeps: KeepsKind) =>
-  kept !== KEPT_KINDS.EVERY && ![...kept].some(keeps);
+export const keepsNoKind = (kept: KeptKinds) => kept !== KEPT_KINDS.EVERY && kept.size === 0;
 
-export const keepsInboxWords = (kept: KeptKinds, keeps: KeepsKind) =>
+export const keepsInboxWords = (kept: KeptKinds) =>
   [INBOX_THREAD.stored, INBOX_MESSAGE.stored].every(
-    (stored) => stored !== undefined && keepsKind(kept, stored) && keeps(stored.name),
+    (stored) => stored !== undefined && keepsKind(kept, stored),
   );
 
-export const sqliteFilesOf = (name: string): readonly string[] =>
-  SQLITE_SIDECARS.map((sidecar) => `${name}${sidecar}`);
+export interface AccountDatabaseDriver {
+  readonly chosen: () => Promise<boolean>;
+  readonly open: (file: string) => Promise<AccountDatabase>;
+}
 
 export interface LocalDatabaseDriverSeam {
   readonly open: (file: string) => LocalDatabaseConnection;
   readonly collections?: KeptCollectionsDriver | undefined;
   readonly words?: (file: string) => Promise<KeptWordsDatabase>;
   readonly away?: AwayChanges | undefined;
+  readonly account?: AccountDatabaseDriver | undefined;
 }
 
 export type AwayChanges = (changed: (away: boolean) => Promise<void>) => () => void;
@@ -253,32 +191,7 @@ export class LocalDatabaseFailed extends Data.TaggedError("LocalDatabaseFailed")
   }
 }
 
-export function keptRowStands(kind: string, text: string): boolean {
-  const guard = keptRowGuards.get(kind);
-
-  return guard?.(text) === true;
-}
-
-export function keptRowsBroken(storedGeneration: string | undefined): boolean {
-  return (
-    Number(storedGeneration ?? STORED_ROWS_GENERATION_BEFORE_KEPT) !== KEPT_ROWS_BREAKING_GENERATION
-  );
-}
-
-export const KEPT_ROWS_GENERATION_VALUE = String(KEPT_ROWS_BREAKING_GENERATION);
-
-export const keptRowsHash: Effect.Effect<string> = Effect.map(
-  Effect.promise(() =>
-    crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(JSON.stringify(Schema.toJsonSchemaDocument(keptRowSchemas))),
-    ),
-  ),
-  (digest) =>
-    [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
-);
-
-const accountFolder = Effect.fn("host/localDatabaseFolder")(function* (
+export const accountFolder = Effect.fn("host/localDatabaseFolder")(function* (
   stateRoot: string,
   accountId: string,
 ) {
@@ -293,6 +206,20 @@ const accountFolder = Effect.fn("host/localDatabaseFolder")(function* (
     return yield* new LocalDatabaseFailed({ accountId, cause: "not one path segment" });
 
   return path.join(stateRoot, ACCOUNTS_FOLDER, accountId);
+});
+
+export const folderMade = Effect.fnUntraced(function* (folder: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  yield* fileSystem.makeDirectory(folder, { recursive: true, mode: FOLDER_MODE });
+  yield* fileSystem.chmod(folder, FOLDER_MODE);
+});
+
+export const filePlaced = Effect.fnUntraced(function* (file: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+
+  if (!(yield* fileSystem.exists(file)))
+    yield* fileSystem.writeFile(file, new Uint8Array(), { flag: "wx", mode: FILE_MODE });
+  yield* fileSystem.chmod(file, FILE_MODE);
 });
 
 function outboxKeptAtAdded(connection: LocalDatabaseConnection): void {
@@ -321,38 +248,6 @@ function unsizedHeldReadSized(connection: LocalDatabaseConnection): void {
   connection.exec(HELD_READ_SIZED_IN_PLACE);
 }
 
-function metaValue(connection: LocalDatabaseConnection, key: string): string | undefined {
-  const [stored] = connection.prepare("SELECT value FROM meta WHERE key = ?").all(key);
-  const value = stored?.value;
-
-  return Predicate.isString(value) ? value : undefined;
-}
-
-function keptRowsUpgraded(connection: LocalDatabaseConnection): void {
-  const gone = connection.prepare("DELETE FROM row WHERE kind = ? AND key = ?");
-
-  for (const { kind, key, row } of decodeStoredRows(
-    connection.prepare("SELECT kind, key, row FROM row").all(),
-  )) {
-    if (!keptRowStands(kind, row)) gone.run(kind, key);
-  }
-
-  connection.exec(LISTS_READ_AGAIN_WHOLE);
-}
-
-function keptRowsReconciled(connection: LocalDatabaseConnection, hash: string): void {
-  const meta = connection.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)");
-
-  if (keptRowsBroken(metaValue(connection, META_KEY.ROWS_GENERATION))) {
-    connection.exec(CLEAR_CACHED_LISTS);
-  } else if (metaValue(connection, META_KEY.SCHEMA_HASH) !== hash) {
-    keptRowsUpgraded(connection);
-  }
-
-  meta.run(META_KEY.SCHEMA_HASH, hash);
-  meta.run(META_KEY.ROWS_GENERATION, KEPT_ROWS_GENERATION_VALUE);
-}
-
 export function inTransaction(connection: LocalDatabaseConnection, step: () => void): void {
   connection.exec("BEGIN IMMEDIATE;");
 
@@ -365,7 +260,20 @@ export function inTransaction(connection: LocalDatabaseConnection, step: () => v
   }
 }
 
-function prepared(connection: LocalDatabaseConnection, hash: string): void {
+function keptRowsReconciled(connection: LocalDatabaseConnection, hashes: KeptHashes): void {
+  const plan = keptRowsPlan(connection.prepare(META_ROWS).all(), hashes);
+
+  const others =
+    plan.upgrades && plan.unchanged !== undefined
+      ? connection.prepare(ROWS_OF_OTHER_KINDS).all(JSON.stringify(plan.unchanged))
+      : [];
+
+  for (const { sql, params = [] } of keptRowsStatements(plan, others, hashes)) {
+    connection.prepare(sql).run(...params);
+  }
+}
+
+function prepared(connection: LocalDatabaseConnection, hashes: KeptHashes): void {
   connection.exec("PRAGMA journal_mode = WAL;");
   connection.exec("PRAGMA synchronous = NORMAL;");
   connection.exec("PRAGMA temp_store = MEMORY;");
@@ -374,7 +282,32 @@ function prepared(connection: LocalDatabaseConnection, hash: string): void {
     connection.exec(CREATE_TABLES);
     connection.exec("DELETE FROM held_read WHERE size = 0;");
     outboxKeptAtAdded(connection);
-    keptRowsReconciled(connection, hash);
+    keptRowsReconciled(connection, hashes);
+  });
+}
+
+const queuesIn = (connection: LocalDatabaseConnection, reads: readonly string[]) =>
+  queuesOf(reads.map((sql) => connection.prepare(sql).all()));
+
+function queuesLeftAt(connection: LocalDatabaseConnection, file: string): QueuesLeft {
+  connection.prepare(ATTACHED).run(file);
+
+  try {
+    const columns = columnsByTable(connection.prepare(OTHER_COLUMNS).all());
+
+    return queuesIn(connection, queueReads(OTHER_DATABASE, columns));
+  } finally {
+    connection.exec(DETACHED);
+  }
+}
+
+function queuesTaken(connection: LocalDatabaseConnection, left: QueuesLeft | undefined): void {
+  const { counts } = queuesIn(connection, queueReads("main"));
+
+  inTransaction(connection, () => {
+    for (const { sql, params = [] } of handoverStatements(counts, left)) {
+      connection.prepare(sql).run(...params);
+    }
   });
 }
 
@@ -391,25 +324,18 @@ export const openLocalDatabase = Effect.fn("host/openLocalDatabase")(function* (
   const path = yield* Path.Path;
   const folder = yield* accountFolder(stateRoot, accountId);
   const file = path.join(folder, DATABASE_FILE);
-  const hash = yield* keptRowsHash;
+  const hashes = yield* keptHashes;
   const failed = (cause: unknown) => new LocalDatabaseFailed({ accountId, cause });
 
-  yield* Effect.gen(function* () {
-    yield* fileSystem.makeDirectory(folder, { recursive: true, mode: FOLDER_MODE });
-    yield* fileSystem.chmod(folder, FOLDER_MODE);
+  yield* folderMade(folder).pipe(Effect.andThen(filePlaced(file)), Effect.mapError(failed));
 
-    if (!(yield* fileSystem.exists(file)))
-      yield* fileSystem.writeFile(file, new Uint8Array(), { flag: "wx", mode: FILE_MODE });
-    yield* fileSystem.chmod(file, FILE_MODE);
-  }).pipe(Effect.mapError(failed));
-
-  return yield* Effect.acquireRelease(
+  const connection = yield* Effect.acquireRelease(
     Effect.try({
       try: () => {
         const connection = driver.open(file);
 
         try {
-          prepared(connection, hash);
+          prepared(connection, hashes);
         } catch (cause) {
           connection.close();
           throw cause;
@@ -419,8 +345,22 @@ export const openLocalDatabase = Effect.fn("host/openLocalDatabase")(function* (
       },
       catch: failed,
     }),
-    (connection) => Effect.sync(() => connection.close()),
+    (opened) => Effect.sync(() => opened.close()),
   );
+
+  const accountFile = path.join(folder, ACCOUNT_DATABASE_FILE);
+
+  if (yield* fileSystem.exists(accountFile).pipe(Effect.mapError(failed))) {
+    const left = yield* Effect.try(() => queuesLeftAt(connection, accountFile)).pipe(
+      Effect.catch((failure) =>
+        Effect.as(reportUnexpected(QUEUES_LEFT_UNREAD, { cause: failureKind(failure) }), undefined),
+      ),
+    );
+
+    yield* Effect.try({ try: () => queuesTaken(connection, left), catch: failed });
+  }
+
+  return connection;
 });
 
 function storeSized(
@@ -433,10 +373,6 @@ function storeSized(
     try: sized,
     catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
   });
-}
-
-function unkeptSwitched(keeps: KeepsKind): readonly StoredKind["name"][] {
-  return [...DEVICE_KEPT_KINDS].filter((name) => !keeps(name));
 }
 
 function retiredCollectionsDropped(
@@ -515,18 +451,10 @@ export interface KeptWordsPlace {
   readonly open?: ((file: string) => Promise<KeptWordsDatabase>) | undefined;
 }
 
-export function unkeptCollectionsDropped(
-  database: KeptCollectionsDatabase,
-  accountId: string,
-): Effect.Effect<void, LocalDatabaseFailed> {
-  return retiredCollectionsDropped(database.generations, accountId, [...DEVICE_KEPT_KINDS]);
-}
-
 export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
   collections: KeptCollectionsDriver,
   place: string,
   accountId: string,
-  keeps: KeepsKind,
   wordsAt?: KeptWordsPlace,
 ): Effect.fn.Return<KeptCollections, LocalDatabaseFailed, Scope.Scope> {
   const opened = yield* Effect.acquireRelease(
@@ -559,10 +487,7 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
       wordsParked === undefined
         ? keptWordsInMemory()
         : keptWordsOnceOpen(wordsParked.then(keptWordsThrough)),
-    retired: retiredCollectionsDropped(opened.generations, accountId, [
-      ...RETIRED_STORED,
-      ...unkeptSwitched(keeps),
-    ]),
+    retired: retiredCollectionsDropped(opened.generations, accountId, RETIRED_STORED),
     settled: claimsSettled(opened.generations, accountId),
     heldRows: collections.heldRows,
     parking: parkingOver([Promise.resolve(opened.parking), wordsParked ?? NOT_PARKED]),
@@ -592,10 +517,21 @@ const awayFollowed = (away: AwayChanges, parking: Parking) =>
       }),
   );
 
+export const followedAway = Effect.fnUntraced(function* (
+  kept: KeptCollections,
+  away?: AwayChanges,
+) {
+  const unparked =
+    away === undefined || kept.parking === undefined
+      ? Effect.void
+      : yield* awayFollowed(away, kept.parking);
+
+  return { ...kept, unparked } satisfies KeptCollections;
+});
+
 export const openKeptCollections = Effect.fn("host/openKeptCollections")(function* (
   stateRoot: string,
   accountId: string,
-  keeps: KeepsKind,
 ): Effect.fn.Return<
   KeptCollections | undefined,
   LocalDatabaseFailed,
@@ -603,76 +539,31 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
 > {
   const { collections, words, away } = yield* LocalDatabaseDriver;
 
-  if (collections === undefined) return undefined;
-  const fileSystem = yield* FileSystem.FileSystem;
+  if (collections === undefined || keepsNoKind(collections.kept)) return undefined;
   const path = yield* Path.Path;
   const folder = yield* accountFolder(stateRoot, accountId);
   const failed = (cause: unknown) => new LocalDatabaseFailed({ accountId, cause });
 
-  const removed = (names: readonly string[]) =>
-    Effect.forEach(names.flatMap(sqliteFilesOf), (name) =>
-      fileSystem.remove(path.join(folder, name), { force: true }),
-    );
+  const placedFile = (name: string) => {
+    const file = path.join(folder, name);
 
-  if (keepsNoKind(collections.kept, keeps)) {
-    const file = path.join(folder, COLLECTIONS_FILE);
-
-    yield* removed(KEPT_FILES).pipe(
-      Effect.catch(() =>
-        Effect.flatMap(fileSystem.exists(file), (there) =>
-          there
-            ? Effect.scoped(
-                Effect.flatMap(
-                  Effect.acquireRelease(
-                    Effect.tryPromise(() => collections.open(file)),
-                    (database) => Effect.promise(() => database.close()),
-                  ),
-                  (database) => unkeptCollectionsDropped(database, accountId),
-                ),
-              )
-            : Effect.void,
-        ),
-      ),
-      Effect.mapError(failed),
-    );
-
-    return undefined;
-  }
-
-  const placedFile = (name: string) =>
-    Effect.gen(function* () {
-      const file = path.join(folder, name);
-
-      if (!(yield* fileSystem.exists(file)))
-        yield* fileSystem.writeFile(file, new Uint8Array(), { flag: "wx", mode: FILE_MODE });
-      yield* fileSystem.chmod(file, FILE_MODE);
-
-      return file;
-    }).pipe(Effect.mapError(failed));
+    return filePlaced(file).pipe(Effect.as(file), Effect.mapError(failed));
+  };
 
   const file = yield* placedFile(COLLECTIONS_FILE);
 
-  const wordsFile = keepsInboxWords(collections.kept, keeps)
+  const wordsFile = keepsInboxWords(collections.kept)
     ? yield* placedFile(WORDS_FILE).pipe(Effect.option)
-    : yield* removed([WORDS_FILE]).pipe(
-        Effect.catch(() => Effect.logWarning("the Inbox's unkept words store was not removed")),
-        Effect.as(Option.none<string>()),
-      );
+    : Option.none<string>();
 
   const kept = yield* keptCollectionsAt(
     collections,
     file,
     accountId,
-    keeps,
     Option.isNone(wordsFile) ? undefined : { place: wordsFile.value, open: words },
   );
 
-  const unparked =
-    away === undefined || kept.parking === undefined
-      ? Effect.void
-      : yield* awayFollowed(away, kept.parking);
-
-  return { ...kept, unparked };
+  return yield* followedAway(kept, away);
 });
 
 export const forgetLocalDatabase = Effect.fn("host/forgetLocalDatabase")(function* (

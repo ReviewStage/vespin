@@ -7,6 +7,7 @@ import {
   heldAbout,
   heldWith,
   markedAsk as markedAskOf,
+  pressedAsk,
   sameHeld,
 } from "@repo/features/agent-approval-model";
 import {
@@ -41,6 +42,7 @@ import {
   STATUS_TONE,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
+import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 import { Predicate } from "effect";
 import {
@@ -270,7 +272,7 @@ export function useAgentApprovals(input: {
 
   const answer = useCallback(
     (agentId: string, id: string, card: ApprovalAnswer, message?: string) => {
-      settle(agentId, id, (ask) => ({ ...ask, answering: card, error: undefined }));
+      settle(agentId, id, (ask) => pressedAsk(ask, card));
 
       const request: ApprovalAnswerRequest =
         message === undefined ? { answer: card } : { answer: card, message };
@@ -344,6 +346,7 @@ function failedAsk(ask: HeldAsk, answered: ApprovalActRefusal, agentId: string):
   return {
     ...ask,
     answering: undefined,
+    settled: undefined,
     error: {
       words,
       failure: failureShown({
@@ -386,7 +389,7 @@ function DenyNoteBox({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): Reac
     <MessageBox
       box={box}
       look={COMPOSER_LOOK.CARD}
-      className="comment-field approval-deny-note"
+      className="comment-field"
       beforeSend={
         <Button variant={BUTTON_VARIANT.QUIET} disabled={busy} onClick={onCancel}>
           {DENY_NOTE_WORDS.CANCEL}
@@ -473,6 +476,35 @@ export function looseApprovals(
   return asks.filter(
     (ask) => ask.approval.subagentId !== undefined || !callIds.has(ask.approval.toolUseId),
   );
+}
+
+function showCall(log: HTMLElement | null, callId: string): boolean {
+  const call = [...(log?.querySelectorAll<HTMLElement>("[data-call-id]") ?? [])].find(
+    (each) => each.dataset.callId === callId,
+  );
+
+  call?.scrollIntoView({ block: "center" });
+
+  return call !== undefined;
+}
+
+export function showWaitingCall({
+  asks,
+  log,
+  rows,
+  rowOf,
+}: {
+  asks: readonly ApprovalView[];
+  log: HTMLElement | null;
+  rows: VirtualRowsHandle | null;
+  rowOf?: ((callId: string) => string | undefined) | undefined;
+}): void {
+  const callId = asks.find((ask) => ask.settled === undefined)?.approval.toolUseId;
+
+  if (callId === undefined || showCall(log, callId)) return;
+  const row = rowOf?.(callId) ?? rows?.keys().at(-1);
+
+  if (row !== undefined) rows?.bringIn(row, () => void showCall(log, callId));
 }
 
 export function useTurnAsks(

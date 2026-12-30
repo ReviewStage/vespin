@@ -27,6 +27,7 @@ import {
 import { refuses } from "./contract/base.js";
 import { LIVE_MODE, LIVE_PARAM, liveRead, liveRows, ORDER, orderedLiveRows } from "./live-read.js";
 import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
+import { NO_OWNER } from "./owner-wire.js";
 import { automationWebhookPath, HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 
@@ -297,7 +298,7 @@ export function automationSummaryOf(
     preset: row.preset,
     runsOn: storedRunsOn(row) ?? null,
     mine: row.mine,
-    creatorId: row.userId,
+    ...(row.userId === NO_OWNER ? undefined : { creatorId: row.userId }),
   };
 }
 

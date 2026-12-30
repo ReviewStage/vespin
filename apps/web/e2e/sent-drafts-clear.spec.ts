@@ -53,7 +53,7 @@ async function answerInInbox(page: Page): Promise<void> {
   await box.fill(SENT.INBOX);
 
   await box.press("Enter");
-  await expect(card.getByText("Not delivered")).toBeVisible();
+  await expect(card.getByText("Not sent", { exact: true })).toBeVisible();
   await expect(box).toHaveText("");
 }
 
@@ -78,3 +78,15 @@ for (const profile of PROFILES) {
     expect(errors).toEqual([]);
   });
 }
+
+test("words typed as the page reloads are back in the box", async ({ page }) => {
+  const errors = await openFixture(page, "inbox");
+  const box = page.getByRole("main").getByRole("textbox", { name: "Message to the agent" });
+  await page.getByRole("button", { name: "Release manager", exact: true }).click();
+  await box.fill(SENT.CHAT);
+
+  await openFixture(page, "inbox");
+  await page.getByRole("button", { name: "Release manager", exact: true }).click();
+  await expect(box).toHaveText(SENT.CHAT);
+  expect(errors).toEqual([]);
+});

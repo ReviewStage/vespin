@@ -12,9 +12,10 @@ import { Deferred, Effect, Exit, Fiber, Option, Queue, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { OWN_TRANSCRIPT } from "./app-state.js";
+import { DEVICE_STORED } from "./device-stored.js";
+import { brokenBy, ROW_UNDECODED } from "./live-follow.js";
 import { OLDER_PAGE, type OlderPage, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows, heldPoolTurns } from "./pool-rows-read.js";
-import { SWITCHED_STORED } from "./sync-switches.js";
 import { poolOn } from "./testing/pool-on-disk.js";
 import { transcriptRead, windowRow } from "./testing/transcript-read.js";
 import { TranscriptKey } from "./transcript-follow.js";
@@ -53,7 +54,7 @@ function opened(file: string, read: ReturnType<typeof transcriptRead>) {
     const { pool, scope, close } = yield* poolOn(file);
 
     const kept = yield* Scope.provide(scope)(
-      turnsPool({ pool, on: () => true, seal: read.seal, before: read.before }),
+      turnsPool({ pool, seal: read.seal, before: read.before }),
     );
 
     const held = Effect.gen(function* () {
@@ -269,7 +270,7 @@ it.effect("a page whose rows the service could not read changes nothing kept", (
     read.serve(AGENT, rowsOf(1, 200));
     yield* kept.drawnUntil(AGENT, reaches("agent-a-200"));
 
-    assert.equal(yield* kept.turns.older(OWN), OLDER_PAGE.FAILED);
+    assert.deepEqual(yield* kept.turns.older(OWN), { unread: brokenBy(ROW_UNDECODED) });
     assert.deepEqual(yield* kept.held, ids(AGENT, 1, 200));
     yield* kept.close;
   }),
@@ -330,6 +331,34 @@ it.effect("older turns paged into a draw stay drawn as newer ones land", () =>
     yield* drawn.stop;
     yield* kept.close;
   }),
+);
+
+it.effect(
+  "an edit to a turn far above a drawn transcript's oldest is never paged from: older pages read every turn between, and say there is nothing older only once one brings no turn",
+  () =>
+    Effect.gen(function* () {
+      const read = transcriptRead();
+      read.serve(AGENT, rowsOf(1, 300));
+      const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+      const drawn = yield* kept.drawing(AGENT);
+      yield* drawn.until(reaches("agent-a-300"));
+
+      read.edit(AGENT, 60);
+      read.serve(AGENT, rowsOf(1, 301));
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual(yield* drawn.until(reaches("agent-a-301")), ids(AGENT, 201, 301));
+
+      const answers: OlderPage[] = [];
+
+      while (answers.at(-1) !== OLDER_PAGE.DONE) answers.push(yield* kept.turns.older(OWN));
+
+      assert.equal(read.pages[0], "201");
+      assert.deepEqual(yield* drawn.until((rows) => rows.length === 301), ids(AGENT, 1, 301));
+      assert.equal(read.pages.length, new Set(read.pages).size);
+      assert.equal(read.pages.at(-1), "1");
+      yield* drawn.stop;
+      yield* kept.close;
+    }),
 );
 
 it.effect("an undrawn transcript at its cap answers that no older page would be kept", () =>
@@ -561,7 +590,7 @@ it.effect(
       const seeded = yield* first.pool.stand(TURN, {
         redraw: () => Effect.void,
         confirmation: () => undefined,
-        kept: { name: "turns", kind: SWITCHED_STORED.TURN.name, row: ROWS_IN_COLLECTION },
+        kept: { name: "turns", kind: DEVICE_STORED.TURN.name, row: ROWS_IN_COLLECTION },
         owns: true,
       });
 
@@ -605,7 +634,7 @@ it.effect(
       const stray = yield* first.pool.stand(TURN, {
         redraw: () => Effect.void,
         confirmation: () => undefined,
-        kept: { name: "turns", kind: SWITCHED_STORED.TURN.name, row: ROWS_IN_COLLECTION },
+        kept: { name: "turns", kind: DEVICE_STORED.TURN.name, row: ROWS_IN_COLLECTION },
         owns: true,
       });
 

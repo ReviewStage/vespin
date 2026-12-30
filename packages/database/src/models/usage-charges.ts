@@ -1,6 +1,7 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { BILLING_TOKEN_SOURCE, type BillingTokenSource } from "@repo/features/billing-wire";
-import { and, asc, desc, eq, gte, inArray, isNull, lt, min, sql, sum } from "drizzle-orm";
+import { NO_OWNER } from "@repo/features/owner-wire";
+import { and, asc, desc, eq, gte, lt, sql, sum } from "drizzle-orm";
 import { Array as Arr, Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -10,15 +11,11 @@ import { agentTable } from "../schemas/agent.js";
 import { agentRepository } from "../schemas/agent-repository.js";
 import { sandboxOwnerTable } from "../schemas/sandbox-owner.js";
 import { usageChargeTable } from "../schemas/usage-charge.js";
-import {
-  USAGE_KIND,
-  UsageFiguresSchema,
-  type UsageKind,
-  usageKindSchema,
-} from "../usage-vocabulary.js";
+import { USAGE_KIND, UsageFiguresSchema, usageKindSchema } from "../usage-vocabulary.js";
 import { agentAutomationRunSql } from "./agent-name.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 import { JOINS_PRIMARY_REPOSITORY, PRIMARY_REPOSITORY } from "./primary-repository.js";
+import { agentVisibleTo } from "./workspace-store.js";
 
 const WRITE_CHUNK = 1000;
 
@@ -107,108 +104,6 @@ const insertCharges = SqlSchema.findAll({
         .values([...charges])
         .onConflictDoNothing({ target: [usageChargeTable.kind, usageChargeTable.sourceId] })
         .returning({ id: usageChargeTable.id }),
-    ),
-});
-
-const UnsentSchema = Schema.Struct({
-  id: Schema.String,
-  organizationId: Schema.String,
-  kind: usageKindSchema,
-  amountMicroUsd: Schema.Int,
-  occurredAt: Schema.Date,
-});
-
-export type UnsentUsageCharge = typeof UnsentSchema.Type;
-
-const findUnsent = SqlSchema.findAll({
-  Request: Schema.Struct({ ids: Schema.Array(Schema.String) }),
-  Result: UnsentSchema,
-  execute: ({ ids }) =>
-    Database.use((db) =>
-      db
-        .select({
-          id: usageChargeTable.id,
-          organizationId: usageChargeTable.organizationId,
-          kind: usageChargeTable.kind,
-          amountMicroUsd: usageChargeTable.amountMicroUsd,
-          occurredAt: usageChargeTable.occurredAt,
-        })
-        .from(usageChargeTable)
-        .where(and(inArray(usageChargeTable.id, [...ids]), isNull(usageChargeTable.sentAt)))
-        .orderBy(asc(usageChargeTable.id)),
-    ),
-});
-
-const findUnsentOfSources = SqlSchema.findAll({
-  Request: Schema.Struct({ kind: usageKindSchema, sourceIds: Schema.Array(Schema.String) }),
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ kind, sourceIds }) =>
-    Database.use((db) =>
-      db
-        .select({ id: usageChargeTable.id })
-        .from(usageChargeTable)
-        .where(
-          and(
-            eq(usageChargeTable.kind, kind),
-            inArray(usageChargeTable.sourceId, [...sourceIds]),
-            isNull(usageChargeTable.sentAt),
-          ),
-        )
-        .orderBy(asc(usageChargeTable.id)),
-    ),
-});
-
-const findUnsentOfSandbox = SqlSchema.findAll({
-  Request: Schema.Struct({ sandboxName: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ sandboxName }) =>
-    Database.use((db) =>
-      db
-        .select({ id: usageChargeTable.id })
-        .from(usageChargeTable)
-        .where(
-          and(
-            eq(usageChargeTable.kind, USAGE_KIND.SANDBOX_SESSION),
-            sql`(${usageChargeTable.figures} ->> 'sandboxName') = ${sandboxName}`,
-            sql`${usageChargeTable.sentAt} is null`,
-          ),
-        )
-        .orderBy(asc(usageChargeTable.id)),
-    ),
-});
-
-const findEarliestUnsent = SqlSchema.findAll({
-  Request: Schema.Struct({ organizationIds: Schema.Array(Schema.String), since: Schema.Date }),
-  Result: Schema.Struct({ organizationId: Schema.String, occurredAt: Schema.Date }),
-  execute: ({ organizationIds, since }) =>
-    Database.use((db) =>
-      db
-        .select({
-          organizationId: usageChargeTable.organizationId,
-          occurredAt: sql<Date>`${min(usageChargeTable.occurredAt)}`.mapWith(
-            usageChargeTable.occurredAt,
-          ),
-        })
-        .from(usageChargeTable)
-        .where(
-          and(
-            inArray(usageChargeTable.organizationId, [...organizationIds]),
-            isNull(usageChargeTable.sentAt),
-            gte(usageChargeTable.occurredAt, since),
-          ),
-        )
-        .groupBy(usageChargeTable.organizationId),
-    ),
-});
-
-const stampSent = SqlSchema.void({
-  Request: Schema.Struct({ ids: Schema.Array(Schema.String), sentAt: Schema.Date }),
-  execute: ({ ids, sentAt }) =>
-    Database.use((db) =>
-      db
-        .update(usageChargeTable)
-        .set({ sentAt })
-        .where(and(inArray(usageChargeTable.id, [...ids]), isNull(usageChargeTable.sentAt))),
     ),
 });
 
@@ -339,17 +234,21 @@ const findRepositoryTotals = SqlSchema.findAll({
 });
 
 const findAgentTotals = SqlSchema.findAll({
-  Request: MemberMonthSchema,
+  Request: Schema.Struct({ ...MemberMonthSchema.fields, readerId: Schema.String }),
   Result: AgentTotalSchema,
   execute: (month) =>
     Database.use((db) =>
       db
         .select({
           agentId: agentTable.id,
-          title: agentTable.title,
-          taskId: agentTable.taskId,
+          title: sql<
+            string | null
+          >`case when ${agentVisibleTo(month.readerId)} then ${agentTable.title} end`,
+          taskId: sql<
+            string | null
+          >`case when ${agentVisibleTo(month.readerId)} then ${agentTable.taskId} end`,
           repository: PRIMARY_REPOSITORY,
-          userId: agentTable.userId,
+          userId: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`,
           amountMicroUsd: SUMMED,
           sessions: COUNTED,
           billedMinutes: MINUTES,
@@ -448,7 +347,12 @@ export function workspaceMonthTopAgents(
   instant: Date,
   member: string | null,
 ): AgentStoreEffect<readonly UsageAgentTotal[]> {
-  return findAgentTotals({ organizationId: db.workspace.id, member, ...utcMonthOf(instant) });
+  return findAgentTotals({
+    organizationId: db.workspace.id,
+    member,
+    readerId: db.userId,
+    ...utcMonthOf(instant),
+  });
 }
 
 export function earliestWorkspaceUsage(
@@ -459,49 +363,4 @@ export function earliestWorkspaceUsage(
     findEarliest({ organizationId: db.workspace.id, member }),
     (rows) => rows[0]?.occurredAt,
   );
-}
-
-export function unsentUsageChargesOf(
-  ids: readonly string[],
-): AgentStoreEffect<readonly UnsentUsageCharge[]> {
-  if (ids.length === 0) return Effect.succeed([]);
-
-  return Effect.map(
-    Effect.forEach(Arr.chunksOf(ids, WRITE_CHUNK), (chunk) => findUnsent({ ids: chunk })),
-    (pages) => pages.flat(),
-  );
-}
-
-export function unsentChargeIdsOf(
-  kind: UsageKind,
-  sourceIds: readonly string[],
-): AgentStoreEffect<readonly string[]> {
-  if (sourceIds.length === 0) return Effect.succeed([]);
-
-  return Effect.map(
-    Effect.forEach(Arr.chunksOf(sourceIds, WRITE_CHUNK), (chunk) =>
-      findUnsentOfSources({ kind, sourceIds: chunk }),
-    ),
-    (rows) => rows.flat().map((row) => row.id),
-  );
-}
-
-export function unsentSandboxChargeIds(sandboxName: string): AgentStoreEffect<readonly string[]> {
-  return Effect.map(findUnsentOfSandbox({ sandboxName }), (rows) => rows.map((row) => row.id));
-}
-
-export function earliestUnsentUsage(
-  organizationIds: readonly string[],
-  since: Date,
-): AgentStoreEffect<ReadonlyMap<string, Date>> {
-  if (organizationIds.length === 0) return Effect.succeed(new Map());
-
-  return Effect.map(
-    findEarliestUnsent({ organizationIds, since }),
-    (rows) => new Map(rows.map((row) => [row.organizationId, row.occurredAt])),
-  );
-}
-
-export function markUsageChargesSent(ids: readonly string[], sentAt: Date): AgentStoreEffect<void> {
-  return ids.length === 0 ? Effect.void : stampSent({ ids, sentAt });
 }

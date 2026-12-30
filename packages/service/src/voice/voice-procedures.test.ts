@@ -36,11 +36,6 @@ import {
   VOICE_CALLER_ENVIRONMENT,
   VOICE_CALLER_KEY,
 } from "../testing/voice-callers.js";
-import {
-  type VoiceCallLeaseMessage,
-  VoiceCallLeaseNotPublished,
-  VoiceCallLeases,
-} from "./voice-call-lease.js";
 import { voiceProcedures } from "./voice-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -58,7 +53,10 @@ type LiveAnswer =
 
 function liveResponse(answer: LiveAnswer): Response {
   if ("status" in answer) {
-    return jsonResponse({ error: { message: VOICE_CALLER_KEY } }, answer.status);
+    return jsonResponse(
+      { error: { message: VOICE_CALLER_KEY, code: "invalid_value", param: "session.input" } },
+      answer.status,
+    );
   }
 
   if ("reply" in answer) return jsonResponse(answer.reply, CREATED);
@@ -154,7 +152,6 @@ const decodeLiveRequest = Schema.decodeUnknownSync(LiveRequestSchema);
 
 const openRouter = (
   live: LiveAnswer = { created: true },
-  queue = { takes: true },
   environment = VOICE_CALLER_ENVIRONMENT,
 ) => {
   const sessionModels: string[] = [];
@@ -176,9 +173,13 @@ const openRouter = (
   };
 
   const logged: string[] = [];
-  const published: VoiceCallLeaseMessage[] = [];
+  const held = { count: 0 };
 
   const procedures = voiceProcedures({
+    keepAwake: () =>
+      Effect.sync(() => {
+        held.count += 1;
+      }),
     resolveUserId: (incoming) =>
       Effect.succeed(
         Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
@@ -195,20 +196,12 @@ const openRouter = (
         Effect.provide(
           Layer.mergeAll(
             Layer.succeed(HostedEnvironment, environment),
-            Layer.succeed(VoiceCallLeases, {
-              publish: (lease) =>
-                queue.takes
-                  ? Effect.sync(() => {
-                      published.push(lease);
-                    })
-                  : Effect.fail(new VoiceCallLeaseNotPublished({ reason: "refused" })),
-            }),
             Layer.succeed(FetchHttpClient.Fetch, openAi),
             Logger.layer([recorder]),
           ),
         ),
       );
-      // SAFETY: the voice procedures yield the database, the clock, the environment, the queue, and the fetch OpenAI's SDK calls alone, which the context above holds.
+      // SAFETY: the voice procedures yield the database, the clock, the environment, and the fetch OpenAI's SDK calls alone, which the context above holds.
 
       const webServices = services as Context.Context<WebServices>;
 
@@ -232,7 +225,7 @@ const openRouter = (
   const open = (userId: string, agentId: string) =>
     ask(userId, "/api/voice/session", { agentId, voice: LIVE_VOICE.CEDAR, sdp: OFFER });
 
-  return { open, calls, sessionModels, sessions, published, logged };
+  return { open, calls, sessionModels, sessions, held, logged };
 };
 
 const refusal = (status: number, error: string) => ({ status, body: { error } });
@@ -264,7 +257,7 @@ it.layer(getTestDB())("the voice routes", (it) => {
           `Bearer ${VESPIN_VOICE_KEY}`,
           `Bearer ${VESPIN_VOICE_KEY}`,
         ]);
-        expect(router.published.map((lease) => lease.callerId)).toEqual([ownerId, keyless]);
+        expect(router.held.count).toBe(2);
       }),
   );
 
@@ -278,7 +271,6 @@ it.layer(getTestDB())("the voice routes", (it) => {
 
         const router = openRouter(
           { created: true },
-          { takes: true },
           {
             ...VOICE_CALLER_ENVIRONMENT,
             voiceOpenAiApiKey: undefined,
@@ -289,7 +281,7 @@ it.layer(getTestDB())("the voice routes", (it) => {
           refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
         );
         expect(router.calls).toHaveLength(0);
-        expect(router.published).toHaveLength(0);
+        expect(router.held.count).toBe(0);
       }),
   );
 
@@ -308,18 +300,18 @@ it.layer(getTestDB())("the voice routes", (it) => {
           body: { error: HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING, provider: "anthropic" },
         });
         expect(router.calls).toHaveLength(0);
-        expect(router.published).toHaveLength(0);
+        expect(router.held.count).toBe(0);
       }),
   );
 
   it.effect(
-    "a session asks OpenAI for gpt-live-1.2, one OpenAI refused is answered unavailable, and neither the key nor the offer is logged",
+    "a session asks OpenAI for gpt-live-1.2, one OpenAI refused is answered unavailable and logged by its status, code, and param, and neither the key nor the offer is logged",
     () =>
       Effect.gen(function* () {
         const ownerId = yield* openVoiceCaller();
         const workspaceId = yield* openWorkspace(ownerId);
         const agentId = yield* openAgent(ownerId, workspaceId);
-        const router = openRouter({ status: HTTP_STATUS.UNAUTHORIZED });
+        const router = openRouter({ status: HTTP_STATUS.BAD_REQUEST });
 
         const answered = yield* router.open(ownerId, agentId);
 
@@ -331,7 +323,9 @@ it.layer(getTestDB())("the voice routes", (it) => {
         expect(answered).toEqual(
           refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
         );
-        expect(router.logged).not.toHaveLength(0);
+        expect(router.logged).toEqual([
+          expect.stringContaining("failed with status 400: invalid_value session.input"),
+        ]);
 
         for (const secret of [VESPIN_VOICE_KEY, VOICE_CALLER_KEY, OFFER]) {
           expect(router.logged.filter((line) => line.includes(secret))).toEqual([]);
@@ -340,7 +334,7 @@ it.layer(getTestDB())("the voice routes", (it) => {
   );
 
   it.effect(
-    "a session OpenAI answers with no SDP, or with no transport, is refused as unavailable before any lease is published",
+    "a session OpenAI answers with no SDP, or with no transport, is refused as unavailable before any call is held",
     () =>
       Effect.gen(function* () {
         const ownerId = yield* openVoiceCaller();
@@ -354,7 +348,7 @@ it.layer(getTestDB())("the voice routes", (it) => {
           expect(yield* router.open(ownerId, agentId)).toEqual(
             refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
           );
-          expect(router.published).toHaveLength(0);
+          expect(router.held.count).toBe(0);
         }
       }),
   );

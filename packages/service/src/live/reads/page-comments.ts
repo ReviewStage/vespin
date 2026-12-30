@@ -5,6 +5,7 @@ import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   attachmentSync,
   commentThreadReadSync,
+  descriptionCommentReactionSync,
   descriptionCommentSync,
   descriptionCommentThreadSync,
   userSync,
@@ -59,6 +60,7 @@ export const pageCommentsRead = bindLiveRead(PAGE_COMMENTS_READ, {
     descriptionCommentThreadSync,
     commentThreadReadSync,
     descriptionCommentSync,
+    descriptionCommentReactionSync,
     attachmentSync,
     userSync,
   ],

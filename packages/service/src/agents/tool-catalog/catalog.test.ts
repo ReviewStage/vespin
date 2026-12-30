@@ -11,14 +11,17 @@ import { AGENT_TOOL, TOOL_GATEWAY } from "@repo/features/agent-tools";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
 import { isRecord, isWireArray, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
-import { emitJsonSchema } from "@repo/wire/effect";
 import { Effect, Option, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { describe, expect, it } from "vitest";
+import { MEMBER_MCP_TOOLS } from "../../member-mcp/tools.js";
 import { listedTool, loadsFirst, offeredTools, offers, TOOL_CATALOG } from "./catalog.js";
 import { type AgentStanding, standingOfAgent, TOOL_GATE, type ToolGate } from "./gates.js";
+import { modelInputSchema } from "./model-input-schema.js";
 
 const NOT_RE2 = /\(\?(?:[=!]|<[=!]|>)|\\[1-9]|\\k</u;
+
+const NESTED_CLASS_OPENING = /^(?:\\.|[^\\[]|\[(?:\\.|[^\\\][])*\])*\[(?:\\.|[^\\\][])*\[/su;
 
 const GATES: readonly ToolGate[] = Object.values(TOOL_GATE);
 
@@ -50,7 +53,7 @@ function listedToolsOf(open: ReadonlySet<ToolGate>): readonly ListedTool[] {
   return [...TOOL_CATALOG.values()].map((tool) => {
     const spec = tool.variant?.(open);
     const description = spec?.description ?? tool.description;
-    const emitted = spec === undefined ? tool.inputSchema : emitJsonSchema(spec.inputSchema);
+    const emitted = spec === undefined ? tool.inputSchema : modelInputSchema(spec.inputSchema);
 
     return { name: tool.name, description, inputSchema: readWire(emitted) };
   });
@@ -105,6 +108,23 @@ describe("every workspace tool as Gemini's harness takes it", () => {
       spentChars <= AGY_TOOL_BUDGET_CHARS,
       `agy is handed ${spentChars} characters, past its budget of ${AGY_TOOL_BUDGET_CHARS}`,
     );
+  });
+});
+
+describe("every tool pattern as a strict regex engine reads it", () => {
+  it("escapes an opening bracket inside a character class", () => {
+    const memberTools = MEMBER_MCP_TOOLS.map(({ name, inputSchema }) => ({
+      name,
+      inputSchema: readWire(inputSchema["~standard"].jsonSchema.input({ target: "draft-2020-12" })),
+    }));
+
+    const refused = [...STANDINGS.flat(), ...memberTools].flatMap(({ name, inputSchema }) =>
+      patternsOf(inputSchema)
+        .filter((pattern) => NESTED_CLASS_OPENING.test(pattern))
+        .map((pattern) => `${name}: ${pattern}`),
+    );
+
+    expect([...new Set(refused)]).toEqual([]);
   });
 });
 
@@ -172,7 +192,7 @@ describe("loadsFirst", () => {
     }
   });
 
-  it("loads a standalone coding agent's core tools upfront", () => {
+  it("loads a standalone coding agent's hot-path tools upfront while keeping deferred tools available", () => {
     const coder = standingWith([
       TOOL_GATE.TASK,
       TOOL_GATE.REPOSITORY,
@@ -181,30 +201,30 @@ describe("loadsFirst", () => {
       TOOL_GATE.SLACK,
     ]);
 
-    expect(eagerToolsOf(coder)).toEqual(
-      [
-        "edit_description",
-        "inbox_list_threads",
-        "inbox_post",
-        "inbox_withdraw_ask",
-        "list_agents",
-        "look_at_picture",
-        "message_agent",
-        "open_pull_request",
-        "post_pull_request_evidence",
-        "react_to_agent",
-        "read_agent",
-        "read_page",
-        "read_task",
-        "save_memory",
-        "schedule_wakeup",
-        "search_memory",
-        "show_media",
-        "show_page",
-        "start_agent",
-        "update_task",
-      ].toSorted(),
+    const eager = eagerToolsOf(coder);
+
+    expect(eager).toEqual(
+      ["edit_description", "inbox_post", "message_agent", "read_task", "update_task"].toSorted(),
     );
+
+    const offered = new Set<string>(offeredTools(coder).map((tool) => tool.name));
+
+    const deferredForCoder = [
+      "inbox_list_threads",
+      "inbox_withdraw_ask",
+      "look_at_picture",
+      "react_to_agent",
+      "read_agent",
+      "save_memory",
+      "schedule_wakeup",
+      "search_memory",
+      "show_media",
+    ];
+
+    for (const name of deferredForCoder) {
+      expect(offered.has(name)).toBe(true);
+      expect(eager).not.toContain(name);
+    }
   });
 });
 

@@ -5,6 +5,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Duration, Effect, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess } from "effect/process";
+import { printed } from "../node/printed.js";
 
 export const SMOLVM_SERVE_ROUTE = {
   APP: "app",
@@ -37,6 +38,8 @@ const SMOLVM_STATE = {
   CACHE_DISKS: "cache-disks",
   IMAGES: "images",
 } as const;
+
+const CACHE_DISKS_MAX_GIB = 64;
 
 const TEMPLATE_ARCHIVE = ".zst";
 
@@ -122,6 +125,8 @@ export function smolvmServeArgs(places: SmolvmPlaces): readonly string[] {
     places.machines,
     "--cache-disk-dir",
     places.cacheDisks,
+    "--cache-disk-max-gb",
+    String(CACHE_DISKS_MAX_GIB),
     "--local-image-dir",
     places.images,
   ];
@@ -139,6 +144,7 @@ export function smolvmServeEnvironment(input: {
     SMOLVM_AGENT_ROOTFS: input.places.rootfs,
     DOCKER_CONFIG: input.places.docker,
     SMOLVM_ALLOW_HOST_LOOPBACK: "0",
+    SMOLVM_IMAGE_SEED_MAX_BYTES: "0",
   };
 }
 
@@ -234,22 +240,6 @@ export const exited = (command: string, args: readonly string[]) =>
               (kept, text) => (kept + text).slice(-STDERR_TAIL),
             ),
           ],
-          { concurrency: 2 },
-        ),
-    ),
-  );
-
-const printed = (command: string, args: readonly string[]) =>
-  Effect.scoped(
-    Effect.flatMap(
-      ChildProcess.make(command, [...args], {
-        stdin: "ignore",
-        stdout: "pipe",
-        stderr: "ignore",
-      }),
-      (handle) =>
-        Effect.all(
-          [Effect.map(handle.exitCode, Number), Stream.mkString(Stream.decodeText(handle.stdout))],
           { concurrency: 2 },
         ),
     ),

@@ -13,11 +13,8 @@ import { INBOX_ITEMS_READ } from "../../packages/features/src/inbox-live.js";
 import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS } from "../../packages/features/src/inbox-wire.js";
 import { type AnyLiveRead, LIVE_MODE } from "../../packages/features/src/live-read.js";
 import { LIVE_POLL, LIVE_POLL_URL } from "../../packages/features/src/live-wire.js";
-import { MANAGER_CHAT_AUTHOR } from "../../packages/features/src/manager-chat-live.js";
-import {
-  MANAGER_THREADS_PAGE,
-  MANAGER_THREADS_READ,
-} from "../../packages/features/src/manager-threads-live.js";
+import { MANAGER_THREADS_PAGE } from "../../packages/features/src/manager-threads-live.js";
+import { MANAGER_THREAD_ROWS_READ } from "../../packages/features/src/messages-live.js";
 import { SIDEBAR_READ } from "../../packages/features/src/sidebar-live.js";
 import { TASK_LIST_READ } from "../../packages/features/src/task-list-live.js";
 import { TASK_PRIORITY, TASK_STATUS } from "../../packages/features/src/task-wire.js";
@@ -25,6 +22,7 @@ import { VIEW_CHOICES_READ } from "../../packages/features/src/view-choice-live.
 import { WORKSPACES_READ } from "../../packages/features/src/workspace-live.js";
 import { WORKSPACE_ROLE } from "../../packages/features/src/workspace-wire.js";
 import type { AgentRow, PlanRow } from "../../packages/host/src/task-list-rows.js";
+import { messageRow } from "../../packages/host/src/testing/message-row.js";
 import { MESSAGE_ROLE, TURN_STATUS, type WireRecord } from "../../packages/wire/src/index.js";
 import { checked } from "./answer-check.js";
 import {
@@ -548,7 +546,7 @@ function inboxArrives(): void {
 for (let n = 0; n < options.inboxItems; n += 1) inboxArrives();
 
 const managers = seeded.agents.filter((agent) => agent.archivedAt === null).slice(0, 5);
-const threads = new DeltaTable(MANAGER_THREADS_READ, ["threads", "messages"]);
+const threads = new DeltaTable(MANAGER_THREAD_ROWS_READ, ["threads", "messages", "files"]);
 let managerSeq = 0;
 
 function managerSays(agent: AgentRow, root: string | null): string {
@@ -557,21 +555,17 @@ function managerSays(agent: AgentRow, root: string | null): string {
   const person = managerSeq % 2 === 0;
 
   threads.put("messages", id, {
-    agentId: agent.id,
-    id,
-    seq: managerSeq,
-    clientKey: `key-${managerSeq}`,
-    authorKind: person ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
-    authorUserId: person ? ME.userId : null,
-    authorName: person ? ME.name : "Manager",
-    text: prose(between(80, 700)),
-    attachments: [],
-    threadRoot: root,
-    broadcast: false,
-    turnId: null,
-    lineId: null,
-    createdAt: NOW + managerSeq * 1_000,
-    editedAt: null,
+    ...messageRow(id, managerSeq, {
+      agentId: agent.id,
+      chatId: id,
+      clientKey: `key-${managerSeq}`,
+      author: person ? INBOX_MESSAGE_AUTHOR.MEMBER : INBOX_MESSAGE_AUTHOR.AGENT,
+      userId: person ? ME.userId : null,
+      name: person ? ME.name : "Manager",
+      text: prose(between(80, 700)),
+      threadRoot: root,
+      createdAt: NOW + managerSeq * 1_000,
+    }),
   });
 
   return id;
@@ -590,6 +584,7 @@ function threadMoved(thread: Thread): void {
   threads.put("threads", String(thread.rootSeq), {
     agentId: thread.agent.id,
     rootId: thread.rootId,
+    rootMessageId: thread.rootId,
     rootSeq: thread.rootSeq,
     latestSeq: managerSeq,
     replyCount: thread.replies,
@@ -640,13 +635,14 @@ function threadsAnswer(): string {
     return roots.has(message.threadRoot ?? message.id);
   });
 
-  const digest = `m-${threads.version}`;
+  const at = { digest: `m-${threads.version}`, sync: { next: String(threads.version) } };
 
-  return encoded(MANAGER_THREADS_READ, {
+  return encoded(MANAGER_THREAD_ROWS_READ, {
     url: LIVE_POLL_URL,
     queries: {
-      threads: sealed("threads", shown, { digest }),
-      messages: sealed("messages", messages, { digest }),
+      threads: sealed("threads", shown, at),
+      messages: sealed("messages", messages, at),
+      files: sealed("files", [], at),
     },
   });
 }
@@ -696,7 +692,7 @@ checked(INBOX_ITEMS_READ, inbox.whole(), {
   messages: options.inboxItems * 2,
 });
 
-checked(MANAGER_THREADS_READ, threadsAnswer(), {
+checked(MANAGER_THREAD_ROWS_READ, threadsAnswer(), {
   threads: Math.min(options.managerThreads, MANAGER_THREADS_PAGE),
 });
 
@@ -728,21 +724,9 @@ async function heldDelta(table: DeltaTable, url: URL, signal: AbortSignal): Prom
 }
 
 async function heldThreads(url: URL, signal: AbortSignal): Promise<string> {
-  if (url.searchParams.has("before")) {
-    return encoded(MANAGER_THREADS_READ, {
-      url: LIVE_POLL_URL,
-      queries: {
-        threads: sealed("threads", [], { digest: "older" }),
-        messages: sealed("messages", [], { digest: "older" }),
-      },
-    });
-  }
+  if (url.searchParams.has("before")) return emptyAnswer(MANAGER_THREAD_ROWS_READ);
 
-  const after = url.searchParams.get(LIVE_POLL.AFTER);
-
-  if (after?.includes(`m-${threads.version}`) === true) await threads.waiters.until(signal);
-
-  return threadsAnswer();
+  return url.searchParams.has(LIVE_POLL.SYNC) ? heldDelta(threads, url, signal) : threadsAnswer();
 }
 
 async function heldTranscript(url: URL, signal: AbortSignal): Promise<string | undefined> {
@@ -785,7 +769,7 @@ async function answerOf(url: URL, signal: AbortSignal): Promise<string | undefin
       return heldDelta(tasks, url, signal);
     case INBOX_ITEMS_READ.path:
       return heldDelta(inbox, url, signal);
-    case MANAGER_THREADS_READ.path:
+    case MANAGER_THREAD_ROWS_READ.path:
       return heldThreads(url, signal);
     case AGENT_TRANSCRIPT_READ.path:
       return heldTranscript(url, signal);

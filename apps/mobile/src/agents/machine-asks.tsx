@@ -6,11 +6,11 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { BUZZ, MachineAskSheet } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useMenuPictures } from "../menu-photos.js";
 import { useWrite } from "../use-write.js";
 
@@ -43,22 +43,19 @@ export function MachineAsks({
 }) {
   const acts = useHostActs();
   const write = useWrite();
-  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+  const account = useAppState(selectAccount);
   const accountId = signedIn && account !== undefined ? signedInAccountId(account) : undefined;
   const key = accountId ?? "";
   useLiveFollow(accountId, () => acts[ACT_KIND.MACHINE_ASKS_FOLLOW]());
   useLiveFollow(accountId, () => acts[ACT_KIND.MACHINES_FOLLOW]());
 
-  const held =
-    useQuery({ ...appStateQuery, select: useCallback(heldAsks(key), [key]) }).data ?? NO_ASKS;
+  const held = useAppState(useCallback(heldAsks(key), [key])) ?? NO_ASKS;
 
-  const names = new Map(
-    useQuery({ ...appStateQuery, select: useCallback(heldMachineNames(key), [key]) }).data ?? [],
-  );
+  const names = new Map(useAppState(useCallback(heldMachineNames(key), [key])) ?? []);
 
-  const [settled, setSettled] = useState<ReadonlySet<string>>(new Set());
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [opened, setOpened] = useState<string | undefined>(undefined);
-  const asks = waitingMachineAsks(held).filter((ask) => !settled.has(ask.id));
+  const asks = waitingMachineAsks(held).filter((ask) => !dismissed.has(ask.id));
 
   const shown =
     asks.find((ask) => ask.id === opened) ??
@@ -81,13 +78,10 @@ export function MachineAsks({
 
   if (shown === undefined) return null;
 
-  const settle = () => setSettled((was) => new Set(was).add(shown.id));
-
-  const answer = async (decision: MachineAskDecision, note?: string) => {
-    settle();
+  const answer = (decision: MachineAskDecision, note?: string) => {
     const id = shown.id;
 
-    const went = await write(
+    void write(
       () =>
         acts[ACT_KIND.MACHINE_ASK_ANSWER](
           note === undefined ? { id, decision } : { id, decision, note },
@@ -97,15 +91,6 @@ export function MachineAsks({
         went: BUZZ.SUCCESS,
       },
     );
-
-    if (!went) {
-      setSettled((was) => {
-        const next = new Set(was);
-        next.delete(id);
-
-        return next;
-      });
-    }
   };
 
   const { subject } = shown;
@@ -127,9 +112,9 @@ export function MachineAsks({
             }
       }
       expiresAt={shown.expiresAt}
-      onAllow={(decision) => void answer(decision)}
-      onDeny={(note) => void answer(MACHINE_ASK_DECISION.DENY, note)}
-      onDismiss={settle}
+      onAllow={(decision) => answer(decision)}
+      onDeny={(note) => answer(MACHINE_ASK_DECISION.DENY, note)}
+      onDismiss={() => setDismissed((was) => new Set(was).add(shown.id))}
     />
   );
 }

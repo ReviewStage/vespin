@@ -23,15 +23,27 @@ env:
       - assertVisible:
           id: "home-tile-automations"
       - assertVisible: "Pinned(, [0-9]+)?"
-      - assertNotVisible: "Managers(, [0-9]+)?"
       - assertVisible:
           text: "Chief of Staff"
           below:
             text: "Pinned(, [0-9]+)?"
       - assertVisible:
-          text: "Release manager"
+          text: "Managers(, [0-9]+)?"
           below:
             text: "Chief of Staff"
+      - assertNotVisible: "Agents of Chief of Staff"
+      - assertVisible: "View options"
+      - assertVisible: "Add"
+      - assertVisible:
+          text: "Release manager"
+          below:
+            text: "Managers(, [0-9]+)?"
+      - assertVisible:
+          text: "New Manager"
+          below:
+            text: "Release manager"
+      - assertVisible: "Settings"
+      - assertNotVisible: "More"
       - waitForAnimationToEnd
       - assertNotVisible: "Cache workspace logos at the edge"
       - takeScreenshot: dms-list
@@ -59,13 +71,30 @@ env:
           timeout: 10000
       - waitForAnimationToEnd
       - takeScreenshot: dms-folded
-      - tapOn: "Agents of Chief of Staff"
+      - tapOn: "View options"
+      - assertVisible: "Sort by"
+      - assertVisible: "Collapse all"
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-view-options
+      - tapOn: "Expand all"
+      - extendedWaitUntil:
+          visible: "Cache workspace logos at the edge"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - tapOn: "View options"
+      - tapOn: "Collapse all"
+      - extendedWaitUntil:
+          notVisible: "Cache workspace logos at the edge"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - tapOn: "Managers(, [0-9]+)?"
       - extendedWaitUntil:
           notVisible: "Release manager"
           timeout: 10000
+      - assertVisible: "Chief of Staff"
       - waitForAnimationToEnd
-      - takeScreenshot: dms-chief-folded
-      - tapOn: "Agents of Chief of Staff"
+      - takeScreenshot: dms-managers-folded
+      - tapOn: "Managers(, [0-9]+)?"
       - extendedWaitUntil:
           visible: "Release manager"
           timeout: 10000
@@ -74,32 +103,9 @@ env:
           direction: DOWN
       - waitForAnimationToEnd
       - takeScreenshot: dms-list-scrolled
-      - tapOn: "More"
-      - extendedWaitUntil:
-          visible: "New Manager"
-          timeout: 10000
-      - tapOn: "Show"
-      - extendedWaitUntil:
-          visible: "Unread only"
-          timeout: 10000
-      - waitForAnimationToEnd
-      - takeScreenshot: dms-menu-show
-      - tapOn: "Unread only"
-      - scrollUntilVisible:
-          element: "Chief of Staff"
-          direction: UP
-      - assertNotVisible: "Docs manager"
-      - waitForAnimationToEnd
-      - takeScreenshot: dms-unread-only
-      - tapOn: "More"
-      - tapOn: "Show"
-      - tapOn: "All"
-      - extendedWaitUntil:
-          visible: "Docs manager"
-          timeout: 10000
       - scrollUntilVisible:
           element: "Release manager"
-          direction: DOWN
+          direction: UP
       - tapOn: "Release manager"
       - extendedWaitUntil:
           visible: "Clear the release backlog.*"
@@ -118,7 +124,6 @@ env:
             ROW: "Chief of Staff"
             ITEM: "Copy link"
       - assertVisible: "Settings…"
-      - assertNotVisible: "New Manager"
       - assertNotVisible: "New section"
       - assertNotVisible: "Sort by"
       - assertNotVisible: "(Expand|Collapse) all"

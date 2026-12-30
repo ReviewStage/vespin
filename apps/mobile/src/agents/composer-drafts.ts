@@ -1,38 +1,47 @@
 import {
-  type AgentDraftPicks,
-  type AgentDraftPlace,
-  withLocalAttachmentMarkers,
-} from "@repo/features/composer-draft-sync";
-import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
+  type AgentAttachment,
+  inlineAttachmentsOf,
+  type MessageAttachment,
+} from "@repo/features/agent-wire";
+import type { AgentDraftPicks } from "@repo/features/composer-draft-sync";
+import {
+  COMPOSER_DRAFT_PLACE,
+  type ComposerDraftPlace,
+  composerDraftPlaceKey,
+} from "@repo/features/composer-draft-wire";
 import { draftHasContent, type ListedComposerDraft } from "@repo/features/drafts-sent-model";
+import { draftHoldsPicks } from "@repo/features/inbox-draft";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
-import { useEffect, useSyncExternalStore } from "react";
-import { draftStores, type KeptDraftWords, listedDraftsKept } from "../kept-draft-files.js";
+import {
+  composerDrafts,
+  type Draft,
+  draftIn,
+  EMPTY_DRAFT,
+  type KeptDraft,
+  withoutPicks,
+} from "@repo/host/composer-drafts";
+import { createStore, type ReadonlyStore, useSelector } from "@tanstack/react-store";
+import { Equal } from "effect";
+import {
+  DEVICE_DRAFT_STORAGE,
+  type DraftStores,
+  forgetDraftsKept,
+  isDevicePlace,
+  keepDraftsIn,
+} from "../kept-draft-files.js";
 import type { HeldPicture } from "../use-attached-pictures.js";
+
+const DRAFTS = composerDrafts(DEVICE_DRAFT_STORAGE);
+
+export const restedDrafts = DRAFTS.rested;
 
 export interface UnsentDraft {
   readonly words: string;
 }
 
-const unsentWords = new Map<string, UnsentDraft>();
+export type PictureOf = (file: AgentAttachment) => HeldPicture;
 
-const unsentReplies = new Map<string, Map<string, UnsentDraft>>();
-
-const unsentPictures = new Map<string, readonly HeldPicture[]>();
-
-const unsentReplyPictures = new Map<string, Map<string, readonly HeldPicture[]>>();
-
-const unsentReplyPicks = new Map<string, Map<string, AgentDraftPicks>>();
-
-const unsentUpdatedAt = new Map<string, number>();
-
-export const NO_LOCAL_DRAFTS: readonly ListedComposerDraft[] = [];
-
-let localAgentDraftsSnapshot = NO_LOCAL_DRAFTS;
-
-const keepListedDrafts = listedDraftsKept();
-
-function agentDraftPlace(agentId: string, thread: string | undefined) {
+export function agentDraftPlace(agentId: string, thread: string | undefined) {
   return {
     kind: COMPOSER_DRAFT_PLACE.AGENT,
     taskId: null,
@@ -41,524 +50,290 @@ function agentDraftPlace(agentId: string, thread: string | undefined) {
   } as const;
 }
 
-function agentDraftKey(agentId: string, thread: string | undefined): string {
-  return composerDraftPlaceKey(agentDraftPlace(agentId, thread));
+export function draftAt(
+  place: ComposerDraftPlace,
+  drafts: readonly KeptDraft[] = DRAFTS.drafts.state,
+): Draft {
+  return draftIn(drafts, standingPlace(place, drafts));
 }
 
-function buildLocalAgentDrafts(): readonly ListedComposerDraft[] {
-  const entries: ListedComposerDraft[] = [];
-  const agents = new Set([...unsentWords.keys(), ...unsentPictures.keys()]);
+function standingPlace(
+  place: ComposerDraftPlace,
+  drafts: readonly KeptDraft[],
+): ComposerDraftPlace {
+  const key = composerDraftPlaceKey(place);
 
-  for (const agentId of agents) {
-    const place = { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId } as const;
-    const placeKey = composerDraftPlaceKey(place);
-    const text = unsentWords.get(agentId)?.words ?? "";
-    const attachmentCount = unsentPictures.get(agentId)?.length ?? 0;
-
-    const draft: ListedComposerDraft = {
-      placeKey,
-      place,
-      text,
-      attachmentCount,
-      choices: [],
-      values: [],
-      updatedAt: unsentUpdatedAt.get(placeKey) ?? 0,
-    };
-
-    if (draftHasContent(draft)) entries.push(draft);
+  for (const { place: held } of drafts) {
+    if (isDevicePlace(held) && composerDraftPlaceKey(held) === key) return held;
   }
 
-  const replyAgents = new Set([
-    ...unsentReplies.keys(),
-    ...unsentReplyPictures.keys(),
-    ...unsentReplyPicks.keys(),
-  ]);
-
-  for (const agentId of replyAgents) {
-    const threadIds = new Set([
-      ...(unsentReplies.get(agentId)?.keys() ?? []),
-      ...(unsentReplyPictures.get(agentId)?.keys() ?? []),
-      ...(unsentReplyPicks.get(agentId)?.keys() ?? []),
-    ]);
-
-    for (const thread of threadIds) {
-      const place = { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId, thread } as const;
-      const placeKey = composerDraftPlaceKey(place);
-      const text = unsentReplies.get(agentId)?.get(thread)?.words ?? "";
-      const attachmentCount = unsentReplyPictures.get(agentId)?.get(thread)?.length ?? 0;
-      const picked = unsentReplyPicks.get(agentId)?.get(thread);
-      const steps = picked?.picks.steps;
-      const press = picked?.picks.press;
-      const revision = picked?.revision;
-
-      const draft: ListedComposerDraft = {
-        placeKey,
-        place,
-        text,
-        attachmentCount,
-        choices: picked?.picks.choices ?? [],
-        values: picked?.picks.values ?? [],
-        ...(steps === undefined ? undefined : { steps }),
-        ...(press === undefined ? undefined : { press }),
-        ...(revision === undefined ? undefined : { revision }),
-        updatedAt: unsentUpdatedAt.get(placeKey) ?? 0,
-      };
-
-      if (draftHasContent(draft)) entries.push(draft);
-    }
-  }
-
-  return entries.length === 0 ? NO_LOCAL_DRAFTS : entries;
+  return place;
 }
 
-type DraftListener = (words: string, pictures: readonly HeldPicture[] | undefined) => void;
+export function derived<T>(read: () => T): ReadonlyStore<T> {
+  return createStore((was?: T) => {
+    const now = read();
 
-const agentListeners = new Map<string, Set<DraftListener>>();
-
-const replyListeners = new Map<string, Map<string, Set<DraftListener>>>();
-
-let wasSignedIn = false;
-
-const draftListeners = new Set<() => void>();
-
-const NO_DRAFTED: ReadonlySet<string> = new Set();
-
-let draftedThreads = new Map<string, ReadonlySet<string>>();
-
-let draftedAgents: ReadonlySet<string> = NO_DRAFTED;
-
-function hasWords(words: string | undefined): boolean {
-  return words !== undefined && /\S/u.test(words);
+    return was !== undefined && Equal.equals(was, now) ? was : now;
+  });
 }
 
-function threadsHeld(agentId: string): ReadonlySet<string> {
-  const worded = [...(unsentReplies.get(agentId)?.entries() ?? [])].flatMap(([thread, draft]) =>
-    hasWords(draft.words) ? [thread] : [],
+function listedDraftOf(kept: KeptDraft): readonly ListedComposerDraft[] {
+  const { place, text, attachments, choices, values, steps, press, revision } = kept;
+
+  if (!isDevicePlace(place)) return [];
+
+  const listed: ListedComposerDraft = {
+    placeKey: composerDraftPlaceKey(place),
+    place,
+    text,
+    attachmentCount: attachments.length,
+    choices,
+    values,
+    ...(steps === undefined ? undefined : { steps }),
+    ...(press === undefined ? undefined : { press }),
+    ...(revision === undefined ? undefined : { revision }),
+    updatedAt: kept.updatedAt ?? 0,
+  };
+
+  return draftHasContent(listed) ? [listed] : [];
+}
+
+export function listedDrafts(
+  kind: ComposerDraftPlace["kind"],
+): ReadonlyStore<readonly ListedComposerDraft[]> {
+  return derived(() =>
+    restedDrafts.state.filter((kept) => kept.place.kind === kind).flatMap(listedDraftOf),
   );
-
-  const pictured = [...(unsentReplyPictures.get(agentId)?.keys() ?? [])];
-  const picked = [...(unsentReplyPicks.get(agentId)?.keys() ?? [])];
-
-  const held = new Set([...worded, ...pictured, ...picked]);
-
-  return held.size === 0 ? NO_DRAFTED : held;
 }
 
-function sameMembers(one: ReadonlySet<string>, other: ReadonlySet<string>): boolean {
-  return one.size === other.size && [...one].every((member) => other.has(member));
+export function agentsOf(
+  drafts: ReadonlyStore<readonly ListedComposerDraft[]>,
+): ReadonlyStore<ReadonlySet<string>> {
+  return derived(() => new Set(drafts.state.map((draft) => draft.place.agentId)));
 }
 
-function draftsChanged(): void {
-  const agents = new Set([
-    ...unsentReplies.keys(),
-    ...unsentReplyPictures.keys(),
-    ...unsentReplyPicks.keys(),
-    ...draftedThreads.keys(),
-  ]);
+const agentDrafts = listedDrafts(COMPOSER_DRAFT_PLACE.AGENT);
 
-  draftedThreads = new Map(
-    [...agents].flatMap((agentId) => {
-      const now = threadsHeld(agentId);
-      const was = draftedThreads.get(agentId);
+const draftedAgents = agentsOf(agentDrafts);
 
-      if (now === NO_DRAFTED) return [];
+const picksHeld = derived(() =>
+  agentDrafts.state.some((draft) => threadOf(draft.place) !== undefined && draftHoldsPicks(draft)),
+);
 
-      return [[agentId, was !== undefined && sameMembers(was, now) ? was : now] as const];
-    }),
-  );
-
-  localAgentDraftsSnapshot = buildLocalAgentDrafts();
-  keepListedDrafts(localAgentDraftsSnapshot);
-
-  const drafting = new Set(localAgentDraftsSnapshot.map((draft) => draft.place.agentId));
-
-  if (!sameMembers(draftedAgents, drafting)) {
-    draftedAgents = drafting.size === 0 ? NO_DRAFTED : drafting;
-  }
-
-  for (const listener of draftListeners) listener();
-}
-
-export function heardDrafts(listener: () => void): () => void {
-  draftListeners.add(listener);
-
-  return () => draftListeners.delete(listener);
+function threadOf(place: ComposerDraftPlace): string | undefined {
+  return place.kind === COMPOSER_DRAFT_PLACE.AGENT ? place.thread : undefined;
 }
 
 export function useDraftedThreads(agentId: string): ReadonlySet<string> {
-  return useSyncExternalStore(heardDrafts, () => draftedThreads.get(agentId) ?? NO_DRAFTED);
+  return useSelector(
+    agentDrafts,
+    (drafts): ReadonlySet<string> =>
+      new Set(
+        drafts
+          .filter((draft) => draft.place.agentId === agentId)
+          .flatMap((draft) => threadOf(draft.place) ?? []),
+      ),
+    { compare: Equal.equals },
+  );
+}
+
+export function heardDrafts(listener: () => void): () => void {
+  return restedDrafts.subscribe(listener).unsubscribe;
 }
 
 export function localAgentDrafts(): readonly ListedComposerDraft[] {
-  return localAgentDraftsSnapshot;
+  return agentDrafts.state;
 }
 
 export function useLocalAgentDrafts(): readonly ListedComposerDraft[] {
-  return useSyncExternalStore(heardDrafts, localAgentDrafts);
+  return useSelector(agentDrafts);
 }
 
 export function localDraftAgents(): ReadonlySet<string> {
-  return draftedAgents;
+  return draftedAgents.state;
 }
 
 export function useLocalDraftAgents(): ReadonlySet<string> {
-  return useSyncExternalStore(heardDrafts, localDraftAgents);
+  return useSelector(draftedAgents);
 }
 
 export function useLocalPicksHeld(): boolean {
-  return useSyncExternalStore(heardDrafts, () => unsentReplyPicks.size > 0);
+  return useSelector(picksHeld);
 }
 
-function tellBox(
-  agentId: string,
-  thread: string | undefined,
-  words: string,
-  pictures?: readonly HeldPicture[],
-): void {
-  const listeners =
-    thread === undefined ? agentListeners.get(agentId) : replyListeners.get(agentId)?.get(thread);
+function samePicks(one: Draft, other: Draft): boolean {
+  return (
+    one.revision === other.revision &&
+    one.press === other.press &&
+    Equal.equals(one.choices, other.choices) &&
+    Equal.equals(one.values, other.values) &&
+    Equal.equals(one.steps ?? [], other.steps ?? [])
+  );
+}
 
-  if (listeners === undefined) return;
+function sameFiles(
+  one: readonly MessageAttachment[],
+  other: readonly MessageAttachment[],
+): boolean {
+  return one.length === other.length && one.every((file, at) => file === other[at]);
+}
 
-  for (const listener of listeners) listener(words, pictures);
+function stamped(was: Draft, next: Draft): Draft {
+  const edited =
+    (next.text !== was.text && next.text.trim() !== "") ||
+    (next.attachments.length > 0 && !sameFiles(was.attachments, next.attachments)) ||
+    (draftHoldsPicks(next) && !samePicks(was, next));
+
+  return edited ? { ...next, updatedAt: Date.now() } : next;
+}
+
+function same(was: Draft, next: Draft): boolean {
+  return (
+    was.text === next.text && sameFiles(was.attachments, next.attachments) && samePicks(was, next)
+  );
+}
+
+function changeDraft(place: ComposerDraftPlace, change: (was: Draft) => Draft): boolean {
+  const at = standingPlace(place, DRAFTS.drafts.state);
+  const was = draftAt(at);
+  const next = change(was);
+
+  if (same(was, next)) return false;
+  DRAFTS.update(at, () => stamped(was, next));
+
+  return true;
+}
+
+export function editDraft(place: ComposerDraftPlace, change: (was: Draft) => Draft): void {
+  if (changeDraft(place, change)) DRAFTS.store();
+}
+
+let boxWriting = false;
+
+function writeFromBox(write: () => void): void {
+  boxWriting = true;
+
+  try {
+    write();
+  } finally {
+    boxWriting = false;
+  }
 }
 
 export function heardAgentDraft(
   agentId: string,
   thread: string | undefined,
-  listener: DraftListener,
+  listener: (words: string) => void,
 ): () => void {
-  if (thread === undefined) {
-    const held = agentListeners.get(agentId) ?? new Set<DraftListener>();
-    held.add(listener);
-    agentListeners.set(agentId, held);
+  const place = agentDraftPlace(agentId, thread);
+  let was = draftAt(place);
 
-    return () => {
-      held.delete(listener);
+  return DRAFTS.drafts.subscribe((drafts) => {
+    const now = draftAt(place, drafts);
+    const moved = now.text !== was.text || !sameFiles(now.attachments, was.attachments);
+    was = now;
 
-      if (held.size === 0) agentListeners.delete(agentId);
-    };
-  }
-
-  const byThread = replyListeners.get(agentId) ?? new Map<string, Set<DraftListener>>();
-  const held = byThread.get(thread) ?? new Set<DraftListener>();
-  held.add(listener);
-  byThread.set(thread, held);
-  replyListeners.set(agentId, byThread);
-
-  return () => {
-    held.delete(listener);
-
-    if (held.size === 0) byThread.delete(thread);
-
-    if (byThread.size === 0) replyListeners.delete(agentId);
-  };
-}
-
-function samePicks(one: AgentDraftPicks | undefined, other: AgentDraftPicks | undefined): boolean {
-  if (one === undefined || other === undefined) return one === other;
-
-  return (
-    one.revision === other.revision &&
-    JSON.stringify([one.picks.choices, one.picks.values, one.picks.steps, one.picks.press]) ===
-      JSON.stringify([
-        other.picks.choices,
-        other.picks.values,
-        other.picks.steps,
-        other.picks.press,
-      ])
-  );
-}
-
-function holdPicks(agentId: string, thread: string, picked: AgentDraftPicks | undefined): boolean {
-  const byThread = unsentReplyPicks.get(agentId) ?? new Map<string, AgentDraftPicks>();
-
-  if (samePicks(byThread.get(thread), picked)) return false;
-
-  if (picked === undefined) byThread.delete(thread);
-  else byThread.set(thread, picked);
-
-  if (byThread.size === 0) unsentReplyPicks.delete(agentId);
-  else unsentReplyPicks.set(agentId, byThread);
-
-  return true;
-}
-
-function picksHeld(agentId: string, thread: string | undefined): boolean {
-  return thread !== undefined && keptPicks(agentId, thread) !== undefined;
+    if (moved && !boxWriting) listener(now.text);
+  }).unsubscribe;
 }
 
 export function keptPicks(agentId: string, thread: string): AgentDraftPicks | undefined {
-  return unsentReplyPicks.get(agentId)?.get(thread);
-}
+  const draft = draftAt(agentDraftPlace(agentId, thread));
+  const { choices, values, steps, press, revision } = draft;
 
-export function keepPicks(
-  agentId: string,
-  thread: string,
-  picked: AgentDraftPicks | undefined,
-): void {
-  if (!holdPicks(agentId, thread, picked)) return;
-  const key = agentDraftKey(agentId, thread);
-
-  if (picked !== undefined) {
-    unsentUpdatedAt.set(key, Date.now());
-  }
-
-  draftsChanged();
+  return draftHoldsPicks(draft)
+    ? { picks: { choices, values, steps, press }, revision }
+    : undefined;
 }
 
 export function lapseThreadPicks(
   items: readonly Pick<InboxItem, "agentId" | "chatThread" | "revision" | "status">[],
 ): void {
-  const lapsed = [...unsentReplyPicks].flatMap(([agentId, byThread]) =>
-    [...byThread].flatMap(([thread, { revision }]) => {
-      const asked = items.filter((item) => item.agentId === agentId && item.chatThread === thread);
+  for (const kept of DRAFTS.drafts.state) {
+    const { place, revision } = kept;
 
-      const gone =
-        asked.length > 0 &&
-        asked.every((item) => revision === undefined || item.revision >= revision) &&
-        !asked.some((item) => item.status === INBOX_STATUS.OPEN && item.revision === revision);
+    if (!isDevicePlace(place) || threadOf(place) === undefined || !draftHoldsPicks(kept)) continue;
 
-      return gone ? [{ agentId, thread }] : [];
-    }),
-  );
+    const asked = items.filter(
+      (item) => item.agentId === place.agentId && item.chatThread === threadOf(place),
+    );
 
-  for (const { agentId, thread } of lapsed) holdPicks(agentId, thread, undefined);
+    const gone =
+      asked.length > 0 &&
+      asked.every((item) => revision === undefined || item.revision >= revision) &&
+      !asked.some((item) => item.status === INBOX_STATUS.OPEN && item.revision === revision);
 
-  if (lapsed.length > 0) draftsChanged();
+    if (gone) editDraft(place, withoutPicks);
+  }
 }
 
-export function standingPicks(
-  agentId: string,
-  thread: string,
-  item: Pick<InboxItem, "revision" | "status"> | undefined,
-): AgentDraftPicks | undefined {
-  const picked = keptPicks(agentId, thread);
-
-  return item?.status === INBOX_STATUS.OPEN && picked?.revision === item.revision
-    ? picked
-    : undefined;
-}
-
-export function tellThreadBox(agentId: string, thread: string): void {
-  tellBox(agentId, thread, keptDraft(agentId, thread)?.words ?? "", keptPictures(agentId, thread));
+export function foldThreadAsks(items: readonly InboxItem[]): void {
+  lapseThreadPicks(items);
+  DRAFTS.foldAsks(items);
+  DRAFTS.store();
 }
 
 export function keptDraft(agentId: string, thread: string | undefined): UnsentDraft | undefined {
-  return thread === undefined ? unsentWords.get(agentId) : unsentReplies.get(agentId)?.get(thread);
+  const { text } = draftAt(agentDraftPlace(agentId, thread));
+
+  return text === "" ? undefined : { words: text };
 }
 
 export function clearSentAgentDraft(agentId: string, thread: string | undefined): void {
-  const key = agentDraftKey(agentId, thread);
-
-  if (keptPictures(agentId, thread).length > 0) {
-    draftStores().files.write(key, undefined);
-  }
-
-  if (thread === undefined) {
-    unsentWords.delete(agentId);
-    unsentPictures.delete(agentId);
-  } else {
-    const replies = unsentReplies.get(agentId);
-    replies?.delete(thread);
-
-    if (replies !== undefined && replies.size === 0) unsentReplies.delete(agentId);
-
-    const pictures = unsentReplyPictures.get(agentId);
-    pictures?.delete(thread);
-
-    if (pictures !== undefined && pictures.size === 0) unsentReplyPictures.delete(agentId);
-    holdPicks(agentId, thread, undefined);
-  }
-
-  unsentUpdatedAt.delete(key);
-  draftsChanged();
+  writeFromBox(() => editDraft(agentDraftPlace(agentId, thread), () => EMPTY_DRAFT));
 }
 
-export function discardAgentDraft(agentId: string, thread: string | undefined): void {
-  clearSentAgentDraft(agentId, thread);
-  tellBox(agentId, thread, "", []);
+export function discardDraft(place: ComposerDraftPlace): void {
+  editDraft(place, () => EMPTY_DRAFT);
 }
 
-export function keepDraft(
+export function keepTypedDraft(
   agentId: string,
   thread: string | undefined,
   draft: UnsentDraft | undefined,
 ): void {
-  keepDraftInternal(agentId, thread, draft, true);
+  writeFromBox(() => {
+    changeDraft(agentDraftPlace(agentId, thread), (was) => ({ ...was, text: draft?.words ?? "" }));
+  });
 }
 
-function keepDraftInternal(
+const pictures = new WeakMap<AgentAttachment, HeldPicture>();
+
+export function keptPictures(
   agentId: string,
   thread: string | undefined,
-  draft: UnsentDraft | undefined,
-  localEdit: boolean,
-): void {
-  const key = agentDraftKey(agentId, thread);
-  const was = keptDraft(agentId, thread);
-  const wordsChanged = was?.words !== draft?.words;
-  const nowWorded = hasWords(draft?.words);
+  pictureOf: PictureOf,
+): readonly HeldPicture[] {
+  return inlineAttachmentsOf(draftAt(agentDraftPlace(agentId, thread)).attachments).map((file) => {
+    const picture = pictures.get(file) ?? pictureOf(file);
+    pictures.set(file, picture);
 
-  if (wordsChanged) {
-    if (nowWorded) {
-      if (localEdit) unsentUpdatedAt.set(key, Date.now());
-    } else if (keptPictures(agentId, thread).length === 0 && !picksHeld(agentId, thread)) {
-      unsentUpdatedAt.delete(key);
-    }
-  }
-
-  if (thread === undefined) {
-    if (draft === undefined) unsentWords.delete(agentId);
-    else unsentWords.set(agentId, draft);
-
-    if (wordsChanged) draftsChanged();
-
-    return;
-  }
-
-  const replies = unsentReplies.get(agentId) ?? new Map<string, UnsentDraft>();
-
-  if (draft === undefined) replies.delete(thread);
-  else replies.set(thread, draft);
-
-  if (replies.size === 0) unsentReplies.delete(agentId);
-  else unsentReplies.set(agentId, replies);
-
-  if (wordsChanged) draftsChanged();
-}
-
-export function keptPictures(agentId: string, thread: string | undefined): readonly HeldPicture[] {
-  return (
-    (thread === undefined
-      ? unsentPictures.get(agentId)
-      : unsentReplyPictures.get(agentId)?.get(thread)) ?? []
-  );
+    return picture;
+  });
 }
 
 export function keepPictures(
   agentId: string,
   thread: string | undefined,
-  pictures: readonly HeldPicture[],
+  held: readonly HeldPicture[],
 ): void {
-  const key = agentDraftKey(agentId, thread);
-  const was = keptPictures(agentId, thread);
+  for (const picture of held) pictures.set(picture.file, picture);
 
-  const same =
-    pictures.length === was.length &&
-    pictures.every((picture, at) => picture.file === was[at]?.file);
-
-  if (!same) {
-    draftStores().files.write(
-      key,
-      pictures.length === 0
-        ? undefined
-        : {
-            place: agentDraftPlace(agentId, thread),
-            files: pictures.map((picture) => picture.file),
-            updatedAt: Date.now(),
-          },
-    );
-  }
-
-  holdPictures(agentId, thread, pictures, key, !same);
-}
-
-export function restoreKeptDraft(place: AgentDraftPlace, kept: KeptDraftWords): void {
-  const { agentId, thread } = place;
-  const key = agentDraftKey(agentId, thread);
-
-  if (localAgentDraftsSnapshot.some((draft) => draft.placeKey === key)) return;
-  const { text, choices, values, steps, press, revision, updatedAt } = kept;
-  const picks = { choices, values, steps, press };
-  unsentUpdatedAt.set(key, updatedAt);
-
-  if (thread !== undefined && draftHasContent({ ...picks, text: "", attachmentCount: 0 })) {
-    holdPicks(agentId, thread, { picks, revision });
-  }
-
-  if (text !== "") keepDraftInternal(agentId, thread, { words: text }, false);
-  draftsChanged();
-  tellBox(agentId, thread, text);
-}
-
-export function restoreKeptPictures(
-  agentId: string,
-  thread: string | undefined,
-  pictures: readonly HeldPicture[],
-  updatedAt: number,
-): void {
-  if (pictures.length === 0 || keptPictures(agentId, thread).length > 0) return;
-  const key = agentDraftKey(agentId, thread);
-  const stamped = unsentUpdatedAt.get(key);
-  holdPictures(agentId, thread, pictures, key, false);
-  unsentUpdatedAt.set(key, Math.max(updatedAt, stamped ?? 0));
-  draftsChanged();
-  const existing = keptDraft(agentId, thread);
-
-  const words = withLocalAttachmentMarkers(
-    existing?.words ?? "",
-    pictures.map((picture) => picture.file.name),
+  writeFromBox(() =>
+    editDraft(agentDraftPlace(agentId, thread), (was) => ({
+      ...was,
+      attachments: held.map((picture) => picture.file),
+    })),
   );
-
-  if (existing?.words === words) return;
-  keepDraftInternal(agentId, thread, { words }, false);
-  tellBox(agentId, thread, words);
 }
 
-function holdPictures(
-  agentId: string,
-  thread: string | undefined,
-  pictures: readonly HeldPicture[],
-  key: string,
-  edited: boolean,
-): void {
-  if (pictures.length > 0) {
-    if (edited) unsentUpdatedAt.set(key, Date.now());
-  } else if (!hasWords(keptDraft(agentId, thread)?.words) && !picksHeld(agentId, thread)) {
-    unsentUpdatedAt.delete(key);
-  }
-
-  if (thread === undefined) {
-    if (pictures.length === 0) unsentPictures.delete(agentId);
-    else unsentPictures.set(agentId, pictures);
-
-    draftsChanged();
-
-    return;
-  }
-
-  const held = unsentReplyPictures.get(agentId) ?? new Map<string, readonly HeldPicture[]>();
-
-  if (pictures.length === 0) held.delete(thread);
-  else held.set(thread, pictures);
-
-  if (held.size === 0) unsentReplyPictures.delete(agentId);
-  else unsentReplyPictures.set(agentId, held);
-
-  draftsChanged();
+export function followDraftsAccount(accountId: string, stores: DraftStores): void {
+  keepDraftsIn(accountId, stores);
+  DRAFTS.own({ id: accountId });
 }
 
-export function clearAgentDrafts(): void {
-  unsentWords.clear();
-  unsentReplies.clear();
-  unsentPictures.clear();
-  unsentReplyPictures.clear();
-  unsentReplyPicks.clear();
-  unsentUpdatedAt.clear();
-  draftsChanged();
-}
-
-export function followDraftsAccount(signedIn: boolean): void {
-  if (wasSignedIn && !signedIn) {
-    const { words, files } = draftStores();
-    words.forget();
-    files.forget();
-    clearAgentDrafts();
-  }
-
-  wasSignedIn = signedIn;
-}
-
-export function useComposerDraftsSignOut(signedIn: boolean): void {
-  useEffect(() => followDraftsAccount(signedIn), [signedIn]);
+export function forgetDraftsAccount(): void {
+  DRAFTS.own(undefined);
+  forgetDraftsKept();
 }

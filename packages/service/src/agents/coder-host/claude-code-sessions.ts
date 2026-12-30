@@ -27,6 +27,7 @@ import {
   subscriptionStanding,
 } from "./agent-runtime-choice.js";
 import { usableAgentKey } from "./api-key-launch.js";
+import { compactWindowOf } from "./context.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { HARNESS_COMMANDS } from "./harness-commands.js";
 import { launchAllowedCommands, launchModeOn } from "./permission-mode.js";
@@ -112,6 +113,7 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
       const effort = effortOf(agent.effort);
       const { payer } = yield* recordedPayer(userId, agent.id);
 
+      const autoCompactWindow = compactWindowOf(agent);
       const cacheHour = payer === AGENT_PAYER.API_KEY;
 
       const instructions = yield* options.instructions(agent, layout);
@@ -125,6 +127,7 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
         ...(effort === undefined ? undefined : { effort }),
         ...(model.speed === MODEL_SPEED.FAST ? { fast: true } : undefined),
         ...(cacheHour ? { promptCacheHour: true } : undefined),
+        ...(autoCompactWindow === undefined ? undefined : { autoCompactWindow }),
         append: instructions.text,
         ...(resume === undefined ? undefined : { resume }),
         ...(rewindBefore === undefined ? undefined : { rewindBefore }),
@@ -173,7 +176,6 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
 
   return {
     harness: RUNNER_HARNESS.CLAUDE_CODE,
-    sessionsOnDisk: true,
     launch: (agent) =>
       Effect.gen(function* () {
         const turn = yield* launchPayerOf(userId, agent, MODEL_PROVIDER.ANTHROPIC);

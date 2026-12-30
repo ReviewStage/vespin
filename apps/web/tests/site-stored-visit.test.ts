@@ -32,6 +32,7 @@ test("a first visit stored before addresses were masked is scrubbed before its f
     }),
   );
   vi.stubEnv("VITE_POSTHOG_PROJECT_API_KEY", PROJECT_KEY);
+  vi.stubGlobal("WEB_DEPLOYMENT", "production");
   Reflect.set(window, "_POSTHOG_REMOTE_CONFIG", {
     [PROJECT_KEY]: { config: { hasFeatureFlags: true } },
   });

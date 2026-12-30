@@ -162,7 +162,7 @@ export const SERVER_SECTION = {
   NOT_CONNECTED: "Not connected",
 } as const;
 
-type ServerSection = (typeof SERVER_SECTION)[keyof typeof SERVER_SECTION];
+export type ServerSection = (typeof SERVER_SECTION)[keyof typeof SERVER_SECTION];
 
 export interface ServerGroup {
   readonly heading: ServerSection | undefined;
@@ -199,7 +199,7 @@ export interface ProviderGroup {
   readonly providers: readonly (readonly ServerRow[])[];
 }
 
-export function providerGroups(rows: readonly ServerRow[]): readonly ProviderGroup[] {
+function providerGroups(rows: readonly ServerRow[]): readonly ProviderGroup[] {
   const byProvider = new Map<IntegrationProvider, ServerRow[]>();
 
   for (const row of rows) {
@@ -271,6 +271,21 @@ export function searchServers(rows: readonly ServerRow[], query: string): readon
       integrationFound(row.provider, tokens) ||
       (row.account !== undefined &&
         tokens.every((token) => row.name.toLowerCase().includes(token))),
+  );
+}
+
+export function foundProviderGroups(
+  rows: readonly ServerRow[],
+  query: string,
+): readonly ProviderGroup[] {
+  const found = new Set(searchServers(rows, query).map((row) => row.provider));
+
+  return providerGroups(
+    rows
+      .filter((row) => found.has(row.provider))
+      .toSorted((one, other) =>
+        INTEGRATION_NAME[one.provider].localeCompare(INTEGRATION_NAME[other.provider], "en"),
+      ),
   );
 }
 

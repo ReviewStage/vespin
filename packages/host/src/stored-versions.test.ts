@@ -10,10 +10,10 @@ import { pageLineSchema } from "@repo/features/page-wire";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import { taskSchema } from "@repo/features/task-wire";
 import { Schema } from "effect";
+import { DEVICE_STORED } from "./device-stored.js";
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { pooledRevisionsSchema } from "./revisions-kept.js";
-import { SWITCHED_STORED } from "./sync-switches.js";
 
 const ROW_SCHEMAS = new Map<string, Schema.Top>(
   Object.entries({
@@ -33,17 +33,17 @@ const ROW_SCHEMAS = new Map<string, Schema.Top>(
 );
 
 const RECORDED = {
-  "agent@2": "c6486e3cbfab",
+  "agent@3": "6f6220836ba6",
   "commentThread@2": "2d7cdf7016ea",
   "inboxMessage@1": "56fe835b90a8",
   "inboxThread@1": "02c751d61aaf",
-  "managerThread@4": "150e7a8ab120",
-  "message@3": "a95b1d36c8b4",
+  "managerThread@5": "150e7a8ab120",
+  "message@4": "a95b1d36c8b4",
   "page@1": "9d53dbf971ed",
   "plan@1": "18486cbb0cb1",
   "revision@1": "1a8215b39bc9",
   "taskRecord@1": "e2d7eb67753f",
-  "transcriptHead@1": "bf673f56d048",
+  "transcriptHead@2": "839a176db828",
   "turn@1": "6ed9294ff288",
 };
 
@@ -59,7 +59,7 @@ function fingerprintOf(name: string): string | undefined {
 }
 
 it("a stored kind's version moves with the shape of its rows", () => {
-  const stored = [...Object.values(SWITCHED_STORED), INBOX_THREAD.stored, INBOX_MESSAGE.stored];
+  const stored = [...Object.values(DEVICE_STORED), INBOX_THREAD.stored, INBOX_MESSAGE.stored];
 
   assert.deepEqual(
     Object.fromEntries(

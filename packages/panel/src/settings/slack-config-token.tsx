@@ -1,61 +1,54 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SLACK_APP_PAGE_WORDS, SLACK_TOKEN_STEP } from "@repo/features/slack-app-page-view";
 import {
-  SLACK_CONFIG_TOKEN_APPS_URL,
-  type SlackConfigTokenAnswer,
-} from "@repo/features/slack-config-token-wire";
-import type { Workspace } from "@repo/features/workspace-wire";
+  SLACK_CONFIG_TOKEN_REMOVE_QUESTION,
+  type SlackConfigTokenRead,
+  SLACK_CONFIG_TOKEN_WORDS as WORDS,
+} from "@repo/features/slack-config-token-view";
+import { SLACK_CONFIG_TOKEN_APPS_URL } from "@repo/features/slack-config-token-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   BUTTON_VARIANT,
   Button,
+  ButtonLink,
   CONFIRM_LOSS,
   ConfirmDialog,
+  ExternalIcon,
   GAP,
   Inline,
   JUSTIFY,
+  MoreButton,
+  moreLabel,
   OutsideLink,
   ProviderMark,
   SecretField,
-  SettingsInfoMark,
   SettingsRow,
   SettingsRowMark,
   SettingsSection,
   Stack,
+  TEXT_ELEMENT,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
   useConfirmDialog,
+  useMenu,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import type { ShownError } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import { askAct } from "../act.js";
 import { useConfirmAct } from "../confirm-act.js";
+import { ActionMenu } from "../desktop/action-menu.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
-import { useOpenLink } from "../tasks/use-open-link.js";
+import { linkPressOf, useOpenLink } from "../tasks/use-open-link.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { replayMaskedError } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
-
-const SLACK_CONFIG_TOKEN_WORDS = {
-  REFUSED: "Slack refused your tokens.",
-  OPEN: "api.slack.com/apps",
-} as const;
-
-const WORDS = {
-  LABEL: "App configuration tokens",
-  NEEDED: "Needed for adding your Managers to Slack.",
-  ACCESS: "Access token",
-  REFRESH: "Refresh token",
-  SAVE: "Save tokens",
-  SAVING: "Saving",
-  REMOVE: "Remove",
-  REMOVING: "Removing",
-  SAVE_FAILED: "The tokens could not be saved. Check that you copied both, then try again.",
-  REMOVE_FAILED: "The tokens could not be removed. Try again.",
-} as const;
 
 export const SLACK_MARK = (
   <SettingsRowMark>
@@ -63,9 +56,7 @@ export const SLACK_MARK = (
   </SettingsRowMark>
 );
 
-const NEEDED_MARK = <SettingsInfoMark note={WORDS.NEEDED} />;
-
-type TokenAnswer = SlackConfigTokenAnswer | { readonly failure: string };
+const { TOKENS } = SLACK_APP_PAGE_WORDS;
 
 interface SlackConfigTokenForm {
   readonly description: React.JSX.Element;
@@ -76,16 +67,10 @@ interface SlackConfigTokenForm {
 export function slackConfigTokenQuery(workspaceId: string, accountId: string | undefined) {
   return {
     queryKey: [ACT_KIND.SLACK_CONFIG_TOKEN_READ, workspaceId, accountId] as const,
-    queryFn: (): Promise<TokenAnswer> => askAct(ACT_KIND.SLACK_CONFIG_TOKEN_READ, { workspaceId }),
+    queryFn: (): Promise<SlackConfigTokenRead> =>
+      askAct(ACT_KIND.SLACK_CONFIG_TOKEN_READ, { workspaceId }),
+    retryOnMount: false,
   };
-}
-
-function slackConfigTokenSaved(answer: TokenAnswer | undefined): boolean {
-  return answer !== undefined && !("failure" in answer) && answer.saved;
-}
-
-export function slackConfigTokenMissing(answer: TokenAnswer | undefined): boolean {
-  return answer !== undefined && !("failure" in answer) && !answer.saved;
 }
 
 export function useSignedInAccountId(): string | undefined {
@@ -97,7 +82,7 @@ function AppsLink(): React.JSX.Element {
 
   return (
     <OutsideLink href={SLACK_CONFIG_TOKEN_APPS_URL} open={openLink}>
-      {SLACK_CONFIG_TOKEN_WORDS.OPEN}
+      {WORDS.OPEN}
     </OutsideLink>
   );
 }
@@ -111,8 +96,11 @@ function TokenSteps({
 }): React.JSX.Element {
   return (
     <>
-      {refused ? `${SLACK_CONFIG_TOKEN_WORDS.REFUSED} ` : null}Generate a configuration token for{" "}
-      <ReplayPrivate>{teamName}</ReplayPrivate> at <AppsLink />.
+      {refused ? `${WORDS.REFUSED} ` : null}
+      {WORDS.STEPS.LEAD}
+      <ReplayPrivate>{teamName}</ReplayPrivate>
+      {WORDS.STEPS.AT}
+      <AppsLink />.
     </>
   );
 }
@@ -224,73 +212,105 @@ function useTokenRemoval(workspaceId: string, onRemoved: () => void) {
   return useConfirmDialog(removalAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_SLACK_CONFIG_TOKEN));
 }
 
-function WorkspaceTokenRow({
-  workspace,
+function StepMark({ step }: { step: number }): React.JSX.Element {
+  return (
+    <SettingsRowMark>
+      <span className="flex size-full items-center justify-center rounded-full border border-border text-caption text-muted-foreground">
+        {step}
+      </span>
+    </SettingsRowMark>
+  );
+}
+
+export function SlackTokenSteps({
+  workspaceId,
   teamName,
 }: {
-  workspace: Workspace;
+  workspaceId: string;
   teamName: string;
 }): React.JSX.Element {
+  const form = useSlackConfigTokenForm(workspaceId, teamName);
+  const openLink = useOpenLink();
+
+  return (
+    <SettingsSection {...settingsSectionHead(SECTION.SLACK_TOKEN_STEPS)}>
+      <SettingsRow
+        leading={<StepMark step={1} />}
+        label={
+          <>
+            {SLACK_TOKEN_STEP.GENERATE}
+            <ReplayPrivate>{teamName}</ReplayPrivate>
+          </>
+        }
+      >
+        {() => (
+          <ButtonLink
+            variant={BUTTON_VARIANT.OUTLINE}
+            icon={<ExternalIcon />}
+            href={SLACK_CONFIG_TOKEN_APPS_URL}
+            onClick={linkPressOf(openLink, SLACK_CONFIG_TOKEN_APPS_URL)}
+          >
+            {SLACK_TOKEN_STEP.OPEN_SLACK}
+          </ButtonLink>
+        )}
+      </SettingsRow>
+      <SettingsRow
+        leading={<StepMark step={2} />}
+        label={SLACK_TOKEN_STEP.PASTE}
+        error={form.error}
+        below={form.below}
+      />
+      <SettingsRow
+        leading={<StepMark step={3} />}
+        label={
+          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.INHERIT} tone={TEXT_TONE.MUTED}>
+            {SLACK_TOKEN_STEP.ADD}
+          </Text>
+        }
+      />
+    </SettingsSection>
+  );
+}
+
+export function SlackTokensMenu({ workspaceId }: { workspaceId: string }): React.JSX.Element {
   const client = useQueryClient();
-  const query = slackConfigTokenQuery(workspace.id, useSignedInAccountId());
-  const saved = slackConfigTokenSaved(useQuery(query).data);
+  const { queryKey } = slackConfigTokenQuery(workspaceId, useSignedInAccountId());
+  const menu = useMenu(true);
+  const door = useRef<HTMLButtonElement | null>(null);
 
-  const removal = useTokenRemoval(workspace.id, () => {
-    void client.invalidateQueries({ queryKey: query.queryKey });
+  const removal = useTokenRemoval(workspaceId, () => {
+    void client.invalidateQueries({ queryKey });
   });
-
-  const form = useSlackConfigTokenForm(workspace.id, teamName);
 
   return (
     <>
-      {saved ? (
-        <SettingsRow leading={SLACK_MARK} label={WORDS.LABEL} adornment={NEEDED_MARK}>
-          {() => (
-            <Button
-              variant={BUTTON_VARIANT.DANGER_OUTLINE}
-              busy={removal.busy}
-              busyLabel={WORDS.REMOVING}
-              onClick={removal.ask}
-            >
-              {WORDS.REMOVE}
-            </Button>
-          )}
-        </SettingsRow>
-      ) : (
-        <SettingsRow
-          leading={SLACK_MARK}
-          label={WORDS.LABEL}
-          adornment={NEEDED_MARK}
-          description={form.description}
-          error={form.error}
-          below={form.below}
+      <MoreButton ref={door} thing={TOKENS} {...menu.trigger()} />
+      {menu.drawn === undefined ? null : (
+        <ActionMenu
+          label={moreLabel(TOKENS)}
+          menu={menu.drawn}
+          groups={[
+            [
+              {
+                label: `${WORDS.REMOVE} your ${TOKENS}`,
+                icon: <GLYPH.DELETE />,
+                danger: true,
+                onSelect: removal.ask,
+              },
+            ],
+          ]}
+          onClose={menu.close}
         />
       )}
       <ConfirmDialog
         open
         confirm={removal}
         question={{
-          title: "Remove your Slack configuration tokens?",
-          body: `${PRODUCT_NAME} deletes the tokens it holds for you, and can't create Slack apps for your Managers until you add them again.`,
-          verb: "Remove tokens",
+          ...SLACK_CONFIG_TOKEN_REMOVE_QUESTION,
           running: WORDS.REMOVING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
         }}
       />
     </>
-  );
-}
-
-export function SlackConfigTokensSection({
-  workspace,
-  teamName,
-}: {
-  workspace: Workspace;
-  teamName: string;
-}): React.JSX.Element {
-  return (
-    <SettingsSection {...settingsSectionHead(SECTION.SLACK_CONFIG_TOKENS)}>
-      <WorkspaceTokenRow workspace={workspace} teamName={teamName} />
-    </SettingsSection>
   );
 }

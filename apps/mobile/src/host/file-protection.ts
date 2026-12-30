@@ -40,7 +40,7 @@ export function keptFilesProtected(
     }
   };
 
-  const { collections, words } = driver;
+  const { collections, words, account } = driver;
 
   return {
     ...driver,
@@ -52,6 +52,9 @@ export function keptFilesProtected(
             open: (file) => keptOpened(file, () => collections.open(file)),
           },
         }),
+    ...(account === undefined
+      ? undefined
+      : { account: { ...account, open: (file) => keptOpened(file, () => account.open(file)) } }),
     ...(words === undefined ? undefined : { words: (file) => opened(file, () => words(file)) }),
   };
 }

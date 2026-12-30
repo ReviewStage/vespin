@@ -63,7 +63,7 @@ import {
   swipeCardDragEnabled,
   useMinute,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Predicate } from "effect";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import {
@@ -80,7 +80,7 @@ import {
   useState,
 } from "react";
 import { DRAFTS_ROUTE } from "../drafts/drafts-routes.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useChatEarlier } from "../inbox/use-chat-earlier.js";
 import { useHeldRoute } from "../inbox/use-held-route.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
@@ -204,11 +204,13 @@ function DeckSwipeCard({ swipeEnabled, ...card }: ComponentProps<typeof SwipeCar
 function DeckThreadCard({
   listed,
   readerId,
+  sentInRun,
   keyboardUp,
   doors,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
+  readonly sentInRun: boolean;
   readonly keyboardUp: boolean;
   readonly doors: DeckDoors;
 }) {
@@ -275,7 +277,7 @@ function DeckThreadCard({
     return () => keep(id, undefined);
   }, [id, keep]);
 
-  const sending = catchUpSend(messages, sentDraft ?? draft);
+  const sending = catchUpSend(messages, sentDraft ?? draft, sentInRun);
   const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
 
   const chat = useChatEarlier(item, readerId, thread.agentWriter);
@@ -344,6 +346,13 @@ function DeckThreadCard({
       return;
     }
 
+    if (sending.kind === CATCH_UP_SEND.ALREADY_SENT) {
+      buzz(BUZZ.MEDIUM);
+      doors.left(id, CATCH_UP_LEFT.SENT);
+
+      return;
+    }
+
     if (sending.kind === CATCH_UP_SEND.SENDS && answer.send(sending.draft)) {
       doors.left(id, CATCH_UP_LEFT.SENT);
 
@@ -368,9 +377,9 @@ function DeckThreadCard({
   };
 
   const sendFromComposer = async (typed: string): Promise<boolean> => {
-    const next = catchUpSend(messages, { ...draft, note: typed });
+    const next = catchUpSend(messages, { ...draft, note: typed }, sentInRun);
 
-    if (next.kind === CATCH_UP_SEND.BLOCKED) {
+    if (next.kind !== CATCH_UP_SEND.SENDS) {
       setTold(true);
       buzz(BUZZ.WARNING);
 
@@ -436,7 +445,8 @@ function DeckThreadCard({
         ref={card}
         label={thread.title}
         right={{
-          title: CATCH_UP_WORDS.SEND,
+          title:
+            sending.kind === CATCH_UP_SEND.ALREADY_SENT ? CATCH_UP_WORDS.SENT : CATCH_UP_WORDS.SEND,
           detail: sending.kind === CATCH_UP_SEND.SENDS ? sending.detail : undefined,
           glyph: RIGHT_FACE_GLYPH,
         }}
@@ -498,16 +508,19 @@ function DeckThreadCard({
       </DeckSwipeCard>
       {thread.later.sheet}
       {thread.reacting.sheet}
+      {thread.rawText.sheet}
     </>,
   );
 }
 
 const DeckCard = memo(function DeckCard({
   id,
+  sentInRun,
   keyboardUp,
   doors,
 }: {
   readonly id: string;
+  readonly sentInRun: boolean;
   readonly keyboardUp: boolean;
   readonly doors: DeckDoors;
 }) {
@@ -516,7 +529,13 @@ const DeckCard = memo(function DeckCard({
   if (listed === undefined) return null;
 
   return (
-    <DeckThreadCard listed={listed} readerId={readerId} keyboardUp={keyboardUp} doors={doors} />
+    <DeckThreadCard
+      listed={listed}
+      readerId={readerId}
+      sentInRun={sentInRun}
+      keyboardUp={keyboardUp}
+      doors={doors}
+    />
   );
 });
 
@@ -533,7 +552,7 @@ function useCatchUpRun(startId: string | undefined, agentId: string | undefined)
     [needsYou.entries, agentId],
   );
 
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const readerId = useAppState(selectAccountId);
   const now = useMinute();
 
   const whole = landed && read.retryThreads === undefined;
@@ -732,7 +751,7 @@ export function CatchUpScreen() {
       title: remaining > 0 ? catchUpLeftWords(remaining) : CATCH_UP_WORDS.TITLE,
       headerBackVisible: !closes,
       headerLargeTitleEnabled: false,
-      gestureEnabled: caughtUp,
+      fullScreenGestureEnabled: caughtUp,
     }),
     [remaining, closes, caughtUp],
   );
@@ -877,7 +896,12 @@ export function CatchUpScreen() {
             <DeckFlying value={flying !== undefined}>
               {slots.map((id) => (
                 <CatchUpSlot key={id} front={id === deck.front}>
-                  <DeckCard id={id} keyboardUp={keyboardUp} doors={doors} />
+                  <DeckCard
+                    id={id}
+                    sentInRun={run.sent.has(id)}
+                    keyboardUp={keyboardUp}
+                    doors={doors}
+                  />
                 </CatchUpSlot>
               ))}
             </DeckFlying>

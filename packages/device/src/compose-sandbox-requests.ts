@@ -2,7 +2,6 @@ import path from "node:path";
 import { zstdDecompressSync } from "node:zlib";
 import type { HostedDeviceAgentClient } from "@repo/features";
 import type { DeviceArch } from "@repo/features/device-agent-wire";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   type ClaimedSandboxRequest,
   SANDBOX_FAILURE_CODE,
@@ -53,7 +52,6 @@ import {
   SMOLVM_SERVE_STATE,
 } from "./daemon/host-vms.js";
 import { blankQcow2, SEED_DISK } from "./daemon/seed-disk.js";
-import { type DiskFreeBytes, diskFreeBytes, SMOLVM_DISK } from "./daemon/smolvm-disk.js";
 import {
   SMOLVM_ACTED,
   SMOLVM_BASE_DELETED,
@@ -200,10 +198,6 @@ const REASON = {
     code: SANDBOX_FAILURE_CODE.SEED_UNWRITTEN,
     said: "the seed's empty base was not written",
   },
-  DISK_LOW: {
-    code: SANDBOX_FAILURE_CODE.SEED_UNWRITTEN,
-    said: "free disk space is too low to publish the seed",
-  },
 } as const;
 
 const DOT_SEGMENTS: ReadonlySet<string> = new Set([".", ".."]);
@@ -237,8 +231,6 @@ interface SandboxRequestsDependencies {
   readonly decider: GatewayDecider;
   readonly seeds: string;
   readonly image: (digest: string) => Effect.Effect<AgentImage>;
-  readonly machines: string;
-  readonly diskFreeBytes?: DiskFreeBytes | undefined;
   readonly arch: DeviceArch;
   readonly capacity: HostCapacity;
   readonly serve: Stream.Stream<HostVmsServe>;
@@ -787,7 +779,6 @@ const vmAnswers = (
   following: CommandFollowing,
   seeds: SeedFiles,
   image: SandboxRequestsDependencies["image"],
-  availableForSeed: Effect.Effect<number | undefined>,
 ) => {
   const seedLock = Semaphore.makeUnsafe(1);
 
@@ -1146,15 +1137,8 @@ const vmAnswers = (
       } satisfies SandboxOutcome,
     );
 
-  const syncedAndStopped = (name: string) =>
-    ran(name, "flushing the seed to its disk", {
-      command: ["sync"],
-      user: ROOT,
-      timeoutSeconds: STEP_EXEC_SECONDS,
-    }).pipe(Effect.andThen(stoppedNow(name)));
-
   const flushedAndStopped = (name: string, machine: SmolvmMachine) => {
-    if (isRunning(machine)) return syncedAndStopped(name);
+    if (isRunning(machine)) return stoppedNow(name);
 
     if (!isPaused(machine)) return Effect.void;
 
@@ -1162,35 +1146,13 @@ const vmAnswers = (
       smolvmResume(socket, name, interceptor),
     );
 
-    return Effect.flatMap(resumedNow, (resumed) => {
-      if (resumed.kind === SMOLVM_RESUMED.RESUMED) return syncedAndStopped(name);
-
-      if (resumed.kind === SMOLVM_RESUMED.MISSING) return Effect.fail(new VmMissing());
-
-      return stoppedNow(name);
-    });
+    return Effect.flatMap(resumedNow, (resumed) =>
+      resumed.kind === SMOLVM_RESUMED.MISSING ? Effect.fail(new VmMissing()) : stoppedNow(name),
+    );
   };
 
-  const seedSpaceChecked = (base: string) =>
-    Effect.gen(function* () {
-      const available = yield* availableForSeed;
-
-      if (available === undefined || available >= SMOLVM_DISK.SEED_MIN_FREE_BYTES) return;
-      const { report } = yield* Reporter;
-
-      report(
-        `${PRODUCT_NAME} host: refused publishing seed ${base} because free disk space is low.`,
-        {
-          reason: `${available} bytes free, ${SMOLVM_DISK.SEED_MIN_FREE_BYTES} bytes required`,
-        },
-      );
-
-      return yield* new VmStepFailed({ reason: REASON.DISK_LOW });
-    });
-
   const published = (name: string, base: string) =>
-    seedSpaceChecked(base).pipe(
-      Effect.andThen(standing(name)),
+    standing(name).pipe(
       Effect.flatMap((machine) => flushedAndStopped(name, machine)),
       Effect.andThen(following.forgotten(name)),
       Effect.andThen(smolvmPublishCacheDisk(socket, name, base)),
@@ -1289,8 +1251,6 @@ export function composeSandboxRequests(
       decider,
       seeds,
       image,
-      machines,
-      diskFreeBytes: readDiskFree,
       arch,
       capacity,
       serve,
@@ -1484,7 +1444,6 @@ export function composeSandboxRequests(
         commandFollowing(socket, followers),
         seedFilesIn(fileSystem, seeds),
         image,
-        (readDiskFree ?? diskFreeBytes)(seeds),
       );
 
       const { loop, guard } = followed(answering, outcomeOf);
@@ -1496,7 +1455,6 @@ export function composeSandboxRequests(
           client: reporting.client,
           socket,
           unknownFile: reporting.unknownFile,
-          machines,
           guard,
           forget: decider.forget,
         }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));

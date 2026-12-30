@@ -382,7 +382,10 @@ async function searchMessagesInPalette(hits: readonly MessageSearchHit[]): Promi
 test("message hits show three in All and every place in Messages, open their task, and count no words", async () => {
   const { asked, selected, counted } = await searchMessagesInPalette(MESSAGE_HITS);
 
-  expect(asked).toEqual([{ query: "flaky", workspaceId: ACME.id }]);
+  expect(asked).toEqual([
+    { query: "flaky", workspaceId: ACME.id, kept: true },
+    { query: "flaky", workspaceId: ACME.id },
+  ]);
 
   expect(groupsShown().find((group) => group.heading === "Messages")?.rows).toEqual([
     expect.stringContaining("the flaky deploy check passed on retry"),
@@ -585,4 +588,102 @@ test("See all carries the query to Search, whose chips, sort and scroll stand ag
       resorted: expect.objectContaining({ sort: "Best match", top: 0 }),
     },
   );
+});
+
+function typeInSearch(text: string): void {
+  const field = document.querySelector<HTMLInputElement>('input[aria-label="Search messages"]');
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+  if (field === null || setter === undefined) throw new Error("the Search page's field is drawn");
+  act(() => {
+    setter.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function drawPhoneSearch(): Promise<Awaited<ReturnType<typeof drawAppWindow>>> {
+  fakeActs({
+    act: (request) =>
+      Promise.resolve(
+        request.kind === ACT_KIND.AGENTS_MESSAGE_SEARCH
+          ? {
+              status: FAKE_ANSWER.DONE,
+              value: { hits: request.payload.query === "flaky" ? MESSAGE_HITS : [] },
+            }
+          : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
+      ),
+  });
+
+  handState({}, { tasks: LISTED, settings: appSettingsWire(settingsView({})) });
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}`);
+
+  return visit;
+}
+
+async function searched(type: (text: string) => void, text: string): Promise<void> {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  type(text);
+  await advanceFakeTimers(TASK_SEARCH_PAUSE_MILLIS);
+  vi.useRealTimers();
+  await settleWindow();
+}
+
+test("a phone's Search opens focused under Back and draws its filters only over results or a set filter", async () => {
+  await drawPhoneSearch();
+
+  act(() => {
+    runAppCommand(APP_COMMAND.COMMAND_PALETTE);
+  });
+  await settleWindow();
+
+  expect(document.activeElement?.getAttribute("placeholder")).toBe("Search Vespin");
+  expect(filterLabels()).toEqual([]);
+
+  await searched(typeInPalette, "zzqxv");
+  expect(filterLabels()).toEqual([]);
+
+  await searched(typeInPalette, "flaky");
+  expect(filterLabels()).toContain("Messages");
+
+  chooseFilter("Tasks");
+  await searched(typeInPalette, "zzqxv");
+  expect(filterLabels()).toContain("All");
+
+  await searched(typeInPalette, "");
+  expect(filterLabels()).toEqual([]);
+
+  await searched(typeInPalette, "flaky");
+  expect(document.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toBe("All");
+
+  const opened = () => document.querySelector('[role="dialog"][data-open]');
+  expect(opened()).not.toBeNull();
+  act(() => opened()?.querySelector("button")?.click());
+  await settleWindow();
+  expect(opened()).toBeNull();
+});
+
+test("a phone's message search opens focused under Back and draws its filters only over results or a set filter", async () => {
+  const visit = await drawPhoneSearch();
+  await visit(`/${ACME.slug}/search`);
+  await settleWindow();
+
+  const sorts = () => document.querySelectorAll('[aria-label="Sort"] [role="radio"]').length;
+
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Search messages");
+  expect(sorts()).toBe(0);
+
+  await searched(typeInSearch, "zzqxv");
+  expect(sorts()).toBe(0);
+
+  await searched(typeInSearch, "flaky");
+  expect(sorts()).toBe(2);
+
+  await searched(typeInSearch, "zzqxv from:agents");
+  expect(sorts()).toBe(2);
+
+  const back = document.querySelector<HTMLElement>('section[aria-label="Search"] button');
+  act(() => back?.click());
+  await settleWindow();
+  expect(appWindowAt()).not.toBe(`/${ACME.slug}/search`);
 });

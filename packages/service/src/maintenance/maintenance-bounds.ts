@@ -8,6 +8,7 @@ export const WORKSPACE_DRIVE_RECONCILE_PATH = "/api/maintenance/workspace-drives
 
 export const WORKSPACE_DRIVE_RECONCILE = {
   ACTIVE_WITHIN: Duration.days(14),
+  BUILD_EVERY: Duration.seconds(6),
 } as const;
 
 export const MAINTENANCE_PROVIDER_KEYS_REWRAP_PATH = "/api/maintenance/provider-keys-rewrap";
@@ -77,7 +78,7 @@ export const MAINTENANCE_RECONCILE = {
   OVERDUE_PER_KIND: 1_000,
   TURN_QUEUED_FOR: Duration.minutes(2),
   RUN_MARGIN: Duration.seconds(30),
-  SYNC_LOG_BUDGET: Duration.seconds(30),
+  SYNC_LOG_BUDGET: Duration.seconds(15),
 } as const;
 
 export const VERCEL_RETENTION = {

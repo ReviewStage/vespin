@@ -1,12 +1,7 @@
 import type { AccountSnapshot } from "@repo/credentials/snapshot";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { SIGNED_OUT_WORDS } from "@repo/features/words";
-import {
-  HOST_CAPABILITY,
-  type HostCapability,
-  LISTED_EXPERIMENTS,
-  NO_EXPERIMENTS,
-} from "@repo/settings";
+import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import type {
   MicrophoneControl,
   NotificationsControl,
@@ -30,6 +25,7 @@ import { ExperimentalPage } from "./experimental-page.js";
 import { GitPage } from "./git-page.js";
 import { HostsSection } from "./hosts-section.js";
 import { type IntegrationsFilter, IntegrationsSection } from "./integrations-page.js";
+import { IosAppSection } from "./ios-app-section.js";
 import { MachineCommandsSection } from "./machine-commands-section.js";
 import { McpSection } from "./mcp-clients-section.js";
 import { MemorySection, WORKSPACE_MEMORY_SCOPE } from "./memory-page.js";
@@ -76,7 +72,6 @@ export function SettingsPanel({
   const shown = workspace ? shownWorkspace(workspace) : undefined;
   const billing = useBillingShown(shown);
   const panelView = settingsRowsInput({ settings, account, capabilities, workspace, billing });
-  const experiments = panelView?.settings.experiments ?? NO_EXPERIMENTS;
   const signedIn = account.status === ACCOUNT_STATUS.SIGNED_IN;
 
   return (
@@ -118,12 +113,7 @@ export function SettingsPanel({
           {SIGNED_OUT_WORDS}
         </Text>
       ) : workspace ? (
-        <WorkspacePage
-          control={workspace}
-          readerId={account.id}
-          sub={sub}
-          onSubChange={onSubChange}
-        />
+        <WorkspacePage control={workspace} readerId={account.id} />
       ) : null}
 
       {view !== SETTINGS_VIEW.USAGE ? null : signedIn ? (
@@ -204,15 +194,7 @@ export function SettingsPanel({
         />
       ) : null}
 
-      {view === SETTINGS_VIEW.EXPERIMENTAL ? (
-        <ExperimentalPage
-          entries={LISTED_EXPERIMENTS}
-          experiments={experiments}
-          signedIn={signedIn}
-          workspace={workspace ? shownWorkspace(workspace) : undefined}
-          readerId={signedIn ? account.id : undefined}
-        />
-      ) : null}
+      {view === SETTINGS_VIEW.EXPERIMENTAL ? <ExperimentalPage signedIn={signedIn} /> : null}
 
       {view === SETTINGS_VIEW.ABOUT ? (
         <UpdatesSection
@@ -221,6 +203,8 @@ export function SettingsPanel({
           view={panelView}
         />
       ) : null}
+
+      {view === SETTINGS_VIEW.ABOUT ? <IosAppSection /> : null}
 
       {view === SETTINGS_VIEW.ABOUT && panelView ? <DeveloperSection view={panelView} /> : null}
 

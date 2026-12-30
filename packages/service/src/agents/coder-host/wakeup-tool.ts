@@ -42,18 +42,18 @@ const WAKEUP_REFUSAL = {
 
 const delayValue = describeWire(
   Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
-  `Seconds from now to wake up, held to ${WAKEUP_DELAY.MIN_SECONDS} through ${WAKEUP_DELAY.MAX_SECONDS}, a minute through 7 days less an hour. Required when stop is false; refused when stop is true.`,
+  `Seconds from now, held to ${WAKEUP_DELAY.MIN_SECONDS} through ${WAKEUP_DELAY.MAX_SECONDS}; for longer, book again when it fires. Only with stop false, which requires it.`,
 );
 
 const promptValue = describeWire(
   Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(WAKEUP_PROMPT_CHARS)),
-  "What to do once it fires, as the first line of your next turn, such as `Read the checks on pull request #<number>`. Required when stop is false; refused when stop is true.",
+  "What to do once it fires, such as `Read the checks on pull request #<number>`. Only with stop false, which requires it.",
 );
 
 const SCHEDULE_WAKEUP_INPUT = Schema.Struct({
   stop: describeWire(
     Schema.Boolean,
-    "false to book a wakeup, with delaySeconds and prompt; true to cancel the wakeup you booked, such as once what you waited on reached you first, with no other field.",
+    "false to book, with delaySeconds and prompt; true, with no other field, to cancel.",
   ),
   delaySeconds: Schema.optionalKey(delayValue),
   prompt: Schema.optionalKey(promptValue),
@@ -66,7 +66,7 @@ const BOOKING_KEYS = ["delaySeconds", "prompt"] as const;
 
 const INPUT_KEYS: ReadonlySet<string> = new Set(["stop", ...BOOKING_KEYS]);
 
-const CLAUDE_CODE_KEYS = [
+export const CLAUDE_CODE_KEYS = [
   { key: "delay_seconds", described: "the delay as delaySeconds, a whole number of seconds" },
   { key: "seconds", described: "the delay as delaySeconds, a whole number of seconds" },
   { key: "minutes", described: "the delay as delaySeconds, a whole number of seconds" },
@@ -76,15 +76,13 @@ const CLAUDE_CODE_KEYS = [
 export const SCHEDULE_WAKEUP_TOOL = {
   name: AGENT_TOOL.SCHEDULE_WAKEUP,
   description:
-    "Book a wakeup for later with stop: false, a delay, and a prompt: end your turn once you have " +
-    "booked it, and when the delay has run the prompt reaches you as a line of your own, which " +
-    "starts your next turn. Use it to wait on something slow, such as your pull request's checks, " +
-    "rather than polling or sleeping in your shell, which holds your sandbox up. The delay is held " +
-    `to ${WAKEUP_DELAY.MIN_SECONDS} through ${WAKEUP_DELAY.MAX_SECONDS} seconds, a minute through ` +
-    "7 days less an hour; wait longer by booking again when it fires. One wakeup stands at a time: " +
-    "booking again replaces it, and stop: true, with no other field, cancels it. A message that " +
-    "reaches you first, such as GitHub's that every check finished, starts a turn on its own, so " +
-    "cancel the wakeup then.",
+    "Book a wakeup, then end your turn: when the delay has run, the prompt reaches you as a line of your " +
+    "own and starts your next turn. Use it to wait on something slow, such as your pull request's checks, " +
+    "rather than polling or sleeping in your shell. One wakeup stands at a time: booking again replaces " +
+    "it, and stop: true cancels it. A message that reaches you first starts a turn on its own, so cancel the wakeup then. " +
+    "GitHub reporting that checks finished or failed, or that your pull request merged or closed, may cancel " +
+    "a wakeup whose prompt is about checks, even one that waits on more. A message it sends you then says so; " +
+    "none may come, as when every check passed with auto-merge armed.",
   inputSchema: SCHEDULE_WAKEUP_INPUT,
 } as const;
 

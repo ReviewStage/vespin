@@ -1,5 +1,5 @@
-import type { AgentPullRequest, AgentStatus, ListedAgent } from "@repo/features/agent-wire";
-import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
+import { agentWorking } from "@repo/features/agent-status";
+import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import type {
@@ -14,6 +14,7 @@ import { type AskedRows, askedRows } from "@repo/host/task-list-row-readers";
 import {
   type AgentWindow,
   agentWindowWhere,
+  byCodeUnit,
   managerAskedForAgent,
   managerAskedForTask,
   newestTaskFirst,
@@ -42,12 +43,6 @@ import { useWindow } from "../host/use-window.js";
 const NO_IDS: readonly string[] = [];
 
 const NO_ROWS: readonly never[] = [];
-
-function byCodeUnit(one: string, other: string): number {
-  if (one === other) return 0;
-
-  return one < other ? -1 : 1;
-}
 
 function oldestAgentFirst(one: ListedAgent, other: ListedAgent): number {
   return one.createdAt - other.createdAt || byCodeUnit(one.id, other.id);
@@ -291,15 +286,11 @@ function sameFace(one: ManagerFace | undefined, other: ManagerFace | undefined):
   );
 }
 
-function isWorking(status: AgentStatus): boolean {
-  return agentGlyphState(status) === GLYPH_STATE.WORKING;
-}
-
 function sameAgentMark(one: ListedAgent, other: ListedAgent): boolean {
   return (
     one.model === other.model &&
     sameFace(one.face, other.face) &&
-    isWorking(one.status) === isWorking(other.status)
+    agentWorking(one) === agentWorking(other)
   );
 }
 

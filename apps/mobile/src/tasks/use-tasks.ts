@@ -50,15 +50,6 @@ import {
 } from "@repo/features/task-tree-model";
 import type { ListedPullRequest, Task, TaskPriority, TaskSummary } from "@repo/features/task-wire";
 import {
-  type HeldTaskWrites,
-  heldLetGo,
-  heldWritten,
-  NO_HELD_TASK_WRITES,
-  TASK_HELD,
-  type TaskHeldWrite,
-  tasksWithWrites,
-} from "@repo/features/task-writes-drawn";
-import {
   ASSIGNEE_FAILED_NOTE,
   DELETE_FAILED_NOTE,
   deleteTaskWords,
@@ -83,31 +74,25 @@ import {
   selectTaskListListed,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
-import {
-  HELD_STANDING,
-  heldRead,
-  taskListStanding,
-  heldValue as valueHeld,
-} from "@repo/host/held-read";
+import { HELD_STANDING, taskListStanding, heldValue as valueHeld } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { newestTaskFirst, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BUZZ,
   type Buzz,
-  heldValue,
   type MenuPhotoFile,
   QUIET_ROW_QUESTION,
   type RowAsker,
   type RowQuestion,
   SHAKE_UNDO_ACTION,
-  useHeldValue,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useWholeListRead } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
+import { useHeldFirst } from "../host/use-held.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { logRefused } from "../log-refused.js";
 import { type ListedMember, useListedMembers, useMemberPictures } from "../member-pictures.js";
@@ -115,7 +100,7 @@ import { useMenuPhotos } from "../menu-photos.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { useOnScreen } from "../use-on-screen.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
-import { sendSectionWrites, useDrawnSections } from "./sidebar-drawn.js";
+import { sectionNow, sectionsNow, selectReadSections } from "./sections-now.js";
 import { useSubTaskReads } from "./sub-task-reads.js";
 import {
   useAgentPullRequestsOnTasks,
@@ -143,20 +128,6 @@ function workingAgentsIn(
     taskAgentsWorking(listed, tasks.find((task) => task.id === taskId) ?? { id: taskId });
 }
 
-const heldWrites = heldValue<HeldTaskWrites>(NO_HELD_TASK_WRITES);
-
-function sentHeld<Answer>(
-  taskId: string,
-  write: TaskHeldWrite,
-  act: () => PromiseLike<Answer>,
-): Promise<Answer> {
-  heldWrites.set(heldWritten(heldWrites.read(), taskId, write));
-
-  return Promise.resolve(act()).finally(() =>
-    heldWrites.set(heldLetGo(heldWrites.read(), taskId, write)),
-  );
-}
-
 export function useStatusWrites(): SetStatus {
   const acts = useHostActs();
   const write = useWrite();
@@ -164,18 +135,12 @@ export function useStatusWrites(): SetStatus {
   return useCallback(
     (taskId, status, stopAgents) => {
       const stopping = stopAgents === undefined ? undefined : { stopAgents };
-      write(
-        () =>
-          sentHeld(taskId, { kind: TASK_HELD.STATUS, status }, () =>
-            acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, status, ...stopping }),
-          ),
-        {
-          refused: (landed) => (landed ? undefined : settleFailedNote(status, 1)),
-          retry: true,
-          subject: { kind: WRITE_SUBJECT.TASK_STATUS, id: taskId },
-          went: BUZZ.SUCCESS,
-        },
-      );
+      write(() => acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, status, ...stopping }), {
+        refused: (landed) => (landed ? undefined : settleFailedNote(status, 1)),
+        retry: true,
+        subject: { kind: WRITE_SUBJECT.TASK_STATUS, id: taskId },
+        went: BUZZ.SUCCESS,
+      });
     },
     [acts, write],
   );
@@ -217,18 +182,12 @@ export function useTaskWrites(): TaskWrites {
         });
       },
       setPriority: (taskId, priority) => {
-        write(
-          () =>
-            sentHeld(taskId, { kind: TASK_HELD.PRIORITY, priority }, () =>
-              acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, priority }),
-            ),
-          {
-            refused: (landed) => (landed ? undefined : PRIORITY_FAILED_NOTE),
-            retry: true,
-            subject: { kind: WRITE_SUBJECT.TASK_PRIORITY, id: taskId },
-            went: BUZZ.SUCCESS,
-          },
-        );
+        write(() => acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, priority }), {
+          refused: (landed) => (landed ? undefined : PRIORITY_FAILED_NOTE),
+          retry: true,
+          subject: { kind: WRITE_SUBJECT.TASK_PRIORITY, id: taskId },
+          went: BUZZ.SUCCESS,
+        });
       },
       setAssignee: (taskId, assignee) => {
         const standing =
@@ -236,18 +195,12 @@ export function useTaskWrites(): TaskWrites {
             ? { assigneeId: null }
             : { assigneeId: assignee.userId, assigneeName: assignee.name };
 
-        write(
-          () =>
-            sentHeld(taskId, { kind: TASK_HELD.ASSIGNEE, assignee }, () =>
-              acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, ...standing }),
-            ),
-          {
-            refused: (landed) => (landed ? undefined : ASSIGNEE_FAILED_NOTE),
-            retry: true,
-            subject: { kind: WRITE_SUBJECT.TASK_ASSIGNEE, id: taskId },
-            went: BUZZ.SUCCESS,
-          },
-        );
+        write(() => acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, ...standing }), {
+          refused: (landed) => (landed ? undefined : ASSIGNEE_FAILED_NOTE),
+          retry: true,
+          subject: { kind: WRITE_SUBJECT.TASK_ASSIGNEE, id: taskId },
+          went: BUZZ.SUCCESS,
+        });
       },
     }),
     [acts, write],
@@ -271,17 +224,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
   const acts = useHostActs();
   const write = useWrite();
 
-  const { data: readSections = NO_TASK_SECTIONS } = useQuery({
-    ...appStateQuery,
-    select: (snapshot) => snapshot.tasks.taskSections ?? NO_TASK_SECTIONS,
-  });
-
-  const state = useDrawnSections(readSections);
-
-  const current = useRef(state);
-  useEffect(() => {
-    current.current = state;
-  }, [state]);
+  const state = useAppState(selectReadSections) ?? NO_TASK_SECTIONS;
 
   return useMemo(() => {
     const sendSections = (
@@ -293,18 +236,15 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
 
       if (first === undefined) return Promise.resolve(false);
 
-      return write(() => sendSectionWrites(acts, [first, ...rest]), {
+      return write(() => acts[ACT_KIND.TASKS_WRITE_SECTION]({ writes: [first, ...rest] }), {
         refused: (landed) => (landed ? undefined : SECTION_WRITE_FAILED_NOTE),
         subject: { kind: WRITE_SUBJECT.TASK_SECTION, id },
         went,
       });
     };
 
-    const standing = (section: TaskSection) =>
-      current.current.sections.find((each) => each.id === section.id) ?? section;
-
     const renameSection = (section: TaskSection, title: string) => {
-      const now = standing(section);
+      const now = sectionNow(section);
       const named = title.trim() === "" ? now.title : title.trim();
 
       if (named === now.title) return;
@@ -312,7 +252,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
     };
 
     const setSectionIcon = (section: TaskSection, icon: TaskSectionIcon | null) => {
-      const now = standing(section);
+      const now = sectionNow(section);
 
       void sendSections(
         [{ kind: TASK_SECTION_WRITE.EDIT, id: now.id, title: now.title, icon }],
@@ -331,10 +271,10 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
     };
 
     const deleteSection = (section: TaskSection) => {
-      const before = current.current;
+      const before = sectionsNow();
 
       const withdraw = registerShakeUndo(SHAKE_UNDO_ACTION.DELETE_SECTION, () => {
-        void sendSections(undeleteWrites(before, current.current, section, Date.now()), section.id);
+        void sendSections(undeleteWrites(before, sectionsNow(), section, Date.now()), section.id);
       });
 
       void sendSections(
@@ -350,11 +290,11 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       const [first, ...rest] =
         sectionId === null
           ? unplaceAllWrites([taskId])
-          : placeWrites(sectionOrder(state, sectionId), taskId, sectionId, 0, Date.now());
+          : placeWrites(sectionOrder(sectionsNow(), sectionId), taskId, sectionId, 0, Date.now());
 
       if (first === undefined) return;
       const alone = rest.every((each) => "taskId" in each && each.taskId === taskId);
-      void write(() => sendSectionWrites(acts, [first, ...rest]), {
+      void write(() => acts[ACT_KIND.TASKS_WRITE_SECTION]({ writes: [first, ...rest] }), {
         refused: (landed) => (landed ? undefined : SECTION_WRITE_FAILED_NOTE),
         retry: alone,
         subject: { kind: WRITE_SUBJECT.TASK_SECTION, id: taskId },
@@ -622,10 +562,7 @@ export function useTaskRowWrites(): TaskRowWrites {
     const markRead = (taskId: string, unread: boolean) => {
       const readMark = unread ? READ_MARK.UNREAD : READ_MARK.READ;
 
-      const sent = () =>
-        sentHeld(taskId, { kind: TASK_HELD.READ, mark: readMark, at: Date.now() }, () =>
-          acts[ACT_KIND.TASKS_MARK_READ]({ taskId, readMark }),
-        );
+      const sent = () => acts[ACT_KIND.TASKS_MARK_READ]({ taskId, readMark });
 
       write(sent, {
         retry: true,
@@ -634,10 +571,7 @@ export function useTaskRowWrites(): TaskRowWrites {
     };
 
     const pin = (taskId: string, pinned: boolean) => {
-      const sent = () =>
-        sentHeld(taskId, { kind: TASK_HELD.PIN, pinned, at: Date.now() }, () =>
-          acts[ACT_KIND.TASKS_PIN]({ taskId, pinned }),
-        );
+      const sent = () => acts[ACT_KIND.TASKS_PIN]({ taskId, pinned });
 
       write(sent, {
         refused: (landed) =>
@@ -665,12 +599,12 @@ export function useTasksListing(
   const acts = useHostActs();
   const write = useWrite();
   const workspace = useTasksWorkspace();
-  const { data: view } = useQuery({ ...appStateQuery, select: selectListingParts });
-  const taskSections = useDrawnSections(view?.taskSections ?? NO_TASK_SECTIONS);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const view = useAppState(selectListingParts);
+  const taskSections = view?.taskSections ?? NO_TASK_SECTIONS;
+  const readerId = useAppState(selectInboxReader);
   const waiting = useInboxWaiting(workspace?.id);
   const reading = useWholeListRead();
-  const listed = useTreeRows(reading && drawsTree, workspace?.id);
+  const tasks = useTreeRows(reading && drawsTree, workspace?.id);
   const tokens = useMemo(() => searchTokens(search), [search]);
 
   const searched = useTaskWindow(
@@ -702,8 +636,6 @@ export function useTasksListing(
 
   const listRead = view?.listStatus === TASKS_READ.READY;
   const searching = useServiceTaskSearch(search, listRead);
-  const writes = useHeldValue(heldWrites);
-  const tasks = useMemo(() => tasksWithWrites(listed, writes), [listed, writes]);
 
   useSubTaskReads(tasks, treeView.finishedSubTasks && listRead);
 
@@ -711,7 +643,7 @@ export function useTasksListing(
 
   const { found, drawn: foundDrawn } = useMemo((): SearchFoundTasks => {
     const input = {
-      tasks: tasksWithWrites(searched, writes),
+      tasks: searched,
       workspaceId: workspace?.id,
       workspaceName: workspace?.name,
     };
@@ -720,7 +652,7 @@ export function useTasksListing(
     const listed = searchedTasks({ ...input, tokens });
 
     return { found: listed, drawn: listed };
-  }, [searched, writes, workspace, tokens, search, ranksFound]);
+  }, [searched, workspace, tokens, search, ranksFound]);
 
   const shownIds = useIdsOf(
     useMemo(() => uniqueTasks(tasks, foundDrawn, shown), [tasks, foundDrawn, shown]),
@@ -759,7 +691,10 @@ export function useTasksListing(
 
     const place = (taskId: string, sectionId: string | null) =>
       write(
-        () => sendSectionWrites(acts, [{ kind: TASK_SECTION_WRITE.PLACE, taskId, sectionId }]),
+        () =>
+          acts[ACT_KIND.TASKS_WRITE_SECTION]({
+            writes: [{ kind: TASK_SECTION_WRITE.PLACE, taskId, sectionId }],
+          }),
         {
           refused: (landed) => (landed ? undefined : SECTION_WRITE_FAILED_NOTE),
           subject: { kind: WRITE_SUBJECT.TASK_SECTION, id: taskId },
@@ -896,6 +831,7 @@ export interface TaskOverview {
   readonly archived: readonly TaskAgentLine[];
   readonly pages: readonly PageLine[];
   readonly pagesKept: boolean;
+  readonly documentLive: boolean;
   readonly waitingElsewhere: number;
   readonly tasks: readonly TaskSummary[];
   readonly setStatus: SetStatus;
@@ -972,12 +908,8 @@ export function useWorkspaceTasksRead(workspaceId: string | undefined): Workspac
   );
 
   const tasks = windowRows(read);
-  const writes = useHeldValue(heldWrites);
 
-  return useMemo(
-    () => ({ tasks: tasksWithWrites(tasks, writes), read: read.status === WINDOW_READ.ROWS }),
-    [tasks, writes, read.status],
-  );
+  return useMemo(() => ({ tasks, read: read.status === WINDOW_READ.ROWS }), [tasks, read.status]);
 }
 
 export function useTaskOverview(
@@ -988,10 +920,7 @@ export function useTaskOverview(
   const workspace = useTasksWorkspace();
   const listedId = useHeldTasksNamed(named)[0]?.id;
 
-  const { data: agentsListed = false } = useQuery({
-    ...appStateQuery,
-    select: selectTaskListListed,
-  });
+  const agentsListed = useAppState(selectTaskListListed) ?? false;
 
   const waiting = useInboxWaiting(workspace?.id);
   const { rename, setPriority, setAssignee } = useTaskWrites();
@@ -1001,19 +930,26 @@ export function useTaskOverview(
   useLiveFollow(taskId, (id) => acts[ACT_KIND.TASKS_HELD_FOLLOW]({ taskId: id }));
   useLiveFollow(taskId, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }));
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: (state) =>
-      taskId === undefined
-        ? undefined
-        : {
-            document: heldRead(state[LIVE_READ.HELD_TASK][taskId]),
-            pages: heldRead(state[LIVE_READ.PAGES][PAGE_OWNER.TASK][taskId]),
-          },
-  });
+  const document = useHeldFirst(
+    useCallback(
+      (state: AppStateSnapshot) =>
+        taskId === undefined ? undefined : state[LIVE_READ.HELD_TASK][taskId],
+      [taskId],
+    ),
+    taskId === undefined ? undefined : { kind: ACT_KIND.TASKS_HELD_FOLLOW, key: { taskId } },
+  );
+
+  const pages = useHeldFirst(
+    useCallback(
+      (state: AppStateSnapshot) =>
+        taskId === undefined ? undefined : state[LIVE_READ.PAGES][PAGE_OWNER.TASK][taskId],
+      [taskId],
+    ),
+    taskId === undefined ? undefined : { kind: ACT_KIND.TASKS_PAGES_FOLLOW, key: { taskId } },
+  );
 
   const heldRow = useTaskRow(listedId);
-  const read = held === undefined ? undefined : valueHeld(held.document);
+  const read = valueHeld(document);
   const relatedDocument = read !== undefined && "task" in read ? read.task : undefined;
   const parentId = heldRow?.parentTaskId;
   const blockedBy = heldRow?.blockedBy ?? relatedDocument?.blockedBy;
@@ -1031,9 +967,7 @@ export function useTaskOverview(
   );
 
   const setStatus = useStatusWrites();
-  const writes = useHeldValue(heldWrites);
-  const listed = useMemo(() => tasksWithWrites(tasks, writes), [tasks, writes]);
-  const listedTask = listedId === undefined ? undefined : listed.find(({ id }) => id === listedId);
+  const listedTask = listedId === undefined ? undefined : tasks.find(({ id }) => id === listedId);
 
   useEffect(() => {
     if (listedTask !== undefined) listedOnce.add(listedTask.id);
@@ -1045,7 +979,7 @@ export function useTaskOverview(
       : undefined;
 
   const task = listedTask ?? unlistedTask;
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useAppState(selectWorkspaces);
 
   const taskWorkspace = workspaces?.find((each) => each.id === task?.workspaceId) ?? workspace;
 
@@ -1063,10 +997,9 @@ export function useTaskOverview(
       .map((agent) => ({ ...agentLine(agent, waiting.byAgent, pullRequests), waiting: 0 }));
 
     const listedWaiting = agents.reduce((sum, line) => sum + line.waiting, 0);
-    const document = held === undefined ? undefined : valueHeld(held.document);
 
     const documentRetry =
-      held?.document.standing === HELD_STANDING.NEVER_FAILED
+      document.standing === HELD_STANDING.NEVER_FAILED
         ? () => {
             acts[ACT_KIND.TASKS_HELD_RETRY]({ taskId: task.id }).catch(documentRetryLost);
           }
@@ -1074,17 +1007,18 @@ export function useTaskOverview(
 
     return {
       task,
-      document: document !== undefined && "task" in document ? document.task : undefined,
+      document: read !== undefined && "task" in read ? read.task : undefined,
+      documentLive: document.standing === HELD_STANDING.LIVE,
       documentRetry,
       workspace: taskWorkspace,
       agents,
       archived,
-      pages: (held === undefined ? undefined : valueHeld(held.pages)) ?? NO_PAGE_LINES,
-      pagesKept: held?.pages.standing === HELD_STANDING.KEPT,
+      pages: valueHeld(pages) ?? NO_PAGE_LINES,
+      pagesKept: pages.standing === HELD_STANDING.KEPT,
       waitingElsewhere: Math.max(0, (waiting.byTask.get(task.id) ?? 0) - listedWaiting),
-      tasks: listed,
+      tasks,
       setStatus,
-      workingAgents: workingAgentsIn(agentsListed && reading ? listedAgents : undefined, listed),
+      workingAgents: workingAgentsIn(agentsListed && reading ? listedAgents : undefined, tasks),
       rename,
       setPriority,
       setAssignee,
@@ -1097,9 +1031,11 @@ export function useTaskOverview(
     pullRequests,
     agentsListed,
     waiting,
-    held,
+    document,
+    read,
+    pages,
     taskWorkspace,
-    listed,
+    tasks,
     setStatus,
     rename,
     setPriority,
@@ -1167,40 +1103,42 @@ type UseStatusAskResult = {
   readonly question: StatusQuestion;
 };
 
+const selectListNotLive = (state: AppStateSnapshot) =>
+  taskListStanding(state.tasks) !== HELD_STANDING.LIVE;
+
 export function useStatusAsk(doors: StatusWriter): UseStatusAskResult {
   const [held, setHeld] = useState<HeldStatus>();
 
-  const { data: kept = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => taskListStanding(state.tasks) !== HELD_STANDING.LIVE,
-  });
+  const kept = useAppState(selectListNotLive) ?? false;
 
-  const setStatusBy =
-    (asker: RowAsker | undefined): AskStatus =>
-    (taskId, status) => {
-      const ask = statusAskOf(doors, kept, taskId, status);
+  return useMemo(() => {
+    const setStatusBy =
+      (asker: RowAsker | undefined): AskStatus =>
+      (taskId, status) => {
+        const ask = statusAskOf(doors, kept, taskId, status);
 
-      if (ask === undefined) doors.setStatus(taskId, status);
-      else setHeld({ ...ask, presented: true, asker });
+        if (ask === undefined) doors.setStatus(taskId, status);
+        else setHeld({ ...ask, presented: true, asker });
+      };
+
+    const letGo = () => setHeld((was) => (was === undefined ? was : { ...was, presented: false }));
+
+    const question: StatusQuestion = {
+      words: held?.words ?? NO_WORDS,
+      destructive: held?.stops !== false,
+      presented: held?.presented === true,
+      taskId: held?.taskId,
+      asker: held?.asker,
+      confirm: () => {
+        if (held === undefined || !held.presented) return;
+        letGo();
+        confirmStatusAsk(doors, held);
+      },
+      dismiss: letGo,
     };
 
-  const letGo = () => setHeld((was) => (was === undefined ? was : { ...was, presented: false }));
-
-  const question: StatusQuestion = {
-    words: held?.words ?? NO_WORDS,
-    destructive: held?.stops !== false,
-    presented: held?.presented === true,
-    taskId: held?.taskId,
-    asker: held?.asker,
-    confirm: () => {
-      if (held === undefined || !held.presented) return;
-      letGo();
-      confirmStatusAsk(doors, held);
-    },
-    dismiss: letGo,
-  };
-
-  return { setStatus: setStatusBy(undefined), setStatusBy, question };
+    return { setStatus: setStatusBy(undefined), setStatusBy, question };
+  }, [doors, kept, held]);
 }
 
 interface HeldDelete {
@@ -1223,34 +1161,37 @@ export function useDeleteAsk(
   onDeleted?: () => void,
 ): UseDeleteAskResult {
   const [held, setHeld] = useState<HeldDelete>();
-  const letGo = () => setHeld((was) => (was === undefined ? was : { ...was, presented: false }));
 
-  const question: StatusQuestion = {
-    words: held?.words ?? NO_WORDS,
-    destructive: true,
-    presented: held?.presented === true,
-    taskId: held?.taskId,
-    asker: held?.asker,
-    confirm: () => {
-      if (held === undefined || !held.presented) return;
-      letGo();
-      remove(held.taskId);
-      onDeleted?.();
-    },
-    dismiss: letGo,
-  };
+  return useMemo(() => {
+    const letGo = () => setHeld((was) => (was === undefined ? was : { ...was, presented: false }));
 
-  const askDeleteBy =
-    (asker: RowAsker | undefined): AskDelete =>
-    (task) =>
-      setHeld({
-        taskId: task.id,
-        words: deleteTaskWords(task),
-        presented: true,
-        asker,
-      });
+    const question: StatusQuestion = {
+      words: held?.words ?? NO_WORDS,
+      destructive: true,
+      presented: held?.presented === true,
+      taskId: held?.taskId,
+      asker: held?.asker,
+      confirm: () => {
+        if (held === undefined || !held.presented) return;
+        letGo();
+        remove(held.taskId);
+        onDeleted?.();
+      },
+      dismiss: letGo,
+    };
 
-  return { askDelete: askDeleteBy(undefined), askDeleteBy, question };
+    const askDeleteBy =
+      (asker: RowAsker | undefined): AskDelete =>
+      (task) =>
+        setHeld({
+          taskId: task.id,
+          words: deleteTaskWords(task),
+          presented: true,
+          asker,
+        });
+
+    return { askDelete: askDeleteBy(undefined), askDeleteBy, question };
+  }, [held, remove, onDeleted]);
 }
 
 export interface RowAsks {
@@ -1293,23 +1234,24 @@ export function useListingAsks<Read extends StatusWriter>(
   const status = useStatusAsk(read);
   const { remove } = useTaskWrites();
   const deletion = useDeleteAsk(remove);
-  const questions = [status.question, deletion.question];
 
-  const rowAsks = (asker: RowAsker): RowAsks => ({
-    setStatus: status.setStatusBy(asker),
-    askDelete: deletion.askDeleteBy(asker),
-    question: (taskId) => rowQuestion(questions, taskId, asker),
-  });
+  const listing = useMemo(() => {
+    const questions = [status.question, deletion.question];
 
-  return {
-    listing: {
+    const rowAsks = (asker: RowAsker): RowAsks => ({
+      setStatus: status.setStatusBy(asker),
+      askDelete: deletion.askDeleteBy(asker),
+      question: (taskId) => rowQuestion(questions, taskId, asker),
+    });
+
+    return {
       ...read,
       setStatus: status.setStatus,
       askDelete: deletion.askDelete,
       rowAsks,
       doors,
-    },
-    status: status.question,
-    deletion: deletion.question,
-  };
+    };
+  }, [read, status, deletion, doors]);
+
+  return { listing, status: status.question, deletion: deletion.question };
 }

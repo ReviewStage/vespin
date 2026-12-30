@@ -61,11 +61,9 @@ const SETTINGS_FIELD = {
 const STORED_API_KEYS_FIELD = "apiKeys";
 
 export interface SecretCipher {
-  isAvailable(): boolean;
-  encrypt(plainText: string): Uint8Array;
-  decrypt(cipherText: Uint8Array): string;
-  sealText?(plainText: string): string;
-  openText?(sealedText: string): string;
+  readonly isAvailable: Effect.Effect<boolean>;
+  readonly encrypt: (plainText: string) => Effect.Effect<Uint8Array, EncryptedStorageUnavailable>;
+  readonly decrypt: (cipherText: Uint8Array) => Effect.Effect<string, EncryptedStorageUnavailable>;
 }
 
 export interface TokenVault {
@@ -601,6 +599,7 @@ export class SettingsStore {
   readonly #path: Path.Path;
   readonly #writer: string | undefined;
   #held: PersistedSettings | undefined;
+  #opened: { readonly cipherText: string; readonly tokens: AccountTokens } | undefined;
   readonly #reads = Semaphore.makeUnsafe(1);
   #carried: WireRecord = {};
   readonly #writes = Semaphore.makeUnsafe(1);
@@ -967,6 +966,10 @@ export class SettingsStore {
 
       const tokens = yield* this.#tokensOf(account);
 
+      const keptSinceOpening = (yield* this.#load()).account;
+
+      if (keptSinceOpening?.tokenCipher !== account.tokenCipher) return yield* this.readAccount();
+
       if (tokens === undefined) return undefined;
 
       return {
@@ -990,7 +993,7 @@ export class SettingsStore {
         return text === undefined ? undefined : vaultTokensFor(text, account.email);
       }
 
-      const tokens = this.#decryptTokens(account.tokenCipher);
+      const tokens = yield* this.#decryptTokens(account.tokenCipher);
 
       if (tokens !== undefined && vault !== undefined)
         yield* this.#moveIntoVault(vault, account, tokens);
@@ -1057,7 +1060,6 @@ export class SettingsStore {
     write?: AccountWrite,
   ): Effect.Effect<AccountSnapshot, PlatformError | EncryptedStorageUnavailable> {
     return Effect.gen({ self: this }, function* () {
-      const cipher = this.#cipher;
       const vault = this.#vault;
 
       const held: AccountTokens = {
@@ -1066,7 +1068,7 @@ export class SettingsStore {
         ...(account.sessionToken ? { sessionToken: account.sessionToken } : undefined),
       };
 
-      if (vault === undefined && (!cipher || !this.#secretStorageUsable())) {
+      if (vault === undefined && !(yield* this.#secretStorageUsable())) {
         return yield* new EncryptedStorageUnavailable();
       }
 
@@ -1136,10 +1138,7 @@ export class SettingsStore {
     const sealed =
       vault !== undefined || cipher === undefined
         ? Effect.succeed(TOKENS_IN_VAULT)
-        : Effect.try({
-            try: () => Base64.encode(cipher.encrypt(JSON.stringify(held))),
-            catch: () => new EncryptedStorageUnavailable(),
-          });
+        : Effect.map(cipher.encrypt(JSON.stringify(held)), Base64.encode);
 
     const kept = (tokenCipher: string) =>
       this.#mutate((persisted) => {
@@ -1256,39 +1255,50 @@ export class SettingsStore {
         if (!mutated) return;
         const next: PersistedSettings = { ...mutated, version: SETTINGS_FILE_VERSION };
         yield* this.#write(next);
-        this.#held = next;
+        this.#hold(next);
       }),
     );
   }
 
-  #secretStorageUsable(): boolean {
-    if (this.#secretStorageAvailable === undefined) {
-      let available = false;
-
-      try {
-        available = this.#cipher?.isAvailable() ?? false;
-      } catch {
-        available = false;
+  #secretStorageUsable(): Effect.Effect<boolean> {
+    return Effect.suspend(() => {
+      if (this.#secretStorageAvailable !== undefined) {
+        return Effect.succeed(this.#secretStorageAvailable);
       }
 
-      this.#secretStorageAvailable = available;
-    }
-
-    return this.#secretStorageAvailable;
+      return Effect.tap(this.#cipher?.isAvailable ?? Effect.succeed(false), (available) =>
+        Effect.sync(() => {
+          this.#secretStorageAvailable = available;
+        }),
+      );
+    });
   }
 
-  #decryptTokens(cipherText: string): AccountTokens | undefined {
+  #hold(persisted: PersistedSettings): void {
+    this.#held = persisted;
+
+    if (persisted.account?.tokenCipher !== this.#opened?.cipherText) this.#opened = undefined;
+  }
+
+  #decryptTokens(cipherText: string): Effect.Effect<AccountTokens | undefined> {
+    if (this.#opened?.cipherText === cipherText) return Effect.succeed(this.#opened.tokens);
     const cipher = this.#cipher;
+    const sealed = Base64.decode(cipherText);
 
-    if (!cipher) return undefined;
+    if (cipher === undefined || Result.isFailure(sealed)) return Effect.succeed(undefined);
 
-    const plain = Result.flatMap(Base64.decode(cipherText), (bytes) =>
-      Result.try(() => cipher.decrypt(bytes)),
-    );
+    return Effect.match(cipher.decrypt(sealed.success), {
+      onFailure: () => undefined,
+      onSuccess: (plain) => {
+        const tokens = Result.getOrUndefined(decodeAccountTokens(plain));
 
-    if (Result.isFailure(plain)) return undefined;
+        if (tokens !== undefined && this.#held?.account?.tokenCipher === cipherText) {
+          this.#opened = { cipherText, tokens };
+        }
 
-    return Result.getOrUndefined(decodeAccountTokens(plain.success));
+        return tokens;
+      },
+    });
   }
 
   #load(): Effect.Effect<PersistedSettings, PlatformError> {
@@ -1298,7 +1308,7 @@ export class SettingsStore {
           ? Effect.succeed(this.#held)
           : Effect.tap(this.#readPersisted(), (persisted) =>
               Effect.sync(() => {
-                this.#held = persisted;
+                this.#hold(persisted);
               }),
             ),
       ),
@@ -1323,7 +1333,7 @@ export class SettingsStore {
     return this.#reads.withPermits(1)(
       Effect.tap(this.#readPersisted(), (persisted) =>
         Effect.sync(() => {
-          this.#held = persisted;
+          this.#hold(persisted);
         }),
       ),
     );

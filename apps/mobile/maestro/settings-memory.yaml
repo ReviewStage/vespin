@@ -10,7 +10,31 @@ env:
 - waitForAnimationToEnd
 - assertVisible: "The web server's tests run on PGlite through `test:store`."
 - assertVisible: "Release dates are written in Eastern time, never UTC."
+- assertVisible: "Pinned"
+- assertVisible: "Other memories"
 - takeScreenshot: settings-memory
+- longPressOn: "Release dates are written in Eastern time, never UTC."
+- assertVisible: "Copy text"
+- assertVisible: "Open task"
+- waitForAnimationToEnd
+- takeScreenshot: settings-memory-menu
+- tapOn: "Pin"
+- waitForAnimationToEnd
+- longPressOn: "Release dates are written in Eastern time, never UTC."
+- tapOn: "Unpin"
+- waitForAnimationToEnd
+- tapOn: "Filter"
+- waitForAnimationToEnd
+- takeScreenshot: settings-memory-filter
+- tapOn: "Charles Pan.*"
+- waitForAnimationToEnd
+- assertVisible: "Release dates are written in Eastern time, never UTC."
+- assertVisible: "The staging database is reset every Sunday night."
+- assertNotVisible: "The web server's tests run on PGlite through `test:store`."
+- tapOn: "Filter"
+- tapOn: "Clear filter"
+- waitForAnimationToEnd
+- assertVisible: "The web server's tests run on PGlite through `test:store`."
 - runFlow:
     when:
       notVisible: "Search memories"
@@ -51,7 +75,8 @@ env:
 - tapOn: "Search memories"
 - inputText: "Charles"
 - assertVisible: "Release dates are written in Eastern time, never UTC."
-- assertNotVisible: "The staging database is reset every Sunday night."
+- assertVisible: "The staging database is reset every Sunday night."
+- assertNotVisible: "The web server's tests run on PGlite through `test:store`."
 - waitForAnimationToEnd
 - takeScreenshot: settings-memory-search
 - runFlow:

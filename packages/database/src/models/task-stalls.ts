@@ -1,7 +1,6 @@
 import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { MESSAGE_ROLE, TURN_UNFINISHED } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import {
@@ -30,7 +29,6 @@ import { inboxMessage } from "../schemas/inbox-message.js";
 import { messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskStall } from "../schemas/task-stall.js";
-import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { MESSAGE_SENDER } from "../storage-vocabulary.js";
 import { InstantColumnSchema } from "./columns.js";
 import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
@@ -43,9 +41,12 @@ export const QUIET_TASK_WINDOW = {
   UNANSWERED_FOR: Duration.hours(4),
   BACKOFF: 4,
   QUIET_AT_MOST: Duration.hours(24),
+  CAUGHT_UP_WITHIN: Duration.hours(1),
 } as const;
 
 const QUIET_FOR_MS = Duration.toMillis(QUIET_TASK_WINDOW.QUIET_FOR);
+
+const CAUGHT_UP_WITHIN_MS = Duration.toMillis(QUIET_TASK_WINDOW.CAUGHT_UP_WITHIN);
 
 const QUIET_AT_MOST_MS = Duration.toMillis(QUIET_TASK_WINDOW.QUIET_AT_MOST);
 
@@ -68,6 +69,8 @@ type QuietTaskSubject = (typeof QUIET_TASK_SUBJECT)[keyof typeof QUIET_TASK_SUBJ
 export interface QuietTask {
   readonly taskId: string;
   readonly taskName: string;
+  readonly assigneeId: string;
+  readonly organizationId: string;
   readonly ownerAgentId: string;
   readonly ownerUserId: string;
   readonly ownerIsManager: boolean;
@@ -174,14 +177,9 @@ const BOOKED_WAKEUP = queryBuilder
   .innerJoin(taskAgent, eq(taskAgent.id, agentWakeupTable.agentId))
   .where(eq(taskAgent.taskId, task.id));
 
-const NUDGE_SWITCHED_ON = and(
-  eq(workspaceExperiment.organizationId, task.organizationId),
-  eq(workspaceExperiment.experiment, EXPERIMENT.QUIET_TASK_NUDGES),
-  eq(workspaceExperiment.on, true),
-);
-
 const NOTHING_WAITED_ON = and(
   eq(task.status, TASK_STATUS.IN_PROGRESS),
+  isNotNull(task.assigneeId),
   not(exists(TURN_RUNNING)),
   not(exists(OPEN_ASK)),
   not(exists(MANAGER_ASK_ON_TASK)),
@@ -203,7 +201,13 @@ const ofTask = (taskId: string | null): SQL | undefined =>
 const before = (at: SQL, bound: Date | null): SQL | undefined =>
   bound === null ? undefined : sql`${at} < ${bound.toISOString()}::timestamptz`;
 
+const caughtUp = (at: SQL, bound: Date | null): SQL | undefined =>
+  bound === null
+    ? undefined
+    : sql`${at} > ${new Date(bound.getTime() - CAUGHT_UP_WITHIN_MS).toISOString()}::timestamptz`;
+
 const findQuiet = findRows({
+  decode: { ownerUserId: Schema.String },
   Request: Schema.Struct({
     taskId: Schema.NullOr(Schema.String),
     dueBy: Schema.NullOr(Schema.Date),
@@ -215,14 +219,14 @@ const findQuiet = findRows({
         .select({
           taskId: sql<string>`${task.id}`.as("quiet_task_id"),
           taskName: sql<string>`${task.name}`.as("quiet_task_name"),
+          assigneeId: sql<string>`${task.assigneeId}`.as("quiet_assignee_id"),
+          organizationId: sql<string>`${task.organizationId}`.as("quiet_organization_id"),
           ownerId: TASK_OWNER.as("quiet_owner_id"),
           lastEnded: LAST_TURN_ENDED.as("quiet_last_ended"),
-          switchedOnAt: sql<Date>`${workspaceExperiment.changedAt}`.as("quiet_switched_on_at"),
           nudgedBefore: sql<Date | null>`${taskStall.nudgedAt}`.as("quiet_nudged_before"),
           nudges: sql<number>`coalesce(${taskStall.nudges}, 0)`.as("quiet_nudges"),
         })
         .from(task)
-        .innerJoin(workspaceExperiment, NUDGE_SWITCHED_ON)
         .leftJoin(taskStall, eq(taskStall.taskId, task.id))
         .where(
           and(
@@ -238,11 +242,14 @@ const findQuiet = findRows({
         .as("quiet");
 
       const since = sql`greatest(${quiet.lastEnded}, ${quiet.nudgedBefore})`;
+      const due = sql`${since} + ${QUIET_WINDOW_OF(sql`${quiet.nudges}`)}`;
 
       return db
         .select({
           taskId: quiet.taskId,
           taskName: quiet.taskName,
+          assigneeId: quiet.assigneeId,
+          organizationId: quiet.organizationId,
           ownerAgentId: owner.id,
           ownerUserId: owner.userId,
           ownerKind: owner.kind,
@@ -256,11 +263,13 @@ const findQuiet = findRows({
         .innerJoin(owner, eq(owner.id, quiet.ownerId))
         .where(
           and(
-            before(sql`${since} + ${QUIET_WINDOW_OF(sql`${quiet.nudges}`)}`, dueBy),
-            gt(quiet.lastEnded, quiet.switchedOnAt),
+            isNotNull(quiet.lastEnded),
+            isNotNull(owner.userId),
+            before(due, dueBy),
+            caughtUp(due, dueBy),
           ),
         )
-        .orderBy(sql`${since} + ${QUIET_WINDOW_OF(sql`${quiet.nudges}`)}`)
+        .orderBy(due)
         .limit(limit);
     }),
 });
@@ -268,6 +277,7 @@ const findQuiet = findRows({
 export type UnansweredStall = RowOf<typeof findUnanswered>;
 
 const findUnanswered = findRows({
+  decode: { chiefOfStaffUserId: Schema.String },
   Request: Schema.Struct({
     taskId: Schema.NullOr(Schema.String),
     nudgedBefore: Schema.NullOr(Schema.Date),
@@ -281,6 +291,7 @@ const findUnanswered = findRows({
           taskId: sql<string>`${task.id}`.as("unanswered_task_id"),
           taskName: sql<string>`${task.name}`.as("unanswered_task_name"),
           organizationId: sql<string>`${task.organizationId}`.as("unanswered_organization_id"),
+          assigneeId: sql<string>`${task.assigneeId}`.as("unanswered_assignee_id"),
           servedUserId: sql<string | null>`${firstTaskReader(task.assigneeId, task.userId)}`.as(
             "unanswered_served_user_id",
           ),
@@ -291,7 +302,6 @@ const findUnanswered = findRows({
           lastEnded: LAST_TURN_ENDED.as("unanswered_last_ended"),
         })
         .from(task)
-        .innerJoin(workspaceExperiment, NUDGE_SWITCHED_ON)
         .innerJoin(taskStall, eq(taskStall.taskId, task.id))
         .where(
           and(
@@ -300,7 +310,6 @@ const findUnanswered = findRows({
             NO_LINE_SINCE_NUDGE,
             not(exists(MANAGER_ANSWERED_NUDGE)),
             nudgedBefore === null ? undefined : lte(taskStall.nudgedAt, nudgedBefore),
-            gt(taskStall.nudgedAt, workspaceExperiment.changedAt),
             isNull(taskStall.escalatedAt),
           ),
         )
@@ -310,6 +319,8 @@ const findUnanswered = findRows({
         .select({
           taskId: unanswered.taskId,
           taskName: unanswered.taskName,
+          assigneeId: unanswered.assigneeId,
+          organizationId: unanswered.organizationId,
           nudgedAgentId: unanswered.nudgedAgentId,
           nudgedAt: sql<Date>`${unanswered.nudgedAt}`.mapWith(taskStall.nudgedAt).as("nudged_at"),
           chiefOfStaffId: chief.id,
@@ -325,11 +336,19 @@ const findUnanswered = findRows({
             eq(chief.organizationId, unanswered.organizationId),
             eq(chief.servesUserId, unanswered.servedUserId),
             eq(chief.managerRole, MANAGER_ROLE.CHIEF_OF_STAFF),
+            isNotNull(chief.userId),
             isNull(chief.archivedAt),
           ),
         )
         .where(
-          and(isNotNull(unanswered.lastEnded), before(sql`${unanswered.lastEnded}`, quietBefore)),
+          and(
+            isNotNull(unanswered.lastEnded),
+            before(sql`${unanswered.lastEnded}`, quietBefore),
+            or(
+              caughtUp(sql`${unanswered.nudgedAt}`, nudgedBefore),
+              caughtUp(sql`${unanswered.lastEnded}`, quietBefore),
+            ),
+          ),
         )
         .orderBy(unanswered.nudgedAt)
         .limit(limit);
@@ -364,8 +383,13 @@ const findQuietCandidates = SqlSchema.findAll({
           lastEnded: sql<Date | null>`${LAST_TURN_ENDED}`.mapWith(taskStall.nudgedAt),
         })
         .from(task)
-        .innerJoin(workspaceExperiment, NUDGE_SWITCHED_ON)
-        .where(and(QUIET_CANDIDATE_OF[subject](id), eq(task.status, TASK_STATUS.IN_PROGRESS))),
+        .where(
+          and(
+            QUIET_CANDIDATE_OF[subject](id),
+            eq(task.status, TASK_STATUS.IN_PROGRESS),
+            isNotNull(task.assigneeId),
+          ),
+        ),
     ),
 });
 

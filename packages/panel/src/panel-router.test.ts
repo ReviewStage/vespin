@@ -43,6 +43,27 @@ test("an old settings/integrations link lands on the Integrations page", async (
   landing.release();
 });
 
+test("old Workspace app links land on their Integrations pages", async () => {
+  for (const [was, now] of [
+    ["/acme/settings/workspace/slack", "/acme/settings/connected-accounts/slack"],
+    ["/app/settings/workspace/slack", "/app/settings/connected-accounts/slack"],
+    ["/acme/settings/workspace/github", "/acme/settings/connected-accounts/github"],
+    ["/app/settings/workspace/sentry", "/app/settings/connected-accounts/sentry"],
+    ["/acme/settings/workspace/linear", "/acme/settings/connected-accounts/linear"],
+  ] as const) {
+    const router = createPanelRouter(
+      createMemoryHistory({ initialEntries: [was] }),
+      new QueryClient(),
+    );
+
+    const landing = landRoute(router);
+    await landing.loaded;
+
+    assert.equal(router.state.location.pathname, now);
+    landing.release();
+  }
+});
+
 test("a route that is not lazy draws our reload state when its page throws", async () => {
   const router = createPanelRouter(createMemoryHistory(), new QueryClient());
   const home = router.routesByPath["/app"];

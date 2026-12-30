@@ -6,9 +6,9 @@ import {
   touchAgentRunnerLaunchedAt,
 } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { planPayerOf } from "@repo/features/harness-spec";
 import { HTTP_METHOD } from "@repo/wire";
 import { DateTime, Duration, Effect, Layer, Option, Redacted, Result } from "effect";
 import type { HttpClient } from "effect/http";
@@ -76,7 +76,7 @@ const runnerTokenEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTokenEndpoint")
   const routing = yield* hostedStoreOrUnavailable(readAgentRouting(target.userId, agent.value.id));
 
   const codex = Option.getOrUndefined(
-    Option.filter(routing, (row) => row.runtime === CONVERSATION_RUNTIME.CODEX),
+    Option.filter(routing, (row) => planPayerOf(row.runtime) === AGENT_PAYER.CHATGPT_SUBSCRIPTION),
   );
 
   const onPlan = runsInSandbox(agent.value) && codex?.payer === AGENT_PAYER.CHATGPT_SUBSCRIPTION;

@@ -6,6 +6,13 @@
     gap: var(--ui-control-gap);
   }
 
+  .ui-page-header-mark {
+    display: flex;
+    flex: none;
+    align-self: center;
+    margin-inline-end: var(--ui-space-4);
+  }
+
   .ui-page-header-heading {
     display: flex;
     flex: 1 1 calc(var(--ui-control-height) * 5);
@@ -22,6 +29,11 @@
     min-width: 0;
     gap: var(--ui-control-gap);
     margin-top: calc((var(--ui-type-title-leading) - var(--ui-control-height)) / 2);
+  }
+
+  .ui-page-header-mark ~ .ui-page-header-actions {
+    align-self: center;
+    margin-top: 0;
   }
 
   .ui-page-header-actions:empty {

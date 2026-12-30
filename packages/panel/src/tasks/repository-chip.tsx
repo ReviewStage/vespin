@@ -327,7 +327,7 @@ function useRepositoryListing(
   }, [live, onListed]);
 
   const workspaceGitHub: SettingsLink = {
-    page: SETTINGS_VIEW.WORKSPACE,
+    page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
     sub: INTEGRATION_PROVIDER.GITHUB,
     ...(chooser.scope === undefined ? undefined : { workspaceId: chooser.scope }),
   };

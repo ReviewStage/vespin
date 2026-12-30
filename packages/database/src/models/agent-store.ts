@@ -6,6 +6,7 @@ import {
 import {
   AGENT_ARCHIVER,
   AGENT_AUTHOR,
+  AGENT_BOUNDS,
   AGENT_BRIEF,
   AGENT_KIND,
   AGENT_MACHINE,
@@ -139,6 +140,7 @@ import {
   latestTurnsOfReached,
   type TurnUsageRow,
 } from "./message-reads.js";
+import { ownedBy } from "./owned-by.js";
 import {
   PRIMARY_BASE_BRANCH,
   PRIMARY_HEAD_BRANCH,
@@ -168,7 +170,11 @@ export function agentTaskId(agent: Pick<Agent, "id" | "taskId">): string {
 }
 
 export interface AgentLine
-  extends Omit<Agent, "automationOrigin" | "descriptionSnapshot" | "prompt" | "privateManagerId"> {
+  extends Omit<
+    Agent,
+    "userId" | "automationOrigin" | "descriptionSnapshot" | "prompt" | "privateManagerId"
+  > {
+  readonly userId: string | null;
   readonly automationName: string | null;
   readonly brief: AgentBrief;
 }
@@ -267,6 +273,7 @@ export type NewAgent = AgentPlace & {
   readonly sandboxProvider?: SandboxProviderKey | undefined;
   readonly permissionMode?: AgentPermissionMode | undefined;
   readonly kind?: AgentKind | undefined;
+  readonly personalName?: string | null | undefined;
   readonly face?: ManagerFace | undefined;
   readonly managerRole?: ManagerRole | undefined;
   readonly managerTemplate?: ManagerTemplate | undefined;
@@ -318,6 +325,7 @@ const AGENT_COLUMNS = {
   startBranch: PRIMARY_BASE_BRANCH,
   cwd: agentTable.cwd,
   title: agentTable.title,
+  personalName: agentTable.personalName,
   archivedAt: agentTable.archivedAt,
   archivedBy: agentTable.archivedBy,
   disabledServers: agentTable.disabledServers,
@@ -357,13 +365,15 @@ const AGENT_LINE_COLUMNS = {
   brief: AGENT_BRIEF_OF_ROW,
 };
 
-export function agentBriefOf(agent: Pick<Agent, "descriptionSnapshot" | "prompt">): AgentBrief {
+export function agentBriefOf(
+  agent: Pick<ShownAgent, "descriptionSnapshot" | "prompt">,
+): AgentBrief {
   if (agent.prompt !== null) return AGENT_BRIEF.PROMPT;
 
   return agent.descriptionSnapshot === null ? AGENT_BRIEF.BLANK : AGENT_BRIEF.DESCRIPTION;
 }
 
-export function agentLineOf(agent: Agent): AgentLine {
+export function agentLineOf(agent: ShownAgent): AgentLine {
   const {
     automationOrigin,
     descriptionSnapshot: _descriptionSnapshot,
@@ -452,6 +462,7 @@ const StartedFromColumnSchema = Schema.NullOr(
 const AuthorColumnSchema = Schema.Literals(Object.values(AGENT_AUTHOR));
 
 const AGENT_ROW_DECODERS = {
+  userId: Schema.String,
   automationOrigin: AutomationOriginColumnSchema,
   startedFrom: StartedFromColumnSchema,
   source: Schema.NullOr(agentSourceSchema),
@@ -465,6 +476,7 @@ type AgentRow = SelectedRow<typeof AGENT_COLUMNS, typeof AGENT_ROW_DECODERS>;
 
 type AgentOptionalColumn =
   | "source"
+  | "personalName"
   | "face"
   | "managerRole"
   | "managerTemplate"
@@ -477,6 +489,24 @@ type AgentOptionalColumn =
 export interface Agent
   extends Omit<AgentRow, AgentOptionalColumn>,
     Partial<Pick<AgentRow, AgentOptionalColumn>> {}
+
+export interface ShownAgent extends Omit<Agent, "userId"> {
+  readonly userId: string | null;
+}
+
+export function isOwnedAgent(agent: ShownAgent): agent is Agent {
+  return agent.userId !== null;
+}
+
+const ManagerPersonalNameColumnSchema = Schema.NullOr(
+  Schema.String.check(Schema.isMaxLength(AGENT_BOUNDS.MAX_TITLE_CHARS)),
+);
+
+function storedPersonalName(personalName: string | null | undefined): string | null {
+  const trimmed = personalName?.trim() ?? "";
+
+  return trimmed.length === 0 ? null : trimmed;
+}
 
 const AGENT_TEXT_COLUMNS = ["prompt", "descriptionSnapshot", "instructions"] as const;
 
@@ -491,14 +521,22 @@ const AGENT_BRIEF_SIZE_COLUMNS = {
   briefJsonBytes: sql<number>`octet_length(to_json(coalesce(${agentTable.prompt}, ${agentTable.descriptionSnapshot}, ''))::text)`,
 };
 
-const AGENT_LINE_ROW_DECODERS = Struct.omit(AGENT_ROW_DECODERS, ["automationOrigin"]);
+const SHOWN_AGENT_ROW_DECODERS = Struct.omit(AGENT_ROW_DECODERS, ["userId"]);
+
+const AGENT_LINE_ROW_DECODERS = Struct.omit(SHOWN_AGENT_ROW_DECODERS, ["automationOrigin"]);
 
 const IdRowSchema = Schema.Struct({ id: Schema.String });
 
 const ReachedAgentKeySchema = Schema.Struct({ db: MemberDatabaseSchema, agentId: Schema.String });
 
+const AGENT_OWNED = isNotNull(agentTable.userId);
+
+function ownedAgent(agentId: string): SQL | undefined {
+  return and(eq(agentTable.id, agentId), AGENT_OWNED);
+}
+
 function reachableAgent(userId: string, agentId: string): SQL | undefined {
-  return and(eq(agentTable.id, agentId), agentReachableBy(userId));
+  return and(ownedAgent(agentId), agentReachableBy(userId));
 }
 
 const lockReachableTask = SqlSchema.findOneOption({
@@ -518,9 +556,7 @@ const findAgentHoldingId = findRowOption({
   Request: Schema.String,
   decode: AGENT_ROW_DECODERS,
   execute: (id) =>
-    Database.use((db) =>
-      db.select(AGENT_COLUMNS).from(agentTable).where(eq(agentTable.id, id)).limit(1),
-    ),
+    Database.use((db) => db.select(AGENT_COLUMNS).from(agentTable).where(ownedAgent(id)).limit(1)),
 });
 
 const findAgentByKey = findRowOption({
@@ -633,6 +669,7 @@ const insertAgent = findRow({
     startedByAgentId: Schema.NullOr(Schema.String),
     fromMessage: FromMessageColumnSchema,
     title: Schema.NullOr(Schema.String),
+    personalName: ManagerPersonalNameColumnSchema,
     idempotencyKey: Schema.String,
     model: Schema.String,
     effort: Schema.String,
@@ -673,6 +710,7 @@ const insertAgent = findRow({
           startedByAgentId: write.startedByAgentId,
           fromMessage: write.fromMessage,
           title: write.title,
+          personalName: write.personalName,
           conversationId: write.conversationId,
           model: write.model,
           effort: write.effort,
@@ -769,7 +807,7 @@ const updateAgentChoiceRow = findRowOption({
   decode: AGENT_ROW_DECODERS,
   execute: ({ db, agentId, ...choice }) =>
     db
-      .updateAgents(choice, eq(agentTable.id, agentId))
+      .updateAgents(choice, ownedAgent(agentId))
       .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
 });
 
@@ -782,7 +820,7 @@ const updateAgentServersRow = findRowOption({
   decode: AGENT_ROW_DECODERS,
   execute: ({ db, agentId, disabledServers }) =>
     db
-      .updateAgents({ disabledServers }, eq(agentTable.id, agentId))
+      .updateAgents({ disabledServers }, ownedAgent(agentId))
       .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
 });
 
@@ -795,7 +833,7 @@ const updateAgentPermissionModeRow = findRowOption({
   decode: AGENT_ROW_DECODERS,
   execute: ({ db, agentId, permissionMode }) =>
     db
-      .updateAgents({ permissionMode }, eq(agentTable.id, agentId))
+      .updateAgents({ permissionMode }, ownedAgent(agentId))
       .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
 });
 
@@ -810,7 +848,25 @@ const updateManagerFaceRow = findRowOption({
     db
       .updateAgents(
         { face: drawableManagerFace(face) },
-        and(eq(agentTable.id, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
+        and(ownedAgent(agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
+      )
+      .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
+});
+
+const ManagerPersonalNameSchema = Schema.Struct({
+  db: MemberDatabaseSchema,
+  agentId: Schema.String,
+  personalName: ManagerPersonalNameColumnSchema,
+});
+
+const updateManagerPersonalNameRow = findRowOption({
+  Request: ManagerPersonalNameSchema,
+  decode: AGENT_ROW_DECODERS,
+  execute: ({ db, agentId, personalName }) =>
+    db
+      .updateAgents(
+        { personalName },
+        and(ownedAgent(agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
       )
       .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
 });
@@ -826,7 +882,7 @@ const updateManagerInstructionsRow = findRowOption({
     db
       .updateAgents(
         { instructions, managerTemplate: null },
-        and(eq(agentTable.id, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
+        and(ownedAgent(agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
       )
       .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
 });
@@ -844,7 +900,7 @@ const updateManagerCredentialSourceRow = findRowOption({
     db
       .updateAgents(
         { credentialSource },
-        and(eq(agentTable.id, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
+        and(ownedAgent(agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
       )
       .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
 });
@@ -940,7 +996,7 @@ const updateAgentTargetDeviceRow = SqlSchema.void({
     targetDeviceId: Schema.String,
   }),
   execute: ({ db, agentId, targetDeviceId }) =>
-    db.updateAgents({ targetDeviceId }, eq(agentTable.id, agentId)),
+    db.updateAgents({ targetDeviceId }, ownedAgent(agentId)),
 });
 
 const runningTurn = alias(turns, "running_turn");
@@ -1005,7 +1061,7 @@ const updateAgentTitle = findRowOption({
   decode: AGENT_ROW_DECODERS,
   execute: ({ db, agentId, title }) =>
     db
-      .updateAgents({ title }, eq(agentTable.id, agentId))
+      .updateAgents({ title }, ownedAgent(agentId))
       .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
 });
 
@@ -1075,7 +1131,7 @@ const updateAgentArchived = findRowOption({
   decode: AGENT_ROW_DECODERS,
   execute: ({ db, agentId, archivedAt, archivedBy }) =>
     db
-      .updateAgents({ archivedAt, archivedBy }, eq(agentTable.id, agentId))
+      .updateAgents({ archivedAt, archivedBy }, ownedAgent(agentId))
       .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
 });
 
@@ -1306,6 +1362,7 @@ const findRunnerTokenConversation = SqlSchema.findOneOption({
           and(
             eq(agentTable.runnerTokenHash, runnerTokenHash),
             eq(conversations.kind, CONVERSATION_KIND.AGENT),
+            isNotNull(conversations.userId),
           ),
         )
         .limit(1),
@@ -1576,7 +1633,7 @@ const findAgentsOfTask = findRows({
         .select(AGENT_COLUMNS)
         .from(agentTable)
         .innerJoin(task, eq(task.id, agentTable.taskId))
-        .where(ofReachedTask(request))
+        .where(and(AGENT_OWNED, ofReachedTask(request)))
         .orderBy(asc(agentTable.createdAt), asc(agentTable.id)),
     ),
 });
@@ -1638,6 +1695,7 @@ function agentNamed(query: string): SQL | undefined {
 
       return or(
         ilike(AGENT_SHOWN_NAME, pattern),
+        ilike(agentTable.personalName, pattern),
         ilike(AGENT_HOME_REPOSITORY, pattern),
         and(eq(agentTable.kind, AGENT_KIND.MANAGER), ilike(agentTable.instructions, pattern)),
         ofTemplatesHolding(word),
@@ -1826,7 +1884,7 @@ const findAgentsOfWorkspace = findRows({
       db
         .select(AGENT_COLUMNS)
         .from(agentTable)
-        .where(and(agentVisibleTo(userId), ofWorkspace(request)))
+        .where(and(AGENT_OWNED, agentVisibleTo(userId), ofWorkspace(request)))
         .orderBy(...workspaceListOrder(request))
         .offset(request.offset)
         .limit(request.limit),
@@ -1845,7 +1903,13 @@ const findAgentsOfDeletedWorkspace = findRows({
       db
         .select(AGENT_COLUMNS)
         .from(agentTable)
-        .where(and(eq(agentTable.organizationId, organizationId), isNull(agentTable.archivedAt)))
+        .where(
+          and(
+            AGENT_OWNED,
+            eq(agentTable.organizationId, organizationId),
+            isNull(agentTable.archivedAt),
+          ),
+        )
         .orderBy(asc(agentTable.createdAt), asc(agentTable.id))
         .offset(offset)
         .limit(limit),
@@ -2005,7 +2069,7 @@ const findPublishedAgentsById = findRows({
           pullRequests: PULL_REQUESTS_OF_AGENT,
         })
         .from(agentTable)
-        .where(and(inArray(agentTable.id, [...agentIds]), agentVisibleTo(userId)))
+        .where(and(inArray(agentTable.id, [...agentIds]), AGENT_OWNED, agentVisibleTo(userId)))
         .orderBy(asc(agentTable.createdAt), asc(agentTable.id)),
     ),
 });
@@ -2096,6 +2160,7 @@ const findAgentsOnBranches = findRows({
           and(
             namesDeliveredRepository(agentRepository.repository, repository),
             inArray(agentRepository.headBranch, [...branches]),
+            AGENT_OWNED,
             unarchivedWhere(unarchivedOnly),
           ),
         )
@@ -2125,6 +2190,7 @@ const findAgentsOnLinkedBranches = findRows({
           and(
             namesDeliveredRepository(agentPullRequest.repository, repository),
             inArray(agentPullRequest.headBranch, [...branches]),
+            AGENT_OWNED,
             unarchivedWhere(unarchivedOnly),
           ),
         )
@@ -2147,6 +2213,7 @@ const findAgentsOnHead = findRows({
             namesDeliveredRepository(agentPullRequest.repository, repository),
             inArray(agentPullRequest.headBranch, [...branches]),
             sql`${agentPullRequest.pullRequest} ->> 'headSha' = ${sha}`,
+            AGENT_OWNED,
             unarchivedWhere(unarchivedOnly),
           ),
         )
@@ -2168,6 +2235,7 @@ const findAgentsOnPullRequest = findRows({
           and(
             namesDeliveredRepository(agentPullRequest.repository, repository),
             eq(agentPullRequest.number, number),
+            AGENT_OWNED,
             unarchivedWhere(unarchivedOnly),
           ),
         )
@@ -2287,6 +2355,12 @@ const findAgent = findRowOption({
 const findReachedAgent = findRowOption({
   Request: ReachedAgentKeySchema,
   decode: AGENT_ROW_DECODERS,
+  execute: ({ db, agentId }) => db.selectAgents(AGENT_COLUMNS, ownedAgent(agentId)).limit(1),
+});
+
+const findShownAgent = findRowOption({
+  Request: ReachedAgentKeySchema,
+  decode: SHOWN_AGENT_ROW_DECODERS,
   execute: ({ db, agentId }) => db.selectAgents(AGENT_COLUMNS, eq(agentTable.id, agentId)).limit(1),
 });
 
@@ -2298,7 +2372,7 @@ const findVisibleAgent = findRowOption({
       db
         .select(AGENT_COLUMNS)
         .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), agentVisibleTo(userId)))
+        .where(and(ownedAgent(agentId), agentVisibleTo(userId)))
         .limit(1),
     ),
 });
@@ -2408,11 +2482,7 @@ const findAgentStarter = SqlSchema.findOneOption({
   Result: Schema.Struct({ userId: Schema.String }),
   execute: (agentId) =>
     Database.use((db) =>
-      db
-        .select({ userId: agentTable.userId })
-        .from(agentTable)
-        .where(eq(agentTable.id, agentId))
-        .limit(1),
+      db.select({ userId: agentTable.userId }).from(agentTable).where(ownedAgent(agentId)).limit(1),
     ),
 });
 
@@ -2426,7 +2496,7 @@ const findStandingStarter = findRowOption({
         .from(agentTable)
         .where(
           and(
-            eq(agentTable.id, starterId),
+            ownedAgent(starterId),
             eq(agentTable.organizationId, organizationId),
             isNull(agentTable.archivedAt),
           ),
@@ -2443,7 +2513,7 @@ const findMessageableAgent = findRowOption({
       db
         .select(AGENT_COLUMNS)
         .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), agentVisibleTo(userId)))
+        .where(and(ownedAgent(agentId), agentVisibleTo(userId)))
         .limit(1),
     ),
 });
@@ -2465,6 +2535,7 @@ const findVisibleAgentsByIdPrefix = findRows({
           and(
             eq(agentTable.organizationId, organizationId),
             sql`${agentTable.id}::text like ${`${prefix}%`}`,
+            AGENT_OWNED,
             agentVisibleTo(userId),
           ),
         )
@@ -2532,6 +2603,7 @@ const AGENT_HEADER_COLUMNS = {
 } as const;
 
 const AGENT_HEADER_ROW_DECODERS = {
+  userId: Schema.String,
   sandboxProvider: StoredSandboxProviderSchema,
 };
 
@@ -2543,7 +2615,9 @@ const findAgentHeaderOfConversation = findRowOption({
       db
         .select(AGENT_HEADER_COLUMNS)
         .from(agentTable)
-        .where(and(eq(agentTable.conversationId, conversationId), agentReachableBy(userId))),
+        .where(
+          and(eq(agentTable.conversationId, conversationId), AGENT_OWNED, agentReachableBy(userId)),
+        ),
     ),
 });
 
@@ -2555,7 +2629,9 @@ const findAgentOfConversation = findRowOption({
       db
         .select(AGENT_COLUMNS)
         .from(agentTable)
-        .where(and(eq(agentTable.conversationId, conversationId), agentReachableBy(userId)))
+        .where(
+          and(eq(agentTable.conversationId, conversationId), AGENT_OWNED, agentReachableBy(userId)),
+        )
         .limit(1),
     ),
 });
@@ -2566,7 +2642,10 @@ const findAgentBriefSizeOfConversation = (db: ScopedDatabase) =>
     decode: AGENT_ROW_DECODERS,
     execute: (conversationId) =>
       db
-        .selectAgents(AGENT_BRIEF_SIZE_COLUMNS, eq(agentTable.conversationId, conversationId))
+        .selectAgents(
+          AGENT_BRIEF_SIZE_COLUMNS,
+          and(eq(agentTable.conversationId, conversationId), AGENT_OWNED),
+        )
         .limit(1),
   });
 
@@ -2674,6 +2753,8 @@ export function createAgent(
           startedByAgentId: yield* starterOf(userId, organizationId, started.startedByAgentId),
           fromMessage: started.fromMessage ?? null,
           title: started.title ?? null,
+          personalName:
+            started.kind === AGENT_KIND.MANAGER ? storedPersonalName(started.personalName) : null,
           idempotencyKey: started.idempotencyKey,
           model: started.model,
           effort: started.effort,
@@ -3207,6 +3288,13 @@ export function readAgent(userId: string, agentId: string): AgentStoreEffect<Opt
   return findAgent({ userId, agentId });
 }
 
+export function readShownAgent(
+  db: MemberDatabase,
+  id: string,
+): AgentStoreEffect<Option.Option<ShownAgent>> {
+  return findShownAgent({ db, agentId: id });
+}
+
 export function readReachedAgent(
   db: MemberDatabase,
   id: string,
@@ -3316,6 +3404,18 @@ export function updateManagerFaceCommitted(
 ): AgentStoreEffect<Option.Option<AgentCommitted>> {
   return Effect.map(
     updateManagerFaceRow({ db, agentId, face }),
+    Option.map(({ txid, ...agent }) => ({ agent, txid })),
+  );
+}
+
+export function updateManagerPersonalNameCommitted(
+  write: typeof ManagerPersonalNameSchema.Type,
+): AgentStoreEffect<Option.Option<AgentCommitted>> {
+  return Effect.map(
+    updateManagerPersonalNameRow({
+      ...write,
+      personalName: storedPersonalName(write.personalName),
+    }),
     Option.map(({ txid, ...agent }) => ({ agent, txid })),
   );
 }
@@ -3918,7 +4018,7 @@ const findDelegation = SqlSchema.findOneOption({
         .where(
           and(
             eq(agentDelegationTable.childConversationId, childConversationId),
-            eq(conversations.userId, userId),
+            ownedBy(conversations.userId, userId),
             eq(conversations.parentConversationId, parentConversationId),
           ),
         ),
@@ -3955,7 +4055,7 @@ const findDelegationStarts = SqlSchema.findAll({
         .where(
           and(
             inArray(agentDelegationTable.childConversationId, [...childConversationIds]),
-            eq(conversations.userId, userId),
+            ownedBy(conversations.userId, userId),
             eq(conversations.parentConversationId, parentConversationId),
           ),
         ),
@@ -4036,7 +4136,7 @@ const findLineSenders = findRows({
         .where(
           and(
             inArray(messages.id, [...messageIds]),
-            eq(messages.userId, userId),
+            ownedBy(messages.userId, userId),
             eq(messages.conversationId, conversationId),
             isNotNull(messages.sender),
           ),
@@ -4137,7 +4237,7 @@ const findLinePlaces = SqlSchema.findAll({
         .where(
           and(
             inArray(messages.id, [...messageIds]),
-            eq(messages.userId, userId),
+            ownedBy(messages.userId, userId),
             eq(messages.conversationId, conversationId),
             isNotNull(messages.takenAfterStep),
           ),
@@ -4189,7 +4289,7 @@ const findDelegations = SqlSchema.findAll({
         .innerJoin(conversations, eq(conversations.id, agentDelegationTable.childConversationId))
         .where(
           and(
-            eq(conversations.userId, userId),
+            ownedBy(conversations.userId, userId),
             eq(conversations.parentConversationId, parentConversationId),
             isNotNull(agentDelegationTable.callId),
           ),
@@ -4215,7 +4315,7 @@ const findDelegationTitles = SqlSchema.findAll({
         .innerJoin(conversations, eq(conversations.id, agentDelegationTable.childConversationId))
         .where(
           and(
-            eq(conversations.userId, userId),
+            ownedBy(conversations.userId, userId),
             eq(conversations.parentConversationId, parentConversationId),
             isNotNull(agentDelegationTable.callId),
             isNotNull(conversations.title),

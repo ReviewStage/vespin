@@ -29,6 +29,20 @@ export const PULL_REQUEST_VIEW = {
 
 export type PullRequestView = (typeof PULL_REQUEST_VIEW)[keyof typeof PULL_REQUEST_VIEW];
 
+export type PushedPullRequestView = Exclude<PullRequestView, typeof PULL_REQUEST_VIEW.CONVERSATION>;
+
+export interface PullRequestPlace {
+  readonly view: PullRequestView;
+  readonly file?: string | undefined;
+}
+
+export const PULL_REQUEST_VIEW_WORDS = {
+  [PULL_REQUEST_VIEW.CONVERSATION]: "Conversation",
+  [PULL_REQUEST_VIEW.CHECKS]: "Checks",
+  [PULL_REQUEST_VIEW.CHAPTERS]: "Chapters",
+  [PULL_REQUEST_VIEW.FILES]: "Files changed",
+} as const satisfies Record<PullRequestView, string>;
+
 export const SIDE_PANEL_WIDTH = {
   MIN: 280,
   DEFAULT: 400,

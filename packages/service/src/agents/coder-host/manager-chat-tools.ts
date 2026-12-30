@@ -1,13 +1,16 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
+import { memberDb, type ScopedDatabase } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readConversationPictureHashes } from "@repo/database/models/conversation-pictures";
 import {
   editManagerSaid,
   MANAGER_SAID_EDIT,
+  type ManagerChatFound,
   type ManagerChatMessage,
+  type ManagerChatQuery,
   type ManagerChatReplies,
   queryManagerChat,
+  queryWorkspaceChats,
   readManagerChatMessage,
   readManagerChatReplies,
   readManagerChatThread,
@@ -24,7 +27,9 @@ import {
   closedPictureDestinations,
   trimmedWithoutPictures,
 } from "@repo/features/inbox-attachment-link";
+import { LINK_DESTINATION, linkOf, readLink, readMarkdownLink } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { agentName } from "@repo/features/model-label";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { sha256Hex, type WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
@@ -41,7 +46,12 @@ import {
 import { withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
+import { agentViewer, viewerDb } from "../answer-reach.js";
+import { readableAgent } from "../message-quotes.js";
 import { reactionNamed } from "../reaction-emoji.js";
+import { chatReactionBy, shownReactions } from "../reactions-shown.js";
+import { workspaceStepOf } from "../written-mentions.js";
+import { messageNamed, readerOf } from "./forwarded-messages.js";
 import { bodyFiles, type EmbedTerms, unclosedEmbedRefusal } from "./inbox.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { chatAnswerOf } from "./manager-chat-line.js";
@@ -63,6 +73,8 @@ const CHAT_LIMIT = {
 
 const SEARCH_POOL = 500;
 
+const CHATS_AT_ONCE = 4;
+
 const SEARCH_POOL_NOTE = `Ranked the newest ${SEARCH_POOL} matches only; sort by timestamp to page through every match.`;
 
 const RESPONSE_FORMAT = {
@@ -79,6 +91,8 @@ const YOU = "you";
 
 const ME = "me";
 
+const ALL_CHATS = "all";
+
 const CHAT_REFUSAL = {
   NOT_MANAGER: "Not read: only a Manager has a chat.",
   UNREADABLE: "Not read: the input does not match the tool's schema.",
@@ -89,6 +103,10 @@ const CHAT_REFUSAL = {
   BAD_TIME: (field: string) => `Not read: ${field} is not a time in ISO 8601.`,
   UNKNOWN: (id: string) =>
     `No message in your chat has the id ${id}. Use chat_read_messages or chat_search to find message ids.`,
+  UNKNOWN_LINK: (link: string) =>
+    `Not read: ${link} is no message in a chat you can open. Use chat_search with filters.in to find message links.`,
+  NO_CHAT: (named: string) =>
+    `Not read: ${named} is no Manager whose chat you can open. Pass \`${ALL_CHATS}\`, or a Manager's id from ${AGENT_TOOL.LIST_AGENTS}.`,
   UNEDITED: "Not edited: your chat could not be written; try again.",
   NOT_YOURS: "Not edited: that message is not yours; you edit only your own messages.",
   GROWING: "Not edited: that message is still being written; try again once it is done.",
@@ -135,7 +153,7 @@ const READ_CHAT_INPUT = Schema.Struct({
 const READ_THREAD_INPUT = Schema.Struct({
   message_id: describeWire(
     Schema.Trim.check(Schema.isNonEmpty()),
-    "The id of the thread's parent message.",
+    "The id of any message of the thread in your own chat, or its message link in another chat you can open.",
   ),
   limit: LIMIT,
   cursor: CURSOR,
@@ -150,6 +168,12 @@ const SEARCH_CHAT_INPUT = Schema.Struct({
   ),
   filters: Schema.optionalKey(
     Schema.Struct({
+      in: Schema.optionalKey(
+        describeWire(
+          Schema.Trim.check(Schema.isNonEmpty()),
+          `Whose chat to search: \`${ALL_CHATS}\` for every Manager's chat you can open, yours included, or one Manager's id or link; your own chat alone where left out.`,
+        ),
+      ),
       from: Schema.optionalKey(
         describeWire(Schema.String, "Only messages from this person, by name, or `me` for yours."),
       ),
@@ -210,17 +234,19 @@ export const READ_CHAT_MESSAGES_TOOL = {
 export const READ_CHAT_THREAD_TOOL = {
   name: AGENT_TOOL.READ_CHAT_THREAD,
   description:
-    "Read a thread of your chat: its parent message and all replies, oldest first. Use " +
-    "chat_read_messages or chat_search to find message ids. Use chat_send with thread_ts to " +
-    "reply to a thread.",
+    "Read a thread of your chat, or of another chat you can open by a message's link: its parent " +
+    "message and all replies, oldest first. Use chat_read_messages or chat_search to find " +
+    "messages. Use chat_send with thread to reply to a thread of your own chat.",
   inputSchema: READ_THREAD_INPUT,
 } as const;
 
 export const SEARCH_CHAT_TOOL = {
   name: AGENT_TOOL.SEARCH_CHAT,
   description:
-    "Search your chat's messages, thread replies included, by keywords and filters. Use " +
-    "chat_read_thread with message_id to read a result's thread.",
+    "Search your chat's messages, thread replies included, by keywords and filters. Pass " +
+    "filters.in to search other Managers' chats you can open: each result then names its Manager " +
+    `and its link, which ${AGENT_TOOL.SEND_TO_USER} and ${AGENT_TOOL.MESSAGE_AGENT} take in forward. Use ` +
+    "chat_read_thread with a result's message_id, or its link where it has one, to read its thread.",
   inputSchema: SEARCH_CHAT_INPUT,
 } as const;
 
@@ -243,6 +269,12 @@ export const EDIT_CHAT_TOOL = {
   inputSchema: EDIT_CHAT_INPUT,
 } as const;
 
+interface ChatRead {
+  readonly db: ScopedDatabase;
+  readonly manager: Agent;
+  readonly own: boolean;
+}
+
 interface ChatOwner {
   readonly userId: string;
   readonly agentId: string;
@@ -257,21 +289,8 @@ function ownerOf(call: AgentCall): ChatOwner | undefined {
     : undefined;
 }
 
-function reactionsShown(given: readonly ManagerChatReactionGiven[] | undefined) {
-  if (given === undefined || given.length === 0) return undefined;
-  const users = new Map<string, string[]>();
-
-  for (const reaction of given) {
-    const named = users.get(reaction.kind) ?? [];
-    named.push(
-      reaction.reactorKind === MANAGER_CHAT_AUTHOR.AGENT ? YOU : (reaction.reactorName ?? ""),
-    );
-    users.set(reaction.kind, named);
-  }
-
-  return {
-    reactions: [...users].map(([name, by]) => ({ name, count: by.length, users: by })),
-  };
+function reactionsShown(given: readonly ManagerChatReactionGiven[] | undefined, agent: string) {
+  return shownReactions((given ?? []).map((reaction) => chatReactionBy(reaction, agent)));
 }
 
 function mediaShown(message: ManagerChatMessage) {
@@ -291,14 +310,16 @@ function mediaShown(message: ManagerChatMessage) {
 }
 
 function shown(
+  chat: ChatRead,
   message: ManagerChatMessage,
   format: string | undefined,
   replies: ManagerChatReplies | undefined,
   reactions: readonly ManagerChatReactionGiven[] | undefined,
   answer: string | undefined,
 ): WireRecord {
-  const from = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT ? YOU : message.authorName;
-  const thread = message.threadRoot === null ? undefined : { thread_ts: message.threadRoot };
+  const byOwn = chat.own && message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
+  const from = byOwn ? YOU : message.authorName;
+  const thread = message.threadRoot === null ? undefined : { thread: message.threadRoot };
 
   const concise = {
     message_id: message.id,
@@ -308,7 +329,7 @@ function shown(
     ...mediaShown(message),
     ...thread,
     ...(message.editedAt === null ? undefined : { edited: true }),
-    ...reactionsShown(reactions),
+    ...reactionsShown(reactions, chat.own ? YOU : agentName(chat.manager)),
   };
 
   if (format === RESPONSE_FORMAT.CONCISE) return concise;
@@ -386,43 +407,53 @@ function readChatWith<Input, Requires = DatabaseServices>(
   );
 }
 
-const answered = (
+const ownChat = (owner: ChatOwner) =>
+  Effect.map(memberDb(owner.userId), (db): ChatRead => ({ db, manager: owner.manager, own: true }));
+
+const openedChat = Effect.fnUntraced(function* (owner: ChatOwner, agentId: string) {
+  if (agentId === owner.agentId) return Option.some(yield* ownChat(owner));
+  const found = yield* readableAgent(readerOf(owner.manager), agentId);
+  const db = yield* viewerDb(agentViewer(owner.manager));
+
+  return Option.map(
+    Option.filter(found, (agent) => agent.kind === AGENT_KIND.MANAGER),
+    (manager): ChatRead => ({ db, manager, own: false }),
+  );
+});
+
+const shownIn = (
   owner: ChatOwner,
+  chat: ChatRead,
   messages: readonly ManagerChatMessage[],
   format: string | undefined,
-  next: string | undefined,
 ) =>
   Effect.map(
     Effect.all(
       {
-        replies: Effect.flatMap(memberDb(owner.userId), (db) =>
-          readManagerChatReplies(
-            db,
-            owner.agentId,
-            messages.flatMap((message) => (message.threadRoot === null ? [message.id] : [])),
-          ),
+        replies: readManagerChatReplies(
+          chat.db,
+          chat.manager.id,
+          messages.flatMap((message) => (message.threadRoot === null ? [message.id] : [])),
         ),
         reactions: readManagerChatReactions(
           owner.userId,
-          owner.agentId,
+          chat.manager.id,
           messages.map((message) => message.id),
         ),
-        answers: Effect.flatMap(memberDb(owner.userId), (db) =>
-          readChatAnswers(
-            db,
-            owner.agentId,
-            messages.flatMap((message) =>
-              message.inboxMessageId === null ? [] : [message.inboxMessageId],
-            ),
+        answers: readChatAnswers(
+          chat.db,
+          chat.manager.id,
+          messages.flatMap((message) =>
+            message.inboxMessageId === null ? [] : [message.inboxMessageId],
           ),
         ),
       },
       { concurrency: "unbounded" },
     ),
-    ({ replies, reactions, answers }): WireRecord => ({
-      status: ACTION_RESULT_STATUS.ACCEPTED,
-      messages: messages.map((message) =>
+    ({ replies, reactions, answers }) =>
+      messages.map((message) =>
         shown(
+          chat,
           message,
           format,
           replies.get(message.id),
@@ -430,9 +461,68 @@ const answered = (
           chatAnswerOf(message, answers),
         ),
       ),
-      ...(next === undefined ? undefined : { next_cursor: next }),
-    }),
   );
+
+function answerOf(messages: readonly WireRecord[], next: string | undefined): WireRecord {
+  return {
+    status: ACTION_RESULT_STATUS.ACCEPTED,
+    messages,
+    ...(next === undefined ? undefined : { next_cursor: next }),
+  };
+}
+
+const answered = (
+  owner: ChatOwner,
+  chat: ChatRead,
+  messages: readonly ManagerChatMessage[],
+  format: string | undefined,
+  next: string | undefined,
+) => Effect.map(shownIn(owner, chat, messages, format), (rows) => answerOf(rows, next));
+
+const answeredAcross = Effect.fnUntraced(function* (
+  owner: ChatOwner,
+  found: readonly ManagerChatFound[],
+  format: string | undefined,
+  next: string | undefined,
+) {
+  const step = yield* workspaceStepOf(owner.userId, owner.manager.organizationId);
+
+  const rows = yield* Effect.forEach(
+    new Set(found.map((message) => message.agentId)),
+    Effect.fnUntraced(function* (agentId) {
+      const chat = yield* openedChat(owner, agentId);
+
+      if (Option.isNone(chat)) return [];
+      const messages = found.filter((message) => message.agentId === agentId);
+      const manager = { id: agentId, name: agentName(chat.value.manager) };
+
+      return (yield* shownIn(owner, chat.value, messages, format)).map((row, index) => {
+        const messageId = messages[index]?.id ?? "";
+
+        return [
+          `${agentId}/${messageId}`,
+          {
+            ...row,
+            manager,
+            link: linkOf({ kind: LINK_DESTINATION.MESSAGE, agentId, messageId }, step),
+          },
+        ] as const;
+      });
+    }),
+    { concurrency: CHATS_AT_ONCE },
+  );
+
+  const byKey = new Map<string, WireRecord>(rows.flat());
+
+  return answerOf(
+    found.flatMap(({ agentId, id }) => {
+      const row = byKey.get(`${agentId}/${id}`);
+
+      return row === undefined ? [] : [row];
+    }),
+    next,
+  );
+});
 
 export function runReadChatMessages(
   call: AgentCall,
@@ -458,7 +548,9 @@ export function runReadChatMessages(
         const last = messages.at(-1);
         const next = messages.length === limit && last !== undefined ? String(last.seq) : undefined;
 
-        return answered(owner, messages, read.response_format, next);
+        return Effect.flatMap(ownChat(owner), (chat) =>
+          answered(owner, chat, messages, read.response_format, next),
+        );
       },
     );
   });
@@ -475,20 +567,23 @@ export function runReadChatThread(
     const { from, window } = asked.success;
 
     return Effect.gen(function* () {
-      const named = yield* readManagerChatMessage(
-        yield* memberDb(owner.userId),
-        owner.agentId,
-        read.message_id,
+      const { agentId, messageId } = messageNamed(owner.manager, read.message_id);
+
+      const unknown = agentToolRejected(
+        messageId === read.message_id
+          ? CHAT_REFUSAL.UNKNOWN(read.message_id)
+          : CHAT_REFUSAL.UNKNOWN_LINK(read.message_id),
       );
 
-      if (Option.isNone(named)) return agentToolRejected(CHAT_REFUSAL.UNKNOWN(read.message_id));
+      const opened = yield* openedChat(owner, agentId);
+
+      if (Option.isNone(opened)) return unknown;
+      const chat = opened.value;
+      const named = yield* readManagerChatMessage(chat.db, agentId, messageId);
+
+      if (Option.isNone(named)) return unknown;
       const root = named.value.threadRoot ?? named.value.id;
-
-      const [parent, ...replies] = yield* readManagerChatThread(
-        yield* memberDb(owner.userId),
-        owner.agentId,
-        root,
-      );
+      const [parent, ...replies] = yield* readManagerChatThread(chat.db, agentId, root);
 
       const { sentAfter, sentBefore } = window;
 
@@ -504,6 +599,7 @@ export function runReadChatThread(
 
       return yield* answered(
         owner,
+        chat,
         [...(parent === undefined || from > 0 ? [] : [parent]), ...page],
         read.response_format,
         more ? String(from + limit) : undefined,
@@ -518,77 +614,130 @@ function scoreOf(message: ManagerChatMessage, keywords: readonly string[]): numb
   return keywords.reduce((sum, keyword) => sum + words.split(keyword).length - 1, 0);
 }
 
+function managerNamed(named: string): string {
+  const place = readLink(readMarkdownLink(named)?.target ?? named)?.place;
+
+  return place?.kind === LINK_DESTINATION.AGENT ? place.agentId : named;
+}
+
+type ChatFinder = (
+  query: ManagerChatQuery,
+) => Effect.Effect<readonly ManagerChatFound[], StoreFailure, DatabaseServices>;
+
+interface SearchedChats {
+  readonly find: ChatFinder;
+  readonly answer: (
+    found: readonly ManagerChatFound[],
+    format: string | undefined,
+    next: string | undefined,
+  ) => Effect.Effect<WireRecord, StoreFailure, DatabaseServices>;
+}
+
+const searchedChats = Effect.fnUntraced(function* (
+  owner: ChatOwner,
+  place: string | undefined,
+  byMe: boolean,
+): Effect.fn.Return<Option.Option<SearchedChats>, StoreFailure, DatabaseServices> {
+  if (place === undefined) {
+    const chat = yield* ownChat(owner);
+
+    return Option.some({
+      find: (query) =>
+        Effect.flatMap(memberDb(owner.userId), (db) => queryManagerChat(db, owner.agentId, query)),
+      answer: (found, format, next) => answered(owner, chat, found, format, next),
+    });
+  }
+
+  const across: Pick<SearchedChats, "answer"> = {
+    answer: (found, format, next) => answeredAcross(owner, found, format, next),
+  };
+
+  const agentId = place === ALL_CHATS ? undefined : managerNamed(place);
+
+  if (agentId !== undefined && Option.isNone(yield* openedChat(owner, agentId))) {
+    return Option.none();
+  }
+
+  if (byMe && agentId !== undefined && agentId !== owner.agentId) {
+    return Option.some({ ...across, find: () => Effect.succeed([]) });
+  }
+
+  const searched = byMe ? owner.agentId : agentId;
+  const db = yield* viewerDb(agentViewer(owner.manager));
+
+  const chats = {
+    workspaceId: owner.manager.organizationId,
+    ...(searched === undefined ? undefined : { agentId: searched }),
+  };
+
+  return Option.some({ ...across, find: (query) => queryWorkspaceChats(db, chats, query) });
+});
+
 export function runSearchChat(
   call: AgentCall,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
-  return readChatWith(call, input, Schema.decodeUnknownResult(SEARCH_CHAT_INPUT), (owner, read) => {
-    const filters = read.filters ?? {};
-    const asked = pageAsked(filters.after, filters.before, read.cursor);
+  return readChatWith(call, input, Schema.decodeUnknownResult(SEARCH_CHAT_INPUT), (owner, read) =>
+    Effect.gen(function* () {
+      const filters = read.filters ?? {};
+      const asked = pageAsked(filters.after, filters.before, read.cursor);
 
-    if (Result.isFailure(asked)) return Effect.succeed(agentToolRejected(asked.failure));
-    const { from, window } = asked.success;
+      if (Result.isFailure(asked)) return agentToolRejected(asked.failure);
+      const { from, window } = asked.success;
 
-    const keywords = (read.keywords ?? "")
-      .toLowerCase()
-      .split(/\s+/u)
-      .filter((word) => word !== "");
+      const keywords = (read.keywords ?? "")
+        .toLowerCase()
+        .split(/\s+/u)
+        .filter((word) => word !== "");
 
-    const named = filters.from?.trim().toLowerCase();
+      const named = filters.from?.trim().toLowerCase();
+      const byMe = named === ME || named === YOU;
 
-    const sender =
-      named === undefined || named === ""
-        ? undefined
-        : named === ME || named === YOU
-          ? ({ manager: true } as const)
-          : ({ manager: false, name: named } as const);
+      const sender =
+        named === undefined || named === ""
+          ? undefined
+          : byMe
+            ? ({ manager: true } as const)
+            : filters.in === undefined
+              ? ({ manager: false, name: named } as const)
+              : ({ name: named } as const);
 
-    const limit = read.limit ?? CHAT_LIMIT.DEFAULT;
+      const chats = yield* searchedChats(owner, filters.in, byMe);
 
-    const filtered = {
-      words: keywords,
-      ...(sender === undefined ? undefined : { from: sender }),
-      ...(filters.is_thread === undefined ? undefined : { top: !filters.is_thread }),
-      ...window,
-    };
+      if (Option.isNone(chats)) return agentToolRejected(CHAT_REFUSAL.NO_CHAT(filters.in ?? ""));
+      const { find, answer } = chats.value;
+      const limit = read.limit ?? CHAT_LIMIT.DEFAULT;
 
-    if (read.sort === SEARCH_SORT.TIMESTAMP || keywords.length === 0) {
-      return Effect.flatMap(
-        Effect.flatMap(memberDb(owner.userId), (db) =>
-          queryManagerChat(db, owner.agentId, {
-            ...filtered,
-            offset: from,
-            limit: limit + 1,
-          }),
-        ),
-        (found) =>
-          answered(
-            owner,
-            found.slice(0, limit),
-            read.response_format,
-            found.length > limit ? String(from + limit) : undefined,
-          ),
-      );
-    }
+      const filtered = {
+        words: keywords,
+        ...(sender === undefined ? undefined : { from: sender }),
+        ...(filters.is_thread === undefined ? undefined : { top: !filters.is_thread }),
+        ...window,
+      };
 
-    return Effect.flatMap(
-      Effect.flatMap(memberDb(owner.userId), (db) =>
-        queryManagerChat(db, owner.agentId, { ...filtered, limit: SEARCH_POOL + 1 }),
-      ),
-      (found) => {
-        const pool = found.slice(0, SEARCH_POOL);
-        const ranked = pool.toSorted((a, b) => scoreOf(b, keywords) - scoreOf(a, keywords));
-        const page = ranked.slice(from, from + limit);
-        const more = from + limit < ranked.length;
+      if (read.sort === SEARCH_SORT.TIMESTAMP || keywords.length === 0) {
+        const found = yield* find({ ...filtered, offset: from, limit: limit + 1 });
 
-        return Effect.map(
-          answered(owner, page, read.response_format, more ? String(from + limit) : undefined),
-          (answer): WireRecord =>
-            found.length > SEARCH_POOL ? { ...answer, note: SEARCH_POOL_NOTE } : answer,
+        return yield* answer(
+          found.slice(0, limit),
+          read.response_format,
+          found.length > limit ? String(from + limit) : undefined,
         );
-      },
-    );
-  });
+      }
+
+      const found = yield* find({ ...filtered, limit: SEARCH_POOL + 1 });
+      const pool = found.slice(0, SEARCH_POOL);
+      const ranked = pool.toSorted((a, b) => scoreOf(b, keywords) - scoreOf(a, keywords));
+
+      const page = yield* answer(
+        ranked.slice(from, from + limit),
+        read.response_format,
+        from + limit < ranked.length ? String(from + limit) : undefined,
+      );
+
+      return found.length > SEARCH_POOL ? { ...page, note: SEARCH_POOL_NOTE } : page;
+    }),
+  );
 }
 
 export function runReactChat(

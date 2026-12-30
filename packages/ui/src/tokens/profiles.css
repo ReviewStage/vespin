@@ -55,7 +55,6 @@
   --ui-avatar-row: var(--ui-space-20);
   --ui-avatar-account: 26px;
   --ui-chip-inset: var(--ui-space-8);
-  --ui-badge-inline: var(--ui-space-8);
   --ui-page-measure: 720px;
   --ui-settings-measure: 640px;
   --ui-wide-measure: 1040px;
@@ -277,7 +276,6 @@
   --ui-avatar-row: var(--ui-space-20);
   --ui-avatar-account: 26px;
   --ui-chip-inset: var(--ui-space-8);
-  --ui-badge-inline: var(--ui-space-8);
   --ui-page-measure: 720px;
   --ui-settings-measure: 640px;
   --ui-wide-measure: 1040px;
@@ -446,6 +444,19 @@
   --ui-z-dialog: 30;
   --ui-z-toast: 31;
   --ui-z-tooltip: 32;
+}
+
+[data-ui-profile] {
+  --ui-kbd-height: 16px;
+  --ui-kbd-inset: 4px;
+  --ui-kbd-radius: 4px;
+  --ui-kbd-text: 10.5px;
+  --ui-kbd-md-height: 20px;
+  --ui-kbd-md-inset: 5px;
+  --ui-kbd-md-radius: 5px;
+  --ui-kbd-md-text: 12px;
+  --ui-kbd-words-gap: 3px;
+  --ui-kbd-glyph: 1.1em;
 }
 
 @media not all and (pointer: coarse) {

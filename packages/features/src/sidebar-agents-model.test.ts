@@ -1,12 +1,12 @@
 import { expect, it } from "vitest";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent, MANAGER_ROLE } from "./agent-wire.js";
+import { managerDisplayName } from "./model-label.js";
 import {
   agentRowUnread,
   managerDrawnOpen,
-  sameSidebarAgents,
   shownUnderFold,
   sidebarAgentList,
-  sidebarAgentListUnread,
+  sidebarAgentPlace,
   sidebarExpandState,
   withRevealsHeld,
 } from "./sidebar-agents-model.js";
@@ -56,9 +56,10 @@ const AGENTS = [
   listed("digest", 6, { status: AGENT_STATUS.RUNNING }),
   listed("settled", 7, {}),
   listed("teammate's", 8, { status: AGENT_STATUS.RUNNING, startedBy: TEAMMATE }),
+  listed("backlog", 9, { startedByAgentId: CHIEF.id }),
 ];
 
-it("stands each agent once: the Chief first, then Pinned, sections, Managers with the agents they hold, and the reader's other unarchived agents", () => {
+it("stands each agent once: the Chief with only the agents it started, then Pinned, sections, Managers with the agents they hold, and the reader's other unarchived agents", () => {
   const list = sidebarAgentList({
     workspaceId: WORKSPACE_ID,
     agents: AGENTS,
@@ -82,6 +83,7 @@ it("stands each agent once: the Chief first, then Pinned, sections, Managers wit
 
   expect({
     chief: list.chief?.title,
+    underChief: titles(list.byManager.get(CHIEF.id) ?? []),
     pinned: titles(list.pinned),
     sections: list.sections.map(({ section, agents }) => [section.title, titles(agents)]),
     managers: titles(list.managers),
@@ -89,12 +91,32 @@ it("stands each agent once: the Chief first, then Pinned, sections, Managers wit
     other: titles(list.other),
   }).toEqual({
     chief: "chief",
+    underChief: ["backlog"],
     pinned: ["docs"],
     sections: [["Experiments", ["triage"]]],
     managers: ["release"],
     underRelease: ["invites"],
     other: ["settled", "digest"],
   });
+});
+
+it("names each Manager's row by its personal name alone, or its title where it has none", () => {
+  const list = sidebarAgentList({
+    workspaceId: WORKSPACE_ID,
+    agents: [],
+    managers: [{ ...TRIAGE, personalName: "Alex" }, { ...DOCS, personalName: null }, RELEASE],
+    chief: { ...CHIEF, personalName: "Grace" },
+    pins: [],
+    sections: { sections: [], entries: [], agentEntries: [] },
+    sort: MANAGER_SORT.CREATED,
+    taskById: new Map(),
+    readerId: READER.userId,
+  });
+
+  expect({
+    chief: list.chief && managerDisplayName(list.chief),
+    managers: list.managers.map((agent) => managerDisplayName(agent)),
+  }).toEqual({ chief: "Grace", managers: ["Alex", "docs", "release"] });
 });
 
 const ON_TASK = listed("on-task", 9, { taskId: "task-1" });
@@ -190,43 +212,6 @@ it("hands a sidebar press its shown agent only where a fold would hide the agent
   expect(under(RELEASE.id, true)).toBe(RELEASE.id);
 });
 
-it("narrows a sidebar list to unread agents while keeping Chief of Staff and Managers holding unread nested agents", () => {
-  const list = sidebarAgentList({
-    workspaceId: WORKSPACE_ID,
-    agents: AGENTS,
-    managers: [RELEASE, DOCS, TRIAGE],
-    chief: CHIEF,
-    pins: [{ agentId: DOCS.id, taskId: null, pinnedAt: 10 }],
-    sections: {
-      sections: [{ id: SECTION_ID, workspaceId: WORKSPACE_ID, title: "Experiments", createdAt: 1 }],
-      entries: [],
-      agentEntries: [{ agentId: TRIAGE.id, sectionId: SECTION_ID, addedAt: 2 }],
-    },
-    sort: MANAGER_SORT.CREATED,
-    taskById: new Map(),
-    readerId: READER.userId,
-  });
-
-  const unreadIds = new Set(["agent-invites", "agent-digest"]);
-  const filtered = sidebarAgentListUnread(list, (agent) => unreadIds.has(agent.id));
-
-  expect({
-    chief: filtered.chief?.title,
-    pinned: filtered.pinned.map((agent) => agent.title),
-    sections: filtered.sections.map(({ section }) => section.title),
-    managers: filtered.managers.map((agent) => agent.title),
-    underRelease: (filtered.byManager.get(RELEASE.id) ?? []).map((agent) => agent.title),
-    other: filtered.other.map((agent) => agent.title),
-  }).toEqual({
-    chief: "chief",
-    pinned: [],
-    sections: [],
-    managers: ["release"],
-    underRelease: ["invites"],
-    other: ["digest"],
-  });
-});
-
 it("opens a Manager to reveal the agent shown under it until that Manager is folded over the same agent", () => {
   const nested = [{ id: "agent-invites" }];
   const held = withRevealsHeld(undefined, "agent-invites", ["release"]);
@@ -259,24 +244,20 @@ it("keeps a Manager open to reveal the shown agent while another one is folded",
   expect(releaseOpen(withRevealsHeld(docsFolded, shown, ["release"]))).toBe(false);
 });
 
-it("keeps a sidebar list standing through a move its rows draw for themselves, and not through one that regroups or reorders it", () => {
+it("keeps an agent's sidebar place through a move its row draws for itself, and not through one that regroups or reorders it", () => {
   const settled = listed("settled", 7, { runStartedAt: 7, settledAt: 9 });
   const running = listed("running", 8, { status: AGENT_STATUS.RUNNING, runStartedAt: 8 });
-  const standing = [RELEASE, settled, running];
 
-  const swapped = (at: number, agent: ListedAgent) =>
-    standing.map((each, index) => (index === at ? agent : each));
+  expect(sidebarAgentPlace({ ...settled, runStartedAt: 8, title: "renamed" })).toEqual(
+    sidebarAgentPlace(settled),
+  );
 
-  expect(
-    sameSidebarAgents(standing, swapped(1, { ...settled, runStartedAt: 8, title: "renamed" })),
-  ).toBe(true);
-  expect(sameSidebarAgents(standing, swapped(2, { ...running, runStartedAt: 9 }))).toBe(false);
-  expect(
-    sameSidebarAgents(standing, swapped(1, { ...settled, status: AGENT_STATUS.RUNNING })),
-  ).toBe(false);
-  expect(
-    sameSidebarAgents(standing, swapped(1, { ...settled, startedByAgentId: RELEASE.id })),
-  ).toBe(false);
-  expect(sameSidebarAgents(standing, swapped(0, { ...RELEASE, title: "renamed" }))).toBe(false);
-  expect(sameSidebarAgents(standing, standing.slice(0, 2))).toBe(false);
+  for (const [was, now] of [
+    [running, { ...running, runStartedAt: 9 }],
+    [settled, { ...settled, status: AGENT_STATUS.RUNNING }],
+    [settled, { ...settled, startedByAgentId: RELEASE.id }],
+    [RELEASE, { ...RELEASE, title: "renamed" }],
+  ] as const) {
+    expect(sidebarAgentPlace(now)).not.toEqual(sidebarAgentPlace(was));
+  }
 });

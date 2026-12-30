@@ -12,18 +12,18 @@ import {
   nameSessionFile,
   type SessionFileTarget,
 } from "@repo/database/models/claude-session-entries";
+import { SESSION_FILE_PREFIX } from "@repo/database/schemas/claude-session-entry";
 import { Effect, Option } from "effect";
 import { BlobStore } from "./blob-store.js";
 
 const SESSION_FILE = {
-  PATH_PREFIX: "session-files",
   EXTENSION: ".jsonl.gz",
   MAX_BYTES: 512 * 1024 * 1024,
   URL_SECONDS: 15 * 60,
 } as const;
 
 function sessionFilePath(conversationId: string, fileId: string): string {
-  return `${SESSION_FILE.PATH_PREFIX}/${conversationId}/${fileId}${SESSION_FILE.EXTENSION}`;
+  return `${SESSION_FILE_PREFIX}/${conversationId}/${fileId}${SESSION_FILE.EXTENSION}`;
 }
 
 export const sessionFileRead = /* @__PURE__ */ Effect.fn("storage/sessionFileRead")(function* (

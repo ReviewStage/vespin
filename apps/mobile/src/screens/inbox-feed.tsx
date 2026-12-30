@@ -10,7 +10,6 @@ import {
   FEED_ENTRY,
   FEED_NEED,
   FEED_NEED_WORDS,
-  FEED_SETTLE,
   type FeedManagerThread,
   type FeedNeed,
   type FeedTaskThread,
@@ -24,7 +23,6 @@ import {
   threadReminderDue,
 } from "@repo/features/inbox-feed-model";
 import {
-  holderName,
   holderRepository,
   holderTask,
   holderWorkspaceId,
@@ -67,16 +65,18 @@ import {
   openedEarlierOf,
   threadLineMessage,
   threadMessagesOf,
+  threadOlderBefore,
   withThreadReplies,
 } from "@repo/features/manager-chat-thread-read";
 import { chatRunOpens, inboxRunMark } from "@repo/features/manager-chat-view";
 import type { ManagerFace } from "@repo/features/manager-face";
+import { managerLockWords } from "@repo/features/manager-members-view";
 import {
   type ManagerThreadMessage,
   type ManagerThreadView,
   threadClientKeys,
 } from "@repo/features/manager-threads-live";
-import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
+import { providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import {
   cardNewFrom,
@@ -96,9 +96,9 @@ import { type ShownHolds, shownHolds } from "@repo/features/shown-replies-model"
 import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  selectHeldChat,
+  selectHeldChatThread,
   selectInboxHoldings,
-  selectManagerChat,
-  selectManagerChatThread,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
@@ -122,6 +122,7 @@ import {
   type FeedSwipes,
   feedCardSlice,
   GLYPH,
+  HostedCard,
   type ListScopes,
   type MarkdownVideo,
   type MarkdownWordPicture,
@@ -134,17 +135,20 @@ import {
   type ThreadMedia,
   type ThreadMessage,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect, useRouter } from "expo-router";
+
+import { useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import {
   useManagerChatThread,
   useManagerChatThreadRetry,
   useShownAgent,
+  useThreadPaged,
 } from "../agents/use-agent.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useManagerNames } from "../agents/use-manager-names.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useChosenInboxItemThread } from "../inbox/inbox-groups.js";
 import { useThreadMessages, useThreadsMessages } from "../inbox/inbox-rows.js";
 import {
@@ -197,8 +201,6 @@ const UNLISTED_AGENT = "Agent";
 
 const MARK_REFUSED = "The thread wasn't marked.";
 
-const DONE_REFUSED = "The thread wasn't marked done.";
-
 const INBOX_FEED_ID = "inbox-feed";
 
 const PLAYED_LABEL = {
@@ -227,7 +229,13 @@ function FeedSetupFoot({
     };
   }, [item, holder]);
 
-  return <SetupAskCard item={listed.item} answer={useThreadAnswer(listed, readerId)} />;
+  const answer = useThreadAnswer(listed, readerId);
+
+  return (
+    <HostedCard>
+      <SetupAskCard item={listed.item} answer={answer} />
+    </HostedCard>
+  );
 }
 
 function FeedAskSummary({
@@ -436,12 +444,13 @@ function TaskThreadCard({
   const { holder, item } = entry;
   const writerOpen = useWriterOpen();
   const agent = useShownAgent(item.agentId);
-  const agentName = agent === undefined ? UNLISTED_AGENT : agentNameOf(agent);
+  const managerNames = useManagerNames();
+  const agentName = agent === undefined ? UNLISTED_AGENT : managerNames.nameOf(agent);
   const harness = agent === undefined ? undefined : providerOf(agent.model);
   const { readerId, pictureOf, onOpenItem, onOpenLink, opened } = doors;
   const links = useRowLinkNames(item);
   const elsewhere = useThreadBoxClaimed(item.agentId, item.id);
-  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
+  const told = useAppState(selectInboxHoldings);
   const stored = told?.stored === true;
   const storedMessages = useThreadMessages(stored ? item.id : undefined);
   const wholeMessages = useChosenInboxItemThread(stored ? undefined : item.id);
@@ -858,7 +867,7 @@ function TaskThreadCard({
     >
       <FeedCard
         title={storedTitle(item.title, links)}
-        place={holderName(holder)}
+        place={managerNames.holderNameOf(holder)}
         mark={holderMark(holder)}
         settled={feedEntryMark(entry, doors.readerId, Date.now())?.reason}
         unread={entry.unread}
@@ -1072,19 +1081,24 @@ function ManagerThreadCard({
   const links = useTitleLinkNames(feedEntryStoredTitle(entry) ?? "");
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const hostActs = useHostActs();
   const { readerId, pictureOf, onOpenLink } = doors;
   const { agentId, rootId } = entry.thread;
   const manager = useAgentRow(agentId);
   const memberOf = useMemberFaces(manager?.workspaceId);
-  const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
-  const chat = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows;
+  const chatSelect = useMemo(() => selectHeldChat(agentId), [agentId]);
+  const chat = useAppState(chatSelect)?.rows;
   const [earlierOpen, setEarlierOpen] = useState(() => doors.earlierOpened.has(entry.key));
   const threadHeld = useManagerChatThread(agentId, earlierOpen ? rootId : undefined);
   const retryThread = useManagerChatThreadRetry(agentId, rootId);
-  const threadSelect = useMemo(() => selectManagerChatThread(agentId, rootId), [agentId, rootId]);
-  const cachedThreadRead = useQuery({ ...appStateQuery, select: threadSelect }).data?.rows;
-  const threadRead = heldValue(threadHeld) ?? cachedThreadRead;
+  const threadSelect = useMemo(() => selectHeldChatThread(agentId, rootId), [agentId, rootId]);
+  const cachedThreadRead = useAppState(threadSelect)?.rows;
+
+  const { read: threadRead, ask: askOlder } = useThreadPaged(
+    agentId,
+    rootId,
+    heldValue(threadHeld) ?? cachedThreadRead,
+  );
+
   const [olderBusy, setOlderBusy] = useState(false);
   const [olderFailed, setOlderFailed] = useState(false);
 
@@ -1093,7 +1107,10 @@ function ManagerThreadCard({
     [entry.thread, chat?.messages, threadRead],
   );
 
-  const name = read.managerTitle ?? UNNAMED_MANAGER;
+  const managerNames = useManagerNames();
+
+  const name =
+    manager === undefined ? (read.managerTitle ?? UNNAMED_MANAGER) : managerNames.nameOf(manager);
 
   const held = useMemo(
     () => [...read.askedEarlier, ...read.replies].toSorted((one, other) => one.seq - other.seq),
@@ -1220,7 +1237,7 @@ function ManagerThreadCard({
         );
 
   const earlierCount = Math.max(0, read.replyCount - shown.length);
-  const earlierBefore = threadRead?.gaps?.[0]?.above ?? threadRead?.before;
+  const earlierBefore = threadOlderBefore(threadRead);
   const earlierFailed = earlierOpen && threadHeld.standing === HELD_STANDING.NEVER_FAILED;
 
   const earlierReading =
@@ -1246,11 +1263,7 @@ function ManagerThreadCard({
     if (earlierBefore === undefined || olderBusy) return;
     setOlderBusy(true);
     setOlderFailed(false);
-    hostActs[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]({
-      agentId,
-      root: rootId,
-      before: earlierBefore,
-    }).then(
+    askOlder(earlierBefore).then(
       (answer) => {
         setOlderBusy(false);
 
@@ -1269,9 +1282,7 @@ function ManagerThreadCard({
     retryThread,
     earlierBefore,
     olderBusy,
-    hostActs,
-    agentId,
-    rootId,
+    askOlder,
   ]);
 
   const earlier: FeedCardEarlier | undefined =
@@ -1611,7 +1622,10 @@ function ManagerThreadCard({
       <FeedCard
         title={feedEntryTitle(entry, links) ?? name}
         place={name}
-        mark={{ face: read.managerFace ?? undefined, isPrivate: manager?.isPrivate }}
+        mark={{
+          face: read.managerFace ?? undefined,
+          lock: manager === undefined ? undefined : managerLockWords(manager),
+        }}
         settled={feedEntryMark(entry, doors.readerId, Date.now())?.reason}
         unread={entry.unread}
         need={needWords(entry, reminder)}
@@ -1658,7 +1672,7 @@ function holderMark(holder: InboxAnyHolder): FeedPlaceMark {
   return {
     face: holder.agent.face,
     harness: providerOf(holder.agent.model),
-    isPrivate: holder.agent.isPrivate,
+    lock: managerLockWords(holder.agent),
   };
 }
 
@@ -1671,12 +1685,13 @@ function AgentFailedCard({
 }) {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
+  const managerNames = useManagerNames();
   const { agent } = entry;
   const task = useTaskRow(agent.taskId ?? undefined);
 
   return (
     <FeedNotice
-      title={task?.name ?? agentNameOf(agent)}
+      title={task?.name ?? managerNames.nameOf(agent)}
       agent={{ face: agent.face ?? undefined, harness: providerOf(agent.model) }}
       words={INBOX_FEED_WORDS.AGENT_FAILED}
       at={entry.failedAt}
@@ -1721,9 +1736,6 @@ function useMarkAgent(): (marked: MarkAgent) => void {
 
 function useFeedSettle(readerId: string | undefined): FeedSettleAction {
   const acts = useInboxActs();
-  const hostActs = useHostActs();
-  const write = useWrite();
-  const markAgent = useMarkAgent();
 
   return useCallback(
     (entry: PhoneFeedEntry) => {
@@ -1731,35 +1743,13 @@ function useFeedSettle(readerId: string | undefined): FeedSettleAction {
 
       if (mark?.settle === undefined) return undefined;
       const { label, settle } = mark;
-      const action = { label, symbol: GLYPH.RESOLVED, tone: ROW_ACTION_TONE.DONE };
-
-      if (settle.kind === FEED_SETTLE.MARK_DONE) {
-        if (entry.kind !== FEED_ENTRY.MANAGER_THREAD) return undefined;
-        const { agentId, rootId } = entry.thread;
-
-        const send = () =>
-          hostActs[ACT_KIND.AGENTS_DONE_THREAD]({ agentId, thread: rootId, done: true });
-
-        return {
-          ...action,
-          onPress: () => {
-            lowerKeyboard();
-
-            if (entry.unread) markAgent({ agentId, readMark: READ_MARK.READ, thread: rootId });
-            void write(send, {
-              refused: (answer) => ("failure" in answer ? DONE_REFUSED : undefined),
-              retry: true,
-              subject: { kind: WRITE_SUBJECT.THREAD_DONE, id: rootId },
-            });
-          },
-        };
-      }
-
       const { items } = settle;
       const [only] = items;
 
       return {
-        ...action,
+        label,
+        symbol: GLYPH.RESOLVED,
+        tone: ROW_ACTION_TONE.DONE,
         onPress: () => {
           lowerKeyboard();
 
@@ -1768,7 +1758,7 @@ function useFeedSettle(readerId: string | undefined): FeedSettleAction {
         },
       };
     },
-    [readerId, acts, hostActs, write, markAgent],
+    [readerId, acts],
   );
 }
 
@@ -1780,7 +1770,8 @@ function useFeedSwipes(settle: FeedSettleAction): (entry: PhoneFeedEntry) => Fee
     (entry: PhoneFeedEntry) => {
       const read = () => {
         acts.readEach(itemsOf(entry));
-        clearDue(dueItemIds(entry), acts.remindMany);
+
+        if (entry.kind === FEED_ENTRY.TASK_THREAD) clearDue(dueItemIds(entry), acts.remindMany);
 
         if (entry.kind === FEED_ENTRY.MANAGER_THREAD)
           markAgent({

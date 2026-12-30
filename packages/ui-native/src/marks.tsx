@@ -36,6 +36,7 @@ import {
 } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { repositoryOwnerPictureUrl } from "@repo/features/tasks-model";
+import type { ConnectAgent } from "@repo/features/write-via";
 import { createContext, memo, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
@@ -76,6 +77,7 @@ import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
+import { APP_MARK, VIA_MARK } from "./via-mark-model.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 const FADED_OPACITY = 0.45;
@@ -128,8 +130,6 @@ export function ToneGlyph({
     />
   );
 }
-
-export const PRIVATE_WORD = "Private";
 
 export function PrivateMark() {
   const colors = useColors();
@@ -496,6 +496,40 @@ export function HarnessMark({
   return (
     <Image
       assetName={HARNESS_MARK_ASSET[provider]}
+      modifiers={[
+        resizable(),
+        frame({ width: size, height: size }),
+        foregroundStyle(colors.TEXT),
+        accessibilityHidden(),
+      ]}
+    />
+  );
+}
+
+export function ConnectAppMark({
+  agent,
+  size,
+}: {
+  readonly agent: ConnectAgent;
+  readonly size: number;
+}) {
+  const colors = useColors();
+  const mark = APP_MARK[agent];
+
+  if (mark.kind === VIA_MARK.GLYPH) {
+    return (
+      <Image
+        {...glyphImage(mark.glyph)}
+        size={size}
+        color={colors.TEXT}
+        modifiers={[accessibilityHidden()]}
+      />
+    );
+  }
+
+  return (
+    <Image
+      assetName={mark.asset}
       modifiers={[
         resizable(),
         frame({ width: size, height: size }),

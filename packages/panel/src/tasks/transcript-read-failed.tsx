@@ -1,7 +1,7 @@
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ERROR_STATE_PLACEMENT, ErrorState } from "@repo/ui";
 import { FLOATING_OVER_LOG_CLASS } from "@repo/ui/conversation";
-import { failureShown, unreadShown } from "../failure-report.js";
+import { failureShown } from "../failure-report.js";
 
 const TRANSCRIPT_FAILED_LINE = "Couldn't load the transcript.";
 const OLDER_FAILED_LINE = "Couldn't load earlier messages.";
@@ -34,27 +34,31 @@ export function TranscriptReadFailed({
   );
 }
 
-export function OlderReadFailed({ onRetry }: { onRetry: () => void }): React.JSX.Element {
+interface OlderFailure {
+  readonly failedWith: unknown;
+  readonly agentId: string | undefined;
+  readonly onRetry: () => void;
+}
+
+export function OlderReadFailed(failure: OlderFailure): React.JSX.Element {
   return (
     <div
       className={`${FLOATING_OVER_LOG_CLASS} top-ui-8 z-1 max-w-conversation-older bg-well px-list-inset py-tight-gap`}
     >
-      <ErrorState
-        failure={unreadShown(FAILURE_SURFACE.AGENT_TRANSCRIPT_OLDER_READ)}
-        onRetry={onRetry}
-      >
-        {OLDER_FAILED_LINE}
-      </ErrorState>
+      <GapReadFailed {...failure} />
     </div>
   );
 }
 
-export function GapReadFailed({ onRetry }: { onRetry: () => void }): React.JSX.Element {
+export function GapReadFailed({ failedWith, agentId, onRetry }: OlderFailure): React.JSX.Element {
+  const failure = failureShown({
+    surface: FAILURE_SURFACE.AGENT_TRANSCRIPT_OLDER_READ,
+    cause: failedWith ?? FAILURE_CONDITION.UNREAD,
+    about: { agentId },
+  });
+
   return (
-    <ErrorState
-      failure={unreadShown(FAILURE_SURFACE.AGENT_TRANSCRIPT_OLDER_READ)}
-      onRetry={onRetry}
-    >
+    <ErrorState failure={failure} onRetry={onRetry}>
       {OLDER_FAILED_LINE}
     </ErrorState>
   );

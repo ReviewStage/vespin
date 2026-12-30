@@ -45,6 +45,7 @@ import {
   RUN_PROFILE,
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
+import { customMcpActAnswer } from "@repo/host/fixture-custom-mcp";
 import { FIXTURE_IDS, FIXTURE_TASK_NAME, fixtureStageUnanswered } from "@repo/host/fixture-stage";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import { agentColumnTab, agentSidePanel } from "./agent-fixture.js";
@@ -62,7 +63,6 @@ import {
   openTasksView,
 } from "./open-tasks-fixture.js";
 import {
-  customMcpActAnswer,
   FIXTURE_PERSON,
   settingsActAnswer,
   settingsAppState,
@@ -517,12 +517,19 @@ const FIXTURE_THREADS: readonly DescriptionCommentThread[] = [
         CALL_AT - 5 * HOUR,
         "Does removing a pending invite also kill its link? Otherwise a withdrawn invite could still be opened.",
       ),
-      comment(
-        "8c1d3e5f-7a9b-4c2d-8e4f-6a8b0c2d4e63",
-        memberWrote(FIXTURE_PERSON.DEAN),
-        CALL_AT - 4 * HOUR,
-        "Yes: the link finds its invite through the membership row, so deleting the row is enough.",
-      ),
+      {
+        ...comment(
+          "8c1d3e5f-7a9b-4c2d-8e4f-6a8b0c2d4e63",
+          memberWrote(FIXTURE_PERSON.DEAN),
+          CALL_AT - 4 * HOUR,
+          "Yes: the link finds its invite through the membership row, so deleting the row is enough.",
+        ),
+        reactions: [
+          { kind: "thumbsup::skin-tone-4", emoji: "👍🏽", by: FIXTURE_PERSON.CHARLES },
+          { kind: "tada", emoji: "🎉", by: FIXTURE_PERSON.CHARLES },
+          { kind: "tada", emoji: "🎉", by: FIXTURE_PERSON.DEAN },
+        ],
+      },
       comment(
         "8c1d3e5f-7a9b-4c2d-8e4f-6a8b0c2d4e64",
         { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: FIXTURE_IDS.AGENT },
@@ -667,6 +674,8 @@ function emptyTaskAnswer(
   if (kind === ACT_KIND.AGENTS_LIST) return { answer: { agents: [] } };
 
   if (kind === ACT_KIND.TASKS_MARK_READ) return { answer: true };
+
+  if (kind === ACT_KIND.POOL_TURNS_OLDER) return { answer: { more: false } };
 
   return undefined;
 }

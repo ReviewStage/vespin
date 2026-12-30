@@ -29,6 +29,7 @@ const SEAL_PURPOSE = {
     DATA_KEY: "luke/chatgpt-device-login/data-key",
     SECRET: "luke/chatgpt-device-login/codes",
   },
+  CLAUDE_LOGIN: { DATA_KEY: "luke/claude-login/data-key", SECRET: "luke/claude-login/challenge" },
   WORKSPACE_ENVIRONMENT: {
     DATA_KEY: "luke/workspace-environment/data-key",
     SECRET: "luke/workspace-environment/value",
@@ -78,6 +79,8 @@ const SEAL_PURPOSE = {
     SECRET: "luke/sandbox-request/outcome",
   },
 } as const;
+
+export type SealPurposeName = keyof typeof SEAL_PURPOSE;
 
 type SealPurpose = (typeof SEAL_PURPOSE)[keyof typeof SEAL_PURPOSE];
 
@@ -206,6 +209,10 @@ export interface DeviceLoginOwner {
   readonly loginId: string;
 }
 
+export interface ClaudeLoginOwner {
+  readonly userId: string;
+}
+
 export interface SealOwner {
   readonly userId: string;
   readonly provider: ProviderKeyProvider;
@@ -221,7 +228,7 @@ export const PROVIDER_KEY_UNREADABLE = "unreadable";
 
 export type ProviderKeyUnreadable = typeof PROVIDER_KEY_UNREADABLE;
 
-interface WrappedDataKey {
+export interface WrappedDataKey {
   readonly keyVersion: number;
   readonly sealedDataKey: string;
 }
@@ -583,6 +590,36 @@ function openSealedColumn(
   return opened === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(opened);
 }
 
+export function sealedColumnVersion(column: string): number | undefined {
+  return Result.getOrUndefined(decodeSealedColumn(column))?.keyVersion;
+}
+
+function rewrapDataKey(
+  ring: KeyRing,
+  purpose: SealPurpose,
+  names: SealNames,
+  wrapped: WrappedDataKey,
+): Result.Result<WrappedDataKey, ProviderKeyUnreadable> {
+  const rewrapped = rewrapSecret(ring, purpose, names, wrapped);
+
+  return rewrapped === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(rewrapped);
+}
+
+function rewrapSealedColumn(
+  ring: KeyRing,
+  purpose: SealPurpose,
+  names: SealNames,
+  column: string,
+): Result.Result<string, ProviderKeyUnreadable> {
+  const read = decodeSealedColumn(column);
+
+  if (Result.isFailure(read)) return Result.fail(PROVIDER_KEY_UNREADABLE);
+
+  return Result.map(rewrapDataKey(ring, purpose, names, read.success), (wrapped) =>
+    encodeSealedColumn({ ...wrapped, sealed: read.success.sealed }),
+  );
+}
+
 export function sealSandboxRequestArgs(
   ring: KeyRing,
   owner: SandboxRequestOwner,
@@ -627,6 +664,22 @@ export function openSandboxRequestOutcome(
     sandboxRequestNames(owner),
     column,
   );
+}
+
+export function sealClaudeLogin(
+  ring: KeyRing,
+  owner: ClaudeLoginOwner,
+  challenge: Redacted.Redacted<string>,
+): string {
+  return encodeSealedColumn(sealSecret(ring, SEAL_PURPOSE.CLAUDE_LOGIN, [owner.userId], challenge));
+}
+
+export function openClaudeLogin(
+  ring: KeyRing,
+  owner: ClaudeLoginOwner,
+  sealed: string,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  return openSealedColumn(ring, SEAL_PURPOSE.CLAUDE_LOGIN, [owner.userId], sealed);
 }
 
 export function sealChatGptDeviceCodes(
@@ -686,6 +739,19 @@ export function openWorkspaceVariable(
   return value === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(value);
 }
 
+export function rewrapWorkspaceVariable(
+  ring: KeyRing,
+  owner: WorkspaceVariableOwner,
+  wrapped: WrappedDataKey,
+): Result.Result<WrappedDataKey, ProviderKeyUnreadable> {
+  return rewrapDataKey(
+    ring,
+    SEAL_PURPOSE.WORKSPACE_ENVIRONMENT,
+    [owner.organizationId, owner.name],
+    wrapped,
+  );
+}
+
 function agentVariableNames(owner: AgentVariableOwner): SealNames {
   return [owner.organizationId, owner.agentId, owner.name];
 }
@@ -715,6 +781,14 @@ export function openAgentVariable(
   );
 
   return value === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(value);
+}
+
+export function rewrapAgentVariable(
+  ring: KeyRing,
+  owner: AgentVariableOwner,
+  wrapped: WrappedDataKey,
+): Result.Result<WrappedDataKey, ProviderKeyUnreadable> {
+  return rewrapDataKey(ring, SEAL_PURPOSE.AGENT_ENVIRONMENT, agentVariableNames(owner), wrapped);
 }
 
 export function sealCustomMcpCredential(
@@ -752,6 +826,19 @@ export function openCustomMcpCredential(
     : Result.succeed(credential);
 }
 
+export function rewrapCustomMcpCredential(
+  ring: KeyRing,
+  owner: CustomMcpCredentialOwner,
+  wrapped: WrappedDataKey,
+): Result.Result<WrappedDataKey, ProviderKeyUnreadable> {
+  return rewrapDataKey(
+    ring,
+    SEAL_PURPOSE.CUSTOM_MCP_SERVER,
+    [owner.userId, owner.serverId],
+    wrapped,
+  );
+}
+
 export function sealSlackBotToken(
   ring: KeyRing,
   owner: SlackBotTokenOwner,
@@ -777,6 +864,19 @@ export function openSlackBotToken(
   );
 
   return token === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(token);
+}
+
+export function rewrapSlackBotToken(
+  ring: KeyRing,
+  owner: SlackBotTokenOwner,
+  wrapped: WrappedDataKey,
+): Result.Result<WrappedDataKey, ProviderKeyUnreadable> {
+  return rewrapDataKey(
+    ring,
+    SEAL_PURPOSE.SLACK_BOT_TOKEN,
+    [owner.organizationId, owner.teamId],
+    wrapped,
+  );
 }
 
 function slackManagerNames(owner: SlackManagerAppOwner): SealNames {
@@ -815,6 +915,15 @@ export function openSlackManagerSecret(
   return secret === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(secret);
 }
 
+export function rewrapSlackManagerSecret(
+  ring: KeyRing,
+  owner: SlackManagerAppOwner,
+  which: SlackManagerSecret,
+  column: string,
+): Result.Result<string, ProviderKeyUnreadable> {
+  return rewrapSealedColumn(ring, SLACK_MANAGER_PURPOSE[which], slackManagerNames(owner), column);
+}
+
 function slackConfigNames(owner: SlackConfigTokenOwner): SealNames {
   return [owner.organizationId, owner.userId, owner.teamId];
 }
@@ -851,6 +960,15 @@ export function openSlackConfigToken(
   return token === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(token);
 }
 
+export function rewrapSlackConfigToken(
+  ring: KeyRing,
+  owner: SlackConfigTokenOwner,
+  which: SlackConfigTokenKind,
+  column: string,
+): Result.Result<string, ProviderKeyUnreadable> {
+  return rewrapSealedColumn(ring, SLACK_CONFIG_PURPOSE[which], slackConfigNames(owner), column);
+}
+
 function slackMemberNames(owner: SlackMemberTokenOwner): SealNames {
   return [owner.organizationId, owner.userId, owner.teamId];
 }
@@ -871,4 +989,12 @@ export function openSlackMemberToken(
   column: string,
 ): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
   return openSealedColumn(ring, SEAL_PURPOSE.SLACK_MEMBER_TOKEN, slackMemberNames(owner), column);
+}
+
+export function rewrapSlackMemberToken(
+  ring: KeyRing,
+  owner: SlackMemberTokenOwner,
+  column: string,
+): Result.Result<string, ProviderKeyUnreadable> {
+  return rewrapSealedColumn(ring, SEAL_PURPOSE.SLACK_MEMBER_TOKEN, slackMemberNames(owner), column);
 }

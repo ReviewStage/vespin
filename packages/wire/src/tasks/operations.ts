@@ -166,7 +166,7 @@ export const taskOperations = [
       agentTool: {
         name: "read_task",
         description:
-          "Read one task of your workspace by its id or its key, a teammate's included: its key, name, status, priority, assignee, the Manager it is under (null for none), repository, who started it (startedBy, and startedByUserId to link them by), whether it is the task you work on, the brief the developer started it with, the tasks it is blocked by and the tasks it blocks, its followers, and its description as last saved, at most 40000 characters a read, cut after a line where one ends within them. Where the description's nextOffset is not null, more is left: call again with offset: nextOffset for the rest. Read one before you start an agent on it, or to learn what another task is about.",
+          "Read one task of your workspace, a teammate's included: its name, status, priority, assignee, Manager, repository, starter, brief, blocks, followers, its description, at most 40000 characters a read, and its pages (each with its id, title, newestVersion, and shownBy, the agent that showed it, null for none you can read), which read_page reads. Read one before you start an agent on it, or to learn what another task is about; look_at_picture shows its pictures.",
       },
       cli: {
         command: ["task", "view"],
@@ -204,7 +204,7 @@ export const taskOperations = [
       agentTool: {
         name: "update_task",
         description:
-          "Change a task of your workspace by its id, as the developer's own task menu would, on behalf of the developer you work for; name at least one change, and several go in one call. Mark a task Done, with status done, when the developer asks, or once its work is done and you are confident they won't follow up; never just because you answered a question or ended a turn. Done withdraws every ask still open on its threads, so mark it done only once you no longer need them, and archives every agent on the task, as archive_agent would but stopping none: an idle one at once, and one at work, you included, as its turn ends; Canceled does the same. A change of its status off Done brings those agents back, their asks left withdrawn, while a turn that reopens the task does not. Never change a teammate's task still in use unless the developer asked for it. A task is never archived: a settled one stands Done or Canceled. A block is advice, never a lock. A parent under which the task would descend from itself is refused. A task's Manager stands apart from its assignee: name another Manager to hand the task to it, or null to take it from under its Manager. Answers the task as it now stands, `already` true where every change named already stood. Then say which tasks you changed and how.",
+          "Change a task of your workspace for the developer you work for, several changes in one call. Set status done when the developer asks, or once the work is done and you are confident they won't follow up, never just because you answered a question or ended a turn. done and canceled withdraw every ask still open on the task's threads and archive its agents, one at work, you included, as its turn ends; a later change of status brings the agents back, not the asks. Never change a teammate's task still in use unless the developer asked for it. Then say which tasks you changed and how.",
       },
       cli: {
         command: ["task", "update"],
@@ -326,7 +326,7 @@ export const taskOperations = [
       agentTool: {
         name: "edit_description",
         description:
-          "Take notes on the description of a task of your workspace, your own or another, which read_task reads first, as its notetaker does: add a point under a heading, or replace text copied exactly from it, headings and whole sections included, with what it becomes, or with nothing to delete it; a note may open headings of its own, to rename, split, merge, move, or drop sections. Write a file, a pull request, or an issue a note names as a mention, such as [@store.ts](https://github.com/<owner>/<name>/blob/HEAD/<path>). Add a picture, such as a screenshot of what you built, or a PDF you wrote, by its file in your sandbox under pictures. Every save is recorded in the description as yours, and you do not wait for an answer. A call's notes and pictures land together or not at all: where one names text or a heading the description does not hold exactly once, nothing is saved and the call answers the description as it stands, to retry from. A turn may take at most 40 notes across all its calls, each picture one: batch your edits into fewer, larger replacements, such as one replace of a whole section rather than one per line.",
+          "Edit the description of a task of your workspace, your own or another: add a point under a heading, or replace text copied exactly from it, which read_task reads. Name a file, a pull request, or an issue in it as a mention. A call's notes and pictures land together or not at all: where one names text or a heading the description does not hold exactly once, nothing is saved and the call answers the description as it stands, to retry from. A turn may take at most 40 notes across all its calls, each picture one: replace a whole section rather than line by line.",
       },
       cli: {
         command: ["description", "edit"],

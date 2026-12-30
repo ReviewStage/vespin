@@ -3,6 +3,7 @@ import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import type { FeatureFlag } from "@repo/features/feature-flags";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
+import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
 import { Effect, Stream } from "effect";
 import type { DesktopConfig } from "./services/desktop-config";
 
@@ -62,19 +63,28 @@ export function flagEnabledAtLaunch(
   flag: FeatureFlag,
   config: FlagsConfig,
 ): boolean {
-  if (!config.packaged) return config.environment.APP_ROLLOUTS?.split(",").includes(flag) ?? false;
+  const named = config.packaged ? undefined : config.environment.APP_ROLLOUTS;
+
+  if (named !== undefined) return named.split(",").includes(flag);
 
   return posthog?.isFeatureEnabled(flag, { defaultValue: false }) ?? false;
 }
 
 type FollowingClient = Pick<
   PostHog,
-  "getDistinctId" | "identify" | "optIn" | "optOut" | "reset" | "setPersonPropertiesForFlags"
+  | "getDistinctId"
+  | "group"
+  | "identify"
+  | "optIn"
+  | "optOut"
+  | "reset"
+  | "setPersonPropertiesForFlags"
 >;
 
 interface PostHogMember {
   readonly accountId: string | undefined;
   readonly sharing: boolean | undefined;
+  readonly workspaceId: string | undefined;
 }
 
 export const followAccountInPostHog = Effect.fnUntraced(function* (
@@ -84,21 +94,16 @@ export const followAccountInPostHog = Effect.fnUntraced(function* (
 ) {
   let followed: string | undefined;
   let shared: boolean | undefined;
+  let grouped: string | undefined;
 
-  const follow = async ({ accountId, sharing }: PostHogMember) => {
-    if (sharing !== undefined && sharing !== shared) {
-      await (sharing ? posthog.optIn() : posthog.optOut());
-      shared = sharing;
-    }
-
-    if (accountId === followed) return;
-
+  const followAccount = async (accountId: string | undefined) => {
     if (
       followed !== undefined ||
       (accountId !== undefined && posthog.getDistinctId() !== accountId)
     ) {
       await posthog.reset();
       followed = undefined;
+      grouped = undefined;
     }
 
     if (accountId === undefined) return;
@@ -108,6 +113,24 @@ export const followAccountInPostHog = Effect.fnUntraced(function* (
       app_version: config.appVersion,
     });
     followed = accountId;
+  };
+
+  const release = config.packaged && buildCarriesDeveloperIdSigning();
+
+  const follow = async ({ accountId, sharing: shares, workspaceId }: PostHogMember) => {
+    const sharing = release ? shares : false;
+
+    if (sharing !== undefined && sharing !== shared) {
+      await (sharing ? posthog.optIn() : posthog.optOut());
+      shared = sharing;
+      grouped = undefined;
+    }
+
+    if (accountId !== followed) await followAccount(accountId);
+
+    if (accountId === undefined || workspaceId === undefined || workspaceId === grouped) return;
+    await posthog.group("workspace", workspaceId);
+    grouped = workspaceId;
   };
 
   yield* Stream.runForEach(members, (member) =>

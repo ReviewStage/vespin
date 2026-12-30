@@ -1,6 +1,6 @@
-import type { Nodes, Root } from "mdast";
+import type { Root } from "mdast";
 import { fenceAfter } from "./markdown-fence.js";
-import { markdownTree } from "./markdown-tree.js";
+import { markdownTree, shifted } from "./markdown-tree.js";
 
 const SLICE_MOST = 3000;
 
@@ -40,25 +40,6 @@ export function markdownSliceStarts(text: string): readonly number[] {
   }
 
   return starts;
-}
-
-function shifted(node: Nodes, offset: number, lines: number): void {
-  const { position } = node;
-
-  if (position !== undefined) {
-    position.start = {
-      ...position.start,
-      line: position.start.line + lines,
-      offset: (position.start.offset ?? 0) + offset,
-    };
-    position.end = {
-      ...position.end,
-      line: position.end.line + lines,
-      offset: (position.end.offset ?? 0) + offset,
-    };
-  }
-
-  if ("children" in node) for (const child of node.children) shifted(child, offset, lines);
 }
 
 export function markdownSliceTree(text: string, from: number, to: number): Root {

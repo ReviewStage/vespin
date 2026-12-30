@@ -23,6 +23,7 @@ import { SpinnerRing } from "../spinner/spinner.js";
 export const BUTTON_VARIANT = {
   QUIET: "quiet",
   SUBTLE: "subtle",
+  SECONDARY: "secondary",
   OUTLINE: "outline",
   PRIMARY: "primary",
   ATTENTION: "attention",
@@ -97,7 +98,13 @@ type LandingProps = BusyProps & {
 
 type HintProps = Pick<
   ButtonHTMLAttributes<HTMLButtonElement>,
-  "onPointerEnter" | "onPointerLeave" | "onPointerDown" | "onFocus" | "onBlur" | "aria-keyshortcuts"
+  | "onPointerEnter"
+  | "onPointerLeave"
+  | "onPointerDown"
+  | "onTouchEnd"
+  | "onFocus"
+  | "onBlur"
+  | "aria-keyshortcuts"
 >;
 
 type LinkHintProps = Pick<
@@ -258,6 +265,7 @@ function stateProps(props: ButtonBase, name: string | undefined, done = false) {
     onPointerEnter: props.onPointerEnter,
     onPointerLeave: props.onPointerLeave,
     onPointerDown: props.onPointerDown,
+    onTouchEnd: props.onTouchEnd,
     onMouseDown: props.keepFocus === true ? preventFocusMove : undefined,
     onContextMenu: props.onContextMenu,
     onFocus: props.onFocus,
@@ -394,7 +402,7 @@ const FILLED: ReadonlySet<ButtonVariant> = new Set([
   BUTTON_VARIANT.INK,
 ]);
 
-const TRAILING_ON_FILL = "text-current opacity-70 [--ui-shortcut-ink:currentColor]";
+const TRAILING_ON_FILL = "text-current opacity-70 [--ui-kbd-ink:currentColor]";
 
 export function Button({
   icon,

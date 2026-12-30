@@ -1,5 +1,6 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { BILLING_TOKEN_SOURCE, type BillingTokenSource } from "@repo/features/billing-wire";
+import { NO_OWNER } from "@repo/features/owner-wire";
 import { and, countDistinct, eq, gte, isNotNull, lt, or, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -11,6 +12,7 @@ import { conversations, turns } from "../schemas/storage.js";
 import { agentAutomationRunSql } from "./agent-name.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 import { PRIMARY_REPOSITORY } from "./primary-repository.js";
+import { agentVisibleTo } from "./workspace-store.js";
 
 const TURN_SHARES = sql`jsonb_array_elements(case when jsonb_typeof(${turns.usage}->'byModel') = 'array' and jsonb_array_length(${turns.usage}->'byModel') > 0 then ${turns.usage}->'byModel' else jsonb_build_array(${turns.usage} || jsonb_build_object('model', ${turns.model}::text)) end)`;
 
@@ -21,6 +23,7 @@ const MonthSchema = Schema.Struct({
   from: Schema.Date,
   to: Schema.Date,
   member: Schema.NullOr(Schema.String),
+  readerId: Schema.String,
 });
 
 const TOKEN_SOURCE_SQL = sql<BillingTokenSource>`case when ${agentAutomationRunSql(agentTable)} or ${agentTable.automationRunId} is not null then ${literal(BILLING_TOKEN_SOURCE.AUTOMATION)} when ${agentTable.kind} = ${literal(AGENT_KIND.MANAGER)} then ${literal(BILLING_TOKEN_SOURCE.MANAGER)} else ${literal(BILLING_TOKEN_SOURCE.INTERACTIVE)} end`;
@@ -48,15 +51,17 @@ export type WorkspaceTokenTotal = typeof TokenTotalSchema.Type;
 const findTokenTotals = SqlSchema.findAll({
   Request: MonthSchema,
   Result: TokenTotalSchema,
-  execute: ({ organizationId, from, to, member }) =>
+  execute: ({ organizationId, from, to, member, readerId }) =>
     Database.use((db) => {
       const shares = db
         .select({
           turnId: sql<string>`${turns.id}`.as("turn_id"),
-          userId: sql<string>`${agentTable.userId}`.as("user_id"),
+          userId: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`.as("user_id"),
           agentId: sql<string>`${agentTable.id}`.as("agent_id"),
           source: TOKEN_SOURCE_SQL.as("source"),
-          title: sql<string | null>`${agentTable.title}`.as("title"),
+          title: sql<
+            string | null
+          >`case when ${agentVisibleTo(readerId)} then ${agentTable.title} end`.as("title"),
           repository: sql<string | null>`${PRIMARY_REPOSITORY}`.as("repository"),
           payer: sql<string | null>`coalesce(${turns.payer}, ${agentTable.payer})`.as("payer"),
           day: sql<string>`to_char(${turns.settledAt} at time zone 'UTC', 'YYYY-MM-DD')`.as("day"),
@@ -128,5 +133,11 @@ export function workspaceTokenTotals(
   to: Date,
   member: string | null,
 ): AgentStoreEffect<readonly WorkspaceTokenTotal[]> {
-  return findTokenTotals({ organizationId: db.workspace.id, member, from, to });
+  return findTokenTotals({
+    organizationId: db.workspace.id,
+    member,
+    readerId: db.userId,
+    from,
+    to,
+  });
 }

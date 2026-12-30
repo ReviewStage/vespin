@@ -12,14 +12,12 @@ import {
 } from "@repo/features/workspace-managers-model";
 import {
   BUTTON_SIZE,
-  GAP,
   GROUP_ACTION_STATE,
   GroupAction,
   GroupHeader,
   IconButton,
   NavItem,
   PlusIcon,
-  Stack,
   Tooltip,
   useMenu,
 } from "@repo/ui";
@@ -39,13 +37,11 @@ import { usePhoneRoom } from "../stage-room.js";
 import { type ManagerSortControl, useManagerSort } from "../tasks/manager-sort.js";
 import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
-import { ActionMenu, type MenuAction, type MenuEntry, type MenuSubmenu } from "./action-menu.js";
+import { ActionMenu, type MenuAction, type MenuSubmenu } from "./action-menu.js";
 import type { FoldedGroups } from "./folded-groups.js";
 import { NEW_MANAGER, useNewManagerDialog } from "./new-manager-dialog.js";
-import { useWithPendingManagers } from "./pending-managers.js";
 import {
   AgentRun,
-  ChiefOfStaffWorkContext,
   type SidebarAgentGroups,
   SidebarAgentGroupsContext,
   standsUnderFold,
@@ -53,6 +49,7 @@ import {
 import { sidebarHead } from "./sidebar-fold.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
 import type { SidebarRunsPlace } from "./sidebar-run.js";
+import type { DropWrite } from "./use-row-drag.js";
 
 const VIEW_OPTIONS = "View options";
 
@@ -78,7 +75,7 @@ function useListedManagers(tasks: SidebarTasksControl): ReturnType<typeof useWor
 }
 
 export interface AgentDrops {
-  readonly onDropOut: (agent: ListedAgent, zone: string, at: number) => void;
+  readonly onDropOut: (agent: ListedAgent, zone: string, at: number) => DropWrite;
   readonly onCarried: (carried: boolean) => void;
 }
 
@@ -171,8 +168,7 @@ export function useManagerTops(
   sectioned: ReadonlySet<string>,
 ): ManagerTops {
   const held = useListedManagers(tasks);
-  const { listed } = held;
-  const managers = useWithPendingManagers(tasks.workspace?.id, held.managers);
+  const { listed, managers } = held;
   const staged = useAppStateSlice(selectFixtureStaged) === true;
   const sorting = useManagerSort(tasks.workspace?.id, staged);
 
@@ -308,133 +304,40 @@ export function SidebarManagers({
   );
 }
 
-export function chiefLineage(
-  groups: SidebarAgentGroups,
-  chief: ListedAgent | undefined,
-  managers: readonly ListedAgent[],
-  folds: Pick<FoldedGroups, "managersFolded" | "toggleManagers">,
-): SidebarAgentGroups {
-  if (chief === undefined) return groups;
-  const byManager = new Map(groups.byManager);
-  byManager.set(chief.id, [...managers, ...(groups.byManager.get(chief.id) ?? NO_TOPS)]);
-
-  return {
-    ...groups,
-    byManager,
-    folded: (managerId) =>
-      managerId === chief.id ? folds.managersFolded : groups.folded(managerId),
-    onToggle: (managerId) => {
-      if (managerId === chief.id) folds.toggleManagers();
-      else groups.onToggle(managerId);
-    },
-  };
-}
-
-function chiefWork(
-  control: ManagerSortControl,
-  groups: SidebarAgentGroups,
-  doors: { readonly onNewManager: () => void; readonly onNewSection: (() => void) | undefined },
-): readonly MenuEntry[] {
-  const sortBy: MenuSubmenu = {
-    label: SORT_BY,
-    icon: <ArrowUpDownIcon />,
-    items: Object.values(MANAGER_SORT).map((choice) => ({
-      label: MANAGER_SORT_WORDS[choice],
-      checked: control.sort === choice,
-      stays: true,
-      onSelect: () => control.onSort(choice),
-    })),
-  };
-
-  return [
-    { label: NEW_MANAGER, icon: <PlusIcon />, onSelect: doors.onNewManager },
-    ...(doors.onNewSection === undefined
-      ? []
-      : [{ label: NEW_SECTION, icon: <FolderPlusIcon />, onSelect: doors.onNewSection }]),
-    sortBy,
-    {
-      label: FOLD_ALL.EXPAND,
-      icon: <ChevronsUpDownIcon />,
-      disabled: groups.everyOpen,
-      onSelect: () => groups.onOpenAll(true),
-    },
-    {
-      label: FOLD_ALL.COLLAPSE,
-      icon: <ChevronsDownUpIcon />,
-      disabled: groups.noneOpen,
-      onSelect: () => groups.onOpenAll(false),
-    },
-  ];
-}
-
 export function ChiefOfStaffGroup({
   chief,
   tasks,
-  tops: managerTops,
   drops,
   inSight,
   runs,
-  newSection,
-  onOpen,
 }: {
   chief: ListedAgent | undefined;
   tasks: SidebarTasksControl;
-  tops: ManagerTops;
   drops: AgentDrops | undefined;
   inSight: boolean;
   runs: SidebarRunsPlace;
-  newSection:
-    | { readonly ref: RefObject<HTMLButtonElement | null>; readonly onAsk: () => void }
-    | undefined;
-  onOpen: (agentId: string, home?: string, landed?: () => void) => void;
 }): React.JSX.Element | null {
   const tops = useMemo(() => (chief === undefined ? NO_TOPS : [chief]), [chief]);
-  const askNewManager = useRef<() => void>(() => undefined);
-  const groups = useContext(SidebarAgentGroupsContext);
-  const onNewSection = newSection?.onAsk;
-
-  const work = useMemo(
-    () =>
-      chiefWork(managerTops.sorting, groups, {
-        onNewManager: () => askNewManager.current(),
-        onNewSection,
-      }),
-    [managerTops.sorting, groups, onNewSection],
-  );
 
   if (chief === undefined || !tasks.signedIn) return null;
   const dropOut = drops?.onDropOut;
 
   return (
-    <nav
-      className="sidebar-group"
-      aria-label={SIDEBAR_AGENT_HEAD.CHIEF_OF_STAFF}
-      data-row-drop={drops === undefined ? undefined : MANAGERS_DROP_ZONE}
-    >
-      <Stack gap={GAP.ROW}>
-        <ChiefOfStaffWorkContext value={work}>
-          <AgentRun
-            tops={tops}
-            tasks={tasks}
-            shown={tasks.shown && inSight}
-            runs={runs}
-            drops={false}
-            onMove={undefined}
-            onDropOut={
-              dropOut === undefined
-                ? undefined
-                : (agent, zone, at) => {
-                    if (agent.id !== chief.id) dropOut(agent, zone, at);
-                  }
-            }
-            onCarried={drops?.onCarried}
-          />
-        </ChiefOfStaffWorkContext>
-        <NavItem icon={<PlusIcon />} onClick={() => askNewManager.current()}>
-          {NEW_MANAGER}
-        </NavItem>
-      </Stack>
-      <NewManagerCard tasks={tasks} asking={askNewManager} onOpen={onOpen} />
+    <nav className="sidebar-group" aria-label={SIDEBAR_AGENT_HEAD.CHIEF_OF_STAFF}>
+      <AgentRun
+        tops={tops}
+        tasks={tasks}
+        shown={tasks.shown && inSight}
+        runs={runs}
+        drops={false}
+        onMove={undefined}
+        onDropOut={
+          dropOut === undefined
+            ? undefined
+            : (agent, zone, at) => (agent.id === chief.id ? undefined : dropOut(agent, zone, at))
+        }
+        onCarried={drops?.onCarried}
+      />
     </nav>
   );
 }

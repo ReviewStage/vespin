@@ -75,10 +75,10 @@ import {
   useScaledSize,
 } from "./accessibility.js";
 import { type FieldMenu, FilterChip, type ListScopes, ScopeControl, TextMenu } from "./button.js";
+import { DockEndRoom } from "./dock-end-room.js";
 import { FadingScroll } from "./fading-scroll.js";
 import { FoldCaret } from "./fold-caret.js";
 import { font } from "./font.js";
-import { useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import {
@@ -274,23 +274,6 @@ function EmptyRow({ children }: { readonly children: ReactNode }) {
         <InsidePageScroll>{children}</InsidePageScroll>
       </HStack>
     </ZStack>
-  );
-}
-
-function DockEndRoom() {
-  const room = useDockRoom();
-
-  if (room === 0) return null;
-
-  return (
-    <Spacer
-      modifiers={[
-        frame({ height: room }),
-        listRowBackground("clear"),
-        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-        listRowSeparator("hidden"),
-      ]}
-    />
   );
 }
 
@@ -498,38 +481,45 @@ export function RowList({
     if (!chooses) dragged.current = false;
   }, [chooses]);
 
+  const chosen = choosing?.chosen;
+  const picks = picking !== undefined;
+
+  const selection = useMemo((): string[] => {
+    if (chosen !== undefined) return [...chosen];
+
+    if (picks) return [...pickEcho];
+
+    return selected === undefined ? [] : [selected];
+  }, [chosen, picks, pickEcho, selected]);
+
+  const { scroll } = landed;
+  const countsAbove = newAbove !== undefined;
+  const startsChoosing = onChooseStart !== undefined;
+
   const list = (
     <List
       key={landed.drawn}
-      selection={
-        choosing !== undefined
-          ? [...choosing.chosen]
-          : picking !== undefined
-            ? [...pickEcho]
-            : selected === undefined
-              ? []
-              : [selected]
-      }
+      selection={selection}
       {...(onChooseStart === undefined
         ? {}
         : {
             editing: chooses,
-            onEditingChange: (editing: boolean, selection: readonly (string | number)[]) => {
+            onEditingChange: (editing: boolean, ticked: readonly (string | number)[]) => {
               if (!editing || chooses) return;
 
               dragged.current = true;
-              onChooseStart(dragChosen(selection, selected));
+              onChooseStart(dragChosen(ticked, selected));
             },
           })}
-      onSelectionChange={(selection, editing) => {
+      onSelectionChange={(next, editing) => {
         if (choosing !== undefined) {
-          choosing.onChoose(selection.filter(Predicate.isString));
+          choosing.onChoose(next.filter(Predicate.isString));
 
           return;
         }
 
         if (picking !== undefined) {
-          const id = selectedId(selection);
+          const id = selectedId(next);
 
           if (id === undefined) return;
           setPickEcho([id]);
@@ -538,10 +528,10 @@ export function RowList({
           return;
         }
 
-        const ids = selection.filter(Predicate.isString);
+        const ids = next.filter(Predicate.isString);
 
         if (onChooseStart !== undefined && (editing || dragged.current)) {
-          onChooseStart(dragChosen(selection, selected));
+          onChooseStart(dragChosen(next, selected));
 
           return;
         }
@@ -552,32 +542,47 @@ export function RowList({
           return;
         }
 
-        const id = selectedId(selection);
+        const id = selectedId(next);
 
         if (id === undefined || onSelect === undefined) return;
         picked?.();
         onSelect(id);
       }}
-      modifiers={[
-        listStyle(look),
-        scrollContentBackground("hidden"),
-        ...(sidebar ? [] : listGround(colors, look)),
-        ...reading.modifiers,
-        ...(sidebar ? [] : [rowMinHeight(ROW_MIN_HEIGHT)]),
-        ...(look === LIST_LOOK.DETAIL ? [listSectionSpacing("compact")] : []),
-        scrollDismissesKeyboard("interactively"),
-        floatingFieldRoom(),
-        stackScrollEdge({ inline: barStands }),
-        ...(headersPin ? [] : [softTopEdge()]),
-        ...(holds ? [holdsPlace()] : []),
-        ...(newAbove === undefined ? [] : [landed.scroll]),
-        ...(onRefresh === undefined || choosing !== undefined ? [] : [refreshable(onRefresh)]),
-        ...(choosing === undefined ? [] : [tint(colors.ACCENT)]),
-        ...(choosing === undefined || onChooseStart !== undefined
-          ? []
-          : [environment("editMode", "active")]),
-        ...(reduceMotion ? [] : [animation(Animation.default, chooses)]),
-      ]}
+      modifiers={useMemo(
+        () => [
+          listStyle(look),
+          scrollContentBackground("hidden"),
+          ...(sidebar ? [] : listGround(colors, look)),
+          ...reading.modifiers,
+          ...(sidebar ? [] : [rowMinHeight(ROW_MIN_HEIGHT)]),
+          ...(look === LIST_LOOK.DETAIL ? [listSectionSpacing("compact")] : []),
+          scrollDismissesKeyboard("interactively"),
+          floatingFieldRoom(),
+          stackScrollEdge({ inline: barStands }),
+          ...(headersPin ? [] : [softTopEdge()]),
+          ...(holds ? [holdsPlace()] : []),
+          ...(!countsAbove ? [] : [scroll]),
+          ...(onRefresh === undefined || chooses ? [] : [refreshable(onRefresh)]),
+          ...(!chooses ? [] : [tint(colors.ACCENT)]),
+          ...(!chooses || startsChoosing ? [] : [environment("editMode", "active")]),
+          ...(reduceMotion ? [] : [animation(Animation.default, chooses)]),
+        ],
+        [
+          look,
+          sidebar,
+          colors,
+          reading.modifiers,
+          barStands,
+          headersPin,
+          holds,
+          countsAbove,
+          scroll,
+          onRefresh,
+          chooses,
+          startsChoosing,
+          reduceMotion,
+        ],
+      )}
     >
       <ReadingSidesContext value={reading.sides}>
         <ListLookContext value={look}>
@@ -748,6 +753,7 @@ type ListSectionProps = {
   readonly footerTone?: FooterTone | undefined;
   readonly footerLink?: FooterLink | undefined;
   readonly footerAct?: SectionWordsAct | undefined;
+  readonly footerComesAndGoes?: boolean | undefined;
   readonly onDropLink?: ((url: string) => void) | undefined;
   readonly progress?: SectionProgress | undefined;
   readonly add?: SectionAdd | undefined;
@@ -1131,12 +1137,14 @@ export function SectionFooter({
   const danger = tone === FOOTER_TONE.DANGER;
   useAnnounced(failure || danger ? words : undefined, true);
 
-  if (offline) return <Text>{OFFLINE_READ.title}</Text>;
+  const type = font({ textStyle: TYPE_ROLE.GROUP_FOOTER });
+
+  if (offline) return <Text modifiers={[type]}>{OFFLINE_READ.title}</Text>;
 
   if (failure) return <ProblemLine text={words} />;
 
   if (danger) {
-    const said = <Text modifiers={[foregroundStyle(colors.DANGER)]}>{words}</Text>;
+    const said = <Text modifiers={[type, foregroundStyle(colors.DANGER)]}>{words}</Text>;
 
     if (act === undefined) return said;
 
@@ -1149,7 +1157,7 @@ export function SectionFooter({
         >
           <Text
             modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+              font({ textStyle: TYPE_ROLE.GROUP_FOOTER, weight: "semibold" }),
               foregroundStyle(colors.ACCENT_TEXT),
             ]}
           >
@@ -1160,10 +1168,10 @@ export function SectionFooter({
     );
   }
 
-  if (link === undefined) return <Text>{words}</Text>;
+  if (link === undefined) return <Text modifiers={[type]}>{words}</Text>;
 
   return (
-    <Text modifiers={[tint(colors.ACCENT)]}>
+    <Text modifiers={[type, tint(colors.ACCENT)]}>
       {`${words} `}
       <Text markdownEnabled>{`[${link.label}](${link.address})`}</Text>
     </Text>
@@ -1293,6 +1301,7 @@ export function ListSection({
   footerTone = FOOTER_TONE.NOTE,
   footerLink,
   footerAct,
+  footerComesAndGoes = false,
   onDropLink,
   add,
   options,
@@ -1529,17 +1538,18 @@ export function ListSection({
       modifiers={modifiers}
       {...expansion}
       {...(grounded === undefined ? {} : { header: grounded })}
-      {...(footer === undefined
+      {...(footer === undefined && !footerComesAndGoes
         ? {}
         : {
-            footer:
-              plainList && sides > 0 ? (
-                <VStack alignment="leading" modifiers={[padding({ horizontal: sides })]}>
-                  {footerWords}
-                </VStack>
-              ) : (
-                footerWords
-              ),
+            footer: footerComesAndGoes ? (
+              <VStack alignment="leading">{footerWords}</VStack>
+            ) : plainList && sides > 0 ? (
+              <VStack alignment="leading" modifiers={[padding({ horizontal: sides })]}>
+                {footerWords}
+              </VStack>
+            ) : (
+              footerWords
+            ),
           })}
     >
       {headRow}

@@ -60,6 +60,7 @@ import {
 } from "@repo/features/tasks-model";
 import { loadingWords, noMatchWords, readFailedWords, TERM, VERB } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
+import { taskManagerChoicesOf } from "@repo/features/workspace-managers-model";
 import type {
   Workspace,
   WorkspaceMember,
@@ -68,12 +69,12 @@ import type {
 import type { AppInboxTask } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldRead, heldValue, standingHolds } from "@repo/host/held-read";
 import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
+import type { SettingsSearchEntry } from "@repo/settings/settings-sections";
 import {
   SETTINGS_PAGE_LIST,
   type SettingsSubPage,
   type SettingsView,
   settingsPageFormerTitles,
-  settingsSubNamed,
 } from "@repo/settings/settings-views";
 import {
   APP_COMMAND,
@@ -242,8 +243,7 @@ import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { actingCommand } from "./action-menu.js";
 import { agentEntries } from "./agent-entries.js";
 import { inboxEntries } from "./main-tabs.js";
-import { MobileBar } from "./mobile-bar.js";
-import { PhoneHead } from "./phone-head.js";
+import { PhoneBack, PhoneHead } from "./phone-head.js";
 import { type SearchRecent, useSearchRecent } from "./search-recent.js";
 import { ADD_SECTION, changesOffers, panelOffers } from "./side-panel.js";
 import type { AddEntry } from "./strip-tabs.js";
@@ -1490,7 +1490,8 @@ function taskManagerRows(
   tasks: TasksControl,
   rows: TaskListRows,
   reads: ReadMarks,
-  managers: readonly ListedAgent[] | undefined,
+  choices: readonly ListedAgent[],
+  managerNow: (agentId: string) => ListedAgent | undefined,
   searched: boolean,
   setStanding: StandingDoor["set"],
   choose: (run: () => void) => void,
@@ -1500,7 +1501,12 @@ function taskManagerRows(
   if (task === undefined || !searched) return [];
   const current = task.manager?.agentId;
 
-  const offered = (managers ?? [])
+  const { managers, clearable } = taskManagerChoicesOf(
+    choices,
+    current === undefined ? undefined : managerNow(current),
+  );
+
+  const offered = managers
     .filter((agent) => agent.id !== current)
     .map((agent): PaletteRow => {
       const name = agent.title ?? MANAGER_WORD;
@@ -1515,7 +1521,7 @@ function taskManagerRows(
       };
     });
 
-  return current === undefined
+  return current === undefined || !clearable
     ? offered
     : [
         ...offered,
@@ -1567,7 +1573,7 @@ function settingsPageRows(
 
 function settingRows(
   rows: SettingsSearchInput | undefined,
-  land: (page: SettingsView, id: string) => void,
+  land: (entry: SettingsSearchEntry) => void,
 ): readonly PaletteRow[] {
   if (rows === undefined) return [];
 
@@ -1578,7 +1584,7 @@ function settingRows(
     detailShown: true,
     terms: [entry.label],
     keywords: entry.haystack,
-    onChoose: () => land(entry.page, entry.id),
+    onChoose: () => land(entry),
   }));
 }
 
@@ -1771,7 +1777,7 @@ const PaletteDialog = memo(function PaletteDialog({
   filter: PaletteFilter;
   groups: readonly CommandGroup[];
   query: string;
-  page: { readonly head: ReactNode; readonly foot: ReactNode } | undefined;
+  page: { readonly head: ReactNode } | undefined;
 } & Pick<
   CommandDialogProps,
   | "open"
@@ -1807,7 +1813,7 @@ const PaletteDialog = memo(function PaletteDialog({
       onSelectedChange={setSelected}
       presentation={page === undefined ? COMMAND_PRESENTATION.DIALOG : COMMAND_PRESENTATION.PAGE}
       head={page?.head}
-      foot={page === undefined ? <PaletteFooter typed={query !== ""} runs={runs} /> : page.foot}
+      foot={page === undefined ? <PaletteFooter typed={query !== ""} runs={runs} /> : undefined}
     />
   );
 });
@@ -1888,8 +1894,9 @@ const PaletteBody = memo(function PaletteBody({
       setTyped((was) => ({
         ...(was.opening === opening ? was : typedAfresh(opening)),
         query: typed,
+        ...(phone && typed.trim() === "" ? { filter: PALETTE_FILTER.ALL } : undefined),
       })),
-    [opening],
+    [opening, phone],
   );
 
   const offered = tasks.activeTaskId === undefined ? TASKLESS_FILTERS : PALETTE_FILTERS;
@@ -1944,9 +1951,9 @@ const PaletteBody = memo(function PaletteBody({
     [choose, onTabChange, placeLeave],
   );
 
-  const land = (page: SettingsView, id: string) =>
+  const land = ({ page, sub, id }: SettingsSearchEntry) =>
     choose(() => {
-      settings.onViewChange(page, settingsSubNamed(page, id));
+      settings.onViewChange(page, sub);
       landing.current?.();
       landing.current = landOnSettingsRow(id);
     });
@@ -2248,6 +2255,7 @@ const PaletteBody = memo(function PaletteBody({
           rows,
           reads,
           managerChoices,
+          (agentId) => collections.agents.get(agentId),
           tokens.length > 0,
           standingDoor.set,
           choose,
@@ -2490,6 +2498,9 @@ const PaletteBody = memo(function PaletteBody({
 
   if (open) stood.current = sought === query ? rank() : stood.current;
 
+  const found = !pageEmpty && stood.current.some((group) => group.items.length > 0);
+  const filtersShown = !phone || filter !== PALETTE_FILTER.ALL || found;
+
   const band = useMemo(
     () => <PaletteFilters filters={filters} filter={filter} onFilter={setFilter} />,
     [filters, filter, setFilter],
@@ -2502,8 +2513,14 @@ const PaletteBody = memo(function PaletteBody({
         page={
           phone
             ? {
-                head: <PhoneHead place="search" start={null} title={SEARCH_TITLE} end={null} />,
-                foot: <MobileBar tasks={tasks} leave={() => setOpen(false)} searching />,
+                head: (
+                  <PhoneHead
+                    place="search"
+                    start={<PhoneBack back={{ label: "Back", onPress: () => setOpen(false) }} />}
+                    title={SEARCH_TITLE}
+                    end={null}
+                  />
+                ),
               }
             : undefined
         }
@@ -2515,7 +2532,7 @@ const PaletteBody = memo(function PaletteBody({
         query={query}
         onQueryChange={setQuery}
         empty={cut ? `${NOTHING_MATCHES}. ${TRUNCATED_LINE}` : NOTHING_MATCHES}
-        band={band}
+        band={filtersShown ? band : undefined}
         onKeyDown={keyDown}
         inputRef={keystrokes}
       />

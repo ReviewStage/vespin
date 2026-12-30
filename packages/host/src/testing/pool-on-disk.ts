@@ -6,9 +6,9 @@ import type { KeptReadNow } from "../local-database.js";
 
 export type ReadsNow = (readNow: KeptReadNow) => KeptReadNow;
 
-export function poolOn(file: string, readsNow?: ReadsNow) {
+export function poolOn(file: string, readsNow?: ReadsNow, stepMs?: number) {
   return Effect.gen(function* () {
-    const database = nodeKeptCollections(file);
+    const database = nodeKeptCollections(file, stepMs);
     const scope = yield* Scope.make();
     yield* Scope.addFinalizer(
       scope,

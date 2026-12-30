@@ -9,6 +9,7 @@
     "./agy-usage-windows": "./src/agy-usage-windows.js",
     "./approvals": "./src/harness/approvals.js",
     "./checkout-diff": "./src/checkout-diff.js",
+    "./native-tool-calls": "./src/native-tool-calls.js",
     "./pins": "./src/pins.js",
     "./protocol": "./src/protocol.js",
     "./release-packaging": "./src/release-packaging.js",

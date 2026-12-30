@@ -13,11 +13,22 @@ function precedes(first: Node, second: Node): boolean {
   return (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 }
 
+function drawnIn(box: HTMLElement, control: HTMLElement): boolean {
+  if (getComputedStyle(control).visibility === "hidden") return false;
+
+  for (let at: HTMLElement | null = control; at !== null && at !== box; at = at.parentElement) {
+    if (getComputedStyle(at).display === "none") return false;
+  }
+
+  return true;
+}
+
 export function trappedTab(event: KeyboardEvent<HTMLElement>): void {
   const box = event.currentTarget;
 
   const controls = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-    (control) => control.tabIndex >= 0 && control.closest("[inert]") === null,
+    (control) =>
+      control.tabIndex >= 0 && control.closest("[inert]") === null && drawnIn(box, control),
   );
 
   const focused = document.activeElement;

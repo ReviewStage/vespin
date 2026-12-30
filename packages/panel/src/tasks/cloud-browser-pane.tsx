@@ -107,7 +107,7 @@ import {
 } from "./cloud-browser-tabs.js";
 import { CloudLiveNotice, type CloudLiveNoticeWords } from "./cloud-live-notice.js";
 import { CLOUD_LIVE_CLASS, remoteInputOf, useCloudLiveSurface } from "./cloud-live-surface.js";
-import { COMMENT_CARD_LEAST, pinStands } from "./comment-focus.js";
+import { COMMENT_CARD_LEAST, keepsPageCardOpen, pinStands } from "./comment-focus.js";
 import { ToAgents } from "./comment-recipients.js";
 import { FILE_VIEW_HISTORY_CLASS } from "./file-history-class.js";
 import { CommentReviewPress } from "./page-review.js";
@@ -734,6 +734,11 @@ export function CloudBrowserPane({
 
   const review = useBrowserReview(tab.agentId, tab.id, send);
   const heldNote = review.held.find((note) => note.clientKey === heldOpen);
+
+  const closeHeld = () => {
+    if (!review.editing) setHeldOpen(undefined);
+  };
+
   const phone = usePhoneRoom();
 
   picked.current = (element) => {
@@ -913,11 +918,12 @@ export function CloudBrowserPane({
             anchor={() => (heldNote === undefined ? undefined : boxInWindow(heldNote.picked.box))}
             side={POPOVER_SIDE.BELOW}
             least={COMMENT_CARD_LEAST}
-            onPressAway={() => {
-              if (!review.editing) setHeldOpen(undefined);
-            }}
+            onPressAway={closeHeld}
+            holds={keepsPageCardOpen}
           >
-            {heldNote === undefined ? null : <HELD_COMMENTS held={[heldNote]} review={review} />}
+            {heldNote === undefined ? null : (
+              <HELD_COMMENTS held={[heldNote]} review={review} onClose={closeHeld} />
+            )}
           </RectFloat>
           <RectFloat
             open={writing !== undefined}
@@ -929,6 +935,7 @@ export function CloudBrowserPane({
                 setWriting(undefined);
               }
             }}
+            holds={keepsPageCardOpen}
           >
             {writing === undefined ? null : (
               <div ref={starting} className="page-comment-float">

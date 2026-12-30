@@ -8,6 +8,7 @@ import { hostSandboxNamed, recordHostSandbox } from "@repo/database/models/host-
 import { lapsedTurnsOf } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
+import { device } from "@repo/database/schemas/device";
 import { HOST_SANDBOX_KIND, HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, openWorkspace, startTask } from "@repo/database/testing";
@@ -19,11 +20,14 @@ import {
   DEVICE_LAUNCH_STEP,
   DEVICE_PLATFORM,
   DEVICE_SETUP,
+  DEVICE_VMS_UNAVAILABLE,
   type DeviceSetup,
 } from "@repo/features/device-agent-wire";
 import { HOST_RELEASE } from "@repo/features/host-release";
 import { HOST_WIRE } from "@repo/features/host-wire";
 import { SANDBOX_VM_STATE, SANDBOX_VM_WANTED } from "@repo/features/sandbox-request-wire";
+import { memorySandbox } from "@repo/sandbox/testing";
+import { eq } from "drizzle-orm";
 import { Clock, type Context, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -38,12 +42,14 @@ import {
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { connectWorkspaceGitHub, githubReaching } from "../testing/github-app-fake.js";
+import { hostSandboxOver } from "../testing/host-sandbox-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { deviceAgentsProcedures } from "./device-agents-procedures.js";
 import { HostSeedBuilds } from "./host-workspace-seed.js";
 import { hostsProcedures } from "./hosts-procedures.js";
+import { HostSandbox } from "./machine/host-sandbox.js";
 
 const ORIGIN = "https://app.test";
 
@@ -428,6 +434,35 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
       yield* answerOf(hostBeat(secret, deviceId), services);
       expect(asked).toEqual([key, key, key]);
     }),
+  );
+
+  it.effect(
+    "a beat names the pinned agent image only to a machine that runs VMs and is picked for agents",
+    () =>
+      Effect.gen(function* () {
+        const pinned = `sha256:${"ab".repeat(32)}`;
+        const { deviceId, secret } = yield* pairedHost(yield* account());
+
+        const services = Layer.succeed(HostSandbox, {
+          ...hostSandboxOver(memorySandbox().service),
+          pinnedImage: Effect.succeedSome(pinned),
+        });
+
+        const imageAs = (columns: Partial<typeof device.$inferInsert>) =>
+          Effect.gen(function* () {
+            yield* Database.use((db) =>
+              db.update(device).set(columns).where(eq(device.id, deviceId)),
+            );
+
+            return (yield* answerOf(hostBeat(secret, deviceId), services)).body.image;
+          });
+
+        expect(yield* imageAs({ capabilities: [] })).toBeUndefined();
+        expect(yield* imageAs({ capabilities: [DEVICE_CAPABILITY.RUNS_VMS] })).toBe(pinned);
+        expect(yield* imageAs({ agentsPausedAt: new Date(0) })).toBeUndefined();
+        expect(yield* imageAs({ agentsPausedAt: null })).toBe(pinned);
+        expect(yield* imageAs({ vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM })).toBeUndefined();
+      }),
   );
 
   it.effect(

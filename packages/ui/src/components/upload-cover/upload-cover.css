@@ -5,10 +5,6 @@
     animation-play-state: var(--ui-loop-motion);
   }
 
-  .ui-upload-meter[data-place="block"] {
-    background-color: color-mix(in srgb, var(--ui-color-on-veil) 28%, transparent);
-  }
-
   @keyframes ui-upload-meter-sweep {
     0% {
       transform: translateX(100%);

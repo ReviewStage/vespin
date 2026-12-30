@@ -1,10 +1,13 @@
 import { Host, HStack, VStack } from "@expo/ui/swift-ui";
 import {
+  accessibilityHidden,
+  animation,
   defaultScrollAnchorForRole,
   frame,
   glassEffect,
   type ModifierConfig,
   onGeometryChange,
+  opacity,
   padding,
   scrollDisabled,
 } from "@expo/ui/swift-ui/modifiers";
@@ -26,17 +29,32 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useReduceMotion } from "./accessibility.js";
+import {
+  DOCK_GUEST_GAP,
+  DockGuestRoom,
+  useDockGuest,
+  useDockGuestFoot,
+  useDockSeat,
+} from "./dock-guest-room.js";
 import { DockLatestProvider } from "./dock-latest.js";
+import { DOCK_SPRING } from "./dock-spring.js";
 import { type MeasuredDockRoom, resolvedDockRoom } from "./glass-dock-model.js";
 import { HostedRoomInset } from "./hosted-views.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { useStackSideInset } from "./stack-side-inset.js";
-import { BAR_RADIUS, READING_WIDTH, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import {
+  BAR_LINE_HEIGHT,
+  BAR_RADIUS,
+  READING_WIDTH,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 
 const KEPT_ROOMS = new Map<unknown, number>();
 
-const DockRoom = createContext(0);
+export const DockRoom = createContext(0);
 
 const DockRoomKnown = createContext(true);
 
@@ -46,7 +64,7 @@ const DockInset = createContext<number | undefined>(undefined);
 
 const DockMeasure = createContext<((room: number) => void) | undefined>(undefined);
 
-const DockBarMeasure = createContext<((height: number) => void) | undefined>(undefined);
+export const DockBarMeasure = createContext<((height: number) => void) | undefined>(undefined);
 
 const ABOVE_GAP = SPACE.S2;
 
@@ -73,55 +91,48 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1 },
   dock: { flex: 1 },
   docked: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
-  column: { width: "100%" },
+  column: { width: "100%", alignSelf: "center" },
 });
 
 function currentKeyboardHeight(): number {
   return Keyboard.isVisible() ? (Keyboard.metrics()?.height ?? 0) : 0;
 }
 
-const NO_OP = () => {};
+function useKeyboardHeight(): number {
+  const height = useRef(currentKeyboardHeight());
 
-export function useKeyboardHeight(enabled = true): number {
-  const height = useRef(enabled ? currentKeyboardHeight() : 0);
+  const subscribe = useCallback((notify: () => void) => {
+    const update = (next: number) => {
+      if (height.current === next) return;
+      height.current = next;
+      notify();
+    };
 
-  const subscribe = useCallback(
-    (notify: () => void) => {
-      if (!enabled) return NO_OP;
+    update(currentKeyboardHeight());
 
-      const update = (next: number) => {
-        if (height.current === next) return;
-        height.current = next;
-        notify();
-      };
+    const rising = Keyboard.addListener("keyboardWillShow", (event) =>
+      update(event.endCoordinates.height),
+    );
 
-      update(currentKeyboardHeight());
+    const falling = Keyboard.addListener("keyboardWillHide", () => update(0));
 
-      const rising = Keyboard.addListener("keyboardWillShow", (event) =>
-        update(event.endCoordinates.height),
-      );
+    const stood = Keyboard.addListener("keyboardDidShow", (event) =>
+      update(event.endCoordinates.height),
+    );
 
-      const falling = Keyboard.addListener("keyboardWillHide", () => update(0));
+    const gone = Keyboard.addListener("keyboardDidHide", () => update(0));
 
-      const stood = Keyboard.addListener("keyboardDidShow", (event) =>
-        update(event.endCoordinates.height),
-      );
-
-      const gone = Keyboard.addListener("keyboardDidHide", () => update(0));
-
-      return () => {
-        rising.remove();
-        falling.remove();
-        stood.remove();
-        gone.remove();
-      };
-    },
-    [enabled],
-  );
+    return () => {
+      rising.remove();
+      falling.remove();
+      stood.remove();
+      gone.remove();
+    };
+  }, []);
 
   return useSyncExternalStore(
     subscribe,
-    () => (enabled ? height.current : 0),
+    () => height.current,
     () => 0,
   );
 }
@@ -254,6 +265,7 @@ export function GlassBar({
   modifiers = [],
   motion = [],
   heads = false,
+  givesSeat = false,
 }: {
   readonly children: ReactNode;
   readonly foot?: ReactNode;
@@ -262,8 +274,11 @@ export function GlassBar({
   readonly modifiers?: readonly ModifierConfig[];
   readonly motion?: readonly ModifierConfig[];
   readonly heads?: boolean;
+  readonly givesSeat?: boolean;
 }) {
   const measureBar = useContext(DockBarMeasure);
+  const still = useReduceMotion();
+  useDockSeat(givesSeat);
 
   const glass = [
     frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
@@ -292,6 +307,9 @@ export function GlassBar({
       modifiers={[
         padding({ horizontal: BAR_MARGIN }),
         ...(measureBar === undefined ? [] : [onGeometryChange(({ height }) => measureBar(height))]),
+        opacity(givesSeat ? 0 : 1),
+        accessibilityHidden(givesSeat),
+        ...(still ? [] : [animation(DOCK_SPRING, givesSeat)]),
       ]}
     >
       {alone ? (
@@ -334,6 +352,12 @@ interface DockProps {
   readonly bar: ReactNode;
 }
 
+export function useDockColumn() {
+  const { left, right } = useSafeAreaInsets();
+
+  return [styles.column, { maxWidth: READING_WIDTH + left + right }];
+}
+
 function DockColumn({
   bar,
   onRoom,
@@ -341,10 +365,8 @@ function DockColumn({
   readonly bar: ReactNode;
   readonly onRoom: (room: number) => void;
 }) {
-  const { left, right } = useSafeAreaInsets();
-
   return (
-    <View style={[styles.column, { maxWidth: READING_WIDTH + left + right }]}>
+    <View style={useDockColumn()}>
       <DockMeasure value={onRoom}>{bar}</DockMeasure>
     </View>
   );
@@ -361,7 +383,15 @@ export function GlassDock({ children, bar }: DockProps) {
     undefined,
   );
 
-  const room = resolvedDockRoom(KEPT_ROOMS, measuredRoom, kind, hasBar);
+  const guest = useDockGuest();
+  const seated = guest?.seated === true;
+  const barRoom = resolvedDockRoom(KEPT_ROOMS, measuredRoom, kind, hasBar);
+  const guestRoom = guest?.room ?? 0;
+  const barStands = barHeight === 0 ? BAR_LINE_HEIGHT : barHeight;
+  const seatRoom = seated ? Math.max(0, guestRoom - DOCK_GUEST_GAP - barStands) : 0;
+  const overRoom = seated ? 0 : guestRoom;
+  const room = barRoom + seatRoom + overRoom;
+  useDockGuestFoot(seated ? 0 : barRoom - SPACE_OFF_GRID.S2_5);
 
   const measure = (measured: number) => {
     KEPT_ROOMS.set(kind, measured);
@@ -386,14 +416,16 @@ export function GlassDock({ children, bar }: DockProps) {
           <DockRoom value={room}>
             <DockRoomKnown value>{children}</DockRoomKnown>
           </DockRoom>
+          <View style={styles.docked} collapsable={false}>
+            <DockInset value={inset}>
+              <DockBarMeasure value={setBarHeight}>
+                <DockGuestRoom room={overRoom} />
+                <DockColumn bar={bar} onRoom={measure} />
+                <DockGuestRoom room={seatRoom} />
+              </DockBarMeasure>
+            </DockInset>
+          </View>
         </DockKeyboard>
-        <View style={styles.docked} collapsable={false}>
-          <DockInset value={inset}>
-            <DockBarMeasure value={setBarHeight}>
-              <DockColumn bar={bar} onRoom={measure} />
-            </DockBarMeasure>
-          </DockInset>
-        </View>
       </KeyboardDockArea>
     </DockLatestProvider>
   );
@@ -401,6 +433,13 @@ export function GlassDock({ children, bar }: DockProps) {
 
 export function useDockRoom(): number {
   return useContext(DockRoom);
+}
+
+export function useClearOfDock() {
+  const room = useDockRoom();
+  const { bottom } = useSafeAreaInsets();
+
+  return { paddingBottom: room === 0 ? 0 : room + bottom };
 }
 
 export function useDockRoomKnown(): boolean {

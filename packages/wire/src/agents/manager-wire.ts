@@ -11,6 +11,10 @@ export const managerInstructionsSchema = EffectSchema.Trim.check(
   EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS),
 );
 
+export const managerPersonalNameSchema = EffectSchema.NullOr(
+  EffectSchema.Trim.check(EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_TITLE_CHARS)),
+);
+
 export const MANAGER_BOUNDS = {
   MAX_REPOSITORIES: 10,
   MAX_MEMBERS: 100,
@@ -21,6 +25,7 @@ export const managerCreateRequestSchema = EffectSchema.Struct({
   idempotencyKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
   workspaceId: workspaceIdSchema,
   name: trimmedText(AGENT_BOUNDS.MAX_TITLE_CHARS),
+  personalName: EffectSchema.optionalKey(managerPersonalNameSchema),
   repositories: EffectSchema.optionalKey(
     EffectSchema.Array(githubRepositoryFullNameSchema).check(
       EffectSchema.isMaxLength(MANAGER_BOUNDS.MAX_REPOSITORIES),

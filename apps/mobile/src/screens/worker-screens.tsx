@@ -28,7 +28,7 @@ import {
   WINDOW_SIZE_CLASS,
   workerTranscriptItems,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -43,7 +43,7 @@ import {
 } from "../agents/use-agent.js";
 import { usePlaceAddress } from "../agents/use-place-address.js";
 import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
@@ -66,7 +66,7 @@ export function WorkerScreen() {
   const onOwnTab = useOnOwnTab();
   const agent = useAgentRow(id);
   const shown = useShownAgent(id);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const held = useAgentTranscript(id, call);
   const barRoom = useBarRoom();
   const transcript = held?.rows;

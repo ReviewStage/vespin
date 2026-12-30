@@ -124,9 +124,7 @@ export const agentTable = pgTable(
     startedByAgentId: uuid("started_by_agent_id").references((): AnyPgColumn => agentTable.id, {
       onDelete: "set null",
     }),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     conversationId: uuid("conversation_id")
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade" }),
@@ -143,6 +141,7 @@ export const agentTable = pgTable(
     startBranch: text("start_branch"),
     cwd: text("cwd"),
     title: text("title"),
+    personalName: text("personal_name"),
     lastStep: jsonb("last_step").$type<StoredAgentStep>(),
     compactedAt: timestamptz("compacted_at"),
     publishedRead: jsonb("published_read").$type<StoredPublishedRead>(),

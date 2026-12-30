@@ -6,5 +6,6 @@ export {
   type SentPlace,
   type SentRow,
   sentFileSchema,
+  sentListedSchema,
   sentRequestSchema,
 } from "@repo/wire/sent";

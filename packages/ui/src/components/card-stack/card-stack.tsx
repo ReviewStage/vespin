@@ -9,6 +9,13 @@ export { CARD_FLING, type CardFling } from "./card-fling.js";
 
 const MOST_BEHIND = 2;
 
+export const CARD_STACK_LOOK = {
+  PAGE: "page",
+  PHONE: "phone",
+} as const;
+
+export type CardStackLook = (typeof CARD_STACK_LOOK)[keyof typeof CARD_STACK_LOOK];
+
 const TYPED_INTO = 'input, textarea, select, [contenteditable="true"], [role="textbox"]';
 
 const STACK_STEP = {
@@ -111,6 +118,7 @@ export function CardStack({
   acts,
   holdsKeys,
   lead,
+  look = CARD_STACK_LOOK.PAGE,
   children,
 }: {
   label: string;
@@ -121,6 +129,7 @@ export function CardStack({
   acts: readonly CardStackAct[];
   holdsKeys: () => boolean;
   lead?: ReactNode;
+  look?: CardStackLook | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const card = useRef<HTMLDivElement | null>(null);
@@ -142,19 +151,22 @@ export function CardStack({
     <section
       ref={stack}
       className="ui-card-stack"
+      data-look={look}
       aria-label={label}
       aria-roledescription="card stack"
     >
-      <div className="ui-card-stack-bar">
-        <div className="ui-card-stack-lead">{lead}</div>
-        <Pager
-          axis={PAGER_AXIS.HORIZONTAL}
-          place={place}
-          count={PAGER_COUNT.BETWEEN}
-          previous={previous}
-          next={next}
-        />
-      </div>
+      {look === CARD_STACK_LOOK.PHONE ? null : (
+        <div className="ui-card-stack-bar">
+          <div className="ui-card-stack-lead">{lead}</div>
+          <Pager
+            axis={PAGER_AXIS.HORIZONTAL}
+            place={place}
+            count={PAGER_COUNT.BETWEEN}
+            previous={previous}
+            next={next}
+          />
+        </div>
+      )}
       <div className="ui-card-stack-deck" data-behind={String(behind)}>
         {Array.from({ length: behind }, (_, index) => (
           <span

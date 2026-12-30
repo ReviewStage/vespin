@@ -8,10 +8,10 @@ import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { BUZZ } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useWrite } from "../use-write.js";
-import type { SectionRead } from "../variables-section.js";
+import type { SectionRead, VariableWrites } from "../variables-section.js";
 
 const MANAGER_ENVIRONMENT_QUERY = "manager-environment";
 
@@ -22,12 +22,7 @@ function refusedAs(otherwise: string): (answer: AgentEnvironmentAnswerView) => s
     "failure" in answer ? agentVariablesRefusedWords(answer, otherwise) : undefined;
 }
 
-export interface ManagerVariableWrites {
-  readonly add: (name: string, value: string) => void;
-  readonly remove: (name: string) => void;
-}
-
-export function useManagerVariableWrites(agentId: string): ManagerVariableWrites {
+export function useManagerVariableWrites(agentId: string): VariableWrites {
   const acts = useHostActs();
   const write = useWrite();
   const client = useQueryClient();
@@ -42,12 +37,12 @@ export function useManagerVariableWrites(agentId: string): ManagerVariableWrites
     });
 
   return {
-    add: (name, value) =>
+    save: ({ name, value, secret }) =>
       send(
         () =>
           acts[ACT_KIND.AGENTS_ENVIRONMENT_SAVE]({
             agentId,
-            secret: true,
+            secret,
             variables: [{ name, value }],
           }),
         MANAGER_VARIABLES_WORDS.UNSAVED,
@@ -62,7 +57,7 @@ export function useManagerVariableWrites(agentId: string): ManagerVariableWrites
 
 export function useManagerEnvironment(agentId: string): SectionRead<WorkspaceEnvironmentAnswer> {
   const acts = useHostActs();
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const accountId = useAppState(selectAccountId);
 
   const read = useQuery({
     queryKey: [MANAGER_ENVIRONMENT_QUERY, agentId, accountId ?? ""],

@@ -196,7 +196,7 @@ const openGoogleAccount = (name: string) =>
 
 const githubRows = Database.use((db) =>
   db
-    .select({ userId: account.userId, accountId: account.accountId })
+    .select({ userId: account.userId, accountId: account.accountId, login: account.login })
     .from(account)
     .where(eq(account.providerId, SOCIAL_PROVIDER.GITHUB)),
 );
@@ -538,11 +538,16 @@ it.effect(
 
         const elsewhere = yield* install(ada, yield* browserOf(grace));
         yield* install(ada, yield* browserOf(ada));
+        yield* Database.use((db) =>
+          db.update(account).set({ login: "renamed-since" }).where(eq(account.userId, ada)),
+        );
         yield* install(ada, yield* browserOf(ada));
         yield* install(grace, yield* browserOf(grace));
 
         assert.equal(elsewhere, GITHUB_INSTALL_STATUS.CONNECTED);
-        assert.deepEqual(yield* githubRows, [{ userId: ada, accountId: GITHUB_FIXTURE_MEMBER.ID }]);
+        assert.deepEqual(yield* githubRows, [
+          { userId: ada, accountId: GITHUB_FIXTURE_MEMBER.ID, login: GITHUB_FIXTURE_MEMBER.LOGIN },
+        ]);
 
         const kept = yield* Effect.gen(function* () {
           const app = yield* GitHubApp;
@@ -1647,7 +1652,7 @@ it.effect(
           plugin,
           ada,
           acme,
-          EXPERIMENT.SUGGESTED_REPLIES,
+          EXPERIMENT.INBOX_VIEWS,
           true,
         );
 

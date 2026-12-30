@@ -4,6 +4,7 @@ import {
   MANAGER_FACE_COLOR,
   type ManagerFace as ManagerFaceValue,
 } from "@repo/features/manager-face";
+import { MANAGER_SHARING_WORDS } from "@repo/features/manager-members-view";
 import {
   MANAGER_TEMPLATE_DRAFT,
   type ManagerTemplateDraft,
@@ -274,7 +275,7 @@ function ManagerRow({
         manager === MANAGER.CHIEF ? (
           <span className="ui-landing-private-name">
             {name}
-            <PrivateMark />
+            <PrivateMark label={MANAGER_SHARING_WORDS.ONLY_YOU} />
           </span>
         ) : (
           name

@@ -11,15 +11,15 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import { STATUS_TONE, useKeptShown, useKeptShownNow, whileKeptShown } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { createStore, useSelector } from "@tanstack/react-store";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ActResult } from "../act.js";
 import { actMutation, pressMutation } from "../act-mutations.js";
-import { managerThreadsQuery } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { showToast } from "../toast.js";
 import { useWindowLooked } from "../use-page-visible.js";
+import { threadIn, useReaderThreadsPage } from "./reader-threads.js";
 
 const CHAT_MARK_REFUSED = "Couldn't mark the chat. Try again.";
 
@@ -76,13 +76,6 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
   const [stay, setStay] = useState(() => openedChatStay(agentId, mark));
 
   if (stay.agentId !== agentId) setStay(openedChatStay(agentId, mark));
-
-  const markUnreadNow = chatMarkUnread(mark);
-  const [awaitingUnread, setAwaitingUnread] = useState<string | undefined>(undefined);
-
-  if (awaitingUnread !== undefined && (markUnreadNow || awaitingUnread !== agentId)) {
-    setAwaitingUnread(undefined);
-  }
 
   const looks = useMemo(
     () => readMarkStay((agentId, readMark) => markAgentRead({ agentId, readMark })),
@@ -146,11 +139,8 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
       const letGo = looks.holdUnread(agentId);
       markedUnreadStore.setState(() => agentId);
       setStay(unreadChatStay(agentId, message.createdAt));
-      setAwaitingUnread(agentId);
 
       const refused = () => {
-        setAwaitingUnread((awaiting) => (awaiting === agentId ? undefined : awaiting));
-
         if (visit.current !== during) return;
         setStay((standing) => (standing.agentId === agentId ? before : standing));
 
@@ -180,7 +170,7 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
   return {
     newAfter: current ? stay.newAfter : undefined,
     newOverOwn: current && stay.newOverOwn,
-    unread: markUnreadNow || awaitingUnread === agentId,
+    unread: chatMarkUnread(mark),
     markUnread: agentId === undefined ? undefined : markUnread,
   };
 }
@@ -242,16 +232,10 @@ export function useManagerThreadLooks({
   const page = useKeptShown();
   const pageShown = useKeptShownNow();
 
-  const { data: handMark } = useQuery({
-    ...managerThreadsQuery(readerId),
-    select: (page) => {
-      const thread = page.threads.find((each) => each.agentId === agentId && each.rootId === root);
+  const thread = threadIn(useReaderThreadsPage(readerId), agentId, root);
 
-      return thread?.markedUnread === true
-        ? (thread.readThrough ?? Number.NEGATIVE_INFINITY)
-        : undefined;
-    },
-  });
+  const handMark =
+    thread?.markedUnread === true ? (thread.readThrough ?? Number.NEGATIVE_INFINITY) : undefined;
 
   const handMarked = useRef(handMark);
   handMarked.current = handMark;

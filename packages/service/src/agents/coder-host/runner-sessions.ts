@@ -1,11 +1,15 @@
 import { INPUT_LINE, type InputLine, type RunnerEnd } from "@repo/agent-runner/protocol";
 import {
+  forgetAgentRunnerRecord,
+  readAgentRunnerRecord,
+} from "@repo/database/models/agent-runner-record";
+import {
   agentSandboxBeatsOf,
   agentSandboxHeld,
   agentSandboxHolds,
   WORK_BEATS,
 } from "@repo/database/models/agent-sandbox-holds";
-import { agentSandboxRelease, recordAgentSandboxUse } from "@repo/database/models/agent-sandboxes";
+import { agentSandboxRelease } from "@repo/database/models/agent-sandboxes";
 import {
   latestTurnOf,
   RUNNING_TURN_STATUSES,
@@ -22,7 +26,7 @@ import {
   retireIdleRunner,
   runnerLineWaitingSince,
 } from "@repo/database/models/runner-line-store";
-import { hasOpenTurn } from "@repo/database/models/turn-state";
+import { hasOpenTurn, hasTurnAtWork } from "@repo/database/models/turn-state";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import {
   AGENT_SANDBOX_BEAT_KIND,
@@ -30,9 +34,9 @@ import {
 } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { failureKind } from "@repo/runtime/effect";
-import { Sandbox } from "@repo/sandbox";
+import { SANDBOX_LEASE_TTL, Sandbox } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Clock, Duration, Effect, Option, Schedule } from "effect";
+import { Clock, Duration, Effect, Exit, Option, Schedule } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import {
@@ -44,7 +48,7 @@ import { AgentMachine, type MachineLifecycle, RUNNER_RECORD } from "../machine/a
 import { deploymentLifecycle } from "../machine/agent-machines.js";
 import { hasEnded } from "../machine/sandbox-state.js";
 import { onSessionSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
-import { recordedSandboxStopped } from "../sandbox-use.js";
+import { agentSandboxUsed, recordedSandboxStopped } from "../sandbox-use.js";
 import { CODER } from "./bounds.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { answerApproval, retuneRunner } from "./runner-answer.js";
@@ -122,6 +126,11 @@ const runnerMayBeAtWork = (agentId: string) =>
 
     return yield* hasOpenTurn(standing.value.conversationId);
   });
+
+const turnCameToWork = (agentId: string) =>
+  Effect.flatMap(readNativeRunStanding(agentId), (standing) =>
+    Option.isNone(standing) ? Effect.succeed(false) : hasTurnAtWork(standing.value.conversationId),
+  );
 
 interface WarmRunner {
   readonly sessionId: string;
@@ -305,7 +314,7 @@ const stoppedHolding = (
         if (freezes) {
           yield* interruptible(machine.stop(running));
 
-          if (!(yield* runnerMayBeAtWork(agentId))) return true;
+          if (!(yield* turnCameToWork(agentId))) return true;
 
           yield* foundAwake(machine, userId, sessionId);
 
@@ -372,6 +381,45 @@ export const sandboxPutAwayClaimed = Effect.fn("web/sandboxPutAwayClaimed")(func
   return yield* stoppedHolding(machine, unheld, undefined, unheld.sandboxName);
 });
 
+export const pausedRunnerRetired = <A, E, R>(
+  paused: UnheldSandbox & { readonly sandboxName: string },
+  killed: (command: string | undefined) => Effect.Effect<A | undefined, E, R>,
+) => {
+  const { userId, agentId, sessionId, sandboxName } = paused;
+
+  return Effect.acquireUseRelease(
+    runnerRetiredIfIdle(userId, agentId, IDLE_RUNNER_TOKEN.CLEARED, (heldBy) =>
+      stopDeclined(sandboxName, heldBy),
+    ),
+    (retired) =>
+      Effect.gen(function* () {
+        if (Option.isNone(retired)) return undefined;
+        const record = Option.getOrUndefined(yield* readAgentRunnerRecord(userId, sessionId));
+        const own = record?.sandboxName === sandboxName ? record : undefined;
+        const done = yield* killed(own?.commandId ?? undefined);
+
+        return done === undefined ? undefined : { done, own };
+      }),
+    (retired, exit) =>
+      Option.isNone(retired) ||
+      retired.value === null ||
+      (Exit.isSuccess(exit) && exit.value !== undefined)
+        ? Effect.void
+        : restoreAgentRunnerToken(userId, agentId, retired.value).pipe(
+            Effect.tapError(logStoreFailure),
+            Effect.ignore,
+          ),
+  ).pipe(
+    Effect.tap((retired) =>
+      retired?.own === undefined
+        ? Effect.void
+        : forgetAgentRunnerRecord(userId, sessionId, sandboxName),
+    ),
+    Effect.map((retired) => retired?.done),
+    Effect.withSpan("web/pausedRunnerRetired"),
+  );
+};
+
 const settledStopped = (sessionId: string) =>
   Effect.gen(function* () {
     const standing = yield* agentSandboxOf(yield* sessionPlacedSandbox(sessionId), sessionId);
@@ -434,6 +482,8 @@ export const sandboxLetGo = (sessionId: string) =>
 
       if (Option.isNone(row)) return;
       const { userId, agentId } = row.value;
+
+      if (userId === null) return;
       yield* sandboxStoppedIfUnheld({ userId, agentId, sessionId });
     }),
   );
@@ -486,8 +536,10 @@ const keptWarmForMember = Effect.fn("web/keptWarmForMember")(function* (
 
   const kept = Effect.gen(function* () {
     const sandbox = yield* Sandbox;
-    yield* sandbox.touch(sandboxName, { until: now + Duration.toMillis(CODER.MANAGER_WARM) });
-    yield* recordAgentSandboxUse({ sandboxName, at: new Date(now), writtenBefore: new Date(now) });
+    const until = now + Duration.toMillis(CODER.MANAGER_WARM);
+    const at = new Date(until - Duration.toMillis(SANDBOX_LEASE_TTL));
+    yield* sandbox.touch(sandboxName, { until });
+    yield* agentSandboxUsed({ sandboxName, at, writtenBefore: at });
   });
 
   return yield* onSessionSandbox(sessionId, kept).pipe(

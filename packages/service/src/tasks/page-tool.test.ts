@@ -5,8 +5,9 @@ import { createAgent } from "@repo/database/models/agent-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openAccount, startTask } from "@repo/database/testing";
 import { PAGE_SHOWER, type PageShower, taskPageOwner } from "@repo/features/page-wire";
+import { SandboxUnavailable } from "@repo/sandbox";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
-import { Effect, Option } from "effect";
+import { Effect, Logger, Option } from "effect";
 import { expect } from "vitest";
 import { ACTION_RESULT_STATUS } from "../core.js";
 import { taskPagesServed } from "../live/reads/pages.js";
@@ -104,19 +105,27 @@ it.layer(getTestDB())("show_page", (it) => {
     }),
   );
 
-  it.effect("a file whose read fails is refused and saves no page", () =>
+  it.effect("a file whose read fails is refused as unread, logged, and saves no page", () =>
     Effect.gen(function* () {
       const task = yield* openTask;
 
       const sandbox: PageToolBinding["sandbox"] = () =>
         Promise.resolve({
           checkout: CHECKOUT,
-          readFile: () => Promise.reject(new Error("read cut short")),
+          readFile: () => Promise.reject(new SandboxUnavailable({})),
         });
 
+      const logged: string[] = [];
+      const logger = Logger.make(({ message }) => logged.push(String(message)));
+
       expect(
-        yield* show({ ...task, sandbox }, { title: "Funnel", path: "funnel.html" }, task.agent),
-      ).toEqual(refused(SHOW_PAGE_REFUSAL.UNAVAILABLE));
+        yield* show(
+          { ...task, sandbox },
+          { title: "Funnel", path: "funnel.html" },
+          task.agent,
+        ).pipe(Effect.provide(Logger.layer([logger]))),
+      ).toEqual(refused(`${SHOW_PAGE_REFUSAL.UNREAD} funnel.html`));
+      expect(logged).toEqual(["a page's file could not be read: SandboxUnavailable"]);
       expect(yield* taskPagesServed.read({ userId: task.userId, input: task.taskId })).toEqual([]);
     }),
   );

@@ -2,15 +2,16 @@ import { ROW_SEARCH } from "@repo/features/search-score";
 import {
   AVATAR_SIZE,
   Avatar,
+  Badge,
   CHIP_POPOVER_LOOK,
   ChipPopover,
   type ChipPopoverFact,
+  ChipPopoverMenuPanel,
   MENU_ROW_WHY,
   type MenuRow,
   STATUS_TONE,
   StatusGlyph,
   type StatusTone,
-  StatusWords,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -32,7 +33,11 @@ function sandboxFacts(words: string, tone: StatusTone): readonly ChipPopoverFact
     {
       label: "Status",
       icon: <GLYPH.SANDBOX_STATE aria-hidden="true" />,
-      value: <StatusWords tone={tone}>{words}</StatusWords>,
+      value: (
+        <Badge tone={tone} live={tone !== STATUS_TONE.NEUTRAL}>
+          {words}
+        </Badge>
+      ),
     },
     { label: "CPU", icon: <GLYPH.CPU aria-hidden="true" />, value: "4 vCPUs" },
     { label: "Memory", icon: <GLYPH.RAM aria-hidden="true" />, value: "8 GB" },
@@ -191,6 +196,26 @@ function FilterChip(): React.JSX.Element {
   );
 }
 
+function InMenu(): React.JSX.Element {
+  const [place, setPlace] = useState("cloud");
+
+  return (
+    <ChipPopoverMenuPanel
+      title="Machine"
+      facts={sandboxFacts("Running", STATUS_TONE.COMPLETE)}
+      menu={{
+        rows: PLACES,
+        value: place,
+        search: ROW_SEARCH,
+        noMatch: "No places",
+        onPick: setPlace,
+      }}
+      onBack={() => undefined}
+      onClose={() => undefined}
+    />
+  );
+}
+
 function ChipPopovers(): React.JSX.Element {
   return (
     <>
@@ -226,6 +251,12 @@ function ChipPopovers(): React.JSX.Element {
         <div className="catalog-glyph-line catalog-chip-popover-stage">
           <FilterChip />
         </div>
+      </CatalogSection>
+      <CatalogSection
+        id="chip-popover-menu-panel"
+        title="Its facts and menu as another menu's panel"
+      >
+        <InMenu />
       </CatalogSection>
     </>
   );

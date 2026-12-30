@@ -37,8 +37,9 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
     guard built != nil || treeHasPreview(menu) else { return nil }
     InputWatch.menuBuilt()
     let json = menu
+    let tall = treeHasPreview(json) || corner == 0 ? nil : tallPreviewController(self, menu: json)
     let preview: UIContextMenuContentPreviewProvider? =
-      treeHasPreview(json) ? { treePreviewController(json) } : nil
+      treeHasPreview(json) ? { treePreviewController(json) } : tall.map { held in { held } }
     return UIContextMenuConfiguration(identifier: nil, previewProvider: preview) { _ in built }
   }
 
@@ -80,8 +81,7 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
     guard corner > 0, window != nil else { return nil }
     let parameters = UIPreviewParameters()
     parameters.backgroundColor = .clear
-    let shown = CGRect(x: 0, y: 0, width: bounds.width, height: min(bounds.height, liftRoom()))
-    parameters.visiblePath = UIBezierPath(roundedRect: shown, cornerRadius: corner)
+    parameters.visiblePath = UIBezierPath(roundedRect: bounds, cornerRadius: corner)
     return UITargetedPreview(view: self, parameters: parameters)
   }
 }

@@ -15,6 +15,7 @@ export type TestLineSender =
   | { readonly agent: string };
 
 export interface TestChatLine {
+  readonly words?: string | undefined;
   readonly member: string;
   readonly chatId: string;
   readonly turnId: string | null;
@@ -101,7 +102,7 @@ export const takeChatLine = (
         turnId: line.turnId,
         clientId: randomUUID(),
         role: MESSAGE_ROLE.USER,
-        parts: [{ type: "text", text: TEST_LINE_WORDS }],
+        parts: [{ type: "text", text: line.words ?? TEST_LINE_WORDS }],
         metadata: { channel: MESSAGE_CHANNEL.TYPED },
         placedAt: at,
         finishedAt: at,
@@ -118,7 +119,7 @@ export const takeChatLine = (
       author: INBOX_MESSAGE_AUTHOR.MEMBER,
       userId: line.member,
       authorName: "Ada Lovelace",
-      text: TEST_LINE_WORDS,
+      text: line.words ?? TEST_LINE_WORDS,
       clientKey: randomUUID(),
       turnId: line.turnId,
       lineId: taken.id,

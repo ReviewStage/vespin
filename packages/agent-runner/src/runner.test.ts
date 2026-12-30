@@ -26,8 +26,10 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
   RUNNER_GATEWAY,
   RUNNER_PLACE,
+  RUNNER_TRANSCRIPTS,
   type RunnerConfig,
   type RunnerEvent,
 } from "./protocol.js";
@@ -43,7 +45,13 @@ import { fakeCheckoutSnapshots } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
 import { fakeSentry, SENTRY_TRACE, sentSpan } from "./testing/fake-sentry.js";
-import { ANSWER, type Answer, makeFakeService } from "./testing/fake-service.js";
+import {
+  ANSWER,
+  type Answer,
+  canonicalToolsOf,
+  makeFakeService,
+  nativeEvents,
+} from "./testing/fake-service.js";
 import {
   ASKED_COMMAND,
   ASKED_STOPPED_TURN,
@@ -53,6 +61,7 @@ import {
   STOPPED_TURN,
   STREAMED_TURN,
   type Step,
+  type StopReport,
 } from "./testing/recorded-stream.js";
 import { RUNNER_SPAN } from "./trace.js";
 
@@ -201,8 +210,12 @@ it.effect.each([RECORDED_LAUNCH.FRESH, RECORDED_LAUNCH.RESUMED])(
 
       assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
       assert.deepEqual(
-        service.applied,
+        nativeEvents(service.applied),
         messages.map((message, index) => ({ sequence: FIRST_SEQUENCE + index, message })),
+      );
+      assert.deepEqual(
+        canonicalToolsOf(service.applied),
+        recorded === "fresh" ? ["bash running", "bash answered"] : [],
       );
       assert.equal(cli.options?.resume, recorded === RECORDED_LAUNCH.RESUMED ? resume : undefined);
     }),
@@ -690,6 +703,51 @@ it.effect(
     }),
 );
 
+const SERVER_RUNNING: StopReport = {
+  background_tasks: [
+    { id: "b1", type: "shell", status: "running", description: "Dev server", command: "serve" },
+  ],
+  session_crons: [],
+};
+
+const PARKED_ANSWER = SHORT_TURN.map(
+  (step): Step => ("stopHook" in step ? { stopHook: SERVER_RUNNING } : step),
+);
+
+it.effect(
+  "ends a turn as done once the background work it waits on has been quiet for an hour, counted anew from each answer",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const { cli, write, run } = yield* launch(
+        [...PARKED_ANSWER, { awaitPrompt: true }, ...PARKED_ANSWER],
+        service,
+      );
+
+      const waits = () =>
+        kinds(service.applied).filter((kind) => kind === RUNNER_EVENT.WAITING).length;
+
+      yield* write({ ...CONFIG, warm: true });
+      yield* write(FIRST_MESSAGE);
+
+      while (waits() < 1) yield* TestClock.adjust("1 second");
+      yield* TestClock.adjust("40 minutes");
+      yield* write(FIRST_MESSAGE);
+
+      while (waits() < 2) yield* TestClock.adjust("1 second");
+      yield* TestClock.adjust("59 minutes");
+      assert.equal(run.pollUnsafe(), undefined, "the turn still waits on its background work");
+
+      for (let second = 0; second < 90; second += 1) yield* TestClock.adjust("1 second");
+      const exit = run.pollUnsafe();
+      assert.ok(exit !== undefined && Exit.isSuccess(exit), "the quiet hour ends the turn");
+      assert.equal(exit.value, RUNNER_END.TURN_ENDED);
+      assert.equal(kinds(service.applied).at(-1), RUNNER_EVENT.END);
+      assert.equal(cli.closed, true);
+    }),
+);
+
 it.effect("ends the launch, closing the CLI, when Vespin refuses its bearer", () =>
   Effect.gen(function* () {
     const service = fakeService([ANSWER.REFUSE]);
@@ -705,6 +763,50 @@ it.effect("ends the launch, closing the CLI, when Vespin refuses its bearer", ()
     assert.equal(service.posts(), 1);
     assert.equal(cli.closed, true);
   }),
+);
+
+it.effect("denies Claude Code's workflows to a Manager and keeps them for a coder", () =>
+  Effect.gen(function* () {
+    const optionsOf = (config: RunnerConfig) =>
+      Effect.gen(function* () {
+        const { cli, write, run } = yield* launch(SHORT_TURN, fakeService());
+        yield* write(config);
+        yield* write(FIRST_MESSAGE);
+        yield* Fiber.join(run);
+
+        return cli.options;
+      });
+
+    const skillOff = { skillOverrides: { "workflow-authoring": "off" } };
+    const coder = yield* optionsOf(CONFIG);
+    expect(coder?.disallowedTools).not.toContain("Workflow");
+    expect(coder?.settings).not.toMatchObject(skillOff);
+
+    const manager = yield* optionsOf({ ...CONFIG, manager: true });
+    expect(manager?.disallowedTools).toContain("Workflow");
+    expect(manager?.settings).toMatchObject(skillOff);
+  }),
+);
+
+it.effect(
+  "hands Claude Code the compact window its launch names, and none where it names none",
+  () =>
+    Effect.gen(function* () {
+      const settingsOf = (config: RunnerConfig) =>
+        Effect.gen(function* () {
+          const { cli, write, run } = yield* launch(SHORT_TURN, fakeService());
+          yield* write(config);
+          yield* write(FIRST_MESSAGE);
+          yield* Fiber.join(run);
+
+          return cli.options?.settings;
+        });
+
+      expect(yield* settingsOf(CONFIG)).not.toHaveProperty("autoCompactWindow");
+      expect(yield* settingsOf({ ...CONFIG, autoCompactWindow: 200_000 })).toMatchObject({
+        autoCompactWindow: 200_000,
+      });
+    }),
 );
 
 it.effect(
@@ -745,11 +847,18 @@ it.effect(
         "PushNotification",
         "AskUserQuestion",
         "ScheduleWakeup",
+        "ReportFindings",
       ]) {
         assert.ok(options.disallowedTools?.includes(tool), tool);
       }
 
-      expect(options.settings).toMatchObject({ skillOverrides: { loop: "off", schedule: "off" } });
+      expect(options.settings).toMatchObject({
+        skillOverrides: {
+          loop: "off",
+          schedule: "off",
+          "update-config": "user-invocable-only",
+        },
+      });
 
       const { mcpServers, ...rest } = options;
       assert.deepEqual(mcpServers?.team, {
@@ -922,7 +1031,14 @@ it.effect("ends its launch on the service's words when its protocol is refused",
     assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
     assert.deepEqual(
       service.applied.map(({ message }) => message),
-      [{ type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: protocolRefused }],
+      [
+        {
+          type: RUNNER_EVENT.END,
+          reason: RUNNER_END.FAILED,
+          failure: RUNNER_FAILURE.REFUSED,
+          detail: protocolRefused,
+        },
+      ],
     );
   }),
 );
@@ -995,7 +1111,7 @@ const RESUMES: ReadonlyArray<{
 ];
 
 it.effect.each(RESUMES)(
-  "hands the CLI a store that loads $resumed's main transcript from its latest compaction only where it neither rewinds nor forks",
+  "hands the CLI a store that loads $resumed's main transcript from its latest compaction only where it neither rewinds nor forks, and reads its subagents' once they are listed",
   ({ config, fromLatestCompaction }) =>
     Effect.gen(function* () {
       const service = fakeService();
@@ -1006,15 +1122,24 @@ it.effect.each(RESUMES)(
 
       const loads = vi
         .spyOn(globalThis, "fetch")
-        .mockImplementation(async () => Response.json({ url: null, entries: [], next: null }));
+        .mockImplementation(async () =>
+          Response.json({ url: null, entries: [], next: null, subkeys: ["subagents/agent-1"] }),
+        );
 
-      yield* Effect.promise(async () =>
-        cli.options?.sessionStore?.load({ projectKey: "p", sessionId: CONFIG.resume ?? "" }),
-      );
-      const [, init] = loads.mock.calls.at(-1) ?? [];
+      const key = { projectKey: "p", sessionId: CONFIG.resume ?? "" };
+
+      yield* Effect.promise(async () => {
+        await cli.options?.sessionStore?.load(key);
+        await cli.options?.sessionStore?.listSubkeys?.(key);
+      });
+
+      const asked = loads.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+      const main = asked.find(({ call }) => call === RUNNER_TRANSCRIPTS.CALL.LOAD_PAGE);
+      const subagent = asked.at(-1);
       vi.restoreAllMocks();
 
-      assert.equal(JSON.parse(String(init?.body)).fromLatestCompaction, fromLatestCompaction);
+      assert.equal(main.fromLatestCompaction, fromLatestCompaction);
+      assert.equal(subagent?.key.subpath, "subagents/agent-1");
     }),
 );
 

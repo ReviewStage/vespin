@@ -28,6 +28,8 @@ import {
   reactManagerChat,
   reactMessage,
   readManagerChatReactions,
+  readMemberReactionsSince,
+  readTranscriptReactions,
 } from "../manager-chat-reactions.js";
 
 const SAID_AT = new Date("2026-12-07T12:00:00Z");
@@ -102,6 +104,58 @@ it.layer(getTestDB())("reactions on a message by its own id", (it) => {
       assert.deepEqual(refused, { status: MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE });
       assert.deepEqual(misrouted, { status: MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE });
       assert.deepEqual(yield* reactorsOf(messageId), ["Ada", "Grace"]);
+    }),
+  );
+
+  it.effect("on an agent's messages are read back by its workspace alone, never an outsider", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const outsider = yield* openAccount;
+      yield* openWorkspace(outsider);
+      yield* named(owner, "Ada");
+      const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
+
+      yield* writeManagerChatMessage(yield* memberDb(owner), {
+        agentId: manager.id,
+        id: "d4d4d4d4",
+        clientKey: randomUUID(),
+        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+        authorUserId: null,
+        authorName: "Manager",
+        text: "Shipped",
+        attachments: [],
+        inReplyTo: null,
+        broadcast: false,
+        turnId: null,
+        lineId: null,
+        now: SAID_AT,
+      });
+      yield* reactManagerChat(owner, thumbsUp(manager.id, "d4d4d4d4"));
+
+      const readBy = (reader: string) =>
+        Effect.gen(function* () {
+          const db = yield* memberDb(reader);
+
+          const since = yield* readMemberReactionsSince(db, {
+            agentId: manager.id,
+            since: SAID_AT,
+            wordsChars: 4,
+            limit: 5,
+          });
+
+          const onEntry = yield* readTranscriptReactions(db, {
+            agentId: manager.id,
+            entryIds: ["d4d4d4d4"],
+          });
+
+          return [
+            since.map(({ words, reactorName }) => [words, reactorName]),
+            onEntry.map(({ reactorName }) => reactorName),
+          ];
+        });
+
+      assert.deepEqual(yield* readBy(owner), [[["Ship", "Ada"]], ["Ada"]]);
+      assert.deepEqual(yield* readBy(outsider), [[], []]);
     }),
   );
 

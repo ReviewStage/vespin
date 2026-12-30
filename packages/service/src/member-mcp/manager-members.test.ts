@@ -41,6 +41,15 @@ const decodeMade = Schema.decodeUnknownSync(
   Schema.Struct({ agent: Schema.Struct({ id: Schema.String }) }),
 );
 
+const decodeNamed = Schema.decodeUnknownSync(
+  Schema.Struct({
+    agent: Schema.Struct({
+      title: Schema.String,
+      personalName: Schema.optionalKey(Schema.String),
+    }),
+  }),
+);
+
 const MODEL = "anthropic/claude-opus-5.6";
 
 const standing = memberMcpStanding({
@@ -78,7 +87,9 @@ const openTeam = Effect.gen(function* () {
         return {
           refused: answer.isError === true,
           text: answer.content[0].text,
-          read: JSON.parse(answer.content[0].text),
+          get read() {
+            return JSON.parse(answer.content[0].text);
+          },
         };
       });
 
@@ -102,24 +113,23 @@ const openTeam = Effect.gen(function* () {
 });
 
 it.effect(
-  "create_manager with privateTo makes a Manager only its creator and those named belong to, and names the one outside the workspace as why it makes none",
+  "create_manager with sharedWith, or privateTo, its old name, makes a Manager only its creator and those named belong to, passed both makes none, and names the one outside the workspace as why it makes none",
   () =>
     Effect.gen(function* () {
       const { owner, admin, teammate, outsider, workspaceId, services } = yield* openTeam;
       yield* connectAgentApiKeys(owner.userId).pipe(Effect.provide(services));
 
-      const made = (privateTo?: readonly string[]) =>
+      const made = (access: ToolArguments = {}) =>
         owner.call(MEMBER_MCP_TOOL.CREATE_MANAGER, {
           workspace: `workspace-${workspaceId}`,
           name: "Fundraise",
           model: MODEL,
           effort: "medium",
-          ...(privateTo === undefined ? undefined : { privateTo }),
+          ...access,
         });
 
-      const refused = yield* made([outsider.userId]);
-      const shared = yield* made([teammate.userId]);
-      const alone = yield* made([]);
+      const refused = yield* made({ sharedWith: [outsider.userId] });
+      const both = yield* made({ sharedWith: [teammate.userId], privateTo: [] });
       const open = yield* made();
 
       const membersOf = (answer: { readonly read: unknown }) =>
@@ -130,20 +140,72 @@ it.effect(
 
       expect(refused).toMatchObject({
         refused: true,
-        read: { reason: expect.stringContaining("privateTo") },
+        read: { reason: expect.stringContaining("sharedWith") },
       });
-      expect(yield* membersOf(shared)).toEqual(
-        new Map([
-          [owner.userId, MANAGER_MEMBER_ROLE.OWNER],
-          [teammate.userId, MANAGER_MEMBER_ROLE.MEMBER],
-        ]),
-      );
-      expect(yield* membersOf(alone)).toEqual(new Map([[owner.userId, MANAGER_MEMBER_ROLE.OWNER]]));
+      expect(both.refused).toBe(true);
       expect(yield* membersOf(open)).toEqual(new Map());
 
-      const { id: agentId } = decodeMade(shared.read).agent;
-      const hidden = yield* admin.call(MEMBER_MCP_TOOL.READ_AGENT, { agentId });
-      expect(hidden.refused).toBe(true);
+      for (const input of ["sharedWith", "privateTo"]) {
+        const shared = yield* made({ [input]: [teammate.userId] });
+        const alone = yield* made({ [input]: [] });
+
+        expect(yield* membersOf(shared), input).toEqual(
+          new Map([
+            [owner.userId, MANAGER_MEMBER_ROLE.OWNER],
+            [teammate.userId, MANAGER_MEMBER_ROLE.MEMBER],
+          ]),
+        );
+        expect(yield* membersOf(alone), input).toEqual(
+          new Map([[owner.userId, MANAGER_MEMBER_ROLE.OWNER]]),
+        );
+
+        const { id: agentId } = decodeMade(shared.read).agent;
+        const hidden = yield* admin.call(MEMBER_MCP_TOOL.READ_AGENT, { agentId });
+        expect(hidden.refused, input).toBe(true);
+      }
+    }),
+);
+
+it.effect(
+  "create_manager and update_agent set and clear a Manager's personal name, which read_agent answers, apart from its title",
+  () =>
+    Effect.gen(function* () {
+      const { owner, workspaceId, services } = yield* openTeam;
+      yield* connectAgentApiKeys(owner.userId).pipe(Effect.provide(services));
+
+      const made = (personalName: string | null) =>
+        Effect.map(
+          owner.call(MEMBER_MCP_TOOL.CREATE_MANAGER, {
+            workspace: `workspace-${workspaceId}`,
+            name: "Fundraise",
+            personalName,
+            model: MODEL,
+            effort: "medium",
+          }),
+          ({ read }) => decodeMade(read).agent.id,
+        );
+
+      const namesOf = (agentId: string) =>
+        Effect.map(owner.call(MEMBER_MCP_TOOL.READ_AGENT, { agentId }), ({ read }) => {
+          const { agent } = decodeNamed(read);
+
+          return [agent.title, agent.personalName];
+        });
+
+      const agentId = yield* made(" Ada ");
+      expect(yield* namesOf(agentId)).toEqual(["Fundraise", "Ada"]);
+      expect(yield* namesOf(yield* made(null))).toEqual(["Fundraise", undefined]);
+
+      for (const [personalName, kept] of [
+        ["Grace", "Grace"],
+        [null, undefined],
+        ["Ada", "Ada"],
+        ["", undefined],
+      ] as const) {
+        const changed = yield* owner.call(MEMBER_MCP_TOOL.UPDATE_AGENT, { agentId, personalName });
+        expect(changed.refused).toBe(false);
+        expect(yield* namesOf(agentId)).toEqual(["Fundraise", kept]);
+      }
     }),
 );
 
@@ -174,7 +236,7 @@ it.effect(
         [MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS, { agentId }],
         [MEMBER_MCP_TOOL.ADD_MANAGER_MEMBER, { agentId, userId: admin.userId }],
         [MEMBER_MCP_TOOL.REMOVE_MANAGER_MEMBER, { agentId, userId: owner.userId }],
-        [MEMBER_MCP_TOOL.MAKE_MANAGER_PRIVATE, { agentId }],
+        [MEMBER_MCP_TOOL.LIMIT_MANAGER_ACCESS, { agentId }],
         [MEMBER_MCP_TOOL.LIST_MANAGER_SERVERS, { agentId }],
         [MEMBER_MCP_TOOL.SET_MANAGER_SERVERS, { agentId, allowedServers: ["linear"] }],
         [MEMBER_MCP_TOOL.LIST_MANAGER_ENVIRONMENT_VARIABLES, { agentId }],
@@ -252,24 +314,28 @@ it.effect(
     }),
 );
 
-it.effect("make_manager_private closes a Manager to all but its owner and whoever asked", () =>
-  Effect.gen(function* () {
-    const { owner, admin, teammate, workspaceId, services } = yield* openTeam;
+it.effect(
+  "limit_manager_access, or make_manager_private, its old name, closes a Manager to all but its owner and whoever asked",
+  () =>
+    Effect.gen(function* () {
+      const { owner, admin, teammate, workspaceId, services } = yield* openTeam;
 
-    const { id: agentId } = yield* openManagerAgent(teammate.userId, workspaceId).pipe(
-      Effect.provide(services),
-    );
+      for (const name of [MEMBER_MCP_TOOL.LIMIT_MANAGER_ACCESS, "make_manager_private"]) {
+        const { id: agentId } = yield* openManagerAgent(teammate.userId, workspaceId).pipe(
+          Effect.provide(services),
+        );
 
-    const made = yield* admin.call(MEMBER_MCP_TOOL.MAKE_MANAGER_PRIVATE, { agentId });
-    const hidden = yield* owner.call(MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS, { agentId });
+        const made = yield* admin.call(name, { agentId });
+        const hidden = yield* owner.call(MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS, { agentId });
 
-    expect(made.read.members).toHaveLength(2);
-    expect(made.read.members).toEqual(
-      expect.arrayContaining([
-        { userId: teammate.userId, owner: true },
-        { userId: admin.userId, owner: false },
-      ]),
-    );
-    expect(hidden.refused).toBe(true);
-  }),
+        expect(made.read.members, name).toHaveLength(2);
+        expect(made.read.members, name).toEqual(
+          expect.arrayContaining([
+            { userId: teammate.userId, owner: true },
+            { userId: admin.userId, owner: false },
+          ]),
+        );
+        expect(hidden.refused, name).toBe(true);
+      }
+    }),
 );

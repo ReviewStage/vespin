@@ -1,6 +1,6 @@
 import { FEED_BADGE, type FeedBadge } from "@repo/features/inbox-feed-model";
 import type { AgentNoticeDoorsSurface } from "@repo/host/agent-notices";
-import { linkClientNotices } from "@repo/host/client";
+import type { PageNotice } from "@repo/host/web-host";
 import { playCompletionSound } from "@repo/panel/completion-sound";
 import { NOTIFICATIONS_STATUS, type NotificationsStatus } from "@repo/settings/settings-controls";
 
@@ -26,7 +26,8 @@ interface BadgeDoor {
   readonly close: () => void;
 }
 
-export interface WebNoticeDoors extends AgentNoticeDoorsSurface {
+export interface WebNoticeDoors extends Pick<AgentNoticeDoorsSurface, "badge" | "chime"> {
+  post: (notice: PageNotice) => Promise<boolean>;
   close: () => void;
 }
 
@@ -120,13 +121,17 @@ export async function askTabNotifications(): Promise<NotificationsStatus> {
   return tabNotificationsStatus();
 }
 
-const postNotice: AgentNoticeDoorsSurface["post"] = (notice) => {
-  if (tabNotificationsStatus() !== NOTIFICATIONS_STATUS.ON) return;
-  const posted = new Notification(notice.title, { body: notice.body, silent: true });
-  posted.addEventListener("click", () => {
-    posted.close();
-    window.focus();
-    notice.onClick();
+const postNotice: WebNoticeDoors["post"] = async ({ title, body }) => {
+  if (tabNotificationsStatus() !== NOTIFICATIONS_STATUS.ON) return false;
+  const posted = new Notification(title, { body, silent: true });
+
+  return new Promise((resolve) => {
+    posted.addEventListener("close", () => resolve(false));
+    posted.addEventListener("click", () => {
+      resolve(true);
+      posted.close();
+      window.focus();
+    });
   });
 };
 
@@ -136,21 +141,7 @@ export function webNoticeDoors(): WebNoticeDoors {
   return {
     post: postNotice,
     badge: badge.set,
-    waitingCount: () => undefined,
     chime: playCompletionSound,
     close: badge.close,
   };
-}
-
-type TabNoticesDependencies = Omit<
-  Parameters<typeof linkClientNotices>[0],
-  "onPanelFocusChanged" | "remindsLater"
->;
-
-export function linkTabNotices(dependencies: TabNoticesDependencies) {
-  return linkClientNotices({
-    ...dependencies,
-    onPanelFocusChanged: onTabShownChanged,
-    remindsLater: true,
-  });
 }

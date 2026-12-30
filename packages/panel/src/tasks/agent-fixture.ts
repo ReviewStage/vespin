@@ -27,6 +27,7 @@ import {
   type AgentBrowserTab,
   BROWSER_TABS_PLACE,
 } from "@repo/features/agent-browser-tab-wire";
+import { SANDBOX_STATE } from "@repo/features/agent-sandbox-wire";
 import { AGENT_CALL_FAILURE, type AgentPullRequestAnswerView } from "@repo/features/agent-view";
 import {
   AGENT_AUTHOR,
@@ -49,6 +50,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import { LINK_PREVIEW_REFUSAL } from "@repo/features/link-preview-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, type PagePlace } from "@repo/features/page-wire";
 import type { PullRequestChaptersAnswer } from "@repo/features/pull-request-chapters-wire";
@@ -136,6 +138,11 @@ function agentSummary(running = false, held = false): AgentSummary {
         ...summary,
         status: AGENT_STATUS.RUNNING,
         runStartedAt: PICTURE_COMMENTS_ASKED_AT,
+        sandbox: {
+          state: SANDBOX_STATE.RUNNING,
+          stateAt: PICTURE_COMMENTS_ASKED_AT,
+          runsUntil: Date.now() + 60 * MINUTE,
+        },
         runtime: AGENT_RUNTIME.CLAUDE_CODE,
         permissionMode: AGENT_PERMISSION_MODE.ASK,
         pendingApprovals: [PICTURE_COMMENTS_APPROVAL],
@@ -397,6 +404,13 @@ const TRIAGE_AGENT = {
 
 const TRIAGE_MESSAGE_ID = "fixture-triage-message-line";
 
+const BOX_DOCS = {
+  url: "https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect",
+  title: "Element: getBoundingClientRect() method - Web APIs | MDN",
+  description:
+    "Returns a DOMRect object with the size of an element and its position relative to the viewport.",
+} as const;
+
 const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
   ASK,
   WORK,
@@ -463,9 +477,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
       toolPart(
         "read_web_page",
         "fixture-race-docs",
-        {
-          url: "https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect",
-        },
+        { url: BOX_DOCS.url },
         {
           text: "The Element.getBoundingClientRect() method returns a DOMRect object providing information about the size of an element and its position relative to the viewport.",
         },
@@ -481,7 +493,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
       testsRun("fixture-race-test", 98),
       {
         type: "text",
-        text: "The new test draws one picture at two widths and finds the region over the same spot. The drag is measured against the picture's own box, as https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect describes.",
+        text: `The new test draws one picture at two widths and finds the region over the same spot. The drag is measured against the picture's own box, which already includes any scaling ([developer.mozilla.org](${BOX_DOCS.url})). The box is read again when the picture resizes, since a stored one goes stale ([ResizeObserver](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserver)).`,
       },
     ],
   }),
@@ -863,6 +875,8 @@ const ANSWERS: StagedAnswers = {
       }),
     ),
   }),
+  [ACT_KIND.TASKS_LINK_PREVIEW]: ({ url }) =>
+    url === BOX_DOCS.url ? { preview: BOX_DOCS } : { refused: LINK_PREVIEW_REFUSAL.UNREAD },
   [ACT_KIND.PULL_REQUESTS_CHANGES]: () => CHANGES,
   [ACT_KIND.PULL_REQUESTS_EDIT_HISTORY]: ({ subject }) =>
     PICTURE_COMMENTS_EDITS.get(subject) ?? { edits: [] },
@@ -1268,7 +1282,7 @@ export function agentSidePanel(
       ...panel,
       tasks: { [TASK_ID]: { opened: [], closed: [], changes: [pullRequest] } },
       tab: pullRequest,
-      pullRequestViews: withPullRequest(NO_PULL_REQUESTS_KEPT, address, stage.view),
+      pullRequestViews: withPullRequest(NO_PULL_REQUESTS_KEPT, address, { view: stage.view }),
     };
   }
 

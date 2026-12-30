@@ -5,7 +5,7 @@ import {
   LIVED_IN_PERSONAL_WORKSPACE,
   LIVED_IN_WORKSPACE_ID,
 } from "@repo/demo/workspace";
-import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import type { AllowedCommand } from "@repo/features/allowed-command-wire";
 import {
   BILLING_TOKEN_SOURCE,
@@ -15,15 +15,6 @@ import {
   type BillingTokensAnswer,
 } from "@repo/features/billing-wire";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
-import type { CustomMcpAddView, CustomMcpUpdateView } from "@repo/features/custom-mcp-view";
-import {
-  CUSTOM_MCP_ADD_FAILURE,
-  CUSTOM_MCP_AUTH,
-  CUSTOM_MCP_STATUS,
-  type CustomMcpAddRequest,
-  type CustomMcpServersAnswer,
-  type CustomMcpUpdateRequest,
-} from "@repo/features/custom-mcp-wire";
 import {
   type DayRange,
   dayOf,
@@ -53,6 +44,11 @@ import {
 } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
+import {
+  MANAGER_FACE_CHARACTER,
+  MANAGER_FACE_COLOR,
+  type ManagerFace,
+} from "@repo/features/manager-face";
 import type { MemorySummary } from "@repo/features/memory-wire";
 import { catalogIdOf, providerOf } from "@repo/features/model-label";
 import { type CatalogModel, MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
@@ -201,6 +197,12 @@ const STAGED_SENT = [
   },
 ] as const;
 
+const SLACK_MANAGER_ID = {
+  DOCS: "6b1f0c2d-4e3a-4b5c-9d6e-000000000003",
+  TRIAGE: "6b1f0c2d-4e3a-4b5c-9d6e-000000000004",
+  ALERTS: "6b1f0c2d-4e3a-4b5c-9d6e-000000000005",
+} as const;
+
 let stagedSlackManagers: readonly SlackManagerAppRow[] = [
   {
     agentId: FIXTURE_MANAGER_ID.RELEASE,
@@ -212,6 +214,24 @@ let stagedSlackManagers: readonly SlackManagerAppRow[] = [
   {
     agentId: FIXTURE_MANAGER_ID.REVIEW,
     title: "Review manager",
+    state: SLACK_MANAGER_APP_ROW_STATE.NONE,
+  },
+  {
+    agentId: SLACK_MANAGER_ID.DOCS,
+    title: "Docs manager",
+    state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
+    handle: "Docs manager",
+    slackUrl: "https://slack.com/app_redirect?app=A0FIXTURE3&team=T0FIXTURE1",
+  },
+  {
+    agentId: SLACK_MANAGER_ID.TRIAGE,
+    title: "Triage manager",
+    state: SLACK_MANAGER_APP_ROW_STATE.CREATED,
+    handle: "Triage manager",
+  },
+  {
+    agentId: SLACK_MANAGER_ID.ALERTS,
+    title: "Alerts manager",
     state: SLACK_MANAGER_APP_ROW_STATE.NONE,
   },
 ];
@@ -311,6 +331,7 @@ export function settingsTasksView(
     ...(profile === RUN_PROFILE.SETTINGS_MEMORY || profile === RUN_PROFILE.SETTINGS_AGENTS
       ? { taskAgents: [...(list.taskAgents ?? []), ...MEMORY_AGENTS] }
       : undefined),
+    ...(profile === RUN_PROFILE.SETTINGS_INTEGRATIONS ? { taskAgents: SLACK_MANAGERS } : undefined),
     workspaces: list.workspaces.map((workspace) => ({
       ...workspace,
       memberCount: MEMBERS.get(workspace.id)?.length ?? 1,
@@ -363,7 +384,7 @@ const INTEGRATION_ACCOUNTS: readonly IntegrationAccount[] = [
     INTEGRATION_STATUS.CONNECTED,
     "reviewstage",
   ),
-  integrationAccount(INTEGRATION_PROVIDER.SLACK, "slack", INTEGRATION_STATUS.EXPIRED, "Stage"),
+  integrationAccount(INTEGRATION_PROVIDER.SLACK, "slack", INTEGRATION_STATUS.CONNECTED, "Stage"),
 ];
 
 function integrationAccount(
@@ -666,6 +687,40 @@ const MEMORY_AGENTS: readonly ListedAgent[] = [
   ),
 ];
 
+const SLACK_MANAGER_FACES: ReadonlyMap<string, ManagerFace> = new Map([
+  [
+    FIXTURE_MANAGER_ID.RELEASE,
+    { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.ORANGE },
+  ],
+  [
+    FIXTURE_MANAGER_ID.REVIEW,
+    { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE },
+  ],
+  [
+    SLACK_MANAGER_ID.DOCS,
+    { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.GREEN },
+  ],
+  [
+    SLACK_MANAGER_ID.TRIAGE,
+    { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.BLUE },
+  ],
+  [
+    SLACK_MANAGER_ID.ALERTS,
+    { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.YELLOW },
+  ],
+]);
+
+const SLACK_MANAGERS: readonly ListedAgent[] = stagedSlackManagers.map(({ agentId, title }) => {
+  const face = SLACK_MANAGER_FACES.get(agentId);
+
+  return {
+    ...memoryAgent(agentId, title ?? "Manager", "anthropic/claude-opus-5.5", 24),
+    taskId: null,
+    kind: AGENT_KIND.MANAGER,
+    ...(face === undefined ? undefined : { face }),
+  };
+});
+
 const MEMORIES: readonly MemorySummary[] = [
   memory(
     7,
@@ -768,8 +823,6 @@ const ACME_REPOSITORIES = [
 ];
 
 const ACME_UNCHECKED = [acmeRepository("docs", 3), acmeRepository("infra", 4)];
-
-let slackMemberConnected = true;
 
 const acmeSlackBot: WorkspaceSlackBot = {
   configured: true,
@@ -1426,91 +1479,6 @@ function sandboxSetupAnswer(repository: string | undefined, script: string) {
   return acmeSandboxSetup;
 }
 
-const STAGED_SERVER_ADDED = Date.parse("2026-12-03T17:00:00Z");
-
-let customMcpServers: CustomMcpServersAnswer["servers"] = [
-  {
-    name: "docs-search",
-    url: "https://mcp.example.com/mcp",
-    auth: CUSTOM_MCP_AUTH.HEADER,
-    status: CUSTOM_MCP_STATUS.CONNECTED,
-    tools: 12,
-    createdAt: STAGED_SERVER_ADDED,
-    headerName: "x-api-key",
-  },
-  {
-    name: "release-notes",
-    url: "https://notes.example.dev/mcp",
-    auth: CUSTOM_MCP_AUTH.NONE,
-    status: CUSTOM_MCP_STATUS.DRAFT,
-    tools: 0,
-    createdAt: STAGED_SERVER_ADDED,
-  },
-  {
-    name: "staging-tools",
-    url: "https://tools.example.net/mcp",
-    auth: CUSTOM_MCP_AUTH.OAUTH,
-    status: CUSTOM_MCP_STATUS.SIGN_IN,
-    tools: 0,
-    createdAt: STAGED_SERVER_ADDED,
-  },
-  {
-    name: "team-wiki",
-    url: "https://mcp.example.org/mcp",
-    auth: CUSTOM_MCP_AUTH.OAUTH,
-    status: CUSTOM_MCP_STATUS.CONNECTED,
-    tools: 8,
-    createdAt: STAGED_SERVER_ADDED,
-    client: { id: "team-wiki-client", secretSaved: true },
-  },
-];
-
-const STAGED_SERVER_TOOLS = 12;
-
-function stagedCustomMcpAdd(request: CustomMcpAddRequest): CustomMcpAddView {
-  const taken = (server: CustomMcpServersAnswer["servers"][number]) =>
-    server.name === request.name && server.status !== CUSTOM_MCP_STATUS.DRAFT;
-
-  if (customMcpServers.some(taken)) {
-    return { added: false, reason: CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN };
-  }
-
-  if (new URL(request.url).hostname.endsWith(".invalid")) {
-    return { added: false, reason: CUSTOM_MCP_ADD_FAILURE.UNREACHABLE };
-  }
-
-  const oauth = request.auth === CUSTOM_MCP_AUTH.OAUTH;
-
-  customMcpServers = [
-    ...customMcpServers.filter((server) => server.name !== request.name),
-    {
-      name: request.name,
-      url: request.url,
-      auth: request.auth,
-      status: oauth ? CUSTOM_MCP_STATUS.SIGN_IN : CUSTOM_MCP_STATUS.CONNECTED,
-      tools: oauth ? 0 : STAGED_SERVER_TOOLS,
-      createdAt: STAGED_SERVER_ADDED,
-    },
-  ].toSorted((one, other) => one.name.localeCompare(other.name, "en"));
-
-  return { added: true, servers: customMcpServers };
-}
-
-function stagedCustomMcpUpdate(request: CustomMcpUpdateRequest): CustomMcpUpdateView {
-  const { server, name } = request;
-  const connection = "auth" in request ? { url: request.url, auth: request.auth } : undefined;
-
-  if (name !== server && customMcpServers.some((each) => each.name === name)) {
-    return { updated: false, reason: CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN };
-  }
-
-  customMcpServers = customMcpServers
-    .map((each) => (each.name === server ? { ...each, name, ...connection } : each))
-    .toSorted((one, other) => one.name.localeCompare(other.name, "en"));
-
-  return { updated: true, servers: customMcpServers };
-}
-
 type StagedAnswer<Kind extends PortActKind> = (
   payload: PortActPayload<Kind>,
 ) => PortActResult<Kind>;
@@ -1531,6 +1499,10 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.COMPUTER_USE_STATUS]: () => ({
     permissions: { screenRecording: true, accessibility: false, fullDiskAccess: false },
   }),
+  [ACT_KIND.CLAUDE_LOGIN_START]: () => ({
+    authorizeUrl: "https://claude.com/cai/oauth/authorize?state=fixture",
+    challengeToken: "fixture-claude-challenge",
+  }),
   [ACT_KIND.HOSTS_PAIRING_READ]: () => ({
     name: "fra-02",
     platform: DEVICE_PLATFORM.LINUX,
@@ -1539,18 +1511,9 @@ const ANSWERS: StagedAnswers = {
     expiresAt: NOW + 15 * MINUTE,
   }),
   [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => ({ saved: true }),
-  [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: ({ workspaceId }: { readonly workspaceId: string }) =>
-    workspaceId === WORKSPACE.PERSONAL
-      ? { connected: true, throughAgents: true as const }
-      : { connected: slackMemberConnected },
-  [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: () => {
-    slackMemberConnected = true;
-  },
-  [ACT_KIND.SLACK_MEMBER_TOKEN_DISCONNECT]: () => {
-    slackMemberConnected = false;
-
-    return { connected: false };
-  },
+  [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: () => ({ connected: true, throughAgents: true as const }),
+  [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: () => undefined,
+  [ACT_KIND.SLACK_MEMBER_TOKEN_DISCONNECT]: () => ({ connected: false }),
   [ACT_KIND.SENT_LIST]: () => ({ messages: STAGED_SENT }),
   [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({
     managers: stagedSlackManagers,
@@ -1567,7 +1530,6 @@ const ANSWERS: StagedAnswers = {
     url: null,
     failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,
   }),
-  [ACT_KIND.WORKSPACE_ENVIRONMENT_LIST]: () => ({ variables: acmeVariables }),
   [ACT_KIND.WORKSPACE_ENVIRONMENT_PUT]: ({ name, value }) =>
     variablesAnswer([
       ...acmeVariables.filter((variable) => variable.name !== name),
@@ -1691,36 +1653,6 @@ const ANSWERS: StagedAnswers = {
   }),
   [ACT_KIND.ADMIN_READ]: fixtureAdminRead,
 };
-
-const CUSTOM_MCP_ANSWERS: StagedAnswers = {
-  [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => ({ servers: customMcpServers }),
-  [ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: stagedCustomMcpAdd,
-  [ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]: stagedCustomMcpUpdate,
-  [ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: ({ name }) => {
-    customMcpServers = customMcpServers.map((server) =>
-      server.name === name
-        ? { ...server, status: CUSTOM_MCP_STATUS.CONNECTED, tools: STAGED_SERVER_TOOLS }
-        : server,
-    );
-
-    return { started: true };
-  },
-  [ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE]: ({ name }) => {
-    customMcpServers = customMcpServers.filter((server) => server.name !== name);
-
-    return { servers: customMcpServers };
-  },
-};
-
-export function customMcpActAnswer(
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
-): { readonly answer: PortActResult<PortActKind> } | undefined {
-  // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
-  const answer = CUSTOM_MCP_ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;
-
-  return answer === undefined ? undefined : { answer: answer(payload) };
-}
 
 export function settingsLaunchLink(profile: string): SettingsLink | undefined {
   return SETTINGS_LINKS.get(profile);
@@ -2093,6 +2025,7 @@ const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
         configured: acmeSlackBot.configured,
         ...(acmeSlackBot.team === undefined ? undefined : { team: acmeSlackBot.team }),
       },
+      discordConnected: true,
     },
   },
   [WORKSPACE.PERSONAL]: {

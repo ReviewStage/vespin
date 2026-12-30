@@ -1,6 +1,6 @@
 import { managerFaceSchema } from "@repo/features/manager-face";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
-import { and, asc, desc, eq, exists, or, type SQLWrapper, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, or, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -114,9 +114,13 @@ const deleteReaction = SqlSchema.void({
 });
 
 const findGiven = SqlSchema.findAll({
-  Request: Schema.Struct({ readerId: Schema.String, agentId: Schema.String }),
+  Request: Schema.Struct({
+    readerId: Schema.String,
+    agentId: Schema.String,
+    lineIds: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
   Result: AgentMessageReactionGivenSchema,
-  execute: ({ readerId, agentId }) =>
+  execute: ({ readerId, agentId, lineIds }) =>
     Database.use((db) =>
       db
         .select({
@@ -136,6 +140,7 @@ const findGiven = SqlSchema.findAll({
               eq(agentMessageReaction.senderAgentId, agentId),
               eq(agentMessageReaction.reactorAgentId, agentId),
             ),
+            lineIds === undefined ? undefined : inArray(agentMessageReaction.lineId, [...lineIds]),
             agentSeenBy(readerId, agentId),
             agentSeenBy(readerId, agentMessageReaction.reactorAgentId),
           ),
@@ -160,6 +165,9 @@ export function reactAgentMessage(write: AgentMessageReactionWrite): ReactionEff
 export function readAgentMessageReactions(
   readerId: string,
   agentId: string,
+  lineIds?: readonly string[],
 ): ReactionEffect<readonly AgentMessageReactionGiven[]> {
-  return findGiven({ readerId, agentId });
+  if (lineIds?.length === 0) return Effect.succeed([]);
+
+  return findGiven({ readerId, agentId, ...(lineIds === undefined ? undefined : { lineIds }) });
 }

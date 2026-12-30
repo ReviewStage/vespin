@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { Effect, Exit, Fiber, Layer, Path, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { afterEach, expect, vi } from "vitest";
+import { DEVICE_KEPT_KINDS } from "./device-stored.js";
 import { localHeldKept } from "./held-kept.js";
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { KEEPS_INBOX, localCopy } from "./local-copy.js";
 import {
+  keptRowsHash,
   type LocalDatabaseConnection,
   LocalDatabaseDriver,
   openLocalDatabase,
@@ -19,7 +20,6 @@ import {
 import { localRows } from "./local-rows.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
-import { DEVICE_KEPT_KINDS, INBOX_SWITCHED, syncSwitches } from "./sync-switches.js";
 
 const ACCOUNT = "account-1";
 
@@ -158,6 +158,137 @@ it.effect("keeps the kept rows and held reads an older build left at older shape
     assert.equal(kept, answer);
     assert.equal(size, answer.length);
     assert.equal(yield* count(root, ACCOUNT, "outbox"), 1);
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+const PIN = { repository: "acme/widgets", pinnedAt: 1 };
+
+const MEMBER = { userId: "user-1", name: "Dana", image: null };
+
+const KEPT_READS = [
+  { ...KEPT_LIST.SIDEBAR_PINS, key: PIN.repository, row: PIN },
+  { ...KEPT_LIST.FORMER, key: MEMBER.userId, row: MEMBER },
+];
+
+const keptReadsAfter = Effect.fnUntraced(function* (
+  before: (database: LocalDatabaseConnection) => void,
+) {
+  const root = yield* temporaryDirectoryScoped();
+
+  yield* Effect.scoped(
+    Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
+      const row = database.prepare("INSERT INTO row VALUES (?, ?, ?)");
+      const held = database.prepare("INSERT INTO held VALUES (?, ?, ?, ?, ?)");
+
+      for (const { name, kind, key, row: kept } of KEPT_READS) {
+        const texts = { [key]: JSON.stringify(kept), "gone/shape": "{}", corrupt: "{" };
+
+        for (const [position, [at, text]] of Object.entries(texts).entries()) {
+          row.run(kind, at, text);
+          held.run(name, "", kind, at, position);
+        }
+
+        database.prepare("INSERT INTO cursor VALUES (?, ?, ?)").run(name, "", '"7"');
+      }
+
+      database.prepare("INSERT INTO cursor VALUES (?, ?, ?)").run("retiredRead", "", '"7"');
+      before(database);
+    }),
+  );
+
+  return yield* Effect.scoped(
+    Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
+      const keys = (table: string, kind: string) =>
+        database
+          .prepare(`SELECT key FROM ${table} WHERE kind = ? ORDER BY key`)
+          .all(kind)
+          .map(({ key }) => key);
+
+      const cursorOf = (read: string) =>
+        database.prepare("SELECT cursor FROM cursor WHERE read = ?").all(read)[0]?.cursor;
+
+      const [pins, former] = KEPT_READS.map(({ name, kind }) => ({
+        rows: keys("row", kind),
+        held: keys("held", kind),
+        cursor: cursorOf(name),
+      }));
+
+      return {
+        pins,
+        former,
+        retired: { rows: keys("row", "retiredKind"), cursor: cursorOf("retiredRead") },
+        wholeHash: database.prepare("SELECT value FROM meta WHERE key = 'schemaHash'").all(),
+      };
+    }),
+  );
+});
+
+const untouched = (key: string) => {
+  const keys = [key, "corrupt", "gone/shape"].sort();
+
+  return { rows: keys, held: keys, cursor: '"7"' };
+};
+
+const readAgain = (key: string) => ({ rows: [key], held: [key], cursor: null });
+
+const NOTHING_CHANGED = {
+  pins: untouched(PIN.repository),
+  former: untouched(MEMBER.userId),
+  retired: { rows: [], cursor: '"7"' },
+  wholeHash: [],
+};
+
+const RETIRED_GONE = { ...NOTHING_CHANGED, retired: { rows: [], cursor: null } };
+
+const PINS_CHANGED = { ...RETIRED_GONE, pins: readAgain(PIN.repository) };
+
+const EVERY_KIND_CHANGED = { ...PINS_CHANGED, former: readAgain(MEMBER.userId) };
+
+const PINS_HASH_OLDER = `
+  UPDATE meta SET value = 'older shape' WHERE key = 'schemaHash:repositoryPin';
+`;
+
+const RETIRED_KIND_LAID = `
+  INSERT INTO row VALUES ('retiredKind', 'r1', '{}');
+  INSERT INTO meta VALUES ('schemaHash:retiredKind', 'older shape');
+`;
+
+const KIND_HASHES_GONE = "DELETE FROM meta WHERE key LIKE 'schemaHash:%';";
+
+const wholeHashLaid = (hash: string) => `INSERT INTO meta VALUES ('schemaHash', '${hash}');`;
+
+it.effect.each([
+  ["touches nothing where no kind's schema changed", () => "", NOTHING_CHANGED],
+  [
+    "lets go of the misshapen and corrupt rows and the cursors of the changed kind alone",
+    () => PINS_HASH_OLDER,
+    PINS_CHANGED,
+  ],
+  [
+    "lets go of the rows of a kind no longer kept, leaving the kept kinds alone",
+    () => RETIRED_KIND_LAID,
+    RETIRED_GONE,
+  ],
+  [
+    "keeps every cursor of a store with only the whole hash, where that hash is this build's",
+    (whole: string) => `${KIND_HASHES_GONE}${wholeHashLaid(whole)}`,
+    NOTHING_CHANGED,
+  ],
+  [
+    "reads every kind again in a store with only the whole hash, where that hash is another",
+    () => `${KIND_HASHES_GONE}${wholeHashLaid("older shapes")}`,
+    EVERY_KIND_CHANGED,
+  ],
+  [
+    "reads every kind again where an older build wrote last, though the hashes by kind still match",
+    () => wholeHashLaid("older shapes"),
+    EVERY_KIND_CHANGED,
+  ],
+] as const)("an open of the kept rows %s", ([, sql, expected]) =>
+  Effect.gen(function* () {
+    const whole = yield* keptRowsHash;
+
+    assert.deepEqual(yield* keptReadsAfter((database) => database.exec(sql(whole))), expected);
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
@@ -489,18 +620,7 @@ const DEVICE_KEPT_DRIVER = Layer.effect(
   }),
 ).pipe(Layer.provide(nodeSqliteDriverLayer));
 
-it.effect.each([
-  [
-    "deletes the Inbox's words store with the messages switch off",
-    { [SYNC_FAMILY.MESSAGES.switch]: false },
-    false,
-  ],
-  [
-    "keeps the Inbox's words store with the messages switch on",
-    { [SYNC_FAMILY.MESSAGES.switch]: true },
-    true,
-  ],
-] as const)("the desktop %s", ([, messages, wordsStand]) =>
+it.effect("the desktop keeps the Inbox's words store", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped("local-database-words-");
@@ -511,9 +631,7 @@ it.effect.each([
       yield* fileSystem.makeDirectory(folder, { recursive: true });
       yield* fileSystem.writeFileString(words, "left by a launch that kept the Inbox");
 
-      const switches = syncSwitches(INBOX_SWITCHED);
-      switches.opened({ [SYNC_FAMILY.TASKS.switch]: true, ...messages });
-      const opened = yield* (yield* sqliteBackend(root)).open(ACCOUNT, switches.keeps);
+      const opened = yield* (yield* sqliteBackend(root)).open(ACCOUNT);
       yield* opened.collections;
 
       assert.deepEqual(
@@ -521,7 +639,7 @@ it.effect.each([
           collections: yield* fileSystem.exists(path.join(folder, "collections.sqlite")),
           words: yield* fileSystem.exists(words),
         },
-        { collections: true, words: wordsStand },
+        { collections: true, words: true },
       );
     }),
   ).pipe(Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, DEVICE_KEPT_DRIVER))),

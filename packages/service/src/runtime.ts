@@ -14,13 +14,14 @@ import { HostSandbox } from "./agents/machine/host-sandbox.js";
 import { sandboxReleasesFromEnvironment } from "./agents/session-sandboxes.js";
 import { bearerCallersLayer } from "./auth/bearer-callers.js";
 import { signInRevocationFromEnvironment } from "./auth/sign-in-revocation.js";
-import { automationCadenceFromEnvironment } from "./automations/automation-cadence.js";
+import { automationCadenceFromEnvironment } from "./automations/automation-run-consumer.js";
 import { billingEnvironment } from "./billing/billing-environment.js";
 import {
   endedSessionsChargedOnDelete,
   usageQueuesFromEnvironment,
 } from "./billing/usage-queues.js";
 import { webSqlClient } from "./db/sql-client.js";
+import { discordServerFromEnvironment } from "./discord/discord-server.js";
 import { dueCheckListener, dueChecksFromEnvironment } from "./due-checks/due-checks.js";
 import { hostedEnvironment } from "./environment.js";
 import { productAnalyticsFromEnvironment } from "./events/server-events.js";
@@ -44,7 +45,6 @@ import { lookLane } from "./sync/lane.js";
 import { syncTail } from "./sync/tail.js";
 import { linearAppFromEnvironment } from "./triggers/linear/linear-app-config.js";
 import { sentryAppFromEnvironment } from "./triggers/sentry/sentry-app-config.js";
-import { voiceCallLeasesFromEnvironment } from "./voice/voice-call-lease.js";
 
 const webConfigProvider = ConfigProvider.layer(Effect.sync(() => ConfigProvider.fromEnv()));
 
@@ -71,9 +71,7 @@ const apnsSender = apnsSenderFromEnvironment.pipe(Layer.provide(apnsHttp2Transpo
 const sandboxSessionsHanded = Layer.effect(SandboxSessions, Effect.service(SandboxSessions));
 
 const usageQueues = usageQueuesFromEnvironment.pipe(
-  Layer.provide(
-    Layer.mergeAll(webSqlClient, FetchHttpClient.layer, billingEnvironment, sandboxSessionsHanded),
-  ),
+  Layer.provide(Layer.mergeAll(webSqlClient, sandboxSessionsHanded)),
 );
 
 export const webServices = Layer.mergeAll(
@@ -82,7 +80,7 @@ export const webServices = Layer.mergeAll(
   Layer.effect(HostSandbox, Effect.service(HostSandbox)),
   sandboxSessionsHanded,
   endedSessionsChargedOnDelete.pipe(
-    Layer.provide(Layer.mergeAll(webSqlClient, usageQueues, sandboxSessionsHanded)),
+    Layer.provide(Layer.mergeAll(webSqlClient, sandboxSessionsHanded)),
   ),
   usageQueues,
   FetchHttpClient.layer,
@@ -108,12 +106,17 @@ export const webServices = Layer.mergeAll(
   integrationConnectFromEnvironment,
   slackBot,
   slackAppFromEnvironment,
+  discordServerFromEnvironment,
   syncFromEnvironment,
   syncTail.pipe(Layer.provide(webSqlClient)),
   lookLane,
   bearerCallersLayer,
   pageLinksFromEnvironment,
-  automationCadenceFromEnvironment,
+  automationCadenceFromEnvironment.pipe(
+    Layer.provide(
+      Layer.mergeAll(webSqlClient, FetchHttpClient.layer, githubApp, modelCatalogLayer),
+    ),
+  ),
   queuedTurnListener,
   pausedTurnListener.pipe(
     Layer.provide(Layer.mergeAll(FetchHttpClient.layer, githubApp, blobStoreFromEnvironment)),
@@ -130,7 +133,6 @@ export const webServices = Layer.mergeAll(
   baseSnapshotBuildsFromEnvironment,
   githubDeliveryReadsFromEnvironment,
   slackInboundFromEnvironment,
-  voiceCallLeasesFromEnvironment,
   modelCatalogLayer,
   cursorModelCatalogLayer.pipe(
     Layer.provide(Layer.merge(FetchHttpClient.layer, hostedEnvironment)),

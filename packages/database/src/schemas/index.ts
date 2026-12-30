@@ -68,6 +68,8 @@ export * from "./conversation-usage.js";
 
 export * from "./custom-mcp-server.js";
 
+export * from "./description-comment-reaction.js";
+
 export * from "./description-comment-version.js";
 
 export * from "./description-revision.js";
@@ -145,6 +147,8 @@ export * from "./manager-everyone.js";
 export * from "./manager-member.js";
 
 export * from "./memory.js";
+
+export * from "./message-part.js";
 
 export * from "./message-quote.js";
 

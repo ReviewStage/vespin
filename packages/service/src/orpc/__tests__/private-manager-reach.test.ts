@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, it, vi } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { recordApprovalAsked } from "@repo/database/models/agent-approvals";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -142,8 +142,6 @@ const provesReach = (asks: readonly Ask[]) =>
       yield* restoreRows(standing);
     }
   });
-
-vi.stubEnv("BETTER_AUTH_SECRET", "isolation-test-secret-with-enough-length");
 
 it.layer(isolationTenants, { excludeTestServices: true })(
   "a private Manager and its tasks' agents",

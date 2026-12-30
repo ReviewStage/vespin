@@ -2,6 +2,7 @@ import type { SignIn } from "./integration-sign-in.js";
 import { SIGN_IN_ACTION } from "./integration-sign-in.js";
 import {
   INTEGRATION_NAME,
+  INTEGRATION_PROVIDER,
   INTEGRATION_STATUS,
   type IntegrationProvider,
   type IntegrationStatus,
@@ -13,8 +14,15 @@ export const CUSTOM_MCP_SECTION_HEAD = "Custom MCP servers";
 export const INTEGRATIONS_PAGE_WORDS = {
   READ_FAILED: "Couldn't load your integrations.",
   NONE_OFFERED: "No apps available",
+  NOT_OFFERED: (name: string) => `${name} isn't available here.`,
   SEARCH: "Search apps",
   NO_MATCH: (query: string) => `No apps match “${query.trim()}”`,
+} as const;
+
+export const DISCORD_ROW_WORDS = {
+  NAME: "Discord",
+  DESCRIPTION: "Your managers can read public channels and threads in your Discord server.",
+  KEYWORDS: "chat messages channels threads community server",
 } as const;
 
 export const INTEGRATION_ROW_WORDS = {
@@ -24,9 +32,26 @@ export const INTEGRATION_ROW_WORDS = {
   CONNECT: "Connect",
   RECONNECT: VERB.RECONNECT,
   DISCONNECT: "Disconnect",
-  ADD_ACCOUNT: "Add another account",
+  ADD_ACCOUNT: "Add account",
   RENAME: "Rename",
 } as const;
+
+export const NO_ACCOUNT_WORDS = "No account connected";
+
+const WORKSPACE_APPS: ReadonlySet<IntegrationProvider> = new Set([
+  INTEGRATION_PROVIDER.GITHUB,
+  INTEGRATION_PROVIDER.LINEAR,
+  INTEGRATION_PROVIDER.SENTRY,
+  INTEGRATION_PROVIDER.SLACK,
+]);
+
+export function connectAccountWords(provider: IntegrationProvider): string {
+  return WORKSPACE_APPS.has(provider) ? "Connect account" : INTEGRATION_ROW_WORDS.CONNECT;
+}
+
+export function yourAccountWords(provider: IntegrationProvider): string {
+  return `${INTEGRATION_NAME[provider]} account`;
+}
 
 export const INTEGRATION_REFUSED = {
   CONNECT: (name: string) => `${name} could not be connected. Try again.`,

@@ -8,6 +8,7 @@ import {
   recordNativeHanded,
 } from "@repo/database/models/agent-store";
 import { readDescriptionCommentThreads } from "@repo/database/models/description-comments";
+import { readMemberReactionsSince } from "@repo/database/models/manager-chat-reactions";
 import { turnsBefore } from "@repo/database/models/message-reads";
 import { pendingRunnerHanded } from "@repo/database/models/runner-line-store";
 import { readTask } from "@repo/database/models/task-store";
@@ -35,6 +36,8 @@ import {
   movedWords,
   type PromptHeld,
   promptHeldOf,
+  REACTIONS_HANDED,
+  reactionsWithLead,
   resizedWords,
   savedByAnotherSince,
   TURN_ASK,
@@ -215,6 +218,30 @@ const rulesOf = (agent: Agent, handed: TurnHanded) =>
     Effect.orElseSucceed(() => ({ rules: handed.rules ?? [], text: undefined })),
   );
 
+const reactionsOf = (
+  admitted: AdmittedConversation,
+  agent: Agent,
+  turn: CoderTurn,
+  handed: TurnHanded,
+  now: number,
+) =>
+  Effect.gen(function* () {
+    const since =
+      handed.reactedAt ?? (yield* previousTurnStart(admitted.target, turn.turnId)) ?? now;
+
+    const added = yield* readMemberReactionsSince(yield* memberDb(agent.userId), {
+      agentId: agent.id,
+      since: new Date(since),
+      wordsChars: REACTIONS_HANDED.WORDS_CHARS + 1,
+      limit: REACTIONS_HANDED.LIMIT,
+    });
+
+    return { reactedAt: added[0]?.createdAt.getTime() ?? since, text: reactionsWithLead(added) };
+  }).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => ({ reactedAt: handed.reactedAt, text: undefined })),
+  );
+
 const promptBased = (turn: CoderTurn, handed: TurnHanded, held: Option.Option<PromptHeld>) => {
   const told = turn.fresh === true ? handedToldPrompt(handed) : handed;
 
@@ -266,10 +293,12 @@ export function coderTurnMessage<R = never>(
     const based = promptBased(turn, handed, yield* prompt);
     const workingStyle = yield* workingStyleOf(agent, based);
     const rules = yield* rulesOf(agent, based);
+    const reactions = yield* reactionsOf(admitted, agent, turn, handed, now);
 
     const next: TurnHanded = {
       ...(taskHanded === undefined ? undefined : { task: taskHanded }),
       ...(turn.spoken === true ? { spoken: true } : undefined),
+      ...(reactions.reactedAt === undefined ? undefined : { reactedAt: reactions.reactedAt }),
       ...(workingStyle.style === undefined ? undefined : { workingStyle: workingStyle.style }),
       ...(rules.rules.length === 0 ? undefined : { rules: rules.rules }),
       ...(based.prefixRules === undefined ? undefined : { prefixRules: based.prefixRules }),
@@ -280,9 +309,16 @@ export function coderTurnMessage<R = never>(
       ...(based.toldPrompt === true ? { toldPrompt: true } : undefined),
     };
 
-    const parts = [kind, moved, resized, workingStyle.text, rules.text, standing, memories].filter(
-      (part) => part !== undefined,
-    );
+    const parts = [
+      kind,
+      moved,
+      resized,
+      workingStyle.text,
+      rules.text,
+      reactions.text,
+      standing,
+      memories,
+    ].filter((part) => part !== undefined);
 
     return { text: parts.join("\n\n"), handed: next };
   });

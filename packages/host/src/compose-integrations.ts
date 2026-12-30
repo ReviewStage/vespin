@@ -164,18 +164,18 @@ export function composeIntegrations(
 
     const integrations = yield* heldIntegrations({
       seal: (workspaceId, poll, after) =>
-        Effect.suspend(() => {
+        Effect.gen(function* () {
           const userId = accountId();
 
-          return userId === undefined
-            ? Effect.succeed(LIVE_SIGNED_OUT)
-            : asked(
-                client.liveRead(
-                  INTEGRATION_STATUSES_READ,
-                  { userId, workspaceId },
-                  poll ? { after } : undefined,
-                ),
-              );
+          if (userId === undefined) return LIVE_SIGNED_OUT;
+
+          return yield* asked(
+            client.liveRead(
+              INTEGRATION_STATUSES_READ,
+              { userId, workspaceId },
+              poll ? { after } : undefined,
+            ),
+          );
         }),
       github: Effect.suspend(() => asked(client.github())),
       settle: (workspaceId) =>
@@ -360,7 +360,7 @@ function composed(
           return { ...asked, id: held?.id };
         }),
     }),
-    CUSTOM_MCP_SERVERS_READ: () => asked(customMcp.list()),
+    CUSTOM_MCP_SERVERS_READ: (params) => asked(customMcp.list(params)),
     CUSTOM_MCP_SERVERS_ADD: (params) =>
       Effect.gen(function* () {
         const answer = yield* asked(customMcp.add(params));

@@ -3,13 +3,12 @@ import { type MarkedPicture, wordsWithPictures } from "@repo/features/chat-pictu
 import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import { readMarkdownLink } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { COMMENT_LINE_REPLY_LEAD, mediaCommentReplyOf } from "@repo/features/transcript-lines";
-import { SUBJECT_FIT } from "@repo/ui";
+import { mediaCommentReplyOf } from "@repo/features/transcript-lines";
 import { Option, Schema } from "effect";
 import type { ReactNode } from "react";
 import { ChatPictures, KeptFileChips, KeptPictureRow } from "./agent-pictures.js";
 import { chatFileChips } from "./chat-file-chips.js";
-import { CommentLineHead } from "./line-cards.js";
+import { MediaCommentReplyHead } from "./line-cards.js";
 import { LONE_LINK, loneLinkOf } from "./lone-link.js";
 import { LoneLinkCard } from "./lone-link-card.js";
 import { QuoteHolder } from "./message-preview-read.js";
@@ -17,7 +16,7 @@ import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
 function managerWords(text: string, pictureRows: boolean): ReactNode {
-  const words = <TranscriptWords text={text} typed pictureRows={pictureRows} />;
+  const words = <TranscriptWords text={text} typed pictureRows={pictureRows} citations />;
   const link = readMarkdownLink(text);
 
   if (link === undefined || loneLinkOf(link.target)?.kind !== LONE_LINK.PAGE) return words;
@@ -101,13 +100,7 @@ function ChatMessageBodyOf({
 
   const replyHead =
     commentReply === undefined ? null : (
-      <CommentLineHead
-        line={commentReply.line}
-        received={false}
-        fit={SUBJECT_FIT.OWN}
-        lead={COMMENT_LINE_REPLY_LEAD}
-        agentId={agentId}
-      />
+      <MediaCommentReplyHead reply={commentReply} agentId={agentId} />
     );
 
   if (replyText === "" || shown.length === 0 || lonePageLink(replyText)) {

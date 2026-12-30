@@ -1,11 +1,22 @@
 import type { FeatureFlag } from "@repo/features/feature-flags";
 import { waitUntil } from "@vercel/functions";
-import { Effect, Redacted } from "effect";
+import { Config, Effect, Redacted } from "effect";
 import { PostHog } from "posthog-node";
-import { HostedEnvironment } from "../environment.js";
+import { plain, secret } from "../environment.js";
+import { WORKSPACE_GROUP_TYPE } from "../events/events.js";
+import { POSTHOG_ENVIRONMENT } from "./posthog.js";
 
-export const featureEnabled = Effect.fnUntraced(function* (flag: FeatureFlag, userId: string) {
-  const { posthogProjectApiKey: key, posthogIngestHost: host } = yield* HostedEnvironment;
+const projectConfig = Config.all({
+  key: secret(POSTHOG_ENVIRONMENT.PROJECT_API_KEY),
+  host: plain(POSTHOG_ENVIRONMENT.HOST),
+});
+
+export const featureEnabled = Effect.fnUntraced(function* (
+  flag: FeatureFlag,
+  userId: string,
+  workspaceId?: string,
+) {
+  const { key, host } = yield* Effect.orDie(projectConfig);
 
   if (key === undefined) return false;
 
@@ -15,7 +26,15 @@ export const featureEnabled = Effect.fnUntraced(function* (flag: FeatureFlag, us
     flushInterval: 0,
   });
 
-  const flags = yield* Effect.promise(() => posthog.evaluateFlags(userId, { flagKeys: [flag] }));
+  const flags = yield* Effect.promise(() =>
+    posthog.evaluateFlags(userId, {
+      flagKeys: [flag],
+      ...(workspaceId === undefined
+        ? undefined
+        : { groups: { [WORKSPACE_GROUP_TYPE]: workspaceId } }),
+    }),
+  );
+
   const enabled = flags.isEnabled(flag);
 
   waitUntil(posthog.shutdown());

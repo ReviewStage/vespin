@@ -11,13 +11,13 @@ import { said } from "../../said.js";
 import { ShadcnInput } from "../../shadcn/input.js";
 import { STATUS_TONE } from "../../status-tone.js";
 import { CountFigure } from "../count-figure/count-figure.js";
+import { DisclosureChevron } from "../disclosure/disclosure.js";
 import {
-  DisclosureChevron,
   type DisclosureControl,
   DisclosureScope,
   useDisclosureFold,
   useDisclosureFound,
-} from "../disclosure/disclosure.js";
+} from "../disclosure/disclosure-state.js";
 import { GLYPH_PLACE_CONTROL } from "../glyph-slot/glyph-slot.js";
 import { INLINE_EDIT_FIELD, INLINE_EDIT_LOOK } from "../inline-edit/inline-edit.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
@@ -396,7 +396,7 @@ export function GroupHeader({
   const rowsId = useId();
   const folds = fold !== undefined;
 
-  const { state } = useDisclosureFold(
+  const state = useDisclosureFold(
     fold !== undefined && "defaultOpen" in fold ? fold.defaultOpen : true,
     fold !== undefined && "open" in fold ? fold : undefined,
   );

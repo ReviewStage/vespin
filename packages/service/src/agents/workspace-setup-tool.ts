@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
+import type { Agent } from "@repo/database/models/agent-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { INBOX_ASK, INBOX_BOUNDS, type InboxSetupAsk, SETUP_CARD } from "@repo/features/inbox-wire";
@@ -24,7 +25,11 @@ import {
 import { WORKSPACE_ROLE, workspacePhotoSetRequestSchema } from "@repo/features/workspace-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { SETTINGS_PAGE } from "@repo/settings";
-import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import {
+  ANCHORED_SETTING,
+  type ManagingRole,
+  SETTINGS_SEARCH_ROW,
+} from "@repo/settings/settings-anchors";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
@@ -66,9 +71,15 @@ import type { LinearApp } from "../triggers/linear/linear-app-config.js";
 import type { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 import { readWorkspaceSentry } from "../triggers/sentry/sentry-installations.js";
 import { listWorkspaceEnvironment } from "../workspace-environment/workspace-environment.js";
-import { type AgentCall, agentToolRejected, callerAgent } from "./agent-tools.js";
+import {
+  type AgentCall,
+  agentToolRejected,
+  callerAgent,
+  FROM_MESSAGE_INPUT,
+} from "./agent-tools.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
 import { setupCardPosted, setupTitle } from "./settings-tool.js";
+import { type SetupAddressee, setupAddresseeOf } from "./setup-addressee.js";
 
 type SetupServices =
   | DatabaseServices
@@ -145,6 +156,7 @@ const SETUP_INPUT = Schema.Struct({
       "For workspace-photo change: a base64 data: URL of a PNG, JPEG, or WebP image.",
     ),
   ),
+  fromMessage: FROM_MESSAGE_INPUT,
 });
 
 type SetupInput = typeof SETUP_INPUT.Type;
@@ -240,7 +252,12 @@ const NOT_PERMITTED: HostedRefusal = { error: HOSTED_API_ERROR.NOT_PERMITTED };
 
 const NOT_FOUND: HostedRefusal = { error: HOSTED_API_ERROR.NOT_FOUND };
 
-function cardPosted(call: AgentCall, card: Card, sandbox: InboxSandboxDoor) {
+function cardPosted(
+  call: AgentCall,
+  addressee: SetupAddressee,
+  card: Card,
+  sandbox: InboxSandboxDoor,
+) {
   const ask: InboxSetupAsk = {
     type: INBOX_ASK.SETUP,
     card: card.change === undefined ? SETUP_CARD.HAND_OFF : SETUP_CARD.CONFIRM,
@@ -251,7 +268,7 @@ function cardPosted(call: AgentCall, card: Card, sandbox: InboxSandboxDoor) {
     ...(card.subject === undefined ? undefined : { subject: card.subject }),
   };
 
-  return setupCardPosted(call, ask, card.text, sandbox);
+  return setupCardPosted(call, addressee, ask, card.text, sandbox);
 }
 
 const memberCard = Effect.fnUntraced(function* (
@@ -401,7 +418,10 @@ const variableCard = Effect.fnUntraced(function* (reach: Reach, id: string) {
 });
 
 const serverCard = Effect.fnUntraced(function* (reach: Reach, id: string) {
-  const { servers } = yield* listCustomMcpServersAnswer(undefined, reach.db);
+  const { servers } = yield* listCustomMcpServersAnswer(undefined, {
+    organizationId: reach.workspaceId,
+    userId: reach.db.userId,
+  });
 
   if (!servers.some((each) => each.name === id)) return yield* Effect.fail(NOT_FOUND);
 
@@ -497,7 +517,10 @@ function listed(
       return listWorkspaceEnvironment(undefined, db, workspaceId);
     case S.MCP_SERVERS:
       return Effect.gen(function* () {
-        const { servers } = yield* listCustomMcpServersAnswer(undefined, yield* memberDb(userId));
+        const { servers } = yield* listCustomMcpServersAnswer(undefined, {
+          organizationId: workspaceId,
+          userId,
+        });
 
         return { servers: servers.map(({ url: _url, ...server }) => server) };
       });
@@ -706,21 +729,69 @@ function handOff(input: SetupInput, action: WorkspaceSetupAction): Card | undefi
   }
 }
 
+const cardRole = Effect.fnUntraced(function* (reach: Reach, input: SetupInput) {
+  const { action, subject, id, role } = input;
+
+  switch (subject) {
+    case S.MEMBERS: {
+      if (action === A.CHANGE) return WORKSPACE_ROLE.OWNER;
+      const { members } = yield* workspaceMembersRead(reach.db, reach.workspaceId);
+      const removed = members.find((each) => each.userId === id);
+
+      return removed?.role === WORKSPACE_ROLE.ADMIN ? WORKSPACE_ROLE.OWNER : WORKSPACE_ROLE.ADMIN;
+    }
+
+    case S.INVITATIONS:
+      return action === A.ADD && role === WORKSPACE_ROLE.ADMIN
+        ? WORKSPACE_ROLE.OWNER
+        : WORKSPACE_ROLE.ADMIN;
+    case S.SENTRY:
+      return WORKSPACE_ROLE.ADMIN;
+    case S.ENVIRONMENT:
+      return ANCHORED_SETTING[SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES].role;
+    default:
+      return undefined;
+  }
+}) satisfies (reach: Reach, input: SetupInput) => SetupWork<ManagingRole | undefined>;
+
 const isWords = Schema.is(Schema.String);
 
-function answered(call: AgentCall, reach: Reach, input: SetupInput, sandbox: InboxSandboxDoor) {
+const cardAnswered = Effect.fnUntraced(function* (
+  call: AgentCall,
+  manager: Agent,
+  reach: Reach,
+  input: SetupInput,
+  sandbox: InboxSandboxDoor,
+) {
+  const role = yield* cardRole(reach, input);
+  const addressed = yield* setupAddresseeOf(manager, input.fromMessage, role);
+
+  if (Result.isFailure(addressed)) return agentToolRejected(addressed.failure);
+  const addressee = addressed.success;
+  const theirs = { ...reach, db: yield* memberDb(addressee.userId) };
+
+  const made =
+    handOff(input, input.action) ??
+    (yield* askCard(theirs, input.action, input) ?? Effect.fail(NOT_TAKEN));
+
+  return isWords(made)
+    ? agentToolRejected(made)
+    : yield* cardPosted(call, addressee, made, sandbox);
+});
+
+function answered(
+  call: AgentCall,
+  manager: Agent,
+  reach: Reach,
+  input: SetupInput,
+  sandbox: InboxSandboxDoor,
+) {
   const { action } = input;
 
   if (action === A.LIST) return Effect.map(listed(reach, input.subject, input), accepted);
-  const card = handOff(input, action);
 
-  if (card !== undefined) return cardPosted(call, card, sandbox);
-  const asked = askCard(reach, action, input);
-
-  if (asked !== undefined) {
-    return Effect.flatMap(asked, (made) =>
-      isWords(made) ? rejected(made) : cardPosted(call, made, sandbox),
-    );
+  if (handOff(input, action) !== undefined || askCard(reach, action, input) !== undefined) {
+    return cardAnswered(call, manager, reach, input, sandbox);
   }
 
   const done = doneAtOnce(reach, action, input);
@@ -743,7 +814,7 @@ export function runWorkspaceSetup(
   if (manager === undefined) return rejected(SETUP_REFUSAL.NO_MANAGER);
 
   return Effect.flatMap(memberDb(manager.userId), (db) =>
-    answered(call, { db, workspaceId: manager.organizationId }, read.success, sandbox),
+    answered(call, manager, { db, workspaceId: manager.organizationId }, read.success, sandbox),
   ).pipe(
     Effect.catch((refusal) =>
       Effect.succeed(

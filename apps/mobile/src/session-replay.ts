@@ -1,4 +1,5 @@
 import type { ProductEvent } from "@repo/features/analytics";
+import type { FeatureFlag } from "@repo/features/feature-flags";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import {
@@ -6,31 +7,29 @@ import {
   sessionReplayBootstrap,
   sharesUsageData,
 } from "@repo/host/app-state";
-import { useQuery } from "@tanstack/react-query";
+
 import { Option, Schema } from "effect";
 import Constants from "expo-constants";
 import { useSegments } from "expo-router";
-import PostHog, { type PostHogSessionReplayConfig } from "posthog-react-native";
+import PostHog from "posthog-react-native";
 import { useEffect } from "react";
 import { reportReplayFailure } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
-import { appStateQuery } from "./host/app-state-query.js";
 import { launchFixtureProfile, launchStubsAuthServer } from "./host/launch-arguments.js";
-import { recordsReplay, replayFollower, screenNameOf } from "./replay-account.js";
+import { useAppState } from "./host/use-app-state.js";
+import {
+  type FollowedAccount,
+  recordsReplay,
+  replayFollower,
+  SESSION_REPLAY_CONFIG,
+  screenNameOf,
+} from "./replay-account.js";
 import { useTasksWorkspace } from "./tasks/tasks-workspace.js";
 
 const SESSION_REPLAY_SAMPLE_RATE = {
   TESTFLIGHT: 1,
   APP_STORE: 0.1,
 } as const;
-
-const SESSION_REPLAY_CONFIG = {
-  maskAllTextInputs: true,
-  maskAllImages: true,
-  maskAllSandboxedViews: true,
-  captureLog: false,
-  captureNetworkTelemetry: false,
-} as const satisfies PostHogSessionReplayConfig;
 
 const PostHogBuildSchema = Schema.Struct({
   projectApiKey: Schema.String,
@@ -73,13 +72,22 @@ function replayClient(): PostHog | undefined {
   });
 }
 
-const replay = replayClient();
+export const replay = replayClient();
 
-function recordedAccount(state: AppStateSnapshot): string | undefined {
-  const bootstrap = sessionReplayBootstrap(state, sharesUsageData(state));
+export async function flagEnabledAtLaunch(flag: FeatureFlag): Promise<boolean> {
+  if (replay === undefined) return false;
+  await replay.ready();
 
-  return bootstrap.permitted ? bootstrap.accountId : undefined;
+  return replay.isFeatureEnabled(flag, { sendFeatureFlagEvent: false }) === true;
 }
+
+function followedAccount(state: AppStateSnapshot): FollowedAccount | undefined {
+  const { flags, permitted, accountId } = sessionReplayBootstrap(state, sharesUsageData(state));
+
+  return flags && accountId !== undefined ? { accountId, sharing: permitted } : undefined;
+}
+
+const selectRead = (_state: AppStateSnapshot) => true;
 
 const UNVERSIONED = "0.0.0";
 
@@ -92,9 +100,14 @@ export function captureAppEvent(event: ProductEvent): void {
   follower?.capture(event);
 }
 
-export function useSessionReplay(): void {
-  const { data: accountId, isSuccess } = useQuery({ ...appStateQuery, select: recordedAccount });
-  const { data: sharing } = useQuery({ ...appStateQuery, select: sharesUsageData });
+export function enrollInFeature(flag: string, on: boolean): void {
+  void follower?.enroll(flag, on);
+}
+
+export function SessionReplayKeeper(): null {
+  const account = useAppState(followedAccount);
+  const stateRead = useAppState(selectRead);
+  const sharing = useAppState(sharesUsageData);
   const workspaceId = useTasksWorkspace()?.id;
   const screen = screenNameOf(useSegments());
 
@@ -103,8 +116,8 @@ export function useSessionReplay(): void {
   }, [sharing]);
 
   useEffect(() => {
-    if (follower !== undefined && isSuccess) void follower.follow(accountId);
-  }, [accountId, isSuccess]);
+    if (follower !== undefined && stateRead === true) void follower.follow(account);
+  }, [account, stateRead]);
 
   useEffect(() => {
     if (follower !== undefined) void follower.showWorkspace(workspaceId);
@@ -113,4 +126,6 @@ export function useSessionReplay(): void {
   useEffect(() => {
     if (follower !== undefined) void follower.showScreen(screen);
   }, [screen]);
+
+  return null;
 }

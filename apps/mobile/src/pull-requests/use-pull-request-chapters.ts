@@ -7,11 +7,11 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { BUZZ } from "@repo/ui-native";
-import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
+import { useStandingEffect } from "../standing-effect.js";
 import { useWrite } from "../use-write.js";
 import type { PullRequestKey } from "./use-pull-request.js";
 
@@ -28,7 +28,7 @@ export function usePullRequestChapters(key: PullRequestKey): PullRequestChapters
   const acts = useHostActs();
   const follow = useHostFollow();
   const { workspaceId, repository, number } = key;
-  useFocusEffect(
+  useStandingEffect(
     useCallback(
       () =>
         follow(

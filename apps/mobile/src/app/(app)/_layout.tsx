@@ -1,32 +1,35 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { USAGE_WORDS } from "@repo/features/agent-usage-model";
+import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { SETUP_GATE } from "@repo/settings";
 import {
   BAR_TITLE,
   ElevatedGround,
   NO_GROUND,
+  useBarScheme,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useIsFocused } from "expo-router";
 import { type ComponentProps, type ReactElement, useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useChiefAsksSignOut } from "../../agents/chief-ask.js";
-import { useComposerDraftsSignOut } from "../../agents/composer-drafts.js";
 import { useHandedAgentSignOut } from "../../agents/handed-agent.js";
 import { MachineAsks } from "../../agents/machine-asks.js";
 import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
 import { useAppNotReadyCount } from "../../app-ready.js";
 import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
 import { useKeptDrafts } from "../../device-draft-files.js";
-import { appStateQuery } from "../../host/app-state-query.js";
 import {
   launchPillField,
   launchSharePage,
   launchStubsAuthServer,
   launchSwipeCard,
 } from "../../host/launch-arguments.js";
+import { useAppState } from "../../host/use-app-state.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
 import {
   useInboxDraftsSignOut,
@@ -45,7 +48,7 @@ import { useFixtureRun, useKeptStandingSignOut, usePushRegistration } from "../.
 import { useResumeLoadCount } from "../../resume-load.js";
 import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
-import { useSessionReplay } from "../../session-replay.js";
+import { SessionReplayKeeper } from "../../session-replay.js";
 import { useSetupGate } from "../../setup/use-setup-gate.js";
 import { useShakeUndo } from "../../shake-undo/shake-undo.js";
 import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
@@ -74,9 +77,14 @@ const SHEET_ROUTE = {
   NEW_WORKSPACE: "new-workspace",
   NEW_MANAGER: "new-manager",
   MANAGER_SETTINGS: "manager-settings",
+  MANAGER_USAGE: "manager-usage",
   AGENT_KEY: "agent-key",
   CHATGPT_SIGN_IN: "chatgpt-sign-in",
-  VARIABLE_VALUE: "variable-value",
+  CLAUDE_SIGN_IN: "claude-sign-in",
+  GEMINI_SIGN_IN: "gemini-sign-in",
+  USAGE_CAP: "usage-cap",
+  GITHUB_TOKEN: "github-token",
+  INVITE_PEOPLE: "invite-people",
   AUTOMATION_EDITOR: "automation-editor",
 } as const;
 
@@ -137,7 +145,6 @@ function RootKept({
   useInboxWidget(signedIn);
   useSystemActivity(signedIn);
   useRecentOpenedSignOut(signedIn);
-  useComposerDraftsSignOut(signedIn);
   useInboxDraftsSignOut(signedIn);
   useSplitPicksSignOut(signedIn);
   useChiefAsksSignOut(signedIn);
@@ -150,7 +157,6 @@ function RootKept({
   useHandedTaskSignOut(signedIn);
   useCrashReports();
   useCrashReportAccount();
-  useSessionReplay();
   useNoticeForAccount();
   useOfflineNotice();
   useShakeUndo();
@@ -163,18 +169,17 @@ function RootKept({
   return null;
 }
 
+const selectSignedInNow = (state: AppStateSnapshot) =>
+  state.account.status === ACCOUNT_STATUS.SIGNED_IN;
+
+const selectUpdateNeeded = (state: AppStateSnapshot) => state.network.updateNeeded === true;
+
 export default function GuardedScreens() {
-  const { data: signedIn = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => state.account.status === ACCOUNT_STATUS.SIGNED_IN,
-  });
+  const signedIn = useAppState(selectSignedInNow) ?? false;
 
   useKeptDrafts(signedIn);
 
-  const { data: updateNeeded = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => state.network.updateNeeded === true,
-  });
+  const updateNeeded = useAppState(selectUpdateNeeded) ?? false;
 
   const app = signedIn && !updateNeeded;
   const [asking, setAsking] = useState(false);
@@ -195,6 +200,7 @@ export default function GuardedScreens() {
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const colors = useColors();
+  const statusBarStyle = useBarScheme() === "dark" ? "light" : "dark";
   const sheetPresentation = regular ? "formSheet" : "modal";
 
   const shortSheet = regular
@@ -216,6 +222,7 @@ export default function GuardedScreens() {
         UNSTABLE_router={deduplicatePushRouter}
         screenOptions={{
           headerShown: false,
+          statusBarStyle,
           headerTintColor: colors.TEXT,
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
           headerShadowVisible: false,
@@ -274,12 +281,20 @@ export default function GuardedScreens() {
             options={{ presentation: "modal", title: "Manager settings" }}
           />
           <Stack.Screen
+            name={SHEET_ROUTE.MANAGER_USAGE}
+            options={{ ...shortSheet, title: USAGE_WORDS.USAGE }}
+          />
+          <Stack.Screen
             name={SHEET_ROUTE.AUTOMATION_EDITOR}
             options={{ presentation: sheetPresentation, title: "Automation" }}
           />
           <Stack.Screen
-            name={SHEET_ROUTE.VARIABLE_VALUE}
-            options={{ ...shortSheet, title: "Add variable" }}
+            name={SHEET_ROUTE.GITHUB_TOKEN}
+            options={{ presentation: sheetPresentation, title: GITHUB_TOKEN_WORDS.TITLE }}
+          />
+          <Stack.Screen
+            name={SHEET_ROUTE.INVITE_PEOPLE}
+            options={{ presentation: sheetPresentation, title: "Invite people" }}
           />
           <Stack.Protected guard={launchPillField()}>
             <Stack.Screen name="pill-field" options={{ headerShown: true, title: "Pill field" }} />
@@ -303,6 +318,18 @@ export default function GuardedScreens() {
             name={SHEET_ROUTE.CHATGPT_SIGN_IN}
             options={{ presentation: sheetPresentation, title: "Codex plan" }}
           />
+          <Stack.Screen
+            name={SHEET_ROUTE.CLAUDE_SIGN_IN}
+            options={{ presentation: sheetPresentation, title: "Claude plan" }}
+          />
+          <Stack.Screen
+            name={SHEET_ROUTE.GEMINI_SIGN_IN}
+            options={{ presentation: sheetPresentation, title: "Google AI plan" }}
+          />
+          <Stack.Screen
+            name={SHEET_ROUTE.USAGE_CAP}
+            options={{ presentation: sheetPresentation, title: "Usage cap" }}
+          />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn && !updateNeeded}>
           <Stack.Screen name="sign-in" />
@@ -312,6 +339,7 @@ export default function GuardedScreens() {
         </Stack.Protected>
       </Stack>
       <RootKept signedIn={signedIn} updateNeeded={updateNeeded} />
+      <SessionReplayKeeper />
     </>
   );
 }

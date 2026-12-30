@@ -101,33 +101,16 @@ function newestMovedFirst(a: GroupedAgent, b: GroupedAgent): number {
   return agentLastMovedAt(b) - agentLastMovedAt(a) || a.id.localeCompare(b.id);
 }
 
-function sameGroupedCoder(was: GroupedAgent, now: GroupedAgent): boolean {
-  return (
-    was.id === now.id &&
-    !isManager(was) &&
-    !isManager(now) &&
-    was.taskId === now.taskId &&
-    was.startedByAgentId === now.startedByAgentId &&
-    was.startedBy?.userId === now.startedBy?.userId &&
-    was.archivedAt === now.archivedAt &&
-    agentLastMovedAt(was) === agentLastMovedAt(now)
-  );
-}
-
-export function sameSidebarAgents<Agent extends GroupedAgent>(
-  was: readonly Agent[] | undefined,
-  now: readonly Agent[] | undefined,
-): boolean {
-  if (was === undefined || now === undefined) return was === now;
-
-  return (
-    was.length === now.length &&
-    was.every((agent, at) => {
-      const other = now[at];
-
-      return other !== undefined && (agent === other || sameGroupedCoder(agent, other));
-    })
-  );
+export function sidebarAgentPlace<Agent extends GroupedAgent>(agent: Agent) {
+  return isManager(agent)
+    ? agent
+    : {
+        id: agent.id,
+        taskId: agent.taskId,
+        startedByAgentId: agent.startedByAgentId,
+        startedByUserId: agent.startedBy?.userId,
+        movedAt: agentLastMovedAt(agent),
+      };
 }
 
 function agentIsReaders(
@@ -339,34 +322,6 @@ export function managerDrawnOpen(input: {
   if (shown === undefined || (held?.shown === shown && held.rows.has(managerId))) return false;
 
   return input.nested.some((agent) => agent.id === shown);
-}
-
-export function sidebarAgentListUnread(
-  list: SidebarAgentList,
-  unread: (agent: ListedAgent) => boolean,
-): SidebarAgentList {
-  const byManager = new Map<string, readonly ListedAgent[]>();
-
-  for (const [managerId, agents] of list.byManager) {
-    const shown = agents.filter(unread);
-
-    if (shown.length > 0) byManager.set(managerId, shown);
-  }
-
-  const kept = (agent: ListedAgent) => unread(agent) || byManager.has(agent.id);
-
-  return {
-    chief: list.chief,
-    pinned: list.pinned.filter(kept),
-    sections: list.sections.flatMap((drawn) => {
-      const agents = drawn.agents.filter(kept);
-
-      return agents.length === 0 ? [] : [{ section: drawn.section, agents }];
-    }),
-    managers: list.managers.filter(kept),
-    byManager,
-    other: list.other.filter(unread),
-  };
 }
 
 export function sidebarAgentsDrawn(list: SidebarAgentList): readonly ListedAgent[] {

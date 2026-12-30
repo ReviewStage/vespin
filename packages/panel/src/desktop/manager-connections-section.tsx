@@ -1,3 +1,4 @@
+import { CUSTOM_MCP_WORDS } from "@repo/features/custom-mcp-form";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import {
   INTEGRATION_PROVIDER_LIST,
@@ -41,7 +42,6 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
-import { CUSTOM_MCP_WORDS } from "../settings/custom-mcp-form.js";
 import { ReadFailed } from "../settings/marks.js";
 import { SwitchRow } from "../settings/switch-row.js";
 import { useCustomServers } from "../tasks/custom-servers.js";
@@ -205,14 +205,16 @@ function ConnectionsUnread({
 
 function OwnerServers({
   agentId,
+  workspaceId,
   title,
 }: {
   agentId: string;
+  workspaceId: string | undefined;
   title: React.ReactNode;
 }): React.JSX.Element {
   const allowed = allowedOf(useQuery(allowedServersQuery(agentId)).data);
   const statuses = useIntegrationStatuses();
-  const custom = useCustomServers(NOTHING_OFF);
+  const custom = useCustomServers(workspaceId, NOTHING_OFF);
   const { change, saving } = useAllowServers(agentId);
   const read = INTEGRATION_PROVIDER_LIST.some((provider) => statuses.statusOf(provider));
 
@@ -300,7 +302,7 @@ export function ManagerConnectionsSection({
     );
 
   return ownerId !== undefined && ownerId === readerId ? (
-    <OwnerServers agentId={agentId} title={title} />
+    <OwnerServers agentId={agentId} workspaceId={workspaceId} title={title} />
   ) : (
     <ServerSwitches title={title} servers={allowed.map(allowedManagerServer)} allowed={allowed} />
   );

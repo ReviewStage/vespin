@@ -32,18 +32,17 @@ import {
   type ReactElement,
   type ReactNode,
   type RefObject,
+  useContext,
   useEffect,
   useRef,
   useState,
 } from "react";
-import { useWindowDimensions } from "react-native";
 import {
   useAccessibilitySize,
   useReduceMotion,
   useScaledSize,
   useTextScale,
 } from "./accessibility.js";
-import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js";
 import type { CaretAtWord, CaretBareContext } from "./caret-at-word.js";
 import { composerFieldInsets, pillStandsApart } from "./composer-model.js";
 import { type ComposerSend, type ComposerSendLater, pressSend } from "./composer-press.js";
@@ -59,8 +58,9 @@ import {
   BAR_ROW_SPACING,
   BarHead,
   DECK_BAR_MARGIN,
+  DockBarMeasure,
   GlassBar,
-  useKeyboardHeight,
+  useDockKeyboard,
 } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
@@ -70,9 +70,9 @@ import type { BareMentionOffer, FieldOffer } from "./offer-tree.js";
 import { PillField, type PillFieldHandle } from "./pill-field.js";
 import type { NativeBareHighlight } from "./pill-field-native.js";
 import { replayPrivate } from "./replay-private.js";
+import { useShortWindow } from "./short-window.js";
 import { useColors } from "./tokens/colors.js";
 import { COMPOSER_SIZE, MARK_SIZE, PRESS_SIZE, ROUND_EDGE, SPACE } from "./tokens/space.js";
-import { heightClass, WINDOW_SIZE_CLASS } from "./window-size-class.js";
 
 const SEND_SIZE = MARK_SIZE.ROUND_BUTTON;
 
@@ -89,13 +89,13 @@ const PRESS_FRAME = [
   SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
 ];
 
-function roundMark(round: number) {
+export function roundMark(round: number) {
   return [frame({ width: round - ROUND_EDGE, height: round - ROUND_EDGE })];
 }
 
 const ROUND_MARGIN = COMPOSER_SIZE.ROUND_MARGIN;
 
-function roundFrame(round: number) {
+export function roundFrame(round: number) {
   const side = round + ROUND_MARGIN + ROUND_MARGIN;
 
   return [
@@ -153,7 +153,7 @@ function DisabledSend({
   );
 }
 
-const SPINNER_WORDS = { STOPPING: "Stopping", WAITING: "Waiting" } as const;
+const SPINNER_WORDS = { WAITING: "Waiting" } as const;
 
 function RoundSpinner({ label }: { readonly label: string }) {
   const colors = useColors();
@@ -204,6 +204,7 @@ export interface ComposerPills {
   readonly files?: ReadonlySet<string> | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
   readonly thumbnails?: ReadonlyMap<string, string> | undefined;
+  readonly videos?: ReadonlyMap<string, string> | undefined;
   readonly onPicturePress?: ((name: string) => void) | undefined;
   readonly offer?: FieldOffer | undefined;
   readonly keySurface?: ProductKeySurface | undefined;
@@ -232,9 +233,9 @@ type ComposerProps = {
   readonly sendAs?: ComposerSendAs | undefined;
   readonly sendLabel?: string | undefined;
   readonly addMenu?: ComposerMenu | undefined;
-  readonly call?: ComposerCall | undefined;
+  readonly onTalk?: (() => void) | undefined;
+  readonly givesSeat?: boolean | undefined;
   readonly onStop?: (() => void) | undefined;
-  readonly stopping?: boolean | undefined;
   readonly head?: ReactNode;
   readonly above?: ReactNode;
   readonly saving?: ComposerSaving | undefined;
@@ -326,7 +327,7 @@ function DictationPress({
   );
 }
 
-function SubtleRoundButton({
+export function SubtleRoundButton({
   glyph,
   glyphSize,
   label,
@@ -600,7 +601,6 @@ function SendButton({
   sendAs,
   sendLabel,
   onStop,
-  stopping,
   onTalk,
   testId,
 }: {
@@ -611,7 +611,6 @@ function SendButton({
   readonly sendAs: ComposerSendAs | undefined;
   readonly sendLabel: string | undefined;
   readonly onStop: (() => void) | undefined;
-  readonly stopping: boolean;
   readonly onTalk: (() => void) | undefined;
   readonly testId?: string | undefined;
 }) {
@@ -619,9 +618,6 @@ function SendButton({
   const round = useScaledSize(SEND_SIZE);
   const stopSize = useScaledSize(MARK_SIZE.INLINE_GLYPH);
   const sendSize = useScaledSize(MARK_SIZE.GLYPH);
-
-  if (empty && onStop !== undefined && stopping)
-    return <RoundSpinner label={SPINNER_WORDS.STOPPING} />;
 
   if (empty && onStop !== undefined) {
     return (
@@ -637,6 +633,7 @@ function SendButton({
   if (empty && onTalk !== undefined) {
     return (
       <Button
+        testID="composer-talk"
         onPress={onTalk}
         modifiers={[...roundModifiers(colors, round), accessibilityLabel(TALK_LABEL.TALK)]}
       >
@@ -711,7 +708,6 @@ function AddPress({
 interface ComposerParts {
   readonly apart: boolean;
   readonly field: ReactElement;
-  readonly call: ReactElement | null;
   readonly send: ReactElement;
 }
 
@@ -724,9 +720,8 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
     sendable = false,
     onSend,
     sendAs,
-    call,
+    onTalk,
     onStop,
-    stopping = false,
     onLongPaste,
     testIds,
   } = props;
@@ -841,6 +836,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           onChange={type}
           files={pills?.files}
           thumbnails={pills?.thumbnails}
+          videos={pills?.videos}
           onPicturePress={pills?.onPicturePress}
           onPastePictures={props.onDropPictures}
           placeholder={placeholder}
@@ -855,6 +851,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           keySurface={pills?.keySurface}
           autoFocus={props.autoFocus === true}
           editable={props.editable !== false}
+          hidden={props.givesSeat === true}
           testID={testIds?.field ?? "composer-field"}
         />
       </HostedViews>
@@ -864,8 +861,6 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   return {
     apart,
     field,
-    call:
-      call?.kind === COMPOSER_CALL.ON_CALL ? <ComposerCallPresses presses={call.presses} /> : null,
     send:
       onSave === undefined ? (
         <SendButton
@@ -876,8 +871,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           sendAs={sendAs}
           sendLabel={props.sendLabel}
           onStop={onStop}
-          stopping={stopping}
-          onTalk={call?.kind === COMPOSER_CALL.TALK ? call.onTalk : undefined}
+          onTalk={onTalk}
           testId={testIds?.send}
         />
       ) : (
@@ -995,7 +989,6 @@ function ComposerRow({
           onPress={dictation.onStart}
         />
       )}
-      {parts.call}
       {parts.send}
     </HStack>
   );
@@ -1065,32 +1058,30 @@ function PillEnd({
   readonly pickedApart: boolean;
 }) {
   const { trailing, dictation } = props;
-  const calling = parts.call !== null;
 
   return (
     <>
-      {trailing === undefined || calling || pickedApart ? null : (
+      {trailing === undefined || pickedApart ? null : (
         <HStack modifiers={[layoutPriority(1), ON_PRESS_LINE]}>{trailing}</HStack>
       )}
-      {dictation === undefined || calling ? null : (
+      {dictation === undefined ? null : (
         <DictationPress
           glyph={GLYPH.DICTATE}
           label={DICTATION_WORDS.DICTATE}
           onPress={dictation.onStart}
         />
       )}
-      {parts.call}
       {parts.send}
     </>
   );
 }
 
 function useOneLine(props: ComposerProps): boolean {
-  const { height } = useWindowDimensions();
+  const short = useShortWindow();
   const box = props.look === COMPOSER_LOOK.BOX;
-  const keyboard = useKeyboardHeight(box) > 0;
+  const keyboard = useDockKeyboard() > 0;
 
-  return box && keyboard && heightClass(height) === WINDOW_SIZE_CLASS.COMPACT;
+  return box && keyboard && short;
 }
 
 function FieldLine({
@@ -1104,9 +1095,8 @@ function FieldLine({
 }) {
   const pill = standsAsPill(props.look);
   const large = useAccessibilitySize() && !oneLine;
-  const calling = parts.call !== null;
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
-  const pickedApart = pill && large && props.trailing !== undefined && !calling && !dictating;
+  const pickedApart = pill && large && props.trailing !== undefined && !dictating;
   const motion = useMotion(COMPOSER_MOTION, parts.apart);
 
   const add = pill ? <AddPress menu={props.addMenu} testId={props.testIds?.add} /> : null;
@@ -1155,6 +1145,7 @@ export function Composer(props: ComposerProps) {
     <GlassBar
       head={props.head}
       heads={props.pills !== undefined}
+      givesSeat={props.givesSeat === true}
       foot={box && !dictating ? row : undefined}
       above={above}
       modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
@@ -1186,11 +1177,16 @@ export function ComposerFoot(props: ComposerProps) {
 }
 
 export function ComposerInDeck(props: ComposerProps) {
+  const measure = useContext(DockBarMeasure);
+
+  useEffect(() => () => measure?.(0), [measure]);
+
   return (
     <GlassComposer
       props={props}
       above={props.above}
       margin={{ horizontal: DECK_BAR_MARGIN, bottom: DECK_BAR_MARGIN }}
+      onBarHeight={measure}
     />
   );
 }
@@ -1203,10 +1199,12 @@ function GlassComposer({
   props,
   above,
   margin,
+  onBarHeight,
 }: {
   readonly props: ComposerProps;
   readonly above: ReactNode | undefined;
   readonly margin: { readonly horizontal: number; readonly bottom: number } | undefined;
+  readonly onBarHeight?: ((height: number) => void) | undefined;
 }) {
   const { onDropPictures } = props;
   const parts = useComposerParts(props);
@@ -1223,6 +1221,7 @@ function GlassComposer({
     ...BAR_GLASS,
     ...motion,
     ...(margin === undefined ? [] : [padding(margin)]),
+    ...(onBarHeight === undefined ? [] : [onGeometryChange(({ height }) => onBarHeight(height))]),
     ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
     ...swap,
   ];

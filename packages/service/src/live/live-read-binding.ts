@@ -227,8 +227,6 @@ interface LiveDeltaBinding<Read extends AnyLiveRead> {
   readonly page?: PageBinding<Read>;
 }
 
-export const WHOLE_ON_MOVE = { wholeOnMove: true } as const;
-
 type LiveReadQuery = Readonly<Record<string, string | undefined>>;
 
 interface LiveReadAnswering<Read extends AnyLiveRead> {
@@ -257,7 +255,7 @@ interface LiveReadBinding<Read extends AnyLiveRead, Topics extends LiveTopics = 
   topics(params: LiveReadParams<Read>): Topics;
   statements(params: LiveReadParams<Read>, past?: string): PartStatements<Read>;
   readonly cursor?: LiveCursorBinding<Read>;
-  readonly delta?: LiveDeltaBinding<Read> | typeof WHOLE_ON_MOVE;
+  readonly delta?: LiveDeltaBinding<Read>;
 }
 
 type PageBinding<Read extends AnyLiveRead> = LivePageBinding<
@@ -319,7 +317,7 @@ export interface ScopedLiveReadBinding<
 > extends Omit<LiveReadBinding<Read, Topics>, "admitTopics" | "statements" | "delta"> {
   readonly scope: ScopeBinding<Read, Reached>;
   statements(params: LiveReadParams<Read>, reached: Reached, past?: string): PartStatements<Read>;
-  readonly delta?: ScopedDeltaBinding<Read, Reached> | typeof WHOLE_ON_MOVE;
+  readonly delta?: ScopedDeltaBinding<Read, Reached>;
 }
 
 interface HomeScopeBinding<Read extends AnyLiveRead> extends RowScopeBinding<Read> {
@@ -333,7 +331,6 @@ export interface HomedLiveReadBinding<Read extends AnyLiveRead>
 }
 
 interface BoundDelta<Read extends AnyLiveRead> {
-  readonly wholeOnMove: boolean;
   readonly whole: readonly SyncTable[];
   readonly anyTopic: readonly SyncTable[];
   reach?(params: LiveReadParams<Read>): LiveTopics;
@@ -541,8 +538,7 @@ function scopedBinding<Read extends AnyLiveRead, Topics extends LiveTopics, Reac
   }: ScopedLiveReadBinding<Read, Topics, Reached>,
 ): LiveReadBinding<Read, Topics> {
   const { rows, admission, reached, lost, admit: admitScope } = scopeDerived(read, scope);
-  const narrowing = delta === undefined || "wholeOnMove" in delta ? undefined : delta;
-  const whole = [...new Set([...admission, ...(narrowing?.whole ?? [])])];
+  const whole = [...new Set([...admission, ...(delta?.whole ?? [])])];
 
   const derived: LiveReadBinding<Read, Topics> = {
     ...binding,
@@ -553,9 +549,7 @@ function scopedBinding<Read extends AnyLiveRead, Topics extends LiveTopics, Reac
 
   if (delta === undefined) return derived;
 
-  if (narrowing === undefined) return { ...derived, delta: WHOLE_ON_MOVE };
-
-  const { page, withheld, lost: ownLost, ...narrowed } = narrowing;
+  const { page, withheld, lost: ownLost, ...narrowed } = delta;
 
   return {
     ...derived,
@@ -567,7 +561,7 @@ function scopedBinding<Read extends AnyLiveRead, Topics extends LiveTopics, Reac
       ...(withheld === undefined
         ? undefined
         : { withheld: (params, moved) => withheld(params, moved, reached(params)) }),
-      statements: (params, moved) => narrowing.statements(params, moved, reached(params)),
+      statements: (params, moved) => delta.statements(params, moved, reached(params)),
       ...(page === undefined
         ? undefined
         : {
@@ -649,10 +643,9 @@ export function bindLiveRead<
     throw new Error(`the live read ${read.name} answers deltas only in delta mode`);
 
   const { delta, statements, ...answering } = binding;
-  const narrowed = delta === undefined || "wholeOnMove" in delta ? undefined : delta;
 
   const unlogged = binding.reads.find(
-    (table) => table.log === undefined && !(narrowed?.unlogged ?? []).includes(table),
+    (table) => table.log === undefined && !(delta?.unlogged ?? []).includes(table),
   );
 
   if (delta !== undefined && unlogged !== undefined) {
@@ -665,7 +658,7 @@ export function bindLiveRead<
 
   if (
     delta !== undefined &&
-    (asks(LIVE_POLL.SYNC) || (narrowed?.page !== undefined && asks(LIVE_POLL.PAGE)))
+    (asks(LIVE_POLL.SYNC) || (delta.page !== undefined && asks(LIVE_POLL.PAGE)))
   ) {
     throw new Error(`the live read ${read.name} names a param its delta answers are asked by`);
   }
@@ -691,23 +684,7 @@ export function bindLiveRead<
     name: read.name,
     params: EffectRecord.keys(read.params),
     statements: built,
-    ...(delta === undefined
-      ? undefined
-      : { delta: narrowed === undefined ? wholeOnMove(built) : boundDelta(read, narrowed) }),
-  };
-}
-
-function wholeOnMove<Read extends AnyLiveRead>(
-  statements: (
-    params: LiveReadParams<Read>,
-  ) => Option.Option<Readonly<Record<PartOf<Read>, LiveStatement>>>,
-): BoundDelta<Read> {
-  return {
-    wholeOnMove: true,
-    whole: [],
-    anyTopic: [],
-    own: new Map(),
-    statements: (params) => statements(params),
+    ...(delta === undefined ? undefined : { delta: boundDelta(read, delta) }),
   };
 }
 
@@ -717,7 +694,6 @@ function boundDelta<Read extends AnyLiveRead>(
 ): BoundDelta<Read> {
   return {
     ...delta,
-    wholeOnMove: false,
     own: ownParts(read, own),
     statements: (params, moved) => allBuilt(statements(params, moved)),
     ...(page === undefined

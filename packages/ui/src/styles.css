@@ -11,12 +11,12 @@
 @import "./components/reveal/reveal.css";
 @import "./components/menu/menu.css";
 @import "./components/nav-item/nav-item.css";
-@import "./components/attachment-chip/attachment-chip.css";
 @import "./components/badge/badge.css";
 @import "./components/banner/banner.css";
 @import "./components/breadcrumbs/breadcrumbs.css";
 @import "./components/button/button.css";
 @import "./components/copy-button/copy-button.css";
+@import "./components/kbd/kbd.css";
 @import "./components/calendar/calendar.css";
 @import "./components/date-picker/date-picker.css";
 @import "./components/call/call-controls.css";
@@ -59,9 +59,11 @@
 @import "./marks/product-mark.css";
 @import "./marks/provider-mark.css";
 @import "./components/saved-tick/saved-tick.css";
+@import "./components/pagination/pagination.css";
 @import "./components/pdf-pages/pdf-pages.css";
 @import "./components/upload-cover/upload-cover.css";
 @import "./components/audio-player/audio-player.css";
+@import "./components/comment-thread/comment-thread.css";
 @import "./components/comment/media-comment-surface.css";
 @import "./components/video-player/before-after-player.css";
 @import "./components/video-player/recording-step-rail.css";
@@ -95,7 +97,6 @@
 @import "./components/corner-count/corner-count.css";
 @import "./components/status-dot/status-dot.css";
 @import "./components/resize-edge/resize-edge.css";
-@import "./components/resources-popover/resources-popover.css";
 @import "./components/zoom-image/zoom-image.css";
 @import "./components/remote-surface/remote-surface.css";
 @import "./components/agent-pointer/agent-pointer.css";

@@ -1,4 +1,4 @@
-import type { PlanUsage, SubscriptionKeySummary } from "./provider-key-wire.js";
+import type { PlanUsage, ProviderKeysAnswer, SubscriptionKeySummary } from "./provider-key-wire.js";
 import { agoText } from "./time-format.js";
 
 export interface PlanUsageRow {
@@ -45,6 +45,10 @@ function resetOf(window: PlanUsage): number | undefined {
     : resetsAt;
 }
 
+export function percentWords(usedPercent: number): string {
+  return `${String(Math.round(usedPercent))}%`;
+}
+
 function windowRow(window: PlanUsage, stopAtPercent: number | undefined): PlanUsageRow {
   const stopsAt = window.model === undefined ? stopAtPercent : undefined;
 
@@ -67,11 +71,34 @@ function updatedWords(heardAt: number, now: number): string {
   return now - heardAt < JUST_NOW_MS ? "Updated just now" : `Updated ${agoText(heardAt, now)}`;
 }
 
+function planWindows(plan: SubscriptionKeySummary): readonly PlanUsage[] {
+  return plan.usageWindows ?? (plan.usage === undefined ? [] : [plan.usage]);
+}
+
+export function fullestPercent(plan: SubscriptionKeySummary, now: number): number | undefined {
+  const used = planWindows(plan).flatMap(({ model, resetsAt, usedPercent }) => {
+    if (model !== undefined) return [];
+
+    return [resetsAt !== undefined && resetsAt <= now ? 0 : usedPercent];
+  });
+
+  return used.length === 0 ? undefined : Math.max(...used);
+}
+
+export function usageHeardSince(
+  answer: Pick<ProviderKeysAnswer, "subscriptions">,
+  plan: Pick<SubscriptionKeySummary, "id" | "usageHeardAt">,
+): boolean {
+  const heardAt = answer.subscriptions?.find((one) => one.id === plan.id)?.usageHeardAt;
+
+  return heardAt !== undefined && heardAt > (plan.usageHeardAt ?? Number.NEGATIVE_INFINITY);
+}
+
 export function planUsageMeters(
   plan: SubscriptionKeySummary,
   now: number,
 ): PlanUsageMeters | undefined {
-  const windows = plan.usageWindows ?? (plan.usage === undefined ? [] : [plan.usage]);
+  const windows = planWindows(plan);
 
   if (windows.length === 0) return undefined;
   const stopAt = plan.stopAtPercent ?? undefined;

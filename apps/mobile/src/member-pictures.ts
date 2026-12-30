@@ -4,14 +4,14 @@ import { readerFirst } from "@repo/features/member-order";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
-import { useQuery } from "@tanstack/react-query";
+import { selectAccount } from "@repo/host/app-state-reads";
+
 import { useCallback, useMemo } from "react";
 import { useChosenWorkspace } from "./chosen-workspace.js";
-import { appStateQuery } from "./host/app-state-query.js";
 import { type HeldMembers, useHeldMembersOver } from "./host/held-members.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
+import { useAppState, useWorkspaces } from "./host/use-app-state.js";
 
 export type PictureOf = (userId: string | undefined) => string | undefined;
 
@@ -20,7 +20,7 @@ export type MemberOf = (
 ) => { readonly name: string; readonly picture: string | undefined } | undefined;
 
 export function useChosenWorkspaceId(): string | undefined {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
 
   return useChosenWorkspace(workspaces).chosen?.id;
 }
@@ -33,16 +33,15 @@ export function useMemberPicturesFollow(): void {
 }
 
 function useMembers(workspaceId: string | undefined) {
-  const { data: members } = useQuery({
-    ...appStateQuery,
-    select: useCallback(
+  const members = useAppState(
+    useCallback(
       (state: AppStateSnapshot) =>
         workspaceId === undefined
           ? undefined
           : state[LIVE_READ.WORKSPACE_MEMBERS][workspaceId]?.rows?.members,
       [workspaceId],
     ),
-  });
+  );
 
   return members;
 }
@@ -94,7 +93,7 @@ const NO_MEMBERS: readonly ListedMember[] = [];
 
 export function useListedMembers(workspaceId: string | undefined): readonly ListedMember[] {
   const acts = useHostActs();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const members = useMembers(workspaceId);
   useLiveFollow(workspaceId, (id) => acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }));
 
@@ -115,7 +114,7 @@ export function useListedMembers(workspaceId: string | undefined): readonly List
 }
 
 export function useMemberPictureUrls(workspaceId?: string): ReadonlyMap<string, string> {
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const chosenId = useChosenWorkspaceId();
   const members = useMembers(workspaceId ?? chosenId);
 

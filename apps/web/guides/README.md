@@ -70,8 +70,8 @@ Nothing is registered by hand. From each file the build writes:
 - its `Article` and `FAQPage` JSON-LD in the page's head;
 - its line in `sitemap.xml`, with `lastmod`, and in the root `llms.txt`.
 
-Nothing in the site's bar, foot, or home page links to the guides; readers
-arrive from search, answer engines, and other guides.
+The site's foot links to the `/guides` index. Readers also arrive from search,
+answer engines, and other guides.
 
 ## Seeing one
 

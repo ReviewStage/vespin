@@ -1,15 +1,24 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { DEFAULT_SANDBOX_PROVIDER, SANDBOX_PROVIDER as PROVIDER } from "@repo/wire";
+import { BOOT_PHASE, type BootPhase } from "@repo/features/agent-boot";
+import {
+  DEFAULT_SANDBOX_PROVIDER,
+  SANDBOX_PROVIDER as PROVIDER,
+  TURN_ORIGIN,
+  TURN_STATUS,
+  type TurnStatus,
+} from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Exit, Fiber, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
+import { agentBootTable } from "../../schemas/agent-boot.js";
 import { agentRunnerRecord } from "../../schemas/agent-runner-record.js";
 import { sessionClaimTable } from "../../schemas/session-claim.js";
+import { turns } from "../../schemas/storage.js";
 import {
   getTestDB,
   migrationStatements,
@@ -18,9 +27,12 @@ import {
   openWorkspace,
 } from "../../testing/index.js";
 import {
+  agentSandboxRelease,
   agentSandboxStillDeletePending,
   deletePendingAgentSandboxes,
   idleAgentSandboxes,
+  pausedAgentSandboxesUnused,
+  recordAgentSandboxBooting,
   recordAgentSandboxDeleted,
   recordAgentSandboxOpen,
   recordAgentSandboxPutAway,
@@ -32,12 +44,14 @@ import {
   markSessionSnapshotTaking,
   openedSessionSandbox,
   recordSessionInstanceDeleted,
+  recordSessionSandboxPaused,
   recordSessionSnapshot,
   sessionSandboxOf,
   sessionSnapshotTakingOf,
   settledSessionSandbox,
   takingSessionSandboxes,
 } from "../agent-session-sandboxes.js";
+import { IDLE_RUNNER_TOKEN, retireIdleRunner } from "../runner-line-store.js";
 import { SESSION_CLAIM } from "../session-claims.js";
 
 const FIXTURE_PROVIDER = "fixture-provider";
@@ -408,6 +422,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           FIXTURE_HOME,
           new Date("2026-12-04T11:55:00Z"),
           new Date("2026-12-04T11:48:00Z"),
+          new Date("2026-12-04T11:00:00Z"),
           10,
           [DEFAULT_SANDBOX_PROVIDER],
         );
@@ -418,6 +433,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           FIXTURE_HOME,
           new Date("2026-12-04T11:55:00Z"),
           undefined,
+          new Date("2026-12-04T11:00:00Z"),
           3,
           [DEFAULT_SANDBOX_PROVIDER],
         );
@@ -425,6 +441,146 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         assert.deepEqual(unbounded, [old, resumed, idle]);
       }),
   );
+
+  it.effect(
+    "a sandbox is read as idle exactly when its runner can be retired, for every boot phase and turn status",
+    () =>
+      Effect.gen(function* () {
+        const at = new Date("2026-12-04T11:50:00Z");
+        const phases = [undefined, ...Object.values(BOOT_PHASE)];
+        const statuses = [undefined, ...Object.values(TURN_STATUS)];
+
+        const underWay: readonly (BootPhase | undefined)[] = [
+          BOOT_PHASE.STARTING,
+          BOOT_PHASE.BUILDING,
+          BOOT_PHASE.HANDING_OFF,
+        ];
+
+        const standing = (phase: BootPhase | undefined, status: TurnStatus | undefined) =>
+          Effect.gen(function* () {
+            const sandbox = yield* opened(at.toISOString());
+            const { agentId, userId, sandboxName } = sandbox;
+
+            if (phase !== undefined) {
+              yield* Database.use((db) =>
+                db.insert(agentBootTable).values({ agentId, phase, phaseAt: at, deadlineAt: at }),
+              );
+            }
+
+            if (status !== undefined) {
+              const [agent] = yield* Database.use((db) =>
+                db
+                  .select({ conversationId: agentTable.conversationId })
+                  .from(agentTable)
+                  .where(eq(agentTable.id, agentId)),
+              );
+
+              assert.ok(agent !== undefined);
+              yield* Database.use((db) =>
+                db.insert(turns).values({
+                  userId,
+                  conversationId: agent.conversationId,
+                  origin: TURN_ORIGIN.TYPED,
+                  status,
+                  queuedAt: at,
+                }),
+              );
+            }
+
+            const idle = yield* idleAgentSandboxes(
+              FIXTURE_HOME,
+              at,
+              undefined,
+              at,
+              1,
+              [DEFAULT_SANDBOX_PROVIDER],
+              sandboxName,
+            );
+
+            const { retired } = yield* retireIdleRunner(userId, agentId, IDLE_RUNNER_TOKEN.KEPT);
+
+            const release = yield* agentSandboxRelease(sandboxName);
+
+            return {
+              idle: idle.length === 1,
+              retired,
+              atWork: Option.getOrThrow(release).atWork,
+            };
+          });
+
+        for (const phase of phases) {
+          for (const status of statuses) {
+            const atWork =
+              status === undefined
+                ? underWay.includes(phase)
+                : status === TURN_STATUS.QUEUED || status === TURN_STATUS.RUNNING;
+
+            assert.deepEqual(
+              yield* standing(phase, status),
+              { idle: !atWork, retired: !atWork, atWork },
+              `boot ${phase}, turn ${status}`,
+            );
+          }
+        }
+      }),
+  );
+
+  it.effect(
+    "reads as paused and unused only the deployment's own sandboxes paused since their last use and before the bound, each under its own agent's member",
+    () =>
+      Effect.gen(function* () {
+        const usedAt = "2026-12-02T11:00:00Z";
+        const pausedAt = new Date("2026-12-02T11:10:00Z");
+
+        const pausedAs = (sandbox: { sandboxName: string; sessionId: string }, at = pausedAt) =>
+          Effect.as(
+            recordSessionSandboxPaused(sandbox.sessionId, sandbox.sandboxName, at),
+            sandbox,
+          );
+
+        const unused = yield* opened(usedAt);
+        yield* pausedAs(unused);
+        const another = yield* opened(usedAt);
+        yield* pausedAs(another, new Date("2026-12-02T11:20:00Z"));
+
+        yield* pausedAs(yield* opened(usedAt, PREVIEW_HOME));
+        yield* pausedAs(yield* opened(usedAt, { provider: OTHER_PROVIDER, namespace: "" }));
+        yield* pausedAs(yield* opened(usedAt), new Date("2026-12-03T12:00:01Z"));
+        yield* opened(usedAt);
+
+        const usedSince = yield* opened(usedAt);
+        yield* pausedAs(usedSince);
+        yield* recordAgentSandboxUse({
+          sandboxName: usedSince.sandboxName,
+          at: new Date("2026-12-02T11:30:00Z"),
+          writtenBefore: new Date("2026-12-02T11:30:00Z"),
+        });
+
+        const saving = yield* opened(usedAt);
+        yield* pausedAs(saving);
+        yield* markSessionSnapshotTaking(
+          { sessionId: saving.sessionId, source: randomUUID() },
+          saving.sandboxName,
+          new Date("2026-12-04T11:59:00Z"),
+        );
+
+        const saved = yield* opened(usedAt);
+        yield* recordSessionSnapshot(saved.sessionId, saved.sandboxName, {
+          id: "snap_saved",
+          at: pausedAt,
+          expiresAt: undefined,
+        });
+        yield* recordAgentSandboxDeleted(FIXTURE_HOME, saved.sandboxName, pausedAt);
+
+        const read = (limit: number) =>
+          pausedAgentSandboxesUnused(FIXTURE_HOME, new Date("2026-12-03T12:00:00Z"), limit);
+
+        assert.notEqual(unused.userId, another.userId);
+        assert.deepEqual(yield* read(10), [unused, another]);
+        assert.deepEqual(yield* read(1), [unused]);
+      }),
+  );
+
   it.effect(
     "reads as waiting on its delete a put-away sandbox unused since, until its delete is recorded",
     () =>
@@ -542,6 +698,15 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
 
         assert.equal(Exit.isFailure(recorded), true);
         assert.equal(yield* agentSandboxStillDeletePending(sandbox.sandboxName), true);
+
+        const pendingBooting = (since: string) =>
+          Effect.andThen(
+            recordAgentSandboxBooting(sandbox.agentId, sandbox.sandboxName, new Date(since)),
+            agentSandboxStillDeletePending(sandbox.sandboxName),
+          );
+
+        assert.equal(yield* pendingBooting("2026-12-04T11:54:00Z"), true);
+        assert.equal(yield* pendingBooting("2026-12-04T11:56:00Z"), false);
       }),
   );
   it.effect(

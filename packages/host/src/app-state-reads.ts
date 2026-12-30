@@ -1,6 +1,10 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { agentDefaultOf } from "@repo/features/account-preferences-live";
-import { type AgentTranscriptKey, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import {
+  type AgentTranscriptKey,
+  INBOX_SCOPE_KIND,
+  type ManagerChatSending,
+} from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
 import type { InboxFields, InboxItemReads, InboxRow } from "@repo/features/inbox-digest";
@@ -20,30 +24,17 @@ import type { IntegrationStatusesAnswer } from "@repo/features/integration-live"
 import { LIVE_READ } from "@repo/features/live-wire";
 import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
 import { chatMessageOfRow, MESSAGES_PAGE } from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
 import type { TaskSummary } from "@repo/features/task-wire";
-import type { TaskListParts } from "@repo/features/tasks-view";
+import type { TaskListParts, TasksView } from "@repo/features/tasks-view";
 import { HOST_LIVE, TASKS_READ } from "@repo/features/tasks-view";
 import { formatInstant } from "@repo/features/time-format";
-import {
-  type AccountExperiment,
-  type AccountExperimentChoices,
-  accountExperimentChoices,
-  type ExperimentChoices,
-  experimentOn,
-  experimentSwitchOn,
-  type HostCapability,
-  NO_EXPERIMENTS,
-  NO_WORKSPACE_EXPERIMENTS,
-  type WorkspaceExperiment,
-  type WorkspaceExperimentChoices,
-  workspaceExperimentChoicesFrom,
-} from "@repo/settings";
-import { type InboxView, shownInboxViews } from "@repo/settings/inbox-view";
+import { type HostCapability, PULL_REQUEST_OPEN } from "@repo/settings";
 import { type AppSettingsView, appSettingsView } from "@repo/settings/wire";
 import { Array as Arr, Predicate } from "effect";
 import type { ReadonlyRecord } from "effect/Record";
@@ -56,6 +47,7 @@ import {
   type AppManagerChatThread,
   type AppMemories,
   type AppMessageSends,
+  type AppPoolThreads,
   type AppProviderKeyList,
   type AppQueuedMessageSend,
   type AppRefusedMessageSend,
@@ -74,6 +66,7 @@ import {
 } from "./app-state.js";
 import { HELD_STANDING, type HeldStanding, heldRead } from "./held-read.js";
 import type { PlacedInboxRow } from "./inbox-collections.js";
+import { chatOfRows, sendingOfRows, threadReadOf } from "./message-chat.js";
 import type { PooledMessage } from "./messages-pool.js";
 import {
   POOL_INDEX,
@@ -83,6 +76,7 @@ import {
   type PoolRow,
   UNSEQUENCED,
 } from "./pool-rows.js";
+import { threadMissesReplies, threadViewOf } from "./thread-view.js";
 
 function adoptAppStateDelivery(
   held: AppStateSnapshot,
@@ -206,7 +200,41 @@ export function sameAccount(
 
 export const selectAudio = (state: AppStateSnapshot) => state.audio;
 
-export const selectTasks = (state: AppStateSnapshot) => state.tasks;
+export type TasksStanding = Omit<
+  TasksView,
+  | "coldReads"
+  | "github"
+  | "live"
+  | "pendingTasks"
+  | "repositoryPins"
+  | "taskSections"
+  | "workspacesStatus"
+>;
+
+export const selectTasksStanding = (state: AppStateSnapshot): TasksStanding => {
+  const {
+    coldReads: _cold,
+    github: _github,
+    live: _live,
+    pendingTasks: _pending,
+    repositoryPins: _repositories,
+    taskSections: _sections,
+    workspacesStatus: _workspaces,
+    ...standing
+  } = state.tasks;
+
+  return standing;
+};
+
+export const selectPendingTasks = (state: AppStateSnapshot) => state.tasks.pendingTasks;
+
+export const selectUnseenAgents = (state: AppStateSnapshot) => state.agents.unseen;
+
+export function selectUnseenAmong(
+  agentIds: ReadonlySet<string>,
+): (state: AppStateSnapshot) => readonly string[] {
+  return (state) => state.agents.unseen.filter((agentId) => agentIds.has(agentId));
+}
 
 export const selectInbox = (state: AppStateSnapshot) => state.inbox;
 export const selectInboxWaiting = (state: AppStateSnapshot) => state.inbox.waiting;
@@ -242,12 +270,6 @@ export const selectMirrors = (state: AppStateSnapshot) => state.mirrors;
 export const selectVoiceCall = (state: AppStateSnapshot) => state.voiceCall;
 export const selectPermissionCoach = (state: AppStateSnapshot) => state.permissionCoach;
 
-export const selectManagerThreads = (accountId: string) => (state: AppStateSnapshot) =>
-  state[LIVE_READ.MANAGER_THREADS][accountId];
-
-export const selectManagerChatPins = (agentId: string) => (state: AppStateSnapshot) =>
-  state[LIVE_READ.MANAGER_CHAT_PINS][agentId];
-
 type RowsRead<Kind extends PoolKind> = AppHostRead<readonly PoolKindRows[Kind][]>;
 
 export const selectPinnedMessages = (agentId: string) => (state: AppStateSnapshot) =>
@@ -256,14 +278,34 @@ export const selectPinnedMessages = (agentId: string) => (state: AppStateSnapsho
     | RowsRead<typeof POOL_KIND.MESSAGE>
     | undefined;
 
-export const selectListedThreads = (accountId: string) => (state: AppStateSnapshot) =>
+export const selectListedThreads = (accountId: string) => (state: AppState) =>
   // SAFETY: the pool lays a thread key's rows from that kind alone (`heldPoolRows`).
   state[LIVE_READ.POOL_ROWS][POOL_KIND.MANAGER_THREAD]?.[POOL_INDEX.WHOLE]?.[accountId] as
     | RowsRead<typeof POOL_KIND.MANAGER_THREAD>
     | undefined;
 
+type ThreadsRead = AppHostRead<ManagerThreadsPageView>;
+
+function threadsReadOf(
+  read: RowsRead<typeof POOL_KIND.MANAGER_THREAD> | undefined,
+): ThreadsRead | undefined {
+  const { rows, ...standing } = read ?? {};
+
+  if (rows !== undefined)
+    return { ...standing, rows: { threads: rows.map((row) => threadViewOf(row)) } };
+
+  return read === undefined ? undefined : standing;
+}
+
+export const selectReaderThreads = keyedSelect((accountId: string) =>
+  memoizedSelect((state: AppState) => [selectListedThreads(accountId)(state)], threadsReadOf),
+);
+
 export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MCP_CLIENTS][accountId];
+
+export const selectGitHubToken = (accountId: string) => (state: AppStateSnapshot) =>
+  state[LIVE_READ.GITHUB_TOKEN][accountId];
 
 export const LIVE_MARK = {
   MAC_OFFLINE: "mac-offline",
@@ -307,6 +349,10 @@ export const selectWorkspaces = (state: AppStateSnapshot) => state.tasks.workspa
 export const selectAppSettingsView = (state: AppStateSnapshot): AppSettingsView | undefined =>
   state.settings === undefined ? undefined : appSettingsView(state.settings);
 
+export const selectPullRequestsOnGitHub = (state: AppStateSnapshot): boolean =>
+  selectSignedIn(state) !== undefined &&
+  selectAppSettingsView(state)?.pullRequestOpen === PULL_REQUEST_OPEN.GITHUB;
+
 export const selectSharesUsageData = (state: AppStateSnapshot): boolean | undefined =>
   sharesUsageData(state);
 
@@ -315,14 +361,6 @@ export const selectDeveloperMode = (state: AppStateSnapshot): boolean =>
 
 export const selectWorkspaceOrder = (state: AppStateSnapshot): string | undefined =>
   state.settings?.stored.workspaceOrder;
-
-const selectStoredExperimentChoices = (state: AppState): ExperimentChoices =>
-  state.settings?.experiments ?? NO_EXPERIMENTS;
-
-const selectExperimentChoices = memoizedSelect(
-  (state: AppState) => [selectStoredExperimentChoices(state)],
-  (choices: ExperimentChoices): AccountExperimentChoices => accountExperimentChoices(choices),
-);
 
 export const selectAdminAccess = (state: AppStateSnapshot): boolean => state.access.admin === true;
 
@@ -334,6 +372,13 @@ export interface SupportAccessStanding {
   readonly grantable: boolean;
   readonly words: string | undefined;
 }
+
+export const selectSupportAccessInputs = (
+  state: AppStateSnapshot,
+): Pick<AppStateSnapshot, "access" | "account"> => ({
+  access: state.access,
+  account: state.account,
+});
 
 export function supportAccessStanding(
   state: Pick<AppStateSnapshot, "access" | "account">,
@@ -354,10 +399,10 @@ export function supportAccessStanding(
   };
 }
 
-function keyedSelect<Key, State>(
-  selectOf: (key: Key) => (state: State) => boolean,
-): (key: Key) => (state: State) => boolean {
-  const selects = new Map<Key, (state: State) => boolean>();
+function keyedSelect<Key, State, Slice>(
+  selectOf: (key: Key) => (state: State) => Slice,
+): (key: Key) => (state: State) => Slice {
+  const selects = new Map<Key, (state: State) => Slice>();
 
   return (key) => {
     const held = selects.get(key) ?? selectOf(key);
@@ -408,19 +453,6 @@ export function selectItemMarks(itemIds: readonly string[]): (state: AppState) =
 export function selectAccountId(state: AppStateSnapshot): string | undefined {
   return signedInAccountId(state.account);
 }
-
-export const selectExperiment = keyedSelect(
-  (experiment: AccountExperiment) => (state: AppState) =>
-    experimentOn(selectExperimentChoices(state), experiment),
-);
-
-export const selectExperimentSwitch = keyedSelect(
-  (experiment: AccountExperiment) => (state: AppState) =>
-    experimentSwitchOn(selectExperimentChoices(state), experiment),
-);
-
-export const selectShownInboxViews = (state: AppState): readonly InboxView[] =>
-  shownInboxViews(selectExperimentChoices(state));
 
 export const selectCapability = keyedSelect(
   (capability: HostCapability) => (state: AppStateSnapshot) =>
@@ -889,12 +921,14 @@ export function holderAgentOf(agent: ListedAgent): InboxHolderAgent {
   const named: InboxHolderAgent = {
     id: agent.id,
     name: agentName(agent),
+    ...(agent.personalName == null ? undefined : { personalName: agent.personalName }),
     model: agent.model,
     workspaceId: agent.workspaceId,
     repository: agent.repository,
     ...(agent.kind === undefined ? undefined : { kind: agent.kind }),
     ...(agent.face === undefined ? undefined : { face: agent.face }),
     ...(agent.isPrivate === true ? { isPrivate: true } : undefined),
+    ...(agent.managerRole === undefined ? undefined : { managerRole: agent.managerRole }),
   };
 
   namedAgents.set(agent, named);
@@ -996,40 +1030,6 @@ export function inboxFeedHolds(state: AppStateSnapshot, itemId: string | undefin
   );
 }
 
-interface ChoosingWorkspace {
-  readonly id: string;
-  readonly experiments?: readonly { readonly experiment: string; readonly on: boolean }[];
-}
-
-export function workspaceExperimentChoices(
-  workspaces: readonly ChoosingWorkspace[],
-  workspaceId: string | undefined,
-): WorkspaceExperimentChoices {
-  if (workspaceId === undefined) return NO_WORKSPACE_EXPERIMENTS;
-  const workspace = workspaces.find((each) => each.id === workspaceId);
-
-  return workspace === undefined
-    ? NO_WORKSPACE_EXPERIMENTS
-    : workspaceExperimentChoicesFrom(workspace.experiments);
-}
-
-function workspaceExperimentOnIn(
-  state: AppStateSnapshot | undefined,
-  workspaceId: string | undefined,
-  experiment: WorkspaceExperiment,
-): boolean {
-  const workspaces = state?.tasks.workspaces ?? [];
-
-  return experimentOn(workspaceExperimentChoices(workspaces, workspaceId), experiment);
-}
-
-export function selectWorkspaceExperiment(
-  workspaceId: string | undefined,
-  experiment: WorkspaceExperiment,
-): (state: AppStateSnapshot) => boolean {
-  return (state) => workspaceExperimentOnIn(state, workspaceId, experiment);
-}
-
 export type FollowedAgent = ListedAgent;
 
 export function selectTranscript(
@@ -1051,19 +1051,6 @@ export function selectTaskHistory(
   taskId: string,
 ): (state: AppStateSnapshot) => AppHistories[string] | undefined {
   return (state) => state[LIVE_READ.HISTORY][taskId];
-}
-
-export function selectManagerChat(
-  agentId: string,
-): (state: AppStateSnapshot) => AppHostRead<AppManagerChat> | undefined {
-  return (state) => state[LIVE_READ.MANAGER_CHAT][agentId];
-}
-
-export function selectManagerChatThread(
-  agentId: string,
-  root: string,
-): (state: AppStateSnapshot) => AppHostRead<AppManagerChatThread> | undefined {
-  return (state) => state[LIVE_READ.MANAGER_CHAT_THREAD][agentId]?.[root];
 }
 
 export function selectPoolThread(
@@ -1104,9 +1091,11 @@ function messageSliceRows(
   const rootRow = root === undefined ? undefined : own.find((row) => row.chatId === root);
   const shown = said.slice(0, limit);
   const oldest = shown.at(-1);
-  const held = said.filter((row) => row.seq !== UNSEQUENCED).length;
 
-  const more = root === undefined ? held > MESSAGES_PAGE : (rootRow?.thread?.count ?? 0) > held;
+  const more =
+    root === undefined
+      ? said.filter((row) => row.seq !== UNSEQUENCED).length > MESSAGES_PAGE
+      : threadMissesReplies(own, root);
 
   const hasOlder = said.length > limit || more;
 
@@ -1148,17 +1137,112 @@ export function selectMessageSlice(
   );
 }
 
-export function selectModels(
-  workspaceId: string | undefined,
-): (state: AppStateSnapshot) => AppHostRead<ModelsAnswer> | undefined {
-  return (state) => {
-    const accountId = signedInAccountId(state.account);
+const EVERY_MESSAGE = Number.POSITIVE_INFINITY;
 
-    return accountId === undefined || workspaceId === undefined
-      ? undefined
-      : state[LIVE_READ.MODELS][accountId]?.[workspaceId];
-  };
+function messagesRead<Rows>(slice: MessageSlice, rows: Rows): AppHostRead<Rows> | undefined {
+  if (slice.synced) return { rows };
+
+  if (slice.items.length === 0) return slice.failed ? { failed: true } : undefined;
+
+  return slice.failed ? { rows, kept: true, failed: true } : { rows, kept: true };
 }
+
+const NONE_SENDING: readonly ManagerChatSending[] = [];
+
+function repliesSending(threads: AppPoolThreads[string] | undefined) {
+  // SAFETY: the host lays message rows alone at a thread's place in the threads' slice (`heldPoolThreads`).
+  const rows = Object.values(threads ?? {}).flatMap(
+    (read) => (read.rows ?? []) as readonly PooledMessage[],
+  );
+
+  const sending = sendingOfRows(rows);
+
+  return sending.length === 0 ? NONE_SENDING : sending;
+}
+
+function withRepliesSending(
+  chat: AppManagerChat,
+  replies: readonly ManagerChatSending[],
+): AppManagerChat {
+  const own = chat.sending ?? NONE_SENDING;
+  const held = new Set(own.map(({ clientKey }) => clientKey));
+  const more = replies.filter(({ clientKey }) => !held.has(clientKey));
+
+  return more.length === 0
+    ? chat
+    : { ...chat, sending: [...own, ...more].toSorted((one, other) => one.sentAt - other.sentAt) };
+}
+
+export function selectHeldChat(
+  agentId: string,
+): (state: AppState) => AppHostRead<AppManagerChat> | undefined {
+  const slice = selectMessageSlice({ agentId }, EVERY_MESSAGE);
+
+  const sending = memoizedSelect(
+    (state: AppState) => [state[LIVE_READ.POOL_THREAD][agentId]],
+    repliesSending,
+  );
+
+  const chat = memoizedSelect(
+    (state: AppState) => {
+      const { items, asks, hasOlder, backfilling } = slice(state);
+      const paintedPage = backfilling && items.length >= MESSAGES_PAGE;
+
+      return [items, asks, hasOlder || paintedPage, sending(state)];
+    },
+    (items, asks, more, replies) =>
+      withRepliesSending(chatOfRows([...items, ...asks], more), replies),
+  );
+
+  return memoizedSelect((state: AppState) => [slice(state), chat(state)], messagesRead);
+}
+
+export function selectHeldChatThread(
+  agentId: string,
+  root: string,
+): (state: AppState) => AppHostRead<AppManagerChatThread> | undefined {
+  const slice = selectMessageSlice({ agentId, root }, EVERY_MESSAGE);
+
+  const thread = memoizedSelect(
+    (state: AppState) => {
+      const { items, asks, hasOlder } = slice(state);
+
+      return [items, asks, hasOlder];
+    },
+    (items, asks, hasOlder) => threadReadOf(chatOfRows([...items, ...asks], hasOlder), root),
+  );
+
+  return memoizedSelect((state: AppState) => [slice(state), thread(state)], messagesRead);
+}
+
+export function selectThreadRoot(
+  agentId: string,
+  message: string,
+): (state: AppStateSnapshot) => string | undefined {
+  const thread = selectHeldChatThread(agentId, message);
+
+  return (state) => thread(state)?.rows?.root?.threadRoot ?? undefined;
+}
+
+export function heldChatThreads(
+  state: AppStateSnapshot,
+  agentId: string,
+): readonly AppHostRead<AppManagerChatThread>[] {
+  return Object.keys(state[LIVE_READ.POOL_THREAD][agentId] ?? {}).flatMap(
+    (root) => selectHeldChatThread(agentId, root)(state) ?? [],
+  );
+}
+
+export const selectModels = keyedSelect(
+  (workspaceId: string | undefined) =>
+    (state: AppStateSnapshot): AppHostRead<ModelsAnswer> | undefined => {
+      const accountId = signedInAccountId(state.account);
+
+      return accountId === undefined || workspaceId === undefined
+        ? undefined
+        : state[LIVE_READ.MODELS][accountId]?.[workspaceId];
+    },
+);
 
 export function selectProviderKeys(
   workspaceId: string | undefined,
@@ -1213,9 +1297,11 @@ const NO_CHAT_ASKS: ReadonlyMap<string, InboxItem> = new Map();
 export function selectManagerChatAsks(
   managerId: string,
 ): (state: AppStateSnapshot) => ReadonlyMap<string, InboxItem> {
+  const chat = selectHeldChat(managerId);
+
   return memoizedSelect(
     (state: AppStateSnapshot) => [
-      state[LIVE_READ.MANAGER_CHAT][managerId]?.rows?.asks,
+      chat(state)?.rows?.asks,
       state[LIVE_READ.INBOX_ITEMS].rows?.agents?.[managerId],
     ],
     (carried, fed) => {
@@ -1230,23 +1316,22 @@ export function selectAgentPinned(agentId: string): (state: AppStateSnapshot) =>
   return (state) => (state.tasks.taskAgentPins ?? []).some((pin) => pin.agentId === agentId);
 }
 
-export function selectAgentDefault(
-  workspaceId: string | undefined,
-): (state: AppStateSnapshot) => ModelChoice | undefined {
-  return (state) => {
-    const accountId = signedInAccountId(state.account);
+export const selectAgentDefault = keyedSelect(
+  (workspaceId: string | undefined) =>
+    (state: AppStateSnapshot): ModelChoice | undefined => {
+      const accountId = signedInAccountId(state.account);
 
-    if (accountId === undefined || workspaceId === undefined) return undefined;
-    const preferences = state[LIVE_READ.ACCOUNT_PREFERENCES][accountId]?.[workspaceId];
+      if (accountId === undefined || workspaceId === undefined) return undefined;
+      const preferences = state[LIVE_READ.ACCOUNT_PREFERENCES][accountId]?.[workspaceId];
 
-    if (preferences?.rows === undefined && preferences?.failed !== true) return undefined;
+      if (preferences?.rows === undefined && preferences?.failed !== true) return undefined;
 
-    return agentDefaultOf(
-      preferences?.rows?.agent,
-      state[LIVE_READ.MODELS][accountId]?.[workspaceId] ?? {},
-    );
-  };
-}
+      return agentDefaultOf(
+        preferences?.rows?.agent,
+        state[LIVE_READ.MODELS][accountId]?.[workspaceId] ?? {},
+      );
+    },
+);
 
 export function selectRepositoryList(
   scope: string,

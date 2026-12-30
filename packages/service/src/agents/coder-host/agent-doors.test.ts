@@ -448,6 +448,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
             media_id: mediaId,
             words: "Tightened the header spacing.",
           },
+          name: "mockup",
           words: "Tightened the header spacing.",
         });
       }),

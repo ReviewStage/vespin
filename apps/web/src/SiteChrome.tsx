@@ -17,12 +17,15 @@ import {
   type TextLinkCurrent,
 } from "@repo/ui";
 import { captureSiteEvent, SITE_EVENT } from "./analytics";
+import { GUIDES_PATH } from "./guides";
 import { SiteBarPages } from "./landing/landing-page";
 import { SiteFootLinks } from "./landing/site-foot";
 
 const DOCS_URL = "/docs";
 
 const DEMO_URL = "/demo";
+
+const DISCORD_URL = "/discord";
 
 export const WEB_APP_URL = PANEL_PATH;
 
@@ -33,6 +36,7 @@ export const SITE_PAGE = {
   HOME: "/",
   ABOUT: "/about",
   CHANGELOG: "/changelog",
+  LLM_INFO: "/llm-info",
   PRIVACY: "/privacy",
 } as const;
 
@@ -94,6 +98,11 @@ export function SiteNavigation({ current }: ChromeProps): React.JSX.Element {
             icon={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
             label={`${PRODUCT_NAME} on GitHub`}
           />
+          <IconButtonLink
+            href={DISCORD_URL}
+            icon={<ProviderMark provider={MARK_PROVIDER.DISCORD} />}
+            label={`${PRODUCT_NAME} on Discord`}
+          />
         </span>
         <TextLink href={WEB_APP_URL} variant={TEXT_VARIANT.LABEL} height={TEXT_LINK_HEIGHT.CONTROL}>
           Sign in
@@ -141,6 +150,7 @@ export function SiteFooterLinks({ current }: ChromeProps): React.JSX.Element {
       links={[
         { label: "About", href: SITE_PAGE.ABOUT, current: currentOf(SITE_PAGE.ABOUT, current) },
         { label: "Docs", href: DOCS_URL },
+        { label: "Guides", href: GUIDES_PATH },
         {
           label: "Changelog",
           href: SITE_PAGE.CHANGELOG,

@@ -34,15 +34,29 @@ function encloses(scope: Node, node: Node): boolean {
   return scope.range[0] <= node.range[0] && node.range[1] <= scope.range[1];
 }
 
-export function pressFollower(isSought: (node: Node) => boolean): PressFollower {
+export interface HeldValues {
+  readonly hold: (name: string, value: Node) => void;
+  readonly seenFrom: (node: Node, name: string) => Node | undefined;
+}
+
+export function heldValues(): HeldValues {
   const held = new Map<string, Held[]>();
 
-  function valueSeenFrom(node: Extract<Node, { type: "Identifier" }>): Node | undefined {
-    const seen = (held.get(node.name) ?? []).filter(({ scope }) => encloses(scope, node));
-    const inner = seen.filter(({ scope }) => seen.every((other) => encloses(other.scope, scope)));
+  return {
+    hold(name, value) {
+      held.set(name, [...(held.get(name) ?? []), { value, scope: scopeOf(value) }]);
+    },
+    seenFrom(node, name) {
+      const seen = (held.get(name) ?? []).filter(({ scope }) => encloses(scope, node));
+      const inner = seen.filter(({ scope }) => seen.every((other) => encloses(other.scope, scope)));
 
-    return inner.length === 1 ? inner[0]?.value : undefined;
-  }
+      return inner.length === 1 ? inner[0]?.value : undefined;
+    },
+  };
+}
+
+export function pressFollower(isSought: (node: Node) => boolean): PressFollower {
+  const { hold, seenFrom } = heldValues();
 
   function runs(node: Node, depth: number): boolean {
     if (!isFunction(node) && isSought(node)) return true;
@@ -70,7 +84,7 @@ export function pressFollower(isSought: (node: Node) => boolean): PressFollower 
       case "LogicalExpression":
         return reaches(node.left, depth) || reaches(node.right, depth);
       case "Identifier":
-        return depth < FOLLOW_DEPTH && reaches(valueSeenFrom(node), depth + 1);
+        return depth < FOLLOW_DEPTH && reaches(seenFrom(node, node.name), depth + 1);
       case "CallExpression": {
         const name = calleeName(node.callee);
         return name !== undefined && HANDLER_HOOKS.has(name) && reaches(node.arguments[0], depth);
@@ -81,9 +95,7 @@ export function pressFollower(isSought: (node: Node) => boolean): PressFollower 
   }
 
   return {
-    hold(name, value) {
-      held.set(name, [...(held.get(name) ?? []), { value, scope: scopeOf(value) }]);
-    },
+    hold,
     reaches(handler) {
       return reaches(handler, 0);
     },

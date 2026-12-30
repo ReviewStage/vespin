@@ -1,9 +1,9 @@
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { storeWriter } from "@repo/database/models/writer";
 import { Clock, Effect } from "effect";
+import { TURN_FAILURE } from "../core.js";
+import { HOST_REMOVED_DETAIL } from "./coder-host/status.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
-
-const HOST_REMOVED_DETAIL = "the host this agent ran on was removed";
 
 export interface LostHostTurns {
   readonly conversationId: string;
@@ -23,6 +23,7 @@ export const settleLostHostTurns = (lost: readonly LostHostTurns[]) =>
         writer,
         conversationId,
         now,
+        TURN_FAILURE.MACHINE_AWAY,
         HOST_REMOVED_DETAIL,
         new Set(runningTurnIds),
       );

@@ -1,0 +1,242 @@
+import "../src/app/app.css";
+import {
+  DESCRIPTION_COMMENT_ENTRY,
+  DESCRIPTION_COMMENT_SCOPE,
+  DESCRIPTION_COMMENT_STATUS,
+  type DescriptionCommentThread,
+} from "@repo/features/description-comment-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { COMMENT_SUBJECT, IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
+import { AttachmentViewer } from "@repo/panel/tasks/attachment-viewer";
+import { MediaCommentsProvider } from "@repo/panel/tasks/media-comments-context";
+import { fakeActPort } from "@repo/panel/testing/app-bridge";
+import { handState } from "@repo/panel/testing/app-state";
+import { settle, withQueryClient } from "@repo/panel/testing/copy-feedback";
+import { act, createElement as h, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
+
+Object.assign(document.documentElement.dataset, { uiProfile: "web", uiDensity: "compact" });
+
+const FIRST = "11111111-1111-4111-8111-111111111111";
+const SECOND = "11111111-1111-4111-8111-111111111112";
+const REGION = { x: 0.2, y: 0.2, width: 0.3, height: 0.3 };
+
+const FILES = [FIRST, SECOND].map((mediaId, at) => ({
+  name: `picture-${String(at)}.svg`,
+  mediaType: "image/svg+xml",
+  mediaId,
+  url: `data:image/svg+xml;base64,${btoa(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="${at === 0 ? "slategray" : "teal"}"/></svg>`,
+  )}`,
+}));
+
+const THREAD: DescriptionCommentThread = {
+  id: "22222222-2222-4222-8222-222222222222",
+  scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
+  quote: "picture-0.svg",
+  media: { id: FIRST, region: REGION },
+  section: "",
+  status: DESCRIPTION_COMMENT_STATUS.OPEN,
+  entries: [
+    {
+      id: "entry-1",
+      kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
+      writer: { actor: "member", by: { userId: "user-1", name: "Ada" } },
+      at: 1,
+      words: "Tighten this gap",
+    },
+  ],
+  createdAt: 1,
+  updatedAt: 1,
+  revision: 1,
+};
+
+const drawn = (selector: string) => document.querySelector<HTMLElement>(selector);
+
+function need(selector: string): HTMLElement {
+  const found = drawn(selector);
+
+  if (found === null) throw new Error(`no ${selector} drawn`);
+
+  return found;
+}
+
+const CARD = ".ui-rect-float:not([inert])";
+const PICTURE = ".ui-zoom-image";
+const CAPTURE = ".ui-media-comment-capture";
+const FIELD = ".comment-field [contenteditable=true]";
+
+const shownPicture = () => drawn(PICTURE)?.getAttribute("alt");
+const zoomOf = () => drawn(PICTURE)?.dataset.zoom;
+const press = (keys: string) => userEvent.keyboard(keys);
+const startCommenting = () => userEvent.click(need('button[aria-label="Comment"]'));
+
+async function openCard(): Promise<void> {
+  await userEvent.click(need(".page-comment-pin button"));
+  await expect.poll(() => drawn(CARD)).not.toBeNull();
+}
+
+async function pickPoint(): Promise<void> {
+  await startCommenting();
+  await userEvent.click(need(CAPTURE), { position: { x: 200, y: 150 } });
+  await expect.poll(() => document.activeElement?.matches(FIELD)).toBe(true);
+}
+
+const pressPicture = () => userEvent.click(need(PICTURE), { position: { x: 280, y: 20 } });
+
+const pressBeside = () =>
+  userEvent.click(need(".attachment-viewer-body"), { position: { x: 5, y: 300 } });
+
+async function openViewer() {
+  await page.viewport(1200, 800);
+  const onClose = vi.fn();
+
+  fakeActPort({});
+  handState(
+    {},
+    {
+      tasks: IDLE_TASKS_VIEW,
+      [LIVE_READ.DESCRIPTION_COMMENTS]: {
+        [COMMENT_SUBJECT.DESCRIPTION]: {},
+        [COMMENT_SUBJECT.PAGE]: {},
+        [COMMENT_SUBJECT.MEDIA]: { [FIRST]: { rows: [THREAD] }, [SECOND]: { rows: [] } },
+      },
+    },
+  );
+
+  function Viewer() {
+    const [at, setAt] = useState(0);
+
+    return h(AttachmentViewer, { files: FILES, at, onAt: setAt, onClose });
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  onTestFinished(() => {
+    act(() => root.unmount());
+    document.body.replaceChildren();
+  });
+  await act(async () =>
+    root.render(
+      withQueryClient(
+        h(MediaCommentsProvider, {
+          value: { doors: { agents: undefined, me: "user-1" } },
+          children: h(Viewer),
+        }),
+      ),
+    ),
+  );
+  await settle();
+  await expect.poll(() => drawn(".page-comment-pin button"), { timeout: 10_000 }).not.toBeNull();
+
+  return { onClose };
+}
+
+test.each([
+  { state: "comment mode", enter: startCommenting, layer: CAPTURE },
+  { state: "an open comment", enter: openCard, layer: CARD },
+  { state: "a new comment", enter: pickPoint, layer: CARD },
+])("Escape leaves $state first and closes the viewer second", async ({ enter, layer }) => {
+  const { onClose } = await openViewer();
+  await enter();
+  expect(drawn(layer)).not.toBeNull();
+
+  await press("{Escape}");
+  await expect.poll(() => drawn(layer)).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+
+  await press("{Escape}");
+  await expect.poll(() => onClose.mock.calls.length).toBe(1);
+});
+
+test.each([
+  { state: "comment mode", enter: startCommenting },
+  { state: "an open comment", enter: openCard },
+  { state: "a new comment with nothing typed", enter: pickPoint },
+])("an arrow key in $state shows the next picture without the last one's comment", async (each) => {
+  await openViewer();
+  await each.enter();
+
+  await press("{ArrowRight}");
+  await expect.poll(shownPicture).toBe("picture-1.svg");
+  expect(drawn(".ui-rect-float")).toBeNull();
+  expect(drawn(CAPTURE)).toBeNull();
+
+  await press("{ArrowLeft}");
+  await expect.poll(shownPicture).toBe("picture-0.svg");
+});
+
+test("an arrow key moves the caret in a typed comment, and works the viewer once it is sent", async () => {
+  await openViewer();
+  await pickPoint();
+  await press("ac{ArrowLeft}b");
+  expect(need(FIELD).textContent).toBe("abc");
+  expect(shownPicture()).toBe("picture-0.svg");
+
+  await press("{Enter}");
+  await expect.poll(() => drawn(FIELD)).toBeNull();
+  await press("{ArrowRight}");
+  await expect.poll(shownPicture).toBe("picture-1.svg");
+});
+
+test.each([
+  { by: "Cancel", leave: () => userEvent.click(page.getByRole("button", { name: "Cancel" })) },
+  { by: "the Comment button", leave: startCommenting },
+  { by: "a press beside the picture", leave: pressBeside },
+])("$by leaves comment mode with the viewer's keys working", async ({ leave }) => {
+  const { onClose } = await openViewer();
+  await startCommenting();
+
+  await leave();
+  await expect.poll(() => drawn(CAPTURE)).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+  await press("{ArrowRight}");
+  await expect.poll(shownPicture).toBe("picture-1.svg");
+});
+
+test("the zoom keys zoom in comment mode", async () => {
+  await openViewer();
+  await startCommenting();
+
+  await press("=");
+  await expect.poll(zoomOf).toBe("zoomed");
+  await press("0");
+  await expect.poll(zoomOf).toBe("fitted");
+  expect(drawn(CAPTURE)).not.toBeNull();
+});
+
+test("an open comment stays under its region as the picture zooms", async () => {
+  await openViewer();
+  await openCard();
+
+  const besideRegion = () => {
+    const card = need(CARD).getBoundingClientRect();
+    const region = need(".ui-media-comment-box").getBoundingClientRect();
+
+    return Math.round(card.left - region.left);
+  };
+
+  const before = besideRegion();
+  const start = need(".ui-media-comment-box").getBoundingClientRect().width;
+
+  await press("=");
+  await expect
+    .poll(() => need(".ui-media-comment-box").getBoundingClientRect().width)
+    .toBeGreaterThan(start);
+  await expect.poll(besideRegion).toBe(before);
+});
+
+test.each([
+  { where: "on the picture", away: pressPicture },
+  { where: "beside the picture", away: pressBeside },
+])("a press $where closes an open comment and nothing else", async ({ away }) => {
+  const { onClose } = await openViewer();
+  await openCard();
+
+  await away();
+  await expect.poll(() => drawn(CARD)).toBeNull();
+  expect(zoomOf()).toBe("fitted");
+  expect(onClose).not.toHaveBeenCalled();
+});

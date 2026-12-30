@@ -12,7 +12,7 @@ import {
 import { writePage } from "@repo/database/models/task-pages";
 import { task } from "@repo/database/schemas/task";
 import { TOPIC } from "@repo/database/sync/notification";
-import { taskSync } from "@repo/database/sync/tables";
+import { descriptionCommentReactionSync, taskSync } from "@repo/database/sync/tables";
 import {
   createTask,
   expectTopicsFire,
@@ -115,6 +115,43 @@ it.layer(getTestDB())("a page's comments followed live", (it) => {
           [onPage, [TOPIC.ACCOUNT, owner]],
         );
         yield* startedOn(owner, other, "Another page.");
+
+        const [first] = Option.getOrThrow(
+          yield* readPageCommentThreads(yield* memberDb(owner), page),
+        );
+
+        const entry = first?.entries[0]?.id ?? "";
+
+        for (const reacted of [true, false, true]) {
+          yield* expectTopicsFire(
+            actOnCommentThread(member(owner), threadId, {
+              action: DESCRIPTION_COMMENT_ACTION.REACT,
+              entry,
+              kind: "eyes",
+              emoji: "👀",
+              reacted,
+            }),
+            [onPage],
+          );
+        }
+
+        const reactedOnly: SyncMoved = {
+          keys: (table) => (table === descriptionCommentReactionSync ? [entry] : []),
+          topics: () => [],
+          named: () => [],
+        };
+
+        const moved = Option.getOrThrow(
+          pageCommentsRead.delta?.statements({ userId: teammate, id: page }, reactedOnly) ??
+            Option.none(),
+        );
+
+        expect(yield* runLive(moved.entries)).toEqual([
+          expect.objectContaining({
+            id: entry,
+            reactions: [expect.objectContaining({ kind: "eyes", emoji: "👀" })],
+          }),
+        ]);
 
         expect(yield* pageCommentsRead.topics({ userId: teammate, id: page })).toEqual(
           expect.arrayContaining([onPage, [TOPIC.ACCOUNT, teammate], [TOPIC.AGENT, manager.id]]),

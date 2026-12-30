@@ -231,6 +231,7 @@ export type StartAsk = StartPlace & {
   readonly cause?: WorkCause | undefined;
   readonly title?: string | undefined;
   readonly kind?: AgentKind | undefined;
+  readonly personalName?: string | null | undefined;
   readonly face?: ManagerFace | undefined;
   readonly managerTemplate?: ManagerTemplate | undefined;
   readonly instructions?: string | undefined;
@@ -1235,6 +1236,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
               task: landing.task,
               workspaceId: landing.workspaceId,
               viewer: undefined,
+              senderWords: "",
             }),
           ),
         );
@@ -1295,6 +1297,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     fromMessage: ask.cause === undefined ? undefined : fromMessageOfCause(ask.cause),
     title: rules.title,
     kind: ask.kind,
+    personalName: ask.personalName,
     face: ask.face,
     managerTemplate: ask.managerTemplate,
     instructions: ask.instructions,

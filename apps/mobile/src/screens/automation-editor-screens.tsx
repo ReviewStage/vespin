@@ -84,8 +84,11 @@ import {
   READING_AUTOMATIONS,
 } from "@repo/features/automation-words";
 import { readerZone } from "@repo/features/date-mention";
-import { INTEGRATION_NAME, integrationConnectionOf } from "@repo/features/integration-wire";
-import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
+import {
+  INTEGRATION_NAME,
+  INTEGRATION_PROVIDER,
+  integrationConnectionOf,
+} from "@repo/features/integration-wire";
 import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { choiceAtModel, withoutPersistent } from "@repo/features/model-effort";
 import { agentName } from "@repo/features/model-label";
@@ -100,9 +103,8 @@ import { ACT_UNREACHED_WORDS, andList, loadingWords, MCP_SERVER_LABEL } from "@r
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAgentDefault, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAgentDefault } from "@repo/host/app-state-reads";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
-import { SETTINGS_PAGE } from "@repo/settings";
 import {
   ActionRow,
   BUZZ,
@@ -138,7 +140,7 @@ import {
   WORDS_LOOK,
   WordsField,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -156,12 +158,12 @@ import {
   useWorkspaceAutomations,
   useWorkspaceIntegrations,
 } from "../automations/use-automations.js";
+import { useChosenWorkspace } from "../chosen-workspace.js";
 import { useCloseSheet } from "../close-sheet.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { type Proposed, useProposedAutomation } from "../inbox/proposal-edit-route.js";
 import { useIntegrationsRead } from "../integrations/signed-in-workspace.js";
-import { openInSafari } from "../open-link.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { SheetBar } from "../sheet-bar.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
@@ -342,10 +344,7 @@ function ModelRows({
 
   const preferencesWorkspace = useTasksWorkspace()?.id;
 
-  const { data: fallback } = useQuery({
-    ...appStateQuery,
-    select: selectAgentDefault(preferencesWorkspace),
-  });
+  const fallback = useAppState(selectAgentDefault(preferencesWorkspace));
 
   const shown = choice ?? fallback;
   const models = useMemo(() => (catalog === undefined ? [] : modelOptions(catalog)), [catalog]);
@@ -525,20 +524,25 @@ function SentrySections({
   readonly problems: DraftProblems;
   readonly onDraft: (patch: Partial<AutomationDraft>) => void;
 }) {
+  const router = useRouter();
+  const { choose } = useChosenWorkspace(useWorkspaces());
+
   if (sentry !== undefined && sentry.installations.length === 0) {
     return (
       <ListSection title={SENTRY_WORDS.NOT_INSTALLED} footer={SENTRY_WORDS.INSTALL_DETAIL}>
         <PushRow
           label={SENTRY_WORDS.INSTALL}
-          goes={PUSH_ROW_GOES.OUT}
-          onPress={() =>
-            openInSafari(
-              linkOf(
-                { kind: LINK_DESTINATION.SETTINGS, page: SETTINGS_PAGE.WORKSPACE },
-                workspace.slug ?? workspace.id,
-              ),
-            )
-          }
+          goes={PUSH_ROW_GOES.PAGE}
+          onPress={() => {
+            choose(workspace.id);
+            router.push(
+              {
+                pathname: SETTINGS_ROUTE.INTEGRATION,
+                params: { provider: INTEGRATION_PROVIDER.SENTRY },
+              },
+              { withAnchor: true },
+            );
+          }}
         />
       </ListSection>
     );
@@ -1298,7 +1302,7 @@ export function AutomationEditorScreen() {
 
   const preset = Object.values(AUTOMATION_PRESET).find((each) => each === presetParam);
   const chosen = useTasksWorkspace();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const workspace = workspaces.find((each) => each.id === workspaceParam) ?? chosen;
   const read = useWorkspaceAutomations(automationId === undefined ? undefined : workspace?.id);
   const leave = useCloseSheet();

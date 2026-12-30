@@ -7,18 +7,15 @@ import type { InboxRow } from "@repo/features/inbox-digest";
 import { FEED_ENTRY, type FeedManagerThread } from "@repo/features/inbox-feed-model";
 import {
   holderName,
-  INBOX_RUN_LABEL,
-  INBOX_RUNS,
   type InboxAnyHolder,
-  type InboxRun,
   inboxLatestMarkdown,
   inboxPreviewMarkdown,
 } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
 import type { MessageFileChip } from "@repo/features/message-files";
-import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
-import { TERM } from "@repo/features/words";
+import { mediaCommentReplyOf } from "@repo/features/transcript-lines";
 import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
@@ -27,10 +24,6 @@ import {
   BUTTON_VARIANT,
   Button,
   EmptyState,
-  GROUP_HEAD,
-  GROUP_HEADING,
-  GROUP_LOOK,
-  GroupHeader,
   INLINE_REF_TONE,
   InlineRefToneScope,
   LIST_INSET,
@@ -41,7 +34,6 @@ import {
   LIST_ROW_META,
   List,
   ListRow,
-  NAV_COUNT_SHOWN,
   NewAboveFrame,
   OneLine,
   QuietWords,
@@ -56,14 +48,19 @@ import {
   UnreadMark,
   useDropTarget,
   useNearView,
-  useRovingKeys,
   useSideSplit,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { PICTURE_STATE, pictureStateOf } from "@repo/ui/picture-read";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQueries } from "@tanstack/react-query";
-import { Schema } from "effect";
+import {
+  AnimatePresence,
+  domMax,
+  type HTMLMotionProps,
+  LazyMotion,
+  MotionConfig,
+} from "motion/react";
 import {
   Fragment,
   type ReactNode,
@@ -74,16 +71,11 @@ import {
   useState,
 } from "react";
 import { useAppCommand } from "../app-commands.js";
-import { groupCount } from "../desktop/sidebar-fold.js";
 import type { InboxMailThread } from "../inbox-route.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { revealWithin } from "../scroll-within.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { Time } from "../time.js";
-import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
-import { keptKey } from "../use-kept.js";
-import { useDeviceFold } from "../view-choices.js";
-import { agentName } from "./agent-model.js";
 import { lineSubject } from "./agent-ref.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { AgentFace } from "./feed-message.js";
@@ -104,10 +96,11 @@ import {
   mailListed,
   mailPicked,
   mailPickOf,
-  mailRuns,
   mailStep,
 } from "./inbox-mail-model.js";
 import { INBOX_ZERO_VIEW, InboxZero } from "./inbox-zero.js";
+import { MediaCommentChip } from "./line-cards.js";
+import { type ManagerNameOf, useManagerNameOf } from "./manager-name.js";
 import { clippedLineFiles, SentMessageWords } from "./skill-chip.js";
 import { useFeedTitle } from "./stored-title.js";
 import { AgentPlaceMentions, HolderPlaceMentions } from "./task-mentions.js";
@@ -136,27 +129,16 @@ const DETAIL_MIN = 360;
 
 const ROW_SELECTOR = "[data-place-key]";
 
-const NO_RUNS: readonly InboxRun[] = [];
+const ROW_SLIDE = 12;
 
-const KEPT_RUN_FOLDS = keptKey(
-  "app.inboxFoldedRuns",
-  Schema.fromJsonString(Schema.Array(Schema.Literals(INBOX_RUNS))),
-);
+const ROW_GLIDE = { duration: 0.2, ease: "easeOut" } as const;
 
-interface RunFolds {
-  readonly folded: readonly InboxRun[];
-  readonly onFold: (run: InboxRun, fold: boolean) => void;
-}
-
-function useRunFolds(): RunFolds {
-  const staged = useAppStateSlice(selectFixtureStaged) === true;
-  const folds = useDeviceFold(VIEW_CHOICE_KEY.INBOX_FOLDED_RUNS, KEPT_RUN_FOLDS, NO_RUNS, staged);
-
-  const onFold = (run: InboxRun, fold: boolean) =>
-    folds.change((held) => [...held.filter((each) => each !== run), ...(fold ? [run] : [])]);
-
-  return { folded: folds.value, onFold };
-}
+const ROW_MOTION = {
+  layout: "position",
+  initial: { opacity: 0, x: -ROW_SLIDE },
+  animate: { opacity: 1, x: 0 },
+  exit: { opacity: 0, x: ROW_SLIDE },
+} as const satisfies HTMLMotionProps<"li">;
 
 function rowOf(list: HTMLElement | null, key: string): HTMLElement | undefined {
   if (list === null) return undefined;
@@ -177,14 +159,17 @@ function senderName(
   listed: ListedAgent | undefined,
   agents: readonly AgentSummary[] | undefined,
   models: AgentsControl["models"],
+  nameOf: ManagerNameOf,
 ): string {
+  if (listed !== undefined) return nameOf(listed, models);
+
   if (card.kind === FEED_ENTRY.MANAGER_THREAD) {
     return card.thread.managerTitle ?? card.thread.root.authorName;
   }
 
-  if (listed !== undefined) return agentName(listed, models);
+  const held = agents?.find((each) => each.id === card.item.agentId);
 
-  return agents?.find((each) => each.id === card.item.agentId)?.title ?? holderName(card.holder);
+  return held === undefined || held.title === null ? holderName(card.holder) : nameOf(held, models);
 }
 
 function SenderFace({
@@ -200,9 +185,10 @@ function SenderFace({
   models: AgentsControl["models"];
   readerId: string | undefined;
 }): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   const known = listed?.face;
   const face = card.kind === FEED_ENTRY.MANAGER_THREAD ? (card.thread.managerFace ?? known) : known;
-  const subject = listed === undefined ? undefined : lineSubject(listed, models, readerId);
+  const subject = listed === undefined ? undefined : lineSubject(listed, models, readerId, nameOf);
 
   return <AgentFace face={face} subject={subject} name={name} />;
 }
@@ -278,17 +264,34 @@ function ThreadPreview({
   near: boolean;
 }): React.JSX.Element {
   const files = previewChips(chatFileChips(message), near);
+
+  const reply =
+    message.authorKind === MANAGER_CHAT_AUTHOR.AGENT
+      ? mediaCommentReplyOf(message.text)
+      : undefined;
+
   const writer = mailChatWriter(message, readerId);
 
   const said = filesMarked(
-    message.text.trim(),
+    (reply?.words ?? message.text).trim(),
     files.map((file) => file.name),
   );
 
   const words = writer === undefined ? said : `${writer}: ${said}`;
 
-  return (
+  const drawn = (
     <SentMessageWords agentId={message.agentId} files={files} words={words} clip={PREVIEW_CHARS} />
+  );
+
+  if (reply === undefined) return drawn;
+
+  return (
+    <span className="inline-flex items-baseline gap-tight-gap">
+      <span>
+        <MediaCommentChip reply={reply} agentId={message.agentId} near={near} />
+      </span>
+      {drawn}
+    </span>
   );
 }
 
@@ -380,6 +383,7 @@ function CardMentions({
 
 function ThreadRow({
   card,
+  order,
   current,
   agents,
   models,
@@ -388,6 +392,7 @@ function ThreadRow({
   onPick,
 }: {
   card: InboxDeckCard;
+  order: string;
   current: boolean;
   agents: readonly AgentSummary[] | undefined;
   models: AgentsControl["models"];
@@ -395,8 +400,9 @@ function ThreadRow({
   readImage: PictureReader;
   onPick: (key: string) => void;
 }): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   const listed = useTaskListRow(useTaskListCollections().agents, cardAgentId(card));
-  const name = senderName(card, listed, agents, models);
+  const name = senderName(card, listed, agents, models, nameOf);
   const title = useFeedTitle(card);
 
   const drop = useDropTarget(
@@ -449,6 +455,7 @@ function ThreadRow({
         currentLook={LIST_ROW_CURRENT_LOOK.FILL}
         unread={card.unread}
         placeKey={card.key}
+        motion={{ ...ROW_MOTION, layoutDependency: order }}
         onPress={() => onPick(card.key)}
       />
     </CardMentions>
@@ -498,7 +505,6 @@ function MailPanes({
       shown,
       onViewThread,
       managerId,
-      quietPinned: true,
     });
 
   const list = useRef<HTMLDivElement | null>(null);
@@ -528,30 +534,13 @@ function MailPanes({
   if (view.deck !== deck) setDeck(view.deck);
 
   const pick: MailPick = routed.thread === undefined ? MAIL_START : { key: routed.thread };
-  const listed = mailListed(cards, view, now);
+  const listed = mailListed(cards, view);
   const [hold, setHold] = useState<MailHold | undefined>(undefined);
   const nextHold = mailHoldOf(hold, listed, cards, pick);
 
   if (nextHold !== hold) setHold(nextHold);
 
-  const folds = useRunFolds();
-
-  const runsWalk = useRovingKeys<HTMLDivElement>({
-    stop: ROVING_STOP.CHOSEN,
-    moveTo: (item) => {
-      item.focus();
-      const key = item.closest<HTMLElement>(ROW_SELECTOR)?.dataset["placeKey"];
-
-      if (key !== undefined) pickKey(key);
-    },
-  });
-
-  const { runs, shown: remaining } = mailRuns(
-    mailHeld(listed, cards, nextHold, (card) => cardPutOff(card, now)),
-    folds.folded,
-    pick.key,
-  );
-
+  const remaining = mailHeld(listed, cards, nextHold, (card) => cardPutOff(card, now));
   const picked = mailPicked(remaining, pick);
 
   const { current, at } = picked;
@@ -630,7 +619,7 @@ function MailPanes({
 
   useAppCommand(APP_COMMAND.RESOLVE, keyed(finish), holds);
 
-  if (runs === undefined && remaining.length === 0) {
+  if (remaining.length === 0) {
     return (
       <div ref={frame} className="flex min-h-0 flex-1 flex-col">
         {head}
@@ -649,28 +638,7 @@ function MailPanes({
     );
   }
 
-  const threadList = (shownCards: readonly InboxDeckCard[], joinsWalk: boolean) => (
-    <List
-      label={MAIL_WORDS.LIST}
-      inset={LIST_INSET.ROW}
-      onStepTo={pickKey}
-      rovingStop={ROVING_STOP.CHOSEN}
-      joinsWalk={joinsWalk}
-    >
-      {shownCards.map((card) => (
-        <ThreadRow
-          key={card.key}
-          card={card}
-          current={card.key === currentKey}
-          agents={agents.agents}
-          models={agents.models}
-          readerId={readerId}
-          readImage={readImage}
-          onPick={openKey}
-        />
-      ))}
-    </List>
-  );
+  const order = remaining.map((card) => card.key).join(" ");
 
   const listPane = (
     <NewAboveFrame
@@ -680,25 +648,32 @@ function MailPanes({
       <ScrollArea ref={list}>
         <div className="p-row-inset">
           <ReplayPrivate>
-            {runs === undefined ? (
-              threadList(remaining, false)
-            ) : (
-              <div {...runsWalk}>
-                {runs.map(({ run, cards: inRun, count, folded }) => (
-                  <GroupHeader
-                    key={run}
-                    look={GROUP_LOOK.SECTION}
-                    heading={GROUP_HEADING.NONE}
-                    head={GROUP_HEAD.STICKS}
-                    label={INBOX_RUN_LABEL[run]}
-                    count={{ ...groupCount(count, TERM.INBOX_ITEM), shown: NAV_COUNT_SHOWN.ALWAYS }}
-                    fold={{ open: !folded, onOpenChange: (open) => folds.onFold(run, !open) }}
-                  >
-                    {inRun.length === 0 ? null : threadList(inRun, true)}
-                  </GroupHeader>
-                ))}
-              </div>
-            )}
+            <LazyMotion features={domMax}>
+              <MotionConfig reducedMotion="user" transition={ROW_GLIDE}>
+                <List
+                  label={MAIL_WORDS.LIST}
+                  inset={LIST_INSET.ROW}
+                  onStepTo={pickKey}
+                  rovingStop={ROVING_STOP.CHOSEN}
+                >
+                  <AnimatePresence initial={false} mode="popLayout">
+                    {remaining.map((card) => (
+                      <ThreadRow
+                        key={card.key}
+                        card={card}
+                        order={order}
+                        current={card.key === currentKey}
+                        agents={agents.agents}
+                        models={agents.models}
+                        readerId={readerId}
+                        readImage={readImage}
+                        onPick={openKey}
+                      />
+                    ))}
+                  </AnimatePresence>
+                </List>
+              </MotionConfig>
+            </LazyMotion>
           </ReplayPrivate>
         </div>
       </ScrollArea>

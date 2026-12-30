@@ -514,9 +514,16 @@
   }
 
   .ui-list-row-actions {
+    --ui-list-row-acts-press: auto;
+
     grid-column: acts;
     margin-inline-start: var(--ui-control-gap);
     padding-inline-end: var(--ui-list-row-acts-inset);
+    pointer-events: none;
+  }
+
+  .ui-list-row-actions > :not(.ui-list-row-shortcut) {
+    pointer-events: var(--ui-list-row-acts-press);
   }
 
   .ui-list-row-more {
@@ -597,13 +604,14 @@
   }
 
   .ui-list-row[data-actions="hover"] .ui-list-row-actions {
+    --ui-list-row-acts-press: none;
+
     position: relative;
     grid-column: end;
     justify-self: end;
     height: 0;
     margin-inline-start: var(--ui-icon-gap);
     opacity: 0;
-    pointer-events: none;
     transform: translateX(var(--ui-list-row-step));
     transition:
       opacity var(--ui-duration-hover) var(--ui-motion-exit),
@@ -632,8 +640,9 @@
       [data-menu-open="true"]
     )
     .ui-list-row-actions {
+    --ui-list-row-acts-press: auto;
+
     opacity: 1;
-    pointer-events: auto;
     transform: translateX(0);
   }
 
@@ -657,8 +666,9 @@
 
   @media (hover: hover) {
     .ui-list-row[data-actions="hover"]:hover .ui-list-row-actions {
+      --ui-list-row-acts-press: auto;
+
       opacity: 1;
-      pointer-events: auto;
       transform: translateX(0);
     }
 
@@ -763,8 +773,9 @@
 
   @media (hover: none) {
     .ui-list-row[data-actions="hover"][data-current="true"] .ui-list-row-actions {
+      --ui-list-row-acts-press: auto;
+
       opacity: 1;
-      pointer-events: auto;
       transform: translateX(0);
     }
 
@@ -784,11 +795,10 @@
   }
 
   .ui-list-row-fold {
+    grid-column: leading;
     justify-self: stretch;
     margin-block: 0;
     margin-inline: var(--ui-list-row-inset-inline) var(--ui-icon-gap);
-    opacity: 0;
-    transition: opacity var(--ui-duration-hover) var(--ui-motion-exit);
   }
 
   .ui-list-row[data-meta="title"] .ui-list-row-fold {
@@ -797,26 +807,50 @@
     margin-block-start: var(--ui-list-row-inset-block);
   }
 
-  .ui-list-row[data-fold="true"] .ui-list-row-leading {
-    isolation: isolate;
-    transition: opacity var(--ui-duration-hover) var(--ui-motion-exit);
-  }
+  @media (hover: hover) {
+    .ui-list-row-fold {
+      opacity: 0;
+      transition: opacity var(--ui-duration-hover) var(--ui-motion-exit);
+    }
 
-  .ui-list-row:is(:hover, [data-fold-held="true"]) .ui-list-row-fold {
-    opacity: 1;
-  }
+    .ui-list-row[data-fold="true"] .ui-list-row-leading {
+      isolation: isolate;
+      transition: opacity var(--ui-duration-hover) var(--ui-motion-exit);
+    }
 
-  .ui-list-row[data-fold="true"]:is(:hover, [data-fold-held="true"]) .ui-list-row-leading {
-    opacity: 0;
+    .ui-list-row:is(:hover, [data-fold-held="true"]) .ui-list-row-fold {
+      opacity: 1;
+    }
+
+    .ui-list-row[data-fold="true"]:is(:hover, [data-fold-held="true"]) .ui-list-row-leading {
+      opacity: 0;
+    }
   }
 
   @media (hover: none) {
     .ui-list-row-fold {
-      opacity: 1;
+      position: relative;
+      grid-column: fold;
+      margin-inline: var(--ui-icon-gap) var(--ui-list-row-inset-inline);
     }
 
-    .ui-list-row[data-fold="true"] .ui-list-row-leading {
-      opacity: 0;
+    .ui-list-row[data-more="true"] .ui-list-row-fold {
+      margin-inline-start: calc((var(--ui-touch-target) - var(--ui-control-icon)) / 2);
+    }
+
+    .ui-list-row-fold::before {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: var(--ui-touch-target);
+      height: var(--ui-touch-target);
+      transform: translate(-50%, -50%);
+      content: "";
+    }
+
+    .ui-list-row[data-fold="true"]
+      > :is(.ui-list-row-main, .ui-list-row-end, .ui-list-row-actions, .ui-list-row-more) {
+      padding-inline-end: 0;
     }
   }
 }

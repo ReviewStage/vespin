@@ -206,7 +206,7 @@ export function unsentStatusLine(send: UnsentSend): string | undefined {
     return UNDELIVERED_FILES_LOST;
   }
 
-  return UNDELIVERED_WORDS.NOT_DELIVERED;
+  return send.why || UNDELIVERED_WORDS.NOT_DELIVERED;
 }
 
 export function unsentCanRetry(send: UnsentSend): boolean {
@@ -286,9 +286,11 @@ type AskStanding = Pick<InboxItem, "revision" | "status">;
 
 function draftWithoutLapsedPicks(
   draft: ListedComposerDraft,
-  item: AskStanding | undefined,
+  askOf: (place: ListedComposerDraft["place"]) => AskStanding | undefined,
 ): ListedComposerDraft {
   if (!draftHoldsPicks(draft)) return draft;
+
+  const item = askOf(draft.place);
 
   const standing =
     item !== undefined && item.status === INBOX_STATUS.OPEN && draft.revision === item.revision;
@@ -314,11 +316,10 @@ export function workspaceDrafts(input: {
 }): readonly ListedComposerDraft[] {
   const kept = input.drafts
     .map((draft) =>
-      draftWithoutLapsedPicks(
-        draft,
-        draft.place.kind === COMPOSER_DRAFT_PLACE.INBOX
-          ? input.inboxItemOf(draft.place)
-          : input.threadAskOf(draft.place),
+      draftWithoutLapsedPicks(draft, (place) =>
+        place.kind === COMPOSER_DRAFT_PLACE.INBOX
+          ? input.inboxItemOf(place)
+          : input.threadAskOf(place),
       ),
     )
     .filter((draft) => draftHasContent(draft) && input.agentIds.has(draft.place.agentId));

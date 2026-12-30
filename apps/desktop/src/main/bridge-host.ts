@@ -1,14 +1,11 @@
-import type { ActPortHandler, ActSender } from "@repo/host/act-port";
-import type { AppStateRead } from "@repo/host/app-state";
 import {
-  ACT_PORT,
   BRIDGE,
   type Bridge,
   type BridgeArgumentsFor,
-  type BridgeMethod,
   type BridgeResultFor,
 } from "@repo/host/bridge";
-import { type Context, Record } from "effect";
+import type { BridgeMethod, WindowLineMethod } from "@repo/host/bridge-channels";
+import { Record } from "effect";
 import type { IpcMain, IpcMainEvent, IpcMainInvokeEvent, WebContents } from "electron";
 
 interface BridgeContext {
@@ -20,13 +17,13 @@ type BridgeHandler<Method extends BridgeMethod> = (
   ...args: BridgeArgumentsFor<Method>
 ) => BridgeResultFor<Method> | Promise<BridgeResultFor<Method>>;
 
-type InvokeMethod = {
-  [Method in BridgeMethod]: Bridge[Method]["kind"] extends "invoke" ? Method : never;
-}[BridgeMethod];
+type MainMethod = Exclude<BridgeMethod, WindowLineMethod>;
 
-type ReportMethod = Exclude<BridgeMethod, InvokeMethod>;
+type AnswerMethod = {
+  [Method in MainMethod]: Bridge[Method]["kind"] extends "invoke" ? Method : never;
+}[MainMethod];
 
-type AnswerMethod = Exclude<InvokeMethod, "requestAppState">;
+type ReportMethod = Exclude<MainMethod, AnswerMethod>;
 
 export type ReportHandlers = { readonly [Method in ReportMethod]: BridgeHandler<Method> };
 
@@ -35,12 +32,8 @@ export type AnswerHandlers = { readonly [Method in AnswerMethod]: BridgeHandler<
 export interface BridgeHostDependencies {
   ipcMain: Pick<IpcMain, "handle" | "on">;
   trustedSender: (event: IpcMainEvent | IpcMainInvokeEvent) => boolean;
-  senderOf: (sender: WebContents) => ActSender<WebContents>;
-  actPort: ActPortHandler<WebContents>;
-  services: Context.Context<never>;
   reports: ReportHandlers;
   answers: AnswerHandlers;
-  snapshotFor: (sender: WebContents) => Promise<AppStateRead>;
 }
 
 type ErasedHandler = (context: BridgeContext, ...args: never[]) => void;
@@ -51,28 +44,7 @@ type ErasedAnswer = (
 ) => BridgeResultFor<AnswerMethod> | Promise<BridgeResultFor<AnswerMethod>>;
 
 export function registerBridgeHost(dependencies: BridgeHostDependencies): void {
-  const { ipcMain, trustedSender, senderOf, actPort, services, reports, answers, snapshotFor } =
-    dependencies;
-
-  ipcMain.on(ACT_PORT.CHANNEL, (event) => {
-    const [port] = event.ports;
-
-    if (port === undefined || event.senderFrame?.parent !== null) return;
-    actPort.upgrade(port, {
-      context: () => ({
-        actor: senderOf(event.sender),
-        trusted: trustedSender(event),
-        "effect/context": services,
-      }),
-    });
-    port.start();
-  });
-
-  ipcMain.handle(BRIDGE.requestAppState.channel, async (event) => {
-    if (!trustedSender(event)) throw new Error("Invalid bridge request");
-
-    return snapshotFor(event.sender);
-  });
+  const { ipcMain, trustedSender, reports, answers } = dependencies;
 
   for (const method of Record.keys(reports)) {
     const definition = BRIDGE[method];

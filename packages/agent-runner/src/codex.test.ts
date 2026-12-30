@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
+import { HOSTED_API_ERROR } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Logger, Match, Queue, Stream } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -20,6 +21,7 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
   RUNNER_GATEWAY,
   RUNNER_HARNESS,
   RUNNER_PLACE,
@@ -39,7 +41,7 @@ import {
 import { fakeCheckoutSnapshots } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
-import { ANSWER, makeFakeService } from "./testing/fake-service.js";
+import { ANSWER, canonicalToolsOf, makeFakeService, nativeEvents } from "./testing/fake-service.js";
 
 const BEARER = "runner-bearer-for-tests";
 const EVENTS_URL = "https://app.test/runner/events";
@@ -310,11 +312,15 @@ it.effect.each([
       assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
       assert.deepEqual(spawned[0]?.received, sent);
       assert.deepEqual(
-        service.applied.map(({ sequence, message: event }) => ({
+        nativeEvents(service.applied).map(({ sequence, message: event }) => ({
           sequence,
           message: "requestId" in event ? { ...event, requestId: RECORDED_REQUEST_ID } : event,
         })),
         posted.map((event, index) => ({ sequence: FIRST_SEQUENCE + index, message: event })),
+      );
+      assert.deepEqual(
+        canonicalToolsOf(service.applied),
+        recorded === "fresh" ? ["bash running", "bash answered"] : [],
       );
     }),
 );
@@ -427,6 +433,7 @@ it.effect.each([
       expect(service.applied.at(-1)?.message).toEqual({
         type: RUNNER_EVENT.END,
         reason: RUNNER_END.FAILED,
+        failure: RUNNER_FAILURE.REFUSED,
         detail: `turn/start: ${forbids(refusals.at(-1) ?? "")}`,
       });
     }),
@@ -498,6 +505,78 @@ it.effect(
       assert.equal(existsSync(join(home, escaping)), false, "a rollout written outside the home");
       vi.restoreAllMocks();
       rmSync(home, { recursive: true, force: true });
+    }),
+);
+
+const LIMITS_READ = "account/rateLimits/read";
+
+const SPENT = {
+  primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1_792_538_700 },
+  secondary: null,
+};
+
+it.effect.each([
+  { on: "its Mac's sign-in", env: ENV, answer: { result: { rateLimits: SPENT } }, said: [SPENT] },
+  {
+    on: "a sign-in Codex cannot read limits for",
+    env: ENV,
+    answer: { error: { code: -32600, message: "no usage" } },
+    said: [],
+  },
+  { on: "an API key", env: { ...ENV, [RUNNER_ENV.OPENAI_API_KEY]: "sk-fixture" }, said: [] },
+])(
+  "a turn a usage limit fails says when the limit resets before it ends, where Codex knows: on $on",
+  ({ env, answer, said }) =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const limited: Exchange = {
+        ...RESUMED_TURN,
+        reply: [
+          ...RESUMED_TURN.reply.filter(
+            ({ method }) => method !== "turn/completed" && method !== "account/rateLimits/updated",
+          ),
+          {
+            method: "turn/completed",
+            params: {
+              threadId: THREAD,
+              turn: {
+                id: "00000000-0000-4000-8000-000000000008",
+                status: "failed",
+                error: {
+                  message: "You’ve hit your usage limit.",
+                  codexErrorInfo: "usageLimitExceeded",
+                },
+              },
+            },
+          },
+        ],
+      };
+
+      const reads =
+        answer === undefined ? [] : [{ method: LIMITS_READ, reply: [{ id: 0, ...answer }] }];
+
+      const { spawned, write, run } = yield* launch(
+        [{ exchanges: [...RESUME, limited, ...reads] }],
+        service,
+        env,
+      );
+
+      yield* write({ ...CONFIG, threadId: THREAD });
+      yield* write(message("What exact line did you first write to PROBE.md?", LINE.FIRST));
+      expect(yield* Fiber.join(run)).toBe(RUNNER_END.FAILED);
+      expect(spawned[0]?.unexpected).toEqual([]);
+      expect(received(spawned[0], LIMITS_READ)).toHaveLength(reads.length);
+
+      const posted = service.applied.map((each) => each.message);
+      expect(posted.at(-1)).toMatchObject({ type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED });
+      expect(
+        posted.flatMap((each) =>
+          "method" in each && each.method === "account/rateLimits/updated"
+            ? [each.params.rateLimits]
+            : [],
+        ),
+      ).toEqual(said);
     }),
 );
 
@@ -580,6 +659,7 @@ it.effect("ends the launch as failed when app-server exits, its secrets taken ou
     assert.deepEqual(service.applied.at(-1)?.message, {
       type: RUNNER_EVENT.END,
       reason: RUNNER_END.FAILED,
+      failure: RUNNER_FAILURE.CRASHED,
       detail: "app-server exited: panic: bad token [redacted]",
     });
   }),
@@ -642,6 +722,7 @@ it.effect.each([
     expect(service.applied.at(-1)?.message).toEqual({
       type: RUNNER_EVENT.END,
       reason: RUNNER_END.FAILED,
+      failure: RUNNER_FAILURE.CRASHED,
       detail,
     });
   }),
@@ -705,9 +786,51 @@ it.effect("a plan token app-server writes to stderr is taken out of why its laun
     expect(service.applied.at(-1)?.message).toEqual({
       type: RUNNER_EVENT.END,
       reason: RUNNER_END.FAILED,
+      failure: RUNNER_FAILURE.CRASHED,
       detail: "account/login/start: app-server did not answer in time: signing in with [redacted]",
     });
   }),
+);
+
+it.effect.each([
+  { status: 409, tries: 1, failure: RUNNER_FAILURE.REFUSED },
+  { status: 503, tries: 5, failure: RUNNER_FAILURE.CRASHED },
+])(
+  "a launch whose plan sign-in the service answers $status after $tries tries ends $failure, naming the service's code",
+  ({ status, tries, failure }) =>
+    Effect.gen(function* () {
+      const service = fakeService();
+      let asked = 0;
+
+      const http = fakeHttpClientLayer((url, init) => {
+        if (url !== TOKEN_URL) return service.respond(url, init);
+        asked += 1;
+
+        return Promise.resolve(
+          Response.json({ error: HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT }, { status }),
+        );
+      });
+
+      const { write, run } = yield* launch(
+        [{ exchanges: OPEN.slice(0, 2) }],
+        service,
+        SANDBOX_ENV,
+        { http },
+      );
+
+      yield* write(CONFIG);
+      yield* passed(60, run);
+
+      expect(yield* Fiber.join(run)).toBe(RUNNER_END.FAILED);
+      expect(asked).toBe(tries);
+      expect(service.applied.at(-1)?.message).toEqual({
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        failure,
+        detail:
+          "account/login/start: The service refused the plan's sign-in: agent-plan-signed-out",
+      });
+    }),
 );
 
 it.effect(

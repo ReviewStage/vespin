@@ -25,7 +25,7 @@ interface NativeHelperOptions {
 
 let resolvedNativeDirectory: string | undefined;
 
-function nativeDirectory(): string {
+export function nativeDirectory(): string {
   resolvedNativeDirectory ??= app.isPackaged
     ? process.resourcesPath
     : path.join(app.getAppPath(), ".build", "native");

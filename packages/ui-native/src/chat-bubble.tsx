@@ -14,6 +14,8 @@ export const BUBBLE_SHARE = 0.85;
 
 export const BUBBLE_PADDING = { HORIZONTAL: SPACE.S3, VERTICAL: SPACE.S2 } as const;
 
+export const BUBBLE_CORNER = RADIUS.L;
+
 const JOINED_CORNER = RADIUS.S;
 
 const RUN_CORNERS: Record<ChatSide, Record<ChatRun, ViewStyle>> = {
@@ -41,9 +43,9 @@ const SIDE_ALIGN = {
 
 const styles = StyleSheet.create({
   row: { alignSelf: "stretch" },
+  ground: { borderRadius: BUBBLE_CORNER },
   bubble: {
-    maxWidth: `${BUBBLE_SHARE * 100}%`,
-    borderRadius: RADIUS.L,
+    borderRadius: BUBBLE_CORNER,
     paddingHorizontal: BUBBLE_PADDING.HORIZONTAL,
     paddingVertical: BUBBLE_PADDING.VERTICAL,
   },
@@ -67,6 +69,29 @@ export function chatRunOf(joinsAbove: boolean, joinsBelow: boolean): ChatRun {
   return joinsBelow ? CHAT_RUN.MIDDLE : CHAT_RUN.LAST;
 }
 
+export function Bubble({
+  side,
+  run,
+  maxWidth,
+  children,
+}: {
+  readonly side: ChatSide;
+  readonly run: ChatRun;
+  readonly maxWidth: NonNullable<ViewStyle["maxWidth"]>;
+  readonly children: ReactNode;
+}) {
+  const colors = useColors();
+  const corners = RUN_CORNERS[side][run];
+
+  return (
+    <View style={[styles.ground, corners, { maxWidth, backgroundColor: colors.GROUND }]}>
+      <View style={[styles.bubble, corners, { backgroundColor: colors.FILL_STRONG }]}>
+        {children}
+      </View>
+    </View>
+  );
+}
+
 export function ChatBubble({
   side,
   run,
@@ -76,15 +101,11 @@ export function ChatBubble({
   readonly run: ChatRun;
   readonly children: ReactNode;
 }) {
-  const colors = useColors();
-
   return (
     <View style={[styles.row, { alignItems: SIDE_ALIGN[side] }]}>
-      <View
-        style={[styles.bubble, RUN_CORNERS[side][run], { backgroundColor: colors.FILL_STRONG }]}
-      >
+      <Bubble side={side} run={run} maxWidth={`${BUBBLE_SHARE * 100}%`}>
         {children}
-      </View>
+      </Bubble>
     </View>
   );
 }

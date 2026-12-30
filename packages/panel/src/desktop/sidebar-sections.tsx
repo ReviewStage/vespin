@@ -46,7 +46,7 @@ import { AgentRun, SidebarAgentGroupsContext, standsUnderFold } from "./sidebar-
 import { SIDEBAR_SECTION_SLOT, sidebarHead } from "./sidebar-fold.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
 import type { SidebarRunsPlace } from "./sidebar-run.js";
-import { useRowDrag } from "./use-row-drag.js";
+import { type DropWrite, useRowDrag } from "./use-row-drag.js";
 
 export const PINNED_DROP_ZONE = "pinned";
 
@@ -152,7 +152,7 @@ interface SectionContext {
   readonly folded: (sectionId: string) => boolean;
   readonly onToggle: (sectionId: string) => void;
   readonly runs: SidebarRunsPlace;
-  readonly onDropAgent: (agent: ListedAgent, zone: string, at: number) => void;
+  readonly onDropAgent: (agent: ListedAgent, zone: string, at: number) => DropWrite;
   readonly onCarried: (carried: boolean) => void;
   readonly carrying: boolean;
 }
@@ -206,8 +206,9 @@ function SectionRows({
         const moving = agents[from]?.entry;
         const beside = agents[to]?.entry;
 
-        if (moving === undefined || beside === undefined) return;
-        context.dialogs.write(
+        if (moving === undefined || beside === undefined) return undefined;
+
+        return context.dialogs.write(
           placeMemberWrites(order, moving, sectionId, order.indexOf(beside), Date.now()),
         );
       };

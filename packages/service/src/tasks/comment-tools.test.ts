@@ -659,7 +659,7 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
         expect(text).not.toMatch(/\btask\b/u);
 
         const inThread = { sender: "Charles Pan", chatThread: "a1b2c3d4" } as const;
-        const place = "`thread_ts` `a1b2c3d4`";
+        const place = "`thread` `a1b2c3d4`";
 
         expect(commentAskMessage({ ...inThread, thread })).toContain(place);
         expect(

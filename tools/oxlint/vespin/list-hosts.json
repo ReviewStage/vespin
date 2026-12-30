@@ -1,0 +1,12 @@
+{
+  "kept": {
+    "packages/ui-native/src/transcript.tsx": {
+      "ListEmptyComponent": "The empty state, which stands alone while the list holds no rows, so no scroll mounts it."
+    }
+  },
+  "notListRows": {
+    "packages/ui-native/src/glass-bar.tsx": {
+      "DockedRow": "The row of controls docked over the keyboard: one a screen, in no list."
+    }
+  }
+}

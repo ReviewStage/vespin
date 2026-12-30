@@ -23,12 +23,7 @@ export const AGENT_RUNTIME = {
 
 export type AgentRuntime = (typeof AGENT_RUNTIME)[keyof typeof AGENT_RUNTIME];
 
-export const NATIVE_AGENT_RUNTIMES = [
-  AGENT_RUNTIME.CLAUDE_CODE,
-  AGENT_RUNTIME.CODEX,
-  AGENT_RUNTIME.CURSOR,
-  AGENT_RUNTIME.GEMINI,
-] as const;
+export const NATIVE_AGENT_RUNTIMES = Object.values(RUNNER_HARNESS);
 
 export type NativeAgentRuntime = (typeof NATIVE_AGENT_RUNTIMES)[number];
 
@@ -167,6 +162,7 @@ export const agentSummarySchema = EffectSchema.Struct({
   runtime: optionalReadingUnknown(EffectSchema.Literals(NATIVE_AGENT_RUNTIMES)),
   title: EffectSchema.NullOr(EffectSchema.String),
   kind: optionalReadingUnknown(EffectSchema.Literal(AGENT_KIND.MANAGER)),
+  personalName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   face: EffectSchema.optionalKey(managerFaceSchema),
   managerRole: optionalReadingUnknown(EffectSchema.Literals(Object.values(MANAGER_ROLE))),
   isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
@@ -230,6 +226,7 @@ export const agentSummarySchema = EffectSchema.Struct({
       }),
     ),
   ),
+  pending: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 export type AgentSummary = typeof agentSummarySchema.Type;

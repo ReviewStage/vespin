@@ -4,6 +4,7 @@ import { StyleSheet, useColorScheme } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { drawnDiff } from "./diff-view-model.js";
 import { type NativeDiffLook, NativeDiffView } from "./diff-view-native.js";
+import { useClearOfDock } from "./glass-bar.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { useColors } from "./tokens/colors.js";
 import { SYNTAX_COLORS } from "./tokens/syntax-colors.js";
@@ -51,6 +52,7 @@ export function DiffView({
   readonly testID?: string | undefined;
 }) {
   const colors = useColors();
+  const clear = useClearOfDock();
   const dark = useColorScheme() === "dark";
   const fontSize = useScaledSize(TEXT_SIZE.FOOTNOTE);
   const drawn = useMemo(() => drawnDiff(patch, threads, path), [patch, threads, path]);
@@ -74,7 +76,7 @@ export function DiffView({
   if (drawn === undefined) return unreadable;
 
   return (
-    <ReplayPrivate style={styles.fill}>
+    <ReplayPrivate style={[styles.fill, clear]}>
       <NativeDiffView
         rows={drawn.columns}
         path={path}

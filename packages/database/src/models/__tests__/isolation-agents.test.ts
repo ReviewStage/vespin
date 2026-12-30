@@ -4,6 +4,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { APPROVAL_STATUS } from "@repo/features/agent-approval-wire";
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import {
+  AGENT_BOUNDS,
   AGENT_KIND,
   AGENT_MACHINE,
   AGENT_PAYER,
@@ -18,7 +19,7 @@ import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-ru
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { TURN_STATUS } from "@repo/wire";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { Clock, DateTime, Effect, Option, Result } from "effect";
+import { Clock, DateTime, Effect, Exit, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
@@ -94,10 +95,12 @@ import {
   recordAgentRunnerToken,
   recordConversationRuntime,
   recordNativeHanded,
+  renameAgentCommitted,
   taskNamesOf,
   updateAgentBranch,
   updateAgentTargetDevice,
   updateManagerInstructionsCommitted,
+  updateManagerPersonalNameCommitted,
 } from "../agent-store.js";
 import {
   readRoundState,
@@ -111,12 +114,7 @@ import { recordRepositoryReads, unaskedTokenRepositories } from "../github-repos
 import { openToEveryone } from "../manager-everyone-store.js";
 import { stampMessaged } from "../presence-store.js";
 import { releaseConversationWaitedTurns } from "../turn-state.js";
-import {
-  deleteVoiceCall,
-  insertVoiceCall,
-  listStandingVoiceCalls,
-  readVoiceCall,
-} from "../voice-calls.js";
+import { endVoiceCall, insertVoiceCall, listStandingVoiceCalls } from "../voice-calls.js";
 import { addWorkspaceTokenRepositories } from "../workspace-token-repository-store.js";
 import { type ConversationTarget, storeWriter } from "../writer.js";
 
@@ -290,6 +288,88 @@ it.layer(getTestDB())(
                   standing: ["You own billing and refunds.", "Keep my week."],
                 },
               );
+            }),
+        );
+      });
+
+      describe("a Manager's personal name", () => {
+        it.effect(
+          "starts unset, is kept trimmed beside the title, and clears on null or blank",
+          () =>
+            Effect.gen(function* () {
+              const owner = yield* openAccount;
+              const manager = yield* openManagerAgent(owner);
+              const db = yield* memberDb(owner);
+              yield* renameAgentCommitted(db, manager.id, "Release manager");
+
+              const kept = (personalName: string | null) =>
+                Effect.gen(function* () {
+                  yield* updateManagerPersonalNameCommitted({
+                    db,
+                    agentId: manager.id,
+                    personalName,
+                  });
+                  const read = Option.getOrThrow(yield* readAgent(owner, manager.id));
+
+                  return [read.title, read.personalName];
+                });
+
+              const longest = "a".repeat(AGENT_BOUNDS.MAX_TITLE_CHARS);
+
+              assert.equal(manager.personalName, null);
+              assert.deepEqual(yield* kept("  Ada "), ["Release manager", "Ada"]);
+              assert.deepEqual(yield* kept("Grace"), ["Release manager", "Grace"]);
+              assert.deepEqual(yield* kept(null), ["Release manager", null]);
+              assert.deepEqual(yield* kept(` ${longest} `), ["Release manager", longest]);
+              assert.ok(Exit.isFailure(yield* Effect.exit(kept(`${longest}a`))));
+              assert.deepEqual(yield* kept("   "), ["Release manager", null]);
+            }),
+        );
+
+        it.effect(
+          "a teammate changes a Manager's, while an account outside the workspace neither reads nor changes it, a teammate never another member's Chief of Staff's, and a coding agent takes none",
+          () =>
+            Effect.gen(function* () {
+              const starter = yield* openAccount;
+              const teammate = yield* openAccount;
+              const outsider = yield* openAccount;
+              const workspace = yield* openWorkspace(starter);
+              yield* joinWorkspace(workspace, teammate);
+              yield* openWorkspace(outsider);
+              const manager = yield* openManagerAgent(starter, workspace);
+              const chief = yield* openChiefOfStaff(starter, workspace);
+              const coder = yield* workspaceAgent(starter, workspace);
+
+              const wrote = (userId: string, agentId: string, personalName: string | null) =>
+                Effect.map(
+                  Effect.flatMap(memberDb(userId), (db) =>
+                    updateManagerPersonalNameCommitted({ db, agentId, personalName }),
+                  ),
+                  Option.isSome,
+                );
+
+              const read = (userId: string, agentId: string) =>
+                Effect.map(
+                  readAgent(userId, agentId),
+                  Option.map((agent) => agent.personalName),
+                );
+
+              assert.deepEqual(
+                [
+                  yield* wrote(teammate, manager.id, "Ada"),
+                  yield* wrote(starter, chief.id, "Grace"),
+                  yield* wrote(outsider, manager.id, "Taken"),
+                  yield* wrote(outsider, manager.id, null),
+                  yield* wrote(teammate, chief.id, "Taken"),
+                  yield* wrote(starter, coder.agentId, "Taken"),
+                ],
+                [true, true, false, false, false, false],
+              );
+              assert.deepEqual(yield* read(starter, manager.id), Option.some("Ada"));
+              assert.deepEqual(yield* read(starter, chief.id), Option.some("Grace"));
+              assert.deepEqual(yield* read(starter, coder.agentId), Option.some(null));
+              assert.deepEqual(yield* read(outsider, manager.id), Option.none());
+              assert.deepEqual(yield* read(teammate, chief.id), Option.none());
             }),
         );
       });
@@ -977,6 +1057,34 @@ it.layer(getTestDB())(
               assert.deepEqual(yield* found(owner, "send 100%"), []);
               assert.equal((yield* found(owner, "  \t ")).length, 4);
               assert.deepEqual(yield* found(outsider, "invite"), []);
+            }),
+        );
+
+        it.effect(
+          "the words find a Manager by its personal name or its title, and never for an account outside its workspace",
+          () =>
+            Effect.gen(function* () {
+              const owner = yield* openAccount;
+              const outsider = yield* openAccount;
+              const workspace = yield* openWorkspace(owner);
+              yield* openWorkspace(outsider);
+              const manager = yield* openManagerAgent(owner, workspace);
+              const db = yield* memberDb(owner);
+              yield* renameAgentCommitted(db, manager.id, "Performance");
+              yield* updateManagerPersonalNameCommitted({
+                db,
+                agentId: manager.id,
+                personalName: "Alex",
+              });
+
+              const found = (userId: string, words: string) =>
+                Effect.map(listWorkspaceAgents(userId, workspace, { words, limit: 10 }), (agents) =>
+                  agents.map((agent) => agent.id),
+                );
+
+              assert.deepEqual(yield* found(owner, "alex"), [manager.id]);
+              assert.deepEqual(yield* found(owner, "perf"), [manager.id]);
+              assert.deepEqual(yield* found(outsider, "alex"), []);
             }),
         );
 
@@ -1747,21 +1855,17 @@ it.layer(getTestDB())(
           const { callerId, call } = yield* openCall;
           const other = yield* openAccount;
 
-          assert.equal(Option.isNone(yield* readVoiceCall(other, call.id)), true);
-          assert.equal(yield* deleteVoiceCall(yield* memberDb(other), call.id), false);
+          assert.deepEqual(yield* listStandingVoiceCalls(other, call.agentId), []);
+          assert.equal(yield* endVoiceCall(other, call.id), false);
+          assert.equal((yield* listStandingVoiceCalls(callerId, call.agentId)).length, 1);
 
-          const read = Option.getOrThrow(yield* readVoiceCall(callerId, call.id));
-          assert.equal(read.agentId, call.agentId);
-          assert.equal(read.leaseEpoch, 1);
-          assert.equal(read.toldSeq, null);
-
-          assert.equal(yield* deleteVoiceCall(yield* memberDb(callerId), call.id), true);
-          assert.equal(Option.isNone(yield* readVoiceCall(callerId, call.id)), true);
+          assert.equal(yield* endVoiceCall(callerId, call.id), true);
+          assert.deepEqual(yield* listStandingVoiceCalls(callerId, call.agentId), []);
         }),
       );
 
       it.effect(
-        "a teammate reads the calls standing on the agent, and no one outside its workspace",
+        "a teammate reads the calls standing on the agent until the function holding them is over, and no one outside its workspace",
         () =>
           Effect.gen(function* () {
             const { callerId, call, workspaceId } = yield* openCall;
@@ -1775,8 +1879,41 @@ it.layer(getTestDB())(
 
             assert.deepEqual(yield* listStandingVoiceCalls(outsider, call.agentId), []);
 
-            yield* deleteVoiceCall(yield* memberDb(callerId), call.id);
+            yield* TestClock.setTime(LEASE_UNTIL.getTime());
             assert.deepEqual(yield* listStandingVoiceCalls(teammate, call.agentId), []);
+          }),
+      );
+
+      it.effect(
+        "ending a call clears its blank agent away once an abandoned call's time is over, not before",
+        () =>
+          Effect.gen(function* () {
+            const { callerId, call } = yield* openCall;
+            const db = yield* Database;
+            const member = yield* memberDb(callerId);
+
+            const ofAgent = eq(agentTable.id, call.agentId);
+            yield* db.update(agentTable).set({ descriptionSnapshot: null }).where(ofAgent);
+
+            const endedAt = (now: Date) =>
+              Effect.gen(function* () {
+                yield* TestClock.setTime(now.getTime());
+
+                const later = yield* insertVoiceCall(member, {
+                  liveSessionId: `live-${randomUUID()}`,
+                  agentId: call.agentId,
+                  voice: "marin",
+                  startedAt: now,
+                  leaseUntil: new Date(now.getTime() + 60_000),
+                });
+
+                yield* endVoiceCall(callerId, later.id);
+
+                return yield* db.select({ id: agentTable.id }).from(agentTable).where(ofAgent);
+              });
+
+            assert.deepEqual(yield* endedAt(STARTED_AT), [{ id: call.agentId }]);
+            assert.deepEqual(yield* endedAt(LEASE_UNTIL), []);
           }),
       );
     });

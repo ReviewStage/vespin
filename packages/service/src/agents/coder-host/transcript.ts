@@ -69,6 +69,7 @@ import {
 } from "@repo/features/agent-wire";
 import { DEVICE_LAUNCH_STEPS, type DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { NO_OWNER } from "@repo/features/owner-wire";
 import { SENDER_NAME } from "@repo/features/transcript-window";
 import { turnRecordOf } from "@repo/features/turn-record";
 import { Clock, Duration, Effect, Option, Semaphore } from "effect";
@@ -268,13 +269,18 @@ const windowListed = (offered: readonly OfferedModel[], modelId: string) => {
 };
 
 const contextOf = (
+  own: OwnAgent | undefined,
   held: Option.Option<HeldContext>,
   routing: Option.Option<AgentRouting>,
   offered: readonly OfferedModel[],
 ) =>
-  Option.isNone(held) || Option.isNone(routing) || !windowListed(offered, held.value.model)
+  own === undefined ||
+  Option.isNone(held) ||
+  Option.isNone(routing) ||
+  !windowListed(offered, held.value.model)
     ? undefined
     : agentContextOf(
+        own,
         held.value,
         contextWindowOf(offered, held.value.model, held.value.contextWindow),
         routing.value.runtime,
@@ -471,7 +477,7 @@ const routingOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
 
 const switchReachOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
   Effect.gen(function* () {
-    if (own === undefined) return undefined;
+    if (own === undefined || target.userId === NO_OWNER) return undefined;
 
     if (!runsInSandbox(own)) {
       const mac = (yield* macOffers(target.userId)).find((each) => each.deviceId === own.deviceId);
@@ -556,7 +562,7 @@ const withUsage = (
 
     const priced = usageOfTotals(totals, offered);
     const usage = priced === undefined || payer === null ? priced : { ...priced, payer };
-    const context = contextOf(held, routing, offered);
+    const context = contextOf(own, held, routing, offered);
 
     return {
       ...page,

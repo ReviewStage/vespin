@@ -35,6 +35,7 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  usePhoneSettingsRows,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -46,6 +47,7 @@ import { HarnessMark } from "../harness-mark.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { linkChip } from "../tasks/mention-chip.js";
 import { useMentionDoors } from "../tasks/task-mentions.js";
+import { ChoiceRow } from "./choice-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import {
   formatEstimatedUsd,
@@ -80,6 +82,7 @@ const SOURCE_NOUN = {
 
 const WORDS = {
   SWITCH: "Break tokens down by",
+  GROUP_BY: "Group by",
   UNKNOWN_MODEL: "Unknown model",
   NO_REPOSITORY: "No repository",
   UNTITLED: "Untitled agent",
@@ -464,6 +467,7 @@ export function UsageTokenBreakdown({
   nameOf: ((userId: string) => string) | undefined;
   onResetFilters?: (() => void) | undefined;
 }): React.JSX.Element {
+  const phone = usePhoneSettingsRows();
   const [chosen, setChosen] = useState<Breakdown>(BREAKDOWN.MODEL);
   const activity = useQuery(billingActivityQuery(workspaceId, range, manages, member));
   const pictures = useRepositoryPictures();
@@ -504,20 +508,32 @@ export function UsageTokenBreakdown({
       ? lines.reduce((sum, line) => sum + line.tokens, 0)
       : rows.reduce((sum, row) => sum + tokensOf(row), 0);
 
+  const breakdowns = offered.map((each) => ({ value: each, label: BREAKDOWN_LABEL[each] }));
+
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.USAGE_BREAKDOWN)}
       action={
-        <ChoiceBar
-          label={WORDS.SWITCH}
-          items={offered.map((each) => ({ value: each, label: BREAKDOWN_LABEL[each] }))}
-          value={breakdown}
-          look={CHOICE_BAR_LOOK.SEGMENTED}
-          size={CHOICE_BAR_SIZE.COMPACT}
-          onChange={setChosen}
-        />
+        phone ? undefined : (
+          <ChoiceBar
+            label={WORDS.SWITCH}
+            items={breakdowns}
+            value={breakdown}
+            look={CHOICE_BAR_LOOK.SEGMENTED}
+            size={CHOICE_BAR_SIZE.COMPACT}
+            onChange={setChosen}
+          />
+        )
       }
     >
+      {phone ? (
+        <ChoiceRow
+          label={WORDS.GROUP_BY}
+          items={breakdowns}
+          value={breakdown}
+          onChange={setChosen}
+        />
+      ) : null}
       {lines.length === 0 ? (
         <NoTokensRow
           memberName={memberName}

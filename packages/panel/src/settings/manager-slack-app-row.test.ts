@@ -11,6 +11,8 @@ import { ACT_KIND } from "@repo/host/acts";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { ShellRoomContext } from "../stage-room.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { advanceFakeTimers, withQueryClient } from "../testing/copy-feedback.js";
@@ -32,6 +34,7 @@ afterEach(() => {
 
 function mountRow(
   slack: { configured: boolean; team?: typeof ACME_SLACK.team } = ACME_SLACK,
+  room: ShellRoom = SHELL_ROOM.WIDE,
 ): HTMLElement {
   handState(
     {},
@@ -55,10 +58,11 @@ function mountRow(
   act(() =>
     root.render(
       withQueryClient(
-        createElement(ManagerSlackAppRow, {
-          workspaceId: WORKSPACE_ID,
-          agentId: AGENT_ID,
-        }),
+        createElement(
+          ShellRoomContext.Provider,
+          { value: room },
+          createElement(ManagerSlackAppRow, { workspaceId: WORKSPACE_ID, agentId: AGENT_ID }),
+        ),
       ),
     ),
   );
@@ -422,4 +426,44 @@ test("a first name Slack refuses stays in the field, marked invalid, until it is
 
   expect(container.textContent).not.toContain("Slack doesn't allow this name.");
   expect(input.getAttribute("aria-invalid")).not.toBe("true");
+});
+
+test.each([
+  { room: SHELL_ROOM.NARROW, stacked: true },
+  { room: SHELL_ROOM.WIDE, stacked: false },
+])(
+  "the first name's field and its button stack only on a phone ($room)",
+  async ({ room, stacked }) => {
+    fakeActPort({
+      [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => Promise.resolve({ saved: true }),
+      [ACT_KIND.SLACK_MANAGER_APP_LIST]: () =>
+        Promise.resolve(listAnswer(SLACK_MANAGER_APP_ROW_STATE.NONE)),
+    });
+
+    const container = mountRow(ACME_SLACK, room);
+
+    await vi.waitFor(() => expect(buttonNamed(container, "Connect")).toBeDefined());
+    await act(async () => buttonNamed(container, "Connect")?.click());
+    await vi.waitFor(() => expect(buttonNamed(container, "Add to Slack")).toBeDefined());
+
+    const line = buttonNamed(container, "Add to Slack")?.closest(".ui-inline");
+
+    expect(line?.classList.contains("flex-wrap")).toBe(stacked);
+    expect(line?.hasAttribute("data-grow-first")).toBe(stacked);
+  },
+);
+
+test("a created app keeps Install beside its name", async () => {
+  fakeActPort({
+    [ACT_KIND.SLACK_MANAGER_APP_LIST]: () =>
+      Promise.resolve(listAnswer(SLACK_MANAGER_APP_ROW_STATE.CREATED)),
+  });
+
+  const container = mountRow(ACME_SLACK, SHELL_ROOM.NARROW);
+
+  await vi.waitFor(() => expect(buttonNamed(container, "Install")).toBeDefined());
+
+  const row = buttonNamed(container, "Install")?.closest(".ui-settings-row");
+
+  expect(row?.getAttribute("data-controls")).toBe("beside");
 });

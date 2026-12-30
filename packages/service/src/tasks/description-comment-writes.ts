@@ -1,6 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
 import type {
+  DescriptionCommentActionWrite,
   DescriptionCommentOutcome,
   StoredCommentFile,
 } from "@repo/database/models/comment-thread-writes";
@@ -14,8 +15,6 @@ import { startPageCommentThread as startPageStored } from "@repo/database/models
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import type {
-  DescriptionCommentActionRequest,
-  DescriptionCommentAskRequest,
   DescriptionCommentMediaStart,
   DescriptionCommentPageStart,
   DescriptionCommentStart,
@@ -71,7 +70,7 @@ export function actOnDescriptionCommentThread(
   writer: DescriptionCommentWriterRef,
   taskId: string,
   threadId: string,
-  request: DescriptionCommentActionRequest | DescriptionCommentAskRequest,
+  request: DescriptionCommentActionWrite,
 ): CommentWriteEffect {
   return withAttachmentUploads(
     Effect.flatMap(
@@ -95,7 +94,7 @@ export function startMediaCommentThread(
 export function actOnCommentThread(
   writer: DescriptionCommentWriterRef,
   threadId: string,
-  request: DescriptionCommentActionRequest | DescriptionCommentAskRequest,
+  request: DescriptionCommentActionWrite,
 ): CommentWriteEffect {
   return withAttachmentUploads(
     Effect.flatMap(

@@ -9,11 +9,11 @@ import { ACT_KIND } from "@repo/host/acts";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { BUZZ } from "@repo/ui-native";
 import type { TaskFollowerWire } from "@repo/wire";
-import { useQuery } from "@tanstack/react-query";
+
 import { useCallback, useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useTaskLive } from "./task-live.js";
@@ -76,7 +76,7 @@ export function useTaskFollowing(
 ): TaskFollowing | undefined {
   const acts = useHostActs();
   const write = useWrite();
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const row = useTaskRow(taskId);
   const task = row ?? handed;
   const live = useTaskLive(taskId);

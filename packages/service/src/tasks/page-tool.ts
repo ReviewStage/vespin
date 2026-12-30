@@ -13,6 +13,7 @@ import {
   pageTitleSchema,
 } from "@repo/features/page-wire";
 import { isSecretFile } from "@repo/features/task-wire";
+import { failureKind } from "@repo/runtime/effect";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import { type AgentViewer, holderRefusal, pageHolder, SIDE_USE } from "../agents/answer-reach.js";
@@ -43,6 +44,8 @@ export const SHOW_PAGE_REFUSAL = {
   UNREADABLE_PATH: `Not shown: give a title of at most ${PAGE_BOUNDS.MAX_TITLE_CHARS} characters and the \`path\` of the page's HTML file in your sandbox. Write the page as a file and pass its path; \`html\` is not taken.`,
   SECRET: "Not shown: that file holds secrets, such as a `.env`, and is never shown.",
   NO_FILE: "Not shown: no such file in your sandbox:",
+  UNREAD:
+    "Not shown: the file could not be read from your sandbox. The call may be made again. File:",
   EMPTY: "Not shown: the page is empty.",
   TOO_LARGE: `Not shown: the page is larger than ${PAGE_BOUNDS.MAX_HTML_CHARS / 1024} KB. Inline less data, or load a library from cdnjs rather than inlining it.`,
   VIEWPORT_HEIGHT:
@@ -172,7 +175,12 @@ function readPageFile(
       onNone: () => Result.fail(SHOW_PAGE_REFUSAL.TOO_LARGE),
       onSome: (html) => Result.succeed(html),
     });
-  }).pipe(Effect.catch(() => Effect.succeed(Result.fail(SHOW_PAGE_REFUSAL.UNAVAILABLE))));
+  }).pipe(
+    Effect.tapError(({ cause }) =>
+      Effect.logWarning(`a page's file could not be read: ${failureKind(cause)}`),
+    ),
+    Effect.catch(() => Effect.succeed(Result.fail(`${SHOW_PAGE_REFUSAL.UNREAD} ${path}`))),
+  );
 }
 
 function htmlRefusal(html: string): string | undefined {

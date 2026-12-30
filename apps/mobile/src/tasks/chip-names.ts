@@ -10,6 +10,7 @@ import {
   workspaceMember,
 } from "@repo/features/chip-reach";
 import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import {
   LINK_DESTINATION,
   linkOf,
@@ -24,7 +25,7 @@ import {
   machineWhose,
   openMachineOwnerWords,
 } from "@repo/features/machine-card-model";
-import { agentName } from "@repo/features/model-label";
+import { mentionedAgentNames } from "@repo/features/model-label";
 import { isAgentGone } from "@repo/features/shown-agent-read";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
@@ -41,12 +42,12 @@ import {
   machineChipMark,
   machinePreview,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useFeatureFlag } from "../early-access.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeld } from "../host/use-held.js";
 import { useMemberMachines } from "../member-machines.js";
 import { useHeldMembers, useMemberFaces } from "../member-pictures.js";
@@ -74,10 +75,13 @@ function heldPageTitle(state: AppStateSnapshot, pageId: string): string | undefi
 }
 
 function usePageTitle(pageId: string | undefined): string | undefined {
-  const { data } = useQuery({
-    ...appStateQuery,
-    select: (state) => (pageId === undefined ? undefined : heldPageTitle(state, pageId)),
-  });
+  const data = useAppState(
+    useCallback(
+      (state: AppStateSnapshot) =>
+        pageId === undefined ? undefined : heldPageTitle(state, pageId),
+      [pageId],
+    ),
+  );
 
   return data;
 }
@@ -96,7 +100,7 @@ function useAskedWorkspaceId(
   asked: string | undefined,
   workspace: string | undefined,
 ): string | undefined {
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useAppState(selectWorkspaces);
 
   return asked === undefined || workspace === undefined
     ? undefined
@@ -113,8 +117,8 @@ function useNamedMachine(machineId: string | undefined): MachineNamed {
   const machines = useMemberMachines(machineId === undefined ? undefined : workspaceId);
   useHeldMembers(machineId === undefined ? undefined : workspaceId);
   const member = useMemberFaces(workspaceId);
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const account = useAppState(selectAccount);
+  const workspaces = useAppState(selectWorkspaces);
   const readerId = account === undefined ? undefined : signedInAccountId(account);
   const step = linkWorkspaceStep(workspaceId, workspaces ?? []);
   const machine = machines?.find((each) => each.id === machineId);
@@ -172,8 +176,8 @@ function useAutomationMark(
 const selectWorkspacesRead = (state: AppStateSnapshot) => state.tasks.workspacesStatus;
 
 function useWorkspaceMember(workspace: string | undefined): boolean | undefined {
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { data: read } = useQuery({ ...appStateQuery, select: selectWorkspacesRead });
+  const workspaces = useAppState(selectWorkspaces);
+  const read = useAppState(selectWorkspacesRead);
 
   if (workspace === undefined) return true;
 
@@ -188,7 +192,7 @@ function useAgentReach(agentId: string | undefined): ChipReach {
   const acts = useHostActs();
   const follow = useHostFollow();
   const row = useAgentRow(agentId);
-  const { data: list } = useQuery({ ...appStateQuery, select: selectTasksListStatus });
+  const list = useAppState(selectTasksListStatus);
   const listed = list === TASKS_READ.READY || list === TASKS_READ.FAILED;
   const asked = agentId !== undefined && row === undefined && listed ? agentId : undefined;
 
@@ -252,7 +256,11 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
   const person = ids.userId === undefined ? undefined : member(ids.userId)?.name;
   const page = usePageTitle(ids.pageId);
   const taskName = task?.name;
-  const agentNamed = agent === undefined ? undefined : agentName(agent);
+  const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME);
+
+  const agentNamed =
+    agent === undefined ? undefined : mentionedAgentNames(agent, personalNames).name;
+
   const outside = !numbered && task === undefined ? ids.taskId : undefined;
   const automationMark = useAutomationMark(namedAutomationOf(entity), workspace);
   const machine = useNamedMachine(namedMachineOf(entity));

@@ -156,7 +156,7 @@ tags: [inbox]
 - tapOn:
     text: "Send"
     below:
-      id: "catch-up-deck"
+      id: "catch-up-composer-send"
 - extendedWaitUntil:
     visible: "9 left"
     timeout: 10000
@@ -192,6 +192,27 @@ tags: [inbox]
     timeout: 5000
 - assertVisible: ".*withdrawing one deletes it.*"
 - takeScreenshot: catch-up-previous
+- tapOn:
+    text: "Send"
+    below:
+      id: "catch-up-composer-send"
+- extendedWaitUntil:
+    visible: "9 left"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: ".*audit log line needs a schema change.*"
+- takeScreenshot: catch-up-sent-again
+- tapOn:
+    text: "Previous"
+    above:
+      id: "catch-up-deck"
+- extendedWaitUntil:
+    visible: "10 left"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: ".*withdrawing one deletes it.*"
 - tapOn: "Skip"
 - extendedWaitUntil:
     visible: "9 left"
@@ -227,7 +248,7 @@ tags: [inbox]
 - tapOn:
     text: "Send"
     below:
-      id: "catch-up-deck"
+      id: "catch-up-composer-send"
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "9 left"
@@ -292,10 +313,24 @@ tags: [inbox]
 - assertVisible:
     text: "Send"
     below:
-      id: "catch-up-deck"
+      id: "catch-up-composer-send"
 - assertVisible:
     id: "catch-up-composer-field"
 - takeScreenshot: catch-up-sent-from-composer
+- scrollUntilVisible:
+    element: "dig .short TXT.*"
+    direction: DOWN
+    visibilityPercentage: 40
+    timeout: 10000
+- swipe:
+    from:
+      text: "dig .short TXT.*"
+    direction: LEFT
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "8 left"
+- assertVisible: "dig .short TXT.*"
+- takeScreenshot: catch-up-code-scrolled
 - scrollUntilVisible:
     element: "Select none"
     direction: DOWN
@@ -313,7 +348,7 @@ tags: [inbox]
 - tapOn:
     text: "Send"
     below:
-      id: "catch-up-deck"
+      id: "catch-up-composer-send"
 - extendedWaitUntil:
     notVisible: ".*The digest sends from.*"
     timeout: 10000
@@ -495,16 +530,17 @@ tags: [inbox]
     env:
       LINK: "vespin://inbox/catch-up?item=81e2a425-6d9f-4ab7-92df-00000000004b"
 - extendedWaitUntil:
-    visible: "5 earlier messages"
+    visible: "6 earlier messages"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "A test digest from each address.*"
 - assertVisible: "Both addresses pass.*"
 - assertNotVisible: "The records for the new address.*"
+- assertNotVisible: "Do both addresses reach the inbox.*"
 - assertNotVisible: "New"
 - takeScreenshot: catch-up-manager-new-messages
-- tapOn: "5 earlier messages"
+- tapOn: "6 earlier messages"
 - extendedWaitUntil:
     visible: "The records for the new address.*"
     timeout: 10000
@@ -512,7 +548,8 @@ tags: [inbox]
     timeout: 5000
 - assertVisible: "New"
 - assertVisible: "A test digest from each address.*"
-- assertNotVisible: "5 earlier messages"
+- assertVisible: "Do both addresses reach the inbox.*"
+- assertNotVisible: "6 earlier messages"
 - assertNotVisible: "Loading earlier messages.*"
 - takeScreenshot: catch-up-manager-earlier-messages
 - swipe:

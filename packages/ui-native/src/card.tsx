@@ -8,8 +8,9 @@ import {
   strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
 import { createContext, type ReactNode, useContext } from "react";
-import { StyleSheet } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { HostedRoomInset } from "./hosted-views.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { CARD_SIZE } from "./tokens/space.js";
 
@@ -38,6 +39,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   padded: { padding: CARD_SIZE.PADDING },
+  inside: { margin: -CARD_SIZE.EDGE, padding: CARD_SIZE.PADDING, gap: CARD_SIZE.GAP },
 });
 
 export function cardLook(colors: BrandColors, surface?: CardSurface): readonly ModifierConfig[] {
@@ -56,7 +58,7 @@ export function cardLook(colors: BrandColors, surface?: CardSurface): readonly M
   ];
 }
 
-export function useCardLook(): readonly ModifierConfig[] {
+function useCardLook(): readonly ModifierConfig[] {
   const colors = useColors();
   const surface = useContext(CardSurfaceContext);
 
@@ -102,4 +104,20 @@ export function useCardStyle(padded = false) {
       borderColor: surface?.edge ?? colors.CHIP_EDGE,
     },
   ] as const;
+}
+
+export function NativeCard({
+  testID,
+  children,
+}: {
+  readonly testID?: string | undefined;
+  readonly children: ReactNode;
+}) {
+  const card = useCardStyle();
+
+  return (
+    <ReplayPrivate {...(testID === undefined ? undefined : { testID })} style={card}>
+      <View style={styles.inside}>{children}</View>
+    </ReplayPrivate>
+  );
 }

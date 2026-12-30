@@ -11,7 +11,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { type AppStateSnapshot, RUN_PROFILE } from "@repo/host/app-state";
-import { APP_SETTING_SCHEMA, type Experiment, type HostCapability } from "@repo/settings";
+import { APP_SETTING_SCHEMA, type HostCapability } from "@repo/settings";
 import {
   agentKeyLink,
   SETTINGS_VIEW,
@@ -30,7 +30,6 @@ import {
 import { useLinkOpener } from "@repo/ui/held-link";
 import { changesTab } from "@repo/ui/tab-strip-model";
 import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
-import { eq, useLiveQuery } from "@tanstack/react-db";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import {
@@ -73,6 +72,7 @@ import {
 import { TabSwitcher } from "./desktop/tab-switcher.js";
 import { useWorkspaceKeys } from "./desktop/workspace-keys.js";
 import { useExpiredServerToasts } from "./expired-server-toasts.js";
+import { useEarlyAccessFeatures } from "./feature-flags.js";
 import { FeedbackDialog } from "./feedback-dialog.js";
 import { type GitHubConnectControl, GitHubConnectProvider } from "./github-connect.js";
 import { useInboxRoute } from "./inbox-route.js";
@@ -85,11 +85,15 @@ import { MachineAskCard } from "./machine-ask-card.js";
 import { MachineCommandAskDialog } from "./machine-command-ask.js";
 import { useMutationCalls } from "./mutation-calls.js";
 import { useOfflineRefusedToast } from "./offline-refused-toast.js";
-import { OpenConnectionRequestProvider, OpenFeedbackProvider } from "./open-feedback.js";
+import {
+  type FeedbackFeature,
+  OpenConnectionRequestProvider,
+  OpenFeedbackProvider,
+} from "./open-feedback.js";
 import { OpenSettingsProvider } from "./open-settings.js";
 import { OpenAiKeyProvider } from "./openai-key.js";
 import { OpenPersonProvider, PreloadPersonProvider } from "./person-door.js";
-import { forgetPictures } from "./picture-query.js";
+import { forgetHeldUploads } from "./picture-query.js";
 import { useLinkDestinationLandings } from "./places/link-landings.js";
 import { useLinkReads } from "./places/link-reads.js";
 import { useBackToOr, useNarrowBacks } from "./places/narrow-backs.js";
@@ -115,10 +119,9 @@ import { SHELL_ROOM } from "./shell-room.js";
 import { useSoundClipLoaded } from "./sound-clip.js";
 import { ShellRoomContext, type StageRoom, useStageRoom } from "./stage-room.js";
 import { useSteadyDoor } from "./steady-door.js";
-import { useSwitchHeldToast } from "./switch-held-toast.js";
-import { useTaskListCollections } from "./task-list-collections.js";
 import { useTaskRoute } from "./task-route.js";
 import { AgentHoverCard } from "./tasks/agent-ref.js";
+import { ForwardProvider } from "./tasks/forward-message.js";
 import { useHandedDropsOwner } from "./tasks/handed-drops.js";
 import { MediaCommentsProvider } from "./tasks/media-comments-context.js";
 import { MessageRevealProvider } from "./tasks/message-links.js";
@@ -152,7 +155,8 @@ import {
   selectRun,
   selectSessionReplay,
   selectSharesUsageData,
-  selectTasks,
+  selectTasksStanding,
+  type TasksStanding,
   useAppStateSlice,
 } from "./use-app-state.js";
 import { useWindowLooked } from "./use-page-visible.js";
@@ -168,15 +172,11 @@ import { useWindowZoom } from "./window-zoom.js";
 import { useHomeRoute, useUnknownWorkspaceRoute } from "./workspace-routes.js";
 import { useWorkspacesRead, type WorkspacesRead } from "./workspaces-read.js";
 
-const NO_UNSEEN_AGENTS: readonly string[] = [];
-
 const NOTHING_MORE = (): void => undefined;
 
 const NO_CAPABILITIES: readonly HostCapability[] = [];
 
 const IDLE_RUN = { fixtureMode: false, profile: RUN_PROFILE.IDLE } as const;
-
-const selectUnseenAgents = (state: AppStateSnapshot): readonly string[] => state.agents.unseen;
 
 const selectFullScreen = (state: AppStateSnapshot): boolean => state.window.fullScreen;
 
@@ -214,6 +214,7 @@ function SettingsPalette({
 }): React.JSX.Element {
   const settings = useSettingsPanel(doors);
   const links = useFollowedLinks();
+  const { data: features } = useEarlyAccessFeatures();
 
   const billing = useBillingShown(
     settings?.workspace ? shownWorkspace(settings.workspace) : undefined,
@@ -224,7 +225,10 @@ function SettingsPalette({
       {...palette}
       links={links}
       settings={{
-        rows: settings === undefined ? undefined : settingsRowsInput({ ...settings, billing }),
+        rows:
+          settings === undefined
+            ? undefined
+            : settingsRowsInput({ ...settings, billing, features }),
         capabilities: settings?.capabilities ?? NO_CAPABILITIES,
         onViewChange: doors.onViewChange,
       }}
@@ -250,12 +254,6 @@ function OfflineRefusedToast(): null {
   return null;
 }
 
-function SwitchHeldToast(): null {
-  useSwitchHeldToast();
-
-  return null;
-}
-
 function ExpiredServerToasts(): null {
   useExpiredServerToasts();
 
@@ -273,7 +271,6 @@ const WindowNotices = memo(function WindowNotices(): React.JSX.Element {
       <UpdatedToast />
       <ReadyToast />
       <OfflineRefusedToast />
-      <SwitchHeldToast />
       <ExpiredServerToasts />
     </>
   );
@@ -321,16 +318,15 @@ function useCaptureOnBody(capture: boolean): void {
 interface DrawnTaskInput {
   account: AppStateSnapshot["account"] | undefined;
   run: AppStateSnapshot["run"] | undefined;
-  planning: AppStateSnapshot["tasks"] | undefined;
-  unseenAgents: readonly string[];
+  planning: TasksStanding | undefined;
   accountKey: ReturnType<typeof windowAccountOf>;
   settingsRoute: RefObject<SettingsRoute | undefined>;
   feedbackKind: FeedbackKind | undefined;
-  feedbackAbout: Experiment | undefined;
+  feedbackAbout: FeedbackFeature | undefined;
   feedbackWorkspace: FeedbackWorkspace | undefined;
   setFeedbackKind: ComponentProps<typeof FeedbackDialog>["onKind"];
   closeFeedback: () => void;
-  openFeedbackAbout: (about: Experiment) => void;
+  openFeedbackAbout: (about: FeedbackFeature) => void;
   openConnectionRequest: (workspace: FeedbackWorkspace | undefined) => void;
   placeLeave: PlaceLeave;
   goSettings: (link: SettingsLink, landed?: () => void) => void;
@@ -342,7 +338,6 @@ interface DrawnTaskInput {
   accountGated: boolean;
   signOut: SettingsDoors["onSignOut"];
   stage: StageRoom;
-  listedTasks: ComponentProps<typeof ListedPullRequests>["tasks"];
   adminOn: boolean;
   adminPending: boolean;
   sidebar: SidebarCollapse;
@@ -358,7 +353,6 @@ function DrawnTask({
   account,
   run,
   planning,
-  unseenAgents,
   accountKey,
   settingsRoute,
   feedbackKind,
@@ -378,7 +372,6 @@ function DrawnTask({
   accountGated,
   signOut,
   stage,
-  listedTasks,
   adminOn,
   adminPending,
   sidebar,
@@ -444,7 +437,6 @@ function DrawnTask({
     account: account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.email : undefined,
     accountId: account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.id : undefined,
     shown: tab === APP_PANEL_TAB.TASKS,
-    unseenAgents,
     onOpenSettings: openSettings,
     onOpenIntegrations: openIntegrations,
     onOpenApiKeys: openApiKeys,
@@ -727,7 +719,7 @@ function DrawnTask({
           <NewTaskShownContext value={newTaskShown}>
             <VoiceCallProvider>
               <OpenLinkProvider value={openAppLink}>
-                <ListedPullRequests tasks={listedTasks} onOpen={openListedPullRequest}>
+                <ListedPullRequests onOpen={openListedPullRequest}>
                   <OpenPersonProvider value={openPerson}>
                     <PreloadPersonProvider value={preloadPerson}>
                       <OpenFeedbackProvider value={openFeedbackAbout}>
@@ -762,16 +754,18 @@ function DrawnTask({
                                                 onOpenOwnAgent={tasks.agentView.onOpen}
                                               >
                                                 <SidebarPinnedContext value={!sidebar.collapsed}>
-                                                  <SettingsShell
-                                                    gates={gates}
-                                                    tab={tab}
-                                                    onTabChange={changeTab}
-                                                    tasks={tasks}
-                                                    sidebar={sidebar}
-                                                    room={room}
-                                                    settingsStep={settingsStep}
-                                                    doors={settingsDoors}
-                                                  />
+                                                  <ForwardProvider readerId={tasks.me}>
+                                                    <SettingsShell
+                                                      gates={gates}
+                                                      tab={tab}
+                                                      onTabChange={changeTab}
+                                                      tasks={tasks}
+                                                      sidebar={sidebar}
+                                                      room={room}
+                                                      settingsStep={settingsStep}
+                                                      doors={settingsDoors}
+                                                    />
+                                                  </ForwardProvider>
                                                 </SidebarPinnedContext>
                                               </StandingCallProvider>
                                             </ThreadRevealProvider>
@@ -832,15 +826,12 @@ function AppWindow(): React.JSX.Element {
 
   const account = useAppStateSlice(selectAccount);
   const run = useAppStateSlice(selectRun);
-  const planning = useAppStateSlice(selectTasks);
-  const taskListCollections = useTaskListCollections();
-
-  const unseenAgents = useAppStateSlice(selectUnseenAgents) ?? NO_UNSEEN_AGENTS;
+  const planning = useAppStateSlice(selectTasksStanding);
 
   const accountKey = windowAccountOf(account);
   const queryClient = useQueryClient();
   useEffect(() => {
-    void forgetPictures(queryClient);
+    forgetHeldUploads();
     void forgetAccountReads(queryClient);
     forgetUndo();
     forgetScreenSnapshots();
@@ -862,12 +853,12 @@ function AppWindow(): React.JSX.Element {
   useDescriptionWordsOwner();
   const settingsRoute = useRef<SettingsRoute | undefined>(undefined);
   const [feedbackKind, setFeedbackKind] = useState<FeedbackKind>();
-  const [feedbackAbout, setFeedbackAbout] = useState<Experiment>();
+  const [feedbackAbout, setFeedbackAbout] = useState<FeedbackFeature>();
   const [feedbackWorkspace, setFeedbackWorkspace] = useState<FeedbackWorkspace>();
 
   const closeFeedback = useCallback(() => setFeedbackKind(undefined), []);
 
-  const openFeedbackAbout = useCallback((about: Experiment) => {
+  const openFeedbackAbout = useCallback((about: FeedbackFeature) => {
     setFeedbackAbout(about);
     setFeedbackKind(FEEDBACK_KIND.FEEDBACK);
   }, []);
@@ -959,17 +950,6 @@ function AppWindow(): React.JSX.Element {
 
   const stage = useStageRoom();
 
-  const { data: listedTasks } = useLiveQuery((q) =>
-    q
-      .from({ listed: taskListCollections.taskPullRequests })
-      .join(
-        { task: taskListCollections.tasks },
-        ({ listed, task }) => eq(listed.taskId, task.id),
-        "inner",
-      )
-      .select(({ listed }) => ({ taskId: listed.taskId, pullRequests: listed.pullRequests })),
-  );
-
   const adminOn = useAppStateSlice(selectAdminAccess) === true;
 
   const adminPending = useAppStateSlice(selectAdminAccessPending) ?? true;
@@ -1037,7 +1017,6 @@ function AppWindow(): React.JSX.Element {
       account={account}
       run={run}
       planning={planning}
-      unseenAgents={unseenAgents}
       accountKey={accountKey}
       settingsRoute={settingsRoute}
       feedbackKind={feedbackKind}
@@ -1057,7 +1036,6 @@ function AppWindow(): React.JSX.Element {
       accountGated={accountGated}
       signOut={signOut}
       stage={stage}
-      listedTasks={listedTasks}
       adminOn={adminOn}
       adminPending={adminPending}
       sidebar={sidebar}

@@ -38,7 +38,6 @@ import {
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
   GLYPH,
-  INTEGRATION_MARK_ASSET,
   PERMISSION_MODE_GLYPH,
   SetupCard,
   type SetupCardAct,
@@ -89,7 +88,7 @@ function markOf(
   mac: boolean,
   managerFace: ManagerFace | undefined,
 ): SetupCardMark {
-  if (view.provider !== undefined) return { asset: INTEGRATION_MARK_ASSET[view.provider] };
+  if (view.provider !== undefined) return { provider: view.provider };
 
   if (view.key === PROPOSAL_SETUP_KEY.AUTOMATION) return { glyph: GLYPH.AUTOMATION };
 
@@ -121,9 +120,7 @@ function useSetupDoors(provider: IntegrationProvider | undefined) {
   const router = useRouter();
   const statuses = useIntegrationStatuses(provider !== undefined);
 
-  const settingsOf = useSetupSettings(
-    (connected) => newestConnected(statuses, connected)?.connection,
-  );
+  const settingsOf = useSetupSettings();
 
   const account = newestConnected(statuses, provider);
 

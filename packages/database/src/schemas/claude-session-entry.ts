@@ -15,6 +15,8 @@ import {
 import { createdAt } from "./_helpers.js";
 import { conversations } from "./storage.js";
 
+export const SESSION_FILE_PREFIX = "session-files";
+
 export const RESUME_ROLE = {
   CONVERSATION: "conversation",
   COMPACTION: "compaction",
@@ -83,6 +85,8 @@ export const claudeSessionBlob = pgTable(
   },
   (table) => [
     check("claude_session_blob_refs", sql`${table.refs} >= 0`),
-    index("claude_session_blob_session_idx").on(table.conversationId, table.sessionId),
+    index("claude_session_blob_session_idx")
+      .on(table.conversationId, table.sessionId)
+      .where(sql`${table.conversationId} is not null`),
   ],
 );

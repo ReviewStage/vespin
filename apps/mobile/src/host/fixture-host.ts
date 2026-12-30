@@ -2,6 +2,8 @@ import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import {
   AGENT_CALL_FAILURE,
   INBOX_SCOPE_KIND,
+  type MachineChangeParams,
+  type ManagerChatSending,
   type SendingMessage,
 } from "@repo/features/agent-view";
 import {
@@ -19,11 +21,23 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import {
+  GITHUB_TOKEN_STATUS,
+  type GitHubTokenSummary,
+  pastedTokenHint,
+} from "@repo/features/github-token-wire";
 import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
+import {
+  PROVIDER_KEY_STATUS,
+  type ProviderKeyStatus,
+  type ProviderKeysAnswer,
+  RESET_CREDIT_OUTCOME,
+} from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { markedAs, type ReadMark, type ReadMarked } from "@repo/features/read-mark";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
@@ -43,6 +57,8 @@ import {
   type AppInboxItems,
   type AppInboxRead,
   type AppMessageSends,
+  type AppProviderKeyList,
+  type AppSending,
   type AppStateSnapshot,
   NO_MESSAGE_SENDS,
   OWN_TRANSCRIPT,
@@ -50,6 +66,7 @@ import {
   RUN_PROFILE,
   type RunProfile,
 } from "@repo/host/app-state";
+import { selectHeldChat } from "@repo/host/app-state-reads";
 import type { AppStateStore } from "@repo/host/client";
 import type {
   ActPortClient,
@@ -58,17 +75,26 @@ import type {
   PortActPayload,
   PortActResult,
 } from "@repo/host/contract";
+import { withChatMessages, withChatSending } from "@repo/host/fixture-chats";
 import {
   type AgentChoices,
   type AutomationSwitches,
   agentChangeOf,
+  agentDefaultAppState,
   automationSwitchOf,
+  changedMachinesAppState,
   chosenTasksView,
   dueLaterKept,
   dueThreadReminders,
   FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
+  fixtureCapSet,
+  fixtureConnectionsCopied,
+  fixtureManagerPlan,
+  fixtureProviderAccounts,
   fixtureResetPlan,
+  fixtureResetSpent,
+  fixtureUsageHeard,
   type InboxReadMarks,
   type InboxReminders,
   type InboxSentReplies,
@@ -92,8 +118,6 @@ import {
   machineAskAppState,
   machineChipsAppState,
   managerChatThreadsAppState,
-  managerGapAnswer,
-  managerGapAppState,
   managerThreadGapAnswer,
   managerThreadGapAppState,
   NEW_MEMORY_ID,
@@ -101,17 +125,22 @@ import {
   olderPageAppState,
   type PostedComments,
   type PullRequestMoves,
+  pairedHostAppState,
   postedCommentOf,
   pullRequestChipsAppState,
   pullRequestMovedBy,
   pullRequestPartsAppState,
   queueAfter,
   queuedAppState,
-  type SavedMemoryWords,
+  removedOver,
+  renamedOver,
+  reorderedOver,
+  type SavedMemories,
   STREAMED_AGENT_CHANGE,
   STREAMED_AGENT_ID,
   type StagedThreadMark,
   savedMemoriesAppState,
+  savedOver,
   streamedTurnAppState,
   type ThreadMarks,
   type ThreadReminder,
@@ -128,6 +157,7 @@ import {
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
+import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { keepIdentity } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -180,8 +210,6 @@ function stagedTasks(
 const MOVES = new WeakMap<object, PullRequestMoves>();
 
 const OLDER_ASKS = new WeakMap<object, number>();
-
-const GAPS_READ = new WeakSet<object>();
 
 const THREAD_GAPS_READ = new WeakMap<object, number>();
 
@@ -241,6 +269,8 @@ const LONG_LIST_AUTOMATIONS = [
 ] as const;
 
 const RESET_CREDITS = new WeakSet<object>();
+
+const PROVIDER_ACCOUNTS = new WeakMap<object, AppProviderKeyList>();
 
 const DESCRIPTION_DIAGRAM = new WeakSet<object>();
 
@@ -307,9 +337,13 @@ const ANSWERED_ASKS = new WeakMap<object, ReadonlySet<string>>();
 
 const NO_ANSWERED_ASKS: ReadonlySet<string> = new Set();
 
-const MEMORY_WORDS = new WeakMap<object, SavedMemoryWords>();
+const MACHINE_CHANGES = new WeakMap<object, readonly MachineChangeParams[]>();
 
-const NO_MEMORY_WORDS: SavedMemoryWords = new Map();
+const HOST_PAIRED = new WeakSet<object>();
+
+const SAVED_MEMORIES = new WeakMap<object, SavedMemories>();
+
+const NO_SAVED_MEMORIES: SavedMemories = new Map();
 
 const SWITCHES = new WeakMap<object, AutomationSwitches>();
 
@@ -322,6 +356,8 @@ const NO_CHOICES: AgentChoices = new Map();
 const QUEUES = new WeakMap<object, KeptQueues>();
 
 const NO_QUEUES: KeptQueues = new Map();
+
+const AGENT_DEFAULTS = new WeakMap<object, ModelChoice>();
 
 const VIEW_CHOICES = new WeakMap<object, KeptViewChoices>();
 
@@ -640,26 +676,143 @@ function stagedNetwork(held: AppStateSnapshot, updateNeeded: boolean): AppStateS
   return { ...held.network, updateNeeded: true };
 }
 
+const MANAGER_PLAN = fixtureManagerPlan(Date.now());
+
 function stagedKeys(
   held: AppStateSnapshot,
-  resetCredits: boolean,
+  state: FixtureState,
 ): AppStateSnapshot[typeof LIVE_READ.PROVIDER_KEYS] {
   const accountId = signedInAccountId(held.account);
   const keys = held[LIVE_READ.PROVIDER_KEYS];
 
   if (accountId === undefined) return keys;
-  const subscriptions = resetCredits ? [fixtureResetPlan(Date.now())] : [];
-  const kept = keys[accountId] ?? {};
+
+  const subscriptions = [
+    ...(SETUP_OWED.has(state) ? [] : [MANAGER_PLAN]),
+    ...(RESET_CREDITS.has(state) ? [fixtureResetPlan(Date.now())] : []),
+  ];
+
+  const accounts = PROVIDER_ACCOUNTS.get(state);
+  const rows = accounts ?? { keys: [], subscriptions };
+  const kept = accounts === undefined ? keys[accountId] : undefined;
 
   return {
     ...keys,
     [accountId]: {
-      ...Object.fromEntries(
-        held.tasks.workspaces.map(({ id }) => [id, { rows: { keys: [], subscriptions } }]),
-      ),
+      ...Object.fromEntries(held.tasks.workspaces.map(({ id }) => [id, { rows }])),
       ...kept,
     },
   };
+}
+
+function accountSettled<Row extends { readonly status: ProviderKeyStatus }>({
+  sending,
+  ...row
+}: AppSending<Row>) {
+  return sending === true ? { ...row, status: PROVIDER_KEY_STATUS.VERIFIED } : row;
+}
+
+function providerAccountsSaved(
+  accounts: AppProviderKeyList,
+  save: PortActPayload<typeof ACT_KIND.PROVIDER_KEYS_SAVE>,
+): AppProviderKeyList {
+  const now = Date.now();
+
+  if ("sourceWorkspaceId" in save) return fixtureConnectionsCopied(accounts, save, now);
+  const saved = savedOver(save, { now: () => now, createId: () => `fixture-key-${now}` })(accounts);
+
+  return {
+    ...saved,
+    keys: saved.keys.map(accountSettled),
+    ...(saved.subscriptions === undefined
+      ? undefined
+      : { subscriptions: saved.subscriptions.map(accountSettled) }),
+    ...(saved.workspaceKeys === undefined
+      ? undefined
+      : { workspaceKeys: saved.workspaceKeys.map(accountSettled) }),
+  };
+}
+
+function providerAccountsAfter(
+  accounts: AppProviderKeyList,
+  act: PortActCall,
+): AppProviderKeyList | undefined {
+  switch (act.kind) {
+    case ACT_KIND.PROVIDER_KEYS_SAVE:
+      return providerAccountsSaved(accounts, act.payload);
+    case ACT_KIND.PROVIDER_KEYS_REMOVE:
+      return removedOver(act.payload)(accounts);
+    case ACT_KIND.SUBSCRIPTION_RENAME:
+      return renamedOver(act.payload)(accounts);
+    case ACT_KIND.SUBSCRIPTIONS_REORDER:
+      return reorderedOver(act.payload)(accounts);
+    case ACT_KIND.SUBSCRIPTION_STOP_AT:
+      return fixtureCapSet(accounts, act.payload);
+    case ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE:
+      return fixtureUsageHeard(accounts, act.payload.subscriptionId, Date.now());
+    case ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT:
+      return fixtureResetSpent(accounts, act.payload.subscriptionId, Date.now());
+    default:
+      return undefined;
+  }
+}
+
+function keepProviderAccounts(
+  state: FixtureState,
+  act: PortActCall,
+): (AppProviderKeyList & Pick<ProviderKeysAnswer, "resetCredit">) | undefined {
+  const accounts = PROVIDER_ACCOUNTS.get(state);
+
+  if (accounts === undefined) return undefined;
+  const changed = providerAccountsAfter(accounts, act);
+
+  if (changed === undefined) return undefined;
+  PROVIDER_ACCOUNTS.set(state, changed);
+  stageFixture(state);
+
+  return act.kind === ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT
+    ? { ...changed, resetCredit: RESET_CREDIT_OUTCOME.RESET }
+    : changed;
+}
+
+const GITHUB_TOKENS = new WeakMap<object, GitHubTokenSummary>();
+
+const FIXTURE_TOKEN_LIFE_MS = 60 * 86_400_000;
+
+function stagedGitHubToken(
+  state: FixtureState,
+  held: AppStateSnapshot,
+): AppStateSnapshot[typeof LIVE_READ.GITHUB_TOKEN] {
+  const accountId = signedInAccountId(held.account);
+
+  return accountId === undefined
+    ? held[LIVE_READ.GITHUB_TOKEN]
+    : { [accountId]: { rows: { token: GITHUB_TOKENS.get(state) ?? null } } };
+}
+
+function keepGitHubToken(
+  state: FixtureState,
+  act: PortActCall,
+): PortActResult<typeof ACT_KIND.GITHUB_TOKEN_SAVE> | undefined {
+  if (act.kind === ACT_KIND.GITHUB_TOKEN_SAVE) {
+    const at = Date.now();
+    GITHUB_TOKENS.set(state, {
+      login: "dean",
+      hint: pastedTokenHint(act.payload.token),
+      status: GITHUB_TOKEN_STATUS.VERIFIED,
+      statusAt: at,
+      addedAt: at,
+      expiresAt: at + FIXTURE_TOKEN_LIFE_MS,
+    });
+  } else if (act.kind === ACT_KIND.GITHUB_TOKEN_REMOVE) {
+    GITHUB_TOKENS.delete(state);
+  } else {
+    return undefined;
+  }
+
+  stageFixture(state);
+
+  return { token: GITHUB_TOKENS.get(state) ?? null };
 }
 
 const FIXTURE_BILLING: BillingStatusAnswer = {
@@ -691,7 +844,14 @@ const SENT_CHAT_SEQ = 1_000_000;
 
 const CHATS_HELD = new WeakSet<object>();
 
-const NO_CHATS_READ: AppStateSnapshot[typeof LIVE_READ.MANAGER_CHAT] = {};
+function withoutChats(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_READ.POOL_ROWS] {
+  const pooled = state[LIVE_READ.POOL_ROWS];
+
+  return {
+    ...pooled,
+    [POOL_KIND.MESSAGE]: { ...pooled[POOL_KIND.MESSAGE], [POOL_INDEX.CHAT]: {} },
+  };
+}
 
 const NO_KEPT_CHAT: ReadonlyMap<string, readonly ManagerChatLiveMessage[]> = new Map();
 
@@ -728,22 +888,57 @@ function keepChatPress(state: FixtureState, act: PortActCall): void {
     stageFixture(state);
 }
 
+const UNSENT_CHAT = new WeakMap<object, ReadonlyMap<string, readonly ManagerChatSending[]>>();
+
+const NO_UNSENT_CHAT: ReadonlyMap<string, readonly ManagerChatSending[]> = new Map();
+
+function holdChatSend(state: FixtureState, act: PortActCall, refused: boolean): boolean {
+  if (act.kind !== ACT_KIND.AGENTS_CHAT_SEND && act.kind !== ACT_KIND.AGENTS_CHAT_UNSEND)
+    return false;
+  const { agentId, clientKey } = act.payload;
+  const held = UNSENT_CHAT.get(state) ?? NO_UNSENT_CHAT;
+  const others = (held.get(agentId) ?? []).filter((line) => line.clientKey !== clientKey);
+
+  const lines: readonly ManagerChatSending[] =
+    act.kind === ACT_KIND.AGENTS_CHAT_UNSEND
+      ? others
+      : [
+          ...others,
+          {
+            clientKey,
+            text: act.payload.text,
+            sentAt: Date.now(),
+            ...(act.payload.threadRoot === undefined
+              ? undefined
+              : { threadRoot: act.payload.threadRoot }),
+            ...(refused ? { refused: { failure: AGENT_CALL_FAILURE.UNANSWERED } } : undefined),
+          },
+        ];
+
+  UNSENT_CHAT.set(state, new Map(held).set(agentId, lines));
+  stageFixture(state);
+
+  return true;
+}
+
+function chatUnsentAppState(
+  state: AppStateSnapshot,
+  refused: ReadonlyMap<string, readonly ManagerChatSending[]>,
+): AppStateSnapshot {
+  return [...refused].reduce(
+    (laid, [agentId, sending]) => withChatSending(laid, agentId, sending),
+    state,
+  );
+}
+
 function chatSentAppState(
   state: AppStateSnapshot,
   sent: ReadonlyMap<string, readonly ManagerChatLiveMessage[]>,
 ): AppStateSnapshot {
-  if (sent.size === 0) return state;
-  const held = state[LIVE_READ.MANAGER_CHAT];
-  const laid = { ...held };
-
-  for (const [agentId, rows] of sent) {
-    const chat = held[agentId]?.rows;
-
-    if (chat !== undefined)
-      laid[agentId] = { rows: { ...chat, messages: [...rows.toReversed(), ...chat.messages] } };
-  }
-
-  return { ...state, [LIVE_READ.MANAGER_CHAT]: laid };
+  return [...sent].reduce(
+    (laid, [agentId, rows]) => withChatMessages(laid, agentId, rows.toReversed()),
+    state,
+  );
 }
 
 function sendsAppState(
@@ -898,6 +1093,10 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
   if (scenario.resetCredits) RESET_CREDITS.add(state);
 
+  if (scenario.providerAccounts && !PROVIDER_ACCOUNTS.has(state)) {
+    PROVIDER_ACCOUNTS.set(state, fixtureProviderAccounts(Date.now()));
+  }
+
   if (scenario.longLists) LONG_LISTS.add(state);
 
   if (scenario.descriptionDiagram) DESCRIPTION_DIAGRAM.add(state);
@@ -928,26 +1127,27 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     QUEUES.get(state) ?? NO_QUEUES,
   );
 
-  const gapRead = managerGapAppState(parts, GAPS_READ.has(state));
-
   const saved = savedMemoriesAppState(
     inboxReadMarksAppState(
       inboxRemindersAppState(
-        inboxSentRepliesAppState(gapRead, SENT_REPLIES.get(state) ?? NO_SENT_REPLIES),
+        inboxSentRepliesAppState(parts, SENT_REPLIES.get(state) ?? NO_SENT_REPLIES),
         REMINDERS.get(state) ?? NO_REMINDERS,
       ),
       INBOX_READ_MARKS.get(state) ?? NO_INBOX_READ_MARKS,
     ),
-    MEMORY_WORDS.get(state) ?? NO_MEMORY_WORDS,
+    SAVED_MEMORIES.get(state) ?? NO_SAVED_MEMORIES,
   );
 
   const sendsKept = threadRemindersAppState(
-    chatSentAppState(
-      sendsAppState(
-        streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
-        KEPT_SENDS.get(state) ?? NO_KEPT_SENDS,
+    chatUnsentAppState(
+      chatSentAppState(
+        sendsAppState(
+          streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
+          KEPT_SENDS.get(state) ?? NO_KEPT_SENDS,
+        ),
+        KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
       ),
-      KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+      UNSENT_CHAT.get(state) ?? NO_UNSENT_CHAT,
     ),
     THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
@@ -969,9 +1169,16 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     landedRows,
   );
 
+  const machineChanges = MACHINE_CHANGES.get(state);
+
+  const machined =
+    machineChanges === undefined ? switched : changedMachinesAppState(switched, machineChanges);
+
+  const paired = HOST_PAIRED.has(state) ? pairedHostAppState(machined) : machined;
+
   const reminded = MACHINE_ASKED.has(state)
-    ? machineAskAppState(switched, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
-    : switched;
+    ? machineAskAppState(paired, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
+    : paired;
 
   const reading = TASKS_READ_HELD.get(state);
 
@@ -983,7 +1190,10 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   );
 
   const chosen = laterAppState(
-    viewChoicesAppState(reminded, VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES),
+    viewChoicesAppState(
+      agentDefaultAppState(reminded, AGENT_DEFAULTS.get(state)),
+      VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES,
+    ),
     LATER.get(state) ?? FIXTURE_LATER,
   );
 
@@ -995,13 +1205,12 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
       ),
       QUEUED_ANSWERS.has(state),
     ),
-    [LIVE_READ.MANAGER_CHAT]: CHATS_HELD.has(state)
-      ? NO_CHATS_READ
-      : chosen[LIVE_READ.MANAGER_CHAT],
+    ...(CHATS_HELD.has(state) ? { [LIVE_READ.POOL_ROWS]: withoutChats(chosen) } : undefined),
     tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, scenario.updateNeeded === true),
-    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
+    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, state),
     [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
+    [LIVE_READ.GITHUB_TOKEN]: stagedGitHubToken(state, inbox),
   };
 
   const withUnsent = withUnsentSends(state, laid);
@@ -1282,12 +1491,14 @@ const LANDED_CHAT_WORDS = [
 ] as const;
 
 export function landManagerMessage(state: FixtureState): void {
-  const chats = state.snapshot()[LIVE_READ.MANAGER_CHAT];
+  const snapshot = state.snapshot();
+
+  const chats = snapshot[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE]?.[POOL_INDEX.CHAT] ?? {};
   const held = KEPT_CHAT.get(state) ?? NO_KEPT_CHAT;
   const kept = new Map(held);
 
-  for (const [agentId, chat] of Object.entries(chats)) {
-    const said = chat?.rows?.messages.find(
+  for (const agentId of Object.keys(chats)) {
+    const said = selectHeldChat(agentId)(snapshot)?.rows?.messages.find(
       (message) => message.authorKind === MANAGER_CHAT_AUTHOR.AGENT,
     );
 
@@ -1506,6 +1717,24 @@ function keepInboxReadMark(state: FixtureState, act: PortActCall): void {
   stageFixture(state);
 }
 
+function keepPairedHost(
+  state: FixtureState,
+  act: PortActCall,
+  answer: PortActResult<PortActKind>,
+): void {
+  if (act.kind !== ACT_KIND.HOSTS_PAIRING_APPROVE) return;
+
+  if (Predicate.isObject(answer) && "failure" in answer) return;
+  HOST_PAIRED.add(state);
+  stageFixture(state);
+}
+
+function keepMachineChange(state: FixtureState, act: PortActCall): void {
+  if (act.kind !== ACT_KIND.MACHINES_CHANGE) return;
+  MACHINE_CHANGES.set(state, [...(MACHINE_CHANGES.get(state) ?? []), act.payload]);
+  stageFixture(state);
+}
+
 function keepMachineAnswer(state: FixtureState, act: PortActCall): void {
   if (act.kind !== ACT_KIND.MACHINE_ASK_ANSWER) return;
   const { id } = act.payload;
@@ -1515,10 +1744,12 @@ function keepMachineAnswer(state: FixtureState, act: PortActCall): void {
 
 function keepMemory(state: FixtureState, act: PortActCall): void {
   if (act.kind !== ACT_KIND.MEMORIES_SAVE) return;
-  const { text, replaces } = act.payload;
+  const { text, replaces, pinned } = act.payload;
 
   const id = replaces ?? NEW_MEMORY_ID;
-  MEMORY_WORDS.set(state, new Map(MEMORY_WORDS.get(state) ?? NO_MEMORY_WORDS).set(id, text));
+  const saved = SAVED_MEMORIES.get(state) ?? NO_SAVED_MEMORIES;
+  const write = { text, pinned: pinned ?? saved.get(id)?.pinned };
+  SAVED_MEMORIES.set(state, new Map(saved).set(id, write));
   stageFixture(state);
 }
 
@@ -1538,6 +1769,21 @@ function keepChoice(state: FixtureState, act: PortActCall): void {
   const held = CHOICES.get(state) ?? NO_CHOICES;
   const change = { ...held.get(changed.agentId), ...changed.change };
   CHOICES.set(state, new Map(held).set(changed.agentId, change));
+  stageFixture(state);
+}
+
+function keepFollowers(state: FixtureState, kind: PortActKind): void {
+  if (
+    kind === ACT_KIND.AGENTS_FOLLOW ||
+    kind === ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES ||
+    kind === ACT_KIND.AGENTS_HAND_OVER
+  )
+    stageFixture(state);
+}
+
+function keepAgentDefault(state: FixtureState, act: PortActCall): void {
+  if (act.kind !== ACT_KIND.AGENTS_DEFAULT_WRITE) return;
+  AGENT_DEFAULTS.set(state, act.payload);
   stageFixture(state);
 }
 
@@ -1592,27 +1838,6 @@ function olderRead(
   return answer;
 }
 
-const GAP_LANDS_AFTER = 20_000;
-
-function gapRead(
-  state: FixtureState,
-  profile: RunProfile,
-  act: PortActCall,
-): Promise<PortActResult<typeof ACT_KIND.AGENTS_MANAGER_CHAT_OLDER>> | undefined {
-  if (act.kind !== ACT_KIND.AGENTS_MANAGER_CHAT_OLDER) return undefined;
-  const answer = managerGapAnswer(profile, act.payload);
-
-  if (answer === undefined) return undefined;
-
-  return new Promise((landed) => {
-    setTimeout(() => {
-      GAPS_READ.add(state);
-      stageFixture(state);
-      landed(answer);
-    }, GAP_LANDS_AFTER);
-  });
-}
-
 const THREAD_GAP_LANDS_AFTER = 20_000;
 
 const TOP_LANDS_AFTER = 25_000;
@@ -1625,10 +1850,13 @@ const NO_TOP_LANDINGS: ReadonlySet<TopLanding> = new Set();
 
 function landTopRead(state: FixtureState, profile: RunProfile, act: PortActCall): void {
   const landing =
-    act.kind === ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW ||
-    act.kind === ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW
+    act.kind === ACT_KIND.POOL_THREAD_FOLLOW
       ? topLandingFollowed(profile, act.payload)
-      : undefined;
+      : act.kind === ACT_KIND.POOL_ROWS_FOLLOW &&
+          act.payload.kind === POOL_KIND.MESSAGE &&
+          act.payload.index === POOL_INDEX.CHAT
+        ? topLandingFollowed(profile, { agentId: act.payload.value })
+        : undefined;
 
   const asked = TOP_ASKED.get(state) ?? NO_TOP_LANDINGS;
 
@@ -1645,8 +1873,8 @@ function threadGapRead(
   state: FixtureState,
   profile: RunProfile,
   act: PortActCall,
-): Promise<PortActResult<typeof ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER>> | undefined {
-  if (act.kind !== ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER) return undefined;
+): Promise<PortActResult<typeof ACT_KIND.POOL_THREAD_OLDER>> | undefined {
+  if (act.kind !== ACT_KIND.POOL_THREAD_OLDER) return undefined;
   const top = topThreadGapLanding(profile, act.payload);
 
   if (top !== undefined) {
@@ -1654,7 +1882,7 @@ function threadGapRead(
       setTimeout(() => {
         TOP_LANDED.set(state, new Set(TOP_LANDED.get(state) ?? NO_TOP_LANDINGS).add(top));
         stageFixture(state);
-        landed({ landed: true });
+        landed({ more: false });
       }, THREAD_GAP_LANDS_AFTER);
     });
   }
@@ -1729,11 +1957,14 @@ const REFUSED_WRITES: ReadonlyMap<
   [ACT_KIND.TASKS_SET_STANDING, () => false],
   [ACT_KIND.TASKS_PIN, () => false],
   [ACT_KIND.AGENTS_START, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
+  [ACT_KIND.AGENTS_MANAGER_CHANGE, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
   [ACT_KIND.TASKS_ADD_FOLLOWER, () => ({ failure: FOLLOWER_CALL_FAILURE.UNANSWERED })],
   [ACT_KIND.MEMORIES_FORGET, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
   [ACT_KIND.AGENTS_INBOX_REMIND, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
   [ACT_KIND.AGENTS_INBOX_MESSAGE, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
   [ACT_KIND.FEEDBACK_SEND, () => ({ delivered: false })],
+  [ACT_KIND.GITHUB_TOKEN_SAVE, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
+  [ACT_KIND.GITHUB_TOKEN_REMOVE, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
   [
     ACT_KIND.PULL_REQUESTS_ACTION,
     () => ({ outcome: PULL_REQUEST_WRITE_OUTCOME.REFUSED, words: PULL_REQUEST_REFUSED_WORDS }),
@@ -1753,7 +1984,7 @@ export function fixtureActs(
   state: FixtureState,
   scenario: Partial<FixtureScenario>,
 ): ActPortClient {
-  const { refusesWrites = false, mediaOrigin, streamTurn: streamEvery } = scenario;
+  const { refusesWrites = false, offline = false, mediaOrigin, streamTurn: streamEvery } = scenario;
 
   return new Proxy(acts, {
     get(target, kind) {
@@ -1768,12 +1999,16 @@ export function fixtureActs(
 
         if (refused !== undefined) return Promise.resolve(refused(payload));
 
-        if (refusesWrites && keepSend(state, act, true)) {
+        if (refusesWrites && (keepSend(state, act, true) || holdChatSend(state, act, true))) {
           return Promise.resolve(
-            kind === ACT_KIND.AGENTS_UNSEND
+            kind === ACT_KIND.AGENTS_UNSEND || kind === ACT_KIND.AGENTS_CHAT_UNSEND
               ? undefined
               : { failure: AGENT_CALL_FAILURE.UNANSWERED },
           );
+        }
+
+        if (offline && act.kind === ACT_KIND.AGENTS_CHAT_SEND && holdChatSend(state, act, false)) {
+          return new Promise(() => undefined);
         }
 
         const startRefused = refusesWrites ? startRefusedOnce(state, act) : undefined;
@@ -1784,9 +2019,6 @@ export function fixtureActs(
         const older = olderRead(state, profile, act);
 
         if (older !== undefined) return Promise.resolve(older);
-        const gap = gapRead(state, profile, act);
-
-        if (gap !== undefined) return gap;
         const threadGap = threadGapRead(state, profile, act);
 
         if (threadGap !== undefined) return threadGap;
@@ -1794,6 +2026,14 @@ export function fixtureActs(
         if (keepReadMark(state, act)) return Promise.resolve(true);
 
         if (keepViewChoice(state, act)) return Promise.resolve({});
+
+        const token = keepGitHubToken(state, act);
+
+        if (token !== undefined) return Promise.resolve(token);
+
+        const accounts = keepProviderAccounts(state, act);
+
+        if (accounts !== undefined) return Promise.resolve(accounts);
 
         const later = keepLater(state, act);
 
@@ -1829,9 +2069,13 @@ export function fixtureActs(
         keepThreadMark(state, act);
         keepInboxReadMark(state, act);
         keepChoice(state, act);
+        keepFollowers(state, act.kind);
+        keepAgentDefault(state, act);
         keepQueue(state, act);
         keepMemory(state, act);
         keepAutomationSwitch(state, act);
+        keepMachineChange(state, act);
+        keepPairedHost(state, act, staged.answer);
         keepMachineAnswer(state, act);
         keepSentReply(state, act, staged.answer);
         keepCommentThread(state, act.kind, staged.answer);

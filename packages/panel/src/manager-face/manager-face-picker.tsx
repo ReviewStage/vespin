@@ -8,19 +8,15 @@ import { emojiPresentation } from "@repo/features/emoji-wire";
 import {
   glyphManagerFace,
   MANAGER_FACE_CHARACTER,
-  MANAGER_FACE_CHARACTER_NAME,
   MANAGER_FACE_COLOR,
   MANAGER_FACE_COLOR_NAME,
   MANAGER_FACE_PICK_COLORS,
-  type ManagerFaceCharacter,
   type ManagerFaceColor,
   type ManagerFace as ManagerFaceValue,
   managerFaceName,
 } from "@repo/features/manager-face";
 import { noMatchWords } from "@repo/features/words";
 import {
-  BUTTON_SIZE,
-  type ButtonSize,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChoiceBar,
@@ -31,14 +27,14 @@ import {
   IconPickerColors,
   IconPickerGroup,
   type IconPickerHeight,
-  IconPickerMenuPanel,
+  POPOVER_ICON_BUTTON_LOOK,
   PopoverIconButton,
 } from "@repo/ui";
 import { SmilePlusIcon } from "@repo/ui/icons";
 import { type RefObject, useCallback, useId, useMemo, useRef, useState } from "react";
 import {
   IconPickerEmoji,
-  type IconPickerEmojiColors,
+  type IconPickerEmojiFlyouts,
   useEmojiGroups,
 } from "../icon-picker/icon-picker-emoji.js";
 import {
@@ -50,16 +46,14 @@ import {
 import { MANAGER_FACE_SIZE, ManagerFace } from "./manager-face.js";
 
 const FACE_KIND = {
-  CHARACTERS: "characters",
-  ICONS: "icons",
   EMOJI: "emoji",
+  ICONS: "icons",
 } as const;
 
 type FaceKind = (typeof FACE_KIND)[keyof typeof FACE_KIND];
 
 const OPENED_IN = {
   RECENT: "recent",
-  CHARACTERS: "characters",
   EMOJI: "emoji",
 } as const;
 
@@ -77,18 +71,14 @@ interface FaceChoice {
   readonly name: string;
 }
 
-function choiceOf(face: ManagerFaceValue): FaceChoice {
+function choiceOf(face: ManagerFaceValue): FaceChoice | undefined {
   if (face.emoji !== undefined)
     return { kind: FACE_KIND.EMOJI, name: emojiPresentation(face.emoji) };
 
   if (face.glyph !== undefined) return { kind: FACE_KIND.ICONS, name: face.glyph };
 
-  return { kind: FACE_KIND.CHARACTERS, name: face.character };
+  return undefined;
 }
-
-const CHARACTERS = Object.values(MANAGER_FACE_CHARACTER);
-
-const FIRST_CHARACTER = MANAGER_FACE_CHARACTER.GHOST;
 
 const ASKED_COLORS: readonly IconPickerColor<ManagerFaceColor>[] = [
   MANAGER_FACE_COLOR.GRAY,
@@ -97,24 +87,22 @@ const ASKED_COLORS: readonly IconPickerColor<ManagerFaceColor>[] = [
 
 const RECENT_MOST = 10;
 
-const SEARCH_FACES = "Search characters, icons and emoji";
+const SEARCH_FACES = "Search icons and emoji";
 
 const FACE_KIND_LABEL = "Face kind";
-const CHARACTERS_LABEL = "Characters";
-const ICONS_LABEL = "Icons";
 const EMOJI_LABEL = "Emoji";
+const ICONS_LABEL = "Icons";
 
 const FACE_KIND_NAME = {
-  [FACE_KIND.CHARACTERS]: CHARACTERS_LABEL,
-  [FACE_KIND.ICONS]: ICONS_LABEL,
   [FACE_KIND.EMOJI]: EMOJI_LABEL,
+  [FACE_KIND.ICONS]: ICONS_LABEL,
 } as const satisfies Record<FaceKind, string>;
 
 const RECENT_LABEL = "Recent";
 
 const NO_FACE_MATCHES = noMatchWords({
-  one: "character, icon or emoji",
-  many: "characters, icons or emoji",
+  one: "icon or emoji",
+  many: "icons or emoji",
 });
 
 const MANAGER_FACE = "Manager face";
@@ -128,7 +116,7 @@ function sameChoice(one: ManagerFaceValue, other: ManagerFaceValue): boolean {
   const mine = choiceOf(one);
   const theirs = choiceOf(other);
 
-  return mine.kind === theirs.kind && mine.name === theirs.name;
+  return mine !== undefined && mine.kind === theirs?.kind && mine.name === theirs.name;
 }
 
 export function recentFaces(
@@ -136,19 +124,6 @@ export function recentFaces(
   picked: ManagerFaceValue,
 ): ManagerFaceValue[] {
   return [picked, ...recent.filter((one) => !sameChoice(one, picked))].slice(0, RECENT_MOST);
-}
-
-function charactersFound(query: string): ManagerFaceCharacter[] {
-  const words = query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((word) => word !== "");
-
-  return CHARACTERS.filter((character) => {
-    const name = MANAGER_FACE_CHARACTER_NAME[character].toLowerCase();
-
-    return words.every((word) => name.includes(word));
-  });
 }
 
 function sameEmoji(standing: string | undefined, emoji: string): standing is string {
@@ -161,7 +136,7 @@ function chosenEmoji(face: ManagerFaceValue | undefined): string | undefined {
 
 function emojiFace(standing: ManagerFaceValue | undefined, emoji: string): ManagerFaceValue {
   return {
-    character: standing?.character ?? FIRST_CHARACTER,
+    character: standing?.character ?? MANAGER_FACE_CHARACTER.GHOST,
     color: sameEmoji(standing?.emoji, emoji) ? standing.color : MANAGER_FACE_COLOR.GRAY,
     emoji: emojiPresentation(emoji),
   };
@@ -199,25 +174,24 @@ interface GridProps {
   readonly glyphs: IconPickerGlyphColors;
 }
 
-function FaceCell({
-  group,
+function RecentCell({
   face,
-  label,
+  choice: { kind, name: choice },
   pressed,
   stop,
   props,
 }: {
-  group: OpenedIn;
   face: ManagerFaceValue;
-  label: string;
+  choice: FaceChoice;
   pressed: boolean;
   stop: boolean;
   props: GridProps;
 }): React.JSX.Element {
-  const { kind, name: choice } = choiceOf(face);
+  const { opened } = props;
+  const label = managerFaceName(face);
 
   const open =
-    props.opened?.group === group && props.opened.kind === kind && props.opened.choice === choice;
+    opened?.group === OPENED_IN.RECENT && opened.kind === kind && opened.choice === choice;
 
   return (
     <IconPickerChoice
@@ -235,83 +209,52 @@ function FaceCell({
             }
           : undefined
       }
-      onPress={() => props.onOpen({ group, kind, choice })}
+      onPress={() => props.onOpen({ group: OPENED_IN.RECENT, kind, choice })}
     />
   );
 }
 
-function chosenCharacter(
-  face: ManagerFaceValue | undefined,
-  character: ManagerFaceCharacter,
-): boolean {
-  return (
-    face !== undefined &&
-    face.emoji === undefined &&
-    face.glyph === undefined &&
-    face.character === character
-  );
-}
+function IconFaces(props: GridProps & { recent: readonly ManagerFaceValue[] }): React.JSX.Element {
+  const { face } = props;
 
-function characterCell(
-  props: GridProps,
-  group: OpenedIn,
-  character: ManagerFaceCharacter,
-  stop: boolean,
-): React.JSX.Element {
-  const pressed = chosenCharacter(props.face, character);
-  const color = pressed && props.face !== undefined ? props.face.color : MANAGER_FACE_COLOR.GRAY;
+  const recent = props.recent.flatMap((one) => {
+    const choice = choiceOf(one);
+
+    return choice === undefined ? [] : [{ one, choice }];
+  });
+
+  const chosenAt = face === undefined ? -1 : recent.findIndex(({ one }) => sameChoice(face, one));
+
+  const stopAt = Math.max(chosenAt, 0);
 
   return (
-    <FaceCell
-      key={character}
-      group={group}
-      face={{ character, color }}
-      label={MANAGER_FACE_CHARACTER_NAME[character]}
-      pressed={pressed}
-      stop={stop}
-      props={props}
+    <IconPickerGlyphs
+      chosen={face?.glyph}
+      opened={props.glyphOpened}
+      colors={props.glyphs}
+      before={
+        recent.length === 0
+          ? undefined
+          : {
+              holdsChosen: chosenAt !== -1,
+              holdsAny: true,
+              draw: (stop) => (
+                <IconPickerGroup name={RECENT_LABEL}>
+                  {recent.map(({ one, choice }, at) => (
+                    <RecentCell
+                      key={`${choice.kind} ${choice.name}`}
+                      face={at === chosenAt && face !== undefined ? face : one}
+                      choice={choice}
+                      pressed={at === chosenAt}
+                      stop={stop && at === stopAt}
+                      props={props}
+                    />
+                  ))}
+                </IconPickerGroup>
+              ),
+            }
+      }
     />
-  );
-}
-
-function CharacterFaces(
-  props: GridProps & { recent: readonly ManagerFaceValue[] },
-): React.JSX.Element {
-  const { face, recent } = props;
-  const recentChosen = (one: ManagerFaceValue) => face !== undefined && sameChoice(face, one);
-  const chosenAt = recent.findIndex(recentChosen);
-  const characterAt = CHARACTERS.findIndex((character) => chosenCharacter(face, character));
-
-  const stopAt = chosenAt !== -1 ? chosenAt : characterAt !== -1 ? recent.length + characterAt : 0;
-
-  return (
-    <>
-      {recent.length === 0 ? null : (
-        <IconPickerGroup name={RECENT_LABEL}>
-          {recent.map((one, at) => {
-            const pressed = recentChosen(one);
-            const shown = pressed && face !== undefined ? face : one;
-
-            return (
-              <FaceCell
-                key={at}
-                group={OPENED_IN.RECENT}
-                face={shown}
-                label={managerFaceName(shown)}
-                pressed={pressed}
-                stop={at === stopAt}
-                props={props}
-              />
-            );
-          })}
-        </IconPickerGroup>
-      )}
-      <IconPickerGroup name={CHARACTERS_LABEL}>
-        {CHARACTERS.map((character, at) =>
-          characterCell(props, OPENED_IN.CHARACTERS, character, recent.length + at === stopAt),
-        )}
-      </IconPickerGroup>
-    </>
   );
 }
 
@@ -327,13 +270,13 @@ function EmojiFaces({
   face,
   tones,
   opened,
-  colors,
+  flyouts,
   onEmoji,
 }: {
   face: ManagerFaceValue | undefined;
   tones: EmojiToneOf;
   opened: Opened | undefined;
-  colors: IconPickerEmojiColors;
+  flyouts: IconPickerEmojiFlyouts;
   onEmoji: (emoji: string) => void;
 }): React.JSX.Element {
   const emoji = useEmojiGroups();
@@ -345,7 +288,7 @@ function EmojiFaces({
       query=""
       chosen={chosenEmoji(face)}
       onEmoji={onEmoji}
-      colors={colors}
+      flyouts={flyouts}
       opened={openedEmoji(opened)}
       variant={openedVariant(opened)}
       tones={tones}
@@ -357,12 +300,11 @@ function FoundFaces(
   props: GridProps & {
     query: string;
     tones: EmojiToneOf;
-    colors: IconPickerEmojiColors;
+    flyouts: IconPickerEmojiFlyouts;
     onEmoji: (emoji: string) => void;
   },
 ): React.JSX.Element {
   const emoji = useEmojiGroups();
-  const characters = charactersFound(props.query);
 
   const glyphs = useGlyphsFound({
     query: props.query,
@@ -378,26 +320,12 @@ function FoundFaces(
       query={props.query}
       chosen={chosenEmoji(props.face)}
       onEmoji={props.onEmoji}
-      colors={props.colors}
+      flyouts={props.flyouts}
       opened={openedEmoji(props.opened)}
       variant={openedVariant(props.opened)}
       tones={props.tones}
       beside={{
-        found:
-          characters.length === 0 && glyphs.found === undefined
-            ? undefined
-            : (stop) => (
-                <>
-                  {characters.length === 0 ? null : (
-                    <IconPickerGroup name={CHARACTERS_LABEL}>
-                      {characters.map((character, at) =>
-                        characterCell(props, OPENED_IN.CHARACTERS, character, stop && at === 0),
-                      )}
-                    </IconPickerGroup>
-                  )}
-                  {glyphs.found?.(stop && characters.length === 0)}
-                </>
-              ),
+        found: glyphs.found,
         unloaded: glyphs.unloaded,
         noMatch: NO_FACE_MATCHES,
       }}
@@ -420,8 +348,8 @@ export function ManagerFacePicker({
   height?: IconPickerHeight | undefined;
   onChange: (next: ManagerFaceValue) => void;
 }): React.JSX.Element {
-  const [kind, setKind] = useState<FaceKind>(() =>
-    face === undefined ? FACE_KIND.CHARACTERS : choiceOf(face).kind,
+  const [kind, setKind] = useState<FaceKind>(
+    (face === undefined ? undefined : choiceOf(face)?.kind) ?? FACE_KIND.EMOJI,
   );
 
   const [query, setQuery] = useState("");
@@ -431,9 +359,8 @@ export function ManagerFacePicker({
   const panelId = useId();
 
   const tabIds = {
-    [FACE_KIND.CHARACTERS]: useId(),
-    [FACE_KIND.ICONS]: useId(),
     [FACE_KIND.EMOJI]: useId(),
+    [FACE_KIND.ICONS]: useId(),
   } satisfies Record<FaceKind, string>;
 
   const latest = useRef({ kept, toneMemory, onChange });
@@ -481,7 +408,7 @@ export function ManagerFacePicker({
     latest.current.toneMemory.keep({ emoji, tone: variant.tone });
   }, []);
 
-  const emojiColors = useMemo<IconPickerEmojiColors>(
+  const emojiFlyouts = useMemo<IconPickerEmojiFlyouts>(
     () => ({
       chosen: (emoji) => <ManagerFace face={emojiFace(face, emoji)} size={MANAGER_FACE_SIZE.ROW} />,
       colors: (emoji, worn) => faceColors({ ...emojiFace(face, worn ?? emoji), emoji }, pick),
@@ -546,19 +473,17 @@ export function ManagerFacePicker({
           {...props}
           query={query}
           tones={tones}
-          colors={emojiColors}
+          flyouts={emojiFlyouts}
           onEmoji={openEmoji}
         />
-      ) : kind === FACE_KIND.CHARACTERS ? (
-        <CharacterFaces {...props} recent={recent} />
       ) : kind === FACE_KIND.ICONS ? (
-        <IconPickerGlyphs chosen={face?.glyph} opened={glyphOpened} colors={glyphs} />
+        <IconFaces {...props} recent={recent} />
       ) : (
         <EmojiFaces
           face={face}
           tones={tones}
           opened={opened}
-          colors={emojiColors}
+          flyouts={emojiFlyouts}
           onEmoji={openEmoji}
         />
       )}
@@ -573,7 +498,6 @@ export function ManagerFaceWell({
   open,
   onOpenChange,
   onChange,
-  size = BUTTON_SIZE.CONTROL,
   disabled,
   finalFocus,
   ref,
@@ -584,7 +508,6 @@ export function ManagerFaceWell({
   open: boolean;
   onOpenChange: (open: boolean, away: boolean) => void;
   onChange: (next: ManagerFaceValue) => void;
-  size?: ButtonSize | undefined;
   disabled?: boolean | undefined;
   finalFocus?: (() => HTMLElement | null | undefined) | undefined;
   ref?: RefObject<HTMLButtonElement | null> | undefined;
@@ -595,16 +518,16 @@ export function ManagerFaceWell({
     <PopoverIconButton
       icon={
         face === undefined ? (
-          <SmilePlusIcon className="text-muted-foreground" />
+          <SmilePlusIcon className="size-manager-face-profile text-muted-foreground" />
         ) : (
-          <ManagerFace face={face} size={MANAGER_FACE_SIZE.ROW} />
+          <ManagerFace face={face} size={MANAGER_FACE_SIZE.PROFILE} />
         )
       }
       label={face === undefined ? "Pick face" : `Change face, ${managerFaceName(face)}`}
       title={MANAGER_FACE}
       open={open}
       onOpenChange={onOpenChange}
-      size={size}
+      look={POPOVER_ICON_BUTTON_LOOK.PORTRAIT}
       disabled={disabled}
       initialFocus={search}
       finalFocus={finalFocus}
@@ -621,23 +544,5 @@ export function ManagerFaceWell({
         }}
       />
     </PopoverIconButton>
-  );
-}
-
-export function ManagerFaceMenuPanel({
-  face,
-  recent,
-  toneMemory,
-  onChange,
-}: {
-  face: ManagerFaceValue | undefined;
-  recent: ManagerFaceRecent;
-  toneMemory: EmojiToneMemory;
-  onChange: (next: ManagerFaceValue) => void;
-}): React.JSX.Element {
-  return (
-    <IconPickerMenuPanel>
-      <ManagerFacePicker face={face} recent={recent} toneMemory={toneMemory} onChange={onChange} />
-    </IconPickerMenuPanel>
   );
 }

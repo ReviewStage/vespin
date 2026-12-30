@@ -19,6 +19,7 @@ import {
 } from "@repo/database/models/agent-boot-store";
 import { AGENT_PLACE, agentPlaceOf } from "@repo/database/models/agent-place";
 import { heldAgentSandboxes } from "@repo/database/models/agent-sandbox-holds";
+import { agentSandboxSitesOf } from "@repo/database/models/agent-sandbox-placement";
 import {
   type Agent,
   readAgent,
@@ -68,7 +69,7 @@ import { deploymentLifecycle } from "../machine/agent-machines.js";
 import { runsOnHostVm } from "../machine/in-sandbox.js";
 import { heldProjection } from "../native-events/native-projection.js";
 import { FAILURE_CHARS } from "../native-events/runner-moments.js";
-import { onAgentSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
+import { onSiteSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
 import { keptUpIfEnding, persistentTurnEndedBeforeCeiling } from "../sandbox-use.js";
 import { agentLogIds } from "./agent-log.js";
 import type { FailedBoot } from "./boot-failure-report.js";
@@ -422,13 +423,14 @@ const deviceRunTaken = (
       writer,
       agent.conversationId,
       now,
+      TURN_FAILURE.MACHINE_AWAY,
       runsOnHostVm(agent) ? HOST_VM_AWAY_DETAIL : hostAwayDetail(lapse.deviceName),
       new Set(turnIds),
     );
 
     yield* reportedLostTurns(
       agent,
-      failed.map((id) => ({ id, failure: TURN_FAILURE.MODEL })),
+      failed.map((id) => ({ id, failure: TURN_FAILURE.MACHINE_AWAY })),
       "device",
     );
 
@@ -695,9 +697,13 @@ export const agentBootChecks = (
 const persistentTurnsEndedBeforeCeiling = (now: number) =>
   Effect.gen(function* () {
     const unended = yield* unendedPersistentTurnSandboxes(new Date(now), KEEP_UP_SWEEP.SANDBOXES);
+    const sites = yield* agentSandboxSitesOf(unended.map(({ agentId }) => agentId));
 
     const ended = ({ turnId, sandboxName, agentId }: (typeof unended)[number]) =>
-      onAgentSandbox(agentId, persistentTurnEndedBeforeCeiling(turnId, sandboxName)).pipe(
+      onSiteSandbox(
+        Option.fromUndefinedOr(sites.get(agentId)),
+        persistentTurnEndedBeforeCeiling(turnId, sandboxName),
+      ).pipe(
         Effect.timeoutOption(KEEP_UP_SWEEP.TOUCH),
         Effect.catch((failure) =>
           Effect.logWarning(`a persistent turn's sandbox ceiling was not read: ${failure._tag}`),
@@ -722,11 +728,15 @@ export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunning
     ]);
 
     const agentOf = new Map([...running, ...held].map((each) => [each.sandboxName, each.agentId]));
+    const sites = yield* agentSandboxSitesOf([...agentOf.values()]);
     let missedByEvents = 0;
     let unconfirmed = 0;
 
     const touched = ([name, agentId]: readonly [string, string]) =>
-      onAgentSandbox(agentId, keptUpIfEnding(name, KEEP_UP_SWEEP.ENDING_WITHIN)).pipe(
+      onSiteSandbox(
+        Option.fromUndefinedOr(sites.get(agentId)),
+        keptUpIfEnding(name, KEEP_UP_SWEEP.ENDING_WITHIN),
+      ).pipe(
         Effect.timeoutOption(KEEP_UP_SWEEP.TOUCH),
         Effect.flatMap((done) => {
           if (Option.isNone(done)) {

@@ -15,6 +15,7 @@ import { CommandPrefixSchema } from "@repo/wire";
 import { GOAL_ASK, GOAL_EVENT, goalAskOf } from "@repo/wire/ui-messages";
 import {
   Cause,
+  Clock,
   Context,
   Deferred,
   Duration,
@@ -39,11 +40,12 @@ import type { EventSink } from "../events.js";
 import {
   installedSkillsPath,
   type LaunchContext,
-  type LaunchOutcome,
+  type LaunchEnd,
+  type QuietEnd,
   runsOnHost,
   toolEnvOf,
 } from "../launch.js";
-import { resolveContentBlocks } from "../launch-loop.js";
+import { crashed, ended, failed, resolveContentBlocks } from "../launch-loop.js";
 import { openMcpRelay } from "../mcp-relay.js";
 import { MCP_STARTUP, type McpServer, mcpServersOf } from "../mcp-servers.js";
 import {
@@ -54,6 +56,7 @@ import {
 import {
   APPROVAL_BY,
   type CheckoutSnapshot,
+  CLAUDE_CODE_SKILL_OVERRIDES,
   CLAUDE_CODE_TOOL,
   CLAUDE_CODE_TOOLS,
   CLAUDE_CODE_UNASKED_TOOLS,
@@ -71,13 +74,14 @@ import {
   PERMISSION_MODE,
   type PermissionMode,
   type ResolvedContentBlock,
+  RUNNER_BACKGROUND_WAIT,
   RUNNER_CONTROL,
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
   RUNNER_UNANSWERED,
   RUNNER_WARM,
-  type RunnerEnd,
   type RunnerMessage,
   type RunnerWaiting,
   type TurnFilesSummary,
@@ -91,7 +95,7 @@ import {
   providerTargetOf,
 } from "../reconnect.js";
 import { type LaunchTrace, RUNNER_SPAN } from "../trace.js";
-import { sessionFilesKept, transcriptStore } from "../transcripts.js";
+import { sessionFilesKept, subagentsReadOnceListed, transcriptStore } from "../transcripts.js";
 import {
   type Approvals,
   canUseToolOf,
@@ -100,6 +104,7 @@ import {
   openApprovals,
   takeApproval,
 } from "./approvals.js";
+import { claudeCodeCanonicalizer } from "./canonical-calls.js";
 import {
   HARNESS_OPENING,
   type HarnessAdapter,
@@ -322,7 +327,10 @@ function queryOptions(
     settingSources: ["project"],
     ...permissionsOf(mode, listed, approvals, config.allowedCommands ?? []),
     includePartialMessages: true,
-    disallowedTools: [...CLAUDE_CODE_TOOLS.DENIED],
+    disallowedTools: [
+      ...CLAUDE_CODE_TOOLS.DENIED,
+      ...(config.manager === true ? CLAUDE_CODE_TOOLS.MANAGER_DENIED : []),
+    ],
     env: {
       ...env,
       ...toolEnvOf(env),
@@ -350,8 +358,14 @@ function queryOptions(
 
   options.settings = {
     autoMemoryEnabled: false,
-    skillOverrides: { loop: "off", schedule: "off" },
+    skillOverrides: {
+      ...CLAUDE_CODE_SKILL_OVERRIDES.ALL,
+      ...(config.manager === true ? CLAUDE_CODE_SKILL_OVERRIDES.MANAGER : undefined),
+    },
     ...(config.fast === true ? { fastMode: true } : undefined),
+    ...(config.autoCompactWindow === undefined
+      ? undefined
+      : { autoCompactWindow: config.autoCompactWindow }),
   };
 
   if (from.resume !== undefined) options.resume = from.resume;
@@ -399,14 +413,14 @@ interface Launch {
   readonly turnRunning: Ref.Ref<boolean>;
   readonly unanswered: Ref.Ref<ReadonlySet<string>>;
   readonly heard: Ref.Ref<number>;
+  readonly readAt: Ref.Ref<number>;
   readonly stopping: Ref.Ref<boolean>;
   readonly waits: Ref.Ref<number>;
   readonly warmable: boolean;
   readonly warmFor: Duration.Duration;
   readonly warm: Ref.Ref<boolean>;
   readonly admission: Semaphore.Semaphore;
-  readonly ended: Deferred.Deferred<RunnerEnd>;
-  readonly failure: Ref.Ref<string>;
+  readonly ended: Deferred.Deferred<LaunchEnd>;
   readonly firstSequence: number;
   readonly snapshot: (lineId: string) => Effect.Effect<CheckoutSnapshot | undefined>;
   readonly opening: Ref.Ref<string | undefined>;
@@ -507,7 +521,7 @@ const takeMemberMessage = Effect.fn("agent-runner/takeMemberMessage")(function* 
         yield* Ref.update(launch.unanswered, (sent) => new Set(sent).add(prompt));
 
         if (!(yield* control("interrupt", () => launch.session.interrupt()))) {
-          return yield* endFailed(launch, GOAL_UNINTERRUPTED);
+          return yield* endCrashed(launch, GOAL_UNINTERRUPTED);
         }
       }
 
@@ -538,7 +552,7 @@ const takeRetire = Effect.fn("agent-runner/takeRetire")(function* (launch: Launc
   return yield* launch.admission.withPermit(
     Effect.gen(function* () {
       if (!(yield* stillWarm(launch))) return undefined;
-      yield* Deferred.succeed(launch.ended, RUNNER_END.IDLED);
+      yield* Deferred.succeed(launch.ended, ended(RUNNER_END.IDLED));
 
       return RUNNER_END.IDLED;
     }),
@@ -566,7 +580,7 @@ const takeModel = Effect.fn("agent-runner/takeModel")(function* (
 });
 
 const takeLine = Effect.fn("agent-runner/takeLine")(function* (launch: Launch, text: string) {
-  const end = yield* takeInputLine<RunnerEnd, never, Scope.Scope>(text, {
+  const end = yield* takeInputLine<QuietEnd, never, Scope.Scope>(text, {
     firstSequence: launch.firstSequence,
     message: (line) => takeMemberMessage(launch, line),
     stop: takeStop(launch),
@@ -576,7 +590,7 @@ const takeLine = Effect.fn("agent-runner/takeLine")(function* (launch: Launch, t
     model: (line) => takeModel(launch, line),
   });
 
-  if (end !== undefined) yield* Deferred.succeed(launch.ended, end);
+  if (end !== undefined) yield* Deferred.succeed(launch.ended, ended(end));
 });
 
 const SDK_MESSAGE = {
@@ -613,6 +627,8 @@ const takeMessage = Effect.fn("agent-runner/takeMessage")(function* (
   launch: Launch,
   message: SDKMessage,
 ) {
+  yield* Ref.set(launch.readAt, yield* Clock.currentTimeMillis);
+
   if (TURN_OUTPUT.has(message.type)) {
     yield* launch.admission.withPermit(
       Ref.set(launch.turnRunning, true).pipe(
@@ -658,7 +674,7 @@ const takeMessage = Effect.fn("agent-runner/takeMessage")(function* (
   const inFlight = MutableRef.getAndSet(launch.inFlight, undefined);
 
   if (yield* Ref.get(launch.stopping)) {
-    return yield* Deferred.succeed(launch.ended, RUNNER_END.STOPPED);
+    return yield* Deferred.succeed(launch.ended, ended(RUNNER_END.STOPPED));
   }
 
   const left = stillUnanswered(yield* Ref.get(launch.unanswered), message);
@@ -680,16 +696,53 @@ const takeMessage = Effect.fn("agent-runner/takeMessage")(function* (
     inFlight !== undefined &&
     (inFlight.background_tasks.length > 0 || inFlight.session_crons.length > 0);
 
-  if (inFlight === undefined) return yield* Deferred.succeed(launch.ended, RUNNER_END.TURN_ENDED);
+  if (inFlight === undefined)
+    return yield* Deferred.succeed(launch.ended, ended(RUNNER_END.TURN_ENDED));
 
   if (!waiting) {
     return launch.warmable
       ? yield* warmed(launch)
-      : yield* Deferred.succeed(launch.ended, RUNNER_END.TURN_ENDED);
+      : yield* Deferred.succeed(launch.ended, ended(RUNNER_END.TURN_ENDED));
   }
 
   yield* Ref.set(launch.turnRunning, false);
   yield* launch.sink.emit({ type: RUNNER_EVENT.WAITING, ...inFlight });
+  const wait = yield* Ref.updateAndGet(launch.waits, (count) => count + 1);
+  yield* Effect.forkScoped(watchBackground(launch, wait, inFlight));
+});
+
+const watchBackground = Effect.fn("agent-runner/watchBackground")(function* (
+  launch: Launch,
+  wait: number,
+  held: InFlight,
+) {
+  for (;;) {
+    const left = yield* launch.admission.withPermit(
+      Effect.gen(function* () {
+        if ((yield* Ref.get(launch.waits)) !== wait || (yield* Ref.get(launch.turnRunning)))
+          return 0;
+
+        const quiet = (yield* Clock.currentTimeMillis) - (yield* Ref.get(launch.readAt));
+
+        if (quiet < RUNNER_BACKGROUND_WAIT.QUIET_MS) return RUNNER_BACKGROUND_WAIT.QUIET_MS - quiet;
+
+        const kinds = [
+          ...held.background_tasks.map((task) => task.type),
+          ...held.session_crons.map(() => "cron"),
+        ];
+
+        yield* Effect.logInfo(
+          `agent-runner: ended a turn whose background work went quiet: ${kinds.join(", ")}`,
+        );
+        yield* Deferred.succeed(launch.ended, ended(RUNNER_END.TURN_ENDED));
+
+        return 0;
+      }),
+    );
+
+    if (left === 0) return;
+    yield* Effect.sleep(Duration.millis(left));
+  }
 });
 
 const connectionLost = Effect.fn("agent-runner/connectionLost")(function* (launch: Launch) {
@@ -700,7 +753,7 @@ const connectionLost = Effect.fn("agent-runner/connectionLost")(function* (launc
       "agent-runner: the connection was lost again before the model answered",
     );
 
-    return yield* endFailed(
+    return yield* endCrashed(
       launch,
       connectionLostFailure(launch.providerHost, CONNECTION_LOST_DETAIL.LOST_AGAIN),
     );
@@ -738,7 +791,7 @@ const connectionProbed = Effect.fn("agent-runner/connectionProbed")(function* (
           `agent-runner: ${launch.providerHost} did not answer within the wait`,
         );
 
-        return yield* endFailed(
+        return yield* endCrashed(
           launch,
           connectionLostFailure(launch.providerHost, CONNECTION_LOST_DETAIL.GAVE_UP),
         );
@@ -828,19 +881,15 @@ const watchWarm = Effect.fn("agent-runner/watchWarm")(function* (launch: Launch,
   yield* launch.admission.withPermit(
     Effect.gen(function* () {
       if ((yield* Ref.get(launch.waits)) !== wait || !(yield* stillWarm(launch))) return;
-      yield* Deferred.succeed(launch.ended, RUNNER_END.IDLED);
+      yield* Deferred.succeed(launch.ended, ended(RUNNER_END.IDLED));
     }),
   );
 });
 
 const UNHEARD_FAILURE = "the CLI never took up a message a result left";
 
-function endFailed(launch: Launch, failure: string) {
-  return Effect.gen(function* () {
-    if (yield* Deferred.isDone(launch.ended)) return;
-    yield* Ref.set(launch.failure, failure);
-    yield* Deferred.succeed(launch.ended, RUNNER_END.FAILED);
-  });
+function endCrashed(launch: Launch, detail: string) {
+  return Deferred.succeed(launch.ended, crashed(detail));
 }
 
 const watchUnheard = Effect.fn("agent-runner/watchUnheard")(function* (
@@ -856,7 +905,7 @@ const watchUnheard = Effect.fn("agent-runner/watchUnheard")(function* (
 
       if (![...held].some((uuid) => unanswered.has(uuid))) return;
       yield* Effect.logWarning(`agent-runner: ${UNHEARD_FAILURE}`);
-      yield* endFailed(launch, UNHEARD_FAILURE);
+      yield* endCrashed(launch, UNHEARD_FAILURE);
     }),
   );
 });
@@ -869,8 +918,10 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
   const { config, lines, opening, bearer, trace } = context;
   const events = yield* Queue.unbounded<RunnerMessage, Cause.Done>();
 
+  const canonicalized = claudeCodeCanonicalizer();
+
   const sink: Pick<EventSink, "emit"> = {
-    emit: (message) => Effect.asVoid(Queue.offer(events, message)),
+    emit: (message) => Effect.asVoid(Queue.offer(events, canonicalized(message))),
   };
 
   const inFlight = MutableRef.make<InFlight | undefined>(undefined);
@@ -902,14 +953,19 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
   const store =
     config.transcriptsUrl === undefined
       ? undefined
-      : transcriptStore(config.transcriptsUrl, bearer, trace.headers, { fromLatestCompaction });
+      : subagentsReadOnceListed(
+          transcriptStore(config.transcriptsUrl, bearer, trace.headers, { fromLatestCompaction }),
+        );
 
   const resumed = yield* resumePointOf(claudeCode, config.cwd, opening, store).pipe(Effect.result);
 
   if (Result.isFailure(resumed)) {
     yield* Effect.logWarning(`agent-runner: ${resumed.failure}`);
 
-    return yield* new HarnessUnlaunched({ detail: resumed.failure });
+    return yield* new HarnessUnlaunched({
+      failure: RUNNER_FAILURE.CRASHED,
+      detail: resumed.failure,
+    });
   }
 
   const from = resumed.success;
@@ -942,7 +998,10 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
   if (Result.isFailure(started)) {
     yield* Effect.logWarning(`agent-runner: the CLI could not start: ${started.failure}`);
 
-    return yield* new HarnessUnlaunched({ detail: started.failure });
+    return yield* new HarnessUnlaunched({
+      failure: RUNNER_FAILURE.CRASHED,
+      detail: started.failure,
+    });
   }
 
   const session = started.success.query(Stream.toAsyncIterable(Stream.fromQueue(prompts)));
@@ -965,14 +1024,14 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
     turnRunning: yield* Ref.make(false),
     unanswered: yield* Ref.make<ReadonlySet<string>>(new Set()),
     heard: yield* Ref.make(0),
+    readAt: yield* Ref.make(yield* Clock.currentTimeMillis),
     stopping: yield* Ref.make(false),
     waits: yield* Ref.make(0),
     warmable: config.warm === true,
     warmFor: Duration.millis(config.warmForMs ?? RUNNER_WARM.IDLE_CAP_MS),
     warm: yield* Ref.make(false),
     admission: yield* Semaphore.make(1),
-    ended: yield* Deferred.make<RunnerEnd>(),
-    failure: yield* Ref.make(""),
+    ended: yield* Deferred.make<LaunchEnd>(),
     firstSequence: config.firstSequence,
     snapshot: (lineId) =>
       config.agentId === undefined
@@ -998,9 +1057,9 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
   const outputLoop = Stream.fromAsyncIterable(session, (cause) => cause).pipe(
     Stream.runForEach((message) => takeMessage(launch, message)),
     Effect.matchEffect({
-      onSuccess: () => Deferred.succeed(launch.ended, RUNNER_END.INPUT_CLOSED),
+      onSuccess: () => Deferred.succeed(launch.ended, ended(RUNNER_END.INPUT_CLOSED)),
       onFailure: (cause) =>
-        endFailed(launch, cause instanceof Error ? cause.message : String(cause)),
+        endCrashed(launch, cause instanceof Error ? cause.message : String(cause)),
     }),
   );
 
@@ -1014,20 +1073,15 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
     session.close();
     yield* Fiber.interrupt(posting);
     yield* launch.fileKept;
-    const failure = yield* Ref.get(launch.failure);
     const files = yield* turnFilesOf(launch);
     yield* Queue.end(events);
 
-    return {
-      end,
-      failure,
-      ...(files === undefined ? undefined : { files }),
-    } satisfies LaunchOutcome;
+    return files === undefined ? end : { ...end, files };
   }).pipe(Effect.forkScoped);
 
   return {
     events: Stream.fromQueue(events),
-    stop: (why) => endFailed(launch, why),
+    stop: (why) => Effect.asVoid(Deferred.succeed(launch.ended, failed(why))),
     outcome: Fiber.join(closing),
   } satisfies HarnessSession;
 });

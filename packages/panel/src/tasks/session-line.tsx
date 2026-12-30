@@ -5,10 +5,11 @@ import {
   DisclosureBody,
   GLYPH_INK,
   GlyphSlot,
-  LineSummary,
   NOTE_LINE_LOOK,
   NoteLine,
   Tooltip,
+  TraceCollapsibleTrigger,
+  TraceLine,
   useDisclosureState,
 } from "@repo/ui";
 import { GLYPH, ICON_SIZE } from "@repo/ui/icons";
@@ -59,14 +60,16 @@ function CarryOnSummary({ line }: { line: string }): React.JSX.Element {
 
   return (
     <Tooltip label={open ? CARRY_ON_HINT.HIDE : CARRY_ON_HINT.SHOW} fixedCopy>
-      <LineSummary brightens>
-        <GlyphSlot size={ICON_SIZE.MEDIUM} ink={GLYPH_INK.INHERIT}>
-          <GLYPH.CARRY_ON />
-        </GlyphSlot>
-        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-          <ReplayPrivate>{line}</ReplayPrivate>
-        </span>
-      </LineSummary>
+      <TraceCollapsibleTrigger brightens>
+        <TraceLine>
+          <GlyphSlot size={ICON_SIZE.MEDIUM} ink={GLYPH_INK.INHERIT}>
+            <GLYPH.CARRY_ON />
+          </GlyphSlot>
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            <ReplayPrivate>{line}</ReplayPrivate>
+          </span>
+        </TraceLine>
+      </TraceCollapsibleTrigger>
     </Tooltip>
   );
 }

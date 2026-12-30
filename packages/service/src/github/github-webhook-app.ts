@@ -453,20 +453,18 @@ const deliveryReads = /* @__PURE__ */ Effect.fn("web/githubDeliveryReads")(funct
   const now = yield* Clock.currentTimeMillis;
   yield* hostedStoreOrUnavailable(reviewRecorded(event, payload, agentLogin, now));
 
-  const wakes = [
-    taken ? undefined : yield* agentWakeOf(event, payload, now),
-    yield* checksCompletedWakeOf(event, payload, now),
-  ];
-
   const sessionsForAccount: SessionsForAccount = routedSessions;
 
-  const counts = yield* Effect.forEach(wakes, (wake) =>
+  const toldOf = (wake: AgentWake | undefined) =>
     wake === undefined
       ? Effect.succeed(0)
-      : wakeAgents(sessionsForAccount, wake, deliveryId, agentLogin),
-  );
+      : wakeAgents(sessionsForAccount, wake, deliveryId, agentLogin);
 
-  return { read, told: counts.reduce((sum, count) => sum + count, 0) };
+  const told = yield* toldOf(taken ? undefined : yield* agentWakeOf(event, payload, now));
+
+  if (told > 0) return { read, told };
+
+  return { read, told: yield* toldOf(yield* checksCompletedWakeOf(event, payload, now)) };
 });
 
 const DeliveryMessageSchema = Schema.Struct({

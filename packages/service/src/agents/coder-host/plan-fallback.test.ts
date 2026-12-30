@@ -10,11 +10,16 @@ import {
   latestTurnsOfReached,
   readAgentRouting,
 } from "@repo/database/models/agent-store";
+import { appendSessionEntries } from "@repo/database/models/claude-session-entries";
+import { conversationUsageOf } from "@repo/database/models/conversation-usage";
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
+import { recordHostVersion } from "@repo/database/models/host-store";
 import { sealProviderKey, sealWorkspaceProviderKey } from "@repo/database/models/provider-key-seal";
 import {
+  listAccountProviderKeyRows,
   listProviderKeyRows,
+  reorderSubscriptions,
   saveProviderKey,
   saveWorkspaceProviderKey,
   setPlanOfferedModels,
@@ -22,6 +27,7 @@ import {
   setPlanUsage,
   setSubscriptionStopAt,
 } from "@repo/database/models/provider-key-store";
+import { turnOpeningLine } from "@repo/database/models/writer";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
@@ -39,8 +45,10 @@ import {
 import { HOSTED_API_ERROR } from "@repo/features";
 import {
   AGENT_FAILURE,
+  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_PAYER,
+  type AgentKind,
   type AgentPayer,
 } from "@repo/features/agent-wire";
 import {
@@ -54,8 +62,9 @@ import {
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
+import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
+import { SANDBOX_PROVIDER, TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, noNetwork, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq, ne, type SQL } from "drizzle-orm";
 import {
@@ -65,6 +74,7 @@ import {
   Duration,
   Effect,
   Layer,
+  Logger,
   Option,
   Predicate,
   Redacted,
@@ -88,9 +98,12 @@ import { dueCheckListener } from "../../due-checks/due-checks.js";
 import { HostedEnvironment } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
 import { credentialMissing, HOSTED_REFUSAL, planLimitReached } from "../../http/http-effect.js";
+import { writtenSessionEntries } from "../../storage/session-entry-blobs.js";
+import { saveNotes } from "../../tasks/description-notes.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
+  aheadOf,
   eventsRoute,
   instructionsHolding,
   type Launched,
@@ -109,6 +122,7 @@ import {
   readRunnerConfig,
   runnerSandboxApi,
 } from "../../testing/runner-sandbox-fake.js";
+import { added } from "../../testing/task-contents.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
@@ -118,7 +132,9 @@ import {
   AgentCredentialMissing,
   agentRuntimeChoice,
   launchPayerOf,
+  markedRunnable,
   nextTurnPayerOf,
+  planStandsAhead,
   roomAfterLimit,
   subscriptionStanding,
   unconnectedProviders,
@@ -150,16 +166,21 @@ type Fallback = (typeof FALLBACK)[keyof typeof FALLBACK];
 
 const CLAUDE_TOP = { parent_tool_use_id: null, session_id: SESSION };
 
-const geminiOutOfQuota = (lineId: string): readonly unknown[] => [
+const geminiRefused = (lineId: string, detail: string): readonly unknown[] => [
   { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
   { type: GEMINI_EVENT.SESSION, sessionId: SESSION, made: true, modelId: "gemini-4-neon-high" },
   {
     type: RUNNER_EVENT.END,
     reason: RUNNER_END.FAILED,
-    detail:
-      "Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED, Details: []",
+    detail,
   },
 ];
+
+const geminiOutOfQuota = (lineId: string) =>
+  geminiRefused(
+    lineId,
+    "Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED, Details: []",
+  );
 
 const codexNotification = (method: string, params: WireRecord) => ({
   method,
@@ -369,7 +390,11 @@ const HARNESS = {
         now: new Date(0),
       }),
     keyProvider: PROVIDER_KEY_PROVIDER.GOOGLE,
-    limited: (lineId: string, _resetsAt: number) => geminiOutOfQuota(lineId),
+    limited: (lineId: string, _resetsAt: number) =>
+      geminiRefused(
+        lineId,
+        `⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in ${Duration.toHours(LIMIT_FOR)}h0m0s.`,
+      ),
     outOfQuota: (lineId: string) => geminiOutOfQuota(lineId),
     finished: (lineId: string): readonly unknown[] => [
       { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
@@ -410,6 +435,7 @@ const macLaunch = (userId: string, deviceId: string, lineId: string) =>
       bearer: secrets.env[RUNNER_ENV.BEARER] ?? "",
       launch: launchNamed(config),
       firstSequence: config.firstSequence,
+      ahead: lines.flatMap(aheadOf),
       texts: lines.flatMap(wordsOf),
       resent: lines.flatMap(resentOf),
     };
@@ -417,7 +443,12 @@ const macLaunch = (userId: string, deviceId: string, lineId: string) =>
     return launched;
   });
 
-const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
+const accountWith = (
+  harness: Harness,
+  onMac: boolean,
+  fallback: Fallback,
+  kind: AgentKind = AGENT_KIND.CODER,
+) =>
   Effect.gen(function* () {
     const spec = HARNESS[harness];
     const userId = `user-${randomUUID()}`;
@@ -480,6 +511,7 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
       prompt: null,
       repository: null,
       runtime: harness,
+      kind,
       ...(onMac ? { machine: AGENT_MACHINE.DEVICE, deviceId } : undefined),
     });
 
@@ -584,6 +616,7 @@ interface FallbackCase {
   readonly onMac: boolean;
   readonly fallback: Fallback;
   readonly payer: AgentPayer;
+  readonly kind?: AgentKind;
 }
 
 const CASES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX].flatMap(
@@ -618,20 +651,35 @@ const CASES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX].fla
   ],
 );
 
-const GEMINI_CASES: readonly FallbackCase[] = [FALLBACK.API_KEY, FALLBACK.NEXT_KEY].map(
-  (fallback) => ({
-    name: `${CONVERSATION_RUNTIME.GEMINI} in the cloud, ${fallback}`,
-    harness: CONVERSATION_RUNTIME.GEMINI,
-    onMac: false,
-    fallback,
-    payer: AGENT_PAYER.API_KEY,
-  }),
-);
+const GEMINI_CASES: readonly FallbackCase[] = [
+  FALLBACK.API_KEY,
+  FALLBACK.NEXT_KEY,
+  FALLBACK.NONE,
+].map((fallback) => ({
+  name: `${CONVERSATION_RUNTIME.GEMINI} in the cloud, ${fallback}`,
+  harness: CONVERSATION_RUNTIME.GEMINI,
+  onMac: false,
+  fallback,
+  payer: fallback === FALLBACK.NONE ? AGENT_PAYER.GEMINI_SUBSCRIPTION : AGENT_PAYER.API_KEY,
+}));
+
+const MANAGER_CASES: readonly FallbackCase[] = [
+  CONVERSATION_RUNTIME.CLAUDE_CODE,
+  CONVERSATION_RUNTIME.CODEX,
+  CONVERSATION_RUNTIME.GEMINI,
+].map((harness) => ({
+  name: `a Manager on ${harness} in the cloud, ${FALLBACK.NONE}`,
+  harness,
+  onMac: false,
+  fallback: FALLBACK.NONE,
+  payer: HARNESS[harness].planPayer,
+  kind: AGENT_KIND.MANAGER,
+}));
 
 it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
-  it.effect.each([...CASES, ...GEMINI_CASES])(
+  it.effect.each([...CASES, ...GEMINI_CASES, ...MANAGER_CASES])(
     "goes on with the next payer, or at the reset, its relaunch handed the turn's line, and finishes: $name",
-    ({ harness, onMac, fallback, payer }) =>
+    ({ harness, onMac, fallback, payer, kind }) =>
       Effect.gen(function* () {
         const spec = HARNESS[harness];
 
@@ -639,6 +687,7 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
           harness,
           onMac,
           fallback,
+          kind,
         );
 
         const retried = yield* Deferred.make<void>();
@@ -707,6 +756,83 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
 
         assert.deepEqual([turn?.status, agentFailureOf(turn)], [TURN_STATUS.SETTLED, undefined]);
       }),
+  );
+
+  it.effect("keeps the tokens its plan paid for apart from those of the key it goes on with", () =>
+    Effect.gen(function* () {
+      const harness = CONVERSATION_RUNTIME.CLAUDE_CODE;
+      const spec = HARNESS[harness];
+      const run = yield* accountWith(harness, false, FALLBACK.API_KEY);
+      const post = yield* eventsRoute(reaching(run.userId, run.sessions));
+      const sent = yield* writtenLine(run.agent, "Fix the invitations.");
+      const opened = yield* run.sessions.open(sent);
+      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+      yield* run.sessions.deliverTurn(opened.sessionId, run.agent.conversationId);
+      const [first] = yield* run.launches;
+      assert.ok(first !== undefined);
+      const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
+
+      const spending = (events: readonly unknown[], inputTokens: number) =>
+        events.map((event) =>
+          Predicate.hasProperty(event, "type") && event.type === "result"
+            ? { ...event, usage: { input_tokens: inputTokens, output_tokens: 1 } }
+            : event,
+        );
+
+      const limited = numbered(
+        first.firstSequence,
+        spending(spec.limited(sent.lineId, resetsAt), 1_000),
+      );
+
+      run.sequence.next = first.firstSequence + limited.length;
+      assert.equal(yield* post(first, limited), 200);
+      const [, second] = yield* run.launches;
+      assert.ok(second !== undefined);
+      const finished = numbered(second.firstSequence, spending(spec.finished(sent.lineId), 20));
+      assert.equal(yield* post(second, finished), 200);
+
+      const { whole, shares } = yield* conversationUsageOf(run.userId, run.agent.conversationId);
+
+      assert.deepEqual(
+        [whole.turns, whole.inputTokens, shares.map((share) => [share.payer, share.inputTokens])],
+        [
+          1,
+          1_020,
+          [
+            [spec.planPayer, 1_000],
+            [AGENT_PAYER.API_KEY, 20],
+          ],
+        ],
+      );
+    }),
+  );
+
+  it.effect("fails at once where the reset it names has passed", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(REFUSED_AT);
+      const harness = CONVERSATION_RUNTIME.CLAUDE_CODE;
+      const run = yield* accountWith(harness, false, FALLBACK.NONE);
+      const post = yield* eventsRoute(reaching(run.userId, run.sessions));
+      const sent = yield* writtenLine(run.agent, "Fix the invitations.");
+      const opened = yield* run.sessions.open(sent);
+      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+      yield* run.sessions.deliverTurn(opened.sessionId, run.agent.conversationId);
+      const [first] = yield* run.launches;
+      assert.ok(first !== undefined);
+      const past = REFUSED_AT - Duration.toMillis(LIMIT_FOR);
+      const limited = numbered(first.firstSequence, HARNESS[harness].limited(sent.lineId, past));
+      run.sequence.next = first.firstSequence + limited.length;
+      assert.equal(yield* post(first, limited), 200);
+
+      const turn = (yield* latestTurnsOfReached([run.agent.conversationId])).get(
+        run.agent.conversationId,
+      );
+
+      assert.deepEqual(
+        [turn?.status, agentFailureOf(turn), (yield* run.launches).length],
+        [TURN_STATUS.FAILED, AGENT_FAILURE.PLAN_LIMIT, 1],
+      );
+    }),
   );
 
   it.effect(
@@ -791,7 +917,7 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
             yield* run.sessions.deliverTurn(opened.sessionId, run.agent.conversationId);
             const [first] = yield* run.launches;
             assert.ok(first !== undefined);
-            const limited = numbered(first.firstSequence, spec.limited(sent.lineId, 0));
+            const limited = numbered(first.firstSequence, spec.outOfQuota(sent.lineId));
             run.sequence.next = first.firstSequence + limited.length;
             assert.equal(yield* post(first, limited), 200);
 
@@ -801,7 +927,12 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         const own = yield* limitedTurn((agent) => writtenLine(agent, "Fix the invitations."));
         assert.equal(own.relaunched, true);
 
-        const next = nextTurnPayerOf(own.userId, own.workspaceId, MODEL_PROVIDER.GOOGLE).pipe(
+        const next = nextTurnPayerOf(
+          own.userId,
+          own.workspaceId,
+          MODEL_PROVIDER.GOOGLE,
+          KEY_REACH.CLOUD,
+        ).pipe(
           Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
           Effect.provide(
             recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.SERVER_ERROR)).layer,
@@ -1023,7 +1154,12 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
             }),
         );
 
-        const next = nextTurnPayerOf(userId, workspaceId, MODEL_PROVIDER.ANTHROPIC).pipe(
+        const next = nextTurnPayerOf(
+          userId,
+          workspaceId,
+          MODEL_PROVIDER.ANTHROPIC,
+          KEY_REACH.CLOUD,
+        ).pipe(
           Effect.map((turn) => turn.payer),
           Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
           Effect.provide(anthropic.layer),
@@ -1086,7 +1222,12 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
             }),
         );
 
-        const next = nextTurnPayerOf(userId, workspaceId, MODEL_PROVIDER.ANTHROPIC).pipe(
+        const next = nextTurnPayerOf(
+          userId,
+          workspaceId,
+          MODEL_PROVIDER.ANTHROPIC,
+          KEY_REACH.CLOUD,
+        ).pipe(
           Effect.map((turn) => turn.payer),
           Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
           Effect.provide(anthropic.layer),
@@ -1165,7 +1306,7 @@ it.layer(SUITE)("a plan's stop-at cap", (it) => {
         yield* used(own, 55, 10, inHours(1), inHours(72));
         yield* setSubscriptionStopAt(yield* memberDb(userId), workspaceId, shared, 70);
 
-        const next = nextTurnPayerOf(userId, workspaceId, spec.keyProvider).pipe(
+        const next = nextTurnPayerOf(userId, workspaceId, spec.keyProvider, KEY_REACH.CLOUD).pipe(
           Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
           Effect.provide(noNetwork),
         );
@@ -1393,15 +1534,25 @@ it.layer(SUITE)("a message into a running turn whose every plan is at its limit"
   );
 });
 
+const clockMoving = TestClock.adjust(Duration.seconds(1)).pipe(
+  Effect.andThen(TestClock.withLive(Effect.sleep(Duration.millis(10)))),
+  Effect.forever,
+);
+
 it.layer(SUITE)("a turn let go at its limit's reset while its plan is still at a limit", (it) => {
-  it.effect.each([CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX])(
-    "ends on the plan's limit at once on %s rather than reading as at work",
-    (harness) =>
+  it.effect.each(
+    [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX].flatMap((harness) =>
+      [AGENT_KIND.CODER, AGENT_KIND.MANAGER].map((kind) => ({ harness, kind })),
+    ),
+  )(
+    "waits again, until the limit's next reset, and goes on then: a $kind on $harness",
+    ({ harness, kind }) =>
       Effect.gen(function* () {
         const { userId, agent, sessions, sequence, launches } = yield* accountWith(
           harness,
           false,
           FALLBACK.NONE,
+          kind,
         );
 
         const reached = reaching(userId, sessions);
@@ -1422,10 +1573,12 @@ it.layer(SUITE)("a turn let go at its limit's reset while its plan is still at a
         sequence.next = first.firstSequence + limited.length;
         assert.equal(yield* post(first, limited), 200);
 
+        const nextReset = resetsAt + Duration.toMillis(LIMIT_FOR);
+
         yield* Effect.flatMap(Database, (db) =>
           db
             .update(accountProviderKey)
-            .set({ limitResetsAt: new Date(resetsAt + Duration.toMillis(Duration.days(3))) })
+            .set({ limitResetsAt: new Date(nextReset) })
             .where(eq(accountProviderKey.userId, userId)),
         );
 
@@ -1437,17 +1590,23 @@ it.layer(SUITE)("a turn let go at its limit's reset while its plan is still at a
         assert.ok(waiting !== undefined);
         assert.equal(waiting.status, TURN_STATUS.PAUSED);
         yield* TestClock.adjust(LIMIT_FOR);
-        const kept = keptAfterResponse();
-        yield* WAITED_TURN_DUE_CHECK.handle(waiting.id, resetsAt).pipe(
-          Effect.provide(Layer.mergeAll(reached, noNetwork, kept.layer)),
-        );
-        yield* kept.run;
 
-        const ended = yield* latest;
-        assert.deepEqual(
-          [ended?.id, agentFailureOf(ended)],
-          [waiting.id, AGENT_FAILURE.PLAN_LIMIT],
-        );
+        const dueAt = (at: number) =>
+          Effect.gen(function* () {
+            const kept = keptAfterResponse();
+            yield* WAITED_TURN_DUE_CHECK.handle(waiting.id, at).pipe(
+              Effect.provide(Layer.mergeAll(reached, noNetwork, kept.layer)),
+            );
+            yield* Effect.raceFirst(kept.run, clockMoving);
+            const turn = yield* latest;
+
+            return [turn?.id, turn?.status, turn?.waitsUntil?.getTime(), (yield* launches).length];
+          });
+
+        assert.deepEqual(yield* dueAt(resetsAt), [waiting.id, TURN_STATUS.PAUSED, nextReset, 1]);
+        yield* TestClock.adjust(LIMIT_FOR);
+        assert.deepEqual(yield* dueAt(nextReset), [waiting.id, TURN_STATUS.RUNNING, undefined, 2]);
+        assert.deepEqual(yield* dueAt(nextReset), [waiting.id, TURN_STATUS.RUNNING, undefined, 2]);
       }),
   );
 });
@@ -1621,6 +1780,26 @@ it.layer(SUITE)("a plan's limit reached while the next launch has chosen a key",
   );
 });
 
+const saveAnthropicGateway = (userId: string, workspaceId: string, baseUrl: string) => {
+  const owner = {
+    userId,
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    kind: PROVIDER_KEY_KIND.API_KEY,
+  };
+
+  return saveProviderKey({
+    userId,
+    workspaceId,
+    provider: owner.provider,
+    kind: owner.kind,
+    sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(`fixture-${randomUUID()}`)),
+    hint: "…ture",
+    fastAccess: null,
+    now: new Date(0),
+    placement: { baseUrl, add: true },
+  });
+};
+
 it.layer(SUITE)("a limit on an Anthropic account with a gateway key", (it) => {
   it.effect(
     "moves a cloud turn onto no gateway only the member's machine reaches, and off no gateway whose limit is never recorded",
@@ -1638,41 +1817,167 @@ it.layer(SUITE)("a limit on an Anthropic account with a gateway key", (it) => {
           false,
         );
 
-        const owner = {
-          userId,
-          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-          kind: PROVIDER_KEY_KIND.API_KEY,
-        };
-
-        const savedGateway = (baseUrl: string) =>
-          saveProviderKey({
-            userId,
-            workspaceId,
-            provider: owner.provider,
-            kind: owner.kind,
-            sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(`fixture-${randomUUID()}`)),
-            hint: "…ture",
-            fastAccess: null,
-            now: new Date(0),
-            placement: { baseUrl, add: true },
-          });
-
         const roomAfter = (limited: string) =>
           roomAfterLimit(
             userId,
             workspaceId,
             MODEL_PROVIDER.ANTHROPIC,
+            KEY_REACH.CLOUD,
             limited,
             API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
             HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE].model,
           ).pipe(Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT));
 
-        yield* savedGateway("http://192.168.1.20:8317");
+        yield* saveAnthropicGateway(userId, workspaceId, "http://192.168.1.20:8317");
         const offPlan = yield* roomAfter(plan);
-        const gateway = yield* savedGateway("https://gateway.example.test");
+
+        const gateway = yield* saveAnthropicGateway(
+          userId,
+          workspaceId,
+          "https://gateway.example.test",
+        );
+
         const offGateway = yield* roomAfter(gateway);
 
         assert.deepEqual([offPlan, offGateway], [undefined, undefined]);
+      }),
+  );
+
+  it.effect(
+    "lets a host VM agent go on past its spent plan with the gateway on its host's loopback, which a cloud agent cannot reach",
+    () =>
+      Effect.gen(function* () {
+        const { userId, workspaceId } = yield* accountWith(
+          CONVERSATION_RUNTIME.CLAUDE_CODE,
+          false,
+          FALLBACK.NONE,
+        );
+
+        const deviceId = randomUUID();
+        yield* registerDevice(userId, { id: deviceId, name: "Studio", ...DEVICE_LAYOUT });
+        yield* recordHostVersion(deviceId, "0.24.0");
+        yield* saveAnthropicGateway(userId, workspaceId, "http://127.0.0.1:8317");
+        const now = yield* Clock.currentTimeMillis;
+
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(accountProviderKey)
+            .set({
+              status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+              statusAt: new Date(now),
+              limitResetsAt: new Date(now + Duration.toMillis(LIMIT_FOR)),
+            })
+            .where(
+              and(
+                eq(accountProviderKey.userId, userId),
+                eq(accountProviderKey.kind, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
+              ),
+            ),
+        );
+
+        const goesOn = (
+          place: Pick<Agent, "deviceId"> &
+            Pick<Parameters<typeof planStandsAhead>[1], "machine" | "sandboxProvider">,
+        ) =>
+          planStandsAhead(
+            userId,
+            {
+              id: randomUUID(),
+              organizationId: workspaceId,
+              model: HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE].model,
+              ...place,
+            },
+            MODEL_PROVIDER.ANTHROPIC,
+            (subscriptionId) =>
+              subscriptionStanding(
+                userId,
+                workspaceId,
+                CONVERSATION_RUNTIME.CLAUDE_CODE,
+                subscriptionId,
+              ),
+          ).pipe(
+            Effect.result,
+            Effect.map(Result.isSuccess),
+            Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          );
+
+        const inCloud = yield* goesOn({ machine: AGENT_MACHINE.VERCEL, deviceId: null });
+
+        const onHostVm = yield* goesOn({
+          machine: AGENT_MACHINE.DEVICE,
+          sandboxProvider: SANDBOX_PROVIDER.HOST,
+          deviceId,
+        });
+
+        expect({ inCloud, onHostVm }).toEqual({ inCloud: false, onHostVm: true });
+      }),
+  );
+});
+
+it.layer(SUITE)("the models offered beside a plan and a key", (it) => {
+  it.effect(
+    "are those of whichever the member placed first, as a cloud launch pays, passing over a spent key and a gateway the cloud cannot reach",
+    () =>
+      Effect.gen(function* () {
+        const { userId, workspaceId, agent } = yield* accountWith(
+          CONVERSATION_RUNTIME.CLAUDE_CODE,
+          false,
+          FALLBACK.API_KEY,
+        );
+
+        const rows = yield* listAccountProviderKeyRows(userId, workspaceId);
+        const plan = rows.find((row) => row.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN);
+        const key = rows.find((row) => row.kind === PROVIDER_KEY_KIND.API_KEY);
+        assert.ok(plan !== undefined && key !== undefined);
+        const onLan = yield* saveAnthropicGateway(userId, workspaceId, "http://192.168.1.20:8317");
+
+        const models = [
+          {
+            id: "plan-only",
+            provider: MODEL_PROVIDER.ANTHROPIC,
+            credentials: [PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN],
+          },
+          {
+            id: "key-only",
+            provider: MODEL_PROVIDER.ANTHROPIC,
+            credentials: [PROVIDER_KEY_KIND.API_KEY],
+          },
+        ];
+
+        const placed = (ids: readonly string[]) =>
+          Effect.gen(function* () {
+            yield* reorderSubscriptions(
+              yield* memberDb(userId),
+              workspaceId,
+              PROVIDER_KEY_PROVIDER.ANTHROPIC,
+              ids,
+            );
+            const offered = yield* markedRunnable(userId, workspaceId, models);
+            const turn = yield* launchPayerOf(userId, agent, MODEL_PROVIDER.ANTHROPIC);
+
+            return { offered: offered.map((model) => model.id), payer: turn.payer };
+          }).pipe(
+            Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+            Effect.provide(
+              recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.SERVER_ERROR)).layer,
+            ),
+          );
+
+        const onPlan = { offered: ["plan-only"], payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION };
+        const onKey = { offered: ["key-only"], payer: AGENT_PAYER.API_KEY };
+
+        expect(yield* placed([plan.id, key.id, onLan])).toEqual(onPlan);
+        expect(yield* placed([key.id, plan.id, onLan])).toEqual(onKey);
+        expect(yield* placed([onLan, plan.id, key.id])).toEqual(onPlan);
+
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(accountProviderKey)
+            .set({ status: PROVIDER_KEY_STATUS.QUOTA_EXCEEDED })
+            .where(eq(accountProviderKey.id, key.id)),
+        );
+
+        expect(yield* placed([key.id, plan.id, onLan])).toEqual(onPlan);
       }),
   );
 });
@@ -2237,5 +2542,127 @@ it.layer(SUITE)("a cloud agent's payer on Anthropic, OpenAI, and Gemini", (it) =
         );
         expect((yield* payerWith(API_KEY_LOOKUP.ACCOUNT_ONLY)).subscriptionId).toBe(personal);
       }),
+  );
+});
+
+it.layer(SUITE)("a turn let go at its limit's reset that no message opened", (it) => {
+  const released = (reachable: boolean) =>
+    Effect.gen(function* () {
+      const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
+
+      const run = yield* accountWith(CONVERSATION_RUNTIME.CLAUDE_CODE, false, FALLBACK.NONE);
+
+      const reached = reaching(run.userId, run.sessions);
+      const post = yield* eventsRoute(reached);
+      const sent = yield* writtenLine(run.agent, "Fix the invitations.");
+      const opened = yield* run.sessions.open(sent);
+      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED, JSON.stringify(opened));
+      yield* run.sessions.deliverTurn(opened.sessionId, run.agent.conversationId);
+      const [first] = yield* run.launches;
+      assert.ok(first !== undefined);
+
+      const answered = (lineId: string) => [
+        { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
+        { type: "system", subtype: "init", ...CLAUDE_TOP },
+        { type: "result", subtype: "success", is_error: false, ...CLAUDE_TOP },
+        { type: RUNNER_EVENT.IDLE },
+      ];
+
+      const posted = (said: readonly unknown[]) =>
+        Effect.gen(function* () {
+          const events = numbered(run.sequence.next, said);
+          run.sequence.next += events.length;
+          assert.equal(yield* post(first, events), 200);
+          yield* TestClock.adjust(Duration.seconds(1));
+        });
+
+      run.sequence.next = first.firstSequence;
+      yield* posted(answered(sent.lineId));
+      yield* appendSessionEntries(
+        run.userId,
+        run.agent.conversationId,
+        { projectKey: "-workspace-repository", sessionId: SESSION },
+        yield* writtenSessionEntries([{ type: "user", uuid: randomUUID(), parentUuid: null }]),
+      );
+      const next = yield* writtenLine(run.agent, "Now the reminders.");
+      const taken = yield* run.sessions.send(opened.sessionId, next);
+      assert.equal(taken.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+      yield* posted(answered(next.lineId));
+      const { taskId } = run.agent;
+      assert.ok(taskId !== null);
+      yield* saveNotes(
+        { userId: run.userId, taskId },
+        [added("Expiry", "Invites expire after a week.")],
+        { actor: DESCRIPTION_ACTOR.DEVELOPER },
+      );
+      yield* TestClock.adjust(Duration.seconds(1));
+      const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
+      const [, ...unopened] = spec.limited(sent.lineId, resetsAt);
+      yield* posted(unopened);
+
+      const latest = Effect.map(latestTurnsOfReached([run.agent.conversationId]), (read) =>
+        read.get(run.agent.conversationId),
+      );
+
+      const waiting = yield* latest;
+      assert.ok(waiting !== undefined);
+      assert.equal(waiting.status, TURN_STATUS.PAUSED);
+      const target = { userId: run.userId, conversationId: run.agent.conversationId };
+      assert.ok(Option.isNone(yield* turnOpeningLine(target, waiting.id)));
+      yield* TestClock.adjust(LIMIT_FOR);
+      const kept = keptAfterResponse();
+      const logged: string[] = [];
+
+      const logger = Logger.layer([
+        Logger.make((options) => {
+          logged.push([options.message].flat().map(String).join(" "));
+        }),
+      ]);
+
+      yield* WAITED_TURN_DUE_CHECK.handle(waiting.id, resetsAt).pipe(
+        Effect.andThen(Effect.raceFirst(kept.run, clockMoving)),
+        Effect.provide(
+          Layer.mergeAll(
+            reachable ? reached : reaching("someone-else", run.sessions),
+            noNetwork,
+            kept.layer,
+            logger,
+          ),
+        ),
+      );
+
+      return { ...run, post, spec, waiting, latest, logged };
+    });
+
+  it.effect(
+    "is relaunched, told to pick its work up and what its task became since the turn before, and finishes as the same turn",
+    () =>
+      Effect.gen(function* () {
+        const { launches, post, spec, waiting, latest, logged } = yield* released(true);
+        const [, second, ...more] = yield* launches;
+        assert.ok(second !== undefined, logged.join("\n"));
+        assert.deepEqual([more.length, second.texts.length, second.resent], [0, 1, [true]]);
+        assert.match(
+          second.texts[0] ?? "",
+          /your turn was cut short.*carry on from where it stopped/,
+        );
+        assert.match(second.ahead.join("\n"), /Invites expire after a week/);
+
+        const finished = numbered(second.firstSequence, spec.finished(randomUUID()));
+        assert.equal(yield* post(second, finished), 200);
+        const turn = yield* latest;
+        assert.deepEqual([turn?.id, turn?.status], [waiting.id, TURN_STATUS.SETTLED]);
+      }),
+  );
+
+  it.effect("says why where it cannot be relaunched", () =>
+    Effect.gen(function* () {
+      const { launches, logged } = yield* released(false);
+      assert.equal((yield* launches).length, 1);
+      assert.ok(
+        logged.includes("a released waiting turn was not retried: runtime_not_here"),
+        logged.join("\n"),
+      );
+    }),
   );
 });

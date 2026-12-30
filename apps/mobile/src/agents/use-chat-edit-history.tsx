@@ -1,11 +1,11 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
-import { EDIT_HISTORY_READ, type EditHistoryRead } from "@repo/features/manager-chat-view";
+import { type EditHistoryRead, editHistoryRead } from "@repo/features/manager-chat-view";
 import { ACT_KIND } from "@repo/host/acts";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { type EditedMessage, EditHistorySheet } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 
 const CHAT_VERSIONS_QUERY = "chat-versions";
 
@@ -14,31 +14,41 @@ export interface ChatEditHistory {
   readonly sheet: ReactNode;
 }
 
-export function useChatEditHistory(agentId: string): ChatEditHistory {
-  const acts = useHostActs();
-  const [opened, setOpened] = useState<EditedMessage | undefined>(undefined);
-  const messageId = opened?.messageId;
+export interface VersionedMessage {
+  readonly messageId: string;
+  readonly editedAt: number | null;
+}
 
-  const { data: accountId } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
+export function useChatVersions(
+  agentId: string,
+  versioned: VersionedMessage | undefined,
+): EditHistoryRead {
+  const acts = useHostActs();
+  const messageId = versioned?.messageId;
+
+  const accountId = useAppState(selectAccountId);
 
   const versions = useQuery({
-    queryKey: [CHAT_VERSIONS_QUERY, accountId, agentId, messageId, opened?.editedAt],
+    queryKey: [CHAT_VERSIONS_QUERY, accountId, agentId, messageId, versioned?.editedAt],
     queryFn: () => acts[ACT_KIND.AGENTS_CHAT_VERSIONS]({ agentId, messageId: messageId ?? "" }),
     enabled: messageId !== undefined,
     retry: false,
   });
 
-  const read: EditHistoryRead =
-    versions.isError ||
-    (versions.isPaused && versions.data === undefined) ||
-    (versions.data !== undefined && !("versions" in versions.data))
-      ? { state: EDIT_HISTORY_READ.FAILED }
-      : versions.data === undefined
-        ? { state: EDIT_HISTORY_READ.READING }
-        : { state: EDIT_HISTORY_READ.READ, versions: versions.data.versions };
+  const answered =
+    versions.data !== undefined && "versions" in versions.data ? versions.data.versions : undefined;
+
+  return editHistoryRead({
+    isFetching: versions.isFetching,
+    isError: versions.isError,
+    versions: answered,
+    refused: versions.data !== undefined && answered === undefined,
+  });
+}
+
+export function useChatEditHistory(agentId: string): ChatEditHistory {
+  const [opened, setOpened] = useState<EditedMessage | undefined>(undefined);
+  const read = useChatVersions(agentId, opened);
 
   return {
     open: setOpened,

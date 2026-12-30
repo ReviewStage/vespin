@@ -55,7 +55,8 @@ An action's output shows in a read-only Terminal tab beside the agent. Each acti
 | Base | Debian with Node 24, pnpm, Python, Docker, Playwright with Chromium, `gh`, and the agent CLIs. The agent has passwordless `sudo`. |
 | Network | Open internet |
 | Size | 4 vCPUs and 8 GB of memory, unless **Settings › Cloud environment** offers a **Size** to choose |
-| Stops | After 5 minutes idle, or 24 hours after it starts. The next message starts it again, with the checkouts and any unpushed work as they were. |
-| Deleted | After 7 days unused, with its checkouts. Push work you want to keep. |
+| Stops | Right after a coding agent's turn ends, after 5 minutes idle for a Manager after your message, or 24 hours after it starts. The next message starts it again, with the checkouts and any unpushed work as they were. |
+| Saved | After about a day unused. The next message brings the agent back on a new sandbox, with its checkouts, any unpushed work, and `/tmp` as they were. Running processes don't come back. |
+| Deleted | After 30 days unused, or 7 days if it wasn't saved, with its checkouts. Push work you want to keep. |
 
 From a terminal, `vespin env` manages variables, and `vespin setup` manages setup scripts and run actions. See [Workspace](/cli/workspace).

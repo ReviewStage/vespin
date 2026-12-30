@@ -1,8 +1,10 @@
 :root {
+  --ui-stage-bars: calc(var(--top-strip-height, 0px) + var(--ios-app-bar-height, 0px));
   --secondary-bar-height: calc(var(--ui-control-height) + 2 * var(--ui-tight-gap) + 1px);
   --sidebar-plan-mark: var(--ui-space-24);
   --zoom: 1;
   --comment-card-width: 288px;
+  --comment-float-width: 360px;
   --comment-card-most-height: 480px;
   --comment-margin-gap: var(--ui-space-48);
   --comment-margin-room: calc(var(--comment-margin-gap) + var(--comment-card-width));
@@ -49,12 +51,7 @@ body,
 
 .app-stage[data-surface="desktop"] {
   position: fixed;
-  top: calc(
-    var(--ui-viewport-top) +
-    env(safe-area-inset-top, 0px) +
-    var(--top-strip-height, 0px) +
-    var(--ios-app-bar-height, 0px)
-  );
+  top: var(--ui-stage-top);
   right: env(safe-area-inset-right, 0px);
   bottom: max(var(--ui-keyboard-inset), env(safe-area-inset-bottom, 0px));
   left: env(safe-area-inset-left, 0px);
@@ -679,6 +676,7 @@ body,
     .agent-todos-dock,
     .agent-published-dock,
     .agent-threads-dock,
+    .phone-dock,
     .agent-follow-offer-dock,
     .agent-computer-dock,
     .agent-queue-dock,
@@ -788,6 +786,25 @@ body,
   .desktop-document .description-document-body {
     padding-left: var(--ui-page-inset-narrow);
   }
+}
+
+:where(:root)[data-ui-room="narrow"] .desktop-document {
+  --comment-gutter: var(--ui-page-inset-narrow);
+}
+
+:where(:root)[data-ui-room="narrow"] .desktop-document .description-document-body {
+  padding-inline: var(--comment-gutter);
+}
+
+:where(:root)[data-ui-room="narrow"]
+  .desktop-document
+  [data-commented]
+  :is(.description-unit, .description-document-text) {
+  padding-right: var(--ui-space-24);
+}
+
+:where(:root)[data-ui-room="narrow"] .desktop-document [data-commented] .description-unit-row {
+  right: calc(var(--ui-space-24) - var(--ui-space-6));
 }
 
 .desktop-document .description-document-body[data-outlined] {
@@ -1713,7 +1730,7 @@ body,
   .places-shell
   > .desktop-main
   :is(.agent-page > .ui-toolbar, .task-topbar > .ui-toolbar)
-  h1.ui-toolbar-title {
+  :is(h1.ui-toolbar-title, .ui-toolbar-badge) {
   font-size: calc(var(--ui-type-toolbar-title-size) + var(--ui-tight-gap));
   line-height: var(--ui-space-24);
 }

@@ -8,29 +8,88 @@ tags: [settings]
 - tapOn:
     id: "settings-agents"
 - waitForAnimationToEnd
-- assertVisible: "Paste a Claude token"
-- assertVisible: "Sign in with ChatGPT"
+- scrollUntilVisible:
+    element:
+      id: "settings-plans-and-keys"
+    centerElement: true
 - takeScreenshot: settings-agent-keys
-- tapOn: "Paste a Claude token"
+- tapOn:
+    id: "settings-plans-and-keys"
 - waitForAnimationToEnd
-- assertVisible: "Run this in a terminal"
-- assertVisible:
-    id: "agent-key-field"
+- assertVisible: "Plans & API keys"
+- assertVisible: "Claude"
+- assertVisible: "Sign in with Claude"
+- takeScreenshot: settings-provider-claude
+- tapOn: "Sign in with Claude"
+- waitForAnimationToEnd
+- assertVisible: "Claude plan"
+- takeScreenshot: settings-claude-sign-in
+- tapOn: "Or paste a setup token"
+- waitForAnimationToEnd
+- assertVisible: "claude setup-token"
 - takeScreenshot: settings-agent-key-token
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- tapOn: "Add an Anthropic API key"
+- scrollUntilVisible:
+    element:
+      id: "add-api-key-anthropic"
+    centerElement: true
 - waitForAnimationToEnd
-- assertVisible: "Create an API key"
+- tapOn:
+    id: "add-api-key-anthropic"
+- waitForAnimationToEnd
+- assertVisible: "Anthropic API key"
 - takeScreenshot: settings-agent-key-api
 - tapOn: "Cancel"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Sign in with ChatGPT"
+    centerElement: true
+- waitForAnimationToEnd
 - tapOn: "Sign in with ChatGPT"
 - waitForAnimationToEnd
 - assertVisible: "Codex plan"
 - takeScreenshot: settings-chatgpt-sign-in
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- assertVisible: "Paste a Claude token"
+- scrollUntilVisible:
+    element: "Sign in with Google"
+    centerElement: true
+- waitForAnimationToEnd
+- takeScreenshot: settings-provider-gemini
+- tapOn: "Sign in with Google"
+- waitForAnimationToEnd
+- assertVisible: "Google AI plan"
+- takeScreenshot: settings-gemini-sign-in
+- tapOn:
+    id: "gemini-code-field"
+- inputText: "4/code"
+- tapOn: "Connect"
+- waitForAnimationToEnd
+- assertNotVisible: "Google AI plan"
+- scrollUntilVisible:
+    element:
+      id: "add-api-key-google"
+    centerElement: true
+- waitForAnimationToEnd
+- tapOn:
+    id: "add-api-key-google"
+- waitForAnimationToEnd
+- assertVisible: "Gemini API key"
+- takeScreenshot: settings-agent-key-gemini
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "add-api-key-cursor"
+    centerElement: true
+- waitForAnimationToEnd
+- tapOn:
+    id: "add-api-key-cursor"
+- waitForAnimationToEnd
+- assertVisible: "Grok Build API key"
+- takeScreenshot: settings-agent-key-grok-build
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "add-api-key-cursor"

@@ -33,6 +33,7 @@ import { movedOntoHostVm } from "../../testing/host-vm-agent.js";
 import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { queueAtTurnEnd } from "./agent-queue.js";
 import { CARRY_ON_OUTCOME, decidedCarryOn, REDELIVERY } from "./carry-on.js";
+import { HOST_REMOVED_DETAIL, HOST_VM_AWAY_DETAIL, hostAwayDetail } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 type ReportedAttributes = Parameters<Parameters<typeof ErrorReporter.make>[0]>[0]["attributes"];
@@ -57,9 +58,8 @@ const runnerLost = (conversationId: string) =>
       yield* storeWriter({ tools: CODER_TOOL_SET }),
       conversationId,
       yield* Clock.currentTimeMillis,
-      "failed the CLI could not start",
-      undefined,
       TURN_FAILURE.RUNNER_LOST,
+      "failed the CLI could not start",
     );
   });
 
@@ -119,8 +119,6 @@ it.layer(SUITE)("a cut-off turn's carry-on", (it) => {
         yield* storeWriter({ tools: CODER_TOOL_SET }),
         agent.conversationId,
         yield* Clock.currentTimeMillis,
-        undefined,
-        undefined,
         TURN_FAILURE.RUNNER_LOST,
       );
 
@@ -130,6 +128,38 @@ it.layer(SUITE)("a cut-off turn's carry-on", (it) => {
         outcome: CARRY_ON_OUTCOME.RESUME,
         reason: CARRY_ON_REASON.RUNNER_LOST,
       });
+    }),
+  );
+
+  it.effect.each([
+    ["an away Mac's", TURN_FAILURE.MACHINE_AWAY, hostAwayDetail("Studio"), true],
+    ["an away host VM's", TURN_FAILURE.MACHINE_AWAY, HOST_VM_AWAY_DETAIL, true],
+    ["an away Mac's, stored as the model's", TURN_FAILURE.MODEL, hostAwayDetail("Studio"), true],
+    ["an away host VM's, stored as the model's", TURN_FAILURE.MODEL, HOST_VM_AWAY_DETAIL, true],
+    ["a removed host's", TURN_FAILURE.MACHINE_AWAY, HOST_REMOVED_DETAIL, false],
+  ] as const)("decides whether %s cut-off turn is carried on", ([, failure, detail, carriedOn]) =>
+    Effect.gen(function* () {
+      const { agent, target } = yield* cloudAgentWithSession;
+      yield* openRunningTurn(target, []);
+
+      yield* settleRunnerLostTurns(
+        yield* storeWriter({ tools: CODER_TOOL_SET }),
+        agent.conversationId,
+        yield* Clock.currentTimeMillis,
+        failure,
+        detail,
+      );
+
+      const turn = (yield* latestTurnsOf(agent.userId, [agent.conversationId])).get(
+        agent.conversationId,
+      );
+
+      expect(turn).toMatchObject({ failure, failureDetail: detail });
+      expect(yield* decidedCarryOn(agent, turn)).toEqual(
+        carriedOn
+          ? { outcome: CARRY_ON_OUTCOME.RESUME, reason: CARRY_ON_REASON.HOST_RESTART }
+          : { outcome: CARRY_ON_OUTCOME.NONE },
+      );
     }),
   );
 
@@ -235,8 +265,6 @@ it.layer(SUITE)("a cut-off turn's carry-on", (it) => {
         yield* storeWriter({ tools: CODER_TOOL_SET }),
         agent.conversationId,
         yield* Clock.currentTimeMillis,
-        undefined,
-        undefined,
         TURN_FAILURE.NO_PROGRESS,
       );
 
@@ -259,9 +287,8 @@ it.layer(SUITE)("a cut-off turn's carry-on", (it) => {
         yield* storeWriter({ tools: CODER_TOOL_SET }),
         agent.conversationId,
         yield* Clock.currentTimeMillis,
-        "failed agy's MCP config could not be written: ENOSPC: no space left on device",
-        undefined,
         TURN_FAILURE.RUNNER_LOST,
+        "failed agy's MCP config could not be written: ENOSPC: no space left on device",
       );
 
       const turn = (yield* latestTurnsOf(userId, [agent.conversationId])).get(agent.conversationId);
@@ -289,9 +316,8 @@ it.layer(SUITE)("a cut-off turn's carry-on", (it) => {
           yield* storeWriter({ tools: CODER_TOOL_SET }),
           manager.conversationId,
           now,
-          "failed ENOSPC: no space left on device, write",
-          undefined,
           TURN_FAILURE.RUNNER_LOST,
+          "failed ENOSPC: no space left on device, write",
         );
 
         const firstTurn = (yield* latestTurnsOf(userId, [manager.conversationId])).get(
@@ -331,9 +357,8 @@ it.layer(SUITE)("a cut-off turn's carry-on", (it) => {
           yield* storeWriter({ tools: CODER_TOOL_SET }),
           manager.conversationId,
           yield* Clock.currentTimeMillis,
-          "failed ENOSPC: no space left on device, write",
-          undefined,
           TURN_FAILURE.RUNNER_LOST,
+          "failed ENOSPC: no space left on device, write",
         );
 
         const secondTurn = (yield* latestTurnsOf(userId, [manager.conversationId])).get(
@@ -389,9 +414,8 @@ it.layer(SUITE)("a cut-off turn's carry-on", (it) => {
           yield* storeWriter({ tools: CODER_TOOL_SET }),
           cloudAgent.conversationId,
           now,
-          "failed ENOSPC: no space left on device, write",
-          undefined,
           TURN_FAILURE.RUNNER_LOST,
+          "failed ENOSPC: no space left on device, write",
         );
 
         yield* openRunningTurn({ userId, conversationId: localAgent.conversationId }, []);
@@ -399,9 +423,8 @@ it.layer(SUITE)("a cut-off turn's carry-on", (it) => {
           yield* storeWriter({ tools: CODER_TOOL_SET }),
           localAgent.conversationId,
           now,
-          "failed ENOSPC: no space left on device, write",
-          undefined,
           TURN_FAILURE.RUNNER_LOST,
+          "failed ENOSPC: no space left on device, write",
         );
 
         const cloudTurn = (yield* latestTurnsOf(userId, [cloudAgent.conversationId])).get(

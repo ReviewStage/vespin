@@ -1,11 +1,9 @@
 import { AGENT_MACHINE, type AgentSummary, MANAGER_ROLE } from "@repo/features/agent-wire";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { ErrorState } from "@repo/ui";
 import { useState } from "react";
-import { unreadShown } from "../failure-report.js";
 import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { type ConnectFailure, unrunnableModel } from "./agent-model.js";
+import { ModelsUnread } from "./model-menu.js";
 
 const MODELS_UNREAD =
   "Couldn't load the models your Chief of Staff runs on. Send waits until they load.";
@@ -69,9 +67,7 @@ export function ChiefModelsUnread({
 
   return (
     <div className={`chief-models-unread ${COMPOSER_DOCK_CLASS}`}>
-      <ErrorState failure={unreadShown(FAILURE_SURFACE.MODELS_READ)} onRetry={read}>
-        {MODELS_UNREAD}
-      </ErrorState>
+      <ModelsUnread onRetry={read}>{MODELS_UNREAD}</ModelsUnread>
     </div>
   );
 }

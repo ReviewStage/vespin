@@ -19,7 +19,7 @@ import {
   setIsAudioActiveAsync,
 } from "expo-audio";
 import { File } from "expo-file-system";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createDictationAudioCoordinator,
@@ -34,6 +34,7 @@ import {
 } from "./dictation-audio.js";
 import { useHostActs } from "./host/host-provider.js";
 import { rigDictationPower } from "./rig-dictation-power.js";
+import { useCallStands } from "./voice-call.js";
 
 const DICTATION_NOTE = {
   MICROPHONE_DENIED: `${PRODUCT_NAME} cannot use the microphone. Allow it in Settings › ${PRODUCT_NAME} › Microphone.`,
@@ -97,12 +98,13 @@ const BUZZ_MAP: Record<DictationBuzz, (typeof BUZZ)[keyof typeof BUZZ]> = {
 };
 
 export interface Dictation {
-  readonly dictation: ComposerDictation;
+  readonly dictation: ComposerDictation | undefined;
   readonly note: string | undefined;
 }
 
 export function useDictation(words: string, onWords: (words: string) => void): Dictation {
   const acts = useHostActs();
+  const callStands = useCallStands();
 
   const sessionRef = useRef<DictationSession | null>(null);
 
@@ -196,14 +198,10 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   }, []);
 
   return {
-    dictation: {
-      phase,
-      onStart,
-      onCancel,
-      onFinish,
-      onSend,
-      readPower,
-    },
+    dictation:
+      callStands && phase === DICTATION_PHASE.IDLE
+        ? undefined
+        : { phase, onStart, onCancel, onFinish, onSend, readPower },
     note,
   };
 }
