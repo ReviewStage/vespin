@@ -29,6 +29,8 @@ export { poolRowsQuery, usePoolRows } from "./pool-rows.js";
 
 export { pullRequestChangesQuery } from "./pull-request-changes.js";
 
+export { sandboxSetupQuery } from "./sandbox-setup.js";
+
 export type { HostFollow } from "./shared-follows.js";
 
 export { taskCommentsQuery } from "./task-comments.js";

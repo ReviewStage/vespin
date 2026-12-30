@@ -35,7 +35,6 @@
   "apps/mobile/src/pull-requests/use-pull-request-chapters.ts": 2,
   "apps/mobile/src/pull-requests/use-pull-request-viewed.ts": 2,
   "apps/mobile/src/pull-requests/use-pull-request.ts": 6,
-  "apps/mobile/src/sandbox-setup.ts": 2,
   "apps/mobile/src/screens/automation-page-screens.tsx": 1,
   "apps/mobile/src/screens/inbox-screens.tsx": 1,
   "apps/mobile/src/screens/page-screens.tsx": 2,
