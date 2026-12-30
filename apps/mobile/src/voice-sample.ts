@@ -1,7 +1,12 @@
 import { PANEL_ASSET_BASE } from "@repo/features/link-home";
 import type { LiveVoice } from "@repo/features/voices";
 import { voiceSamplePath } from "@repo/settings";
-import { setAudioModeAsync, setIsAudioActiveAsync, useAudioPlayer } from "expo-audio";
+import {
+  type AudioPlayer,
+  setAudioModeAsync,
+  setIsAudioActiveAsync,
+  useAudioPlayer,
+} from "expo-audio";
 import { useNavigation } from "expo-router";
 import { useEffect, useRef } from "react";
 import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
@@ -9,6 +14,11 @@ import { useCallStands } from "./voice-call.js";
 
 function sampleAddress(voice: LiveVoice): string {
   return new URL(voiceSamplePath(voice), new URL(PANEL_ASSET_BASE, SERVICE_ORIGIN)).href;
+}
+
+function stopEvenWhileLoading(player: AudioPlayer): void {
+  player.pause();
+  player.replace(null);
 }
 
 export function useVoiceSample(): (voice: LiveVoice) => void {
@@ -21,7 +31,7 @@ export function useVoiceSample(): (voice: LiveVoice) => void {
     () =>
       navigation.addListener("blur", () => {
         presses.current += 1;
-        player.pause();
+        stopEvenWhileLoading(player);
       }),
     [navigation, player],
   );
@@ -29,7 +39,7 @@ export function useVoiceSample(): (voice: LiveVoice) => void {
   useEffect(() => {
     if (!calling) return;
     presses.current += 1;
-    player.pause();
+    stopEvenWhileLoading(player);
   }, [calling, player]);
 
   useEffect(
