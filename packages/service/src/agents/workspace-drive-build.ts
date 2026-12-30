@@ -22,7 +22,6 @@ import {
 } from "@repo/sandbox";
 import type { SandboxProviderKey } from "@repo/wire";
 import { Cause, DateTime, Duration, Effect, Option } from "effect";
-import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
 import { agentUserCommand } from "./agent-user-command.js";
 import { builderDeleted } from "./base-snapshots.js";
@@ -207,12 +206,6 @@ const builderOwned = (workspaceId: string, name: string) =>
       userId: null,
       createdAt: yield* DateTime.nowAsDate,
     });
-    const { provider } = yield* Sandbox;
-    yield* bookSandboxUsageCheck({ sandboxName: name, provider }).pipe(
-      Effect.mapError(
-        () => new SandboxUnavailable({ retryable: true, detail: "its usage check was not booked" }),
-      ),
-    );
   });
 
 const builderMade = (workspaceId: string, standing: SeedStanding) =>

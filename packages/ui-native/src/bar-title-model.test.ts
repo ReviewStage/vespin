@@ -39,7 +39,7 @@ describe("agentTitleMark", () => {
     expect(mark?.emoji).toBeUndefined();
   });
 
-  it("resolves a Manager emoji face with light and dark fills", () => {
+  it("resolves a Manager emoji face to the emoji alone", () => {
     const mark = agentTitleMark({
       face: {
         character: MANAGER_FACE_CHARACTER.GHOST,
@@ -48,12 +48,7 @@ describe("agentTitleMark", () => {
       },
     });
 
-    expect(mark?.emoji).toEqual({
-      emoji: "🚀",
-      fill: expect.stringMatching(/^#/u),
-      fillDark: expect.stringMatching(/^#/u),
-      edge: expect.stringMatching(/^#/u),
-    });
+    expect(mark?.emoji).toBe("🚀");
   });
 
   it("resolves a coding agent harness to its provider mark", () => {

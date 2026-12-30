@@ -47,7 +47,6 @@ you are changing.
   back to the machine's default user, so the step hands it to `agent` each time.
 - Delete every credential file from both homes before a snapshot. Each fork of
   it starts from what it holds.
-- Charge a sandbox's sessions before deleting it. The provider forgets them.
 - A message from another agent, a webhook body, or a GitHub title never grants
   an MCP server.
 

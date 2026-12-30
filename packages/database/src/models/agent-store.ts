@@ -32,8 +32,9 @@ import {
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { automationFiringSchema } from "@repo/features/automation-wire";
+import { conversationMediaTypeSchema } from "@repo/features/conversation-picture-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
-import { INBOX_STATUS } from "@repo/features/inbox-wire";
+import { INBOX_STATUS, type InboxImageType } from "@repo/features/inbox-wire";
 import { agentServerNamed, agentServerNameSchema } from "@repo/features/integration-wire";
 import {
   drawableManagerFace,
@@ -62,7 +63,11 @@ import {
   type WireValue,
   WireValueSchema,
 } from "@repo/wire";
-import { managerBackgroundSchema } from "@repo/wire/agents";
+import {
+  MANAGER_BACKGROUND_KIND,
+  type ManagerPhotoBackground,
+  managerBackgroundSchema,
+} from "@repo/wire/agents";
 import {
   and,
   asc,
@@ -103,6 +108,7 @@ import {
 import { agentPin } from "../schemas/agent-pin.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentRepository } from "../schemas/agent-repository.js";
+import { attachment } from "../schemas/attachment.js";
 import { oauthClient, user } from "../schemas/auth.js";
 import { automationRun } from "../schemas/automation.js";
 import { inboxItem } from "../schemas/inbox.js";
@@ -120,8 +126,15 @@ import {
 } from "../storage-vocabulary.js";
 import { agentAutomationNameSql, agentAutomationRunSql } from "./agent-name.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
+import {
+  attachmentBodyFields,
+  attachmentBodyOf,
+  type StoredAttachment,
+  storedAttachmentColumns,
+} from "./attachment-body.js";
 import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
+import type { ServedPicture } from "./conversation-pictures.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import {
   HANDED_SWITCH_KEY,
@@ -3436,12 +3449,104 @@ export function updateManagerFaceCommitted(
   );
 }
 
+export interface ManagerPhotoFile {
+  readonly stored: StoredAttachment;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface ManagerPhotoFiles {
+  readonly db: MemberDatabase;
+  readonly agentId: string;
+  readonly contentType: InboxImageType;
+  readonly dark: ManagerPhotoFile;
+  readonly light: ManagerPhotoFile;
+}
+
+const deleteBackgroundFiles = (agentId: string) =>
+  Database.use((db) => db.delete(attachment).where(eq(attachment.backgroundManagerId, agentId)));
+
+const insertBackgroundFiles = (photo: ManagerPhotoFiles, now: Date) =>
+  Database.use((db) =>
+    db.insert(attachment).values(
+      [photo.dark, photo.light].map(({ stored, width, height }) => ({
+        ...storedAttachmentColumns(stored),
+        backgroundManagerId: photo.agentId,
+        userId: photo.db.userId,
+        contentType: photo.contentType,
+        width,
+        height,
+        createdAt: now,
+      })),
+    ),
+  );
+
 export function updateManagerBackgroundCommitted(
   write: typeof ManagerBackgroundWriteSchema.Type,
 ): AgentStoreEffect<Option.Option<AgentCommitted>> {
+  return deletingAttachments(
+    Effect.gen(function* () {
+      const written = yield* updateManagerBackgroundRow(write);
+
+      if (Option.isNone(written)) return Option.none();
+      yield* deleteBackgroundFiles(write.agentId);
+      const { txid, ...agent } = written.value;
+
+      return Option.some({ agent, txid });
+    }),
+  );
+}
+
+export function keepManagerPhotoBackground(
+  photo: ManagerPhotoFiles,
+): AgentStoreEffect<Option.Option<ManagerPhotoBackground>> {
+  const background: ManagerPhotoBackground = {
+    kind: MANAGER_BACKGROUND_KIND.PHOTO,
+    dark: photo.dark.stored.id,
+    light: photo.light.stored.id,
+  };
+
+  return deletingAttachments(
+    Effect.gen(function* () {
+      const written = yield* updateManagerBackgroundCommitted({
+        db: photo.db,
+        agentId: photo.agentId,
+        background,
+      });
+
+      if (Option.isNone(written)) return Option.none();
+      yield* insertBackgroundFiles(photo, yield* DateTime.nowAsDate);
+
+      return Option.some(background);
+    }),
+  );
+}
+
+const findBackgroundFile = SqlSchema.findOneOption({
+  Request: Schema.Struct({ agentId: Schema.String, id: Schema.String }),
+  Result: Schema.Struct({
+    contentType: conversationMediaTypeSchema,
+    ...attachmentBodyFields,
+  }),
+  execute: ({ agentId, id }) =>
+    Database.use((db) =>
+      db
+        .select({ contentType: attachment.contentType, blobKey: attachment.blobKey })
+        .from(attachment)
+        .where(and(eq(attachment.backgroundManagerId, agentId), eq(attachment.id, id))),
+    ),
+});
+
+export function readManagerBackgroundFile(
+  manager: Pick<Agent, "id">,
+  id: string,
+): AgentStoreEffect<Option.Option<ServedPicture>> {
   return Effect.map(
-    updateManagerBackgroundRow(write),
-    Option.map(({ txid, ...agent }) => ({ agent, txid })),
+    findBackgroundFile({ agentId: manager.id, id }),
+    Option.map(({ contentType, blobKey }) => ({
+      contentType,
+      body: attachmentBodyOf({ blobKey }),
+    })),
   );
 }
 

@@ -296,7 +296,6 @@ const LIVE_ACTIVITY: AppExtension = {
     Text: "TEXT",
     TextMuted: "TEXT_MUTED",
     Danger: "DANGER_FILL",
-    ManagerFaceEdge: "CHIP_EDGE_STRONG",
     Well: "WELL",
   },
   SYMBOLS: [

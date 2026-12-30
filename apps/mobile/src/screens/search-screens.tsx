@@ -517,7 +517,7 @@ type FoundHere = SearchFound & {
 function useFoundHere(found: SearchFound, scope: SearchScope): FoundHere {
   const tokens = searchTokens(found.answered);
   const active = tokens.length > 0 && SETTINGS_SEARCHED.has(scope);
-  const { groups, reading } = useFoundSettingsPages(tokens, active);
+  const { groups, reading } = useFoundSettingsPages(tokens);
   const settings = active ? groups.flatMap(({ rows }) => rows) : [];
 
   return { ...found, settings, settingsReading: active && reading };

@@ -17,17 +17,10 @@ private struct MenuIconData: Decodable {
   let size: Double?
   let emoji: String?
   let corner: Double?
-  let disc: Disc?
 
   struct UnderGlyph: Decodable {
     let asset: String
     let opacity: Double
-  }
-
-  struct Disc: Decodable {
-    let light: String
-    let dark: String
-    let edge: String?
   }
 }
 
@@ -134,43 +127,17 @@ private func photoIcon(_ icon: MenuIconData) -> UIImage? {
   return round.withRenderingMode(.alwaysOriginal)
 }
 
-private let discEmojiScale = 0.62
 private let bareEmojiScale = 0.8
-
-private let discEdgeWidth = 0.5
-
-private func emojiSquare(_ emoji: String, side: Double, fill: UIColor?, edge: UIColor? = nil) -> UIImage {
-  let size = CGSize(width: side, height: side)
-  let scale = fill == nil ? bareEmojiScale : discEmojiScale
-  let words = NSAttributedString(string: emoji, attributes: [.font: UIFont.systemFont(ofSize: side * scale)])
-  let face = words.size()
-  let drawn = UIGraphicsImageRenderer(size: size).image { _ in
-    if let fill {
-      fill.setFill()
-      UIBezierPath(ovalIn: CGRect(origin: .zero, size: size)).fill()
-    }
-    if let edge {
-      let ring = UIBezierPath(ovalIn: CGRect(origin: .zero, size: size).insetBy(dx: discEdgeWidth / 2, dy: discEdgeWidth / 2))
-      ring.lineWidth = discEdgeWidth
-      edge.setStroke()
-      ring.stroke()
-    }
-    words.draw(at: CGPoint(x: (side - face.width) / 2, y: (side - face.height) / 2))
-  }
-  return drawn.withRenderingMode(.alwaysOriginal)
-}
 
 private func emojiIcon(_ icon: MenuIconData) -> UIImage? {
   guard let side = icon.size, side > 0, let emoji = icon.emoji, !emoji.isEmpty else { return nil }
-  guard let disc = icon.disc else {
-    return emojiSquare(emoji, side: side, fill: nil)
+  let size = CGSize(width: side, height: side)
+  let words = NSAttributedString(string: emoji, attributes: [.font: UIFont.systemFont(ofSize: side * bareEmojiScale)])
+  let face = words.size()
+  let drawn = UIGraphicsImageRenderer(size: size).image { _ in
+    words.draw(at: CGPoint(x: (side - face.width) / 2, y: (side - face.height) / 2))
   }
-  let light = UITraitCollection(userInterfaceStyle: .light)
-  let dark = UITraitCollection(userInterfaceStyle: .dark)
-  let appearances = UIImageAsset()
-  appearances.register(emojiSquare(emoji, side: side, fill: UIColor(vespinHex: disc.light), edge: disc.edge.map { UIColor(vespinHex: $0) }), with: light)
-  appearances.register(emojiSquare(emoji, side: side, fill: UIColor(vespinHex: disc.dark)), with: dark)
-  return appearances.image(with: UITraitCollection.current)
+  return drawn.withRenderingMode(.alwaysOriginal)
 }
 
 private func markIcon(_ icon: MenuIconData) -> UIImage? {
@@ -908,11 +875,9 @@ private struct PreviewFace: View {
 
   private var letter: some View {
     ZStack {
-      RoundedRectangle(cornerRadius: CGFloat(node.corner ?? 0))
-        .foregroundStyle(Color(vespinHex: node.hue ?? ""))
-      if let edge = node.edge {
+      if let hue = node.hue {
         RoundedRectangle(cornerRadius: CGFloat(node.corner ?? 0))
-          .strokeBorder(Color(vespinHex: edge), lineWidth: 0.5)
+          .foregroundStyle(Color(vespinHex: hue))
       }
       Text(node.letter ?? "")
         .font(.system(size: CGFloat(node.letterSize ?? 0), weight: .semibold, design: .rounded))

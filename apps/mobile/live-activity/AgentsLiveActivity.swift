@@ -223,10 +223,9 @@ struct ManagerRow: View {
 }
 
 struct ManagerFaceMark: View {
-  static let emojiScale: CGFloat = 0.62
+  static let emojiScale: CGFloat = 0.84
   static let glyphScale: CGFloat = 0.8
 
-  @Environment(\.colorScheme) private var scheme
   let face: AgentsActivityAttributes.Face
   let size: CGFloat
 
@@ -242,14 +241,6 @@ struct ManagerFaceMark: View {
         .lineLimit(1)
         .fixedSize()
         .frame(width: size, height: size)
-        .background {
-          Circle().fill(Color(Self.held(color: "ManagerFaces/fill-\(face.color)") ?? Self.defaultFill))
-        }
-        .overlay {
-          if scheme == .light {
-            Circle().strokeBorder(Color("ManagerFaceEdge"), lineWidth: 0.5)
-          }
-        }
     } else {
       Image(Self.held(image: "ManagerFaces/\(face.character)-rest-\(face.color)") ?? Self.defaultCharacter)
         .resizable()
@@ -258,7 +249,6 @@ struct ManagerFaceMark: View {
   }
 
   private static let defaultCharacter = "ManagerFaces/ghost-rest-yellow"
-  private static let defaultFill = "ManagerFaces/fill-yellow"
   private static let defaultInk = "Text"
 
   private static func held(color name: String) -> String? { UIColor(named: name) == nil ? nil : name }

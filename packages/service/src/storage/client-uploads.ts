@@ -1,7 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type AttachmentUploadAnswer,
-  type AttachmentUploadRequest,
   type UploadedAttachment,
   uploadedMaxBytes,
 } from "@repo/features/agent-wire";
@@ -19,7 +18,12 @@ import {
 } from "./attachment-uploads.js";
 import { BlobStore, type BlobStoreFailure } from "./blob-store.js";
 
-const CLIENT_UPLOAD_PURPOSE = "client-attachment-upload-v1";
+export const CLIENT_UPLOAD_PURPOSE = {
+  ATTACHMENT: "client-attachment-upload-v1",
+  MANAGER_PHOTO: "client-manager-photo-upload-v1",
+} as const;
+
+type ClientUploadPurpose = (typeof CLIENT_UPLOAD_PURPOSE)[keyof typeof CLIENT_UPLOAD_PURPOSE];
 
 const CLIENT_UPLOAD_SECONDS = 30 * 60;
 
@@ -36,6 +40,12 @@ const ClientUploadClaimsJson = Schema.fromJsonString(
 
 export class ClientUploadUnkeyed extends Data.TaggedError("ClientUploadUnkeyed") {}
 
+export interface ClientUploadRequest {
+  readonly purpose: ClientUploadPurpose;
+  readonly mediaType: string;
+  readonly byteCount: number;
+}
+
 export interface LandedClientUpload {
   readonly reserved: ReservedUpload;
   readonly landed: LandedUpload;
@@ -47,7 +57,7 @@ const uploadKey: Effect.Effect<Redacted.Redacted, ClientUploadUnkeyed> = Config.
 
 export function presignClientUpload(
   userId: string,
-  request: AttachmentUploadRequest,
+  request: ClientUploadRequest,
 ): Effect.Effect<AttachmentUploadAnswer, BlobStoreFailure | ClientUploadUnkeyed, DatabaseServices> {
   return Effect.gen(function* () {
     const key = yield* uploadKey;
@@ -73,13 +83,36 @@ export function presignClientUpload(
         });
 
         return {
-          upload: signToken(key, CLIENT_UPLOAD_PURPOSE, claims),
+          upload: signToken(key, request.purpose, claims),
           url: presigned.url,
           headers: presigned.headers,
         };
       }),
       CLIENT_UPLOAD_LANDING_SECONDS,
     );
+  });
+}
+
+export function claimedClientUpload(
+  userId: string,
+  file: {
+    readonly purpose: ClientUploadPurpose;
+    readonly upload: string;
+    readonly mediaType: string;
+  },
+): Effect.Effect<Option.Option<ReservedUpload>, ClientUploadUnkeyed, AttachmentUploads> {
+  return Effect.gen(function* () {
+    const key = yield* uploadKey;
+    const now = yield* Clock.currentTimeMillis;
+
+    const claims = Option.filter(
+      verifiedClaims(key, file.purpose, ClientUploadClaimsJson, file.upload),
+      (read) => read.userId === userId && read.mediaType === file.mediaType && now < read.until,
+    );
+
+    return Option.isNone(claims)
+      ? Option.none()
+      : Option.some(yield* recordedUpload(claims.value.id));
   });
 }
 
@@ -92,16 +125,14 @@ export function landedClientUpload(
   AttachmentUploads
 > {
   return Effect.gen(function* () {
-    const key = yield* uploadKey;
-    const now = yield* Clock.currentTimeMillis;
+    const claimed = yield* claimedClientUpload(userId, {
+      purpose: CLIENT_UPLOAD_PURPOSE.ATTACHMENT,
+      upload: file.upload,
+      mediaType: file.mediaType,
+    });
 
-    const claims = Option.filter(
-      verifiedClaims(key, CLIENT_UPLOAD_PURPOSE, ClientUploadClaimsJson, file.upload),
-      (read) => read.userId === userId && read.mediaType === file.mediaType && now < read.until,
-    );
-
-    if (Option.isNone(claims)) return Option.none();
-    const reserved = yield* recordedUpload(claims.value.id);
+    if (Option.isNone(claimed)) return Option.none();
+    const reserved = claimed.value;
 
     const landed = yield* readLandedUpload(reserved.blobKey, {
       contentType: file.mediaType,
