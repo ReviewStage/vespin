@@ -162,7 +162,7 @@ describe("threadLookSends", () => {
 });
 
 describe("commentRecipients", () => {
-  it("names the agents in a thread, or the default where it has none, then agents mentioned, each once", () => {
+  it("names the agents in a thread, or the manager where it has none, then agents mentioned, each once, and with no manager the shower first", () => {
     const [answered, asked, mentioned] = [
       "11111111-1111-4111-8111-111111111111",
       "22222222-2222-4222-8222-222222222222",
@@ -189,10 +189,20 @@ describe("commentRecipients", () => {
       .join(" ");
 
     const to = "44444444-4444-4444-8444-444444444444";
+    const shownBy = "55555555-5555-4555-8555-555555555555";
+    const managed = { to, shownBy };
 
-    expect(commentRecipients(to, [{ thread, words }])).toEqual([asked, answered, mentioned]);
-    expect(commentRecipients(to, [{ words }])).toEqual([to, mentioned, asked]);
-    expect(commentRecipients(undefined, [{ words: "No one in particular." }])).toEqual([]);
+    expect(commentRecipients(managed, [{ thread, words }])).toEqual([asked, answered, mentioned]);
+    expect(commentRecipients(managed, [{ words }])).toEqual([to, mentioned, asked]);
+
+    expect(commentRecipients({ shownBy }, [{ thread, words }])).toEqual([
+      shownBy,
+      asked,
+      answered,
+      mentioned,
+    ]);
+
+    expect(commentRecipients({}, [{ words: "No one in particular." }])).toEqual([]);
   });
 });
 

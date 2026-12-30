@@ -111,12 +111,18 @@ export interface AddressedComment {
   readonly words: string;
 }
 
+export interface CommentAddress {
+  readonly to?: string | undefined;
+  readonly shownBy?: string | undefined;
+}
+
 export function commentRecipients(
-  to: string | undefined,
+  { to, shownBy }: CommentAddress,
   comments: readonly AddressedComment[],
 ): readonly string[] {
   return [
     ...new Set([
+      ...(to === undefined && shownBy !== undefined ? [shownBy] : []),
       ...comments.flatMap(({ thread }) => agentsTold(thread, to)),
       ...comments.flatMap(({ words }) => askedInWords(words)),
     ]),

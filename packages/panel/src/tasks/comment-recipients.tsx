@@ -96,7 +96,7 @@ export function CommentsTo({
 }): React.JSX.Element | null {
   return (
     <ToAgents
-      agentIds={commentRecipients(control.to, comments)}
+      agentIds={commentRecipients(control, comments)}
       taskId={control.toTaskId}
       belowThread={belowThread}
     />

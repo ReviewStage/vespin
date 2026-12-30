@@ -51,10 +51,7 @@ const SHOWER = coder("22222222-2222-4222-8222-222222222222", "Page writer", 2);
 
 const NEWEST = coder("33333333-3333-4333-8333-333333333333", "Newest agent", 3);
 
-const ARCHIVED = {
-  ...coder("44444444-4444-4444-8444-444444444444", "Archived agent", 4),
-  archivedAt: 5,
-};
+const ARCHIVED_MANAGER = { ...MANAGER, archivedAt: 5 };
 
 const MANAGED: TaskSummary = {
   ...TASK,
@@ -99,27 +96,31 @@ function Comment({
 }
 
 test.each([
-  { on: "a description", subject: DESCRIPTION, task: MANAGED, shownBy: undefined, to: MANAGER },
-  { on: "a page", subject: PAGE, task: MANAGED, shownBy: SHOWER.id, to: MANAGER },
+  { on: "a description", subject: DESCRIPTION, names: MANAGER_NAME, to: MANAGER.id },
+  { on: "a page", subject: PAGE, shownBy: SHOWER.id, names: MANAGER_NAME, to: MANAGER.id },
+  { on: "a description with no manager", subject: DESCRIPTION, task: TASK },
   {
-    on: "a description with no manager",
-    subject: DESCRIPTION,
+    on: "a page with no manager",
+    subject: PAGE,
     task: TASK,
-    shownBy: undefined,
-    to: NEWEST,
+    shownBy: SHOWER.id,
+    names: SHOWER.title,
   },
-  { on: "a page with no manager", subject: PAGE, task: TASK, shownBy: SHOWER.id, to: SHOWER },
+  {
+    on: "a description whose manager is archived",
+    subject: DESCRIPTION,
+    manager: ARCHIVED_MANAGER,
+  },
   {
     on: "a page whose manager is archived",
     subject: PAGE,
-    task: MANAGED,
-    manager: { ...MANAGER, archivedAt: 5 },
+    manager: ARCHIVED_MANAGER,
     shownBy: SHOWER.id,
-    to: SHOWER,
+    names: SHOWER.title,
   },
 ])(
-  "a comment on $on names and is sent to $to.title",
-  async ({ subject, task, manager = MANAGER, shownBy, to }) => {
+  "a comment on $on names $names and asks the service for $to",
+  async ({ subject, task = MANAGED, manager = MANAGER, shownBy, names, to }) => {
     const sent: unknown[] = [];
     handState({});
     fakeActPort({
@@ -132,7 +133,7 @@ test.each([
     const following = taskListFollowing();
     following.write(1, {
       tasks: [task],
-      taskAgents: [manager, SHOWER, NEWEST, ARCHIVED].map((agent) => listedAgent(agent)),
+      taskAgents: [manager, SHOWER, NEWEST].map((agent) => listedAgent(agent)),
     });
     const container = document.createElement("div");
     root = createRoot(container);
@@ -149,9 +150,11 @@ test.each([
       ),
     );
 
-    expect(container.querySelector("[data-comment-to]")?.textContent).toBe(`To${to.title}`);
+    expect(container.querySelector("[data-comment-to]")?.textContent).toBe(
+      names === undefined ? undefined : `To${names}`,
+    );
 
     await act(async () => container.querySelector("button")?.click());
-    expect(sent).toEqual([to.id]);
+    expect(sent).toEqual([to]);
   },
 );

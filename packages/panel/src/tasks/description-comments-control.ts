@@ -18,6 +18,7 @@ export interface DescriptionCommentsControl {
   readonly mediaId?: string;
   readonly pageId?: string;
   readonly holder?: CommentHolder;
+  readonly shownBy?: string;
   readonly to?: string;
   readonly toTaskId?: string;
   readonly threads: readonly DescriptionCommentThread[];
