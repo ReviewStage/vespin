@@ -468,12 +468,8 @@ export class AccountSessionManager {
           yield* this.#signOutRefused(generation);
         }
 
-        if (grantUnanswered(failure)) {
-          return yield* new AccountRefreshUnanswered({
-            errorName: Predicate.isTagged(failure, "AccountTransportError")
-              ? failure.errorName
-              : undefined,
-          });
+        if (Predicate.isTagged(failure, "AccountTransportError")) {
+          return yield* new AccountRefreshUnanswered({ errorName: failure.errorName });
         }
 
         return;
