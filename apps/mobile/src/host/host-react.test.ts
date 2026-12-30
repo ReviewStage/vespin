@@ -1,5 +1,6 @@
-import type { AppStateSnapshot } from "@repo/host/app-state";
+import { runModeFor } from "@repo/host";
 import { appStateStore } from "@repo/host/app-state-slices";
+import { initialAppState } from "@repo/host/client";
 import type { ActPortClient } from "@repo/host/contract";
 import { HostDataProvider, useHostActs, useWindow } from "@repo/host/react";
 import { WINDOW_READ } from "@repo/host/read-window";
@@ -15,8 +16,20 @@ it("shares the app's React, query client, and live queries with the host's hooks
   // SAFETY: the reader compares the port by identity and calls nothing on it.
   const acts = {} as ActPortClient;
   const appState = appStateStore((tell) => tell());
-  // SAFETY: the window reads only whose account the document holds.
-  appState.write({ version: 1, account: { status: "signed-out" } } as AppStateSnapshot);
+
+  const run = {
+    launch: { profile: "idle", captureMode: false, fixtureMode: false },
+    runMode: runModeFor({ capture: false, fixture: false }),
+    appVersion: "1.2.3",
+    packaged: true,
+    platform: "ios",
+  } as const;
+
+  appState.write({
+    ...initialAppState(run, false, []),
+    window: { fullScreen: false },
+    version: 1,
+  });
   const following = taskListFollowing();
   following.collections.agents.startSyncImmediate();
   following.write(1, { tasks: [], taskAgents: [] });
