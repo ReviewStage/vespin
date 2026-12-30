@@ -28,6 +28,7 @@ import { MESSAGE_CHANNEL, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART, type UsageLimitAgent } from "@repo/wire/ui-messages";
 import { assert, describe, expect, it } from "vitest";
 import {
+  addressedMediaIds,
   chatCardPictures,
   deliveredMessageLink,
   managerChatItems,
@@ -529,6 +530,23 @@ describe("a Manager's message with words and pictures", () => {
     };
 
     expect(shownMediaIds(rowsOf([message]))).toEqual(["p1", "p2"]);
+  });
+
+  it("draws its pictures and recordings from their addresses, and reads a sound clip's file", () => {
+    const message: ManagerChatLiveMessage = {
+      ...said(1),
+      text: "The run:",
+      attachments: [
+        { id: "p1", mediaType: "image/png", width: 4, height: 3, byteCount: 9 },
+        { id: "v1", mediaType: "video/mp4", width: 4, height: 3, byteCount: 9 },
+        { id: "a1", mediaType: "audio/mpeg", byteCount: 9 },
+      ],
+    };
+
+    const rows = rowsOf([message]);
+
+    expect(shownMediaIds(rows)).toEqual(["p1", "v1", "a1"]);
+    expect([...addressedMediaIds(rows)]).toEqual(["p1", "v1"]);
   });
 });
 
