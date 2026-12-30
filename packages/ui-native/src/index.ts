@@ -422,6 +422,7 @@ export {
   CommentCountPill,
   CommentCountPress,
   CommentPillDock,
+  MediaSharePill,
   SplitCommentBar,
 } from "./media-comment-bar.js";
 

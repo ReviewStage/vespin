@@ -29,7 +29,7 @@ import {
 } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-const WORDS = { COMMENT: "Comment", COMMENTS: "Comments" } as const;
+const WORDS = { COMMENT: "Comment", COMMENTS: "Comments", SHARE: "Share" } as const;
 
 const COUNT_WIDTH = SPACE.S12;
 
@@ -119,6 +119,38 @@ export function CommentCountPill({
           ]}
         >
           <CountWords count={count} glyph={compact ? MARK_SIZE.GLYPH : MARK_SIZE.LEAD} />
+        </HStack>
+      </Button>
+    </Host>
+  );
+}
+
+export function MediaSharePill({ onPress }: { readonly onPress: () => void }) {
+  const colors = useColors();
+  const size = useScaledSize(MARK_SIZE.LEAD);
+
+  return (
+    <Host matchContents ignoreSafeArea="all">
+      <Button
+        onPress={onPress}
+        modifiers={[
+          buttonStyle("plain"),
+          accessibilityLabel(WORDS.SHARE),
+          accessibilityIdentifier("media-share"),
+        ]}
+      >
+        <HStack
+          modifiers={[
+            frame({ width: PRESS_SIZE, height: PRESS_SIZE }),
+            SwiftModifiers.contentShape(SwiftModifiers.shapes.circle()),
+            glassEffect({
+              glass: { variant: "regular", interactive: true },
+              // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+              shape: "circle",
+            }),
+          ]}
+        >
+          <Image {...glyphImage(GLYPH.SHARE)} size={size} color={colors.TEXT} />
         </HStack>
       </Button>
     </Host>

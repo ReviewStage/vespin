@@ -14,6 +14,7 @@ import {
   GLYPH,
   GlassDock,
   InlineHost,
+  MediaSharePill,
   SCOPE_LOOK,
   ScopePicker,
   Screen,
@@ -180,6 +181,9 @@ const PICTURES_OF: Partial<Record<MediaComments, readonly StagePicture[]>> = {
   [MEDIA_COMMENTS.CORNER_LONG]: LONG,
   [MEDIA_COMMENTS.CORNER_VIDEO]: [RECORDING, ...CAPTIONED],
   [MEDIA_COMMENTS.CORNER_ONE_VIDEO]: [RECORDING],
+  [MEDIA_COMMENTS.TOOLBAR_LONG]: LONG,
+  [MEDIA_COMMENTS.TOOLBAR_ONE_VIDEO]: [RECORDING],
+  [MEDIA_COMMENTS.TOOLBAR_VIDEO]: [RECORDING, ...CAPTIONED],
 };
 
 const STRIP_CLEAR = 81;
@@ -203,7 +207,25 @@ const COUNT_SEAT: Partial<Record<MediaComments, "top" | "corner" | "center">> = 
   [MEDIA_COMMENTS.CORNER_LONG]: "corner",
   [MEDIA_COMMENTS.CORNER_VIDEO]: "corner",
   [MEDIA_COMMENTS.CORNER_ONE_VIDEO]: "corner",
+  [MEDIA_COMMENTS.TOOLBAR]: "corner",
+  [MEDIA_COMMENTS.TOOLBAR_EMPTY]: "corner",
+  [MEDIA_COMMENTS.TOOLBAR_LONG]: "corner",
+  [MEDIA_COMMENTS.TOOLBAR_ONE_VIDEO]: "corner",
+  [MEDIA_COMMENTS.TOOLBAR_VIDEO]: "corner",
 };
+
+const EMPTY: ReadonlySet<MediaComments> = new Set([
+  MEDIA_COMMENTS.CORNER_EMPTY,
+  MEDIA_COMMENTS.TOOLBAR_EMPTY,
+]);
+
+const TOOLBARS: ReadonlySet<MediaComments> = new Set([
+  MEDIA_COMMENTS.TOOLBAR,
+  MEDIA_COMMENTS.TOOLBAR_EMPTY,
+  MEDIA_COMMENTS.TOOLBAR_LONG,
+  MEDIA_COMMENTS.TOOLBAR_ONE_VIDEO,
+  MEDIA_COMMENTS.TOOLBAR_VIDEO,
+]);
 
 const HEADING = "Task page on a phone";
 
@@ -246,6 +268,12 @@ const styles = StyleSheet.create({
   clear: { width: STRIP_CLEAR, backgroundColor: "#000000" },
   stripEnd: { flexDirection: "row" },
   fade: { width: STRIP_FADE },
+  shareCover: {
+    right: SPACE.S2,
+    width: SPACE.S4 + PRESS_SIZE,
+    height: SPACE.S12,
+    backgroundColor: "#000000",
+  },
   center: { left: 0, right: 0, alignItems: "center" },
   acts: { flexDirection: "row", gap: SPACE.S2, paddingTop: SPACE.S1 },
 });
@@ -319,7 +347,7 @@ export function MediaCommentScreen() {
   const [mode, setMode] = useState<StageMode>(STAGE_MODE.REST);
   const [ask, setAsk] = useState<StageAsk>({ mode: STAGE_MODE.REST, serial: 0 });
   const [barsHidden, setBarsHidden] = useState(false);
-  const [comments, setComments] = useState(variant === MEDIA_COMMENTS.CORNER_EMPTY ? [] : COMMENTS);
+  const [comments, setComments] = useState(EMPTY.has(variant) ? [] : COMMENTS);
   const [words, setWords] = useState("");
   const [draft, setDraft] = useState<StagePoint | undefined>(undefined);
   const [composing, setComposing] = useState(false);
@@ -333,6 +361,8 @@ export function MediaCommentScreen() {
   const shown = tabbed ? comments.filter((each) => each.resolved === showsResolved) : open;
   const resting = mode === STAGE_MODE.REST;
   const seat = COUNT_SEAT[variant];
+  const toolbar = TOOLBARS.has(variant);
+  const pictures = PICTURES_OF[variant] ?? (seat === undefined ? PICTURES : CAPTIONED);
   const { top, bottom } = useSafeAreaInsets();
 
   const askFor = (next: StageMode) => setAsk((was) => ({ mode: next, serial: was.serial + 1 }));
@@ -468,7 +498,7 @@ export function MediaCommentScreen() {
   const footRoom =
     seat === undefined
       ? FOOT_ROOM
-      : seat === "center" || variant === MEDIA_COMMENTS.CORNER_ONE_VIDEO
+      : seat === "center" || pictures.length === 1
         ? PRESS_SIZE + SPACE.S2
         : 0;
 
@@ -484,7 +514,7 @@ export function MediaCommentScreen() {
         bar={<FadingBar hidden={barsHidden || (seat !== undefined && resting)}>{bar}</FadingBar>}
       >
         <MediaCommentStage
-          pictures={PICTURES_OF[variant] ?? (seat === undefined ? PICTURES : CAPTIONED)}
+          pictures={pictures}
           footRoom={footRoom}
           composerRoom={COMPOSER_ROOM}
           keyboardMode={pinned ? STAGE_MODE.PIN : STAGE_MODE.SHEET}
@@ -528,7 +558,7 @@ export function MediaCommentScreen() {
           </ElevatedGround>
         </MediaCommentStage>
       </GlassDock>
-      {variant === MEDIA_COMMENTS.CORNER_LONG ? (
+      {variant === MEDIA_COMMENTS.CORNER_LONG || (toolbar && pictures.length > 1) ? (
         <View style={[styles.seat, { left: 0, right: 0, bottom }]} pointerEvents="none">
           <FadingBar hidden={barsHidden || !resting}>
             <View style={styles.strip}>
@@ -543,6 +573,16 @@ export function MediaCommentScreen() {
             </View>
           </FadingBar>
         </View>
+      ) : null}
+      {toolbar ? (
+        <>
+          <View style={[styles.seat, styles.shareCover, { top }]} />
+          <View style={[styles.seat, { ...seated.corner, right: undefined, left: SPACE.S4 }]}>
+            <FadingBar hidden={barsHidden || !resting}>
+              <MediaSharePill onPress={nothing} />
+            </FadingBar>
+          </View>
+        </>
       ) : null}
       {seat === undefined ? null : (
         <View style={[styles.seat, seated[seat]]} pointerEvents="box-none">

@@ -1,0 +1,42 @@
+appId: dev.vespin.ios
+tags: [media]
+env:
+  VARIANT: ${VARIANT || '11'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      mediaComments: ${VARIANT}
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-close"
+    timeout: 30000
+- runFlow:
+    when:
+      true: ${VARIANT == '14' || VARIANT == '15'}
+    commands:
+      - tapOn:
+          id: "picture-viewer-play"
+      - waitForAnimationToEnd
+      - runFlow:
+          when:
+            notVisible:
+              id: "picture-viewer-close"
+          commands:
+            - tapOn:
+                point: 50%, 50%
+- waitForAnimationToEnd
+- takeScreenshot: media-comments-${VARIANT}-resting
+- runFlow:
+    when:
+      true: ${VARIANT == '13'}
+    commands:
+      - repeat:
+          times: 6
+          commands:
+            - swipe:
+                start: 85%, 45%
+                end: 15%, 45%
+            - waitForAnimationToEnd
+      - takeScreenshot: media-comments-${VARIANT}-middle
