@@ -17,6 +17,8 @@ export { poolRowsQuery, usePoolRows } from "./pool-rows.js";
 
 export type { HostFollow } from "./shared-follows.js";
 
+export { taskCommentsQuery } from "./task-comments.js";
+
 export {
   useTaskListCollections,
   useTaskListGroupsRead,

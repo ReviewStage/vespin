@@ -166,6 +166,7 @@ export function useLiveRead<Read extends LiveReadName>(
 
   const { mutateAsync, isPending: retrying } = useMutation({
     mutationKey: ["live-read-retry", query.key],
+    networkMode: "always",
     mutationFn: async (follow: RetriedFollow<Read>) => askRetry(acts, follow.retry, follow.key),
   });
 
