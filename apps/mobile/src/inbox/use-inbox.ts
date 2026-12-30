@@ -683,13 +683,8 @@ export function useInboxActs(): {
         );
       },
       resolve: (item) => {
-        const close = resolveWrite(
-          acts,
-          { item, key: randomUUID() },
-          {
-            offered: !item.needsReply,
-            settled: (threads) => settled(threads, SETTLE.RESOLVE),
-          },
+        const close = resolveWrite(acts, { item, key: randomUUID() }, (threads) =>
+          settled(threads, SETTLE.RESOLVE),
         );
 
         const withdraw = close.offerUndo();
@@ -803,16 +798,11 @@ export function useInboxActs(): {
                 ? closedNote(taken.length, keyed.length - taken.length)
                 : taken.length === 0
                   ? closedNote(0, keyed.length)
-                  : taken.length < keyed.length && taken.every(({ item }) => item.needsReply)
-                    ? closedNote(taken.length, keyed.length - taken.length)
-                    : undefined,
+                  : undefined,
             retry: () => pending.length > 0,
             went: BUZZ.SUCCESS,
             done: () => {
-              const undoable = taken.filter(({ item }) => !item.needsReply);
-
-              if (undoable.length === 0) return;
-              settled(undoable, SETTLE.RESOLVE);
+              settled(taken, SETTLE.RESOLVE);
             },
           },
         );

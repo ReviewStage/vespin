@@ -25,10 +25,7 @@ type CloseAnswer = Awaited<ReturnType<typeof closeThread>>;
 export function resolveWrite(
   acts: CloseActs,
   thread: SettledThread,
-  undo: {
-    readonly offered: boolean;
-    readonly settled: (threads: readonly SettledThread[]) => () => void;
-  },
+  settled: (threads: readonly SettledThread[]) => () => void,
 ) {
   return {
     request: () => closeThread(acts, thread),
@@ -41,6 +38,6 @@ export function resolveWrite(
             : NOT_RESOLVED[answer.item.status],
       unanswered: refusedWords(AGENT_CALL_FAILURE.UNANSWERED),
     },
-    offerUndo: () => (undo.offered ? undo.settled([thread]) : () => undefined),
+    offerUndo: () => settled([thread]),
   };
 }

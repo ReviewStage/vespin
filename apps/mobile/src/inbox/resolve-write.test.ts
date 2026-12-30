@@ -21,17 +21,17 @@ const item: InboxItem = {
 
 const thread = { item, key: "press" };
 
-function resolving(offered: boolean) {
+function resolving() {
   const close = vi.fn(async () => ({ item, taken: true }));
   const withdraw = vi.fn();
   const settled = vi.fn(() => withdraw);
   const acts = { [ACT_KIND.AGENTS_INBOX_CLOSE]: close };
 
-  return { close, withdraw, settled, write: resolveWrite(acts, thread, { offered, settled }) };
+  return { close, withdraw, settled, write: resolveWrite(acts, thread, settled) };
 }
 
 it("closes the thread at its drawn revision, under one key however often it is sent", async () => {
-  const { close, write } = resolving(true);
+  const { close, write } = resolving();
   await write.request();
   await write.request();
 
@@ -40,7 +40,7 @@ it("closes the thread at its drawn revision, under one key however often it is s
 });
 
 it("says why a resolve did not go, and nothing of one that did", () => {
-  const { refused, unanswered } = resolving(true).write.saying;
+  const { refused, unanswered } = resolving().write.saying;
   const answered = { ...item, status: INBOX_STATUS.ANSWERED };
 
   expect(refused({ item, taken: true })).toBeUndefined();
@@ -51,13 +51,11 @@ it("says why a resolve did not go, and nothing of one that did", () => {
   expect(unanswered).toBe(refusedWords(AGENT_CALL_FAILURE.UNANSWERED));
 });
 
-it("registers its undo only where the caller offers one", () => {
-  const offered = resolving(true);
-  offered.write.offerUndo()();
-  expect(offered.settled).toHaveBeenCalledExactlyOnceWith([thread]);
-  expect(offered.withdraw).toHaveBeenCalledOnce();
+it("offers its undo on a thread that needs a reply", () => {
+  const { settled, withdraw, write } = resolving();
+  write.offerUndo()();
 
-  const unoffered = resolving(false);
-  unoffered.write.offerUndo()();
-  expect(unoffered.settled).not.toHaveBeenCalled();
+  expect(item.needsReply).toBe(true);
+  expect(settled).toHaveBeenCalledExactlyOnceWith([thread]);
+  expect(withdraw).toHaveBeenCalledOnce();
 });
