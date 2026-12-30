@@ -60,15 +60,7 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard, sinceText } from "@repo/features/time-format";
 import { usageHoldWords } from "@repo/features/usage-limit-words";
 import { VERB } from "@repo/features/words";
-import { Predicate } from "effect";
-import {
-  createContext,
-  Fragment,
-  type ReactElement,
-  type ReactNode,
-  useContext,
-  useMemo,
-} from "react";
+import { Fragment, type ReactElement, type ReactNode, useContext, useMemo } from "react";
 import { PixelRatio, useColorScheme } from "react-native";
 import {
   useAccessibilitySize,
@@ -122,11 +114,27 @@ import { PickedCheck } from "./picked-check.js";
 import { ReminderDue } from "./reminder-mark.js";
 import { LineagedRow } from "./row-lineage.js";
 import {
+  type FoldWords,
+  foldActions,
+  heardValue,
+  ROW_HEAD_LOOK,
+  ROW_TEST_ID,
+  type RowActs,
+  type RowFold,
+  type RowHeadLook,
+  type RowHeard,
+  SWIPE_FILL,
+  TaskRowLookContext,
+  useNestColumn,
+  useRowLines,
+} from "./row-look.js";
+import {
   choiceLook,
   filledGroups,
   type LongPressGroup,
   MENU_ICON,
   type MenuChoice,
+  type MenuGroup,
   type MenuInks,
   type MenuLead,
   menuPressAt,
@@ -152,7 +160,7 @@ import {
   RowSidebarPickedContext,
   RowSystemLookContext,
 } from "./row-open.js";
-import { type PreviewTree, previewTree, type RowPreview } from "./row-preview-model.js";
+import { type PreviewTree, previewTree } from "./row-preview-model.js";
 import { markedWordsMarkdown, searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
 import {
@@ -164,7 +172,6 @@ import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, toneWash, useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
-  LAYOUT_SIZE,
   LEAD_COLUMN,
   type LeadColumn,
   LINEAGE_SIZE,
@@ -177,7 +184,7 @@ import {
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import type { StatusTone } from "./tokens/status-tone.js";
-import { SYSTEM_COLOR, type SystemColor, useSystemColors } from "./tokens/swipe-colors.js";
+import { useSystemColors } from "./tokens/swipe-colors.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { UsageHoldMark } from "./usage-hold-mark.js";
 
@@ -191,106 +198,12 @@ export {
   type RowSwipe,
 };
 
-const ROW_LINES = {
-  STANDARD: { title: 1, line: 1, wrapped: 2 },
-  ACCESSIBILITY: { title: 3, line: 2, wrapped: 4 },
-} as const;
-
-export function useRowLines(): (typeof ROW_LINES)[keyof typeof ROW_LINES] {
-  return useAccessibilitySize() ? ROW_LINES.ACCESSIBILITY : ROW_LINES.STANDARD;
-}
-
-export const ROW_HEAD_LOOK = {
-  LIST: {
-    column: LEAD_COLUMN.ROW,
-    mark: MARK_SIZE.GLYPH,
-    vertical: ROW_INSET.VERTICAL,
-    gap: SPACE_OFF_GRID.S2_5,
-    nest: undefined,
-    rule: true,
-    sidebarVertical: undefined,
-  },
-  HOME: {
-    column: LEAD_COLUMN.TASK,
-    mark: MARK_SIZE.ROW_MARK,
-    vertical: ROW_INSET.MARKED_VERTICAL,
-    gap: SPACE_OFF_GRID.S2_5,
-    nest: undefined,
-    rule: true,
-    sidebarVertical: undefined,
-  },
-  AGENTS: {
-    column: LEAD_COLUMN.TASK,
-    mark: MARK_SIZE.ROW_MARK,
-    vertical: LAYOUT_SIZE.HOME_ROW.VERTICAL,
-    gap: LAYOUT_SIZE.HOME_ROW.GAP,
-    nest: LAYOUT_SIZE.HOME_ROW.NEST,
-    rule: false,
-    sidebarVertical: LAYOUT_SIZE.HOME_ROW.VERTICAL,
-  },
-  RECIPIENT: {
-    column: LEAD_COLUMN.RECIPIENT,
-    mark: MARK_SIZE.MESSAGE_FACE,
-    vertical: 0,
-    gap: SPACE_OFF_GRID.S2_5,
-    nest: undefined,
-    rule: true,
-    sidebarVertical: undefined,
-  },
-} as const satisfies Record<
-  string,
-  {
-    readonly column: LeadColumn;
-    readonly mark: number;
-    readonly vertical: number;
-    readonly gap: number;
-    readonly nest: number | undefined;
-    readonly rule: boolean;
-    readonly sidebarVertical: number | undefined;
-  }
->;
-
-export type RowHeadLook = (typeof ROW_HEAD_LOOK)[keyof typeof ROW_HEAD_LOOK];
-
-export const TaskRowLookContext = createContext<RowHeadLook>(ROW_HEAD_LOOK.HOME);
-
-export function useOnHomeColumn(): boolean {
-  const look = useContext(TaskRowLookContext);
-  const grouped = useContext(RowGroupedContext);
-  const system = useContext(RowSystemLookContext);
-
-  return look === ROW_HEAD_LOOK.AGENTS && !grouped && !system;
-}
-
 const TITLE_LOOK = {
   PLAIN: "plain",
   MARKED: "marked",
 } as const;
 
-export const ROW_TEST_ID = {
-  THREAD: "inbox-row",
-  TASK: "task-row",
-  PLACE: "place-row",
-  LATER: "later-row",
-  DRAFT: "draft-row",
-  UNSENT: "unsent-row",
-  SENT: "sent-row",
-} as const;
-
 type RowTestId = (typeof ROW_TEST_ID)[keyof typeof ROW_TEST_ID];
-
-const HEARD_PART = ", ";
-
-export type RowHeard = {
-  readonly label: string;
-  readonly value: readonly (string | undefined | false)[];
-};
-
-function heardValue(value: RowHeard["value"]): string {
-  return value
-    .filter((part): part is string => Predicate.isString(part) && part !== "")
-    .join(HEARD_PART);
-}
 
 const UNREAD_WORDS = "Unread";
 const AGENTS_SHOWN = "Agents shown";
@@ -298,28 +211,7 @@ const AGENTS_HIDDEN = "Agents hidden";
 const SUB_TASKS_SHOWN = "Sub-tasks shown";
 const SUB_TASKS_HIDDEN = "Sub-tasks hidden";
 
-export const SWIPE_FILL = {
-  [ROW_ACTION_TONE.NEUTRAL]: SYSTEM_COLOR.GRAY,
-  [ROW_ACTION_TONE.DESTRUCTIVE]: SYSTEM_COLOR.RED,
-  [ROW_ACTION_TONE.READ]: SYSTEM_COLOR.BLUE,
-  [ROW_ACTION_TONE.REMIND]: SYSTEM_COLOR.PURPLE,
-  [ROW_ACTION_TONE.DONE]: SYSTEM_COLOR.GREEN,
-  [ROW_ACTION_TONE.PIN]: SYSTEM_COLOR.ORANGE,
-  [ROW_ACTION_TONE.ARCHIVE]: SYSTEM_COLOR.PURPLE,
-} as const satisfies Record<RowActionTone, SystemColor>;
-
 const EMPTY_TREE = JSON.stringify({ groups: [] });
-
-export type RowActs = {
-  readonly heard?: RowHeard | undefined;
-  readonly trailingActions?: readonly RowSwipe[] | undefined;
-  readonly leadingActions?: readonly RowSwipe[] | undefined;
-  readonly menu?: readonly LongPressGroup[] | undefined;
-  readonly preview?: RowPreview | undefined;
-  readonly link?: string | undefined;
-  readonly question?: RowQuestion | undefined;
-  readonly onDrop?: ((drop: RowDrop) => void) | undefined;
-};
 
 type RowHolder = { readonly name: string } & (
   | {
@@ -379,10 +271,6 @@ type ListRowProps = RowActs & {
   readonly at?: number | undefined;
   readonly due?: number | undefined;
 };
-
-export type RowFold = { readonly open: boolean; readonly onToggle: () => void };
-
-export type FoldWords = { readonly show: string; readonly hide: string };
 
 type TaskRowLead =
   | {
@@ -695,7 +583,7 @@ function menuInks(colors: BrandColors, dark: boolean): MenuInks {
 }
 
 export function longPressTree(
-  groups: readonly LongPressGroup[],
+  groups: readonly MenuGroup[],
   title: string | undefined,
   colors: BrandColors,
   dark: boolean,
@@ -1797,26 +1685,6 @@ export function StatusRing({
       ))}
     </Menu>
   );
-}
-
-export function foldActions(fold: RowFold | undefined, words: FoldWords): readonly RowAction[] {
-  if (fold === undefined) return [];
-
-  return [
-    {
-      label: fold.open ? words.hide : words.show,
-      symbol: fold.open ? GLYPH.UNFOLDED : GLYPH.FOLDED,
-      tone: ROW_ACTION_TONE.NEUTRAL,
-      onPress: fold.onToggle,
-    },
-  ];
-}
-
-export function useNestColumn(look: RowHeadLook = ROW_HEAD_LOOK.LIST): number {
-  const column = useScaledSize(look.column.width) + look.gap;
-  const nest = useScaledSize(look.nest ?? 0);
-
-  return look.nest === undefined ? column : nest;
 }
 
 export function TaskRow(props: TaskRowProps) {

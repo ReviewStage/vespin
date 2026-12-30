@@ -12,6 +12,12 @@
     },
     "packages/ui-native/src/transcript.tsx": {
       "ListEmptyComponent": "The empty state, which stands alone while the list holds no rows, so no scroll mounts it."
+    },
+    "packages/ui-native/src/row-list.tsx": {
+      "FabricEmptyRow": "The empty state, which stands under a list's own rows. A list holds one."
+    },
+    "packages/ui-native/src/list-scopes.tsx": {
+      "ListScopeRows": "The segmented control and the filter menus over a list, which are the system's. A list holds one set, in its header."
     }
   },
   "notListRows": {

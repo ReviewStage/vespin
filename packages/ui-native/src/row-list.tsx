@@ -52,8 +52,10 @@ import {
   scrollDismissesKeyboard,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { standsInView } from "@repo/features/feed-view-dwell";
 import { searchTokens } from "@repo/features/search-tokens";
 import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
+import { FlashList, type FlashListRef, type ListRenderItemInfo } from "@shopify/flash-list";
 import { Predicate } from "effect";
 import {
   Children,
@@ -61,26 +63,42 @@ import {
   isValidElement,
   type ReactElement,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { useColorScheme } from "react-native";
+import {
+  Keyboard,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  RefreshControl,
+  StyleSheet,
+  useColorScheme,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { SafeAreaListener, useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   useAccessibilitySize,
   useAnnounced,
   useReduceMotion,
   useScaledSize,
 } from "./accessibility.js";
-import { type FieldMenu, FilterChip, type ListScopes, ScopeControl, TextMenu } from "./button.js";
+import { FilterChip, type ListScopes, ScopeControl, TextMenu } from "./button.js";
 import { DockEndRoom } from "./dock-end-room.js";
 import { FadingScroll } from "./fading-scroll.js";
+import { feedPlaceHeld } from "./feed-card-model.js";
+import { FeedRowsContext, OUT_OF_SIGHT, useFeedSight } from "./feed-rows.js";
 import { FoldCaret } from "./fold-caret.js";
 import { font } from "./font.js";
+import { useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
+import { InlineHost } from "./inline-host.js";
 import {
   dropLink,
   floatingFieldRoom,
@@ -91,16 +109,34 @@ import {
   softTopEdge,
   stackScrollEdge,
 } from "./interactions.js";
+import { ListOpeningProvider } from "./island.js";
+import { keyboardInset } from "./keyboard-inset-model.js";
 import { useRowInset } from "./layout-margin.js";
-import { type LongPressGroup, ROW_HEAD_LOOK, TaskRowLookContext } from "./list-row.js";
+import { type ListFilters, ListScopeRows } from "./list-scopes.js";
+import { SectionItemView, useSectionItems } from "./list-section.js";
 import { Avatar, RepositoryPicture, ToneGlyph } from "./marks.js";
-import { type ListNarrowing, NewAbovePill, useListNewAbove } from "./new-above.js";
+import {
+  type ListNarrowing,
+  NewAbovePill,
+  SCROLLING,
+  useListNewAbove,
+  useNewAbove,
+} from "./new-above.js";
 import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
 import { ProblemLine } from "./problem-line.js";
-import { ReadingSidesContext, useReadingColumn, useReadingSides } from "./reading-width.js";
+import {
+  ReadingSidesContext,
+  readingSides,
+  useReadingColumn,
+  useReadingSides,
+} from "./reading-width.js";
+import { RecycledRow } from "./recycled-row.js";
 import { useRollingCount } from "./rolling-count.js";
+import { ROW_LIST_ITEM, type RowListItem } from "./row-list-items-model.js";
+import { FOLD_HEARD, FOLD_HINT, FOLD_TURN, ROW_HEAD_LOOK, TaskRowLookContext } from "./row-look.js";
 import { menuPressAt, menuTree } from "./row-menu-model.js";
 import {
+  InRowListContext,
   RowChoosingContext,
   RowGroupedContext,
   RowOpenContext,
@@ -113,7 +149,21 @@ import {
 } from "./row-open.js";
 import { InsidePageScroll } from "./scroll.js";
 import { sectionInk } from "./section-ink.js";
+import {
+  FOOTER_TONE,
+  type FooterLink,
+  type FooterTone,
+  type ListSectionProps,
+  type RowForEachProps,
+  SECTION_LOOK,
+  type SectionAdd,
+  type SectionLook,
+  type SectionOwner,
+  type SectionProgress,
+  type SectionWordsAct,
+} from "./section-look.js";
 import { type BarMenu, BarMenuButton, BarMenuContent } from "./split-view.js";
+import { OpenSwipeProvider } from "./swipe-row.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -123,35 +173,31 @@ import {
   type LeadColumn,
   MARK_SIZE,
   PRESS_SIZE,
+  READING_WIDTH,
   ROW_INSET,
   ROW_MIN_HEIGHT,
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
-import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
+import { WorkspaceTile } from "./workspace-tile.js";
 
 const NO_NARROWING: ListNarrowing = [];
 
-export const FOLD_HEARD = { OPEN: "Expanded", SHUT: "Collapsed" } as const;
-
 const FNV = { OFFSET: 0x811c9dc5, PRIME: 0x01000193, SEPARATOR: 0x1f } as const;
-
-export const FOLD_HINT = "Shows or hides the rows it holds";
-
-export const FOLD_TURN = { OPEN: 0, FOLDED: -90 } as const;
 
 const ADD_TARGET = { WIDTH: PRESS_SIZE, HEIGHT: PRESS_SIZE } as const;
 
+const EMPTY_SHARE = 3 / 4;
+
+const NO_GROUND = "transparent";
+
+const styles = StyleSheet.create({
+  column: { width: "100%", alignSelf: "center" },
+  pill: { position: "absolute", left: 0, right: 0, alignItems: "center" },
+});
+
 const SIDEBAR_HEAD_LINES = { STANDARD: 1, ACCESSIBILITY: 3 } as const;
-
-export const SECTION_LOOK = {
-  CAPTION: "caption",
-  GROUP: "group",
-  HOME: "home",
-} as const;
-
-export type SectionLook = (typeof SECTION_LOOK)[keyof typeof SECTION_LOOK];
 
 const HEADER_VERTICAL = {
   [SECTION_LOOK.CAPTION]: SPACE_OFF_GRID.S2_5,
@@ -328,19 +374,6 @@ function ScopeRow({
     </HStack>
   );
 }
-
-export type ListFilter = {
-  readonly label: string;
-  readonly set: boolean;
-  readonly menu: FieldMenu;
-};
-
-export type ListFilters = {
-  readonly label: string;
-  readonly filters: readonly ListFilter[];
-  readonly tally?: string | undefined;
-  readonly order?: Omit<ListFilter, "set"> | undefined;
-};
 
 function TallyRow({
   tally,
@@ -671,13 +704,6 @@ export function SidebarRule() {
   );
 }
 
-type RowForEachProps<Item> = {
-  readonly data: readonly Item[];
-  readonly keyOf: (item: Item) => string;
-  readonly children: (item: Item) => ReactElement;
-  readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
-};
-
 export function RowForEach<Item>({ data, keyOf, children, onAtEnd }: RowForEachProps<Item>) {
   const reduceMotion = useReduceMotion();
   const last = data.at(-1);
@@ -726,65 +752,11 @@ function RunEnd({
   return <Group modifiers={modifiers}>{children}</Group>;
 }
 
-type SectionOwner =
-  | { readonly workspace: SwitcherWorkspace }
-  | {
-      readonly person: {
-        readonly name: string;
-        readonly picture?: string | undefined;
-      };
-    };
-
-type ListSectionProps = {
-  readonly title?: string | undefined;
-  readonly count?: number | undefined;
+type SwiftSectionProps = Omit<ListSectionProps, "options"> & {
   readonly mark?: MarkLook | undefined;
-  readonly glyph?: Glyph | undefined;
-  readonly glyphColor?: TaskSectionIconColor | undefined;
-  readonly emoji?: string | undefined;
   readonly repository?: string | undefined;
-  readonly owner?: SectionOwner | undefined;
-  readonly leadColumn?: LeadColumn | undefined;
-  readonly look?: SectionLook | undefined;
-  readonly foldable?: boolean | undefined;
-  readonly folded?: boolean | undefined;
-  readonly onFold?: ((folded: boolean) => void) | undefined;
-  readonly footer?: string | undefined;
-  readonly footerTone?: FooterTone | undefined;
-  readonly footerLink?: FooterLink | undefined;
-  readonly footerAct?: SectionWordsAct | undefined;
   readonly footerComesAndGoes?: boolean | undefined;
-  readonly onDropLink?: ((url: string) => void) | undefined;
-  readonly progress?: SectionProgress | undefined;
-  readonly add?: SectionAdd | undefined;
   readonly options?: BarMenu | undefined;
-  readonly more?: SectionWordsAct | undefined;
-  readonly act?: SectionWordsAct | undefined;
-  readonly menu?: readonly LongPressGroup[] | undefined;
-  readonly children: ReactNode;
-};
-
-type SectionWordsAct = {
-  readonly label: string;
-  readonly heard: string;
-  readonly onPress: () => void;
-};
-
-type SectionProgress = {
-  readonly done: number;
-  readonly total: number;
-  readonly heard: string;
-};
-
-type SectionAct = {
-  readonly label: string;
-  readonly symbol: Glyph;
-  readonly onPress: () => void;
-};
-
-type SectionAdd = {
-  readonly label: string;
-  readonly acts: readonly SectionAct[];
 };
 
 function progressKey({ done, total }: SectionProgress): number {
@@ -1101,24 +1073,6 @@ function SectionAddRoom() {
   );
 }
 
-export const FOOTER_TONE = {
-  NOTE: "note",
-  FAILURE: "failure",
-  DANGER: "danger",
-  READ_FAILED: "read-failed",
-} as const;
-
-export type FooterTone = (typeof FOOTER_TONE)[keyof typeof FOOTER_TONE];
-
-type FooterLink = {
-  readonly label: string;
-  readonly address: string;
-};
-
-export function footerToneOf(refusal: string | undefined): FooterTone {
-  return refusal === undefined ? FOOTER_TONE.NOTE : FOOTER_TONE.FAILURE;
-}
-
 export function SectionFooter({
   words,
   tone,
@@ -1201,11 +1155,6 @@ function SectionWordsButton({ more }: { readonly more: SectionWordsAct }) {
   );
 }
 
-export interface SectionFold {
-  readonly folded: boolean;
-  readonly onFold: (folded: boolean) => void;
-}
-
 export function ListSection({
   title,
   count,
@@ -1233,7 +1182,7 @@ export function ListSection({
   act,
   menu = [],
   children,
-}: ListSectionProps) {
+}: SwiftSectionProps) {
   const [own, setOwn] = useState(false);
   const look = useContext(ListLookContext);
   const sidebar = look === LIST_LOOK.SIDEBAR;
@@ -1480,5 +1429,331 @@ export function ListSection({
       {partRow}
       {folds && folded ? [] : children}
     </Section>
+  );
+}
+
+type FabricRowListProps = Omit<
+  RowListProps,
+  "choosing" | "picking" | "onChooseStart" | "barStands"
+> & {
+  readonly clear?: boolean | undefined;
+  readonly bar?: number | undefined;
+};
+
+type Item = RowListItem<ListSectionProps>;
+
+function itemKey(item: Item): string {
+  return item.key;
+}
+
+function itemPool(item: Item): string {
+  return item.pool;
+}
+
+function useRefresh(onRefresh: (() => Promise<void>) | undefined) {
+  const [refreshing, setRefreshing] = useState(false);
+
+  if (onRefresh === undefined) return undefined;
+
+  return (
+    <RefreshControl
+      refreshing={refreshing}
+      onRefresh={() => {
+        setRefreshing(true);
+        void onRefresh().finally(() => setRefreshing(false));
+      }}
+    />
+  );
+}
+
+function shownKeyboardTop(): number | undefined {
+  const metrics = Keyboard.metrics();
+
+  return !metrics || metrics.height === 0 ? undefined : metrics.screenY;
+}
+
+function useKeyboardTop(): number | undefined {
+  const [top, setTop] = useState(shownKeyboardTop);
+
+  useEffect(() => {
+    const moved = Keyboard.addListener("keyboardWillChangeFrame", ({ endCoordinates }) =>
+      setTop(endCoordinates.height === 0 ? undefined : endCoordinates.screenY),
+    );
+
+    const gone = Keyboard.addListener("keyboardDidHide", () => setTop(undefined));
+
+    return () => {
+      moved.remove();
+      gone.remove();
+    };
+  }, []);
+
+  return top;
+}
+
+function FabricEmptyRow({ children }: { readonly children: ReactNode }) {
+  const colors = useColors();
+  const { height } = useWindowDimensions();
+
+  return (
+    <InlineHost style={{ height: height * EMPTY_SHARE }}>
+      <Group modifiers={[tint(colors.TEXT)]}>
+        <InsidePageScroll>{children}</InsidePageScroll>
+      </Group>
+    </InlineHost>
+  );
+}
+
+function RowContexts({
+  look,
+  selected,
+  onSelect,
+  searched,
+  children,
+}: Pick<FabricRowListProps, "look" | "selected" | "onSelect" | "searched" | "children">) {
+  const words = useMemo(() => searchTokens(searched ?? ""), [searched]);
+  const sidebar = look === LIST_LOOK.SIDEBAR;
+
+  return (
+    <InRowListContext value>
+      <RowGroupedContext value={look === LIST_LOOK.DETAIL}>
+        <RowSystemLookContext value={sidebar}>
+          <RowOpenContext value={onSelect}>
+            <RowSelectedContext value={sidebar ? undefined : selected}>
+              <RowSidebarPickedContext value={sidebar ? selected : undefined}>
+                <RowSearchedContext value={words}>{children}</RowSearchedContext>
+              </RowSidebarPickedContext>
+            </RowSelectedContext>
+          </RowOpenContext>
+        </RowSystemLookContext>
+      </RowGroupedContext>
+    </InRowListContext>
+  );
+}
+
+export function FabricRowList({
+  look,
+  selected,
+  onSelect,
+  onRefresh,
+  searched,
+  lead,
+  scopes,
+  scopesMenu,
+  narrowing,
+  filters,
+  empty,
+  holdsRows = false,
+  headersPin = false,
+  clear = false,
+  bar,
+  newAbove,
+  children,
+}: FabricRowListProps) {
+  const colors = useColors();
+  const reduceMotion = useReduceMotion();
+  const insets = useSafeAreaInsets();
+  const top = bar ?? insets.top;
+  const dock = useDockRoom();
+  const inset = useRowInset();
+  const { height: viewport } = useWindowDimensions();
+  const [insetAlready, setInsetAlready] = useState(insets.bottom);
+  const keyboard = keyboardInset(useKeyboardTop(), viewport, insetAlready);
+  const [width, setWidth] = useState(0);
+  const list = useRef<FlashListRef<Item>>(null);
+  const refresher = useRefresh(onRefresh);
+  const openSwipe = useRef<(() => void) | undefined>(undefined);
+  const [placed, setPlaced] = useState(false);
+  const { items, onFold } = useSectionItems(children, look === LIST_LOOK.PLAIN);
+  const grouped = look === LIST_LOOK.DETAIL;
+  const most = READING_WIDTH + (grouped ? inset.margin + inset.margin : 0);
+  const column = Math.min(width, most);
+
+  const ground = grouped ? colors.GROUPED : colors.GROUND;
+  const seenThrough = clear || look === LIST_LOOK.SIDEBAR;
+
+  const landed = useNewAbove(
+    newAbove?.keys,
+    newAbove?.narrowing ?? NO_NARROWING,
+    newAbove?.shown,
+    newAbove?.rising,
+  );
+
+  const { heard, away, rest, drawn } = landed;
+  const drawnBefore = useRef(drawn);
+
+  useEffect(() => {
+    if (drawnBefore.current === drawn) return;
+    drawnBefore.current = drawn;
+    list.current?.scrollToOffset({ offset: -top, animated: !reduceMotion });
+  }, [drawn, reduceMotion, top]);
+
+  const heads = useMemo(
+    () =>
+      headersPin
+        ? items.flatMap((item, at) => (item.kind === ROW_LIST_ITEM.HEAD ? [at] : []))
+        : undefined,
+    [headersPin, items],
+  );
+
+  const keysNow = useRef<readonly string[]>([]);
+
+  useLayoutEffect(() => {
+    keysNow.current = items.map(itemKey);
+  }, [items]);
+
+  const scrolledTo = useRef(-top);
+
+  const sightOf = useCallback(
+    (key: string) => {
+      const at = keysNow.current.indexOf(key);
+      const layout = at < 0 ? undefined : list.current?.getLayout(at);
+      const first = list.current?.getFirstItemOffset();
+
+      if (layout === undefined || first === undefined) return OUT_OF_SIGHT;
+      const y = layout.y + first - scrolledTo.current;
+
+      return {
+        shown: layout.height > 0 && y < viewport && y + layout.height > 0,
+        read: standsInView(y, layout.height, viewport),
+      };
+    },
+    [viewport],
+  );
+
+  const { look: lookAround, watch } = useFeedSight(sightOf);
+
+  const feed = useMemo(
+    () => ({ column, rest, sight: { watch }, first: () => !placed }),
+    [column, rest, watch, placed],
+  );
+
+  const scrolled = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { y } = nativeEvent.contentOffset;
+    scrolledTo.current = y;
+    lookAround();
+
+    return y + top;
+  };
+
+  const draw = useCallback(
+    ({ item, index, target }: ListRenderItemInfo<Item>) => (
+      <RecycledRow value={item.key}>
+        <View
+          style={[
+            styles.column,
+            { maxWidth: most },
+            target === "StickyHeader" ? { backgroundColor: ground } : undefined,
+          ]}
+        >
+          <SectionItemView item={item} leads={index === 0} onFold={onFold} />
+        </View>
+      </RecycledRow>
+    ),
+    [onFold, ground, most],
+  );
+
+  const holds = holdsRows || (newAbove !== undefined && away);
+
+  return (
+    <SafeAreaListener
+      style={{ backgroundColor: seenThrough ? NO_GROUND : ground }}
+      onChange={({ insets: { bottom } }) => setInsetAlready(bottom)}
+      onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+    >
+      {width === 0 ? null : (
+        <RowContexts look={look} selected={selected} onSelect={onSelect} searched={searched}>
+          <ReadingSidesContext value={readingSides(width)}>
+            <FeedRowsContext value={feed}>
+              <OpenSwipeProvider value={openSwipe}>
+                <ListOpeningProvider value={!placed}>
+                  <FlashList
+                    ref={list}
+                    data={items}
+                    keyExtractor={itemKey}
+                    getItemType={itemPool}
+                    renderItem={draw}
+                    stickyHeaderIndices={heads}
+                    stickyHeaderConfig={{ offset: top }}
+                    ListHeaderComponent={
+                      <View style={[styles.column, { maxWidth: most }]}>
+                        {lead}
+                        <ListScopeRows
+                          scopes={scopes}
+                          scopesMenu={scopesMenu}
+                          narrowing={narrowing}
+                          filters={filters}
+                        />
+                      </View>
+                    }
+                    ListFooterComponent={
+                      empty === undefined || empty === null ? undefined : (
+                        <FabricEmptyRow>{empty}</FabricEmptyRow>
+                      )
+                    }
+                    contentContainerStyle={{ paddingBottom: dock + (grouped ? SPACE.S5 : 0) }}
+                    contentInsetAdjustmentBehavior="automatic"
+                    {...feedPlaceHeld(holds)}
+                    scrollToOverflowEnabled
+                    contentInset={{ bottom: keyboard }}
+                    scrollIndicatorInsets={{ bottom: keyboard }}
+                    keyboardDismissMode="interactive"
+                    keyboardShouldPersistTaps="handled"
+                    refreshControl={refresher}
+                    scrollEventThrottle={64}
+                    onLoad={() => {
+                      setPlaced(true);
+                      lookAround();
+                    }}
+                    onContentSizeChange={lookAround}
+                    onScroll={scrolled}
+                    onScrollBeginDrag={(event) => {
+                      openSwipe.current?.();
+                      openSwipe.current = undefined;
+                      heard(SCROLLING.INTERACTING, scrolled(event));
+                    }}
+                    onScrollEndDrag={(event) =>
+                      heard(
+                        (event.nativeEvent.velocity?.y ?? 0) === 0
+                          ? SCROLLING.IDLE
+                          : SCROLLING.DECELERATING,
+                        scrolled(event),
+                      )
+                    }
+                    onMomentumScrollEnd={(event) => heard(SCROLLING.IDLE, scrolled(event))}
+                    onScrollToTop={(event) => heard(SCROLLING.IDLE, scrolled(event))}
+                  />
+                </ListOpeningProvider>
+              </OpenSwipeProvider>
+            </FeedRowsContext>
+          </ReadingSidesContext>
+        </RowContexts>
+      )}
+      {newAbove === undefined || landed.count === 0 ? null : (
+        <View style={[styles.pill, { top }]} pointerEvents="box-none">
+          <InlineHost matchContents>
+            <NewAbovePill count={landed.count} onShow={landed.onShow} />
+          </InlineHost>
+        </View>
+      )}
+    </SafeAreaListener>
+  );
+}
+
+export function FabricSidebarRule() {
+  const colors = useColors();
+
+  return (
+    <View
+      style={{
+        height: LAYOUT_SIZE.SIDEBAR.ROW,
+        justifyContent: "center",
+        marginHorizontal: LAYOUT_SIZE.SIDEBAR.AGENT_INSET,
+      }}
+    >
+      <View
+        style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.CHIP_EDGE_STRONG }}
+      />
+    </View>
   );
 }

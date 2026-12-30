@@ -32,7 +32,8 @@ import {
   managerFaceGlyph,
   managerFaceInk,
 } from "./manager-face-look.js";
-import { LETTER_SCALE, TILE_GLYPH_SCALE, TILE_MARK_SCALE } from "./mark-look.js";
+import { LETTER_SCALE, TILE_GLYPH_SCALE, TILE_MARK_SCALE, TILE_ROUNDING } from "./mark-look.js";
+import { FACE_KIND, type FaceKind } from "./marks.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press, RowPress } from "./press.js";
 import { type MessageReminded, messageMarkDue, NativeReminderMark } from "./reminder-mark.js";
@@ -94,30 +95,36 @@ export interface MessageFaces {
 export function NativeAvatar({
   name,
   picture,
+  photo,
   id = name,
+  kind = FACE_KIND.PERSON,
   size,
 }: {
   readonly name: string;
   readonly picture?: string | undefined;
+  readonly photo?: string | undefined;
   readonly id?: string | undefined;
+  readonly kind?: FaceKind | undefined;
   readonly size: number;
 }) {
   const dark = useColorScheme() === "dark";
   const pinned = pinnedPictureUrl(picture) ?? slackAvatarUrl(picture);
   const [failed, setFailed] = useState<string | undefined>(undefined);
-  const photographed = pinned !== undefined && pinned !== failed;
-  const round = { width: size, height: size, borderRadius: size / 2, overflow: "hidden" } as const;
 
-  if (photographed) {
-    const address = accountPictureAt(pinned, size * PixelRatio.get());
+  const address =
+    photo ?? (pinned === undefined ? undefined : accountPictureAt(pinned, size * PixelRatio.get()));
 
+  const corner = kind === FACE_KIND.APP ? size * TILE_ROUNDING : size / 2;
+  const round = { width: size, height: size, borderRadius: corner, overflow: "hidden" } as const;
+
+  if (address !== undefined && address !== failed) {
     return (
       <Image
         source={{ uri: address }}
         cachePolicy="memory-disk"
         recyclingKey={address}
         contentFit="cover"
-        onError={() => setFailed(pinned)}
+        onError={() => setFailed(address)}
         style={round}
         accessible={false}
       />

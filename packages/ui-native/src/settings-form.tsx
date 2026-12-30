@@ -80,11 +80,9 @@ import {
   LongPressMenu,
   RailWell,
   ROW_ACTION_TONE,
-  ROW_HEAD_LOOK,
   type RowAction,
   rowPlacement,
   useKeptInsetSelection,
-  useOnHomeColumn,
 } from "./list-row.js";
 import { LoadingGrace } from "./loading-grace.js";
 import {
@@ -102,9 +100,11 @@ import { useServiceReached } from "./offline-read-model.js";
 import { PickedCheck } from "./picked-check.js";
 import { ProblemLine } from "./problem-line.js";
 import { useReadingColumn } from "./reading-width.js";
-import { FOOTER_TONE, ListSection } from "./row-list.js";
+import { ListSection } from "./row-list.js";
+import { ROW_HEAD_LOOK, useOnHomeColumn } from "./row-look.js";
 import { CHOICE_MARK, type ChoiceMark, type MenuPhotoFile, markLook } from "./row-menu-model.js";
 import { RowGroupedContext } from "./row-open.js";
+import { FOOTER_TONE } from "./section-look.js";
 import { useSheetFit } from "./sheet-fit.js";
 import { Text } from "./text.js";
 import { type BrandColors, type StatusTone, toneColor, useColors } from "./tokens/colors.js";

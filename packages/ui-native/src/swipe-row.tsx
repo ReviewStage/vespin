@@ -18,11 +18,11 @@ import {
   View,
 } from "react-native";
 import { useScaledSize } from "./accessibility.js";
-import { SWIPE_FILL } from "./list-row.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeText } from "./native-text.js";
 import { Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
+import { SWIPE_FILL } from "./row-look.js";
 import type { RowAction } from "./row-menu-model.js";
 import {
   SWIPE_ACTION_WIDTH,

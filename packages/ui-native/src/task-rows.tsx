@@ -75,28 +75,18 @@ import { LineCounts } from "./line-counts.js";
 import { lineCountsHeard } from "./line-counts-model.js";
 import {
   FoldChevron,
-  type FoldWords,
-  foldActions,
   type LongPressGroup,
   LongPressMenu,
   RailWell,
   ROW_ACTION_TONE,
-  ROW_HEAD_LOOK,
-  ROW_TEST_ID,
   type RowAction,
-  type RowActs,
-  type RowFold,
   RowFrame,
   RowHead,
-  type RowHeadLook,
   type RowSubmenu,
   type RowSwipe,
   RowTime,
   rowPlacement,
   StatusRing,
-  TaskRowLookContext,
-  useNestColumn,
-  useOnHomeColumn,
 } from "./list-row.js";
 import { useLoadingGraceOver } from "./loading-grace.js";
 import { MARKDOWN_LOOK, Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
@@ -110,6 +100,18 @@ import { usePlaceholderDrawn } from "./placeholder-scope.js";
 import { ProblemLine } from "./problem-line.js";
 import { ReminderDue } from "./reminder-mark.js";
 import { useRollingCount } from "./rolling-count.js";
+import {
+  type FoldWords,
+  foldActions,
+  ROW_HEAD_LOOK,
+  ROW_TEST_ID,
+  type RowActs,
+  type RowFold,
+  type RowHeadLook,
+  TaskRowLookContext,
+  useNestColumn,
+  useOnHomeColumn,
+} from "./row-look.js";
 import { RowGroupedContext, RowSystemLookContext } from "./row-open.js";
 import type { RowPreview } from "./row-preview-model.js";
 import { useImageInk, useRowInk } from "./selection-ink.js";
