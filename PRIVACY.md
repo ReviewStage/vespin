@@ -176,15 +176,15 @@ authorities of a breach as required by law.
 ## 7\. Data retention
 
 We retain your data while your account is active. Deleting a task, agent, or
-conversation deletes its content at once, and its attachments shortly after.
-Page versions are deleted 30 days after being replaced, unless still referenced.
-Sandboxes are deleted shortly after an agent is archived, or after at most 7
-days of inactivity. A saved copy of an inactive agent's sandbox is kept for up
-to 30 days, and deleted shortly after the agent is archived. A copy another
-agent was forked from is kept until that agent no longer needs it. Other sandbox
-snapshots are deleted when they expire or the agent is deleted, and drives at
-the latest when their workspace is deleted; if a cleanup fails, a copy may
-remain.
+conversation deletes its content at once, and purges its attachments from
+storage shortly after. Replaced page versions are deleted after 30 days unless
+referenced. Sandboxes are deleted shortly after an agent is archived, or after
+at most 7 days of inactivity. A saved copy of an agent's sandbox is kept for up
+to 30 days of inactivity, and deleted shortly after the agent is archived. A
+copy another agent was forked from is kept while that agent needs it. Other
+sandbox snapshots are deleted when they expire or the agent is deleted, and
+drives at the latest when their workspace is deleted; if a cleanup fails, a copy
+may remain.
 
 When you delete your account, we delete your account data and your personal
 workspaces and their content, and ask GitHub, Google, and your integrations to
