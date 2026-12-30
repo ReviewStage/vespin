@@ -941,3 +941,85 @@ test("with messages drawn from the service, Retry on a failed reply saved withou
     { text: WORDS, revision: ITEM.revision },
   ]);
 });
+
+test.each([
+  { from: "the service", unsent: undefined },
+  { from: "the device", unsent: [] },
+])(
+  "with messages drawn from $from, a refused reply is noted and kept as not delivered, and lands once on Retry",
+  async ({ unsent }) => {
+    const sent: AgentInboxMessageParams[] = [];
+    const settled: boolean[] = [];
+
+    const inbox = await ownKeptInbox(
+      agentsControl({
+        agentIds: [AGENT],
+        messageInbox: (params) => {
+          sent.push(params);
+
+          if (sent.length === 1)
+            return Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
+
+          return Promise.resolve({
+            item: {
+              ...ITEM,
+              updatedAt: 5_000,
+              thread: [
+                ...(ITEM.thread ?? []),
+                {
+                  id: "e1b2c3d4-0000-4000-8000-000000000048",
+                  author: INBOX_MESSAGE_AUTHOR.MEMBER,
+                  member: READER,
+                  text: WORDS,
+                  clientKey: params.clientKey,
+                  createdAt: 5_000,
+                },
+              ],
+            },
+          });
+        },
+      }),
+      [ITEM],
+      unsent,
+    );
+
+    const drawn = inbox().board.open[0] ?? assert.fail("the kept thread");
+    act(() =>
+      inbox().onMessage(drawn, { ...EMPTY_INBOX_DRAFT, note: WORDS }, (taken) =>
+        settled.push(taken),
+      ),
+    );
+    await settle();
+    const noted = inbox().notes.get(ITEM.id)?.failure;
+    const line = undeliveredRepliesOn(inbox(), drawn)[0] ?? assert.fail("the refused reply");
+
+    act(() => inbox().onRetryUndelivered(drawn, line));
+    await settle();
+    const landed = drawnWords(inbox());
+    act(() =>
+      inbox().onMessage(drawn, { ...EMPTY_INBOX_DRAFT, note: "Next" }, (taken) =>
+        settled.push(taken),
+      ),
+    );
+    await settle();
+
+    assert.deepEqual(
+      {
+        settled,
+        noted,
+        refused: line.text,
+        again: sent[1]?.clientKey === sent[0]?.clientKey,
+        left: undeliveredReplies.store.state,
+        landed,
+      },
+      {
+        settled: [false, true],
+        noted: AGENT_CALL_FAILURE.NOT_PERMITTED,
+        refused: WORDS,
+        again: true,
+        left: [],
+        landed: [ITEM.thread?.[0]?.text, WORDS],
+      },
+    );
+  },
+);
