@@ -108,6 +108,17 @@ interface PersistedAccount {
   provider: AccountProvider;
 }
 
+function accountTokens(account: StoredAccount): AccountTokens {
+  const { accessToken, accessTokenExpiresAt, refreshToken, sessionToken } = account;
+
+  return {
+    accessToken,
+    ...(accessTokenExpiresAt === undefined ? undefined : { accessTokenExpiresAt }),
+    refreshToken,
+    ...(sessionToken ? { sessionToken } : undefined),
+  };
+}
+
 function storedAccount(value: UnparsedWireValue): PersistedAccount | undefined {
   if (!isRecord(value)) return undefined;
   const account = value;
@@ -1063,12 +1074,7 @@ export class SettingsStore {
     return Effect.gen({ self: this }, function* () {
       const vault = this.#vault;
 
-      const held: AccountTokens = {
-        accessToken: account.accessToken,
-        accessTokenExpiresAt: account.accessTokenExpiresAt,
-        refreshToken: account.refreshToken,
-        ...(account.sessionToken ? { sessionToken: account.sessionToken } : undefined),
-      };
+      const held = accountTokens(account);
 
       if (vault === undefined && !(yield* this.#secretStorageUsable())) {
         return yield* new EncryptedStorageUnavailable();
@@ -1108,14 +1114,7 @@ export class SettingsStore {
         const account = this.#unwritten;
 
         if (account === undefined) return Effect.succeed(undefined);
-        const { accessToken, accessTokenExpiresAt, refreshToken, sessionToken } = account;
-
-        const held: AccountTokens = {
-          accessToken,
-          accessTokenExpiresAt,
-          refreshToken,
-          ...(sessionToken ? { sessionToken } : undefined),
-        };
+        const held = accountTokens(account);
 
         return Effect.as(
           Effect.ignore(
@@ -1167,8 +1166,16 @@ export class SettingsStore {
         return next;
       });
 
+    const heldOpen = (cipherText: string) =>
+      Effect.sync(() => {
+        if (this.#held?.account?.tokenCipher === cipherText)
+          this.#opened = { cipherText, tokens: held };
+      });
+
     return vault === undefined
-      ? Effect.flatMap(sealed, kept)
+      ? Effect.flatMap(sealed, (cipherText) =>
+          Effect.andThen(kept(cipherText), heldOpen(cipherText)),
+        )
       : Effect.andThen(vault.write(vaultText(held, account.email)), Effect.flatMap(sealed, kept));
   }
 
