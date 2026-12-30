@@ -19,7 +19,7 @@ export const SLACK_CONFIG_TOKEN_WORDS = {
 
 export const SLACK_CONFIG_TOKEN_REMOVE_QUESTION = {
   title: "Remove your Slack configuration tokens?",
-  body: `${PRODUCT_NAME} deletes the tokens it holds for you, and can't create Slack apps for your Managers until you add them again.`,
+  body: `${PRODUCT_NAME} deletes the tokens it holds for you, and can't create Slack apps for your managers until you add them again.`,
   verb: "Remove tokens",
 } as const;
 
