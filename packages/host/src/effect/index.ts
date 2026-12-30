@@ -23,6 +23,7 @@ export {
 export {
   KEEPS_INBOX,
   type LocalQueues,
+  LocalStoreBackend,
   type LocalStoreBackendSeam,
 } from "../local-copy.js";
 
