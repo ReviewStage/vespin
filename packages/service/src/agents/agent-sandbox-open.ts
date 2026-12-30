@@ -720,6 +720,14 @@ const unheldDeleted = (api: SandboxService, sandboxName: string) =>
     Effect.annotateLogs({ sandboxName, provider: api.provider }),
   );
 
+const unrecordedDeleted = (api: SandboxService, sandboxName: string) =>
+  api.delete(sandboxName).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`a sandbox whose owner was not recorded was not deleted: ${failure._tag}`),
+    ),
+    Effect.annotateLogs({ sandboxName, provider: api.provider }),
+  );
+
 const createdRecorded = (api: SandboxService, agentId: string, sandboxName: string) =>
   Effect.gen(function* () {
     const recordedAt = yield* DateTime.nowAsDate;
@@ -1058,7 +1066,7 @@ const createdFrom = (
       concurrency: "unbounded",
     });
 
-    yield* booked;
+    yield* booked.pipe(Effect.onError(() => unrecordedDeleted(api, opened.instanceId)));
     yield* boxed;
 
     return { sandbox: opened.sandbox, created: opened.created, replaced };

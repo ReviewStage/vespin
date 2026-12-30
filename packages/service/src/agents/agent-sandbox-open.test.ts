@@ -543,6 +543,45 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
   );
 
   it.effect(
+    "deletes the box it made when its usage check cannot be booked, and the next open makes another",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, agentId } = yield* openRecordedSandbox;
+        const ids = [PROVIDER_ID, "sb_fixture4567"];
+
+        const sandboxes = memorySandbox(
+          { idOf: () => ids[sandboxes.state.made.length] ?? PROVIDER_ID },
+          { ids: SANDBOX_IDS.OPAQUE },
+        );
+
+        const open = openAgentSandbox({
+          sessionId,
+          agentId,
+          tags: {},
+          vcpus: undefined,
+          provider: undefined,
+        }).pipe(
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+          Effect.provideService(AgentImage, fixtureAgentImage()),
+        );
+
+        const refused = yield* Effect.exit(
+          Effect.provideService(open, UsageQueues, {
+            check: () => Effect.die(new Error("usage check not published")),
+          }),
+        );
+
+        assert.equal(refused._tag, "Failure");
+        assert.deepEqual([...sandboxes.state.sandboxes.keys()], []);
+
+        const { sandbox, created } = yield* open;
+
+        assert.equal(created, true);
+        assert.deepEqual([...sandboxes.state.sandboxes.keys()], [sandbox.name]);
+      }),
+  );
+
+  it.effect(
     "created for a caller that does not resolve its host name itself, adds that name to the box's hosts before handing it back",
     () =>
       Effect.gen(function* () {
