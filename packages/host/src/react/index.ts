@@ -45,6 +45,8 @@ export { pullRequestViewedQuery } from "./pull-request-viewed.js";
 
 export { readerThreadsQuery } from "./reader-threads.js";
 
+export { sandboxSetupQuery } from "./sandbox-setup.js";
+
 export type { HostFollow } from "./shared-follows.js";
 
 export { taskCommentsQuery } from "./task-comments.js";
