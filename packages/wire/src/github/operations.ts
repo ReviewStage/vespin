@@ -187,7 +187,7 @@ export const githubOperations = [
       memberTool: {
         name: "set_token_repository",
         description:
-          "Add a GitHub repository to a workspace on the member's own GitHub token, as Settings › Workspace's Add repository does, so its tasks and agents may work in it where the workspace's installation does not reach it; or remove one, which its adder or a workspace owner or admin may. An add is refused where the member's token may not push to the repository or they saved none; one the workspace's installation reaches is left as it stands, since the installation wins. A removal leaves the workspace's tasks as they stand.",
+          "Add a GitHub repository to a workspace on the member's own GitHub token, as Add repository in Settings › Integrations › GitHub does, so its tasks and agents may work in it where the workspace's installation does not reach it; or remove one, which its adder or a workspace owner or admin may. An add is refused where the member's token may not push to the repository or they saved none; one the workspace's installation reaches is left as it stands, since the installation wins. A removal leaves the workspace's tasks as they stand.",
       },
     },
   }),

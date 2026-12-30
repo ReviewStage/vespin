@@ -158,6 +158,22 @@ export function fixtureProviderAccounts(now: number): ProviderKeysAnswer {
         usageHeardAt: now - 4 * MINUTE,
       },
     ],
+    workspaceKeys: [
+      {
+        ...kept,
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        id: "c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f05",
+        hint: "…5c1e",
+        baseUrl: "https://gateway.example.com/v1",
+      },
+      {
+        ...kept,
+        provider: PROVIDER_KEY_PROVIDER.CURSOR,
+        status: PROVIDER_KEY_STATUS.INVALID,
+        id: "c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f06",
+        hint: "…8a40",
+      },
+    ],
   };
 }
 

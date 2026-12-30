@@ -2,7 +2,6 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   anyHarnessReady,
   CHATGPT_USAGE_URL,
-  CLAUDE_LOGIN_WORDS,
   CREDENTIAL_WORDS,
   type Credential,
   type CredentialProvider,
@@ -13,7 +12,6 @@ import {
   credentialMoved,
   credentialRenamed,
   credentialsOf,
-  GEMINI_PLAN_LOGIN_WORDS,
   HARNESS_INFO,
   HARNESS_PLAN,
   HARNESSES_DRAWN,
@@ -32,7 +30,10 @@ import {
   planStanding,
   plansOf,
   providerSections,
+  providersWithoutKey,
   usageNeverRead,
+  workspaceKeyName,
+  workspaceKeysCaption,
 } from "@repo/features/agent-credentials-model";
 import { SERVER_SECTION } from "@repo/features/agent-servers-model";
 import type { ProviderKeysAnswerView } from "@repo/features/agent-view";
@@ -44,6 +45,7 @@ import {
   apiKeyName,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_SCOPE,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
   planNamesOf,
@@ -56,12 +58,15 @@ import {
 } from "@repo/features/provider-key-wire";
 import { resetCreditExpiryWords, resetCreditPressWords } from "@repo/features/usage-limit-words";
 import { loadingWords, MOVE_WORDS } from "@repo/features/words";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import { selectAccount, selectProviderKeys } from "@repo/host/app-state-reads";
 import {
+  ActionMenuRow,
   ActionRow,
   askForName,
+  CHOICE_MARK,
   ConfirmAsk,
   ConnectionRow,
   EmptyState,
@@ -87,7 +92,14 @@ import {
 
 import { Redirect, Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
-import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from "react";
+import {
+  type ReactElement,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useResetCreditSpend } from "../agents/use-reset-credit-spend.js";
 import { cutLabel } from "../cut-label.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -100,31 +112,16 @@ import { refusalOf, useWrite } from "../use-write.js";
 
 const WORDS = {
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
-  ADD_CLAUDE_PLAN: CLAUDE_LOGIN_WORDS.SIGN_IN,
-  ADD_CODEX_PLAN: "Sign in with ChatGPT",
-  ADD_GEMINI_PLAN: GEMINI_PLAN_LOGIN_WORDS.SIGN_IN,
+  ADD_PLAN_OR_KEY: "Add plan or key",
   READING: "Loading your keys",
-  NO_CAP: "None",
 } as const;
 
 const AGENT_KEY_ROUTE = {
   PASTE: "/agent-key",
   CHATGPT: "/chatgpt-sign-in",
-  CLAUDE: "/claude-sign-in",
   GEMINI: "/gemini-sign-in",
   USAGE_CAP: "/usage-cap",
 } as const;
-
-function planSignInRoute(provider: PlanProvider, subscriptionId: string) {
-  switch (provider) {
-    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
-      return { pathname: AGENT_KEY_ROUTE.CLAUDE, params: { subscriptionId } } as const;
-    case PROVIDER_KEY_PROVIDER.OPENAI:
-      return { pathname: AGENT_KEY_ROUTE.CHATGPT } as const;
-    case PROVIDER_KEY_PROVIDER.GOOGLE:
-      return { pathname: AGENT_KEY_ROUTE.GEMINI, params: { subscriptionId } } as const;
-  }
-}
 
 export const PASTE_KIND = {
   TOKEN: "token",
@@ -134,10 +131,11 @@ export const PASTE_KIND = {
 
 export type PasteKind = (typeof PASTE_KIND)[keyof typeof PASTE_KIND];
 
-export function agentKeyPasteRoute(
+function agentKeyPasteRoute(
   provider: CredentialProvider,
   kind: PasteKind,
   replacing?: string | undefined,
+  scope?: typeof PROVIDER_KEY_SCOPE.WORKSPACE,
 ) {
   return {
     pathname: AGENT_KEY_ROUTE.PASTE,
@@ -145,8 +143,23 @@ export function agentKeyPasteRoute(
       provider,
       kind,
       ...(replacing === undefined ? undefined : { subscriptionId: replacing }),
+      ...(scope === undefined ? undefined : { scope }),
     },
   } as const;
+}
+
+function planRoute(provider: PlanProvider, replacing?: string) {
+  switch (provider) {
+    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
+      return agentKeyPasteRoute(provider, PASTE_KIND.TOKEN, replacing);
+    case PROVIDER_KEY_PROVIDER.OPENAI:
+      return { pathname: AGENT_KEY_ROUTE.CHATGPT } as const;
+    case PROVIDER_KEY_PROVIDER.GOOGLE:
+      return {
+        pathname: AGENT_KEY_ROUTE.GEMINI,
+        params: replacing === undefined ? {} : { subscriptionId: replacing },
+      } as const;
+  }
 }
 
 interface Removal {
@@ -156,6 +169,7 @@ interface Removal {
     | typeof PROVIDER_KEY_KIND.CHATGPT_OAUTH
     | typeof PROVIDER_KEY_KIND.GEMINI_PLAN;
   readonly subscriptionId?: string;
+  readonly scope?: typeof PROVIDER_KEY_SCOPE.WORKSPACE;
   readonly title: string;
   readonly body: string;
   readonly verb: string;
@@ -182,14 +196,28 @@ export function useAgentKeys(followed = true, workspace?: string | undefined): A
 
   const held = useAppState(useMemo(() => selectProviderKeys(workspaceId), [workspaceId]));
 
-  return {
-    answer: held?.rows,
-    failed: held?.failed === true,
-    retry: () =>
+  const retry = useCallback(
+    () =>
       void acts[ACT_KIND.PROVIDER_KEYS_RETRY]().catch((cause: unknown) =>
         console.error("Failed to refetch agent keys.", cause),
       ),
+    [acts],
+  );
+
+  return {
+    answer: held?.rows,
+    failed: held?.failed === true,
+    retry,
   };
+}
+
+export function useManageChatGptUsage(): () => void {
+  const colors = useColors();
+
+  return () =>
+    void openBrowserAsync(CHATGPT_USAGE_URL, { controlsColor: colors.ACCENT }).catch(
+      (cause: unknown) => console.error("ChatGPT's usage page did not open.", cause),
+    );
 }
 
 export function agentConnected(answer: ProviderKeysAnswer | undefined): boolean | undefined {
@@ -365,7 +393,7 @@ function PlanSection({
   readonly onRemove: (removal: Removal) => void;
 }) {
   const router = useRouter();
-  const colors = useColors();
+  const manageUsage = useManageChatGptUsage();
   const now = useMinute();
   const usage = usePlanUsageRead(plan);
   const { renamed, replace, chatGpt } = PLAN_ACTS[provider];
@@ -380,7 +408,7 @@ function PlanSection({
 
   const [expiresAt] = plan.resetCreditExpiries ?? [];
 
-  const reconnect = () => router.push(planSignInRoute(provider, plan.id));
+  const reconnect = () => router.push(planRoute(provider, plan.id));
 
   const fix = stands
     ? undefined
@@ -388,10 +416,8 @@ function PlanSection({
       ? { label: CREDENTIAL_WORDS.ADD_API_KEY, onPress: onAddKey }
       : { label: planFixWords(provider, plan), onPress: reconnect };
 
-  const manageUsage = () =>
-    void openBrowserAsync(CHATGPT_USAGE_URL, { controlsColor: colors.ACCENT }).catch(
-      (cause: unknown) => console.error("ChatGPT's usage page did not open.", cause),
-    );
+  const openCap = () =>
+    router.push({ pathname: AGENT_KEY_ROUTE.USAGE_CAP, params: { subscriptionId: plan.id } });
 
   const menu: readonly MenuRowAct[] = [
     ...(readsPlanUsage(plan.kind) && !usage.busy
@@ -399,6 +425,9 @@ function PlanSection({
       : []),
     ...(renamed
       ? [{ label: CREDENTIAL_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: () => onRename(name) }]
+      : []),
+    ...(stopsAtUsage(plan.kind)
+      ? [{ label: CREDENTIAL_WORDS.USAGE_CAP_TITLE, symbol: GLYPH.OPTIONS, onPress: openCap }]
       : []),
     ...(replace === undefined ? [] : [{ label: replace, symbol: GLYPH.RETRY, onPress: reconnect }]),
     ...(chatGpt
@@ -446,20 +475,13 @@ function PlanSection({
       ) : usage.pending ? (
         <LoadingRow words={loadingWords("plan usage")} ground={ROW_GROUND.SYSTEM} />
       ) : null}
-      {settled && stopsAtUsage(plan.kind) ? (
+      {settled && stopsAtUsage(plan.kind) && plan.stopAtPercent !== undefined ? (
         <PushRow
           ground={ROW_GROUND.SYSTEM}
           label={CREDENTIAL_WORDS.USAGE_CAP_TITLE}
-          detail={
-            plan.stopAtPercent === undefined ? WORDS.NO_CAP : percentWords(plan.stopAtPercent)
-          }
+          detail={percentWords(plan.stopAtPercent)}
           goes={PUSH_ROW_GOES.PAGE}
-          onPress={() =>
-            router.push({
-              pathname: AGENT_KEY_ROUTE.USAGE_CAP,
-              params: { subscriptionId: plan.id },
-            })
-          }
+          onPress={openCap}
         />
       ) : null}
       {reset === undefined ? null : (
@@ -487,21 +509,27 @@ function usageRefusal(
 function KeyRow({
   provider,
   held,
+  name = apiKeyName(held),
+  scope,
+  manages = true,
   rename,
-  moves,
+  moves = [],
   onRemove,
 }: {
   readonly provider: CredentialProvider;
   readonly held: AppSending<ProviderKeySummary>;
-  readonly rename: MenuRowAct | undefined;
-  readonly moves: readonly MenuRowAct[];
+  readonly name?: string;
+  readonly scope?: typeof PROVIDER_KEY_SCOPE.WORKSPACE;
+  readonly manages?: boolean;
+  readonly rename?: MenuRowAct | undefined;
+  readonly moves?: readonly MenuRowAct[];
   readonly onRemove: (removal: Removal) => void;
 }) {
   const router = useRouter();
   const now = useMinute();
   const stands = keyStanding(held.status);
-  const settled = held.sending !== true;
-  const replace = () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY, held.id));
+  const changes = manages && held.sending !== true;
+  const replace = () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY, held.id, scope));
 
   return (
     <>
@@ -509,10 +537,10 @@ function KeyRow({
         ground={ROW_GROUND.SYSTEM}
         swipeSymbols
         harness={provider}
-        name={apiKeyName(held)}
+        name={name}
         lines={[{ text: keyLineWords(provider, held, now) ?? WORDS.CONNECTED, problem: !stands }]}
         menu={
-          settled
+          changes
             ? [
                 ...(rename === undefined ? [] : [rename]),
                 { label: CREDENTIAL_WORDS.REPLACE_KEY, symbol: GLYPH.KEY, onPress: replace },
@@ -525,6 +553,7 @@ function KeyRow({
                     onRemove({
                       provider,
                       ...(held.id === undefined ? undefined : { subscriptionId: held.id }),
+                      ...(scope === undefined ? undefined : { scope }),
                       ...keyRemovalWords(provider),
                     }),
                 },
@@ -532,7 +561,7 @@ function KeyRow({
             : []
         }
       />
-      {stands || !settled ? null : (
+      {stands || !changes ? null : (
         <ActionRow
           ground={ROW_GROUND.SYSTEM}
           label={CREDENTIAL_WORDS.REPLACE_KEY}
@@ -540,6 +569,53 @@ function KeyRow({
         />
       )}
     </>
+  );
+}
+
+function AddCredentialRow({
+  provider,
+  onAddKey,
+}: {
+  readonly provider: CredentialProvider;
+  readonly onAddKey: () => void;
+}) {
+  const router = useRouter();
+  const testId = `add-credential-${provider}`;
+
+  if (!keepsPlan(provider)) {
+    return (
+      <ActionRow
+        ground={ROW_GROUND.SYSTEM}
+        label={CREDENTIAL_WORDS.ADD_API_KEY}
+        symbol={GLYPH.ADD}
+        onPress={onAddKey}
+        testId={testId}
+      />
+    );
+  }
+
+  return (
+    <ActionMenuRow
+      ground={ROW_GROUND.SYSTEM}
+      label={WORDS.ADD_PLAN_OR_KEY}
+      symbol={GLYPH.ADD}
+      acts={[
+        {
+          label: `${CREDENTIAL_WORDS.ADD} ${HARNESS_PLAN[provider].planName}`,
+          onPress: () => router.push(planRoute(provider)),
+        },
+        { label: CREDENTIAL_WORDS.ADD_API_KEY, onPress: onAddKey },
+        ...(takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY)
+          ? [
+              {
+                label: CREDENTIAL_WORDS.ADD_CUSTOM_ENDPOINT,
+                onPress: () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.ENDPOINT)),
+              },
+            ]
+          : []),
+      ]}
+      testId={testId}
+    />
   );
 }
 
@@ -628,46 +704,7 @@ function ProviderSections({
         ) : null,
       )}
       <ListSection title={credentials.length === 0 ? title : undefined}>
-        {provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? (
-          <ActionRow
-            ground={ROW_GROUND.SYSTEM}
-            label={WORDS.ADD_CLAUDE_PLAN}
-            symbol={GLYPH.ADD}
-            onPress={() => router.push(AGENT_KEY_ROUTE.CLAUDE)}
-          />
-        ) : null}
-        {provider === PROVIDER_KEY_PROVIDER.OPENAI ? (
-          <ActionRow
-            ground={ROW_GROUND.SYSTEM}
-            label={WORDS.ADD_CODEX_PLAN}
-            symbol={GLYPH.ADD}
-            onPress={() => router.push(AGENT_KEY_ROUTE.CHATGPT)}
-          />
-        ) : null}
-        {provider === PROVIDER_KEY_PROVIDER.GOOGLE ? (
-          <ActionRow
-            ground={ROW_GROUND.SYSTEM}
-            label={WORDS.ADD_GEMINI_PLAN}
-            symbol={GLYPH.ADD}
-            onPress={() => router.push(AGENT_KEY_ROUTE.GEMINI)}
-          />
-        ) : null}
-        <ActionRow
-          ground={ROW_GROUND.SYSTEM}
-          label={CREDENTIAL_WORDS.ADD_API_KEY}
-          symbol={GLYPH.ADD}
-          onPress={addKey}
-          testId={`add-api-key-${provider}`}
-        />
-        {takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY) ? (
-          <ActionRow
-            ground={ROW_GROUND.SYSTEM}
-            label={CREDENTIAL_WORDS.ADD_CUSTOM_ENDPOINT}
-            symbol={GLYPH.ADD}
-            onPress={() => router.push(agentKeyPasteRoute(provider, PASTE_KIND.ENDPOINT))}
-            testId={`add-custom-endpoint-${provider}`}
-          />
-        ) : null}
+        <AddCredentialRow provider={provider} onAddKey={addKey} />
       </ListSection>
       <OtherWorkspaceConnections provider={provider} answer={answer} />
     </>
@@ -690,7 +727,7 @@ function useAgentKeyRemoval(): AgentKeyRemoval {
       onDismiss={() => setAsked(undefined)}
       onAct={() => {
         if (asked === undefined || workspaceId === undefined) return;
-        const { provider, kind, subscriptionId, failed } = asked;
+        const { provider, kind, subscriptionId, scope, failed } = asked;
         setAsked(undefined);
         void write(
           () =>
@@ -699,6 +736,7 @@ function useAgentKeyRemoval(): AgentKeyRemoval {
               workspaceId,
               ...(kind === undefined ? undefined : { kind }),
               ...(subscriptionId === undefined ? undefined : { subscriptionId }),
+              ...(scope === undefined ? undefined : { scope }),
             }),
           {
             refused: (removed) => ("failure" in removed ? failed : undefined),
@@ -763,6 +801,75 @@ export function SetupProvidersSection() {
   );
 }
 
+function WorkspaceKeysSections({
+  answer,
+  onRemove,
+}: {
+  readonly answer: AppProviderKeyList;
+  readonly onRemove: (removal: Removal) => void;
+}) {
+  const router = useRouter();
+  const workspace = useTasksWorkspace();
+  const keys = answer.workspaceKeys ?? [];
+
+  if (workspace === undefined) return null;
+  const manages = managesWorkspace(workspace);
+  const caption = workspaceKeysCaption(workspace);
+  const unkeyed = manages ? providersWithoutKey(keys) : [];
+
+  const drawn = HARNESSES_DRAWN.flatMap((provider) =>
+    keys.filter((key) => key.provider === provider).map((key) => ({ provider, key })),
+  );
+
+  return (
+    <>
+      {drawn.map(({ provider, key }, at) => (
+        <ListSection
+          key={key.id ?? provider}
+          footer={unkeyed.length === 0 && at === drawn.length - 1 ? caption : undefined}
+        >
+          <KeyRow
+            provider={provider}
+            held={key}
+            name={workspaceKeyName(provider, key)}
+            scope={PROVIDER_KEY_SCOPE.WORKSPACE}
+            manages={manages}
+            onRemove={onRemove}
+          />
+        </ListSection>
+      ))}
+      {drawn.length === 0 && !manages ? (
+        <ListSection footer={caption}>
+          <NoteRow ground={ROW_GROUND.SYSTEM} words={CREDENTIAL_WORDS.NO_WORKSPACE_KEYS} />
+        </ListSection>
+      ) : null}
+      {unkeyed.length > 0 ? (
+        <ListSection footer={caption}>
+          <ActionMenuRow
+            ground={ROW_GROUND.SYSTEM}
+            label={CREDENTIAL_WORDS.ADD_API_KEY}
+            symbol={GLYPH.ADD}
+            acts={unkeyed.map((provider) => ({
+              label: HARNESS_INFO[provider].name,
+              mark: { kind: CHOICE_MARK.HARNESS, provider },
+              onPress: () =>
+                router.push(
+                  agentKeyPasteRoute(
+                    provider,
+                    PASTE_KIND.KEY,
+                    undefined,
+                    PROVIDER_KEY_SCOPE.WORKSPACE,
+                  ),
+                ),
+            }))}
+            testId="add-workspace-api-key"
+          />
+        </ListSection>
+      ) : null}
+    </>
+  );
+}
+
 function CredentialsPage({
   providers,
   titled,
@@ -776,7 +883,7 @@ function CredentialsPage({
   return (
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent spacing={FORM_SPACING.COMPACT}>
+        <SettingsForm spacing={FORM_SPACING.COMPACT}>
           <KeysRead>
             {(answer) =>
               providers.map((provider) => (
@@ -801,6 +908,23 @@ function CredentialsPage({
 
 export function PlansAndKeysScreen() {
   return <CredentialsPage providers={HARNESSES_DRAWN} titled />;
+}
+
+export function WorkspaceKeysScreen() {
+  const removal = useAgentKeyRemoval();
+
+  return (
+    <>
+      <Screen ground={SCREEN_GROUND.GROUPED}>
+        <SettingsForm spacing={FORM_SPACING.COMPACT}>
+          <KeysRead>
+            {(answer) => <WorkspaceKeysSections answer={answer} onRemove={removal.remove} />}
+          </KeysRead>
+        </SettingsForm>
+      </Screen>
+      {removal.ask}
+    </>
+  );
 }
 
 export function SetupProviderScreen() {

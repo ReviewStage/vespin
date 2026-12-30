@@ -18,9 +18,9 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
 import { useDraftsOwner } from "../composer-drafts.js";
+import { PanelHostData } from "../host-data.js";
 import { IntegrationStatusesProvider } from "../integration-statuses.js";
 import { LiveReadSubscription } from "../live-reads.js";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { appStateQuery, followAppState } from "../use-app-state.js";
 import { seedLanded } from "./landed-reads.js";
 
@@ -56,11 +56,25 @@ function standDraftsOwner(): void {
   act(() => root.render(createElement(NoOneSignedIn)));
 }
 
-beforeEach(() => {
+let testSignal: AbortSignal | undefined;
+
+let openAct: Promise<void> = Promise.resolve();
+
+export async function actInTest(callback: () => Promise<void>): Promise<void> {
+  const signal = testSignal;
+  signal?.throwIfAborted();
+  openAct = (async () => await act(callback))();
+  await openAct;
+  signal?.throwIfAborted();
+}
+
+beforeEach(({ signal }) => {
+  testSignal = signal;
   testQueryClient = freshQueryClient();
 });
 
-afterEach(() => {
+afterEach(async ({ signal }) => {
+  if (signal.aborted) await Promise.allSettled([openAct]);
   testQueryClient.clear();
 
   if (draftsRoot !== undefined) act(() => window.dispatchEvent(new Event("pagehide")));
@@ -86,7 +100,12 @@ function TestAppStateSubscription({ children }: { children: ReactNode }): ReactE
     return following.stop;
   }, [following]);
 
-  return createElement(TaskListCollectionsProvider, { collections: following.taskList, children });
+  return createElement(
+    PanelHostData,
+    { client, taskList: following.taskList },
+    createElement(LiveReadSubscription),
+    children,
+  );
 }
 
 export function withQueryClient(element: ReactNode): ReactElement {
@@ -95,7 +114,6 @@ export function withQueryClient(element: ReactNode): ReactElement {
   return createElement(
     QueryClientProvider,
     { client: testQueryClient },
-    createElement(LiveReadSubscription),
     createElement(
       TestAppStateSubscription,
       null,
@@ -138,13 +156,13 @@ export async function settleQueries(between?: () => Promise<void>): Promise<void
   for (let round = 0; round < NOTIFY_ROUNDS; round += 1) {
     const notified = Promise.withResolvers<void>();
     notifyManager.schedule(() => notified.resolve());
-    await act(() => notified.promise);
+    await actInTest(() => notified.promise);
     await between?.();
   }
 }
 
 export async function settle(): Promise<void> {
-  await act(async () => {
+  await actInTest(async () => {
     for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
   });
   await settleQueries();
@@ -153,12 +171,12 @@ export async function settle(): Promise<void> {
 const FAKE_NOTIFY_STEP_MILLIS = 1;
 
 export async function advanceFakeTimers(millis: number): Promise<void> {
-  await act(async () => {
+  await actInTest(async () => {
     await vi.advanceTimersByTimeAsync(millis);
   });
 
   for (let round = 0; round < NOTIFY_ROUNDS; round += 1) {
-    await act(async () => {
+    await actInTest(async () => {
       await vi.advanceTimersByTimeAsync(FAKE_NOTIFY_STEP_MILLIS);
     });
   }

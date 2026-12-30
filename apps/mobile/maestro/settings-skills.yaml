@@ -9,7 +9,7 @@ env:
     centerElement: true
 - tapOn: "Skills"
 - waitForAnimationToEnd
-- assertVisible: "Only you"
+- assertVisible: "You(, .*)?"
 - assertVisible: "release-notes"
 - assertVisible: "pr-style"
 - takeScreenshot: settings-skills

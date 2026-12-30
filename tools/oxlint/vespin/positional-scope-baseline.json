@@ -331,7 +331,6 @@
     "readMessageQuote"
   ],
   "packages/database/src/models/message-reads.ts": [
-    "lastMessagedByReaderAt",
     "latestTurnOf",
     "latestTurnsOf",
     "listGitHubPullRequestWakes",
@@ -411,7 +410,6 @@
     "withdrawWaitingSandboxRequests"
   ],
   "packages/database/src/models/slack-installation-store.ts": [
-    "claimSlackThreadTurn",
     "currentSlackThread",
     "lockSlackMemberAs",
     "openSlackBot",

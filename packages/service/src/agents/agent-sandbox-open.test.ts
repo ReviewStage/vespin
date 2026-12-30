@@ -543,6 +543,52 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
   );
 
   it.effect(
+    "deletes the box it made when its usage check cannot be booked, before its session names it, and the next open makes another",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, agentId } = yield* openRecordedSandbox;
+        const ids = [PROVIDER_ID, "sb_fixture4567"];
+
+        const sandboxes = memorySandbox(
+          { idOf: () => ids[sandboxes.state.made.length] ?? PROVIDER_ID },
+          { ids: SANDBOX_IDS.OPAQUE },
+        );
+
+        const open = openAgentSandbox({
+          sessionId,
+          agentId,
+          tags: {},
+          vcpus: undefined,
+          provider: undefined,
+        }).pipe(
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+          Effect.provideService(AgentImage, fixtureAgentImage()),
+        );
+
+        const refused = yield* Effect.exit(
+          Effect.provideService(open, UsageQueues, {
+            check: () => Effect.void,
+            book: () => Effect.die(new Error("usage check not published")),
+          }),
+        );
+
+        assert.equal(refused._tag, "Failure");
+        assert.deepEqual([...sandboxes.state.sandboxes.keys()], []);
+        assert.notEqual(
+          yield* recordedSandboxName(sessionId).pipe(
+            Effect.provideService(SandboxRegistry, sandboxes.registry),
+          ),
+          PROVIDER_ID,
+        );
+
+        const { sandbox, created } = yield* open;
+
+        assert.equal(created, true);
+        assert.deepEqual([...sandboxes.state.sandboxes.keys()], [sandbox.name]);
+      }),
+  );
+
+  it.effect(
     "created for a caller that does not resolve its host name itself, adds that name to the box's hosts before handing it back",
     () =>
       Effect.gen(function* () {
@@ -746,7 +792,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
       putAway: undefined,
     },
   ])(
-    "on $name is paused with its record kept, and opens again as the same sandbox resumed before any base image is asked for",
+    "on $name is paused with its record kept, and opens again as the same sandbox resumed before any base image is asked for, its usage check booked",
     (row) =>
       Effect.gen(function* () {
         const { sessionId, name } = yield* openRecordedSandbox;
@@ -766,9 +812,17 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
           { status: SANDBOX_STATUS.STOPPED, name, savedAs: undefined },
         );
 
-        const resumed = yield* reopened(sandboxes, sessionId, NO_BASE_IMAGE);
+        const booked: string[] = [];
+
+        const resumed = yield* reopened(sandboxes, sessionId, NO_BASE_IMAGE).pipe(
+          Effect.provideService(UsageQueues, {
+            check: () => Effect.void,
+            book: ({ sandboxName }) => Effect.sync(() => void booked.push(sandboxName)),
+          }),
+        );
 
         assert.equal(resumed.name, name);
+        assert.deepEqual(booked, [name]);
         assert.deepEqual(sandboxes.state.deleted, []);
       }),
   );
@@ -1679,6 +1733,33 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
       }),
   );
 
+  it.effect(
+    "made for a new session on a provider that pauses and resumes it has no deadline counted from its creation",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, agentId } = yield* openRecordedSandbox;
+
+        const sandboxes = memorySandbox(
+          { fixedLifetime: true },
+          { lifetime: Duration.hours(24), pausedSavedAfter: Duration.days(1) },
+        );
+
+        const { sandbox, created } = yield* openAgentSandbox({
+          sessionId,
+          agentId,
+          tags: {},
+          vcpus: undefined,
+          provider: undefined,
+        }).pipe(
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+          Effect.provideService(AgentImage, fixtureAgentImage()),
+        );
+
+        const made = sandboxes.state.made.find(({ name }) => name === sandbox.name);
+        assert.deepEqual([created, made?.expiresAt], [true, Number.POSITIVE_INFINITY]);
+      }),
+  );
+
   it.effect.each([
     { name: "its own agent's /tmp unpacked", fork: false, fails: false, ran: "temp-unpacked" },
     { name: "a fork's copy of it deleted", fork: true, fails: false, ran: "temp-dropped" },
@@ -1855,7 +1936,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
 it.layer(getTestDB())("a drive-era agent's sandbox stopped before the move to disk", (it) => {
   it.effect(
-    "whose usage check cannot be booked still finishes its move to disk before the open fails",
+    "whose usage check cannot be booked fails its open before the move to disk starts, with its work still on its drive",
     (t) =>
       Effect.gen(function* () {
         const { sessionId, agentId, name } = yield* openRecordedSandbox;
@@ -1866,18 +1947,15 @@ it.layer(getTestDB())("a drive-era agent's sandbox stopped before the move to di
 
         const opened = yield* Effect.exit(reopened(sandboxes, sessionId)).pipe(
           Effect.provideService(UsageQueues, {
-            check: () => Effect.die(new Error("usage check not published")),
+            check: () => Effect.void,
+            book: () => Effect.die(new Error("usage check not published")),
           }),
         );
 
         assert.equal(opened._tag, "Failure");
-        assert.deepEqual(
-          [
-            yield* standing(join(root, DRIVE_TO_DISK.MARK)),
-            yield* standing(join(root, DRIVE_TO_DISK.KEPT)),
-          ],
-          [true, false],
-        );
+        assert.equal(yield* standing(join(root, DRIVE_TO_DISK.MARK)), false);
+        assert.equal(yield* keptState(root), KEPT_STATE);
+        assert.equal(sandboxes.state.volumes.has(ownDriveOf(name)), true);
       }),
   );
 

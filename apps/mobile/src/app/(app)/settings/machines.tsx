@@ -11,6 +11,7 @@ import { loadingWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
+import { hostsQuery, machinesQuery, useReadAgain } from "@repo/host/react";
 import {
   ActionRow,
   BUZZ,
@@ -96,7 +97,7 @@ function DefaultMachineSection({
 }
 
 function MachinesPage({ accountId }: { readonly accountId: string }) {
-  const acts = useHostActs();
+  const readAgain = useReadAgain();
   const router = useRouter();
 
   const { listed, settled, hostsStanding, machinesStanding, runsCommands } =
@@ -105,12 +106,12 @@ function MachinesPage({ accountId }: { readonly accountId: string }) {
   const settingsFailed = machinesStanding === HELD_STANDING.NEVER_FAILED;
 
   const retryHosts = () =>
-    void acts[ACT_KIND.HOSTS_RETRY]().catch((cause: unknown) =>
+    void readAgain(hostsQuery(accountId)).catch((cause: unknown) =>
       console.error("Failed to refetch machines.", cause),
     );
 
   const retrySettings = () =>
-    void acts[ACT_KIND.MACHINES_RETRY]().catch((cause: unknown) =>
+    void readAgain(machinesQuery(accountId)).catch((cause: unknown) =>
       console.error("Failed to refetch machine settings.", cause),
     );
 

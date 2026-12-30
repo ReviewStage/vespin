@@ -31,7 +31,7 @@ import {
   openAgentOnOwnTask,
   openHost,
 } from "@repo/database/testing";
-import { AGENT_MACHINE, MAC_PRESENCE } from "@repo/features/agent-wire";
+import { AGENT_FAILURE, AGENT_MACHINE, MAC_PRESENCE } from "@repo/features/agent-wire";
 import { DEVICE_CAPABILITY, DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import {
@@ -71,6 +71,7 @@ import {
   Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
+import { TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
@@ -87,6 +88,7 @@ import {
   requestOf,
 } from "../../testing/host-mac-fake.js";
 import { noHostedEnvironment } from "../../testing/hosted-environment.js";
+import { agentFailureOf } from "../coder-host/status.js";
 import { removeAccountHost } from "../hosts-procedures.js";
 import { copyCredentialsWritten } from "../repository-copies.js";
 import type { MachineName, MachineRunning } from "./agent-machine.js";
@@ -101,9 +103,9 @@ const DIGEST = `sha256:${"ab".repeat(32)}`;
 
 const READY_DIGEST = `sha256:${"cd".repeat(32)}`;
 
-const PINNED_IMAGE = `ghcr.io/reviewstage/agent-image@${DIGEST}`;
+const PINNED_IMAGE = `ghcr.io/stageinc/agent-image@${DIGEST}`;
 
-const PLACEHOLDER_IMAGE = `ghcr.io/reviewstage/agent-image@sha256:${"0".repeat(64)}`;
+const PLACEHOLDER_IMAGE = `ghcr.io/stageinc/agent-image@sha256:${"0".repeat(64)}`;
 
 const SECRET = "fixture-secret-7c41e9";
 
@@ -360,6 +362,48 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         expect(coded).toMatchObject({ detail: "the machine could not do it (smolvm_refused)" });
         expect(uncoded).toMatchObject({ detail: "the machine could not do it" });
       }),
+  );
+
+  it.effect("says its Mac's disk is full when smolvm refuses a create or a write for it", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      const refused = (reason: string) => ({
+        outcome: SANDBOX_OUTCOME.FAILED,
+        code: SANDBOX_FAILURE_CODE.SMOLVM_REFUSED,
+        reason,
+      });
+
+      mac.nextOutcomes.set(SANDBOX_REQUEST_KIND.CREATE, [refused("ENOSPC")]);
+      const create = yield* Effect.flip(answeredUntilDone(openedOn(api, ask), answering));
+
+      const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
+      mac.nextOutcomes.set(SANDBOX_REQUEST_KIND.WRITE_FILES, [
+        refused('No space left on device (os error 28) at path "/tmp/ks-D797mc"'),
+      ]);
+
+      const write = yield* Effect.flip(
+        answeredUntilDone(
+          api.writeFiles(opened, [
+            { path: "/tmp/note", contents: new TextEncoder().encode("hello"), mode: 0o644 },
+          ]),
+          answering,
+        ),
+      );
+
+      for (const failure of [create, write]) {
+        expect(failure).toMatchObject({
+          detail: "the machine's disk is full (no space left on device)",
+        });
+        expect(
+          agentFailureOf({
+            status: TURN_STATUS.FAILED,
+            failure: TURN_FAILURE.SANDBOX,
+            failureDetail: failure.message,
+          }),
+        ).toBe(AGENT_FAILURE.DISK_FULL);
+      }
+    }),
   );
 
   it.effect(

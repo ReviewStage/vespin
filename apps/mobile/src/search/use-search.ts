@@ -4,7 +4,6 @@ import { INBOX_SEARCH_PLACE } from "@repo/features/inbox-service-search";
 import type { OpenedMessageHit } from "@repo/features/message-search-model";
 import type { MessageSearchSort } from "@repo/features/message-search-query";
 import {
-  agentSearchSubject,
   automationSearchSubject,
   inboxSearchSubject,
   memberSearchSubject,
@@ -25,6 +24,7 @@ import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useToday } from "@repo/ui-native";
 
 import { useDeferredValue, useMemo } from "react";
+import { useManagerNames } from "../agents/use-manager-names.js";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { useWholeListRead } from "../host/host-provider.js";
 import { useAppState } from "../host/use-app-state.js";
@@ -124,6 +124,8 @@ export function useSearchFound(
     [listedTasks],
   );
 
+  const managerNames = useManagerNames();
+
   const rankedAgents = useMemo(() => {
     const agents = listedAgents.filter(
       (agent) =>
@@ -133,12 +135,12 @@ export function useSearchFound(
     );
 
     return rankedBySearch(agents, query, (agent) =>
-      agentSearchSubject(
+      managerNames.searchSubjectOf(
         agent,
         agent.taskId === null ? undefined : tasksById.get(agent.taskId)?.name,
       ),
     );
-  }, [listedAgents, tasksById, workspace, query]);
+  }, [listedAgents, tasksById, workspace, query, managerNames]);
 
   const pullRequests = useAgentPullRequestsOf(
     useMemo(() => searchDrawn(rankedAgents).map(({ id }) => id), [rankedAgents]),

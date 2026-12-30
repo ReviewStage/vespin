@@ -66,6 +66,7 @@ export interface SyncTailAsk {
 
 export interface SyncTail extends SyncStanding {
   readonly rows: readonly SyncLogRow[];
+  readonly unsettled: readonly SyncLogRow[];
   readonly overflowed: boolean;
 }
 
@@ -135,6 +136,7 @@ const findTail = SqlSchema.findOne({
     behind: Schema.NumberFromString,
     floor: Schema.NullOr(Schema.NumberFromString),
     rows: Schema.Array(SyncLogRowSchema),
+    unsettled: Schema.Array(SyncLogRowSchema),
   }),
   execute: ({ past, most }) =>
     Effect.flatMap(
@@ -157,7 +159,17 @@ const findTail = SqlSchema.findOne({
               order by sync_log.txid
               limit ${most + 1}
             ) as logged
-          ), '[]'::jsonb) as rows
+          ), '[]'::jsonb) as rows,
+          coalesce((
+            select jsonb_agg(logged order by logged.txid) from (
+              select sync_log.txid, table_name as "table", key, topics,
+                jsonb_build_array(sync_log.txid::text) as txids
+              from sync_log
+              where sync_log.txid >= standing.settled
+              order by sync_log.txid
+              limit ${most}
+            ) as logged
+          ), '[]'::jsonb) as unsettled
         from standing`,
     ),
 });
@@ -245,11 +257,12 @@ export function readSyncWindow(ask: SyncWindowAsk): SyncLogEffect<SyncWindow> {
 
 export function readSyncTail(ask: SyncTailAsk): SyncLogEffect<SyncTail> {
   return findTail({ past: ask.past ?? null, most: ask.most }).pipe(
-    Effect.map(({ settled, behind, floor, rows }) => ({
+    Effect.map(({ settled, behind, floor, rows, unsettled }) => ({
       settled,
       behind,
       floor: floor ?? undefined,
       rows: rows.slice(0, ask.most),
+      unsettled,
       overflowed: rows.length > ask.most,
     })),
     Effect.catchTag("NoSuchElementError", (error) => Effect.die(error)),

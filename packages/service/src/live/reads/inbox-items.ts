@@ -1,5 +1,6 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import { workspaceScope } from "@repo/database/core/scope";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { agentReadableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -20,6 +21,7 @@ import {
   INBOX_THREADS,
   LIVE_POLL,
 } from "@repo/features/live-wire";
+import { Viewer } from "@repo/wire";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
@@ -162,6 +164,10 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
       parents: (params, reached) => ({
         table: inboxItem,
         where: accountItemsCarried(itemsReaderOf(params, reached)),
+        firstPageWithin: workspaceScope(
+          Viewer.cases.Member.make({ userId: params.userId }),
+          inboxItem.organizationId,
+        ),
       }),
       statements: (params, { keys }, reached) =>
         accountItemsPageStatements(

@@ -1,7 +1,7 @@
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import type { AnyLiveRead, LiveReadParams } from "@repo/features/live-read";
-import type { SealedLiveQueryWire } from "@repo/features/live-wire";
-import { Duration, Effect, Record as EffectRecord } from "effect";
+import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import { Clock, Duration, Effect, Record as EffectRecord } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   HOSTED_REFUSAL,
@@ -10,8 +10,8 @@ import {
 } from "../http/http-effect.js";
 import { logStoreFailureAmong } from "../http/store-failure.js";
 import type { LiveTopics } from "../sync/live-query.js";
-import { type BoundLiveRead, WATCHED_LOOK } from "./live-read-binding.js";
-import { type LiveSealer, pollSealer } from "./poll-sealer.js";
+import { type BoundLiveRead, type PartOf, WATCHED_LOOK } from "./live-read-binding.js";
+import { type LiveSealer, pollSealer, sealedAt } from "./poll-sealer.js";
 
 export const LIVE_POLL_HOLD = {
   LOOK: Duration.seconds(3),
@@ -81,6 +81,19 @@ export function readParts<Part extends string>(
     Effect.tapError(logStoreFailureAmong),
     Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
   );
+}
+
+export function emptyParts<Read extends AnyLiveRead>({
+  parts,
+}: Read): Effect.Effect<ReadParts<PartOf<Read>>> {
+  return Effect.map(Clock.currentTimeMillis, (now) => ({
+    url: LIVE_POLL_URL,
+    // SAFETY: the queries are keyed by the parts the read declares.
+    queries: EffectRecord.map(parts, () => sealedAt(now, { rows: [] })) as Record<
+      PartOf<Read>,
+      SealedLiveQueryWire
+    >,
+  }));
 }
 
 export function topicsNamed(named: LiveTopics) {

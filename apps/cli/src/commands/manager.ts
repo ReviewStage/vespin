@@ -136,6 +136,10 @@ const createCommand = Command.make(
       Argument.optional,
       Argument.withDescription("Its name, its title from the start (default: the template's)"),
     ),
+    personalName: Flag.String("personal-name").pipe(
+      Flag.optional,
+      Flag.withDescription("A personal name for it, such as Ada, beside its name"),
+    ),
     template: Flag.Literals("template", MANAGER_TEMPLATES).pipe(
       Flag.optional,
       Flag.withDescription(
@@ -175,6 +179,7 @@ const createCommand = Command.make(
   },
   ({
     name,
+    personalName,
     template,
     instructions: source,
     model,
@@ -212,6 +217,10 @@ const createCommand = Command.make(
         runsOn,
         ...choice,
         ...(privateTo === undefined ? undefined : { privateTo }),
+        ...Option.match(personalName, {
+          onNone: () => ({}),
+          onSome: (named) => ({ personalName: named }),
+        }),
         ...Option.match(draft.face, { onNone: () => ({}), onSome: (face) => ({ face }) }),
         ...Option.match(draft.instructions, {
           onNone: () => ({}),
@@ -221,7 +230,7 @@ const createCommand = Command.make(
 
       if (Result.isFailure(request)) {
         return yield* usage(
-          "The name or the instructions are empty or too long, the model or effort is not valid, or --member names too many people.",
+          "The name or the instructions are empty or too long, the personal name is too long, the model or effort is not valid, or --member names too many people.",
         );
       }
 

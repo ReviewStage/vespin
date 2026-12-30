@@ -22,6 +22,7 @@ import {
 import { useRouter } from "expo-router";
 import { type ReactNode, useState } from "react";
 import { useDevicePlatform } from "../tasks/use-start.js";
+import { useSheetPlan } from "./model-plan.js";
 import { type AgentMode, useComposerMode } from "./use-agent-mode.js";
 import { type AgentModelPick, useAgentModelPick } from "./use-agent-model.js";
 import { useAgentHasPorts, useAgentSharedPort } from "./use-agent-ports.js";
@@ -164,22 +165,32 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
       <MenuChip label={chosenModel} harness={harness} onOpen={openModels} testId={MODEL_CHIP_ID} />
     );
 
-  const choices = agentModelChoices(pick, mode);
+  const dismiss = () => setShown(false);
+
+  const { onDismissed, ...plan } = useSheetPlan({
+    paying: pick.paying,
+    models: pick.models,
+    shown,
+    pops,
+    dismiss,
+  });
+
+  const choices = { ...agentModelChoices(pick, mode), ...plan };
 
   return {
     trailing:
       pops && chip !== undefined ? (
-        <ModelChoicePopover
-          chip={chip}
-          presented={shown}
-          onDismiss={() => setShown(false)}
-          {...choices}
-        />
+        <ModelChoicePopover chip={chip} presented={shown} onDismiss={dismiss} {...choices} />
       ) : (
         chip
       ),
     sheet: pops ? null : (
-      <ModelChoiceSheet presented={shown} onDismiss={() => setShown(false)} {...choices} />
+      <ModelChoiceSheet
+        presented={shown}
+        onDismiss={dismiss}
+        onDismissed={onDismissed}
+        {...choices}
+      />
     ),
     openModels,
     modelLabel: chosenModel,

@@ -49,7 +49,6 @@ import {
   Toolbar,
   ToolbarBadge,
   type ToolbarTitleEdit,
-  Tooltip,
   useKeptShown,
   useMenu,
   useSideSplit,
@@ -97,7 +96,6 @@ import {
   useTaskListRow,
 } from "../task-list-collections.js";
 import { AddressesOpenHere } from "../tasks/addresses-open-here.js";
-import { agentName } from "../tasks/agent-model.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { ListedAgentCallButton } from "../tasks/agent-talk.js";
 import { useChiefAsks } from "../tasks/chief-composer.js";
@@ -113,9 +111,11 @@ import {
   ChatPlaceProvider,
   type OpenedThread,
   ThreadDoorsProvider,
+  ThreadResolveButton,
   ThreadSlackMark,
 } from "../tasks/manager-chat-threads.js";
 import { useManagerInboxStanding } from "../tasks/manager-inbox-count.js";
+import { useManagerNameOf } from "../tasks/manager-name.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { asksTranscriptLine, useMessageAsked } from "../tasks/message-links.js";
 import {
@@ -145,7 +145,6 @@ import {
   MANAGER_VIEWS_LABEL,
   managerViews,
   PHONE_PLACE,
-  SETTINGS,
 } from "./agent-page-frame.js";
 import { useAgentRowMenu } from "./agent-row-menu.js";
 import { InboxViews, ManagerInboxViews, useInboxView } from "./inbox-views.js";
@@ -158,6 +157,7 @@ import {
   managerViewOf,
   showsThreadBeside,
 } from "./manager-page-held.js";
+import { MANAGER_SETTINGS } from "./manager-settings-section.js";
 import { type OwnAgentPlace, OwnAgentPlaceProvider, useOwnAgentPlace } from "./own-agent-place.js";
 import { AgentDetails, AgentTitleMenu, DETAILS, inboxEntry } from "./phone-agent-head.js";
 import type { TaskHeadBack } from "./phone-head.js";
@@ -399,9 +399,7 @@ function OwnAgentHead({
     <PlaceMore
       thing={AGENT_THING}
       shown={shown}
-      groups={() =>
-        agentMenu.groups(actions.subject, { onCopy, onOpenTerminal, onSettings: undefined })
-      }
+      groups={() => agentMenu.groups(actions.subject, { onCopy, onOpenTerminal })}
     />
   );
 
@@ -427,29 +425,26 @@ function OwnAgentHead({
       />
     );
 
-  const settings =
-    onSettings === undefined ? null : (
-      <Tooltip label={SETTINGS} fixedCopy>
-        <IconButton icon={<GLYPH.SETTINGS />} label={SETTINGS} onClick={onSettings} />
-      </Tooltip>
-    );
-
   const lock = managerLockWords(agent);
 
   return (
     <>
       {away === undefined ? (
         <Toolbar
-          lead={lead}
+          lead={onSettings === undefined ? lead : undefined}
           title={editing ? (rename.asked ?? label) : label}
           titleReplayMasked
+          titlePress={
+            onSettings === undefined
+              ? undefined
+              : { label: MANAGER_SETTINGS, lead, onPress: onSettings }
+          }
           titleMenu={{ contextMenu: titleMenu.contextMenu(), keyMenu: titleMenu.keyMenu }}
           titleEdit={titleEdit}
           tag={lock === undefined ? undefined : <AccessTag agent={agent} lock={lock} />}
           actions={
             <>
               <ListedAgentCallButton agent={agent} control={agents} />
-              {settings}
               {more}
             </>
           }
@@ -471,7 +466,6 @@ function OwnAgentHead({
       {titleMenu.drawn === undefined ? null : away !== undefined ? (
         <AgentTitleMenu
           agent={agent}
-          agents={agents}
           actions={actions}
           menu={titleMenu.drawn}
           onClose={titleMenu.close}
@@ -491,7 +485,8 @@ function OwnAgentHead({
 }
 
 function useOwnAgentHolder(agent: ListedAgent, agents: AgentsControl) {
-  const name = agentName(agent, agents.models);
+  const nameOf = useManagerNameOf();
+  const name = nameOf(agent, agents.models);
   const { id, model, workspaceId, repository, face, isPrivate, managerRole } = agent;
 
   return useMemo(() => {
@@ -533,6 +528,7 @@ function OwnAgentPage({
   staged: boolean;
   held: ManagerPageHeld;
 }): React.JSX.Element {
+  const nameOf = useManagerNameOf();
   useShellMark(SHELL_MARK.TASK_PAGE);
   const { sidePanel } = tasks;
   const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
@@ -666,7 +662,7 @@ function OwnAgentPage({
   });
 
   const views = useTabViews();
-  const label = agentName(agent, agents.models);
+  const label = nameOf(agent, agents.models);
 
   const instructions = useRef<(() => void) | undefined>(undefined);
   const editInstructions = useCallback(() => instructions.current?.(), []);
@@ -901,6 +897,9 @@ function OwnAgentPage({
           />
         }
         detail={<ThreadSlackMark agentId={agent.id} root={besideThread} />}
+        resolve={
+          <ThreadResolveButton agentId={agent.id} root={besideThread} onResolved={closeThread} />
+        }
         back={THREAD_PANE_BACK}
         expand={
           split.crowded

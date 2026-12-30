@@ -49,7 +49,6 @@ import { PANEL_SPAN } from "../panel-spans.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import type { AgentModeControl } from "./agent-approvals.js";
-import type { AgentSpender } from "./agent-box.js";
 import { AgentContextRing, ContextRingIcon, usageMenuPanel } from "./agent-context.js";
 import { type ConnectFailure, noteWhileOffline, providerOf } from "./agent-model.js";
 import { AgentModelChip } from "./agent-model-chip.js";
@@ -152,7 +151,6 @@ export function AgentComposer({
   stoppable = status === AGENT_STATUS.RUNNING,
   steers = stoppable,
   composer,
-  spender,
   model,
   models,
   modelsFailed,
@@ -209,7 +207,6 @@ export function AgentComposer({
   stoppable?: boolean;
   steers?: boolean;
   composer: AgentComposerControl;
-  spender?: AgentSpender | undefined;
   model: AgentModelControl | undefined;
   models: readonly CatalogModel[] | undefined;
   modelsFailed: boolean;
@@ -603,19 +600,14 @@ export function AgentComposer({
     ],
   );
 
-  const spending = useMemo(
-    () => ({ usage, payer, payerSubscriptionId, spender, owner }),
-    [usage, payer, payerSubscriptionId, spender, owner],
-  );
-
   const plusRows: readonly MenuEntry[] = useMemo(
     () => [
       ...(servers === undefined ? [] : [serversMenuPanel(servers, statuses)]),
       ...plus,
       ...(toolRows ?? []),
-      ...(pill && context !== undefined ? [usageMenuPanel(context, brief, spending)] : []),
+      ...(pill && context !== undefined ? [usageMenuPanel(context, brief, usage)] : []),
     ],
-    [servers, statuses, plus, pill, toolRows, context, brief, spending],
+    [servers, statuses, plus, pill, toolRows, context, brief, usage],
   );
 
   return (
@@ -647,7 +639,7 @@ export function AgentComposer({
               <AgentContextRing
                 context={context}
                 brief={brief}
-                spending={spending}
+                usage={usage}
                 open={contextOpen}
                 onOpenChange={box.handBack(setContextOpen)}
               />

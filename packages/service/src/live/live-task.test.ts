@@ -235,6 +235,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           watch: () =>
             Effect.succeed({
               next: Effect.andThen(Queue.offer(waiting, undefined), Effect.never),
+              nextOfAny: Effect.succeed(Effect.never),
               heardAt: Effect.succeed(Option.none()),
             }),
         };
@@ -1696,6 +1697,7 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
                 Queue.offer(waiting, undefined),
                 Effect.as(Deferred.await(wake), []),
               ),
+              nextOfAny: Effect.succeed(Effect.never),
               heardAt: Effect.succeed(Option.none()),
             }),
         };
@@ -1788,6 +1790,7 @@ it.layer(getTestDB())("a picture's comments' live read in delta mode", (it) => {
                 Queue.offer(waiting, undefined),
                 Effect.as(Queue.take(wakes), []),
               ),
+              nextOfAny: Effect.succeed(Effect.never),
               heardAt: Effect.succeed(Option.none()),
             }),
         };
@@ -2212,6 +2215,7 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
                 Queue.offer(waiting, undefined),
                 Effect.as(Deferred.await(wake), []),
               ),
+              nextOfAny: Effect.succeed(Effect.never),
               heardAt: Effect.succeed(Option.none()),
             }),
         };

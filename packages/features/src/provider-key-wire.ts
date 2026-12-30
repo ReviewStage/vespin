@@ -31,7 +31,6 @@ export {
   chatGptDevicePollAnswerSchema,
   chatGptDeviceStartAnswerSchema,
   chatGptDeviceStartRequestSchema,
-  claudeLoginFinishRequestSchema,
   GATEWAY_BASE_URL_MAX_CHARS,
   GEMINI_PLAN_LOGIN,
   type GeminiPlanLoginOutcome,
@@ -229,12 +228,6 @@ export function takesGatewayBaseUrl(provider: ProviderKeyProvider, kind: Provide
     kind === PROVIDER_KEY_KIND.API_KEY &&
     MODEL_API_PROVIDERS.some((gatewayProvider) => gatewayProvider === provider)
   );
-}
-
-export function savesOpenAiKey(keys: readonly ProviderKeySummary[]): boolean {
-  const key = keys.find((one) => one.provider === PROVIDER_KEY_PROVIDER.OPENAI);
-
-  return key !== undefined && key.status !== PROVIDER_KEY_STATUS.UNREADABLE;
 }
 
 export function hasConnectedProvider(

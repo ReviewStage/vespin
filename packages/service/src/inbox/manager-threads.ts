@@ -11,6 +11,7 @@ import { threadRead } from "@repo/database/schemas/thread-read";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
 import {
   and,
   eq,
@@ -45,8 +46,6 @@ const THREAD_ROOT_TABLE = alias(inboxMessage, "thread_root_message");
 export const THREAD_ROOT = chatColumnsOf(THREAD_ROOT_TABLE);
 
 export const THREAD_ROOT_MESSAGE_ID = THREAD_ROOT_TABLE.id;
-
-export const THREAD_ROOT_AGENT_ID = THREAD_ROOT_TABLE.agentId;
 
 const THREAD_REPLY_TABLE = alias(inboxMessage, "thread_reply");
 
@@ -118,6 +117,7 @@ function repliesOf(userId: string) {
   const past = sql`coalesce(${THREAD_READ_THROUGH}, '-infinity'::timestamptz)`;
   const fromOthers = sql`${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and not ${askKeyedBy(THREAD_REPLY.id, CLOSED_BY_AGENT)}`;
   const mentioned = sql`strpos(${THREAD_REPLY.text}, ${mention}) > 0`;
+  const speaksUp = sql`(${THREAD_REPLY.intent} is distinct from ${MANAGER_CHAT_INTENT.QUIET} or ${mentioned})`;
   const lastMention = sql`max(${THREAD_REPLY.createdAt}) filter (where ${fromOthers} and ${mentioned})`;
   const lastReplied = sql`max(${THREAD_REPLY.createdAt}) filter (where ${THREAD_REPLY.authorUserId} = ${userId})`;
 
@@ -131,7 +131,7 @@ function repliesOf(userId: string) {
         or ${mentioned}
         or ${askOf(userId, THREAD_REPLY.id)}
       )`.as(REPLIES_FIELD.MEMBER_IN),
-      unread: sql<boolean>`bool_or(${fromOthers})`.as(REPLIES_FIELD.UNREAD),
+      unread: sql<boolean>`bool_or(${fromOthers} and ${speaksUp})`.as(REPLIES_FIELD.UNREAD),
       mentionedAt:
         sql<Date | null>`case when ${lastMention} > coalesce(${lastReplied}, '-infinity'::timestamptz) then ${lastMention} end`.as(
           REPLIES_FIELD.MENTIONED_AT,

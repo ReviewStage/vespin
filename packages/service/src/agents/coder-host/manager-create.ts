@@ -1,6 +1,14 @@
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { deviceReachedBy } from "@repo/database/models/device-store";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_KIND, AGENT_MACHINE, managerInstructionsSchema } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  AGENT_MACHINE,
+  type AgentRunsOnRequest,
+  managerInstructionsSchema,
+  managerPersonalNameSchema,
+} from "@repo/features/agent-wire";
 import { managerFacePickSchema } from "@repo/features/manager-face";
 import { managerPrivateToWords } from "@repo/features/manager-members-view";
 import {
@@ -30,11 +38,13 @@ import {
   FROM_MESSAGE_INPUT,
   modelChoiceRefusalWords,
   orStoreRefusal,
+  runsOnOfStart,
+  START_RUNS_ON,
   startRefusalWords,
 } from "../agent-tools.js";
 import { viewerOf } from "../answer-reach.js";
 import { calledId } from "../called-id.js";
-import { PROPOSE_INPUT, proposalCardPosted } from "../proposal-cards.js";
+import { PROPOSE_INPUT, proposalAddresseeOf, proposalCardPosted } from "../proposal-cards.js";
 import { assigneeIdOf, memberLinkWrittenSchema } from "../task-assignee.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { causeOfCall } from "./from-message.js";
@@ -45,8 +55,8 @@ import { acceptedAgentChoice } from "./start.js";
 
 export const CREATE_MANAGER_REFUSAL = {
   UNREADABLE:
-    "Not made: pass a name or a template, and optionally a face, " +
-    "instructions, a model with its effort, and sharedWith; nothing else is read.",
+    "Not made: pass a name or a template, and optionally a personalName, a face, " +
+    "instructions, a model with its effort, runsOn, and sharedWith; nothing else is read.",
   NOT_MANAGER: "Not made: only a Manager makes another Manager.",
   MESSAGE_GONE: `Not made: ${AGENT_TOOL.CREATE_MANAGER} takes no message. Make the Manager without it, with what it should own as its instructions, then hand it the work with ${AGENT_TOOL.MESSAGE_AGENT}.`,
   NOT_IN_WORKSPACE:
@@ -55,6 +65,9 @@ export const CREATE_MANAGER_REFUSAL = {
   SHARED_CALLER:
     "Not made: the whole workspace reads your chat, so you make no Manager with limited access. " +
     "The member can make it in New Manager or ask their Chief of Staff.",
+  NOT_OWN_DEVICE:
+    "Not made: runsOn names no device of the member's own, and a manager runs on its owner's " +
+    `machines or in the cloud. ${AGENT_TOOL.LIST_MACHINES} lists them.`,
   NO_DEFAULT: `Not made: the member's default model is not offered to them; name a model and effort ${AGENT_TOOL.LIST_MODELS} lists.`,
 } as const;
 
@@ -69,6 +82,12 @@ const CREATE_MANAGER_INPUT = Schema.Struct({
       "The new Manager's name, its title from the start; left out, the template's.",
     ),
   ),
+  personalName: Schema.optionalKey(
+    describeWire(
+      managerPersonalNameSchema,
+      "A personal name for it, such as Ada, beside its name, which says its role; left out, null, or empty, it has none.",
+    ),
+  ),
   template: Schema.optionalKey(
     describeWire(
       Schema.Literals(MANAGER_TEMPLATES),
@@ -78,7 +97,7 @@ const CREATE_MANAGER_INPUT = Schema.Struct({
   face: Schema.optionalKey(
     describeWire(
       managerFacePickSchema,
-      "The face it wears: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, in the character's place if you like; left out, one is picked.",
+      "The face it wears: a color, and one Lucide icon, by its kebab-case name, or one emoji, drawn in place of its character; left out, the template's, or an emoji is picked.",
     ),
   ),
   instructions: Schema.optionalKey(
@@ -97,6 +116,13 @@ const CREATE_MANAGER_INPUT = Schema.Struct({
     describeWire(
       modelChoiceSchema.fields.effort,
       "The reasoning effort, as the model lists it; given with the model or not at all.",
+    ),
+  ),
+  runsOn: Schema.optionalKey(
+    describeWire(
+      START_RUNS_ON,
+      "Where it runs: vercel is the cloud, and device one of the member's own machines, by its " +
+        `name or id, which must be online. ${AGENT_TOOL.LIST_MACHINES} lists them. Left out, the cloud.`,
     ),
   ),
   sharedWith: Schema.optionalKey(
@@ -220,6 +246,23 @@ const sharedWithOf = (userId: string, workspaceId: string, made: ManagerMade) =>
     return Result.succeed(others);
   });
 
+const managerRunsOnOf = Effect.fnUntraced(function* (
+  userId: string,
+  made: ManagerMade,
+): Effect.fn.Return<Result.Result<AgentRunsOnRequest, string>, StoreFailure, DatabaseServices> {
+  const named = yield* runsOnOfStart(userId, made.runsOn);
+
+  if (Result.isFailure(named)) return Result.fail(named.failure);
+  const runsOn: AgentRunsOnRequest = named.success ?? { machine: AGENT_MACHINE.VERCEL };
+
+  if (runsOn.machine !== AGENT_MACHINE.DEVICE) return Result.succeed(runsOn);
+  const device = yield* deviceReachedBy(userId, runsOn.deviceId);
+
+  return Option.isSome(device) && device.value.userId === userId
+    ? Result.succeed(runsOn)
+    : Result.fail(CREATE_MANAGER_REFUSAL.NOT_OWN_DEVICE);
+});
+
 const managerChoiceOf = (userId: string, workspaceId: string, made: ManagerMade) =>
   acceptedAgentChoiceOf(
     userId,
@@ -256,6 +299,9 @@ export function runCreateManager(
       const sharedWith = yield* sharedWithOf(userId, workspace.value, made);
 
       if (Result.isFailure(sharedWith)) return agentToolRejected(sharedWith.failure);
+      const runsOn = yield* managerRunsOnOf(userId, made);
+
+      if (Result.isFailure(runsOn)) return agentToolRejected(runsOn.failure);
 
       const started = yield* startManager(
         Effect.succeed(call.agentSessions),
@@ -264,7 +310,8 @@ export function runCreateManager(
           idempotencyKey: call.clientKey,
           workspaceId: workspace.value,
           name: made.name,
-          runsOn: { machine: AGENT_MACHINE.VERCEL },
+          ...(made.personalName === undefined ? undefined : { personalName: made.personalName }),
+          runsOn: runsOn.success,
           model: choice.success.model,
           effort: choice.success.effort,
           ...(made.face === undefined ? undefined : { face: made.face }),
@@ -305,7 +352,10 @@ export function runCreateOrProposeManager(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const userId = callerUserId(call.caller);
+      const addressed = yield* proposalAddresseeOf(call, made.fromMessage);
+
+      if (Result.isFailure(addressed)) return agentToolRejected(addressed.failure);
+      const { userId } = addressed.success;
       const choice = yield* managerChoiceOf(userId, callerWorkspaceId(call.caller), made);
 
       if (Result.isFailure(choice)) return agentToolRejected(choice.failure);
@@ -319,12 +369,16 @@ export function runCreateOrProposeManager(
 
       if (Result.isFailure(asked)) return agentToolRejected(asked.failure);
       const sharedWith = asked.success;
+      const runsOn = yield* managerRunsOnOf(userId, made);
+
+      if (Result.isFailure(runsOn)) return agentToolRejected(runsOn.failure);
       const names = yield* readAccountNames(sharedWith ?? []);
       const { model, effort } = choice.success;
 
       const request = {
         name: made.name,
-        runsOn: { machine: AGENT_MACHINE.VERCEL },
+        ...(made.personalName === undefined ? undefined : { personalName: made.personalName }),
+        runsOn: runsOn.success,
         model,
         effort,
         ...(made.face === undefined ? undefined : { face: made.face }),
@@ -332,8 +386,8 @@ export function runCreateOrProposeManager(
         ...(sharedWith === undefined ? undefined : { privateTo: sharedWith }),
       };
 
-      return yield* proposalCardPosted(call, sandbox, {
-        subject: calledId(userId, call.clientKey),
+      return yield* proposalCardPosted(call, addressed.success, sandbox, {
+        subject: calledId(callerUserId(call.caller), call.clientKey),
         name: made.name,
         detail:
           sharedWith === undefined

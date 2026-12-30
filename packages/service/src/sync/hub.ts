@@ -127,6 +127,8 @@ interface Listening {
 interface Hub {
   readonly listener: SyncListenerService;
   readonly watchers: Watchers;
+  stirred: Deferred.Deferred<void>;
+  stirring: boolean;
 }
 
 const decodeNotification = Schema.decodeEffect(SyncNotificationSchema);
@@ -152,6 +154,24 @@ function dispatch(watchers: Watchers, change: SyncChange, at: number): void {
     }
   }
 }
+
+const stir = (hub: Hub) =>
+  Effect.suspend(() => {
+    if (hub.stirring) return Effect.void;
+    hub.stirring = true;
+
+    return Effect.forkDetach(
+      Effect.andThen(
+        Effect.sleep(COALESCE),
+        Effect.sync(() => {
+          const { stirred } = hub;
+          hub.stirring = false;
+          hub.stirred = Deferred.makeUnsafe();
+          Deferred.doneUnsafe(stirred, Effect.void);
+        }),
+      ),
+    );
+  });
 
 function taken(watcher: Watcher): readonly string[] {
   const txids = [...watcher.txids];
@@ -285,6 +305,7 @@ const heard = (
                 ),
               ),
       }),
+      Effect.andThen(stir(hub)),
     ),
   ).pipe(
     Effect.tapError(logStoreFailure),
@@ -383,21 +404,27 @@ const confirmed = (listening: Listening) =>
     }),
   );
 
-const nextOf = (watcher: Watcher, listening: Listening, fallback: Duration.Duration) =>
+const nextOf = (
+  watcher: Watcher,
+  listening: Listening,
+  fallback: Duration.Duration,
+  stirred: Effect.Effect<void> = Effect.never,
+) =>
   Effect.gen(function* () {
-    const woken = Effect.as(Deferred.await(watcher.woken), true);
+    const woken = Effect.raceFirst(
+      Effect.as(Effect.andThen(Deferred.await(watcher.woken), Effect.sleep(COALESCE)), true),
+      Effect.as(stirred, true),
+    );
 
     const notified =
       listening.state === LISTENER_STATE.UP
         ? yield* woken
         : yield* Effect.race(woken, Effect.as(Effect.sleep(fallback), false));
 
-    if (notified) {
-      yield* Effect.sleep(COALESCE);
-      yield* Metric.update(SYNC_METRIC.WAKES, 1);
-    } else yield* Metric.update(SYNC_METRIC.FALLBACK_WAKES, 1);
+    yield* Metric.update(notified ? SYNC_METRIC.WAKES : SYNC_METRIC.FALLBACK_WAKES, 1);
+    const own = !notified || Deferred.isDoneUnsafe(watcher.woken);
 
-    return taken(watcher);
+    return { txids: taken(watcher), own };
   });
 
 const watchOn =
@@ -427,7 +454,10 @@ const watchOn =
       );
 
       return {
-        next: nextOf(watcher, listening, fallback),
+        next: Effect.map(nextOf(watcher, listening, fallback), ({ txids }) => txids),
+        nextOfAny: Effect.sync(() =>
+          nextOf(watcher, listening, fallback, Deferred.await(hub.stirred)),
+        ),
         heardAt: Effect.sync(() => Option.fromUndefinedOr(watcher.answeredHeardAt)),
       } satisfies SyncWatch;
     });
@@ -438,6 +468,8 @@ export const syncHub = Layer.effect(
     const hub: Hub = {
       listener: yield* SyncListener,
       watchers: { byTopic: new Map(), all: new Set() },
+      stirred: Deferred.makeUnsafe(),
+      stirring: false,
     };
 
     const listener = yield* RcRef.make({ acquire: opened(hub), idleTimeToLive: LISTENER.IDLE });

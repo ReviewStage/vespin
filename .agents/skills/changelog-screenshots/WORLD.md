@@ -15,9 +15,9 @@ it and records what a release adds.
   more rows (a mention picker, a member's usage) fill with Stage's Managers,
   never with an invented teammate.
 - **Stage** (`@repo/demo/workspace`) is listed first, the GitHub
-  organization `ReviewStage` connected and its logo as its picture, with
+  organization `stageinc` connected and its logo as its picture, with
   Dean's personal workspace beside it.
-- **`ReviewStage/vespin`** is the repository every task works in. Tasks,
+- **`stageinc/vespin`** is the repository every task works in. Tasks,
   agents, and pull requests are Vespin's own work, written as
   Conventional Commits titles with numbers in the 15000s.
 - **Stage's nine Managers** (`LIVED_IN_MANAGERS`, `@repo/demo/stories`):
@@ -50,7 +50,7 @@ it and records what a release adds.
    transcript, chat, Slack message, email, or customer.
 
 A picture that is a mockup rather than the app (Slack, a GitHub comment, a
-stageshow card) draws Stage's Slack and `ReviewStage/vespin`'s GitHub with the
+stageshow card) draws Stage's Slack and `stageinc/vespin`'s GitHub with the
 same names and portraits, and a Manager's face from `assets/manager-face-*.png`.
 A page or picture an agent shows inside Vespin is a screen of Vespin itself.
 

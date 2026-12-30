@@ -4,13 +4,14 @@ import {
   MANAGER_FACE_COLOR,
   type ManagerFace as ManagerFaceValue,
 } from "@repo/features/manager-face";
-import { MANAGER_VISIBILITY_WORDS } from "@repo/features/manager-members-view";
+import { MANAGER_SHARING_WORDS } from "@repo/features/manager-members-view";
 import {
   MANAGER_TEMPLATE_DRAFT,
   type ManagerTemplateDraft,
 } from "@repo/features/manager-templates";
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-agents-model";
 import { HarnessMark } from "@repo/panel/harness-mark";
 import { MANAGER_FACE_SIZE, ManagerFace, type ManagerFaceSize } from "@repo/panel/manager-face";
 import { Time } from "@repo/panel/time";
@@ -25,6 +26,9 @@ import {
   CommentsIcon,
   EllipsisIcon,
   GearIcon,
+  GROUP_HEADING,
+  GROUP_LOOK,
+  GroupHeader,
   IconButton,
   LIST_DENSITY,
   LIST_ROW_CURRENT,
@@ -54,7 +58,7 @@ import {
   WorkingMark,
   WorkspaceTilePress,
 } from "@repo/ui";
-import { ChevronDownIcon, InboxIcon } from "@repo/ui/icons";
+import { ChevronDownIcon, GLYPH, InboxIcon } from "@repo/ui/icons";
 import { createContext, type ReactNode, useContext } from "react";
 import { MINUTE, STORY_NOW, still } from "./landing-story";
 
@@ -209,6 +213,7 @@ function DesktopPlaces({
       <NavItem
         icon={<InboxIcon />}
         current={place === DESKTOP_PLACE.INBOX ? NAV_CURRENT.PAGE : undefined}
+        count={unread ? { value: 1, noun: "needs you", tone: STATUS_TONE.ATTENTION } : undefined}
         unread={unread}
       >
         Inbox
@@ -229,7 +234,7 @@ function RosterAgentRow({
     <ListRow
       density={LIST_DENSITY.DENSE}
       ink={LIST_ROW_INK.SIDEBAR}
-      depth={2}
+      depth={1}
       nest={nest}
       lineage
       leading={agent.working ? <WorkingMark /> : <HarnessMark provider={agent.provider} />}
@@ -250,14 +255,12 @@ function ManagerRow({
   current,
   working,
   ago,
-  nest,
   fold,
 }: {
   manager: ManagerId;
   current: boolean;
   working: boolean;
   ago: number;
-  nest?: ListRowNest | undefined;
   fold?: ListRowFold | undefined;
 }): React.JSX.Element {
   const { name } = TEAM[manager];
@@ -266,8 +269,6 @@ function ManagerRow({
     <ListRow
       density={LIST_DENSITY.DENSE}
       ink={LIST_ROW_INK.SIDEBAR}
-      depth={nest === undefined ? 0 : 1}
-      nest={nest}
       lineage
       fold={fold}
       leading={<ManagerMark manager={manager} working={working} />}
@@ -275,7 +276,7 @@ function ManagerRow({
         manager === MANAGER.CHIEF ? (
           <span className="ui-landing-private-name">
             {name}
-            <PrivateMark label={MANAGER_VISIBILITY_WORDS.PRIVATE} />
+            <PrivateMark label={MANAGER_SHARING_WORDS.ONLY_YOU} />
           </span>
         ) : (
           name
@@ -308,45 +309,55 @@ function TeamRoster({
     );
 
   return (
-    <nav className="ui-landing-roster" aria-label={TEAM[MANAGER.CHIEF].name}>
-      <List label="Managers" density={LIST_DENSITY.DENSE}>
-        <ManagerRow
-          manager={MANAGER.CHIEF}
-          current={current === MANAGER.CHIEF}
-          working={working.includes(MANAGER.CHIEF)}
-          ago={0}
-          fold={{ ...MANAGER_FOLD, label: `Agents of ${TEAM[MANAGER.CHIEF].name}` }}
-        />
-        {MANAGERS_LISTED.flatMap((manager, place) => {
-          const owned = agents.filter((agent) => agent.manager === manager);
-          const more = place < MANAGERS_LISTED.length - 1;
+    <div className="ui-landing-roster">
+      <nav aria-label={TEAM[MANAGER.CHIEF].name}>
+        <List label={TEAM[MANAGER.CHIEF].name} density={LIST_DENSITY.DENSE}>
+          <ManagerRow
+            manager={MANAGER.CHIEF}
+            current={current === MANAGER.CHIEF}
+            working={working.includes(MANAGER.CHIEF)}
+            ago={0}
+          />
+        </List>
+      </nav>
+      <nav aria-label={SIDEBAR_AGENT_HEAD.MANAGERS}>
+        <GroupHeader
+          heading={GROUP_HEADING.NONE}
+          look={GROUP_LOOK.HEADING}
+          glyph={<GLYPH.MANAGER />}
+          label={SIDEBAR_AGENT_HEAD.MANAGERS}
+          fold={MANAGER_FOLD}
+        >
+          <List label={SIDEBAR_AGENT_HEAD.MANAGERS} density={LIST_DENSITY.DENSE}>
+            {MANAGERS_LISTED.flatMap((manager) => {
+              const owned = agents.filter((agent) => agent.manager === manager);
 
-          return [
-            <ManagerRow
-              key={manager}
-              manager={manager}
-              current={current === manager}
-              working={working.includes(manager)}
-              ago={latest(manager)}
-              nest={{ position: place + 1, size: MANAGERS_LISTED.length }}
-              fold={
-                owned.length === 0
-                  ? undefined
-                  : { ...MANAGER_FOLD, label: `Agents of ${TEAM[manager].name}` }
-              }
-            />,
-            ...owned.map((agent, at) => (
-              <RosterAgentRow
-                key={agent.id}
-                agent={agent}
-                nest={{ position: at + 1, size: owned.length, rails: [more] }}
-              />
-            )),
-          ];
-        })}
-      </List>
-      <NavItem icon={<PlusIcon />}>New Manager</NavItem>
-    </nav>
+              return [
+                <ManagerRow
+                  key={manager}
+                  manager={manager}
+                  current={current === manager}
+                  working={working.includes(manager)}
+                  ago={latest(manager)}
+                  fold={
+                    owned.length === 0
+                      ? undefined
+                      : { ...MANAGER_FOLD, label: `Agents of ${TEAM[manager].name}` }
+                  }
+                />,
+                ...owned.map((agent, at) => (
+                  <RosterAgentRow
+                    key={agent.id}
+                    agent={agent}
+                    nest={{ position: at + 1, size: owned.length }}
+                  />
+                )),
+              ];
+            })}
+          </List>
+        </GroupHeader>
+      </nav>
+    </div>
   );
 }
 

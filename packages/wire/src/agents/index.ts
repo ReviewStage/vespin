@@ -123,6 +123,8 @@ export {
   managerNoticeSchema,
   NATIVE_AGENT_RUNTIMES,
   type NativeAgentRuntime,
+  type OriginRun,
+  originRunSchema,
 } from "./agent-summary.js";
 
 export {
@@ -162,6 +164,7 @@ export {
   agentMilestoneSchema,
   agentOriginSchema,
   agentPageAnswerSchema,
+  agentPersonalNameRequestSchema,
   agentPinRequestSchema,
   agentReadRequestSchema,
   agentRenameRequestSchema,
@@ -215,6 +218,12 @@ export {
 } from "./machine-standing.js";
 
 export {
+  MANAGER_BACKGROUND_KIND,
+  type ManagerBackground,
+  managerBackgroundSchema,
+} from "./manager-background.js";
+
+export {
   MANAGER_FACE_CHARACTER,
   MANAGER_FACE_COLOR,
   type ManagerFaceCharacter,
@@ -228,6 +237,7 @@ export {
   type ManagerCreateRequest,
   managerCreateRequestSchema,
   managerInstructionsSchema,
+  managerPersonalNameSchema,
 } from "./manager-wire.js";
 
 export {

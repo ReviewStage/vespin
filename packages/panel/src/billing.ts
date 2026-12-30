@@ -1,4 +1,5 @@
 import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
+import { readerZone } from "@repo/features/date-mention";
 import type { DayRange } from "@repo/features/day-range";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
@@ -70,7 +71,9 @@ export function billingBreakdownQuery(
 }
 
 function rangeAsked(workspaceId: string, range: DayRange | undefined) {
-  return range === undefined ? { workspaceId } : { workspaceId, from: range.from, to: range.to };
+  const asked = { workspaceId, timeZone: readerZone() };
+
+  return range === undefined ? asked : { ...asked, from: range.from, to: range.to };
 }
 
 export function billingTokensQuery(
@@ -95,6 +98,7 @@ export function billingTokensQuery(
       manages,
       member ?? null,
       provider ?? null,
+      asked.timeZone,
     ],
     queryFn: () => askAct(ACT_KIND.WORKSPACE_BILLING_TOKENS, asked),
     staleTime: BILLING_READ_FRESH_MS,
@@ -124,6 +128,7 @@ export function billingActivityQuery(
       range?.to ?? null,
       manages,
       member ?? null,
+      asked.timeZone,
     ],
     queryFn: () =>
       askAct(

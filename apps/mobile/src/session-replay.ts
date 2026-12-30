@@ -1,5 +1,4 @@
 import type { ProductEvent } from "@repo/features/analytics";
-import type { FeatureFlag } from "@repo/features/feature-flags";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import {
@@ -17,6 +16,8 @@ import { reportReplayFailure } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
 import { launchFixtureProfile, launchStubsAuthServer } from "./host/launch-arguments.js";
 import { useAppState } from "./host/use-app-state.js";
+import { flagKeptOn, keepFlags } from "./kept-flags.js";
+import { LAUNCH_PHASE, launchPhaseReached } from "./launch-phases.js";
 import {
   type FollowedAccount,
   recordsReplay,
@@ -36,13 +37,15 @@ const PostHogBuildSchema = Schema.Struct({
   released: Schema.Boolean,
 });
 
+const OPEN_IDLE_TIMEOUT_MS = 1000;
+
 type PostHogBuild = typeof PostHogBuildSchema.Type;
 
 const UNRELEASED_BUILD: PostHogBuild = { projectApiKey: "", released: false };
 
 const decodePostHogBuild = Schema.decodeUnknownOption(PostHogBuildSchema);
 
-function replayClient(): PostHog | undefined {
+function recordedBuild(): PostHogBuild | undefined {
   const build = Option.getOrElse(
     decodePostHogBuild(Constants.expoConfig?.extra?.posthog),
     () => UNRELEASED_BUILD,
@@ -54,9 +57,20 @@ function replayClient(): PostHog | undefined {
     stubsServer: launchFixtureProfile() !== undefined || launchStubsAuthServer(),
   });
 
-  if (!records) return undefined;
+  return records ? build : undefined;
+}
 
-  return new PostHog(build.projectApiKey, {
+const recorded = recordedBuild();
+
+let opened: PostHog | undefined;
+
+async function openReplay(build: PostHogBuild): Promise<PostHog> {
+  await launchPhaseReached(LAUNCH_PHASE.FIRST_FRAME);
+  await new Promise<void>((resolve) => {
+    requestIdleCallback(() => resolve(), { timeout: OPEN_IDLE_TIMEOUT_MS });
+  });
+
+  const client = new PostHog(build.projectApiKey, {
     host: `${LINK_ORIGIN}${POSTHOG_PROXY.PATH}`,
     defaultOptIn: false,
     captureAppLifecycleEvents: false,
@@ -70,15 +84,24 @@ function replayClient(): PostHog | undefined {
         : SESSION_REPLAY_SAMPLE_RATE.APP_STORE,
     },
   });
+
+  client.onFeatureFlags(({ flags }) => keepFlags(flags));
+  await client.ready();
+  opened = client;
+
+  return client;
 }
 
-export const replay = replayClient();
+export const replay = recorded === undefined ? undefined : openReplay(recorded);
 
-export async function flagEnabledAtLaunch(flag: FeatureFlag): Promise<boolean> {
-  if (replay === undefined) return false;
-  await replay.ready();
+export function flagOnAtLaunch(flag: string): boolean {
+  return recorded !== undefined && flagKeptOn(flag);
+}
 
-  return replay.isFeatureEnabled(flag, { sendFeatureFlagEvent: false }) === true;
+export function flagOnNow(flag: string): boolean {
+  return opened === undefined
+    ? flagOnAtLaunch(flag)
+    : opened.isFeatureEnabled(flag, { sendFeatureFlagEvent: false }) === true;
 }
 
 function followedAccount(state: AppStateSnapshot): FollowedAccount | undefined {

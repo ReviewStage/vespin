@@ -84,6 +84,10 @@ function requeued(opening: Set<string>, recorded: readonly string[]): void {
   }
 }
 
+async function undoneUnlessSqliteDid(held: SqlitePrimitives, undo: string): Promise<void> {
+  await held.exec(undo).catch(() => undefined);
+}
+
 function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>): SQLiteDriver {
   let queue: Promise<unknown> = Promise.resolve();
   let savepoints = 0;
@@ -115,8 +119,10 @@ function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>):
 
           return result;
         } catch (cause) {
-          await held.exec(`ROLLBACK TO SAVEPOINT ${name}`);
-          await held.exec(`RELEASE SAVEPOINT ${name}`);
+          await undoneUnlessSqliteDid(
+            held,
+            `ROLLBACK TO SAVEPOINT ${name}; RELEASE SAVEPOINT ${name}`,
+          );
           throw cause;
         }
       },
@@ -139,7 +145,7 @@ function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>):
 
           return result;
         } catch (cause) {
-          await held.exec("ROLLBACK");
+          await undoneUnlessSqliteDid(held, "ROLLBACK");
           throw cause;
         }
       }),
@@ -157,7 +163,7 @@ function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>):
           return result;
         } catch (cause) {
           requeued(opening, recorded);
-          await held.exec("ROLLBACK");
+          await undoneUnlessSqliteDid(held, "ROLLBACK");
           throw cause;
         }
       }),
@@ -202,13 +208,17 @@ async function evictedOverBudget(
   driver: SQLiteDriver,
   generations: CacheGenerations,
   budgetBytes: number,
+  inUse: ReadonlySet<string>,
 ): Promise<number> {
   const oldestFirst = await driver.query<OpenedRow>("SELECT name FROM kind_opened ORDER BY at");
   let evictedKinds = 0;
 
   for (const { name } of oldestFirst) {
     if ((await usedBytes(driver)) <= budgetBytes) break;
-    await generationDropped(generations, name);
+    const opened = () => inUse.has(name);
+
+    if (opened() || !(await generationDropped(generations, name, opened))) continue;
+
     await driver.run("DELETE FROM kind_opened WHERE name = ?", [name]);
     evictedKinds += 1;
   }
@@ -235,17 +245,6 @@ export async function databaseMade(
 ): Promise<void> {
   await pragmasSet(queuedSqliteDriver(primitives, new Set()), sizes);
   await primitives.exec("PRAGMA temp_store = MEMORY");
-}
-
-async function prepared(
-  driver: SQLiteDriver,
-  generations: CacheGenerations,
-  sizes: KeptSqliteSizes,
-): Promise<number> {
-  await pragmasSet(driver, sizes);
-  await driver.exec(OPENED_TABLE);
-
-  return evictedOverBudget(driver, generations, sizes.budgetBytes);
 }
 
 export interface KeptSqliteSizes {
@@ -306,37 +305,54 @@ export async function keptSqliteStore(
   primitives: SqlitePrimitives,
   sizes: KeptSqliteSizes,
 ): Promise<KeptSqliteStore> {
+  try {
+    await pragmasSet(queuedSqliteDriver(primitives, new Set()), sizes);
+
+    return await keptStoreInMade(primitives, sizes);
+  } catch (cause) {
+    await primitives.close();
+    throw cause;
+  }
+}
+
+export async function keptStoreInMade(
+  primitives: SqlitePrimitives,
+  sizes: KeptSqliteSizes,
+): Promise<KeptSqliteStore> {
   const opening = new Set<string>();
+  const inUse = new Set<string>();
   const driver = queuedSqliteDriver(primitives, opening);
 
   const { adapterAt, generations } = versionedAdapters(driver);
 
-  const evictedKinds = await prepared(driver, generations, sizes).catch(async (cause: unknown) => {
-    await primitives.close();
-    throw cause;
-  });
+  await driver.exec(OPENED_TABLE);
+
+  const evicting = evictedOverBudget(driver, generations, sizes.budgetBytes, inUse);
+  const openingsRecorded = () => driver.transaction(() => Promise.resolve());
+
+  evicting.catch(() => undefined);
 
   return {
     adapterAt,
     generations,
     sized: async () => {
+      const evictedKinds = await evicting;
+
       if ((await fileBytes(driver)) > sizes.budgetBytes) await shrunk(driver);
+
+      await driver.exec("PRAGMA optimize");
 
       return { fileBytes: await fileBytes(driver), evictedKinds };
     },
     opened: (name) => {
+      inUse.add(name);
       opening.delete(name);
       opening.add(name);
 
       return Promise.resolve();
     },
     close: () =>
-      driver
-        .exec("PRAGMA optimize")
-        .finally(() =>
-          opening.size === 0 ? undefined : driver.transaction(() => Promise.resolve()),
-        )
-        .then(primitives.close, primitives.close),
+      evicting.then(openingsRecorded, openingsRecorded).then(primitives.close, primitives.close),
   };
 }
 

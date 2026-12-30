@@ -1,13 +1,13 @@
 import { Host, HStack } from "@expo/ui/swift-ui";
 import { tint } from "@expo/ui/swift-ui/modifiers";
-import { memo, type ReactNode, useEffect, useState } from "react";
+import { createContext, memo, type ReactNode, useContext, useEffect, useState } from "react";
 import { Animated, type LayoutChangeEvent, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { CardSurfaceProvider } from "./card.js";
 import { EmptyState, type EmptyStateProps } from "./empty-state.js";
-import { DockRoom, useDockRoom } from "./glass-bar.js";
+import { DockBarMeasure, DockRoom, useDockRoom } from "./glass-bar.js";
 import type { Glyph } from "./glyph.js";
 import { MessageWashProvider } from "./held-menu.js";
 import { KeyboardDeckArea } from "./keyboard-dock.js";
@@ -20,6 +20,8 @@ export interface CatchUpFootAct {
   readonly onPress: () => void;
   readonly primary?: boolean | undefined;
 }
+
+const FrontComposerMeasure = createContext<((height: number) => void) | undefined>(undefined);
 
 const END_FADE_MS = 300;
 
@@ -46,6 +48,16 @@ export function CatchUpSlot({
   readonly front: boolean;
   readonly children?: ReactNode;
 }) {
+  const measureFront = useContext(FrontComposerMeasure);
+  const [composerHeight, setComposerHeight] = useState(0);
+
+  useEffect(() => {
+    if (!front) return;
+    measureFront?.(composerHeight);
+
+    return () => measureFront?.(0);
+  }, [front, composerHeight, measureFront]);
+
   return (
     <View
       style={StyleSheet.absoluteFill}
@@ -54,7 +66,7 @@ export function CatchUpSlot({
       accessibilityElementsHidden={!front}
       importantForAccessibility={front ? "auto" : "no-hide-descendants"}
     >
-      {children}
+      <DockBarMeasure value={setComposerHeight}>{children}</DockBarMeasure>
     </View>
   );
 }
@@ -63,18 +75,16 @@ export function CatchUpFace({ children }: { readonly children: ReactNode }) {
   const colors = useColors();
 
   return (
-    <Host
+    <View
       style={[
         styles.face,
         { backgroundColor: colors.DECK_CARD, borderColor: colors.DECK_CARD_EDGE },
       ]}
-      ignoreSafeArea="all"
-      modifiers={[tint(colors.TEXT)]}
     >
       <CardSurfaceProvider fill={colors.DECK_ASK} edge={colors.DECK_ASK_EDGE}>
         <MessageWashProvider color={colors.DECK_CARD}>{children}</MessageWashProvider>
       </CardSurfaceProvider>
-    </Host>
+    </View>
   );
 }
 
@@ -176,6 +186,7 @@ export function CatchUpDeck({
   const [overlap, setOverlap] = useState(0);
   const [progress, setProgress] = useState(0);
   const [width, setWidth] = useState(0);
+  const [composerHeight, setComposerHeight] = useState(0);
 
   const side = Math.max(SPACE.S3, readingSides(width));
 
@@ -201,6 +212,7 @@ export function CatchUpDeck({
     <View style={styles.page} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       <KeyboardDeckArea
         active={active}
+        dismissPadding={active && composerHeight > 0 ? composerHeight + keyboardGap : 0}
         restingTop={restingTop}
         raisedTop={raisedTop}
         sideInset={side}
@@ -227,7 +239,7 @@ export function CatchUpDeck({
         >
           <DockRoom value={0}>
             {end}
-            {children}
+            <FrontComposerMeasure value={setComposerHeight}>{children}</FrontComposerMeasure>
           </DockRoom>
         </View>
       </KeyboardDeckArea>

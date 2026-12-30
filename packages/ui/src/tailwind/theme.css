@@ -333,6 +333,7 @@
   --spacing-repository-lines: calc(6.5 * var(--ui-space-24));
   --container-dialog-confirm: min(var(--ui-dialog-confirm-width), 100%);
   --container-dialog-wide: min(var(--ui-dialog-wide-width), 100%);
+  --container-dialog-message: min(var(--ui-dialog-message-width), 100%);
   --container-dialog-composer: min(var(--ui-dialog-composer-width), 100%);
   --container-dialog-composer-reach: calc(100% + 2 * var(--ui-space-12));
   --container-dialog-sections: min(var(--ui-dialog-sections-width), 100%);
@@ -542,6 +543,8 @@
   --spacing-progress-mark: var(--ui-space-8);
   --spacing-progress-mark-width: var(--ui-space-2);
   --container-progress: 160px;
+  --container-profile-name: 280px;
+  --spacing-portrait-mark: 28px;
   --grid-template-columns-usage-meters: auto minmax(0, var(--container-progress)) auto auto;
   --grid-template-columns-usage-meters-fill: auto minmax(0, 1fr) auto auto;
   --spacing-toast-gap: var(--ui-space-8);
@@ -914,8 +917,8 @@
     var(--ui-popover-room, 100vh)
   );
   --spacing-popover-narrow: var(--ui-popover-width-narrow);
+  --spacing-popover-regular: var(--ui-popover-width-regular);
   --spacing-popover-wide: var(--ui-popover-width-wide);
-  --spacing-resource-nest: calc(var(--resource-depth, 0) * var(--ui-space-12));
   --spacing-image-diff-side: 200px;
   --spacing-snippet-pending: calc(var(--snippet-rows) * var(--snippet-row));
   --spacing-picture-held: var(--picture-held-height);
@@ -970,6 +973,7 @@
   --spacing-manager-face-row: var(--spacing-avatar-row);
   --spacing-manager-face-message: var(--spacing-avatar-card);
   --spacing-manager-face-header: calc(var(--ui-space-48) + var(--ui-space-8));
+  --spacing-manager-face-profile: calc(var(--ui-space-48) * 2);
   --color-manager-face-yellow: var(--ui-color-manager-face-yellow);
   --color-manager-face-green: var(--ui-color-manager-face-green);
   --color-manager-face-blue: var(--ui-color-manager-face-blue);

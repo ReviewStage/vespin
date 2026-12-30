@@ -127,7 +127,7 @@ const SUITE = Layer.merge(getTestDB(), sandboxes.layer);
 const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_REPOSITORY = `${RELAY.owner}/${RELAY.name}`;
 
-const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 23 }, (_, index) => ({
+const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 24 }, (_, index) => ({
   id: 8_000 + index,
   login: RELAY.owner,
   accountId: 80_000 + index,
@@ -422,6 +422,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           idempotencyKey: randomUUID(),
           workspaceId,
           name: "Billing",
+          personalName: " Ada ",
           repositories: [RELAY_REPOSITORY],
           runsOn: { machine: AGENT_MACHINE.VERCEL },
           model: AGENT_DEFAULT_CHOICE.model,
@@ -449,6 +450,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             agent.organizationId,
             agent.userId,
             agent.title,
+            agent.personalName,
             agent.prompt,
             agent.face,
             agent.repository,
@@ -460,6 +462,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             workspaceId,
             owner,
             "Billing",
+            "Ada",
             null,
             { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
             null,
@@ -504,10 +507,16 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           ...request,
           idempotencyKey: randomUUID(),
           name: MANAGER_TEMPLATE_DRAFT.backend.name,
+          personalName: "  ",
           instructions: MANAGER_TEMPLATE_DRAFT.backend.instructions,
         }).pipe(Effect.provide(services));
 
         const templatedAgent = Option.getOrThrow(yield* readAgent(owner, templated.agent.id));
+        assert.deepEqual(
+          [started.success.agent.personalName, templated.agent.personalName],
+          ["Ada", undefined],
+        );
+        assert.equal(templatedAgent.personalName, null);
         assert.equal(templatedAgent.managerTemplate, "backend");
         assert.equal(templatedAgent.instructions, null);
         assert.ok(
@@ -517,6 +526,31 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           "an untouched template Manager stores its template key and still introduces its charge",
         );
       }),
+  );
+
+  it.effect("Managers made with no face picked each wear an emoji of their own", () =>
+    Effect.gen(function* () {
+      const { owner, workspaceId } = yield* openConnectedWorkspace;
+      const { agentSessions } = fakeAgentSessions();
+
+      const faces = yield* Effect.forEach(["Billing", "Releases", "Docs"], (name) =>
+        Effect.gen(function* () {
+          const made = yield* startManager(agentSessions, owner, {
+            idempotencyKey: randomUUID(),
+            workspaceId,
+            name,
+            runsOn: { machine: AGENT_MACHINE.VERCEL },
+            model: AGENT_DEFAULT_CHOICE.model,
+            effort: "high",
+          }).pipe(Effect.provide(services));
+
+          return Option.getOrThrow(yield* readAgent(owner, made.agent.id)).face;
+        }),
+      );
+
+      assert.ok(faces.every((face) => face?.emoji !== undefined && face.glyph === undefined));
+      assert.equal(new Set(faces.map((face) => `${face?.color} ${face?.emoji}`)).size, 3);
+    }),
   );
 
   it.effect(

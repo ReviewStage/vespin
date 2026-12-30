@@ -1,21 +1,25 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { BILLING_TOKEN_SOURCE, type BillingTokenSource } from "@repo/features/billing-wire";
 import { NO_OWNER } from "@repo/features/owner-wire";
-import { and, asc, desc, eq, gte, lt, sql, sum } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, lt, sql, sum } from "drizzle-orm";
 import { Array as Arr, Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database } from "../core/query.js";
+import { Database, queryBuilder } from "../core/query.js";
 import type { WorkspaceDatabase } from "../core/scoped-db.js";
 import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentRepository } from "../schemas/agent-repository.js";
 import { sandboxOwnerTable } from "../schemas/sandbox-owner.js";
 import { usageChargeTable } from "../schemas/usage-charge.js";
-import { USAGE_KIND, UsageFiguresSchema, usageKindSchema } from "../usage-vocabulary.js";
+import {
+  USAGE_KIND,
+  UsageFiguresSchema,
+  type UsageKind,
+  usageKindSchema,
+} from "../usage-vocabulary.js";
 import { agentAutomationRunSql } from "./agent-name.js";
 import type { AgentStoreEffect } from "./agent-store.js";
-import { JOINS_PRIMARY_REPOSITORY, PRIMARY_REPOSITORY } from "./primary-repository.js";
-import { agentVisibleTo } from "./workspace-store.js";
+import { PRIMARY_REPOSITORY } from "./primary-repository.js";
+import { agentVisibleTo, agentWithheldFrom } from "./workspace-store.js";
 
 const WRITE_CHUNK = 1000;
 
@@ -63,6 +67,7 @@ const TOP_AGENTS = 10;
 
 const RepositoryTotalSchema = Schema.Struct({
   repository: Schema.NullOr(Schema.String),
+  withheld: Schema.Boolean,
   amountMicroUsd: Schema.Number,
   sessions: Schema.Number,
   billedMinutes: Schema.Number,
@@ -71,7 +76,7 @@ const RepositoryTotalSchema = Schema.Struct({
 export type UsageRepositoryTotal = typeof RepositoryTotalSchema.Type;
 
 const AgentTotalSchema = Schema.Struct({
-  agentId: Schema.String,
+  agentId: Schema.NullOr(Schema.String),
   title: Schema.NullOr(Schema.String),
   taskId: Schema.NullOr(Schema.String),
   repository: Schema.NullOr(Schema.String),
@@ -179,13 +184,18 @@ const findDayTotals = SqlSchema.findAll({
 });
 
 const findSandboxDayTotals = SqlSchema.findAll({
-  Request: MemberMonthSchema,
+  Request: Schema.Struct({ ...MemberMonthSchema.fields, timeZone: Schema.String }),
   Result: SandboxDayTotalSchema,
   execute: (month) =>
-    Database.use((db) =>
-      db
+    Database.use((db) => {
+      const day =
+        sql<string>`to_char(${usageChargeTable.occurredAt} at time zone ${month.timeZone}, 'YYYY-MM-DD')`.as(
+          "day",
+        );
+
+      return db
         .select({
-          day: UTC_DAY,
+          day,
           userId: usageChargeTable.userId,
           source: SANDBOX_SOURCE_SQL,
           billedMinutes: MINUTES,
@@ -200,72 +210,120 @@ const findSandboxDayTotals = SqlSchema.findAll({
           ),
         )
         .where(and(inMemberMonth(month), eq(usageChargeTable.kind, USAGE_KIND.SANDBOX_SESSION)))
-        .groupBy(UTC_DAY, usageChargeTable.userId, SANDBOX_SOURCE_SQL)
-        .orderBy(UTC_DAY, usageChargeTable.userId, SANDBOX_SOURCE_SQL),
-    ),
+        .groupBy(day, usageChargeTable.userId, SANDBOX_SOURCE_SQL)
+        .orderBy(day, usageChargeTable.userId, SANDBOX_SOURCE_SQL);
+    }),
 });
 
-const findRepositoryTotals = SqlSchema.findAll({
-  Request: MemberMonthSchema,
-  Result: RepositoryTotalSchema,
-  execute: (month) =>
-    Database.use((db) =>
-      db
-        .select({
-          repository: agentRepository.repository,
-          amountMicroUsd: SUMMED,
-          sessions: COUNTED,
-          billedMinutes: MINUTES,
-        })
-        .from(usageChargeTable)
-        .leftJoin(sandboxOwnerTable, OWNED)
-        .leftJoin(
-          agentTable,
-          and(
-            eq(agentTable.id, sandboxOwnerTable.agentId),
-            eq(agentTable.organizationId, usageChargeTable.organizationId),
-          ),
-        )
-        .leftJoin(agentRepository, JOINS_PRIMARY_REPOSITORY)
-        .where(inMemberMonth(month))
-        .groupBy(agentRepository.repository)
-        .orderBy(desc(SUMMED)),
-    ),
+const chargesByAgent = (viewer: WorkspaceDatabase, month: typeof MemberMonthSchema.Type) => {
+  const withheld = agentWithheldFrom(viewer);
+  const visible = agentVisibleTo(viewer.userId);
+
+  return queryBuilder
+    .select({
+      agentId: sql<string | null>`${agentTable.id}`.as("agent_id"),
+      withheld: withheld.as("withheld"),
+      title: sql<string | null>`case when ${visible} then ${agentTable.title} end`.as("title"),
+      taskId: sql<string | null>`case when ${visible} then ${agentTable.taskId} end`.as("task_id"),
+      repository: sql<string | null>`case when not ${withheld} then ${PRIMARY_REPOSITORY} end`.as(
+        "repository",
+      ),
+      userId:
+        sql<string>`coalesce(case when ${withheld} then ${usageChargeTable.userId} else ${agentTable.userId} end, ${NO_OWNER})`.as(
+          "user_id",
+        ),
+      amountMicroUsd: SUMMED.as("amount_micro_usd"),
+      sessions: COUNTED.as("sessions"),
+      billedMinutes: MINUTES.as("billed_minutes"),
+    })
+    .from(usageChargeTable)
+    .leftJoin(sandboxOwnerTable, OWNED)
+    .leftJoin(
+      agentTable,
+      and(
+        eq(agentTable.id, sandboxOwnerTable.agentId),
+        eq(agentTable.organizationId, usageChargeTable.organizationId),
+      ),
+    )
+    .where(inMemberMonth(month))
+    .groupBy(agentTable.id, usageChargeTable.userId)
+    .as("charged");
+};
+
+type ChargesByAgent = ReturnType<typeof chargesByAgent>;
+
+const chargeSums = (charged: ChargesByAgent) => ({
+  amountMicroUsd: sql<string>`sum(${charged.amountMicroUsd})`.mapWith(Number),
+  sessions: sql<string>`sum(${charged.sessions})`.mapWith(Number),
+  billedMinutes: sql<string>`sum(${charged.billedMinutes})`.mapWith(Number),
 });
 
-const findAgentTotals = SqlSchema.findAll({
-  Request: Schema.Struct({ ...MemberMonthSchema.fields, readerId: Schema.String }),
-  Result: AgentTotalSchema,
-  execute: (month) =>
+const findRepositoryTotals = (viewer: WorkspaceDatabase) =>
+  SqlSchema.findAll({
+    Request: MemberMonthSchema,
+    Result: RepositoryTotalSchema,
+    execute: (month) =>
+      Database.use((db) => {
+        const charged = chargesByAgent(viewer, month);
+        const sums = chargeSums(charged);
+
+        return db
+          .select({ repository: charged.repository, withheld: charged.withheld, ...sums })
+          .from(charged)
+          .groupBy(charged.repository, charged.withheld)
+          .orderBy(desc(sums.amountMicroUsd));
+      }),
+  });
+
+const findAgentTotals = (viewer: WorkspaceDatabase) =>
+  SqlSchema.findAll({
+    Request: MemberMonthSchema,
+    Result: AgentTotalSchema,
+    execute: (month) =>
+      Database.use((db) => {
+        const charged = chargesByAgent(viewer, month);
+        const sums = chargeSums(charged);
+
+        const agentId = sql<
+          string | null
+        >`case when not ${charged.withheld} then ${charged.agentId} end`;
+
+        return db
+          .select({
+            agentId,
+            title: charged.title,
+            taskId: charged.taskId,
+            repository: charged.repository,
+            userId: charged.userId,
+            ...sums,
+          })
+          .from(charged)
+          .where(isNotNull(charged.agentId))
+          .groupBy(agentId, charged.title, charged.taskId, charged.repository, charged.userId)
+          .orderBy(desc(sums.amountMicroUsd), asc(agentId))
+          .limit(TOP_AGENTS);
+      }),
+  });
+
+const SOURCE_TIMES_END = "9";
+
+const findLatestOfSource = SqlSchema.findAll({
+  Request: Schema.Struct({ kind: usageKindSchema, sourcePrefix: Schema.String }),
+  Result: Schema.Struct({ occurredAt: Schema.Date }),
+  execute: ({ kind, sourcePrefix }) =>
     Database.use((db) =>
       db
-        .select({
-          agentId: agentTable.id,
-          title: sql<
-            string | null
-          >`case when ${agentVisibleTo(month.readerId)} then ${agentTable.title} end`,
-          taskId: sql<
-            string | null
-          >`case when ${agentVisibleTo(month.readerId)} then ${agentTable.taskId} end`,
-          repository: PRIMARY_REPOSITORY,
-          userId: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`,
-          amountMicroUsd: SUMMED,
-          sessions: COUNTED,
-          billedMinutes: MINUTES,
-        })
+        .select({ occurredAt: usageChargeTable.occurredAt })
         .from(usageChargeTable)
-        .innerJoin(sandboxOwnerTable, OWNED)
-        .innerJoin(
-          agentTable,
+        .where(
           and(
-            eq(agentTable.id, sandboxOwnerTable.agentId),
-            eq(agentTable.organizationId, usageChargeTable.organizationId),
+            eq(usageChargeTable.kind, kind),
+            gte(usageChargeTable.sourceId, sourcePrefix),
+            lt(usageChargeTable.sourceId, `${sourcePrefix}${SOURCE_TIMES_END}`),
           ),
         )
-        .where(inMemberMonth(month))
-        .groupBy(agentTable.id)
-        .orderBy(desc(SUMMED), asc(agentTable.id))
-        .limit(TOP_AGENTS),
+        .orderBy(desc(usageChargeTable.sourceId))
+        .limit(1),
     ),
 });
 
@@ -303,6 +361,13 @@ export function recordUsageCharges(charges: readonly UsageCharge[]): AgentStoreE
   );
 }
 
+export function latestChargeOccurredAt(
+  kind: UsageKind,
+  sourcePrefix: string,
+): AgentStoreEffect<Date | undefined> {
+  return Effect.map(findLatestOfSource({ kind, sourcePrefix }), (rows) => rows[0]?.occurredAt);
+}
+
 export function workspaceMonthTotals(
   organizationId: string,
   instant: Date,
@@ -330,8 +395,9 @@ export function workspaceRangeSandboxDayTotals(
   from: Date,
   to: Date,
   member: string | null,
+  timeZone: string,
 ): AgentStoreEffect<readonly UsageSandboxDayTotal[]> {
-  return findSandboxDayTotals({ organizationId: db.workspace.id, from, to, member });
+  return findSandboxDayTotals({ organizationId: db.workspace.id, from, to, member, timeZone });
 }
 
 export function workspaceMonthRepositoryTotals(
@@ -339,7 +405,11 @@ export function workspaceMonthRepositoryTotals(
   instant: Date,
   member: string | null,
 ): AgentStoreEffect<readonly UsageRepositoryTotal[]> {
-  return findRepositoryTotals({ organizationId: db.workspace.id, member, ...utcMonthOf(instant) });
+  return findRepositoryTotals(db)({
+    organizationId: db.workspace.id,
+    member,
+    ...utcMonthOf(instant),
+  });
 }
 
 export function workspaceMonthTopAgents(
@@ -347,10 +417,9 @@ export function workspaceMonthTopAgents(
   instant: Date,
   member: string | null,
 ): AgentStoreEffect<readonly UsageAgentTotal[]> {
-  return findAgentTotals({
+  return findAgentTotals(db)({
     organizationId: db.workspace.id,
     member,
-    readerId: db.userId,
     ...utcMonthOf(instant),
   });
 }

@@ -463,6 +463,7 @@ export function composeMachineCommands(
     let cursorWatches: FiberMap.FiberMap<string> | undefined;
 
     const asks = new Map<string, HeldAsk>();
+    const commandPids = new Set<number>();
 
     const landedAsks = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set());
 
@@ -642,7 +643,7 @@ export function composeMachineCommands(
 
       return Option.match(shell, {
         onNone: () => Effect.succeed(NO_HOME),
-        onSome: (where) => runMachineCommand(command, where),
+        onSome: (where) => runMachineCommand(command, where, commandPids),
       }).pipe(Effect.provideContext(services));
     };
 
@@ -1119,7 +1120,7 @@ export function composeMachineCommands(
           return;
         }
 
-        const machine = yield* device.machine;
+        const machine = yield* Effect.provideContext(device.machine, services);
 
         const joinAs = (deviceId: string) =>
           Effect.map(asked(client.join({ deviceId, ...machine, settings: here })), (answer) => ({
@@ -1542,6 +1543,11 @@ export function composeMachineCommands(
         computer === undefined ? Effect.succeed({}) : appIcon(computer, app),
     };
 
-    return { methods, acts, lifetime } satisfies MachineCommandsComposer;
+    return {
+      methods,
+      acts,
+      lifetime,
+      commandPids: () => [...commandPids],
+    } satisfies MachineCommandsComposer;
   });
 }

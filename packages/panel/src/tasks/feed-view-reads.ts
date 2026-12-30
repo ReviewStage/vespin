@@ -1,3 +1,4 @@
+import { useKeptShownNow } from "@repo/ui";
 import {
   createContext,
   type RefObject,
@@ -66,7 +67,8 @@ export function useFeedViewReads({
   onView: (key: string) => void;
 }): FeedViewReads {
   const looked = useWindowLooked();
-  const looking = shown && looked;
+  const pageShown = useKeptShownNow();
+  const looking = shown && looked && pageShown;
   const doors = useRef({ looking, activityOf, onView });
   doors.current = { looking, activityOf, onView };
 
@@ -80,14 +82,6 @@ export function useFeedViewReads({
   });
 
   useEffect(() => {
-    if (!looking) return;
-    const held = state.current;
-    const now = Date.now();
-
-    for (const key of held.since.keys()) held.since.set(key, now);
-  }, [looking]);
-
-  useEffect(() => {
     const held = state.current;
 
     return () => {
@@ -99,18 +93,10 @@ export function useFeedViewReads({
     };
   }, []);
 
-  return useMemo(() => {
+  const { reads, follow } = useMemo(() => {
     const held = state.current;
 
     const tick = () => {
-      if (!doors.current.looking) {
-        const now = Date.now();
-
-        for (const key of held.since.keys()) held.since.set(key, now);
-
-        return;
-      }
-
       const now = Date.now();
 
       for (const [key, since] of held.since) {
@@ -124,9 +110,11 @@ export function useFeedViewReads({
     };
 
     const follow = () => {
-      if (held.since.size > 0 && held.ticker === undefined) {
+      const ticking = doors.current.looking && held.since.size > 0;
+
+      if (ticking && held.ticker === undefined) {
         held.ticker = setInterval(tick, VIEW_TICK_MS);
-      } else if (held.since.size === 0 && held.ticker !== undefined) {
+      } else if (!ticking && held.ticker !== undefined) {
         clearInterval(held.ticker);
         held.ticker = undefined;
       }
@@ -166,7 +154,7 @@ export function useFeedViewReads({
       held.waiting.clear();
     };
 
-    return {
+    const reads: FeedViewReads = {
       watch: (element, key) => {
         if (typeof IntersectionObserver === "undefined") return () => undefined;
         held.keys.set(element, key);
@@ -191,5 +179,21 @@ export function useFeedViewReads({
         if (held.since.has(key)) held.told.set(key, doors.current.activityOf(key));
       },
     };
+
+    return { reads, follow };
   }, [root]);
+
+  useEffect(() => {
+    const held = state.current;
+
+    if (looking) {
+      const now = Date.now();
+
+      for (const key of held.since.keys()) held.since.set(key, now);
+    }
+
+    follow();
+  }, [looking, follow]);
+
+  return reads;
 }

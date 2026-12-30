@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "./agent-wire.js";
 import {
+  agentSearchSubject,
+  rankedBySearch,
   SEARCH_SCOPE,
   SEARCH_SECTION,
   type SearchReads,
@@ -35,6 +38,48 @@ describe("searchFoundTasks", () => {
     expect(found).toHaveLength(61);
     expect(drawn[0]?.name).toBe("Sync cursor");
   });
+});
+
+describe("agentSearchSubject", () => {
+  const MANAGER: ListedAgent = {
+    id: "manager",
+    taskId: null,
+    model: "claude-opus-5-5",
+    effort: "high",
+    title: "Performance",
+    kind: AGENT_KIND.MANAGER,
+    createdAt: 1,
+    status: AGENT_STATUS.COMPLETED,
+    turnId: null,
+    workspaceId: "workspace",
+    repository: null,
+    startedBy: { userId: "user-ada", name: "Ada Lovelace" },
+  };
+
+  it.each([
+    { personalName: "Alex", query: "Alex", found: true },
+    { personalName: "Alex", query: "Performance", found: true },
+    { personalName: "Alex", query: "Alex Performance", found: true },
+    { personalName: "Alex", query: "Grace", found: false },
+    { personalName: null, query: "Performance", found: true },
+    { personalName: null, query: "Alex", found: false },
+    { personalName: undefined, query: "Performance", found: true },
+    { personalName: undefined, query: "Alex", found: false },
+  ])(
+    "finds a Performance Manager named $personalName by $query: $found",
+    ({ personalName, query, found }) => {
+      const manager = {
+        ...MANAGER,
+        ...(personalName === undefined ? undefined : { personalName }),
+      };
+
+      const ranked = rankedBySearch([manager], query, (agent) =>
+        agentSearchSubject(agent, undefined),
+      );
+
+      expect(ranked).toEqual(found ? [manager] : []);
+    },
+  );
 });
 
 describe("scopedFound", () => {

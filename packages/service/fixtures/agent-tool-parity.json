@@ -145,6 +145,7 @@
         "contextWindow",
         "pinned",
         "disabledServers",
+        "personalName",
         "face",
         "instructions"
       ],
@@ -163,6 +164,7 @@
         "body.face",
         "body.instructions",
         "body.credentialSource",
+        "body.personalName",
         "body.model",
         "body.effort",
         "body.contextWindow"
@@ -417,6 +419,7 @@
         "body.clientKey",
         "body.words",
         "body.attachments",
+        "body.to",
         "body.held",
         "body.along",
         "body.entry",
@@ -571,21 +574,23 @@
         "idempotencyKey",
         "workspaceId",
         "repositories",
-        "runsOn",
         "proposal",
         "privateTo"
       ],
       "changedInputs": [
         "name",
+        "personalName",
         "face",
         "instructions",
         "model",
-        "effort"
+        "effort",
+        "runsOn"
       ],
       "changedRequired": [
         "name",
         "model",
-        "effort"
+        "effort",
+        "runsOn"
       ]
     }
   },

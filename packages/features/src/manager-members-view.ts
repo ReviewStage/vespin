@@ -121,12 +121,6 @@ export function managerMemberRefusedNote(failure: ManagerMemberFailure): string 
   }
 }
 
-export const MANAGER_VISIBILITY_WORDS = {
-  LABEL: "Visibility",
-  PUBLIC: "Public",
-  PRIVATE: "Private",
-} as const;
-
 export function managerPrivateToWords(others: readonly string[]): string {
   return andList([MANAGER_SHARING_WORDS.ONLY_YOU, ...others]);
 }

@@ -87,6 +87,7 @@ import {
   readMessageById,
   turnPeopleOf,
   turnSendersOf,
+  turnSlackWritersOf,
 } from "../message-reads.js";
 import { nativeCallKeyOf } from "../native-call-keys.js";
 import {
@@ -95,7 +96,12 @@ import {
   withNativeProjection,
 } from "../native-projection-store.js";
 import { claimRuntimeSession } from "../recorded-session.js";
-import { acceptRunnerLine, queueRunnerLine, runnerLinesPast } from "../runner-line-store.js";
+import {
+  acceptRunnerLine,
+  queueRunnerLine,
+  runnerLaunchOfferedAt,
+  runnerLinesPast,
+} from "../runner-line-store.js";
 import { type ConversationTarget, readSentLine, storeWriter, unsentTurnLines } from "../writer.js";
 
 it.layer(getTestDB())(
@@ -438,6 +444,14 @@ it.layer(getTestDB())(
             ],
             [],
           );
+          assert.deepEqual(
+            yield* turnSlackWritersOf(
+              { userId: other.userId, conversationId: owner.conversationId },
+              turnId,
+            ),
+            [],
+          );
+          assert.deepEqual(yield* turnSlackWritersOf(owner, turnId), [{ linked: false }]);
           const open = yield* openRunningTurn(owner, []);
           assert.deepEqual(
             yield* openTurnIdsOf({ userId: other.userId, conversationId: owner.conversationId }),
@@ -1295,6 +1309,20 @@ it.layer(getTestDB())(
           yield* writeAgentRunnerRecord(other.userId, sessionId, running);
           assert.deepEqual(yield* textsPast(owner.userId, owner.agentId, LAUNCH.NEXT), []);
           assert.deepEqual(yield* textsPast(other.userId, owner.agentId, LAUNCH.NEXT), []);
+
+          yield* queueRunnerLine(owner.userId, {
+            agentId: owner.agentId,
+            launch: LAUNCH.NEXT,
+            text: "config",
+          });
+
+          const offeredTo = (userId: string) =>
+            Effect.flatMap(memberDb(userId), (db) =>
+              runnerLaunchOfferedAt(db, owner.agentId, LAUNCH.NEXT),
+            );
+
+          assert.ok(Option.isSome(yield* offeredTo(owner.userId)));
+          assert.ok(Option.isNone(yield* offeredTo(other.userId)));
         }),
       );
 

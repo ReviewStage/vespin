@@ -26,6 +26,7 @@ import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-reposito
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ManagerTemplate } from "@repo/features/manager-templates";
 import type { SandboxProviderKey } from "@repo/wire";
+import type { ManagerBackground } from "@repo/wire/agents";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -141,12 +142,14 @@ export const agentTable = pgTable(
     startBranch: text("start_branch"),
     cwd: text("cwd"),
     title: text("title"),
+    personalName: text("personal_name"),
     lastStep: jsonb("last_step").$type<StoredAgentStep>(),
     compactedAt: timestamptz("compacted_at"),
     publishedRead: jsonb("published_read").$type<StoredPublishedRead>(),
     saidAt: timestamptz("said_at"),
     notice: jsonb("notice").$type<ManagerNotice>(),
     face: jsonb("face").$type<ManagerFace>(),
+    background: jsonb("background").$type<ManagerBackground>(),
     managerRole: text("manager_role").$type<ManagerRole>(),
     managerTemplate: text("manager_template").$type<ManagerTemplate>(),
     servesUserId: text("serves_user_id").references((): AnyPgColumn => user.id, {

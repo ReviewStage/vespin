@@ -22,6 +22,7 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "@repo/features/inbox-wire";
+import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
@@ -51,6 +52,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { INBOX_VIEW } from "@repo/settings/inbox-view";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { LANDED, LANDED_ATTRIBUTE } from "@repo/ui/landed";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { Effect } from "effect";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
@@ -420,6 +422,12 @@ test("the feed keeps its order while it stands open, and lays it anew by latest 
     BUTTON.title,
     SUBJECT.title,
   ]);
+
+  const pill = document.querySelector(".ui-new-items");
+  expect(pill?.textContent, "the pill names the card the reply landed on").toContain(
+    "Weekly digest",
+  );
+  expect(pill?.closest(`.${REPLAY_PRIVATE}`), "replay masks that name").not.toBeNull();
 
   await visit(`/${ACME.slug}/settings`);
   await visit(`/${ACME.slug}/inbox`);
@@ -854,6 +862,56 @@ test("Mail keeps an answered thread open and in place until the reader steps off
   expect(mail()?.textContent, "J opens the thread below it").toContain("2 of 2");
 });
 
+test.each([
+  { flag: "on", personalName: "Alex", shown: "Alex", hidden: "Release manager" },
+  { flag: "on", personalName: null, shown: "Release manager", hidden: "Alex" },
+  { flag: "off", personalName: "Alex", shown: "Release manager", hidden: "Alex" },
+])(
+  "with the personal name flag $flag, a Manager whose personal name is $personalName reads $shown in the sidebar, its chat, and the Inbox",
+  async ({ flag, personalName, shown, hidden }) => {
+    onTestFinished(
+      installFlagClient(
+        fixtureFlagClient(flag === "on" ? [FEATURE_FLAG.MANAGER_PERSONAL_NAME] : []),
+      ),
+    );
+
+    const manager = {
+      ...MANAGER,
+      personalName,
+      taskId: null,
+      startedBy: { userId: READER, name: "Dana Reyes" },
+    };
+
+    const thread = managerThread(1, "Cut the release tonight?", APART);
+
+    handInbox([], [thread], true, { ...TASKS, listed: true, taskAgents: [AGENT, manager] }, [
+      thread.root,
+    ]);
+
+    await prefetchAgentPlaces();
+    const visit = await drawAppWindow();
+    await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
+    await settleWindow();
+
+    const sidebar = document.querySelector('nav[aria-label="Managers"]')?.textContent;
+    expect(sidebar).toContain(shown);
+    expect(sidebar).not.toContain(hidden);
+    expect(document.querySelector(".ui-toolbar h1")?.textContent).toBe(shown);
+
+    const message = document.querySelector(`[data-message-id="${thread.root.id}"]`)?.textContent;
+    expect(message).toContain(shown);
+    expect(message).not.toContain(hidden);
+
+    await visit(`/${ACME.slug}/inbox`);
+    await settleWindow();
+    await openFeed();
+
+    const card = cardTitled("Cut the release tonight?").textContent;
+    expect(card).toContain(shown);
+    expect(card).not.toContain(hidden);
+  },
+);
+
 test("a Manager's Inbox tab offers the Inbox views over its own items, and the view chosen there is the Inbox's", async () => {
   const manager = {
     ...MANAGER,
@@ -913,6 +971,79 @@ test("a Manager's Inbox tab offers the Inbox views over its own items, and the v
   await visit(`/${ACME.slug}/inbox`);
 
   expect(chosenView()).toBe("Feed");
+});
+
+test("Mail heads a thread with its subject, draws no place strip, and its toolbar puts it in Later and opens the thread below, until a refusal puts it back", async () => {
+  const asking: InboxItem = {
+    ...SENDER,
+    addressed: true,
+    waitsOn: { userId: READER, name: "Dana Reyes" },
+  };
+
+  handInbox([asking, BUTTON], [], true, TASKS);
+  showMail();
+  const put: unknown[] = [];
+  const answer = Promise.withResolvers<never>();
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+    [ACT_KIND.LATER_PUT]: (params) => {
+      put.push(params);
+
+      return answer.promise;
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await layAppState(() => ({ [LIVE_READ.LATER]: { [READER]: { rows: [] } } }));
+  await settleWindow();
+  pressNamed("button", "Focus");
+  pressNamed("menuitemcheckbox", "Mail");
+  await settleWindow();
+
+  const rows = () => [
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key]:not([inert])',
+    ),
+  ];
+
+  act(() => rows()[0]?.querySelector("button")?.click());
+  await settleWindow();
+
+  const thread = () =>
+    document.querySelector<HTMLElement>('section[aria-label="Mail"] .mail-thread');
+
+  expect(thread()?.querySelector("h2")?.textContent).toBe(SENDER.title);
+  expect(thread()?.textContent).toContain("Needs you");
+  expect(thread()?.textContent, "the task's place strip is not drawn").not.toContain(
+    "Weekly digest",
+  );
+
+  act(() =>
+    [...document.querySelectorAll<HTMLElement>('section[aria-label="Mail"] button')]
+      .findLast((button) => button.textContent === "Later")
+      ?.click(),
+  );
+  await settleWindow();
+
+  expect(put).toEqual([
+    {
+      subject: {
+        kind: LATER_SUBJECT.MESSAGE,
+        itemId: SENDER.id,
+        messageId: "f1b2c3d4-0000-4000-8000-000000000003",
+      },
+      remindAt: null,
+    },
+  ]);
+  expect(rows()).toHaveLength(1);
+  expect(thread()?.querySelector("h2")?.textContent).toBe(BUTTON.title);
+
+  answer.reject(new Error("The service is down."));
+  await settleWindow();
+
+  expect(rows()).toHaveLength(2);
 });
 
 test("Mail on a Manager's Inbox tab opens one of its threads and steps to the next, on the Manager's page", async () => {

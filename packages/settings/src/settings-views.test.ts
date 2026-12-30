@@ -8,6 +8,7 @@ import {
   settingsPlaceNamed,
   settingsSubNamed,
   settingsViewNamed,
+  WORKSPACE_KEYS_ROW,
 } from "./settings-views.js";
 
 const DRAWN: ReadonlySet<DeviceSettingsRow> = new Set([
@@ -16,6 +17,7 @@ const DRAWN: ReadonlySet<DeviceSettingsRow> = new Set([
   SETTINGS_VIEW.ACCOUNT,
   SETTINGS_VIEW.AGENTS,
   PLANS_AND_KEYS_ROW,
+  WORKSPACE_KEYS_ROW,
   SETTINGS_VIEW.THIS_MAC,
   SETTINGS_VIEW.ABOUT,
   FEEDBACK_ROW,
@@ -28,6 +30,7 @@ const WORDS: Partial<Record<DeviceSettingsRow, readonly string[]>> = {
   [SETTINGS_VIEW.ACCOUNT]: ["Account", "Share usage data"],
   [SETTINGS_VIEW.AGENTS]: ["Agents"],
   [PLANS_AND_KEYS_ROW]: ["Plans & API keys"],
+  [WORKSPACE_KEYS_ROW]: ["Workspace API keys"],
   [SETTINGS_VIEW.THIS_MAC]: ["Notifications"],
   [SETTINGS_VIEW.ABOUT]: ["About", "Version"],
   [FEEDBACK_ROW]: ["Send feedback"],
@@ -52,6 +55,7 @@ describe("foundDeviceSettingsGroups", () => {
           SETTINGS_VIEW.WORKSPACE,
           SETTINGS_VIEW.AGENTS,
           PLANS_AND_KEYS_ROW,
+          WORKSPACE_KEYS_ROW,
           SETTINGS_VIEW.MEMORY,
         ],
       },
@@ -63,7 +67,9 @@ describe("foundDeviceSettingsGroups", () => {
 
   it("keeps only the rows a search's words find, by their words or their group's heading", () => {
     expect(found(["feedback"])).toEqual([{ heading: "App", rows: [FEEDBACK_ROW] }]);
-    expect(found(["keys"])).toEqual([{ heading: "Relay", rows: [PLANS_AND_KEYS_ROW] }]);
+    expect(found(["keys"])).toEqual([
+      { heading: "Relay", rows: [PLANS_AND_KEYS_ROW, WORKSPACE_KEYS_ROW] },
+    ]);
     expect(found(["relay"])).toEqual([
       {
         heading: "Relay",
@@ -71,6 +77,7 @@ describe("foundDeviceSettingsGroups", () => {
           SETTINGS_VIEW.WORKSPACE,
           SETTINGS_VIEW.AGENTS,
           PLANS_AND_KEYS_ROW,
+          WORKSPACE_KEYS_ROW,
           SETTINGS_VIEW.MEMORY,
         ],
       },
@@ -83,20 +90,20 @@ describe("settingsSubNamed", () => {
     expect(settingsSubNamed(SETTINGS_VIEW.ENVIRONMENT, "acme/relay")).toBe("acme/relay");
     expect(settingsSubNamed(SETTINGS_VIEW.ENVIRONMENT, "github")).toBeUndefined();
     expect(settingsSubNamed(SETTINGS_VIEW.WORKSPACE, "acme/relay")).toBeUndefined();
-    expect(settingsSubNamed(SETTINGS_VIEW.WORKSPACE, "github")).toBe("github");
+    expect(settingsSubNamed(SETTINGS_VIEW.CONNECTED_ACCOUNTS, "github")).toBe("github");
   });
 });
 
 describe("settingsPlaceNamed", () => {
-  it("opens Integrations for the Slack page Workspace used to hold", () => {
-    expect(settingsPlaceNamed("workspace", "slack")).toEqual({
-      page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
-      sub: "slack",
-    });
-    expect(settingsPlaceNamed("workspace", "sentry")).toEqual({
-      page: SETTINGS_VIEW.WORKSPACE,
-      sub: "sentry",
-    });
+  it("opens Integrations for the app pages Workspace used to hold", () => {
+    for (const sub of ["github", "linear", "sentry", "slack"]) {
+      expect(settingsPlaceNamed("workspace", sub)).toEqual({
+        page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
+        sub,
+      });
+    }
+
+    expect(settingsPlaceNamed("workspace", undefined)).toEqual({ page: SETTINGS_VIEW.WORKSPACE });
   });
 });
 

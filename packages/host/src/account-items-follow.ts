@@ -22,7 +22,6 @@ import {
   INBOX_ITEMS_ROWS,
   KEPT_HOLDERS,
   NO_ITEMS,
-  readOnceGone,
 } from "./account-items-stored.js";
 import type { AppInboxItems, AppInboxRead } from "./app-state.js";
 import {
@@ -37,7 +36,7 @@ import {
   placedItem,
 } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
-import { type InboxThreadRead, threadsLaid } from "./inbox-threads-laid.js";
+import { type InboxThreadRead, threadsLaid, threadsOwed } from "./inbox-threads-laid.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import type { KeptWords } from "./kept-words.js";
 import {
@@ -354,17 +353,9 @@ export function followAccountItems(
 ): Effect.Effect<void> {
   let answered = false;
   let keptHolders: readonly TaskSummary[] = [];
-  let readWhole = false;
   let boundaryMoved = false;
   const threadRead = dependencies.thread(userId);
-
-  const updateReadWhole = (whole: boolean, standing: SyncStanding | undefined) => {
-    if (standing?.past === undefined) readWhole = false;
-
-    if (!whole) readWhole = true;
-
-    return !readWhole;
-  };
+  const owed = threadsOwed();
 
   const takeBoundaryMoved = (standing: SyncStanding | undefined) => {
     const landedWhole = standing?.paged !== true || standing.carried !== undefined;
@@ -377,11 +368,10 @@ export function followAccountItems(
 
   const sealed = (sync: string | undefined, page?: string) =>
     Effect.gen(function* () {
-      const from = readWhole ? "" : sync;
       const before = dependencies.pins.held(userId);
-      const fresh = (from ?? "") === "" && page === undefined;
+      const fresh = (sync ?? "") === "" && page === undefined;
       dependencies.pins.expect(userId);
-      const answer = yield* dependencies.seal(userId, from, page, fresh ? undefined : before);
+      const answer = yield* dependencies.seal(userId, sync, page, fresh ? undefined : before);
 
       if ("failure" in answer || answer.settledSince === undefined) {
         dependencies.pins.missed(userId);
@@ -497,7 +487,7 @@ export function followAccountItems(
         const read = yield* followStoredItems({
           seal: sealed,
           thread: threadRead,
-          updateReadWhole,
+          owed,
           takeBoundaryMoved,
           pool: dependencies.pool,
           items: threads,
@@ -605,21 +595,17 @@ export function followAccountItems(
         return true;
       }
 
-      const landed = (decoded: AccountInboxItemsLiveRows, standing?: SyncStanding) =>
+      const landed = (rows: AccountInboxItemsLiveRows, standing?: SyncStanding) =>
         Effect.gen(function* () {
+          const decoded = owed.joined(rows, standing);
           drawnFromStore = false;
           const was = held ?? new Map<string, HeldItem>();
           const heldThread = (id: string) => was.get(id)?.item.thread;
           const laid = yield* threadsLaid(decoded, standing, heldThread, threadRead);
-          const keptAt = updateReadWhole(laid.whole, standing) ? standing : undefined;
+          owed.left(decoded, laid.missed);
+          const keptAt = owed.none() ? standing : undefined;
           const after = heldAfter(was, decoded, laid.items, standing);
-          const gone = new Set(standing?.gone ?? []);
-
-          const dropped = after.dropped.map((row) => {
-            const drawn = items.row(row.id) ?? row;
-
-            return gone.has(row.id) ? readOnceGone(drawn) : drawn;
-          });
+          const dropped = after.dropped.map((row) => items.row(row.id) ?? row);
 
           yield* taken(was, after.held, after.sent, after.placed, standing, keptAt);
 

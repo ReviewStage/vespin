@@ -343,6 +343,7 @@ const standingHost = Effect.fnUntraced(function* (opening: Opening) {
         ),
       ),
     workingAgents: () => workingAgentCount(host.agentsListed()),
+    commandPids: () => host.commandPids(),
   };
 
   const followed = Effect.map(host.shownWorkspace(), (workspaceId): FollowedState => {

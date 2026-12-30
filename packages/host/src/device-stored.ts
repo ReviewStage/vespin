@@ -3,13 +3,13 @@ import { INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 
 export const DEVICE_STORED = {
-  TASK_RECORD: { name: "taskRecord", version: 1 },
+  TASK_RECORD: { name: "taskRecord", version: 2 },
   MESSAGE: { name: "message", version: 4 },
   PAGE: { name: "page", version: 1 },
   COMMENT_THREAD: { name: "commentThread", version: 2 },
   REVISION: { name: "revision", version: 1 },
-  PLAN: { name: "plan", version: 1 },
-  AGENT: { name: "agent", version: 2 },
+  PLAN: { name: "plan", version: 2 },
+  AGENT: { name: "agent", version: 4 },
   TURN: { name: "turn", version: 1 },
   MANAGER_THREAD: { name: "managerThread", version: 5 },
   TRANSCRIPT_HEAD: { name: "transcriptHead", version: 2 },

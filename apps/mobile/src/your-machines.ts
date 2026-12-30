@@ -1,6 +1,5 @@
 import { DEVICE_STANDING } from "@repo/features/agent-wire";
 import { DEVICE_PLATFORM, type DevicePlatform } from "@repo/features/device-agent-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { commandMachines, type MachineLine } from "@repo/features/machine-live";
 import { listedMachineOf, machineName } from "@repo/features/machine-name";
 import {
@@ -13,14 +12,10 @@ import {
   hostStanding,
   nextCallInLapse,
 } from "@repo/features/machines-settings-words";
-import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldStanding, heldValue } from "@repo/host/held-read";
+import { hostsQuery, machinesQuery, useHeld } from "@repo/host/react";
 import { useMinute } from "@repo/ui-native";
-import { useCallback, useEffect, useState } from "react";
-import { useHostActs } from "./host/host-provider.js";
-import { useLiveFollow } from "./host/live-follow.js";
-import { useHeld } from "./host/use-held.js";
+import { useEffect, useState } from "react";
 
 export interface YourMachine {
   readonly id: string;
@@ -45,17 +40,8 @@ export interface YourMachines {
 const NO_MACHINES: readonly MachineLine[] = [];
 
 export function useYourMachines(accountId: string): YourMachines {
-  const acts = useHostActs();
-  useLiveFollow(accountId, () => acts[ACT_KIND.HOSTS_FOLLOW]());
-  useLiveFollow(accountId, () => acts[ACT_KIND.MACHINES_FOLLOW]());
-
-  const hostsRead = useHeld(
-    useCallback((state: AppStateSnapshot) => state[LIVE_READ.HOSTS][accountId], [accountId]),
-  );
-
-  const machinesRead = useHeld(
-    useCallback((state: AppStateSnapshot) => state[LIVE_READ.MACHINES][accountId], [accountId]),
-  );
+  const hostsRead = useHeld(hostsQuery(accountId));
+  const machinesRead = useHeld(machinesQuery(accountId));
 
   const read = heldValue(hostsRead);
   const hosts = read?.hosts;

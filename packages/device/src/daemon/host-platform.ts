@@ -1,6 +1,8 @@
 import { RUNNER_ENV, RUNNER_PLACE } from "@repo/agent-runner/protocol";
 import { DEVICE_CAPABILITY, type DeviceArch } from "@repo/features/device-agent-wire";
 import type { LocalAgentClis, LocalAgentPlatformSeam } from "@repo/host/seams";
+import { Effect } from "effect";
+import type { ChildProcessSpawner } from "effect/process";
 import { agentOnBox } from "../local-agent-box.js";
 import { localAgentClis } from "../local-agent-setup.js";
 import { freshFileWritten } from "../node/fresh-file.js";
@@ -31,7 +33,9 @@ interface HostPlatformOptions {
   readonly clis?: LocalAgentClis | undefined;
 }
 
-export function hostPlatform(options: HostPlatformOptions): LocalAgentPlatformSeam {
+export const hostPlatform = Effect.fnUntraced(function* (
+  options: HostPlatformOptions,
+): Effect.fn.Return<LocalAgentPlatformSeam, never, ChildProcessSpawner.ChildProcessSpawner> {
   const clis =
     options.clis ?? localAgentClis(options.stateRoot, options.os.agentClis(options.arch));
 
@@ -58,8 +62,8 @@ export function hostPlatform(options: HostPlatformOptions): LocalAgentPlatformSe
       ...(options.user.uid === ROOT && { [CLAUDE_CODE_SANDBOXED]: "1" }),
     },
     tempFolder: options.tempFolder,
-    deviceName: options.os.deviceName(),
-    deviceMachine: options.os.machine(),
+    deviceName: yield* options.os.deviceName,
+    deviceMachine: yield* options.os.machine,
     devicePlatform: options.os.platform,
     deviceCapabilities: [
       DEVICE_CAPABILITY.DISCARD,
@@ -87,4 +91,4 @@ export function hostPlatform(options: HostPlatformOptions): LocalAgentPlatformSe
     repositoryReachedScript: (repository) => repositoryReachedScript({ repository }),
     freshFile: freshFileWritten,
   };
-}
+});

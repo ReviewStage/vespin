@@ -3,7 +3,10 @@ import { expect, test } from "vitest";
 import { inboxRowOf } from "./inbox-digest.js";
 import {
   ANSWER_TONE,
+  agentHolder,
   agentThreadsLine,
+  holderDisplayName,
+  holderName,
   INBOX_EVENT_WORDS,
   INBOX_SHOW,
   inboxList,
@@ -43,6 +46,23 @@ function notice(revision: number): InboxItem {
     updatedAt: 1,
   };
 }
+
+test("a Manager's inbox row shows its personal name, or its title where it has none", () => {
+  const holder = (personalName?: string | null) =>
+    agentHolder({
+      id: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+      name: "Performance",
+      personalName,
+      model: "anthropic/claude-opus-5.5",
+      workspaceId: "workspace-1",
+      repository: null,
+    });
+
+  expect(holderDisplayName(holder("Alex"))).toBe("Alex");
+  expect(holderName(holder("Alex"))).toBe("Performance");
+  expect(holderDisplayName(holder(null))).toBe("Performance");
+  expect(holderDisplayName(holder())).toBe("Performance");
+});
 
 const EMPTY = { note: "", attachments: [] };
 
@@ -144,12 +164,51 @@ test("a preview keeps the last message's links and files for the chat's renderer
 
   const preview = (item: InboxItem) => inboxPreviewMarkdown(inboxRowOf(item), () => "Dana");
 
-  expect(preview({ ...notice(1), thread: [opened] })).toEqual({ words: linked, files: [] });
-  expect(preview(replied(""))).toEqual({ words: "Dana: [File: plan.pdf]", files: [plan] });
+  expect(preview({ ...notice(1), thread: [opened] })).toEqual({
+    messageId: opened.id,
+    words: linked,
+    files: [],
+  });
+  expect(preview(replied(""))).toEqual({
+    messageId: "0b0e0f0a-0000-4000-8000-000000000004",
+    words: "Dana: [File: plan.pdf]",
+    files: [plan],
+  });
   expect(preview(replied("Here's the plan")).words).toBe("Dana: [File: plan.pdf] Here's the plan");
   expect(preview(replied("See [File: plan.pdf] first")).words).toBe(
     "Dana: See [File: plan.pdf] first",
   );
+});
+
+test("a preview of an open ask names the ask's message, not a later one", () => {
+  const linked = "Read [Fix ledger rounding](https://vespin.dev/stage/task/4521)";
+
+  const asked = {
+    id: "0b0e0f0a-0000-4000-8000-000000000006",
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    text: "One thing to read first.",
+    createdAt: 1,
+    ask: { type: INBOX_ASK.DO, status: INBOX_ASK_STATUS.OPEN, steps: [linked] },
+  };
+
+  const later = {
+    id: "0b0e0f0a-0000-4000-8000-000000000007",
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    text: "The build is green.",
+    createdAt: 2,
+  };
+
+  const item: InboxItem = {
+    ...notice(1),
+    needsReply: true,
+    waitsOn: { userId: READER, name: "Dana" },
+    thread: [asked, later],
+  };
+
+  const preview = inboxPreviewMarkdown(inboxRowOf(item), () => "Dana");
+
+  expect(preview.words).toContain(linked);
+  expect(preview.messageId).toBe(asked.id);
 });
 
 test("a member's reply an outside app sent names that app after them in the preview, and the CLI reads as CLI", () => {

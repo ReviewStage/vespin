@@ -76,6 +76,7 @@ const ARGUMENTS = new Map<string, (tenant: TestTenant) => readonly string[]>([
   ["managerId", (tenant) => [tenant.managerId]],
   ["repository", (tenant) => [tenant.repository]],
   ["root", (tenant) => [tenant.chatId]],
+  ["message", (tenant) => [tenant.chatId]],
   ["device", (tenant) => [tenant.deviceId]],
   ["page", (tenant) => [tenant.taskPageId]],
   ["media", (tenant) => [tenant.pictureId, tenant.closedFileId]],

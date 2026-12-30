@@ -1,13 +1,13 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { APP_SETTING_DEFAULTS, SETUP_AUDIENCE, SETUP_STEP, setupPlaceStored } from "@repo/settings";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
 import { appState } from "../host/use-app-state.js";
+import { testAppState, underHost } from "../testing/host-data.js";
 import {
   createSetupPlaceStore,
   type SetupPlaceRead,
@@ -30,7 +30,7 @@ function seedState(accountId: string, setupPlace?: string): void {
   const stored =
     setupPlace === undefined ? APP_SETTING_DEFAULTS : { ...APP_SETTING_DEFAULTS, setupPlace };
 
-  const snapshot: Partial<AppStateSnapshot> = {
+  const snapshot = testAppState({
     account: {
       status: ACCOUNT_STATUS.SIGNED_IN,
       id: accountId,
@@ -55,10 +55,9 @@ function seedState(accountId: string, setupPlace?: string): void {
         },
       ],
     },
-  };
+  });
 
-  // SAFETY: the store and these hooks read only run, account, settings, and workspaces from the snapshot.
-  appState.write({ ...snapshot, run: { fixtureMode: false } } as AppStateSnapshot);
+  appState.write(snapshot);
 }
 
 it("persists step moves locally, scopes by account, resumes across reload, and clears on finish", async () => {
@@ -78,7 +77,7 @@ it("persists step moves locally, scopes by account, resumes across reload, and c
   }
 
   await act(async () => {
-    create(createElement(QueryClientProvider, { client }, createElement(Probe)));
+    create(underHost(client, createElement(Probe)));
   });
 
   expect(read?.place).toEqual({ audience: SETUP_AUDIENCE.ME, at: 0 });
@@ -103,7 +102,7 @@ it("persists step moves locally, scopes by account, resumes across reload, and c
   }
 
   await act(async () => {
-    create(createElement(QueryClientProvider, { client }, createElement(ResumedProbe)));
+    create(underHost(client, createElement(ResumedProbe)));
   });
 
   expect(resumed?.place).toEqual({ audience: SETUP_AUDIENCE.TEAM, at: 2 });
@@ -122,7 +121,7 @@ it("persists step moves locally, scopes by account, resumes across reload, and c
   }
 
   await act(async () => {
-    create(createElement(QueryClientProvider, { client }, createElement(OtherProbe)));
+    create(underHost(client, createElement(OtherProbe)));
   });
 
   expect(other?.place).toEqual({ audience: SETUP_AUDIENCE.ME, at: 0 });
@@ -157,7 +156,7 @@ it("falls back to legacy account setupPlace until the device writes its own plac
   }
 
   await act(async () => {
-    create(createElement(QueryClientProvider, { client }, createElement(Probe)));
+    create(underHost(client, createElement(Probe)));
   });
 
   expect(read?.place).toEqual({ audience: SETUP_AUDIENCE.ME, at: 2 });

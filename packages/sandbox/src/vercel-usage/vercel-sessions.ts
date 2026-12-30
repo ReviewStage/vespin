@@ -2,9 +2,8 @@ import { Sandbox } from "@vercel/sandbox";
 import { Data, Duration, Effect, Layer, Schedule } from "effect";
 import { errorWords, REFUSAL, sandboxRefusal } from "../refusal.js";
 import { redactedDetail } from "../scrubbed-output.js";
-import { SANDBOX_CALL, type SandboxError, SandboxGone, SandboxUnavailable } from "../vocabulary.js";
+import { SANDBOX_CALL, SandboxUnavailable } from "../vocabulary.js";
 import {
-  type EndedSessions,
   type SandboxSession,
   SandboxSessions,
   type SandboxSessionsService,
@@ -40,10 +39,8 @@ function unreadOf(cause: unknown): SessionsUnread {
   });
 }
 
-function neutralOf(unread: SessionsUnread): SandboxError {
-  return unread.gone
-    ? new SandboxGone({ call: SANDBOX_CALL.GET })
-    : new SandboxUnavailable({ call: SANDBOX_CALL.GET, detail: unread.detail });
+function unavailable(detail: string): SandboxUnavailable {
+  return new SandboxUnavailable({ call: SANDBOX_CALL.GET, detail });
 }
 
 function sessionOf(sandboxName: string, listed: ListedSession): SandboxSession {
@@ -93,18 +90,20 @@ function sandboxNamed(name: string): Effect.Effect<Sandbox, SessionsUnread> {
   return asked((signal) => Sandbox.get({ name, signal }));
 }
 
-function sessionsOf(name: string): Effect.Effect<readonly SandboxSession[], SandboxError> {
+function sessionsOf(name: string): Effect.Effect<readonly SandboxSession[], SandboxUnavailable> {
   return sandboxNamed(name).pipe(
     Effect.flatMap((sandbox) => asked((signal) => sessionsListed(sandbox, signal))),
     Effect.catchIf(
       (unread) => unread.gone,
       () => Effect.succeed<readonly SandboxSession[]>([]),
     ),
-    Effect.mapError(neutralOf),
+    Effect.mapError((unread) => unavailable(unread.detail)),
   );
 }
 
-function endedBeforeDelete(name: string): Effect.Effect<EndedSessions> {
+function endedBeforeDelete(
+  name: string,
+): Effect.Effect<readonly SandboxSession[], SandboxUnavailable> {
   return Effect.gen(function* () {
     const sandbox = yield* sandboxNamed(name);
     const standing = yield* asked((signal) => sessionsListed(sandbox, signal));
@@ -121,19 +120,13 @@ function endedBeforeDelete(name: string): Effect.Effect<EndedSessions> {
       }),
     );
 
-    return { sessions: read.filter((each) => each.ended !== undefined) };
+    return read.filter((each) => each.ended !== undefined);
   }).pipe(
     Effect.timeout(STOP_WAIT.DEADLINE),
-    Effect.catch((failure) =>
-      Effect.succeed<EndedSessions>({
-        unread:
-          failure instanceof SessionsUnread
-            ? neutralOf(failure)
-            : new SandboxUnavailable({
-                call: SANDBOX_CALL.GET,
-                detail: "the read outlasted its deadline",
-              }),
-      }),
+    Effect.mapError((failure) =>
+      unavailable(
+        failure instanceof SessionsUnread ? failure.detail : "the read outlasted its deadline",
+      ),
     ),
   );
 }

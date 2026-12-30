@@ -26,13 +26,18 @@ import {
   type Kept,
   keepActs,
 } from "./keep-model.js";
-import { LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
+import { LongPressMenu } from "./long-press-menu.js";
 import { MARKDOWN_LOOK, type MarkdownLook, proseType } from "./markdown-model.js";
 import { MenuButton } from "./menu-button.js";
 import { NativeText as Text } from "./native-text.js";
 import { OwnPresses, Press } from "./press.js";
 import { useRecycledRowState } from "./recycled-row.js";
-import { filledGroups, type LongPressGroup } from "./row-menu-model.js";
+import {
+  filledGroups,
+  type LongPressGroup,
+  ROW_ACTION_TONE,
+  type RowAction,
+} from "./row-menu-model.js";
 import { NativeSelectableWords } from "./selectable-words-native.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
@@ -333,7 +338,9 @@ const NO_PLACE: PicturePlace = { x: 0, y: 0, width: 0, height: 0 };
 
 export function usePicturesView():
   | ((
-      pictures: readonly Omit<ViewedPicture, "place" | "kind" | "headers">[],
+      pictures: readonly (Omit<ViewedPicture, "place" | "kind" | "headers"> & {
+        readonly kind?: ViewedKind | undefined;
+      })[],
       index: number,
     ) => void)
   | undefined {
@@ -346,7 +353,7 @@ export function usePicturesView():
     keeping.view(
       pictures.map((picture) => ({
         ...picture,
-        kind: VIEWED_KIND.PICTURE,
+        kind: picture.kind ?? VIEWED_KIND.PICTURE,
         headers: undefined,
         mark: picture.mark ?? origin?.mark,
         place: NO_PLACE,
@@ -798,42 +805,6 @@ export function CopyWordsMenu({
     <HeldMenu acts={acts} width={width} hugs={hugs} ground={ground}>
       {children}
     </HeldMenu>
-  );
-}
-
-export function MessageSwiftMenu({
-  words,
-  at,
-  link,
-  more = [],
-  groups = [],
-  undelivered,
-  children,
-}: {
-  readonly words: string;
-  readonly at?: number | undefined;
-  readonly link?: string | undefined;
-  readonly more?: readonly HeldAct[] | undefined;
-  readonly groups?: readonly LongPressGroup[] | undefined;
-  readonly undelivered?: UndeliveredLine | undefined;
-  readonly children: ReactElement;
-}) {
-  const [selecting, setSelecting] = useState(false);
-  const acts = useMessageActs(words, link, more, () => setSelecting(true));
-  const ground = useMessageGround();
-
-  return (
-    <MessageActsDoor value={acts}>
-      {selecting ? (
-        <Selecting words={words} onDone={() => setSelecting(false)}>
-          {children}
-        </Selecting>
-      ) : (
-        <HeldSwiftMenu {...messageMenuContent(acts, groups, at, undelivered)} ground={ground}>
-          {children}
-        </HeldSwiftMenu>
-      )}
-    </MessageActsDoor>
   );
 }
 

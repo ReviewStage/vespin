@@ -3045,6 +3045,56 @@ it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
     }).pipe(Effect.provide(keptPlatform)),
 );
 
+function olderStanding(told: WireValue | undefined) {
+  const rows = isRecord(told) && isRecord(told.rows) ? told.rows : undefined;
+  const tasks = rows === undefined ? undefined : rows[INBOX_SCOPE_KIND.TASK];
+  const items = isRecord(tasks) ? tasks[OLDER_TASK_ID] : undefined;
+
+  return (isWireArray(items) ? items : []).flatMap((item) =>
+    isRecord(item)
+      ? [{ id: item.id, status: item.status, unread: item.unread, remindAt: item.remindAt }]
+      : [],
+  );
+}
+
+it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
+  "an ask, an unread item, and a reminder dealt with on another device while the app was closed never come back as waiting on the next launch (%s keeping)",
+  (keeping) =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-relaunched-");
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(keptLaunch(root, { keeping: () => keeping }));
+      const open: InboxItem = { ...STANDUP_ITEM, status: INBOX_STATUS.OPEN };
+      const unread: InboxItem = { ...DEMO_ITEM, unread: true };
+      const reminded: InboxItem = { ...RETRO_ITEM, remindAt: 1, remindMessageId: "message-retro" };
+      before.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        before.live,
+        [
+          stampOf(ITEM, TASK_ID),
+          stampOf(open, OLDER_TASK_ID),
+          stampOf(unread, OLDER_TASK_ID),
+          stampOf(reminded, OLDER_TASK_ID),
+        ],
+        [ITEM, open, unread, reminded],
+      );
+      yield* before.open;
+      yield* settled;
+      yield* Scope.close(quit, Exit.void);
+
+      const after = yield* keptLaunch(root, { keeping: () => keeping });
+      after.sealItems(LIVE_ANSWERED);
+      deliverItems(after.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* after.open;
+      yield* settled;
+
+      assert.deepEqual(olderStanding(after.olderItems().at(-1)), [
+        { id: DEMO_ITEM.id, status: DEMO_ITEM.status, unread: false, remindAt: undefined },
+        { id: RETRO_ITEM.id, status: RETRO_ITEM.status, unread: false, remindAt: undefined },
+      ]);
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
 it.effect(
   "an item that leaves the live set with its task out of the member's reach is never drawn among the older items, whether the task list or the items read learns of it first",
   () =>
@@ -3609,6 +3659,74 @@ it.effect(
           takenBack: yield* searchedThreads(next, ["at 4"]),
         },
         { held: [], first: [OTHER_ITEM.id], last: [third.id], takenBack: [] },
+      );
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
+  "a thread that could not be read is asked again alone with each answer until it is, in an Inbox of several pages asked whole only once, kept %s",
+  (keeping) =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-owed-thread-");
+
+      const items = Array.from({ length: 101 }, (_, index) => ({
+        ...HELD_ITEM,
+        id: `10000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+        updatedAt: HELD_ITEM.updatedAt - index,
+      }));
+
+      const [short = HELD_ITEM] = items.slice(-1);
+
+      const messages = [1, 2, 3].map((at) =>
+        messageRowOf(short, `20000000-0000-4000-8000-${String(at).padStart(12, "0")}`, at),
+      );
+
+      const launch = yield* keptLaunch(root, { ...LISTED, keeping: () => keeping });
+      launch.sealItems(LIVE_ANSWERED);
+      launch.pageItems(
+        [items.slice(0, 100), items.slice(100)].map((page) => ({
+          stamps: page.map((item) =>
+            item === short ? stampOf(item, TASK_ID, { messages: 1 }) : stampOf(item, OTHER_TASK_ID),
+          ),
+          items: page.map((item) => ({ ...ITEM_ROW, ...item })),
+          messages: page.includes(short) ? messages.slice(0, 1) : [],
+        })),
+      );
+      yield* launch.open;
+
+      const passed = Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), settled), {
+        times: 9,
+      });
+
+      const answered = (moved: Parameters<typeof launch.moveItems>[0]) =>
+        Effect.andThen(
+          Effect.sync(() => launch.moveItems(moved)),
+          passed,
+        );
+
+      const row = { ...ITEM_ROW, ...short };
+      yield* passed;
+      yield* answered({
+        stamps: [stampOf(short, TASK_ID, { messages: 3 })],
+        items: [row],
+        messages: messages.slice(2),
+      });
+      yield* answered({});
+      launch.answerItemThread({ items: [row], messages, files: [] });
+      yield* answered({});
+      yield* answered({});
+
+      const thread = `inbox-thread:${short.id}`;
+
+      assert.deepEqual(
+        launch.asked.filter((each) => /^(account-items-page|inbox-thread):/.test(each)),
+        ["account-items-page:1", thread, thread, thread],
+      );
+      assert.deepEqual(
+        keeping === INBOX_KEEPING.LEAN
+          ? yield* keptMessageIds(launch.pool)
+          : heldThreadTold(launch.accountItems),
+        messages.map((message) => message.id),
       );
     }).pipe(Effect.provide(keptPlatform)),
 );

@@ -24,6 +24,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import type { PlatformError } from "effect/PlatformError";
 import { readSettingsFileText, writeSettingsFileAtomic } from "./effect/settings-store-io.js";
+import { WholeFileWrites } from "./effect/whole-file-writes.js";
 
 export type { StoredAccount } from "@repo/credentials";
 
@@ -83,7 +84,8 @@ export interface SettingsStoreOptions {
   sessionAccountEmail?: () => Effect.Effect<string | undefined>;
   fileSystem: FileSystem.FileSystem;
   path: Path.Path;
-  writer?: string;
+  wholeFileWrites?: boolean;
+  sharedWithTabs?: boolean;
 }
 
 const SETTINGS_FIELD_NODE = {
@@ -106,6 +108,17 @@ interface PersistedAccount {
   name?: string;
   pictureUrl?: string;
   provider: AccountProvider;
+}
+
+function accountTokens(account: StoredAccount): AccountTokens {
+  const { accessToken, accessTokenExpiresAt, refreshToken, sessionToken } = account;
+
+  return {
+    accessToken,
+    ...(accessTokenExpiresAt === undefined ? undefined : { accessTokenExpiresAt }),
+    refreshToken,
+    ...(sessionToken ? { sessionToken } : undefined),
+  };
 }
 
 function storedAccount(value: UnparsedWireValue): PersistedAccount | undefined {
@@ -454,6 +467,7 @@ const encodePersistedSettings = Schema.encodeSync(PersistedSettingsSchema);
 
 const AccountTokensSchema = Schema.Struct({
   accessToken: Schema.String,
+  accessTokenExpiresAt: Schema.optional(Schema.Number),
   refreshToken: Schema.String,
   sessionToken: Schema.optionalKey(Schema.String),
 });
@@ -597,7 +611,8 @@ export class SettingsStore {
   readonly #sessionAccountEmail: (() => Effect.Effect<string | undefined>) | undefined;
   readonly #fileSystem: FileSystem.FileSystem;
   readonly #path: Path.Path;
-  readonly #writer: string | undefined;
+  readonly #wholeFileWrites: boolean;
+  readonly #sharedWithTabs: boolean;
   #held: PersistedSettings | undefined;
   #opened: { readonly cipherText: string; readonly tokens: AccountTokens } | undefined;
   readonly #reads = Semaphore.makeUnsafe(1);
@@ -925,7 +940,8 @@ export class SettingsStore {
     this.#sessionAccountEmail = options.sessionAccountEmail;
     this.#fileSystem = options.fileSystem;
     this.#path = options.path;
-    this.#writer = options.writer;
+    this.#wholeFileWrites = options.wholeFileWrites ?? false;
+    this.#sharedWithTabs = options.sharedWithTabs ?? false;
   }
 
   snapshot(): Effect.Effect<AppSettings, PlatformError> {
@@ -1062,11 +1078,7 @@ export class SettingsStore {
     return Effect.gen({ self: this }, function* () {
       const vault = this.#vault;
 
-      const held: AccountTokens = {
-        accessToken: account.accessToken,
-        refreshToken: account.refreshToken,
-        ...(account.sessionToken ? { sessionToken: account.sessionToken } : undefined),
-      };
+      const held = accountTokens(account);
 
       if (vault === undefined && !(yield* this.#secretStorageUsable())) {
         return yield* new EncryptedStorageUnavailable();
@@ -1106,13 +1118,7 @@ export class SettingsStore {
         const account = this.#unwritten;
 
         if (account === undefined) return Effect.succeed(undefined);
-        const { accessToken, refreshToken, sessionToken } = account;
-
-        const held: AccountTokens = {
-          accessToken,
-          refreshToken,
-          ...(sessionToken ? { sessionToken } : undefined),
-        };
+        const held = accountTokens(account);
 
         return Effect.as(
           Effect.ignore(
@@ -1164,8 +1170,16 @@ export class SettingsStore {
         return next;
       });
 
+    const heldOpen = (cipherText: string) =>
+      Effect.sync(() => {
+        if (this.#held?.account?.tokenCipher === cipherText)
+          this.#opened = { cipherText, tokens: held };
+      });
+
     return vault === undefined
-      ? Effect.flatMap(sealed, kept)
+      ? Effect.flatMap(sealed, (cipherText) =>
+          Effect.andThen(kept(cipherText), heldOpen(cipherText)),
+        )
       : Effect.andThen(vault.write(vaultText(held, account.email)), Effect.flatMap(sealed, kept));
   }
 
@@ -1320,7 +1334,7 @@ export class SettingsStore {
   }
 
   #rereadForWrite(): Effect.Effect<PersistedSettings, PlatformError> {
-    if (this.#writer !== undefined) return this.#reread();
+    if (this.#sharedWithTabs) return this.#reread();
 
     return Effect.catch(this.#reread(), (error) => {
       const held = this.#held;
@@ -1357,11 +1371,7 @@ export class SettingsStore {
     const written = { ...encodePersistedSettings(persisted), ...this.#carried };
 
     return this.#onFileSystem(
-      writeSettingsFileAtomic(
-        this.#directory(),
-        `${JSON.stringify(written, undefined, 2)}\n`,
-        this.#writer,
-      ),
+      writeSettingsFileAtomic(this.#directory(), `${JSON.stringify(written, undefined, 2)}\n`),
     );
   }
 
@@ -1371,6 +1381,7 @@ export class SettingsStore {
     return effect.pipe(
       Effect.provideService(FileSystem.FileSystem, this.#fileSystem),
       Effect.provideService(Path.Path, this.#path),
+      Effect.provideService(WholeFileWrites, this.#wholeFileWrites),
     );
   }
 }

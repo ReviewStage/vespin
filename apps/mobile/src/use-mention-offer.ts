@@ -9,6 +9,7 @@ import {
 import { bareMentionMatches } from "@repo/features/bare-mention";
 import { readerZone } from "@repo/features/date-mention";
 import { entityOfDestination } from "@repo/features/entity-kind";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { LINK_DESTINATION, MENTION_SIGIL } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MENTION_FROM, typedMentionKind } from "@repo/features/mention-kind";
@@ -36,8 +37,8 @@ import {
   pullRequestCandidate,
   type RepositoryPath,
 } from "@repo/features/mention-offer";
-import { agentName, providerOf } from "@repo/features/model-label";
-import { PAGE_OWNER, type PageLine, type PagePlace } from "@repo/features/page-wire";
+import { mentionedAgentNames, providerOf } from "@repo/features/model-label";
+import type { PageLine, PagePlace } from "@repo/features/page-wire";
 import { mentionPill, type Pill } from "@repo/features/pill-words";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import { TASK_TREE_ENTRY } from "@repo/features/task-wire";
@@ -45,6 +46,8 @@ import { taskKey } from "@repo/features/workspace-key";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { integrationToolsQuery, pagesQuery, useHeld, useHeldList } from "@repo/host/react";
 import {
   type BareMentionOffer,
   BUZZ,
@@ -69,11 +72,10 @@ import {
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { allowedAppsQuery } from "./allowed-apps.js";
+import { useFeatureFlag } from "./early-access.js";
 import { useHostActs, useHostCount } from "./host/host-provider.js";
-import { useLiveFollow } from "./host/live-follow.js";
 import { useAppState } from "./host/use-app-state.js";
 import { useIntegrationsRead } from "./integrations/signed-in-workspace.js";
-import { useIntegrationTools } from "./integrations/use-integration-tools.js";
 import { useMemberFaces } from "./member-pictures.js";
 import { useMentionSource, usePeopleAndManagerMentions } from "./mention-source.js";
 import { useTaskPullRequestsRow } from "./tasks/task-windows.js";
@@ -121,12 +123,6 @@ const FROM_GLYPH = {
 const PATHS_QUERY_ROOT = "mention-repository-paths";
 
 const NO_SERVERS: readonly NamedServer[] = [];
-
-function selectIntegrationTools(
-  state: AppStateSnapshot,
-): AppStateSnapshot[typeof LIVE_READ.INTEGRATION_TOOLS] {
-  return state[LIVE_READ.INTEGRATION_TOOLS];
-}
 
 async function repositoryPaths(
   acts: ReturnType<typeof useHostActs>,
@@ -210,6 +206,7 @@ function useFoundAgents(
   const acts = useHostActs();
   const rested = useRestedWords(words);
   const models = useModelCatalog()?.models;
+  const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME);
 
   const { data } = useQuery({
     queryKey: [FOUND_AGENTS_QUERY_ROOT, workspaceId, rested],
@@ -238,7 +235,7 @@ function useFoundAgents(
               ...agentCandidate(
                 {
                   id: agent.id,
-                  name: agentName(agent, models),
+                  ...mentionedAgentNames(agent, personalNames, models),
                   detail: agent.taskId === null ? undefined : tasks?.get(agent.taskId)?.name,
                 },
                 step,
@@ -248,7 +245,7 @@ function useFoundAgents(
               summary: agent,
             }),
           ),
-    [words, step, data, models, tasks],
+    [words, step, data, personalNames, models, tasks],
   );
 }
 
@@ -329,11 +326,6 @@ function useMentionState(
   const readTask = asking ? taskId : undefined;
   const readAgent = asking && taskId === undefined ? agentId : undefined;
 
-  useLiveFollow(readTask, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }));
-  useLiveFollow(readAgent, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ agentId: id }));
-
-  const pagePool = useAppState(asking ? selectPagePool : selectNoPages);
-
   const ownPages = useMemo(
     (): PagePlace | undefined =>
       readTask !== undefined
@@ -344,15 +336,10 @@ function useMentionState(
     [readTask, readAgent],
   );
 
-  const ownRead =
-    ownPages === undefined
-      ? undefined
-      : "taskId" in ownPages
-        ? pagePool?.[PAGE_OWNER.TASK][ownPages.taskId]
-        : pagePool?.[PAGE_OWNER.AGENT][ownPages.agentId];
-
-  const pagesRead =
-    ownPages === undefined || ownRead?.rows !== undefined || ownRead?.failed === true;
+  const ownRead = useHeld(pagesQuery(ownPages));
+  const ownRows = heldValue(ownRead);
+  const pagesRead = ownPages === undefined || ownRead.standing !== HELD_STANDING.NEVER;
+  const pagePool = useAppState(asking ? selectPagePool : selectNoPages);
 
   const current = taskId === undefined ? undefined : shared?.tasks.get(taskId);
   const repository = current?.repository ?? place.repository ?? null;
@@ -390,15 +377,19 @@ function useMentionState(
     [readsServers, integrations],
   );
 
-  useIntegrationTools(
-    (servers ?? NO_SERVERS).flatMap((server) =>
-      server.provider === undefined ? [] : [server.connection],
-    ),
+  const connections = useMemo(
+    () =>
+      (servers ?? NO_SERVERS).flatMap((server) =>
+        server.provider === undefined ? [] : [server.connection],
+      ),
+    [servers],
   );
 
   const toolsWorkspaceId = integrationsRead.workspaceId;
-  const allToolsHeld = useAppState(selectIntegrationTools);
-  const toolsHeld = toolsWorkspaceId === undefined ? undefined : allToolsHeld?.[toolsWorkspaceId];
+
+  const toolsHeld = useHeldList(
+    connections.map((name) => integrationToolsQuery(toolsWorkspaceId, name)),
+  );
 
   const taskPullRequests = useTaskPullRequestsRow(readTask);
   const markOf = useChipMarkOf();
@@ -451,14 +442,19 @@ function useMentionState(
     const now = Date.now();
     const marks = new Map<string, ChipMark>();
 
-    const placed =
+    const here =
+      ownPages === undefined
+        ? undefined
+        : ownRows?.map((page) => ({ page, place: ownPages, where: undefined }));
+
+    const elsewhere =
       pagePool === undefined
         ? undefined
         : placedPages(pagePool, ownPages, (each) =>
             "taskId" in each
               ? shared.tasks.get(each.taskId)?.name
               : shared.agentNames.get(each.agentId),
-          );
+          ).elsewhere;
 
     const pageRowsOf = (pages: readonly PlacedPage<PageLine>[] | undefined) =>
       (pages ?? []).map(({ page, place, where }) =>
@@ -502,15 +498,16 @@ function useMentionState(
       typed,
       found,
       followerIds: new Set((current?.followers ?? []).map((follower) => follower.userId)),
-      pages: pageRowsOf(placed?.here),
-      pagesElsewhere: pageRowsOf(placed?.elsewhere),
+      pages: pageRowsOf(here),
+      pagesElsewhere: pageRowsOf(elsewhere),
       pullRequests,
       files: mentionPaths(pathCandidates(paths ?? [], { workspace: step, repository })),
       skills: skills?.rows,
       allowedApps: readsApps ? (allowedApps ?? []) : undefined,
       servers,
       toolsOf: (connection) => {
-        const read = toolsHeld?.[connection]?.rows;
+        const held = toolsHeld[connections.indexOf(connection)];
+        const read = held === undefined ? undefined : heldValue(held);
 
         return read !== undefined && "tools" in read ? read.tools : undefined;
       },
@@ -522,10 +519,10 @@ function useMentionState(
     shared,
     taskId,
     agentId,
-    description,
     current,
     pagePool,
     ownPages,
+    ownRows,
     pagesRead,
     taskPullRequests,
     paths,
@@ -540,6 +537,7 @@ function useMentionState(
     appsPending,
     readsServers,
     servers,
+    connections,
     toolsHeld,
   ]);
 

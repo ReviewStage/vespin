@@ -17,6 +17,7 @@ import {
   MAC_PERMISSION,
   staleGrantReset,
 } from "@repo/settings/mac-permissions";
+import { Duration, Effect } from "effect";
 import { BrowserWindow, clipboard, dialog, ipcMain, nativeImage, type WebContents } from "electron";
 import { type AnswerHandlers, type ReportHandlers, registerBridgeHost } from "../bridge-host";
 import { appBundleId, appNotificationSettings } from "../native/app-bundle";
@@ -49,6 +50,8 @@ const PERMISSION_STATUS_KEY = {
 type HostServedKind = keyof (ReturnType<typeof browserLiveProcedures> &
   ReturnType<typeof macShellProcedures> &
   ReturnType<typeof terminalProcedures>);
+
+const COMMAND_PIDS_WITHIN = Duration.seconds(1);
 
 export function registerDesktopIpc(services: DesktopServices): void {
   const {
@@ -86,7 +89,14 @@ export function registerDesktopIpc(services: DesktopServices): void {
   const platformProcedures: Omit<PlatformActProcedures<WebContents>, HostServedKind> = {
     ...cliProcedures({ install: () => installCli(config.hostedServiceBaseUrl) }),
     ...macPhotoProcedures({ toJpeg: photoAsJpeg }),
-    ...macResourcesProcedures({ read: readMacResources }),
+    ...macResourcesProcedures({
+      read: readMacResources(
+        Effect.tryPromise(() => host.answers().commandPids()).pipe(
+          Effect.timeout(COMMAND_PIDS_WITHIN),
+          Effect.orElseSucceed(() => []),
+        ),
+      ),
+    }),
     ...macAppProcedures({
       showApp: async (bundleId) => {
         await promisify(execFile)("/usr/bin/open", ["-b", bundleId]);
@@ -199,8 +209,8 @@ export function registerDesktopIpc(services: DesktopServices): void {
       });
 
       const destination = path.resolve(launch.captureOutput);
-      fs.mkdirSync(path.dirname(destination), { recursive: true });
-      fs.writeFileSync(destination, image.toPNG());
+      await fs.promises.mkdir(path.dirname(destination), { recursive: true });
+      await fs.promises.writeFile(destination, image.toPNG());
       process.stdout.write(`Electron evidence: ${destination}\n`);
       config.quit();
     },

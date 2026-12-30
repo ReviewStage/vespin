@@ -113,9 +113,11 @@ export function NewAbovePill({ count, onShow }: Pick<ListNewAbove, "count" | "on
 
 const LIST_AWAY = 40;
 
-const RESTING = {
+export const SCROLLING = {
   IDLE: "idle",
   INTERACTING: "interacting",
+  DECELERATING: "decelerating",
+  ANIMATING: "animating",
 } as const satisfies Record<string, ScrollPhase>;
 
 export type ListNarrowing = readonly (string | boolean | undefined)[];
@@ -196,7 +198,8 @@ function heldRest(): HeldRest {
 }
 
 export interface ListNewAbove {
-  readonly scroll: ModifierConfig;
+  readonly heard: (phase: ScrollPhase, fromTop: number) => void;
+  readonly away: boolean;
   readonly count: number;
   readonly onShow: () => void;
   readonly drawn: number;
@@ -205,6 +208,23 @@ export interface ListNewAbove {
 }
 
 export function useListNewAbove(
+  ...listed: Parameters<typeof useNewAbove>
+): ListNewAbove & { readonly scroll: ModifierConfig } {
+  const landed = useNewAbove(...listed);
+  const { heard } = landed;
+
+  const scroll = useMemo(
+    () =>
+      onScrollPhaseChange((phase: ScrollPhase, at: ScrollGeometry) =>
+        heard(phase, at.contentOffsetY + at.contentInsets.top),
+      ),
+    [heard],
+  );
+
+  return { ...landed, scroll };
+}
+
+export function useNewAbove(
   keys: readonly string[] | undefined,
   narrowing: ListNarrowing,
   shown: readonly string[] | undefined,
@@ -221,24 +241,19 @@ export function useListNewAbove(
   const [held] = useState(heldRest);
   const before = useRef({ keys, narrowing });
 
-  const scroll = useMemo(
-    () =>
-      onScrollPhaseChange((phase: ScrollPhase, at: ScrollGeometry) => {
-        held.heard(phase === RESTING.IDLE);
+  const heard = useCallback(
+    (phase: ScrollPhase, fromTop: number) => {
+      held.heard(phase === SCROLLING.IDLE);
 
-        if (phase !== RESTING.IDLE && phase !== RESTING.INTERACTING) return;
+      if (phase !== SCROLLING.IDLE && phase !== SCROLLING.INTERACTING) return;
 
-        setPlace((was) => {
-          const far =
-            phase === RESTING.IDLE
-              ? at.contentOffsetY + at.contentInsets.top > LIST_AWAY
-              : was.away;
+      setPlace((was) => {
+        const far = phase === SCROLLING.IDLE ? fromTop > LIST_AWAY : was.away;
+        const drags = phase === SCROLLING.INTERACTING ? was.drags + 1 : was.drags;
 
-          const drags = phase === RESTING.INTERACTING ? was.drags + 1 : was.drags;
-
-          return was.away === far && was.drags === drags ? was : { away: far, drags };
-        });
-      }),
+        return was.away === far && was.drags === drags ? was : { away: far, drags };
+      });
+    },
     [held],
   );
 
@@ -291,7 +306,8 @@ export function useListNewAbove(
   }, [held]);
 
   return {
-    scroll,
+    heard,
+    away,
     count: count.counted.size,
     onShow,
     drawn,

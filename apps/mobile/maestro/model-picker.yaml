@@ -1,0 +1,117 @@
+appId: dev.vespin.ios
+tags: [agents, managers, account]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      providerAccounts: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
+- scrollUntilVisible:
+    element: "New agent"
+    direction: DOWN
+- waitForAnimationToEnd
+- tapOn: "New agent"
+- assertVisible: "Ask to make changes"
+- waitForAnimationToEnd
+- tapOn: "Opus 5\\.6.*"
+- assertVisible: "Claude, \\d+%"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-open
+- runFlow:
+    when:
+      visible: "Done"
+    file: subflows/raise-sheet.yaml
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-full
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Codex, At limit · \\d+[mhd]"
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Effort"
+- assertNotVisible: "Grok Build.*"
+- assertNotVisible: "Composer 2.5"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-options
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: ".*GPT-6.1 Sol"
+      DIRECTION: "UP"
+- tapOn: ".*GPT-6.1 Sol"
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Speed"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-codex
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Search models"
+      DIRECTION: "UP"
+- tapOn: "Search models"
+- inputText: "GPT"
+- assertVisible: ".*GPT-6.1 Sol"
+- assertVisible: "Codex, At limit.*"
+- assertNotVisible: "Claude, \\d+%"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-search
+- eraseText
+- inputText: "Composer"
+- assertVisible: "No models match"
+- eraseText
+- inputText: "Opus"
+- assertVisible: "Claude, \\d+%"
+- tapOn:
+    id: "model-provider-anthropic"
+- extendedWaitUntil:
+    visible: "Plans & API keys"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-usage
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      providerAccounts: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "New Manager"
+      ROW_ID: "none"
+- tapOn: "New Manager"
+- extendedWaitUntil:
+    visible: "Access"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Your Claude plan 1"
+    direction: DOWN
+- scrollUntilVisible:
+    element: "Updated \\d+m ago"
+    direction: DOWN
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-manager
+- tapOn: ".*Opus 5\\.6.*"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-manager-menu
+- assertVisible: ".*At its limit.*"
+- assertNotVisible: ".*back at.*"
+- assertNotVisible: "Composer 2.5.*"

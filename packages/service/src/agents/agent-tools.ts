@@ -82,6 +82,7 @@ import {
   MAC_PRESENCE,
   MANAGER_ROLE,
   managerInstructionsSchema,
+  managerPersonalNameSchema,
   type RefusedDevice,
   startBranchSchema,
 } from "@repo/features/agent-wire";
@@ -715,7 +716,7 @@ export const AUTOMATION_RUNS_ON = Schema.Union([
   DEVICE_BY_NAME,
 ]);
 
-const START_RUNS_ON = Schema.Union([...agentRunsOnRequestSchema.members, DEVICE_BY_NAME]);
+export const START_RUNS_ON = Schema.Union([...agentRunsOnRequestSchema.members, DEVICE_BY_NAME]);
 
 const START_FROM_AGENT_ID = describeWire(
   wireUuidSchema,
@@ -1081,7 +1082,7 @@ export const READ_PAGE_TOOL = {
 const UPDATE_CHANGES_WORDS =
   `a title of at most ${AGENT_BOUNDS.MAX_TITLE_CHARS} characters (empty clears it), a model with ` +
   "its effort, both or neither, a contextWindow only with them, pinned, disabledServers as " +
-  "connection names, or a Manager's face or instructions";
+  "connection names, or a Manager's personalName, face, or instructions";
 
 export const UPDATE_AGENT_REFUSAL = {
   UNREADABLE:
@@ -1093,7 +1094,7 @@ export const UPDATE_AGENT_REFUSAL = {
     `change: ${UPDATE_CHANGES_WORDS}.`,
   UNAVAILABLE: "Not changed: the models could not be read just now. The call may be made again.",
   NOT_A_MANAGER:
-    "Not changed: only a Manager wears a face or keeps instructions, and that agent is a coding agent; leave face and instructions out.",
+    "Not changed: only a Manager has a personal name, a face, or instructions, and that agent is a coding agent; leave personalName, face, and instructions out.",
   SWITCH_BUSY:
     "Not changed: a goal is running, so the agent cannot move to another provider's model; try again once the goal ends.",
   SWITCH_MODE:
@@ -1158,13 +1159,14 @@ function updateNamesAChange(update: {
   readonly contextWindow?: string;
   readonly pinned?: boolean;
   readonly disabledServers?: readonly string[];
+  readonly personalName?: string | null;
   readonly face?: ManagerFace;
   readonly instructions?: string;
 }): boolean {
-  const { title, model, effort, contextWindow, pinned, disabledServers, face, instructions } =
-    update;
+  const { title, model, effort, contextWindow, pinned, disabledServers } = update;
+  const { personalName, face, instructions } = update;
 
-  const changes = [title, model, pinned, disabledServers, face, instructions];
+  const changes = [title, model, pinned, disabledServers, personalName, face, instructions];
 
   if ((model === undefined) !== (effort === undefined)) return false;
 
@@ -1226,6 +1228,13 @@ const UPDATE_AGENT_INPUT = Schema.Struct({
         "replaces the one standing; empty switches every server back on. Its next turn reads it.",
     ),
   ),
+  personalName: Schema.optionalKey(
+    describeWire(
+      managerPersonalNameSchema,
+      "A Manager's personal name, such as Ada, beside its title, which says its role; null or " +
+        "empty clears it. Refused for a coding agent.",
+    ),
+  ),
   face: Schema.optionalKey(
     describeWire(
       managerFacePickSchema,
@@ -1255,7 +1264,7 @@ export const UPDATE_AGENT_TOOL = {
     "it, move it to another model, effort, and context window from its next step (another " +
     "provider's model from its next turn), the window named wherever the model's " +
     `${AGENT_TOOL.LIST_MODELS} contextWindows are not empty, pin it, or replace the MCP servers ` +
-    "switched off for it, or change a Manager's face or instructions as its Settings would " +
+    "switched off for it, or change a Manager's personal name, face, or instructions as its Settings would " +
     `(read another Manager's standing instructions first with ${AGENT_TOOL.READ_AGENT} and ` +
     "includeInstructions: true); the changes land together or not at all. Change a teammate's agent " +
     "still in use only where the developer asked for it. A rejected model or effort lists the " +
@@ -1493,6 +1502,7 @@ interface AgentReading {
   readonly activity: string | null;
   readonly lastActivityAt: string | null;
   readonly owns?: string;
+  readonly personalName?: string;
   readonly face?: ManagerFace;
 }
 
@@ -1575,6 +1585,9 @@ const readAgentReading = (
     activity: activity ?? null,
     lastActivityAt: newest === undefined ? null : lastTouchedOf(newest).toISOString(),
     ...(owns === null ? undefined : { owns }),
+    ...(agent.kind === AGENT_KIND.MANAGER && agent.personalName !== null
+      ? { personalName: agent.personalName }
+      : undefined),
     ...(agent.kind === AGENT_KIND.MANAGER && agent.face != null ? { face: agent.face } : undefined),
   };
 };
@@ -2574,7 +2587,7 @@ function startValuesOf(
   });
 }
 
-const runsOnOfStart = Effect.fnUntraced(function* (
+export const runsOnOfStart = Effect.fnUntraced(function* (
   userId: string,
   runsOn: typeof START_RUNS_ON.Type | undefined,
 ): Effect.fn.Return<
@@ -3397,7 +3410,7 @@ export function runUpdateAgent(
   }
 
   const { title, model, effort, contextWindow, pinned, disabledServers, face } = asked.success;
-  const { agentId = self?.id, instructions } = asked.success;
+  const { agentId = self?.id, personalName, instructions } = asked.success;
 
   if (agentId === undefined) return Effect.succeed(agentToolRejected(unreadable));
 
@@ -3409,7 +3422,7 @@ export function runUpdateAgent(
       const { task } = found.success;
 
       if (
-        (face !== undefined || instructions !== undefined) &&
+        (personalName !== undefined || face !== undefined || instructions !== undefined) &&
         found.success.agent.kind !== AGENT_KIND.MANAGER
       ) {
         return agentToolRejected(UPDATE_AGENT_REFUSAL.NOT_A_MANAGER);
@@ -3469,7 +3482,7 @@ export function runUpdateAgent(
       const member = callerUserId(caller);
 
       const db = yield* memberDb(member);
-      const changes = { title, pinned, disabledServers, face, instructions };
+      const changes = { title, pinned, disabledServers, personalName, face, instructions };
 
       const chosen = yield* Effect.result(
         choice === undefined
@@ -3506,6 +3519,7 @@ export function runUpdateAgent(
           ...taskAnswer(task),
           archived: agent.archivedAt !== null,
           ...(pinned === undefined ? undefined : { pinned }),
+          ...(personalName === undefined ? undefined : { personalName: agent.personalName }),
           ...(face === undefined
             ? undefined
             : { face: agent.face == null ? null : { ...agent.face } }),

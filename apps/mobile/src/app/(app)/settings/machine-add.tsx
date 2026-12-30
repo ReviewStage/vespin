@@ -2,9 +2,9 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import { hostInstallCommand, hostUserCodeOf } from "@repo/features/host-wire";
 import { ADD_MACHINE_WORDS } from "@repo/features/machines-settings-words";
 import { loadingWords, readFailedWords } from "@repo/features/words";
-import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
+import { hostsQuery, useReadAgain } from "@repo/host/react";
 import {
   ActionRow,
   EmptyState,
@@ -22,7 +22,6 @@ import {
 
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { useHostActs } from "../../../host/host-provider.js";
 import { useAppState } from "../../../host/use-app-state.js";
 import { useKeeping } from "../../../keeping.js";
 import { MachineRow } from "../../../machine-row.js";
@@ -50,7 +49,7 @@ export default function MachineAddScreen() {
 }
 
 function MachineAdd({ accountId }: { readonly accountId: string }) {
-  const acts = useHostActs();
+  const readAgain = useReadAgain();
   const { listed, installScriptUrl, hostsStanding } = useYourMachines(accountId);
 
   if (listed === undefined || installScriptUrl === undefined) {
@@ -62,7 +61,7 @@ function MachineAdd({ accountId }: { readonly accountId: string }) {
             symbol={GLYPH.FAILED}
             readFailed
             retry={() =>
-              void acts[ACT_KIND.HOSTS_RETRY]().catch((cause: unknown) =>
+              void readAgain(hostsQuery(accountId)).catch((cause: unknown) =>
                 console.error("Failed to refetch machines.", cause),
               )
             }
@@ -99,7 +98,7 @@ function MachineAddPage({
 
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>
-      <SettingsForm privateContent>
+      <SettingsForm>
         <ListSection title={ADD_MACHINE_WORDS.INSTALL}>
           <ScriptRow script={command} />
           <ActionRow

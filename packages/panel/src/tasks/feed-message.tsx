@@ -65,6 +65,7 @@ import { useChatAsks } from "./manager-chat-ask.js";
 import { chatPinnedBy } from "./manager-chat-pins.js";
 import { type ChatReactingAgent, ChatReactions } from "./manager-chat-reactions.js";
 import { itemLaterSubject, type MessageLater, useMessageLaters } from "./message-later.js";
+import { QuoteHolder } from "./message-preview-read.js";
 import type { RawOffer } from "./raw-text-dialog.js";
 import type { LaterMark } from "./reminder-mark.js";
 import { ReplacementAsk } from "./replacement-ask.js";
@@ -757,22 +758,24 @@ export function SentFeedMessage({
     (answers.reply !== INBOX_REPLY.ANSWERED || (answers.steps?.length ?? 0) > 0);
 
   return (
-    <AgentPicturesProvider value={pictureDoor}>
-      <SentMessage files={files} words={sent.text}>
-        {(body) => (
-          <FeedMessage messageId={sent.id} writer={writer} at={sent.sentAt} actions={actions}>
-            <ThreadAnswer thread={[]} answers={answers} />
-            {hasContent ? (
-              <>
-                {body.files}
-                {body.words}
-              </>
-            ) : hasAnswer ? null : (
-              <MetaReasonWords reason={{ words: SENT_NO_WORDS, tone: STATUS_TONE.NEUTRAL }} />
-            )}
-          </FeedMessage>
-        )}
-      </SentMessage>
-    </AgentPicturesProvider>
+    <QuoteHolder value={{ agentId: sent.agentId, messageId: sent.chatId ?? sent.id }}>
+      <AgentPicturesProvider value={pictureDoor}>
+        <SentMessage files={files} words={sent.text}>
+          {(body) => (
+            <FeedMessage messageId={sent.id} writer={writer} at={sent.sentAt} actions={actions}>
+              <ThreadAnswer thread={[]} answers={answers} />
+              {hasContent ? (
+                <>
+                  {body.files}
+                  {body.words}
+                </>
+              ) : hasAnswer ? null : (
+                <MetaReasonWords reason={{ words: SENT_NO_WORDS, tone: STATUS_TONE.NEUTRAL }} />
+              )}
+            </FeedMessage>
+          )}
+        </SentMessage>
+      </AgentPicturesProvider>
+    </QuoteHolder>
   );
 }

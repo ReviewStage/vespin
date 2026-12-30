@@ -38,7 +38,6 @@ import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/gl
 import { UNDELIVERED_FILES_LOST } from "@repo/features/inbox-undelivered";
 import {
   IOS_AGENTS_ROUTE,
-  IOS_CATCH_UP_ROUTE,
   IOS_NEW_AGENT_ROUTE,
   iosAgentRoute,
   iosAppRouteOf,
@@ -56,7 +55,7 @@ import {
   chatMessageLanding,
   managerChatView,
 } from "@repo/features/manager-chat-view";
-import { managerAsk, managerGreeting } from "@repo/features/manager-greeting";
+import { managerAsk } from "@repo/features/manager-greeting";
 import { managerLockWords } from "@repo/features/manager-members-view";
 import {
   MANAGER_VIEW,
@@ -66,13 +65,12 @@ import {
   shownManagerView,
 } from "@repo/features/manager-overview-model";
 import { messageReactionsOf } from "@repo/features/message-reactions";
-import { agentName, providerOf } from "@repo/features/model-label";
+import { providerOf } from "@repo/features/model-label";
 import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { ORIGIN_ROOT } from "@repo/features/origin-trail-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { cardTitle } from "@repo/features/plain-words";
-import { fullestLimitWords } from "@repo/features/plan-usage-model";
 import {
   MERGE_ACTION,
   MERGE_WORDS,
@@ -141,9 +139,6 @@ import {
   StackTitleMenu,
   sentByAgentIds,
   shownFiles,
-  shownMediaIds,
-  shownPictureIds,
-  shownRecordingIds,
   standsUsagePause,
   TRANSCRIPT_ITEM,
   TRANSCRIPT_LOOK,
@@ -201,12 +196,12 @@ import {
   useOpenManagerSettings,
   useOpenManagerUsage,
 } from "../agents/manager-menu.js";
+import type { ManagerNames } from "../agents/manager-names.js";
 import type { ManagerViews } from "../agents/manager-views.js";
 import { useMessageLink } from "../agents/message-link.js";
 import { undeliveredLine } from "../agents/undelivered-line.js";
 import {
   useAgentBodyHeldAtFirst,
-  useAgentMedia,
   useAgentPullRequests,
   useAgentTranscript,
   useManagerChat,
@@ -222,6 +217,7 @@ import {
   useWholeParts,
 } from "../agents/use-agent.js";
 import { useAgentActions } from "../agents/use-agent-actions.js";
+import { useAgentAddress } from "../agents/use-agent-address.js";
 import { type AgentApprovals, useAgentApprovals } from "../agents/use-agent-approvals.js";
 import {
   type AgentComposer,
@@ -242,6 +238,7 @@ import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
 import { useChatWindow } from "../agents/use-chat-window.js";
+import { useManagerNames } from "../agents/use-manager-names.js";
 import { useManagerPins } from "../agents/use-manager-pins.js";
 import { useChatFaces, useManagerChatLooks } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
@@ -250,6 +247,7 @@ import { usePlaceAddress } from "../agents/use-place-address.js";
 import { useChatRawText } from "../agents/use-raw-text.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
 import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
+import { useTranscriptMedia } from "../agents/use-transcript-media.js";
 import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { useUsageHold } from "../agents/use-usage-hold.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
@@ -294,7 +292,7 @@ import { useAgentOriginTrail, useOriginMessage } from "../tasks/use-origin-trail
 import { useChatThreadPanel, useInspectorThread, useOpenChatThread } from "../thread-panel.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
-import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
+import { PicturesProvider, useAgentPictureFiles } from "../use-pictures.js";
 import { useAgentTalk, useCallSeat } from "../voice-call.js";
 import { answerEditHead } from "./inbox-ask.js";
 import { AgentFeedBar, AgentInboxList } from "./inbox-screens.js";
@@ -407,6 +405,7 @@ const readAgentRouteParams = Schema.decodeUnknownOption(agentRouteParams);
 
 type AgentRouteBarReads = {
   readonly agentOf: (agentId: string) => ListedAgent | undefined;
+  readonly managerNames: ManagerNames;
 };
 
 function agentFirstBar(
@@ -415,7 +414,7 @@ function agentFirstBar(
 ): NativeStackNavigationOptions {
   const id = params?.id ?? "";
   const agent = id === "" ? undefined : reads.agentOf(id);
-  const words = agent === undefined ? (params?.brief ?? "") : agentName(agent);
+  const words = agent === undefined ? (params?.brief ?? "") : reads.managerNames.nameOf(agent);
 
   const look: AgentBarLook =
     agent === undefined
@@ -425,22 +424,6 @@ function agentFirstBar(
         };
 
   return { title: cardTitle(words), unstable_headerRightItems: () => agentBarItems(look) };
-}
-
-function useAgentAddress(
-  agentId: string,
-  workspaceId: string | undefined,
-  taskId: string | undefined,
-): string | undefined {
-  const workspaces = useWorkspaces();
-  const step = linkWorkspaceStep(workspaceId, workspaces);
-
-  const place =
-    taskId === undefined
-      ? { kind: LINK_DESTINATION.AGENT, agentId }
-      : { kind: LINK_DESTINATION.AGENT, taskId: taskId, agentId };
-
-  return step === undefined ? undefined : linkOf(place, step);
 }
 
 function useAutomationAddress(
@@ -695,7 +678,9 @@ function AgentComposerArea({
         pullRequest={pullRequest}
         onOpenPullRequest={onOpenPullRequest}
         apps={apps}
-        threads={threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }}
+        threads={
+          manager || threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }
+        }
         archived={archived}
         onUnarchive={onUnarchive}
         firstAsk={firstAsk}
@@ -708,8 +693,9 @@ function AgentComposerArea({
 
 export function useAgentRouteBarReads(): AgentRouteBarReads {
   const agentOf = useHeldAgentOf();
+  const managerNames = useManagerNames();
 
-  return useMemo(() => ({ agentOf }), [agentOf]);
+  return useMemo(() => ({ agentOf, managerNames }), [agentOf, managerNames]);
 }
 
 function runMenuAction(offered: OfferedRunAction): BarMenuAction {
@@ -1003,6 +989,7 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const chatMark = useManagerChatLooks(readOnly ? undefined : shown);
+  const managerNames = useManagerNames();
   const chatFaces = useChatFaces(chat ? shown : undefined, readerId);
   const chatHeld = useManagerChat(id, chat);
   const heldPage = heldValue(chatHeld);
@@ -1147,7 +1134,7 @@ const AgentConversation = memo(function AgentConversation({
             readerThreads,
             greeting:
               shown !== undefined && chatPage.before === undefined
-                ? managerGreeting(shown.title, shown.managerRole)
+                ? managerNames.greetingOf(shown)
                 : undefined,
           })
         : undefined,
@@ -1167,6 +1154,7 @@ const AgentConversation = memo(function AgentConversation({
       waitingCalls,
       askDrawing.askingThreads,
       shown,
+      managerNames,
       chatFaces,
       chatMark.newAfter,
       chatMark.newOverOwn,
@@ -1273,21 +1261,9 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const near = useMemo(() => rowsNear(items, rowsShown, MEDIA_REACH), [items, rowsShown]);
-  const pictureIds = useMemo(() => shownPictureIds(near), [near]);
   const dockIds = useMemo(() => appsDockMediaIds(inUse), [inUse]);
 
-  const addressed = useKept(
-    useMemo(
-      (): ReadonlySet<string> => new Set([...shownPictureIds(items), ...shownRecordingIds(items)]),
-      [items],
-    ),
-    keptMembers,
-  );
-
-  const mediaIds = useMemo(
-    () => shownMediaIds(near).filter((each) => !addressed.has(each)),
-    [near, addressed],
-  );
+  const transcriptMedia = useTranscriptMedia({ agentId: id, address, items, near });
 
   const sentFiles = useSentFiles(useMemo(() => shownFiles(items), [items]));
 
@@ -1385,9 +1361,7 @@ const AgentConversation = memo(function AgentConversation({
   const transcriptRetry = useTranscriptRetry(id);
   const chatRetry = useManagerChatRetry(id);
   const retry = chat ? chatRetry : transcriptRetry;
-  const media = useAgentMedia(id, mediaIds);
   const dockFiles = useAgentPictureFiles(id, dockIds);
-  const pictures = usePictures(PICTURE_OWNER.AGENT, id, pictureIds);
   const markOf = useChipMarkOf();
 
   const computerApps = useKept(
@@ -1397,8 +1371,10 @@ const AgentConversation = memo(function AgentConversation({
 
   const keptMarks = useMemo(
     () =>
-      computerApps === undefined ? markOf : withKeptAppIcons(markOf, computerApps, pictures.refOf),
-    [markOf, computerApps, pictures.refOf],
+      computerApps === undefined
+        ? markOf
+        : withKeptAppIcons(markOf, computerApps, transcriptMedia.pictureRef),
+    [markOf, computerApps, transcriptMedia.pictureRef],
   );
 
   const failed = chat
@@ -1408,7 +1384,7 @@ const AgentConversation = memo(function AgentConversation({
   const read = chat ? chatPage !== undefined : messages !== undefined;
 
   const barWords =
-    shown === undefined ? (transcript?.word?.title ?? brief ?? "") : agentName(shown);
+    shown === undefined ? (transcript?.word?.title ?? brief ?? "") : managerNames.nameOf(shown);
 
   const title =
     cardTitle(barWords, useTitleLinkNames(barWords)) || (composerStands ? UNLISTED_AGENT : "");
@@ -1663,12 +1639,6 @@ const AgentConversation = memo(function AgentConversation({
       params: { task: taskId, continueOf: id },
     });
 
-  const mediaSource = useCallback(
-    (mediaId: string) =>
-      addressed.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId),
-    [addressed, pictures.refOf, media.sources],
-  );
-
   const pullRequestActs = useCallback(
     (item: { readonly url: string }) => {
       const key = keyOf(item.url);
@@ -1734,11 +1704,7 @@ const AgentConversation = memo(function AgentConversation({
         onShowWaiting={showWaiting}
         onOpenInbox={() => {
           notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
-          router.push(
-            chat
-              ? { pathname: onOwnTab(IOS_CATCH_UP_ROUTE), params: { agent: id } }
-              : { pathname: onOwnTab("/agents/[id]/inbox"), params: { id } },
-          );
+          router.push({ pathname: onOwnTab("/agents/[id]/inbox"), params: { id } });
         }}
         note={note}
         onTalk={talk.onTalk}
@@ -1746,7 +1712,11 @@ const AgentConversation = memo(function AgentConversation({
         openModels={box.openModels}
         archived={archived}
         onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}
-        firstAsk={chat ? managerAsk(shown?.title ?? "your Manager") : undefined}
+        firstAsk={
+          chat
+            ? managerAsk(shown === undefined ? "your Manager" : managerNames.nameOf(shown))
+            : undefined
+        }
       />
     </LinkWorkspace>
   );
@@ -1784,14 +1754,13 @@ const AgentConversation = memo(function AgentConversation({
               onOpenLink={openLink}
               onToggle={(item) => setToggles((held) => toggledAt(held, item))}
               onOpenPage={openPage}
-              mediaSource={mediaSource}
+              mediaSource={transcriptMedia.mediaSource}
               fileSource={sentFiles.source}
               onRetryFile={sentFiles.retry}
-              onRetryMedia={(mediaId) =>
-                addressed.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
-              }
-              onOpenElsewhere={address === undefined ? undefined : () => openInSafari(address)}
+              onRetryMedia={transcriptMedia.onRetryMedia}
+              onOpenElsewhere={transcriptMedia.onOpenElsewhere}
               onOpenAddress={openInSafari}
+              agentId={id}
               messageLink={messageLink}
               messageMore={readOnly ? undefined : messageActs.more}
               messageGroups={reminders.groups}
@@ -1991,13 +1960,7 @@ const AgentConversation = memo(function AgentConversation({
       pinned: actions.pinned,
       onSettings: () => openSettings(agent),
       onPin: actions.pin,
-      usage:
-        usage === undefined
-          ? undefined
-          : {
-              detail: usage.plan === undefined ? undefined : fullestLimitWords(usage.plan),
-              onOpen: () => openUsage(agent),
-            },
+      onUsage: usage === undefined ? undefined : () => openUsage(agent),
       onCopyLink: address === undefined ? undefined : actions.copyLink,
       onStop: managerStoppable ? actions.stop : undefined,
       onArchive: askArchive,

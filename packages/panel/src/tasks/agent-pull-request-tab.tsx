@@ -56,6 +56,7 @@ import {
 } from "@repo/features/shown-failure";
 import { TIME_LOOK } from "@repo/features/time-look";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import type { LiveReadHeld } from "@repo/host/react";
 import { INLINE_DIFF } from "@repo/settings/diff-view";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
@@ -175,7 +176,6 @@ import { failureShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { renderedAddresses, renderingText } from "../github-rendering.js";
 import {
-  type LiveReadHeld,
   repositoryPullRequestChecksQuery,
   repositoryPullRequestConversationQuery,
   repositoryPullRequestPublishedQuery,

@@ -237,8 +237,8 @@ const TASK_SURFACES = {
     "file-tree",
     "crumb-tree",
     "popover-narrow",
+    "popover-regular",
     "popover-wide",
-    "resource-nest",
     "image-diff-side",
     "snippet-pending",
     "pull-request-page",
@@ -484,6 +484,7 @@ const merge = extendTailwindMerge({
       container: [
         "dialog-confirm",
         "dialog-wide",
+        "dialog-message",
         "dialog-composer",
         "dialog-composer-reach",
         "dialog-sections",

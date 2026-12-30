@@ -333,7 +333,6 @@ export interface OriginAgent {
   readonly state: ActorState;
   readonly face?: ManagerFace | undefined;
   readonly taskId?: string | undefined;
-  readonly taskName?: string | undefined;
   readonly automationName?: string | undefined;
 }
 

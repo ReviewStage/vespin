@@ -3,13 +3,13 @@
 import { taskListFollowing } from "@repo/host/task-list-following";
 import { MenuNoteRow } from "@repo/ui";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { AppAsk } from "./app-ask.js";
 import { CommandAsk } from "./command-ask.js";
-import { TaskListCollectionsProvider } from "./task-list-collections.js";
+import { PanelHostData } from "./host-data.js";
 import { fakeAppPlatform, QUIET_PANEL } from "./testing/app-platform.js";
 
 const ASK = {
@@ -38,14 +38,11 @@ function draw(drawn: ReactElement): void {
   root = createRoot(document.body.appendChild(document.createElement("div")));
   act(() =>
     root?.render(
-      createElement(
-        QueryClientProvider,
-        { client: new QueryClient() },
-        createElement(TaskListCollectionsProvider, {
-          collections: taskListFollowing().collections,
-          children: drawn,
-        }),
-      ),
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: taskListFollowing().collections,
+        children: drawn,
+      }),
     ),
   );
 }

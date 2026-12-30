@@ -21,8 +21,6 @@ const LIVE_CLIENT_EVENT = {
 
 const LIVE_APPEND_MAX_TOKENS = 500;
 
-const ACKNOWLEDGED = "";
-
 const NOTHING_HEARD =
   "Nothing was transcribed for this request yet, so it was not passed to the agent.";
 
@@ -328,7 +326,7 @@ function delegated(state: VoiceState, delegationId: string): Step {
 
   return [
     { ...taken, working: true, answering: delegationId },
-    [acknowledged(ACKNOWLEDGED), { kind: VOICE_OUTPUT.SEND, ...message }],
+    [{ kind: VOICE_OUTPUT.SEND, ...message }],
   ];
 }
 

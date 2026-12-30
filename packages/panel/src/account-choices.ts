@@ -12,6 +12,8 @@ import {
   hostsQuery,
   modelsQuery,
   providerKeysQuery,
+  retryLiveRead,
+  useHeld,
   useLiveRead,
 } from "./live-reads.js";
 import { selectAccount, selectListedTasks, useAppStateSlice } from "./use-app-state.js";
@@ -49,6 +51,18 @@ export function useAccountPreferencesQuery() {
 
 export function useAccountPreferences() {
   return useQuery(useAccountPreferencesQuery());
+}
+
+export function useAccountPreferencesRead() {
+  const accountId = useAccountKey();
+  const workspaceId = usePreferencesWorkspace();
+
+  const retry = useCallback(
+    () => retryLiveRead(accountPreferencesQuery(accountId, workspaceId)).catch(() => undefined),
+    [accountId, workspaceId],
+  );
+
+  return { held: useHeld(accountPreferencesQuery(accountId, workspaceId)), retry };
 }
 
 function sameHosts(one: readonly string[], other: readonly string[]): boolean {
@@ -94,7 +108,7 @@ export function useOfferedModels(drawing = true) {
 }
 
 export function useAgentDefault(): DrawnAgentDefault {
-  const { held: preferences, retry: retryPreferences } = useLiveRead(useAccountPreferencesQuery());
+  const { held: preferences, retry: retryPreferences } = useAccountPreferencesRead();
   const { held: models, retry: retryModels } = useOfferedModels();
   const kept = heldValue(preferences);
   const rows = heldValue(models);

@@ -14,6 +14,7 @@ import {
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { MadeThing } from "@repo/features/message-made-model";
+import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import { type MessageReactionShown, reactionCountOf } from "@repo/features/message-reactions";
 import { persistentStatusWords } from "@repo/features/model-effort";
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
@@ -144,7 +145,7 @@ import type { MessageReminded } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { chatAnswerParts, type OptionMediaDoors } from "./settled-ask.js";
 import { useStackSideInset } from "./stack-side-inset.js";
-import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
+import { MessageAnswer, MessageBody, type MessageParts } from "./thread-message.js";
 import { useTickingNow } from "./ticking-now.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -172,6 +173,7 @@ import {
   type ChatSender,
   type EndPress,
   type GapCursor,
+  itemKey,
   type OriginPart,
   type PersistentWorking,
   RULE_LOOK,
@@ -182,12 +184,12 @@ import {
   SHOWN_MEDIA,
   type ShownMedia,
   type SlackMark,
+  saidByManager,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
-  type TranscriptPlace,
 } from "./transcript-model.js";
 import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
-import { useTranscriptScroll } from "./transcript-scroll.js";
+import { scrolledFromEnd, useTranscriptScroll } from "./transcript-scroll.js";
 import { ANCHOR_REACH, rowInView, SCROLL_EVENT } from "./transcript-scroll-model.js";
 import { TurnEndLine } from "./turn-end-line.js";
 import { NativeUndeliveredMark } from "./undelivered-mark.js";
@@ -351,19 +353,6 @@ const styles = StyleSheet.create({
   headLine: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S1_5 },
   older: { alignItems: "center", gap: SPACE.S2, paddingVertical: SPACE_OFF_GRID.S2_5 },
 });
-
-function fromEnd({
-  contentOffset,
-  contentSize,
-  layoutMeasurement,
-  contentInset,
-}: NativeScrollEvent): number {
-  return contentSize.height + contentInset.bottom - (contentOffset.y + layoutMeasurement.height);
-}
-
-function itemKey(item: TranscriptItem): string {
-  return JSON.stringify(item.place satisfies TranscriptPlace);
-}
 
 function newestOwnLine(items: readonly TranscriptItem[]): string | undefined {
   return items.findLast((item) => item.kind === TRANSCRIPT_ITEM.SAID && !item.received)?.place.row;
@@ -782,6 +771,7 @@ function ChannelSaid({
                         typed
                         hugged
                         linkCards
+                        quoteHolder={quoteHolderOf(drawing, item.place.row)}
                         repository={drawing.repository}
                         onOpenLink={drawing.onOpenLink}
                         width={width}
@@ -1818,9 +1808,11 @@ type TranscriptLook = (typeof TRANSCRIPT_LOOK)[keyof typeof TRANSCRIPT_LOOK];
 export interface TranscriptWriters {
   readonly faces: MessageFaces;
   readonly agentFace?: ((agentId: string) => ManagerFaceValue | undefined) | undefined;
+  readonly managerName?: ((agentId: string) => string | undefined) | undefined;
 }
 
 interface RowDrawing {
+  readonly agentId?: string | undefined;
   readonly repository: string | null | undefined;
   readonly column: number;
   readonly onOpenLink: (address: string) => void;
@@ -1880,6 +1872,13 @@ export interface EditedMessage {
   readonly by: string;
   readonly text: string;
   readonly editedAt: number;
+}
+
+function quoteHolderOf(
+  { agentId }: RowDrawing,
+  messageId: string | undefined,
+): LinkedMessageKey | undefined {
+  return agentId === undefined || messageId === undefined ? undefined : { agentId, messageId };
 }
 
 function editedAfter(item: MessageItem, by: string, drawing: RowDrawing) {
@@ -2356,6 +2355,7 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
                   <Markdown
                     words={words}
                     typed
+                    quoteHolder={quoteHolderOf(drawing, item.agentLine)}
                     repository={drawing.repository}
                     onOpenLink={drawing.onOpenLink}
                     width={bubbleWordsWidth(drawing.column)}
@@ -2465,6 +2465,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
                     words={item.drawn ?? item.words}
                     look={MARKDOWN_LOOK.CONVERSATION}
                     typed
+                    quoteHolder={quoteHolderOf(drawing, item.agentLine)}
                     hugged
                     repository={drawing.repository}
                     onOpenLink={drawing.onOpenLink}
@@ -2550,7 +2551,9 @@ function RowBody({
         );
       }
 
-      return <LineSaid item={item} drawing={drawing} />;
+      return (
+        <LineSaid item={saidByManager(item, drawing.writers?.managerName)} drawing={drawing} />
+      );
     }
 
     case TRANSCRIPT_ITEM.FOOT:
@@ -3445,7 +3448,7 @@ export function AgentTranscript({
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       scrolledTo.current = event.nativeEvent.contentOffset.y;
-      endsAt.current = fromEnd(event.nativeEvent);
+      endsAt.current = scrolledFromEnd(event.nativeEvent);
       setAway(endsAt.current > LATEST_REACH);
 
       if (askIndexNow.current !== undefined) lookForAsk();
@@ -3460,7 +3463,7 @@ export function AgentTranscript({
 
   const onScrollSettled = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      intend({ kind: SCROLL_EVENT.SETTLED, fromEnd: fromEnd(event.nativeEvent) });
+      intend({ kind: SCROLL_EVENT.SETTLED, fromEnd: scrolledFromEnd(event.nativeEvent) });
     },
     [intend],
   );
@@ -3469,7 +3472,7 @@ export function AgentTranscript({
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       intend({
         kind: SCROLL_EVENT.READER_LET_GO,
-        fromEnd: fromEnd(event.nativeEvent),
+        fromEnd: scrolledFromEnd(event.nativeEvent),
         coasting: (event.nativeEvent.velocity?.y ?? 0) !== 0,
       });
     },

@@ -10,7 +10,6 @@ import {
 } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { sameManagerFace } from "@repo/features/manager-face";
-import { agentName } from "@repo/features/model-label";
 import type { CatalogModel } from "@repo/features/models-wire";
 import type { AppInboxItems } from "@repo/host/app-state";
 import { inboxWithOlder } from "@repo/host/app-state-reads";
@@ -19,6 +18,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { agentPageQueryOptions } from "./agent-reads.js";
+import { type ManagerNameOf, useManagerNameOf } from "./manager-name.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 
 const NO_GROUPS: readonly InboxGroup<InboxAgentHolder>[] = [];
@@ -29,7 +29,7 @@ type NamedSource = Pick<
   ListedAgent,
   "id" | "workspaceId" | "repository" | "face" | "isPrivate" | "managerRole"
 > &
-  Parameters<typeof agentName>[0];
+  Parameters<ManagerNameOf>[0];
 
 const NO_LISTED: readonly NamedSource[] = [];
 
@@ -40,6 +40,7 @@ function sameSource(a: NamedSource, b: NamedSource | undefined): boolean {
     a.workspaceId === b.workspaceId &&
     a.repository === b.repository &&
     a.title === b.title &&
+    a.personalName === b.personalName &&
     a.model === b.model &&
     a.automationName === b.automationName &&
     a.isPrivate === b.isPrivate &&
@@ -76,6 +77,7 @@ function useListedAgents(ids: readonly string[], carried: boolean): readonly Nam
             workspaceId,
             repository,
             title,
+            personalName,
             model,
             face,
             isPrivate,
@@ -88,6 +90,7 @@ function useListedAgents(ids: readonly string[], carried: boolean): readonly Nam
             workspaceId,
             repository,
             title,
+            personalName,
             model,
             ...(face === undefined ? undefined : { face }),
             ...(isPrivate === true ? { isPrivate } : undefined),
@@ -189,6 +192,8 @@ export function useTasklessInboxGroups(
     return named;
   }, [byId, pages]);
 
+  const nameOf = useManagerNameOf();
+
   const groupsOf = useCallback(
     (held: Readonly<Record<string, readonly InboxItem[]>> | undefined) => {
       if (held === undefined) return NO_GROUPS;
@@ -202,7 +207,7 @@ export function useTasklessInboxGroups(
 
         const named: InboxHolderAgent = {
           id: agentId,
-          name: agentName(source, models),
+          name: nameOf(source, models),
           model: source.model,
           workspaceId: source.workspaceId,
           repository: source.repository,
@@ -218,7 +223,7 @@ export function useTasklessInboxGroups(
         return [inboxGroup(agentHolder(agent), inboxRowsOf(items))];
       });
     },
-    [workspaceId, sources, models],
+    [workspaceId, sources, models, nameOf],
   );
 
   const groups = useMemo(() => groupsOf(fed), [groupsOf, fed]);

@@ -26,7 +26,6 @@ import {
 } from "@repo/features/manager-chat-thread-read";
 import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-view";
 import { messageReactionsOf } from "@repo/features/message-reactions";
-import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { isAgentGone } from "@repo/features/shown-agent-read";
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
@@ -58,8 +57,6 @@ import {
   PictureOriginProvider,
   StackSubtitle,
   shownFiles,
-  shownMediaIds,
-  shownPictureIds,
   TRANSCRIPT_LOOK,
   TRY_AGAIN_WORDS,
   type TranscriptItem,
@@ -87,7 +84,6 @@ import {
 import { useMessageLink } from "../agents/message-link.js";
 import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import {
-  useAgentMedia,
   useAgentTranscript,
   useCardManagerChat,
   useHeldTranscript,
@@ -103,6 +99,7 @@ import {
   useUnarchive,
   useWholeParts,
 } from "../agents/use-agent.js";
+import { useAgentAddress } from "../agents/use-agent-address.js";
 import { type AgentApprovals, useAgentApprovals } from "../agents/use-agent-approvals.js";
 import {
   type AgentComposer,
@@ -119,11 +116,13 @@ import {
   useManagerAskRows,
 } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
+import { useManagerNames } from "../agents/use-manager-names.js";
 import { useChatFaces, useManagerThreadLooks, useThreadNewLine } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { usePlaceAddress } from "../agents/use-place-address.js";
 import { useChatRawText } from "../agents/use-raw-text.js";
+import { useTranscriptMedia } from "../agents/use-transcript-media.js";
 import { useUsageHold } from "../agents/use-usage-hold.js";
 import { attachMenu } from "../attach-menu.js";
 import { useAppState } from "../host/use-app-state.js";
@@ -145,7 +144,7 @@ import { useAgentRow } from "../tasks/task-windows.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
-import { PicturesProvider, usePictures } from "../use-pictures.js";
+import { PicturesProvider } from "../use-pictures.js";
 import { afterSent, answerEditHead, threadAskHead } from "./inbox-ask.js";
 import { InboxItemBox } from "./inbox-item-box.js";
 
@@ -344,8 +343,12 @@ export function ManagerThread({
   const onUnarchive = useUnarchive(id, shown);
   const readerId = useAppState(selectInboxReader);
   const kept = heldValue(useManagerChat(id, true));
+  const managerNames = useManagerNames();
   const chatFaces = useChatFaces(shown, readerId);
-  const managerName = chatFaces?.managerName ?? (shown === undefined ? "" : agentNameOf(shown));
+
+  const managerName =
+    chatFaces?.managerName ?? (shown === undefined ? "" : managerNames.nameOf(shown));
+
   const askMessage = askNamed ?? message;
   const askId = askMessage ?? named;
   const askRow = useManagerAskRows(id).get(askId);
@@ -692,29 +695,9 @@ export function ManagerThread({
   }, [seekAt, readGap]);
   const cuts = useMemo(() => openCuts(rows), [rows]);
   useEffect(() => whole.ask(cuts), [whole, cuts]);
-  const pictureIds = useMemo(() => shownPictureIds(rows), [rows]);
-
-  const pictureSet = useKept(
-    useMemo((): ReadonlySet<string> => new Set(pictureIds), [pictureIds]),
-    keptMembers,
-  );
-
-  const mediaIds = useMemo(
-    () => shownMediaIds(rows).filter((each) => !pictureSet.has(each)),
-    [rows, pictureSet],
-  );
-
-  const pictures = usePictures(PICTURE_OWNER.AGENT, id, pictureIds);
-  const media = useAgentMedia(id, mediaIds);
+  const address = useAgentAddress(id, shown?.workspaceId, shown?.taskId ?? undefined);
+  const transcriptMedia = useTranscriptMedia({ agentId: id, address, items: rows, near: rows });
   const sentFiles = useSentFiles(useMemo(() => shownFiles(rows), [rows]));
-  const mediaSources = media.sources;
-  const pictureRef = pictures.refOf;
-
-  const mediaSource = useCallback(
-    (mediaId: string) =>
-      pictureSet.has(mediaId) ? pictureRef(mediaId) : mediaSources.get(mediaId),
-    [pictureSet, pictureRef, mediaSources],
-  );
 
   const chatMessages = useKept(
     useMemo(
@@ -918,13 +901,13 @@ export function ManagerThread({
                     },
                   })
                 }
-                mediaSource={mediaSource}
+                mediaSource={transcriptMedia.mediaSource}
                 fileSource={sentFiles.source}
                 onRetryFile={sentFiles.retry}
-                onRetryMedia={(mediaId) =>
-                  pictureSet.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
-                }
+                onRetryMedia={transcriptMedia.onRetryMedia}
+                onOpenElsewhere={transcriptMedia.onOpenElsewhere}
                 onOpenAddress={openInSafari}
+                agentId={id}
                 messageLink={messageLink}
                 messageMore={messageActs.more}
                 messageGroups={reminders.groups}

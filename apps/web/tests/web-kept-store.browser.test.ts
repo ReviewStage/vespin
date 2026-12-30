@@ -1,7 +1,11 @@
 import { it } from "@effect/vitest";
+import { sentryReporterLayer } from "@repo/features/sentry-reporting";
 import { storeFreeFor, usableOpfsDisk, webLocalStore } from "@repo/host/web-store";
-import { Effect } from "effect";
-import { assert } from "vitest";
+import type {} from "@vitest/browser-playwright";
+import { Effect, Scope } from "effect";
+import { assert, vi } from "vitest";
+import { cdp } from "vitest/browser";
+import { reloadWhenRestored } from "../src/app/restored-page";
 import { KEPT_TURN, keptTurnIds, type Turn } from "./support/kept-turns";
 
 const keptCollections = Effect.fnUntraced(function* (accountId: string) {
@@ -76,24 +80,64 @@ it.effect("opens while a departed tab's temporary folder is unlocked but its fil
   }).pipe(Effect.scoped),
 );
 
-const pageHiddenThenRestored = Effect.sync(() => {
-  window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
-  window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
-});
+const storeLocksHeld = async (accountId: string) => {
+  const { held = [] } = await navigator.locks.query();
 
-it.effect("keeps rows written after the browser restores the page", () =>
+  return held.flatMap(({ name }) => (name?.includes(`/${accountId}/`) ? [name] : []));
+};
+
+it.effect("lets go of the store when the browser caches the page", () =>
   Effect.gen(function* () {
     const accountId = crypto.randomUUID();
+    const neverClosed = yield* Scope.make();
+    yield* Scope.provide(keptCollections(accountId), neverClosed);
+    assert.lengthOf(yield* Effect.promise(() => storeLocksHeld(accountId)), 1);
 
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const collections = yield* keptCollections(accountId);
-        yield* keptTurnIds(collections, [{ id: "turn-1", text: "Ship it" }]);
-        yield* pageHiddenThenRestored;
-        yield* keptTurnIds(collections, [{ id: "turn-2", text: "Ship it again" }]);
-      }),
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+
+    yield* Effect.promise(() =>
+      vi.waitFor(async () => assert.deepEqual(await storeLocksHeld(accountId), [])),
+    );
+  }),
+);
+
+it("loads the page again when the browser restores it, and not when it first shows", () => {
+  const reload = vi.fn<() => void>();
+  reloadWhenRestored(reload);
+
+  window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false }));
+  assert.equal(reload.mock.calls.length, 0);
+
+  window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  assert.equal(reload.mock.calls.length, 1);
+});
+
+const originQuota = (quota: { readonly quotaSize?: number }) =>
+  Effect.promise(() =>
+    cdp().send("Storage.overrideQuotaForOrigin", { origin: location.origin, ...quota }),
+  );
+
+it.effect("reports a write the browser had no room for as a warning", () =>
+  Effect.gen(function* () {
+    const levels: string[] = [];
+    const collections = yield* keptCollections(crypto.randomUUID());
+    yield* keptTurnIds(collections, [{ id: "turn-1", text: "Ship it" }]);
+    yield* Effect.acquireRelease(originQuota({ quotaSize: 1 }), () => originQuota({}));
+
+    yield* keptTurnIds(collections, [{ id: "turn-2", text: "Ship it again" }]).pipe(
+      Effect.withErrorReporting,
+      Effect.exit,
+      Effect.provide(
+        sentryReporterLayer({
+          captureException: (_error, { captureContext }) => {
+            levels.push(captureContext.level);
+
+            return "";
+          },
+        }),
+      ),
     );
 
-    assert.deepEqual(yield* keptTurnsAfterOpen(accountId, []), ["turn-1", "turn-2"]);
-  }),
+    assert.deepEqual(levels, ["warning"]);
+  }).pipe(Effect.scoped),
 );

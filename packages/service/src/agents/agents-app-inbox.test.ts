@@ -46,7 +46,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
-import { member, organization } from "@repo/database/schemas/auth";
+import { account, member, organization } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
@@ -132,6 +132,7 @@ import {
 } from "@repo/features/setup-proposal-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
+import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { APP_SETTING_SCHEMA, SETTING_TIER, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
@@ -154,7 +155,7 @@ import {
 import { HttpRouter } from "effect/http";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
-import { writeOwnPreferences } from "../accounts/account-preferences.js";
+import { readOwnPreferences, writeOwnPreferences } from "../accounts/account-preferences.js";
 import { accountProcedureSeams } from "../accounts/account-seams.js";
 import { authApp } from "../auth/auth-app.js";
 import { authDatabaseHooks } from "../auth/auth-counts.js";
@@ -169,6 +170,7 @@ import {
   INBOX_MESSAGE_EDIT,
   postInboxThread,
   readOpenAsk,
+  readOpenSetupAsks,
   undoInboxMessageEdit,
 } from "../inbox/inbox-store.js";
 import { answeredAsMember } from "../inbox/member-answer.js";
@@ -211,7 +213,7 @@ import {
   userTexts,
 } from "../testing/agents-app-support.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
-import { openGithubUser } from "../testing/github-app-fake.js";
+import { githubReaching, openGithubUser, type SentToGitHub } from "../testing/github-app-fake.js";
 import {
   CONNECTOR_ASKED_NOTHING,
   firstIntegrationAccount,
@@ -226,7 +228,7 @@ import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
 import { AUTOMATION_TOOL_REFUSAL, runSaveOrProposeAutomation } from "./automation-tools.js";
 import { withdrawAsk } from "./coder-host/inbox.js";
 import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
-import { runCreateOrProposeManager } from "./coder-host/manager-create.js";
+import { CREATE_MANAGER_REFUSAL, runCreateOrProposeManager } from "./coder-host/manager-create.js";
 import { NativeAgentSessions } from "./coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { runSettings } from "./settings-tool.js";
@@ -234,6 +236,42 @@ import { runSkills } from "./skills-tool.js";
 import { runWorkspaceSetup } from "./workspace-setup-tool.js";
 
 const LINEAR = INTEGRATION_PROVIDER.LINEAR;
+
+const SKILL_SOURCE = "acme/notes";
+
+const SKILL_REPOSITORY = ({ url }: SentToGitHub): Response | undefined => {
+  const { pathname } = new URL(url);
+  const sha = "a".repeat(40);
+  const text = "---\nname: notes\ndescription: Takes notes.\n---\n# Notes\n";
+  const file = { type: "file", size: text.length, encoding: "base64" };
+  const base = `/repos/${SKILL_SOURCE}`;
+
+  if (pathname === base) {
+    return Response.json({
+      id: 1,
+      name: "notes",
+      full_name: SKILL_SOURCE,
+      owner: { login: "acme" },
+      default_branch: "main",
+      private: false,
+      updated_at: null,
+    });
+  }
+
+  if (pathname.startsWith(`${base}/git/ref/`)) {
+    return Response.json({ object: { type: "commit", sha } });
+  }
+
+  if (pathname.startsWith(`${base}/git/trees/`)) {
+    const tree = [{ path: "SKILL.md", type: "blob", mode: "100644", size: text.length }];
+
+    return Response.json({ sha, tree, truncated: false });
+  }
+
+  return pathname.startsWith(`${base}/contents/`)
+    ? Response.json({ ...file, content: Buffer.from(text).toString("base64") })
+    : undefined;
+};
 
 const readSetting = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -1082,6 +1120,62 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           (yield* transcript()).lines.some((line) =>
             line?.includes(" chose Not now, so nothing changed."),
           ),
+        );
+      }),
+  );
+
+  it.effect(
+    "a setup card is pressed by its addressee alone, never an outsider or a teammate, a workspace admin included",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, ask, post, read, message } = yield* openInbox();
+
+        const asked = yield* post({
+          key: "rename-workspace",
+          title: "Rename the workspace",
+          body: "Rename the workspace to Acme.",
+          ask: {
+            type: INBOX_ASK.SETUP,
+            card: SETUP_CARD.CONFIRM,
+            key: SETTINGS_SEARCH_ROW.WORKSPACE_RENAME,
+            title: "Rename the workspace",
+            change: { from: "Old", to: "Acme" },
+          },
+          needsReply: false,
+        });
+
+        assert.ok(Result.isSuccess(asked));
+        const { id } = asked.success;
+        const askId = openAskOf(asked.success);
+
+        const press = (reply: string, bearer: string) =>
+          Effect.map(
+            message(
+              id,
+              { text: "", clientKey: randomUUID(), answers: { ask: askId, reply } },
+              bearer,
+            ),
+            (answered) => answered.status,
+          );
+
+        const { NOT_FOUND, FORBIDDEN, OK } = HOSTED_HTTP_STATUS;
+        const seen = yield* ask(request(TASK_INBOX, other, { id: task.id }));
+
+        assert.deepEqual(
+          [seen.status, yield* press(INBOX_REPLY.APPROVED, other)],
+          [NOT_FOUND, NOT_FOUND],
+        );
+
+        yield* joinWorkspace(task.workspaceId, other, WORKSPACE_ROLE.ADMIN);
+
+        assert.deepEqual(
+          [
+            yield* press(INBOX_REPLY.APPROVED, other),
+            yield* press(INBOX_REPLY.DECLINED, other),
+            (yield* read()).items.find((each) => each.id === id)?.status,
+            yield* press(INBOX_REPLY.APPROVED, owner),
+          ],
+          [FORBIDDEN, FORBIDDEN, INBOX_STATUS.OPEN, OK],
         );
       }),
   );
@@ -3023,19 +3117,32 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           },
         );
 
-        const managerProposed = yield* run(
-          runCreateOrProposeManager(
-            { ...managerCall(manager), clientKey: randomUUID() },
-            unparsedWire({
-              name: "Release desk",
-              instructions: "Own the desktop and iOS releases.",
-              model: AGENT_DEFAULT_CHOICE.model,
-              effort: AGENT_DEFAULT_CHOICE.effort,
-              propose: true,
-            }),
-            () => assert.fail("the sandbox was opened"),
-          ),
+        const studio = randomUUID();
+        yield* registerDevice(owner, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
+
+        const proposedOn = (deviceId: string) =>
+          run(
+            runCreateOrProposeManager(
+              { ...managerCall(manager), clientKey: randomUUID() },
+              unparsedWire({
+                name: "Release desk",
+                personalName: "Ada",
+                instructions: "Own the desktop and iOS releases.",
+                model: AGENT_DEFAULT_CHOICE.model,
+                effort: AGENT_DEFAULT_CHOICE.effort,
+                runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
+                propose: true,
+              }),
+              () => assert.fail("the sandbox was opened"),
+            ),
+          );
+
+        assert.equal(
+          (yield* proposedOn(randomUUID())).reason,
+          CREATE_MANAGER_REFUSAL.NOT_OWN_DEVICE,
         );
+
+        const managerProposed = yield* proposedOn(studio);
 
         assert.equal(
           managerProposed.status,
@@ -3056,15 +3163,17 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         assert.ok(asked.type === INBOX_ASK.SETUP);
 
+        const proposal = setupProposalOf(asked);
+        assert.ok(proposal?.kind === SETUP_PROPOSAL_KIND.MANAGER);
+
         assert.deepEqual(
-          [asked.key, asked.title, asked.detail, setupProposalOf(asked)?.kind],
-          [
-            PROPOSAL_SETUP_KEY.MANAGER,
-            "New Manager: Release desk",
-            undefined,
-            SETUP_PROPOSAL_KIND.MANAGER,
-          ],
+          [asked.key, asked.title, asked.detail, proposal.request.personalName],
+          [PROPOSAL_SETUP_KEY.MANAGER, "New Manager: Release desk", undefined, "Ada"],
         );
+        assert.deepEqual(proposal.request.runsOn, {
+          machine: AGENT_MACHINE.DEVICE,
+          deviceId: studio,
+        });
       }),
   );
 
@@ -3209,6 +3318,185 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           },
           { before: true, pressed: HOSTED_HTTP_STATUS.OK, after: false, heard: true },
         );
+      }),
+  );
+
+  it.effect(
+    "a setup card a member asks for is built from their own account and applies to it, and an admin-only one goes to an admin",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, manager, db, message, run, settings } = yield* managerOpened;
+        const { organizationId } = manager;
+        yield* joinWorkspace(organizationId, other);
+
+        const turnId = yield* openRunningTurn(
+          { userId: owner, conversationId: manager.conversationId },
+          [],
+        );
+
+        const newest = new Date((yield* Clock.currentTimeMillis) + 1_000);
+        yield* db
+          .update(turns)
+          .set({ queuedAt: newest, startedAt: newest })
+          .where(eq(turns.id, turnId));
+        yield* takeChatLine(manager, { member: other, chatId: "a1a1a1a1", turnId });
+
+        const unopened = () => assert.fail("the sandbox was opened");
+
+        const skills = (input: WireBoundaryInput) =>
+          run(
+            runSkills(managerCall(manager), unparsedWire(input), unopened).pipe(
+              Effect.provide(githubReaching([], undefined, {}, SKILL_REPOSITORY).layer),
+            ),
+          );
+
+        const setup = (input: WireBoundaryInput) =>
+          run(runWorkspaceSetup(managerCall(manager), unparsedWire(input), unopened));
+
+        const openTo = (key: string) =>
+          Effect.gen(function* () {
+            const theirs = yield* readOpenSetupAsks(other, key, organizationId);
+            const owners = yield* readOpenSetupAsks(owner, key, organizationId);
+
+            return { asker: theirs.length, owner: owners.length };
+          });
+
+        const accepted = (answer: { readonly status?: WireValue }) =>
+          assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(answer));
+
+        const key = "agentPermissionMode";
+        accepted(yield* settings({ action: "set", key, value: AGENT_PERMISSION_MODE.AUTO }));
+        expect(yield* openTo(key)).toEqual({ asker: 1, owner: 0 });
+
+        const [card] = yield* readOpenSetupAsks(other, key, organizationId);
+        assert.ok(card !== undefined);
+
+        const pressed = yield* message(
+          card.itemId,
+          {
+            text: "",
+            clientKey: randomUUID(),
+            answers: { ask: card.askId, reply: INBOX_REPLY.APPROVED },
+          },
+          other,
+        );
+
+        assert.equal(pressed.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(pressed.body));
+
+        const modeOf = (userId: string) =>
+          Effect.map(
+            Effect.flatMap(memberDb(userId), (own) =>
+              run(readOwnPreferences(accountProcedureSeams(), own, organizationId)),
+            ),
+            ({ agentPermissionMode }) => agentPermissionMode,
+          );
+
+        expect(yield* modeOf(other)).toBe(AGENT_PERMISSION_MODE.AUTO);
+        expect(yield* modeOf(owner)).not.toBe(AGENT_PERMISSION_MODE.AUTO);
+
+        const source = `https://github.com/${SKILL_SOURCE}/tree/main/skills/notes`;
+        accepted(yield* skills({ action: "install", source }));
+        expect(yield* openTo(SKILL_SETUP_KEY.INSTALL_PERSONAL)).toEqual({ asker: 1, owner: 0 });
+
+        const forAll = yield* skills({
+          action: "install",
+          source,
+          scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
+        });
+
+        accepted(forAll);
+        expect(forAll).toMatchObject({ to: expect.stringContaining(owner) });
+
+        const skillOf = (
+          name: string,
+          scope: typeof INSTALLED_SKILL_SCOPE.PERSONAL | "workspace",
+        ) =>
+          Effect.gen(function* () {
+            const installed = yield* installSkill(yield* memberDb(owner), {
+              owner:
+                scope === INSTALLED_SKILL_SCOPE.PERSONAL ? { scope } : { scope, organizationId },
+              name,
+              description: "Does it.",
+              userInvocable: true,
+              source: { type: INSTALLED_SKILL_SOURCE.TEXT },
+              files: [{ path: "SKILL.md", bytes: new TextEncoder().encode(`# ${name}\n`) }],
+            });
+
+            return Option.getOrThrow(installed).id;
+          });
+
+        const owners = yield* skillOf("owners-own", INSTALLED_SKILL_SCOPE.PERSONAL);
+        const refused = yield* skills({ action: "remove", id: owners });
+        assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(refused));
+
+        const shared = yield* skillOf("team-style", INSTALLED_SKILL_SCOPE.WORKSPACE);
+        accepted(yield* skills({ action: "remove", id: shared }));
+
+        accepted(yield* setup({ action: "add", subject: "environment" }));
+        accepted(
+          yield* setup({
+            action: "change",
+            subject: "members",
+            id: other,
+            role: WORKSPACE_ROLE.ADMIN,
+          }),
+        );
+        accepted(yield* setup({ action: "remove", subject: "members", id: other }));
+        accepted(
+          yield* settings({
+            action: "set",
+            key: SETTINGS_SEARCH_ROW.WORKSPACE_RENAME,
+            value: "Renamed",
+          }),
+        );
+
+        for (const adminOnly of [
+          SKILL_SETUP_KEY.INSTALL_WORKSPACE,
+          SKILL_SETUP_KEY.REMOVE,
+          SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES,
+          WORKSPACE_SETUP_KEY.MEMBER_ROLE,
+          WORKSPACE_SETUP_KEY.MEMBER_REMOVE,
+          SETTINGS_SEARCH_ROW.WORKSPACE_RENAME,
+        ]) {
+          expect(yield* openTo(adminOnly), adminOnly).toEqual({ asker: 0, owner: 1 });
+        }
+
+        yield* db.delete(account).where(eq(account.userId, other));
+
+        for (const scope of Object.values(INSTALLED_SKILL_SCOPE)) {
+          expect(
+            yield* skills({ action: "install", source, scope }),
+            "a source only the owner reads makes no card for the member who asked",
+          ).toMatchObject({ reason: expect.stringContaining("the source could not be read") });
+        }
+
+        expect(yield* openTo(SKILL_SETUP_KEY.INSTALL_PERSONAL)).toEqual({ asker: 1, owner: 0 });
+        expect(yield* openTo(SKILL_SETUP_KEY.INSTALL_WORKSPACE)).toEqual({ asker: 0, owner: 1 });
+
+        yield* db
+          .update(member)
+          .set({ role: WORKSPACE_ROLE.ADMIN })
+          .where(and(eq(member.userId, other), eq(member.organizationId, organizationId)));
+
+        accepted(yield* setup({ action: "add", subject: "environment" }));
+        expect(yield* openTo(SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES)).toEqual({
+          asker: 1,
+          owner: 1,
+        });
+
+        yield* db
+          .update(member)
+          .set({ role: WORKSPACE_ROLE.MEMBER })
+          .where(and(eq(member.userId, owner), eq(member.organizationId, organizationId)));
+
+        const unasked = yield* setup({
+          action: "add",
+          subject: "environment",
+          fromMessage: "none",
+        });
+
+        accepted(unasked);
+        expect(unasked).toMatchObject({ to: expect.stringContaining(other) });
       }),
   );
 

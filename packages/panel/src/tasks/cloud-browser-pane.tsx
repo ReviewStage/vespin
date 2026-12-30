@@ -30,8 +30,6 @@ import {
   Menu,
   PaneBar,
   PickOutline,
-  POPOVER_SIDE,
-  RectFloat,
   RemoteControl,
   RemoteNotice,
   RemoteSurface,
@@ -107,10 +105,11 @@ import {
 } from "./cloud-browser-tabs.js";
 import { CloudLiveNotice, type CloudLiveNoticeWords } from "./cloud-live-notice.js";
 import { CLOUD_LIVE_CLASS, remoteInputOf, useCloudLiveSurface } from "./cloud-live-surface.js";
-import { COMMENT_CARD_LEAST, pinStands } from "./comment-focus.js";
+import { COMMENT_FLOAT, CommentFloat } from "./comment-float.js";
+import { pinStands } from "./comment-focus.js";
 import { ToAgents } from "./comment-recipients.js";
 import { FILE_VIEW_HISTORY_CLASS } from "./file-history-class.js";
-import { CommentReviewPress } from "./page-review.js";
+import { CommentReviewPress, PAGE_REVIEW_WORDS } from "./page-review.js";
 import { useSandboxOpen } from "./use-workspace-agents.js";
 import { useWindowAccount, windowAccountOf } from "./window-account.js";
 
@@ -622,7 +621,6 @@ export function CloudBrowserPane({
   const canvas = useRef<HTMLCanvasElement>(null);
   const [picking, setPicking] = useState(false);
   const [heldOpen, setHeldOpen] = useState<string | undefined>(undefined);
-  const starting = useRef<HTMLDivElement>(null);
   const [inspected, setInspected] = useState<CloudBrowserInspected | undefined>(undefined);
   const [writing, setWriting] = useState<NoteWriting | undefined>(undefined);
   const [pickSaid, setPickSaid] = useState<PickSaid | undefined>(undefined);
@@ -734,10 +732,6 @@ export function CloudBrowserPane({
 
   const review = useBrowserReview(tab.agentId, tab.id, send);
   const heldNote = review.held.find((note) => note.clientKey === heldOpen);
-
-  const closeHeld = () => {
-    if (!review.editing) setHeldOpen(undefined);
-  };
 
   const phone = usePhoneRoom();
 
@@ -913,36 +907,33 @@ export function CloudBrowserPane({
               ) : null,
             )}
           </LazyBoundary>
-          <RectFloat
+          <CommentFloat
+            kind={COMMENT_FLOAT.THREADS}
+            locked={review.editing}
             open={heldNote !== undefined}
             anchor={() => (heldNote === undefined ? undefined : boxInWindow(heldNote.picked.box))}
-            side={POPOVER_SIDE.BELOW}
-            least={COMMENT_CARD_LEAST}
-            onPressAway={closeHeld}
+            onClose={() => setHeldOpen(undefined)}
           >
-            {heldNote === undefined ? null : (
-              <HELD_COMMENTS held={[heldNote]} review={review} onClose={closeHeld} />
-            )}
-          </RectFloat>
-          <RectFloat
+            {(close) =>
+              heldNote === undefined ? null : (
+                <HELD_COMMENTS held={[heldNote]} review={review} onClose={close} />
+              )
+            }
+          </CommentFloat>
+          <CommentFloat
+            kind={COMMENT_FLOAT.NEW}
             open={writing !== undefined}
             anchor={() => (writing === undefined ? undefined : boxInWindow(writing.element.box))}
-            side={POPOVER_SIDE.BELOW}
-            least={COMMENT_CARD_LEAST}
-            onPressAway={() => {
-              if (starting.current?.querySelector('[data-held="true"]') === null) {
-                setWriting(undefined);
-              }
-            }}
+            onClose={() => setWriting(undefined)}
           >
-            {writing === undefined ? null : (
-              <div ref={starting} className="page-comment-float">
+            {(close) =>
+              writing === undefined ? null : (
                 <NEW_COMMENT_CARD
                   key={writing.key}
                   draft={{ kind: DRAFT_PLACE.BROWSER_NOTE, agentId: tab.agentId, tabId: tab.id }}
                   head={<NOTE_QUOTE words={browserNoteElement(writing.element)} />}
                   toOf={() => <ToAgents agentIds={[tab.agentId]} />}
-                  onCancel={() => setWriting(undefined)}
+                  onCancel={close}
                   onSend={(words, clientKey, files) => {
                     const note = noteOf(writing, words, files);
                     setWriting(undefined);
@@ -953,7 +944,7 @@ export function CloudBrowserPane({
                     phone
                       ? undefined
                       : {
-                          open: review.held.length > 0,
+                          nowLabel: PAGE_REVIEW_WORDS.SEND_NOW,
                           onHold: (words, files) => {
                             const held = review.hold(noteOf(writing, words, files));
 
@@ -964,9 +955,9 @@ export function CloudBrowserPane({
                         }
                   }
                 />
-              </div>
-            )}
-          </RectFloat>
+              )
+            }
+          </CommentFloat>
           <CloudBrowserCursor
             cursor={tab.cursor}
             lastActedAt={tab.lastActedAt}

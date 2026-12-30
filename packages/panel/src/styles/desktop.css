@@ -1168,6 +1168,7 @@ body,
 }
 
 .inbox-feed-cards .agent-composer,
+.mail-thread .agent-composer,
 .manager-thread-ask .agent-composer,
 .page-ask-tray .agent-composer {
   padding-inline: 0;

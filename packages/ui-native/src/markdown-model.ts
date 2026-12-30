@@ -36,7 +36,7 @@ import {
   readLink,
 } from "@repo/features/link-grammar";
 import { githubPageAsked } from "@repo/features/link-standing-model";
-import { keptMarkdownTree } from "@repo/features/markdown-tree";
+import { growingMarkdownTree } from "@repo/features/markdown-tree";
 import {
   isBareLink,
   LINK_CHIP,
@@ -107,6 +107,7 @@ export const MARKDOWN_BLOCK = {
   PICTURE: "picture",
   ALERT: "alert",
   DETAILS: "details",
+  MESSAGE: "message",
 } as const;
 
 export const MARKDOWN_RUN = {
@@ -203,6 +204,12 @@ export type MarkdownBlock =
       readonly runs: readonly MarkdownRun[];
     }
   | { readonly kind: typeof MARKDOWN_BLOCK.PARAGRAPH; readonly runs: readonly MarkdownRun[] }
+  | {
+      readonly kind: typeof MARKDOWN_BLOCK.MESSAGE;
+      readonly target: string;
+      readonly alone: MarkdownChip | undefined;
+      readonly wholeParagraph: boolean;
+    }
   | {
       readonly kind: typeof MARKDOWN_BLOCK.LIST;
       readonly start: number | undefined;
@@ -1341,69 +1348,86 @@ export function markdownShows(
 
 const KEPT_MOST = { READINGS: 200, CHARACTERS: 500_000 } as const;
 
+const MINUTE_MS = 60_000;
+
+const DAY_MS = 86_400_000;
+
 type KeptReading = {
   readonly words: string;
+  readonly way: string;
   readonly pictures: MarkdownReading["pictures"];
   readonly marked: MarkdownReading["marked"];
   readonly blocks: readonly MarkdownBlock[];
 };
 
-const KEPT = { readings: new Map<string, KeptReading>(), characters: 0 };
+const KEPT = {
+  byWords: new Map<string, Map<string, KeptReading>>(),
+  leastRecent: new Set<KeptReading>(),
+  characters: 0,
+};
 
-function letGoReading(key: string): void {
-  const held = KEPT.readings.get(key);
+function letGoReading(reading: KeptReading): void {
+  const ways = KEPT.byWords.get(reading.words);
 
-  if (held === undefined) return;
-  KEPT.readings.delete(key);
-  KEPT.characters -= held.words.length;
+  ways?.delete(reading.way);
+
+  if (ways?.size === 0) KEPT.byWords.delete(reading.words);
+  KEPT.leastRecent.delete(reading);
+  KEPT.characters -= reading.words.length;
 }
 
-function keepReading(key: string, reading: KeptReading): void {
-  letGoReading(key);
-  KEPT.readings.set(key, reading);
+function keepReading(reading: KeptReading): void {
+  const ways = KEPT.byWords.get(reading.words) ?? new Map<string, KeptReading>();
+
+  KEPT.byWords.set(reading.words, ways.set(reading.way, reading));
+  KEPT.leastRecent.add(reading);
   KEPT.characters += reading.words.length;
 
-  for (const oldest of KEPT.readings.keys()) {
+  for (const oldest of KEPT.leastRecent) {
     const fits =
-      KEPT.readings.size <= KEPT_MOST.READINGS && KEPT.characters <= KEPT_MOST.CHARACTERS;
+      KEPT.leastRecent.size <= KEPT_MOST.READINGS && KEPT.characters <= KEPT_MOST.CHARACTERS;
 
-    if (fits || oldest === key) return;
+    if (fits || oldest === reading) return;
     letGoReading(oldest);
   }
+}
+
+function wayRead(
+  { repository, typed, quoteLines, githubWords, diagrams }: Omit<MarkdownReading, "now" | "zone">,
+  now: Date,
+): string {
+  const offset = now.getTimezoneOffset();
+  const day = Math.floor((now.getTime() - offset * MINUTE_MS) / DAY_MS);
+
+  return `${typed === true}|${quoteLines === true}|${githubWords === true}|${diagrams === true}|${day}|${offset}|${repository}`;
 }
 
 export function keptMarkdownBlocks(
   words: string,
   reading: Omit<MarkdownReading, "now" | "zone">,
 ): readonly MarkdownBlock[] {
-  const day = new Date();
-  const { repository, typed, quoteLines, githubWords, diagrams, pictures, marked } = reading;
+  const now = new Date();
+  const { pictures, marked } = reading;
+  const way = wayRead(reading, now);
+  const held = KEPT.byWords.get(words)?.get(way);
 
-  const key = JSON.stringify([
-    words,
-    repository,
-    typed === true,
-    quoteLines === true,
-    githubWords === true,
-    diagrams === true,
-    day.toDateString(),
-    day.getTimezoneOffset(),
-  ]);
+  if (held !== undefined && held.pictures === pictures && held.marked === marked) {
+    KEPT.leastRecent.delete(held);
+    KEPT.leastRecent.add(held);
 
-  const held = KEPT.readings.get(key);
+    return held.blocks;
+  }
 
-  const blocks =
-    held !== undefined && held.pictures === pictures && held.marked === marked
-      ? held.blocks
-      : markdownBlocks(words, {
-          ...reading,
-          now: day.getTime(),
-          get zone() {
-            return readerZone();
-          },
-        });
+  const blocks = markdownBlocks(words, {
+    ...reading,
+    now: now.getTime(),
+    get zone() {
+      return readerZone();
+    },
+  });
 
-  keepReading(key, { words, pictures, marked, blocks });
+  if (held !== undefined) letGoReading(held);
+  keepReading({ words, way, pictures, marked, blocks });
 
   return blocks;
 }
@@ -1445,7 +1469,7 @@ export function markdownBlocks(
   const kept = reading.pictures === undefined ? undefined : picturesKept(written, reading.pictures);
 
   const words = kept?.words ?? written;
-  const tree = keptMarkdownTree(words);
+  const tree = growingMarkdownTree(words);
   const spelled = kept === undefined ? undefined : spelledMarkers(words);
 
   const blocks = blocksOf(tree.children, {

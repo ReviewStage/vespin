@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
-import { AGENT_PAYER, AGENT_RUNTIME, AGENT_STATUS } from "@repo/features/agent-wire";
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { AGENT_PAYER, AGENT_STATUS } from "@repo/features/agent-wire";
 import { Effect } from "effect";
 import { act, type ComponentProps, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -116,7 +115,7 @@ test("the suggested reply comes back once the words typed over it are cleared", 
   expect(ghostText(container)).toBe(SUGGESTION.text);
 });
 
-test("a thread's reply box, which offers no model, opens Usage on who pays, then context, then the Manager's cost", () => {
+test("Usage & Cost opens on context, whose breakdown unfolds, then the cost of each model and who paid", () => {
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -125,8 +124,29 @@ test("a thread's reply box, which offers no model, opens Usage on who pays, then
       withQueryClient(
         createElement(Composer, {
           payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
-          usage: { inputTokens: 1, outputTokens: 1, costUsd: 12.4 },
-          spender: { provider: MODEL_PROVIDER.ANTHROPIC, runtime: undefined, manager: true },
+          usage: {
+            inputTokens: 3_000_000,
+            outputTokens: 20_000,
+            costUsd: 12.4,
+            costPartial: true,
+            shares: [
+              {
+                model: "anthropic/claude-opus-5.6",
+                payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+                inputTokens: 2_000_000,
+                outputTokens: 10_000,
+                cachedInputTokens: 1_800_000,
+                costUsd: 12.4,
+              },
+              {
+                model: "openai/gpt-6.1-sol",
+                payer: AGENT_PAYER.API_KEY,
+                inputTokens: 1_000_000,
+                outputTokens: 10_000,
+                cachedInputTokens: 500_000,
+              },
+            ],
+          },
           context: {
             windowTokens: 200_000,
             compactionThresholdTokens: 160_000,
@@ -139,53 +159,29 @@ test("a thread's reply box, which offers no model, opens Usage on who pays, then
       ),
     ),
   );
-  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Usage"]')?.click());
-
-  expect(container.querySelector('[role="dialog"]')?.textContent).toMatch(
-    /^Usage.*Your Claude plan.*Context 42% full.*This Manager's cost\$12\.40 at API prices$/u,
-  );
-
-  const masked = [...container.querySelectorAll('[role="dialog"] .ph-mask')].map(
-    (each) => each.textContent,
-  );
-
-  expect(masked).toEqual(["Your Claude plan", "$12.40 at API prices"]);
-});
-
-test("Usage names the picked provider's plan before a send, not the last run's", () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
   act(() =>
-    root?.render(
-      withQueryClient(
-        createElement(Composer, {
-          payer: AGENT_PAYER.CHATGPT_SUBSCRIPTION,
-          spender: {
-            provider: MODEL_PROVIDER.ANTHROPIC,
-            runtime: AGENT_RUNTIME.CODEX,
-            manager: false,
-          },
-          context: {
-            windowTokens: 200_000,
-            compactionThresholdTokens: 160_000,
-            inputTokens: 84_000,
-            outputTokens: 1_240,
-            estimated: { systemPromptTokens: 9_800, toolDefinitionTokens: 21_300 },
-            measuredAt: 0,
-          },
-        }),
-      ),
-    ),
+    container.querySelector<HTMLButtonElement>('button[aria-label="Usage & Cost"]')?.click(),
   );
-  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Usage"]')?.click());
   const panel = container.querySelector('[role="dialog"]');
 
-  expect(panel?.querySelector("[data-provider]")?.getAttribute("data-provider")).toBe(
-    MODEL_PROVIDER.ANTHROPIC,
+  expect(panel?.textContent).toMatch(
+    /^Usage & Cost.*Context 42% full84K \/ 200K tokensEstimated API costAt least \$12\.40Opus 5\.6Claude plan2M tokens\$12\.40GPT 6\.1 SolOpenAI API key1M tokens—$/u,
   );
-  expect(panel?.textContent).toContain("Your Claude plan");
-  expect(panel?.textContent).not.toContain("Codex");
+
+  const masked = [...(panel?.querySelectorAll(".ph-mask") ?? [])].map((each) => each.textContent);
+
+  expect(masked).toEqual(["At least $12.40", "$12.40", "—"]);
+
+  const fold = panel?.querySelector<HTMLElement>('[aria-expanded="false"]');
+  act(() => fold?.click());
+
+  expect(panel?.textContent).toMatch(
+    /System prompt9\.8KTool definitions21\.3KConversation52\.9K.*Compacts at/u,
+  );
+
+  act(() => fold?.click());
+
+  expect(panel?.textContent).not.toContain("System prompt");
 });
 
 test("a phone's box rests on one line until its field is focused, and again once an empty box is pressed away from", () => {
@@ -295,6 +291,6 @@ test("a phone's box draws Call where Send goes until words are typed, and holds 
 
   expect(row("Machine")).toBeDefined();
 
-  await act(async () => row("Usage")?.click());
+  await act(async () => row("Usage & Cost")?.click());
   expect(document.body.textContent).toContain("Context 42% full");
 });

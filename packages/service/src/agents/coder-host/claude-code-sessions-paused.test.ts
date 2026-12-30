@@ -2,17 +2,25 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { RUNNER_ENV } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import {
+  agentBootOf,
+  beginAgentBoot,
+  failAgentBoot,
+  rebootAgent,
+} from "@repo/database/models/agent-boot-store";
 import { forgetAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
 import {
   pausedAgentSandboxesUnused,
   recordAgentSandboxBooting,
 } from "@repo/database/models/agent-sandboxes";
 import { type Agent, readAgentRouting, runnerLaunchOf } from "@repo/database/models/agent-store";
+import { DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import { SESSION_CLAIM } from "@repo/database/models/session-claims";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_STATE, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
 import { turns } from "@repo/database/schemas/storage";
+import { BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
 import { PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
 import {
   SANDBOX_STATUS,
@@ -27,12 +35,26 @@ import {
   memorySandboxEntry,
 } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
+import { noNetwork } from "@repo/wire/testing";
 import { and, asc, eq } from "drizzle-orm";
-import { Clock, Deferred, Duration, Effect, Exit, Fiber, Layer, Logger, Option } from "effect";
+import {
+  Clock,
+  DateTime,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Logger,
+  Option,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { TURN_STATUS } from "../../core.js";
+import { DUE_CHECK_OUTCOME } from "../../due-checks/due-check-handler.js";
+import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
 import { keptAfterResponse } from "../../http/after-response.js";
 import {
   deliveredOpen,
@@ -62,12 +84,14 @@ import {
 import { dueSandboxesChecked } from "../../testing/sandbox-due-checks.js";
 import { openAgentSandbox } from "../agent-sandbox-open.js";
 import {
+  MACHINE_UP,
   PLAN_REFUSAL,
   SESSION_SEND_OUTCOME,
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
 import { CODER } from "./bounds.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
+import { FIRST_BOOT_ATTEMPT } from "./runner-failure.js";
 import { holdingRunner } from "./runner-lease.js";
 import { runnerIdled } from "./runner-sessions.js";
 import { TURN_HANDOVER } from "./runtime-sessions.js";
@@ -152,6 +176,128 @@ it.layer(SUITE)("a coding agent's paused sandbox on Claude Code", (it) => {
           [true],
         );
         assert.ok((config.warmForMs ?? 0) > Duration.toMillis(Duration.hours(24)));
+      }),
+  );
+
+  it.effect(
+    "the sandboxes of a first launch that failed are paused by their own checks, never under a retry, whose launch waits for a pause under way and opens beside them",
+    () =>
+      Effect.gen(function* () {
+        const placed = runnerSandboxApi({ pauses: true, snapshotKeepsSource: true });
+
+        const sandboxes = onTwoProviders(runnerSandboxApi(), placed, {
+          ...memorySandboxEntry(SANDBOX_PROVIDER.INSTABOX, placed.memory, true),
+          pausedSavedAfter: Duration.days(1),
+        });
+
+        const provided = services(placed, sandboxes);
+        const { userId, agent } = yield* openAgent;
+        yield* placedOn(agent.id, SANDBOX_PROVIDER.INSTABOX);
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(provided));
+
+        const now = Effect.map(Clock.currentTimeMillis, (at) => new Date(at));
+
+        const launched = (attempt: number) =>
+          Effect.gen(function* () {
+            const boot = yield* sessions.boot(agent.conversationId, attempt);
+            assert.ok(boot.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+            return yield* Effect.forkChild(boot.up);
+          });
+
+        const settled = <A, E>(launch: Fiber.Fiber<A, E>) =>
+          Effect.gen(function* () {
+            while (launch.pollUnsafe() === undefined) {
+              yield* TestClock.adjust(Duration.seconds(1));
+              yield* agentBootOf(agent.id);
+            }
+
+            return yield* Fiber.join(launch);
+          });
+
+        const launchFailed = (attempt: number) =>
+          Effect.gen(function* () {
+            const failure = yield* settled(yield* launched(attempt));
+            assert.equal(failure, BOOT_FAILURE.MACHINE_UNAVAILABLE);
+            yield* failAgentBoot(agent.id, failure, yield* now, attempt);
+            yield* TestClock.adjust(Duration.seconds(1));
+          });
+
+        placed.failStart.remaining = Number.MAX_SAFE_INTEGER;
+        yield* beginAgentBoot(agent.id, yield* now, undefined);
+        yield* launchFailed(FIRST_BOOT_ATTEMPT);
+        const { attempt } = Option.getOrThrow(yield* rebootAgent(agent.id, yield* now));
+        yield* launchFailed(attempt);
+        placed.failStart.remaining = 0;
+
+        const statuses = () => placed.sandboxes.map((each) => each.status);
+        const phase = Effect.map(agentBootOf(agent.id), (boot) => Option.getOrThrow(boot).phase);
+        const [first, second] = placed.sandboxes.map((each) => each.name);
+        assert.ok(first !== undefined && second !== undefined);
+        const failed = { phase: yield* phase, statuses: statuses() };
+        yield* TestClock.adjust(Duration.minutes(2));
+
+        const checked = (name: string) =>
+          Effect.flatMap(Clock.currentTimeMillis, (at) =>
+            DUE_CHECK_HANDLERS[DUE_CHECK_KIND.SANDBOX_IDLE].handle(name, at),
+          ).pipe(
+            Effect.map(({ outcome }) => outcome),
+            Effect.provide(noNetwork),
+          );
+
+        yield* rebootAgent(agent.id, yield* now);
+        const retriedBefore = yield* checked(first).pipe(Effect.provide(provided));
+        const heldUp = statuses();
+        yield* failAgentBoot(agent.id, BOOT_FAILURE.NO_RESPONSE, yield* now);
+        const once = yield* checked(first).pipe(Effect.provide(provided));
+        const again = yield* checked(first).pipe(Effect.provide(provided));
+
+        const pausing = yield* Deferred.make<void>();
+
+        const slowly = registrySlowed((api) => ({
+          ...api,
+          pause: (place) =>
+            Deferred.succeed(pausing, undefined).pipe(
+              Effect.andThen(Effect.sleep(Duration.seconds(5))),
+              Effect.andThen(api.pause(place)),
+            ),
+        }));
+
+        const pause = yield* Effect.forkChild(
+          checked(second).pipe(Effect.provide(slowly), Effect.provide(provided)),
+        );
+
+        yield* Deferred.await(pausing);
+
+        const rebooted = Option.getOrThrow(yield* rebootAgent(agent.id, yield* now));
+        const launch = yield* launched(rebooted.attempt);
+        yield* TestClock.adjust(Duration.seconds(1));
+        const whilePausing = statuses();
+
+        const up = yield* settled(launch);
+        const raced = yield* Fiber.join(pause);
+        const third = placed.sandboxes.at(-1)?.name;
+        assert.ok(third !== undefined);
+        yield* TestClock.adjust(Duration.minutes(2));
+        const underRetry = yield* checked(third).pipe(Effect.provide(provided));
+
+        const { RUNNING, STOPPED } = SANDBOX_STATUS;
+        const { ACTED, MOVED, SETTLED } = DUE_CHECK_OUTCOME;
+        assert.deepEqual(
+          { failed, retriedBefore, heldUp, once, again, whilePausing, raced, up, underRetry },
+          {
+            failed: { phase: BOOT_PHASE.FAILED, statuses: [RUNNING, RUNNING] },
+            retriedBefore: MOVED,
+            heldUp: [RUNNING, RUNNING],
+            once: ACTED,
+            again: SETTLED,
+            whilePausing: [STOPPED, RUNNING],
+            raced: ACTED,
+            up: MACHINE_UP.READY,
+            underRetry: MOVED,
+          },
+        );
+        assert.deepEqual(statuses(), [STOPPED, STOPPED, RUNNING]);
       }),
   );
 
@@ -845,6 +991,7 @@ it.layer(SUITE)("a coding agent's paused sandbox on Claude Code", (it) => {
         const at = yield* pausedADay;
         const db = yield* Database;
         yield* db.delete(turns).where(eq(turns.conversationId, at.agent.conversationId));
+        yield* beginAgentBoot(at.agent.id, yield* DateTime.nowAsDate, undefined);
 
         const due = Effect.gen(function* () {
           const since = (yield* Clock.currentTimeMillis) - Duration.toMillis(Duration.days(1));

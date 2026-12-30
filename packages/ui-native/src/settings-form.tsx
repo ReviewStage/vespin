@@ -7,6 +7,7 @@ import {
   Menu,
   Overlay,
   ProgressView,
+  Section,
   Spacer,
   Stepper,
   Button as SwiftUIButton,
@@ -16,6 +17,7 @@ import {
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  Animation,
   accessibilityAddTraits,
   accessibilityElement,
   accessibilityHidden,
@@ -24,6 +26,7 @@ import {
   accessibilityLabel,
   accessibilityValue,
   alignmentGuide,
+  animation,
   aspectRatio,
   background,
   buttonStyle,
@@ -48,21 +51,18 @@ import {
   scrollDismissesKeyboard,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import {
-  AUTOMATION_RUN_STANDING,
-  type AutomationRunStanding,
-} from "@repo/features/automation-list-model";
+import { AUTOMATION_RUN_STANDING } from "@repo/features/automation-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { ConnectAgent } from "@repo/features/write-via";
 import { Array as Arr } from "effect";
 import { type ReactElement, type ReactNode, useContext, useState } from "react";
 import { useColorScheme } from "react-native";
-import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useReduceMotion, useScaledSize } from "./accessibility.js";
 import { addressWords } from "./address-words-model.js";
 import { AppIconMark } from "./app-icon-mark.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
-import { type CodeLanguage, useCodeRuns } from "./code-runs.js";
+import { useCodeRuns } from "./code-runs.js";
 import { codePieces } from "./code-runs-model.js";
 import { DockEndRoom } from "./dock-end-room.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
@@ -71,21 +71,19 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, GlyphImage, LookIcon, menuActContent } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
-import { keepsPlace, replayPrivate, softTopEdge } from "./interactions.js";
+import { keepsPlace, softTopEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import {
   actionButton,
   choiceContent,
-  LongPressMenu,
   RailWell,
   ROW_ACTION_TONE,
-  ROW_HEAD_LOOK,
   type RowAction,
   rowPlacement,
   useKeptInsetSelection,
-  useOnHomeColumn,
 } from "./list-row.js";
 import { LoadingGrace } from "./loading-grace.js";
+import { LongPressMenu } from "./long-press-menu.js";
 import {
   Avatar,
   ConnectAppMark,
@@ -97,16 +95,35 @@ import {
   RepositoryPicture,
   WorkingMark,
 } from "./marks.js";
+import {
+  type AutomationRowProps,
+  automationLastLine,
+  LOADING_ROW_LOOK,
+  type LoadingRowLook,
+  type MemberRowProps,
+  NativeAutomationRow,
+  NativeLoadingRow,
+  NativeMemberRow,
+  NativeNoteRow,
+  NativeScriptRow,
+  NOTE_REMOVE,
+  type NoteRowProps,
+  noteRowMenu,
+  type ScriptRowProps,
+} from "./native-form-rows.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { PickedCheck } from "./picked-check.js";
 import { ProblemLine } from "./problem-line.js";
+import { PUSH_ROW_GOES, type PushRowGoes } from "./push-row-goes.js";
 import { useReadingColumn } from "./reading-width.js";
-import { FOOTER_TONE, ListSection } from "./row-list.js";
+import { ListSection } from "./row-list.js";
+import { ROW_HEAD_LOOK, useOnHomeColumn } from "./row-look.js";
 import { CHOICE_MARK, type ChoiceMark, type MenuPhotoFile, markLook } from "./row-menu-model.js";
-import { RowGroupedContext } from "./row-open.js";
+import { InRowListContext, RowGroupedContext } from "./row-open.js";
+import { FOOTER_TONE } from "./section-look.js";
 import { useSheetFit } from "./sheet-fit.js";
 import { Text } from "./text.js";
-import { type BrandColors, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
+import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
   LEAD_COLUMN,
@@ -134,13 +151,6 @@ const ROW_FACE_SIZE = MARK_SIZE.ROW_FACE;
 
 const ACCOUNT_HEAD_FACE_SIZE = MARK_SIZE.HEAD_FACE;
 
-export const PUSH_ROW_GOES = {
-  PAGE: GLYPH.DISCLOSURE,
-  OUT: GLYPH.GOES_OUT,
-} as const satisfies Record<string, Glyph>;
-
-export type PushRowGoes = (typeof PUSH_ROW_GOES)[keyof typeof PUSH_ROW_GOES];
-
 const ROW_MORE_LABEL = "More";
 
 const COPY_HINT = "Copies it";
@@ -149,7 +159,7 @@ const ROW_MORE_REACH = SPACE.S3;
 
 const GLYPH_SIZE = MARK_SIZE.SETTINGS_GLYPH;
 
-const VALUE_INK = { type: "hierarchical", style: "secondary" } as const;
+export const VALUE_INK = { type: "hierarchical", style: "secondary" } as const;
 const GOES_INK = { type: "hierarchical", style: "tertiary" } as const;
 
 export function GoesMark({ goes }: { readonly goes: PushRowGoes }) {
@@ -190,7 +200,7 @@ function RowMoreMenu({ acts }: { readonly acts: readonly MenuRowAct[] }) {
   );
 }
 
-function RowLead({ children }: { readonly children: ReactNode }) {
+export function RowLead({ children }: { readonly children: ReactNode }) {
   const width = useScaledSize(MARK_SIZE.SETTINGS_LEAD);
 
   return <HStack modifiers={[frame({ width })]}>{children}</HStack>;
@@ -202,7 +212,13 @@ function spokenValue(...parts: readonly (string | undefined)[]) {
   return said.length === 0 ? [] : [accessibilityValue(said)];
 }
 
-function WordsAndEnd({ words, end }: { readonly words: ReactNode; readonly end: ReactNode }) {
+export function WordsAndEnd({
+  words,
+  end,
+}: {
+  readonly words: ReactNode;
+  readonly end: ReactNode;
+}) {
   const stacked = useAccessibilitySize();
 
   if (!stacked || end === null) {
@@ -226,7 +242,7 @@ function WordsAndEnd({ words, end }: { readonly words: ReactNode; readonly end: 
   );
 }
 
-function PressedRow({
+export function PressedRow({
   label,
   value,
   onPress,
@@ -265,17 +281,18 @@ function PressedRow({
 }
 
 export function SettingsForm({
-  privateContent = false,
   clear = false,
   spacing = FORM_SPACING.REGULAR,
+  unfolded = false,
   children,
 }: {
-  readonly privateContent?: boolean | undefined;
   readonly clear?: boolean | undefined;
   readonly spacing?: FormSpacing;
+  readonly unfolded?: boolean | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
+  const reduceMotion = useReduceMotion();
   const sheetFit = useSheetFit();
   const reading = useReadingColumn();
 
@@ -283,7 +300,6 @@ export function SettingsForm({
     <Form
       modifiers={[
         ...reading.modifiers,
-        ...(privateContent ? [replayPrivate()] : []),
         ...(spacing === FORM_SPACING.COMPACT ? [listSectionSpacing("compact")] : []),
         ...(sheetFit === null ? [] : [sheetFit]),
         scrollContentBackground("hidden"),
@@ -293,6 +309,7 @@ export function SettingsForm({
         font({ textStyle: TYPE_ROLE.ROW_TITLE }),
         softTopEdge(),
         keepsPlace(),
+        ...(reduceMotion ? [] : [animation(Animation.default, unfolded)]),
       ]}
     >
       {children}
@@ -671,40 +688,17 @@ export function StepperRow({
   );
 }
 
-export const LOADING_ROW_LOOK = {
-  BARE: "bare",
-  SAID: "said",
-  LIST_END: "list-end",
-} as const;
-
-type LoadingRowLook = (typeof LOADING_ROW_LOOK)[keyof typeof LOADING_ROW_LOOK];
-
 interface LoadingRowProps {
-  readonly ground?: RowGround | undefined;
   readonly words: string;
   readonly look?: LoadingRowLook | undefined;
+  readonly ground?: RowGround | undefined;
 }
 
-function LoadingRowMark({
-  words,
-  look = LOADING_ROW_LOOK.BARE,
-  ground = ROW_GROUND.RAISED,
-}: LoadingRowProps) {
+function LoadingRowMark({ words, look = LOADING_ROW_LOOK.BARE, ground }: LoadingRowProps) {
   const colors = useColors();
+  const listed = useContext(InRowListContext);
 
-  if (look === LOADING_ROW_LOOK.LIST_END) {
-    return (
-      <ProgressView
-        modifiers={[
-          frame({ maxWidth: Number.POSITIVE_INFINITY }),
-          tint(colors.TEXT_MUTED),
-          accessibilityLabel(words),
-          listRowBackground("clear"),
-          listRowSeparator("hidden"),
-        ]}
-      />
-    );
-  }
+  if (listed) return <NativeLoadingRow words={words} look={look} carded={ground !== undefined} />;
 
   if (look === LOADING_ROW_LOOK.BARE) {
     return (
@@ -713,7 +707,9 @@ function LoadingRowMark({
           frame({ maxWidth: Number.POSITIVE_INFINITY }),
           tint(colors.TEXT_MUTED),
           accessibilityLabel(words),
-          ...rowGround(ground, colors),
+          ...(ground === undefined
+            ? [listRowBackground("clear"), listRowSeparator("hidden")]
+            : rowGround(ground, colors)),
         ]}
       />
     );
@@ -917,15 +913,15 @@ export function CopyRow({ step, label, code, line, onCopy, testId }: CopyRowProp
   );
 }
 
-export function ScriptRow({
-  name,
-  script,
-  language,
-}: {
-  readonly name?: string | undefined;
-  readonly script: string;
-  readonly language?: CodeLanguage | undefined;
-}) {
+export function ScriptRow(props: ScriptRowProps) {
+  return useContext(InRowListContext) ? (
+    <NativeScriptRow {...props} />
+  ) : (
+    <SwiftScriptRow {...props} />
+  );
+}
+
+function SwiftScriptRow({ name, script, language }: ScriptRowProps) {
   const colors = useColors();
   const syntax = useColorScheme() === "dark" ? SYNTAX_COLORS.DARK : SYNTAX_COLORS.LIGHT;
   const runs = useCodeRuns(script, language);
@@ -983,6 +979,41 @@ type ActionRowProps = {
   readonly testId?: string | undefined;
 };
 
+function ActionFace({
+  label,
+  symbol,
+  detail,
+}: {
+  readonly label: string;
+  readonly symbol: Glyph | undefined;
+  readonly detail?: string | undefined;
+}) {
+  const colors = useColors();
+
+  return (
+    <HStack spacing={SPACE_OFF_GRID.S2_5} alignment="firstTextBaseline">
+      {symbol === undefined ? null : (
+        <RowLead>
+          <GlyphImage glyph={symbol} />
+        </RowLead>
+      )}
+      <VStack alignment="leading" spacing={0}>
+        <Text modifiers={[alignmentGuide("listRowSeparatorLeading", 0)]}>{label}</Text>
+        {detail === undefined ? null : (
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE }),
+              foregroundStyle(colors.TEXT_MUTED),
+            ]}
+          >
+            {detail}
+          </Text>
+        )}
+      </VStack>
+    </HStack>
+  );
+}
+
 export function ActionRow({
   label,
   symbol,
@@ -1022,26 +1053,7 @@ export function ActionRow({
 
   return (
     <SwiftUIButton role={role} onPress={onPress} modifiers={modifiers}>
-      <HStack spacing={SPACE_OFF_GRID.S2_5} alignment="firstTextBaseline">
-        {symbol === undefined ? null : (
-          <RowLead>
-            <GlyphImage glyph={symbol} />
-          </RowLead>
-        )}
-        <VStack alignment="leading" spacing={0}>
-          <Text modifiers={[alignmentGuide("listRowSeparatorLeading", 0)]}>{label}</Text>
-          {detail === undefined ? null : (
-            <Text
-              modifiers={[
-                font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                foregroundStyle(colors.TEXT_MUTED),
-              ]}
-            >
-              {detail}
-            </Text>
-          )}
-        </VStack>
-      </HStack>
+      <ActionFace label={label} symbol={symbol} detail={detail} />
     </SwiftUIButton>
   );
 }
@@ -1309,16 +1321,15 @@ export interface MenuRowAct {
 
 export type MemberRowAct = MenuRowAct;
 
-type MemberRowProps = {
-  readonly id?: string | undefined;
-  readonly name: string;
-  readonly line: string;
-  readonly picture?: string | undefined;
-  readonly role?: string | undefined;
-  readonly onOpen: () => void;
-};
+export function MemberRow(props: MemberRowProps) {
+  return useContext(InRowListContext) ? (
+    <NativeMemberRow {...props} />
+  ) : (
+    <SwiftMemberRow {...props} />
+  );
+}
 
-export function MemberRow({ id, name, line, picture, role, onOpen }: MemberRowProps) {
+function SwiftMemberRow({ id, name, line, picture, role, onOpen }: MemberRowProps) {
   const colors = useColors();
   const inset = useRowInset();
   const grouped = useContext(RowGroupedContext);
@@ -1540,35 +1551,57 @@ export function MenuRow({
   );
 }
 
-const NOTE_REMOVE = { SYMBOL: GLYPH.DELETE, ROLE: "destructive" } as const;
+export function ActionMenuRow({
+  label,
+  symbol,
+  acts,
+  ground = ROW_GROUND.RAISED,
+  testId,
+}: {
+  readonly label: string;
+  readonly symbol: Glyph;
+  readonly acts: readonly MenuRowAct[];
+  readonly ground?: RowGround;
+  readonly testId: string;
+}) {
+  const colors = useColors();
 
-const NOTE_EDIT_SYMBOL = GLYPH.RENAME;
+  return (
+    <Menu
+      label={
+        <HStack
+          modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+          ]}
+        >
+          <ActionFace label={label} symbol={symbol} />
+        </HStack>
+      }
+      modifiers={[
+        ...rowGround(ground, colors),
+        accessibilityLabel(label),
+        accessibilityIdentifier(testId),
+      ]}
+    >
+      <RowActs acts={acts} />
+    </Menu>
+  );
+}
 
-type NoteAct = { readonly label: string; readonly onPress: () => void };
+type SwiftNoteRowProps = NoteRowProps & { readonly ground?: RowGround | undefined };
 
-type NoteStatus = { readonly tone: StatusTone; readonly words: string };
+const NO_NOTE_ACTS: NonNullable<NoteRowProps["acts"]> = [];
 
-type NoteRowAct = Omit<RowAction, "tone">;
+export function NoteRow({ ground, ...props }: SwiftNoteRowProps) {
+  return useContext(InRowListContext) ? (
+    <NativeNoteRow {...props} />
+  ) : (
+    <SwiftNoteRow {...props} ground={ground} />
+  );
+}
 
-type NoteRowProps = {
-  readonly ground?: RowGround | undefined;
-  readonly code?: boolean;
-  readonly symbol?: Glyph | undefined;
-  readonly status?: NoteStatus | undefined;
-  readonly harness?: ModelProvider | undefined;
-  readonly mark?: IntegrationMarkAsset | undefined;
-  readonly words: string;
-  readonly detail?: string | undefined;
-  readonly line?: string | undefined;
-  readonly onPress?: (() => void) | undefined;
-  readonly edit?: NoteAct | undefined;
-  readonly remove?: NoteAct | undefined;
-  readonly acts?: readonly NoteRowAct[] | undefined;
-};
-
-const NO_NOTE_ACTS: readonly NoteRowAct[] = [];
-
-export function NoteRow({
+function SwiftNoteRow({
   code = false,
   symbol,
   status,
@@ -1582,7 +1615,7 @@ export function NoteRow({
   remove,
   ground = ROW_GROUND.RAISED,
   acts = NO_NOTE_ACTS,
-}: NoteRowProps) {
+}: SwiftNoteRowProps) {
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
@@ -1659,37 +1692,7 @@ export function NoteRow({
     return <HStack modifiers={placed}>{drawn}</HStack>;
   }
 
-  const menu = (
-    <LongPressMenu
-      groups={[
-        [
-          ...(edit === undefined
-            ? []
-            : [
-                {
-                  label: edit.label,
-                  symbol: NOTE_EDIT_SYMBOL,
-                  tone: ROW_ACTION_TONE.NEUTRAL,
-                  onPress: edit.onPress,
-                },
-              ]),
-          ...acts.map((act) => ({ ...act, tone: ROW_ACTION_TONE.NEUTRAL })),
-          ...(remove === undefined
-            ? []
-            : [
-                {
-                  label: remove.label,
-                  symbol: NOTE_REMOVE.SYMBOL,
-                  tone: ROW_ACTION_TONE.DESTRUCTIVE,
-                  onPress: remove.onPress,
-                },
-              ]),
-        ],
-      ]}
-    >
-      {drawn}
-    </LongPressMenu>
-  );
+  const menu = <LongPressMenu groups={noteRowMenu({ edit, remove, acts })}>{drawn}</LongPressMenu>;
 
   if (remove === undefined) return <HStack modifiers={placed}>{menu}</HStack>;
 
@@ -1735,22 +1738,27 @@ export interface ConnectionLine {
   readonly problem?: boolean | undefined;
 }
 
+type ConnectionAct = {
+  readonly label: string;
+  readonly disabled?: boolean | undefined;
+  readonly testId?: string | undefined;
+} & (
+  | { readonly onPress: () => void; readonly groups?: undefined }
+  | { readonly groups: readonly (readonly MenuRowAct[])[]; readonly onPress?: undefined }
+);
+
 type ConnectionRowProps = {
   readonly name: string;
   readonly mark?: IntegrationMarkAsset | undefined;
   readonly symbol?: Glyph | undefined;
   readonly app?: ConnectAgent | undefined;
   readonly harness?: ModelProvider | undefined;
+  readonly face?: ManagerFaceValue | undefined;
+  readonly step?: number | undefined;
   readonly ground?: RowGround | undefined;
   readonly macApp?: { readonly icon: MenuPhotoFile | undefined } | undefined;
   readonly lines: readonly ConnectionLine[];
-  readonly act?:
-    | {
-        readonly label: string;
-        readonly disabled?: boolean | undefined;
-        readonly onPress: () => void;
-      }
-    | undefined;
+  readonly act?: ConnectionAct | undefined;
   readonly menu?: readonly MemberRowAct[] | undefined;
   readonly swipeSymbols?: boolean | undefined;
   readonly warning?: string | undefined;
@@ -1795,7 +1803,7 @@ function ConnectionBody({
   fillsWords = false,
 }: {
   readonly lead: ReactNode;
-  readonly name: string;
+  readonly name?: string | undefined;
   readonly lines: readonly ConnectionLine[];
   readonly end: ReactNode;
   readonly fillsWords?: boolean | undefined;
@@ -1810,7 +1818,7 @@ function ConnectionBody({
         fillsWords ? [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })] : []
       }
     >
-      <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>
+      {name === undefined ? null : <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>}
       {lines.map((line) =>
         line.problem === true ? (
           <ProblemLine key={line.text} text={line.text} />
@@ -1847,12 +1855,73 @@ function ConnectionBody({
   );
 }
 
+export function AppPurposeRow({
+  mark,
+  purpose,
+}: {
+  readonly mark: IntegrationMarkAsset;
+  readonly purpose: string;
+}) {
+  const colors = useColors();
+
+  return (
+    <HStack modifiers={rowGround(ROW_GROUND.RAISED, colors)}>
+      <ConnectionBody
+        lead={<ConnectionMark mark={mark} />}
+        lines={[{ text: purpose }]}
+        end={null}
+      />
+    </HStack>
+  );
+}
+
+function ConnectionActButton({ act }: { readonly act: ConnectionAct }) {
+  const colors = useColors();
+
+  if (act.groups === undefined) {
+    return (
+      <Button
+        label={act.label}
+        look={BUTTON_LOOK.BORDERED}
+        size={BUTTON_SIZE.SMALL}
+        disabled={act.disabled}
+        testId={act.testId}
+        onPress={act.onPress}
+      />
+    );
+  }
+
+  return (
+    <Menu
+      label={act.label}
+      modifiers={[
+        menuStyle("button"),
+        menuIndicator("hidden"),
+        buttonStyle(BUTTON_LOOK.BORDERED),
+        tint(colors.TEXT),
+        SwiftModifiers.controlSize(BUTTON_SIZE.SMALL),
+        SwiftModifiers.buttonBorderShape("capsule"),
+        disabled(act.disabled === true),
+        ...(act.testId === undefined ? [] : [accessibilityIdentifier(act.testId)]),
+      ]}
+    >
+      {act.groups.map((acts, at) => (
+        <Section key={at}>
+          <RowActs acts={acts} />
+        </Section>
+      ))}
+    </Menu>
+  );
+}
+
 export function ConnectionRow({
   name,
   mark,
   symbol,
   app,
   harness,
+  face,
+  step,
   ground = ROW_GROUND.RAISED,
   macApp,
   lines,
@@ -1866,7 +1935,7 @@ export function ConnectionRow({
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
   const large = useAccessibilitySize();
-  const macAppSize = useScaledSize(CONNECTION_MARK_SIZE);
+  const connectionSize = useScaledSize(CONNECTION_MARK_SIZE);
 
   const said = [
     ...lines.map((line) => line.text),
@@ -1887,7 +1956,13 @@ export function ConnectionRow({
             <HarnessMark provider={harness} size={leadSize} />
           </RowLead>
         ) : macApp !== undefined ? (
-          <AppIconMark icon={macApp.icon} size={macAppSize} />
+          <AppIconMark icon={macApp.icon} size={connectionSize} />
+        ) : face !== undefined ? (
+          <ManagerFace face={face} size={connectionSize} />
+        ) : step !== undefined ? (
+          <RowLead>
+            <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{String(step)}</Text>
+          </RowLead>
         ) : mark !== undefined ? (
           <ConnectionMark mark={mark} />
         ) : symbol === undefined ? null : (
@@ -1916,13 +1991,7 @@ export function ConnectionRow({
             spacing={SPACE_OFF_GRID.S2_5}
             modifiers={large ? [] : [fixedSize({ horizontal: true, vertical: false })]}
           >
-            <Button
-              label={act.label}
-              look={BUTTON_LOOK.BORDERED}
-              size={BUTTON_SIZE.SMALL}
-              disabled={act.disabled}
-              onPress={act.onPress}
-            />
+            <ConnectionActButton act={act} />
             {more}
           </HStack>
         )
@@ -2002,28 +2071,19 @@ function ProviderLead({
   );
 }
 
-type AutomationRowProps = {
+type SwiftAutomationRowProps = AutomationRowProps & {
   readonly look?: AutomationRowLook | undefined;
-  readonly id?: string | undefined;
-  readonly title: string;
-  readonly line: string;
-  readonly standing: AutomationRunStanding;
-  readonly standingWords?: string | undefined;
-  readonly manager?:
-    | { readonly name: string; readonly face: ManagerFaceValue | undefined }
-    | undefined;
-  readonly symbol: Glyph;
-  readonly mark?: IntegrationMarkAsset | undefined;
-  readonly when?: string | undefined;
-  readonly faded?: boolean | undefined;
-  readonly onPress?: (() => void) | undefined;
-  readonly acts?: readonly RowAction[] | undefined;
-  readonly more?: readonly (readonly RowAction[])[] | undefined;
-  readonly remove?: RowAction | undefined;
-  readonly testId?: string | undefined;
 };
 
-export function AutomationRow({
+export function AutomationRow({ look, ...props }: SwiftAutomationRowProps) {
+  return useContext(InRowListContext) ? (
+    <NativeAutomationRow {...props} />
+  ) : (
+    <SwiftAutomationRow {...props} look={look} />
+  );
+}
+
+function SwiftAutomationRow({
   look = AUTOMATION_ROW_LOOK.FORM,
   id,
   title,
@@ -2040,7 +2100,7 @@ export function AutomationRow({
   more = [],
   remove,
   testId,
-}: AutomationRowProps) {
+}: SwiftAutomationRowProps) {
   const colors = useColors();
   const inset = useRowInset();
   const grouped = useContext(RowGroupedContext);
@@ -2064,11 +2124,7 @@ export function AutomationRow({
   const showChevron = onPress !== undefined && !placedRow;
   const wordLines = home && !stacked ? 1 : 2;
 
-  const lastLine =
-    manager === undefined
-      ? standingWords
-      : [manager.name, standingWords].filter((words) => words !== undefined).join(" · ");
-
+  const lastLine = automationLastLine({ manager, standingWords });
   const failed = standing === AUTOMATION_RUN_STANDING.FAILED;
 
   const lead =

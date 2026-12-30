@@ -43,12 +43,12 @@ import {
   useDraftsOwner,
   useDraftWriter,
 } from "../composer-drafts.js";
+import { PanelHostData } from "../host-data.js";
 import { SHELL_ROOM } from "../shell-room.js";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { OpenLinkProvider } from "../tasks/use-open-link.js";
 import { type AnyAct, fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState, writeExperiments } from "../testing/app-state.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { tasksControl } from "../testing/tasks-control.js";
 import { windowRouter } from "../testing/window-router.js";
@@ -375,8 +375,9 @@ async function mountDrafts(
     root.render(
       router.provide(
         withQueryClient(
-          createElement(TaskListCollectionsProvider, {
-            collections: following.collections,
+          createElement(PanelHostData, {
+            client: testQueryClientNow(),
+            taskList: following.collections,
             children: createElement(
               OpenLinkProvider,
               { value: (link) => openedLinks.push(link) },

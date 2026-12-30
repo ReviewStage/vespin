@@ -12,7 +12,7 @@ import { conversations, turns } from "../schemas/storage.js";
 import { agentAutomationRunSql } from "./agent-name.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 import { PRIMARY_REPOSITORY } from "./primary-repository.js";
-import { agentVisibleTo } from "./workspace-store.js";
+import { agentVisibleTo, agentWithheldFrom } from "./workspace-store.js";
 
 const TURN_SHARES = sql`jsonb_array_elements(case when jsonb_typeof(${turns.usage}->'byModel') = 'array' and jsonb_array_length(${turns.usage}->'byModel') > 0 then ${turns.usage}->'byModel' else jsonb_build_array(${turns.usage} || jsonb_build_object('model', ${turns.model}::text)) end)`;
 
@@ -23,7 +23,7 @@ const MonthSchema = Schema.Struct({
   from: Schema.Date,
   to: Schema.Date,
   member: Schema.NullOr(Schema.String),
-  readerId: Schema.String,
+  timeZone: Schema.String,
 });
 
 const TOKEN_SOURCE_SQL = sql<BillingTokenSource>`case when ${agentAutomationRunSql(agentTable)} or ${agentTable.automationRunId} is not null then ${literal(BILLING_TOKEN_SOURCE.AUTOMATION)} when ${agentTable.kind} = ${literal(AGENT_KIND.MANAGER)} then ${literal(BILLING_TOKEN_SOURCE.MANAGER)} else ${literal(BILLING_TOKEN_SOURCE.INTERACTIVE)} end`;
@@ -31,6 +31,7 @@ const TOKEN_SOURCE_SQL = sql<BillingTokenSource>`case when ${agentAutomationRunS
 const TokenTotalSchema = Schema.Struct({
   userId: Schema.String,
   agentId: Schema.String,
+  withheld: Schema.Boolean,
   source: Schema.Literals(Object.values(BILLING_TOKEN_SOURCE)),
   title: Schema.NullOr(Schema.String),
   repository: Schema.NullOr(Schema.String),
@@ -48,96 +49,107 @@ const TokenTotalSchema = Schema.Struct({
 
 export type WorkspaceTokenTotal = typeof TokenTotalSchema.Type;
 
-const findTokenTotals = SqlSchema.findAll({
-  Request: MonthSchema,
-  Result: TokenTotalSchema,
-  execute: ({ organizationId, from, to, member, readerId }) =>
-    Database.use((db) => {
-      const shares = db
-        .select({
-          turnId: sql<string>`${turns.id}`.as("turn_id"),
-          userId: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`.as("user_id"),
-          agentId: sql<string>`${agentTable.id}`.as("agent_id"),
-          source: TOKEN_SOURCE_SQL.as("source"),
-          title: sql<
-            string | null
-          >`case when ${agentVisibleTo(readerId)} then ${agentTable.title} end`.as("title"),
-          repository: sql<string | null>`${PRIMARY_REPOSITORY}`.as("repository"),
-          payer: sql<string | null>`coalesce(${turns.payer}, ${agentTable.payer})`.as("payer"),
-          day: sql<string>`to_char(${turns.settledAt} at time zone 'UTC', 'YYYY-MM-DD')`.as("day"),
-          fastRefused: sql<boolean>`${turns.fastRefused}`.as("fast_refused"),
-          share: TURN_SHARES.as("share"),
-        })
-        .from(agentTable)
-        .innerJoin(
-          conversations,
-          or(
-            eq(conversations.id, agentTable.conversationId),
-            eq(conversations.parentConversationId, agentTable.conversationId),
-          ),
-        )
-        .innerJoin(turns, eq(turns.conversationId, conversations.id))
-        .where(
-          and(
-            eq(agentTable.organizationId, organizationId),
-            member === null ? undefined : eq(agentTable.userId, member),
-            isNotNull(turns.usage),
-            gte(turns.settledAt, from),
-            lt(turns.settledAt, to),
-            lt(turns.queuedAt, to),
-          ),
-        )
-        .as("shares");
+const findTokenTotals = (viewer: WorkspaceDatabase) =>
+  SqlSchema.findAll({
+    Request: MonthSchema,
+    Result: TokenTotalSchema,
+    execute: ({ organizationId, from, to, member, timeZone }) =>
+      Database.use((db) => {
+        const withheld = agentWithheldFrom(viewer);
 
-      const summed = (field: string) =>
-        sql<string>`coalesce(sum((${shares.share}->>${field})::numeric), 0)::text`;
+        const shares = db
+          .select({
+            turnId: sql<string>`${turns.id}`.as("turn_id"),
+            userId: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`.as("user_id"),
+            agentId: sql<string>`${agentTable.id}`.as("agent_id"),
+            withheld: withheld.as("withheld"),
+            source: TOKEN_SOURCE_SQL.as("source"),
+            title: sql<
+              string | null
+            >`case when ${agentVisibleTo(viewer.userId)} then ${agentTable.title} end`.as("title"),
+            repository: sql<
+              string | null
+            >`case when not ${withheld} then ${PRIMARY_REPOSITORY} end`.as("repository"),
+            payer: sql<string | null>`coalesce(${turns.payer}, ${agentTable.payer})`.as("payer"),
+            day: sql<string>`to_char(${turns.settledAt} at time zone ${timeZone}, 'YYYY-MM-DD')`.as(
+              "day",
+            ),
+            fastRefused: sql<boolean>`${turns.fastRefused}`.as("fast_refused"),
+            share: TURN_SHARES.as("share"),
+          })
+          .from(agentTable)
+          .innerJoin(
+            conversations,
+            or(
+              eq(conversations.id, agentTable.conversationId),
+              eq(conversations.parentConversationId, agentTable.conversationId),
+            ),
+          )
+          .innerJoin(turns, eq(turns.conversationId, conversations.id))
+          .where(
+            and(
+              eq(agentTable.organizationId, organizationId),
+              member === null ? undefined : eq(agentTable.userId, member),
+              isNotNull(turns.usage),
+              gte(turns.settledAt, from),
+              lt(turns.settledAt, to),
+              lt(turns.queuedAt, to),
+            ),
+          )
+          .as("shares");
 
-      const model = sql<string | null>`${shares.share}->>'model'`;
+        const summed = (field: string) =>
+          sql<string>`coalesce(sum((${shares.share}->>${field})::numeric), 0)::text`;
 
-      return db
-        .select({
-          userId: shares.userId,
-          agentId: shares.agentId,
-          source: shares.source,
-          title: shares.title,
-          repository: shares.repository,
-          payer: shares.payer,
-          day: shares.day,
-          model,
-          fastRefused: shares.fastRefused,
-          turns: countDistinct(shares.turnId),
-          inputTokens: summed("inputTokens"),
-          outputTokens: summed("outputTokens"),
-          cachedInputTokens: summed("cachedInputTokens"),
-          reasoningTokens: summed("reasoningTokens"),
-          cacheWriteTokens: summed("cacheWriteTokens"),
-        })
-        .from(shares)
-        .groupBy(
-          shares.userId,
-          shares.agentId,
-          shares.source,
-          shares.title,
-          shares.repository,
-          shares.payer,
-          shares.day,
-          model,
-          shares.fastRefused,
-        );
-    }),
-});
+        const model = sql<string | null>`${shares.share}->>'model'`;
+
+        return db
+          .select({
+            userId: shares.userId,
+            agentId: shares.agentId,
+            withheld: shares.withheld,
+            source: shares.source,
+            title: shares.title,
+            repository: shares.repository,
+            payer: shares.payer,
+            day: shares.day,
+            model,
+            fastRefused: shares.fastRefused,
+            turns: countDistinct(shares.turnId),
+            inputTokens: summed("inputTokens"),
+            outputTokens: summed("outputTokens"),
+            cachedInputTokens: summed("cachedInputTokens"),
+            reasoningTokens: summed("reasoningTokens"),
+            cacheWriteTokens: summed("cacheWriteTokens"),
+          })
+          .from(shares)
+          .groupBy(
+            shares.userId,
+            shares.agentId,
+            shares.withheld,
+            shares.source,
+            shares.title,
+            shares.repository,
+            shares.payer,
+            shares.day,
+            model,
+            shares.fastRefused,
+          );
+      }),
+  });
 
 export function workspaceTokenTotals(
   db: WorkspaceDatabase,
   from: Date,
   to: Date,
   member: string | null,
+  timeZone: string,
 ): AgentStoreEffect<readonly WorkspaceTokenTotal[]> {
-  return findTokenTotals({
+  return findTokenTotals(db)({
     organizationId: db.workspace.id,
     member,
-    readerId: db.userId,
     from,
     to,
+    timeZone,
   });
 }

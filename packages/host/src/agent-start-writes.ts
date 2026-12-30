@@ -70,6 +70,7 @@ function startingRow(
     startedFrom: null,
     source: null,
     fromMessage: null,
+    originRun: null,
     pinnedAt: null,
     pinPosition: null,
     createdAt: now,
@@ -93,6 +94,7 @@ function landedRow({ pending: _pending, ...row }: AgentRow, agent: AgentSummary)
     model: agent.model,
     effort: agent.effort,
     title: agent.title,
+    personalName: agent.personalName ?? null,
     createdAt: agent.createdAt,
   };
 }
@@ -204,6 +206,7 @@ export function managerCreated(
             title: request.name,
             kind: AGENT_KIND.MANAGER,
             brief: AGENT_BRIEF.BLANK,
+            ...(request.personalName ? { personalName: request.personalName } : undefined),
             ...(request.face === undefined ? undefined : { face: request.face }),
             ...(request.privateTo === undefined ? undefined : { isPrivate: true }),
           },

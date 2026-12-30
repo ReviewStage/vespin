@@ -582,21 +582,8 @@ function LinkRows(): React.JSX.Element {
           label="Linear"
           adornment={<AccountWords>Acme</AccountWords>}
           leading={<Mark provider={MARK_PROVIDER.LINEAR} />}
-          description={
-            <SettingsRowStateLine state={SETTINGS_ROW_STATE.ATTENTION}>
-              Sign-in expired
-            </SettingsRowStateLine>
-          }
+          warning="Sign-in expired"
           onOpen={() => setOpened("Opened Linear")}
-          control={(control) => (
-            <Button
-              variant={BUTTON_VARIANT.OUTLINE}
-              aria-describedby={control["aria-describedby"]}
-              onClick={() => setOpened("Reconnecting Linear")}
-            >
-              Reconnect
-            </Button>
-          )}
         />
         <SettingsLinkRow
           label="Notion"

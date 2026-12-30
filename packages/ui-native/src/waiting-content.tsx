@@ -9,7 +9,7 @@ const styles = StyleSheet.create({
   heard: { position: "absolute", top: 0, start: 0, width: SPACE.S1, height: SPACE.S1 },
 });
 
-export function waitingDim(waiting: boolean | undefined): ViewStyle | undefined {
+function waitingDim(waiting: boolean | undefined): ViewStyle | undefined {
   return waiting === true ? styles.waiting : undefined;
 }
 

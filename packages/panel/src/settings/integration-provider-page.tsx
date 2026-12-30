@@ -1,28 +1,38 @@
 import { namedServers, serverRows } from "@repo/features/agent-servers-model";
 import { connectionHealth } from "@repo/features/integration-health";
-import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
+import {
+  connectAccountWords,
+  INTEGRATION_ROW_WORDS,
+  INTEGRATIONS_PAGE_WORDS,
+  NO_ACCOUNT_WORDS,
+  yourAccountWords,
+} from "@repo/features/integration-settings-words";
 import {
   INTEGRATION_ACCOUNTS_MAX,
   INTEGRATION_NAME,
-  INTEGRATION_PROVIDER,
   INTEGRATION_STATUS,
   type IntegrationProvider,
 } from "@repo/features/integration-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { loadingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   ANNOUNCE,
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  type ButtonSize,
   ErrorLine,
   GAP,
+  SETTINGS_ROW_CONTROLS,
   SETTINGS_SKELETON_CONTROL,
   SettingsPageAction,
+  SettingsRow,
   SettingsSection,
   type SettingsSectionSkeletonLayout,
   SettingsSectionsSkeleton,
   Stack,
+  usePhoneSettingsRows,
 } from "@repo/ui";
 import { PlusIcon } from "@repo/ui/icons";
 import { refusedShown } from "../failure-report.js";
@@ -33,22 +43,10 @@ import { useIntegrationToolReads } from "../integration-tools.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
-const ADD_ACCOUNT = {
-  PRESS: "Add account",
-  RUNNING: "Opening the sign-in",
-} as const;
+const OPENING_SIGN_IN = "Opening the sign-in";
 
-export const NO_ACCOUNT = "No account connected";
-
-const WORKSPACE_APPS: ReadonlySet<IntegrationProvider> = new Set([
-  INTEGRATION_PROVIDER.GITHUB,
-  INTEGRATION_PROVIDER.LINEAR,
-  INTEGRATION_PROVIDER.SENTRY,
-  INTEGRATION_PROVIDER.SLACK,
-]);
-
-export function connectWords(provider: IntegrationProvider): string {
-  return WORKSPACE_APPS.has(provider) ? "Connect account" : "Connect";
+export function useConnectSize(): ButtonSize | undefined {
+  return usePhoneSettingsRows() ? BUTTON_SIZE.COMPACT : undefined;
 }
 
 const PROVIDER_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
@@ -68,10 +66,12 @@ export function IntegrationProviderPage({
   provider,
   apart,
   unoffered,
+  underYou = false,
 }: {
   provider: IntegrationProvider;
   apart?: React.JSX.Element | undefined;
   unoffered?: React.JSX.Element | undefined;
+  underYou?: boolean;
 }): React.JSX.Element {
   const statuses = useIntegrationStatuses();
   const name = INTEGRATION_NAME[provider];
@@ -87,15 +87,19 @@ export function IntegrationProviderPage({
   );
 
   const adding = useRowGrant(statuses, { provider, connection: provider, name });
+  const size = useConnectSize();
   const healthOf = (server: string) => connectionHealth(provider, reads[server]);
   const status = statuses.statusOf(provider);
 
   if (status === undefined && !statuses.readFailed) {
     return (
-      <SettingsSectionsSkeleton
-        label={loadingWords("the integrations")}
-        sections={PROVIDER_SKELETON}
-      />
+      <>
+        <SettingsSectionsSkeleton
+          label={loadingWords("the integrations")}
+          sections={PROVIDER_SKELETON}
+        />
+        {apart === undefined ? null : <SettingsSection>{apart}</SettingsSection>}
+      </>
     );
   }
 
@@ -103,17 +107,25 @@ export function IntegrationProviderPage({
     return (
       <SettingsSection>
         <ReadFailed
-          line={INTEGRATIONS_PAGE_WORDS.READ_FAILED}
+          line={readFailedWords(`your ${name} account`)}
           surface={FAILURE_SURFACE.INTEGRATIONS_READ}
           error={statuses.readError}
           onRetry={() => void statuses.read()}
         />
+        {apart}
       </SettingsSection>
     );
   }
 
   if (status === INTEGRATION_STATUS.UNAVAILABLE) {
-    return unoffered ?? <SettingsSection empty={INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(name)} />;
+    return (
+      unoffered ?? (
+        <>
+          <SettingsSection empty={INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(name)} />
+          {apart === undefined ? null : <SettingsSection>{apart}</SettingsSection>}
+        </>
+      )
+    );
   }
 
   const rows = serverRows({
@@ -136,6 +148,33 @@ export function IntegrationProviderPage({
     statuses.canAdd(provider) &&
     (rows[0]?.accounts ?? 0) < INTEGRATION_ACCOUNTS_MAX;
 
+  const refusal = refusedShown(adding.rejection, FAILURE_SURFACE.INTEGRATION_RECONNECT);
+  const yourAccount = yourAccountWords(provider);
+
+  if (underYou && shown.length === 0) {
+    return (
+      <div {...searchAnchorProps(provider)}>
+        <SettingsSection>
+          <SettingsRow controls={SETTINGS_ROW_CONTROLS.BESIDE} label={yourAccount} error={refusal}>
+            {() => (
+              <Button
+                variant={BUTTON_VARIANT.OUTLINE}
+                size={size}
+                label={`${INTEGRATION_ROW_WORDS.CONNECT} ${yourAccount}`}
+                busy={adding.busy}
+                busyLabel={OPENING_SIGN_IN}
+                onClick={adding.connect}
+              >
+                {INTEGRATION_ROW_WORDS.CONNECT}
+              </Button>
+            )}
+          </SettingsRow>
+          {apart}
+        </SettingsSection>
+      </div>
+    );
+  }
+
   return (
     <>
       {shown.length === 0 ? (
@@ -143,10 +182,10 @@ export function IntegrationProviderPage({
           <Button
             variant={BUTTON_VARIANT.PRIMARY}
             busy={adding.busy}
-            busyLabel={ADD_ACCOUNT.RUNNING}
+            busyLabel={OPENING_SIGN_IN}
             onClick={adding.connect}
           >
-            {connectWords(provider)}
+            {connectAccountWords(provider)}
           </Button>
         </SettingsPageAction>
       ) : addable ? (
@@ -155,18 +194,20 @@ export function IntegrationProviderPage({
             variant={BUTTON_VARIANT.OUTLINE}
             icon={<PlusIcon />}
             busy={adding.busy}
-            busyLabel={ADD_ACCOUNT.RUNNING}
+            busyLabel={OPENING_SIGN_IN}
             onClick={adding.add}
           >
-            {ADD_ACCOUNT.PRESS}
+            {INTEGRATION_ROW_WORDS.ADD_ACCOUNT}
           </Button>
         </SettingsPageAction>
       ) : null}
       <div {...searchAnchorProps(provider)}>
         <Stack gap={GAP.CONTROL}>
           <SettingsSection
-            {...settingsSectionHead(SECTION.INTEGRATION_ACCOUNTS, { group: "Accounts" })}
-            empty={shown.length === 0 && apart === undefined ? NO_ACCOUNT : undefined}
+            {...settingsSectionHead(SECTION.INTEGRATION_ACCOUNTS, {
+              group: underYou ? undefined : "Accounts",
+            })}
+            empty={shown.length === 0 && apart === undefined ? NO_ACCOUNT_WORDS : undefined}
           >
             {shown.map((row) => (
               <IntegrationRow
@@ -175,14 +216,12 @@ export function IntegrationProviderPage({
                 statuses={statuses}
                 health={healthOf(row.connection)}
                 onRetryTools={() => retry(row.connection)}
+                fixedLabel={underYou && shown.length === 1 ? yourAccount : undefined}
               />
             ))}
             {apart}
           </SettingsSection>
-          <ErrorLine
-            level={ANNOUNCE.ALERT}
-            error={refusedShown(adding.rejection, FAILURE_SURFACE.INTEGRATION_RECONNECT)}
-          />
+          <ErrorLine level={ANNOUNCE.ALERT} error={refusal} />
         </Stack>
       </div>
     </>

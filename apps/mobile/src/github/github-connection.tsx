@@ -1,14 +1,12 @@
 import {
   GITHUB_HELD_WORDS,
   type GitHubHeldElsewhere,
-  githubApprovalLine,
   githubHeldElsewhere,
   githubHeldWords,
 } from "@repo/features/github-held-elsewhere";
 import { githubHoldsWords, repositoryOwners } from "@repo/features/github-holds-words";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
-import type { Workspace } from "@repo/features/workspace-wire";
+import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ActionRow,
@@ -23,28 +21,14 @@ import {
   useAsyncAction,
 } from "@repo/ui-native";
 
-import { useRouter } from "expo-router";
 import { useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useWorkspaces } from "../host/use-app-state.js";
-import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useWorkspaceRepositories, type WorkspaceRepositories } from "../tasks/use-start.js";
 import { refusalOf, useWrite } from "../use-write.js";
+import { GITHUB_WORDS } from "./github-words.js";
 
-export const GITHUB_WORDS = {
-  NAME: "GitHub",
-  INSTALL: "Install on GitHub",
-  ADD: "Add repositories",
-  CONNECT: "Connect",
-  MANAGE: "Manage on GitHub",
-  REPOSITORIES: "Repositories",
-  EDIT: "Edit repositories",
-  OPENING: "Opening GitHub",
-  READING: loadingWords("the repositories"),
-  READ_FAILED: readFailedWords("the repositories"),
-} as const;
-
-export const GITHUB_MARK = INTEGRATION_MARK_ASSET[INTEGRATION_PROVIDER.GITHUB];
+const GITHUB_MARK = INTEGRATION_MARK_ASSET[INTEGRATION_PROVIDER.GITHUB];
 
 export interface GitHubConnection {
   readonly repositories: WorkspaceRepositories;
@@ -89,20 +73,6 @@ function githubLines(
   ];
 }
 
-export function GitHubPageRow({ workspace }: { readonly workspace: Workspace }) {
-  const router = useRouter();
-  const approval = githubApprovalLine(workspace);
-
-  return (
-    <ConnectionRow
-      name={GITHUB_WORDS.NAME}
-      mark={GITHUB_MARK}
-      lines={approval === undefined ? [] : [{ text: approval }]}
-      onOpen={() => router.push(SETTINGS_ROUTE.GITHUB)}
-    />
-  );
-}
-
 function HeldElsewhereSection({
   workspaceId,
   held,
@@ -144,7 +114,7 @@ function HeldElsewhereSection({
   );
 }
 
-export function HeldElsewhereSections({ workspaceId }: { readonly workspaceId: string }) {
+function HeldElsewhereSections({ workspaceId }: { readonly workspaceId: string }) {
   const workspaces = useWorkspaces();
 
   return githubHeldElsewhere(workspaces, workspaceId).map((held) => (

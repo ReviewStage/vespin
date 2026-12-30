@@ -63,13 +63,11 @@ import { setupThreadCard } from "@repo/features/setup-card-model";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ANSWER_FIELD,
-  type AnswerFieldKind,
   AnswerFields,
   ARCHIVED_SEND_LABEL,
   ASK_GLYPH,
   AskActs,
   archivedChip,
-  type BarAction,
   type BarMenu,
   CHOICE_LIST_LOOK,
   ChoiceList,
@@ -99,9 +97,9 @@ import {
   SteppedBack,
   type ThreadAsking,
   type ThreadMessage,
+  typedValue,
   type UndeliveredLine,
 } from "@repo/ui-native";
-import { Predicate } from "effect";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import type { AnswerEditing } from "../agents/use-agent-composer.js";
@@ -129,20 +127,6 @@ import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
 
 const THREAD_MORE = { label: "More", symbol: GLYPH.MORE } as const;
-
-function typedValue(
-  kind: AnswerFieldKind,
-  typed: string | boolean,
-): string | number | boolean | undefined {
-  if (Predicate.isBoolean(typed)) return typed;
-
-  if (typed.trim() === "") return undefined;
-
-  if (kind !== ANSWER_FIELD.NUMBER) return typed;
-  const number = Number(typed.trim().replace(",", "."));
-
-  return Number.isFinite(number) ? number : typed;
-}
 
 function askFileKind(mediaType: string) {
   if (isVideoType(mediaType)) return INBOX_MEDIA.VIDEO;
@@ -255,11 +239,7 @@ export function threadAsking(
     return {
       messageId: setup.messageId,
       head: { glyph: ASK_GLYPH[INBOX_ASK.SETUP], words: setup.ask.title },
-      card: (
-        <HostedCard>
-          <SetupAskCard item={item} answer={forOther ? undefined : answer} />
-        </HostedCard>
-      ),
+      card: <SetupAskCard item={item} answer={forOther ? undefined : answer} />,
     };
 
   if (forOther) return undefined;
@@ -272,11 +252,7 @@ export function threadAsking(
   return {
     messageId: asking.message.id,
     head,
-    card: (
-      <HostedCard>
-        <ThreadAskCard item={item} answer={answer} doors={doors} seen={seen} />
-      </HostedCard>
-    ),
+    card: <ThreadAskCard item={item} answer={answer} doors={doors} seen={seen} />,
   };
 }
 
@@ -520,6 +496,7 @@ export function rowMessageParts(
         typed: true,
         ...messageFiles(message, files.files, files.openElsewhere),
         pictureScope: files.scope,
+        quoteHolder: { agentId: item.agentId, messageId: message.id },
         ...answeredParts({ stamp, values: message.values }, shownAnswer, card),
       },
     };
@@ -952,12 +929,6 @@ export function threadMenu(item: InboxItem, answer: ThreadAnswer, doors: ThreadM
     ],
     submenus: [doors.later],
   };
-}
-
-export function threadActs(item: InboxItem, answer: ThreadAnswer): readonly BarAction[] {
-  return item.status === INBOX_STATUS.OPEN
-    ? [{ label: RESOLVE, symbol: GLYPH.RESOLVED, onPress: answer.resolve }]
-    : [];
 }
 
 export function undeliveredLineOf(

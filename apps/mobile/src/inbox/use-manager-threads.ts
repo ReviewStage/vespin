@@ -1,20 +1,14 @@
 import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
-import { ACT_KIND } from "@repo/host/acts";
-import { selectAccountId, selectReaderThreads } from "@repo/host/app-state-reads";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { type HeldStanding, heldValue } from "@repo/host/held-read";
+import type { POOL_KIND, PoolKindRows } from "@repo/host/pool-rows";
+import { readerThreadsQuery, useAppState, useHostActs, useLiveRead } from "@repo/host/react";
+import { threadViewOf } from "@repo/host/thread-view";
 
-import { useCallback } from "react";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
-import { useAppState } from "../host/use-app-state.js";
-import { useHeld } from "../host/use-held.js";
-import {
-  type ManagerThreadsPaged,
-  threadRowsKey,
-  useManagerThreadsPagedOver,
-} from "./manager-threads-paged.js";
+import { useMemo } from "react";
+import { type ManagerThreadsPaged, useManagerThreadsPagedOver } from "./manager-threads-paged.js";
 
-const notHeld = (): undefined => undefined;
+type ThreadRows = readonly PoolKindRows[typeof POOL_KIND.MANAGER_THREAD][];
 
 export interface ManagerThreadsHeld {
   readonly page: ManagerThreadsPageView | undefined;
@@ -23,24 +17,20 @@ export interface ManagerThreadsHeld {
 }
 
 export function useManagerThreads(on = true): ManagerThreadsHeld {
-  const acts = useHostActs();
   const accountId = useAppState(selectAccountId);
 
-  useLiveFollow(on ? accountId : undefined, (value) =>
-    acts[ACT_KIND.POOL_ROWS_FOLLOW](threadRowsKey(value)),
+  const { held, retry } = useLiveRead(
+    readerThreadsQuery(accountId, on ? undefined : { rests: true }),
   );
 
-  const held = useHeld(accountId === undefined ? notHeld : selectReaderThreads(accountId));
+  const page = useMemo(() => {
+    // SAFETY: the host lays a kind's rows at that kind's place in the pool's slice, which the query names.
+    const rows = heldValue(held) as ThreadRows | undefined;
 
-  const retry = useCallback(() => {
-    if (accountId === undefined) return;
+    return rows && { threads: rows.map((row) => threadViewOf(row)) };
+  }, [held]);
 
-    acts[ACT_KIND.POOL_ROWS_RETRY](threadRowsKey(accountId)).catch((cause: unknown) =>
-      console.error("The Manager threads were not read again.", cause),
-    );
-  }, [acts, accountId]);
-
-  return { page: heldValue(held), standing: held.standing, retry };
+  return { page, standing: held.standing, retry };
 }
 
 export function useManagerThreadsPaged(held: ManagerThreadsHeld | undefined): ManagerThreadsPaged {

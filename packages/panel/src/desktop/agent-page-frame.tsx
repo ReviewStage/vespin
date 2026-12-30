@@ -14,7 +14,6 @@ import {
   DeveloperMark,
   FILL_ELEMENT,
   Fill,
-  IconButton,
   MoreButton,
   PaneBar,
   SKELETON_KIND,
@@ -37,8 +36,6 @@ export const PHONE_PLACE = "agent";
 export const AGENT_THING = "Agent";
 
 export const MANAGER_VIEWS_LABEL = MANAGER_VIEW_WORDS.LABEL;
-
-export const SETTINGS = "Settings";
 
 const AGENT_ROUTE_SURFACES = [
   SURFACE_KIND.CHAT,
@@ -117,7 +114,6 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
             actions={
               <>
                 <CallButton disabled onPress={holdCall} />
-                <IconButton icon={<GLYPH.SETTINGS />} label={SETTINGS} disabled />
                 {more}
               </>
             }

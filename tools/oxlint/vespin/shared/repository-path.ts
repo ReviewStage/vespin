@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { Schema } from "effect";
+
 export const PLUGIN_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const REPOSITORY_ROOT = path.resolve(PLUGIN_DIRECTORY, "..", "..", "..");
 
@@ -19,6 +21,18 @@ export function readPluginFile(name: string): string {
 
 export function isUiFile(file: string): boolean {
   return file.startsWith(UI_PACKAGE);
+}
+
+export const UI_SURFACES_FILE = "ui-surfaces.json";
+
+export const readUiSurfaces = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.NonEmptyArray(Schema.NonEmptyString)),
+);
+
+export const UI_SURFACE_ROOTS: readonly string[] = readUiSurfaces(readPluginFile(UI_SURFACES_FILE));
+
+export function isUiSurface(file: string): boolean {
+  return UI_SURFACE_ROOTS.some((root) => file.startsWith(root));
 }
 
 export function isSpecifierOf(source: string, from: string): boolean {

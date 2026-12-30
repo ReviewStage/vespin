@@ -26,13 +26,16 @@ import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PILL_KIND, PILL_RUN, typedPillRuns, typedRunsMarkdown } from "@repo/features/pill-words";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART, type UsageLimitAgent } from "@repo/wire/ui-messages";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import {
+  addressedMediaIds,
   chatCardPictures,
   deliveredMessageLink,
+  itemKey,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
+  saidByManager,
   saidFileNames,
   saidPicturesByName,
   sentByAgentIds,
@@ -163,6 +166,38 @@ function threadOf(rows: readonly TranscriptItem[], seq: number) {
 
   return row?.kind === TRANSCRIPT_ITEM.SAID ? row.thread : undefined;
 }
+
+describe("a transcript item's key", () => {
+  it("differs wherever any field of its place does, and holds for an equal place", () => {
+    const line = { message: "a", row: "bc", member: undefined, piece: "line" } as const;
+
+    const places = [
+      line,
+      { ...line, message: "ab", row: "c" },
+      { ...line, row: "b" },
+      { ...line, member: 0 },
+      { ...line, member: 1 },
+      { ...line, work: "message" },
+      { ...line, work: "live" },
+      { ...line, piece: "page" },
+      { ...line, piece: "pull-request" },
+      { ...line, piece: "setup" },
+      { ...line, piece: "media" },
+      { ...line, piece: "foot" },
+      { ...line, piece: "working" },
+      { ...line, piece: "rule" },
+      { ...line, piece: "notice" },
+      { ...line, piece: "end" },
+      { ...line, piece: "call-start" },
+      { ...line, piece: "call-end" },
+      { ...line, piece: "gap" },
+      { ...line, piece: "day" },
+    ] as const;
+
+    expect(new Set(places.map((place) => itemKey({ place }))).size).toBe(places.length);
+    expect(itemKey({ place: { ...line } })).toBe(itemKey({ place: line }));
+  });
+});
 
 describe("a Manager's chat read by its own messages", () => {
   it("says each of a Chief of Staff's 30 threads' replies from its own row, with none of the replies held", () => {
@@ -529,6 +564,23 @@ describe("a Manager's message with words and pictures", () => {
 
     expect(shownMediaIds(rowsOf([message]))).toEqual(["p1", "p2"]);
   });
+
+  it("draws its pictures and recordings from their addresses, and reads a sound clip's file", () => {
+    const message: ManagerChatLiveMessage = {
+      ...said(1),
+      text: "The run:",
+      attachments: [
+        { id: "p1", mediaType: "image/png", width: 4, height: 3, byteCount: 9 },
+        { id: "v1", mediaType: "video/mp4", width: 4, height: 3, byteCount: 9 },
+        { id: "a1", mediaType: "audio/mpeg", byteCount: 9 },
+      ],
+    };
+
+    const rows = rowsOf([message]);
+
+    expect(shownMediaIds(rows)).toEqual(["p1", "v1", "a1"]);
+    expect([...addressedMediaIds(rows)]).toEqual(["p1", "v1"]);
+  });
 });
 
 describe("a message another agent sent into an agent's transcript", () => {
@@ -566,6 +618,11 @@ describe("a message another agent sent into an agent's transcript", () => {
       harness: MODEL_PROVIDER.ANTHROPIC,
     });
     expect(sentByAgentIds(items)).toEqual([sender]);
+
+    assert(said?.kind === TRANSCRIPT_ITEM.SAID);
+    const named = (id: string) => (id === sender ? "Alex" : undefined);
+    expect(saidByManager(said, named).sender).toBe("Alex");
+    expect(saidByManager(said, () => undefined)).toBe(said);
   });
 });
 

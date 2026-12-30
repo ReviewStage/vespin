@@ -11,6 +11,7 @@ import {
   query,
 } from "../operation/operation.js";
 import {
+  githubSignInAnswerSchema,
   INTEGRATION_QUERY,
   integrationAccountAnswerSchema,
   integrationConnectAnswerSchema,
@@ -101,7 +102,7 @@ export const integrationOperations = [
     since: SINCE,
     method: HTTP_METHOD.GET,
     path: INTEGRATIONS_PATH.GITHUB,
-    output: integrationStatusAnswerSchema,
+    output: githubSignInAnswerSchema,
   }),
   mutation({
     name: "integrations.connect",

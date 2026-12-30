@@ -33,9 +33,9 @@ export const IOS_UPDATES_PUBLISHER = {
   OIDC_ISSUER: "https://token.actions.githubusercontent.com",
   OIDC_KEYS_URL: "https://token.actions.githubusercontent.com/.well-known/jwks",
   OIDC_AUDIENCE: "https://vespin.dev/api/ios/updates",
-  REPOSITORY: "ReviewStage/vespin",
+  REPOSITORY: "stageinc/vespin",
   REF: "refs/heads/main",
-  JOB_WORKFLOW_REF: "ReviewStage/vespin/.github/workflows/ios-ota.yml@refs/heads/main",
+  JOB_WORKFLOW_REF: "stageinc/vespin/.github/workflows/ios-ota.yml@refs/heads/main",
 } as const;
 
 const ASSET_HASH_PATTERN = /^[A-Za-z0-9_-]{43}$/u;

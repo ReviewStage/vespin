@@ -53,6 +53,7 @@ import {
 import type { ReadLink } from "./link-grammar.js";
 import type { ManagerFace } from "./manager-face.js";
 import { insideCode } from "./mention-link.js";
+import { managerDisplayName } from "./model-label.js";
 import { namedPlainLinks, type PlainLinkNames, placesSpelledIn } from "./place-chip-model.js";
 import { plainWords } from "./plain-words.js";
 import type { RecordingComparisonWire, RecordingMark } from "./recording-wire.js";
@@ -458,6 +459,7 @@ export function inboxPreviewPieces(
 }
 
 export interface InboxPreviewMarkdown {
+  readonly messageId: string | undefined;
   readonly words: string;
   readonly files: NonNullable<InboxMessage["files"]>;
 }
@@ -468,11 +470,18 @@ export function inboxPreviewMarkdown(
 ): InboxPreviewMarkdown {
   const line = itemLine(item);
 
-  if (line.ask !== undefined) return { words: askLine(line.ask, [], String), files: [] };
+  if (line.ask !== undefined) {
+    return {
+      messageId: item.digest.openAsks.at(-1)?.id,
+      words: askLine(line.ask, [], String),
+      files: [],
+    };
+  }
+
   const last = item.digest.tail.at(-1);
 
   if (line.kind === INBOX_LINE.RESOLVED || last === undefined) {
-    return { words: line.words, files: [] };
+    return { messageId: undefined, words: line.words, files: [] };
   }
 
   return messageMarkdown(item.digest, last, nameOf);
@@ -484,7 +493,9 @@ export function inboxLatestMarkdown(
 ): InboxPreviewMarkdown {
   const last = item.digest.tail.at(-1);
 
-  return last === undefined ? { words: "", files: [] } : messageMarkdown(item.digest, last, nameOf);
+  return last === undefined
+    ? { messageId: undefined, words: "", files: [] }
+    : messageMarkdown(item.digest, last, nameOf);
 }
 
 function messageMarkdown(
@@ -498,7 +509,7 @@ function messageMarkdown(
   const words = lastWords(digest, last, (text) => filesMarked(text.trim(), names));
   const writer = last.slackAuthor?.name ?? `${nameOf(last.member)}${writeViaWords(last.via)}`;
 
-  return { words: byAgent ? words : `${writer}: ${words}`, files };
+  return { messageId: last.id, words: byAgent ? words : `${writer}: ${words}`, files };
 }
 
 export function inboxPreviewPlaces(item: InboxRow): readonly ReadLink[] {
@@ -630,6 +641,7 @@ export interface InboxHolder {
 export interface InboxHolderAgent {
   readonly id: string;
   readonly name: string;
+  readonly personalName?: string | null | undefined;
   readonly model: string;
   readonly workspaceId: string;
   readonly repository: string | null;
@@ -651,6 +663,12 @@ export function holderTask(holder: InboxAnyHolder | undefined): TaskSummary | un
 
 export function holderName(holder: InboxAnyHolder): string {
   return "task" in holder ? holder.task.name : holder.agent.name;
+}
+
+export function holderDisplayName(holder: InboxAnyHolder): string {
+  return "task" in holder
+    ? holder.task.name
+    : managerDisplayName({ ...holder.agent, title: holder.agent.name });
 }
 
 export function holderWorkspaceId(holder: InboxAnyHolder): string {

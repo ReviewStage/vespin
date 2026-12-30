@@ -23,7 +23,7 @@ const LATER_REFUSED = {
 export interface MessageLater {
   readonly held: boolean;
   readonly at: number | undefined;
-  readonly onLater: (until: number | null) => void;
+  readonly onLater: (until: number | null, onRefused?: () => void) => void;
   readonly onRemove: () => void;
   readonly mark: LaterMark | undefined;
 }
@@ -39,8 +39,8 @@ export type LaterOwns = (on: LaterMessageOn) => boolean;
 export type DueLaterClear = (owns: LaterOwns) => (() => void) | undefined;
 
 export interface LaterDoors {
-  readonly put: (subject: LaterSubject, remindAt: number | null) => void;
-  readonly change: (change: LaterChangeParams) => void;
+  readonly put: (subject: LaterSubject, remindAt: number | null, onRefused?: () => void) => void;
+  readonly change: (change: LaterChangeParams, onRefused?: () => void) => void;
   readonly remove: (id: string) => void;
 }
 
@@ -69,8 +69,10 @@ function messageLater(
   return {
     held: open !== undefined,
     at: open?.remindAt ?? undefined,
-    onLater: (until) =>
-      row === undefined ? doors.put(subject, until) : doors.change(laterTimed(row, until)),
+    onLater: (until, onRefused) =>
+      row === undefined
+        ? doors.put(subject, until, onRefused)
+        : doors.change(laterTimed(row, until), onRefused),
     onRemove: () => {
       if (open !== undefined) doors.remove(open.id);
     },
@@ -133,14 +135,23 @@ export function useLaterHeld(): HeldRead<readonly LaterLiveRow[]> {
   return useHeld(laterQuery(signedInAccountId(useAppStateSlice(selectAccount))));
 }
 
+function tellRefused(sent: Promise<object>, onRefused: (() => void) | undefined): void {
+  void sent.then(
+    (answer) => {
+      if ("failure" in answer) onRefused?.();
+    },
+    () => onRefused?.(),
+  );
+}
+
 export function useLaterWrites(): LaterDoors {
-  const { mutate: put } = useMutation(
+  const { mutateAsync: put } = useMutation(
     pressMutation(ACT_KIND.LATER_PUT, {
       words: () => LATER_REFUSED.PUT,
     }),
   );
 
-  const { mutate: change } = useMutation(
+  const { mutateAsync: change } = useMutation(
     pressMutation(ACT_KIND.LATER_CHANGE, {
       words: () => LATER_REFUSED.CHANGE,
     }),
@@ -150,8 +161,8 @@ export function useLaterWrites(): LaterDoors {
 
   return useMemo(
     () => ({
-      put: (subject, remindAt) => put({ subject, remindAt }),
-      change,
+      put: (subject, remindAt, onRefused) => tellRefused(put({ subject, remindAt }), onRefused),
+      change: (changed, onRefused) => tellRefused(change(changed), onRefused),
       remove: (id) => remove({ id }),
     }),
     [put, change, remove],

@@ -6023,6 +6023,68 @@ test("a Chief of Staff makes a private Manager for its member and those it names
   }
 });
 
+test("create_manager runs in the cloud unless runsOn names a device of the member's own, by name or id, and refuses one unknown, a teammate's, or away", async () => {
+  const { workspaceId, agents, alice, caller } = await openSides();
+  const chief = await caller(await managerOn(alice, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF));
+  const [studio, attic, garage] = [randomUUID(), randomUUID(), randomUUID()];
+
+  await database.run(
+    Effect.gen(function* () {
+      for (const [userId, id, name] of [
+        [alice, studio, "Studio"],
+        [alice, attic, "Attic"],
+        [agents.teammates.userId, garage, "Garage"],
+      ] as const) {
+        yield* registerDevice(userId, {
+          id,
+          name,
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+        });
+      }
+
+      const db = yield* Database;
+      yield* db
+        .update(device)
+        .set({ lastSeenAt: new Date(Date.now() - 86_400_000) })
+        .where(eq(device.id, attic));
+    }),
+  );
+
+  const make = (place: { readonly runsOn?: WireRecord }) =>
+    chief(
+      AGENT_TOOL.CREATE_MANAGER,
+      { name: "Releases", model: OPUS, effort: "low", ...place },
+      randomUUID(),
+    );
+
+  const placeOf = async (place: { readonly runsOn?: WireRecord }) => {
+    const made = await storedStart(alice, await make(place));
+
+    return [made.kind, made.machine, made.deviceId];
+  };
+
+  const onDevice = (deviceId: string) => ({ runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId } });
+  const named = (name: string) => ({ runsOn: { machine: AGENT_MACHINE.DEVICE, device: name } });
+  const inCloud = [AGENT_KIND.MANAGER, AGENT_MACHINE.VERCEL, null];
+  const onStudio = [AGENT_KIND.MANAGER, AGENT_MACHINE.DEVICE, studio];
+
+  expect(await placeOf({})).toEqual(inCloud);
+  expect(await placeOf({ runsOn: { machine: AGENT_MACHINE.VERCEL } })).toEqual(inCloud);
+  expect(await placeOf(onDevice(studio))).toEqual(onStudio);
+  expect(await placeOf(named("studio"))).toEqual(onStudio);
+
+  for (const place of [onDevice(randomUUID()), onDevice(garage), named("test's garage")]) {
+    expect(await make(place)).toEqual({
+      status: ACTION_RESULT_STATUS.REJECTED,
+      reason: CREATE_MANAGER_REFUSAL.NOT_OWN_DEVICE,
+    });
+  }
+
+  expect((await make(named("Basement"))).reason).toContain('is named "Basement"');
+  expect((await make(onDevice(attic))).reason).toContain("is offline");
+});
+
 test("a Chief of Staff hands work to its member's private and shared Managers alike, and a private agent answers its own member's Chief of Staff but never a teammate's", async () => {
   const { workspaceId, agents, alice, inside, raise, caller } = await openSides();
   const chief = await managerOn(alice, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF);
@@ -6089,13 +6151,13 @@ test.each([
   { name: "leaving agentId out", named: false },
   { name: "naming its own agentId", named: true },
 ])(
-  "an agent $name changes its own title, pin, and servers through update_agent, a Manager its face and instructions too, which a coding agent is refused",
+  "an agent $name changes its own title, pin, and servers through update_agent, a Manager its personal name, face, and instructions too, which a coding agent is refused",
   async ({ named }) => {
     const { workspaceId, agents, alice, caller } = await openSides();
     const manager = await managerOn(alice, workspaceId);
     const face = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL };
     const settings = { title: "Emails", pinned: true, disabledServers: ["notion"] };
-    const managed = { face, instructions: "Keep replies short." };
+    const managed = { personalName: "Ada", face, instructions: "Keep replies short." };
 
     const updatesItself = async (
       self: CallingAgent,
@@ -6126,12 +6188,25 @@ test.each([
     });
     expect(refused.after.title).toBe("Emails");
 
+    const unnamed = await updatesItself(agents.caller, { personalName: "Ada" });
+    expect(unnamed.answer.reason).toBe(UPDATE_AGENT_REFUSAL.NOT_A_MANAGER);
+
     const lead = await updatesItself(manager, { ...settings, ...managed });
     expect(lead.answer).toMatchObject({
       status: ACTION_RESULT_STATUS.ACCEPTED,
       agent: { ...settings, ...managed },
     });
     expect(lead.after).toMatchObject({ title: "Emails", disabledServers: ["notion"], ...managed });
+
+    for (const cleared of [null, "", "  "]) {
+      await updatesItself(manager, { personalName: "Ada" });
+      const { answer, after } = await updatesItself(manager, { personalName: cleared });
+      expect(answer).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        agent: { title: "Emails", personalName: null },
+      });
+      expect(after).toMatchObject({ title: "Emails", personalName: null });
+    }
   },
 );
 

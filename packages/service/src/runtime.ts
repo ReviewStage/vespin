@@ -1,5 +1,4 @@
 import { SandboxRegistry, VercelSnapshots } from "@repo/sandbox";
-import { SandboxSessions } from "@repo/sandbox/vercel-usage";
 import { ConfigProvider, Effect, Layer, Logger } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { invitationMailFromEnvironment } from "./accounts/invitation-mail.js";
@@ -17,7 +16,8 @@ import { signInRevocationFromEnvironment } from "./auth/sign-in-revocation.js";
 import { automationCadenceFromEnvironment } from "./automations/automation-run-consumer.js";
 import { billingEnvironment } from "./billing/billing-environment.js";
 import {
-  endedSessionsChargedOnDelete,
+  sandboxUsageMeters,
+  usageChargedOnDelete,
   usageQueuesFromEnvironment,
 } from "./billing/usage-queues.js";
 import { webSqlClient } from "./db/sql-client.js";
@@ -68,20 +68,16 @@ const slackBot = slackBotFromEnvironment.pipe(
 
 const apnsSender = apnsSenderFromEnvironment.pipe(Layer.provide(apnsHttp2Transport));
 
-const sandboxSessionsHanded = Layer.effect(SandboxSessions, Effect.service(SandboxSessions));
-
 const usageQueues = usageQueuesFromEnvironment.pipe(
-  Layer.provide(Layer.mergeAll(webSqlClient, sandboxSessionsHanded)),
+  Layer.provide(Layer.mergeAll(webSqlClient, sandboxUsageMeters)),
 );
 
 export const webServices = Layer.mergeAll(
   Layer.effect(SandboxRegistry, Effect.service(SandboxRegistry)),
   Layer.effect(VercelSnapshots, Effect.service(VercelSnapshots)),
   Layer.effect(HostSandbox, Effect.service(HostSandbox)),
-  sandboxSessionsHanded,
-  endedSessionsChargedOnDelete.pipe(
-    Layer.provide(Layer.mergeAll(webSqlClient, sandboxSessionsHanded)),
-  ),
+  sandboxUsageMeters,
+  usageChargedOnDelete.pipe(Layer.provide(Layer.mergeAll(webSqlClient, sandboxUsageMeters))),
   usageQueues,
   FetchHttpClient.layer,
   webSqlClient,

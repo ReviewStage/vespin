@@ -125,13 +125,28 @@ describe("keptMarkdownBlocks", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("hands back the blocks already read for the same words read the same way", () => {
     const first = keptMarkdownBlocks("Ship `it`", reading);
 
     expect(keptMarkdownBlocks("Ship `it`", { ...reading })).toBe(first);
-    expect(keptMarkdownBlocks("Ship `it`", { ...reading, typed: true })).not.toBe(first);
+
+    for (const way of [
+      { typed: true },
+      { quoteLines: true },
+      { githubWords: true },
+      { diagrams: true },
+      { repository: "acme/app" },
+    ]) {
+      const other = keptMarkdownBlocks("Ship `it`", { ...reading, ...way });
+
+      expect(other).not.toBe(first);
+      expect(keptMarkdownBlocks("Ship `it`", { ...reading, ...way })).toBe(other);
+    }
+
+    expect(keptMarkdownBlocks("Ship `it`", reading)).toBe(first);
     expect(keptMarkdownBlocks("Ship `it`", { ...reading, pictures: new Set() })).not.toBe(first);
   });
 
@@ -148,12 +163,36 @@ describe("keptMarkdownBlocks", () => {
     expect(keptMarkdownBlocks("oldest", reading)).not.toBe(oldest);
   });
 
-  it("reads a day's words anew once the day turns", () => {
-    vi.useFakeTimers({ now: new Date(2026, 11, 28, 12) });
-    const today = keptMarkdownBlocks("Due soon", reading);
-    vi.setSystemTime(new Date(2026, 11, 29, 12));
+  it("lets go of the reading used longest ago past 500,000 characters", () => {
+    const long = "a".repeat(200_000);
+    const oldest = keptMarkdownBlocks(long, reading);
+    const typed = keptMarkdownBlocks(long, { ...reading, typed: true });
 
+    keptMarkdownBlocks("b".repeat(200_000), reading);
+
+    expect(keptMarkdownBlocks(long, { ...reading, typed: true })).toBe(typed);
+    expect(keptMarkdownBlocks(long, reading)).not.toBe(oldest);
+  });
+
+  it("reads a day's words anew once the reader's day turns", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 28, 0, 0) });
+    const today = keptMarkdownBlocks("Due soon", reading);
+
+    vi.setSystemTime(new Date(2026, 11, 28, 23, 59));
+    expect(keptMarkdownBlocks("Due soon", reading)).toBe(today);
+
+    vi.setSystemTime(new Date(2026, 11, 29, 0, 0));
     expect(keptMarkdownBlocks("Due soon", reading)).not.toBe(today);
+  });
+
+  it("reads words anew once the reader's zone changes", () => {
+    const here = keptMarkdownBlocks("Due soon", reading);
+
+    vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(
+      new Date().getTimezoneOffset() + 1,
+    );
+
+    expect(keptMarkdownBlocks("Due soon", reading)).not.toBe(here);
   });
 });
 

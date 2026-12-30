@@ -13,12 +13,14 @@ export {
   resolvedCredential,
   ServiceReach,
   type ServiceReachState,
+  type StandingAuthorization,
   sendInSession,
   sessionBearer,
 } from "./account-call.js";
 
 export {
   AccountRefreshFailed,
+  AccountRefreshUnanswered,
   type AccountToken,
 } from "./account-token.js";
 

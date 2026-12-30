@@ -1,10 +1,12 @@
 import { BILLING_RANGE_MAX_DAYS } from "@repo/features/billing-wire";
+import { readerZone } from "@repo/features/date-mention";
 import {
   cappedRange,
   type DayRange,
-  dayOf,
+  dayIn,
   lastDays,
   monthRange,
+  namedZoneOrUtc,
   previousMonth,
   rangeThrough,
   steppedRange,
@@ -58,8 +60,12 @@ function presetsOf(today: string): readonly DateRangePreset<UsageRange>[] {
   ];
 }
 
+export function usageDay(epochMs: number): string {
+  return dayIn(new Date(epochMs), namedZoneOrUtc(readerZone()));
+}
+
 export function usageToday(): string {
-  return dayOf(new Date());
+  return usageDay(Date.now());
 }
 
 export function defaultUsageRange(today: string): DayRange {

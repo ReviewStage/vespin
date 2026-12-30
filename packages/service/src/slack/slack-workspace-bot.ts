@@ -9,6 +9,7 @@ import {
   type SlackChannel,
   type SlackFileTransfer,
   type SlackMessage,
+  type SlackOwnFace,
   type SlackTeam,
   type SlackTeammate,
   type SlackThreadedMessage,
@@ -161,7 +162,7 @@ export function slackWorkspaceBotOver(
   organizationId: string,
   api: SlackWebApi | undefined,
   transfer?: SlackFileTransfer,
-  ownFace?: string,
+  ownFace?: SlackOwnFace,
 ): SlackWorkspaceBot {
   if (api === undefined) {
     return {

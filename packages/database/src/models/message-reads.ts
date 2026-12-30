@@ -23,11 +23,11 @@ import {
   asc,
   desc,
   eq,
+  exists,
   gt,
   gte,
   inArray,
   isNotNull,
-  isNull,
   lt,
   lte,
   max,
@@ -49,6 +49,9 @@ import {
   type StoreFailure,
 } from "../core/query.js";
 import { findRows, type RowOf, type SelectedRow } from "../core/rows.js";
+import { agentTable } from "../schemas/agent.js";
+import { member } from "../schemas/auth.js";
+import { slackMember } from "../schemas/slack-installation.js";
 import {
   conversations,
   messages,
@@ -873,6 +876,55 @@ export function turnSendersOf(
   );
 }
 
+const findTurnSlackWriters = SqlSchema.findAll({
+  Request: Schema.Struct({
+    conversationId: Schema.String,
+    userId: Schema.String,
+    turnId: Schema.String,
+  }),
+  Result: Schema.Struct({ linked: Schema.Boolean }),
+  execute: ({ conversationId, userId, turnId }) =>
+    Database.use((db) => {
+      const linkedMember = db
+        .select({ userId: member.userId })
+        .from(agentTable)
+        .innerJoin(slackMember, eq(slackMember.organizationId, agentTable.organizationId))
+        .innerJoin(
+          member,
+          and(
+            eq(member.organizationId, slackMember.organizationId),
+            eq(member.userId, slackMember.userId),
+          ),
+        )
+        .where(
+          and(
+            eq(agentTable.conversationId, messages.conversationId),
+            eq(slackMember.slackUserId, sql`${messages.metadata} ->> 'by_user'`),
+          ),
+        );
+
+      return db
+        .selectDistinct({ linked: sql<boolean>`${exists(linkedMember)}`.as("linked") })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            ownedBy(messages.userId, userId),
+            or(eq(messages.turnId, turnId), eq(messages.awaitsTurnId, turnId)),
+            eq(messages.role, MESSAGE_ROLE.USER),
+            eq(messages.sender, MESSAGE_SENDER.SLACK),
+          ),
+        );
+    }),
+});
+
+export function turnSlackWritersOf(
+  target: ConversationTarget,
+  turnId: string,
+): Effect.Effect<readonly { readonly linked: boolean }[], StoreFailure, DatabaseServices> {
+  return findTurnSlackWriters({ ...target, turnId });
+}
+
 const findOpenTurns = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
@@ -1051,27 +1103,11 @@ export function standsBeforeSwitch(
 
 export function lastSettledTurnAt(conversationId: SQLWrapper): SQL<Date | null> {
   return sql<Date | null>`(${queryBuilder
-    .select({ settledAt: sql<Date | null>`max(${turns.settledAt})` })
+    .select({ settledAt: sql<Date | null>`${turns.settledAt}` })
     .from(turns)
-    .where(eq(turns.conversationId, conversationId))})`;
-}
-
-export function lastMessagedByReaderAt(
-  conversationId: SQLWrapper,
-  userId: string,
-): SQL<Date | null> {
-  return sql<Date | null>`(${queryBuilder
-    .select({ messagedAt: sql<Date | null>`max(${messages.createdAt})` })
-    .from(messages)
-    .where(
-      and(
-        eq(messages.conversationId, conversationId),
-        eq(messages.role, MESSAGE_ROLE.USER),
-        eq(messages.sender, MESSAGE_SENDER.MEMBER),
-        eq(messages.senderUserId, userId),
-        isNull(messages.withdrawnAt),
-      ),
-    )})`;
+    .where(and(eq(turns.conversationId, conversationId), isNotNull(turns.settledAt)))
+    .orderBy(desc(turns.queuedAt), desc(turns.id))
+    .limit(1)})`;
 }
 
 const LAST_SETTLED_TURN_ROW_DECODERS = {

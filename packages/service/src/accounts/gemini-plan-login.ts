@@ -11,6 +11,7 @@ import {
   type GeminiPlanLoginRow,
   readGeminiPlanLogin,
   recordGeminiPlanLoginCommand,
+  recordGeminiPlanLoginSandbox,
   settleGeminiPlanLogin,
   withGeminiPlanLoginLocked,
 } from "@repo/database/models/gemini-plan-login-store";
@@ -287,12 +288,24 @@ const loginBase = (fromBase: AgentBaseSeam) =>
     Effect.catchTags({ SandboxUnavailable: baseRefused, ImageNotReady: baseRefused }),
   );
 
-const loginStarted = (label: string, base: AgentSnapshotSource, fromBase: AgentBaseSeam) =>
+const loginStarted = (
+  owner: GeminiPlanLoginOwner,
+  label: string,
+  base: AgentSnapshotSource,
+  fromBase: AgentBaseSeam,
+) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
 
     const created = (from: AgentSnapshotSource) =>
-      planBoxClaimed(from, { label, purpose: SANDBOX_PURPOSE, lifetime: LOGIN_LIFETIME });
+      planBoxClaimed(
+        from,
+        { label, purpose: SANDBOX_PURPOSE, lifetime: LOGIN_LIFETIME },
+        {
+          takes: (sandboxName) => recordGeminiPlanLoginSandbox(owner, sandboxName),
+          returns: recordGeminiPlanLoginSandbox(owner, label),
+        },
+      );
 
     const { name } = yield* created(base).pipe(
       Effect.catchTag("SnapshotGone", () => fromBase(created)),
@@ -322,7 +335,7 @@ const loginProvisioned = (
   fromBase: AgentBaseSeam,
 ) =>
   Effect.gen(function* () {
-    const started = yield* loginStarted(label, base, fromBase).pipe(
+    const started = yield* loginStarted(owner, label, base, fromBase).pipe(
       Effect.tapError(loginFailureLogged("sandbox start")),
       Effect.option,
     );

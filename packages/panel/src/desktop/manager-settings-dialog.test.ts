@@ -16,6 +16,7 @@ import {
   type AgentSummary,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import {
   INTEGRATION_PROVIDER,
   INTEGRATION_PROVIDER_LIST,
@@ -24,6 +25,7 @@ import {
   type IntegrationStatus,
 } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MANAGER_MEMBER_FAILURE } from "@repo/features/manager-members-view";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import {
@@ -37,9 +39,12 @@ import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect } from "effect";
 import { act, type ComponentProps, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import type { AgentActAnswer } from "../act.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
+import { RENAME_FAILED } from "../tasks/agent-model.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState, signedInAs, stateWith } from "../testing/app-state.js";
 import { editorBundleLanded, installEditorLayout } from "../testing/composer.js";
@@ -213,6 +218,177 @@ test("Manager instructions hide Save and Cancel at rest and discard edits on Can
   expect(instructionsField().textContent).toBe("Follow the release checklist.");
   expect(buttonNamed("Cancel")).toBeUndefined();
   expect(buttonNamed("Save")).toBeUndefined();
+});
+
+function renameField(): HTMLInputElement | null {
+  return document.querySelector('input[aria-label="Manager name"]');
+}
+
+async function typeName(next: string, key: string): Promise<void> {
+  await press("Release manager");
+  await type('input[aria-label="Manager name"]', next);
+  await act(async () => {
+    renameField()?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+}
+
+test("a Manager's name in General renames on Enter and is left alone on Escape", async () => {
+  const sent = vi.fn((): Promise<AgentActAnswer> => Promise.resolve(SAVED_AGENT));
+  const rename = { ...AGENTS.rename, options: { ...AGENTS.rename.options, mutationFn: sent } };
+  drawBody({ agents: { ...AGENTS, rename } });
+
+  await typeName("Ship lead", "Escape");
+  expect(renameField()).toBeNull();
+  expect(sent).not.toHaveBeenCalled();
+
+  await typeName("Ship lead", "Enter");
+  expect(renameField()).toBeNull();
+  expect(sent).toHaveBeenCalledOnce();
+});
+
+const NAME = 'input[aria-label="Name"]';
+const TITLE = 'input[aria-label="Title"]';
+
+function personalNamesOn(): void {
+  onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_PERSONAL_NAME])));
+}
+
+test.each([
+  { flag: "off", client: fixtureFlagClient() },
+  { flag: "not answered yet", client: undefined },
+])("with the personal-name flag $flag, General has no Title row", ({ client }) => {
+  if (client !== undefined) onTestFinished(installFlagClient(client));
+  drawBody({ agent: { ...MANAGER, personalName: "Robin" } });
+
+  expect(document.querySelector(TITLE)).toBeNull();
+  expect(document.body.textContent).not.toContain("Robin");
+  expect(buttonNamed("Release manager")).toBeDefined();
+});
+
+function fieldAt(selector: string): HTMLInputElement {
+  const field = document.querySelector<HTMLInputElement>(selector);
+
+  if (field === null) throw new Error(`${selector} not found`);
+
+  return field;
+}
+
+async function keyOn(selector: string, key: string): Promise<void> {
+  await act(async () => {
+    fieldAt(selector).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+}
+
+test("a Manager's name heads General, saves trimmed on Enter and clears when emptied, its title in a row", async () => {
+  personalNamesOn();
+  const sent: unknown[] = [];
+
+  fakeActs({
+    act: (request) => {
+      if (request.kind !== ACT_KIND.AGENTS_MANAGER_CHANGE) {
+        return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+      }
+
+      sent.push(request.payload);
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: SAVED_AGENT });
+    },
+  });
+  drawBody({});
+  expect(fieldAt(TITLE).value).toBe("Release manager");
+
+  await press("Add name");
+  await type(NAME, "  Robin ");
+  await keyOn(NAME, "Enter");
+  await vi.waitFor(() => expect(sent).toEqual([{ agentId: MANAGER.id, personalName: "Robin" }]));
+
+  drawBody({ agent: { ...MANAGER, personalName: "Robin" } });
+  await press("Robin");
+  await type(NAME, "Sam");
+  await keyOn(NAME, "Escape");
+  expect(buttonNamed("Robin")).toBeDefined();
+
+  await press("Robin");
+  await type(NAME, " ");
+  await keyOn(NAME, "Enter");
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1]).toEqual({ agentId: MANAGER.id, personalName: null });
+});
+
+test("a name that was not saved says so and keeps what was typed", async () => {
+  personalNamesOn();
+  fakeActs({ act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }) });
+  drawBody({});
+
+  await press("Add name");
+  await type(NAME, "Robin");
+  await keyOn(NAME, "Enter");
+
+  await vi.waitFor(() => expect(document.body.textContent).toContain("The name was not saved."));
+  expect(fieldAt(NAME).value).toBe("Robin");
+});
+
+test("a Manager's title row saves trimmed on Enter and is left alone on Escape or when emptied", async () => {
+  personalNamesOn();
+  const sent = vi.fn((): Promise<AgentActAnswer> => Promise.resolve(SAVED_AGENT));
+  const rename = { ...AGENTS.rename, options: { ...AGENTS.rename.options, mutationFn: sent } };
+  drawBody({ agents: { ...AGENTS, rename } });
+
+  await type(TITLE, "Ship lead");
+  await keyOn(TITLE, "Escape");
+  expect(fieldAt(TITLE).value).toBe("Release manager");
+
+  await type(TITLE, " ");
+  await keyOn(TITLE, "Enter");
+  expect(fieldAt(TITLE).value).toBe("Release manager");
+  expect(sent).not.toHaveBeenCalled();
+
+  await type(TITLE, "  Ship lead ");
+  await keyOn(TITLE, "Enter");
+  expect(sent).toHaveBeenCalledOnce();
+  expect(sent).toHaveBeenCalledWith({ agentId: MANAGER.id, title: "Ship lead" }, expect.anything());
+});
+
+test("a title that was not saved says so and keeps what was typed", async () => {
+  personalNamesOn();
+  const onRefused = vi.fn();
+  drawBody({ agents: { ...AGENTS, rename: { ...AGENTS.rename, onRefused } } });
+
+  await type(TITLE, "Ship lead");
+  await keyOn(TITLE, "Enter");
+
+  await vi.waitFor(() => expect(document.body.textContent).toContain(RENAME_FAILED));
+  expect(fieldAt(TITLE).value).toBe("Ship lead");
+  expect(onRefused).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    null,
+    { subjectId: MANAGER.id, name: "Ship lead" },
+  );
+});
+
+test("a Manager's face in General opens the face picker, and a pick is saved and closes it", async () => {
+  const onFace = vi.fn((): Promise<AgentActAnswer> => Promise.resolve(SAVED_AGENT));
+  const face = { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.BLUE };
+  drawBody({ agent: { ...MANAGER, face }, agents: { ...AGENTS, onFace } });
+
+  const well = document.querySelector<HTMLElement>('button[aria-label^="Change face"]');
+  await act(async () => well?.click());
+  expect(well?.getAttribute("aria-expanded")).toBe("true");
+
+  const pressIn = async (selector: string) => {
+    const choice = document.querySelector<HTMLElement>(selector);
+    expect(choice).toBeTruthy();
+    await act(async () => choice?.click());
+  };
+
+  await vi.waitFor(() => expect(document.querySelector('button[aria-label="brain"]')).toBeTruthy());
+  await pressIn('button[aria-label="brain"]');
+
+  expect(onFace).toHaveBeenCalledExactlyOnceWith(MANAGER.id, {
+    ...face,
+    emoji: "🧠",
+  });
+  expect(well?.getAttribute("aria-expanded")).toBe("false");
 });
 
 test("a private Manager's and a Chief of Staff's settings each hold a Slack app", async () => {

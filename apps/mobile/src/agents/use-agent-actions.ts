@@ -1,15 +1,5 @@
-import {
-  ARCHIVE_FAILED,
-  ARCHIVE_NOT_READY,
-  DELETE_FAILED,
-  PIN_FAILED,
-  RENAME_FAILED,
-  STOP_FAILED,
-  STOP_NOTHING_YET,
-  UNARCHIVE_FAILED,
-} from "@repo/features/agent-refusal-words";
+import { STOP_FAILED, STOP_NOTHING_YET } from "@repo/features/agent-refusal-words";
 import { agentAtWork } from "@repo/features/agent-status";
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   MANAGER_FACE_FAILED,
   type ManagerFace,
@@ -31,14 +21,14 @@ import { heldNote } from "../refusal-place.js";
 import { useAgentRow, useTaskListMarks } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
 import { agentPinnedNow, useAgentPinned } from "./agent-pins.js";
+import { agentWrites } from "./agent-writes.js";
 import { AGENT_INSTRUCTIONS_QUERY, useReadAgent } from "./use-agent.js";
 import { useTasksOpened } from "./use-tasks-opened.js";
 
 const ACT_FAILED = {
-  RENAME: RENAME_FAILED,
-  ARCHIVE: ARCHIVE_FAILED,
   COPY: "The link could not be copied.",
   INSTRUCTIONS: "The instructions were not saved.",
+  PERSONAL_NAME: "The name was not saved.",
 } as const;
 
 const ARCHIVE_AT_REST = { title: archiveStopWords(false).title, act: "Archive agent" } as const;
@@ -156,6 +146,7 @@ export interface AgentActions {
   readonly rename: (title: string) => void;
   readonly changeFace: (face: ManagerFace) => void;
   readonly changeInstructions: (instructions: string) => void;
+  readonly changePersonalName: (personalName: string | null) => void;
   readonly pin: () => void;
   readonly stop: () => void;
   readonly archiveAsk: ArchiveAsk;
@@ -173,6 +164,7 @@ export function useAgentActions(agentId: string, address: string | undefined): A
   const acts = useHostActs();
   const tasksOpened = useTasksOpened();
   const write = useWrite();
+  const writes = agentWrites(acts, write);
   const queryClient = useQueryClient();
   const agent = useAgentRow(agentId);
   const pinned = useAgentPinned(agentId);
@@ -197,11 +189,10 @@ export function useAgentActions(agentId: string, address: string | undefined): A
     sent: () => Promise<{ readonly failure: string } | object>,
     failed: string,
     onTaken?: () => void,
-    refusedAs: (failure: string) => string = () => failed,
   ) => {
     setNote(undefined);
     write(sent, {
-      refused: (answer) => ("failure" in answer ? refusedAs(answer.failure) : undefined),
+      refused: (answer) => ("failure" in answer ? failed : undefined),
       unanswered: failed,
       inPlace,
       went: BUZZ.SUCCESS,
@@ -226,7 +217,8 @@ export function useAgentActions(agentId: string, address: string | undefined): A
     },
     rename: (title) => {
       if (title === "" || title === agent?.title) return;
-      send(() => acts[ACT_KIND.AGENTS_RENAME]({ agentId, title }), ACT_FAILED.RENAME);
+      setNote(undefined);
+      void writes.rename(agentId, title, { inPlace });
     },
     changeFace: (face) => {
       if (sameManagerFace(agent?.face, face)) return;
@@ -238,12 +230,14 @@ export function useAgentActions(agentId: string, address: string | undefined): A
         ACT_FAILED.INSTRUCTIONS,
         () => void queryClient.invalidateQueries({ queryKey: [AGENT_INSTRUCTIONS_QUERY] }),
       ),
-    pin: () => {
-      const standing = agentPinnedNow(agentId);
+    changePersonalName: (personalName) =>
       send(
-        () => acts[ACT_KIND.AGENTS_PIN]({ agentId, pinned: !standing }),
-        standing ? PIN_FAILED.UNPIN : PIN_FAILED.PIN,
-      );
+        () => acts[ACT_KIND.AGENTS_MANAGER_CHANGE]({ agentId, personalName }),
+        ACT_FAILED.PERSONAL_NAME,
+      ),
+    pin: () => {
+      setNote(undefined);
+      void writes.pin(agentId, !agentPinnedNow(agentId), { inPlace });
     },
     stop: () => {
       setNote(undefined);
@@ -267,11 +261,7 @@ export function useAgentActions(agentId: string, address: string | undefined): A
     archiveAsk,
     archive: (onArchived) => {
       setNote(undefined);
-      void write(() => acts[ACT_KIND.AGENTS_ARCHIVE]({ agentId, archived: true }), {
-        refused: (answer) => ("failure" in answer ? ACT_FAILED.ARCHIVE : undefined),
-        unanswered: ACT_FAILED.ARCHIVE,
-        went: BUZZ.SUCCESS,
-      });
+      void writes.archive(agentId, {});
       onArchived();
     },
     unarchive: () => {
@@ -281,17 +271,16 @@ export function useAgentActions(agentId: string, address: string | undefined): A
       setNote(undefined);
       setBroughtBack(true);
 
-      const going = write(() => acts[ACT_KIND.AGENTS_ARCHIVE]({ agentId, archived: false }), {
-        refused: (answer) => ("failure" in answer ? UNARCHIVE_FAILED : undefined),
-        unanswered: UNARCHIVE_FAILED,
-        inPlace: (words) => {
-          setBroughtBack(false);
-          setNote(words);
-        },
-        went: BUZZ.SUCCESS,
-      }).finally(() => {
-        unarchiving.current = undefined;
-      });
+      const going = writes
+        .unarchive(agentId, {
+          inPlace: (words) => {
+            setBroughtBack(false);
+            setNote(words);
+          },
+        })
+        .finally(() => {
+          unarchiving.current = undefined;
+        });
 
       unarchiving.current = going;
 
@@ -302,14 +291,12 @@ export function useAgentActions(agentId: string, address: string | undefined): A
       tasksOpened(agentId).then((opened) =>
         deleteAgentWords(name, agent?.archivedAt !== undefined, opened),
       ),
-    remove: (onDeleted) =>
-      send(
-        () => acts[ACT_KIND.AGENTS_DELETE]({ agentId }),
-        DELETE_FAILED,
-        onDeleted,
-        (failure) =>
-          failure === AGENT_CALL_FAILURE.AGENT_NOT_READY ? ARCHIVE_NOT_READY : DELETE_FAILED,
-      ),
+    remove: (onDeleted) => {
+      setNote(undefined);
+      void writes.remove(agentId, { inPlace }).then((went) => {
+        if (went) onDeleted();
+      });
+    },
     note,
     clearNote: () => setNote(undefined),
     leaving: heldOwnNote.letGo,

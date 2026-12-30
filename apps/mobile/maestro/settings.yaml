@@ -16,7 +16,7 @@ env:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - assertVisible: "Dean Stratakos"
-- assertVisible: "Personal"
+- assertVisible: "You"
 - takeScreenshot: settings
 - runFlow:
     when:
@@ -353,36 +353,8 @@ env:
 - assertVisible: "Commit author"
 - assertVisible: "Wake agents on GitHub activity"
 - assertVisible: "Merges and closes"
-- assertVisible: "GitHub personal access token"
+- assertNotVisible: "GitHub personal access token"
 - takeScreenshot: settings-git
-- tapOn: "Add"
-- extendedWaitUntil:
-    visible:
-      id: "github-token-field"
-    timeout: 10000
-- waitForAnimationToEnd
-- assertVisible: "Create a classic token"
-- takeScreenshot: settings-github-token-paste
-- tapOn:
-    id: "github-token-field"
-- inputText: "synthetic-classic-token-0000wxyz"
-- tapOn: "Save"
-- extendedWaitUntil:
-    notVisible:
-      id: "github-token-field"
-    timeout: 10000
-- waitForAnimationToEnd
-- assertVisible: "Expires .*"
-- takeScreenshot: settings-github-token
-- tapOn: "More"
-- waitForAnimationToEnd
-- tapOn: "Disconnect"
-- waitForAnimationToEnd
-- assertVisible: "Disconnect your GitHub token\\?"
-- takeScreenshot: settings-github-token-disconnect
-- tapOn: "Disconnect token"
-- waitForAnimationToEnd
-- assertVisible: "Add"
 - tapOn:
     id: "github-wake-comment"
     point: "90%, 50%"
@@ -448,6 +420,13 @@ env:
 - assertNotVisible:
     id: "settings-agents"
 - takeScreenshot: settings-search-plans-and-keys
+- eraseText
+- inputText: "gateway"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "settings-workspace-api-keys"
+- assertNotVisible:
+    id: "settings-plans-and-keys"
 - eraseText
 - inputText: "feedback"
 - waitForAnimationToEnd

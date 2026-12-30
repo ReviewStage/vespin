@@ -1,4 +1,4 @@
-import type { FromMessage, ListedAgent } from "./agent-wire.js";
+import type { FromMessage, ListedAgent, OriginRun } from "./agent-wire.js";
 import type { ManagerChatLiveMessage } from "./manager-chat-live.js";
 import type { TaskSummary } from "./task-wire.js";
 
@@ -27,6 +27,7 @@ export type OriginAgent = Pick<
   | "automationId"
   | "automationName"
   | "fromMessage"
+  | "originRun"
 >;
 
 export const ORIGIN_ROOT = {
@@ -68,7 +69,10 @@ export interface OriginTrail {
   readonly missing: string | undefined;
 }
 
-export type OriginTask = Pick<TaskSummary, "id" | "createdAt" | "origin" | "fromMessage">;
+export type OriginTask = Pick<
+  TaskSummary,
+  "id" | "createdAt" | "origin" | "fromMessage" | "originRun"
+>;
 
 interface OriginChain {
   readonly chain: readonly OriginAgent[];
@@ -87,15 +91,34 @@ function chainOf(
     const parent = rowOf(parentId);
 
     if (parent === undefined) return { chain, missing: parentId };
+    const run = chain[0]?.originRun;
     chain.unshift(parent);
     seen.add(parent.id);
+
+    if (run !== undefined && parent.originRun?.runId !== run.runId) break;
     parentId = parent.startedByAgentId;
   }
 
   return { chain, missing: undefined };
 }
 
+function runRootOf(run: OriginRun, started: string): OriginRoot {
+  return {
+    kind: ORIGIN_ROOT.AUTOMATION,
+    automationId: run.automationId,
+    name: run.name,
+    started,
+    at: run.firedAt,
+  };
+}
+
 function rootOf(top: OriginAgent, chain: readonly OriginAgent[]): OriginRoot | undefined {
+  const caused = chain.findLast(
+    ({ originRun, fromMessage }) => originRun !== undefined || fromMessage !== undefined,
+  );
+
+  if (caused?.originRun !== undefined) return runRootOf(caused.originRun, top.id);
+
   const asked = chain.find((agent) => agent.fromMessage !== undefined)?.fromMessage;
 
   if (asked !== undefined) return { kind: ORIGIN_ROOT.MESSAGE, from: asked };
@@ -152,6 +175,14 @@ export function originTrailOf(
   };
 }
 
+function taskRootOf(task: OriginTask, creatorId: string): OriginRoot | undefined {
+  if (task.fromMessage !== undefined) {
+    return { kind: ORIGIN_ROOT.MESSAGE, from: task.fromMessage };
+  }
+
+  return task.originRun === undefined ? undefined : runRootOf(task.originRun, creatorId);
+}
+
 export function taskOriginTrailOf(
   task: OriginTask,
   rowOf: (agentId: string) => OriginAgent | undefined,
@@ -163,10 +194,7 @@ export function taskOriginTrailOf(
 
   if (leaf === undefined) {
     return {
-      root:
-        task.fromMessage === undefined
-          ? undefined
-          : { kind: ORIGIN_ROOT.MESSAGE, from: task.fromMessage },
+      root: taskRootOf(task, creatorId),
       starts: [],
       via: creatorId,
       opener: creatorId,
@@ -182,15 +210,16 @@ export function taskOriginTrailOf(
     walked.root.from.agentId === task.fromMessage.agentId &&
     walked.root.from.chatId === task.fromMessage.chatId;
 
-  const root =
-    task.fromMessage !== undefined
-      ? { kind: ORIGIN_ROOT.MESSAGE, from: task.fromMessage }
-      : walked.root;
+  const sameRun = task.originRun !== undefined && leaf.originRun?.runId === task.originRun.runId;
 
-  const starts =
-    task.fromMessage !== undefined && walked.root?.kind === ORIGIN_ROOT.MESSAGE && !sameMessage
-      ? []
-      : walked.starts;
+  const root = sameRun ? walked.root : (taskRootOf(task, leaf.id) ?? walked.root);
+
+  const otherCause =
+    task.fromMessage === undefined
+      ? task.originRun !== undefined && !sameRun
+      : walked.root?.kind === ORIGIN_ROOT.MESSAGE && !sameMessage;
+
+  const starts = otherCause ? [] : walked.starts;
 
   const openerTaskId =
     leaf.taskId !== null && leaf.taskId !== task.id && starts.length === 0

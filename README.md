@@ -12,15 +12,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ReviewStage/vespin/actions/workflows/ci.yml?query=event%3Amerge_group"><img src="https://github.com/ReviewStage/vespin/actions/workflows/ci.yml/badge.svg?event=merge_group" alt="CI"></a>
-  <a href="https://github.com/ReviewStage/vespin/releases/latest"><img src="https://img.shields.io/github/v/release/ReviewStage/vespin?label=release" alt="Latest release"></a>
+  <a href="https://github.com/stageinc/vespin/actions/workflows/ci.yml?query=event%3Amerge_group"><img src="https://github.com/stageinc/vespin/actions/workflows/ci.yml/badge.svg?event=merge_group" alt="CI"></a>
+  <a href="https://github.com/stageinc/vespin/releases/latest"><img src="https://img.shields.io/github/v/release/stageinc/vespin?label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License: Apache 2.0"></a>
 </p>
 
 <p align="center">
   <a href="https://vespin.dev">Website</a> ·
   <a href="https://vespin.dev/docs">Docs</a> ·
-  <a href="https://github.com/ReviewStage/vespin/releases/latest/download/Vespin.dmg">Download for Mac</a> ·
+  <a href="https://github.com/stageinc/vespin/releases/latest/download/Vespin.dmg">Download for Mac</a> ·
   <a href="https://vespin.dev/app">Web app</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
@@ -29,9 +29,10 @@
   <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/chief-of-staff-dark.e3145f9a2065.png" alt="The Chief of Staff chat in dark mode, in a Mac window on a Golden Gate wallpaper: Dean Stratakos's requests with thread replies under them, and the Chief of Staff's report on Bug Fixer's nightly Sentry sweep">
 </p>
 
-Vespin is a workspace for running many coding agents in parallel. You ask your
-Chief of Staff for what you want, agents do the work in cloud sandboxes or on
-your own machines, and your Inbox holds only what needs you.
+Vespin is a Slack-style workspace for coding agents, with long-lived managers
+and a built-in decision inbox. Ask your Chief of Staff for what you want. It
+delegates to Claude Code, Codex, and Antigravity in cloud sandboxes or on your
+own machines, and posts to your Inbox when something needs you.
 
 ## Features
 
@@ -74,7 +75,7 @@ review. Answer in place and the agent continues.
 
 ## Installation
 
-**Mac:** [download Vespin.dmg](https://github.com/ReviewStage/vespin/releases/latest/download/Vespin.dmg)
+**Mac:** [download Vespin.dmg](https://github.com/stageinc/vespin/releases/latest/download/Vespin.dmg)
 and drag it to Applications.
 
 **Web:** open [vespin.dev/app](https://vespin.dev/app).
@@ -111,7 +112,7 @@ checks also run on Linux.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and pull requests, and
 [AGENTS.md](AGENTS.md) for the rules review checks against. Report bugs and
-request features in [GitHub issues](https://github.com/ReviewStage/vespin/issues).
+request features in [GitHub issues](https://github.com/stageinc/vespin/issues).
 
 ## License
 

@@ -338,7 +338,7 @@ function pairedAfterColumn(column: AnyPgColumn): SQL {
   return sql`${PAIRED_AFTER}.${sql.identifier(column.name)}`;
 }
 
-export const NOT_A_PAIRED_BEFORE = sql`not exists (select 1 from ${attachment} as ${PAIRED_AFTER} where ${pairedAfterColumn(attachment.inboxMessageId)} = ${qualified(attachment, attachment.inboxMessageId)} and ${pairedAfterColumn(attachment.comparison)} ->> 'beforeId' = ${qualified(attachment, attachment.id)}::text)`;
+const NOT_A_PAIRED_BEFORE = sql`not exists (select 1 from ${attachment} as ${PAIRED_AFTER} where ${pairedAfterColumn(attachment.inboxMessageId)} = ${qualified(attachment, attachment.inboxMessageId)} and ${pairedAfterColumn(attachment.comparison)} ->> 'beforeId' = ${qualified(attachment, attachment.id)}::text)`;
 
 const MESSAGE_FILES = sql`(select coalesce(jsonb_agg(jsonb_build_object('attachmentId', ${attachment.id}, 'name', ${attachment.name}, 'mediaType', ${attachment.contentType}, 'width', ${attachment.width}, 'height', ${attachment.height}, 'marks', ${attachment.marks}, 'comparison', ${attachment.comparison}) order by ${attachment.position}), '[]'::jsonb) from ${attachment} where ${attachment.inboxMessageId} = ${MESSAGE.id} and ${NOT_A_PAIRED_BEFORE})`;
 
@@ -446,6 +446,8 @@ const OWN = {
   markedUnread: sql`own_mark.marked_unread`,
 };
 
+const KEPT_FROM_FLATTENING_TO_A_JOIN = sql`limit 1`;
+
 function ownMark(readerId: string): SQL {
   return sql`(
     select
@@ -454,10 +456,15 @@ function ownMark(readerId: string): SQL {
       coalesce(${THREAD_MARK.markedUnread}, ${READ.markedUnread}, false) as marked_unread
     from (select 1) as item
     left join ${FROM_ASKED} on ${IS_ASKED}
-    left join ${threadRead} on ${THREAD_MARK.userId} = ${readerId}
-      and ${THREAD_MARK.agentId} = ${ASKED.agentId}
-      and ${THREAD_MARK.threadKind} = ${THREAD_KIND.MANAGER_CHAT}
-      and ${THREAD_MARK.threadId} = coalesce(${ASKED.threadRoot}, ${ASKED.id})
+    left join lateral (
+      select ${THREAD_MARK.readThrough}, ${THREAD_MARK.markedUnread}
+      from ${threadRead}
+      where ${THREAD_MARK.userId} = ${readerId}
+        and ${THREAD_MARK.agentId} = ${ASKED.agentId}
+        and ${THREAD_MARK.threadKind} = ${THREAD_KIND.MANAGER_CHAT}
+        and ${THREAD_MARK.threadId} = coalesce(${ASKED.threadRoot}, ${ASKED.id})
+      ${KEPT_FROM_FLATTENING_TO_A_JOIN}
+    ) as ${threadRead} on true
     left join ${inboxItemRead} on ${ASKED.id} is null
       and ${READ.itemId} = ${ITEM_ID}
       and ${READ.userId} = ${readerId}
@@ -1952,15 +1959,49 @@ function openAskOf(read: SQL | undefined): SQL {
   );
 }
 
+function ofMessages(where: SQL): SQL {
+  return inArray(
+    attachment.inboxMessageId,
+    queryBuilder.select({ id: inboxMessage.id }).from(inboxMessage).where(where),
+  );
+}
+
+export function filesStatement(where: SQL) {
+  return filesWhere(ofMessages(where));
+}
+
+export function filesWhere(where: SQL) {
+  return liveRowsStatement(
+    SCOPE_INBOX_PARTS.files,
+    {
+      ordered: false,
+      columns: {
+        attachmentId: attachment.id,
+        messageId: attachment.inboxMessageId,
+        name: columnAs<string>(attachment.name),
+        mediaType: attachment.contentType,
+        width: attachment.width,
+        height: attachment.height,
+        marks: attachment.marks,
+        comparison: attachment.comparison,
+        position: attachment.position,
+      },
+    },
+    (selection) =>
+      queryBuilder.select(selection).from(attachment).where(and(where, NOT_A_PAIRED_BEFORE)),
+  );
+}
+
 function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?: SQL) {
   const readerId = reader.userId;
   const itemIds = queryBuilder.select({ id: inboxItem.id }).from(inboxItem).where(read);
 
-  const latestMessage = and(
-    inArray(inboxMessage.itemId, itemIds),
-    chosen ?? windowMessages(qualified(inboxMessage, inboxMessage.itemId)),
-    messageShown(inboxMessage),
-  );
+  const latestMessage =
+    and(
+      inArray(inboxMessage.itemId, itemIds),
+      chosen ?? windowMessages(qualified(inboxMessage, inboxMessage.itemId)),
+      messageShown(inboxMessage),
+    ) ?? sql`false`;
 
   const columns = {
     id: inboxItem.id,
@@ -2033,38 +2074,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
     (selection) => queryBuilder.select(selection).from(inboxMessage).where(latestMessage),
   );
 
-  const files = liveRowsStatement(
-    SCOPE_INBOX_PARTS.files,
-    {
-      ordered: false,
-      columns: {
-        attachmentId: attachment.id,
-        messageId: attachment.inboxMessageId,
-        name: columnAs<string>(attachment.name),
-        mediaType: attachment.contentType,
-        width: attachment.width,
-        height: attachment.height,
-        marks: attachment.marks,
-        comparison: attachment.comparison,
-        position: attachment.position,
-      },
-    },
-    (selection) =>
-      queryBuilder
-        .select(selection)
-        .from(attachment)
-        .where(
-          and(
-            inArray(
-              attachment.inboxMessageId,
-              queryBuilder.select({ id: MESSAGE.id }).from(inboxMessage).where(latestMessage),
-            ),
-            NOT_A_PAIRED_BEFORE,
-          ),
-        ),
-  );
-
-  return { items, messages, files };
+  return { items, messages, files: filesStatement(latestMessage) };
 }
 
 export function accountItemsLiveStatements(reader: AccountItemsReader, since: Date) {
@@ -2118,19 +2128,14 @@ function withinWindow(reader: AccountItemsReader): SQL {
 
 export function accountSettledFrom(db: MemberDatabase): InboxStoreEffect<number> {
   const activity = sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt})`;
-  const key = sql<number>`floor(extract(epoch from ${activity}) * 1000)::float8`;
   const carried = unreadCarriedFor(db.userId, UNREAD_CARRIED.WAITING_ON_READER);
 
   const read = db
-    .selectInboxItems(
-      { key },
-      and(
-        ne(inboxItem.status, INBOX_STATUS.OPEN),
-        isNull(remindAtFor(db.userId)),
-        sql`not coalesce(${carried}, false)`,
-      ),
+    .selectNewestInboxItems(
+      { at: activity, among: SETTLED },
+      (at) => sql<number>`floor(extract(epoch from ${at}) * 1000)::float8`,
+      and(isNull(remindAtFor(db.userId)), sql`not coalesce(${carried}, false)`),
     )
-    .orderBy(desc(key))
     .offset(INBOX_RECENT.SETTLED_COUNT - 1)
     .limit(1);
 
