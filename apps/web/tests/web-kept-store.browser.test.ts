@@ -1,6 +1,7 @@
 import { it } from "@effect/vitest";
 import { sentryReporterLayer } from "@repo/features/sentry-reporting";
 import { storeFreeFor, usableOpfsDisk, webLocalStore } from "@repo/host/web-store";
+import type {} from "@vitest/browser-playwright";
 import { Effect } from "effect";
 import { assert } from "vitest";
 import { cdp } from "vitest/browser";
@@ -100,9 +101,9 @@ it.effect("keeps rows written after the browser restores the page", () =>
   }),
 );
 
-const originQuota = (quotaSize?: number) =>
+const originQuota = (quota: { readonly quotaSize?: number }) =>
   Effect.promise(() =>
-    cdp().send("Storage.overrideQuotaForOrigin", { origin: location.origin, quotaSize }),
+    cdp().send("Storage.overrideQuotaForOrigin", { origin: location.origin, ...quota }),
   );
 
 it.effect("reports a write the browser had no room for as a warning", () =>
@@ -110,7 +111,7 @@ it.effect("reports a write the browser had no room for as a warning", () =>
     const levels: string[] = [];
     const collections = yield* keptCollections(crypto.randomUUID());
     yield* keptTurnIds(collections, [{ id: "turn-1", text: "Ship it" }]);
-    yield* Effect.acquireRelease(originQuota(1), () => originQuota());
+    yield* Effect.acquireRelease(originQuota({ quotaSize: 1 }), () => originQuota({}));
 
     yield* keptTurnIds(collections, [{ id: "turn-2", text: "Ship it again" }]).pipe(
       Effect.withErrorReporting,
