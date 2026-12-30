@@ -11,6 +11,8 @@ export {
 
 export { integrationToolsQuery } from "./integration-tools.js";
 
+export { type ItemMarked, useItemMarked } from "./item-marks.js";
+
 export { laterQuery } from "./later.js";
 
 export {
@@ -32,6 +34,8 @@ export {
   useLiveRead,
   useLiveReads,
 } from "./live-reads.js";
+
+export { agentFollowersQuery, machinesQuery } from "./manager-machines.js";
 
 export { modelsQuery } from "./models.js";
 

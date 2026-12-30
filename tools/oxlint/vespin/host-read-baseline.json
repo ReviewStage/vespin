@@ -6,7 +6,6 @@
   "apps/mobile/src/agents/use-agent-tools.ts": 1,
   "apps/mobile/src/agents/use-agent.ts": 13,
   "apps/mobile/src/agents/use-manager-connections.ts": 1,
-  "apps/mobile/src/agents/use-manager-machines.ts": 3,
   "apps/mobile/src/app/(app)/settings/billing.tsx": 1,
   "apps/mobile/src/app/(app)/settings/cloud-environment.tsx": 2,
   "apps/mobile/src/app/(app)/settings/invitation.tsx": 1,
@@ -25,7 +24,6 @@
   "apps/mobile/src/host/mobile-runtime.ts": 1,
   "apps/mobile/src/inbox/use-inbox-feed.tsx": 1,
   "apps/mobile/src/inbox/use-inbox.ts": 5,
-  "apps/mobile/src/inbox/use-item-marks.tsx": 1,
   "apps/mobile/src/inbox/use-thread-older.ts": 1,
   "apps/mobile/src/integrations/signed-in-workspace.ts": 1,
   "apps/mobile/src/integrations/use-integrations-page.tsx": 1,
@@ -46,6 +44,5 @@
   "apps/mobile/src/use-mention-offer.ts": 2,
   "apps/mobile/src/view-choices.ts": 1,
   "apps/mobile/src/voice-call.tsx": 1,
-  "apps/mobile/src/workspace-services.tsx": 2,
   "apps/mobile/src/your-machines.ts": 2
 }

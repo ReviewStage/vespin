@@ -47,15 +47,20 @@ export function automationWorkspaceRunsQuery(workspaceId: string | undefined) {
   );
 }
 
-export function workspaceIntegrationsQuery(workspaceId: string) {
-  return liveReadQuery(LIVE_READ.WORKSPACE_INTEGRATIONS, {
-    ids: [workspaceId],
-    follow: {
-      kind: ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW,
-      retry: ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY,
-      key: { workspaceId },
-    },
-  });
+export function workspaceIntegrationsQuery(workspaceId: string | undefined) {
+  return liveReadQuery(
+    LIVE_READ.WORKSPACE_INTEGRATIONS,
+    workspaceId === undefined
+      ? undefined
+      : {
+          ids: [workspaceId],
+          follow: {
+            kind: ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW,
+            retry: ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY,
+            key: { workspaceId },
+          },
+        },
+  );
 }
 
 export function repositoryListQuery(workspaceId: string | undefined) {
