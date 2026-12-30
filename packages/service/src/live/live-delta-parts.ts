@@ -56,9 +56,19 @@ const syncIdOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 interface DeltaStanding {
   readonly settled: number;
   readonly heldBack: boolean;
+  readonly unsettled: number | undefined;
   readonly window: Effect.Success<ReturnType<typeof readSyncWindow>>;
   readonly whole: boolean;
   readonly because: WholeReason | undefined;
+}
+
+function firstUnsettled(
+  { rows, txids }: DeltaStanding["window"],
+  settled: number,
+): number | undefined {
+  if (rows.length === 0) return undefined;
+
+  return txids.length === 0 ? settled : Math.min(...txids.map(Number));
 }
 
 function wholeBecause(standing: {
@@ -211,7 +221,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
       const fresh = yield* (yield* SyncTail).fresh;
       const tailed = Option.filter(fresh, (view) => from === undefined || tailCovers(view, from));
 
-      const { settled, behind, window } = Option.isSome(tailed)
+      const { settled, behind, window, ahead } = Option.isSome(tailed)
         ? {
             settled: tailed.value.settled,
             behind: tailed.value.behind,
@@ -219,6 +229,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
               floor: tailed.value.floor,
               ...syncWindowOf(tailRowsFrom(tailed.value, from ?? tailed.value.settled), reach),
             },
+            ahead: { floor: undefined, ...syncWindowOf(tailed.value.unsettled, reach) },
           }
         : yield* hostedStoreOrUnavailable(
             Effect.gen(function* () {
@@ -230,7 +241,15 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
                 ...reach,
               });
 
-              return { settled: standing.settled, behind: standing.behind, window };
+              const ahead = Option.isSome(fresh)
+                ? { floor: undefined, ...syncWindowOf(fresh.value.unsettled, reach) }
+                : yield* readSyncWindow({
+                    past: standing.settled,
+                    settled: Number.MAX_SAFE_INTEGER,
+                    ...reach,
+                  });
+
+              return { settled: standing.settled, behind: standing.behind, window, ahead };
             }),
           );
 
@@ -254,7 +273,14 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
         withheldHealedAt,
       });
 
-      return { settled, heldBack: behind > 0, window, whole: because !== undefined, because };
+      return {
+        settled,
+        heldBack: behind > 0,
+        unsettled: firstUnsettled(ahead, settled),
+        window,
+        whole: because !== undefined,
+        because,
+      };
     },
   );
 
@@ -291,6 +317,8 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
           topics,
           query.look ?? LIVE_POLL_HOLD.WATCHED_LOOK,
           LIVE_READ_HOLD,
+          undefined,
+          ({ standing: { unsettled } }) => unsettled,
         )).read;
 
   if (standing.because !== undefined) {
