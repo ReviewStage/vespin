@@ -120,7 +120,11 @@ interface Opened {
 }
 
 function reported(kind: string, failure: LocalStoreFailure): Effect.Effect<void> {
-  return reportUnexpected(kind, { failure: failure._tag, cause: failureKind(failure.cause) });
+  return reportUnexpected(
+    kind,
+    { failure: failure._tag, cause: failureKind(failure.cause) },
+    failure.cause,
+  );
 }
 
 const keptOpened = (
