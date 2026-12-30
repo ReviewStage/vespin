@@ -219,12 +219,16 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
 
   yield* Effect.addFinalizer(() => close);
 
-  const forget = Effect.gen(function* () {
+  const left = Effect.gen(function* () {
     yield* openingStopped;
     yield* close;
     unopenedWords = keptWordsInMemory();
-    const forgotten = account;
     account = undefined;
+  });
+
+  const forget = Effect.gen(function* () {
+    const forgotten = account;
+    yield* left;
 
     if (forgotten === undefined) return;
 
@@ -404,6 +408,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
   return {
     store,
     open,
+    left,
     keepsInbox,
     words,
     held,

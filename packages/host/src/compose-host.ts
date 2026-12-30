@@ -1261,6 +1261,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     yield* account.link({
       startCapabilities: openCapabilities,
       stopCapabilities: closeCapabilities,
+      closeKept: local?.left ?? Effect.void,
     });
 
     const concerns = {

@@ -117,6 +117,7 @@ interface AccountSessionStore {
   readAccount(): Effect.Effect<StoredAccount | undefined>;
   setAccount(account: StoredAccount, write?: AccountWrite): Effect.Effect<AccountSnapshot>;
   clearAccount(): Effect.Effect<AccountSnapshot>;
+  accountToRevoke(): Effect.Effect<Effect.Effect<StoredAccount | undefined>>;
 }
 
 class SignInCanceled extends Data.TaggedError("SignInCanceled") {}
@@ -206,6 +207,7 @@ interface AccountSessionManagerOptions {
   report: (line: string) => void;
   startCapabilities: Effect.Effect<void>;
   stopCapabilities: Effect.Effect<void>;
+  closeKept?: Effect.Effect<void>;
   renewalWindow?: AccountRenewalWindow;
 }
 
@@ -304,9 +306,12 @@ export class AccountSessionManager {
 
   signOut(options: { revokeRemote?: boolean } = {}): Effect.Effect<AccountSnapshot> {
     return Effect.gen({ self: this }, function* () {
-      const stored = yield* Effect.uninterruptible(this.#clearAccount());
+      const opened = yield* Effect.uninterruptible(this.#clearAccount());
 
-      if (options.revokeRemote && stored?.refreshToken) {
+      if (!options.revokeRemote) return this.#account;
+      const stored = yield* opened;
+
+      if (stored?.refreshToken) {
         yield* reportingFailure(
           this.#options.client.revoke(stored.refreshToken),
           "Account token revocation failed",
@@ -314,7 +319,7 @@ export class AccountSessionManager {
         );
       }
 
-      if (options.revokeRemote && stored?.sessionToken) {
+      if (stored?.sessionToken) {
         yield* reportingFailure(
           this.#options.client.endSession(stored.sessionToken),
           "Account session sign-out failed",
@@ -326,14 +331,14 @@ export class AccountSessionManager {
     });
   }
 
-  #clearAccount(): Effect.Effect<StoredAccount | undefined> {
+  #clearAccount(): Effect.Effect<Effect.Effect<StoredAccount | undefined>> {
     return Effect.gen({ self: this }, function* () {
       this.#generation += 1;
       this.#endTrip();
       this.#session?.cancel();
       this.#account = { status: ACCOUNT_STATUS.SIGNED_OUT };
       yield* this.#publishChange();
-      const stored = yield* this.#options.store.readAccount();
+      const opened = yield* this.#options.store.accountToRevoke();
 
       const [cleared] = yield* Effect.all(
         [this.#options.store.clearAccount(), this.#options.stopCapabilities],
@@ -343,7 +348,7 @@ export class AccountSessionManager {
       this.#account = cleared;
       yield* this.#publishChange();
 
-      return stored;
+      return opened;
     });
   }
 
@@ -403,11 +408,28 @@ export class AccountSessionManager {
     });
   }
 
+  #leaveUnopened(): Effect.Effect<void> {
+    return Effect.gen({ self: this }, function* () {
+      const { closeKept, stopCapabilities } = this.#options;
+      const generation = this.#generation;
+
+      if (closeKept === undefined || this.#account.status !== ACCOUNT_STATUS.SIGNED_IN) return;
+      yield* closeKept;
+
+      if (!this.#isCurrent(generation)) return;
+      this.#account = { status: ACCOUNT_STATUS.SIGNED_OUT };
+      yield* stopCapabilities;
+      yield* this.#publishChange();
+    });
+  }
+
   refresh(): Effect.Effect<void> {
     return Effect.gen({ self: this }, function* () {
       const stored = yield* this.#options.store.readAccount();
 
-      if (!stored || !this.#options.requiresAccount) return;
+      if (!this.#options.requiresAccount) return;
+
+      if (!stored) return yield* this.#leaveUnopened();
       const generation = this.#generation;
 
       const identity = yield* Effect.result(

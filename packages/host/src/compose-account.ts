@@ -42,6 +42,7 @@ const SUPPORT_ACCESS_REFUSED = "support access was not changed";
 interface AccountLinks {
   readonly startCapabilities: Effect.Effect<void>;
   readonly stopCapabilities: Effect.Effect<void>;
+  readonly closeKept: Effect.Effect<void>;
 }
 
 export interface AccountComposer extends Composer {
@@ -95,6 +96,7 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
     openExternal: (url) => kernel.openExternal(url),
     startCapabilities: Effect.flatMap(late.value, (links) => links.startCapabilities),
     stopCapabilities: Effect.flatMap(late.value, (links) => links.stopCapabilities),
+    closeKept: Effect.flatMap(late.value, (links) => links.closeKept),
   });
 
   let previousAccount: AccountSnapshot = { status: ACCOUNT_STATUS.SIGNED_OUT };

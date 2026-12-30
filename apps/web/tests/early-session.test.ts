@@ -43,6 +43,7 @@ const DOOR: CookieSessionDoor = {
 const HOST: AccountSourceHost = {
   store: {
     readAccount: () => Effect.die("the cookie source reads no stored account"),
+    accountToRevoke: () => Effect.die("the cookie source reads no stored account"),
     setAccount: () => Effect.die("the cookie source stores no account"),
     clearAccount: () => Effect.succeed({ status: ACCOUNT_STATUS.SIGNED_OUT } as const),
     accountSnapshot: () => Effect.die("the cookie source reads no stored account"),
@@ -55,6 +56,7 @@ const HOST: AccountSourceHost = {
   openExternal: async () => undefined,
   startCapabilities: Effect.void,
   stopCapabilities: Effect.void,
+  closeKept: Effect.void,
 };
 
 function serviceAnswer(service: Service, input: RequestInfo | URL): Response {

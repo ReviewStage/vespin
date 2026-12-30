@@ -8,7 +8,7 @@ import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { PICTURE_OWNER, PICTURE_SOURCE_FAILURE } from "@repo/features/picture-source-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { jsonResponse } from "@repo/wire/testing";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { ConfigProvider, Deferred, Effect, Fiber, Layer } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { vi } from "vitest";
 import { composeAccount } from "./compose-account.js";
@@ -24,6 +24,7 @@ import {
 import { type HostKernel, hostKernelOver } from "./host-kernel.js";
 import { oauthAccountSourceLayer } from "./oauth-account-source.js";
 import { runModeFor } from "./run-mode.js";
+import { EncryptedStorageUnavailable } from "./settings-store.js";
 
 const ACCOUNT_BASE_URL = "https://account.example.test/api/auth";
 
@@ -84,9 +85,11 @@ const desktopAccount = (input: {
   readonly consent: OpenConsent;
   readonly signedIn: boolean;
   readonly screensInProcess?: boolean;
+  readonly decrypt?: () => Effect.Effect<never, EncryptedStorageUnavailable>;
   readonly capabilities?: {
     readonly startCapabilities: Effect.Effect<void>;
     readonly stopCapabilities: Effect.Effect<void>;
+    readonly closeKept: Effect.Effect<void>;
   };
 }) =>
   Effect.gen(function* () {
@@ -100,7 +103,9 @@ const desktopAccount = (input: {
           Layer.succeed(SecretCipher, {
             isAvailable: Effect.succeed(true),
             encrypt: (plainText) => Effect.succeed(new TextEncoder().encode(plainText)),
-            decrypt: (cipherText) => Effect.succeed(new TextDecoder().decode(cipherText)),
+            decrypt:
+              input.decrypt ??
+              ((cipherText) => Effect.succeed(new TextDecoder().decode(cipherText))),
           }),
           Layer.succeed(SignInConsent, { open: input.consent }),
         ),
@@ -129,6 +134,7 @@ const desktopAccount = (input: {
     yield* account.link({
       startCapabilities: Effect.void,
       stopCapabilities: Effect.void,
+      closeKept: Effect.void,
       ...input.capabilities,
     });
     yield* account.lifetime;
@@ -168,6 +174,7 @@ it.effect(
         capabilities: {
           startCapabilities: Effect.sync(() => void gate.push("start")),
           stopCapabilities: Effect.sync(() => void gate.push("stop")),
+          closeKept: Effect.sync(() => void gate.push("close kept")),
         },
       });
 
@@ -194,6 +201,78 @@ it.effect(
       Effect.provide([NodeFileSystem.layer, NodePath.layer]),
     );
   },
+);
+
+it.effect(
+  "a launch whose Keychain prompt waits says who is signed in, and one denied asks for a sign-in while the view and the tokens kept on disk stay",
+  () =>
+    Effect.gen(function* () {
+      vi.spyOn(globalThis, "fetch").mockImplementation(accountService);
+      const stateRoot = yield* temporaryDirectoryScoped("account-denied-");
+      const kernel = kernelIn(stateRoot);
+
+      const machine = Layer.succeed(AppIdentity, {
+        appVersion: "0.0.0-test",
+        packaged: false,
+        platform: PRODUCT_PLATFORM.DESKTOP,
+      });
+
+      yield* signedInAccount({ kernel, machine });
+      const answered = yield* Deferred.make<never, EncryptedStorageUnavailable>();
+      const gate: string[] = [];
+
+      const denied = yield* desktopAccount({
+        kernel: kernelIn(stateRoot),
+        machine,
+        consent: grantingConsent,
+        signedIn: false,
+        decrypt: () => Deferred.await(answered),
+        capabilities: {
+          startCapabilities: Effect.sync(() => void gate.push("start")),
+          stopCapabilities: Effect.sync(() => void gate.push("stop")),
+          closeKept: Effect.andThen(
+            Effect.promise(() => nextTurn()),
+            Effect.sync(() => void gate.push("close kept")),
+          ),
+        },
+      });
+
+      const asked = yield* Effect.forkChild(
+        Effect.andThen(
+          denied.session.token.readAccessToken(),
+          Effect.sync(() => void gate.push("no token")),
+        ),
+      );
+
+      const refreshed = yield* Effect.forkChild(denied.session.refreshOnce());
+      yield* Effect.yieldNow;
+      assert.equal(denied.session.snapshot().status, ACCOUNT_STATUS.SIGNED_IN);
+
+      yield* Deferred.fail(answered, new EncryptedStorageUnavailable());
+      yield* Fiber.join(asked);
+      yield* Fiber.join(refreshed);
+      assert.equal(denied.session.snapshot().status, ACCOUNT_STATUS.SIGNED_OUT);
+      assert.equal(gate[0], "close kept");
+      assert.deepEqual(new Set(gate), new Set(["close kept", "stop", "no token"]));
+
+      const next = yield* desktopAccount({
+        kernel: kernelIn(stateRoot),
+        machine,
+        consent: grantingConsent,
+        signedIn: false,
+        screensInProcess: true,
+      });
+
+      assert.equal(next.session.snapshot().status, ACCOUNT_STATUS.SIGNED_IN);
+      assert.deepEqual(yield* next.acts.ACCOUNT_PICTURE_HEADER(undefined), {
+        origin: SERVICE_BASE_URL,
+        headers: { authorization: "Bearer access-1", accept: "video/mp4" },
+      });
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => vi.restoreAllMocks())),
+      Effect.provideService(FetchHttpClient.Fetch, accountService),
+      Effect.provide([NodeFileSystem.layer, NodePath.layer]),
+    ),
 );
 
 it.effect(

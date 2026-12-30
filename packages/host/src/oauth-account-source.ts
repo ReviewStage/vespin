@@ -44,7 +44,13 @@ const oauthAccountSource = (
     return {
       ...tokens,
       open: (host: AccountSourceHost) =>
-        openOAuthSession(host, consent.open, client, renewalWindow),
+        openOAuthSession(
+          host,
+          consent.open,
+          client,
+          renewalWindow,
+          tokens.tokenVault === undefined,
+        ),
     };
   });
 
@@ -78,6 +84,7 @@ const openOAuthSession = /* @__PURE__ */ Effect.fnUntraced(function* (
   openConsent: SignInConsentSeam["open"],
   oauthClient: OAuthAccountClient,
   renewalWindow: AccountRenewalWindow | undefined,
+  sealed: boolean,
 ): Effect.fn.Return<AccountSession> {
   const { store, runMode } = host;
 
@@ -92,6 +99,7 @@ const openOAuthSession = /* @__PURE__ */ Effect.fnUntraced(function* (
       readAccount: () => Effect.orDie(store.readAccount()),
       setAccount: (stored, write) => Effect.orDie(store.setAccount(stored, write)),
       clearAccount: () => Effect.orDie(store.clearAccount()),
+      accountToRevoke: () => Effect.orDie(store.accountToRevoke()),
     },
     hostedServiceBaseUrl: host.hostedServiceBaseUrl,
     requiresAccount: runMode.requiresAccount,
@@ -100,11 +108,19 @@ const openOAuthSession = /* @__PURE__ */ Effect.fnUntraced(function* (
     report: host.report,
     startCapabilities: host.startCapabilities,
     stopCapabilities: host.stopCapabilities,
+    ...(sealed ? { closeKept: host.closeKept } : undefined),
     ...(renewalWindow === undefined ? undefined : { renewalWindow }),
   });
 
   const readStoredAccount = (): Effect.Effect<StoredAccount | undefined> =>
-    store.readAccount().pipe(Effect.orElseSucceed(() => undefined));
+    store.readAccount().pipe(
+      Effect.orElseSucceed(() => undefined),
+      Effect.tap((stored) =>
+        stored === undefined && sealed && session.snapshot.status === ACCOUNT_STATUS.SIGNED_IN
+          ? host.closeKept
+          : Effect.void,
+      ),
+    );
 
   const token: AccountToken = {
     readAccessToken: () =>
