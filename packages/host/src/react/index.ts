@@ -11,6 +11,8 @@ export {
 
 export { integrationToolsQuery } from "./integration-tools.js";
 
+export { type ItemMarked, useItemMarked } from "./item-marks.js";
+
 export { laterQuery } from "./later.js";
 
 export { linkStandingQuery } from "./link-standing.js";
@@ -36,6 +38,8 @@ export {
   useLiveReads,
 } from "./live-reads.js";
 
+export { agentFollowersQuery, machinesQuery } from "./manager-machines.js";
+
 export { modelsQuery } from "./models.js";
 
 export { poolRowsQuery, usePoolRows } from "./pool-rows.js";
@@ -45,6 +49,8 @@ export { pullRequestChangesQuery } from "./pull-request-changes.js";
 export { pullRequestChaptersQuery } from "./pull-request-chapters.js";
 
 export { pullRequestViewedQuery } from "./pull-request-viewed.js";
+
+export { sandboxSetupQuery } from "./sandbox-setup.js";
 
 export type { HostFollow } from "./shared-follows.js";
 
