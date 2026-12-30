@@ -469,7 +469,8 @@ export const SAVE_AUTOMATION_TOOL = {
     "developer asked; never otherwise on your own. To suggest a new one they didn't ask for, " +
     "pass propose: true, which sends them a card to approve it or edit it first. Read " +
     `${AGENT_TOOL.LIST_AUTOMATIONS} first so you make none they already have. The answer's ` +
-    "created says whether it made one.",
+    "created says whether it made one. When you tell the developer about it, link its name by " +
+    "the id answered.",
   inputSchema: Schema.Struct({ ...SAVE_AUTOMATION_INPUT.fields, ...PROPOSE_FIELDS }),
 } as const;
 
