@@ -19,6 +19,7 @@ import {
   FOOTER_TONE,
   footerToneOf,
   ListSection,
+  ROW_GROUND,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -57,7 +58,7 @@ export default function AccountScreen() {
   const signOut = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const deletion = useAsyncAction(accountDeleteRefusalWords);
   const supportPress = useAsyncAction(() => ACT_UNREACHED_WORDS);
-  const usage = useUsageDataSwitch();
+  const usage = useUsageDataSwitch(support === undefined ? undefined : ROW_GROUND.RAISED);
   const [asking, setAsking] = useState(false);
   const [supportRound, setSupportRound] = useState(0);
 

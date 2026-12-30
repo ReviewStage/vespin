@@ -688,9 +688,10 @@ type LoadingRowLook = (typeof LOADING_ROW_LOOK)[keyof typeof LOADING_ROW_LOOK];
 interface LoadingRowProps {
   readonly words: string;
   readonly look?: LoadingRowLook | undefined;
+  readonly ground?: RowGround | undefined;
 }
 
-function LoadingRowMark({ words, look = LOADING_ROW_LOOK.BARE }: LoadingRowProps) {
+function LoadingRowMark({ words, look = LOADING_ROW_LOOK.BARE, ground }: LoadingRowProps) {
   const colors = useColors();
 
   if (look === LOADING_ROW_LOOK.BARE) {
@@ -700,8 +701,9 @@ function LoadingRowMark({ words, look = LOADING_ROW_LOOK.BARE }: LoadingRowProps
           frame({ maxWidth: Number.POSITIVE_INFINITY }),
           tint(colors.TEXT_MUTED),
           accessibilityLabel(words),
-          listRowBackground("clear"),
-          listRowSeparator("hidden"),
+          ...(ground === undefined
+            ? [listRowBackground("clear"), listRowSeparator("hidden")]
+            : rowGround(ground, colors)),
         ]}
       />
     );

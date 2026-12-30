@@ -475,7 +475,7 @@ function PlanSection({
       {meters !== undefined ? (
         <PlanMeterRows rows={meters.rows} now={now} ground={ROW_GROUND.SYSTEM} />
       ) : usage.pending ? (
-        <LoadingRow words={loadingWords("plan usage")} />
+        <LoadingRow words={loadingWords("plan usage")} ground={ROW_GROUND.SYSTEM} />
       ) : null}
       {settled && stopsAtUsage(plan.kind) && plan.stopAtPercent !== undefined ? (
         <PushRow
