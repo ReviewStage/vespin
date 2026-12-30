@@ -1255,7 +1255,7 @@ function DescriptionDocument({
           head={descriptionHead}
           intro={OVERVIEW_INTRO}
           titleActions={!phone}
-          shown={overviewShown}
+          shown={overviewShown && !sidePanel.fullScreen}
           outline={phone ? undefined : outline}
         />
       )}

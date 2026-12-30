@@ -913,6 +913,7 @@ const queuesTakenBack = Effect.fnUntraced(function* (
   accountTried: boolean,
 ) {
   if (!(yield* Effect.tryPromise(() => files.stands()))) return;
+  yield* Effect.tryPromise(files.tabQueuesUsed.mark);
 
   const left = accountTried
     ? undefined
@@ -940,6 +941,7 @@ export function webLocalStore({
 }: WebLocalStoreSeam): LocalStoreBackendSeam {
   return {
     keepsInbox: disk === undefined ? KEEPS_INBOX.NEVER : keepsInboxOf(kept),
+    keepsOnDisk: Effect.succeed(disk !== undefined),
     open: (accountId) =>
       Effect.gen(function* () {
         const name = storeName(accountId);

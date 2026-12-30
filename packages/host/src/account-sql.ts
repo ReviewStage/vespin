@@ -1,10 +1,7 @@
+import { queueRowsIn } from "./account-queues.js";
 import type { SqlitePrimitives, SqliteRow, SqliteValue } from "./kept-sqlite.js";
-
-export const OTHER_DATABASE = "other";
-
-export const ATTACHED = `ATTACH DATABASE ? AS ${OTHER_DATABASE}`;
-
-export const DETACHED = `DETACH DATABASE ${OTHER_DATABASE}`;
+import type { KeptReadNow } from "./local-database.js";
+import { ATTACHED, DETACHED } from "./other-database.js";
 
 export interface SqlStatement {
   readonly sql: string;
@@ -17,7 +14,9 @@ export interface AccountSql {
     params?: readonly SqliteValue[],
     other?: string,
   ) => Promise<readonly SqliteRow[]>;
+  readonly queueRows: (other: string) => Promise<readonly (readonly SqliteRow[])[]>;
   readonly batch: (statements: readonly SqlStatement[], other?: string) => Promise<void>;
+  readonly readNow?: KeptReadNow | undefined;
 }
 
 export type Holding = <A>(step: (primitives: SqlitePrimitives) => Promise<A>) => Promise<A>;
@@ -53,6 +52,7 @@ export function accountSqlOver(holding: Holding): AccountSql {
   return {
     all: (sql, params = [], other) =>
       holding((held) => besideOther(held, other, () => held.all(sql, params))),
+    queueRows: (other) => holding((held) => besideOther(held, other, () => queueRowsIn(held.all))),
     batch: (statements, other) =>
       holding((held) =>
         besideOther(held, other, async () => {

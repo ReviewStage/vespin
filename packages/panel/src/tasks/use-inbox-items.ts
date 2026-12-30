@@ -95,7 +95,7 @@ export function useInboxItems(reach: InboxItemsReach, asked = true): HeldRead<Ap
   const stored = useAppStateSlice(selectInboxStored);
   const readerId = useAppStateSlice(selectInboxReader);
   const lean = stored === true;
-  const fed = useHeld(inboxItemsQuery());
+  const fed = useHeld(inboxItemsQuery(!lean));
   const window = usePoolRows(POOL_KIND.INBOX_THREAD, reach, lean && asked ? readerId : undefined);
   const kept = useMemo(() => heldOfWindow(window), [window]);
 

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { QueuedEntry } from "@repo/sync";
 import { Effect, Layer, type Scope } from "effect";
+import { afterEach, vi } from "vitest";
 import { DEVICE_KEPT_KINDS } from "./device-stored.js";
 import type { LocalStoreBackendSeam } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
@@ -14,6 +15,8 @@ import { accountDatabaseAt } from "./node/node-sqlite-driver.js";
 import { localPlatform } from "./testing/local-store.js";
 
 const ACCOUNT = "account-1";
+
+afterEach(() => vi.restoreAllMocks());
 
 const TASK_LIST = { read: "taskList", kind: "task", workspace: "w1" } as const;
 
@@ -156,6 +159,74 @@ it.live("rolls back and forward again with no queued write or draft lost, or sen
 
     const forward = yield* launched(root, true)(keptBy);
     assert.deepEqual(forward, { ...FILLED, ...later, outbox: ["k3", "k4"] });
+  }).pipe(Effect.scoped, Effect.provide(localPlatform)),
+);
+
+it.live("reads the earlier queues under one attach, and only once they were used again", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    yield* launched(root, false)(added(["k1"]));
+    const prepare = vi.spyOn(DatabaseSync.prototype, "prepare");
+    const exec = vi.spyOn(DatabaseSync.prototype, "exec");
+    const all = vi.spyOn(StatementSync.prototype, "all");
+    const run = vi.spyOn(StatementSync.prototype, "run");
+
+    const opened = Effect.gen(function* () {
+      for (const spy of [prepare, exec, all, run]) spy.mockClear();
+
+      const outbox = yield* launched(
+        root,
+        true,
+      )((store) => Effect.flatMap(queuesOf(store), (queues) => queues.outbox.restored));
+
+      const textOf = new Map(
+        prepare.mock.calls.map(([sql], at) => [prepare.mock.results[at]?.value, sql]),
+      );
+
+      const ran = [
+        ...[...all.mock.contexts, ...run.mock.contexts].map(
+          (statement) => textOf.get(statement) ?? assert.fail("a statement ran unprepared"),
+        ),
+        ...exec.mock.calls.map(([sql]) => sql),
+      ];
+
+      return {
+        outbox: outbox.map(({ key }) => key),
+        queueReads: ran.filter((sql) => sql.includes("FROM other.outbox")).length,
+        attaches: ran.filter((sql) => sql.startsWith("ATTACH")).length,
+        cleanups: ran.filter((sql) => sql.startsWith("DELETE FROM held_read")).length,
+      };
+    });
+
+    const CACHED_ATTACHES = 2;
+    const skipped = { queueReads: 0, attaches: 0, cleanups: 0 };
+
+    assert.deepEqual(yield* opened, {
+      outbox: ["k1"],
+      queueReads: 1,
+      attaches: CACHED_ATTACHES + 1,
+      cleanups: 1,
+    });
+    assert.deepEqual(yield* opened, { outbox: ["k1"], ...skipped });
+
+    yield* launched(root, false)(added(["k2"]));
+    const again = yield* opened;
+    assert.deepEqual([again.outbox, again.queueReads, again.attaches], [["k1", "k2"], 1, 1]);
+    assert.deepEqual(yield* opened, { outbox: ["k1", "k2"], ...skipped });
+  }).pipe(Effect.scoped, Effect.provide(localPlatform)),
+);
+
+it.live("reads the earlier queues at a later launch when the first could not", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    yield* launched(root, false)(added(["k1"]));
+    const file = join(folderOf(root), "local.sqlite");
+    const earlier = readFileSync(file);
+    writeFileSync(file, "no database ".repeat(1_000));
+    assert.deepEqual((yield* launched(root, true)(keptBy)).outbox, []);
+
+    writeFileSync(file, earlier);
+    assert.deepEqual((yield* launched(root, true)(keptBy)).outbox, ["k1"]);
   }).pipe(Effect.scoped, Effect.provide(localPlatform)),
 );
 

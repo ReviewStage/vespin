@@ -13,7 +13,8 @@ import { COMMENT_SUBJECT } from "@repo/features/tasks-view";
 import { taskListFollowing } from "@repo/host/task-list-following";
 import { NO_EXPERIMENTS } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { act, type ComponentProps, createElement, type ReactNode } from "react";
+import { KeptPane } from "@repo/ui";
+import { act, type ComponentProps, createElement, type ReactNode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { useAppCommand } from "../app-commands.js";
@@ -199,6 +200,33 @@ test.each([
   },
 );
 
+test("a pin's hover preview draws each comment as its thread card does", async () => {
+  const box = { left: 300, top: 40, right: 500, bottom: 80 };
+  const path = "body > p:nth-of-type(1)";
+  const at = Date.now() - 5 * 60 * 60 * 1000;
+
+  const thread: DescriptionCommentThread = {
+    ...THREAD,
+    page: { id: "page-1", version: 1, element: path },
+    entries: THREAD.entries.map((entry) => ({ ...entry, at })),
+  };
+
+  const message = (within: string) => document.querySelector(`${within} .ui-ct__msg`);
+  await drawPage([thread], { marks: new Map([[path, box]]), over: path });
+  await vi.waitFor(() => expect(message(".ui-hover-card")).not.toBeNull());
+
+  const preview = message(".ui-hover-card");
+  expect(preview?.querySelector(".ui-ct__time")?.textContent).toBe("5h ago");
+  expect(preview?.querySelector(".ui-ct__text")?.textContent).toBe("Moved the button.");
+  const previewed = preview?.querySelector(".ui-ct__meta .ui-ct__name")?.textContent;
+  act(() => root?.unmount());
+
+  await drawPage([thread], { marks: new Map([[path, box]]), open: [thread.id] });
+  const card = message('.comment-card[data-open="true"]');
+  expect(card?.querySelector(".ui-ct__time")?.textContent).toBe("5h ago");
+  expect(card?.querySelector(".ui-ct__name")?.textContent).toBe(previewed);
+});
+
 test("Escape outside a page's card closes it, and a new comment's card keeps its close", async () => {
   const onOpen = vi.fn();
   await drawPage([THREAD], { open: [THREAD.id], onOpen });
@@ -326,4 +354,85 @@ test("Escape outside a picture's card closes the card and leaves the viewer open
   pressEscapeOutside();
   expect(headerNames()).toEqual([]);
   expect(onClose).not.toHaveBeenCalled();
+});
+
+function observedNow(): ReadonlyMap<object, readonly Node[]> {
+  const observed = new Map<object, readonly Node[]>();
+
+  for (const { prototype } of [MutationObserver, ResizeObserver]) {
+    const { observe, disconnect } = prototype;
+    vi.spyOn(prototype, "observe").mockImplementation(function (
+      this: MutationObserver & ResizeObserver,
+      target: Element,
+      options?: MutationObserverInit & ResizeObserverOptions,
+    ) {
+      observed.set(this, [...(observed.get(this) ?? []), target]);
+      observe.call(this, target, options);
+    });
+    vi.spyOn(prototype, "disconnect").mockImplementation(function (
+      this: MutationObserver & ResizeObserver,
+    ) {
+      observed.delete(this);
+      disconnect.call(this);
+    });
+  }
+
+  return observed;
+}
+
+test("a description hidden with its page or tab drops its selection's Comment and observes nothing", async () => {
+  const observed = observedNow();
+  const text = "Ship the button.";
+  const scroller = document.body.appendChild(document.createElement("div"));
+  const body = scroller.appendChild(document.createElement("div"));
+  const unit = body.appendChild(document.createElement("p"));
+  unit.className = "description-unit";
+  const words = unit.appendChild(document.createTextNode(text));
+  const sections = [{ heading: "", text, from: 0, to: text.length }];
+  const doors = { ...DOORS, control: controlOver([]) };
+  let show: (next: { page: boolean; tab: boolean }) => void = () => undefined;
+
+  function Page(): ReactNode {
+    const [shown, setShown] = useState({ page: true, tab: true });
+    show = setShown;
+
+    return createElement(KeptPane, {
+      shown: shown.page,
+      children: createElement(DescriptionCommentLayer, {
+        body: { current: body },
+        scroller: { current: scroller },
+        shown: shown.tab,
+        unitClass: "description-unit",
+        sections,
+        text,
+        doors,
+        editor: undefined,
+      }),
+    });
+  }
+
+  await draw(createElement(CommentFocusScope, { taskId: "task-1", children: createElement(Page) }));
+
+  const offered = () => document.querySelector(".comment-bubble") !== null;
+
+  const watched = () => [...observed.values()].flat();
+
+  act(() => {
+    window.getSelection()?.setBaseAndExtent(words, 0, words, text.length);
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+  expect(offered()).toBe(true);
+  expect(watched()).toEqual(expect.arrayContaining([scroller, body]));
+  expect(watched()).not.toContain(document.body);
+
+  act(() => show({ page: false, tab: true }));
+  expect(offered()).toBe(false);
+  expect(watched()).toEqual([]);
+
+  act(() => show({ page: true, tab: true }));
+  expect(offered()).toBe(true);
+  expect(watched()).toEqual(expect.arrayContaining([scroller, body]));
+
+  act(() => show({ page: true, tab: false }));
+  expect(offered()).toBe(false);
 });

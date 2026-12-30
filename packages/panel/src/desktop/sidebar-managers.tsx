@@ -146,7 +146,7 @@ function NewManagerCard({
   tasks: SidebarTasksControl;
   asking: RefObject<() => void>;
   onOpen: (agentId: string, home?: string, landed?: () => void) => void;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const newManager = useNewManagerDialog({ tasks, onOpen });
   asking.current = newManager.ask;
 

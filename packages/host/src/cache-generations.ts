@@ -12,11 +12,21 @@ export interface CacheGenerations {
 export async function generationDropped(
   generations: CacheGenerations,
   name: string,
-): Promise<void> {
+  inUse: () => boolean = () => false,
+): Promise<boolean> {
   const claim = await generations.claimCacheGeneration?.(name);
 
-  if (claim === undefined) return;
+  if (claim === undefined) return false;
+
+  if (inUse()) {
+    await generations.releaseCacheGenerationClaim?.(claim.claimId);
+
+    return false;
+  }
+
   const rotated = await generations.rotateCacheGeneration?.(name, claim.claimId);
 
   if (rotated !== undefined) await generations.releaseCacheGenerationClaim?.(rotated.claimId);
+
+  return true;
 }

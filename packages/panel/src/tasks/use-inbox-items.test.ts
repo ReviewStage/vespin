@@ -13,7 +13,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppInboxItems } from "@repo/host/app-state";
+import type { AppInboxItems, AppInboxRead } from "@repo/host/app-state";
 import { type HeldRead, heldValue } from "@repo/host/held-read";
 import type { PlacedInboxRow } from "@repo/host/inbox-rows";
 import { POOL_INDEX, POOL_KIND, type PoolRowsKey } from "@repo/host/pool-rows";
@@ -21,7 +21,7 @@ import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import { keptItemHome } from "../inbox-route.js";
-import { LiveReadSubscription } from "../live-reads.js";
+import { inboxItemsQuery, LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
 import {
@@ -138,6 +138,86 @@ test("a session that keeps the Inbox on the device lists the account's kept thre
       openAsks: [...onTask, ...onAgent].map((item) => inboxRowOf(item).digest.openAsks.length),
     },
     { onTask: [TASK_ITEM.id], onAgent: [AGENT_ITEM.id], openAsks: [1, 1] },
+  );
+});
+
+test("the account's whole feed is followed only while the Inbox is not kept on the device, and is read as it stands once it is again", async () => {
+  fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
+
+  const lay = (feed: AppInboxRead) =>
+    writeAppState({
+      ...signedInAs(ACCOUNT),
+      [LIVE_READ.INBOX_ITEMS]: feed,
+      [LIVE_READ.POOL_ROWS]: KEPT_ROWS,
+    });
+
+  const fedWith = (item: InboxItem): AppInboxRead => ({
+    rows: { [INBOX_SCOPE_KIND.TASK]: { [ON_TASK]: [item] } },
+  });
+
+  const KEPT_ROWS = {
+    [POOL_KIND.INBOX_THREAD]: {
+      [POOL_INDEX.WHOLE]: { [ACCOUNT.id]: { rows: [placed(TASK_ITEM, ON_TASK)] } },
+    },
+  };
+
+  const drawn: (readonly string[])[] = [];
+
+  function Drawing(): null {
+    const items = heldValue(useInboxItems(INBOX_ITEMS_REACH.WHOLE));
+    drawn.push((items?.[INBOX_SCOPE_KIND.TASK][ON_TASK] ?? []).map((item) => item.id));
+
+    return null;
+  }
+
+  const followers = () =>
+    testQueryClientNow()
+      .getQueryCache()
+      .find({ queryKey: inboxItemsQuery().queryKey, exact: true })
+      ?.getObserversCount() ?? 0;
+
+  const nowDrawn = () => ({ followers: followers(), ids: drawn.at(-1) });
+
+  lay(fedWith(TASK_ITEM));
+  root = createRoot(globalThis.document.createElement("div"));
+  await act(async () => {
+    root?.render(
+      withQueryClient(
+        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Drawing)),
+      ),
+    );
+  });
+  await settleQueries();
+  const fed = nowDrawn();
+
+  await act(async () => lay({ rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true }));
+  await settleQueries();
+  const kept = nowDrawn();
+  const drawsWhileKept = drawn.length;
+
+  await act(async () => lay({ ...fedWith(AGENT_ITEM), stored: true }));
+  await settleQueries();
+  const redraws = drawn.length - drawsWhileKept;
+
+  await act(async () => lay(fedWith(AGENT_ITEM)));
+  const drawsOnceFedAgain = drawn.slice(drawsWhileKept + redraws);
+  await settleQueries();
+
+  assert.deepEqual(
+    {
+      fed,
+      kept,
+      redraws,
+      fedAgain: nowDrawn(),
+      drawsOnceFedAgain: new Set(drawsOnceFedAgain.map((ids) => ids.join())),
+    },
+    {
+      fed: { followers: 1, ids: [TASK_ITEM.id] },
+      kept: { followers: 0, ids: [TASK_ITEM.id] },
+      redraws: 0,
+      fedAgain: { followers: 1, ids: [AGENT_ITEM.id] },
+      drawsOnceFedAgain: new Set([AGENT_ITEM.id]),
+    },
   );
 });
 
