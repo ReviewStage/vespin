@@ -1,16 +1,14 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { readerFirst } from "@repo/features/member-order";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
-import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
+import { heldValue } from "@repo/host/held-read";
+import { useFollowHold, useHeld, workspaceMembersQuery } from "@repo/host/react";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useChosenWorkspace } from "./chosen-workspace.js";
 import { type HeldMembers, useHeldMembersOver } from "./host/held-members.js";
 import { useHostActs } from "./host/host-provider.js";
-import { useLiveFollow } from "./host/live-follow.js";
 import { useAppState, useWorkspaces } from "./host/use-app-state.js";
 
 export type PictureOf = (userId: string | undefined) => string | undefined;
@@ -26,24 +24,14 @@ export function useChosenWorkspaceId(): string | undefined {
 }
 
 export function useMemberPicturesFollow(): void {
-  const acts = useHostActs();
-  useLiveFollow(useChosenWorkspaceId(), (id) =>
-    acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }),
-  );
+  const hold = useFollowHold();
+  const workspaceId = useChosenWorkspaceId();
+
+  useEffect(() => hold(workspaceMembersQuery(workspaceId)), [hold, workspaceId]);
 }
 
 function useMembers(workspaceId: string | undefined) {
-  const members = useAppState(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        workspaceId === undefined
-          ? undefined
-          : state[LIVE_READ.WORKSPACE_MEMBERS][workspaceId]?.rows?.members,
-      [workspaceId],
-    ),
-  );
-
-  return members;
+  return heldValue(useHeld(workspaceMembersQuery(workspaceId, { rests: true })))?.members;
 }
 
 export function useHeldMembers(workspaceId: string | undefined): HeldMembers {
@@ -92,10 +80,8 @@ export type ListedMember = {
 const NO_MEMBERS: readonly ListedMember[] = [];
 
 export function useListedMembers(workspaceId: string | undefined): readonly ListedMember[] {
-  const acts = useHostActs();
   const account = useAppState(selectAccount);
-  const members = useMembers(workspaceId);
-  useLiveFollow(workspaceId, (id) => acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }));
+  const members = heldValue(useHeld(workspaceMembersQuery(workspaceId)))?.members;
 
   const readerId = account === undefined ? undefined : signedInAccountId(account);
 

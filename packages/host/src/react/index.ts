@@ -89,4 +89,6 @@ export { useWindow } from "./use-window.js";
 
 export { workspaceBillingQuery } from "./workspace-billing.js";
 
+export { workspaceMembersQuery } from "./workspace-members.js";
+
 export { workspaceVariablesQuery } from "./workspace-variables.js";
