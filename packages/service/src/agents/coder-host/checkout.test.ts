@@ -19,6 +19,7 @@ import {
   joinWorkspace,
   openAccount,
   openWorkspace,
+  registerRepositories,
   startTask,
 } from "@repo/database/testing";
 import { AGENT_AUTHOR, type AgentAuthor } from "@repo/features/agent-wire";
@@ -543,6 +544,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         const owner = yield* openTokenMember();
         const workspaceId = yield* openWorkspace(owner);
 
+        yield* registerRepositories(RELAY_FULL_NAME);
         yield* addWorkspaceTokenRepositories(
           yield* memberDb(owner),
           workspaceId,

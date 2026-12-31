@@ -8,6 +8,7 @@ import {
   openAccount,
   openManagerAgent,
   openWorkspace,
+  registerRepositories,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
 import {
@@ -41,6 +42,7 @@ const openWithActions = (labels: readonly string[]) =>
   Effect.gen(function* () {
     const owner = yield* openAccount;
     const workspaceId = yield* openWorkspace(owner);
+    yield* registerRepositories(RELAY);
 
     const saved = yield* saveRunActions(
       yield* memberDb(owner),

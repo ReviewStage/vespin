@@ -17,6 +17,7 @@ import {
   getTestDB,
   openAccount,
   openTaskAgent,
+  registerRepositories,
   startTask,
   WORKSPACE_ROLE,
   workspaceDb,
@@ -276,6 +277,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         const userId = yield* openAccount;
         const task = yield* startTask(userId, { name: "Teammate invitations" });
         const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
+        yield* registerRepositories("acme/api");
         yield* setRunActions(
           yield* workspaceDb(userId, task.workspaceId, WORKSPACE_ROLE.OWNER),
           "acme/api",
@@ -339,6 +341,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
 
         const kept = yield* Effect.forEach(["acme/api", "acme/web"], (repository) =>
           Effect.gen(function* () {
+            yield* registerRepositories(repository);
             yield* setRunActions(
               yield* workspaceDb(userId, task.workspaceId, WORKSPACE_ROLE.OWNER),
               repository,

@@ -5,7 +5,7 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import { readMessageQuote } from "@repo/database/models/message-quotes";
 import { coderOpenToWorkspace } from "@repo/database/models/workspace-store";
-import { workspaceTokenRepository } from "@repo/database/schemas";
+import { addWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { messages } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -20,6 +20,7 @@ import {
   openPrivateTask,
   openTaskAgent,
   openWorkspace,
+  registerRepositories,
   takeChatLine,
 } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -316,13 +317,12 @@ it.layer(getTestDB())("a message of a coding agent's transcript", (it) => {
       expect(yield* copied(scoped, shared)).toEqual(none);
       expect(yield* copied(open, abroad)).toEqual(none);
 
-      yield* Database.use((db) =>
-        db.insert(workspaceTokenRepository).values({
-          organizationId: workspaceId,
-          repository: "acme/secret",
-          addedByUserId: owner,
-          addedAt: SENT,
-        }),
+      yield* registerRepositories("acme/secret");
+      yield* addWorkspaceTokenRepositories(
+        yield* memberDb(owner),
+        workspaceId,
+        ["acme/secret"],
+        SENT,
       );
 
       expect(yield* copied(homeless, shared)).toEqual(none);

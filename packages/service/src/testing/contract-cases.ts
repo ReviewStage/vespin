@@ -62,12 +62,14 @@ function encodedOf(ast: SchemaAST.AST): SchemaAST.AST {
   return last === undefined ? ast : encodedOf(last.to);
 }
 
-const SHIFTS = [0, 1, 2] as const;
+const SHIFTS = 3;
 
 type Fields = readonly (readonly [name: string, cases: readonly WireValue[]])[];
 
-function eachChoice(fields: Fields): readonly WireRecord[] {
-  const most = Math.max(1, ...fields.map(([, cases]) => cases.length));
+const mostCases = (fields: Fields) => Math.max(1, ...fields.map(([, cases]) => cases.length));
+
+function eachChoice(fields: Fields, shifts = SHIFTS): readonly WireRecord[] {
+  const most = mostCases(fields);
 
   const row = (index: number, shift: number) =>
     Object.fromEntries(
@@ -78,8 +80,12 @@ function eachChoice(fields: Fields): readonly WireRecord[] {
       }),
     );
 
-  return SHIFTS.flatMap((shift) => Array.from({ length: most }, (_, index) => row(index, shift)));
+  return Array.from({ length: shifts }, (_, shift) =>
+    Array.from({ length: most }, (_, index) => row(index, shift)),
+  ).flat();
 }
+
+const everyPair = (fields: Fields) => eachChoice(fields, mostCases(fields));
 
 function structCases(
   ast: SchemaAST.Objects,
@@ -102,6 +108,7 @@ function structCases(
     ...eachChoice([...required, ...optional]),
     ...eachChoice(required),
     ...optional.flatMap((field) => eachChoice([...required, field])),
+    ...everyPair(required),
   ];
 }
 

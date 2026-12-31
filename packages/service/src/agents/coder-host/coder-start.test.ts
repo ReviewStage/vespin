@@ -36,6 +36,7 @@ import {
   getTestDB,
   joinWorkspace,
   openWorkspace,
+  registerRepositories,
 } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
@@ -1133,6 +1134,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const reaching = Layer.mergeAll(github.layer, catalog, deployed);
         const owner = yield* openTokenMember();
         const workspaceId = yield* openWorkspace(owner);
+        yield* registerRepositories(sideName);
         yield* addWorkspaceTokenRepositories(
           yield* memberDb(owner),
           workspaceId,
@@ -1423,6 +1425,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         assert.ok(Result.isFailure(unlisted));
         assert.equal(unlisted.failure, HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
 
+        yield* registerRepositories(sideName);
         yield* addWorkspaceTokenRepositories(
           yield* memberDb(owner),
           workspaceId,

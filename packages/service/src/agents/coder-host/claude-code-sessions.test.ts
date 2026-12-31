@@ -70,6 +70,7 @@ import {
   openAccount,
   openPrivateManager,
   openWorkspace,
+  registerRepositories,
   startTask,
   updateTask,
   WORKSPACE_ROLE,
@@ -942,6 +943,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         for (const name of [RELAY_FULL_NAME, "Acme/Api", "Acme/Gone"]) {
+          yield* registerRepositories(name);
           yield* setRepositorySetup(
             managed,
             name,

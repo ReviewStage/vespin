@@ -327,11 +327,11 @@ function scopedRepositories(db: DatabaseClient, viewer: Viewer) {
         .select(fields)
         .from(pullRequestChapters)
         .where(and(repositoryScope(viewer, pullRequestChapters), where)),
-    selectTokenRepositories: <F extends SelectedFields>(fields: F, where?: SQL) =>
+    selectWorkspaceRepositories: <F extends SelectedFields>(fields: F, where?: SQL) =>
       db
         .select(fields)
-        .from(workspaceTokenRepository)
-        .where(and(repositoryScope(viewer, workspaceTokenRepository), where)),
+        .from(workspaceRepository)
+        .where(and(repositoryScope(viewer, workspaceRepository), where)),
     updateWorkspaceRepositories: (
       set: PgUpdateSetSource<typeof workspaceRepository>,
       where?: SQL,

@@ -20,7 +20,8 @@ import {
 import { workspaceOf } from "@repo/database/models/workspace-store";
 import { member } from "@repo/database/schemas/auth";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
-import { workspaceUncheckedAppRepository } from "@repo/database/schemas/workspace-unchecked-app-repository";
+import { githubRepository } from "@repo/database/schemas/github-repository";
+import { workspaceRepository } from "@repo/database/schemas/workspace-repository";
 import {
   getTestDB,
   joinWorkspace,
@@ -29,7 +30,7 @@ import {
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
 import { SANDBOX_SEED } from "@repo/features/sandbox-request-wire";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { listWorkspaces } from "../live/reads/workspaces.js";
@@ -98,9 +99,18 @@ const uncheckedNamesIn = (organizationId: string) =>
   Effect.map(
     Database.use((db) =>
       db
-        .select({ repository: workspaceUncheckedAppRepository.repository })
-        .from(workspaceUncheckedAppRepository)
-        .where(eq(workspaceUncheckedAppRepository.organizationId, organizationId)),
+        .select({ repository: githubRepository.fullName })
+        .from(workspaceRepository)
+        .innerJoin(
+          githubRepository,
+          eq(githubRepository.id, workspaceRepository.githubRepositoryId),
+        )
+        .where(
+          and(
+            eq(workspaceRepository.organizationId, organizationId),
+            isNotNull(workspaceRepository.appUncheckedAt),
+          ),
+        ),
     ),
     (rows) => rows.map((row) => row.repository).toSorted(),
   );
@@ -490,12 +500,12 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         const installation = freshInstallation("acme-org");
         yield* linkInstallation(source, installation);
         yield* uncarried(installation.installationId);
-        yield* Database.use((db) =>
-          db.insert(workspaceUncheckedAppRepository).values({
-            organizationId: source,
-            repository: "acme-org/private",
-            uncheckedAt: new Date(1),
-          }),
+        yield* setAppRepositoriesChecked(
+          yield* memberDb(owner),
+          source,
+          [{ ...seen(9041), fullName: "acme-org/private" }],
+          false,
+          new Date(1),
         );
 
         const retained = freshInstallation("retained");

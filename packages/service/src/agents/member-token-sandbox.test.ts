@@ -6,7 +6,12 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { hasRepository, readAgent } from "@repo/database/models/agent-store";
 import { addWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { getTestDB, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  openAgentOnOwnTask,
+  openWorkspace,
+  registerRepositories,
+} from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { SANDBOX_GIT_CREDENTIAL, SandboxRegistry } from "@repo/sandbox";
 import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
@@ -83,6 +88,7 @@ it.effect("a member's own GitHub token reaches no file, command or environment o
     const userId = yield* openTokenMember();
     const workspaceId = yield* openWorkspace(userId);
     const db = yield* memberDb(userId);
+    yield* registerRepositories(OWN, HELD);
     yield* addWorkspaceTokenRepositories(db, workspaceId, [OWN, HELD], EPOCH);
     const agentId = yield* openAgentOnOwnTask(userId, workspaceId);
 

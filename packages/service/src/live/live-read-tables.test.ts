@@ -85,14 +85,9 @@ const UNWATCHED: readonly Unwatched[] = [
       "its first repository is written with the agent row, and another just before its pull request",
   },
   {
-    tables: ["workspace_token_repository"],
-    because:
-      "a repository connected or disconnected changes who reads an agent with none of its own from the next read, not on an open screen",
-  },
-  {
     tables: ["workspace_repository", "github_repository"],
     because:
-      "a repository connected or disconnected changes the one an agent or a task with none of its own shows from the next read, not on an open screen",
+      "a repository connected or disconnected changes who reads an agent with none of its own, and the one an agent or a task with none of its own shows, from the next read, not on an open screen",
   },
   {
     tables: ["agent"],

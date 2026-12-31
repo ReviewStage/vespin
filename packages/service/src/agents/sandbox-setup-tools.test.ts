@@ -4,7 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { getTestDB, openWorkspace, registerRepositories } from "@repo/database/testing";
 import { Effect } from "effect";
 import { connectWorkspaceGitHub } from "../testing/github-app-fake.js";
 import {
@@ -21,6 +21,7 @@ const ownedWorkspace = Effect.gen(function* () {
     db.insert(user).values({ id: userId, name: userId, email: `${userId}@app.test` }),
   );
   const workspaceId = yield* openWorkspace(userId);
+  yield* registerRepositories(RELAY);
 
   return { userId, workspaceId, repository: RELAY };
 });

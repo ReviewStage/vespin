@@ -5,7 +5,6 @@ import {
 } from "@repo/database/models/agent-repositories";
 import { type Agent, worksAcrossWorkspace } from "@repo/database/models/agent-store";
 import { listRepositorySetups } from "@repo/database/models/workspace-sandbox-script-store";
-import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { sameRepository } from "@repo/wire";
 import { Effect } from "effect";
@@ -41,11 +40,9 @@ export const savedSetups = (agent: Pick<Agent, "userId" | "organizationId">) =>
   Effect.gen(function* () {
     const member = yield* memberDb(agent.userId);
 
-    const saved = yield* listRepositorySetups(
+    return yield* listRepositorySetups(
       yield* member.requireRole(agent.organizationId, WORKSPACE_ROLE.MEMBER),
     );
-
-    return saved.filter(({ kind }) => kind === REPOSITORY_SCRIPT_KIND.SETUP);
   }).pipe(
     Effect.catchTags({
       WorkspaceUnreached: () => Effect.succeed([]),

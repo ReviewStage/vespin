@@ -7,7 +7,13 @@ import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandb
 import { createAgent } from "@repo/database/models/agent-store";
 import { addWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { createTask, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  getTestDB,
+  joinWorkspace,
+  openWorkspace,
+  registerRepositories,
+} from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
@@ -260,6 +266,7 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
     if (options.teammateHolds !== undefined) {
       const teammate = yield* openTokenMember();
       yield* joinWorkspace(workspaceId, teammate);
+      yield* registerRepositories(options.teammateHolds);
       yield* addWorkspaceTokenRepositories(
         yield* memberDb(teammate),
         workspaceId,

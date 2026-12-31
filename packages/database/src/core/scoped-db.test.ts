@@ -51,6 +51,7 @@ import {
   openTaskAgent,
   openTwoTenants,
   openWorkspace,
+  registerRepositories,
   WORKSPACE_ROLE,
 } from "../testing/index.js";
 import { Database } from "./query.js";
@@ -705,10 +706,9 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
         .insert(githubRepository)
         .values({ id: repositoryId, fullName: `acme/${repositoryId}`, githubUpdatedAt: now });
 
+      yield* registerRepositories("acme/side");
+
       for (const { userId, workspace } of [own, foreign]) {
-        yield* all
-          .insert(workspaceRepository)
-          .values({ organizationId: workspace, githubRepositoryId: repositoryId });
         yield* addWorkspaceTokenRepositories(
           yield* memberDb(userId),
           workspace,
@@ -734,9 +734,9 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
               { id: pullRequestChapters.organizationId },
               inArray(pullRequestChapters.organizationId, workspaces),
             ),
-            onTokens: yield* db.selectTokenRepositories(
-              { id: workspaceTokenRepository.organizationId },
-              inArray(workspaceTokenRepository.organizationId, workspaces),
+            repositories: yield* db.selectWorkspaceRepositories(
+              { id: workspaceRepository.organizationId },
+              inArray(workspaceRepository.organizationId, workspaces),
             ),
           };
         });
@@ -752,9 +752,9 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
 
       expect(yield* seenBy(member)).toEqual({
         chapters: [{ id: own.workspace }],
-        onTokens: [{ id: own.workspace }],
+        repositories: [{ id: own.workspace }],
       });
-      expect(yield* seenBy(agent)).toEqual({ chapters: [], onTokens: [] });
+      expect(yield* seenBy(agent)).toEqual({ chapters: [], repositories: [] });
 
       const db = scopedDb(all).for(member);
       const everywhere = inArray(workspaceTokenRepository.organizationId, workspaces);

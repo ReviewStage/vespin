@@ -1,20 +1,16 @@
 import { queryBuilder } from "@repo/database/core/query";
-import {
-  workspaceInstallScript,
-  workspaceRepositoryRunAction,
-  workspaceRepositorySetup,
-} from "@repo/database/schemas";
+import { workspaceInstallScript, workspaceRepositoryRunAction } from "@repo/database/schemas";
+import { workspaceRepository } from "@repo/database/schemas/workspace-repository";
 import { workspaceSandboxSize } from "@repo/database/schemas/workspace-sandbox-size";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   workspaceInstallScriptSync,
   workspaceRepositoryRunActionSync,
-  workspaceRepositorySetupSync,
+  workspaceRepositorySync,
   workspaceSandboxSizeSync,
 } from "@repo/database/sync/tables";
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
-import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 
@@ -23,7 +19,7 @@ export const workspaceSandboxMovedRead = bindLiveRead(WORKSPACE_SANDBOX_MOVED_RE
   reads: [
     workspaceSandboxSizeSync,
     workspaceInstallScriptSync,
-    workspaceRepositorySetupSync,
+    workspaceRepositorySync,
     workspaceRepositoryRunActionSync,
   ],
   topics: ({ userId, workspaceId }) => [
@@ -61,17 +57,19 @@ export const workspaceSandboxMovedRead = bindLiveRead(WORKSPACE_SANDBOX_MOVED_RE
       setups: liveRowsStatement(
         WORKSPACE_SANDBOX_MOVED_READ.parts.setups,
         {
-          columns: { id: workspaceRepositorySetup.id },
-          instants: { updatedAt: workspaceRepositorySetup.updatedAt },
+          columns: { id: workspaceRepository.id },
+          instants: {
+            updatedAt: sql<Date>`coalesce(${workspaceRepository.setupUpdatedAt}, ${workspaceRepository.updatedAt})`,
+          },
         },
         (selection) =>
           queryBuilder
             .select(selection)
-            .from(workspaceRepositorySetup)
+            .from(workspaceRepository)
             .where(
               and(
-                eq(workspaceRepositorySetup.organizationId, workspaceId),
-                eq(workspaceRepositorySetup.kind, REPOSITORY_SCRIPT_KIND.SETUP),
+                eq(workspaceRepository.organizationId, workspaceId),
+                isNotNull(workspaceRepository.setupScript),
                 reached,
               ),
             ),

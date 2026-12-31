@@ -14,6 +14,7 @@ import {
   openAgentOnOwnTask,
   openManagerAgent,
   openWorkspace,
+  registerRepositories,
   WORKSPACE_ROLE,
   workspaceDb,
 } from "@repo/database/testing";
@@ -495,6 +496,7 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
 
         const managed = yield* workspaceDb(owner, workspaceId, WORKSPACE_ROLE.OWNER);
 
+        yield* registerRepositories("Acme/Disconnected");
         yield* setRepositorySetup(
           managed,
           "Acme/Disconnected",

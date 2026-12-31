@@ -9,10 +9,11 @@ import {
 import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositories";
 import { type Agent, readAgent, updateAgentBranch } from "@repo/database/models/agent-store";
 import { readTask, readTaskHeader } from "@repo/database/models/task-store";
-import { workspaceTokenRepository } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
+import { githubRepository } from "@repo/database/schemas/github-repository";
 import { task as taskTable } from "@repo/database/schemas/task";
-import { getTestDB, joinWorkspace } from "@repo/database/testing";
+import { workspaceRepository } from "@repo/database/schemas/workspace-repository";
+import { getTestDB, joinWorkspace, registerRepositories } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import {
   agentChangesAnswerSchema,
@@ -24,7 +25,7 @@ import {
 } from "@repo/features/agent-wire";
 import { REACTION } from "@repo/features/pull-request-write-wire";
 import { TASK_FILE_REFUSAL } from "@repo/features/task-wire";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { type Context, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { ACTION_RESULT_STATUS } from "../core.js";
@@ -802,12 +803,13 @@ it.layer(getTestDB())("an agent and a task that keep no repository", (it) => {
 
   const addedByDepartedMember = (userId: string, organizationId: string) =>
     Effect.gen(function* () {
+      yield* registerRepositories("Acme/Departed");
       const db = yield* Database;
-      yield* db.insert(workspaceTokenRepository).values({
+      yield* db.insert(workspaceRepository).values({
         organizationId,
-        repository: "Acme/Departed",
-        addedByUserId: userId,
-        addedAt: new Date(0),
+        githubRepositoryId: sql`(select ${githubRepository.id} from ${githubRepository} where ${githubRepository.fullName} = ${"Acme/Departed"})`,
+        tokenAddedByUserId: userId,
+        tokenAddedAt: new Date(0),
       });
     });
 

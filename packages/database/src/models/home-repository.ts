@@ -11,7 +11,6 @@ import { organization } from "../schemas/auth.js";
 import { githubRepository } from "../schemas/github-repository.js";
 import { task } from "../schemas/task.js";
 import { workspaceRepository } from "../schemas/workspace-repository.js";
-import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import { PRIMARY_HEAD_BRANCH, PRIMARY_REPOSITORY } from "./primary-repository.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import { workspaceReachableBy } from "./workspace-store.js";
@@ -19,7 +18,7 @@ import { workspaceReachableBy } from "./workspace-store.js";
 function onlyRepositoryOf(organizationId: SQLWrapper): SQL<string | null> {
   return sql<
     string | null
-  >`(select case when count(distinct lower(connected.name)) = 1 then min(connected.name) end from (select ${githubRepository.fullName} as name from ${workspaceRepository} inner join ${githubRepository} on ${githubRepository.id} = ${workspaceRepository.githubRepositoryId} where ${workspaceRepository.organizationId} = ${organizationId} and ${workspaceRepository.appCheckedAt} is not null union all select ${workspaceTokenRepository.repository} from ${workspaceTokenRepository} where ${workspaceTokenRepository.organizationId} = ${organizationId} and ${workspaceReachableBy(workspaceTokenRepository.addedByUserId, workspaceTokenRepository.organizationId)}) connected)`;
+  >`(select case when count(*) = 1 then min(${githubRepository.fullName}) end from ${workspaceRepository} inner join ${githubRepository} on ${githubRepository.id} = ${workspaceRepository.githubRepositoryId} where ${workspaceRepository.organizationId} = ${organizationId} and (${workspaceRepository.appCheckedAt} is not null or ${workspaceReachableBy(workspaceRepository.tokenAddedByUserId, workspaceRepository.organizationId)}))`;
 }
 
 function ofFirst(column: PgColumn): SQL<string | null> {

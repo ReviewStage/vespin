@@ -4,17 +4,18 @@ import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { GITHUB_ACCOUNT_TYPE } from "@repo/database/github-installation-vocabulary";
+import { setAppRepositoriesChecked } from "@repo/database/models/workspace-repositories";
 import {
   addWorkspaceTokenRepositories,
   listWorkspaceTokenRepositories,
 } from "@repo/database/models/workspace-token-repository-store";
 import { user } from "@repo/database/schemas/auth";
-import { workspaceUncheckedAppRepository } from "@repo/database/schemas/workspace-unchecked-app-repository";
 import {
   getTestDB,
   joinWorkspace,
   openInstallationWorkspace,
   openWorkspace,
+  registerRepositories,
 } from "@repo/database/testing";
 import {
   accountBearer,
@@ -49,6 +50,7 @@ import {
   memberRepositoryJson,
   openGithubUser,
   openTokenMember,
+  repositoryIdOf,
 } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { GitHubApp } from "./github-app.js";
@@ -891,6 +893,7 @@ it.layer(getTestDB())("the token repositories route", (it) => {
     Effect.gen(function* () {
       const github = tokenGitHub(7343);
       const { bearers, member, workspace } = yield* openTokenWorkspace(github, 7343);
+      yield* registerRepositories("octo-member/kept");
       yield* addWorkspaceTokenRepositories(
         yield* memberDb(member),
         workspace,
@@ -927,6 +930,7 @@ it.layer(getTestDB())("the token repositories route", (it) => {
       const { bearers, member, workspace } = yield* openTokenWorkspace(github, 7342);
       const sql = yield* SqlClient.SqlClient;
       const repositories = ["octo-member/side", "octo-member/kept"];
+      yield* registerRepositories(...repositories);
       yield* addWorkspaceTokenRepositories(
         yield* memberDb(member),
         workspace,
@@ -1074,13 +1078,18 @@ it.layer(getTestDB())("the App repositories route", (it) => {
         const github = granting(7351, APP_GRANTS);
         const workspace = yield* openInstallationWorkspace(owner, installationRow(7351));
 
-        yield* Database.use((db) =>
-          db.insert(workspaceUncheckedAppRepository).values({
-            organizationId: workspace,
-            repository: "Acme/Ledger",
-            uncheckedByUserId: owner,
-            uncheckedAt: new Date(1),
-          }),
+        yield* setAppRepositoriesChecked(
+          yield* memberDb(owner),
+          workspace,
+          [
+            {
+              id: repositoryIdOf({ owner: "acme", name: "ledger" }),
+              fullName: "Acme/Ledger",
+              updatedAt: new Date(1),
+            },
+          ],
+          false,
+          new Date(1),
         );
 
         const reached = yield* Effect.gen(function* () {

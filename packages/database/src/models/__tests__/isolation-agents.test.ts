@@ -52,6 +52,7 @@ import {
   openTaskAgent,
   openWorkspace,
   pendingApprovalsOf,
+  registerRepositories,
   startTask,
 } from "../../testing/index.js";
 import { answerApproval, readApproval, recordApprovalAsked } from "../agent-approvals.js";
@@ -1692,6 +1693,7 @@ it.layer(getTestDB())(
               recordRepositoryReads(teammateDb, "sealed", [{ repository, readable: true }], now);
 
             assert.deepEqual(yield* seenBy(teammate), all);
+            yield* registerRepositories("acme/Secret", "acme/vault");
             yield* addWorkspaceTokenRepositories(
               ownerDb,
               workspace,
