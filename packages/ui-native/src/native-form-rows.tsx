@@ -18,7 +18,7 @@ import { NativeGlyph } from "./native-glyph.js";
 import { NativeMachineMark, NativeWorkingMark } from "./native-marks.js";
 import { NativeRowFrame, RowGround } from "./native-row-frame.js";
 import { NativeFailedMark } from "./native-row-marks.js";
-import { NativeAssetMark, NativeGoesMark, NativeRailWell, RowWords } from "./native-row-parts.js";
+import { NativeAssetMark, NativeGoesMark, RowWords } from "./native-row-parts.js";
 import { NativeText } from "./native-text.js";
 import { PUSH_ROW_GOES } from "./push-row-goes.js";
 import { ReplayPrivate } from "./replay-private.js";
@@ -152,7 +152,6 @@ function useFormPlace(plain: LeadColumn, marked = true) {
   const pastLead = grouped ? 0 : column.gutter + lead - LEAD_COLUMN.ROW.span;
 
   return {
-    grouped,
     home,
     lead,
     frame: {
@@ -264,11 +263,10 @@ export function NativeAutomationRow({
   const colors = useColors();
   const stacked = useAccessibilitySize();
   const faceSize = useScaledSize(MARK_SIZE.FACE);
-  const { grouped, home, lead: width, frame } = useFormPlace(LEAD_COLUMN.FORM);
+  const { home, lead: width, frame } = useFormPlace(LEAD_COLUMN.FORM);
   const lines = stacked ? undefined : home ? 1 : 2;
   const lastLine = automationLastLine({ manager, standingWords });
   const failed = standing === AUTOMATION_RUN_STANDING.FAILED;
-  const lead = <AutomationLead standing={standing} symbol={symbol} mark={mark} />;
   const removal = remove === undefined ? [] : [remove];
 
   return (
@@ -285,13 +283,9 @@ export function NativeAutomationRow({
         <FormRowBody
           goes={onPress !== undefined}
           lead={
-            grouped ? (
-              <NativeRailWell size={width} fill={colors.CHIP_HOVER}>
-                {lead}
-              </NativeRailWell>
-            ) : (
-              <View style={[styles.lead, { width }]}>{lead}</View>
-            )
+            <View style={[styles.lead, { width }]}>
+              <AutomationLead standing={standing} symbol={symbol} mark={mark} />
+            </View>
           }
           words={
             <View style={{ gap: home ? SPACE_OFF_GRID.S0_5 : SPACE.S1 }}>
