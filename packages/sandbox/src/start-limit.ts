@@ -3,7 +3,7 @@ import type { SandboxService } from "./sandbox.js";
 import type { SandboxError } from "./vocabulary.js";
 
 const START_LIMIT_WAIT = {
-  LONGEST_SECONDS: 5,
+  LONGEST_SECONDS: 3,
   UNTOLD_SECONDS: 1,
   JITTER_MILLIS: 500,
   RETRIES: 2,

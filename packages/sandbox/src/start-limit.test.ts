@@ -13,30 +13,35 @@ const CREATE_ASK = {
   env: {},
 } as const;
 
-const WAKE_REACH_MILLIS = 15_000;
+const HALF_A_WAKE_MILLIS = 7_500;
 
-it.effect.each([{ retryAfterSeconds: 1 }, { retryAfterSeconds: 3 }, { retryAfterSeconds: 5 }])(
-  "a start limit that keeps answering $retryAfterSeconds seconds is waited out twice, never early, then told",
+const limitedFor = (retryAfterSeconds: number) =>
+  Effect.gen(function* () {
+    const clock = yield* Clock.Clock;
+    const askedAt: number[] = [];
+
+    const memory = memorySandbox({
+      refuse: (call) => {
+        if (call !== MEMORY_CALL.CREATE) return undefined;
+        askedAt.push(clock.currentTimeMillisUnsafe());
+
+        return { status: 429, message: "the start limit is reached", retryAfterSeconds };
+      },
+    });
+
+    const registry = yield* sandboxRegistry(
+      [memorySandboxEntry(SANDBOX_PROVIDER.INSTABOX, memory, true)],
+      { deploymentDefault: SANDBOX_PROVIDER.INSTABOX, unextendedCap: Duration.hours(1) },
+    );
+
+    return { askedAt, sandbox: yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX) };
+  });
+
+it.effect.each([{ retryAfterSeconds: 1 }, { retryAfterSeconds: 3 }])(
+  "a start limit that keeps answering $retryAfterSeconds seconds is waited out twice, never early, in under half a wake",
   ({ retryAfterSeconds }) =>
     Effect.gen(function* () {
-      const clock = yield* Clock.Clock;
-      const askedAt: number[] = [];
-
-      const memory = memorySandbox({
-        refuse: (call) => {
-          if (call !== MEMORY_CALL.CREATE) return undefined;
-          askedAt.push(clock.currentTimeMillisUnsafe());
-
-          return { status: 429, message: "the start limit is reached", retryAfterSeconds };
-        },
-      });
-
-      const registry = yield* sandboxRegistry(
-        [memorySandboxEntry(SANDBOX_PROVIDER.INSTABOX, memory, true)],
-        { deploymentDefault: SANDBOX_PROVIDER.INSTABOX, unextendedCap: Duration.hours(1) },
-      );
-
-      const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
+      const { askedAt, sandbox } = yield* limitedFor(retryAfterSeconds);
       const failure = yield* overMovingClock(Effect.flip(sandbox.create(CREATE_ASK)));
       const [first = 0, second = 0, third = 0] = askedAt;
 
@@ -44,6 +49,16 @@ it.effect.each([{ retryAfterSeconds: 1 }, { retryAfterSeconds: 3 }, { retryAfter
       assert.lengthOf(askedAt, 3);
       assert.isAtLeast(second - first, retryAfterSeconds * 1000);
       assert.isAtLeast(third - second, retryAfterSeconds * 1000);
-      assert.isBelow(third - first, WAKE_REACH_MILLIS);
+      assert.isBelow(third - first, HALF_A_WAKE_MILLIS);
     }),
+);
+
+it.effect("a start limit past three seconds is told at once", () =>
+  Effect.gen(function* () {
+    const { askedAt, sandbox } = yield* limitedFor(4);
+    const failure = yield* Effect.flip(sandbox.create(CREATE_ASK));
+
+    assert.strictEqual(isStartLimited(failure) && failure.retryAfterSeconds, 4);
+    assert.lengthOf(askedAt, 1);
+  }),
 );
