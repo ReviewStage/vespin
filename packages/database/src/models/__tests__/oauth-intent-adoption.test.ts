@@ -148,7 +148,7 @@ it.layer(getTestDB())("a sign-in started before its intents moved to oauth_inten
 
   it.effect("polls a Google AI plan login, and a new one drops it with its sandbox", () =>
     Effect.gen(function* () {
-      const userId = yield* openAccount;
+      const [userId, other] = [yield* openAccount, yield* openAccount];
       const organizationId = yield* openWorkspace(userId);
       const key = yield* subscribed(userId, organizationId);
       const [polled, replaced] = [randomUUID(), randomUUID()];
@@ -170,6 +170,10 @@ it.layer(getTestDB())("a sign-in started before its intents moved to oauth_inten
         ]),
       );
 
+      expect(yield* geminiLogin(other, polled)).toBe(undefined);
+      expect(yield* dropGeminiPlanLogin({ userId: other, loginId: polled })).toStrictEqual(
+        Option.none(),
+      );
       expect(yield* geminiLogin(userId, polled)).toStrictEqual({
         organizationId,
         sandboxName: "sandbox-polled",
