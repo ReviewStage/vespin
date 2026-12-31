@@ -71,7 +71,9 @@ export const MEMBER_LIST_TASKS_TOOL = memberMcpTool({
     `stands (its status: ${Object.values(TASK_STATUS).join(", ")}) and how much it matters (its ` +
     "priority), who it is assigned to (its assignee's mention link, null for no one), the " +
     "Manager it is under (its agent mention link, null for none), the " +
-    "repository its agents work in (null for none yet), and who started it, the newest first and at most " +
+    "repository its agents work in (null for none yet), who started it, how many of its " +
+    "agents' pull requests are open, drafts among them (openPrCount), and how many of its agents " +
+    "are at work now (activeAgentCount), the newest first and at most " +
     `${TASKS_LIST_LIMIT} a page, with nextOffset where more stand and total, how many match ` +
     "in all. include adds what is left out by default: followers, each task's followers (each " +
     "with their name and id, whether they are its assignee, and whether its agents may use " +

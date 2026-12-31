@@ -27,6 +27,7 @@ import {
   turnStoppedUnderReached,
 } from "@repo/database/models/message-reads";
 import { lockTasksForBlocks } from "@repo/database/models/task-block-store";
+import { NO_TASK_COUNTS, readTaskCounts } from "@repo/database/models/task-counts";
 import { readPageById } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
 import {
@@ -1403,7 +1404,9 @@ export const LIST_TASKS_TOOL = {
     "List the tasks of your workspace, started by any member, the Done and Canceled ones " +
     "among them: each with its id, its key (such as ACME-42), its name, status, priority, " +
     "assignee's mention link, the mention link of the Manager it is under (null for none), " +
-    "repository, who started it, and whether it is the task you work on, the newest " +
+    "repository, who started it, whether it is the task you work on, " +
+    "how many of its agents' pull requests are open, drafts among them (openPrCount), and how many " +
+    "of its agents are at work now (activeAgentCount), the newest " +
     `first and at most ${TASKS_LIST_LIMIT} a page, with nextOffset where more stand and total, ` +
     "how many match in all. include adds what is left out by default: followers, each task's " +
     "followers (each with their name and id, and whether its agents may use their machines); " +
@@ -3694,6 +3697,7 @@ export function runListTasks(
           : undefined;
 
         const managers = yield* answerableManagersOf(caller, page);
+        const counts = yield* readTaskCounts(yield* callerDb(caller), pageIds);
 
         const tasks = page.map((task) => ({
           id: task.id,
@@ -3710,6 +3714,7 @@ export function runListTasks(
             : {
                 followers: (followers.get(task.id) ?? []).map((follower) => ({ ...follower })),
               }),
+          ...(counts.get(task.id) ?? NO_TASK_COUNTS),
         }));
 
         const next = offset + TASKS_LIST_LIMIT;
