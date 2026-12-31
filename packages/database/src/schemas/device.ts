@@ -53,7 +53,7 @@ export const device = pgTable(
     awayAt: timestamptz("away_at"),
   },
   (table) => [
-    index("device_user_seen").on(table.userId, table.lastSeenAt),
+    index("device_user").on(table.userId),
     uniqueIndex("device_secret_hash")
       .on(table.secretHash)
       .where(sql`${table.secretHash} is not null`),
