@@ -75,6 +75,7 @@ import { besidePool, besidePoolByInnerKey } from "./fetch-beside.js";
 import {
   type AccountHeld,
   accountHeld,
+  accountLive,
   type HeldFetch,
   heldFetch,
   unfetched,
@@ -84,7 +85,7 @@ import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
 import { heldLater, laterChanged, laterPut, laterRemoved, laterSaved } from "./later-follow.js";
-import type { HeldSlice } from "./live-collection.js";
+import { type HeldSlice, toldReads } from "./live-collection.js";
 import { heldMachineAsks, machineAskAnswered } from "./machine-asks-follow.js";
 import { heldMachines, machineChange, machineRemove } from "./machines-follow.js";
 import {
@@ -497,6 +498,13 @@ function fetchedReads(
       ),
     });
 
+    const tokenTold = toldReads<typeof LIVE_READ.GITHUB_TOKEN, string>({
+      slice: LIVE_READ.GITHUB_TOKEN,
+      empty: NO_KEYS_HELD,
+      path: (userId) => [userId],
+      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.GITHUB_TOKEN_FOLLOW),
+    });
+
     const token = yield* heldFetch<typeof LIVE_READ.GITHUB_TOKEN, string>({
       slice: LIVE_READ.GITHUB_TOKEN,
       kept: keptAccountRead(dependencies, "githubToken", keptGitHubTokenSchema),
@@ -510,11 +518,14 @@ function fetchedReads(
               "failure" in answer ? Option.none() : Option.some({ token: answer.token }),
             )
           : Effect.succeed(Option.none()),
-      tell: yield* besidePool(
-        dependencies.pool,
-        GITHUB_TOKEN_KIND,
-        liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.GITHUB_TOKEN_FOLLOW),
-      ),
+      tell: yield* besidePool(dependencies.pool, GITHUB_TOKEN_KIND, tokenTold.tell),
+    });
+
+    const commandsTold = toldReads<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
+      slice: LIVE_READ.ALLOWED_COMMANDS,
+      empty: NO_KEYS_HELD,
+      path: (userId) => [userId],
+      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.ALLOWED_COMMANDS_FOLLOW),
     });
 
     const commands = yield* heldFetch<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
@@ -532,21 +543,17 @@ function fetchedReads(
                 : Effect.succeed(Option.some({ commands: answer.commands })),
             )
           : Effect.succeed(Option.none()),
-      tell: yield* besidePool(
-        dependencies.pool,
-        ALLOWED_COMMANDS_KIND,
-        liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.ALLOWED_COMMANDS_FOLLOW),
-      ),
+      tell: yield* besidePool(dependencies.pool, ALLOWED_COMMANDS_KIND, commandsTold.tell),
     });
 
     return {
       presence,
       presenceHold: yield* accountHeld(presence, accountId),
-      commands,
+      commands: { ...commands, live: commandsTold.live },
       commandsHold: yield* accountHeld(commands, accountId),
       keys,
       keysHold: yield* accountHeld(toldWorkspacesHeld(keys, dependencies.keysWorkspace), accountId),
-      token,
+      token: { ...token, live: tokenTold.live },
       tokenHold: yield* accountHeld(token, accountId),
     };
   });
@@ -901,6 +908,7 @@ function actsOf(
     },
     HOSTS_PRESENCE_FOLLOW: {
       hold: () => fetched.presenceHold.hold,
+      live: () => accountLive(fetched.presence, dependencies.accountId),
       retry: () => fetched.presence.wake(() => true),
     },
     PROVIDER_KEYS_FOLLOW: {
@@ -909,15 +917,19 @@ function actsOf(
     },
     GITHUB_TOKEN_FOLLOW: {
       hold: () => fetched.tokenHold.hold,
+      live: () => accountLive(fetched.token, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, fetched.token),
     },
     ALLOWED_COMMANDS_FOLLOW: {
       hold: () => fetched.commandsHold.hold,
+      live: () => accountLive(fetched.commands, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, fetched.commands),
     },
     MEMORIES_FOLLOW: {
       hold: ({ workspaceId, managerId }) =>
         memories.hold(new MemoriesKey({ workspaceId, managerId })),
+      live: ({ workspaceId, managerId }) =>
+        memories.live(new MemoriesKey({ workspaceId, managerId })),
       retry: ({ workspaceId, managerId }) =>
         memories.retry(new MemoriesKey({ workspaceId, managerId })),
     },

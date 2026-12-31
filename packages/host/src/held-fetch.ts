@@ -16,6 +16,7 @@ import type { AppHostReads, AppState, HostReadKeyPath } from "./app-state.js";
 import type { HeldKeeping } from "./held-kept.js";
 import {
   type HeldAnswers,
+  type HeldKeyRead,
   type HeldRows,
   type HeldSlice,
   heldSlice,
@@ -33,6 +34,7 @@ interface FetchLoop<Rows> {
 }
 
 export interface HeldFetch<Key, Rows> {
+  readonly live: (key: Key) => HeldKeyRead;
   readonly hold: (key: Key) => Effect.Effect<void, never, Scope.Scope>;
   readonly retry: (key: Key) => Effect.Effect<void>;
   readonly wake: (named: (key: Key) => boolean) => Effect.Effect<void>;
@@ -188,6 +190,7 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
     yield* Effect.forkScoped(Stream.runForEach(yield* options.focus.heard, () => wake(() => true)));
 
     return {
+      live: slice.live,
       hold: (key) =>
         Effect.gen(function* () {
           const again = !slice.held(key) && MutableHashMap.has(loops, key);
@@ -236,6 +239,15 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
       end: slice.end,
     };
   });
+}
+
+export function accountLive(
+  read: Pick<HeldFetch<string, unknown>, "live">,
+  accountId: () => string | undefined,
+): HeldKeyRead | undefined {
+  const userId = accountId();
+
+  return userId === undefined ? undefined : read.live(userId);
 }
 
 export interface AccountHeld {

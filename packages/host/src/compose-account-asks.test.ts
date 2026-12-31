@@ -677,9 +677,14 @@ it.effect(
 
       yield* acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
       yield* settled;
+      const live = acts.GITHUB_TOKEN_FOLLOW.live?.(undefined);
+      assert.ok(live);
+      const streamed: unknown[] = [];
+      live.subscribe(() => streamed.push(live.read));
       const saving = yield* Effect.forkChild(acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN }));
       yield* settled;
       const drawn = githubToken().at(-1);
+      const drawnLive = live.read;
       yield* Deferred.succeed(answered, undefined);
       const heard = yield* Fiber.join(saving);
       yield* settled;
@@ -687,6 +692,9 @@ it.effect(
       assert.ok(isRecord(drawn));
       const drawnRead = drawn["user-dana"];
       assert.ok(isRecord(drawnRead) && isRecord(drawnRead.rows) && isRecord(drawnRead.rows.token));
+      assert.deepEqual(drawnLive, drawnRead);
+      assert.deepEqual(streamed[0], drawnRead);
+      assert.deepEqual(live.read, { rows: { token: null } });
       const { hint, login, sending } = drawnRead.rows.token;
       assert.deepEqual({ hint, login, sending }, { hint: "…wxyz", login: "", sending: true });
       assert.deepEqual(heard, { token: null, rejected: GITHUB_TOKEN_REJECTION.NO_REPO_SCOPE });
@@ -696,7 +704,7 @@ it.effect(
 );
 
 it.effect(
-  "a GitHub token save answered after another account signed in leaves that account's token as it is",
+  "a GitHub token save answered after another account signed in leaves that account's token as it is, and its stream never reads the first account's",
   () =>
     Effect.gen(function* () {
       let signedIn = "user-dana";
@@ -715,9 +723,24 @@ it.effect(
         }),
       );
 
+      vi.spyOn(client, "readGitHubToken").mockImplementation(() =>
+        Effect.sync(() => ({ token: signedIn === "user-dana" ? SAVED_TOKEN : null })),
+      );
+
+      const live = () => acts.GITHUB_TOKEN_FOLLOW.live?.(undefined);
+      yield* Effect.scoped(
+        Effect.andThen(acts.GITHUB_TOKEN_FOLLOW.hold(undefined), Effect.andThen(settled, settled)),
+      );
+      expect(live()?.read).toEqual({ rows: { token: SAVED_TOKEN } });
+
       const pending = yield* Effect.forkChild(acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN }));
       yield* Deferred.await(started);
       signedIn = "user-eve";
+      const eve = live();
+      assert.ok(eve);
+      expect(eve.read).toBeUndefined();
+      const streamed: unknown[] = [];
+      eve.subscribe(() => streamed.push(eve.read));
       yield* acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
       yield* settled;
       yield* Deferred.succeed(release, undefined);
@@ -725,7 +748,9 @@ it.effect(
       yield* settled;
 
       expect(reply).toMatchObject({ failure: AGENT_CALL_FAILURE.UNANSWERED });
-      expect(githubToken().at(-1)).toEqual({ "user-eve": { rows: { token: null } } });
+      expect(githubToken().at(-1)).toMatchObject({ "user-eve": { rows: { token: null } } });
+      expect(eve.read).toEqual({ rows: { token: null } });
+      expect(JSON.stringify(streamed)).not.toContain(SAVED_TOKEN.hint);
     }),
 );
 

@@ -551,6 +551,40 @@ function pathListeners(
   };
 }
 
+interface ToldReads<Slice extends SliceKeyed, Key> {
+  readonly tell: (slice: AppState[Slice]) => void;
+  readonly live: (key: Key) => HeldKeyRead;
+}
+
+export function toldReads<Slice extends SliceKeyed, Key>(options: {
+  readonly slice: Slice;
+  readonly empty: AppState[Slice];
+  readonly path: (key: Key) => HostReadKeyPath<Slice>;
+  readonly tell: (slice: AppState[Slice]) => void;
+}): ToldReads<Slice, Key> {
+  let told = options.empty;
+  const listeners = pathListeners((path) => readAt(told, path));
+
+  return {
+    tell: (slice) => {
+      told = slice;
+      options.tell(slice);
+      listeners.replaced();
+    },
+    live: (key) => {
+      const path = options.path(key);
+
+      return {
+        slice: options.slice,
+        get read() {
+          return readAt(told, path);
+        },
+        subscribe: (listener) => listeners.subscribe(path, listener),
+      };
+    },
+  };
+}
+
 const encoder = new TextEncoder();
 
 const KEEP_EVERY = Duration.seconds(10);

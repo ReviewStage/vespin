@@ -37,7 +37,7 @@ export interface KeptNow extends KeptRead {
 export type LiveFollowHandler<Follow extends AnyLiveFollowDeclaration> = {
   readonly hold: (key: FollowKey<Follow>) => Effect.Effect<void, never, Scope.Scope>;
   readonly now?: (key: FollowKey<Follow>) => KeptNow;
-  readonly live?: (key: FollowKey<Follow>) => HeldKeyRead;
+  readonly live?: (key: FollowKey<Follow>) => HeldKeyRead | undefined;
 } & ([NonNullable<Follow["retryName"]>] extends [never]
   ? { readonly retry?: never }
   : {

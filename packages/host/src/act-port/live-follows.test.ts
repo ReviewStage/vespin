@@ -1,11 +1,13 @@
 import { expect, it } from "@effect/vitest";
 import type { AgentSuggestion } from "@repo/features/agent-suggestion-live";
+import type { WorkspaceTokenRepository } from "@repo/features/github-repositories-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, Option, Stream } from "effect";
 import { vi } from "vitest";
 import { ACT_KIND } from "../acts.js";
-import { NO_AGENT_SUGGESTIONS } from "../app-state.js";
+import { type AppHostRead, NO_AGENT_SUGGESTIONS, NO_KEYS_HELD } from "../app-state.js";
 import { HOST_ACTS } from "../contract/index.js";
+import { heldFetch } from "../held-fetch.js";
 import { NOT_STORED } from "../held-kept.js";
 import { heldSlice } from "../live-collection.js";
 import { liveFollowProcedures } from "./live-follows.js";
@@ -133,5 +135,54 @@ it.effect("a follow with no read of its key holds and retries, and yields nothin
     yield* Deferred.await(released);
     expect(yield* Effect.promise(() => next)).toMatchObject({ done: true });
     expect(calls).toEqual([`hold ${A}`, `retry ${A}`, `release ${A}`]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a fetched read's follow yields the read it opens on, then each answer at its key", () =>
+  Effect.gen(function* () {
+    const fetched = yield* Deferred.make<void>();
+
+    const repositories = yield* heldFetch<typeof LIVE_READ.TOKEN_REPOSITORIES, string>({
+      slice: LIVE_READ.TOKEN_REPOSITORIES,
+      empty: NO_KEYS_HELD,
+      path: (workspaceId) => [workspaceId],
+      gate: () => true,
+      focus: { heard: Effect.succeed(Stream.never) },
+      fetch: () => Effect.as(Deferred.await(fetched), Option.some([])),
+      tell: () => undefined,
+      kept: NOT_STORED,
+    });
+
+    const port = testActPort(
+      liveFollowProcedures(HOST_ACTS, {
+        WORKSPACE_TOKEN_REPOSITORIES_FOLLOW: {
+          hold: ({ workspaceId }) => repositories.hold(workspaceId),
+          live: ({ workspaceId }) => repositories.live(workspaceId),
+          retry: ({ workspaceId }) => repositories.retry(workspaceId),
+        },
+      }),
+    );
+
+    yield* Effect.addFinalizer(() => Effect.sync(port.close));
+
+    const stream = yield* Effect.promise(() =>
+      port.as(PANEL)[ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_FOLLOW]({ workspaceId: "acme" }),
+    );
+
+    const next = Effect.promise(() => stream.next());
+
+    const told = (read: AppHostRead<readonly WorkspaceTokenRepository[]> | undefined) => ({
+      done: false,
+      value: { slice: LIVE_READ.TOKEN_REPOSITORIES, read },
+    });
+
+    expect(yield* next).toEqual(told(undefined));
+    yield* Deferred.succeed(fetched, undefined);
+    expect(yield* next).toEqual(told({ rows: [] }));
+
+    const added = [{ fullName: "acme/app", addedBy: "user-dana", addedAt: 1, removable: true }];
+    yield* repositories.answered("acme", added);
+    expect(yield* next).toEqual(told({ rows: added }));
+    yield* Effect.promise(async () => stream.return?.(undefined));
   }).pipe(Effect.scoped),
 );
