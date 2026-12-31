@@ -25,6 +25,7 @@ import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { agentFollower } from "../schemas/agent-follower.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
+import { COMMAND_FAMILY, commandTable } from "../schemas/command.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
@@ -287,6 +288,31 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
         .update(machineCommand)
         .set(set)
         .where(and(selfScope(viewer, machineCommand.userId), where)),
+    claimWaitingMachineCommands: (claimedAt: Date, where?: SQL) => {
+      const waiting = and(
+        selfScope(viewer, machineCommand.userId),
+        isNull(machineCommand.claimedAt),
+        where,
+      );
+
+      const unheld = queryBuilder
+        .select({ id: machineCommand.id })
+        .from(machineCommand)
+        .innerJoin(commandTable, eq(commandTable.id, machineCommand.id))
+        .where(
+          and(
+            waiting,
+            eq(commandTable.family, COMMAND_FAMILY.MACHINE_COMMAND),
+            isNull(commandTable.claimedAt),
+          ),
+        )
+        .for("update", { of: machineCommand, skipLocked: true });
+
+      return db
+        .update(machineCommand)
+        .set({ claimedAt })
+        .where(and(waiting, inArray(machineCommand.id, unheld)));
+    },
     updateMachineAsks: (set: PgUpdateSetSource<typeof machineCommandAsk>, where?: SQL) =>
       db
         .update(machineCommandAsk)
