@@ -1458,7 +1458,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
   );
 
   it.effect(
-    "a second ask in a thread is refused in the turn that asked the first unless it names that ask, and replaces the open one in a later turn",
+    "a new ask in a thread replaces the open one, in the same turn or a later one, and an older caller's replaces is ignored",
     () =>
       Effect.gen(function* () {
         const manager = yield* openManager;
@@ -1473,22 +1473,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
 
         assert.equal(first.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(first));
         const queueKey = String(first.message_id);
-
-        const beside = yield* asked(manager, {
-          text: "Which region hosts it?",
-          thread: queueKey,
-          ask: REGION_ASK,
-        });
-
-        assert.equal(beside.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(beside));
-        assert.match(String(beside.reason), /Which queue sends the invitation emails\?/u);
-        assert.match(String(beside.reason), new RegExp(queueKey, "u"));
-
-        const chat = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
-          limit: 10,
-        });
-
-        assert.equal(chat.length, 1, "the refused ask wrote no chat line");
         const standing = yield* agentInboxItemOfKey(poster, queueKey);
         assert.equal(Option.getOrThrow(standing).status, INBOX_STATUS.OPEN);
 
@@ -1518,10 +1502,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
           text: "Which queue sends the invitation emails, and which region hosts it?",
           thread: queueKey,
           ask: { type: INBOX_ASK.ANSWER },
-          replaces: queueKey,
         });
 
         assert.equal(folded.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(folded));
+        assert.match(String(folded.note), new RegExp(queueKey, "u"), "the manager hears which");
         const replaced = Option.getOrThrow(yield* agentInboxItemOfKey(poster, queueKey));
         assert.equal(replaced.status, INBOX_STATUS.CLOSED);
         const foldedKey = String(folded.message_id);
@@ -1532,6 +1516,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
           text: "Which queue, which region, and who owns the sender domain?",
           thread: queueKey,
           ask: { type: INBOX_ASK.ANSWER },
+          replaces: queueKey,
         });
 
         assert.equal(again.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(again));

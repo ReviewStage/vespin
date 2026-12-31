@@ -91,12 +91,12 @@ import {
   askWords,
   bodyFiles,
   type EmbedTerms,
+  openAskStanding,
   pictureWords,
   placeChatAsk,
   placeChatNotice,
   postChatAsk,
   readiedPost,
-  sameTurnAskStanding,
   type ThreadPoster,
 } from "./inbox.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
@@ -162,12 +162,6 @@ const SEND_TO_USER_INPUT = Schema.Struct({
     ),
   ),
   title: inboxThreadPostInputSchema.fields.title,
-  replaces: Schema.optionalKey(
-    describeWire(
-      inboxThreadPostInputSchema.fields.replaces.schema,
-      "Only to correct an ask you sent earlier in this same turn: its message id. An ask from an earlier turn needs none.",
-    ),
-  ),
   fromMessage: FROM_MESSAGE_INPUT,
 });
 
@@ -209,7 +203,7 @@ const CHAT_ASK_WORDS =
   "it shows in chat and their Inbox, and their reply arrives in that message's thread. " +
   "title is its name in the Inbox (default: the first line of text). " +
   askWords("text") +
-  "so a new ask replaces the one still open from an earlier turn, and a turn asks once in a thread: put every question in that one ask. " +
+  "and a new ask replaces it: put every question still needed in the new one. " +
   `Withdraw an ask you no longer need with ${INBOX_TOOL.WITHDRAW} (key = message id).`;
 
 export const SEND_TO_USER_TOOL = {
@@ -606,7 +600,7 @@ const callThreadOf = (manager: Agent, poster: ThreadPoster, asking: boolean) =>
 
     if (Option.isNone(root)) return undefined;
 
-    if (asking && (yield* sameTurnAskStanding(poster, root.value, undefined)) !== undefined) {
+    if (asking && (yield* openAskStanding(poster, root.value, undefined)) !== undefined) {
       return undefined;
     }
 
@@ -626,7 +620,7 @@ export function sentToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { ask, intent, to, title, replaces, fromMessage } = send;
+  const { ask, intent, to, title, fromMessage } = send;
   const threadTs = send.thread === NEW_THREAD ? undefined : send.thread;
 
   const poster = posterOf(manager);
@@ -663,15 +657,6 @@ export function sentToUser(
     const askedBefore = Option.isSome(sentBefore)
       ? Option.isSome(yield* agentInboxItemOfKey(poster, sentBefore.value.id))
       : false;
-
-    const standing =
-      ask === undefined || threadTs === undefined || askedBefore
-        ? undefined
-        : yield* sameTurnAskStanding(poster, threadTs, replaces);
-
-    if (standing !== undefined) {
-      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(standing));
-    }
 
     const noticed =
       to !== undefined && NOTICED_INTENTS.has(intent) && Option.isNone(sentBefore)

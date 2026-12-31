@@ -114,7 +114,6 @@ import {
   readNamedPicture,
 } from "./inbox-kept-picture.js";
 import { withdrawChatOf } from "./manager-chat-line.js";
-import { runningTurnOf } from "./manager-chat-row.js";
 
 const MAX_PICTURE_MB = (INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1);
 
@@ -411,7 +410,7 @@ function openAskRefusal(opens: readonly OpenAskInThread[]): string {
   );
 }
 
-function openAskStanding(
+export function openAskStanding(
   agent: ThreadPoster,
   key: string,
   replaces: string | undefined,
@@ -419,28 +418,6 @@ function openAskStanding(
   return Effect.map(openAsksInThread(agent, key), (opens) =>
     opens.every((open) => open.key === replaces) ? undefined : openAskRefusal(opens),
   );
-}
-
-function sameTurnRefusal(opens: readonly OpenAskInThread[]): string {
-  return (
-    `Not posted: you already asked in this thread this turn, on ${opens.map(openAskWords).join("; and on ")}, and a thread holds one open ask. ` +
-    "Send one ask carrying every question still needed, that ask's and the new, with replaces set to its key."
-  );
-}
-
-export function sameTurnAskStanding(
-  agent: ThreadPoster,
-  key: string,
-  replaces: string | undefined,
-): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    const turnId = yield* runningTurnOf(agent);
-
-    if (turnId === null) return undefined;
-    const opens = (yield* openAsksInThread(agent, key)).filter((open) => open.turnId === turnId);
-
-    return opens.every((open) => open.key === replaces) ? undefined : sameTurnRefusal(opens);
-  });
 }
 
 function replacedNote(keys: readonly string[]): string {

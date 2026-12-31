@@ -1340,12 +1340,7 @@ function chatThreadIds(agentId: string, messageId: string) {
 
 const findOpenAsksInThread = SqlSchema.findAll({
   Request: Schema.Struct({ ...AgentKeySchema.fields, key: Schema.String }),
-  Result: Schema.Struct({
-    key: Schema.String,
-    title: Schema.String,
-    text: Schema.String,
-    turnId: Schema.NullOr(Schema.String),
-  }),
+  Result: Schema.Struct({ key: Schema.String, title: Schema.String, text: Schema.String }),
   execute: ({ userId, agentId, key }) =>
     Database.use((db) =>
       db
@@ -1353,7 +1348,6 @@ const findOpenAsksInThread = SqlSchema.findAll({
           key: inboxItem.key,
           title: inboxItem.title,
           text: sql<string>`coalesce(${inboxMessage.itemText}, ${inboxMessage.text})`,
-          turnId: inboxMessage.turnId,
         })
         .from(inboxItem)
         .innerJoin(inboxMessage, eq(inboxMessage.id, inboxItem.openAskMessageId))
@@ -3788,7 +3782,6 @@ export interface OpenAskInThread {
   readonly key: string;
   readonly title: string;
   readonly text: string;
-  readonly turnId: string | null;
 }
 
 export function askRepliedTo(
