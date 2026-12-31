@@ -280,7 +280,7 @@ export const messageOperations = [
       agentTool: {
         name: "chat_edit",
         description:
-          'Correct a message you sent with chat_send or send_slack_message by editing it, never with a second "Correction:" message: a typo, a wrong link or chip, or a wrong fact. An edit mirrors to Slack too and shows (edited), but marks nothing unread and notifies no one, in Vespin or Slack. Never edit an acknowledgment into an outcome: a status outcome or result goes in a new chat_send message, with an ask where they must act. An edit changes only the words, even once its ask is answered or it has replies; the ask itself stays as sent, and changing it is a new ask with `replaces`. You edit only your own messages, and never a line spoken on a voice call.',
+          'Correct a message you sent with chat_send or send_slack_message by editing it, never with a second "Correction:" message: a typo, a wrong link or chip, or a wrong fact. An edit mirrors to Slack too and shows (edited), but marks nothing unread and notifies no one, in Vespin or Slack. Never edit an acknowledgment into an outcome: a status outcome or result goes in a new chat_send message, with an ask where they must act. An edit changes only the words, even once its ask is answered or it has replies; the ask itself stays as sent, and changing it is a new ask in its thread. You edit only your own messages, and never a line spoken on a voice call.',
       },
     },
   }),
