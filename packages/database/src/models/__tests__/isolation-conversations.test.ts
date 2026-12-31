@@ -23,7 +23,8 @@ import {
 import { sentLineId } from "@repo/wire/host-ids";
 import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { and, asc, eq } from "drizzle-orm";
-import { Duration, Effect, Option, Result, Schema } from "effect";
+import { Duration, Effect, Exit, Option, Result, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
@@ -58,6 +59,7 @@ import { createAgent, recordAgentRunnerToken } from "../agent-store.js";
 import { ATTACHMENT_BODY } from "../attachment-body.js";
 import {
   appendSessionEntries,
+  copySessionEntries,
   deleteSessionEntries,
   listSessionEntrySessions,
   listSessionEntrySubkeys,
@@ -702,6 +704,70 @@ it.layer(getTestDB())(
             ).toEqual(uuids.map(entry));
           }),
         4_000,
+      );
+
+      it.effect(
+        "a batch retried after its compaction step failed, or after its answer was lost, stores each entry once",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAgent;
+            const client = yield* SqlClient.SqlClient;
+
+            const compaction = {
+              type: "system",
+              subtype: "compact_boundary",
+              uuid: "boundary",
+              compactMetadata: { preservedMessages: { uuids: ["b"] } },
+            };
+
+            const batch = [entry("a"), entry("b"), compaction];
+
+            const append = (key: typeof MAIN | typeof SUBAGENT) =>
+              appendSessionEntries(owner.userId, owner.conversationId, key, written(batch));
+
+            yield* client`create function refuse_resume() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`;
+            yield* client`create trigger refuse_resume before update on claude_session_entries for each row execute function refuse_resume()`;
+            const failed = yield* Effect.exit(append(MAIN));
+            yield* client`drop trigger refuse_resume on claude_session_entries`;
+            yield* client`drop function refuse_resume()`;
+
+            expect(Exit.isFailure(failed)).toBe(true);
+            expect(yield* loaded(owner.userId, owner.conversationId, MAIN)).toEqual([]);
+
+            for (const key of [MAIN, MAIN, SUBAGENT, SUBAGENT]) yield* append(key);
+
+            expect(yield* loaded(owner.userId, owner.conversationId, MAIN)).toEqual(batch);
+            expect(yield* loaded(owner.userId, owner.conversationId, SUBAGENT)).toEqual(batch);
+            expect(
+              (yield* loadSessionEntryPage(owner.userId, owner.conversationId, MAIN, null, {
+                fromLatestCompaction: true,
+              })).entries.map((row) => row.entry),
+            ).toEqual([entry("b"), compaction]);
+          }),
+      );
+
+      it.effect("a copy that joins two projects' transcripts stores an entry they share once", () =>
+        Effect.gen(function* () {
+          const source = yield* openAgent;
+          const copy = yield* openAgent;
+          const batch = [entry("a"), entry("b")];
+
+          for (const projectKey of [MAIN.projectKey, "-another-project"]) {
+            yield* appendSessionEntries(
+              source.userId,
+              source.conversationId,
+              { ...MAIN, projectKey },
+              written(batch),
+            );
+          }
+
+          yield* copySessionEntries(source, copy.conversationId, {
+            projectKey: MAIN.projectKey,
+            keptProjects: [],
+          });
+
+          expect(yield* loaded(copy.userId, copy.conversationId, MAIN)).toEqual(batch);
+        }),
       );
     });
 
