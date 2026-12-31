@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 
@@ -19,5 +19,8 @@ export const workspaceTokenRepository = pgTable(
       table.organizationId,
       sql`lower(${table.repository})`,
     ),
+    index("workspace_token_repository_added_by_user_id")
+      .on(table.addedByUserId)
+      .where(sql`${table.addedByUserId} is not null`),
   ],
 );

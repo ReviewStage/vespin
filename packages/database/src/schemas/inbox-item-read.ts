@@ -1,4 +1,4 @@
-import { boolean, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
 import { inboxItem } from "./inbox.js";
@@ -16,5 +16,8 @@ export const inboxItemRead = pgTable(
     readThrough: timestamptz("read_through"),
     markedUnread: boolean("marked_unread").notNull().default(false),
   },
-  (table) => [uniqueIndex("inbox_item_read_item_user").on(table.itemId, table.userId)],
+  (table) => [
+    uniqueIndex("inbox_item_read_item_user").on(table.itemId, table.userId),
+    index("inbox_item_read_user_id").on(table.userId),
+  ],
 );

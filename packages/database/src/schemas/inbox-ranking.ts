@@ -25,7 +25,10 @@ export const inboxRanking = pgTable(
       .references(() => agentTable.id, { onDelete: "cascade" }),
     rankedAt: timestamptz("ranked_at").notNull(),
   },
-  (table) => [index("inbox_ranking_current").on(table.userId, table.agentId, table.rankedAt)],
+  (table) => [
+    index("inbox_ranking_current").on(table.userId, table.agentId, table.rankedAt),
+    index("inbox_ranking_agent_id").on(table.agentId),
+  ],
 );
 
 const TIERS = sql.join(

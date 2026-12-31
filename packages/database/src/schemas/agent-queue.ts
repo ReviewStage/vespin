@@ -42,6 +42,7 @@ export const queuedMessage = pgTable(
     uniqueIndex("queued_message_agent_send_key")
       .on(table.agentId, table.sendKey)
       .where(sql`${table.sendKey} is not null`),
+    index("queued_message_user_id").on(table.userId),
   ],
 );
 

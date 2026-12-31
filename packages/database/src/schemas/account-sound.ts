@@ -70,5 +70,6 @@ export const accountSoundChoice = pgTable(
         sql`, `,
       )})`,
     ),
+    index("account_sound_choice_user_id_sound_id").on(table.userId, table.soundId),
   ],
 );

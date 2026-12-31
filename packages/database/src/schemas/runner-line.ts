@@ -44,5 +44,6 @@ export const runnerLine = pgTable(
     uniqueIndex("runner_line_agent_line")
       .on(table.agentId, table.lineId)
       .where(sql`${table.lineId} is not null`),
+    index("runner_line_user_id").on(table.userId),
   ],
 );

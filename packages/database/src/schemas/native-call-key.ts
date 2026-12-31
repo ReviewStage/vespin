@@ -1,4 +1,4 @@
-import { pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { index, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
 import { conversations } from "./storage.js";
@@ -16,5 +16,8 @@ export const nativeCallKey = pgTable(
     key: text("key").notNull(),
     mintedAt: timestamptz("minted_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.userId, table.conversationId, table.digest] })],
+  (table) => [
+    primaryKey({ columns: [table.userId, table.conversationId, table.digest] }),
+    index("native_call_key_conversation_id").on(table.conversationId),
+  ],
 );
