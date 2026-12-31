@@ -35,6 +35,16 @@ describe("a Manager's turn envelope", () => {
 </turn>`);
   });
 
+  it("leaves out the message of an event that says nothing", () => {
+    const event = { ...MEMBER, askAnswer: { key: "1a2b3c4d", choice: "Ship it" } };
+
+    expect(
+      written(turnEnvelope(undefined, [{ event, content: [] }])),
+    ).toBe(`  <event kind="member" from="932cd464" sender="${ADA}">
+    <ask-answer key="1a2b3c4d" choice="Ship it" />
+  </event>`);
+  });
+
   it("leaves out what does not stand", () => {
     expect(one(MEMBER)).toBe(
       `<turn now="2026-12-30T20:27:09-05:00" tz="America/New_York">

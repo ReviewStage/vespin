@@ -121,12 +121,13 @@ function eventState(event: TurnEvent): readonly string[] {
 }
 
 function eventBlocks({ event, content }: TurnEventSaid): readonly ContentBlock[] {
-  const head = [
+  const opened = [
     `  ${openTag("event", [["kind", event.kind], ...eventAttributes(event)])}>`,
     ...eventState(event),
-    "    <message>",
   ].join("\n");
 
+  if (content.length === 0) return [{ type: "text", text: `${opened}\n  </event>` }];
+  const head = `${opened}\n    <message>`;
   const tail = "</message>\n  </event>";
 
   const said = content.map(

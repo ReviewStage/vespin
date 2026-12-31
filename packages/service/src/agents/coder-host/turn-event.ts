@@ -9,7 +9,7 @@ import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
 import { readAccountName } from "@repo/database/models/workspace-store";
 import { type LineCause, readLineCause } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { answeredAsk, answerWords } from "@repo/features/inbox-wire";
+import { answeredAsk, answerWords, chatAnswerSaid } from "@repo/features/inbox-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { taskKey } from "@repo/features/workspace-key";
@@ -148,6 +148,18 @@ const eventOf = (agent: Agent, line: LineCause): EventEffect<TurnEvent> => {
   }
 };
 
+function saidBeside(event: TurnEvent, content: readonly ContentBlock[]): readonly ContentBlock[] {
+  if (event.kind !== TURN_EVENT.MEMBER || event.askAnswer === undefined) return content;
+
+  return content.flatMap((block) => {
+    const said = block.type === "text" ? chatAnswerSaid(block.text) : undefined;
+
+    if (said === undefined) return [block];
+
+    return said === "" ? [] : [{ type: "text" as const, text: said }];
+  });
+}
+
 interface EnvelopedLine {
   readonly relayed: boolean;
   readonly content: readonly ContentBlock[];
@@ -173,7 +185,10 @@ export const envelopedLine = (
     const notes: readonly ContentBlock[] =
       mentioned === undefined ? [] : [{ type: "text", text: withoutEnvelopeTags(mentioned) }];
 
-    const enveloped = [...turnEnvelope(clock, [{ event, content }]), ...notes];
+    const enveloped = [
+      ...turnEnvelope(clock, [{ event, content: saidBeside(event, content) }]),
+      ...notes,
+    ];
 
     return {
       relayed: event.kind === TURN_EVENT.AGENT,
@@ -184,11 +199,7 @@ export const envelopedLine = (
           case COMMAND_ROUTE.ESCAPED:
             return enveloped;
           case COMMAND_ROUTE.BARE:
-            return [
-              ...turnEnvelope(clock, [{ event, content: [{ type: "text", text: "" }] }]),
-              ...notes,
-              ...content,
-            ];
+            return [...turnEnvelope(clock, [{ event, content: [] }]), ...notes, ...content];
           case COMMAND_ROUTE.COMPACT:
           case COMMAND_ROUTE.GOAL:
             return [...content, ...notes];

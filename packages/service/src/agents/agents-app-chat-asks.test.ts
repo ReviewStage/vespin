@@ -31,7 +31,7 @@ import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
 import { THREAD_LINE_EVENT } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { Clock, Effect, Option, Result, Schema } from "effect";
+import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
@@ -66,6 +66,7 @@ import {
 import { firstIntegrationAccount } from "../testing/integration-connect.js";
 import { withdrawAsk } from "./coder-host/inbox.js";
 import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
+import { envelopedLine } from "./coder-host/turn-event.js";
 
 const readThreadSchema = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -110,13 +111,28 @@ const askedOnManagerChat = (
     return { ...inbox, db, item: posted.success, askId };
   });
 
-const managerChatAnswered = (agentSessions = fakeAgentSessions()) =>
+const managerHeard = (
+  agentSessions: ReturnType<typeof fakeAgentSessions>,
+  owner: string,
+  agentId: string,
+) =>
+  Effect.gen(function* () {
+    const { message: words, lineId } = agentSessions.sent.at(-1)?.message ?? {};
+    assert.ok(Predicate.isString(words) && lineId !== undefined);
+    const agent = Option.getOrThrow(yield* readAgent(owner, agentId));
+    const content = [{ type: "text" as const, text: words }];
+    const { content: blocks } = yield* envelopedLine(agent, lineId, content, undefined);
+
+    return blocks.map((block) => (block.type === "text" ? block.text : "")).join("\n");
+  });
+
+const managerChatAnswered = (agentSessions = fakeAgentSessions(), text = "Ship it.") =>
   Effect.gen(function* () {
     const asked = yield* askedOnManagerChat(agentSessions);
     const { owner, agent, message, item, askId } = asked;
 
     const answered = yield* message(item.id, {
-      text: "Ship it.",
+      text,
       clientKey: randomUUID(),
       attachments: [],
       answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] },
@@ -171,17 +187,30 @@ it.layer(getTestDB())("asks in a manager's chat", (it) => {
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
-        const { said } = yield* managerChatAnswered(agentSessions);
-
-        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
+        const { said, owner, agent, item } = yield* managerChatAnswered(agentSessions);
+        const heard = yield* managerHeard(agentSessions, owner, agent.id);
 
         assert.deepEqual(
           { text: said.text, inThread: said.threadRoot, fromInbox: said.inboxMessageId !== null },
           { text: "Ship it.", inThread: "a1b2c3d4", fromInbox: true },
         );
-        assert.ok(heard.includes(`message ${said.id} in thread a1b2c3d4:`), heard);
-        assert.ok(heard.includes('Answering your ask \\"App icon: sign off?\\": Chose'), heard);
+        assert.ok(heard.includes(`kind="member" from="${said.id}" thread="a1b2c3d4"`), heard);
+        assert.ok(
+          heard.includes(`<ask-answer key="${item.key}" choice="Approve the icon" />`),
+          heard,
+        );
+        assert.ok(heard.includes("<message>Ship it.</message>"), heard);
       }),
+  );
+
+  it.effect("a member's pick without a word reaches the Manager as the answer alone", () =>
+    Effect.gen(function* () {
+      const agentSessions = fakeAgentSessions();
+      const { owner, agent } = yield* managerChatAnswered(agentSessions, "");
+      const heard = yield* managerHeard(agentSessions, owner, agent.id);
+
+      assert.match(heard, /choice="Approve the icon" \/>\n(?: {4}<task [^\n]*\n)? {2}<\/event>$/u);
+    }),
   );
 
   it.effect(
@@ -250,8 +279,9 @@ it.layer(getTestDB())("asks in a manager's chat", (it) => {
           ["Here's the icon for sign-off.", "I like it.", [clientKey, "Make it bluer first."]],
         );
 
-        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
-        assert.ok(heard.includes('Answering your ask \\"App icon: sign off?\\"'), heard);
+        const heard = yield* managerHeard(agentSessions, owner, agent.id);
+        assert.ok(heard.includes(`<ask-answer key="${item.key}"`), heard);
+        assert.ok(heard.includes("<message>Make it bluer first.</message>"), heard);
 
         const later = randomUUID();
         yield* reply(owner, "Thanks.", later);
@@ -413,15 +443,15 @@ it.layer(getTestDB())("asks in a manager's chat", (it) => {
         const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
         assert.ok(said !== undefined, JSON.stringify(thread));
 
-        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
+        const heard = yield* managerHeard(agentSessions, owner, agent.id);
 
         assert.deepEqual(
           { text: said.text, inThread: said.threadRoot, fromInbox: said.inboxMessageId !== null },
           { text: "", inThread: "a1b2c3d4", fromInbox: true },
         );
-        assert.ok(heard.includes(`message ${said.id} in thread a1b2c3d4:`), heard);
+        assert.ok(heard.includes(`kind="member" from="${said.id}" thread="a1b2c3d4"`), heard);
         assert.ok(
-          heard.includes('Resolved your ask \\"App icon: sign off?\\" without an answer.'),
+          heard.includes('Resolved your ask "App icon: sign off?" without an answer.'),
           heard,
         );
 
