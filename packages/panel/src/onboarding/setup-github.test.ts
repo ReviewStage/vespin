@@ -394,7 +394,7 @@ test("Settings lists the App's and the token's repositories once an account, sea
   };
 
   mountDrawn(
-    { installed: true, repositories: [RELAY] },
+    { installed: true, repositories: [{ ...RELAY, private: true }] },
     createElement(WorkspaceConnectionGroup, { workspace, provider: INTEGRATION_PROVIDER.GITHUB }),
     [ON_TOKEN, { ...ON_TOKEN, fullName: "Birch/site", removable: false }],
   );
@@ -406,6 +406,7 @@ test("Settings lists the App's and the token's repositories once an account, sea
   );
   expect(document.body.textContent).toContain("emptyNo repositories");
   expect(document.body.textContent).not.toContain("Token");
+  expect(document.body.querySelector('[aria-label="Private"]')).toBeNull();
   expect(document.body.querySelector('button[aria-haspopup="menu"]')).toBeNull();
 
   const search = document.body.querySelector<HTMLInputElement>(
@@ -421,6 +422,8 @@ test("Settings lists the App's and the token's repositories once an account, sea
 
   await pressButton("Edit");
   expect(pressable("checkbox", "relay").hasAttribute("disabled")).toBe(true);
+  expect(pressable("checkbox", "relay").querySelector('[aria-label="Private"]')).not.toBeNull();
+  expect(pressable("checkbox", "site").querySelector('[aria-label="Private"]')).toBeNull();
   expect(pressable("checkbox", "site").textContent).toContain("Added by a teammate");
   expect(document.body.textContent).not.toContain("Select all");
   await press("checkbox", "ledger");

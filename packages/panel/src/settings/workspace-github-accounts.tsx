@@ -27,7 +27,6 @@ import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   ANNOUNCE,
-  Badge,
   BUTTON_VARIANT,
   Button,
   CHOICE_DENSITY,
@@ -200,8 +199,7 @@ function RepositoryChecks({
         options={repositories.map((one) => ({
           value: one.fullName,
           label: repositoryNames(one.fullName).name,
-          after:
-            one.private === true ? <Badge>{REPOSITORY_CHOICE_WORDS.PRIVATE}</Badge> : undefined,
+          privateLabel: one.private === true ? REPOSITORY_CHOICE_WORDS.PRIVATE : undefined,
           badge: one.note,
           locked: one.locked,
           replayMasked: true,

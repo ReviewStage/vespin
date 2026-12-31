@@ -14,6 +14,7 @@ import {
   rovingItem,
   useRovingKeys,
 } from "../roving-keys/roving-keys.js";
+import { PrivateMark } from "../row-mark/row-mark.js";
 import {
   CHOICE_BOX_CORNER,
   CHOICE_BOX_FRAME,
@@ -133,6 +134,7 @@ export interface ChoiceOption<Value extends string> {
   state?: ReactNode;
   disabled?: boolean | undefined;
   locked?: boolean | undefined;
+  privateLabel?: string | undefined;
   tone?: StatusTone | undefined;
   replayMasked?: boolean | undefined;
 }
@@ -255,6 +257,7 @@ function ChoiceWords({
   words?: WordsDrawer | undefined;
 }): React.JSX.Element {
   const hung = after ?? option.after;
+  const name = <ReplayWords masked={option.replayMasked}>{words(option.label)}</ReplayWords>;
 
   return (
     <span className={cn("ui-choice-words flex flex-auto flex-col gap-0.5 min-w-0")}>
@@ -266,7 +269,14 @@ function ChoiceWords({
             labelFlex(option, look),
           )}
         >
-          <ReplayWords masked={option.replayMasked}>{words(option.label)}</ReplayWords>
+          {option.privateLabel === undefined ? (
+            name
+          ) : (
+            <span className="flex items-center gap-ui-4">
+              <span className="min-w-0">{name}</span>
+              <PrivateMark label={option.privateLabel} />
+            </span>
+          )}
           {!compact || option.state === undefined || option.state === null ? null : (
             <>
               <span className="sr-only">{"\u00a0"}</span>
