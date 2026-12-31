@@ -22,7 +22,7 @@ import {
 } from "@repo/features/machine-command-wire";
 import { MESSAGE_ROLE, Viewer } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Clock, Effect, Exit, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { memberDb, scopedDb } from "../../core/scoped-db.js";
@@ -31,7 +31,6 @@ import { user } from "../../schemas/auth.js";
 import { device } from "../../schemas/device.js";
 import { deviceAgentLine } from "../../schemas/device-agent.js";
 import { HOST_SANDBOX_STATE } from "../../schemas/host-sandbox.js";
-import { machineCommandDeviceListener } from "../../schemas/machine-command.js";
 import { messages } from "../../schemas/storage.js";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import {
@@ -40,6 +39,7 @@ import {
   getTestDB,
   hostSandboxOn,
   joinWorkspace,
+  machineGoesQuiet,
   openAccounts,
   openAgentConversation,
   openAgentOnOwnTask,
@@ -93,11 +93,11 @@ import {
   heardFromAnotherAccount,
   machineCommandResult,
   machineCommandsWaiting,
-  macListeningSince,
   markMachineListening,
   queueMachineCommand,
   settleMachineCommand,
 } from "../machine-command-store.js";
+import { accountListening } from "../machine-listeners.js";
 import { keepRunsOnPick, readRunsOnPick } from "../runs-on-pick.js";
 
 it.layer(getTestDB())("one account's machines, which no other account reads or drives", (it) => {
@@ -120,18 +120,17 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           yield* registerDevice(owner, { id: laptop, name: "Laptop", ...DEVICE_LAYOUT });
           yield* registerDevice(outsider, { id: theirs, name: "Outside", ...DEVICE_LAYOUT });
           const darwin = DEVICE_PLATFORM.DARWIN;
-          const since = new Date(0);
 
-          assert.deepEqual(yield* workspaceMachinesOf(owner, shared, since), [
+          assert.deepEqual(yield* workspaceMachinesOf(owner, shared), [
             { id: laptop, name: "Laptop", platform: darwin, userId: owner, online: true },
             { id: studio, name: "Studio", platform: darwin, userId: other, online: true },
           ]);
-          assert.deepEqual(yield* workspaceMachinesOf(owner, shared, since, other), [
+          assert.deepEqual(yield* workspaceMachinesOf(owner, shared, other), [
             { id: studio, name: "Studio", platform: darwin, userId: other, online: true },
           ]);
-          assert.deepEqual(yield* workspaceMachinesOf(outsider, shared, since), [], "not a member");
+          assert.deepEqual(yield* workspaceMachinesOf(outsider, shared), [], "not a member");
           assert.deepEqual(
-            yield* workspaceMachinesOf(outsider, elsewhere, since, other),
+            yield* workspaceMachinesOf(outsider, elsewhere, other),
             [],
             "a workspace the member is not in",
           );
@@ -157,35 +156,24 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           yield* joinWorkspace(shared, other);
           const studio = randomUUID();
           yield* registerDevice(other, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
-          const heard = new Date(0);
 
-          const usageOf = (since: Date) =>
-            Effect.map(workspaceMachinesOf(owner, shared, since), ([machine]) => machine?.usage);
+          const usage = Effect.map(
+            workspaceMachinesOf(owner, shared),
+            ([machine]) => machine?.usage,
+          );
 
           yield* markMachineListening(yield* memberDb(other), studio, { cpu: 42, memory: 67 });
           yield* markMachineListening(yield* memberDb(owner), studio, { cpu: 99, memory: 99 });
 
-          assert.deepEqual(
-            yield* usageOf(heard),
-            { cpu: 42, memory: 67 },
-            "another account's beat",
-          );
-          assert.equal(yield* usageOf(new Date(1)), undefined, "a beat gone quiet");
+          assert.deepEqual(yield* usage, { cpu: 42, memory: 67 }, "another account's beat");
+
+          yield* machineGoesQuiet(studio);
+
+          assert.equal(yield* usage, undefined, "a beat gone quiet");
 
           yield* markMachineListening(yield* memberDb(other), studio);
 
-          assert.equal(yield* usageOf(heard), undefined, "a beat without a reading");
-
-          const db = yield* Database;
-
-          const halfRead = yield* Effect.exit(
-            db
-              .update(machineCommandDeviceListener)
-              .set({ cpuPercent: 42 })
-              .where(eq(machineCommandDeviceListener.deviceId, studio)),
-          );
-
-          assert.equal(Exit.isFailure(halfRead), true, "a reading is both halves or neither");
+          assert.equal(yield* usage, undefined, "a beat without a reading");
         }),
     );
 
@@ -994,50 +982,41 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           }),
       );
 
-      it.effect(
-        "the machines a call may reach are the accounts' own, not removed, the one that listened last first",
-        () =>
-          Effect.gen(function* () {
-            const { owner, other } = yield* openAccounts;
+      it.effect("the machines a call may reach are the accounts' own, not removed", () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
 
-            const [quiet, heard, removed] = [
-              yield* openDevice(owner, "Quiet"),
-              yield* openDevice(owner, "Heard"),
-              yield* openDevice(owner, "Removed"),
-            ];
+          const [laptop, studio, removed] = [
+            yield* openDevice(owner, "Laptop"),
+            yield* openDevice(owner, "Studio"),
+            yield* openDevice(owner, "Removed"),
+          ];
 
-            yield* openDevice(other, "Other's Mac");
-            yield* markMachineListening(yield* memberDb(owner), heard);
-            yield* markMachineListening(yield* memberDb(owner), removed);
+          yield* openDevice(other, "Other's Mac");
 
-            yield* Database.use((db) =>
-              db
-                .update(device)
-                .set({ removedAt: new Date(0) })
-                .where(eq(device.id, removed)),
-            );
+          yield* Database.use((db) =>
+            db
+              .update(device)
+              .set({ removedAt: new Date(0) })
+              .where(eq(device.id, removed)),
+          );
 
-            const machines = yield* commandMachinesOf([owner]);
+          const machines = yield* commandMachinesOf([owner]);
 
-            assert.deepEqual(
-              machines.map((machine) => [machine.id, machine.seenAt === null]),
-              [
-                [heard, false],
-                [quiet, true],
-              ],
-            );
-          }),
+          assert.deepEqual(
+            machines.map((machine) => machine.id),
+            [laptop, studio],
+          );
+        }),
       );
 
       it.effect("a Mac counts as listening from its read on, for its own account alone", () =>
         Effect.gen(function* () {
           const { owner, other } = yield* openAccounts;
-          const since = yield* now;
-
-          const before = yield* macListeningSince(owner, since);
+          const before = yield* accountListening(yield* memberDb(owner));
           yield* markMachineListening(yield* memberDb(owner));
-          const after = yield* macListeningSince(owner, since);
-          const forOther = yield* macListeningSince(other, since);
+          const after = yield* accountListening(yield* memberDb(owner));
+          const forOther = yield* accountListening(yield* memberDb(other));
 
           assert.equal(before, false);
           assert.equal(after, true);

@@ -81,6 +81,7 @@
     "./models/host-workspace-seeds": "./src/models/host-workspace-seeds.js",
     "./models/mac-app-icon-store": "./src/models/mac-app-icon-store.js",
     "./models/machine-command-store": "./src/models/machine-command-store.js",
+    "./models/machine-listeners": "./src/models/machine-listeners.js",
     "./models/machine-command-ask-store": "./src/models/machine-command-ask-store.js",
     "./models/device-login-limit-store": "./src/models/device-login-limit-store.js",
     "./models/device-store": "./src/models/device-store.js",
