@@ -245,21 +245,24 @@ it.layer(getTestDB())("the move of account_allowed_command into preferences", (i
         allowedCommands: [push, git, list],
       });
 
-      yield* Database.use((db) => db.delete(agentTable).where(eq(agentTable.id, agentId)));
       yield* sql`delete from account_allowed_command where id = ${git.id}`;
-      assert.deepEqual((yield* preferencesOf(ada)).allowedCommands, [
-        list,
-        { ...push, agentId: null },
-      ]);
+      assert.deepEqual((yield* preferencesOf(ada)).allowedCommands, [push, list]);
 
       yield* add(ada, "pnpm test");
-      yield* insertRow(ada, { ...git, prefix: ["pnpm", "test"] });
-      assert.deepEqual(yield* prefixesOf(ada), ["ls", "git push", "pnpm test"]);
+      const twin = { ...git, prefix: ["pnpm", "test"] };
+      yield* insertRow(ada, twin);
+      assert.deepEqual(yield* prefixesOf(ada), ["git push", "ls", "pnpm test"]);
+      yield* sql`delete from account_allowed_command where id = ${twin.id}`;
+      assert.deepEqual(yield* prefixesOf(ada), ["git push", "ls"]);
+
+      yield* edit(ada, push.id, "git fetch");
+      yield* Database.use((db) => db.delete(agentTable).where(eq(agentTable.id, agentId)));
+      assert.deepEqual(yield* prefixesOf(ada), ["ls", "git fetch"]);
 
       yield* remove(ada, push.id);
       yield* sql`update account_allowed_command set prefix = '{rm}' where id = ${push.id}`;
       yield* sql`update account_allowed_command set prefix = '{ls,-l}', created_at = ${LATER} where id = ${list.id}`;
-      assert.deepEqual(yield* prefixesOf(ada), ["pnpm test", "ls -l"]);
+      assert.deepEqual(yield* prefixesOf(ada), ["ls -l"]);
       assert.deepEqual(yield* preferencesOf(grace), graces);
 
       yield* sql`delete from "user" where id = ${ada}`;
