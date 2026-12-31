@@ -1,12 +1,11 @@
 import { BOT_TAG_WORDS } from "@repo/features/github-login";
-import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { PENDING_WORD } from "@repo/features/pending-review";
 import { agoText } from "@repo/features/time-format";
-import { countWords, TERM } from "@repo/features/words";
 import { type ReactNode, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import type { ReactionPill } from "./button.js";
+import { commentsWords, entryHeard, previewOf, threadHeard } from "./conversation-rows-model.js";
 import { GLYPH, type MarkLook } from "./glyph.js";
 import { useRowInset } from "./layout-margin.js";
 import { Markdown } from "./markdown.js";
@@ -21,17 +20,7 @@ import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { STATUS_TONE } from "./tokens/status-tone.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
-const PREVIEW_SOURCE_CHARS = 600;
-
 const PREVIEW_LINES = 3;
-
-function commentsWords(count: number): string {
-  return countWords(count, TERM.COMMENT);
-}
-
-function previewOf(markdown: string): string {
-  return markdownPlainText(markdown.slice(0, PREVIEW_SOURCE_CHARS)).replaceAll("\n", " ").trim();
-}
 
 export type EntryStanding = { readonly mark: MarkLook; readonly words: string };
 
@@ -41,6 +30,7 @@ type Said = {
   readonly at: number;
   readonly now: number;
   readonly words: string;
+  readonly preview: string;
   readonly open: boolean;
   readonly pending?: boolean | undefined;
   readonly quiet?: boolean | undefined;
@@ -80,9 +70,8 @@ function SaidPreview({ said, size }: { readonly said: Said; readonly size: numbe
   const colors = useColors();
   const held = said.quiet === true;
   const muted = said.pending === true;
-  const preview = useMemo(() => previewOf(said.words), [said.words]);
 
-  if (preview === "") return null;
+  if (said.preview === "") return null;
 
   return (
     <Placeheld held={held}>
@@ -91,7 +80,7 @@ function SaidPreview({ said, size }: { readonly said: Said; readonly size: numbe
         ink={held ? "transparent" : muted ? colors.TEXT_MUTED : colors.TEXT_BODY}
         lines={PREVIEW_LINES}
       >
-        {preview}
+        {said.preview}
       </RowWords>
     </Placeheld>
   );
@@ -241,12 +230,15 @@ export function ConversationEntryRow({
   submenus = [],
   placeholder,
 }: ConversationEntryRowProps) {
+  const preview = useMemo(() => (open ? "" : previewOf(words)), [open, words]);
+
   const said: Said = {
     by,
     standing: placeholder === undefined ? standing : undefined,
     at,
     now,
     words,
+    preview,
     open,
     quiet: placeholder !== undefined,
     repository,
@@ -277,15 +269,14 @@ export function ConversationEntryRow({
       }
       heard={
         placeholder === undefined
-          ? {
-              label: by.name,
-              value: [
-                by.bot === true && BOT_TAG_WORDS,
-                standing?.words,
-                agoText(at, now),
-                ...(reactions ?? []).map((pill) => pill.who),
-              ],
-            }
+          ? entryHeard({
+              by: by.name,
+              bot: by.bot === true,
+              standing: standing?.words,
+              preview,
+              ago: agoText(at, now),
+              reactions: (reactions ?? []).map((pill) => pill.who),
+            })
           : { label: placeholder, value: [] }
       }
     />
@@ -330,6 +321,8 @@ export function ThreadRow({
   const colors = useColors();
   const faceColumn = useScaledSize(MARK_SIZE.MESSAGE_FACE);
   const first = comments[0];
+  const firstWords = first?.words ?? "";
+  const preview = useMemo(() => (open ? "" : previewOf(firstWords)), [open, firstWords]);
   const where = lines === undefined ? path : `${path} ${lines}`;
 
   const saidOf = (comment: ThreadComment): Said => ({
@@ -337,6 +330,7 @@ export function ThreadRow({
     at: comment.at,
     now,
     words: comment.words,
+    preview,
     open,
     pending: comment.pending,
     repository,
@@ -380,10 +374,7 @@ export function ThreadRow({
           </Margin>
         ) : undefined
       }
-      heard={{
-        label: where,
-        value: [...states, commentsWords(count), first === undefined ? undefined : first.by.name],
-      }}
+      heard={threadHeard({ where, states, count, by: first?.by.name, preview })}
     />
   );
 }
