@@ -154,8 +154,6 @@ const DECLARED_TABLES = [
   "repository_pin",
   "reply_button",
   "runner_line",
-  "sandbox_firewall",
-  "sandbox_firewall_clone",
   "sandbox_namespace_record",
   "sandbox_owner",
   "sandbox_pool",
