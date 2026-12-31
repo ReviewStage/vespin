@@ -17,6 +17,7 @@ import {
   type PickOption,
   PUSH_ROW_GOES,
   PushRow,
+  type RowGround,
   STANDING_TONE,
   useMinute,
 } from "@repo/ui-native";
@@ -58,10 +59,12 @@ export function useFreshKeys(shown: boolean): void {
 export function ModelPlanSection({
   paying,
   models,
+  ground,
   onConnect,
 }: {
   readonly paying: ModelPaying;
   readonly models: readonly ModelOption[];
+  readonly ground?: RowGround | undefined;
   readonly onConnect: () => void;
 }) {
   const now = useMinute();
@@ -71,7 +74,12 @@ export function ModelPlanSection({
   if (provider !== undefined && unconnected(models, provider)) {
     return (
       <ListSection>
-        <PushRow label={connectWords(provider)} goes={PUSH_ROW_GOES.PAGE} onPress={onConnect} />
+        <PushRow
+          ground={ground}
+          label={connectWords(provider)}
+          goes={PUSH_ROW_GOES.PAGE}
+          onPress={onConnect}
+        />
       </ListSection>
     );
   }
@@ -86,13 +94,15 @@ export function ModelPlanSection({
   return (
     <ListSection footer={footer === "" ? undefined : footer} footerComesAndGoes>
       <NoteRow
+        ground={ground}
         harness={payer.mark === PAYER_MARK.PLAN ? provider : undefined}
         symbol={payer.mark === PAYER_MARK.MAC ? GLYPH.MAC : GLYPH.KEY}
         words={payer.whose}
       />
-      {meters === undefined ? null : <PlanMeterRows rows={meters.rows} now={now} />}
+      {meters === undefined ? null : <PlanMeterRows rows={meters.rows} now={now} ground={ground} />}
       {managesUsage ? (
         <PushRow
+          ground={ground}
           label={CREDENTIAL_WORDS.MANAGE_USAGE}
           goes={PUSH_ROW_GOES.OUT}
           onPress={manageUsage}

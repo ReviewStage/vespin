@@ -71,7 +71,12 @@ export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
               ))}
             </ListSection>
           )}
-          <ModelPlanSection paying={paying} models={models} onConnect={connect} />
+          <ModelPlanSection
+            paying={paying}
+            models={models}
+            ground={ROW_GROUND.SYSTEM}
+            onConnect={connect}
+          />
         </SettingsForm>
       </Screen>
     </>
