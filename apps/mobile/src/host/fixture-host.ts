@@ -87,6 +87,7 @@ import {
   automationSwitchOf,
   changedMachinesAppState,
   chosenTasksView,
+  cleanSidebarTasksView,
   dueLaterKept,
   dueThreadReminders,
   FIXTURE_LATER,
@@ -124,6 +125,7 @@ import {
   managerThreadGapAnswer,
   managerThreadGapAppState,
   NEW_MEMORY_ID,
+  OPENED_MANAGERS_VIEW_CHOICES,
   olderPageAnswer,
   olderPageAppState,
   type PostedComments,
@@ -197,14 +199,27 @@ function markedTasksView(list: ListedTasksView, marks: KeptReadMarks): ListedTas
   return tasks.every((task, place) => task === list.tasks[place]) ? list : { ...list, tasks };
 }
 
+const ARRANGED_SIDEBAR = new WeakSet<object>();
+
+function sidebarTasksView(
+  state: FixtureState,
+  held: AppStateSnapshot,
+  view: ListedTasksView,
+): ListedTasksView {
+  const staged = inboxTasksView(held.run.profile, view);
+
+  return ARRANGED_SIDEBAR.has(state) ? staged : cleanSidebarTasksView(staged);
+}
+
 function stagedTasks(
+  state: FixtureState,
   held: AppStateSnapshot,
   lists: TaskListParts,
   choices: AgentChoices,
   marks: KeptReadMarks,
 ): ListedApart {
   const view = { ...held.tasks, ...lists };
-  const listed = stagedLists.has(lists) ? view : inboxTasksView(held.run.profile, view);
+  const listed = stagedLists.has(lists) ? view : sidebarTasksView(state, held, view);
   const apart = listedApart(markedTasksView(chosenTasksView(listed, choices), marks));
   stagedLists.add(apart.lists);
 
@@ -366,6 +381,13 @@ const AGENT_DEFAULTS = new WeakMap<object, ModelChoice>();
 const VIEW_CHOICES = new WeakMap<object, KeptViewChoices>();
 
 const NO_VIEW_CHOICES: KeptViewChoices = [];
+
+function keptViewChoices(state: FixtureState): KeptViewChoices {
+  return (
+    VIEW_CHOICES.get(state) ??
+    (ARRANGED_SIDEBAR.has(state) ? NO_VIEW_CHOICES : OPENED_MANAGERS_VIEW_CHOICES)
+  );
+}
 
 const LATER = new WeakMap<object, KeptLater>();
 
@@ -1172,6 +1194,8 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
   if (scenario.noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
+  if (scenario.arrangedSidebar) ARRANGED_SIDEBAR.add(state);
+
   if (scenario.managerPhoto) MANAGER_PHOTOS.add(state);
 
   if (scenario.unsentSends) UNSENT_SENDS.add(state);
@@ -1277,6 +1301,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   const reading = TASKS_READ_HELD.get(state);
 
   const listed = stagedTasks(
+    state,
     held,
     reading?.lists ?? state.taskList(),
     CHOICES.get(state) ?? NO_CHOICES,
@@ -1286,7 +1311,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   const chosen = laterAppState(
     viewChoicesAppState(
       agentDefaultAppState(reminded, AGENT_DEFAULTS.get(state)),
-      VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES,
+      keptViewChoices(state),
     ),
     LATER.get(state) ?? FIXTURE_LATER,
   );
@@ -1725,7 +1750,7 @@ function keepReadMark(state: FixtureState, act: PortActCall): boolean {
 
 function keepViewChoice(state: FixtureState, act: PortActCall): boolean {
   if (act.kind !== ACT_KIND.VIEW_CHOICE_WRITE) return false;
-  VIEW_CHOICES.set(state, viewChoicesKept(VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES, act.payload));
+  VIEW_CHOICES.set(state, viewChoicesKept(keptViewChoices(state), act.payload));
   stageFixture(state);
 
   return true;

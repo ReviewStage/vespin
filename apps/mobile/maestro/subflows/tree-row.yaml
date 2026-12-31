@@ -18,6 +18,8 @@ env:
       - scrollUntilVisible:
           element: "${ROW}"
           direction: DOWN
+      - runFlow:
+          file: clear-of-tabs.yaml
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
