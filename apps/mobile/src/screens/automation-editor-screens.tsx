@@ -127,6 +127,7 @@ import {
   PickRows,
   PUSH_ROW_GOES,
   PushRow,
+  ROW_GROUND,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -350,7 +351,7 @@ function ModelRows({
   const models = useMemo(() => (catalog === undefined ? [] : modelOptions(catalog)), [catalog]);
 
   if (catalog === undefined || shown === undefined) {
-    return <LoadingRow words={AUTOMATION_EDITOR_WORDS.DEFAULT_MODEL} />;
+    return <LoadingRow words={AUTOMATION_EDITOR_WORDS.DEFAULT_MODEL} ground={ROW_GROUND.RAISED} />;
   }
 
   const speeds = speedRead(catalog, shown.model);
@@ -1235,7 +1236,7 @@ function EditorForm({
                 onPick={(id) => edit(withRepository(draft, id === NO_REPOSITORY_ID ? null : id))}
               />
             ) : (
-              <LoadingRow words={loadingWords("the repositories")} />
+              <LoadingRow words={loadingWords("the repositories")} ground={ROW_GROUND.RAISED} />
             )}
             <MenuPickRow
               label={AUTOMATION_EDITOR_WORDS.RUNS_LAND_IN}

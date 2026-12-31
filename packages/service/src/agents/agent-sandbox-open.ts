@@ -78,7 +78,6 @@ import {
   Result,
   Schedule,
 } from "effect";
-import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { DUE_CHECK } from "../due-checks/due-check-bounds.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
@@ -741,7 +740,6 @@ const createdRecorded = (
       const owned = yield* recordAgentSandboxOwner(sandboxName, agentId, recordedAt);
 
       if (!owned && Option.isNone(yield* agentSandboxSiteOf(agentId))) return true;
-      yield* bookSandboxUsageCheck({ sandboxName, provider: api.provider });
 
       return false;
     }).pipe(

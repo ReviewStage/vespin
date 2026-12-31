@@ -16,7 +16,7 @@ const PLUGIN_NAME = MCP_SERVER_NAME;
 const PLUGIN_FOLDER = PLUGIN_NAME;
 const PLUGIN_VERSION = "1.0.0";
 const SERVER_URL = mcpServerUrl(LINK_ORIGIN);
-const REPOSITORY = "https://github.com/ReviewStage/vespin";
+const REPOSITORY = "https://github.com/stageinc/vespin";
 const LICENSE = "Apache-2.0";
 
 const SCHEMA = {

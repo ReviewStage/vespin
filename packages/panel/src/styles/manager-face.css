@@ -30,13 +30,9 @@
       drop-shadow(0 -0.5px 0 var(--ui-manager-face-edge));
   }
 
-  .ui-manager-face-disc {
-    box-shadow: 0 0 0 0.5px var(--ui-manager-face-edge);
-  }
-
   .ui-manager-face-emoji {
     display: block;
-    font-size: calc(var(--ui-manager-face-side) * 0.64);
+    font-size: calc(var(--ui-manager-face-side) * 0.84);
     line-height: 1;
   }
 

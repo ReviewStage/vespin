@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
-import { recordUsageCharges, type UsageCharge } from "@repo/database/models/usage-charges";
-import { recordStripeCustomer } from "@repo/database/models/workspace-billing";
 import { agentTable } from "@repo/database/schemas/agent";
 import { managerMember } from "@repo/database/schemas/manager-member";
 import { turns } from "@repo/database/schemas/storage";
@@ -13,7 +9,6 @@ import {
   getTestDB,
   joinManager,
   joinWorkspace,
-  madeManagerInPlace,
   openAccount,
   openAgentConversation,
   openAgentOnOwnTask,
@@ -24,7 +19,6 @@ import {
   openWorkspace,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
-import { USAGE_KIND } from "@repo/database/usage-vocabulary";
 import {
   AGENT_KIND,
   AGENT_PAYER,
@@ -36,356 +30,104 @@ import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { BILLING_TOKEN_SOURCE, PRIVATE_WORK } from "@repo/features/billing-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
-import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { eq, inArray } from "drizzle-orm";
-import { Effect, Layer, Redacted } from "effect";
+import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
-import { HostedEnvironment } from "../environment.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
-import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import {
   billingActivity,
   billingBreakdown,
   billingDailyUsage,
   billingMemberUsage,
-  billingPortal,
-  billingSetup,
+  billingSession,
   billingStatus,
   billingTokens,
 } from "./billing.js";
-import { BillingEnvironment, type BillingEnvironmentValues } from "./billing-environment.js";
-
-const ORIGIN = "https://vespin.test";
-
-const HOSTED = Layer.succeed(HostedEnvironment, {
-  ...noHostedEnvironment,
-  deploymentOrigin: ORIGIN,
-});
-
-interface SentToStripe {
-  readonly path: string;
-  readonly form: URLSearchParams;
-}
-
-function stripe() {
-  const sent: SentToStripe[] = [];
-
-  const layer = fakeHttpClientLayer((url, init) => {
-    const path = new URL(url).pathname;
-    sent.push({ path, form: new URLSearchParams(String(init.body)) });
-
-    return new Response(JSON.stringify({ url: `https://stripe.test${path}` }), { status: 200 });
-  });
-
-  return { layer, sent };
-}
-
-function environment(live: boolean): Layer.Layer<BillingEnvironment> {
-  const values: BillingEnvironmentValues = {
-    live,
-    stripeSecretKey: Redacted.make("stripe-test-key"),
-    stripeWebhookSecret: undefined,
-    exemptWorkspaceId: undefined,
-  };
-
-  return Layer.succeed(BillingEnvironment, values);
-}
-
-function sessionCharge(
-  organizationId: string,
-  userId: string | null,
-  amountMicroUsd: number,
-): UsageCharge {
-  return {
-    organizationId,
-    userId,
-    kind: USAGE_KIND.SANDBOX_SESSION,
-    sourceId: `sbx_${randomUUID()}`,
-    figures: {
-      sandboxName: `agent-sandbox-${randomUUID()}`,
-      status: "stopped",
-      region: "iad1",
-      vcpus: 4,
-      memoryMb: 8192,
-      startedAt: null,
-      stoppedAt: null,
-      durationMs: 60_000,
-      billedMinutes: 1,
-      activeCpuMs: null,
-      ingressBytes: null,
-      egressBytes: null,
-      cpuMicroUsdPerHour: 128_000,
-      memoryMicroUsdPerGbHour: 21_200,
-      transferMicroUsdPerGb: 150_000,
-    },
-    amountMicroUsd,
-    occurredAt: new Date("2026-11-15T12:00:00Z"),
-  };
-}
 
 it.layer(getTestDB())("a workspace's billing", (it) => {
   it.effect(
-    "opens Checkout in setup mode, and once set up opens the Portal on the workspace's customer",
+    "answers an admin that billing is off and opens no session, refusing an outsider and a member who is no owner or admin",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
+        const member = yield* openAccount;
+        const outsider = yield* openAccount;
         const acme = yield* openWorkspace(owner);
-        const fake = stripe();
-        const services = Layer.mergeAll(fake.layer, environment(true), HOSTED);
+        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
 
-        assert.deepEqual(
-          yield* billingPortal(yield* memberDb(owner), acme).pipe(
-            Effect.provide(services),
-            Effect.flip,
-          ),
-          HOSTED_REFUSAL.NOT_FOUND,
-        );
-        assert.deepEqual(
-          yield* billingSetup(yield* memberDb(owner), acme).pipe(Effect.provide(services)),
-          {
-            url: "https://stripe.test/v1/checkout/sessions",
-          },
-        );
-        assert.deepEqual(Object.fromEntries(fake.sent[0]?.form ?? []), {
-          mode: "setup",
-          currency: "usd",
-          client_reference_id: acme,
-          success_url: `${ORIGIN}/app`,
-          cancel_url: `${ORIGIN}/app`,
-          customer_creation: "always",
+        assert.deepEqual(yield* billingStatus(yield* memberDb(owner), acme), {
+          live: false,
+          setUp: false,
+          blocked: false,
+          usage: [],
+          includedMicroUsd: 0,
+          owedMicroUsd: 0,
         });
 
-        const customer = `cus_${randomUUID()}`;
-        yield* recordStripeCustomer(acme, customer);
+        for (const [caller, refusal] of [
+          [owner, HOSTED_REFUSAL.UNAVAILABLE],
+          [outsider, HOSTED_REFUSAL.NOT_FOUND],
+          [member, HOSTED_REFUSAL.NOT_PERMITTED],
+        ] as const) {
+          assert.deepEqual(
+            yield* Effect.flip(billingSession(yield* memberDb(caller), acme)),
+            refusal,
+          );
+        }
 
-        assert.equal(
-          (yield* billingStatus(yield* memberDb(owner), acme).pipe(Effect.provide(services))).setUp,
-          true,
-        );
-        yield* billingSetup(yield* memberDb(owner), acme).pipe(Effect.provide(services));
-        assert.equal(fake.sent[1]?.form.get("customer"), customer);
-        assert.deepEqual(
-          yield* billingPortal(yield* memberDb(owner), acme).pipe(Effect.provide(services)),
-          {
-            url: "https://stripe.test/v1/billing_portal/sessions",
-          },
-        );
-        assert.deepEqual(Object.fromEntries(fake.sent[2]?.form ?? []), {
-          customer,
-          return_url: `${ORIGIN}/app`,
-        });
+        for (const [caller, refusal] of [
+          [outsider, HOSTED_REFUSAL.NOT_FOUND],
+          [member, HOSTED_REFUSAL.NOT_PERMITTED],
+        ] as const) {
+          assert.deepEqual(
+            yield* Effect.flip(billingStatus(yield* memberDb(caller), acme)),
+            refusal,
+          );
+        }
       }),
   );
 
-  it.effect("refuses an outsider and a member who is no owner or admin, and calls no Stripe", () =>
+  it.effect("answers a member that nothing is charged, and refuses an outsider", () =>
     Effect.gen(function* () {
-      const owner = yield* openAccount;
-      const member = yield* openAccount;
-      const outsider = yield* openAccount;
+      const now = Date.parse("2026-12-03T00:00:00Z");
+      yield* TestClock.setTime(now);
+      const [owner, outsider] = [yield* openAccount, yield* openAccount];
       const acme = yield* openWorkspace(owner);
-      yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
-      yield* recordStripeCustomer(acme, `cus_${randomUUID()}`);
-      const fake = stripe();
-      const services = Layer.mergeAll(fake.layer, environment(true), HOSTED);
 
-      for (const [caller, refusal] of [
-        [outsider, HOSTED_REFUSAL.NOT_FOUND],
-        [member, HOSTED_REFUSAL.NOT_PERMITTED],
-      ] as const) {
-        assert.deepEqual(
-          yield* billingStatus(yield* memberDb(caller), acme).pipe(
-            Effect.provide(services),
-            Effect.flip,
-          ),
-          refusal,
-        );
-        assert.deepEqual(
-          yield* billingSetup(yield* memberDb(caller), acme).pipe(
-            Effect.provide(services),
-            Effect.flip,
-          ),
-          refusal,
-        );
-        assert.deepEqual(
-          yield* billingPortal(yield* memberDb(caller), acme).pipe(
-            Effect.provide(services),
-            Effect.flip,
-          ),
-          refusal,
-        );
+      const read = Effect.fnUntraced(function* (userId: string) {
+        const reader = yield* memberDb(userId);
+
+        return [
+          billingMemberUsage(reader, acme),
+          billingDailyUsage(reader, acme, "2026-11"),
+          billingBreakdown(reader, acme, "2026-11"),
+        ] as const;
+      });
+
+      expect(yield* Effect.all(yield* read(owner))).toEqual([
+        { live: false, members: [] },
+        {
+          live: false,
+          month: "2026-11",
+          months: ["2026-12", "2026-11"],
+          generatedAt: now,
+          days: [],
+        },
+        { month: "2026-11", repositories: [], agents: [] },
+      ]);
+
+      const [members, daily, breakdown] = yield* read(outsider);
+
+      for (const refused of [
+        Effect.asVoid(members),
+        Effect.asVoid(daily),
+        Effect.asVoid(breakdown),
+      ]) {
+        expect(yield* Effect.flip(refused)).toEqual(HOSTED_REFUSAL.NOT_FOUND);
       }
-
-      assert.deepEqual(fake.sent, []);
     }),
-  );
-
-  it.effect(
-    "answers an owner every member's usage, summing to the status's total, and a member their own alone",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
-
-        const [owner, member, outsider] = [
-          yield* openAccount,
-          yield* openAccount,
-          yield* openAccount,
-        ];
-
-        const acme = yield* openWorkspace(owner);
-        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
-
-        yield* recordUsageCharges([
-          sessionCharge(acme, owner, 1_000_000),
-          sessionCharge(acme, member, 250_000),
-          sessionCharge(acme, member, 50_000),
-          sessionCharge(acme, null, 7_000),
-        ]);
-
-        const services = environment(true);
-
-        const owners = yield* billingMemberUsage(yield* memberDb(owner), acme).pipe(
-          Effect.provide(services),
-        );
-
-        assert.deepEqual(
-          new Map(owners.members.map((row) => [row.userId, row.amountMicroUsd])),
-          new Map([
-            [owner, 1_000_000],
-            [member, 300_000],
-            [null, 7_000],
-          ]),
-        );
-
-        const status = yield* billingStatus(yield* memberDb(owner), acme).pipe(
-          Effect.provide(services),
-        );
-
-        assert.equal(
-          owners.members.reduce((sum, row) => sum + row.amountMicroUsd, 0),
-          status.usage.reduce((sum, row) => sum + row.amountMicroUsd, 0),
-        );
-
-        assert.deepEqual(
-          yield* billingMemberUsage(yield* memberDb(member), acme).pipe(Effect.provide(services)),
-          {
-            live: true,
-            members: [{ userId: member, amountMicroUsd: 300_000 }],
-          },
-        );
-
-        assert.deepEqual(
-          yield* billingMemberUsage(yield* memberDb(outsider), acme).pipe(
-            Effect.provide(services),
-            Effect.flip,
-          ),
-          HOSTED_REFUSAL.NOT_FOUND,
-        );
-      }),
-  );
-
-  it.effect(
-    "answers a month's usage by day, every member's to an owner and a member their own alone, offering this month though it holds none",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(Date.parse("2026-12-03T00:00:00Z"));
-
-        const [owner, member] = [yield* openAccount, yield* openAccount];
-        const acme = yield* openWorkspace(owner);
-        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
-
-        yield* recordUsageCharges([
-          sessionCharge(acme, owner, 1_000_000),
-          { ...sessionCharge(acme, member, 250_000), occurredAt: new Date("2026-10-02T00:00:00Z") },
-          sessionCharge(acme, member, 50_000),
-        ]);
-
-        const services = environment(true);
-
-        const owners = yield* billingDailyUsage(yield* memberDb(owner), acme, "2026-11").pipe(
-          Effect.provide(services),
-        );
-
-        assert.deepEqual(
-          new Map(owners.days.map((row) => [row.userId, [row.day, row.amountMicroUsd]])),
-          new Map([
-            [owner, ["2026-11-15", 1_000_000]],
-            [member, ["2026-11-15", 50_000]],
-          ]),
-        );
-        assert.deepEqual(owners.months, ["2026-12", "2026-11", "2026-10"]);
-
-        const members = yield* billingDailyUsage(yield* memberDb(member), acme, undefined).pipe(
-          Effect.provide(services),
-        );
-
-        assert.deepEqual(
-          { month: members.month, months: members.months, days: members.days },
-          { month: "2026-12", months: ["2026-12", "2026-11", "2026-10"], days: [] },
-        );
-
-        const november = yield* billingDailyUsage(yield* memberDb(member), acme, "2026-11").pipe(
-          Effect.provide(services),
-        );
-
-        assert.deepEqual(november.days, [
-          { day: "2026-11-15", userId: member, amountMicroUsd: 50_000 },
-        ]);
-      }),
-  );
-
-  it.effect(
-    "answers a month's usage by repository and agent, every member's to an owner and a member their own alone",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
-
-        const [owner, member] = [yield* openAccount, yield* openAccount];
-        const acme = yield* openWorkspace(owner);
-        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
-
-        const ranAgent = Effect.fnUntraced(function* (userId: string, amountMicroUsd: number) {
-          const agentId = yield* openAgentOnOwnTask(userId, acme);
-          const charge = sessionCharge(acme, userId, amountMicroUsd);
-
-          yield* recordSandboxOwner({
-            sandboxName: charge.figures.sandboxName,
-            organizationId: acme,
-            agentId,
-            userId,
-            createdAt: charge.occurredAt,
-          });
-          yield* recordUsageCharges([charge]);
-
-          return agentId;
-        });
-
-        const owners = yield* ranAgent(owner, 1_000_000);
-        const members = yield* ranAgent(member, 250_000);
-
-        const all = yield* billingBreakdown(yield* memberDb(owner), acme, undefined);
-
-        assert.deepEqual(
-          all.agents.map((row) => row.agentId),
-          [owners, members],
-        );
-        assert.deepEqual(
-          all.repositories.map((row) => [row.repository, row.amountMicroUsd]),
-          [["acme/api", 1_250_000]],
-        );
-
-        const own = yield* billingBreakdown(yield* memberDb(member), acme, "2026-11");
-
-        assert.deepEqual(
-          own.agents.map((row) => row.agentId),
-          [members],
-        );
-        assert.deepEqual(
-          own.repositories.map((row) => [row.repository, row.amountMicroUsd]),
-          [["acme/api", 250_000]],
-        );
-      }),
   );
 
   it.effect(
@@ -702,113 +444,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
   );
 
   it.effect(
-    "returns daily sandbox billed minutes by source within the requested range and enforces member isolation",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
-        const [owner, member] = [yield* openAccount, yield* openAccount];
-        const acme = yield* openWorkspace(owner);
-        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
-
-        const managerAgent = yield* openAgentOnOwnTask(owner, acme);
-        const memberAgent = yield* openAgentOnOwnTask(member, acme);
-
-        yield* madeManagerInPlace(managerAgent);
-
-        const recordSandbox = Effect.fnUntraced(function* (
-          userId: string,
-          agentId: string,
-          billedMinutes: number,
-          occurredAt: string,
-        ) {
-          const charge = {
-            ...sessionCharge(acme, userId, 100_000),
-            occurredAt: new Date(occurredAt),
-          };
-
-          yield* recordSandboxOwner({
-            sandboxName: charge.figures.sandboxName,
-            organizationId: acme,
-            agentId,
-            userId,
-            createdAt: charge.occurredAt,
-          });
-          yield* recordUsageCharges([{ ...charge, figures: { ...charge.figures, billedMinutes } }]);
-        });
-
-        yield* recordSandbox(owner, managerAgent, 90, "2026-11-10T12:00:00Z");
-        yield* recordSandbox(member, memberAgent, 30, "2026-11-12T12:00:00Z");
-
-        const catalog = modelCatalogOf([]);
-
-        const all = yield* billingTokens(yield* memberDb(owner), acme, {
-          from: "2026-11-10",
-          to: "2026-11-15",
-        }).pipe(Effect.provide(catalog));
-
-        expect(all.sandboxDays).toEqual([
-          {
-            day: "2026-11-10",
-            userId: owner,
-            source: BILLING_TOKEN_SOURCE.MANAGER,
-            billedMinutes: 90,
-          },
-          {
-            day: "2026-11-12",
-            userId: member,
-            source: BILLING_TOKEN_SOURCE.INTERACTIVE,
-            billedMinutes: 30,
-          },
-        ]);
-
-        const filtered = yield* billingTokens(yield* memberDb(owner), acme, {
-          from: "2026-11-10",
-          to: "2026-11-15",
-          userId: member,
-        }).pipe(Effect.provide(catalog));
-
-        expect(filtered.sandboxDays).toEqual([
-          {
-            day: "2026-11-12",
-            userId: member,
-            source: BILLING_TOKEN_SOURCE.INTERACTIVE,
-            billedMinutes: 30,
-          },
-        ]);
-
-        const reaching = yield* billingTokens(yield* memberDb(member), acme, {
-          from: "2026-11-10",
-          to: "2026-11-15",
-          userId: owner,
-        }).pipe(Effect.provide(catalog));
-
-        expect(reaching.sandboxDays).toEqual([
-          {
-            day: "2026-11-12",
-            userId: member,
-            source: BILLING_TOKEN_SOURCE.INTERACTIVE,
-            billedMinutes: 30,
-          },
-        ]);
-
-        const priorCharge = {
-          ...sessionCharge(acme, owner, 50_000),
-          occurredAt: new Date("2026-09-15T12:00:00Z"),
-        };
-
-        yield* recordUsageCharges([priorCharge]);
-
-        const withPrior = yield* billingTokens(yield* memberDb(owner), acme, {
-          from: "2026-11-10",
-          to: "2026-11-15",
-        }).pipe(Effect.provide(catalog));
-
-        expect(withPrior.months).toContain("2026-09");
-      }),
-  );
-
-  it.effect(
-    "cuts Usage days at the reader's midnight across a clock change, in UTC where no zone or no real one is sent, and Billing's always in UTC",
+    "cuts Usage days at the reader's midnight across a clock change, in UTC where no zone or no real one is sent",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-02T04:30:00Z"));
@@ -850,15 +486,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
             startedAt: at,
             settledAt: at,
           });
-
-          const charge = sessionCharge(acme, owner, amount);
-          yield* recordUsageCharges([
-            {
-              ...charge,
-              figures: { ...charge.figures, billedMinutes: amount },
-              occurredAt: at,
-            },
-          ]);
         }
 
         const reader = yield* memberDb(owner);
@@ -878,7 +505,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
 
           return {
             tokens: new Map(tokens.days.map((row) => [row.day, row.tokens])),
-            minutes: new Map(tokens.sandboxDays?.map((row) => [row.day, row.billedMinutes])),
             today: activity.calendar.at(-1)?.day,
             started: activity.calendar.filter((row) => row.agentsStarted > 0).map((row) => row.day),
           };
@@ -891,7 +517,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
 
         expect(yield* read("America/New_York")).toEqual({
           tokens: newYork,
-          minutes: newYork,
           today: "2026-11-01",
           started: ["2026-10-31"],
         });
@@ -904,21 +529,10 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         for (const zone of [undefined, "UTC", "Mars/Olympus", "+05:00"]) {
           expect(yield* read(zone)).toEqual({
             tokens: utc,
-            minutes: utc,
             today: "2026-11-02",
             started: ["2026-11-01"],
           });
         }
-
-        const billed = yield* billingDailyUsage(reader, acme, undefined).pipe(
-          Effect.provide(environment(true)),
-        );
-
-        expect(billed.month).toBe("2026-11");
-        expect(billed.days.map((row) => [row.day, row.amountMicroUsd])).toEqual([
-          ["2026-11-01", 4 + 8],
-          ["2026-11-02", 16 + 32],
-        ]);
       }),
   );
 
@@ -1068,16 +682,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
             startedAt: at,
             settledAt: at,
           });
-
-          const charge = sessionCharge(acme, userId, size);
-          yield* recordSandboxOwner({
-            sandboxName: charge.figures.sandboxName,
-            organizationId: acme,
-            agentId,
-            userId,
-            createdAt: charge.occurredAt,
-          });
-          yield* recordUsageCharges([charge]);
         });
 
         yield* ran(manager.id, owner, "Secret manager", undefined, 1);
@@ -1109,27 +713,22 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
             tokens: yield* billingTokens(reader, acme, month).pipe(
               Effect.provide(modelCatalogOf([])),
             ),
-            breakdown: yield* billingBreakdown(reader, acme, month.month),
             activity: yield* billingActivity(reader, acme, month),
-            spend: yield* billingMemberUsage(reader, acme).pipe(Effect.provide(environment(true))),
           };
         });
 
         const full = yield* readBy(joined);
         const outside = yield* readBy(admin);
 
-        expect(full.breakdown.agents.map((row) => [row.agentId, row.title])).toEqual([
+        expect(full.tokens.agents.map((row) => [row.agentId, row.title])).toEqual([
           [open, "Open agent"],
           [joineds, "Secret third"],
           [second, "Secret second"],
           [first, "Secret first"],
           [manager.id, "Secret manager"],
         ]);
-        expect(full.tokens.agents.map((row) => row.agentId)).toEqual(
-          full.breakdown.agents.map((row) => row.agentId),
-        );
 
-        for (const { repositories } of [full.breakdown, full.tokens, full.activity]) {
+        for (const { repositories } of [full.tokens, full.activity]) {
           expect(repositories.map((row) => row.repository)).toEqual(
             expect.arrayContaining(["acme/api", "acme/secret-one", "acme/secret-two"]),
           );
@@ -1143,31 +742,9 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           userId,
         });
 
-        expect(outside.breakdown.agents).toEqual([
-          expect.objectContaining({ agentId: open, title: "Open agent", amountMicroUsd: 50_000 }),
-          {
-            ...rolledUp(joined),
-            taskId: null,
-            amountMicroUsd: 4_000,
-            sessions: 1,
-            billedMinutes: 1,
-          },
-          { ...rolledUp(owner), taskId: null, amountMicroUsd: 321, sessions: 3, billedMinutes: 3 },
-        ]);
-        expect(outside.breakdown.repositories).toEqual([
-          { repository: "acme/api", amountMicroUsd: 50_000, sessions: 1, billedMinutes: 1 },
-          {
-            repository: PRIVATE_WORK,
-            privateWork: true,
-            amountMicroUsd: 4_321,
-            sessions: 4,
-            billedMinutes: 4,
-          },
-        ]);
-
         const counts = { outputTokens: 0, cachedInputTokens: 0 };
         expect(outside.tokens.agents).toEqual([
-          expect.objectContaining({ agentId: open, inputTokens: 50_000 }),
+          expect.objectContaining({ agentId: open, title: "Open agent", inputTokens: 50_000 }),
           { ...rolledUp(joined), inputTokens: 4_000, ...counts },
           { ...rolledUp(owner), inputTokens: 321, ...counts },
         ]);
@@ -1187,35 +764,17 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           ]),
         );
 
-        const totalsOf = ({ tokens, activity, spend }: typeof full) => ({
+        const totalsOf = ({ tokens, activity }: typeof full) => ({
           rows: new Set(tokens.rows),
           days: new Set(tokens.days),
-          sandboxDays: new Set(tokens.sandboxDays),
           sources: tokens.sources,
           plans: tokens.plans,
-          spend: new Set(spend.members),
           members: new Set(activity.members),
           agentsStarted: activity.agentsStarted,
           pullRequestsMerged: activity.pullRequestsMerged,
         });
 
         expect(totalsOf(outside)).toEqual(totalsOf(full));
-        expect(
-          new Map(outside.spend.members.map((row) => [row.userId, row.amountMicroUsd])),
-        ).toEqual(
-          new Map([
-            [owner, 50_321],
-            [joined, 4_000],
-          ]),
-        );
-
-        const status = yield* billingStatus(yield* memberDb(admin), acme).pipe(
-          Effect.provide(environment(true)),
-        );
-
-        expect(status.usage).toEqual([
-          { kind: USAGE_KIND.SANDBOX_SESSION, amountMicroUsd: 54_321 },
-        ]);
 
         const sent = JSON.stringify(outside);
 
@@ -1225,21 +784,26 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
 
         const removed = yield* memberDb(joined);
         yield* db.delete(managerMember).where(eq(managerMember.userId, joined));
-        expect((yield* billingBreakdown(removed, acme, "2026-11")).agents).toEqual(
-          outside.breakdown.agents,
+
+        const { agents } = yield* billingTokens(removed, acme, { month: "2026-11" }).pipe(
+          Effect.provide(modelCatalogOf([])),
         );
+
+        expect(agents).toEqual(outside.tokens.agents);
 
         const foreign = yield* memberDb(stranger);
 
         for (const refused of [
-          Effect.asVoid(billingBreakdown(foreign, acme, "2026-11")),
           Effect.asVoid(billingActivity(foreign, acme, {})),
           Effect.asVoid(billingTokens(foreign, acme, {})).pipe(Effect.provide(modelCatalogOf([]))),
         ]) {
           expect(yield* Effect.flip(refused)).toEqual(HOSTED_REFUSAL.NOT_FOUND);
         }
 
-        const own = yield* billingBreakdown(foreign, elsewhere, "2026-11");
+        const own = yield* billingTokens(foreign, elsewhere, { month: "2026-11" }).pipe(
+          Effect.provide(modelCatalogOf([])),
+        );
+
         expect([own.agents, own.repositories]).toEqual([[], []]);
       }),
   );

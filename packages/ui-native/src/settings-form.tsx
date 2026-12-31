@@ -17,6 +17,7 @@ import {
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  Animation,
   accessibilityAddTraits,
   accessibilityElement,
   accessibilityHidden,
@@ -25,6 +26,7 @@ import {
   accessibilityLabel,
   accessibilityValue,
   alignmentGuide,
+  animation,
   aspectRatio,
   background,
   buttonStyle,
@@ -56,7 +58,7 @@ import type { ConnectAgent } from "@repo/features/write-via";
 import { Array as Arr } from "effect";
 import { type ReactElement, type ReactNode, useContext, useState } from "react";
 import { useColorScheme } from "react-native";
-import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useReduceMotion, useScaledSize } from "./accessibility.js";
 import { addressWords } from "./address-words-model.js";
 import { AppIconMark } from "./app-icon-mark.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
@@ -281,13 +283,16 @@ export function PressedRow({
 export function SettingsForm({
   clear = false,
   spacing = FORM_SPACING.REGULAR,
+  unfolded = false,
   children,
 }: {
   readonly clear?: boolean | undefined;
   readonly spacing?: FormSpacing;
+  readonly unfolded?: boolean | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
+  const reduceMotion = useReduceMotion();
   const sheetFit = useSheetFit();
   const reading = useReadingColumn();
 
@@ -304,6 +309,7 @@ export function SettingsForm({
         font({ textStyle: TYPE_ROLE.ROW_TITLE }),
         softTopEdge(),
         keepsPlace(),
+        ...(reduceMotion ? [] : [animation(Animation.default, unfolded)]),
       ]}
     >
       {children}
@@ -683,34 +689,16 @@ export function StepperRow({
 }
 
 interface LoadingRowProps {
-  readonly ground?: RowGround | undefined;
   readonly words: string;
   readonly look?: LoadingRowLook | undefined;
+  readonly ground?: RowGround | undefined;
 }
 
-function LoadingRowMark({
-  words,
-  look = LOADING_ROW_LOOK.BARE,
-  ground = ROW_GROUND.RAISED,
-}: LoadingRowProps) {
+function LoadingRowMark({ words, look = LOADING_ROW_LOOK.BARE, ground }: LoadingRowProps) {
   const colors = useColors();
   const listed = useContext(InRowListContext);
 
-  if (listed) return <NativeLoadingRow words={words} look={look} />;
-
-  if (look === LOADING_ROW_LOOK.LIST_END) {
-    return (
-      <ProgressView
-        modifiers={[
-          frame({ maxWidth: Number.POSITIVE_INFINITY }),
-          tint(colors.TEXT_MUTED),
-          accessibilityLabel(words),
-          listRowBackground("clear"),
-          listRowSeparator("hidden"),
-        ]}
-      />
-    );
-  }
+  if (listed) return <NativeLoadingRow words={words} look={look} carded={ground !== undefined} />;
 
   if (look === LOADING_ROW_LOOK.BARE) {
     return (
@@ -719,7 +707,9 @@ function LoadingRowMark({
           frame({ maxWidth: Number.POSITIVE_INFINITY }),
           tint(colors.TEXT_MUTED),
           accessibilityLabel(words),
-          ...rowGround(ground, colors),
+          ...(ground === undefined
+            ? [listRowBackground("clear"), listRowSeparator("hidden")]
+            : rowGround(ground, colors)),
         ]}
       />
     );

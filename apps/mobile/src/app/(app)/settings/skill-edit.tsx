@@ -8,7 +8,6 @@ import {
   type InstalledSkillDraftView,
 } from "@repo/features/installed-skill-view";
 import type { InstalledSkillScope } from "@repo/features/installed-skill-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { skillDrawsAtOnce } from "@repo/features/pending-skills-model";
 import { readFailed } from "@repo/features/read-failed";
 import { EMPTY_SKILL_FORM, type SkillForm } from "@repo/features/skill-form";
@@ -32,9 +31,9 @@ import { failureLine, SKILLS_LINE } from "@repo/features/skills-settings-words";
 import { loadingWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
-import { HELD_STANDING, heldRead } from "@repo/host/held-read";
+import { HELD_STANDING } from "@repo/host/held-read";
+import { installedSkillsQuery, useLiveRead } from "@repo/host/react";
 import {
   ActionRow,
   BUZZ,
@@ -54,7 +53,7 @@ import {
 } from "@repo/ui-native";
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { useCloseSheet } from "../../../close-sheet.js";
 import { useHostActs } from "../../../host/host-provider.js";
@@ -93,14 +92,6 @@ function draftView(
   return drafted.data;
 }
 
-function heldSkill(workspaceId: string, skillId: string) {
-  return (state: AppStateSnapshot) => {
-    const read = state[LIVE_READ.INSTALLED_SKILLS][workspaceId];
-
-    return read?.kept === true ? undefined : read?.rows?.find((each) => each.id === skillId);
-  };
-}
-
 export default function SkillEditScreen() {
   const { skill } = useLocalSearchParams<{ skill?: string }>();
   const workspaces = useWorkspaces();
@@ -124,17 +115,12 @@ function EditSkill({
 }) {
   const acts = useHostActs();
 
-  const summary = useAppState(
-    useCallback(heldSkill(workspace.id, skillId), [workspace.id, skillId]),
-  );
+  const { held: skills, retry } = useLiveRead(installedSkillsQuery(workspace.id));
 
-  const skillsStanding = useAppState(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        heldRead(state[LIVE_READ.INSTALLED_SKILLS][workspace.id]).standing,
-      [workspace.id],
-    ),
-  );
+  const summary =
+    skills.standing === HELD_STANDING.LIVE
+      ? skills.value.find((each) => each.id === skillId)
+      : undefined;
 
   const read = useQuery({
     queryKey: [SKILL_READ_QUERY, skillId],
@@ -162,7 +148,7 @@ function EditSkill({
 
   const failed = readFailed(read);
 
-  if (summary === undefined && skillsStanding === HELD_STANDING.LIVE) {
+  if (summary === undefined && skills.standing === HELD_STANDING.LIVE) {
     return (
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <EmptyState title={SKILLS_LINE.GONE} symbol={GLYPH.SKILL} />
@@ -170,7 +156,7 @@ function EditSkill({
     );
   }
 
-  if (!failed && summary === undefined && skillsStanding === HELD_STANDING.KEPT) {
+  if (!failed && summary === undefined && skills.standing === HELD_STANDING.KEPT) {
     return (
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <EmptyState
@@ -178,10 +164,7 @@ function EditSkill({
           symbol={GLYPH.SKILL}
           action={{
             label: TRY_AGAIN_WORDS,
-            onPress: () =>
-              void acts[ACT_KIND.INSTALLED_SKILLS_RETRY]({ workspaceId: workspace.id }).catch(
-                (cause: unknown) => console.error("Failed to refetch skills.", cause),
-              ),
+            onPress: () => void retry(),
           }}
         />
       </Screen>

@@ -1,3 +1,4 @@
+import { severityOf } from "@repo/runtime/effect";
 import { Duration, Effect, ErrorReporter, type Layer } from "effect";
 
 const SENTRY_LEVEL = { FATAL: "fatal", WARNING: "warning", ERROR: "error" } as const;
@@ -41,7 +42,9 @@ export function sentryReporterLayer(
 ): Layer.Layer<never> {
   return ErrorReporter.layer(
     [
-      ErrorReporter.make(({ error, severity, attributes }) => {
+      ErrorReporter.make(({ error, attributes }) => {
+        const severity = severityOf(error);
+
         sentry.captureException(error, {
           mechanism: { type: SENTRY_MECHANISM.EFFECT, handled: false },
           captureContext: {

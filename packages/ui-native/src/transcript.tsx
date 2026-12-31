@@ -59,6 +59,7 @@ import { BUTTON_LOOK } from "./button.js";
 import { CallMarkRule } from "./call-mark.js";
 import { useCardStyle } from "./card.js";
 import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
+import { RedWordsBacking, useOverChatBackground } from "./chat-background.js";
 import {
   BUBBLE_CORNER,
   BUBBLE_PADDING,
@@ -1600,6 +1601,7 @@ function OpeningCard({
   const { open } = card;
   const look = CARD_LOOK[card.lead];
   const cardStyle = useCardStyle();
+  const overBackground = useOverChatBackground();
 
   return (
     <View style={cardStyle}>
@@ -1607,7 +1609,7 @@ function OpeningCard({
         words={item.words}
         link={drawing.messageLink?.(item.place.row)}
         width={rowWidth(drawing.column)}
-        surface={colors.SURFACE}
+        surface={overBackground ? "transparent" : colors.SURFACE}
         undelivered={drawing.undelivered?.(item.place.row)}
       >
         <Press
@@ -2143,19 +2145,23 @@ function WorkerRow({ item, drawing }: { readonly item: WorkerItem; readonly draw
         <StandingMark standing={endStanding(item)} />
       </Press>
       {item.failure === undefined ? null : (
-        <View style={[styles.body, styles.failure]}>
-          <SymbolView
-            name={glyphSymbol(GLYPH.FAILED)}
-            size={size}
-            tintColor={colors.DANGER}
-            accessibilityElementsHidden
-          />
-          <Text
-            selectable
-            style={{ flex: 1, fontSize: ROLE_SIZE.ROW_LINE, color: colors.DANGER_TEXT }}
-          >
-            {item.failure}
-          </Text>
+        <View style={styles.body}>
+          <RedWordsBacking>
+            <View style={styles.failure}>
+              <SymbolView
+                name={glyphSymbol(GLYPH.FAILED)}
+                size={size}
+                tintColor={colors.DANGER}
+                accessibilityElementsHidden
+              />
+              <Text
+                selectable
+                style={{ flex: 1, fontSize: ROLE_SIZE.ROW_LINE, color: colors.DANGER_TEXT }}
+              >
+                {item.failure}
+              </Text>
+            </View>
+          </RedWordsBacking>
         </View>
       )}
       {item.open && !opens ? (
@@ -3153,6 +3159,7 @@ export function AgentTranscript({
   }, [askIndex]);
   const [askShown, setAskShown] = useState(true);
   const colors = useColors();
+  const overBackground = useOverChatBackground();
   const sidesInset = useStackSideInset();
   const shownTold = useRef(onRowsShown);
   useEffect(() => {
@@ -3545,7 +3552,7 @@ export function AgentTranscript({
   return (
     <SafeAreaView
       edges={sidesInset ? NO_EDGES : SIDE_EDGES}
-      style={[styles.list, { backgroundColor: colors.GROUND }]}
+      style={[styles.list, { backgroundColor: overBackground ? "transparent" : colors.GROUND }]}
     >
       <View
         style={styles.list}

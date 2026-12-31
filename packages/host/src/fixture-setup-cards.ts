@@ -66,7 +66,7 @@ interface SetupCase {
 const DIGEST_PROPOSAL: AutomationProposal = {
   kind: SETUP_PROPOSAL_KIND.AUTOMATION,
   request: {
-    repositories: ["ReviewStage/storefront"],
+    repositories: ["stageinc/storefront"],
     name: "Daily PR digest",
     trigger: {
       kind: AUTOMATION_TRIGGER.SCHEDULE,
@@ -76,7 +76,7 @@ const DIGEST_PROPOSAL: AutomationProposal = {
     action: {
       kind: AUTOMATION_ACTION.AGENT,
       prompt:
-        "Summarize the pull requests merged yesterday in ReviewStage/storefront, grouped by area, and name the three open ones that most need a reviewer, with who should review each. Post nothing when nothing merged.",
+        "Summarize the pull requests merged yesterday in stageinc/storefront, grouped by area, and name the three open ones that most need a reviewer, with who should review each. Post nothing when nothing merged.",
     },
   },
   runsOn: null,
@@ -246,10 +246,10 @@ const SETUP_CASES: readonly SetupCase[] = [
       card: SETUP_CARD.CONFIRM,
       key: SKILL_SETUP_KEY.INSTALL_PERSONAL,
       title: "release-notes, changelog-voice, test-plan, screenshot-diff, triage-labels",
-      detail: "For you at 4f2c9d1, from ReviewStage/skills",
+      detail: "For you at 4f2c9d1, from stageinc/skills",
       change: {
         from: "",
-        to: "npx skills add https://github.com/ReviewStage/skills/tree/4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d --skill release-notes --skill changelog-voice --skill test-plan --skill screenshot-diff --skill triage-labels",
+        to: "npx skills add https://github.com/stageinc/skills/tree/4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d --skill release-notes --skill changelog-voice --skill test-plan --skill screenshot-diff --skill triage-labels",
       },
     },
   },
@@ -261,7 +261,7 @@ const SETUP_CASES: readonly SetupCase[] = [
       card: SETUP_CARD.CONFIRM,
       key: SKILL_SETUP_KEY.REMOVE,
       title: "pr-style",
-      detail: "Installed for you from ReviewStage/skills/pr-style",
+      detail: "Installed for you from stageinc/skills/pr-style",
       change: { from: "8d0f3b52-6a1e-4c7d-9b2a-5e4f3c2d1b0a", to: "" },
     },
     reply: INBOX_REPLY.APPROVED,
@@ -287,10 +287,10 @@ const SETUP_CASES: readonly SetupCase[] = [
       card: SETUP_CARD.CONFIRM,
       key: SKILL_SETUP_KEY.INSTALL_PERSONAL,
       title: "changelog, test-plan, migration-guide",
-      detail: "For you at 4f2c9d1, from ReviewStage/skills",
+      detail: "For you at 4f2c9d1, from stageinc/skills",
       change: {
         from: "",
-        to: "npx skills add https://github.com/ReviewStage/skills/tree/4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d --skill changelog --skill test-plan --skill migration-guide",
+        to: "npx skills add https://github.com/stageinc/skills/tree/4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d --skill changelog --skill test-plan --skill migration-guide",
       },
     },
     reply: INBOX_REPLY.APPROVED,
@@ -385,8 +385,8 @@ const WORKSPACE_RESULTS: readonly SetupResult[] = [
   {
     kind: SETUP_RESULT.DONE,
     key: WORKSPACE_SETUP_KEY.REPOSITORY_PIN,
-    title: "ReviewStage/storefront",
-    subject: "ReviewStage/storefront",
+    title: "stageinc/storefront",
+    subject: "stageinc/storefront",
     change: { from: "not pinned", to: "pinned" },
   },
   {

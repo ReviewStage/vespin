@@ -90,3 +90,22 @@ env:
     id: "picture-viewer-close"
 - assertNotVisible:
     id: "picture-viewer-video"
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Click Accept invite, Joins workspace, \\d+:\\d\\d"
+- tapOn: "Click Accept invite, Joins workspace, \\d+:\\d\\d"
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-video"
+    timeout: 10000
+- assertVisible:
+    id: "picture-viewer-timeline"
+- takeScreenshot: video-step-in-viewer
+- tapOn:
+    id: "picture-viewer-close"
+- assertNotVisible:
+    id: "picture-viewer-video"
+- assertVisible:
+    text: "Click Accept invite, Joins workspace, \\d+:\\d\\d"
+    selected: true

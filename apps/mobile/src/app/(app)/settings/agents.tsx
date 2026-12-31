@@ -21,7 +21,6 @@ import {
   unlistedModel,
 } from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice, ModelSpeed } from "@repo/features/models-wire";
-import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAgentDefault } from "@repo/host/app-state-reads";
 import {
@@ -42,10 +41,8 @@ import {
 import { SECTION, SETTINGS_SECTIONS } from "@repo/settings/settings-sections";
 import { PLANS_AND_KEYS_TITLE, SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
-  ActionRow,
   CHOICE_MARK,
   footerToneOf,
-  GLYPH,
   ListSection,
   MenuPickRow,
   PERMISSION_MODE_GLYPH,
@@ -73,8 +70,6 @@ import { useSettingsRowsInput } from "../../../settings-rows-input.js";
 import { useTasksWorkspace } from "../../../tasks/tasks-workspace.js";
 import { effortOptions, modelOptions, useModelCatalog } from "../../../tasks/use-start.js";
 import { useLatestWrites } from "../../../use-write.js";
-import { useCallStands } from "../../../voice-call.js";
-import { useVoiceSample } from "../../../voice-sample.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
@@ -84,15 +79,8 @@ const NO_MODELS: readonly CatalogModel[] = [];
 
 const DEFAULT_WORDS = {
   MANAGERS: "Managers",
-  VOICE: "Voice",
   MODEL: "Model",
   EFFORT: "Effort",
-} as const;
-
-const SAMPLE_WORDS = {
-  PLAY: "Play the voice",
-  STOP: "Stop the voice",
-  ON_CALL: "Not while you're on a call.",
 } as const;
 
 const SCHEMA_GROUP = {
@@ -148,8 +136,6 @@ function touchDetailOf({ entry, control }: SchemaRow): string | undefined {
 export default function AgentsScreen() {
   const acts = useHostActs();
   const router = useRouter();
-  const sample = useVoiceSample();
-  const calling = useCallStands();
   const listed = useModelCatalog()?.models ?? NO_MODELS;
   const catalog = useMemo(() => withoutPersistent(listed), [listed]);
 
@@ -227,7 +213,6 @@ export default function AgentsScreen() {
         );
 
   const voiceRows = rowsOf(SCHEMA_GROUP.VOICE);
-  const voice = view?.settings.voice ?? DEFAULT_LIVE_VOICE;
   const managerRows = rowsOf(SCHEMA_GROUP.MANAGERS);
   const preferenceGroup = rowsOf(SCHEMA_GROUP.PREFERENCES);
   const followUpRows = preferenceGroup.filter(followsUp);
@@ -347,6 +332,17 @@ export default function AgentsScreen() {
             {pickRow(row)}
           </ListSection>
         ))}
+        {voiceRows.map((row) => (
+          <ListSection key={row.entry.id}>
+            <PushRow
+              label={row.entry.label}
+              detail={row.control?.options.find(({ value }) => value === row.control?.value)?.label}
+              goes={PUSH_ROW_GOES.PAGE}
+              onPress={() => router.push(SETTINGS_ROUTE.VOICE)}
+              testId="settings-voice"
+            />
+          </ListSection>
+        ))}
         <ListSection>
           <PushRow
             label={PLANS_AND_KEYS_TITLE}
@@ -355,24 +351,6 @@ export default function AgentsScreen() {
             testId="settings-plans-and-keys"
           />
         </ListSection>
-        {voiceRows.map((row) => (
-          <ListSection key={row.entry.id} title={DEFAULT_WORDS.VOICE}>
-            <PushRow
-              label={row.entry.label}
-              detail={row.control?.options.find(({ value }) => value === row.control?.value)?.label}
-              goes={PUSH_ROW_GOES.PAGE}
-              onPress={() => router.push(SETTINGS_ROUTE.VOICE)}
-              testId="settings-voice"
-            />
-            <ActionRow
-              label={sample.playing ? SAMPLE_WORDS.STOP : SAMPLE_WORDS.PLAY}
-              symbol={sample.playing ? GLYPH.STOP : GLYPH.PLAY}
-              disabled={calling && !sample.playing}
-              detail={calling && !sample.playing ? SAMPLE_WORDS.ON_CALL : undefined}
-              onPress={() => (sample.playing ? sample.stop() : sample.play(voice))}
-            />
-          </ListSection>
-        ))}
         {managerRows.length === 0 ? null : (
           <ListSection
             title={DEFAULT_WORDS.MANAGERS}

@@ -6,7 +6,8 @@ import {
 } from "@repo/features/github-token-words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppGitHubToken } from "@repo/host/app-state";
-import { selectGitHubToken } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { githubTokenQuery, useHostActs, useLiveRead } from "@repo/host/react";
 import {
   ConfirmAsk,
   type ConnectionLine,
@@ -17,10 +18,6 @@ import {
 } from "@repo/ui-native";
 
 import { useRouter } from "expo-router";
-import { useMemo } from "react";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
-import { useAppState } from "../host/use-app-state.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useWrite } from "../use-write.js";
 
@@ -43,32 +40,23 @@ export function GitHubTokenRow({
   readonly accountId: string;
   readonly onDisconnect: () => void;
 }) {
-  const acts = useHostActs();
   const router = useRouter();
   const now = useMinute();
-  useLiveFollow(accountId, () => acts[ACT_KIND.GITHUB_TOKEN_FOLLOW]());
-
-  const held = useAppState(useMemo(() => selectGitHubToken(accountId), [accountId]));
+  const { held, retry } = useLiveRead(githubTokenQuery(accountId));
+  const token = heldValue(held)?.token;
   const name = GITHUB_TOKEN_WORDS.LABEL;
 
-  if (held?.rows === undefined) {
-    const retry = () =>
-      void acts[ACT_KIND.GITHUB_TOKEN_RETRY]().catch((cause: unknown) =>
-        console.error("Failed to refetch the GitHub token.", cause),
-      );
-
-    return held?.failed === true ? (
+  if (token === undefined) {
+    return held.standing === HELD_STANDING.NEVER_FAILED ? (
       <ConnectionRow
         name={name}
         lines={[{ text: GITHUB_TOKEN_WORDS.READ_FAILED, problem: true }]}
-        act={{ label: TRY_AGAIN_WORDS, onPress: retry }}
+        act={{ label: TRY_AGAIN_WORDS, onPress: () => void retry() }}
       />
     ) : (
       <ConnectionRow name={name} lines={[]} />
     );
   }
-
-  const { token } = held.rows;
 
   if (token === null) {
     return (

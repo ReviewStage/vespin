@@ -10,9 +10,12 @@ import { writeReceiptUndone } from "@repo/database/models/write-receipts";
 import type { LineSender, StoreWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
+import { readersItem } from "@repo/features/inbox-list-model";
 import {
   chatAnswerMessage,
   INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_REPLY,
   type InboxAnswers,
   type InboxItem,
   type InboxReply,
@@ -20,6 +23,7 @@ import {
   type InboxSlackAuthor,
   inboxAnswerHeard,
   inboxAnswerMessage,
+  inboxAnswersRefusal,
   inboxAnswersReply,
   inboxHeardMessage,
   inboxTodoTicks,
@@ -27,11 +31,19 @@ import {
 } from "@repo/features/inbox-wire";
 import { setupAnsweredWords } from "@repo/features/setup-card-model";
 import { MESSAGE_CHANNEL, THREAD_LINE_EVENT, type ThreadLineMetadata } from "@repo/wire";
-import { Effect, Option } from "effect";
+import { Cause, Effect, Option } from "effect";
 import { inboxReplyChat } from "../agents/coder-host/manager-chat-line.js";
 import { chatThreadNote } from "../agents/coder-host/manager-chat-row.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
-import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
+import {
+  agentTakingMessage,
+  STEER_OUTCOME,
+  type SteerChat,
+  type SteerLine,
+  type SteerWritten,
+  steerAgent,
+  steerMemberWords,
+} from "../agents/coder-host/steer.js";
 import { memberSenderOf } from "../auth/caller-connection.js";
 import { reconsiderRunArchive } from "../automations/run-archive.js";
 import { recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
@@ -44,14 +56,19 @@ import {
 import { logStoreFailure } from "../http/store-failure.js";
 import { pushThreadSettled } from "../push/inbox-pushes.js";
 import { refreshItemWaitersAfterResponse } from "../push/live-activities.js";
+import type { SlackBlock } from "../slack/slack-bot.js";
+import { chatAnswerBlocks } from "../slack/slack-chat-asks.js";
 import { postChatAnswerToSlack, redrawChatAskInSlack } from "../slack/slack-chat-mirror.js";
 import {
   answerInboxAsk,
+  askRepliedTo,
   INBOX_ASK_ANSWER,
   type InboxAnswerRefusal,
   type InboxAskAnswered,
   inboxItemWaitsOn,
   readInboxItem,
+  readKeyedAnswers,
+  readOpenAsk,
   withdrawInboxAnswer,
 } from "./inbox-store.js";
 
@@ -237,6 +254,26 @@ export const answerRecorded = /* @__PURE__ */ Effect.fnUntraced(function* (
   return answered.value;
 });
 
+function answerOnSlack(itemId: string) {
+  return afterResponse("an answer's Slack post", postChatAnswerToSlack(itemId));
+}
+
+function answerCounted(
+  db: MemberDatabase,
+  agentId: string,
+  attachments: readonly AgentAttachment[],
+) {
+  const workspace = readVisibleAgentWorkspace(db.userId, agentId);
+
+  return Effect.andThen(
+    recordServerEventIn(SERVER_EVENT.INBOX_ANSWER_SEND, db.userId, workspace, {}),
+    recordServerEventIn(SERVER_EVENT.THREAD_POST, db.userId, workspace, {
+      answered_ask: true,
+      has_media: attachments.length > 0,
+    }),
+  );
+}
+
 export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   db: MemberDatabase,
@@ -254,31 +291,13 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
 
   const wroteNow = outcome === INBOX_ASK_ANSWER.TAKEN;
 
-  const counted = wroteNow
-    ? Effect.andThen(
-        recordServerEventIn(
-          SERVER_EVENT.INBOX_ANSWER_SEND,
-          db.userId,
-          readVisibleAgentWorkspace(db.userId, item.agentId),
-          {},
-        ),
-        recordServerEventIn(
-          SERVER_EVENT.THREAD_POST,
-          db.userId,
-          readVisibleAgentWorkspace(db.userId, item.agentId),
-          { answered_ask: true, has_media: attachments.length > 0 },
-        ),
-      )
-    : Effect.void;
+  const counted = wroteNow ? answerCounted(db, item.agentId, attachments) : Effect.void;
 
   const reply = inboxAnswersReply(answers, text);
   const asked = recorded.ask;
   const setup = asked?.type === INBOX_ASK.SETUP;
 
-  const mirrored =
-    sent.inSlack !== true
-      ? afterResponse("an answer's Slack post", postChatAnswerToSlack(itemId))
-      : Effect.void;
+  const mirrored = sent.inSlack !== true ? answerOnSlack(itemId) : Effect.void;
 
   if (!setup && !inboxAnswerHeard(item, reply, attachments)) {
     yield* counted;
@@ -403,3 +422,125 @@ export function replyChatOf(
         inboxMessageId: written.id,
       });
 }
+
+export const wordsAnswerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
+  itemId: string,
+  said: {
+    readonly text: string;
+    readonly clientKey: string;
+    readonly attachments: readonly AgentAttachment[];
+  },
+) {
+  const replayed = yield* hostedStoreOrUnavailable(readKeyedAnswers(itemId, said.clientKey));
+
+  if (Option.isSome(replayed)) return replayed.value;
+  const asking = yield* hostedStoreOrUnavailable(readOpenAsk(db, itemId));
+
+  if (Option.isNone(asking)) return undefined;
+  const stored = yield* hostedStoreOrUnavailable(readInboxItem(db, itemId));
+
+  if (Option.isNone(stored) || !readersItem(stored.value.item, db.userId)) return undefined;
+  const answers: InboxAnswers = { ask: asking.value.id, reply: INBOX_REPLY.ANSWERED };
+  const refusal = inboxAnswersRefusal(asking.value.ask, answers, said.text, said.attachments);
+
+  return refusal === undefined ? answers : undefined;
+});
+
+function keptThough(cause: Cause.Cause<HostedRefusal>): boolean {
+  return Option.exists(Cause.findErrorOption(cause), (refusal) => refusal.messageKept === true);
+}
+
+interface ChatWordsSteered extends SteerWritten {
+  readonly answer: readonly SlackBlock[] | undefined;
+}
+
+export const steerChatWords = /* @__PURE__ */ Effect.fnUntraced(function* (
+  writer: Effect.Effect<StoreWriter>,
+  db: MemberDatabase,
+  agent: Agent,
+  line: Omit<SteerLine, "sender"> & { readonly chat: SteerChat },
+  retry = false,
+) {
+  const { chat, clientKey, text, attachments = [] } = line;
+  const said = { text, clientKey, attachments };
+
+  const plain = Effect.map(
+    steerMemberWords(writer, db.userId, agent, line, retry),
+    (written): ChatWordsSteered => ({ ...written, answer: undefined }),
+  );
+
+  if (chat.threadRoot === null) return yield* plain;
+
+  const itemId = yield* hostedStoreOrUnavailable(
+    askRepliedTo(
+      { userId: agent.userId, agentId: agent.id },
+      { threadRoot: chat.threadRoot, clientKey },
+    ),
+  );
+
+  if (Option.isNone(itemId)) return yield* plain;
+  const answers = yield* wordsAnswerOf(db, itemId.value, said);
+
+  if (answers === undefined) return yield* plain;
+  const { item, outcome, ask } = yield* answerRecorded(db, itemId.value, { ...said, answers });
+  const kept = item.thread?.findLast((message) => message.clientKey === clientKey);
+
+  if (
+    outcome === INBOX_ASK_ANSWER.NOT_OPEN ||
+    outcome === INBOX_ASK_ANSWER.REFUSED ||
+    kept === undefined
+  ) {
+    return yield* plain;
+  }
+
+  const wroteNow = outcome === INBOX_ASK_ANSWER.TAKEN;
+
+  const settled = Effect.andThen(
+    wroteNow ? answerCounted(db, agent.id, attachments) : Effect.void,
+    settledForAgent(agent.id, item.id),
+  );
+
+  const heard = chatAnswerMessage(
+    item,
+    inboxAnswersReply(answers, text),
+    inboxTodoTicks(item, answers, ask),
+  );
+
+  const written = yield* steerMemberWords(
+    writer,
+    db.userId,
+    agent,
+    {
+      ...line,
+      text: heard,
+      metadata: threadLine(THREAD_LINE_EVENT.ANSWER, item.id),
+      chat: { ...chat, text, inboxMessageId: kept.id },
+    },
+    retry,
+  ).pipe(
+    Effect.onError((cause) => {
+      if (keptThough(cause)) return settled;
+
+      return wroteNow
+        ? undeliveredUndone(
+            item.id,
+            withdrawInboxAnswer(db, item.id, clientKey, writeReceiptUndone),
+          )
+        : Effect.void;
+    }),
+  );
+
+  yield* settled;
+
+  if (written.outcome === STEER_OUTCOME.QUEUED) {
+    yield* answerOnSlack(item.id);
+  }
+
+  const answer =
+    ask === undefined
+      ? undefined
+      : chatAnswerBlocks({ ...ask, status: INBOX_ASK_STATUS.ANSWERED }, answers);
+
+  return { ...written, answer } satisfies ChatWordsSteered;
+});

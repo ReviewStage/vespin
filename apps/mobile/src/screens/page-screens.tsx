@@ -1,13 +1,11 @@
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
-import { LIVE_READ } from "@repo/features/live-wire";
 import type { PagePicked } from "@repo/features/page-pick";
-import { PAGE_OWNER, type PagePlace, pagePlaceId } from "@repo/features/page-wire";
+import type { PagePlace } from "@repo/features/page-wire";
 import { VERB } from "@repo/features/words";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
-import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { HELD_STANDING } from "@repo/host/held-read";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { pagesQuery, useHeld } from "@repo/host/react";
 import {
   BUTTON_LOOK,
   DockedPane,
@@ -20,12 +18,9 @@ import {
 } from "@repo/ui-native";
 
 import { Stack, useIsFocused, useLocalSearchParams } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { PAGE_NEWEST, usePageHtml } from "../agents/use-agent.js";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollowsOf } from "../host/live-follow.js";
 import { useWorkspaces } from "../host/use-app-state.js";
-import { useKeptFirst } from "../host/use-held.js";
 import { openInSafari } from "../open-link.js";
 import { usePageShownCount } from "../page-shown.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
@@ -123,41 +118,17 @@ export function openedVersion(version: string): number | undefined {
   return version === "" ? undefined : Number(version);
 }
 
-function samePlace(one: PagePlace, other: PagePlace): boolean {
-  return pagePlaceId(one) === pagePlaceId(other) && "taskId" in one === "taskId" in other;
-}
-
-function heldPagesAt(state: AppStateSnapshot, place: PagePlace) {
-  const pages = state[LIVE_READ.PAGES];
-
-  return "taskId" in place
-    ? pages[PAGE_OWNER.TASK][place.taskId]
-    : pages[PAGE_OWNER.AGENT][place.agentId];
-}
-
 function useVersionOf(place: PagePlace | undefined, pageId: string, named: number | undefined) {
-  const acts = useHostActs();
-  const follows = named === undefined ? place : undefined;
-  useLiveFollowsOf(follows === undefined ? [] : [follows], samePlace, (at) =>
-    acts[ACT_KIND.TASKS_PAGES_FOLLOW](at),
-  );
-
-  const held = useKeptFirst(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        follows === undefined ? undefined : heldPagesAt(state, follows),
-      [follows],
-    ),
-    follows === undefined ? undefined : { kind: ACT_KIND.TASKS_PAGES_FOLLOW, key: follows },
-  );
+  const held = useHeld(pagesQuery(named === undefined ? place : undefined));
 
   if (named !== undefined) return { version: named, missing: false };
-  const pages = held?.rows;
+  const pages = heldValue(held);
   const newest = pages?.find(({ id }) => id === pageId)?.version;
 
   return {
     version: newest,
-    missing: pages === undefined ? held?.failed === true : newest === undefined,
+    missing:
+      pages === undefined ? held.standing === HELD_STANDING.NEVER_FAILED : newest === undefined,
   };
 }
 

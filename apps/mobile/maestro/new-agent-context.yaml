@@ -41,6 +41,7 @@ tags: [agents]
 - takeScreenshot: new-agent-context
 - tapOn: "1M"
 - waitForAnimationToEnd
+- assertNotVisible: "space|[Dd]elete"
 - tapOn: "256K"
 - waitForAnimationToEnd
 - assertNotVisible: "1M"

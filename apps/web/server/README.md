@@ -56,6 +56,7 @@ deployment still serves, and Drizzle names every declared column in an insert:
 | `AGENT_PAGES_ORIGIN`, `AGENT_PAGES_SECRET` | The sandboxed origin for agent pages (production only) |
 | `RESEND_API_KEY`, `INVITE_FROM`, `WELCOME_FROM` | Invitation and welcome emails; unset disables them |
 | `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY`, `APNS_BUNDLE_ID` | iOS push notifications; unset disables them |
+| `MIN_IOS_VERSION` | Oldest iOS app version served, such as `0.1.18`; older ones are told to update. Unset serves every version |
 | `POSTHOG_PROJECT_API_KEY`, `POSTHOG_HOST` | Product analytics; unset disables them |
 | `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_PROJECT_ID`, `POSTHOG_API_HOST` | Erases a deleted account's analytics |
 | `SENTRY_DSN`, `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Error reporting (set by the Sentry integration) |

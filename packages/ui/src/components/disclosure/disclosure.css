@@ -137,6 +137,16 @@
     box-shadow: inset 0 -1px 0 var(--ui-color-border);
   }
 
+  .ui-disclosure-glide {
+    overflow: hidden;
+    height: var(--collapsible-panel-height);
+    transition: height var(--ui-duration-pane) var(--ui-motion-pane);
+  }
+
+  .ui-disclosure-glide:is([data-starting-style], [data-ending-style]) {
+    height: 0;
+  }
+
   .ui-disclosure-turn {
     display: inline-flex;
     flex: none;

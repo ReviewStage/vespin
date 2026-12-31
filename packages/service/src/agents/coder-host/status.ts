@@ -496,6 +496,9 @@ function summaryFields(
       ? { personalName: agent.personalName }
       : undefined),
     ...(agent.kind === AGENT_KIND.MANAGER && agent.face != null ? { face: agent.face } : undefined),
+    ...(agent.kind === AGENT_KIND.MANAGER && agent.background != null
+      ? { background: agent.background }
+      : undefined),
     ...(agent.kind === AGENT_KIND.MANAGER && agent.managerRole != null
       ? { managerRole: agent.managerRole }
       : undefined),

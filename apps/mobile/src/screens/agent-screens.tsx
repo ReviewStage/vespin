@@ -34,6 +34,7 @@ import {
   type ProductOpenedFrom,
 } from "@repo/features/analytics";
 import { appsInUse } from "@repo/features/apps-in-use";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
 import { UNDELIVERED_FILES_LOST } from "@repo/features/inbox-undelivered";
 import {
@@ -103,6 +104,7 @@ import {
   type BarMenuGroup,
   BUTTON_LOOK,
   CHOICE_MARK,
+  ChatBackground,
   ChipMarkProvider,
   ChipPullRequestsProvider,
   Composer,
@@ -129,6 +131,7 @@ import {
   NO_GROUND,
   NO_TOGGLES,
   OriginTrailStrip,
+  OverChatBackground,
   openCuts,
   PictureOriginProvider,
   PULL_REQUEST_LOOK,
@@ -156,6 +159,7 @@ import {
   useChipMarkOf,
   useColors,
   useKept,
+  useShownChatBackground,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
   withEndLine,
@@ -163,7 +167,7 @@ import {
   withSending,
   withWaitingLine,
 } from "@repo/ui-native";
-
+import { MANAGER_BACKGROUND_KIND, type ManagerPhotoBackground } from "@repo/wire/agents";
 import { Option, Schema } from "effect";
 import {
   type NativeStackHeaderItem,
@@ -184,6 +188,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useColorScheme } from "react-native";
 import { useAgentBox } from "../agents/agent-box.js";
 import {
   type AgentThreadsDock,
@@ -255,6 +260,7 @@ import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { AppReadyCount } from "../app-ready.js";
 import { attachMenu } from "../attach-menu.js";
 import { useDeveloperMode } from "../developer-mode.js";
+import { useFeatureFlag } from "../early-access.js";
 import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
@@ -293,6 +299,7 @@ import { useAgentOriginTrail, useOriginMessage } from "../tasks/use-origin-trail
 import { useChatThreadPanel, useInspectorThread, useOpenChatThread } from "../thread-panel.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
+import { useFieldLetGo } from "../use-field-let-go.js";
 import { PicturesProvider, useAgentPictureFiles } from "../use-pictures.js";
 import { useAgentTalk, useCallSeat } from "../voice-call.js";
 import { answerEditHead } from "./inbox-ask.js";
@@ -594,7 +601,6 @@ const NONE_SHOWN: readonly TranscriptItem[] = [];
 
 function AgentComposerArea({
   id,
-  manager,
   agent,
   transcript,
   status,
@@ -607,7 +613,8 @@ function AgentComposerArea({
   onTalk,
   trailing,
   openModels,
-  onOpenInbox,
+  modelsShown,
+  threads,
   pullRequest,
   onOpenPullRequest,
   apps,
@@ -616,7 +623,6 @@ function AgentComposerArea({
   firstAsk,
 }: {
   readonly id: string;
-  readonly manager: boolean;
   readonly agent: Parameters<typeof useAgentComposer>[1];
   readonly transcript: Parameters<typeof useAgentComposer>[2];
   readonly status: Parameters<typeof useAgentComposer>[3];
@@ -629,7 +635,8 @@ function AgentComposerArea({
   readonly onTalk: (() => void) | undefined;
   readonly trailing: ReactNode;
   readonly openModels: (() => void) | undefined;
-  readonly onOpenInbox: () => void;
+  readonly modelsShown: boolean;
+  readonly threads: AgentThreadsDock | undefined;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
@@ -638,7 +645,6 @@ function AgentComposerArea({
   readonly firstAsk: string | undefined;
 }) {
   rigAgentDrawn("composer");
-  const threadsLine = useAgentThreadsLine(id, manager);
 
   const composer = useAgentComposer(
     id,
@@ -650,6 +656,8 @@ function AgentComposerArea({
     undefined,
     openModels,
   );
+
+  useFieldLetGo(composer.pills.field, modelsShown);
 
   rigBusyRender(composer.words !== "");
   const dictated = useDictation(composer.words, composer.onWords);
@@ -679,7 +687,7 @@ function AgentComposerArea({
         pullRequest={pullRequest}
         onOpenPullRequest={onOpenPullRequest}
         apps={apps}
-        threads={threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }}
+        threads={threads}
         archived={archived}
         onUnarchive={onUnarchive}
         firstAsk={firstAsk}
@@ -832,6 +840,26 @@ export function ManagerTranscriptScreen() {
   return developer ? <ManagerTranscriptPage id={id} /> : null;
 }
 
+function ManagerChatPhoto({
+  agentId,
+  photo,
+}: {
+  readonly agentId: string;
+  readonly photo: ManagerPhotoBackground;
+}) {
+  const pictureId = useColorScheme() === "dark" ? photo.dark : photo.light;
+
+  return (
+    <PicturesProvider
+      owner={PICTURE_OWNER.AGENT_BACKGROUND}
+      ownerId={agentId}
+      kind={PRODUCT_PICTURE_KIND.AGENT}
+    >
+      <ChatBackground photo={{ pictureId, peek: () => undefined }} />
+    </PicturesProvider>
+  );
+}
+
 const AgentConversation = memo(function AgentConversation({
   id,
   brief,
@@ -958,6 +986,14 @@ const AgentConversation = memo(function AgentConversation({
 
   const manager = shown?.kind === AGENT_KIND.MANAGER;
   const chat = manager && !readOnly;
+  const backgrounds = useFeatureFlag(FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS);
+
+  const photo = useShownChatBackground(
+    chat && backgrounds && shown.background?.kind === MANAGER_BACKGROUND_KIND.PHOTO
+      ? shown.background
+      : undefined,
+  );
+
   const developer = useDeveloperMode();
   const chatMade = useMessagesMade(settled && chat ? id : undefined);
   const workspaceStepOf = useWorkspaceStepOf();
@@ -1679,13 +1715,23 @@ const AgentConversation = memo(function AgentConversation({
     [shown?.face, agentHarness],
   );
 
+  const threadsLine = useAgentThreadsLine(id, chat);
+
+  const openAgentInbox = () => {
+    notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
+    router.push(
+      chat
+        ? { pathname: onOwnTab(IOS_CATCH_UP_ROUTE), params: { agent: id } }
+        : { pathname: onOwnTab("/agents/[id]/inbox"), params: { id } },
+    );
+  };
+
   const composerBar = !composerStands ? (
     <LatestFoot />
   ) : (
     <LinkWorkspace id={shown?.workspaceId}>
       <AgentComposerArea
         id={id}
-        manager={chat}
         apps={
           inUse === undefined
             ? undefined
@@ -1701,18 +1747,16 @@ const AgentConversation = memo(function AgentConversation({
         undeliveredActs={undeliveredActs}
         approvals={approvals}
         onShowWaiting={showWaiting}
-        onOpenInbox={() => {
-          notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
-          router.push(
-            chat
-              ? { pathname: onOwnTab(IOS_CATCH_UP_ROUTE), params: { agent: id } }
-              : { pathname: onOwnTab("/agents/[id]/inbox"), params: { id } },
-          );
-        }}
+        threads={
+          chat || threadsLine === undefined
+            ? undefined
+            : { line: threadsLine, onOpenInbox: openAgentInbox }
+        }
         note={note}
         onTalk={talk.onTalk}
         trailing={box.trailing}
         openModels={box.openModels}
+        modelsShown={box.modelsShown}
         archived={archived}
         onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}
         firstAsk={
@@ -1848,19 +1892,6 @@ const AgentConversation = memo(function AgentConversation({
       ) : null}
     </>
   );
-
-  const threadsLine = useAgentThreadsLine(id, chat);
-
-  const openAgentInbox = () => {
-    if (views !== undefined) {
-      views.choose(MANAGER_VIEW.INBOX);
-
-      return;
-    }
-
-    notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
-    router.push({ pathname: onOwnTab("/agents/[id]/inbox"), params: { id } });
-  };
 
   const openPins = () => {
     if (views !== undefined) {
@@ -2172,8 +2203,11 @@ const AgentConversation = memo(function AgentConversation({
       ) : (
         <Stack.Screen options={barOptions} />
       )}
+      {photo === undefined ? null : <ManagerChatPhoto agentId={id} photo={photo} />}
       <GlassDock bar={composerBar}>
-        <PictureOriginProvider origin={pictureOrigin}>{transcriptView}</PictureOriginProvider>
+        <PictureOriginProvider origin={pictureOrigin}>
+          <OverChatBackground over={photo !== undefined}>{transcriptView}</OverChatBackground>
+        </PictureOriginProvider>
       </GlassDock>
       {asks}
     </>

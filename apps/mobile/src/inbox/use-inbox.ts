@@ -41,7 +41,6 @@ import {
   REMIND_REFUSED,
 } from "@repo/features/inbox-write-words";
 import type { InboxHeldFile } from "@repo/features/inbox-writes";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { formatBytes } from "@repo/features/number-format";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { unreadHolds } from "@repo/features/read-mark-stay";
@@ -63,7 +62,7 @@ import {
   selectInboxReader,
   selectTaskListStatus,
 } from "@repo/host/app-state-reads";
-import type { HeldStanding } from "@repo/host/held-read";
+import { HELD_STANDING, type HeldStanding, heldValue as heldRows } from "@repo/host/held-read";
 import { INBOX_ATTENTION, INBOX_REACH, INBOX_WHOLE, type InboxReach } from "@repo/host/inbox-rows";
 import {
   HOME_READ,
@@ -72,6 +71,7 @@ import {
   threadLookedFor,
   threadStanding,
 } from "@repo/host/inbox-thread-standing";
+import { holderInboxQuery, useHeld, useInboxItemsRetry, useReadAgain } from "@repo/host/react";
 import { BUZZ, heldValue, type PictureRef, useHeldValue } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
@@ -80,7 +80,6 @@ import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cachedFile, cachedPicture, cachedPlayed } from "../cached-media.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
 import { useAppState } from "../host/use-app-state.js";
 import { logRefused } from "../log-refused.js";
 import { dismissThreadNotifications } from "../notification-task.js";
@@ -260,6 +259,7 @@ type UseInboxThreadResult = {
 
 export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   const acts = useHostActs();
+  const retryItems = useInboxItemsRetry();
 
   const reach = useMemo(
     (): InboxReach =>
@@ -368,7 +368,7 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
     else if (lookedFor && home === HOME_READ.FAILED) again();
     else if (lookedFor && homed.read === INBOX_FEED.FAILED) homed.again();
     else {
-      acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(logRefused("Reading the inbox again"));
+      retryItems().catch(logRefused("Reading the inbox again"));
       acts[ACT_KIND.TASKS_REFRESH]().catch(logRefused("Reading the task list again"));
     }
   };
@@ -460,6 +460,7 @@ interface WaitRound {
 
 function useThreadWait(id: string | undefined, awaited: boolean): ThreadWait {
   const acts = useHostActs();
+  const retryItems = useInboxItemsRetry();
   const [round, setRound] = useState<WaitRound | undefined>();
   const [overdueRound, setOverdueRound] = useState<WaitRound | undefined>();
   const current = round?.id === id ? round : undefined;
@@ -471,12 +472,12 @@ function useThreadWait(id: string | undefined, awaited: boolean): ThreadWait {
 
   useEffect(() => {
     if (current === undefined) return;
-    acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(logRefused("Reading the inbox for the thread"));
+    retryItems().catch(logRefused("Reading the inbox for the thread"));
     acts[ACT_KIND.TASKS_REFRESH]().catch(logRefused("Reading the task list for the thread"));
     const timer = setTimeout(() => setOverdueRound(current), THREAD_WAIT_MS);
 
     return () => clearTimeout(timer);
-  }, [acts, current]);
+  }, [acts, retryItems, current]);
 
   return {
     overdue: awaited && current !== undefined && overdueRound === current,
@@ -495,22 +496,14 @@ interface HomeGroups {
 const NO_HOME_GROUPS: readonly InboxGroup<InboxAnyHolder, InboxItem>[] = [];
 
 function useHomeGroups(taskId: string | undefined): HomeGroups {
-  const acts = useHostActs();
-  useLiveFollow(taskId, (id) =>
-    acts[ACT_KIND.AGENTS_INBOX_FOLLOW]({ kind: INBOX_SCOPE_KIND.TASK, id }),
+  const query = holderInboxQuery(
+    taskId === undefined ? undefined : { kind: INBOX_SCOPE_KIND.TASK, id: taskId },
   );
 
-  const heldRead = useCallback(
-    (state: AppStateSnapshot) =>
-      taskId === undefined
-        ? undefined
-        : state[LIVE_READ.HOLDER_INBOX][INBOX_SCOPE_KIND.TASK][taskId],
-    [taskId],
-  );
-
-  const read = useAppState(heldRead);
+  const held = useHeld(query);
+  const readAgain = useReadAgain();
   const task = useTaskRow(taskId);
-  const rows = read?.rows;
+  const rows = heldRows(held);
 
   const groups = useMemo(
     () =>
@@ -521,7 +514,7 @@ function useHomeGroups(taskId: string | undefined): HomeGroups {
   );
 
   const stands =
-    read?.failed === true
+    held.standing === HELD_STANDING.NEVER_FAILED
       ? INBOX_FEED.FAILED
       : rows === undefined
         ? INBOX_FEED.READING
@@ -531,10 +524,7 @@ function useHomeGroups(taskId: string | undefined): HomeGroups {
     groups,
     read: stands,
     again: () => {
-      if (taskId === undefined) return;
-      acts[ACT_KIND.AGENTS_INBOX_RETRY]({ kind: INBOX_SCOPE_KIND.TASK, id: taskId }).catch(
-        logRefused("Reading the thread's task inbox again"),
-      );
+      readAgain(query).catch(logRefused("Reading the thread's task inbox again"));
     },
   };
 }
@@ -568,6 +558,7 @@ export function useInboxActs(): {
   readonly refreshTasks: () => Promise<void>;
 } {
   const acts = useHostActs();
+  const retryItems = useInboxItemsRetry();
   const write = useWrite();
   const settled = useSettleUndo();
   const readerId = useAppState(selectInboxReader);
@@ -771,12 +762,11 @@ export function useInboxActs(): {
 
         write(close.request, { ...close.saying, went: BUZZ.SUCCESS });
       },
-      refresh: () =>
-        acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(logRefused("Reading the inbox again")),
+      refresh: () => retryItems().catch(logRefused("Reading the inbox again")),
       refreshTasks: () =>
         acts[ACT_KIND.TASKS_REFRESH]().catch(logRefused("Reading the task list again")),
     };
-  }, [acts, write, settled, readerId]);
+  }, [acts, retryItems, write, settled, readerId]);
 }
 
 export function useReadOnOpen(listed: { readonly item: InboxFields } | undefined): void {

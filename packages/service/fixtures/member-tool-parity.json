@@ -85,11 +85,13 @@
       "byteEqual": false,
       "handWrittenInputs": [
         "workspace",
+        "include",
         "nameContains",
         "repository",
         "manager",
         "status",
         "assignee",
+        "parentTaskId",
         "offset"
       ],
       "generatedInputs": [
@@ -580,6 +582,7 @@
         "body.instructions",
         "body.credentialSource",
         "body.personalName",
+        "body.background",
         "body.model",
         "body.effort",
         "body.contextWindow"
@@ -1048,6 +1051,7 @@
         "body.text",
         "body.words",
         "body.attachments",
+        "body.to",
         "body.page",
         "body.element",
         "body.held",
@@ -1072,6 +1076,7 @@
         "body.clientKey",
         "body.words",
         "body.attachments",
+        "body.to",
         "body.held",
         "body.along",
         "body.entry",

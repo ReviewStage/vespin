@@ -21,7 +21,7 @@ const TASK_HERE: PagesHere = {
   kind: HERE.TASK,
   taskId: "task-standing",
   workspaceId: WORKSPACE_ID,
-  repository: "ReviewStage/vespin",
+  repository: "stageinc/vespin",
   agentIds: undefined,
   heldIds: undefined,
 };
@@ -121,11 +121,11 @@ describe("openPullRequestsHere on Inbox", () => {
 
   test("opens pull requests beside Inbox unless pullRequestsOnGitHub is set", () => {
     const inbox = makeOpener(INBOX_HERE);
-    const pr = addressOf("https://github.com/ReviewStage/vespin/pull/14348", undefined);
+    const pr = addressOf("https://github.com/stageinc/vespin/pull/14348", undefined);
 
     expect(pr.kind).toBe(ADDRESS.PULL_REQUEST);
     expect(inbox.open(pr)).toBe(true);
-    expect(inbox.pullRequests).toEqual([{ repository: "ReviewStage/vespin", number: 14348 }]);
+    expect(inbox.pullRequests).toEqual([{ repository: "stageinc/vespin", number: 14348 }]);
 
     if (pr.kind === ADDRESS.PULL_REQUEST) {
       expect(inbox.open({ ...pr, onGitHub: true })).toBe(false);
@@ -136,7 +136,7 @@ describe("openPullRequestsHere on Inbox", () => {
     const inbox = makeOpener(INBOX_HERE, true);
 
     const file = addressOf(
-      "https://github.com/ReviewStage/vespin/blob/HEAD/packages/panel/src/desktop/desktop-inbox.tsx",
+      "https://github.com/stageinc/vespin/blob/HEAD/packages/panel/src/desktop/desktop-inbox.tsx",
       undefined,
     );
 
@@ -146,7 +146,7 @@ describe("openPullRequestsHere on Inbox", () => {
       {
         path: "packages/panel/src/desktop/desktop-inbox.tsx",
         lines: undefined,
-        repository: "ReviewStage/vespin",
+        repository: "stageinc/vespin",
       },
     ]);
 

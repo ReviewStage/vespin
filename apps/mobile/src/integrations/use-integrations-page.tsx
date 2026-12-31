@@ -31,6 +31,7 @@ import {
 import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import { WORKSPACE_SERVICES, workspaceServiceOffered } from "@repo/features/workspace-services";
 import { ACT_KIND } from "@repo/host/acts";
+import { integrationsQuery, useReadAgain } from "@repo/host/react";
 import { askForName, GLYPH, type MemberRowAct, TRY_AGAIN_WORDS } from "@repo/ui-native";
 import { createContext, type ReactNode, use, useCallback, useEffect, useState } from "react";
 import { cutLabel } from "../cut-label.js";
@@ -42,8 +43,6 @@ import { type IntegrationStatuses, useIntegrationStatuses } from "./use-integrat
 import { type IntegrationToolReads, useIntegrationTools } from "./use-integration-tools.js";
 
 const UNREAD_HEALTH: ConnectionHealth = { kind: CONNECTION_HEALTH.CHECKING };
-
-const NONE_READ: readonly string[] = [];
 
 const NONE_OFF: readonly string[] = [];
 
@@ -107,6 +106,7 @@ function useIntegrationActs(
   onAsk: (row: ServerRow) => void,
 ) {
   const acts = useHostActs();
+  const readAgain = useReadAgain();
   const write = useWrite();
   const [refusals, setRefusals] = useState<ReadonlyMap<string, string>>(new Map());
 
@@ -301,7 +301,7 @@ function useIntegrationActs(
 
     if (workspaceId === undefined) return;
 
-    void acts[ACT_KIND.INTEGRATIONS_RETRY]({ workspaceId }).catch((cause: unknown) =>
+    void readAgain(integrationsQuery(workspaceId)).catch((cause: unknown) =>
       console.error("Failed to refetch integrations.", cause),
     );
   };
@@ -350,13 +350,12 @@ function useIntegrationsPage(active: boolean) {
   const [asked, setAsked] = useState<ServerRow | undefined>(undefined);
 
   const tools = useIntegrationTools(
-    active
-      ? namedServers({
-          statusOf: statuses.statusOf,
-          accountsOf: statuses.accountsOf,
-          standing: (status) => status === INTEGRATION_STATUS.CONNECTED,
-        }).map((server) => server.connection)
-      : NONE_READ,
+    namedServers({
+      statusOf: statuses.statusOf,
+      accountsOf: statuses.accountsOf,
+      standing: (status) => status === INTEGRATION_STATUS.CONNECTED,
+    }).map((server) => server.connection),
+    active ? undefined : { rests: true },
   );
 
   const healthOf = (server: string): ConnectionHealth => {
@@ -381,7 +380,7 @@ function useIntegrationsPage(active: boolean) {
   const { integrations } = useWorkspaceIntegrations(active ? statuses.workspaceId : undefined);
   const listed = [...rows, ...workspaceOnlyRows(statuses, integrations)];
 
-  return { statuses, page, rows, listed, asked, setAsked };
+  return { statuses, page, rows, listed, integrations, asked, setAsked };
 }
 
 type IntegrationsPage = ReturnType<typeof useIntegrationsPage>;

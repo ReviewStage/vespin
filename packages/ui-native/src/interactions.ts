@@ -130,10 +130,7 @@ export function barSubtitle(
     titleGap: ROW_INSET.GUTTER,
     titleMarkInk: titleMark?.ink?.light ?? "",
     titleMarkInkDark: titleMark?.ink?.dark ?? "",
-    titleEmoji: titleMark?.emoji?.emoji ?? "",
-    titleEmojiFill: titleMark?.emoji?.fill ?? "",
-    titleEmojiFillDark: titleMark?.emoji?.fillDark ?? "",
-    titleEmojiEdge: titleMark?.emoji?.edge ?? "",
+    titleEmoji: titleMark?.emoji ?? "",
     runs: inked.map((run) =>
       run.ink === undefined ? { text: run.words } : { text: run.words, color: run.ink },
     ),

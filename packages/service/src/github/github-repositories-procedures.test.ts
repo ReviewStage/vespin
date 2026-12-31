@@ -1019,7 +1019,7 @@ const readRepositories = (
 
 it.layer(getTestDB())("the App repositories route", (it) => {
   it.effect(
-    "a new installation starts with nothing checked, one write checks every repository named and unchecks others, and one GitHub adds later stays unchecked",
+    "a new installation starts with every repository checked, and one write checks every repository named and unchecks others",
     () =>
       Effect.gen(function* () {
         const { owner, bearers } = yield* openBearer;
@@ -1045,7 +1045,7 @@ it.layer(getTestDB())("the App repositories route", (it) => {
             }),
           ).pipe(Effect.map(listed));
 
-        const some = yield* set({ repositories: ["ACME/relay", "acme/ledger"], checked: true });
+        const some = yield* set({ repositories: ["ACME/atlas"], checked: false });
 
         const moved = yield* set({
           repositories: ["acme/atlas"],
@@ -1053,28 +1053,21 @@ it.layer(getTestDB())("the App repositories route", (it) => {
           alsoUnchecked: ["acme/Relay"],
         });
 
-        const grown = granting(7341, LATER_GRANTS);
-        const later = yield* readRepositories(bearers, grown, owner, workspace);
-
         expect(
-          [before, some, moved, later].map((one) => [
+          [before, some, moved].map((one) => [
             appRepositoryNames(one.repositories),
             appRepositoryNames(one.unchecked),
           ]),
         ).toEqual([
-          [[], ["acme/Atlas", "acme/ledger", "acme/relay"]],
+          [["acme/Atlas", "acme/ledger", "acme/relay"], []],
           [["acme/ledger", "acme/relay"], ["acme/Atlas"]],
           [["acme/Atlas", "acme/ledger"], ["acme/relay"]],
-          [
-            ["acme/Atlas", "acme/ledger"],
-            ["acme/brand-new", "acme/relay"],
-          ],
         ]);
       }),
   );
 
   it.effect(
-    "an installation from before repositories were chosen keeps every one but those unchecked, whether a task or the list reads it first, and one GitHub adds later stays unchecked",
+    "an installation from before repositories were chosen keeps every one but those unchecked, whether a task or the list reads it first, and a read alone checks nothing more",
     () =>
       Effect.gen(function* () {
         const { owner, bearers } = yield* openBearer;

@@ -6,7 +6,6 @@ import { holderTask, openItems, waitsOnReaderNow } from "@repo/features/inbox-li
 import { inboxWaitsOn } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { machineName } from "@repo/features/machine-name";
 import {
   agentStarter,
@@ -31,10 +30,10 @@ import type {
   WorkspaceMachine,
   WorkspaceMember,
 } from "@repo/features/workspace-wire";
-import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { INBOX_FEED, selectAccount, selectInboxFeed } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { personMachinesQuery, useLiveRead } from "@repo/host/react";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -55,15 +54,12 @@ import {
 } from "@repo/ui-native";
 
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { automationRoute } from "../automations/automation-routes.js";
 import { useAutomationActs, useWorkspaceAutomations } from "../automations/use-automations.js";
 import { copyWords } from "../copy-words.js";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollowsOf } from "../host/live-follow.js";
 import { useAppState } from "../host/use-app-state.js";
-import { useHeld } from "../host/use-held.js";
 import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useLater } from "../later/use-later.js";
@@ -159,39 +155,13 @@ function personMenu({
   };
 }
 
-interface PersonMachinesKey {
-  readonly workspaceId: string;
-  readonly userId: string;
-}
-
-function samePersonMachines(one: PersonMachinesKey, other: PersonMachinesKey): boolean {
-  return one.workspaceId === other.workspaceId && one.userId === other.userId;
-}
-
 function usePersonMachines(workspaceId: string, userId: string) {
-  const acts = useHostActs();
-  const keys = useMemo(() => [{ workspaceId, userId }], [workspaceId, userId]);
-
-  useLiveFollowsOf(keys, samePersonMachines, (key) =>
-    acts[ACT_KIND.WORKSPACE_PERSON_MACHINES_FOLLOW](key),
-  );
-
-  const held = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) => state[LIVE_READ.PERSON_MACHINES][workspaceId]?.[userId],
-      [workspaceId, userId],
-    ),
-  );
-
-  const retry = () =>
-    void acts[ACT_KIND.WORKSPACE_PERSON_MACHINES_RETRY]({ workspaceId, userId }).catch(
-      (cause: unknown) => console.error("Failed to refetch the member's machines.", cause),
-    );
+  const { held, retry } = useLiveRead(personMachinesQuery(workspaceId, userId));
 
   return {
     rows: heldValue(held),
     failed: held.standing === HELD_STANDING.NEVER_FAILED,
-    retry,
+    retry: () => void retry(),
   };
 }
 

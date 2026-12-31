@@ -1,6 +1,9 @@
 import type { UsageHold } from "@repo/features/agent-status";
 import type { PullRequestState } from "@repo/features/agent-wire";
+import { VERSION_HISTORY_WORDS } from "@repo/features/description-history-words";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
+import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
+import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
@@ -10,12 +13,22 @@ import {
   startedHeard,
 } from "@repo/features/task-agents-model";
 import type { TaskStatus } from "@repo/features/task-wire";
+import { dueText, sinceHeard } from "@repo/features/time-format";
 import { usageHoldWords } from "@repo/features/usage-limit-words";
+import { type WriteVia, writeViaWords } from "@repo/features/write-via";
 import type { RowQuestion } from "./asks.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import type { RowDrop } from "./interactions.js";
 import { lineCountsHeard } from "./line-counts-model.js";
-import { type FoldWords, ROW_HEAD_LOOK, type RowFold, type RowHeadLook } from "./row-look.js";
+import type { Face } from "./marks.js";
+import {
+  type FoldWords,
+  ROW_HEAD_LOOK,
+  type RowActs,
+  type RowFold,
+  type RowHeadLook,
+  type RowHeard,
+} from "./row-look.js";
 import {
   type LongPressGroup,
   ROW_ACTION_TONE,
@@ -24,7 +37,7 @@ import {
   type RowSwipe,
 } from "./row-menu-model.js";
 import type { RowPreview } from "./row-preview-model.js";
-import type { BrandColors } from "./tokens/colors.js";
+import { type BrandColors, STATUS_TONE, type StatusTone, toneColor } from "./tokens/colors.js";
 
 const OPEN_PULL_REQUEST = "Open pull request";
 
@@ -98,7 +111,7 @@ export type AgentRowProps = {
   readonly onDrop?: ((drop: RowDrop) => void) | undefined;
 };
 
-export const AGENT_UNREAD = "Unread";
+const AGENT_UNREAD = "Unread";
 
 const STARTED_SHOWN = "Agents it started shown";
 const STARTED_HIDDEN = "Agents it started hidden";
@@ -173,3 +186,107 @@ export type PlaceRowProps = {
   readonly label: string;
   readonly count?: number | undefined;
 };
+
+export type ThreadLinkRowProps = RowActs & {
+  readonly id: string;
+  readonly title: string;
+  readonly holder: string;
+  readonly line: InboxLineKind;
+  readonly needsYou: boolean;
+  readonly unread: boolean;
+  readonly done: boolean;
+  readonly at: number;
+  readonly due?: number | undefined;
+};
+
+export function threadLinkHeard(props: ThreadLinkRowProps, now: number): RowHeard {
+  const { title, unread, needsYou, holder, at, due } = props;
+
+  return {
+    label: title,
+    value: [
+      unread && AGENT_UNREAD,
+      needsYou && NEEDS_YOU.LABEL,
+      holder,
+      due === undefined ? sinceHeard(at, now) : `${REMIND_WORDS.DUE} ${dueText(due, now)}`,
+    ],
+  };
+}
+
+export type PullRequestRowProps = {
+  readonly title: string;
+  readonly number: number;
+  readonly state: PullRequestState;
+  readonly queued?: true | undefined;
+  readonly additions?: number | undefined;
+  readonly deletions?: number | undefined;
+  readonly onPress: () => void;
+};
+
+export function pullRequestCounts({ additions, deletions }: PullRequestRowProps) {
+  if (additions === undefined || deletions === undefined) return undefined;
+
+  return additions > 0 || deletions > 0 ? { additions, deletions } : undefined;
+}
+
+export function pullRequestStateInk(colors: BrandColors, tone: StatusTone): string {
+  return tone === STATUS_TONE.NEUTRAL ? colors.TEXT_MUTED : toneColor(colors, tone);
+}
+
+export function pullRequestHeard(props: PullRequestRowProps): RowHeard {
+  const { title, number } = props;
+  const counts = pullRequestCounts(props);
+
+  return {
+    label: title,
+    value: [
+      `#${number}`,
+      pullRequestMarkLabel(props),
+      counts !== undefined && lineCountsHeard(counts.additions, counts.deletions),
+    ],
+  };
+}
+
+export type SectionMoreRowProps = {
+  readonly label: string;
+  readonly expanded?: boolean | undefined;
+  readonly onPress: () => void;
+};
+
+export const VERSION_WRITER = {
+  PERSON: "person",
+  AGENT: "agent",
+  EARLIER: "earlier",
+} as const;
+
+export type VersionWriter =
+  | { readonly kind: typeof VERSION_WRITER.PERSON; readonly face: Face }
+  | {
+      readonly kind: typeof VERSION_WRITER.AGENT;
+      readonly name: string;
+      readonly harness: ModelProvider | undefined;
+    }
+  | { readonly kind: typeof VERSION_WRITER.EARLIER };
+
+export type VersionRowProps = {
+  readonly writer: VersionWriter;
+  readonly name: string;
+  readonly via?: WriteVia | undefined;
+  readonly summary: string;
+  readonly at: number;
+  readonly current: boolean;
+  readonly first: boolean;
+  readonly onPress: () => void;
+  readonly menu?: readonly LongPressGroup[] | undefined;
+};
+
+export function versionSaid({ current, summary }: VersionRowProps): string {
+  return current ? `${VERSION_HISTORY_WORDS.CURRENT} · ${summary}` : summary;
+}
+
+export function versionHeard(props: VersionRowProps, now: number): RowHeard {
+  return {
+    label: `${props.name}${writeViaWords(props.via)}`,
+    value: [versionSaid(props), sinceHeard(props.at, now)],
+  };
+}

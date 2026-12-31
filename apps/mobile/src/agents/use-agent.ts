@@ -44,9 +44,17 @@ import {
   selectThreadRoot,
   selectTranscript,
 } from "@repo/host/app-state-reads";
-import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
-import type { KeptFollow } from "@repo/host/kept-now";
+import { HELD_STANDING, type HeldRead, heldRead, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
+import {
+  poolRowsQuery,
+  poolThreadQuery,
+  shownAgentQuery,
+  transcriptQuery,
+  useFollowHold,
+  useKeptFirst,
+  useReadAgain,
+} from "@repo/host/react";
 import {
   BUZZ,
   GAP_STANDING,
@@ -63,9 +71,8 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { cachedFile, cachedPicture, cachedPlayed, KEPT_MEDIA, keptMedia } from "../cached-media.js";
-import { useHostActs, useHostFollow } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { appState, useAppState } from "../host/use-app-state.js";
-import { useHeldFirst, useKeptFirst } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
 import { type PictureShown, usePictureShownCount } from "../picture-shown.js";
 import { serviceFile } from "../service-file.js";
@@ -110,42 +117,32 @@ export function useShownAgent(agentId: string): FollowedAgent | undefined {
   return useShownAgentRead(agentId).agent;
 }
 
-const notShown = (): undefined => undefined;
+const notHeld = (): undefined => undefined;
 
 function useAgentPageRead(agentId: string, asked: boolean) {
-  const acts = useHostActs();
-  const follow = useHostFollow();
-
-  useStandingEffect(
-    useCallback(
-      () =>
-        asked
-          ? follow(
-              () => acts[ACT_KIND.AGENTS_SHOWN_FOLLOW]({ agentId }),
-              () => undefined,
-            )
-          : undefined,
-      [acts, follow, agentId, asked],
-    ),
-  );
+  const hold = useFollowHold();
+  const shown = asked ? agentId : undefined;
+  useStandingEffect(useCallback(() => hold(shownAgentQuery(shown)), [hold, shown]));
 
   const select = useMemo(
-    () => (asked ? (state: AppStateSnapshot) => state[LIVE_READ.SHOWN_AGENTS][agentId] : notShown),
-    [agentId, asked],
+    () =>
+      shown === undefined
+        ? notHeld
+        : (state: AppStateSnapshot) => state[LIVE_READ.SHOWN_AGENTS][shown],
+    [shown],
   );
 
-  return useHeldFirst(
-    select,
-    asked ? { kind: ACT_KIND.AGENTS_SHOWN_FOLLOW, key: { agentId } } : undefined,
-  );
+  const read = useKeptFirst(shownAgentQuery(shown), select);
+
+  return useMemo(() => heldRead(read), [read]);
 }
 
 function useShownAgentRetry(agentId: string): () => void {
-  const acts = useHostActs();
+  const readAgain = useReadAgain();
 
   return useCallback(() => {
-    acts[ACT_KIND.AGENTS_SHOWN_RETRY]({ agentId }).catch(logRefused("Reading the agent again"));
-  }, [acts, agentId]);
+    readAgain(shownAgentQuery(agentId)).catch(logRefused("Reading the agent again"));
+  }, [readAgain, agentId]);
 }
 
 export function useShownAgentRead(agentId: string): ShownAgentRead {
@@ -231,13 +228,13 @@ export function useAgentInstructions(agentId: string): AgentInstructionsRead {
 }
 
 export function useKeepAgentChoice(agentId: string): () => void {
-  const acts = useHostActs();
+  const readAgain = useReadAgain();
 
   return useCallback(() => {
-    acts[ACT_KIND.AGENTS_SHOWN_RETRY]({ agentId }).catch(
+    readAgain(shownAgentQuery(agentId)).catch(
       logRefused("Reading the agent again after its model changed"),
     );
-  }, [acts, agentId]);
+  }, [readAgain, agentId]);
 }
 
 export function useReadAgent(): (agentId: string) => Promise<ListedAgent | undefined> {
@@ -335,25 +332,17 @@ export function useAgentTranscript(
   agentId: string,
   callId?: string,
 ): AppHostRead<AppTranscript> | undefined {
-  const acts = useHostActs();
-  const follow = useHostFollow();
+  const hold = useFollowHold();
   useStandingEffect(
     useCallback(
-      () =>
-        follow(
-          () => acts[ACT_KIND.AGENTS_TRANSCRIPT](transcriptKey(agentId, callId)),
-          () => undefined,
-        ),
-      [acts, follow, agentId, callId],
+      () => hold(transcriptQuery(transcriptKey(agentId, callId))),
+      [hold, agentId, callId],
     ),
   );
 
   const select = useMemo(() => selectTranscript(transcriptKey(agentId, callId)), [agentId, callId]);
 
-  return useKeptFirst(select, {
-    kind: ACT_KIND.AGENTS_TRANSCRIPT,
-    key: transcriptKey(agentId, callId),
-  });
+  return useKeptFirst(transcriptQuery(transcriptKey(agentId, callId)), select);
 }
 
 export function useHeldTranscript(agentId: string): AppHostRead<AppTranscript> | undefined {
@@ -362,43 +351,24 @@ export function useHeldTranscript(agentId: string): AppHostRead<AppTranscript> |
   return useAppState(select);
 }
 
-const notHeld = (): undefined => undefined;
-
 function chatRowsKey(agentId: string) {
   return { kind: POOL_KIND.MESSAGE, index: POOL_INDEX.CHAT, value: agentId } as const;
 }
 
-function chatRowsFollow(agentId: string): KeptFollow {
-  return { kind: ACT_KIND.POOL_ROWS_FOLLOW, key: chatRowsKey(agentId) };
-}
-
-function threadFollow(agentId: string, root: string): KeptFollow {
-  return { kind: ACT_KIND.POOL_THREAD_FOLLOW, key: { agentId, root } };
-}
-
-function useChatFollowed(): (agentId: string) => () => void {
-  const acts = useHostActs();
-  const follow = useHostFollow();
-
-  return useCallback(
-    (agentId: string) =>
-      follow(
-        () => acts[ACT_KIND.POOL_ROWS_FOLLOW](chatRowsKey(agentId)),
-        () => undefined,
-      ),
-    [acts, follow],
-  );
+function chatQuery(agentId: string | undefined) {
+  return poolRowsQuery(POOL_KIND.MESSAGE, POOL_INDEX.CHAT, agentId);
 }
 
 export function useManagerChat(agentId: string, manager: boolean): HeldRead<AppManagerChat> {
-  const followed = useChatFollowed();
-  useStandingEffect(
-    useCallback(() => (manager ? followed(agentId) : undefined), [followed, agentId, manager]),
-  );
+  const hold = useFollowHold();
+  const chatOf = manager ? agentId : undefined;
+  useStandingEffect(useCallback(() => hold(chatQuery(chatOf)), [hold, chatOf]));
 
-  const select = useMemo(() => (manager ? selectHeldChat(agentId) : notHeld), [agentId, manager]);
+  const select = useMemo(() => (chatOf === undefined ? notHeld : selectHeldChat(chatOf)), [chatOf]);
 
-  return useHeldFirst(select, manager ? chatRowsFollow(agentId) : undefined);
+  const read = useKeptFirst(chatQuery(chatOf), select);
+
+  return useMemo(() => heldRead(read), [read]);
 }
 
 export function useOpenThreadSummary(
@@ -448,40 +418,26 @@ export function useAgentBodyHeldAtFirst(
 }
 
 export function useCardManagerChat(agentId: string): AppHostRead<AppManagerChat> | undefined {
-  const followed = useChatFollowed();
+  const hold = useFollowHold();
 
-  useEffect(() => followed(agentId), [followed, agentId]);
+  useEffect(() => hold(chatQuery(agentId)), [hold, agentId]);
 
   const select = useMemo(() => selectHeldChat(agentId), [agentId]);
 
-  return useKeptFirst(select, chatRowsFollow(agentId));
+  return useKeptFirst(chatQuery(agentId), select);
 }
 
 export function useManagerChatRetry(agentId: string): () => void {
-  const acts = useHostActs();
+  const readAgain = useReadAgain();
 
   return useCallback(() => {
-    acts[ACT_KIND.POOL_ROWS_RETRY](chatRowsKey(agentId)).catch(
-      logRefused("Reading the Manager's chat again"),
-    );
-  }, [acts, agentId]);
+    readAgain(chatQuery(agentId)).catch(logRefused("Reading the manager's chat again"));
+  }, [readAgain, agentId]);
 }
 
 function useThreadFollow(agentId: string, root: string | undefined): void {
-  const acts = useHostActs();
-  const follow = useHostFollow();
-  useStandingEffect(
-    useCallback(
-      () =>
-        root === undefined
-          ? undefined
-          : follow(
-              () => acts[ACT_KIND.POOL_THREAD_FOLLOW]({ agentId, root }),
-              () => undefined,
-            ),
-      [acts, follow, agentId, root],
-    ),
-  );
+  const hold = useFollowHold();
+  useStandingEffect(useCallback(() => hold(poolThreadQuery(agentId, root)), [hold, agentId, root]));
 }
 
 export function useThreadRoot(agentId: string, message: string): string {
@@ -489,7 +445,7 @@ export function useThreadRoot(agentId: string, message: string): string {
 
   const select = useMemo(() => selectThreadRoot(agentId, message), [agentId, message]);
 
-  return useKeptFirst(select, threadFollow(agentId, message)) ?? message;
+  return useKeptFirst(poolThreadQuery(agentId, message), select) ?? message;
 }
 
 export function useManagerChatThread(
@@ -503,7 +459,9 @@ export function useManagerChatThread(
     [agentId, message],
   );
 
-  return useHeldFirst(select, message === undefined ? undefined : threadFollow(agentId, message));
+  const read = useKeptFirst(poolThreadQuery(agentId, message), select);
+
+  return useMemo(() => heldRead(read), [read]);
 }
 
 export function useManagerChatThreadUnanswered(agentId: string, root: string): boolean {
@@ -517,13 +475,11 @@ export function useManagerChatThreadUnanswered(agentId: string, root: string): b
 }
 
 export function useManagerChatThreadRetry(agentId: string, root: string): () => void {
-  const acts = useHostActs();
+  const readAgain = useReadAgain();
 
   return useCallback(() => {
-    acts[ACT_KIND.POOL_THREAD_RETRY]({ agentId, root }).catch(
-      logRefused("Reading the thread again"),
-    );
-  }, [acts, agentId, root]);
+    readAgain(poolThreadQuery(agentId, root)).catch(logRefused("Reading the thread again"));
+  }, [readAgain, agentId, root]);
 }
 
 function paused(ms: number): Promise<void> {
@@ -1097,11 +1053,11 @@ export function useThreadGaps(agentId: string, older: OlderAsk): GapReads {
 }
 
 export function useTranscriptRetry(agentId: string, callId?: string): () => void {
-  const acts = useHostActs();
+  const readAgain = useReadAgain();
 
   return useCallback(() => {
-    acts[ACT_KIND.AGENTS_TRANSCRIPT_RETRY](transcriptKey(agentId, callId)).catch(
+    readAgain(transcriptQuery(transcriptKey(agentId, callId))).catch(
       logRefused("Reading the transcript again"),
     );
-  }, [acts, agentId, callId]);
+  }, [readAgain, agentId, callId]);
 }

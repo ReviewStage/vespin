@@ -12,6 +12,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Fiber,
   Latch,
   PubSub,
@@ -270,4 +271,32 @@ it.effect("a socket still opening when it goes stale is closed as it opens, and 
       expect(yield* Fiber.join(polled)).toStrictEqual({ status: 200, text: "{}" });
     }),
   ),
+);
+
+it.effect(
+  "an unheld sync read the socket leaves unanswered fails after 8 seconds, where a held one still waits",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { relay, client, poll } = yield* subject;
+        const synced = `${SERVICE}/api/live/messages?userId=user-1&sync=5`;
+        const unheld = `${synced}&hold=false`;
+
+        yield* Fiber.join(yield* poll);
+        const socket = yield* relay.opened;
+        yield* socket.reading;
+
+        const held = yield* Effect.forkChild(client.execute(HttpClientRequest.get(synced)));
+        const ask = yield* socket.asked;
+        yield* TestClock.adjust("8 seconds");
+        expect(held.pollUnsafe(), "a held read still waits").toBeUndefined();
+        yield* socket.answer(ask.id, 200, "{}");
+        expect((yield* Fiber.join(held)).status).toBe(200);
+
+        const opening = yield* Effect.forkChild(client.execute(HttpClientRequest.get(unheld)));
+        yield* socket.asked;
+        yield* TestClock.adjust("8 seconds");
+        expect(Exit.isFailure(yield* Fiber.await(opening))).toBe(true);
+      }),
+    ),
 );

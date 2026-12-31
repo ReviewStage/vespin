@@ -3,20 +3,20 @@ import {
   type AgentFollowersAnswerView,
   managerFollowerRefusedNote,
 } from "@repo/features/agent-followers-view";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { machineLetsAgents } from "@repo/features/machine-live";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import {
+  agentFollowersQuery,
+  machinesQuery,
+  useAppState,
+  useHeld,
+  useHostActs,
+  useLiveRead,
+} from "@repo/host/react";
 import { BUZZ } from "@repo/ui-native";
 
-import { useCallback } from "react";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
-import { useAppState } from "../host/use-app-state.js";
-import { useHeld } from "../host/use-held.js";
-import { logRefused } from "../log-refused.js";
 import { useWrite } from "../use-write.js";
 
 export interface ManagerMachines {
@@ -42,39 +42,13 @@ export function useManagerMachines(
   const write = useWrite();
   const readerId = useAppState(selectAccountId);
 
-  useLiveFollow(workspaceId, (id) =>
-    acts[ACT_KIND.AGENTS_FOLLOWERS_FOLLOW]({ workspaceId: id, agentId }),
-  );
-  useLiveFollow(readerId, () => acts[ACT_KIND.MACHINES_FOLLOW]());
-
-  const held = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        workspaceId === undefined
-          ? undefined
-          : state[LIVE_READ.AGENT_FOLLOWERS][workspaceId]?.[agentId],
-      [workspaceId, agentId],
-    ),
-  );
-
-  const noneSetUp =
-    useAppState(
-      useCallback(
-        (state: AppStateSnapshot) => {
-          const machines =
-            readerId === undefined ? undefined : state[LIVE_READ.MACHINES][readerId]?.rows;
-
-          return machines !== undefined && !machines.some(machineLetsAgents);
-        },
-        [readerId],
-      ),
-    ) ?? false;
-
+  const { held, retry } = useLiveRead(agentFollowersQuery(workspaceId, agentId));
+  const machines = heldValue(useHeld(machinesQuery(readerId)));
   const followers = heldValue(held);
   const reader = followers?.find(({ userId }) => userId === readerId);
 
-  const setMachines = (machines: boolean) =>
-    write(() => acts[ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES]({ agentId, machines }), {
+  const setMachines = (on: boolean) =>
+    write(() => acts[ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES]({ agentId, machines: on }), {
       ...SAYING,
       went: BUZZ.SELECTION,
     });
@@ -82,14 +56,9 @@ export function useManagerMachines(
   return {
     shared: followers === undefined ? undefined : reader?.machines === true,
     owner: reader?.owner === true,
-    noneSetUp,
+    noneSetUp: machines !== undefined && !machines.some(machineLetsAgents),
     failed: held.standing === HELD_STANDING.NEVER_FAILED,
-    retry: () => {
-      if (workspaceId === undefined) return;
-      acts[ACT_KIND.AGENTS_FOLLOWERS_RETRY]({ workspaceId, agentId }).catch(
-        logRefused("Reading the Manager's followers again"),
-      );
-    },
+    retry,
     share: (on) => {
       if (reader !== undefined) {
         void setMachines(on);

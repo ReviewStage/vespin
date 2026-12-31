@@ -48,14 +48,16 @@ import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppHostRead } from "@repo/host/app-state";
-import {
-  selectAccount,
-  selectAgentDefault,
-  selectModels,
-  selectRepositoryList,
-} from "@repo/host/app-state-reads";
+import { selectAccount, selectAgentDefault } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import {
+  modelsQuery,
+  repositoryListQuery,
+  useAppState,
+  useHeld,
+  useHostActs,
+  useLiveRead,
+} from "@repo/host/react";
 import {
   CHOICE_MARK,
   type ContextChoice,
@@ -67,11 +69,6 @@ import {
 
 import { randomUUID } from "expo-crypto";
 import { useMemo, useState } from "react";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
-import { useAppState } from "../host/use-app-state.js";
-import { useHeld } from "../host/use-held.js";
-import { logRefused } from "../log-refused.js";
 import { useMenuRepositoryPictures } from "../menu-photos.js";
 import { startRequest } from "./start-request.js";
 import { useRecentTasks } from "./task-windows.js";
@@ -161,20 +158,15 @@ export function contextRead(
 }
 
 export function useDevicePlatform(deviceId: string | undefined): DevicePlatform | undefined {
-  const acts = useHostActs();
-  const account = useAppState(selectAccount);
-  const following = deviceId === undefined ? undefined : signedInAccountId(account);
-  useLiveFollow(following, () => acts[ACT_KIND.AGENTS_MODELS_FOLLOW]());
+  const accountId = signedInAccountId(useAppState(selectAccount));
   const workspaceId = useTasksWorkspace()?.id;
-  const data = useAppState(selectModels(workspaceId));
+  const held = useHeld(modelsQuery(deviceId === undefined ? undefined : accountId, workspaceId));
 
-  if (deviceId === undefined) return undefined;
-
-  return data?.rows?.macs?.find((device) => device.deviceId === deviceId)?.platform;
+  return heldValue(held)?.macs?.find((device) => device.deviceId === deviceId)?.platform;
 }
 
 export function useModelCatalog(): ModelsAnswer | undefined {
-  return useModelsRead()?.rows;
+  return heldValue(useHeld(useShownModelsQuery()));
 }
 
 export function useCatalogElsewhere(workspaceId: string | undefined): boolean {
@@ -183,13 +175,10 @@ export function useCatalogElsewhere(workspaceId: string | undefined): boolean {
   return workspaceId !== undefined && workspaceId !== shown;
 }
 
-function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
-  const acts = useHostActs();
-  const account = useAppState(selectAccount);
-  useLiveFollow(signedInAccountId(account), () => acts[ACT_KIND.AGENTS_MODELS_FOLLOW]());
-  const workspaceId = useTasksWorkspace()?.id;
+function useShownModelsQuery() {
+  const accountId = signedInAccountId(useAppState(selectAccount));
 
-  return useAppState(selectModels(workspaceId));
+  return modelsQuery(accountId, useTasksWorkspace()?.id);
 }
 
 export function useModelPick(
@@ -197,10 +186,9 @@ export function useModelPick(
   runsOn: string,
   seed?: ModelChoice,
 ): ModelPick {
-  const acts = useHostActs();
-  const held = useModelsRead();
+  const { held, retry } = useLiveRead(useShownModelsQuery());
   const reached = useServiceReached();
-  const read = held?.rows;
+  const read = heldValue(held);
 
   const fallback = useAppState(selectAgentDefault(workspaceId));
 
@@ -266,10 +254,9 @@ export function useModelPick(
         : { ...context, onPick: (window) => setPicked(context.choiceAt(window)) },
     device,
     devices,
-    failed: reached && held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
-    retry: () => {
-      acts[ACT_KIND.AGENTS_MODELS_RETRY]().catch(logRefused("Reading the models again"));
-    },
+    failed:
+      reached && held.standing === HELD_STANDING.NEVER_FAILED ? MODELS_READ_FAILED : undefined,
+    retry: () => void retry(),
   };
 }
 
@@ -315,12 +302,10 @@ export interface WorkspaceRepositories {
 const NO_REPOSITORIES: readonly string[] = [];
 
 export function useWorkspaceRepositories(workspaceId: string | undefined): WorkspaceRepositories {
-  const acts = useHostActs();
-  useLiveFollow(workspaceId, (id) => acts[ACT_KIND.TASKS_REPOSITORIES_FOLLOW]({ workspaceId: id }));
-  const read = useHeld(useMemo(() => selectRepositoryList(workspaceId ?? ""), [workspaceId]));
-  const rows = heldValue(read);
-  const failed = read.standing === HELD_STANDING.NEVER_FAILED;
-  const live = read.standing === HELD_STANDING.LIVE;
+  const { held, retry } = useLiveRead(repositoryListQuery(workspaceId));
+  const rows = heldValue(held);
+  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
+  const live = held.standing === HELD_STANDING.LIVE;
 
   return useMemo(
     () => ({
@@ -328,14 +313,9 @@ export function useWorkspaceRepositories(workspaceId: string | undefined): Works
       read: rows !== undefined,
       live,
       failed,
-      retry: () => {
-        if (workspaceId === undefined) return;
-        acts[ACT_KIND.TASKS_REPOSITORIES_RETRY]({ workspaceId }).catch(
-          logRefused("Reading the repositories again"),
-        );
-      },
+      retry: () => void retry(),
     }),
-    [rows, live, failed, workspaceId, acts],
+    [rows, live, failed, retry],
   );
 }
 

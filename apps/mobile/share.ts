@@ -1,5 +1,6 @@
 import "./src/host/polyfills-core.js";
 import "./src/host/polyfills-fetch.js";
+import "./src/host/keyboard-watch.js";
 import { ExtensionTextRamp } from "@repo/ui-native/share-sheet";
 import { createElement } from "react";
 import { Appearance, AppRegistry } from "react-native";
