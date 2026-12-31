@@ -11,7 +11,6 @@ export const TOPIC = {
   ACCOUNT_SKILLS: "account-skills",
   ACCOUNT_INBOX: "account-inbox",
   WORKSPACE: "workspace",
-  WORKSPACE_CHAPTERS: "workspace-chapters",
   WORKSPACE_PEOPLE: "workspace-people",
   WORKSPACE_AUTOMATIONS: "workspace-automations",
   WORKSPACE_MANAGER_CHATS: "workspace-manager-chats",

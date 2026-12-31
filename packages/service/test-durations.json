@@ -172,7 +172,6 @@
   "src/browser-live/pick.test.ts": 4,
   "src/browser-live/relay.test.ts": 1755,
   "src/browser-live/service.test.ts": 4,
-  "src/chapters/pull-request-chapters-procedures.test.ts": 1799,
   "src/custom-mcp/custom-mcp-servers.test.ts": 1611,
   "src/custom-mcp/public-fetch.test.ts": 72,
   "src/db/pool-checkout.test.ts": 4,

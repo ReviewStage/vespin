@@ -125,8 +125,6 @@ export {
 
 export { pullRequestChangesQuery } from "./pull-request-changes.js";
 
-export { pullRequestChaptersQuery } from "./pull-request-chapters.js";
-
 export { pullRequestViewedQuery } from "./pull-request-viewed.js";
 
 export { readerThreadsQuery } from "./reader-threads.js";

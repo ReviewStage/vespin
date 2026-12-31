@@ -80,7 +80,6 @@ export {
 export {
   MODEL_API_PROVIDERS,
   type ModelApiProvider,
-  modelApiProviderSchema,
 } from "@repo/wire/agents";
 
 const PLAN_USAGE_READ_KINDS = [

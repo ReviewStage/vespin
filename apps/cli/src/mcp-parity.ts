@@ -86,8 +86,6 @@ export const MEMBER_MCP_CLI_PARITY = {
   [MEMBER_MCP_TOOL.AGENT_PULL_REQUEST_ACTION]: { command: ["agent", "pr"] },
   [MEMBER_MCP_TOOL.READ_PULL_REQUEST]: { command: ["pr", "view"] },
   [MEMBER_MCP_TOOL.MARK_PULL_REQUEST_FILES_VIEWED]: { command: ["pr", "viewed"] },
-  [MEMBER_MCP_TOOL.READ_PULL_REQUEST_CHAPTERS]: { command: ["pr", "chapters"] },
-  [MEMBER_MCP_TOOL.GENERATE_PULL_REQUEST_CHAPTERS]: { command: ["pr", "chapters"] },
   [MEMBER_MCP_TOOL.READ_COMMENTS]: { command: ["comment", "list"] },
   [MEMBER_MCP_TOOL.COMMENT_ON_DESCRIPTION]: { command: ["comment", "add"] },
   [MEMBER_MCP_TOOL.REPLY_TO_COMMENT]: { command: ["comment", "reply"] },

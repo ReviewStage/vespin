@@ -107,7 +107,6 @@ export const GLYPH = {
   CLOSED_CHIP: catalogLucide("Lock"),
   PRIVATE: catalogLucide("Lock"),
   SKIP: catalogLucide("ArrowRight"),
-  CHAPTERS: catalogLucide("BookBookmark"),
   ISSUE: lucide(LUCIDE_SYMBOL.CIRCLE_DOT),
   FILE: lucide(LUCIDE_SYMBOL.FILE),
   FILE_TEXT: lucide(LUCIDE_SYMBOL.FILE_TEXT),

@@ -756,28 +756,6 @@ export const pullRequestFiles = /* @__PURE__ */ Effect.fn("web/pullRequestFiles"
   return { files: kept, truncated: pullRequest.changedFiles > kept.length };
 });
 
-const PullRequestCommitsSchema = Schema.Array(
-  Schema.Struct({ commit: Schema.Struct({ message: Schema.String }) }),
-);
-
-const MAX_COMMIT_MESSAGES = 100;
-
-export function pullRequestCommitMessages(
-  bearer: GitHubBearer,
-  fullName: string,
-  number: number,
-): Read<readonly string[]> {
-  const request = bearer.client.request("GET /repos/{owner}/{repo}/pulls/{pull_number}/commits", {
-    ...repositoryParts(fullName),
-    pull_number: number,
-    per_page: MAX_COMMIT_MESSAGES,
-  });
-
-  return Effect.map(readOptional(githubRead(request, PullRequestCommitsSchema)), (read) =>
-    Option.getOrElse(read, () => []).map(({ commit }) => commit.message),
-  );
-}
-
 const CompareSchema = Schema.Struct({ merge_base_commit: Schema.Struct({ sha: Schema.String }) });
 
 export interface ReadCommits {

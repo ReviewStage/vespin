@@ -142,10 +142,10 @@ import {
   askHeld,
   askParts,
   askTask,
-  CHAPTERS_ENVIRONMENT,
   clientKeysOf,
   conversationOf,
   idsOf,
+  KEYED_ENVIRONMENT,
   keysOf,
   ORIGIN,
   openItem,
@@ -635,7 +635,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         const claim = (agent: typeof manager, root: string) =>
           startThreadSuggestion(agent, root, () => model).pipe(
             Effect.provideService(HostedEnvironment, {
-              ...CHAPTERS_ENVIRONMENT,
+              ...KEYED_ENVIRONMENT,
               suggestionsOpenAiApiKey: Redacted.make("suggestions-test-key"),
             }),
           );

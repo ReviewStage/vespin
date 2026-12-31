@@ -501,7 +501,7 @@ if [[ -n "$share_logs" ]]; then
     exit 1
 fi
 
-api_floor=$(sed -n 's/^const HOSTED_API_FLOOR = \([0-9][0-9]*\);$/\1/p' \
+api_floor=$(sed -n 's/^export const HOSTED_API_FLOOR = \([0-9][0-9]*\);$/\1/p' \
     "$APP_REPO_ROOT/packages/service/src/orpc/handler.ts")
 if [[ -z "$api_floor" ]]; then
     printf 'error: HOSTED_API_FLOOR is no longer a literal in packages/service/src/orpc/handler.ts\n' >&2

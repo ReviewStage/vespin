@@ -116,7 +116,6 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { MESSAGE_SEARCH_READ, type MessageSearchParams } from "@repo/features/message-search-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
 import { pinStampsAfter } from "@repo/features/pin-order";
-import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
 import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-moved-live";
 import {
   isReactionRequest,
@@ -189,7 +188,6 @@ import {
 import {
   AccountPreferencesKey,
   agentDefaultWrite,
-  chaptersProviderWritten,
   heldAccountPreferences,
   holdToldPreferences,
   keptAccountPreferences,
@@ -223,7 +221,6 @@ import {
   OWN_TRANSCRIPT,
   UNREAD,
 } from "./app-state.js";
-import { heldRepositoryChapters } from "./chapters-follow.js";
 import type { AccountAsksAgentAct, AccountAsksAgentFollow } from "./compose-account-asks.js";
 import type { Composer } from "./composer.js";
 import {
@@ -231,8 +228,6 @@ import {
   AGENT_FOLLOWS,
   type AGENT_INBOX_ACTS,
   AGENT_INBOX_FOLLOWS,
-  type CHAPTERS_ACTS,
-  CHAPTERS_FOLLOWS,
   type PULL_REQUEST_ACTS,
   PULL_REQUEST_FOLLOWS,
 } from "./contract/index.js";
@@ -310,10 +305,8 @@ import {
   type PullRequestListing,
   type PullRequestParts,
   pullRequestRefusals,
-  type RepositoryPullRequestKey,
   type RepositoryPullRequestParts,
   type RepositoryPullRequestPartsDependencies,
-  repositoryKeyOf,
   repositoryPullRequestParts,
   type ViewedMark,
 } from "./pull-request-parts.js";
@@ -375,7 +368,6 @@ export type AgentClient = Pick<
   HostedAgentClient,
   | "models"
   | "writeDefault"
-  | "writeChaptersProvider"
   | "liveRead"
   | "list"
   | "listWorkspace"
@@ -469,7 +461,6 @@ export type PullRequestClient = Pick<
   | "reviewOptions"
   | "viewed"
   | "action"
-  | "generateChapters"
   | "githubImage"
 >;
 
@@ -549,8 +540,6 @@ type AgentsActs = HostActTable<typeof AGENT_INBOX_ACTS> &
   HostActTable<typeof AGENT_INBOX_FOLLOWS> &
   HostActTable<Omit<typeof AGENT_ACTS, "HOSTS_THIS_MAC_SET" | AccountAsksAgentAct>> &
   HostActTable<Omit<typeof AGENT_FOLLOWS, AccountAsksAgentFollow>> &
-  HostActTable<typeof CHAPTERS_ACTS> &
-  HostActTable<typeof CHAPTERS_FOLLOWS> &
   HostActTable<typeof PULL_REQUEST_ACTS> &
   HostActTable<typeof PULL_REQUEST_FOLLOWS>;
 
@@ -824,26 +813,6 @@ export function composeAgents(
 
     const refusals = pullRequestRefusals(dependencies.held);
 
-    const repositoryChapters = yield* heldRepositoryChapters({
-      seal: (key, poll, userId, after) =>
-        asked(
-          client.liveRead(
-            REPOSITORY_PULL_REQUEST_CHAPTERS_READ,
-            {
-              workspaceId: key.workspaceId,
-              repository: key.repository,
-              number: String(key.number),
-              userId,
-            },
-            poll ? { after } : undefined,
-          ),
-        ),
-      accountId: dependencies.accountId,
-      gate,
-      tell: liveTold(dependencies.kernel.emit, CHAPTERS_FOLLOWS.CHAPTERS_REPOSITORY_FOLLOW),
-      refusals,
-    });
-
     const origins = yield* heldAgentOrigins({
       seal: (agentId, poll, userId, after) =>
         asked(
@@ -1049,7 +1018,6 @@ export function composeAgents(
         rereads,
       },
       {
-        repositoryChapters,
         origins,
         suggestions,
         followers,
@@ -1092,7 +1060,6 @@ interface SessionReads {
 }
 
 interface LiveFollows {
-  readonly repositoryChapters: HeldSlice<RepositoryPullRequestKey>;
   readonly origins: HeldSlice<string>;
   readonly suggestions: HeldSlice<string>;
   readonly followers: HeldAgentFollowers;
@@ -1281,7 +1248,7 @@ function composed(
     searchFibers,
     rereads,
   }: SessionReads,
-  { repositoryChapters, origins, suggestions, followers, threadsOlder }: LiveFollows,
+  { origins, suggestions, followers, threadsOlder }: LiveFollows,
   { tools, models, modelsFollow, shownAgents }: FetchedReads,
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
@@ -2198,7 +2165,6 @@ function composed(
   const chatSentUnpooled = declaredWrite(dependencies.pool, chatSent);
 
   const acts: AgentsActs = {
-    CHAPTERS_REPOSITORY_GENERATE: (key) => asked(pullRequests.generateChapters(key)),
     PULL_REQUESTS_CHANGES: (key) => asked(pullRequests.changes(key)),
     PULL_REQUESTS_EDIT_HISTORY: (key) => asked(pullRequests.editHistory(key)),
     PULL_REQUESTS_CONVERSATION_OLDER: repositoryParts.conversationOlder,
@@ -2258,13 +2224,6 @@ function composed(
       dependencies.pool,
       dependencies.preferenceWorkspace.shown,
       ({ choice, workspaceId }) => asked(client.writeDefault(choice, workspaceId)),
-    ),
-    AGENTS_CHAPTERS_PROVIDER_WRITE: declaredWrite(
-      dependencies.pool,
-      chaptersProviderWritten(
-        (provider) => asked(client.writeChaptersProvider(provider)),
-        dependencies.preferenceWorkspace.rows,
-      ),
     ),
     AGENTS_SET_DEFAULT_MACHINE: (pick) =>
       Effect.suspend(() =>
@@ -2495,11 +2454,6 @@ function composed(
       live: (key) => followers.live(new AgentFollowersKey(key)),
       retry: (key) => followers.retry(new AgentFollowersKey(key)),
     },
-    CHAPTERS_REPOSITORY_FOLLOW: {
-      hold: (key) => repositoryChapters.hold(repositoryKeyOf(key)),
-      live: (key) => repositoryChapters.live(repositoryKeyOf(key)),
-      retry: (key) => repositoryChapters.retry(repositoryKeyOf(key)),
-    },
     AGENTS_MODELS_FOLLOW: modelsFollow,
     AGENTS_TRANSCRIPT: {
       hold: (transcript) =>
@@ -2601,7 +2555,6 @@ function composed(
   const slices = [
     transcriptSlice,
     holders,
-    repositoryChapters,
     origins,
     suggestions,
     followers,

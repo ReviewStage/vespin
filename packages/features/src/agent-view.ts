@@ -83,7 +83,6 @@ import {
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
   geminiPlanLoginStartRequestSchema,
-  modelApiProviderSchema,
   PROVIDER_KEY_PROVIDER,
   planUsageRefreshRequestSchema,
   providerKeyKindSchema,
@@ -366,16 +365,6 @@ export const agentDefaultAnswerViewSchema = EffectSchema.Union([
 ]);
 
 export type AgentDefaultAnswer = typeof agentDefaultAnswerViewSchema.Type;
-
-export const chaptersProviderAnswerViewSchema = EffectSchema.Union([
-  EffectSchema.Struct({
-    provider: modelProviderSchema,
-    txid: EffectSchema.optionalKey(EffectSchema.String),
-  }),
-  failed,
-]);
-
-export type ChaptersProviderAnswer = typeof chaptersProviderAnswerViewSchema.Type;
 
 const hostsAnswerViewSchema = answerView(hostsContract.list);
 
@@ -690,12 +679,6 @@ const allowedCommandsAnswerViewSchema = answerView(accountContract.allowedComman
 export type AllowedCommandsAnswerView = typeof allowedCommandsAnswerViewSchema.Type;
 
 export const agentDefaultWriteParamsSchema = modelChoiceSchema;
-
-export const chaptersProviderWriteParamsSchema = EffectSchema.Struct({
-  provider: modelApiProviderSchema,
-});
-
-export type ChaptersProviderWriteParams = typeof chaptersProviderWriteParamsSchema.Type;
 
 export const agentListParamsSchema = EffectSchema.Struct({
   taskId: EffectSchema.NonEmptyString,

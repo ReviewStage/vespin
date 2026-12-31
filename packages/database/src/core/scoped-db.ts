@@ -38,7 +38,6 @@ import { laterItem } from "../schemas/later-item.js";
 import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { memory } from "../schemas/memory.js";
-import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { slackInstallation } from "../schemas/slack-installation.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
@@ -323,11 +322,6 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
 
 function scopedRepositories(db: DatabaseClient, viewer: Viewer) {
   return {
-    selectPullRequestChapters: <F extends SelectedFields>(fields: F, where?: SQL) =>
-      db
-        .select(fields)
-        .from(pullRequestChapters)
-        .where(and(repositoryScope(viewer, pullRequestChapters), where)),
     selectTokenRepositories: <F extends SelectedFields>(fields: F, where?: SQL) =>
       db
         .select(fields)

@@ -75,7 +75,7 @@ export function planWordsOf(
   return planNamesOf(provider, alike).get(plan.id) ?? PLAN_NAME[provider];
 }
 
-export function apiKeyWords(provider: ModelProvider): string {
+function apiKeyWords(provider: ModelProvider): string {
   return HARNESS_SPEC[harnessOfProvider(provider)].keyName;
 }
 

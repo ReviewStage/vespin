@@ -62,7 +62,6 @@ import type { ModelsAnswer } from "@repo/features/models-wire";
 import { PAGE_OWNER, type PageLine } from "@repo/features/page-wire";
 import type { PortForwarding } from "@repo/features/port-forward-acts";
 import type { ProviderKeysAnswer } from "@repo/features/provider-key-wire";
-import type { PullRequestChaptersAnswer } from "@repo/features/pull-request-chapters-wire";
 import type {
   RepositoryChangesAnswerView,
   RepositoryOverviewChecksAnswerView,
@@ -148,7 +147,6 @@ export const RUN_PROFILE = {
   AGENT_VOICE_LIVE: "agent-voice-live",
   AGENT_CHECKS: "agent-checks",
   AGENT_FILES: "agent-files",
-  AGENT_CHAPTERS: "agent-chapters",
   AGENT_FILE: "agent-file",
   AGENT_PAGE: "agent-page",
   AGENT_BROWSER: "agent-browser",
@@ -748,7 +746,6 @@ export interface AppHostReads {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: RepositoryPullRequestViewedAnswerView;
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: RepositoryChangesAnswerView;
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: RepositoryReviewOptionsAnswerView;
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: PullRequestChaptersAnswer;
   [LIVE_READ.DEVICE_PRESENCE]: AppDevicePresence;
   [LIVE_READ.HOSTS]: AppHostsHeld;
   [LIVE_READ.MACHINES]: readonly MachineLine[];
@@ -861,7 +858,6 @@ export interface AppState {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: AppRepositoryPullRequestHeld<RepositoryPullRequestViewedAnswerView>;
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: AppRepositoryPullRequestHeld<RepositoryChangesAnswerView>;
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: AppRepositoryPullRequestHeld<RepositoryReviewOptionsAnswerView>;
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: AppRepositoryPullRequestHeld<PullRequestChaptersAnswer>;
   [LIVE_READ.DEVICE_PRESENCE]: AppDevicePresences;
   [LIVE_READ.HOSTS]: AppHosts;
   [LIVE_READ.MACHINES]: AppMachines;
@@ -1024,7 +1020,6 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
   [LIVE_READ.DESCRIPTION_COMMENTS]: {
     keys: READ_KEYS.TWO,
     on: KEYS_ON.SLICE,
@@ -1627,7 +1622,6 @@ export const NO_LIVE_READS = {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: NO_KEYS_HELD,
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: NO_KEYS_HELD,
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: NO_KEYS_HELD,
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: NO_KEYS_HELD,
   [LIVE_READ.DEVICE_PRESENCE]: NO_KEYS_HELD,
   [LIVE_READ.HOSTS]: NO_KEYS_HELD,
   [LIVE_READ.MACHINES]: NO_KEYS_HELD,
