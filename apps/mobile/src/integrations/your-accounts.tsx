@@ -18,6 +18,7 @@ import {
   ListSection,
   LoadingRow,
   ReadFailedSection,
+  ROW_GROUND,
 } from "@repo/ui-native";
 import type { ReactNode } from "react";
 import { AppHeadSection } from "./app-head-section.js";
@@ -89,14 +90,18 @@ export function AccountsSection({
 
   if (statuses.answer === undefined) {
     return statuses.readFailed ? (
-      <ReadFailedSection
-        title={title}
-        words={readFailedWords(`your ${yours}`)}
-        onRetry={page.retry}
-      />
+      <>
+        <ReadFailedSection
+          title={title}
+          words={readFailedWords(`your ${yours}`)}
+          onRetry={page.retry}
+        />
+        {apart === undefined ? null : <ListSection>{apart}</ListSection>}
+      </>
     ) : (
       <ListSection title={title}>
-        <LoadingRow words={READING} />
+        <LoadingRow words={READING} ground={apart === undefined ? undefined : ROW_GROUND.RAISED} />
+        {apart}
       </ListSection>
     );
   }
@@ -131,7 +136,19 @@ export function AccountsSection({
   }
 
   if (statuses.statusOf(provider) === INTEGRATION_STATUS.UNAVAILABLE) {
-    if (apart !== undefined) return <ListSection title={title}>{apart}</ListSection>;
+    if (apart !== undefined) {
+      return (
+        <ListSection title={title}>
+          {replies === undefined ? (
+            <ConnectionRow
+              name={yours}
+              lines={[{ text: INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(INTEGRATION_NAME[provider]) }]}
+            />
+          ) : null}
+          {apart}
+        </ListSection>
+      );
+    }
 
     if (replies?.connected === false) {
       return (

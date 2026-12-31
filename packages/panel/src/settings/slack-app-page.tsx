@@ -1,9 +1,4 @@
-import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
-import {
-  INTEGRATION_NAME,
-  INTEGRATION_PROVIDER,
-  INTEGRATION_STATUS,
-} from "@repo/features/integration-wire";
+import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -243,7 +238,7 @@ function ManagersGroup({
       <SettingsGroup title={MANAGERS_HEADING}>
         <SettingsSection>
           <ReadFailed
-            line={readFailedWords("your Managers")}
+            line={readFailedWords("your managers")}
             surface={FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP}
             error={read.error}
             onRetry={() => void read.refetch()}
@@ -257,7 +252,7 @@ function ManagersGroup({
     return (
       <SettingsGroup title={MANAGERS_HEADING}>
         <SettingsSection>
-          <SettingsRowsSkeleton label={loadingWords("your Managers")} rows={MANAGERS_SKELETON} />
+          <SettingsRowsSkeleton label={loadingWords("your managers")} rows={MANAGERS_SKELETON} />
         </SettingsSection>
       </SettingsGroup>
     );
@@ -339,16 +334,10 @@ export function SlackAppPage({ workspace }: { workspace: Workspace }): React.JSX
             />
           </SettingsSection>
         </SettingsGroup>
-      ) : slack === undefined ? null : (
+      ) : slack === undefined || (!slack.configured && slack.team === undefined) ? null : (
         <SettingsGroup title={SETTINGS_SCOPE_HEADING.WORKSPACE}>
-          <SettingsSection
-            empty={
-              slack.configured
-                ? undefined
-                : INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(INTEGRATION_NAME[SLACK])
-            }
-          >
-            {slack.configured ? <BotRow workspace={workspace} team={team} /> : null}
+          <SettingsSection>
+            <BotRow workspace={workspace} team={slack.team} />
           </SettingsSection>
         </SettingsGroup>
       )}

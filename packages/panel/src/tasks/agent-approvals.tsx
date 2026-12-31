@@ -1,4 +1,5 @@
 import {
+  type AgentAsks,
   alwaysAllowOf,
   answeredAsk,
   answerFailedOf,
@@ -6,9 +7,11 @@ import {
   type HeldAsk as HeldAskOf,
   heldAbout,
   heldWith,
-  markedAsk as markedAskOf,
+  markedIn,
   pressedAsk,
   sameHeld,
+  settledIn,
+  sortedAsks,
 } from "@repo/features/agent-approval-model";
 import {
   AGENT_PERMISSION_MODE,
@@ -199,10 +202,6 @@ export function modeMenuRows(control: AgentModeControl): readonly MenuRow[] {
 
 type HeldAsk = HeldAskOf<ApprovalAnswer, ShownError>;
 
-function markedAsk(ask: HeldAsk, messaged: boolean, agent: Pick<AgentSummary, "status">): HeldAsk {
-  return markedAskOf(ask, messaged, agent.status === AGENT_STATUS.RUNNING);
-}
-
 export interface ApprovalView {
   readonly approval: AgentPendingApproval;
   readonly answering: ApprovalAnswer | undefined;
@@ -242,10 +241,10 @@ export function useAgentApprovals(input: {
   const pending = agent.pendingApprovals ?? NO_ASKS;
   const running = agent.status === AGENT_STATUS.RUNNING;
 
-  const [state, setState] = useState<{
-    agentId: string;
-    held: ReadonlyMap<string, HeldAsk>;
-  }>(() => ({ agentId: agent.id, held: new Map() }));
+  const [state, setState] = useState<AgentAsks<ApprovalAnswer, ShownError>>(() => ({
+    agentId: agent.id,
+    held: new Map(),
+  }));
 
   const fresh =
     state.agentId === agent.id ? state : { agentId: agent.id, held: new Map<string, HeldAsk>() };
@@ -260,13 +259,7 @@ export function useAgentApprovals(input: {
 
   const settle = useCallback(
     (agentId: string, id: string, change: (ask: HeldAsk) => HeldAsk) =>
-      setState((was) => {
-        const ask = was.held.get(id);
-
-        if (was.agentId !== agentId || ask === undefined) return was;
-
-        return { ...was, held: new Map(was.held).set(id, change(ask)) };
-      }),
+      setState((was) => settledIn(was, agentId, id, change)),
     [],
   );
 
@@ -295,18 +288,15 @@ export function useAgentApprovals(input: {
     if (waitingIds.length === 0) return;
 
     const mark = (messaged: boolean) =>
-      setState((was) => {
-        if (was.agentId !== sentTo.id) return was;
-        const next = new Map(was.held);
-
-        for (const id of waitingIds) {
-          const ask = next.get(id);
-
-          if (ask !== undefined) next.set(id, markedAsk(ask, messaged, latest.current.agent));
-        }
-
-        return { ...was, held: next };
-      });
+      setState((was) =>
+        markedIn(
+          was,
+          sentTo.id,
+          waitingIds,
+          messaged,
+          latest.current.agent.status === AGENT_STATUS.RUNNING,
+        ),
+      );
 
     mark(true);
     sent.then(
@@ -319,17 +309,15 @@ export function useAgentApprovals(input: {
 
   const asks = useMemo(
     () =>
-      [...standing.values()]
-        .toSorted((a, b) => a.approval.askedAt - b.approval.askedAt)
-        .map(
-          (ask): ApprovalView => ({
-            approval: ask.approval,
-            answering: ask.answering,
-            settled: ask.settled,
-            error: ask.error,
-            onAnswer: (card, message) => answer(agent.id, ask.approval.id, card, message),
-          }),
-        ),
+      sortedAsks(standing).map(
+        (ask): ApprovalView => ({
+          approval: ask.approval,
+          answering: ask.answering,
+          settled: ask.settled,
+          error: ask.error,
+          onAnswer: (card, message) => answer(agent.id, ask.approval.id, card, message),
+        }),
+      ),
     [standing, answer, agent.id],
   );
 
@@ -389,7 +377,7 @@ function DenyNoteBox({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): Reac
     <MessageBox
       box={box}
       look={COMPOSER_LOOK.CARD}
-      className="comment-field"
+      className="approval-note"
       beforeSend={
         <Button variant={BUTTON_VARIANT.QUIET} disabled={busy} onClick={onCancel}>
           {DENY_NOTE_WORDS.CANCEL}

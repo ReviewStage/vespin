@@ -12,6 +12,7 @@ import { BOOT_MARK } from "./boot-marks";
 import { fetchTakingEarlySession } from "./early-session";
 import { hostRunsInWorker } from "./host-choice";
 import { browserLoadedFresh, handOffToMacApp } from "./mac-app-handoff";
+import { reloadWhenRestored } from "./restored-page";
 import { developmentFixture, type WebFixture } from "./web-fixture";
 import { composeWeb, WebHostTag } from "./web-host";
 import type { WebPanel } from "./web-panel";
@@ -61,6 +62,7 @@ export async function mountWebApp(
   rootElement: HTMLElement,
   options: WebAppOptions = {},
 ): Promise<void> {
+  reloadWhenRestored(() => location.reload());
   const loadedAt = location.href;
   const tabHistory = options.history ?? createBrowserHistory();
   const fixture = options.fixture ?? developmentFixture(location.search);

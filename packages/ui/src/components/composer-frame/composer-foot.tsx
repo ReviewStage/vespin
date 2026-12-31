@@ -15,6 +15,7 @@ import { ErrorLine } from "../error-line/error-line.js";
 import { ErrorState, type ErrorStateRemedy } from "../error-state/error-state.js";
 import { HoldPress } from "../hold-press/hold-press.js";
 import { LengthCounter } from "../length-counter/length-counter.js";
+import { SplitButton, type SplitButtonMenu } from "../split-button/split-button.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 export const COMPOSER_SEND_TONE = {
@@ -40,6 +41,7 @@ export type ComposerSend = {
   onHold?: (() => void) | undefined;
   keys?: ShortcutKeys | undefined;
   refuses?: ComposerRefusal | undefined;
+  menu?: SplitButtonMenu | undefined;
 } & BusyProps;
 
 export interface ComposerRefusal {
@@ -102,6 +104,7 @@ function SendPress({
     onSend,
     keys,
     refuses,
+    menu,
   } = send;
 
   const variant = SEND_VARIANT[tone];
@@ -118,6 +121,21 @@ function SendPress({
           onRefused: refuses.onRefused,
           "aria-describedby": refusalId,
         };
+
+  if (menu !== undefined) {
+    return (
+      <SplitButton
+        variant={variant}
+        icon={icon}
+        disabled={empty || held}
+        onClick={onSend}
+        menu={menu}
+        {...busy}
+      >
+        {label}
+      </SplitButton>
+    );
+  }
 
   if (inWords) {
     return (

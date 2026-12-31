@@ -224,6 +224,7 @@ import {
   MODEL_SPEED_SUFFIX,
   type ModelChoice,
   type ModelsAnswer,
+  NO_EFFORT,
 } from "@repo/features/models-wire";
 import { PAGE_OWNER, PAGE_SHOWER, type PageLine } from "@repo/features/page-wire";
 import {
@@ -290,6 +291,7 @@ import {
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import type { ManagerBackground } from "@repo/wire/agents";
 import { Array as Arr, Option, Schema, Struct } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
@@ -646,6 +648,7 @@ const TURN_END = {
   CARD: "b4a5d758-90c1-4dea-85a2-3c4d5e6f7081",
   DOCK: "d6c7f97a-b2e3-4f0c-a7c4-5e6f708192a3",
   RECORDING: "e7d80a8b-c3f4-401d-b8d5-6f708192a3b4",
+  TODAY: "f8e91b9c-d405-412e-89e6-708192a3b4c5",
 } as const;
 
 const INVITE_FLOW_MARKS: readonly RecordingMark[] = [
@@ -770,7 +773,7 @@ const TURN_END_OPTIONS = [
       },
     ],
   },
-  { label: "Leave it as it is" },
+  { label: "Leave it as it is", media: [turnEndMedia(TURN_END.TODAY, "The card today")] },
 ] as const;
 
 function turnEndFile(
@@ -783,7 +786,7 @@ function turnEndFile(
       : { contentType: CONVERSATION_MEDIA_TYPE.WEBM, base64: FIXTURE_VIDEO_WEBM };
   }
 
-  const stills: readonly string[] = [TURN_END.CARD, TURN_END.DOCK];
+  const stills: readonly string[] = [TURN_END.CARD, TURN_END.DOCK, TURN_END.TODAY];
 
   return stills.includes(attachmentId)
     ? { contentType: AGENT_ATTACHMENT_TYPE.PNG, base64: FIXTURE_PICTURE_PNG }
@@ -1472,12 +1475,12 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
     70,
     AGENT.MANAGER,
     "approve-screenshots",
-    "[@Charles Pan](https://vespin.dev/stage/person/user-charles) Agents filter screenshots, [@#128](https://github.com/ReviewStage/vespin/pul…",
+    "[@Charles Pan](https://vespin.dev/stage/person/user-charles) Agents filter screenshots, [@#128](https://github.com/stageinc/vespin/pul…",
     [
       agentSaid(
         700,
         5 * MINUTE,
-        "[@Charles Pan](https://vespin.dev/stage/person/user-charles) Agents filter screenshots, [@#128](https://github.com/ReviewStage/vespin/pull/128): approve the screenshots, or ask for changes?",
+        "[@Charles Pan](https://vespin.dev/stage/person/user-charles) Agents filter screenshots, [@#128](https://github.com/stageinc/vespin/pull/128): approve the screenshots, or ask for changes?",
         {
           type: INBOX_ASK.DECIDE,
           options: [{ label: "Approve" }, { label: "Request changes" }],
@@ -1966,7 +1969,7 @@ const TODOS_AGENT = fixtureTodosAgent(
   agentOn(AGENT.INVITES, TASK.INVITES, "", AGENT_STATUS.RUNNING, TODOS_AGENT_AGO),
 );
 
-const MANAGER_REPOSITORIES = ["ReviewStage/vespin", "ReviewStage/ledger"] as const;
+const MANAGER_REPOSITORIES = ["stageinc/vespin", "stageinc/ledger"] as const;
 
 const RELEASE_MANAGER_FACE = {
   character: MANAGER_FACE_CHARACTER.PLANET,
@@ -2086,7 +2089,7 @@ const SWEEP_PULL_REQUESTS = SWEEP_AGENTS.flatMap((agent, index) =>
           pullRequest: {
             number: 318 + index * 2,
             title: agent.title ?? "",
-            url: `https://github.com/ReviewStage/vespin/pull/${318 + index * 2}`,
+            url: `https://github.com/stageinc/vespin/pull/${318 + index * 2}`,
             state: PULL_REQUEST_STATE.OPEN,
             checks: CHECK_SUMMARY.PASSING,
             additions: 120 + index * 31,
@@ -2139,7 +2142,7 @@ const DIGEST_TASK: TaskSummary = {
   name: "Weekly digest email",
   createdAt: LANDED - 2 * DAY,
   updatedAt: LANDED - 25 * MINUTE,
-  repository: "ReviewStage/vespin",
+  repository: "stageinc/vespin",
   status: TASK_STATUS.IN_PROGRESS,
   priority: TASK_PRIORITY.MEDIUM,
   number: 43,
@@ -2213,7 +2216,7 @@ const OWN_TASKS: readonly TaskSummary[] = [
     name: "Ledger rounding",
     createdAt: LANDED - 6 * DAY,
     updatedAt: LANDED - 4 * DAY,
-    repository: "ReviewStage/ledger",
+    repository: "stageinc/ledger",
     status: TASK_STATUS.DONE,
     completedAt: LANDED - 4 * DAY,
     priority: TASK_PRIORITY.LOW,
@@ -2248,7 +2251,7 @@ function listedTask(
 
 const LISTED_TASKS: readonly TaskSummary[] = [
   listedTask(LISTED.COPY, "Invite email copy", {
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     status: TASK_STATUS.TODO,
     number: 44,
     updatedAt: LANDED - 3 * HOUR,
@@ -2257,7 +2260,7 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     priority: TASK_PRIORITY.NONE,
   }),
   listedTask(LISTED.LANDING, "Invite landing page", {
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     status: TASK_STATUS.DONE,
     number: 50,
     updatedAt: LANDED - 1 * DAY,
@@ -2266,7 +2269,7 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     blocks: [TASK.INVITES],
   }),
   listedTask(LISTED.ALERTS, "Usage alerts", {
-    repository: "ReviewStage/ledger",
+    repository: "stageinc/ledger",
     status: TASK_STATUS.TODO,
     number: 45,
     updatedAt: LANDED - 5 * HOUR,
@@ -2275,7 +2278,7 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     followers: [{ userId: DEAN.userId, assignee: true, machines: true }],
   }),
   listedTask(LISTED.LAUNCH, "Launch checklist", {
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     status: TASK_STATUS.IN_PROGRESS,
     number: 46,
     updatedAt: LANDED - 7 * HOUR,
@@ -2284,7 +2287,7 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     priority: TASK_PRIORITY.URGENT,
   }),
   listedTask(LISTED.BILLING, "Billing export", {
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     status: TASK_STATUS.IN_PROGRESS,
     number: 47,
     updatedAt: LANDED - 9 * HOUR,
@@ -2297,14 +2300,14 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     ],
   }),
   listedTask(LISTED.EXPORT, "Ledger *CSV* export (v2_final)", {
-    repository: "ReviewStage/ledger",
+    repository: "stageinc/ledger",
     status: TASK_STATUS.BACKLOG,
     number: 48,
     updatedAt: LANDED - 2 * DAY,
     priority: TASK_PRIORITY.LOW,
   }),
   listedTask(LISTED.DIGEST_V1, "Daily digest 日報 for Zoë 📬", {
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     status: TASK_STATUS.CANCELED,
     number: 49,
     createdAt: LANDED - 8 * DAY,
@@ -2349,7 +2352,7 @@ const LISTED_SECTIONS: NonNullable<TasksView["taskSections"]> = {
 const INVITES_PULL_REQUEST = {
   number: 128,
   title: "Invite a teammate by email",
-  url: "https://github.com/ReviewStage/vespin/pull/128",
+  url: "https://github.com/stageinc/vespin/pull/128",
   state: PULL_REQUEST_STATE.OPEN,
   checks: CHECK_SUMMARY.PASSING,
   additions: 412,
@@ -2371,7 +2374,7 @@ const ROLES_LINK_STANDING = {
   pullRequest: {
     number: 126,
     title: "Name a role when inviting",
-    url: "https://github.com/ReviewStage/vespin/pull/126",
+    url: "https://github.com/stageinc/vespin/pull/126",
     state: PULL_REQUEST_STATE.MERGED,
     additions: 96,
     deletions: 12,
@@ -2387,7 +2390,7 @@ const RESEND_LINK_STANDING = {
   pullRequest: {
     number: 132,
     title: "Let an owner resend an invite that expired from the members page, with a fresh link",
-    url: "https://github.com/ReviewStage/vespin/pull/132",
+    url: "https://github.com/stageinc/vespin/pull/132",
     state: PULL_REQUEST_STATE.DRAFT,
     additions: 208,
     deletions: 41,
@@ -2403,7 +2406,7 @@ const WITHDRAW_LINK_STANDING = {
   issue: {
     number: 119,
     title: "Withdraw an invite nobody has accepted",
-    url: "https://github.com/ReviewStage/vespin/issues/119",
+    url: "https://github.com/stageinc/vespin/issues/119",
     state: ISSUE_STATE.OPEN,
     author: DEAN_LOGIN,
   },
@@ -2926,7 +2929,7 @@ const CLOUD_ENVIRONMENT = {
     },
     setups: [
       {
-        repository: "ReviewStage/vespin",
+        repository: "stageinc/vespin",
         script: "pnpm install\npnpm db:migrate",
         updatedAt: LANDED - 4 * DAY,
       },
@@ -2934,7 +2937,7 @@ const CLOUD_ENVIRONMENT = {
     archives: [],
     runActions: [
       {
-        repository: "ReviewStage/vespin",
+        repository: "stageinc/vespin",
         updatedAt: LANDED - 2 * DAY,
         actions: [
           {
@@ -3086,7 +3089,7 @@ const INVITES_TASK: TaskSummary = {
   name: FIXTURE_TASK_NAME,
   createdAt: LANDED - 2 * DAY,
   updatedAt: LANDED - 4 * MINUTE,
-  repository: "ReviewStage/vespin",
+  repository: "stageinc/vespin",
   status: TASK_STATUS.IN_PROGRESS,
   priority: TASK_PRIORITY.HIGH,
   number: 42,
@@ -3130,7 +3133,6 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
             ...agent,
             workspaceId: task.workspaceId,
             repository: task.repository,
-            messagedAt: agent.createdAt,
             ...(agent.status === AGENT_STATUS.RUNNING ? undefined : { settledAt: agent.createdAt }),
           },
         ];
@@ -3168,14 +3170,14 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
   const failedAgent = {
     ...FAILED_ALERTS_AGENT,
     workspaceId: FIXTURE_IDS.WORKSPACE,
-    repository: "ReviewStage/ledger",
+    repository: "stageinc/ledger",
     settledAt: LANDED - ALERTS_FAILED_AGO,
   };
 
   const flakeCheckAgent = {
     ...FLAKE_CHECK_AGENT,
     workspaceId: FIXTURE_IDS.WORKSPACE,
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
   };
 
   const invitesAgent = AGENTS.get(TASK.INVITES);
@@ -3206,7 +3208,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
       ...SWEEP_AGENTS.map((agent) => ({
         ...agent,
         workspaceId: FIXTURE_IDS.WORKSPACE,
-        repository: "ReviewStage/vespin",
+        repository: "stageinc/vespin",
       })),
     ],
     taskAgentPins: [
@@ -3280,9 +3282,9 @@ const INVITES_DESCRIPTION = [
   "## Links",
   "",
   "- Task: [@Usage alerts](https://vespin.dev/stage/task/45)",
-  "- Pull request: [@#128 Invite a teammate by email](https://github.com/ReviewStage/vespin/pull/128)",
-  "- Follow-up: [@#131 Let an owner resend an invite that expired from the members page, with a fresh link](https://github.com/ReviewStage/vespin/pull/131)",
-  "- File: [@invite.ts](https://github.com/ReviewStage/vespin/blob/HEAD/src/members/invite.ts)",
+  "- Pull request: [@#128 Invite a teammate by email](https://github.com/stageinc/vespin/pull/128)",
+  "- Follow-up: [@#131 Let an owner resend an invite that expired from the members page, with a fresh link](https://github.com/stageinc/vespin/pull/131)",
+  "- File: [@invite.ts](https://github.com/stageinc/vespin/blob/HEAD/src/members/invite.ts)",
   "- Date: [@Nov 16, 2026](mention://date/2026-11-16)",
   "",
   `![Invite flow spec](https://vespin.dev/stage/task/${FIXTURE_IDS.TASK}/files/${DESCRIPTION_PDF})`,
@@ -3879,7 +3881,7 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
     chiefIntroMessage(
       3,
       "e4a1c27f",
-      "How should I get started? I can look through ReviewStage/vespin and ReviewStage/ledger and suggest a few Managers for your team, hand some work to a Manager, or check in on what's in flight.",
+      "How should I get started? I can look through stageinc/vespin and stageinc/ledger and suggest a few Managers for your team, hand some work to a Manager, or check in on what's in flight.",
     ),
     chiefIntroMessage(
       2,
@@ -5225,7 +5227,14 @@ const MODELS: ModelsAnswer = {
     listedModel("google/gemini-4-neon", "Gemini 4 Neon", { featured: true }),
     listedModel("google/gemini-4-hydrogen", "Gemini 4 Hydrogen"),
     listedModel("google/gemini-4-carbon", "Gemini 4 Carbon"),
-    listedModel("cursor/composer-2.5", "Composer 2.5", { credentialMissing: true }),
+    listedModel("cursor/composer-2.5", "Composer 2.5", { featured: true, efforts: [NO_EFFORT] }),
+    listedModel("cursor/auto", "Auto", { featured: true, efforts: [NO_EFFORT] }),
+    listedModel("cursor/grok-4.7", "Grok 4.7", { featured: true }),
+    listedModel("cursor/muse-spark-1.3", "Muse Spark 1.3"),
+    listedModel("cursor/muse-ember-1.1", "Muse Ember 1.1"),
+    listedModel("cursor/muse-wonder", "Muse Wonder"),
+    listedModel("cursor/amazon-ergo", "Amazon Ergo"),
+    listedModel("cursor/gemini-helium", "Gemini Helium"),
   ],
 };
 
@@ -5329,7 +5338,7 @@ function inFixtureWorkspaces<Held>(held: Held): Readonly<Record<string, Held>> {
 
 const INVITES_TREE = {
   path: "",
-  repository: "ReviewStage/vespin",
+  repository: "stageinc/vespin",
   branch: "main",
   entries: [
     { name: "README.md", kind: TASK_TREE_ENTRY.FILE },
@@ -5342,7 +5351,7 @@ const INVITES_TREE = {
 } as const;
 
 const SKILLS = {
-  repository: "ReviewStage/vespin",
+  repository: "stageinc/vespin",
   branch: "main",
   skills: [
     {
@@ -5366,9 +5375,9 @@ const SKILLS = {
   ],
 };
 
-function listedRepository(fullName: string, name: string) {
+function listedRepository(fullName: string, name: string, owner: string = LIVED_IN_ORG) {
   return {
-    owner: LIVED_IN_ORG,
+    owner,
     name,
     fullName,
     defaultBranch: "main",
@@ -5380,9 +5389,24 @@ function listedRepository(fullName: string, name: string) {
 const REPOSITORIES: GitHubRepositoriesAnswer = {
   installed: true,
   repositories: [
-    listedRepository("ReviewStage/vespin", "relay"),
-    listedRepository("ReviewStage/ledger", "ledger"),
+    listedRepository("stageinc/vespin", "relay"),
+    listedRepository("stageinc/ledger", "ledger"),
   ],
+  unchecked: [listedRepository("stageinc/handbook", "handbook")],
+  addable: [
+    listedRepository("charleslpan/dotfiles", "dotfiles", "charleslpan"),
+    listedRepository("dastratakos/recipes", "recipes", "dastratakos"),
+  ],
+  installationUrl: "https://github.com/apps/vespin/installations/new",
+};
+
+const TEAM_REPOSITORIES: GitHubRepositoriesAnswer = {
+  installed: true,
+  repositories: [
+    listedRepository("relay-dev/mobile-app", "mobile-app", "relay-dev"),
+    listedRepository("relay-dev/website", "website", "relay-dev"),
+  ],
+  addable: [listedRepository("dastratakos/recipes", "recipes", "dastratakos")],
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
 
@@ -5392,6 +5416,12 @@ const TOKEN_REPOSITORIES: readonly WorkspaceTokenRepository[] = [
     addedBy: LIVED_IN_PEOPLE.CHARLES.name,
     addedAt: LANDED - 6 * DAY,
     removable: true,
+  },
+  {
+    fullName: "charleslpan/release-notes",
+    addedBy: LIVED_IN_PEOPLE.CHARLES.name,
+    addedAt: LANDED - 4 * DAY,
+    removable: false,
   },
 ];
 
@@ -5690,9 +5720,10 @@ function stagedInboxAppState(
         ),
       },
     },
-    [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
-      workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
-    ),
+    [LIVE_READ.REPOSITORY_LISTS]: {
+      [TEAM_WORKSPACE.id]: { rows: TEAM_REPOSITORIES },
+      ...Object.fromEntries(workspaceIds.map((id) => [id, { rows: REPOSITORIES }])),
+    },
     [LIVE_READ.TOKEN_REPOSITORIES]: {
       ...noneHeldIn(LISTED_WORKSPACE_IDS),
       [FIXTURE_IDS.WORKSPACE]: { rows: TOKEN_REPOSITORIES },
@@ -5730,9 +5761,9 @@ const PULL_REQUEST_CHIPS_MESSAGE = agentSaid(
   118,
   23 * MINUTE + MINUTE / 2,
   [
-    "[@relay#128 Invite a teammate by email](https://github.com/ReviewStage/vespin/pull/128) is up for your review.",
+    "[@relay#128 Invite a teammate by email](https://github.com/stageinc/vespin/pull/128) is up for your review.",
     "",
-    "[@relay#131 Let an owner resend an expired invite](https://github.com/ReviewStage/vespin/pull/131) follows it once it merges.",
+    "[@relay#131 Let an owner resend an expired invite](https://github.com/stageinc/vespin/pull/131) follows it once it merges.",
   ].join("\n"),
 );
 
@@ -5740,13 +5771,13 @@ const CATCH_UP_PULL_REQUEST_CHIP_MESSAGE = agentSaid(
   100,
   12 * MINUTE + MINUTE / 2,
   [
-    "[@relay#128 Invite a teammate by email](https://github.com/ReviewStage/vespin/pull/128) sends the invite; withdrawing one is next.",
+    "[@relay#128 Invite a teammate by email](https://github.com/stageinc/vespin/pull/128) sends the invite; withdrawing one is next.",
     "",
-    "[@#126](https://github.com/ReviewStage/vespin/pull/126)",
+    "[@#126](https://github.com/stageinc/vespin/pull/126)",
     "",
-    "[@#132](https://github.com/ReviewStage/vespin/pull/132)",
+    "[@#132](https://github.com/stageinc/vespin/pull/132)",
     "",
-    "[@#119](https://github.com/ReviewStage/vespin/issues/119)",
+    "[@#119](https://github.com/stageinc/vespin/issues/119)",
   ].join("\n"),
 );
 
@@ -6396,6 +6427,7 @@ export interface AgentChange {
   readonly permissionMode?: AgentPermissionMode;
   readonly credentialSource?: AgentCredentialSource;
   readonly personalName?: string | null;
+  readonly background?: ManagerBackground | null;
   readonly disabledServers?: readonly string[];
   readonly title?: string;
   readonly pinned?: boolean;
@@ -6497,14 +6529,19 @@ const CHANGED_FIELDS = [
   "title",
   "status",
   "isPrivate",
-] as const satisfies readonly Exclude<keyof AgentChange, "pinned" | "face" | "archived">[];
+] as const satisfies readonly Exclude<
+  keyof AgentChange,
+  "pinned" | "face" | "background" | "archived"
+>[];
 
 function standsOn(agent: AgentSummary, change: AgentChange): boolean {
-  const { face, archived } = change;
+  const { face, background, archived } = change;
 
   if (archived !== undefined && archived !== (agent.archivedAt !== undefined)) return false;
 
   if (face !== undefined && !sameManagerFace(face, agent.face)) return false;
+
+  if (background !== undefined && background?.kind !== agent.background?.kind) return false;
 
   return CHANGED_FIELDS.every((key) => {
     const value = change[key];
@@ -6704,7 +6741,7 @@ const AUTOMATION_RUNS: ReadonlyMap<string, readonly AutomationRunSummary[]> = ne
         {
           kind: AUTOMATION_FIRING.GITHUB,
           event: GITHUB_TRIGGER_EVENT.CHECK_FAILED,
-          repository: "ReviewStage/ledger",
+          repository: "stageinc/ledger",
           branch: "rounding",
         },
         { id: AGENT.ROUNDING, title: "Fix ledger rounding", status: AGENT_STATUS.COMPLETED },
@@ -6763,7 +6800,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
     lastRun: newestRun(AUTOMATION.DEPLOY),
     createdAt: LANDED - 9 * DAY,
     scope: AUTOMATION_SCOPE.PERSONAL,
-    repositories: ["ReviewStage/vespin"],
+    repositories: ["stageinc/vespin"],
     webhookUrl: `https://vespin.dev/api/automations/webhook?id=${AUTOMATION.DEPLOY}`,
   },
   {
@@ -6781,7 +6818,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
     lastRun: newestRun(AUTOMATION.CHECKS),
     createdAt: LANDED - 16 * DAY,
     scope: AUTOMATION_SCOPE.WORKSPACE,
-    repositories: ["ReviewStage/vespin", "ReviewStage/ledger"],
+    repositories: ["stageinc/vespin", "stageinc/ledger"],
   },
   {
     ...AUTOMATION_COMMON,
@@ -6799,7 +6836,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
     target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: AGENT.MANAGER },
     createdAt: LANDED - 30 * DAY,
     scope: AUTOMATION_SCOPE.WORKSPACE,
-    repositories: ["ReviewStage/vespin"],
+    repositories: ["stageinc/vespin"],
   },
   {
     ...AUTOMATION_COMMON,
@@ -6815,7 +6852,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
     lastRun: newestRun(AUTOMATION.ROUNDING),
     createdAt: LANDED - 6 * DAY,
     scope: AUTOMATION_SCOPE.WORKSPACE,
-    repositories: ["ReviewStage/ledger"],
+    repositories: ["stageinc/ledger"],
   },
 ];
 

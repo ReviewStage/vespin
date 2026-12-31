@@ -309,6 +309,12 @@ function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | un
   return asks === undefined || ask === undefined ? undefined : { asks, ask };
 }
 
+export function useMessageAsks(messageId: string): boolean {
+  const found = useChatAsk(messageId);
+
+  return found !== undefined && setupItemAsked(found.ask.item) === undefined;
+}
+
 function SettledChatAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
   const asks = useContext(ManagerAsksContext);
   const surface = useContext(AsksInThreadContext) ? CHAT_ASK_SURFACE.THREAD : CHAT_ASK_SURFACE.CHAT;

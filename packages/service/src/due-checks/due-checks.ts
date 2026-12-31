@@ -66,10 +66,25 @@ function idempotencyKeyOf(
   caughtUpAt: number | undefined,
 ): string {
   const named = JSON.stringify(
-    caughtUpAt === undefined ? [kind, id, dueAt, leg] : [kind, id, dueAt, leg, caughtUpAt],
+    caughtUpAt === undefined
+      ? [kind, id, dueAt, leg]
+      : [
+          kind,
+          id,
+          dueAt,
+          leg,
+          Math.floor(caughtUpAt / Duration.toMillis(DUE_CHECK.RETAINED_PAST_DUE)),
+        ],
   );
 
   return createHash("sha256").update(named).digest("hex");
+}
+
+function failedAgain(deliveryCount: number): Duration.Duration {
+  return Duration.min(
+    Duration.times(DUE_CHECK.FAILED_AGAIN, 2 ** (deliveryCount - 1)),
+    DUE_CHECK.FAILED_AGAIN_LONGEST,
+  );
 }
 
 function sendOf(
@@ -193,7 +208,7 @@ function inProcessDueChecks(): DueChecksService {
           consume: () => consumeDueCheck(message),
           delay: sent.delay,
           until,
-          again: DUE_CHECK.FAILED_AGAIN,
+          again: failedAgain,
           label: "a due check",
         });
       }),
@@ -305,5 +320,5 @@ export const dueCheckListener = Layer.effect(
 export function dueChecksHandler(
   services: Context.Context<DueCheckServices>,
 ): (request: Request) => Promise<Response> {
-  return queueConsumer(services, DUE_CHECK.TOPIC, consumeDueCheckMessage, DUE_CHECK.FAILED_AGAIN);
+  return queueConsumer(services, DUE_CHECK.TOPIC, consumeDueCheckMessage, failedAgain);
 }

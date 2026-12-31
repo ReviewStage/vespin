@@ -78,7 +78,6 @@ import {
   Result,
   Schedule,
 } from "effect";
-import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { DUE_CHECK } from "../due-checks/due-check-bounds.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
@@ -711,7 +710,7 @@ const unheldDeleted = (api: SandboxService, sandboxName: string) =>
     Effect.catch((failure) =>
       Effect.andThen(
         Effect.logWarning(
-          `a deleted agent's new sandbox was not deleted and waits on the sweep: ${failure.message}`,
+          `a new sandbox no session holds was not deleted and waits on the sweep: ${failure.message}`,
         ),
         recordSandboxLeftBehind(homeOf(api), sandboxName),
       ),
@@ -720,7 +719,20 @@ const unheldDeleted = (api: SandboxService, sandboxName: string) =>
     Effect.annotateLogs({ sandboxName, provider: api.provider }),
   );
 
-const createdRecorded = (api: SandboxService, agentId: string, sandboxName: string) =>
+const unrecordedDeleted = (api: SandboxService, sandboxName: string) =>
+  api.delete(sandboxName).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`a sandbox whose owner was not recorded was not deleted: ${failure._tag}`),
+    ),
+    Effect.annotateLogs({ sandboxName, provider: api.provider }),
+  );
+
+const createdRecorded = (
+  api: SandboxService,
+  agentId: string,
+  sandboxName: string,
+  whenUnrecorded: Effect.Effect<void, never, DatabaseServices>,
+) =>
   Effect.gen(function* () {
     const recordedAt = yield* DateTime.nowAsDate;
 
@@ -728,13 +740,13 @@ const createdRecorded = (api: SandboxService, agentId: string, sandboxName: stri
       const owned = yield* recordAgentSandboxOwner(sandboxName, agentId, recordedAt);
 
       if (!owned && Option.isNone(yield* agentSandboxSiteOf(agentId))) return true;
-      yield* bookSandboxUsageCheck(sandboxName);
 
       return false;
     }).pipe(
       Effect.mapError(
         () => new SandboxUnavailable({ retryable: true, detail: SANDBOX_OWNER_UNRECORDED }),
       ),
+      Effect.onError(() => whenUnrecorded),
     );
 
     if (agentDeleted) {
@@ -833,9 +845,7 @@ const opener = (
           label: id === undefined || drive === undefined ? label : labelOf(api, id),
           ...(of.provider === undefined ? undefined : { provider: of.provider }),
           from: snapshotId === undefined ? OWN_IMAGE : { snapshotId },
-          ...(saved === undefined || api.pausedSavedAfter === undefined
-            ? undefined
-            : { lifetime: Duration.infinity }),
+          ...(api.pausedSavedAfter === undefined ? undefined : { lifetime: Duration.infinity }),
           ...(of.drive === undefined ? undefined : { drive: of.drive }),
           tags: of.tags,
           ...(of.vcpus === undefined ? undefined : { vcpus: of.vcpus }),
@@ -983,7 +993,21 @@ const openedOnPlacement = (
 ) =>
   Effect.gen(function* () {
     const { open, stepAnnotations } = opener(api, of, from, savedUsed);
-    const { opened, replaced } = yield* openedSessionSandbox(ask, homeOf(api), open);
+
+    const { opened, replaced } = yield* openedSessionSandbox(ask, homeOf(api), (recorded) =>
+      Effect.tap(open(recorded), ({ created, instanceId }) =>
+        created
+          ? createdRecorded(
+              api,
+              of.agentId,
+              instanceId,
+              instanceId === recorded
+                ? unrecordedDeleted(api, instanceId)
+                : unheldDeleted(api, instanceId),
+            )
+          : Effect.void,
+      ),
+    );
 
     return { api, opened, replaced, stepAnnotations };
   });
@@ -998,6 +1022,10 @@ const openedKeepingNoSnapshots = (
   Effect.gen(function* () {
     const { open, stepAnnotations } = opener(api, of, from, savedUsed);
     const { opened, replaced } = yield* settledOpened(ask, homeOf(api), open);
+
+    if (opened.created) {
+      yield* createdRecorded(api, of.agentId, opened.instanceId, Effect.void);
+    }
 
     return { api, opened, replaced, stepAnnotations };
   });
@@ -1045,22 +1073,18 @@ const createdFrom = (
           ),
     ).pipe(Effect.annotateLogs(stepAnnotations));
 
-    const recorded = opened.created
-      ? Effect.andThen(
-          createdRecorded(api, of.agentId, opened.instanceId),
-          replaced === undefined
-            ? Effect.void
-            : opened.replacedGone
-              ? recordedSandboxReplaced(replaced)
-              : replacedForgotten(api, replaced),
-        )
-      : Effect.void;
+    const replacedSettled =
+      !opened.created || replaced === undefined
+        ? Effect.void
+        : opened.replacedGone
+          ? recordedSandboxReplaced(replaced)
+          : replacedForgotten(api, replaced);
 
-    const [boxed, booked] = yield* Effect.all([Effect.exit(onBox), Effect.exit(recorded)], {
+    const [boxed, settled] = yield* Effect.all([Effect.exit(onBox), Effect.exit(replacedSettled)], {
       concurrency: "unbounded",
     });
 
-    yield* booked;
+    yield* settled;
     yield* boxed;
 
     return { sandbox: opened.sandbox, created: opened.created, replaced };

@@ -185,7 +185,7 @@ const SHARED_WORKSPACES: readonly StagedWorkspace[] = [
     name: "Stage",
     owner: "user-charles",
     members: ["user-charles", "user-ada"],
-    installation: "ReviewStage",
+    installation: "stageinc",
     suspended: false,
     chargeable: true,
     agentsWeek: 64,

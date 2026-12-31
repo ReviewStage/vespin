@@ -94,6 +94,7 @@ export interface LocalStoreBackendSeam extends ReplicaStorage<LocalStoreFailure>
   ) => Effect.Effect<LocalStoreOpened, LocalDatabaseFailed, Scope.Scope>;
   readonly forget: (accountId: string) => Effect.Effect<void, LocalDatabaseFailed>;
   readonly keepsInbox: KeepsInbox;
+  readonly keepsOnDisk: Effect.Effect<boolean>;
 }
 
 export class LocalStoreBackend extends Context.Service<LocalStoreBackend, LocalStoreBackendSeam>()(
@@ -119,7 +120,11 @@ interface Opened {
 }
 
 function reported(kind: string, failure: LocalStoreFailure): Effect.Effect<void> {
-  return reportUnexpected(kind, { failure: failure._tag, cause: failureKind(failure.cause) });
+  return reportUnexpected(
+    kind,
+    { failure: failure._tag, cause: failureKind(failure.cause) },
+    failure.cause,
+  );
 }
 
 const keptOpened = (
@@ -195,7 +200,7 @@ export const queuedWritesKept = (
   );
 
 export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalStoreBackendSeam) {
-  const { keepsInbox } = backend;
+  const { keepsInbox, keepsOnDisk } = backend;
   let opened: Opened | undefined;
   let unopenedWords = keptWordsInMemory();
   let account: string | undefined;
@@ -338,7 +343,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
           drafts: queues?.drafts,
           held: store.success.held,
           collections: undefined,
-          words: keptWordsOnceOpen(wordsOpening),
+          words: keptWordsOnceOpen(() => wordsOpening),
           settled: Deferred.await(settling),
           unparked: Effect.void,
           scope,
@@ -405,6 +410,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     store,
     open,
     keepsInbox,
+    keepsOnDisk,
     words,
     held,
     drafts,

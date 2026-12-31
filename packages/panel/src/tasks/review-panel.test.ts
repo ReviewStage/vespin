@@ -6,8 +6,8 @@ import { taskListFollowing } from "@repo/host/task-list-following";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
-import { withQueryClient } from "../testing/copy-feedback.js";
+import { PanelHostData } from "../host-data.js";
+import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
 import { ReviewTo } from "./comment-recipients.js";
 import { HeldComments } from "./description-comments.js";
@@ -33,7 +33,7 @@ const SHOWER: AgentSummary = {
 
 const CONTROL: DescriptionCommentsControl = {
   taskId: undefined,
-  shownBy: SHOWER.id,
+  to: SHOWER.id,
   threads: [],
   read: true,
   failed: false,
@@ -73,8 +73,9 @@ function draw(drawn: ReactNode): HTMLElement {
   act(() =>
     root?.render(
       withQueryClient(
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
+        createElement(PanelHostData, {
+          client: testQueryClientNow(),
+          taskList: following.collections,
           children: drawn,
         }),
       ),
@@ -93,7 +94,8 @@ test("a review names the agent it goes to, and a pull request's names no one", (
   openReview(
     createElement(CommentReviewPress, {
       review: REVIEW,
-      toOf: (summary) => createElement(ReviewTo, { control: CONTROL, held: [], summary }),
+      toOf: (summary) =>
+        createElement(ReviewTo, { control: CONTROL, held: [{ words: "Tighten this." }], summary }),
       pendingOf: () => null,
     }),
   );

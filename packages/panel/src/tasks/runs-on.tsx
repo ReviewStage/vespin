@@ -36,9 +36,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
-import { useAccountPreferencesQuery } from "../account-choices.js";
+import { useAccountPreferencesQuery, useAccountPreferencesRead } from "../account-choices.js";
 import { type PresenceBook, presenceStanding, useDevicePresence } from "../device-presence.js";
-import { type accountPreferencesQuery, useLiveRead } from "../live-reads.js";
+import type { accountPreferencesQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { Picker } from "../settings/picker-row.js";
@@ -200,7 +200,7 @@ interface LastPick {
 
 function useLastPick(): LastPick {
   const preferencesRead = useAccountPreferencesQuery();
-  const { held: preferences, retry } = useLiveRead(preferencesRead);
+  const { held: preferences, retry } = useAccountPreferencesRead();
   const account = accountRow(heldValue(preferences)?.runsOn);
   const queries = useQueryClient();
   const mine = useQuery(windowPickQuery).data;

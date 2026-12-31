@@ -268,7 +268,7 @@ export function LandingHeroApp(): React.JSX.Element {
       ref={fit.ref}
       className="ui-hero-app-room"
       role="img"
-      aria-label="The Mac app: you ask your Chief of Staff for a change, it hands the work to the Backend Engineer Manager, you answer the Manager's question in the Inbox, and the Chief of Staff reports the pull request"
+      aria-label="The Mac app: you ask your Chief of Staff for a change, it hands the work to the Backend Engineer manager, you answer the manager's question in the Inbox, and the Chief of Staff reports the pull request"
       style={fit.style}
       data-scaled={fit.scale < 1}
     >

@@ -334,6 +334,8 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
             content: VOICE_CALL_LIMIT.WARNING,
           });
 
+          yield* session.say(VOICED);
+          yield* Queue.take(heard);
           yield* TestClock.adjust(VOICE_CALL_LIMIT.WARN_AHEAD);
           yield* Fiber.join(holding);
         }).pipe(Effect.provide(world(session)));

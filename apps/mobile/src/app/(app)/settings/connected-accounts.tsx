@@ -37,11 +37,7 @@ export default function IntegrationsScreen() {
   const { statuses, page, listed, integrations } = useIntegrations();
   const workspace = useTasksWorkspace();
   const [query, setQuery] = useState("");
-
-  const found = integrationGroups(listed, query, { workspace, integrations }).filter(
-    (group) => group.apps.length > 0,
-  );
-
+  const found = integrationGroups(listed, query, { workspace, integrations });
   const servers = useCustomMcpServers();
   const tokens = searchTokens(query);
   const searching = tokens.length > 0;
@@ -74,7 +70,7 @@ export default function IntegrationsScreen() {
   const body =
     statuses.answer === undefined ? (
       statuses.readFailed ? (
-        <SettingsForm privateContent>
+        <SettingsForm>
           <ReadFailedSection words={INTEGRATIONS_PAGE_WORDS.READ_FAILED} onRetry={page.retry} />
           {custom}
         </SettingsForm>
@@ -88,7 +84,7 @@ export default function IntegrationsScreen() {
         action={request}
       />
     ) : (
-      <SettingsForm privateContent>
+      <SettingsForm>
         {listed.length === 0 ? (
           <ListSection footer={INTEGRATIONS_PAGE_WORDS.NONE_OFFERED}>{null}</ListSection>
         ) : null}

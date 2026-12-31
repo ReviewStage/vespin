@@ -12,6 +12,7 @@ import {
   type AwayChanges,
   KEPT_KINDS,
   type KeptCollectionsDatabase,
+  type KeptReadNow,
   type KeptWordsDatabase,
   type LocalDatabaseConnection,
   type LocalDatabaseDriverSeam,
@@ -227,6 +228,9 @@ async function accountAt(
   const inFront: Holding = (step) => database.use(({ inTurn }) => inTurn(step));
   const evenAway: Holding = (step) => database.usedAway(({ inTurn }) => inTurn(step));
 
+  const readNow: KeptReadNow = (sql, parameters) =>
+    database.now()?.reader?.getAllSync(sql, bindValues(parameters));
+
   const account = await accountStoreOver(
     asyncPrimitives(database, inFront),
     { budgetBytes: IOS_COLLECTIONS_BUDGET_BYTES },
@@ -237,15 +241,14 @@ async function accountAt(
   noteLaunchPhase(LAUNCH_PHASE.LOCAL);
 
   return {
-    sql: account.sql,
+    sql: { ...account.sql, readNow },
     collections: async () => {
       const store = await account.store();
       noteLaunchPhase(LAUNCH_PHASE.KEPT);
 
       return {
         ...keptCollectionsOver(store),
-        readNow: (sql, parameters) =>
-          database.now()?.reader?.getAllSync(sql, bindValues(parameters)),
+        readNow,
         parking: database,
       };
     },

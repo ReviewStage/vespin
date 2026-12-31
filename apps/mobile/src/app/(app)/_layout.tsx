@@ -36,7 +36,7 @@ import {
   useRefusedMessagesKept,
   useRefusedStartsKept,
 } from "../../inbox/use-thread-answer.js";
-import { useInboxWidget } from "../../inbox-widget/use-inbox-widget.js";
+import { InboxWidgetKeeper } from "../../inbox-widget/use-inbox-widget.js";
 import { useInputLagCount } from "../../input-lag.js";
 import { useKeptOpenCount } from "../../kept-open-count.js";
 import { useLaunchLoadCount } from "../../launch-load.js";
@@ -80,7 +80,6 @@ const SHEET_ROUTE = {
   MANAGER_USAGE: "manager-usage",
   AGENT_KEY: "agent-key",
   CHATGPT_SIGN_IN: "chatgpt-sign-in",
-  CLAUDE_SIGN_IN: "claude-sign-in",
   GEMINI_SIGN_IN: "gemini-sign-in",
   USAGE_CAP: "usage-cap",
   GITHUB_TOKEN: "github-token",
@@ -142,7 +141,6 @@ function RootKept({
   usePushRegistration(signedIn);
   useInboxNotifications(signedIn);
   useLiveActivity(signedIn);
-  useInboxWidget(signedIn);
   useSystemActivity(signedIn);
   useRecentOpenedSignOut(signedIn);
   useInboxDraftsSignOut(signedIn);
@@ -319,10 +317,6 @@ export default function GuardedScreens() {
             options={{ presentation: sheetPresentation, title: "Codex plan" }}
           />
           <Stack.Screen
-            name={SHEET_ROUTE.CLAUDE_SIGN_IN}
-            options={{ presentation: sheetPresentation, title: "Claude plan" }}
-          />
-          <Stack.Screen
             name={SHEET_ROUTE.GEMINI_SIGN_IN}
             options={{ presentation: sheetPresentation, title: "Google AI plan" }}
           />
@@ -339,6 +333,7 @@ export default function GuardedScreens() {
         </Stack.Protected>
       </Stack>
       <RootKept signedIn={signedIn} updateNeeded={updateNeeded} />
+      <InboxWidgetKeeper signedIn={signedIn} />
       <SessionReplayKeeper />
     </>
   );

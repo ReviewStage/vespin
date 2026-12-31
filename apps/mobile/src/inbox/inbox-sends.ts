@@ -16,20 +16,13 @@ import type { ActPortClient } from "@repo/host/contract";
 import { BUZZ } from "@repo/ui-native";
 import { appState } from "../host/use-app-state.js";
 import type { Write } from "../use-write.js";
+import { refusedWords } from "./refused-words.js";
 import {
   dropUndelivered,
   keepUndelivered,
   undeliveredLine,
   undeliveredOnItem,
 } from "./undelivered.js";
-
-export function refusedWords(failure: AgentCallFailure): string {
-  if (failure === AGENT_CALL_FAILURE.NOT_FOUND) return "This agent no longer exists.";
-
-  if (failure === AGENT_CALL_FAILURE.UNANSWERED) return "No answer came back. Try again.";
-
-  return "The message could not be sent. Try again.";
-}
 
 type RefusedInboxSend = Extract<
   AppRefusedMessageSend,

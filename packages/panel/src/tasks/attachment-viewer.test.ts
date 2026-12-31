@@ -2,10 +2,12 @@
 
 import { MOTION_DELAY_MS } from "@repo/brand";
 import type { FileChip } from "@repo/features/attachment-model";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { taskListFollowing } from "@repo/host/task-list-following";
+import { QueryClient } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { PanelHostData } from "../host-data.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { ShellRoomContext } from "../stage-room.js";
 import { AttachmentViewer } from "./attachment-viewer.js";
@@ -33,8 +35,8 @@ test("an arrow key a control in the viewer handled leaves the file where it is",
   act(() =>
     root.render(
       createElement(
-        QueryClientProvider,
-        { client: new QueryClient() },
+        PanelHostData,
+        { client: new QueryClient(), taskList: taskListFollowing().collections },
         createElement(AttachmentViewer, {
           files: FILES,
           at: 0,
@@ -75,8 +77,8 @@ test.each([
   act(() =>
     root.render(
       createElement(
-        QueryClientProvider,
-        { client: new QueryClient() },
+        PanelHostData,
+        { client: new QueryClient(), taskList: taskListFollowing().collections },
         createElement(AttachmentViewer, { files: FILES, at: 0, onAt: () => {}, onClose }),
       ),
     ),
@@ -136,8 +138,8 @@ function drawViewer(
   act(() =>
     root.render(
       createElement(
-        QueryClientProvider,
-        { client: new QueryClient() },
+        PanelHostData,
+        { client: new QueryClient(), taskList: taskListFollowing().collections },
         createElement(
           ShellRoomContext,
           { value: room },

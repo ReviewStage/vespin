@@ -28,7 +28,6 @@ import {
   gte,
   inArray,
   isNotNull,
-  isNull,
   lt,
   lte,
   max,
@@ -1104,27 +1103,11 @@ export function standsBeforeSwitch(
 
 export function lastSettledTurnAt(conversationId: SQLWrapper): SQL<Date | null> {
   return sql<Date | null>`(${queryBuilder
-    .select({ settledAt: sql<Date | null>`max(${turns.settledAt})` })
+    .select({ settledAt: sql<Date | null>`${turns.settledAt}` })
     .from(turns)
-    .where(eq(turns.conversationId, conversationId))})`;
-}
-
-export function lastMessagedByReaderAt(
-  conversationId: SQLWrapper,
-  userId: string,
-): SQL<Date | null> {
-  return sql<Date | null>`(${queryBuilder
-    .select({ messagedAt: sql<Date | null>`max(${messages.createdAt})` })
-    .from(messages)
-    .where(
-      and(
-        eq(messages.conversationId, conversationId),
-        eq(messages.role, MESSAGE_ROLE.USER),
-        eq(messages.sender, MESSAGE_SENDER.MEMBER),
-        eq(messages.senderUserId, userId),
-        isNull(messages.withdrawnAt),
-      ),
-    )})`;
+    .where(and(eq(turns.conversationId, conversationId), isNotNull(turns.settledAt)))
+    .orderBy(desc(turns.queuedAt), desc(turns.id))
+    .limit(1)})`;
 }
 
 const LAST_SETTLED_TURN_ROW_DECODERS = {

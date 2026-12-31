@@ -19,7 +19,7 @@ as patches to an older one.
 ## Reporting a vulnerability
 
 Email **founders@vespin.dev**, or use GitHub's
-[private vulnerability reporting](https://github.com/ReviewStage/vespin/security/advisories/new)
+[private vulnerability reporting](https://github.com/stageinc/vespin/security/advisories/new)
 on this repository. Please do not open a public issue for a security report.
 
 Include which client is affected (desktop, iOS, web, CLI, or host), its

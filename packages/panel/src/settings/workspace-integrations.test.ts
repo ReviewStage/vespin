@@ -2,11 +2,12 @@
 
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import { WORKSPACE_ROLE, type Workspace, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, onTestFinished, test, vi } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
@@ -16,26 +17,30 @@ const WORKSPACE_ID = "workspace-acme";
 
 type Service = typeof INTEGRATION_PROVIDER.SENTRY | typeof INTEGRATION_PROVIDER.LINEAR;
 
-function mountPage(service: Service, role: WorkspaceRole): HTMLElement {
+const CONNECTED: WorkspaceIntegrations = {
+  slack: { configured: false },
+  sentry: {
+    configured: true,
+    installations: [{ installationId: "sentry-acme", account: "acme-errors" }],
+  },
+  linear: {
+    configured: true,
+    organizations: [{ organizationId: "linear-acme", name: "Acme issues" }],
+  },
+};
+
+function mountPage(
+  service: Service,
+  role: WorkspaceRole,
+  rows: WorkspaceIntegrations = CONNECTED,
+): HTMLElement {
   const workspace: Workspace = { id: WORKSPACE_ID, name: "Acme", role, github: null };
 
   handState(
     {},
     {
       [LIVE_READ.WORKSPACE_INTEGRATIONS]: {
-        [WORKSPACE_ID]: {
-          rows: {
-            slack: { configured: false },
-            sentry: {
-              configured: true,
-              installations: [{ installationId: "sentry-acme", account: "acme-errors" }],
-            },
-            linear: {
-              configured: true,
-              organizations: [{ organizationId: "linear-acme", name: "Acme issues" }],
-            },
-          },
-        },
+        [WORKSPACE_ID]: { rows },
       },
     },
   );
@@ -53,6 +58,10 @@ function mountPage(service: Service, role: WorkspaceRole): HTMLElement {
   );
 
   return container;
+}
+
+async function readSettled(): Promise<void> {
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 }
 
 async function press(selector: string, words: string): Promise<void> {
@@ -108,4 +117,43 @@ test("a member who does not manage the workspace gets no menu on its connections
 
   await vi.waitFor(() => expect(container.textContent).toContain("acme-errors"));
   expect(container.querySelector("button")).toBeNull();
+});
+
+describe.each([
+  { service: INTEGRATION_PROVIDER.SENTRY, name: "acme-errors" },
+  { service: INTEGRATION_PROVIDER.LINEAR, name: "Acme issues" },
+])("$service's Workspace section", ({ service, name }) => {
+  const integrations = (configured: boolean, connected: boolean): WorkspaceIntegrations => ({
+    ...CONNECTED,
+    sentry: { configured, installations: connected ? CONNECTED.sentry.installations : [] },
+    linear: { configured, organizations: connected ? CONNECTED.linear.organizations : [] },
+  });
+
+  test("is left out when the app is not configured and nothing is connected", async () => {
+    const container = mountPage(service, WORKSPACE_ROLE.ADMIN, integrations(false, false));
+
+    await readSettled();
+    expect(container.textContent).toBe("");
+  });
+
+  test.each([
+    {
+      state: "not configured but already connected",
+      configured: false,
+      connected: true,
+      says: name,
+    },
+    {
+      state: "configured with nothing connected",
+      configured: true,
+      connected: false,
+      says: "Connect",
+    },
+  ])("is shown when the app is $state", async ({ configured, connected, says }) => {
+    const container = mountPage(service, WORKSPACE_ROLE.ADMIN, integrations(configured, connected));
+
+    await readSettled();
+    expect(container.querySelector("h2")?.textContent).toBe("Workspace");
+    expect(container.textContent).toContain(says);
+  });
 });

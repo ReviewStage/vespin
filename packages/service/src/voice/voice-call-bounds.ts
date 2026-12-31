@@ -1,13 +1,14 @@
-import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
 import { Duration } from "effect";
 
-const FUNCTION_LIMIT = Duration.seconds(FUNCTION_DURATION_LIMIT_SECONDS);
+const MAX_DURATION_SECONDS = 1_800;
+
+const FUNCTION_LIMIT = Duration.seconds(MAX_DURATION_SECONDS);
 
 const OPEN_AND_CLOSE_WITHIN = Duration.seconds(50);
 
 export const VOICE_CALL_FUNCTION = {
   ROUTE_PATH: "/api/voice/session",
-  MAX_DURATION_SECONDS: FUNCTION_DURATION_LIMIT_SECONDS,
+  MAX_DURATION_SECONDS,
 } as const;
 
 export const VOICE_CALL_LIMIT = {

@@ -6,6 +6,8 @@ const { getSentryExpoConfig } = require("@sentry/react-native/metro");
 const REPOSITORY_ROOT = path.resolve(__dirname, "..", "..");
 const WORKSPACE_SCOPE = "@repo/";
 
+const HOST_REACT_PEERS = ["react", "@tanstack/react-query", "@tanstack/react-db"];
+
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".js"];
 
 function readWorkspacePackages() {
@@ -21,6 +23,10 @@ function readWorkspacePackages() {
   }
 
   return packages;
+}
+
+function isHostReactPeer(moduleName) {
+  return HOST_REACT_PEERS.some((peer) => moduleName === peer || moduleName.startsWith(`${peer}/`));
 }
 
 function sourceFileFor(directory, target) {
@@ -125,6 +131,14 @@ function workspaceConfig(projectRoot, options) {
 
         return { type: "sourceFile", filePath };
       }
+    }
+
+    if (isHostReactPeer(moduleName)) {
+      return context.resolveRequest(
+        { ...context, originModulePath: __filename },
+        moduleName,
+        platform,
+      );
     }
 
     try {

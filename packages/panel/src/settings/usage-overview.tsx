@@ -5,7 +5,6 @@ import {
 } from "@repo/features/billing-wire";
 import {
   type DayRange,
-  dayOf,
   rangeDays,
   rangeLength,
   rangeThrough,
@@ -50,7 +49,7 @@ import {
   SOURCE_LABEL,
   sumListPriceMicroUsd,
 } from "./usage-format.js";
-import { defaultUsageRange, usageToday } from "./usage-range.js";
+import { defaultUsageRange, usageDay, usageToday } from "./usage-range.js";
 
 const DAILY_METRIC = {
   TOKENS: "tokens",
@@ -557,6 +556,8 @@ function TokensByDay({
     label: DAILY_METRIC_LABEL[each],
   }));
 
+  const today = usageDay(answer.generatedAt);
+
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.USAGE_DAILY)}
@@ -578,8 +579,9 @@ function TokensByDay({
       ) : null}
       <SettingsBlock>
         <DayStackChart
-          days={rangeDays(rangeThrough(answerRange(answer), dayOf(new Date(answer.generatedAt))))}
+          days={rangeDays(rangeThrough(answerRange(answer), today))}
           generatedAt={answer.generatedAt}
+          today={today}
           entries={entries}
           nameOf={activeMetric === DAILY_METRIC.SANDBOX_HOURS ? sourceName : modelName}
           restLabel={

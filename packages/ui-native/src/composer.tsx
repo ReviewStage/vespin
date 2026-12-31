@@ -44,6 +44,7 @@ import {
   useTextScale,
 } from "./accessibility.js";
 import type { CaretAtWord, CaretBareContext } from "./caret-at-word.js";
+import { ComposerHoldProvider, useHeldWhile } from "./composer-hold.js";
 import { composerFieldInsets, pillStandsApart } from "./composer-model.js";
 import { type ComposerSend, type ComposerSendLater, pressSend } from "./composer-press.js";
 import { levelOfPower, WAVE_SAMPLE_MS } from "./dictation-wave-model.js";
@@ -711,7 +712,11 @@ interface ComposerParts {
   readonly send: ReactElement;
 }
 
-function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts {
+function useComposerParts(
+  props: ComposerProps,
+  layoutHeld: boolean,
+  oneLine = false,
+): ComposerParts {
   const {
     placeholder,
     placeholderInReplay = false,
@@ -797,7 +802,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   const { onSave, onSteer } = props.saving ?? {};
 
   const pill = standsAsPill(props.look);
-  const apart = pillStandsApart({ pill, oneLine, focused, words });
+  const apart = useHeldWhile(pillStandsApart({ pill, oneLine, focused, words }), layoutHeld);
   const leads = pill && !apart && props.addMenu !== undefined;
 
   const focusChanged = (now: boolean) => {
@@ -1128,9 +1133,10 @@ function FieldLine({
 
 export function Composer(props: ComposerProps) {
   const { onDropPictures } = props;
-  const oneLine = useOneLine(props);
+  const [layoutHeld, setLayoutHeld] = useState(false);
+  const oneLine = useHeldWhile(useOneLine(props), layoutHeld);
   const standing = oneLine ? { ...props, look: COMPOSER_LOOK.PILL } : props;
-  const parts = useComposerParts(standing, oneLine);
+  const parts = useComposerParts(standing, layoutHeld, oneLine);
   const motion = useMotion(COMPOSER_MOTION, parts.apart);
   const above = useDockAbove(props.above);
   const box = props.look === COMPOSER_LOOK.BOX;
@@ -1142,25 +1148,27 @@ export function Composer(props: ComposerProps) {
   const row = oneLine || dictating ? null : <ComposerRow props={props} parts={parts} />;
 
   return (
-    <GlassBar
-      head={props.head}
-      heads={props.pills !== undefined}
-      givesSeat={props.givesSeat === true}
-      foot={box && !dictating ? row : undefined}
-      above={above}
-      modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
-      motion={[...swap, ...motion]}
-    >
-      {dictating ? (
-        <DictationStrip
-          dictation={props.dictation}
-          onSend={sendDictation}
-          sendLabel={props.sendLabel}
-        />
-      ) : (
-        <FieldLine props={standing} parts={parts} oneLine={oneLine} />
-      )}
-    </GlassBar>
+    <ComposerHoldProvider value={setLayoutHeld}>
+      <GlassBar
+        head={props.head}
+        heads={props.pills !== undefined}
+        givesSeat={props.givesSeat === true}
+        foot={box && !dictating ? row : undefined}
+        above={above}
+        modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
+        motion={[...swap, ...motion]}
+      >
+        {dictating ? (
+          <DictationStrip
+            dictation={props.dictation}
+            onSend={sendDictation}
+            sendLabel={props.sendLabel}
+          />
+        ) : (
+          <FieldLine props={standing} parts={parts} oneLine={oneLine} />
+        )}
+      </GlassBar>
+    </ComposerHoldProvider>
   );
 }
 
@@ -1176,10 +1184,16 @@ export function ComposerFoot(props: ComposerProps) {
   );
 }
 
-export function ComposerInDeck(props: ComposerProps) {
+function useBarMeasure() {
   const measure = useContext(DockBarMeasure);
 
   useEffect(() => () => measure?.(0), [measure]);
+
+  return measure;
+}
+
+export function ComposerInDeck(props: ComposerProps) {
+  const measure = useBarMeasure();
 
   return (
     <GlassComposer
@@ -1192,7 +1206,16 @@ export function ComposerInDeck(props: ComposerProps) {
 }
 
 export function ComposerInCard(props: ComposerProps) {
-  return <GlassComposer props={props} above={props.above} margin={undefined} />;
+  const measure = useBarMeasure();
+
+  return (
+    <GlassComposer
+      props={props}
+      above={props.above}
+      margin={undefined}
+      onFieldHeight={measure === undefined ? undefined : (height) => measure(height + BAR_EDGE)}
+    />
+  );
 }
 
 function GlassComposer({
@@ -1200,14 +1223,17 @@ function GlassComposer({
   above,
   margin,
   onBarHeight,
+  onFieldHeight,
 }: {
   readonly props: ComposerProps;
   readonly above: ReactNode | undefined;
   readonly margin: { readonly horizontal: number; readonly bottom: number } | undefined;
   readonly onBarHeight?: ((height: number) => void) | undefined;
+  readonly onFieldHeight?: ((height: number) => void) | undefined;
 }) {
   const { onDropPictures } = props;
-  const parts = useComposerParts(props);
+  const [layoutHeld, setLayoutHeld] = useState(false);
+  const parts = useComposerParts(props, layoutHeld);
   const motion = useMotion(COMPOSER_MOTION, parts.apart);
   const box = props.look === COMPOSER_LOOK.BOX;
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
@@ -1226,28 +1252,42 @@ function GlassComposer({
     ...swap,
   ];
 
-  return (
-    <VStack spacing={SPACE.S2}>
-      {above ?? null}
-      <VStack alignment="leading" spacing={SPACE.S2} modifiers={glass}>
-        {props.head === undefined ? null : (
-          <HostedRoomInset inset={BAR_EDGE * 2}>
-            <BarHead inPlace={margin !== undefined}>{props.head}</BarHead>
-          </HostedRoomInset>
-        )}
-        {dictating ? (
-          <DictationStrip
-            dictation={props.dictation}
-            onSend={sendDictation}
-            sendLabel={props.sendLabel}
-          />
-        ) : (
-          <VStack alignment="leading" spacing={FIELD_ROW_GAP}>
-            <FieldLine props={props} parts={parts} />
-            {box ? <ComposerRow props={props} parts={parts} /> : null}
-          </VStack>
-        )}
-      </VStack>
+  const field = dictating ? (
+    <DictationStrip
+      dictation={props.dictation}
+      onSend={sendDictation}
+      sendLabel={props.sendLabel}
+    />
+  ) : (
+    <VStack alignment="leading" spacing={FIELD_ROW_GAP}>
+      <FieldLine props={props} parts={parts} />
+      {box ? <ComposerRow props={props} parts={parts} /> : null}
     </VStack>
+  );
+
+  return (
+    <ComposerHoldProvider value={setLayoutHeld}>
+      <VStack spacing={SPACE.S2}>
+        {above ?? null}
+        <VStack alignment="leading" spacing={SPACE.S2} modifiers={glass}>
+          {props.head === undefined ? null : (
+            <HostedRoomInset inset={BAR_EDGE * 2}>
+              <BarHead inPlace={margin !== undefined}>{props.head}</BarHead>
+            </HostedRoomInset>
+          )}
+          {onFieldHeight === undefined ? (
+            field
+          ) : (
+            <VStack
+              alignment="leading"
+              spacing={0}
+              modifiers={[onGeometryChange(({ height }) => onFieldHeight(height))]}
+            >
+              {field}
+            </VStack>
+          )}
+        </VStack>
+      </VStack>
+    </ComposerHoldProvider>
   );
 }

@@ -1,7 +1,7 @@
 {
   "host-acts": {
     "counts": "acts and follows the host contract declares",
-    "count": 345,
+    "count": 343,
     "direction": "fall",
     "files": ["packages/host/src/contract/*.ts"],
     "except": ["**/*.test.*"],
@@ -69,7 +69,7 @@
   },
   "agent-machine-outside-machine": {
     "counts": "AGENT_MACHINE references in packages/service/src outside agents/machine",
-    "count": 104,
+    "count": 103,
     "direction": "fall",
     "files": ["packages/service/src/**/*.ts"],
     "except": ["packages/service/src/agents/machine/**", "**/*.test.*"],
@@ -93,7 +93,7 @@
   },
   "models-with-positional-scope": {
     "counts": "exported model functions positional-scope-baseline.json names, which take userId, organizationId, or agentId as a positional scope",
-    "count": 428,
+    "count": 423,
     "direction": "fall",
     "files": ["tools/oxlint/vespin/positional-scope-baseline.json"],
     "pattern": "\"[^\"]+\"(?=[,\\]\\n])"

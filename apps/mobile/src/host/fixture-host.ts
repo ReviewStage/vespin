@@ -13,7 +13,6 @@ import {
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_SCOPE, type AutomationWorkspaceRun } from "@repo/features/automation-wire";
-import { BILLING_USAGE_KIND, type BillingStatusAnswer } from "@repo/features/billing-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
@@ -21,6 +20,10 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import type {
+  GitHubRepositoriesAnswer,
+  WorkspaceTokenRepository,
+} from "@repo/features/github-repositories-wire";
 import {
   GITHUB_TOKEN_STATUS,
   type GitHubTokenSummary,
@@ -30,7 +33,7 @@ import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import type { ModelChoice } from "@repo/features/models-wire";
+import { MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import {
   PROVIDER_KEY_STATUS,
@@ -613,7 +616,7 @@ function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppSt
 const MERGED_FOLLOW_UP = {
   number: 131,
   title: "Let an owner resend an invite that expired from the members page, with a fresh link",
-  url: "https://github.com/ReviewStage/vespin/pull/131",
+  url: "https://github.com/stageinc/vespin/pull/131",
 } as const;
 
 const MERGED = new WeakMap<
@@ -703,6 +706,28 @@ function stagedKeys(
       ...kept,
     },
   };
+}
+
+function stagedModels(
+  held: AppStateSnapshot,
+  state: FixtureState,
+): AppStateSnapshot[typeof LIVE_READ.MODELS] {
+  const accountId = signedInAccountId(held.account);
+  const read = held[LIVE_READ.MODELS];
+
+  if (accountId === undefined || !PROVIDER_ACCOUNTS.has(state)) return read;
+
+  const unconnected = Object.entries(read[accountId] ?? {}).map(([workspaceId, answer]) => {
+    if (answer.rows === undefined) return [workspaceId, answer] as const;
+
+    const models = answer.rows.models.map((model) =>
+      model.provider === MODEL_PROVIDER.CURSOR ? { ...model, credentialMissing: true } : model,
+    );
+
+    return [workspaceId, { ...answer, rows: { ...answer.rows, models } }] as const;
+  });
+
+  return { ...read, [accountId]: Object.fromEntries(unconnected) };
 }
 
 function accountSettled<Row extends { readonly status: ProviderKeyStatus }>({
@@ -815,23 +840,71 @@ function keepGitHubToken(
   return { token: GITHUB_TOKENS.get(state) ?? null };
 }
 
-const FIXTURE_BILLING: BillingStatusAnswer = {
-  live: true,
-  setUp: true,
-  blocked: false,
-  usage: [{ kind: BILLING_USAGE_KIND.SANDBOX_SESSION, amountMicroUsd: 12_480_000 }],
-  includedMicroUsd: 20_000_000,
-  owedMicroUsd: 0,
-};
+type RepositoryListings = Readonly<Record<string, { readonly rows: GitHubRepositoriesAnswer }>>;
 
-function stagedBilling(
-  held: AppStateSnapshot,
-): AppStateSnapshot[typeof LIVE_READ.WORKSPACE_BILLING] {
-  const billing = held[LIVE_READ.WORKSPACE_BILLING];
+const APP_REPOSITORIES = new WeakMap<object, RepositoryListings>();
 
-  if (billing[FIXTURE_IDS.WORKSPACE]?.rows !== undefined) return billing;
+function keepAppRepositories(
+  state: FixtureState,
+  act: PortActCall,
+): PortActResult<typeof ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET> | undefined {
+  if (act.kind !== ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET) return undefined;
+  const { workspaceId, repositories, checked, alsoUnchecked = [] } = act.payload;
+  const held = state.snapshot()[LIVE_READ.REPOSITORY_LISTS][workspaceId]?.rows;
 
-  return { ...billing, [FIXTURE_IDS.WORKSPACE]: { rows: FIXTURE_BILLING } };
+  if (held === undefined) return undefined;
+  const removed = new Set(checked ? alsoUnchecked : repositories);
+
+  const added = new Set(
+    [...held.repositories.map((one) => one.fullName), ...(checked ? repositories : [])].filter(
+      (name) => !removed.has(name),
+    ),
+  );
+
+  const every = [...held.repositories, ...(held.unchecked ?? [])];
+
+  const rows = {
+    ...held,
+    repositories: every.filter((one) => added.has(one.fullName)),
+    unchecked: every.filter((one) => !added.has(one.fullName)),
+  };
+
+  APP_REPOSITORIES.set(state, { ...APP_REPOSITORIES.get(state), [workspaceId]: { rows } });
+  stageFixture(state);
+
+  return rows;
+}
+
+type TokenListings = Readonly<
+  Record<string, { readonly rows: readonly WorkspaceTokenRepository[] }>
+>;
+
+const TOKEN_REPOSITORIES = new WeakMap<object, TokenListings>();
+
+function keepTokenRepositories(
+  state: FixtureState,
+  act: PortActCall,
+): PortActResult<typeof ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET> | undefined {
+  if (act.kind !== ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET) return undefined;
+  const { workspaceId, repositories, added, alsoRemoved = [] } = act.payload;
+  const held = state.snapshot()[LIVE_READ.TOKEN_REPOSITORIES][workspaceId]?.rows;
+
+  if (held === undefined) return undefined;
+  const removed = new Set(added ? alsoRemoved : repositories);
+
+  const arrived = (added ? repositories : []).map((fullName) => ({
+    fullName,
+    addedBy: "Dean Stratakos",
+    addedAt: Date.now(),
+    removable: true,
+  }));
+
+  const rows = [...arrived, ...held.filter((one) => !removed.has(one.fullName))];
+
+  TOKEN_REPOSITORIES.set(state, { ...TOKEN_REPOSITORIES.get(state), [workspaceId]: { rows } });
+  stageFixture(state);
+
+  return rows;
 }
 
 const KEPT_SENDS = new WeakMap<object, ReadonlyMap<string, readonly SendingMessage[]>>();
@@ -1209,8 +1282,16 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, scenario.updateNeeded === true),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, state),
-    [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
+    [LIVE_READ.MODELS]: stagedModels(inbox, state),
     [LIVE_READ.GITHUB_TOKEN]: stagedGitHubToken(state, inbox),
+    [LIVE_READ.REPOSITORY_LISTS]: {
+      ...inbox[LIVE_READ.REPOSITORY_LISTS],
+      ...APP_REPOSITORIES.get(state),
+    },
+    [LIVE_READ.TOKEN_REPOSITORIES]: {
+      ...inbox[LIVE_READ.TOKEN_REPOSITORIES],
+      ...TOKEN_REPOSITORIES.get(state),
+    },
   };
 
   const withUnsent = withUnsentSends(state, laid);
@@ -2030,6 +2111,10 @@ export function fixtureActs(
         const token = keepGitHubToken(state, act);
 
         if (token !== undefined) return Promise.resolve(token);
+
+        const repositories = keepAppRepositories(state, act) ?? keepTokenRepositories(state, act);
+
+        if (repositories !== undefined) return Promise.resolve(repositories);
 
         const accounts = keepProviderAccounts(state, act);
 

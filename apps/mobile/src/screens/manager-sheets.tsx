@@ -40,6 +40,7 @@ import {
   PickRows,
   PUSH_ROW_GOES,
   PushRow,
+  ROW_GROUND,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -290,7 +291,7 @@ function AccessSection({
           onPress={held.retry}
         />
       ) : (
-        <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} />
+        <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} ground={ROW_GROUND.RAISED} />
       )}
     </ListSection>
   );
@@ -418,7 +419,7 @@ function NewManagerForm({
         onCancel={leave}
       />
       <Screen>
-        <SettingsForm privateContent>
+        <SettingsForm>
           <ListSection
             title={WORDS.TITLE}
             footer={
@@ -616,7 +617,7 @@ export function ManagerSettingsScreen() {
         onCancel={leave}
       />
       <Screen>
-        <SettingsForm privateContent>
+        <SettingsForm>
           {agent === undefined ? (
             <ListSection>
               {standing === SHOWN_AGENT.UNREAD ? (

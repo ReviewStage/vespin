@@ -9,8 +9,7 @@ import {
   type SurfaceOpenAttributes,
 } from "@repo/features/surface-open";
 import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -22,6 +21,7 @@ import {
   useSurfaceOpenSpan,
 } from "./surface-open-span.js";
 import { taskOpenTiming } from "./tasks/task-open.js";
+import { testAppState, underHost } from "./testing/host-data.js";
 
 const HELD = { heldSome: true, heldNewest: true } as const;
 
@@ -77,8 +77,7 @@ function screenOn(client = new QueryClient()) {
     return null;
   }
 
-  const element = (timing: Timing) =>
-    createElement(QueryClientProvider, { client }, createElement(Surface, timing));
+  const element = (timing: Timing) => underHost(client, createElement(Surface, timing));
 
   let root: ReturnType<typeof create> | undefined;
 
@@ -114,9 +113,8 @@ it.each<{ readonly applied: readonly SyncSwitch[]; readonly switched: boolean }>
   async ({ applied, switched }) => {
     const client = new QueryClient();
 
-    // SAFETY: the store and the hook read only the run and the applied switches of the document.
     const applies = (syncApplied: readonly SyncSwitch[]) =>
-      appState.write({ run: { fixtureMode: false }, syncApplied } as AppStateSnapshot);
+      appState.write(testAppState({ syncApplied }));
 
     applies([]);
     const screen = screenOn(client);

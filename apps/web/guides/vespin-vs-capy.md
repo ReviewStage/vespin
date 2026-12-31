@@ -6,7 +6,7 @@ updated: 2026-12-29
 related: [run-coding-agents-in-parallel]
 faq:
   - q: Is Capy open source?
-    a: No, and [Capy's own fact page](https://capy.ai/llm-info) says so. Vespin is, under [Apache-2.0](https://github.com/ReviewStage/vespin/blob/main/LICENSE).
+    a: No, and [Capy's own fact page](https://capy.ai/llm-info) says so. Vespin is, under [Apache-2.0](https://github.com/stageinc/vespin/blob/main/LICENSE).
   - q: Can I use my Claude or ChatGPT plan with both?
     a: Yes. Capy connects [Claude Pro and Max, Codex, GitHub Copilot, and SuperGrok subscriptions](https://docs.capy.ai/models-and-pricing#subscriptions). Vespin connects Claude, ChatGPT, and Google AI plans. Both take API keys.
   - q: Do agents keep running when my laptop is closed?
@@ -81,7 +81,7 @@ The bigger difference is how you find out an agent needs you. Vespin puts every 
 ## When to pick Vespin
 
 - You want the actual Claude Code, Codex, or Antigravity harnesses running in the cloud on a plan you already pay for.
-- You want the source code. Everything is [on GitHub](https://github.com/ReviewStage/vespin) under Apache-2.0, so you can fork or self-host it.
+- You want the source code. Everything is [on GitHub](https://github.com/stageinc/vespin) under Apache-2.0, so you can fork or self-host it.
 - You run enough agents in parallel that you want a Chief of Staff, managers, and one decision inbox instead of babysitting separate chats.
 
 Both are free to try. If neither fits, see our breakdown of [other tools for running coding agents in parallel](run-coding-agents-in-parallel.md).

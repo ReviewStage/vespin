@@ -6,6 +6,7 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { SYSTEM_CALL, type SystemCalls, systemCalls } from "@repo/features/system-calls";
 import { voiceCallFailureReport, voiceCallRefused } from "@repo/features/voice-call-failure";
 import {
   liveEventType,
@@ -21,27 +22,22 @@ import {
   voiceCallSession,
 } from "@repo/features/voice-call-session";
 import { callLine } from "@repo/features/voice-call-words";
-import type { VoiceCallStage } from "@repo/features/voice-wire";
+import { VOICE_CALL_STAGE, type VoiceCallStage } from "@repo/features/voice-wire";
 import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAppSettingsView, selectTranscript } from "@repo/host/app-state-reads";
+import { selectAppSettingsView } from "@repo/host/app-state-reads";
+import { heldValue } from "@repo/host/held-read";
+import { transcriptQuery, useHeld } from "@repo/host/react";
 import { PLANS_AND_KEYS_TITLE } from "@repo/settings/settings-views";
 import { alertFailure, BUZZ, buzz, CallDock, DockGuestHost, useAnnounced } from "@repo/ui-native";
+import { randomUUID } from "expo-crypto";
 import { usePathname, useRouter } from "expo-router";
-import {
-  createContext,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { MediaStream } from "react-native-webrtc";
 import { reportShownFailure } from "./crash-reports.js";
 import { fixtureCall } from "./host/fixture-call.js";
-import { useHostActs, useHostFollow } from "./host/host-provider.js";
+import { useHostActs } from "./host/host-provider.js";
 import { appState, useAppState } from "./host/use-app-state.js";
 import { useCallLiveActivity } from "./live-activity/call-activity.js";
 import { lowerKeyboard } from "./native-interactions-module.js";
@@ -117,13 +113,31 @@ async function openMicrophone(
   }
 }
 
-async function connect(events: VoiceCallPeerEvents): Promise<VoiceCallConnected> {
-  voiceAudioModule.preferSpeaker();
+async function connect(
+  events: VoiceCallPeerEvents,
+  calls: SystemCalls,
+): Promise<VoiceCallConnected> {
+  const systemCall = calls.begin();
   const { mediaDevices, RTCPeerConnection } = await import("react-native-webrtc");
   const opened = await openMicrophone(mediaDevices);
 
   if ("refused" in opened) return opened;
   const microphone = opened.stream;
+
+  const releaseMicrophone = () => {
+    for (const track of microphone.getTracks()) track.stop();
+    microphone.release();
+  };
+
+  const answer = await systemCall.start();
+
+  if (answer.system === SYSTEM_CALL.REFUSED) {
+    releaseMicrophone();
+
+    return { refused: VOICE_CALL_FAILURE.NOT_STARTED, cause: answer.cause };
+  }
+
+  if (answer.system === SYSTEM_CALL.NOT_OFFERED) voiceAudioModule.preferSpeaker();
   const peer = new RTCPeerConnection();
   let speakerMuted = false;
   const voices: { enabled: boolean }[] = [];
@@ -137,7 +151,9 @@ async function connect(events: VoiceCallPeerEvents): Promise<VoiceCallConnected>
   });
 
   peer.addEventListener("connectionstatechange", () => {
-    if (peer.connectionState === "failed") events.onFailed();
+    if (peer.connectionState !== "failed") return;
+    systemCall.finish(true);
+    events.onFailed();
   });
 
   for (const track of microphone.getTracks()) peer.addTrack(track, microphone);
@@ -171,9 +187,7 @@ async function connect(events: VoiceCallPeerEvents): Promise<VoiceCallConnected>
     },
     release: () => {
       peer.close();
-
-      for (const track of microphone.getTracks()) track.stop();
-      microphone.release();
+      releaseMicrophone();
     },
   };
 
@@ -181,21 +195,18 @@ async function connect(events: VoiceCallPeerEvents): Promise<VoiceCallConnected>
 }
 
 function useStandingFacts(call: VoiceCallState | undefined) {
-  const agentId = call?.agentId ?? "";
-  const agent = useAgentRow(call?.agentId);
+  const agentId = call?.agentId;
+  const agent = useAgentRow(agentId);
 
-  const selectRows = useMemo(
-    () => selectTranscript({ kind: TRANSCRIPT_KIND.AGENT, agentId }),
-    [agentId],
+  const transcript = useHeld(
+    transcriptQuery(agentId === undefined ? undefined : { kind: TRANSCRIPT_KIND.AGENT, agentId }),
   );
-
-  const messages = useAppState(selectRows)?.rows?.messages;
 
   return {
     agentName: agent === undefined ? UNNAMED_AGENT : agentName(agent),
     provider: agent === undefined ? undefined : providerOf(agent.model),
     face: agent?.face,
-    agent: callAgentLine(agent?.status, messages ?? []),
+    agent: callAgentLine(agent?.status, heldValue(transcript)?.messages ?? []),
   };
 }
 
@@ -204,16 +215,28 @@ const selectCallable = (state: AppStateSnapshot) =>
 
 export function VoiceCallProvider({ children }: { readonly children: ReactNode }) {
   const acts = useHostActs();
-  const follow = useHostFollow();
   const callable = useAppState(selectCallable) ?? false;
 
   const [call, setCall] = useState<VoiceCallState | undefined>(undefined);
   const [typing, setTyping] = useState(false);
   const [typeAsk, setTypeAsk] = useState(0);
+  const [appOwned, setAppOwned] = useState(fixtureCall !== undefined);
 
-  const [session] = useState<VoiceCallSession>(() =>
-    voiceCallSession({
-      connect,
+  const [{ session, calls, presses }] = useState(() => {
+    let stage: VoiceCallStage | undefined;
+
+    const calls = systemCalls(UNNAMED_AGENT, {
+      native: voiceAudioModule.startCall === undefined ? undefined : voiceAudioModule,
+      newId: randomUUID,
+      microphoneMuted: () => session.current()?.microphoneMuted === true,
+      setMicrophoneMuted: (muted) => session.setMicrophoneMuted(muted),
+      end: () => session.end(),
+      onAppOwned: setAppOwned,
+      onRefused: (what, cause) => console.warn(what, cause),
+    });
+
+    const session: VoiceCallSession = voiceCallSession({
+      connect: (events) => connect(events, calls),
       open: async ({ agentId, sdp, starter }) => {
         const state = appState.now();
 
@@ -230,39 +253,60 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
       ...fixtureCall,
       now: () => Date.now(),
       onChange: (next) => {
+        if (next === undefined) calls.finish(stage === VOICE_CALL_STAGE.CONNECTING);
+        stage = next?.stage;
         setCall(next);
 
         if (next === undefined) setTyping(false);
       },
-      onLive: () => buzz(BUZZ.SUCCESS),
+      onLive: () => {
+        calls.connected();
+        buzz(BUZZ.SUCCESS);
+      },
       onFailure: (failure, cause, words) => {
         reportShownFailure(voiceCallFailureReport(failure, cause, appState.now()));
         buzz(BUZZ.ERROR);
         alertFailure({ message: words ?? VOICE_CALL_NOTE[failure] });
       },
-    }),
-  );
+    });
+
+    const presses = {
+      setMicrophoneMuted: calls.setMicrophoneMuted,
+      setSpeakerMuted: session.setSpeakerMuted,
+      end: calls.end,
+      hangUp: () => {
+        calls.leave();
+        session.hangUp();
+      },
+    };
+
+    return { session, calls, presses };
+  });
 
   useEffect(() => {
-    if (!callable) session.hangUp();
-  }, [callable, session]);
-  useEffect(() => () => session.hangUp(), [session]);
+    const subscriptions = [
+      voiceAudioModule.addListener("onCallMuted", ({ callId, muted, actionId }) =>
+        calls.onMuted(callId, muted, actionId),
+      ),
+      voiceAudioModule.addListener("onCallEnded", ({ callId }) => calls.onEnded(callId)),
+    ];
 
-  const followedAgent = call?.agentId;
+    return () => {
+      for (const subscription of subscriptions) subscription.remove();
+    };
+  }, [calls]);
+
   useEffect(() => {
-    if (followedAgent === undefined) return undefined;
-
-    return follow(
-      () =>
-        acts[ACT_KIND.AGENTS_TRANSCRIPT]({ kind: TRANSCRIPT_KIND.AGENT, agentId: followedAgent }),
-      () => undefined,
-    );
-  }, [acts, follow, followedAgent]);
+    if (!callable) presses.hangUp();
+  }, [callable, presses]);
+  useEffect(() => () => presses.hangUp(), [presses]);
 
   const facts = useStandingFacts(call);
 
   const standing = call === undefined ? undefined : { ...call, ...facts };
-  useCallLiveActivity(standing, session);
+  useCallLiveActivity(appOwned ? standing : undefined, presses);
+
+  useEffect(() => calls.setName(facts.agentName), [calls, facts.agentName]);
 
   const value: PhoneVoiceCall = {
     offered: callable,
@@ -274,6 +318,7 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
     start: (into) => {
       if (!callable) return;
       buzz(BUZZ.LIGHT);
+      calls.leave();
       session.start(into);
     },
     startWhenStarted: () => {
@@ -281,6 +326,7 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
 
       if (!callable) return land;
       buzz(BUZZ.LIGHT);
+      calls.leave();
       session.startLanding(
         new Promise((resolve) => {
           land = resolve;
@@ -291,11 +337,11 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
     },
     end: () => {
       buzz(BUZZ.LIGHT);
-      session.end();
+      presses.end();
     },
     setMicrophoneMuted: (muted) => {
       buzz(BUZZ.SELECTION);
-      session.setMicrophoneMuted(muted);
+      presses.setMicrophoneMuted(muted);
     },
     setSpeakerMuted: (muted) => {
       buzz(BUZZ.SELECTION);

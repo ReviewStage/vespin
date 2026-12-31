@@ -6,6 +6,7 @@ import { MANAGER_VIEW } from "@repo/features/manager-overview-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { type TaskListFollowing, taskListFollowing } from "@repo/host/task-list-following";
 import { changesTab } from "@repo/ui/tab-strip-model";
+import { QueryClient } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -16,8 +17,8 @@ import {
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test } from "vitest";
+import { PanelHostData } from "../host-data.js";
 import { type RouteAccess, UNREAD_ROUTE_ACCESS } from "../route-gates.js";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
 import { type ListingTasksControl, tasksControl } from "../testing/tasks-control.js";
 import { useHistoryRows } from "./history-rows.js";
@@ -106,8 +107,9 @@ async function drawnReach(
 
   await act(async () => {
     drawn.render(
-      createElement(TaskListCollectionsProvider, {
-        collections: following.collections,
+      createElement(PanelHostData, {
+        client: new QueryClient(),
+        taskList: following.collections,
         children: createElement(RouterProvider, { router }),
       }),
     );

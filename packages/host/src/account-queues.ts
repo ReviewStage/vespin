@@ -1,6 +1,8 @@
 import { Option, Schema } from "effect";
-import { OTHER_DATABASE, type SqlStatement } from "./account-sql.js";
+import type { SqlStatement } from "./account-sql.js";
+import type { SqlitePrimitives, SqliteRow } from "./kept-sqlite.js";
 import { metaIn } from "./local-tables.js";
+import { OTHER_DATABASE } from "./other-database.js";
 
 const COUNT_KEY = { OPENS: "handoverOpens", SEEN: "handoverSeen" } as const;
 
@@ -106,6 +108,17 @@ export function queueReads(database: string, there?: TableColumns): readonly str
 
     return `SELECT ${named.join(", ")} FROM ${database}.${table}${order}`;
   });
+}
+
+export async function queueRowsIn(
+  all: SqlitePrimitives["all"],
+): Promise<readonly (readonly SqliteRow[])[]> {
+  const columns = columnsByTable(await all(OTHER_COLUMNS, []));
+  const answers: (readonly SqliteRow[])[] = [];
+
+  for (const sql of queueReads(OTHER_DATABASE, columns)) answers.push(await all(sql, []));
+
+  return answers;
 }
 
 const decodeOutboxRow = Schema.decodeUnknownOption(outboxRowSchema);

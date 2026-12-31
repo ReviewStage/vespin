@@ -20,8 +20,10 @@ import {
   choiceModelId,
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
+  MORE_MODELS_LABEL,
   type ModelChoiceRead,
   modelSearchRows,
+  moreModels,
   offeredModels,
   readModelChoice,
   speedsOf,
@@ -30,6 +32,7 @@ import {
   type CatalogModel,
   MODEL_SPEED,
   type ModelChoice,
+  type ModelProvider,
   type ModelSpeed,
   NO_EFFORT,
 } from "@repo/features/models-wire";
@@ -47,6 +50,7 @@ import {
   SearchableMenu,
   Spinner,
 } from "@repo/ui";
+import { PlusIcon } from "@repo/ui/icons";
 import { useOfferedModelsQuery } from "../account-choices.js";
 import { readFailedShown } from "../failure-report.js";
 import { HarnessMark } from "../harness-mark.js";
@@ -73,6 +77,8 @@ const MENU_NOTE = {
   NONE: "No models are offered right now.",
 } as const;
 
+const MORE_ROW_ID = "more-models";
+
 const FOOT_ROW = {
   EFFORT: "effort",
   CONTEXT: "context",
@@ -89,8 +95,9 @@ export function modelRows(
 ): MenuRow[] {
   const read = chosen === undefined ? undefined : readModelChoice(models, chosen.model);
 
-  return modelSearchRows(models, read?.base).map(({ model, label, terms, searchOnly }) => ({
+  const rows = modelSearchRows(models, read?.base).map(({ model, label, terms, searchOnly }) => ({
     id: model.id,
+    provider: model.provider,
     label,
     icon: <HarnessMark provider={model.provider} />,
     section: grouped ? harnessNameOf(model.provider) : undefined,
@@ -102,6 +109,38 @@ export function modelRows(
     searchOnly,
     end: modelConnectWords(model),
   }));
+
+  return [...rows, ...moreModelsRow(rows)];
+}
+
+function moreModelsRow(
+  rows: readonly (MenuRow & { readonly provider: ModelProvider })[],
+): readonly MenuRow[] {
+  const providers = moreModels(rows).map(({ provider, models }) => ({
+    id: `${MORE_ROW_ID}/${provider}`,
+    label: harnessNameOf(provider),
+    icon: <HarnessMark provider={provider} />,
+    end: String(models.length),
+    page: {
+      label: harnessNameOf(provider),
+      placeholder: MODELS_SEARCH_PROMPT,
+      rows: models.map((row) => ({ ...row, section: undefined, searchOnly: false })),
+    },
+  }));
+
+  const [first, ...others] = providers;
+
+  if (first === undefined) return [];
+
+  return [
+    {
+      id: MORE_ROW_ID,
+      label: MORE_MODELS_LABEL,
+      icon: <PlusIcon />,
+      ruled: true,
+      page: others.length === 0 ? first.page : { label: MORE_MODELS_LABEL, rows: providers },
+    },
+  ];
 }
 
 export function ModelsUnread({

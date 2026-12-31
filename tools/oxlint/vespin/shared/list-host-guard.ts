@@ -16,7 +16,9 @@ export const SWIFT_UI_MODULE = "@expo/ui/swift-ui";
 
 export const SWIFT_UI_HOST = "Host";
 
-export const HOST_WRAPPERS: ReadonlySet<string> = new Set(["InlineHost"]);
+export const ROW_HOSTS: ReadonlySet<string> = new Set(["Island"]);
+
+export const HOST_WRAPPERS: ReadonlySet<string> = new Set(["InlineHost", ...ROW_HOSTS]);
 
 export const LIST_SLOTS: ReadonlySet<string> = new Set([
   "CellRendererComponent",

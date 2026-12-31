@@ -445,7 +445,6 @@ function listedAgent({ story, manager }: CastStory): readonly ListedAgent[] {
       startedBy: refOf(agent.startedBy),
       runtime: AGENT_RUNTIME.CLAUDE_CODE,
       repository: story.task.repository ?? LIVED_IN_REPOSITORY.VESPIN,
-      messagedAt: saidAt,
       saidAt,
       readThrough: saidAt,
       ...(manager === undefined ? undefined : { startedByAgentId: livedInManagerId(manager) }),

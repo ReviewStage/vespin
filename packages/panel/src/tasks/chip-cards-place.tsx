@@ -3,6 +3,7 @@ import { createContext, type ReactNode, useContext } from "react";
 
 export interface CardMessageWords {
   readonly agentId: string;
+  readonly messageId: string;
   readonly itemId?: string | undefined;
   readonly text: string;
   readonly typed: boolean;

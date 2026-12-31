@@ -1,30 +1,24 @@
 import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import { messageQuoteOf } from "@repo/features/message-quotes-live";
-import { ACT_KIND } from "@repo/host/acts";
-import { selectMessageQuotes } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { messageQuotesKeyOf } from "@repo/host/pool-rows";
+import { messageQuotesKeyOf, type POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
+import { poolRowsQuery, useHeld } from "@repo/host/react";
 import { LINKED_MESSAGE, type LinkedMessageRead } from "@repo/ui-native";
-import { useMemo } from "react";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
-import { useHeld } from "../host/use-held.js";
+
+type QuoteRows = readonly PoolKindRows[typeof POOL_KIND.MESSAGE_QUOTES][];
 
 export function useLinkedMessage(
   linked: LinkedMessageKey,
-  { agentId, messageId }: LinkedMessageKey,
+  holder: LinkedMessageKey,
 ): LinkedMessageRead {
-  const acts = useHostActs();
-  const key = useMemo(() => messageQuotesKeyOf({ agentId, messageId }), [agentId, messageId]);
-
-  useLiveFollow(key.value, () => acts[ACT_KIND.POOL_ROWS_FOLLOW](key));
-
-  const select = useMemo(() => selectMessageQuotes(key.value), [key]);
-  const read = useHeld(select);
+  const { kind, index, value } = messageQuotesKeyOf(holder);
+  const read = useHeld(poolRowsQuery(kind, index, value));
 
   if (read.standing === HELD_STANDING.NEVER) return { state: LINKED_MESSAGE.READING };
 
-  const preview = messageQuoteOf(heldValue(read) ?? [], linked);
+  // SAFETY: the host lays a kind's rows at that kind's place in the pool's slice, which the query names.
+  const holders = heldValue(read) as QuoteRows | undefined;
+  const preview = messageQuoteOf(holders ?? [], linked);
 
   return preview === undefined
     ? { state: LINKED_MESSAGE.REFUSED }

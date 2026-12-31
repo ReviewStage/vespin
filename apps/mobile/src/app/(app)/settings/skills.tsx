@@ -1,7 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_SCOPE } from "@repo/features/installed-skill-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { PENDING_SKILL_LINE } from "@repo/features/pending-skills-model";
 import {
   failureLine,
@@ -13,8 +12,14 @@ import {
 import { loadingWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import {
+  installedSkillsQuery,
+  useHeld,
+  useLiveRead,
+  workspaceMembersQuery,
+} from "@repo/host/react";
 import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
   ConfirmAsk,
@@ -30,10 +35,9 @@ import {
 } from "@repo/ui-native";
 
 import { Stack, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { useHostActs } from "../../../host/host-provider.js";
-import { useLiveFollow } from "../../../host/live-follow.js";
 import { useAppState, useWorkspaces } from "../../../host/use-app-state.js";
 import { EDITABLE, SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite } from "../../../use-write.js";
@@ -43,13 +47,6 @@ export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 const SKILLS_SYMBOL = GLYPH.SKILL;
 
 const READING = loadingWords("your skills");
-
-function heldSkills(workspaceId: string) {
-  return (state: AppStateSnapshot) => ({
-    skills: state[LIVE_READ.INSTALLED_SKILLS][workspaceId],
-    members: state[LIVE_READ.WORKSPACE_MEMBERS][workspaceId]?.rows?.members,
-  });
-}
 
 export default function SkillsScreen() {
   const workspaces = useWorkspaces();
@@ -69,12 +66,9 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
   const [asked, setAsked] = useState<InstalledSkillSummary | undefined>(undefined);
   const account = useAppState(selectAccount);
   const readerId = account === undefined ? undefined : signedInAccountId(account);
-  useLiveFollow(workspaceId, (id) => acts[ACT_KIND.INSTALLED_SKILLS_FOLLOW]({ workspaceId: id }));
-  useLiveFollow(workspaceId, (id) => acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }));
-
-  const held = useAppState(useCallback(heldSkills(workspaceId), [workspaceId]));
-
-  const skills = held?.skills?.rows;
+  const { held, retry } = useLiveRead(installedSkillsQuery(workspaceId));
+  const members = heldValue(useHeld(workspaceMembersQuery(workspaceId)))?.members;
+  const skills = heldValue(held);
 
   if (asked !== undefined && skills !== undefined && !skills.some((each) => each.id === asked.id)) {
     setAsked(undefined);
@@ -142,20 +136,16 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
     </ListSection>
   );
 
-  const groups = skills === undefined ? undefined : skillGroups(skills, readerId, held?.members);
+  const groups = skills === undefined ? undefined : skillGroups(skills, readerId, members);
 
   const body =
     groups === undefined ? (
-      held?.skills?.failed === true ? (
+      held.standing === HELD_STANDING.NEVER_FAILED ? (
         <EmptyState
           title={SKILLS_LINE.READ_FAILED}
           symbol={GLYPH.FAILED}
           readFailed
-          retry={() =>
-            void acts[ACT_KIND.INSTALLED_SKILLS_RETRY]({ workspaceId }).catch((cause: unknown) =>
-              console.error("Failed to refetch skills.", cause),
-            )
-          }
+          retry={() => void retry()}
         />
       ) : (
         <EmptyState title={READING} symbol={SKILLS_SYMBOL} loading />

@@ -195,6 +195,7 @@ import {
   ManagerAsksProvider,
   ThreadHeldReplies,
   useChatAsks,
+  useMessageAsks,
   useMessageResolve,
   useRevealedAskRead,
   useThreadWaits,
@@ -462,6 +463,7 @@ function ManagerMessage({
   const workDrawn = work !== null && (toggle.shown || finding);
 
   const workRest = useUntilFound<HTMLDivElement>(workDrawn && !toggle.shown, toggle.onShow);
+  const asks = useMessageAsks(message.id);
 
   return (
     <ChatMessageBody agentId={doors.agentId} message={message}>
@@ -479,6 +481,7 @@ function ManagerMessage({
             pinned={chatPinnedWords(message)}
             pinnedBy={chatPinnedBy(message)}
             open={thread.open}
+            asks={asks}
             later={later?.mark}
             contextMenu={actions.contextMenu}
             held={actions.held}

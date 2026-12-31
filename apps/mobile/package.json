@@ -1,6 +1,6 @@
 {
   "name": "@repo/mobile",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "private": true,
   "description": "Vespin's iOS app: an Expo shell over the shared client host, drawn SwiftUI-first through @expo/ui",
   "main": "index.ts",
@@ -67,7 +67,7 @@
     "expo-updates": "58.0.21",
     "expo-video": "catalog:",
     "expo-web-browser": "58.0.7",
-    "posthog-react-native": "5.4.5",
+    "posthog-react-native": "5.6.5",
     "react": "catalog:mobile",
     "react-native": "catalog:",
     "react-native-safe-area-context": "catalog:",

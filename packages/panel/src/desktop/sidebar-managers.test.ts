@@ -38,6 +38,7 @@ import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { installFlagClient } from "../feature-flags.js";
 import { fixtureFlagClient } from "../feature-flags-fixture.js";
+import { QUERY_ROOT } from "../query-keys.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { appWindowAt, drawAppWindow, letAppWindowGo, settleWindow } from "../testing/app-window.js";
@@ -328,6 +329,59 @@ test("with no Manager yet, the Managers group is one New Manager row that opens 
   await click(row);
 
   expect(dialogNames()).toContain("New Manager");
+});
+
+function buttonNamed(label: string): HTMLButtonElement {
+  const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (each) => each.textContent?.trim() === label,
+  );
+
+  if (button === undefined) throw new Error(`No ${label} button.`);
+
+  return button;
+}
+
+test("the New Manager form reads nothing until it is opened, and lets go of its reads once it closes", async () => {
+  await drawSidebar({ ...LISTED, taskAgents: [] }, `/${ACME.slug}`);
+
+  const machineReads = () =>
+    testQueryClientNow()
+      .getQueryCache()
+      .find({ queryKey: [QUERY_ROOT.RUNS_ON_PICK] })
+      ?.getObserversCount() ?? 0;
+
+  expect(machineReads()).toBe(0);
+
+  await click(buttonNamed("New Manager"));
+  expect(dialogNames()).toContain("New Manager");
+  expect(machineReads()).toBeGreaterThan(0);
+
+  await click(buttonNamed("Cancel"));
+  await vi.waitFor(() => expect(dialogNames()).not.toContain("New Manager"));
+  await settleWindow();
+  expect(machineReads()).toBe(0);
+});
+
+test("Edit on a refused create opens the New Manager form again with what was sent", async () => {
+  await drawSidebar({ ...LISTED, taskAgents: [] }, `/${ACME.slug}`, "Managers", {
+    [LIVE_READ.ACCOUNT_PREFERENCES]: { [READER.id]: { [ACME.id]: { rows: PREFERENCES } } },
+  });
+
+  await click(buttonNamed("New Manager"));
+  const template = document.querySelector<HTMLElement>('button[data-value="backend"]');
+
+  if (template === null) throw new Error("No Backend Engineer template.");
+  await click(template);
+  await click(buttonNamed("Create"));
+  await vi.waitFor(() => expect(dialogNames()).not.toContain("New Manager"));
+
+  await click(buttonNamed("Edit"));
+  expect(dialogNames()).toContain("New Manager");
+  expect(
+    [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input')].map(
+      (input) => input.value,
+    ),
+  ).toContain("Backend Engineer");
 });
 
 function groupNamed(label: string): HTMLElement {

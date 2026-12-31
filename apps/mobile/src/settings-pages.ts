@@ -8,7 +8,6 @@ import {
   PUSH_NOTIFICATIONS_TITLE,
   pushNotifyLabel,
 } from "@repo/features/push-device-model";
-import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   LEAVE_WORDS,
   TRANSFER_WORDS,
@@ -18,7 +17,6 @@ import {
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { byDesign, type ClientGapCell, notYet } from "@repo/host/contract";
-import { HELD_STANDING } from "@repo/host/held-read";
 import {
   APP_SETTING_SCHEMA,
   GITHUB_WAKES_LABEL,
@@ -58,7 +56,6 @@ import {
   usePushDeviceKey,
   usePushDeviceStanding,
 } from "./push-device.js";
-import { billingShown, useHeldBilling } from "./settings-billing.js";
 import { SETTINGS_ROUTE, type SettingsRoute } from "./settings-button.js";
 
 const GIT_WORDS = [
@@ -108,12 +105,6 @@ const PHONE_PAGE = {
     words: ["Invitations"],
     testId: "settings-workspace",
   },
-  [SETTINGS_VIEW.BILLING]: {
-    route: SETTINGS_ROUTE.BILLING,
-    symbol: GLYPH.BILLING,
-    words: [],
-    testId: "settings-billing",
-  },
   [SETTINGS_VIEW.ENVIRONMENT]: {
     route: SETTINGS_ROUTE.CLOUD_ENVIRONMENT,
     symbol: GLYPH.ENVIRONMENT,
@@ -135,7 +126,7 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.GIT]: {
     route: SETTINGS_ROUTE.GIT,
     symbol: GLYPH.BRANCH,
-    words: [...GIT_WORDS, GITHUB_TOKEN_WORDS.LABEL, GITHUB_TOKEN_WORDS.SEARCH],
+    words: GIT_WORDS,
     testId: "settings-git",
   },
   [SETTINGS_VIEW.AGENTS]: {
@@ -148,7 +139,15 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: {
     route: SETTINGS_ROUTE.CONNECTED_ACCOUNTS,
     symbol: GLYPH.PLUG,
-    words: ["GitHub", "Repositories", "Slack", "Sentry", "Linear"],
+    words: [
+      "GitHub",
+      "Repositories",
+      "Slack",
+      "Sentry",
+      "Linear",
+      GITHUB_TOKEN_WORDS.LABEL,
+      GITHUB_TOKEN_WORDS.SEARCH,
+    ],
   },
   [SETTINGS_VIEW.MCP]: {
     route: SETTINGS_ROUTE.MCP,
@@ -178,6 +177,7 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.USAGE]: notYet(
     "Usage's charts are read on the desktop and the web first; iOS follows as its own task",
   ),
+  [SETTINGS_VIEW.BILLING]: byDesign("Billing isn't offered on iOS"),
   [SETTINGS_VIEW.SHORTCUTS]: byDesign(
     "iPadOS lists the app's keyboard shortcuts itself while ⌘ is held",
   ),
@@ -226,13 +226,13 @@ const SECTION_ON_PHONE = {
   [SECTION.USAGE_OVERVIEW]: false,
   [SECTION.USAGE_BREAKDOWN]: false,
   [SECTION.USAGE_ACTIVITY]: false,
-  [SECTION.BILLING_USAGE]: true,
+  [SECTION.BILLING_USAGE]: false,
   [SECTION.BILLING_DAILY]: false,
   [SECTION.BILLING_REPOSITORIES]: false,
   [SECTION.BILLING_AGENTS]: false,
   [SECTION.BILLING_MEMBERS]: false,
   [SECTION.BILLING_OWN]: false,
-  [SECTION.BILLING_STATUS]: true,
+  [SECTION.BILLING_STATUS]: false,
   [SECTION.ENVIRONMENT_SANDBOX]: true,
   [SECTION.ENVIRONMENT_VARIABLES]: true,
   [SECTION.ENVIRONMENT_INSTALL]: true,
@@ -259,7 +259,6 @@ const NEEDS_WORKSPACE: ReadonlySet<DeviceSettingsRow> = new Set([
   PLANS_AND_KEYS_ROW,
   WORKSPACE_KEYS_ROW,
   SETTINGS_VIEW.CONNECTED_ACCOUNTS,
-  SETTINGS_VIEW.BILLING,
   SETTINGS_VIEW.ENVIRONMENT,
   SETTINGS_VIEW.MEMORY,
   SETTINGS_VIEW.SKILLS,
@@ -296,12 +295,10 @@ export function useNotificationsDetail(): string {
     : pushNotifyLabel(push.standing.notify);
 }
 
-export function useFoundSettingsPages(tokens: readonly string[], active: boolean) {
+export function useFoundSettingsPages(tokens: readonly string[]) {
   const account = useAppState(selectAccount);
   const listed = useAppState(selectWorkspaces);
   const { chosen } = useChosenWorkspace(listed ?? NO_WORKSPACES);
-  const billingRead = useHeldBilling(active ? chosen : undefined);
-  const billing = billingShown(billingRead);
   const { standing } = useNotificationPermission();
   const fixture = useFixtureRun();
   const signedIn = account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined;
@@ -311,17 +308,8 @@ export function useFoundSettingsPages(tokens: readonly string[], active: boolean
     standing === NOTIFICATION_STANDING.REFUSED ||
     standing === NOTIFICATION_STANDING.UNASKED;
 
-  const billingReading =
-    active &&
-    chosen !== undefined &&
-    managesWorkspace(chosen) &&
-    billingRead.standing === HELD_STANDING.NEVER;
-
   const reading =
-    account === undefined ||
-    listed === undefined ||
-    (!fixture && standing === undefined) ||
-    billingReading;
+    account === undefined || listed === undefined || (!fixture && standing === undefined);
 
   const stands = (row: DeviceSettingsRow) =>
     phonePage(row) !== undefined &&
@@ -329,14 +317,13 @@ export function useFoundSettingsPages(tokens: readonly string[], active: boolean
     (row !== WORKSPACE_KEYS_ROW ||
       (tokens.length > 0 && sections.some(({ id }) => id === SECTION.WORKSPACE_API_KEYS))) &&
     (chosen !== undefined || !NEEDS_WORKSPACE.has(row)) &&
-    (row !== SETTINGS_VIEW.BILLING || billing) &&
     (row !== SETTINGS_VIEW.THIS_MAC || notificationsShown) &&
     (!SIGNED_IN_PAGES.has(row) || signedIn !== undefined);
 
   const sections = settingsSectionEntries({
     accountDrawn: signedIn !== undefined,
     workspace: chosen,
-    billing,
+    billing: false,
   }).filter((entry) => PHONE_SECTIONS.has(entry.id));
 
   const groups = foundDeviceSettingsGroups({

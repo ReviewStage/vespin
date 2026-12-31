@@ -45,7 +45,7 @@ env:
 - inputText: "usage"
 - waitForAnimationToEnd
 - assertVisible:
-    id: "settings-billing"
+    id: "settings-plans-and-keys"
 - assertNotVisible:
     id: "settings-cloud-environment"
 - takeScreenshot: settings-search
@@ -59,19 +59,6 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - tapOn: "Clear text"
-- waitForAnimationToEnd
-- scrollUntilVisible:
-    element:
-      id: "settings-billing"
-    centerElement: true
-- tapOn:
-    id: "settings-billing"
-- waitForAnimationToEnd
-- assertVisible: "Included usage left"
-- assertVisible: "Manage billing"
-- takeScreenshot: settings-billing
-- tapOn:
-    id: "BackButton"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "App"
@@ -353,36 +340,8 @@ env:
 - assertVisible: "Commit author"
 - assertVisible: "Wake agents on GitHub activity"
 - assertVisible: "Merges and closes"
-- assertVisible: "GitHub personal access token"
+- assertNotVisible: "GitHub personal access token"
 - takeScreenshot: settings-git
-- tapOn: "Add"
-- extendedWaitUntil:
-    visible:
-      id: "github-token-field"
-    timeout: 10000
-- waitForAnimationToEnd
-- assertVisible: "Create a classic token"
-- takeScreenshot: settings-github-token-paste
-- tapOn:
-    id: "github-token-field"
-- inputText: "synthetic-classic-token-0000wxyz"
-- tapOn: "Save"
-- extendedWaitUntil:
-    notVisible:
-      id: "github-token-field"
-    timeout: 10000
-- waitForAnimationToEnd
-- assertVisible: "Expires .*"
-- takeScreenshot: settings-github-token
-- tapOn: "More"
-- waitForAnimationToEnd
-- tapOn: "Disconnect"
-- waitForAnimationToEnd
-- assertVisible: "Disconnect your GitHub token\\?"
-- takeScreenshot: settings-github-token-disconnect
-- tapOn: "Disconnect token"
-- waitForAnimationToEnd
-- assertVisible: "Add"
 - tapOn:
     id: "github-wake-comment"
     point: "90%, 50%"
@@ -434,12 +393,6 @@ env:
 - assertNotVisible:
     id: "settings-agents"
 - takeScreenshot: settings-search-git
-- eraseText
-- inputText: "invoices"
-- waitForAnimationToEnd
-- assertVisible:
-    id: "settings-billing"
-- takeScreenshot: settings-search-invoices
 - eraseText
 - inputText: "codex"
 - waitForAnimationToEnd

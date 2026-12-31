@@ -29,7 +29,7 @@ tags: [settings, integrations]
     element: "Managers in Slack"
 - assertVisible: "Release manager"
 - scrollUntilVisible:
-    element: "Add Managers to Slack"
+    element: "Add managers to Slack"
 - assertVisible: "Generate your configuration tokens for Stage"
 - tapOn:
     id: "slack-access-token-field"

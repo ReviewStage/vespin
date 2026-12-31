@@ -5,6 +5,7 @@ import {
   optionalReadingUnknown,
   readingUnknownAs,
 } from "@repo/wire";
+import { managerBackgroundSchema } from "@repo/wire/agents";
 import { Schema as EffectSchema } from "effect";
 import { AGENT_PERMISSION_MODE, agentPendingApprovalSchema } from "./agent-approval-wire.js";
 import { BOOT_PHASE, WIRE_BOOT_PHASES } from "./agent-boot.js";
@@ -45,6 +46,7 @@ import {
   MANAGER_ROLE,
   managerNoticeSchema,
   NATIVE_AGENT_RUNTIMES,
+  originRunSchema,
 } from "./agent-wire.js";
 import { agentServerNamed } from "./integration-wire.js";
 import {
@@ -123,6 +125,7 @@ const taskLiveRowSchema = EffectSchema.Struct({
   ),
   creatorAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   fromMessage: optionalReadingUnknown(EffectSchema.NullOr(fromMessageSchema)),
+  originRun: optionalReadingUnknown(EffectSchema.NullOr(originRunSchema)),
   parentTaskId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   subTaskCount: EffectSchema.optionalKey(EffectSchema.Int),
   finishedSubTaskCount: EffectSchema.optionalKey(EffectSchema.Int),
@@ -182,6 +185,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   startedFrom: EffectSchema.NullOr(agentSummarySchema.fields.from.schema),
   source: optionalReadingUnknown(EffectSchema.NullOr(agentSourceSchema)),
   fromMessage: optionalReadingUnknown(EffectSchema.NullOr(fromMessageSchema)),
+  originRun: optionalReadingUnknown(EffectSchema.NullOr(originRunSchema)),
   pinnedAt: EffectSchema.NullOr(countedNumber),
   pinPosition: EffectSchema.NullOr(EffectSchema.String),
   readThrough: EffectSchema.optionalKey(countedNumber),
@@ -191,6 +195,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   messagedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   personalName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   face: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
+  background: optionalReadingUnknown(EffectSchema.NullOr(managerBackgroundSchema)),
   managerRole: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
   createdAt: countedNumber,
@@ -620,6 +625,7 @@ export function taskSummaryOf(
       : { createdBy: { userId: row.ownerId, name: row.ownerName } }),
     ...originOf(row),
     ...(row.fromMessage == null ? undefined : { fromMessage: row.fromMessage }),
+    ...(row.originRun == null ? undefined : { originRun: row.originRun }),
     ...(row.pinnedAt === null ? undefined : { pinnedAt: row.pinnedAt }),
     ...(row.pinnedAt === null || row.pinPosition === null
       ? undefined
@@ -741,6 +747,9 @@ function agentSummaryOf(
     ...(row.kind === AGENT_KIND.MANAGER && row.face !== undefined && row.face !== null
       ? { face: row.face }
       : undefined),
+    ...(row.kind === AGENT_KIND.MANAGER && row.background != null
+      ? { background: row.background }
+      : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && row.saidAt !== undefined && row.saidAt !== null
       ? { saidAt: row.saidAt }
       : undefined),
@@ -768,6 +777,7 @@ function agentSummaryOf(
     ...(row.automationName === null ? undefined : { automationName: row.automationName }),
     ...(row.source == null ? undefined : { source: row.source }),
     ...(row.fromMessage == null ? undefined : { fromMessage: row.fromMessage }),
+    ...(row.originRun == null ? undefined : { originRun: row.originRun }),
     ...(owner === undefined ? undefined : { owner }),
     ...(row.startedFrom === null ? undefined : { from: row.startedFrom }),
     ...(continuedBy === undefined ? undefined : { continuedBy }),
@@ -804,9 +814,6 @@ export function listedAgentOf(
     ...(row.repositories === undefined ? undefined : { repositories: row.repositories }),
     ...(row.cwd == null ? undefined : { cwd: row.cwd }),
     ...(settledAt === null ? undefined : { settledAt }),
-    ...(row.messagedAt === undefined || row.messagedAt === null
-      ? undefined
-      : { messagedAt: row.messagedAt }),
     ...(row.milestones === undefined || row.milestones.length === 0
       ? undefined
       : { milestones: row.milestones }),
@@ -986,7 +993,14 @@ export function heldTaskListOf(
 
   return {
     tasks: taskListOf(rows, now).tasks.map(
-      ({ agents, subTasks: _subTasks, followers: _followers, fromMessage: _from, ...task }) => {
+      ({
+        agents,
+        subTasks: _subTasks,
+        followers: _followers,
+        fromMessage: _from,
+        originRun: _run,
+        ...task
+      }) => {
         const place = runsOn.get(task.id);
 
         return {

@@ -22,6 +22,7 @@ import { AGENT_BOUNDS } from "./agent-bounds.js";
 import { agentCredentialSourceSchema } from "./agent-payer.js";
 import { disabledServersSchema } from "./agent-servers.js";
 import { agentSummarySchema } from "./agent-summary.js";
+import { managerBackgroundPresetSchema } from "./manager-background.js";
 import { managerFacePickSchema } from "./manager-face.js";
 import { managerInstructionsSchema, managerPersonalNameSchema } from "./manager-wire.js";
 
@@ -48,10 +49,15 @@ export const agentPersonalNameRequestSchema = EffectSchema.Struct({
   personalName: managerPersonalNameSchema,
 });
 
+export const agentBackgroundRequestSchema = EffectSchema.Struct({
+  background: EffectSchema.NullOr(managerBackgroundPresetSchema),
+});
+
 export const managerChangeRequestSchema = EffectSchema.Union([
   agentInstructionsRequestSchema,
   agentCredentialSourceRequestSchema,
   agentPersonalNameRequestSchema,
+  agentBackgroundRequestSchema,
 ]);
 
 export type ManagerChangeRequest = typeof managerChangeRequestSchema.Type;
@@ -267,7 +273,6 @@ export const listedAgentSchema = EffectSchema.Struct({
   repositories: EffectSchema.optionalKey(EffectSchema.Array(agentRepositorySchema)),
   cwd: EffectSchema.optionalKey(EffectSchema.String),
   settledAt: EffectSchema.optionalKey(countedNumber),
-  messagedAt: EffectSchema.optionalKey(countedNumber),
   milestones: EffectSchema.optionalKey(arrayReadingKnown(agentMilestoneSchema)),
 });
 

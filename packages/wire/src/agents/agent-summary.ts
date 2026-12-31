@@ -13,6 +13,7 @@ import { agentCredentialSourceSchema } from "./agent-payer.js";
 import { agentSandboxSchema } from "./agent-sandbox.js";
 import { disabledServersSchema } from "./agent-servers.js";
 import { agentStatusSchema } from "./agent-status.js";
+import { managerBackgroundSchema } from "./manager-background.js";
 import { managerFaceSchema } from "./manager-face.js";
 import { contextWindowSchema } from "./model-choice.js";
 
@@ -79,6 +80,15 @@ export const fromMessageSchema = EffectSchema.Struct({
 });
 
 export type FromMessage = typeof fromMessageSchema.Type;
+
+export const originRunSchema = EffectSchema.Struct({
+  runId: EffectSchema.String,
+  automationId: EffectSchema.String,
+  name: EffectSchema.String,
+  firedAt: countedNumber,
+});
+
+export type OriginRun = typeof originRunSchema.Type;
 
 export const AGENT_BRIEF = {
   DESCRIPTION: "plan",
@@ -164,6 +174,7 @@ export const agentSummarySchema = EffectSchema.Struct({
   kind: optionalReadingUnknown(EffectSchema.Literal(AGENT_KIND.MANAGER)),
   personalName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   face: EffectSchema.optionalKey(managerFaceSchema),
+  background: optionalReadingUnknown(EffectSchema.NullOr(managerBackgroundSchema)),
   managerRole: optionalReadingUnknown(EffectSchema.Literals(Object.values(MANAGER_ROLE))),
   isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
   readThrough: EffectSchema.optionalKey(countedNumber),
@@ -206,6 +217,7 @@ export const agentSummarySchema = EffectSchema.Struct({
   source: optionalReadingUnknown(agentSourceSchema),
   credentialSource: optionalReadingUnknown(agentCredentialSourceSchema),
   fromMessage: optionalReadingUnknown(fromMessageSchema),
+  originRun: optionalReadingUnknown(originRunSchema),
   owner: optionalReadingUnknown(agentOwnerSchema),
   from: EffectSchema.optionalKey(
     EffectSchema.Struct({

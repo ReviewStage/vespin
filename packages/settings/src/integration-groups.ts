@@ -19,12 +19,12 @@ import {
 import type { Workspace } from "@repo/features/workspace-wire";
 import { SETTINGS_SCOPE_HEADING } from "./settings-views.js";
 
-export interface WorkspaceConnections {
+interface WorkspaceConnections {
   readonly workspace: Pick<Workspace, "github" | "githubInstallations"> | undefined;
   readonly integrations: WorkspaceIntegrations | undefined;
 }
 
-export interface ListedApp {
+interface ListedApp {
   readonly rows: readonly ServerRow[];
   readonly workspaceNames: readonly string[] | undefined;
 }
@@ -33,7 +33,7 @@ const { YOU, WORKSPACE } = SETTINGS_SCOPE_HEADING;
 
 const LISTED_HEADINGS = [undefined, YOU, WORKSPACE, SERVER_SECTION.NOT_CONNECTED] as const;
 
-export interface IntegrationGroup {
+interface IntegrationGroup {
   readonly heading: (typeof LISTED_HEADINGS)[number];
   readonly apps: readonly ListedApp[];
 }
@@ -91,8 +91,9 @@ export function integrationGroups(
     }),
   );
 
-  return LISTED_HEADINGS.map((heading) => ({
-    heading,
-    apps: listed.filter((app) => app.heading === heading),
-  }));
+  return LISTED_HEADINGS.flatMap((heading) => {
+    const apps = listed.filter((app) => app.heading === heading);
+
+    return apps.length === 0 ? [] : [{ heading, apps }];
+  });
 }

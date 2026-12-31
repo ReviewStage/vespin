@@ -31,7 +31,7 @@ We build Vespin. Every Cursor fact below was checked against its docs on Decembe
 | Your own machine | [Runs the tools; the agent loop stays in Cursor's cloud](https://docs.grok.com/build/agents-window/cloud-agent/self-hosted) | [Runs the agent itself](/docs/machines) |
 | Start work from | [Desktop, web, iOS, Android, Slack, Linear, GitHub, Bitbucket, API](https://docs.grok.com/build/agents-window/cloud-agent) | Mac app, web, iOS, Slack, CLI |
 | Code hosts | [GitHub, GitLab, Bitbucket Cloud, Azure DevOps](https://docs.grok.com/build/agents-window/cloud-agent) | GitHub |
-| Source | Hosted service | [Apache-2.0](https://github.com/ReviewStage/vespin) |
+| Source | Hosted service | [Apache-2.0](https://github.com/stageinc/vespin) |
 
 ## Whose agent you get
 

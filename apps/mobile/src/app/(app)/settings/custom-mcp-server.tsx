@@ -116,7 +116,7 @@ function ServerPage({
     <>
       <PushedBar title={title} act={act} />
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent>{children}</SettingsForm>
+        <SettingsForm>{children}</SettingsForm>
       </Screen>
     </>
   );

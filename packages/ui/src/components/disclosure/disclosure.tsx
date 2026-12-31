@@ -88,6 +88,7 @@ export const DISCLOSURE_SUMMARY = {
   CHIP: "chip",
   HEAD: "head",
   TRANSCRIPT: "transcript",
+  BLOCK: "block",
 } as const;
 
 export type DisclosureSummaryLook = (typeof DISCLOSURE_SUMMARY)[keyof typeof DISCLOSURE_SUMMARY];
@@ -115,6 +116,8 @@ const SUMMARY_LOOK = {
   ),
   [DISCLOSURE_SUMMARY.TRANSCRIPT]:
     "cursor-default select-none [&>svg]:size-control-icon [&>svg]:flex-none",
+  [DISCLOSURE_SUMMARY.BLOCK]:
+    "-mx-ui-8 -my-ui-6 cursor-press rounded-control px-ui-8 py-ui-6 transition-[background-color] duration-(--ui-duration-hover) ease-plain select-none hover:bg-fill-strong active:bg-fill-pressed",
 } as const satisfies Record<DisclosureSummaryLook, string>;
 
 function summaryClass(
@@ -283,13 +286,15 @@ const BODY_INSET = {
 
 export function DisclosureBody({
   inset = DISCLOSURE_BODY.INDENTED,
+  glides,
   children,
 }: {
   inset?: DisclosureBodyInset;
+  glides?: boolean;
   children: ReactNode;
 }): React.JSX.Element | null {
   return (
-    <TraceCollapsibleContent className={BODY_INSET[inset]} data-inset={inset}>
+    <TraceCollapsibleContent className={BODY_INSET[inset]} data-inset={inset} glides={glides}>
       {children}
     </TraceCollapsibleContent>
   );

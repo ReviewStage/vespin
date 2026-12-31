@@ -21,6 +21,7 @@ import { useAgentPictureDoor } from "./agent-pictures.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { WordFileChip } from "./file-chips.js";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
+import { QuoteHolder } from "./message-preview-read.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
 
@@ -98,6 +99,21 @@ function startPieceDrawn(
   );
 }
 
+function rootTitleDrawn(
+  pieces: readonly StartTitlePiece[],
+  root: ManagerThreadMessage,
+  doors: MentionDoors,
+  links: PlainLinkNames,
+): ReactNode {
+  return (
+    <QuoteHolder value={{ agentId: root.agentId, messageId: root.id }}>
+      {pieces.map((piece, at) => (
+        <Fragment key={at}>{startPieceDrawn(piece, root, doors, links)}</Fragment>
+      ))}
+    </QuoteHolder>
+  );
+}
+
 export function useFeedTitle<Holder, Item extends InboxRow, Agent extends FeedAgent>(
   entry: FeedEntry<Holder, Item, Agent>,
 ): DrawnTitle | undefined {
@@ -121,8 +137,6 @@ export function useFeedTitle<Holder, Item extends InboxRow, Agent extends FeedAg
     drawn:
       started === undefined || entry.kind !== FEED_ENTRY.MANAGER_THREAD
         ? words
-        : started.map((piece, at) => (
-            <Fragment key={at}>{startPieceDrawn(piece, entry.thread.root, doors, links)}</Fragment>
-          )),
+        : rootTitleDrawn(started, entry.thread.root, doors, links),
   };
 }

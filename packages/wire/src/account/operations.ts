@@ -657,6 +657,7 @@ export const accountOperations = [
     path: ACCOUNT_PATH.CLAUDE_LOGIN,
     input: undefined,
     output: claudeLoginStartAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_PERMITTED],
   }),
   call({
     name: "account.finishClaudeLogin",
@@ -667,6 +668,7 @@ export const accountOperations = [
     input: exactInput(claudeLoginFinishRequestSchema),
     output: providerKeysAnswerSchema,
     bodyCapBytes: CLAUDE_LOGIN_BODY_BYTES,
+    refuses: [HOSTED_API_ERROR.NOT_PERMITTED],
   }),
   call({
     name: "account.startGeminiPlanLogin",

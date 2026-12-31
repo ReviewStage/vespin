@@ -57,7 +57,7 @@ import { useTaskWorkspaceOf } from "../tasks/use-task-relation-writes.js";
 import { type TasksControl, useTasksTab } from "../tasks/use-tasks-tab.js";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
-import { handState } from "../testing/app-state.js";
+import { handState, writeExperiments } from "../testing/app-state.js";
 import { settle, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import {
@@ -176,6 +176,7 @@ test("a task opened on an agent whose list is still read follows the agent's tra
   const held = heldTranscript();
 
   await prefetchAgentPlaces();
+  writeExperiments({});
   mount(opened({ read: true, listed: false }));
   await settle();
 
