@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { Redis } from "../../core/redis.js";
-import { AGENT_SANDBOX_BEAT_KIND, type AgentSandboxBeatKind } from "../../schemas/agent-sandbox.js";
+import { Database } from "../../core/query.js";
+import { Redis, RedisFailure } from "../../core/redis.js";
+import {
+  AGENT_SANDBOX_BEAT_KIND,
+  AGENT_SANDBOX_STATE,
+  type AgentSandboxBeatKind,
+  agentSandboxTable,
+} from "../../schemas/agent-sandbox.js";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
 import {
   agentSandboxHeld,
@@ -131,6 +138,29 @@ it.layer(getTestDB())("a sandbox's holds", (it) => {
 
       assert.equal(yield* agentSandboxHeld(sandboxName, after(1_000)), false);
       assert.equal(yield* beatAt("agent-sandbox-unknown", AGENT_SANDBOX_BEAT_KIND.CHAT, 0), false);
+    }),
+  );
+
+  it.effect("a sandbox is released though Redis cannot delete its beats", () =>
+    Effect.gen(function* () {
+      const redis = yield* Redis;
+      const sandboxName = yield* openSandbox;
+
+      yield* recordAgentSandboxDiscarded(sandboxName).pipe(
+        Effect.provideService(Redis, {
+          ...redis,
+          use: () => Effect.fail(new RedisFailure({ reason: "down" })),
+        }),
+      );
+
+      const [stored] = yield* Database.use((db) =>
+        db
+          .select({ state: agentSandboxTable.state })
+          .from(agentSandboxTable)
+          .where(eq(agentSandboxTable.sandboxName, sandboxName)),
+      );
+
+      assert.equal(stored?.state, AGENT_SANDBOX_STATE.RELEASED);
     }),
   );
 });

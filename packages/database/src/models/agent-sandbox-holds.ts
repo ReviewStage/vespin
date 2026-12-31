@@ -261,7 +261,11 @@ export function forgetAgentSandboxBeats(sandboxNames: readonly string[]): HoldEf
     if (sandboxNames.length === 0) return;
     const redis = yield* Redis;
     yield* redis.use((client) => client.del(...sandboxNames.map(beatsKey)));
-  });
+  }).pipe(
+    Effect.catchTag("RedisFailure", (failure) =>
+      Effect.logWarning(`released sandboxes' beats were left to expire: ${failure.message}`),
+    ),
+  );
 }
 
 export function agentSandboxHeld(
