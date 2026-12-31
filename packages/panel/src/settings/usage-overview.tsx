@@ -23,8 +23,12 @@ import {
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChoiceBar,
+  LIST_INSET,
+  List,
+  ListRow,
   SettingsBlock,
   SettingsSection,
+  Skeleton,
   TrendBadge,
   usePhoneSettingsRows,
 } from "@repo/ui";
@@ -37,6 +41,7 @@ import { ChoiceRow } from "./choice-row.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { DayStackChart, DayStackChartSkeleton } from "./usage-by-day.js";
+import { NoFilteredUsage, resetFiltersLabel, usageFiltered } from "./usage-filters.js";
 import {
   formatEstimatedUsd,
   formatHours,
@@ -74,9 +79,6 @@ const WORDS = {
   NONE_IN_RANGE: "No tokens in these days.",
   NO_PRICED_IN_RANGE: "No API list-price estimates for these models.",
   NO_SANDBOX_IN_RANGE: "No cloud sandbox hours in these days.",
-  SHOW_EVERYONE: "Show everyone",
-  SHOW_ALL_PROVIDERS: "Show all providers",
-  RESET_FILTERS: "Reset filters",
   TOKENS: "Tokens",
   API_VALUE: "Est. API value",
   API_VALUE_HINT: `Public API list rates · not billed by ${PRODUCT_NAME}`,
@@ -90,6 +92,8 @@ const WORDS = {
   notCompared: (days: number) => `Couldn't compare with the ${days} days before`,
   UNREAD: "Couldn't load",
   TOKENS_READ_FAILED: "Couldn't load usage.",
+  MANAGER_USAGE: "Usage",
+  unpriced: (tokens: number) => `${formatCompact(tokens)} unpriced`,
   NO_INPUT: "No input tokens",
   UNKNOWN: "—",
   against: (days: number) => `vs ${days} days before`,
@@ -269,7 +273,16 @@ function cacheHitRate({ cachedInputTokens, inputTokens }: RangeFigures): number 
   return inputTokens === 0 ? null : cachedInputTokens / inputTokens;
 }
 
-const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
+const SANDBOX_STAT: StatSpec<Overview> = {
+  key: "sandbox-hours",
+  label: () => WORDS.SANDBOX_HOURS,
+  value: (overview) => formatSandboxHours(overview.shown.sandboxMinutes),
+  amount: (overview) => overview.shown.sandboxMinutes,
+  hint: sandboxHoursHint,
+  title: () => WORDS.SANDBOX_HOURS_HINT,
+};
+
+const MANAGER_STATS: readonly StatSpec<Overview>[] = [
   {
     key: "tokens",
     label: () => WORDS.TOKENS,
@@ -311,15 +324,9 @@ const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
     hint: (overview) => activityHint(overview, (figures) => figures.activity?.pullRequestsMerged),
     retry: (overview) => overview.retryActivity,
   },
-  {
-    key: "sandbox-hours",
-    label: () => WORDS.SANDBOX_HOURS,
-    value: (overview) => formatSandboxHours(overview.shown.sandboxMinutes),
-    amount: (overview) => overview.shown.sandboxMinutes,
-    hint: sandboxHoursHint,
-    title: () => WORDS.SANDBOX_HOURS_HINT,
-  },
 ];
+
+const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [...MANAGER_STATS, SANDBOX_STAT];
 
 function useLastSettled(overview: Overview | undefined): Overview | undefined {
   const last = useRef(overview);
@@ -331,21 +338,21 @@ function useLastSettled(overview: Overview | undefined): Overview | undefined {
 
 function OverviewTiles({
   overview,
-  action,
+  stats,
 }: {
   overview: Overview | undefined;
-  action: ReactNode;
+  stats: readonly StatSpec<Overview>[];
 }): React.JSX.Element {
   const shown = useLastSettled(overview);
 
   return (
-    <AdminSection {...settingsSectionHead(SECTION.USAGE_OVERVIEW)} action={action}>
+    <AdminSection {...settingsSectionHead(SECTION.USAGE_OVERVIEW)}>
       <div
         className="transition-opacity aria-busy:opacity-disabled"
         aria-busy={overview === undefined && shown !== undefined}
       >
         <ReplayPrivate>
-          <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={shown} />
+          <StatCards layout={STAT_LAYOUT.GRID} stats={stats} data={shown} />
         </ReplayPrivate>
       </div>
     </AdminSection>
@@ -358,6 +365,7 @@ function usePriorFigures(
   manages: boolean,
   member: string | undefined,
   provider: ModelProvider | undefined,
+  manager: string | undefined,
 ): PriorFigures {
   const range = answer === undefined ? undefined : steppedRange(answerRange(answer), -1);
 
@@ -369,12 +377,12 @@ function usePriorFigures(
   const queryRange = range ?? { from: "1970-01-01", to: "1970-01-01" };
 
   const tokens = useQuery({
-    ...billingTokensQuery(workspaceId, queryRange, manages, member, provider),
+    ...billingTokensQuery(workspaceId, queryRange, manages, member, provider, manager),
     enabled: offered,
   });
 
   const activity = useQuery({
-    ...billingActivityQuery(workspaceId, queryRange, manages, member),
+    ...billingActivityQuery(workspaceId, queryRange, manages, member, manager),
     enabled: offered,
   });
 
@@ -447,6 +455,7 @@ function TokensByDay({
   memberName,
   provider,
   providerName,
+  managerName,
   onResetFilters,
 }: {
   answer: BillingTokensAnswer | undefined;
@@ -454,6 +463,7 @@ function TokensByDay({
   memberName: string | undefined;
   provider: ModelProvider | undefined;
   providerName: string | undefined;
+  managerName: string | undefined;
   onResetFilters?: (() => void) | undefined;
 }): React.JSX.Element {
   const phone = usePhoneSettingsRows();
@@ -462,7 +472,9 @@ function TokensByDay({
   if (answer === undefined) return <TokensByDaySkeleton />;
 
   const offeredMetrics = Object.values(DAILY_METRIC).filter(
-    (each) => each !== DAILY_METRIC.SANDBOX_HOURS || answer.sandboxDays !== undefined,
+    (each) =>
+      each !== DAILY_METRIC.SANDBOX_HOURS ||
+      (answer.sandboxDays !== undefined && managerName === undefined),
   );
 
   const activeMetric = offeredMetrics.includes(metric) ? metric : DAILY_METRIC.TOKENS;
@@ -505,28 +517,22 @@ function TokensByDay({
               : [{ day: row.day, key: row.model, value: row.tokens * rate }];
           });
 
-  const filtered = memberName !== undefined || providerName !== undefined;
+  const names = { memberName, managerName, providerName };
   const isSandbox = activeMetric === DAILY_METRIC.SANDBOX_HOURS;
 
   const isFilteredEmpty = isSandbox
     ? memberName !== undefined && !hasSandbox
-    : !hasTokens && filtered;
+    : !hasTokens && usageFiltered(names);
 
   const emptyWords: ReactNode = isFilteredEmpty ? (
     isSandbox ? (
       <>
         No cloud sandbox hours for <ReplayPrivate>{memberName}</ReplayPrivate> in these days.
       </>
-    ) : memberName !== undefined && providerName !== undefined ? (
-      <>
-        No {providerName} usage for <ReplayPrivate>{memberName}</ReplayPrivate> in these days.
-      </>
-    ) : memberName !== undefined ? (
-      <>
-        No usage for <ReplayPrivate>{memberName}</ReplayPrivate> in these days.
-      </>
     ) : (
-      `No ${providerName} usage in these days.`
+      <>
+        <NoFilteredUsage {...names} />.
+      </>
     )
   ) : isSandbox ? (
     WORDS.NO_SANDBOX_IN_RANGE
@@ -536,18 +542,10 @@ function TokensByDay({
     WORDS.NONE_IN_RANGE
   );
 
-  const resetLabel = isSandbox
-    ? WORDS.SHOW_EVERYONE
-    : memberName !== undefined && providerName !== undefined
-      ? WORDS.RESET_FILTERS
-      : memberName !== undefined
-        ? WORDS.SHOW_EVERYONE
-        : WORDS.SHOW_ALL_PROVIDERS;
-
   const emptyAction =
     isFilteredEmpty && onResetFilters !== undefined ? (
       <Button variant={BUTTON_VARIANT.SUBTLE} size={BUTTON_SIZE.COMPACT} onClick={onResetFilters}>
-        {resetLabel}
+        {resetFiltersLabel(isSandbox ? { memberName } : names)}
       </Button>
     ) : undefined;
 
@@ -626,10 +624,11 @@ function useOverview(
   manages: boolean,
   member: string | undefined,
   provider: ModelProvider | undefined,
+  manager: string | undefined,
 ): Overview | undefined {
   const read = answer === undefined ? undefined : answerRange(answer);
-  const activity = useQuery(billingActivityQuery(workspaceId, range, manages, member));
-  const prior = usePriorFigures(workspaceId, answer, manages, member, provider);
+  const activity = useQuery(billingActivityQuery(workspaceId, range, manages, member, manager));
+  const prior = usePriorFigures(workspaceId, answer, manages, member, provider, manager);
 
   const activityRead =
     read !== undefined && activity.data !== undefined && sameRange(answerRange(activity.data), read)
@@ -661,7 +660,7 @@ function MemberTiles({
   manages: boolean;
   userId: string;
 }): React.JSX.Element {
-  const overview = useOverview(workspaceId, range, answer, manages, userId, undefined);
+  const overview = useOverview(workspaceId, range, answer, manages, userId, undefined, undefined);
 
   return (
     <ReplayPrivate>
@@ -679,7 +678,8 @@ export function UsageOverview({
   memberName,
   provider,
   providerName,
-  action,
+  manager,
+  managerName,
   onResetFilters,
 }: {
   workspaceId: string;
@@ -690,20 +690,25 @@ export function UsageOverview({
   memberName?: string | undefined;
   provider?: ModelProvider | undefined;
   providerName?: string | undefined;
-  action: ReactNode;
+  manager?: string | undefined;
+  managerName?: string | undefined;
   onResetFilters?: (() => void) | undefined;
 }): React.JSX.Element {
-  const overview = useOverview(workspaceId, range, answer, manages, member, provider);
+  const overview = useOverview(workspaceId, range, answer, manages, member, provider, manager);
 
   return (
     <>
-      <OverviewTiles overview={overview} action={action} />
+      <OverviewTiles
+        overview={overview}
+        stats={manager === undefined ? OVERVIEW_STATS : MANAGER_STATS}
+      />
       <TokensByDay
         answer={answer}
         member={member}
         memberName={memberName}
         provider={provider}
         providerName={providerName}
+        managerName={managerName}
         onResetFilters={onResetFilters}
       />
     </>
@@ -746,4 +751,84 @@ export function MemberUsage({
   }
 
   return <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={undefined} />;
+}
+
+const FIGURE_SKELETON_WIDTH = "56px";
+
+function ManagerFigures({
+  tokens,
+  price,
+}: {
+  tokens: ReactNode;
+  price: ReactNode;
+}): React.JSX.Element {
+  return (
+    <List label={WORDS.MANAGER_USAGE} inset={LIST_INSET.ROW}>
+      <ListRow title={WORDS.TOKENS} meta={tokens} />
+      <ListRow title={<span title={WORDS.API_VALUE_HINT}>{WORDS.API_VALUE}</span>} meta={price} />
+    </List>
+  );
+}
+
+function ManagerFiguresSkeleton(): React.JSX.Element {
+  return (
+    <ManagerFigures
+      tokens={<Skeleton width={FIGURE_SKELETON_WIDTH} />}
+      price={<Skeleton width={FIGURE_SKELETON_WIDTH} />}
+    />
+  );
+}
+
+function managerPrice(row: { listPriceMicroUsd: number | null; unpricedTokens: number }): string {
+  const price = formatEstimatedUsd(row.listPriceMicroUsd);
+
+  return row.listPriceMicroUsd === null || row.unpricedTokens === 0
+    ? price
+    : `${price} · ${WORDS.unpriced(row.unpricedTokens)}`;
+}
+
+const NO_MANAGER_TOKENS = {
+  inputTokens: 0,
+  outputTokens: 0,
+  unpricedTokens: 0,
+  listPriceMicroUsd: 0,
+} as const;
+
+export function ManagerUsage({
+  workspaceId,
+  managerAgentId,
+  manages,
+}: {
+  workspaceId: string;
+  managerAgentId: string;
+  manages: boolean;
+}): React.JSX.Element {
+  const [range] = useState(() => defaultUsageRange(usageToday()));
+
+  const tokens = useQuery(
+    billingTokensQuery(workspaceId, range, manages, undefined, undefined, managerAgentId),
+  );
+
+  if (tokens.data === undefined && tokens.isError) {
+    return (
+      <ReadFailed
+        line={WORDS.TOKENS_READ_FAILED}
+        surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
+        error={tokens.error}
+        onRetry={() => void tokens.refetch()}
+      />
+    );
+  }
+
+  if (tokens.data === undefined) return <ManagerFiguresSkeleton />;
+
+  const row =
+    tokens.data.managers?.find((each) => each.agentId === managerAgentId) ?? NO_MANAGER_TOKENS;
+
+  return (
+    <ManagerFigures
+      tokens={<ReplayPrivate>{formatCompact(row.inputTokens + row.outputTokens)}</ReplayPrivate>}
+      price={<ReplayPrivate>{managerPrice(row)}</ReplayPrivate>}
+    />
+  );
 }

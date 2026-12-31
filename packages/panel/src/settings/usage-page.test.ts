@@ -16,9 +16,10 @@ import {
   type WorkspaceMember,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { act, createElement } from "react";
+import { act, createElement, type ReactElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { RoutedExitsProvider, useSettingsUsageStore } from "../places/routed-exits.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState, stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
@@ -286,10 +287,12 @@ function activityAnswer(
 function mountUsage(
   workspace: Workspace,
   shown: (answer: BillingTokensAnswer) => BillingTokensAnswer = (answer) => answer,
+  page: ReactElement = createElement(UsagePage, { workspace }),
 ) {
   const asked: {
     kind: string;
     userId: string | undefined;
+    managerAgentId?: string | undefined;
     provider?: ModelProvider | undefined;
     from?: string | undefined;
     to?: string | undefined;
@@ -300,8 +303,8 @@ function mountUsage(
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
         const { from = "2026-11-01", to = "2026-11-30", userId, provider } = request.payload;
-        const { timeZone } = request.payload;
-        asked.push({ kind: request.kind, userId, provider, from, to, timeZone });
+        const { timeZone, managerAgentId } = request.payload;
+        asked.push({ kind: request.kind, userId, managerAgentId, provider, from, to, timeZone });
 
         return Promise.resolve({
           status: FAKE_ANSWER.DONE,
@@ -311,7 +314,8 @@ function mountUsage(
 
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
         const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
-        asked.push({ kind: request.kind, userId, timeZone: request.payload.timeZone });
+        const { timeZone, managerAgentId } = request.payload;
+        asked.push({ kind: request.kind, userId, managerAgentId, timeZone });
 
         return Promise.resolve({
           status: FAKE_ANSWER.DONE,
@@ -329,7 +333,7 @@ function mountUsage(
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
-  act(() => root.render(withQueryClient(createElement(UsagePage, { workspace }))));
+  act(() => root.render(withQueryClient(page)));
 
   return { container, asked };
 }
@@ -627,6 +631,112 @@ test("private work reads as plain text under its payer in Agent and Repository, 
   expect(repository?.querySelector("a, button, img")).toBeNull();
   expect(repository?.querySelector(".lucide-lock")).not.toBeNull();
   expect(container.innerHTML).not.toContain("acme/secret");
+});
+
+const RELEASES = "11111111-2222-4333-8444-555555555555";
+
+function withManagers(answer: BillingTokensAnswer): BillingTokensAnswer {
+  const counts = { inputTokens: 24_000, outputTokens: 6_000, cachedInputTokens: 12_000 };
+
+  return {
+    ...answer,
+    managers: [
+      {
+        agentId: RELEASES,
+        title: "Release manager",
+        userId: "user-maya",
+        agents: 4,
+        ...counts,
+        unpricedTokens: 5_000,
+        listPriceMicroUsd: 600_000,
+      },
+      {
+        agentId: "private-work:user-theo",
+        title: "Secret launch",
+        privateWork: true,
+        userId: "user-theo",
+        agents: 2,
+        ...counts,
+        unpricedTokens: 30_000,
+        listPriceMicroUsd: null,
+      },
+    ],
+  };
+}
+
+function buttonNamed(container: HTMLElement, name: string): HTMLButtonElement | undefined {
+  return [...container.querySelectorAll("button")].find((each) => each.textContent === name);
+}
+
+test("lists usage per manager, keeping private work unnamed, and filters every section by one", async () => {
+  const { container, asked } = mountUsage(ACME, withManagers);
+
+  await vi.waitFor(() => expect(buttonNamed(container, "Manager")).toBeDefined());
+  act(() => buttonNamed(container, "Manager")?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("4 agents · 50% cached · 5K unpriced");
+    expect(container.textContent).toContain("~$0.60");
+    expect(container.textContent).toContain(PRIVATE_WORK);
+    expect(container.textContent).toContain("2 agents · Theo Lindqvist · 50% cached");
+  });
+  expect(container.innerHTML).not.toMatch(/private-work:|Secret launch/);
+
+  act(() =>
+    container.querySelector<HTMLElement>('button[aria-label="Manager: All managers"]')?.click(),
+  );
+
+  const option = await vi.waitFor(() => {
+    const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(options.map((each) => each.textContent)).toEqual(["All managers", "Release manager"]);
+
+    return options[1];
+  });
+
+  act(() => option?.click());
+
+  await vi.waitFor(() => {
+    expect(container.querySelector('button[aria-label="Manager: Release manager"]')).not.toBeNull();
+    expect(container.textContent).not.toContain("Cloud sandbox hours");
+    expect(buttonNamed(container, "Manager")).toBeUndefined();
+  });
+
+  for (const kind of [ACT_KIND.WORKSPACE_BILLING_TOKENS, ACT_KIND.WORKSPACE_BILLING_ACTIVITY]) {
+    expect(asked).toContainEqual(expect.objectContaining({ kind, managerAgentId: RELEASES }));
+  }
+});
+
+function LinkedUsage({ workspaceId }: { workspaceId: string }): ReactElement {
+  const store = useSettingsUsageStore();
+
+  useEffect(() => {
+    const manager = { agentId: RELEASES, title: "Release manager" };
+    store.setState(() => ({ asks: 1, at: { workspaceId, manager, ask: 1 } }));
+  }, [store, workspaceId]);
+
+  return createElement(UsagePage, { workspace: ACME });
+}
+
+test("a link to a manager's usage opens filtered to it, only in that manager's workspace", async () => {
+  const linkedTo = (workspaceId: string) =>
+    createElement(RoutedExitsProvider, null, createElement(LinkedUsage, { workspaceId }));
+
+  const here = mountUsage(ACME, withManagers, linkedTo(ACME.id));
+
+  await vi.waitFor(() =>
+    expect(
+      here.container.querySelector('button[aria-label="Manager: Release manager"]'),
+    ).not.toBeNull(),
+  );
+
+  const elsewhere = mountUsage(ACME, withManagers, linkedTo("workspace-other"));
+
+  await vi.waitFor(() =>
+    expect(
+      elsewhere.container.querySelector('button[aria-label="Manager: All managers"]'),
+    ).not.toBeNull(),
+  );
+  expect(elsewhere.asked.some((each) => each.managerAgentId !== undefined)).toBe(false);
 });
 
 test("shows Est. API value in Overview, Daily usage toggle, and Breakdown rows", async () => {

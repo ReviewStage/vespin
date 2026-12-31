@@ -12,9 +12,16 @@ import {
   pullRequestOpen,
 } from "@repo/features/manager-overview-model";
 import type { PersonAgent } from "@repo/features/person-page-model";
+import { PERSON_PAGE_WORDS } from "@repo/features/person-page-words";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { countWords, type Noun, TERM } from "@repo/features/words";
+import { managesWorkspace } from "@repo/features/workspace-role";
+import type { Workspace } from "@repo/features/workspace-wire";
+import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
   DETAIL_PAGE_INSET,
   DetailPage,
   FailedMark,
@@ -34,7 +41,7 @@ import {
   useMinute,
   VisuallyHidden,
 } from "@repo/ui";
-import { ICON_SIZE } from "@repo/ui/icons";
+import { ChartColumnIcon, ICON_SIZE } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { changesTab } from "@repo/ui/tab-strip-model";
 import { useQueryClient } from "@tanstack/react-query";
@@ -42,6 +49,8 @@ import { type ComponentProps, type ReactNode, useMemo, useState } from "react";
 import { actorName, personActor } from "../actor-model.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
+import { useOpenSettings } from "../open-settings.js";
+import { ManagerUsage } from "../settings/usage-overview.js";
 import { useTaskListCollections, useTaskListRow, useTasksAbout } from "../task-list-collections.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import { CheckGlyph } from "../tasks/check-glyph.js";
@@ -77,6 +86,11 @@ const OVERVIEW_WORDS = {
   AGENTS: MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.AGENTS],
   OPEN_TASKS: MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.OPEN_TASKS],
   DONE: MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.DONE],
+} as const;
+
+const USAGE_WORDS = {
+  EVERYONE: "Usage in the last 30 days",
+  YOURS: "Your usage in the last 30 days",
 } as const;
 
 const WAITING_ROWS = MANAGER_OVERVIEW_ROWS[MANAGER_OVERVIEW_SECTION.WAITING];
@@ -383,6 +397,43 @@ function ManagerTasks({
   );
 }
 
+function ManagerUsageCard({
+  workspace,
+  manager,
+}: {
+  workspace: Workspace;
+  manager: ListedAgent;
+}): React.JSX.Element {
+  const openSettings = useOpenSettings();
+  const manages = managesWorkspace(workspace);
+  const title = manages ? USAGE_WORDS.EVERYONE : USAGE_WORDS.YOURS;
+
+  return (
+    <OverviewSection
+      label={title}
+      title={title}
+      actions={
+        <Button
+          variant={BUTTON_VARIANT.QUIET}
+          size={BUTTON_SIZE.COMPACT}
+          icon={<ChartColumnIcon />}
+          onClick={() =>
+            openSettings({
+              page: SETTINGS_VIEW.USAGE,
+              workspaceId: workspace.id,
+              usageManager: { agentId: manager.id, title: manager.title },
+            })
+          }
+        >
+          {PERSON_PAGE_WORDS.OPEN_USAGE}
+        </Button>
+      }
+    >
+      <ManagerUsage workspaceId={workspace.id} managerAgentId={manager.id} manages={manages} />
+    </OverviewSection>
+  );
+}
+
 export function useManagerOverviewHolds(
   tasks: Pick<TasksControl, "agentsCarried" | "typedNames" | "workspace">,
   managerId: string,
@@ -466,6 +517,9 @@ export function ManagerOverview({
           <div className="manager-overview-columns">
             <div className="manager-overview-column">
               <ManagerAgents tasks={tasks} agents={overview.agents} pullRequests={byAgent} />
+              {tasks.workspace?.id === manager.workspaceId ? (
+                <ManagerUsageCard workspace={tasks.workspace} manager={manager} />
+              ) : null}
             </div>
             <div className="manager-overview-column">
               <ManagerTasks

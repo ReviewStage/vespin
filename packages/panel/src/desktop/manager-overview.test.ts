@@ -8,13 +8,15 @@ import {
   type ListedAgent,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
+import type { BillingTokensAnswer } from "@repo/features/billing-wire";
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
+import { type AnyAct, FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { drawAppWindow, letAppWindowGo, settleWindow } from "../testing/app-window.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
@@ -151,9 +153,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function drawOverview(listed = LISTED): Promise<HTMLElement> {
+async function drawOverview(
+  listed = LISTED,
+  usage?: (managerAgentId: string | undefined) => BillingTokensAnswer,
+): Promise<HTMLElement> {
   fakeActs({
-    act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
+    act: (request: AnyAct) =>
+      Promise.resolve(
+        usage !== undefined && request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS
+          ? { status: FAKE_ANSWER.DONE, value: usage(request.payload.managerAgentId) }
+          : { status: FAKE_ANSWER.REFUSED, reason: "Not here." },
+      ),
   });
   handState({}, { tasks: listed });
   const visit = await drawAppWindow();
@@ -275,4 +285,50 @@ test("an agent with no steps has no chevron", async () => {
   const page = await drawOverview({ ...LISTED, taskAgents: [MANAGER, ...bare] });
 
   expect(sectionOf(page, "Agents").querySelector(CHEVRON)).toBeNull();
+});
+
+test("a member's overview shows their own usage under the manager, masked, and opens it in Settings", async () => {
+  const usage = (managerAgentId: string | undefined): BillingTokensAnswer => ({
+    month: "2026-12",
+    from: "2026-11-08",
+    to: "2026-12-07",
+    months: ["2026-12"],
+    generatedAt: NOW,
+    days: [],
+    repositories: [],
+    agents: [],
+    rows: [],
+    managers:
+      managerAgentId !== MANAGER.id
+        ? []
+        : [
+            {
+              agentId: MANAGER.id,
+              title: MANAGER.title,
+              userId: "user-reader",
+              agents: 8,
+              inputTokens: 2_000_000,
+              outputTokens: 400_000,
+              cachedInputTokens: 1_000_000,
+              unpricedTokens: 300_000,
+              listPriceMicroUsd: 7_830_000,
+            },
+          ],
+  });
+
+  const page = await drawOverview(LISTED, usage);
+  const card = sectionOf(page, "Your usage in the last 30 days");
+
+  await vi.waitFor(() => expect(card.textContent).toContain("2.4M"));
+  expect(card.textContent).toContain("~$7.83 · 300K unpriced");
+  expect(wordsIn(card, "2.4M").map(masked)).toEqual([true]);
+
+  const open = [...card.querySelectorAll("button")].find(
+    (each) => each.textContent === "Open in Settings",
+  );
+
+  act(() => open?.click());
+  await vi.waitFor(() =>
+    expect(document.querySelector('button[aria-label="Manager: Release manager"]')).not.toBeNull(),
+  );
 });
