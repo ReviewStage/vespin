@@ -11,3 +11,8 @@ export const githubRepository = pgTable(
   },
   (table) => [uniqueIndex("github_repository_full_name_lower").on(sql`lower(${table.fullName})`)],
 );
+
+export const repositoryId = () =>
+  bigint("repository_id", { mode: "number" }).references(() => githubRepository.id, {
+    onDelete: "restrict",
+  });

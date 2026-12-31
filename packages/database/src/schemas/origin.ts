@@ -21,6 +21,7 @@ import { createdAt, literal } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
 import { automationRun } from "./automation.js";
+import { repositoryId } from "./github-repository.js";
 import { inboxMessage } from "./inbox-message.js";
 import { task } from "./task.js";
 
@@ -94,6 +95,7 @@ export const originLink = pgTable(
     taskId: uuid("task_id").references(() => task.id, { onDelete: "cascade" }),
     agentId: uuid("agent_id").references(() => agentTable.id, { onDelete: "cascade" }),
     repository: text("repository"),
+    repositoryId: repositoryId(),
     pullRequestNumber: integer("pull_request_number"),
     inboxMessageId: uuid("inbox_message_id").references(() => inboxMessage.id, {
       onDelete: "cascade",
@@ -122,6 +124,7 @@ export const originLink = pgTable(
         sql`(${table.subjectKind} = ${literal(ORIGIN_SUBJECT.RUN)}) = (${table.automationRunId} is not null)`,
       ),
     ),
+    index("origin_link_repository_id").on(table.repositoryId),
     index("origin_link_origin").on(table.originId),
     uniqueIndex("origin_link_task")
       .on(table.taskId, table.originId)

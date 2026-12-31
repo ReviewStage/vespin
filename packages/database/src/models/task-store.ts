@@ -76,6 +76,7 @@ import { type Device, devicesNamed } from "./device-store.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { TASK_HOME_REPOSITORY } from "./home-repository.js";
 import { settleAgentInboxItems, settleTaskInboxItems } from "./inbox-settle.js";
+import { repositoryIdNamed } from "./repository-ids.js";
 import { taskMadeByRun } from "./run-tasks.js";
 import {
   leaveTaskBlocks,
@@ -820,6 +821,7 @@ function taskValues(write: typeof TaskInsertSchema.Type) {
     creatorAgentId: write.creatorAgentId,
     fromMessage: write.fromMessage,
     repository: write.repository,
+    repositoryId: repositoryIdNamed(write.repository),
     githubAccess: write.githubAccess,
     parentTaskId: write.parentTaskId,
     description: write.description,

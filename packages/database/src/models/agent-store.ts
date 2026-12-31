@@ -162,6 +162,7 @@ import {
   PRIMARY_POSITION,
   PRIMARY_REPOSITORY,
 } from "./primary-repository.js";
+import { repositoryIdNamed } from "./repository-ids.js";
 import { TaskAgentUnstopped } from "./task-store.js";
 import { startedTurn } from "./turn-standing.js";
 import {
@@ -741,6 +742,7 @@ const insertAgent = findRow({
           descriptionSnapshot: write.descriptionSnapshot,
           prompt: write.prompt,
           repository: write.repository,
+          repositoryId: repositoryIdNamed(write.repository),
           startBranch: write.startBranch,
           cwd: write.cwd,
           disabledServers: write.disabledServers,
@@ -799,6 +801,7 @@ const insertAgentRepositories = SqlSchema.void({
           agentId,
           position: index + 1,
           repository: extra.repository,
+          repositoryId: repositoryIdNamed(extra.repository),
           baseBranch: extra.baseBranch,
         })),
       ),

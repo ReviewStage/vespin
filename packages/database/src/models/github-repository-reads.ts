@@ -24,6 +24,7 @@ import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { task } from "../schemas/task.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import { JOINS_PRIMARY_REPOSITORY } from "./primary-repository.js";
+import { repositoryIdNamed, resolvedRepositoryId } from "./repository-ids.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 export interface RepositoryRead {
@@ -117,10 +118,20 @@ const upsertRead = SqlSchema.void({
     Database.use((db) =>
       db
         .insert(githubRepositoryRead)
-        .values({ userId, repository, readable, checkedAt: now })
+        .values({
+          userId,
+          repository,
+          repositoryId: repositoryIdNamed(repository),
+          readable,
+          checkedAt: now,
+        })
         .onConflictDoUpdate({
           target: [githubRepositoryRead.userId, githubRepositoryRead.repository],
-          set: { readable, checkedAt: now },
+          set: {
+            repositoryId: resolvedRepositoryId(githubRepositoryRead.repositoryId),
+            readable,
+            checkedAt: now,
+          },
         }),
     ),
 });

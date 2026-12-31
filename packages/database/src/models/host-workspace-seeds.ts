@@ -17,6 +17,7 @@ import {
   hostWorkspaceSeedFailureTable,
   hostWorkspaceSeedTable,
 } from "../schemas/host-workspace-seed.js";
+import { repositoryIdNamed, repositoryIdsNamed, resolvedRepositoryId } from "./repository-ids.js";
 
 type HostWorkspaceSeedEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -84,13 +85,18 @@ const upsertSeed = SqlSchema.findAll({
     Database.use((db) =>
       db
         .insert(hostWorkspaceSeedTable)
-        .values({ ...row, repositories: [...row.repositories] })
+        .values({
+          ...row,
+          repositories: [...row.repositories],
+          repositoryIds: repositoryIdsNamed(row.repositories),
+        })
         .onConflictDoUpdate({
           target: [hostWorkspaceSeedTable.organizationId, hostWorkspaceSeedTable.deviceId],
           set: {
             generation: sql`excluded.generation`,
             base: sql`excluded.base`,
             repositories: sql`excluded.repositories`,
+            repositoryIds: sql`excluded.repository_ids`,
             sizeBytes: sql`excluded.size_bytes`,
             imageDigest: sql`excluded.image_digest`,
             publishedAt: sql`excluded.published_at`,
@@ -131,6 +137,7 @@ const upsertFailures = SqlSchema.void({
           failures.map(({ repository, failure }) => ({
             ...key,
             repository,
+            repositoryId: repositoryIdNamed(repository),
             failure,
             failedAt: at,
           })),
@@ -141,7 +148,11 @@ const upsertFailures = SqlSchema.void({
             hostWorkspaceSeedFailureTable.deviceId,
             hostWorkspaceSeedFailureTable.repository,
           ],
-          set: { failure: sql`excluded.failure`, failedAt: sql`excluded.failed_at` },
+          set: {
+            repositoryId: resolvedRepositoryId(hostWorkspaceSeedFailureTable.repositoryId),
+            failure: sql`excluded.failure`,
+            failedAt: sql`excluded.failed_at`,
+          },
           setWhere: eq(hostWorkspaceSeedFailureTable.userId, key.userId),
         }),
     ),
@@ -180,7 +191,7 @@ const emptyLostSeed = SqlSchema.void({
     Database.use((db) =>
       db
         .update(hostWorkspaceSeedTable)
-        .set({ repositories: [], imageDigest: null })
+        .set({ repositories: [], repositoryIds: [], imageDigest: null })
         .where(and(ownedSeed(key), eq(hostWorkspaceSeedTable.base, base))),
     ),
 });

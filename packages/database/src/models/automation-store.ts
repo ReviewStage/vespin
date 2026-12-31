@@ -69,6 +69,7 @@ import { conversations, turns } from "../schemas/storage.js";
 import { BootPhaseColumnSchema } from "./agent-boot-store.js";
 import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
+import { repositoryIdsNamed } from "./repository-ids.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 import {
   AGENT_PRIVATE_MANAGER_ID,
@@ -357,6 +358,7 @@ const insertAutomation = findRowOption({
           userId: row.userId,
           organizationId: row.organizationId,
           repositories: row.repositories,
+          repositoryIds: repositoryIdsNamed(row.repositories),
           scope: row.scope,
           targetKind: row.targetKind,
           targetAgentId: row.targetAgentId,
@@ -424,6 +426,9 @@ const writeAutomation = findRowOption({
       .updateAutomations(
         {
           ...changes,
+          ...(changes.repositories === undefined
+            ? undefined
+            : { repositoryIds: repositoryIdsNamed(changes.repositories) }),
           ...(changes.enabled === undefined ? undefined : { pausedFor: null }),
           ...(nextRunAt === undefined ? undefined : { nextRunAt }),
           ...(webhookSecretHash === undefined ? undefined : { webhookSecretHash }),

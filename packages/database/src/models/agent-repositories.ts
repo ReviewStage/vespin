@@ -12,6 +12,7 @@ import {
   PublishedColumnSchema,
   pullRequestOfBranch,
 } from "./agent-store.js";
+import { repositoryIdNamed } from "./repository-ids.js";
 import { agentReachableBy } from "./workspace-store.js";
 
 export interface AgentRepositoryEntry extends AgentRepository {
@@ -106,6 +107,7 @@ const insertHead = SqlSchema.void({
         agentId,
         position: sql`(select coalesce(max(position), ${POSITION.OWN}::int) + 1 from agent_repository where agent_id = ${agentId})`,
         repository,
+        repositoryId: repositoryIdNamed(repository),
         headBranch,
       }),
     ),
