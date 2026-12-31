@@ -1322,12 +1322,14 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
         gathers: true,
       });
 
-    const handed = Effect.gen(function* () {
+    const launched = Effect.gen(function* () {
       const [launch] = api.commands;
       assert.ok(launch !== undefined);
 
-      return (yield* sandboxLaunch(agent.userId, launch)).texts;
+      return yield* sandboxLaunch(agent.userId, launch);
     });
+
+    const handed = Effect.map(launched, ({ texts }) => texts);
 
     const stored = Database.use((db) =>
       db
@@ -1350,6 +1352,7 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
       steered,
       reported,
       handed,
+      wrapped: Effect.map(launched, ({ whole }) => whole),
       stored,
       delivered: sessions
         .deliverTurn(opened.sessionId, agent.conversationId)
@@ -1361,7 +1364,7 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
     "agents' messages to an idle Manager gather behind one delayed delivery, then go to its runner together in order, each keeping its sender, origins, and picture",
     () =>
       Effect.gen(function* () {
-        const { published, reported, handed, stored, delivered } = yield* gatheringManager;
+        const { published, reported, handed, wrapped, stored, delivered } = yield* gatheringManager;
         const { agent: first } = yield* openAgent;
         const { agent: second } = yield* openAgent;
         const before = yield* handed;
@@ -1404,6 +1407,17 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
         const [picture] = texts.splice(2, 1);
         assert.match(picture ?? "", /^Image red\.png is attachment [0-9a-f-]{36}$/u);
         assert.deepEqual(texts, ["The fix is up.", "The tests are red.", "The fix is merged."]);
+
+        const gathered = (yield* wrapped).slice(-3);
+        assert.deepEqual(
+          gathered.map((line) => [/<turn now=/u.test(line), line.match(/<event /gu)?.length]),
+          [
+            [true, 1],
+            [false, 1],
+            [false, 1],
+          ],
+          "the turn's time is written once",
+        );
 
         yield* delivered;
         assert.equal((yield* handed).length, before.length + 4);

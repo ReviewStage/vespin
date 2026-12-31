@@ -5025,13 +5025,19 @@ const findChatAnswers = SqlSchema.findAll({
   }),
   Result: Schema.Struct({
     id: Schema.String,
+    key: Schema.String,
     answers: inboxAnswersSchema,
     ask: Schema.NullOr(inboxReadAskSchema),
   }),
   execute: ({ db, agentId, messageIds }) =>
     db
       .selectInboxItems(
-        { id: inboxMessage.id, answers: inboxMessage.answers, ask: ASK_MESSAGE.ask },
+        {
+          id: inboxMessage.id,
+          key: inboxItem.key,
+          answers: inboxMessage.answers,
+          ask: ASK_MESSAGE.ask,
+        },
         and(
           inArray(inboxMessage.id, messageIds),
           isNotNull(inboxMessage.answers),
@@ -5049,6 +5055,7 @@ const findChatAnswers = SqlSchema.findAll({
 });
 
 export interface ChatAnswer {
+  readonly key: string;
   readonly ask: InboxAsk | undefined;
   readonly answers: InboxAnswers;
 }
@@ -5066,7 +5073,11 @@ export function readChatAnswers(
       new Map(
         rows.map((row) => [
           row.id,
-          { ask: row.ask === null ? undefined : knownAsk(row.ask), answers: row.answers },
+          {
+            key: row.key,
+            ask: row.ask === null ? undefined : knownAsk(row.ask),
+            answers: row.answers,
+          },
         ]),
       ),
   );

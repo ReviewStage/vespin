@@ -70,6 +70,7 @@ export type PrefixTokens = typeof PrefixTokensSchema.Type;
 export const TurnHandedSchema = Schema.Struct({
   task: Schema.optionalKey(Schema.String),
   spoken: Schema.optionalKey(Schema.Boolean),
+  enveloped: Schema.optionalKey(Schema.Struct({ turnId: Schema.String, lineId: Schema.String })),
   reactedAt: Schema.optionalKey(Schema.Number),
   resized: Schema.optionalKey(SandboxResizedSchema),
   moved: Schema.optionalKey(AgentMovedSchema),

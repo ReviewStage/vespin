@@ -19,6 +19,7 @@
     "./agents/coder-host/turn-delivery": "./src/agents/coder-host/turn-delivery.js",
     "./agents/coder-host/turn-delivery-bounds": "./src/agents/coder-host/turn-delivery-bounds.js",
     "./agents/coder-host/instructions": "./src/agents/coder-host/instructions.js",
+    "./agents/coder-host/turn-envelope": "./src/agents/coder-host/turn-envelope.js",
     "./agents/tool-catalog/catalog": "./src/agents/tool-catalog/catalog.js",
     "./agents/tool-catalog/gates": "./src/agents/tool-catalog/gates.js",
     "./agents/deployment-sandboxes": "./src/agents/deployment-sandboxes.js",

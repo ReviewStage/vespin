@@ -24,35 +24,17 @@ import {
 import { Effect, Option, Predicate, Schema } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { restoredSessionEntries } from "../../storage/session-entry-blobs.js";
-import { standingContext } from "../agent-runtime/standing-context.js";
 import { SANDBOX_LAYOUT, sandboxLayoutOf } from "../machine/sandbox-machine.js";
-import {
-  COMMAND_ROUTE,
-  type CommandRoute,
-  commandRouteOf,
-  HARNESS_COMMANDS,
-} from "./harness-commands.js";
 import { coderInstructionsWith } from "./native-agent-sessions.js";
 import { harnessOf } from "./native-runtime.js";
 import type { RunnerFile } from "./runner-message.js";
 import { runnerContent } from "./runner-sessions.js";
 import { lostLineMessage } from "./steer.js";
-import { timeWithLead } from "./turn-context.js";
+import { envelopedContent } from "./turn-event.js";
 
 const UNSENT: SentTurnAnswer = { unsent: true };
 
 const KEPT_PICTURE = /^Image .* is attachment (\S+)$/su;
-
-const AHEAD_PLACE = {
-  [COMMAND_ROUTE.WORDS]: (ahead, content) => [ahead, ...content],
-  [COMMAND_ROUTE.ESCAPED]: (ahead, content) => [...content, ahead],
-  [COMMAND_ROUTE.BARE]: (_ahead, content) => content,
-  [COMMAND_ROUTE.COMPACT]: (_ahead, content) => content,
-  [COMMAND_ROUTE.GOAL]: (_ahead, content) => content,
-} as const satisfies Record<
-  CommandRoute,
-  (ahead: ContentBlock, content: readonly ContentBlock[]) => readonly ContentBlock[]
->;
 
 function flattensTurn(harness: SentTurnHarness): boolean {
   return harness !== SENT_TURN_HARNESS.UNKNOWN && HARNESS_SPEC[harness].flattensTurn;
@@ -184,17 +166,10 @@ const rebuiltContent = (
       fileImages: SANDBOX_LAYOUT.fileImages,
     });
 
-    const time: ContentBlock = {
-      type: "text",
-      text: timeWithLead(standingContext(undefined, { now, timeZone })),
+    return {
+      content: yield* envelopedContent(agent, line.clientId, content, { now, timeZone }),
+      files,
     };
-
-    const route =
-      harness === SENT_TURN_HARNESS.UNKNOWN
-        ? COMMAND_ROUTE.WORDS
-        : commandRouteOf(HARNESS_COMMANDS[harness], content, false);
-
-    return { content: AHEAD_PLACE[route](time, content), files };
   });
 
 const rebuiltInstructions = (userId: string, agent: Agent, harness: SentTurnHarness) =>

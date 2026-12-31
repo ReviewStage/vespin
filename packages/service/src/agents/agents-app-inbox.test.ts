@@ -148,6 +148,7 @@ import {
   Effect,
   Layer,
   Option,
+  Predicate,
   Redacted,
   Result,
   Schema,
@@ -231,6 +232,7 @@ import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
 import { CREATE_MANAGER_REFUSAL, runCreateOrProposeManager } from "./coder-host/manager-create.js";
 import { NativeAgentSessions } from "./coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
+import { envelopedContent } from "./coder-host/turn-event.js";
 import { runSettings } from "./settings-tool.js";
 import { runSkills } from "./skills-tool.js";
 import { runWorkspaceSetup } from "./workspace-setup-tool.js";
@@ -967,6 +969,21 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       return { ...inbox, db, item: posted.success, askId };
     });
 
+  const managerHeard = (
+    agentSessions: ReturnType<typeof fakeAgentSessions>,
+    owner: string,
+    agentId: string,
+  ) =>
+    Effect.gen(function* () {
+      const { message: words, lineId } = agentSessions.sent.at(-1)?.message ?? {};
+      assert.ok(Predicate.isString(words) && lineId !== undefined);
+      const agent = Option.getOrThrow(yield* readAgent(owner, agentId));
+      const content = [{ type: "text" as const, text: words }];
+      const blocks = yield* envelopedContent(agent, lineId, content, undefined);
+
+      return blocks.map((block) => (block.type === "text" ? block.text : "")).join("\n");
+    });
+
   const managerChatAnswered = (agentSessions = fakeAgentSessions()) =>
     Effect.gen(function* () {
       const asked = yield* askedOnManagerChat(agentSessions);
@@ -1672,16 +1689,19 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
-        const { said } = yield* managerChatAnswered(agentSessions);
-
-        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
+        const { said, owner, agent, item } = yield* managerChatAnswered(agentSessions);
+        const heard = yield* managerHeard(agentSessions, owner, agent.id);
 
         assert.deepEqual(
           { text: said.text, inThread: said.threadRoot, fromInbox: said.inboxMessageId !== null },
           { text: "Ship it.", inThread: "a1b2c3d4", fromInbox: true },
         );
-        assert.ok(heard.includes(`message ${said.id} in thread a1b2c3d4:`), heard);
-        assert.ok(heard.includes('Answering your ask \\"App icon: sign off?\\": Chose'), heard);
+        assert.ok(heard.includes(`kind="member" from="${said.id}" thread="a1b2c3d4"`), heard);
+        assert.ok(
+          heard.includes(`<ask-answer key="${item.key}" choice="Approve the icon" />`),
+          heard,
+        );
+        assert.ok(heard.includes('Answering your ask "App icon: sign off?": Chose'), heard);
       }),
   );
 
@@ -1836,15 +1856,15 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
         assert.ok(said !== undefined, JSON.stringify(thread));
 
-        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
+        const heard = yield* managerHeard(agentSessions, owner, agent.id);
 
         assert.deepEqual(
           { text: said.text, inThread: said.threadRoot, fromInbox: said.inboxMessageId !== null },
           { text: "", inThread: "a1b2c3d4", fromInbox: true },
         );
-        assert.ok(heard.includes(`message ${said.id} in thread a1b2c3d4:`), heard);
+        assert.ok(heard.includes(`kind="member" from="${said.id}" thread="a1b2c3d4"`), heard);
         assert.ok(
-          heard.includes('Resolved your ask \\"App icon: sign off?\\" without an answer.'),
+          heard.includes('Resolved your ask "App icon: sign off?" without an answer.'),
           heard,
         );
 

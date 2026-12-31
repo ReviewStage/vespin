@@ -114,6 +114,7 @@ import {
   resentOf,
   rigKeyRing,
   sandboxLaunch,
+  wholeOf,
   wordsOf,
   writtenLine,
 } from "../../testing/runner-rig.js";
@@ -437,6 +438,7 @@ const macLaunch = (userId: string, deviceId: string, lineId: string) =>
       firstSequence: config.firstSequence,
       ahead: lines.flatMap(aheadOf),
       texts: lines.flatMap(wordsOf),
+      whole: lines.flatMap(wholeOf),
       resent: lines.flatMap(resentOf),
     };
 

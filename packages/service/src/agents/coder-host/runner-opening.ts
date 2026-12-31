@@ -6,6 +6,7 @@ import { firstWaitingRunnerLine, notedRunnerLine } from "@repo/database/models/r
 import { turnAwaitedByLine } from "@repo/database/models/turn-state";
 import { type ConversationTarget, NOTE_STANDING, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { Clock, Effect, Option, Result } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
@@ -31,6 +32,8 @@ import {
   switchedWords,
   type TurnHanded,
 } from "./turn-context.js";
+import { withoutEnvelopeTags } from "./turn-envelope.js";
+import { envelopedContent } from "./turn-event.js";
 import {
   coderTurnMessage,
   handedValue,
@@ -132,16 +135,38 @@ export const openedLine = <R = never>(
 
     const awaited = yield* awaitedBy(agent, sent.line.uuid);
 
-    const { content } = sent.line;
+    const turnId = sent.turnId ?? Option.getOrUndefined(awaited);
 
     const turn = {
-      turnId: sent.turnId ?? Option.getOrUndefined(awaited),
+      turnId,
       spoken: sent.spoken,
-      words: textOf(content),
+      words: textOf(sent.line.content),
       fresh: fresh && Option.isNone(pending),
     };
 
     const opened = yield* coderTurnMessage(admitted, agent, turn, handed, now, prompt);
+
+    const manages = agent.kind === AGENT_KIND.MANAGER;
+
+    const joins =
+      turnId !== undefined &&
+      handed.enveloped?.turnId === turnId &&
+      handed.enveloped.lineId !== sent.line.uuid;
+
+    const content = manages
+      ? yield* envelopedContent(
+          agent,
+          sent.line.uuid,
+          sent.line.content,
+          joins ? undefined : opened.clock,
+        )
+      : sent.line.content;
+
+    const enveloped = joins
+      ? handed.enveloped
+      : manages && turnId !== undefined
+        ? { turnId, lineId: sent.line.uuid }
+        : undefined;
 
     const switched = fresh ? handed.switched : undefined;
     const beside = besideBytes(opened.text, content);
@@ -154,7 +179,10 @@ export const openedLine = <R = never>(
           : undefined;
 
     const note = yield* sourceMissedNoted(ctx, agent, sessionId, awaited);
-    const words = [replay, opened.text].filter((part) => part !== undefined);
+
+    const words = [replay, opened.text].flatMap((part) =>
+      part === undefined ? [] : [manages ? withoutEnvelopeTags(part) : part],
+    );
 
     const ahead: readonly ContentBlock[] = [
       ...(note === undefined ? [] : [{ type: "text" as const, text: note }]),
@@ -173,6 +201,7 @@ export const openedLine = <R = never>(
 
     const next: TurnHanded = {
       ...(read ? opened.handed : handed),
+      ...(enveloped === undefined ? undefined : { enveloped }),
       experiments: kept,
     };
 
