@@ -166,6 +166,26 @@ public final class NativeInteractionsModule: Module {
       }
     }
 
+    View(MessageBarView.self) {
+      Events("onPressQuick", "onPressMore")
+
+      Prop("quick") { (view: MessageBarView, quick: String) in
+        view.quick = quick
+      }
+
+      Prop("more") { (view: MessageBarView, more: String) in
+        view.more = more
+      }
+
+      Prop("row") { (view: MessageBarView, row: String) in
+        view.row = row
+      }
+
+      AsyncFunction("toggle") { (view: MessageBarView) in
+        view.toggle()
+      }
+    }
+
     View(MenuButtonView.self) {
       Events("onPressPlace")
 

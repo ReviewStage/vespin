@@ -32,7 +32,7 @@ import {
 import { LETTER_SCALE, TILE_GLYPH_SCALE, TILE_MARK_SCALE, TILE_ROUNDING } from "./mark-look.js";
 import { FACE_KIND, type FaceKind } from "./marks.js";
 import { NativeText as Text } from "./native-text.js";
-import { Press, RowPress } from "./press.js";
+import { Press } from "./press.js";
 import { type MessageReminded, messageMarkDue, NativeReminderMark } from "./reminder-mark.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { useColors } from "./tokens/colors.js";
@@ -373,14 +373,12 @@ export function MessageRow({
   reminded,
   settled,
   waiting,
-  onOpen,
   children,
 }: {
   readonly name: string;
   readonly heard?: string | undefined;
   readonly face: ReactNode;
   readonly opens: boolean;
-  readonly onOpen?: (() => void) | undefined;
   readonly settled?: SettledSaid | undefined;
   readonly waiting?: boolean | undefined;
   readonly address?: string | undefined;
@@ -398,7 +396,7 @@ export function MessageRow({
   const colors = useColors();
   const stacked = useAccessibilitySize();
 
-  const seated = (
+  const said = (
     <View style={styles.seated}>
       <View style={styles.seat}>
         {opens ? (
@@ -472,8 +470,6 @@ export function MessageRow({
   const above = {
     paddingTop: gap ?? (opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP),
   } as const;
-
-  const said = onOpen === undefined ? seated : <RowPress onPress={onOpen}>{seated}</RowPress>;
 
   return (
     <View style={above}>

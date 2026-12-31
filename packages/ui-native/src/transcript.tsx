@@ -95,10 +95,12 @@ import {
   HeldLeadProvider,
   HeldMenu,
   MessageMenu,
+  MessageRowBar,
   MessageWords,
   type PictureOrigin,
   PictureOriginProvider,
   PictureSetProvider,
+  type PieceSelection,
   TurnActs,
   useCopyWords,
   useMessageGround,
@@ -510,6 +512,7 @@ function InboxReplyBody({
   width,
   more,
   groups,
+  piece,
   drawing,
 }: {
   readonly reply: MessageParts;
@@ -517,6 +520,7 @@ function InboxReplyBody({
   readonly width: number;
   readonly more: readonly HeldAct[];
   readonly groups: readonly LongPressGroup[];
+  readonly piece: PieceSelection;
   readonly drawing: RowDrawing;
 }) {
   return (
@@ -529,6 +533,7 @@ function InboxReplyBody({
         more={more}
         groups={groups}
         width={width}
+        piece={piece}
       >
         <MessageBody
           message={reply}
@@ -633,6 +638,21 @@ function ChannelSaid({
   const undeliveredUnder = <UndeliveredUnder line={undelivered} />;
   const wordsShown = !wordless && inboxReply === undefined;
   const { tones } = useEmojiTones();
+  const link = item.quiet === true ? undefined : drawing.messageLink?.(item.place.row);
+  const placed = item.placed ?? [{ kind: CHAT_PIECE.WORDS, text: words }];
+  const [selected, setSelected] = useRecycledRowState<number | undefined>(undefined);
+
+  const pieceAt = (index: number): PieceSelection => ({
+    on: selected === index,
+    set: (on) => setSelected(on ? index : undefined),
+  });
+
+  const firstWords =
+    inboxReply === undefined
+      ? wordless
+        ? -1
+        : placed.findIndex((piece) => piece.kind === CHAT_PIECE.WORDS)
+      : 0;
 
   const menu = chatMessageMenu({
     reply: thread === undefined || open === undefined ? undefined : () => open(thread.root),
@@ -667,7 +687,6 @@ function ChannelSaid({
       via={item.via}
       onOpenLink={drawing.onOpenLink}
       reminded={drawing.messageReminded?.(item)}
-      onOpen={thread === undefined || open === undefined ? undefined : () => open(thread.root)}
     >
       {item.answer === undefined ||
       (item.answer.stamp === undefined && item.answer.ask === undefined)
@@ -723,12 +742,13 @@ function ChannelSaid({
           width={width}
           more={drawing.messageMore?.(item) ?? []}
           groups={reacting}
+          piece={pieceAt(firstWords)}
           drawing={drawing}
         />
       )}
       {!wordsShown
         ? null
-        : (item.placed ?? [{ kind: CHAT_PIECE.WORDS, text: words }]).map((piece, index, pieces) => {
+        : placed.map((piece, index, pieces) => {
             const lastWords = pieces
               .slice(index + 1)
               .every((each) => each.kind !== CHAT_PIECE.WORDS);
@@ -744,12 +764,13 @@ function ChannelSaid({
                 key={index}
                 words={item.words}
                 at={item.at}
-                link={item.quiet === true ? undefined : drawing.messageLink?.(item.place.row)}
+                link={link}
                 more={menu.more}
                 groups={reacting}
                 undelivered={undelivered}
                 foot={lastWords ? undeliveredUnder : undefined}
                 hugs={width}
+                piece={pieceAt(index)}
               >
                 <View>
                   <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
@@ -805,18 +826,29 @@ function ChannelSaid({
 
   return (
     <View style={styles.message}>
-      {bare ? (
-        <HeldMenu
-          acts={menu.more}
-          groups={reacting}
-          width={rowWidth(drawing.column)}
-          ground={ground}
-        >
-          {message}
-        </HeldMenu>
-      ) : (
-        message
-      )}
+      <MessageRowBar
+        words={inboxReply?.words ?? item.words}
+        at={item.at}
+        link={inboxReply === undefined ? link : undefined}
+        more={menu.more}
+        groups={reacting}
+        undelivered={undelivered}
+        selecting={selected !== undefined}
+        onSelectText={firstWords < 0 ? undefined : () => setSelected(firstWords)}
+      >
+        {bare ? (
+          <HeldMenu
+            acts={menu.more}
+            groups={reacting}
+            width={rowWidth(drawing.column)}
+            ground={ground}
+          >
+            {message}
+          </HeldMenu>
+        ) : (
+          message
+        )}
+      </MessageRowBar>
     </View>
   );
 }

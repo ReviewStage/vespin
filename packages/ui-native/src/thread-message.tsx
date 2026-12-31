@@ -42,7 +42,7 @@ import { NativeText } from "./native-text.js";
 import { Picture } from "./picture.js";
 import { PictureSet, type SetPicture } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
-import { Press } from "./press.js";
+import { OwnPresses, Press } from "./press.js";
 import { ReactionPillChips } from "./reaction-chips.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import { ReplayPrivate } from "./replay-private.js";
@@ -526,7 +526,7 @@ export function ThreadMessageRow({
           <PictureOriginProvider origin={messageOrigin(message)}>
             <MessageBody message={message} drawing={drawing} width={width} />
           </PictureOriginProvider>
-          {message.held}
+          {message.held === undefined ? null : <OwnPresses>{message.held}</OwnPresses>}
           {message.settled === undefined ? null : (
             <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
           )}
