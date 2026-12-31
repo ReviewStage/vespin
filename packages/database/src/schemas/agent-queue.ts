@@ -1,5 +1,3 @@
-import type { HostedApiError } from "@repo/features";
-import type { QueuePause } from "@repo/features/agent-queue-wire";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import { sql } from "drizzle-orm";
 import {
@@ -44,12 +42,3 @@ export const queuedMessage = pgTable(
       .where(sql`${table.sendKey} is not null`),
   ],
 );
-
-export const agentQueue = pgTable("agent_queue", {
-  agentId: uuid("agent_id")
-    .primaryKey()
-    .references(() => agentTable.id, { onDelete: "cascade" }),
-  revision: integer("revision").notNull(),
-  pausedBecause: text("paused_because").$type<QueuePause>(),
-  pausedRefusal: text("paused_refusal").$type<HostedApiError>(),
-});

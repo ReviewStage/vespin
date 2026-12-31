@@ -16,7 +16,7 @@ import { expect } from "vitest";
 import { createAutomation, recordAutomationRun } from "../models/automation-store.js";
 import { appendSessionSegment } from "../models/claude-session-segments.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentQueue, queuedMessage } from "../schemas/agent-queue.js";
+import { queuedMessage } from "../schemas/agent-queue.js";
 import { agentRunnerLeaseTable } from "../schemas/agent-runner-lease.js";
 import { agentWakeupTable } from "../schemas/agent-wakeup.js";
 import { attachmentBlobTombstone } from "../schemas/attachment-blob-tombstone.js";
@@ -82,8 +82,9 @@ const openClonedState = Effect.gen(function* () {
     .insert(queuedMessage)
     .values({ id: queuedMessageId, agentId, userId, position: 0, text: "Next step" });
   yield* db
-    .insert(agentQueue)
-    .values({ agentId, revision: 1, pausedBecause: QUEUE_PAUSE.TURN_FAILED });
+    .update(agentTable)
+    .set({ queueRevision: 1, queuePausedBecause: QUEUE_PAUSE.TURN_FAILED })
+    .where(eq(agentTable.id, agentId));
   yield* appendSessionSegment(
     { userId, conversationId: agent.conversationId },
     { projectKey: "-workspace-repository", sessionId },
@@ -173,9 +174,9 @@ const standingOf = (state: ClonedState) =>
       .where(eq(attachmentBlobTombstone.key, `attachments/${state.agentId}`));
 
     const [queue] = yield* db
-      .select({ pausedBecause: agentQueue.pausedBecause })
-      .from(agentQueue)
-      .where(eq(agentQueue.agentId, state.agentId));
+      .select({ pausedBecause: agentTable.queuePausedBecause })
+      .from(agentTable)
+      .where(eq(agentTable.id, state.agentId));
 
     const [made] = yield* db
       .select({ enabled: automation.enabled })

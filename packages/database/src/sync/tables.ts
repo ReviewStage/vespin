@@ -9,7 +9,6 @@ import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { agentMessageReaction } from "../schemas/agent-message-reaction.js";
 import { agentMilestone } from "../schemas/agent-milestone.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
-import { agentQueue } from "../schemas/agent-queue.js";
 import { agentRead } from "../schemas/agent-read.js";
 import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { agentSandboxTable } from "../schemas/agent-sandbox.js";
@@ -189,11 +188,43 @@ export const managerEveryoneSync = defineSyncTable(managerEveryone, {
   log: LOG.EVERY,
 });
 
+const AGENT_UNWATCHED_COLUMNS = [
+  agentTable.lastStep,
+  agentTable.publishedRead,
+  agentTable.instructions,
+  agentTable.managerTemplate,
+  agentTable.sandboxProvider,
+  agentTable.allowedServers,
+  agentTable.runnerLaunchedAt,
+  agentTable.cwd,
+];
+
+const AGENT_UNLISTED_COLUMNS: readonly PgColumn[] = [
+  ...AGENT_UNWATCHED_COLUMNS,
+  agentTable.queueRevision,
+  agentTable.queuePausedBecause,
+  agentTable.queuePausedRefusal,
+];
+
+const AGENT_LISTED_COLUMNS = Object.values(getTableColumns(agentTable)).filter(
+  (column) => !AGENT_UNLISTED_COLUMNS.includes(column),
+);
+
 export const agentSync = defineSyncTable(agentTable, {
   topics: [
     { kind: TOPIC.AGENT, column: agentTable.id },
-    { kind: TOPIC.TASK, column: agentTable.taskId },
-    { kind: TOPIC.WORKSPACE, column: agentTable.organizationId },
+    {
+      kind: TOPIC.TASK,
+      column: agentTable.taskId,
+      on: TOPIC_ON.CHANGE,
+      changes: AGENT_LISTED_COLUMNS,
+    },
+    {
+      kind: TOPIC.WORKSPACE,
+      column: agentTable.organizationId,
+      on: TOPIC_ON.CHANGE,
+      changes: AGENT_LISTED_COLUMNS,
+    },
     {
       kind: TOPIC.WORKSPACE_MANAGER_CHATS,
       column: agentTable.organizationId,
@@ -215,16 +246,7 @@ export const agentSync = defineSyncTable(agentTable, {
       ],
     },
   ],
-  ignore: [
-    agentTable.lastStep,
-    agentTable.publishedRead,
-    agentTable.instructions,
-    agentTable.managerTemplate,
-    agentTable.sandboxProvider,
-    agentTable.allowedServers,
-    agentTable.runnerLaunchedAt,
-    agentTable.cwd,
-  ],
+  ignore: AGENT_UNWATCHED_COLUMNS,
   log: LOG.EVERY,
 });
 
@@ -615,10 +637,6 @@ const agentRunnerRecordSync = defineSyncTable(agentRunnerRecord, {
     agentRunnerRecord.fingerprint,
     agentRunnerRecord.commandId,
   ],
-});
-
-export const agentQueueSync = defineSyncTable(agentQueue, {
-  topics: [{ kind: TOPIC.AGENT, column: agentQueue.agentId }],
 });
 
 export const deviceAgentLineSync = defineSyncTable(deviceAgentLine, {
@@ -1063,7 +1081,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   integrationConnectionSync,
   runnerLineSync,
   agentRunnerRecordSync,
-  agentQueueSync,
   agentSandboxSync,
   voiceCallSync,
   agentMessageReactionSync,
