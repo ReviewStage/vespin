@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { purgeExpiredTokens } from "@repo/database/models/expired-tokens";
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { causeKind } from "@repo/runtime/effect";
@@ -65,6 +66,23 @@ const syncLogPruned = (now: number) =>
     }
   });
 
+const expiredTokensPurged = (now: number) =>
+  Effect.gen(function* () {
+    const until =
+      (yield* Clock.currentTimeMillis) +
+      Duration.toMillis(MAINTENANCE_RECONCILE.EXPIRED_TOKENS_BUDGET);
+
+    let purged = 0;
+
+    while (true) {
+      const batch = yield* purgeExpiredTokens(new Date(now));
+      purged += batch.purged;
+
+      if (!batch.more || (yield* Clock.currentTimeMillis) >= until) return purged;
+      yield* Effect.sleep(MAINTENANCE_RECONCILE.EXPIRED_TOKENS_PAUSE);
+    }
+  });
+
 const RECONCILE_STEPS: readonly ReconcileStep[] = [
   {
     name: "dueChecks",
@@ -86,6 +104,7 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
   },
   { name: "releaseDeletedSandboxes", caught: releaseDeletedSandboxes },
   { name: "pruneMachineAsks", caught: pruneMachineAsks },
+  { name: "purgeExpiredTokens", caught: expiredTokensPurged },
   { name: "pruneSandboxRecords", caught: pruneSandboxNamespaceRecords },
   { name: "sandboxPool", caught: reconcileSandboxPool },
   { name: "vercelRetention", budget: Duration.seconds(30), caught: reapVercelRetention },

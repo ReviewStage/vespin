@@ -28,6 +28,7 @@
     "./models/conversation-usage": "./src/models/conversation-usage.js",
     "./models/owned-by": "./src/models/owned-by.js",
     "./models/turn-asker": "./src/models/turn-asker.js",
+    "./models/expired-tokens": "./src/models/expired-tokens.js",
     "./models/from-message": "./src/models/from-message.js",
     "./models/account-store": "./src/models/account-store.js",
     "./models/home-workspace": "./src/models/home-workspace.js",
