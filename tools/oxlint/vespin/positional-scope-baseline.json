@@ -66,10 +66,6 @@
     "readAgentRepositories",
     "recordAgentRepositoryHead"
   ],
-  "packages/database/src/models/agent-runner-lease.ts": [
-    "claimAgentRunnerLease",
-    "releaseAgentRunnerLease"
-  ],
   "packages/database/src/models/agent-runner-record.ts": [
     "forgetAgentRunnerRecord",
     "readAgentRunnerRecord",

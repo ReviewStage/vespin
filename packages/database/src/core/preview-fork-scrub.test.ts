@@ -18,7 +18,6 @@ import { createAutomation, recordAutomationRun } from "../models/automation-stor
 import { appendSessionSegment } from "../models/claude-session-segments.js";
 import { agentTable } from "../schemas/agent.js";
 import { queuedMessage } from "../schemas/agent-queue.js";
-import { agentRunnerLeaseTable } from "../schemas/agent-runner-lease.js";
 import { attachmentBlobTombstone } from "../schemas/attachment-blob-tombstone.js";
 import { automation, automationRun } from "../schemas/automation.js";
 import { claudeSessionBlob, claudeSessionSegment } from "../schemas/claude-session-segment.js";
@@ -71,9 +70,6 @@ const openClonedState = Effect.gen(function* () {
   const sessionId = `session_${randomUUID()}`;
   const queuedMessageId = randomUUID();
 
-  yield* db
-    .insert(agentRunnerLeaseTable)
-    .values({ agentId, holder: randomUUID(), heldUntil: HELD_UNTIL });
   yield* db
     .insert(queuedMessage)
     .values({ id: queuedMessageId, agentId, userId, position: 0, text: "Next step" });
@@ -137,11 +133,6 @@ const standingOf = (state: ClonedState) =>
       .from(turns)
       .where(eq(turns.id, state.turnId));
 
-    const leases = yield* db
-      .select()
-      .from(agentRunnerLeaseTable)
-      .where(eq(agentRunnerLeaseTable.agentId, state.agentId));
-
     const queued = yield* db
       .select()
       .from(queuedMessage)
@@ -180,7 +171,6 @@ const standingOf = (state: ClonedState) =>
 
     return {
       turn: turn?.status,
-      leases: leases.length,
       queued: queued.length,
       wakeups: wakeups.length,
       segments: segments.length,
@@ -193,7 +183,6 @@ const standingOf = (state: ClonedState) =>
 
 const UNTOUCHED = {
   turn: TURN_STATUS.RUNNING,
-  leases: 1,
   queued: 1,
   wakeups: 1,
   segments: 1,
@@ -205,7 +194,6 @@ const UNTOUCHED = {
 
 const SCRUBBED = {
   turn: TURN_STATUS.CANCELED,
-  leases: 0,
   queued: 0,
   wakeups: 0,
   segments: 0,
