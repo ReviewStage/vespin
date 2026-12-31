@@ -249,6 +249,10 @@ it.layer(getTestDB())("a command run on the developer's Mac", (it) => {
         assert.deepEqual(yield* read("user-records"), Option.some(mp4Bytes(80, 60)));
         assert.deepEqual(yield* read("user-records-other"), Option.none());
 
+        yield* withdrawMachineCommand("user-records-other", queued.id);
+        assert.equal(yield* purge, 0, "another account withdraws nothing");
+        assert.deepEqual(yield* read("user-records"), Option.some(mp4Bytes(80, 60)));
+
         yield* withdrawMachineCommand("user-records", queued.id);
         assert.equal(yield* purge, 1, "the answered command's recording goes with its row");
         assert.equal(blobs.objects.size, 0);
