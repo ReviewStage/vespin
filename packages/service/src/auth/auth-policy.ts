@@ -151,6 +151,7 @@ export const ORGANIZATION_OPTIONS = {
       additionalFields: {
         settings: SERVER_ONLY_JSON,
         personalUserId: { type: "string", required: false, input: false, returned: false },
+        lastTaskNumber: { type: "number", required: false, input: false, returned: false },
       },
     },
   },

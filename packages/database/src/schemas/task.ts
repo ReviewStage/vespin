@@ -93,13 +93,6 @@ export const task = pgTable(
   ],
 );
 
-export const taskNumberCounter = pgTable("task_number_counter", {
-  organizationId: text("organization_id")
-    .primaryKey()
-    .references(() => organization.id, { onDelete: "cascade" }),
-  lastNumber: integer("last_number").notNull(),
-});
-
 export const taskNumberForward = pgTable(
   "task_number_forward",
   {

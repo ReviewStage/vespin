@@ -310,6 +310,7 @@ export const organization = pgTable("organization", {
   personalUserId: text("personal_user_id")
     .unique()
     .references(() => user.id, { onDelete: "set null" }),
+  lastTaskNumber: integer("last_task_number").notNull().default(0),
 });
 
 export const member = pgTable(

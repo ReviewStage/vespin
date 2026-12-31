@@ -497,6 +497,7 @@ export const organizationSync = defineSyncTable(organization, {
     { kind: TOPIC.WORKSPACE, column: organization.id },
     { kind: TOPIC.ACCOUNT, column: organization.personalUserId },
   ],
+  ignore: [organization.lastTaskNumber],
   log: LOG.EVERY,
 });
 
