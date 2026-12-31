@@ -284,6 +284,7 @@ function errorOf(call: SandboxCall, refusal: InstaboxRefused): SandboxError {
   return new SandboxUnavailable({
     call,
     ...(retryable ? { retryable } : undefined),
+    ...(retryable && status === HTTP.TOO_MANY_REQUESTS ? { rateLimited: true } : undefined),
     ...(retryAfterSeconds === undefined ? undefined : { retryAfterSeconds }),
     detail,
   });
