@@ -79,6 +79,7 @@ export const MAINTENANCE_RECONCILE = {
   TURN_QUEUED_FOR: Duration.minutes(2),
   RUN_MARGIN: Duration.seconds(30),
   SYNC_LOG_BUDGET: Duration.seconds(15),
+  PAGE_VERSIONS_BUDGET: Duration.seconds(10),
 } as const;
 
 export const VERCEL_RETENTION = {

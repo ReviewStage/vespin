@@ -10,13 +10,30 @@ import {
   pageShowerSchema,
   pageWriteSchema,
 } from "@repo/features/page-wire";
-import { and, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
-import { DateTime, Effect, Option, Schema } from "effect";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  notExists,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { findRow, findRowOption, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
+import { descriptionCommentThread } from "../schemas/attachment.js";
+import { inboxMessage } from "../schemas/inbox-message.js";
+import { slackChatMessage } from "../schemas/slack-installation.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -26,6 +43,12 @@ import {
   reachableAgentRow,
   reachableTask,
 } from "./workspace-store.js";
+
+export const PAGE_VERSION_RETENTION = {
+  KEEP_SUPERSEDED: Duration.days(30),
+  SLACK_POST_WITHIN: Duration.hours(1),
+  PER_BATCH: 200,
+} as const;
 
 const OwnerSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(PAGE_OWNER.TASK), taskId: Schema.String }),
@@ -382,4 +405,92 @@ export function readPageById(
       }),
     });
   });
+}
+
+const deletePrunableVersions = SqlSchema.findAll({
+  Request: Schema.Struct({ supersededBefore: Schema.Date, most: Schema.Int }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ supersededBefore, most }) =>
+    Database.use((db) => {
+      const old = alias(taskPageVersion, "old");
+      const newer = alias(taskPageVersion, "newer");
+
+      const supersededBy = (moment: SQL) =>
+        db
+          .select({ id: newer.id })
+          .from(newer)
+          .where(
+            and(eq(newer.pageId, old.pageId), gt(newer.version, old.version), lt(newer.at, moment)),
+          );
+
+      const commentedOn = db
+        .select({ id: descriptionCommentThread.id })
+        .from(descriptionCommentThread)
+        .where(
+          and(
+            eq(descriptionCommentThread.pageId, old.pageId),
+            eq(descriptionCommentThread.pageVersion, old.version),
+          ),
+        );
+
+      const offeredInAsk = db
+        .select({ id: inboxMessage.id })
+        .from(inboxMessage)
+        .crossJoinLateral(
+          sql`jsonb_path_query(${inboxMessage.ask}, '$.options[*].media[*]') as media`,
+        )
+        .where(
+          sql`media ->> 'pageId' = ${old.pageId}::text and (media ->> 'version')::int = ${old.version}`,
+        );
+
+      const slackPostWindow = sql`${Duration.toSeconds(PAGE_VERSION_RETENTION.SLACK_POST_WITHIN)} * interval '1 second'`;
+
+      const linkedInSlack = db
+        .select({ chatId: slackChatMessage.chatId })
+        .from(slackChatMessage)
+        .innerJoin(
+          inboxMessage,
+          and(
+            eq(inboxMessage.agentId, slackChatMessage.agentId),
+            eq(inboxMessage.chatId, slackChatMessage.chatId),
+          ),
+        )
+        .where(
+          and(
+            sql`${inboxMessage.text} like '%' || ${old.pageId}::text || '%'`,
+            gte(slackChatMessage.createdAt, old.at),
+            notExists(supersededBy(sql`${slackChatMessage.createdAt} - ${slackPostWindow}`)),
+          ),
+        );
+
+      const prunable = db
+        .select({ id: old.id })
+        .from(old)
+        .where(
+          and(
+            exists(supersededBy(sql`${supersededBefore.toISOString()}::timestamptz`)),
+            notExists(commentedOn),
+            notExists(offeredInAsk),
+            notExists(linkedInSlack),
+          ),
+        )
+        .limit(most);
+
+      return db
+        .delete(taskPageVersion)
+        .where(inArray(taskPageVersion.id, prunable))
+        .returning({ id: taskPageVersion.id });
+    }),
+});
+
+export function prunePageVersions(now: Date): TaskStoreEffect<number> {
+  return Effect.map(
+    deletePrunableVersions({
+      supersededBefore: new Date(
+        now.getTime() - Duration.toMillis(PAGE_VERSION_RETENTION.KEEP_SUPERSEDED),
+      ),
+      most: PAGE_VERSION_RETENTION.PER_BATCH,
+    }),
+    (rows) => rows.length,
+  );
 }

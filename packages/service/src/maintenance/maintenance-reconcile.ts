@@ -1,6 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
+import { prunePageVersions } from "@repo/database/models/task-pages";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry, VercelSnapshots } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect, type Layer } from "effect";
@@ -50,15 +51,17 @@ class ReconcileStepsFailed extends Data.TaggedError("ReconcileStepsFailed")<{
   readonly answer: ReconcileAnswer;
 }> {}
 
-const syncLogPruned = (now: number) =>
-  Effect.gen(function* () {
-    const until =
-      (yield* Clock.currentTimeMillis) + Duration.toMillis(MAINTENANCE_RECONCILE.SYNC_LOG_BUDGET);
+const prunedWithin = <E>(
+  budget: Duration.Duration,
+  prune: (now: Date) => Effect.Effect<number, E, DatabaseServices>,
+) =>
+  Effect.fnUntraced(function* (now: number) {
+    const until = (yield* Clock.currentTimeMillis) + Duration.toMillis(budget);
 
     let pruned = 0;
 
     while (true) {
-      const batch = yield* pruneSyncLog(new Date(now));
+      const batch = yield* prune(new Date(now));
       pruned += batch;
 
       if (batch === 0 || (yield* Clock.currentTimeMillis) >= until) return pruned;
@@ -75,7 +78,14 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
         MAINTENANCE_RECONCILE.OVERDUE_PER_KIND,
       ),
   },
-  { name: "pruneSyncLog", caught: syncLogPruned },
+  {
+    name: "pruneSyncLog",
+    caught: prunedWithin(MAINTENANCE_RECONCILE.SYNC_LOG_BUDGET, pruneSyncLog),
+  },
+  {
+    name: "prunePageVersions",
+    caught: prunedWithin(MAINTENANCE_RECONCILE.PAGE_VERSIONS_BUDGET, prunePageVersions),
+  },
   {
     name: "republishTurns",
     caught: (now) => republishQueuedTurns(now, MAINTENANCE_RECONCILE.TURN_QUEUED_FOR),
