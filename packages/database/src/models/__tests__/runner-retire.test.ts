@@ -118,6 +118,7 @@ it.layer(getTestDB())("pruning runner lines", (it) => {
         status: TurnOpenStatus | typeof TURN_STATUS.SETTLED,
       ) {
         const lineId = randomUUID();
+
         const [turn] = yield* db
           .insert(turns)
           .values({
@@ -155,6 +156,7 @@ it.layer(getTestDB())("pruning runner lines", (it) => {
       yield* lineWritten("young", 29, TURN_STATUS.SETTLED);
 
       const pruned = yield* pruneRunnerLines(now);
+
       const kept = yield* db
         .select({ text: runnerLine.text })
         .from(runnerLine)
