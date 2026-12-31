@@ -262,7 +262,7 @@ function ChoiceWords({
         <span
           className={cn(
             "ui-choice-label min-w-0 wrap-anywhere",
-            nested ? "font-normal" : "font-label",
+            nested ? "font-text" : "font-label",
             labelFlex(option, look),
           )}
         >
