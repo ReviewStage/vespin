@@ -79,7 +79,7 @@ import { chatFileChips } from "./chat-file-chips.js";
 import { AgentFace } from "./feed-message.js";
 import { DROPPED_KINDS, handDrop, handedOf } from "./handed-drops.js";
 import { deckCardLater, laterDeckCard } from "./inbox-deck-done.js";
-import { InboxFocusCard, useReadWhileShown } from "./inbox-feed.js";
+import { entryHolding, InboxFocusCard, useReadWhileShown } from "./inbox-feed.js";
 import { useInboxStanding } from "./inbox-item-parts.js";
 import {
   MAIL_LATEST,
@@ -537,7 +537,15 @@ function MailPanes({
   const list = useRef<HTMLDivElement | null>(null);
   const readerId = tasks.me;
   const [width, setWidth] = useState<number | undefined>(undefined);
-  const [opened, setOpened] = useState(routed.thread !== undefined);
+  const [opened, setOpened] = useState(routed.thread !== undefined || routed.itemId !== undefined);
+
+  const [itemShown, setItemShown] = useState(routed.itemId);
+
+  if (routed.itemId !== itemShown) {
+    setItemShown(routed.itemId);
+
+    if (routed.itemId !== undefined) setOpened(true);
+  }
 
   const split = useSideSplit({
     at: SIDE_SPLIT_AT.START,
@@ -560,14 +568,23 @@ function MailPanes({
 
   if (view.deck !== deck) setDeck(view.deck);
 
-  const pick: MailPick = routed.thread === undefined ? MAIL_START : { key: routed.thread };
+  const itemKey = routed.itemId === undefined ? undefined : entryHolding(cards, routed.itemId)?.key;
+
+  const pickedKey = routed.thread ?? itemKey;
+  const pick: MailPick = pickedKey === undefined ? MAIL_START : { key: pickedKey };
   const listed = mailListed(cards, view);
   const [hold, setHold] = useState<MailHold | undefined>(undefined);
   const nextHold = mailHoldOf(hold, listed, cards, pick);
 
   if (nextHold !== hold) setHold(nextHold);
 
-  const remaining = mailHeld(listed, cards, nextHold, (card) => cardPutOff(card, now));
+  const remaining = mailHeld(
+    listed,
+    cards,
+    nextHold,
+    (card) => card.key !== itemKey && cardPutOff(card, now),
+  );
+
   const picked = mailPicked(remaining, pick);
 
   const { current, at } = picked;
@@ -605,7 +622,7 @@ function MailPanes({
   }, [currentKey, listShown]);
 
   const show = (next: MailPick | undefined, replace: boolean) => {
-    if (next !== undefined) routed.onThread(next.key, replace);
+    if (next !== undefined && next.key !== pick.key) routed.onThread(next.key, replace);
   };
 
   const stepBy = (by: MailStep) => show(mailStep(remaining, pick, by), false);
