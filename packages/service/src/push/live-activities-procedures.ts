@@ -63,8 +63,14 @@ export function liveActivitiesProcedures(seams: LiveActivitiesProcedureSeams) {
 
     activityToken: handle(
       hostedOperations["liveActivities.activityToken"],
-      function* ({ input, db }) {
-        return yield* registered(db, input, LIVE_ACTIVITY_TOKEN.ACTIVITY);
+      function* ({ input, db, userId }) {
+        const done = yield* registered(db, input, LIVE_ACTIVITY_TOKEN.ACTIVITY);
+        yield* afterResponse(
+          "a registered live activity's refresh",
+          refreshLiveActivity(userId, LIVE_ACTIVITY_CAUSE.ROUTINE),
+        );
+
+        return done;
       },
     ),
 
