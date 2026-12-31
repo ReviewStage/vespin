@@ -368,7 +368,7 @@ function MemoryRow({
         ),
         description: <SavedLine shown={shown} workspaceStep={workspaceStep} />,
         control: <MemoryUse memory={memory} />,
-        controls: SETTINGS_ROW_CONTROLS.BESIDE,
+        controls: SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW,
         align: SETTINGS_ROW_ALIGN.FIRST_LINE,
       }}
     />
