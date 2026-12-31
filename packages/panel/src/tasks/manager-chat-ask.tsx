@@ -71,6 +71,7 @@ import {
 } from "./inbox-ask-controls.js";
 import { type InboxResolver, resolveAction, useInboxResolver } from "./inbox-close.js";
 import { InboxPictures } from "./inbox-pictures.js";
+import { AskingMessage } from "./open-in-thread.js";
 import { threadIn, useReaderThreadsPage } from "./reader-threads.js";
 import { SetupAskCard } from "./setup-card.js";
 import type { SkillSource } from "./skill-picker.js";
@@ -337,6 +338,14 @@ function SettledChatAsk({ messageId }: { messageId: string }): React.JSX.Element
 }
 
 export function ChatMessageAsk({ messageId }: { messageId: string }): ReactNode {
+  return (
+    <AskingMessage value={messageId}>
+      <ChatMessageAskOf messageId={messageId} />
+    </AskingMessage>
+  );
+}
+
+function ChatMessageAskOf({ messageId }: { messageId: string }): ReactNode {
   const chat = useContext(ManagerAsksContext);
   const item = chat?.byMessage.get(messageId);
   const found = useChatAsk(messageId);

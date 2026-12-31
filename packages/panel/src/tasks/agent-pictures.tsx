@@ -45,8 +45,8 @@ import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { useWordFiles, WordFilesContext } from "./file-chips.js";
 import { useMediaCommentCounts } from "./media-comment-counts.js";
 import { PictureCommentHolderProvider, PictureShownByProvider } from "./media-comments-context.js";
+import { useOpenInThread } from "./open-in-thread.js";
 import { useOpenOnPictureAsk } from "./page-section-ask.js";
-import { useOpenInThread } from "./thread-gallery.js";
 
 export interface AgentPictureDoor {
   readonly owner: string;

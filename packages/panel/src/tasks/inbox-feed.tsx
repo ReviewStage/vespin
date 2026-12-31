@@ -292,6 +292,7 @@ import {
   useItemMessageAsked,
   useMessageReveal,
 } from "./message-links.js";
+import { AskingMessage } from "./open-in-thread.js";
 import { PlaceMark } from "./place-mark.js";
 import { PlaceSkillFiles } from "./place-skill-files.js";
 import { lockOf } from "./private-name.js";
@@ -1454,7 +1455,11 @@ function TaskThreadBody({
         inbox={inbox}
         agent={writer}
         images={images}
-        under={line.kind === ITEM_LINE.HELD ? underOf(line.message) : undefined}
+        under={
+          line.kind === ITEM_LINE.HELD ? (
+            <AskingMessage value={line.message.id}>{underOf(line.message)}</AskingMessage>
+          ) : undefined
+        }
         onView={onView}
         onMarkUnread={markUnreadFrom}
         continues={continuing.has(key)}
@@ -2170,8 +2175,8 @@ function ManagerThreadCard({
   const body = (
     <ManagerAsksProvider value={asks}>
       <AsksInThreadProvider value>
-        <AgentPicturesProvider value={pictures}>
-          <ThreadGallery media={threadMedia}>
+        <ThreadGallery media={threadMedia}>
+          <AgentPicturesProvider value={pictures}>
             <div ref={scope} className="contents">
               {cardLines.map((each) => {
                 if (each.kind === CHAT_THREAD_LINE.QUIET) {
@@ -2241,27 +2246,27 @@ function ManagerThreadCard({
                 );
               })}
             </div>
-          </ThreadGallery>
-        </AgentPicturesProvider>
-        {manager === undefined || !near ? null : (
-          <LazyBoundary
-            fallback={null}
-            loaded={managerChatLoaded}
-            landedFailure={LANDED_FAILURE.PASSED_UP}
-          >
-            <MANAGER_THREAD_BOX
-              agent={manager}
-              control={managerAgents}
-              shown={false}
-              root={thread.rootId}
-              messages={messages}
-              replyScope={scope}
-              landed={landed}
-              runBefore={runEnd(cardRun)}
-              alone={alone}
-            />
-          </LazyBoundary>
-        )}
+          </AgentPicturesProvider>
+          {manager === undefined || !near ? null : (
+            <LazyBoundary
+              fallback={null}
+              loaded={managerChatLoaded}
+              landedFailure={LANDED_FAILURE.PASSED_UP}
+            >
+              <MANAGER_THREAD_BOX
+                agent={manager}
+                control={managerAgents}
+                shown={false}
+                root={thread.rootId}
+                messages={messages}
+                replyScope={scope}
+                landed={landed}
+                runBefore={runEnd(cardRun)}
+                alone={alone}
+              />
+            </LazyBoundary>
+          )}
+        </ThreadGallery>
       </AsksInThreadProvider>
     </ManagerAsksProvider>
   );

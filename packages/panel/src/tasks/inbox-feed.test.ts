@@ -16,6 +16,7 @@ import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_OPTION_MEDIA,
   INBOX_REPLY,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
@@ -1865,6 +1866,88 @@ test.each(["a Manager's thread", "a task's thread"])(
     expect(await step("ArrowRight")).toBe("After.png");
   },
 );
+
+test("a picture two questions share opens on the question it was pressed in", async () => {
+  const png = { contentType: "image/png", base64: "iVBORw0KGgo=" } as const;
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+      Promise.resolve({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_INBOX_ATTACHMENT]: () => Promise.resolve(png),
+  });
+
+  const asked = (
+    id: string,
+    status: (typeof INBOX_ASK_STATUS)["REPLACED" | "OPEN"],
+    createdAt: number,
+  ): InboxMessage => ({
+    id,
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    text: "Which header?",
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      options: [
+        {
+          label: "Tall",
+          media: [
+            {
+              type: INBOX_OPTION_MEDIA.FILE,
+              attachmentId: "f1b2c3d4-0000-4000-8000-000000000204",
+              mediaType: "image/png",
+            },
+          ],
+        },
+        { label: "Short" },
+      ],
+      status,
+    },
+    createdAt,
+  });
+
+  handInbox([
+    {
+      ...SUBJECT,
+      thread: [
+        asked("f1b2c3d4-0000-4000-8000-000000000201", INBOX_ASK_STATUS.REPLACED, 4_000),
+        {
+          id: "f1b2c3d4-0000-4000-8000-000000000202",
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          text: "The page behind it.",
+          files: [{ attachmentId: "picture-page", name: "Page.png", mediaType: "image/png" }],
+          createdAt: 4_001,
+        },
+        asked("f1b2c3d4-0000-4000-8000-000000000203", INBOX_ASK_STATUS.OPEN, 4_002),
+      ],
+    },
+  ]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  await openFeed();
+
+  const pressed = async (at: number) => {
+    const thumbs = [...cardTitled(SUBJECT.title).querySelectorAll("button")].filter((button) =>
+      (button.getAttribute("aria-label") ?? "").startsWith("Picture: "),
+    );
+
+    expect(thumbs).toHaveLength(2);
+    act(() => thumbs[at]?.click());
+    await settleWindow();
+    const viewer = document.querySelector(".attachment-viewer");
+
+    const places = [...(viewer?.querySelectorAll(".attachment-viewer-strip button") ?? [])];
+    const place = places.findIndex((each) => each.getAttribute("aria-current") === "true");
+    act(() => {
+      viewer?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    await settleWindow();
+
+    return [place, places.length];
+  };
+
+  expect(await pressed(0)).toEqual([0, 3]);
+  expect(await pressed(1)).toEqual([2, 3]);
+});
 
 test("the reader's own reply on a Manager's thread card offers Edit, which opens it in place", async () => {
   const thread = managerThread(3, "Which branch ships tonight?", APART);

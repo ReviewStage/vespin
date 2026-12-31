@@ -6,6 +6,7 @@ import {
   sanitizeFileName,
 } from "@repo/features/attachment-model";
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
+import { fileMarkers } from "@repo/features/file-marker";
 import { inboxCommentFiles, picturesDrawn } from "@repo/features/inbox-list-model";
 import {
   INBOX_ASK,
@@ -118,10 +119,16 @@ function inboxFileMedia(
 ): readonly ThreadMedia[] {
   const carried = optionFileIds(message.ask);
   const files = (message.files ?? []).filter((file) => !carried.has(file.attachmentId));
-  const byId = new Map(files.map((file) => [file.attachmentId, file]));
+  const byId = new Map((message.files ?? []).map((file) => [file.attachmentId, file]));
   const { pictures } = inboxCommentFiles(files, message.text, item.id);
 
-  const mediaOf = (file: InboxFile, name: string, alt: string): ThreadMedia => ({
+  const mediaOf = (
+    file: Pick<InboxFile, "attachmentId" | "marks" | "comparison"> & {
+      readonly mediaType: string | undefined;
+    },
+    name: string,
+    alt: string,
+  ): ThreadMedia => ({
     messageId: message.id,
     id: file.attachmentId,
     owner: item.id,
@@ -141,21 +148,44 @@ function inboxFileMedia(
   const listed = (each: readonly InboxFile[]) =>
     each.map((file) => mediaOf(file, sanitizeFileName(file.name), file.name));
 
-  const inline = picturesDrawn(message.text, item.id).flatMap(({ attachmentId, alt, caption }) => {
-    const file = byId.get(attachmentId);
+  const inlineIn = (words: string) =>
+    picturesDrawn(words, item.id).map(({ at, attachmentId, alt, caption }) => {
+      const file = byId.get(attachmentId);
 
-    return file === undefined ? [] : [mediaOf(file, pictureFileName(caption, file.mediaType), alt)];
-  });
+      return {
+        at,
+        media:
+          file === undefined
+            ? mediaOf({ attachmentId, mediaType: undefined }, caption, alt)
+            : mediaOf(file, pictureFileName(caption, file.mediaType), alt),
+      };
+    });
 
   if (message.author === INBOX_MESSAGE_AUTHOR.AGENT) {
-    return [...listed(playedFirst(pictures, (file) => file.mediaType)), ...inline];
+    return [
+      ...listed(playedFirst(pictures, (file) => file.mediaType)),
+      ...inlineIn(message.text).map(({ media }) => media),
+    ];
   }
 
   const marked = markedPictureFiles(message.text, pictures);
   const named = filesInWords(marked.files, marked.words);
   const beside = marked.files.filter((file) => !named.includes(file));
 
-  return [...listed(playedFirst(beside, (file) => file.mediaType)), ...listed(named), ...inline];
+  const markers = fileMarkers(marked.words);
+
+  const inWords = [
+    ...inlineIn(marked.words),
+    ...named.map((file) => ({
+      at: markers.find((marker) => marker.name === file.name)?.start ?? 0,
+      media: mediaOf(file, sanitizeFileName(file.name), file.name),
+    })),
+  ].toSorted((one, other) => one.at - other.at);
+
+  return [
+    ...listed(playedFirst(beside, (file) => file.mediaType)),
+    ...inWords.map(({ media }) => media),
+  ];
 }
 
 function askMedia(

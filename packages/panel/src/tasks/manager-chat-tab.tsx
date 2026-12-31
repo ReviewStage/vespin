@@ -2619,29 +2619,31 @@ function ManagerThreadTabBody({
         <AgentTabFrame label={TAB_WORDS.THREAD} drops>
           <AgentPicturesProvider value={pictures}>
             <UndeliveredLines value={marks}>
-              <ThreadGallery media={threadMedia}>{log}</ThreadGallery>
-              <AgentTabFoot>
-                <ChatThreadBox
-                  messages={threadIds}
-                  shown={shown}
-                  agent={agent}
-                  replyScope={askScope}
-                  inThread={composer.sendWords}
-                  askAt={logDrawn ? askAt : undefined}
-                  takesFocus={takesFocus}
-                  read={chatBox.transcript}
-                  chatBox={chatBox.dock({
-                    box: threadReplyBox(box),
-                    approvalsWaiting: chatBox.approvals.waiting,
-                    transcript: chatBox.transcript,
-                    queue: undefined,
-                    wording: THREAD_BOX_WORDS,
-                    replyScope: logDrawn ? list : undefined,
-                    takesFocus,
-                    suggestsIn: root,
-                  })}
-                />
-              </AgentTabFoot>
+              <ThreadGallery media={threadMedia}>
+                {log}
+                <AgentTabFoot>
+                  <ChatThreadBox
+                    messages={threadIds}
+                    shown={shown}
+                    agent={agent}
+                    replyScope={askScope}
+                    inThread={composer.sendWords}
+                    askAt={logDrawn ? askAt : undefined}
+                    takesFocus={takesFocus}
+                    read={chatBox.transcript}
+                    chatBox={chatBox.dock({
+                      box: threadReplyBox(box),
+                      approvalsWaiting: chatBox.approvals.waiting,
+                      transcript: chatBox.transcript,
+                      queue: undefined,
+                      wording: THREAD_BOX_WORDS,
+                      replyScope: logDrawn ? list : undefined,
+                      takesFocus,
+                      suggestsIn: root,
+                    })}
+                  />
+                </AgentTabFoot>
+              </ThreadGallery>
             </UndeliveredLines>
           </AgentPicturesProvider>
         </AgentTabFrame>

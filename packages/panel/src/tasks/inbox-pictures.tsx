@@ -35,7 +35,7 @@ import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { recordingComparisonOf } from "../recording-comparison.js";
 import { AttachmentViewer } from "./attachment-viewer.js";
 import { useMediaCommentCounts } from "./media-comment-counts.js";
-import { useOpenInThread } from "./thread-gallery.js";
+import { useOpenInThread } from "./open-in-thread.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
 
 interface DrawnPicture {

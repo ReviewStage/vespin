@@ -44,8 +44,8 @@ import { uploadPreviewUrl } from "../attachment-upload.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 import { type MediaCommentCount, useMediaCommentCounts } from "./media-comment-counts.js";
+import { useOpenInThread } from "./open-in-thread.js";
 import { useOpenOnPictureAsk } from "./page-section-ask.js";
-import { useOpenInThread } from "./thread-gallery.js";
 
 const BOX_CHIPS = new WeakMap<MessageAttachment, FileChip>();
 
