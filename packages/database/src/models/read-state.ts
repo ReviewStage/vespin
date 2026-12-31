@@ -140,7 +140,7 @@ const deleteTargets = SqlSchema.void({
 export function readersMarkOn(
   { userId }: Pick<AccountDatabase, "userId">,
   kind: Exclude<ReadStateTargetKind, typeof READ_STATE_TARGET.MANAGER_CHAT_THREAD>,
-  id: SQLWrapper,
+  id: string | SQLWrapper,
 ): SQL | undefined {
   return and(
     eq(readState.userId, userId),

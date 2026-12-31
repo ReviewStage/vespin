@@ -21,7 +21,7 @@ import { deleteConversations } from "./conversation-delete.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { deleteFollowers } from "./follower-rows.js";
 import { settleManagerChatLines } from "./manager-chat-messages.js";
-import { deleteReadStateForTargets } from "./read-state.js";
+import { deleteReadStateForAgents, deleteReadStateForTargets } from "./read-state.js";
 import { deleteSectionEntries } from "./section-entry-rows.js";
 import { deletePinsOn } from "./user-pin-store.js";
 import { agentVisibleTo } from "./workspace-store.js";
@@ -311,6 +311,7 @@ export function endVoiceCall(callerId: string, id: string): VoiceCallEffect<bool
       yield* deleteSectionEntries({ agentIds: [agentId] });
       yield* deleteFollowers({ agentIds: [agentId] });
       yield* deletePinsOn(USER_PIN_TARGET.AGENT, [agentId]);
+      yield* deleteReadStateForAgents([agentId]);
       yield* deleteConversations([conversationId]);
       const locked = yield* lockCallerTask({ callerId, taskId });
 

@@ -6,14 +6,7 @@ import {
   agentVisibleTo,
   taskReadableBy,
 } from "@repo/database/models/workspace-store";
-import {
-  agentPullRequest,
-  agentRead,
-  device,
-  follower,
-  readState,
-  userPin,
-} from "@repo/database/schemas";
+import { agentPullRequest, device, follower, readState, userPin } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { organization, user } from "@repo/database/schemas/auth";
 import { automationRun } from "@repo/database/schemas/automation";
@@ -24,7 +17,6 @@ import {
   agentApprovalSync,
   agentMilestoneSync,
   agentPullRequestSync,
-  agentReadSync,
   agentSandboxSync,
   agentSync,
   automationRunSync,
@@ -104,7 +96,7 @@ function waysAgentsMoved(moved: SyncMoved): readonly SQL[] {
     liveKeysIn(agentTable.id, [
       ...agents,
       ...moved.keys(userPinSync, userPin.targetId),
-      ...moved.keys(agentReadSync, agentRead.agentId),
+      ...moved.keys(readStateSync, readState.targetId),
       ...moved.keys(agentPullRequestSync, agentPullRequest.agentId),
       ...moved.topics(agentMilestoneSync, TOPIC.AGENT),
       ...moved.topics(agentApprovalSync, TOPIC.AGENT),

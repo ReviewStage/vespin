@@ -79,6 +79,7 @@ import { deleteFollowers } from "./follower-rows.js";
 import { TASK_HOME_REPOSITORY } from "./home-repository.js";
 import { settleAgentInboxItems, settleTaskInboxItems } from "./inbox-settle.js";
 import {
+  deleteReadStateForAgents,
   deleteReadStateForTargets,
   markTargetRead,
   markTargetSeen,
@@ -2167,6 +2168,7 @@ export function deleteTaskCommitted<R = never>(
       yield* deletePinsOn(USER_PIN_TARGET.TASK, [taskId]);
       yield* deletePinsOn(USER_PIN_TARGET.AGENT, agentIds);
       yield* deleteReadStateForTargets(READ_STATE_TARGET.TASK, [removed.value.id]);
+      yield* deleteReadStateForAgents(agentIds);
       yield* deleteConversations(conversationIds);
 
       return Option.some({ txid: removed.value.txid });

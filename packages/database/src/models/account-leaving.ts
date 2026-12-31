@@ -16,7 +16,7 @@ import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { deleteFollowers } from "./follower-rows.js";
 import { PRIVATE_MANAGER } from "./manager-member-store.js";
-import { deleteReadStateForTargets } from "./read-state.js";
+import { deleteReadStateForAgents, deleteReadStateForTargets } from "./read-state.js";
 import { deleteSectionEntries } from "./section-entry-rows.js";
 import { deletePinsOn } from "./user-pin-store.js";
 
@@ -130,6 +130,7 @@ export function deletePersonalAgents({ userId }: AccountDatabase): LeavingEffect
       yield* deletePinsOn(USER_PIN_TARGET.TASK, taskIds);
       yield* deletePinsOn(USER_PIN_TARGET.AGENT, agentIds);
       yield* deleteReadStateForTargets(READ_STATE_TARGET.TASK, taskIds);
+      yield* deleteReadStateForAgents(agentIds);
     }),
   );
 }

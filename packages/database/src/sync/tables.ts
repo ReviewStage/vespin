@@ -8,7 +8,6 @@ import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { agentMessageReaction } from "../schemas/agent-message-reaction.js";
 import { agentMilestone } from "../schemas/agent-milestone.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
-import { agentRead } from "../schemas/agent-read.js";
 import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
@@ -555,11 +554,6 @@ export const commentThreadReadSync = defineSyncTable(commentThreadRead, {
   log: LOG.EVERY,
 });
 
-export const agentReadSync = defineSyncTable(agentRead, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: agentRead.userId }],
-  log: LOG.EVERY,
-});
-
 export const threadReadSync = defineSyncTable(threadRead, {
   topics: [
     { kind: TOPIC.ACCOUNT, column: threadRead.userId },
@@ -1056,7 +1050,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   sectionEntrySync,
   userPinSync,
   commentThreadReadSync,
-  agentReadSync,
   threadReadSync,
   laterItemSync,
   machineCommandSync,

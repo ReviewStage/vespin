@@ -7,6 +7,7 @@ import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
 } from "@repo/database/github-installation-vocabulary";
+import { markAgentRead } from "@repo/database/models/agent-chat-reads";
 import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
@@ -20,6 +21,7 @@ import { organization as organizationTable, user } from "@repo/database/schemas/
 import { automation } from "@repo/database/schemas/automation";
 import { follower } from "@repo/database/schemas/follower";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
+import { readState } from "@repo/database/schemas/read-state";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { userPin } from "@repo/database/schemas/user-pin";
@@ -344,7 +346,7 @@ it.effect(
 );
 
 it.effect(
-  "deleting an account deletes the workspace it alone belongs to with every drive it left, its own, its repositories', and its agents' sandboxes', and the view choices others kept in it, and keeps a shared workspace's",
+  "deleting an account deletes the workspace it alone belongs to with every mark of its agents, every drive it left, its own, its repositories', and its agents' sandboxes', and the view choices others kept in it, and keeps a shared workspace's",
   () =>
     Effect.gen(function* () {
       const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
@@ -374,6 +376,11 @@ it.effect(
           instanceId: "sandbox-of-grace",
           recordedAt: new Date("2099-01-01T00:00:00.000Z"),
         });
+
+        const keptAgent = yield* openAgentOnOwnTask(grace.id, shared);
+        const reader = yield* memberDb(grace.id);
+        yield* markAgentRead(reader, agentId, new Date("2099-01-01T00:00:00.000Z"));
+        yield* markAgentRead(reader, keptAgent, new Date("2099-01-01T00:00:00.000Z"));
 
         const left = [
           ...workspaceDrivesOf("", solo, ["acme/relay"]),
@@ -416,6 +423,13 @@ it.effect(
           [{ preferences: { viewChoices: { workspaces: { [shared]: kept } } } }],
         );
         assert.deepEqual(yield* marks.read, [false, true]);
+        assert.deepEqual(
+          yield* db
+            .select({ id: readState.targetId })
+            .from(readState)
+            .where(eq(readState.targetKind, READ_STATE_TARGET.AGENT)),
+          [{ id: keptAgent }],
+        );
       }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),
 );

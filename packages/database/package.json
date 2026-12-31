@@ -247,7 +247,6 @@
     "./schemas/task-section": "./src/schemas/task-section.js",
     "./schemas/thread-read": "./src/schemas/thread-read.js",
     "./schemas/read-state": "./src/schemas/read-state.js",
-    "./schemas/agent-read": "./src/schemas/agent-read.js",
     "./schemas/slack-installation": "./src/schemas/slack-installation.js",
     "./schemas/storage": "./src/schemas/storage.js",
     "./schemas/user-pin": "./src/schemas/user-pin.js",

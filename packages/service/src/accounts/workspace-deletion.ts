@@ -8,7 +8,10 @@ import {
   type FollowedTarget,
   findFollowedInWorkspace,
 } from "@repo/database/models/follower-rows";
-import { deleteReadStateForTargets } from "@repo/database/models/read-state";
+import {
+  deleteReadStateForAgents,
+  deleteReadStateForTargets,
+} from "@repo/database/models/read-state";
 import { workspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
 import { workspaceSeedsIn } from "@repo/database/models/workspace-seeds";
 import {
@@ -33,6 +36,7 @@ import { schedulesForgotten } from "../automations/automation-cadence.js";
 
 export interface WorkspaceDeletionPending {
   readonly organizationId: string;
+  readonly agentIds: readonly string[];
   readonly conversationIds: readonly string[];
   readonly followed: readonly FollowedTarget[];
   readonly taskIds: readonly string[];
@@ -91,6 +95,7 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
 
     return {
       organizationId,
+      agentIds: agents.map((agent) => agent.agentId),
       conversationIds: agents.map((agent) => agent.conversationId),
       followed,
       taskIds,
@@ -133,6 +138,11 @@ export const afterWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/afterWorksp
     yield* deleteReadStateForTargets(READ_STATE_TARGET.TASK, pending.taskIds).pipe(
       Effect.catch((failure) =>
         Effect.logError("The workspace's deletion left its tasks' read marks standing", failure),
+      ),
+    );
+    yield* deleteReadStateForAgents(pending.agentIds).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The workspace's deletion left its agents' read marks standing", failure),
       ),
     );
     yield* attachmentBlobPurgeNudged;

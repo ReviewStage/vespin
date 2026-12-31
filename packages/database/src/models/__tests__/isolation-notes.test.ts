@@ -1777,7 +1777,7 @@ it.layer(getTestDB())(
           const teammate = yield* openAccount;
           const agentId = yield* openAgent(reader);
 
-          yield* markAgentRead(teammate, agentId, CHAT_READ);
+          yield* markAgentRead(yield* memberDb(teammate), agentId, CHAT_READ);
           yield* markThreadUnread(teammate, thread(agentId, "d4"), REPLY);
 
           assert.deepEqual(yield* readingOf(reader, [{ agentId, threadId: "d4" }]), [

@@ -245,7 +245,7 @@ const committedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const movedChatMark = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   request: AgentReadRequest,
 ): Effect.fn.Return<string | undefined, HostedRefusal, DatabaseServices> {
@@ -253,21 +253,19 @@ const movedChatMark = /* @__PURE__ */ Effect.fnUntraced(function* (
     const now = new Date(yield* Clock.currentTimeMillis);
     const look = request.readMark === READ_MARK.READ ? markAgentRead : markAgentSeen;
 
-    return yield* hostedStoreOrUnavailable(withWriteReceipt(look(userId, agentId, now)));
+    return yield* hostedStoreOrUnavailable(withWriteReceipt(look(db, agentId, now)));
   }
 
   if (request.unreadFrom === undefined) return undefined;
 
   const message = yield* hostedStoreOrUnavailable(
-    readManagerChatMessage(yield* memberDb(userId), agentId, request.unreadFrom),
+    readManagerChatMessage(db, agentId, request.unreadFrom),
   );
 
   if (Option.isNone(message)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const through = new Date(unreadThroughOf(message.value.createdAt.getTime()));
 
-  return yield* hostedStoreOrUnavailable(
-    withWriteReceipt(markAgentUnread(userId, agentId, through)),
-  );
+  return yield* hostedStoreOrUnavailable(withWriteReceipt(markAgentUnread(db, agentId, through)));
 });
 
 const managerThread = (agentId: string, threadId: string) => ({
@@ -707,7 +705,7 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
     if ("readMark" in body) {
       const txid =
         body.thread === undefined
-          ? yield* movedChatMark(userId, agent.id, body)
+          ? yield* movedChatMark(db, agent.id, body)
           : yield* movedThreadMark(userId, agent.id, body.thread, body);
 
       const marked = yield* summaryOf(db, agent);
