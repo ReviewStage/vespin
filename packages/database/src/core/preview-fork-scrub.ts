@@ -180,7 +180,7 @@ const scrub = (databaseHost: string) =>
     const turns = counted(
       yield* sql<CountRow>`
         with settled as (
-          update turns
+          update turn
           set status = ${TURN_STATUS.CANCELED},
             settled_at = now(),
             cancel_requested_at = coalesce(cancel_requested_at, now())
@@ -188,11 +188,11 @@ const scrub = (databaseHost: string) =>
           returning id, conversation_id
         ),
         projected as (
-          update conversations
+          update conversation
           set native_projection = native_projection - 'turn'
           from settled
-          where conversations.id = settled.conversation_id
-            and conversations.native_projection->'turn'->>'id' = settled.id::text
+          where conversation.id = settled.conversation_id
+            and conversation.native_projection->'turn'->>'id' = settled.id::text
         )
         select count(*) as count from settled
       `,

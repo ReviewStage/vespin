@@ -24,7 +24,7 @@ export const conversationUsage = pgTable(
 );
 
 export const conversationUsageShares = pgTable(
-  "conversation_usage_shares",
+  "conversation_usage_share",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     conversationId: uuid("conversation_id")
@@ -45,7 +45,7 @@ export const conversationUsageShares = pgTable(
 );
 
 export const conversationUsageModels = pgTable(
-  "conversation_usage_models",
+  "conversation_usage_model",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     conversationId: uuid("conversation_id")

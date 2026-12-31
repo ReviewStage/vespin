@@ -684,10 +684,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
 
         yield* sql.unsafe(
           `with opened as (
-             insert into conversations (user_id, kind, runtime)
-             select $1, conversations.kind, conversations.runtime
-             from conversations join agent on agent.conversation_id = conversations.id, generate_series(1, 2000)
-             where agent.id = $2::uuid returning conversations.id
+             insert into conversation (user_id, kind, runtime)
+             select $1, conversation.kind, conversation.runtime
+             from conversation join agent on agent.conversation_id = conversation.id, generate_series(1, 2000)
+             where agent.id = $2::uuid returning conversation.id
            ), managers as (
              insert into agent (user_id, organization_id, kind, model, effort, conversation_id, idempotency_key)
              select $1, source.organization_id, source.kind, source.model, source.effort, opened.id, gen_random_uuid()

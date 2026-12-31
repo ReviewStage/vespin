@@ -7,7 +7,7 @@ import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 
 export const pullRequestChapters = pgTable(
-  "pull_request_chapters",
+  "pull_request_chapter",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     organizationId: text("organization_id")

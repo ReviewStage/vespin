@@ -34,7 +34,7 @@ import { createdAt, literal, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
 
 export const conversations = pgTable(
-  "conversations",
+  "conversation",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
@@ -152,7 +152,7 @@ export interface StoredTurnUsage extends RunUsage {
 }
 
 export const turns = pgTable(
-  "turns",
+  "turn",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
@@ -204,7 +204,7 @@ export const turns = pgTable(
 );
 
 export const dispatchWaiters = pgTable(
-  "dispatch_waiters",
+  "dispatch_waiter",
   {
     place: bigint("place", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
     conversationId: uuid("conversation_id")

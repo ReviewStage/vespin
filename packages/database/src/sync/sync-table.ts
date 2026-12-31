@@ -6,6 +6,12 @@ export const SYNC_OBJECT_PREFIX = "app_sync_";
 
 const IDENTIFIER_BYTES = 63;
 
+const LOGGED_AS = new Map([
+  ["conversation", "conversations"],
+  ["pull_request_chapter", "pull_request_chapters"],
+  ["turn", "turns"],
+]);
+
 export const LOG = {
   EVERY: "every",
   ROWS: "rows",
@@ -76,6 +82,7 @@ export interface SyncTableLog {
 
 export interface SyncTable {
   readonly name: string;
+  readonly relation: string;
   readonly watched: readonly string[];
   readonly ignored: readonly string[];
   readonly topics: readonly SyncColumnTopic[];
@@ -137,10 +144,11 @@ export function defineSyncTable<T extends PgTable>(
   { topics, ignore = [], log, logUpdatesOf = [], logKey }: SyncTableOptions<T>,
 ): SyncTable {
   const config = getTableConfig(table);
+  const name = LOGGED_AS.get(config.name) ?? config.name;
 
   if (config.schema !== undefined) throw new Error(`${config.name} is synced outside public`);
 
-  if (Buffer.byteLength(`${SYNC_OBJECT_PREFIX}${config.name}`) > IDENTIFIER_BYTES) {
+  if (Buffer.byteLength(`${SYNC_OBJECT_PREFIX}${name}`) > IDENTIFIER_BYTES) {
     throw new Error(`${config.name} is too long a name for its sync function`);
   }
 
@@ -206,7 +214,8 @@ export function defineSyncTable<T extends PgTable>(
   }
 
   return {
-    name: config.name,
+    name,
+    relation: config.name,
     watched: config.columns.flatMap((column) => (ignored.has(column.name) ? [] : [column.name])),
     ignored: [...ignored],
     topics: own.map((topic) => ({

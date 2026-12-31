@@ -406,7 +406,7 @@ const openChildConversation = Effect.gen(function* () {
   const parent = yield* openAgentConversation(owner, workspaceId);
   const child = yield* openAgentConversation(owner, workspaceId);
 
-  yield* sql`update conversations set kind = 'child', parent_conversation_id = ${parent} where id = ${child}`;
+  yield* sql`update conversation set kind = 'child', parent_conversation_id = ${parent} where id = ${child}`;
   yield* sql`insert into messages (user_id, conversation_id, seq, client_id, role, parts, placed_at) values (${owner}, ${child}, 0, 'streamed', 'assistant', '[]'::jsonb, now())`;
 
   return { sql, parent, child };
@@ -418,7 +418,7 @@ it.layer(getTestDB())("a child conversation's journal", (it) => {
       const { sql, child } = yield* openChildConversation;
 
       yield* expectTopicsFire(
-        sql`with bumped as (update conversations set journal_revision = journal_revision + 1 where id = ${child} returning id) update messages set parts = '[{"type":"text","text":"Hello"}]'::jsonb where conversation_id in (select id from bumped)`,
+        sql`with bumped as (update conversation set journal_revision = journal_revision + 1 where id = ${child} returning id) update messages set parts = '[{"type":"text","text":"Hello"}]'::jsonb where conversation_id in (select id from bumped)`,
         [[TOPIC.CONVERSATION, child]],
       );
     }),
@@ -429,12 +429,44 @@ it.layer(getTestDB())("a child conversation's journal", (it) => {
       const { sql, parent, child } = yield* openChildConversation;
 
       yield* expectTopicsFire(
-        sql`update conversations set journal_revision = journal_revision + 1, rewound_revision = journal_revision + 1 where id = ${child}`,
+        sql`update conversation set journal_revision = journal_revision + 1, rewound_revision = journal_revision + 1 where id = ${child}`,
         [
           [TOPIC.CONVERSATION, child],
           [TOPIC.CONVERSATION, parent],
         ],
       );
+    }),
+  );
+});
+
+it.layer(getTestDB())("a turn written by the release that still names the plural tables", (it) => {
+  it.effect("reaches the renamed table, wakes its readers, and logs under the name they read", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const conversationId = yield* openAgentConversation(owner, yield* openWorkspace(owner));
+
+      const [agent] = yield* sql<{
+        id: string;
+        taskId: string;
+        workspaceId: string;
+      }>`select id, task_id as "taskId", organization_id as "workspaceId" from agent where conversation_id = ${conversationId}`;
+
+      const { id: agentId, taskId, workspaceId } = agent ?? assert.fail("no agent");
+      const id = randomUUID();
+
+      const written = yield* expectTopicsFire(
+        sql`insert into turns (id, user_id, conversation_id, origin, status) values (${id}, ${owner}, ${conversationId}, 'typed', 'queued')`,
+        [
+          [TOPIC.CONVERSATION, conversationId],
+          [TOPIC.AGENT, agentId],
+          [TOPIC.TASK, taskId],
+          [TOPIC.WORKSPACE, workspaceId],
+        ],
+      );
+
+      assert.deepEqual(yield* sql`select id from turn where id = ${id}`, [{ id }]);
+      assert.deepEqual(yield* loggedRows("turns", written.txids), [{ key: [{ id }] }]);
     }),
   );
 });
