@@ -53,9 +53,9 @@ import {
   soundRenamed,
 } from "./account-preferences-follow.js";
 import {
+  type AccountWorkspaceFollow,
   AccountWorkspaceKey,
-  type ShownWorkspace,
-  toldWorkspacesHeld,
+  accountWorkspaceFollow,
 } from "./account-workspace.js";
 import {
   type AppAllowedCommandList,
@@ -189,7 +189,6 @@ export interface AccountAsksDependencies extends AccountGateDependencies {
   readonly pool: EntityPool;
   readonly modelsMoved: Effect.Effect<void>;
   readonly repositoriesMoved: Effect.Effect<void>;
-  readonly keysWorkspace: ShownWorkspace;
   readonly held?: HeldKeptStore | undefined;
   readonly member: () => { readonly userId: string; readonly name: string } | undefined;
 }
@@ -242,7 +241,7 @@ interface FetchedReads {
   readonly presence: HeldFetch<string, AppDevicePresence>;
   readonly presenceHold: AccountHeld;
   readonly keys: HeldFetch<AccountWorkspaceKey, AppProviderKeyList>;
-  readonly keysHold: AccountHeld;
+  readonly keysFollow: AccountWorkspaceFollow;
   readonly token: HeldFetch<string, AppGitHubToken>;
   readonly tokenHold: AccountHeld;
   readonly commands: HeldFetch<string, AppAllowedCommandList>;
@@ -467,6 +466,13 @@ function fetchedReads(
     const gate = gateOf(dependencies);
     const presence = yield* fetchedPresence(dependencies, asked);
 
+    const keysTold = toldReads<typeof LIVE_READ.PROVIDER_KEYS, AccountWorkspaceKey>({
+      slice: LIVE_READ.PROVIDER_KEYS,
+      empty: NO_KEYS_HELD,
+      path: ({ userId, workspaceId }) => [userId, workspaceId],
+      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.PROVIDER_KEYS_FOLLOW),
+    });
+
     const keys = yield* heldFetch<typeof LIVE_READ.PROVIDER_KEYS, AccountWorkspaceKey>({
       slice: LIVE_READ.PROVIDER_KEYS,
       kept: keptProviderKeys(dependencies.held),
@@ -491,11 +497,7 @@ function fetchedReads(
               return Option.some(list);
             })
           : Effect.succeed(Option.none()),
-      tell: yield* besidePoolByInnerKey(
-        dependencies.pool,
-        PROVIDER_KEYS_KIND,
-        liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.PROVIDER_KEYS_FOLLOW),
-      ),
+      tell: yield* besidePoolByInnerKey(dependencies.pool, PROVIDER_KEYS_KIND, keysTold.tell),
     });
 
     const tokenTold = toldReads<typeof LIVE_READ.GITHUB_TOKEN, string>({
@@ -552,7 +554,7 @@ function fetchedReads(
       commands: { ...commands, live: commandsTold.live },
       commandsHold: yield* accountHeld(commands, accountId),
       keys,
-      keysHold: yield* accountHeld(toldWorkspacesHeld(keys, dependencies.keysWorkspace), accountId),
+      keysFollow: accountWorkspaceFollow({ ...keys, live: keysTold.live }, accountId),
       token: { ...token, live: tokenTold.live },
       tokenHold: yield* accountHeld(token, accountId),
     };
@@ -916,10 +918,7 @@ function actsOf(
       live: () => accountLive(fetched.presence, dependencies.accountId),
       retry: () => fetched.presence.wake(() => true),
     },
-    PROVIDER_KEYS_FOLLOW: {
-      hold: () => fetched.keysHold.hold,
-      retry: () => fetched.keys.reread(({ userId }) => userId === dependencies.accountId()),
-    },
+    PROVIDER_KEYS_FOLLOW: fetched.keysFollow,
     GITHUB_TOKEN_FOLLOW: {
       hold: () => fetched.tokenHold.hold,
       live: () => accountLive(fetched.token, dependencies.accountId),
@@ -963,7 +962,7 @@ export function composeAccountAsks(
       laterHold,
     } = follows;
 
-    const { presence, presenceHold, keys, keysHold, token, tokenHold, commands, commandsHold } =
+    const { presence, presenceHold, keys, keysFollow, token, tokenHold, commands, commandsHold } =
       fetched;
 
     return {
@@ -977,7 +976,7 @@ export function composeAccountAsks(
         yield* hostsHold.open;
         yield* machinesHold.open;
         yield* machineAsksHold.open;
-        yield* keysHold.open;
+        yield* keysFollow.open;
         yield* tokenHold.open;
         yield* commandsHold.open;
         yield* laterHold.open;
