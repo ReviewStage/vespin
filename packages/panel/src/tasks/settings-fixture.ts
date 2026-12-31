@@ -1049,14 +1049,16 @@ type ManagerCounts = Pick<
   "inputTokens" | "outputTokens" | "cachedInputTokens" | "listPriceMicroUsd"
 >;
 
-function managerUsage(total: ManagerCounts, share: number, unpriced: number) {
+function managerUsage(total: ManagerCounts, share: number, unpricedShare: number) {
   const counts = scaledCounts(total, share);
+  const price = total.listPriceMicroUsd;
+  const unpriced = price === null ? 1 : unpricedShare;
 
   return {
     ...counts,
     unpricedTokens: Math.round((counts.inputTokens + counts.outputTokens) * unpriced),
     listPriceMicroUsd:
-      unpriced === 1 ? null : Math.round((total.listPriceMicroUsd ?? 0) * share * (1 - unpriced)),
+      price === null || unpriced === 1 ? null : Math.round(price * share * (1 - unpriced)),
   };
 }
 
@@ -1222,7 +1224,12 @@ function stagedTokensAnswer(
 
   const allTotal = sumRows(allRows);
   const total = sumRows(rows);
-  const listPriceMicroUsd = rows.reduce((sum, row) => sum + (row.listPriceMicroUsd ?? 0), 0);
+
+  const listPriceMicroUsd = rows.reduce<number | null>(
+    (sum, row) => (row.listPriceMicroUsd === null ? sum : (sum ?? 0) + row.listPriceMicroUsd),
+    null,
+  );
+
   const hasTokens = total.inputTokens + total.outputTokens > 0;
   const allTurns = allRows.reduce((sum, row) => sum + row.turns, 0);
   const totalTurns = rows.reduce((sum, row) => sum + row.turns, 0);
