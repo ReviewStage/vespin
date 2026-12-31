@@ -11,9 +11,8 @@ import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
-import { user } from "../../schemas/auth.js";
-import { conversations, messages } from "../../schemas/storage.js";
-import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
+import { organization } from "../../schemas/auth.js";
+import { messages } from "../../schemas/storage.js";
 import {
   getTestDB,
   openAccount,
@@ -59,19 +58,15 @@ function picture(
 }
 
 const openConversation = Effect.gen(function* () {
-  const db = yield* Database;
-  const userId = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+  const userId = yield* openAccount;
+  const organizationId = yield* openWorkspace(userId);
 
-  const [row] = yield* db
-    .insert(conversations)
-    .values({ userId, kind: CONVERSATION_KIND.AGENT })
-    .returning({ id: conversations.id });
+  const target: ConversationTarget = {
+    userId,
+    conversationId: yield* openAgentConversation(userId, organizationId),
+  };
 
-  expect(row).toBeDefined();
-  const target: ConversationTarget = { userId, conversationId: row!.id };
-
-  return target;
+  return { ...target, organizationId };
 });
 
 const OLD_BUDGET_BYTES = 200_000_000;
@@ -105,6 +100,24 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
 
       expect(kept.every(Boolean)).toBe(true);
       expect(yield* readAttachmentBlobTombstones(10)).toEqual([]);
+    }),
+  );
+
+  it.effect("goes with its agent's workspace, its stored object left for the sweep", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const { organizationId, ...target } = yield* openConversation;
+      const shown = picture(20_000, 6);
+      yield* keepConversationPicture(target, shown);
+
+      yield* db.delete(organization).where(eq(organization.id, organizationId));
+
+      expect(yield* readConversationPicture(target.conversationId, shown.stored.id)).toEqual(
+        Option.none(),
+      );
+      expect((yield* readAttachmentBlobTombstones(10)).map(({ key }) => key)).toEqual([
+        shown.stored.blobKey,
+      ]);
     }),
   );
 

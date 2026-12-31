@@ -3466,11 +3466,12 @@ export interface ManagerPhotoFiles {
 const deleteBackgroundFiles = (agentId: string) =>
   Database.use((db) => db.delete(attachment).where(eq(attachment.backgroundManagerId, agentId)));
 
-const insertBackgroundFiles = (photo: ManagerPhotoFiles, now: Date) =>
+const insertBackgroundFiles = (photo: ManagerPhotoFiles, organizationId: string, now: Date) =>
   Database.use((db) =>
     db.insert(attachment).values(
       [photo.dark, photo.light].map(({ stored, width, height }) => ({
         ...storedAttachmentColumns(stored),
+        organizationId,
         backgroundManagerId: photo.agentId,
         userId: photo.db.userId,
         contentType: photo.contentType,
@@ -3515,7 +3516,11 @@ export function keepManagerPhotoBackground(
       });
 
       if (Option.isNone(written)) return Option.none();
-      yield* insertBackgroundFiles(photo, yield* DateTime.nowAsDate);
+      yield* insertBackgroundFiles(
+        photo,
+        written.value.agent.organizationId,
+        yield* DateTime.nowAsDate,
+      );
 
       return Option.some(background);
     }),
