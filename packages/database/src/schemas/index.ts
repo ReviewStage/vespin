@@ -148,6 +148,8 @@ export * from "./manager-member.js";
 
 export * from "./memory.js";
 
+export * from "./message-attachment.js";
+
 export * from "./message-part.js";
 
 export * from "./message-quote.js";

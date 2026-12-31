@@ -29,6 +29,11 @@ interface Unwatched {
 
 const UNWATCHED: readonly Unwatched[] = [
   {
+    tables: ["message_attachment"],
+    because:
+      "a file is written in the transaction that writes its message, and one deleted later leaves at the message's next change",
+  },
+  {
     tables: ["message_part"],
     because: "a part is written in the transaction that moves its message's revision",
   },

@@ -38,6 +38,7 @@ import { inboxItem } from "../schemas/inbox.js";
 import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
+import { messageAttachment } from "../schemas/message-attachment.js";
 import { messages, turns } from "../schemas/storage.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { findUserName } from "./account-store.js";
@@ -46,6 +47,7 @@ import { type AgentStoreEffect, containing } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import { keepInboxMessageVersions } from "./inbox-message-versions.js";
 import { completeDueInThread } from "./later-items.js";
+import { messageAttachments } from "./message-attachments.js";
 import { deleteChatThreadsQuotes } from "./message-quotes.js";
 import { startedTurn } from "./turn-standing.js";
 
@@ -157,7 +159,7 @@ const MESSAGE_COLUMNS = {
   viaClientId: chatColumns.viaClientId,
   viaName: chatColumns.viaName,
   text: chatColumns.text,
-  attachments: chatColumns.attachments,
+  attachments: messageAttachments(inboxMessage.id),
   threadRoot: chatColumns.threadRoot,
   broadcast: chatColumns.broadcast,
   intent: chatColumns.intent,
@@ -167,6 +169,8 @@ const MESSAGE_COLUMNS = {
   createdAt: chatColumns.createdAt,
   editedAt: chatColumns.editedAt,
 };
+
+const WRITTEN_COLUMNS = { ...MESSAGE_COLUMNS, attachments: inboxMessage.attachments };
 
 const ChatKeySchema = Schema.Struct({ db: MemberDatabaseSchema, agentId: Schema.String });
 
@@ -277,7 +281,17 @@ const findPictureThread = SqlSchema.findOneOption({
         { thread: sql<string>`coalesce(${chatColumns.threadRoot}, ${chatColumns.id})` },
         ofChat(
           agentId,
-          sql`${chatColumns.attachments} @> ${JSON.stringify([{ id: pictureId }])}::jsonb`,
+          exists(
+            queryBuilder
+              .select({ one: messageAttachment.position })
+              .from(messageAttachment)
+              .where(
+                and(
+                  eq(messageAttachment.inboxMessageId, inboxMessage.id),
+                  sql`${messageAttachment.attachmentId}::text = ${pictureId}`,
+                ),
+              ),
+          ),
         ),
       )
       .innerJoin(inboxMessage, eq(agentTable.id, chatColumns.agentId))
@@ -352,7 +366,7 @@ const insertMessage = SqlSchema.findAll({
               createdAt: now,
             })
             .onConflictDoNothing()
-            .returning(MESSAGE_COLUMNS)
+            .returning(WRITTEN_COLUMNS)
         : db
             .update(inboxMessage)
             .set({ ...chat, seq: NEXT_SEQ })
@@ -368,7 +382,7 @@ const insertMessage = SqlSchema.findAll({
                 ),
               ),
             )
-            .returning(MESSAGE_COLUMNS);
+            .returning(WRITTEN_COLUMNS);
     }),
 });
 
@@ -381,7 +395,7 @@ const growMessageText = SqlSchema.findAll({
         .update(inboxMessage)
         .set({ text, growing: true })
         .where(and(eq(chatColumns.agentId, agentId), eq(chatColumns.id, id)))
-        .returning(MESSAGE_COLUMNS),
+        .returning(WRITTEN_COLUMNS),
     ),
 });
 
@@ -537,7 +551,7 @@ function keptThenEdited(where: SQL | undefined, text: string, now: Date) {
           attachments: sql`(select coalesce(jsonb_agg(placed - 'at'), '[]'::jsonb) from jsonb_array_elements(${inboxMessage.attachments}) as placed)`,
         })
         .where(edited)
-        .returning(MESSAGE_COLUMNS),
+        .returning(WRITTEN_COLUMNS),
     ),
   );
 }
