@@ -142,6 +142,13 @@ const FORMAT = Schema.optionalKey(
   ),
 );
 
+const THREAD_FORMAT = Schema.optionalKey(
+  describeWire(
+    Schema.Literals(Object.values(RESPONSE_FORMAT)),
+    "`concise` (the default) for ids, senders, words, media, and reactions, or `detailed` to add times and thread info.",
+  ),
+);
+
 const READ_CHAT_INPUT = Schema.Struct({
   limit: LIMIT,
   cursor: CURSOR,
@@ -159,7 +166,7 @@ const READ_THREAD_INPUT = Schema.Struct({
   cursor: CURSOR,
   oldest: OLDEST,
   latest: LATEST,
-  response_format: FORMAT,
+  response_format: THREAD_FORMAT,
 });
 
 const SEARCH_CHAT_INPUT = Schema.Struct({
@@ -235,7 +242,7 @@ export const READ_CHAT_THREAD_TOOL = {
   name: AGENT_TOOL.READ_CHAT_THREAD,
   description:
     "Read a thread of your chat, or of another chat you can open by a message's link: its parent " +
-    "message and all replies, oldest first. Use chat_read_messages or chat_search to find " +
+    "message and all replies, oldest first, without times unless response_format is detailed. Use chat_read_messages or chat_search to find " +
     "messages. Use chat_send with thread to reply to a thread of your own chat.",
   inputSchema: READ_THREAD_INPUT,
 } as const;
@@ -601,7 +608,7 @@ export function runReadChatThread(
         owner,
         chat,
         [...(parent === undefined || from > 0 ? [] : [parent]), ...page],
-        read.response_format,
+        read.response_format ?? RESPONSE_FORMAT.CONCISE,
         more ? String(from + limit) : undefined,
       );
     });

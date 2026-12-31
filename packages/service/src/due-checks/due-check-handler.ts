@@ -17,7 +17,7 @@ export type DueCheckAnswer =
 
 export type DueCheckServices = DatabaseServices | HttpClient.HttpClient | SandboxRegistry;
 
-interface OverdueItem {
+export interface OverdueItem {
   readonly id: string;
   readonly dueAt: number;
 }

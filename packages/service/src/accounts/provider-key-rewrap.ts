@@ -182,6 +182,7 @@ const REWRAP = {
   }),
   SANDBOX_REQUEST_ARGS: SHORT_LIVED,
   SANDBOX_REQUEST_OUTCOME: SHORT_LIVED,
+  CONNECT_TOKEN: SHORT_LIVED,
 } satisfies Record<SealPurposeName, RewrapKind | typeof SHORT_LIVED>;
 
 const rewrapEverySecret = Effect.fnUntraced(function* (

@@ -919,6 +919,7 @@ const findTaskOutlines = findRows({
           repository: TASK_HOME_REPOSITORY,
           status: task.status,
           assigneeId: task.assigneeId,
+          parentTaskId: task.parentTaskId,
           managerAgentId: task.managerAgentId,
         },
         eq(task.organizationId, workspaceId),
@@ -1455,6 +1456,7 @@ export interface TaskOutline {
   readonly repository: string | null;
   readonly status: TaskStatus;
   readonly assigneeId: string | null;
+  readonly parentTaskId: string | null;
   readonly seenManagerId: string | null;
 }
 

@@ -517,7 +517,7 @@ it.layer(getTestDB())("chat_read_thread", (it) => {
 
         const read = yield* runReadChatThread(
           callOf(manager),
-          unparsedWire({ thread: "c7208bf1", response_format: "concise" }),
+          unparsedWire({ thread: "c7208bf1" }),
         );
 
         expect(read).toMatchObject({
@@ -528,6 +528,16 @@ it.layer(getTestDB())("chat_read_thread", (it) => {
               media: [{ id: video, type: "video/mp4", caption: "Onboarding flow" }],
             },
           ],
+        });
+        expect(read).not.toHaveProperty("messages.0.at");
+
+        const detailed = yield* runReadChatThread(
+          callOf(manager),
+          unparsedWire({ thread: "c7208bf1", response_format: "detailed" }),
+        );
+
+        expect(detailed).toMatchObject({
+          messages: [{ at: SAID_AT.toISOString(), reply_count: 0 }],
         });
       }),
   );

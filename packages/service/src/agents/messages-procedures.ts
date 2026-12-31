@@ -85,6 +85,7 @@ import {
   readInboxMessageHolder,
   undoInboxMessageEdit,
 } from "../inbox/inbox-store.js";
+import { steerChatWords } from "../inbox/member-answer.js";
 import {
   accountMiddleware,
   type HostedContext,
@@ -577,9 +578,9 @@ const chatSendProcedure = (writer: Effect.Effect<StoreWriter>) =>
 
     if (chat === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-    const { txid, outcome } = yield* steerMemberWords(
+    const { txid, outcome, answer } = yield* steerChatWords(
       writer,
-      userId,
+      db,
       agent,
       { ...words, chat },
       retry === true,
@@ -609,6 +610,7 @@ const chatSendProcedure = (writer: Effect.Effect<StoreWriter>) =>
           memberId: userId,
           messageId,
           attachments: handed,
+          answer,
         }),
       );
     }
