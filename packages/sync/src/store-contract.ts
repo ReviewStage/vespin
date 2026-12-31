@@ -31,6 +31,7 @@ export interface PlanColumns {
   readonly workspaceId: string;
   readonly parentTaskId?: string | null;
   readonly status: string;
+  readonly pinnedAt?: number | null;
   readonly createdAt: number;
 }
 
@@ -53,7 +54,7 @@ export const TURN_VIEWPORT = { TRANSCRIPT: "transcript" } as const;
 
 export const MESSAGE_VIEWPORT = { CHAT: "chat", THREAD: "thread", ITEM: "item" } as const;
 
-export const PLAN_VIEWPORT = { OPEN: "open", CHILDREN: "children" } as const;
+export const PLAN_VIEWPORT = { OPEN: "open", PINNED: "pinned", CHILDREN: "children" } as const;
 
 export const AGENT_VIEWPORT = { WORKSPACE: "workspace", TASK: "task" } as const;
 
@@ -73,6 +74,7 @@ interface ViewportWheres {
     | { readonly by: typeof MESSAGE_VIEWPORT.ITEM; readonly itemId: string };
   readonly plan:
     | { readonly by: typeof PLAN_VIEWPORT.OPEN; readonly workspaceId: string }
+    | { readonly by: typeof PLAN_VIEWPORT.PINNED; readonly workspaceId: string }
     | { readonly by: typeof PLAN_VIEWPORT.CHILDREN; readonly parentTaskId: string };
   readonly agent:
     | { readonly by: typeof AGENT_VIEWPORT.WORKSPACE; readonly workspaceId: string }
@@ -173,6 +175,8 @@ const HELD_BY: HeldBy = {
     switch (where.by) {
       case PLAN_VIEWPORT.OPEN:
         return row.workspaceId === where.workspaceId && !SETTLED.has(row.status);
+      case PLAN_VIEWPORT.PINNED:
+        return row.workspaceId === where.workspaceId && (row.pinnedAt ?? null) !== null;
       case PLAN_VIEWPORT.CHILDREN:
         return row.parentTaskId === where.parentTaskId;
     }
@@ -185,6 +189,30 @@ const HELD_BY: HeldBy = {
         return row.taskId === where.taskId;
     }
   },
+};
+
+type ScopesNear = {
+  readonly [Kind in EntityKind]: (row: EntityRows[Kind]) => readonly ViewportWheres[Kind][];
+};
+
+const SCOPES_NEAR: ScopesNear = {
+  turn: ({ agentId, call }) => [{ by: TURN_VIEWPORT.TRANSCRIPT, agentId, call }],
+  message: ({ agentId, itemId, threadRoot }) => [
+    ...(agentId === null ? [] : [{ by: MESSAGE_VIEWPORT.CHAT, agentId }]),
+    ...(agentId === null || threadRoot === null
+      ? []
+      : [{ by: MESSAGE_VIEWPORT.THREAD, agentId, root: threadRoot }]),
+    ...(itemId === null ? [] : [{ by: MESSAGE_VIEWPORT.ITEM, itemId }]),
+  ],
+  plan: ({ workspaceId, parentTaskId }) => [
+    { by: PLAN_VIEWPORT.OPEN, workspaceId },
+    { by: PLAN_VIEWPORT.PINNED, workspaceId },
+    ...(parentTaskId == null ? [] : [{ by: PLAN_VIEWPORT.CHILDREN, parentTaskId }]),
+  ],
+  agent: ({ workspaceId, taskId }) => [
+    { by: AGENT_VIEWPORT.WORKSPACE, workspaceId },
+    ...(taskId === null ? [] : [{ by: AGENT_VIEWPORT.TASK, taskId }]),
+  ],
 };
 
 type PlacedAt = {
@@ -221,6 +249,53 @@ export function scopeHolds<Kind extends EntityKind>(
   row: EntityRows[Kind],
 ): boolean {
   return HELD_BY[kind](where, row);
+}
+
+type ScopeIds = {
+  readonly [Kind in EntityKind]: (where: ViewportWheres[Kind]) => readonly string[];
+};
+
+const SCOPE_ID: ScopeIds = {
+  turn: ({ by, agentId, call }) => [by, agentId, call],
+  message: (where) => {
+    switch (where.by) {
+      case MESSAGE_VIEWPORT.CHAT:
+        return [where.by, where.agentId];
+      case MESSAGE_VIEWPORT.THREAD:
+        return [where.by, where.agentId, where.root];
+      case MESSAGE_VIEWPORT.ITEM:
+        return [where.by, where.itemId];
+    }
+  },
+  plan: (where) =>
+    where.by === PLAN_VIEWPORT.CHILDREN
+      ? [where.by, where.parentTaskId]
+      : [where.by, where.workspaceId],
+  agent: (where) =>
+    where.by === AGENT_VIEWPORT.TASK ? [where.by, where.taskId] : [where.by, where.workspaceId],
+};
+
+export function viewportScopeId<Kind extends EntityKind>({
+  kind,
+  where,
+}: ViewportScope<Kind>): string {
+  return JSON.stringify(SCOPE_ID[kind](where));
+}
+
+export function rowScopeId(id: string): string {
+  return JSON.stringify(["row", id]);
+}
+
+export function scopeIdsOf<Kind extends EntityKind>(
+  kind: Kind,
+  row: EntityRows[Kind],
+): readonly string[] {
+  return [
+    rowScopeId(row.id),
+    ...SCOPES_NEAR[kind](row)
+      .filter((where) => HELD_BY[kind](where, row))
+      .map((where) => viewportScopeId({ kind, where })),
+  ];
 }
 
 export function viewportSort<Kind extends EntityKind>(
