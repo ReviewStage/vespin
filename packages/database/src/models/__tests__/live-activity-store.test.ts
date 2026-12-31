@@ -213,8 +213,10 @@ it.layer(getTestDB())("a phone's live activity", (it) => {
 
       for (const write of writes) {
         const { userId, db, phone, pushDeviceId } = yield* phoneWithActivity;
+
         const register = (token: string) =>
           registerLiveActivityToken(db, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token);
+
         yield* register("first");
         const [read] = yield* listLiveActivityPhones(userId);
         assert.ok(read?.startedAt);
