@@ -189,12 +189,13 @@ describe("mentionOffer category order", () => {
     ]);
   });
 
-  it("matches the same usage order across search result groups", () => {
+  it("orders equal matches by usage, with Machines beside People and Agents", () => {
     const offered = mentionOffer(allSources, "Alpha");
 
     expect(offered.groups.map((group) => group.title)).toEqual([
       "Managers",
       "People",
+      "Machines",
       "Agents",
       "Tasks",
       "Pull requests",
@@ -204,7 +205,6 @@ describe("mentionOffer category order", () => {
       "Automations",
       "Description",
       "Skills",
-      "Machines",
       "Apps",
       "MCP servers",
     ]);
@@ -340,6 +340,29 @@ describe("mentionOffer category order", () => {
 
     expect(firstOf("Dia")).toEqual({ title: "Apps", ids: ["dia"] });
     expect(firstOf("Studio MacBook")).toEqual({ title: "Machines", ids: ["this-mac"] });
+  });
+
+  it("offers the machine a term names first, with the Machines category last under Browse", () => {
+    const sources: MentionSources = {
+      ...allSources,
+      agents: [{ ...row(MENTION_OFFER_KIND.AGENT, "agent"), name: "Mac mic fix" }],
+      tasks: [{ ...row(MENTION_OFFER_KIND.TASK, "task"), name: "Mac release" }],
+      machines: [{ ...row(MENTION_OFFER_KIND.MACHINE, "studio"), name: "Mac Studio" }],
+    };
+
+    const namesOf = (query: string) =>
+      mentionOffer(sources, query).groups.map((group) => [
+        group.title,
+        ...group.rows.map((item) => item.name),
+      ]);
+
+    expect(namesOf("mac")).toEqual([
+      ["Machines", "Mac Studio"],
+      ["Agents", "Mac mic fix"],
+      ["Tasks", "Mac release"],
+      ["Browse", "Machines"],
+    ]);
+    expect(namesOf("studio")).toEqual([["Machines", "Mac Studio"]]);
   });
 
   it("narrows connected integration servers with provider metadata for the crumb", () => {
