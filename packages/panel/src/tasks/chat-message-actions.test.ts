@@ -2,11 +2,12 @@
 
 import assert from "node:assert/strict";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
+import { REMIND_TIMES } from "@repo/features/inbox-remind-times";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { installFlagClient } from "../feature-flags.js";
 import { fixtureFlagClient } from "../feature-flags-fixture.js";
@@ -318,6 +319,16 @@ test("the menu's Copy puts the message's rich text and its plain words on the cl
   expect(written).toEqual([
     { html: expect.stringContaining("Ship <strong>main</strong>"), text: "Ship main" },
   ]);
+});
+
+test.each(BOTH_MENUS)("a message works out Later's times only once its %s menu opens", (kind) => {
+  const timed = REMIND_TIMES.map((time) => vi.spyOn(time, "at"));
+  onTestFinished(() => vi.restoreAllMocks());
+  draw(doorsOf());
+  for (const at of timed) expect(at).not.toHaveBeenCalled();
+
+  openMenu(kind);
+  for (const at of timed) expect(at).toHaveBeenCalled();
 });
 
 test.each(BOTH_MENUS)("in the open %s menu, H opens Later's times", (kind) => {
