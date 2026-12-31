@@ -9,7 +9,7 @@ onFlowComplete:
     clearState: true
     arguments:
       fixture: inbox
-      mediaComments: 3
+      mediaComments: "3"
 - extendedWaitUntil:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
@@ -76,7 +76,7 @@ onFlowComplete:
     arguments:
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
-      mediaComments: 0
+      mediaComments: "0"
 - extendedWaitUntil:
     visible: "Waiting on you · 1 approval"
     timeout: 30000
