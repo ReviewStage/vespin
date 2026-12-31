@@ -1,4 +1,5 @@
 import { memberDb } from "@repo/database/core/scoped-db";
+import type { Agent } from "@repo/database/models/agent-store";
 import { devicesSeenSince } from "@repo/database/models/device-store";
 import { commandMachinesOf } from "@repo/database/models/machine-command-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
@@ -6,10 +7,11 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_MACHINE, MAC_PRESENCE } from "@repo/features/agent-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { machineName } from "@repo/features/machine-name";
+import type { TeammateMac } from "@repo/features/models-wire";
 import { Clock, Effect, Option, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../core.js";
 import { agentToolRejected, orStoreRefusal } from "./agent-tools.js";
-import { teammateMacOffers } from "./coder-host/agent-runtime-choice.js";
+import { teammateMacOffers, workspaceMacOffers } from "./coder-host/agent-runtime-choice.js";
 import { defaultMachinesOf, macConnectNeedOf, macConnectWords } from "./machine-routing.js";
 
 const MACHINE_KIND = {
@@ -63,7 +65,7 @@ function computerUseOf(switched: boolean | null) {
   return switched ? COMPUTER_USE.ON : COMPUTER_USE.OFF;
 }
 
-const runsOnOf = (userId: string) =>
+const runsOnOf = (userId: string, teammateMacs: readonly TeammateMac[]) =>
   Effect.gen(function* () {
     const devices = yield* devicesSeenSince(yield* memberDb(userId), new Date(0));
     const now = yield* Clock.currentTimeMillis;
@@ -79,7 +81,7 @@ const runsOnOf = (userId: string) =>
           kind: device.platform === DEVICE_PLATFORM.DARWIN ? MACHINE_KIND.MAC : MACHINE_KIND.HOST,
           online: device.lastSeenAt.getTime() >= now - MAC_PRESENCE.FRESH_MS,
         })),
-      ...(yield* teammateMacOffers(userId)).map((mac) => ({
+      ...teammateMacs.map((mac) => ({
         runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: mac.deviceId },
         id: mac.deviceId,
         name: machineName(mac, [], undefined),
@@ -112,7 +114,7 @@ const macToolsOf = (target: ConversationTarget) =>
   });
 
 export function runAgentListMachines(
-  starterId: string,
+  { userId, organizationId }: Pick<Agent, "userId" | "organizationId">,
   target: ConversationTarget,
   input: UnparsedWireValue,
 ) {
@@ -126,7 +128,7 @@ export function runAgentListMachines(
 
       const answer: WireRecord = {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        runsOn: yield* runsOnOf(starterId),
+        runsOn: yield* runsOnOf(userId, yield* workspaceMacOffers(userId, organizationId)),
         macTools: yield* macToolsOf(target),
         ...Option.match(need, {
           onNone: () => undefined,
@@ -142,7 +144,7 @@ export function runAgentListMachines(
 export function runMemberListMachines(userId: string) {
   return orStoreRefusal(
     Effect.map(
-      runsOnOf(userId),
+      Effect.flatMap(teammateMacOffers(userId), (macs) => runsOnOf(userId, macs)),
       (runsOn): WireRecord => ({ status: ACTION_RESULT_STATUS.ACCEPTED, runsOn }),
     ),
   );

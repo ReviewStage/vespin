@@ -231,7 +231,12 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
       yield* row.open(people);
       const ana = { userId: people.owner, name: "Ana" };
       const refused = yield* route(people.target, {});
-      const listed = yield* runAgentListMachines(people.owner, people.target, {});
+
+      const listed = yield* runAgentListMachines(
+        { userId: people.owner, organizationId: people.workspace },
+        people.target,
+        {},
+      );
 
       assert.ok(refused.kind === MACHINE_ROUTE.REFUSED);
       const noMac = row.why === MACHINE_UNREACHED.NO_MAC;
