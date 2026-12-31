@@ -52,6 +52,7 @@ env:
     file: subflows/scroll-to.yaml
     env:
       ELEMENT: "invite-flow.webm.*"
+      BELOW: "Recorded the invite flow|Teammate invitations.*"
       BESIDE: ${FLOATING_TABS}
 - extendedWaitUntil:
     visible: "invite-flow.webm, \\d+:\\d\\d"
