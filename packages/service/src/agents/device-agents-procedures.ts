@@ -355,15 +355,11 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
     }),
     beat: deviceAgents.beat.effect(function* ({ context, input }) {
       yield* followed(context.db, input.deviceId);
-      const { update, updateFailure } = input;
+      const { update } = input;
       const { db } = context;
 
       const beaten = yield* hostedStoreOrUnavailable(
-        hostWrite(
-          db,
-          beatDevice(db, { update, updateFailure }),
-          macSeedWarmed(db.userId, db.deviceId),
-        ),
+        hostWrite(db, beatDevice(db, { update }), macSeedWarmed(db.userId, db.deviceId)),
       );
 
       if (Option.isNone(beaten)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);

@@ -589,18 +589,9 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
               readonly name: string;
               readonly platform: string;
               readonly setup: string;
-              readonly setupFailure: string;
-            }) => [each.id, each.name, each.platform, each.setup, each.setupFailure],
+            }) => [each.id, each.name, each.platform, each.setup],
           ),
-          [
-            [
-              deviceId,
-              "Studio",
-              DEVICE_PLATFORM.DARWIN,
-              DEVICE_SETUP.FAILED,
-              "Claude Code could not be installed",
-            ],
-          ],
+          [[deviceId, "Studio", DEVICE_PLATFORM.DARWIN, DEVICE_SETUP.FAILED]],
         );
         assert.equal(removed, HOSTED_HTTP_STATUS.OK);
         assert.equal(beatAfterRemove, HOSTED_HTTP_STATUS.UNAUTHORIZED, "Remove refuses its secret");

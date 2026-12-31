@@ -4,9 +4,7 @@ import {
   DEVICE_ARCH,
   DEVICE_PLATFORM,
   DEVICE_SETUP,
-  DEVICE_SETUP_FAILURE_MAX_CHARS,
   deviceMachineFields,
-  HOST_UPDATE_FAILURE_MAX_CHARS,
   hostUpdateSchema,
   machineSignUpFields,
 } from "./device-agent-wire.js";
@@ -201,14 +199,8 @@ const hostSchema = EffectSchema.Struct({
   setup: EffectSchema.optionalKey(
     literalsReadingUnknown(Object.values(DEVICE_SETUP), DEVICE_SETUP.PREPARING),
   ),
-  setupFailure: EffectSchema.optionalKey(
-    EffectSchema.String.check(EffectSchema.isMaxLength(DEVICE_SETUP_FAILURE_MAX_CHARS)),
-  ),
   calledIn: EffectSchema.optionalKey(EffectSchema.Boolean),
   update: optionalReadingUnknown(hostUpdateSchema),
-  updateFailure: EffectSchema.optionalKey(
-    EffectSchema.String.check(EffectSchema.isMaxLength(HOST_UPDATE_FAILURE_MAX_CHARS)),
-  ),
   machineId: EffectSchema.optionalKey(EffectSchema.String),
   model: EffectSchema.optionalKey(EffectSchema.String),
 });

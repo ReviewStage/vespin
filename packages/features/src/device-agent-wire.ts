@@ -26,7 +26,6 @@ export {
   DEVICE_LAUNCH_UNSTARTED,
   DEVICE_PLATFORM,
   DEVICE_SETUP,
-  DEVICE_SETUP_FAILURE_MAX_CHARS,
   type DeviceLaunchStep,
   type DeviceLaunchUnstarted,
   type DevicePlatform,

@@ -1,10 +1,5 @@
 import { Schema as EffectSchema } from "effect";
-import {
-  DEVICE_KIND,
-  DEVICE_PLATFORM,
-  DEVICE_SETUP,
-  DEVICE_SETUP_FAILURE_MAX_CHARS,
-} from "../agents/device.js";
+import { DEVICE_KIND, DEVICE_PLATFORM, DEVICE_SETUP } from "../agents/device.js";
 import { choiceTextSchema } from "../agents/model-choice.js";
 import { MODEL_PROVIDER, modelProviderSchema } from "../agents/model-provider.js";
 import { countedNumber } from "../counted-number.js";
@@ -48,9 +43,6 @@ const macOfferSchema = EffectSchema.Struct({
   seenAt: EffectSchema.optionalKey(countedNumber),
   setup: EffectSchema.optionalKey(
     literalsReadingUnknown(Object.values(DEVICE_SETUP), DEVICE_SETUP.PREPARING),
-  ),
-  setupFailure: EffectSchema.optionalKey(
-    EffectSchema.String.check(EffectSchema.isMaxLength(DEVICE_SETUP_FAILURE_MAX_CHARS)),
   ),
   machineId: EffectSchema.optionalKey(EffectSchema.String),
   model: EffectSchema.optionalKey(EffectSchema.String),
