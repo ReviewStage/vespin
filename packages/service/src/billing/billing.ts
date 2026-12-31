@@ -396,7 +396,6 @@ function tokenManagers(
     const held = byManager.get(shown.agentId) ?? {
       ...shown,
       agents: 0,
-      turns: 0,
       inputTokens: 0,
       outputTokens: 0,
       cachedInputTokens: 0,
@@ -410,7 +409,6 @@ function tokenManagers(
     byManager.set(shown.agentId, {
       ...addedCounts(held, row),
       agents: agents.size,
-      turns: held.turns + row.turns,
       ...addedPrice(held, row, offered),
     });
   }

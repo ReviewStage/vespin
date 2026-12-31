@@ -208,7 +208,6 @@ export const billingTokensAnswerSchema = EffectSchema.Struct({
         ...privateWorkField,
         userId: EffectSchema.String,
         agents: EffectSchema.Number,
-        turns: EffectSchema.Number,
         ...tokenCountsFields,
         unpricedTokens: EffectSchema.Number,
         listPriceMicroUsd: EffectSchema.NullOr(EffectSchema.Number),
