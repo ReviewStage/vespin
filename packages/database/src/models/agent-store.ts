@@ -136,6 +136,7 @@ import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } 
 import { deleteConversations } from "./conversation-delete.js";
 import type { ServedPicture } from "./conversation-pictures.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
+import { deleteFollowers } from "./follower-rows.js";
 import {
   HANDED_SWITCH_KEY,
   keptSwitchKeys,
@@ -2860,6 +2861,7 @@ export function discardAgent(userId: string, agentId: string): AgentStoreEffect<
 
       if (deleted === undefined) return false;
       yield* deleteSectionEntries({ agentIds: [agentId] });
+      yield* deleteFollowers({ agentIds: [agentId] });
       yield* deleteConversationRow(deleted.conversationId);
 
       return true;
@@ -2904,6 +2906,7 @@ export function deleteAgent<R = never>(
 
       if (deleted === undefined) return Option.none();
       yield* deleteSectionEntries({ agentIds: [agentId] });
+      yield* deleteFollowers({ agentIds: [agentId] });
       yield* deleteConversations([deleted.conversationId]);
 
       return Option.some({ txid: deleted.txid });

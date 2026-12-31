@@ -2,6 +2,11 @@ import { sessionSandboxesOf } from "@repo/database/models/agent-session-sandboxe
 import { attachmentBlobPurgeNudged } from "@repo/database/models/attachment-blob-tombstones";
 import { workspaceScheduledAutomations } from "@repo/database/models/automation-store";
 import { deleteConversations } from "@repo/database/models/conversation-delete";
+import {
+  deleteFollowersOfTargets,
+  type FollowedTarget,
+  findFollowedInWorkspace,
+} from "@repo/database/models/follower-rows";
 import { workspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
 import { workspaceSeedsIn } from "@repo/database/models/workspace-seeds";
 import { workspaceAgentConversations } from "@repo/database/models/workspace-store";
@@ -22,6 +27,7 @@ import { schedulesForgotten } from "../automations/automation-cadence.js";
 
 export interface WorkspaceDeletionPending {
   readonly conversationIds: readonly string[];
+  readonly followed: readonly FollowedTarget[];
   readonly sessions: readonly SessionSandbox[];
   readonly seeds: readonly WorkspaceSeedLeft[];
   readonly drives: WorkspaceDrivesLeft;
@@ -36,6 +42,7 @@ export interface WorkspaceDeletionPending {
 export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWorkspaceDeletion")(
   function* (organizationId: string) {
     const agents = yield* workspaceAgentConversations(organizationId);
+    const followed = yield* findFollowedInWorkspace(organizationId);
     const schedules = yield* workspaceScheduledAutomations(organizationId);
     const { namespace } = yield* SandboxRegistry;
     const seeds = yield* workspaceSeedsIn(organizationId, namespace);
@@ -75,6 +82,7 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
 
     return {
       conversationIds: agents.map((agent) => agent.conversationId),
+      followed,
       sessions,
       seeds: seeds.map(({ provider, snapshotId }) => ({ provider, snapshotId })),
       drives: {
@@ -99,6 +107,11 @@ export const afterWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/afterWorksp
           "The workspace's deletion left its agents' conversations standing",
           failure,
         ),
+      ),
+    );
+    yield* deleteFollowersOfTargets(pending.followed).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The workspace's deletion left its followers standing", failure),
       ),
     );
     yield* attachmentBlobPurgeNudged;

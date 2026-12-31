@@ -30,6 +30,7 @@ import { agentApproval } from "../../schemas/agent-approval.js";
 import { agentPin } from "../../schemas/agent-pin.js";
 import { agentRepository } from "../../schemas/agent-repository.js";
 import { member, organization, user } from "../../schemas/auth.js";
+import { follower } from "../../schemas/follower.js";
 import { githubPersonalToken } from "../../schemas/github-personal-token.js";
 import { conversations, turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
@@ -37,6 +38,7 @@ import {
   CONVERSATION_KIND,
   CONVERSATION_RUNTIME,
   type ConversationDelegation,
+  FOLLOWER_TARGET,
   MESSAGE_SENDER,
 } from "../../storage-vocabulary.js";
 import {
@@ -2156,6 +2158,11 @@ it.layer(getTestDB())(
 
             const ofAgent = eq(agentTable.id, call.agentId);
             yield* db.update(agentTable).set({ descriptionSnapshot: null }).where(ofAgent);
+            yield* db.insert(follower).values({
+              targetKind: FOLLOWER_TARGET.AGENT,
+              targetId: call.agentId,
+              userId: callerId,
+            });
 
             const endedAt = (now: Date) =>
               Effect.gen(function* () {
@@ -2176,6 +2183,10 @@ it.layer(getTestDB())(
 
             assert.deepEqual(yield* endedAt(STARTED_AT), [{ id: call.agentId }]);
             assert.deepEqual(yield* endedAt(LEASE_UNTIL), []);
+            assert.deepEqual(
+              yield* db.select().from(follower).where(eq(follower.targetId, call.agentId)),
+              [],
+            );
           }),
       );
     });

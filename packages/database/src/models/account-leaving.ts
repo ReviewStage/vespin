@@ -12,6 +12,7 @@ import { task } from "../schemas/task.js";
 import { CONVERSATION_KIND } from "../storage-vocabulary.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { deleteConversations } from "./conversation-delete.js";
+import { deleteFollowers } from "./follower-rows.js";
 import { PRIVATE_MANAGER } from "./manager-member-store.js";
 import { deleteSectionEntries } from "./section-entry-rows.js";
 
@@ -120,6 +121,10 @@ export function deletePersonalAgents({ userId }: AccountDatabase): LeavingEffect
       yield* deleteTasks(taskIds);
       yield* deleteConversations(idsOf(found));
       yield* deleteSectionEntries({
+        taskIds,
+        agentIds: found.flatMap(({ agentId }) => (agentId === null ? [] : [agentId])),
+      });
+      yield* deleteFollowers({
         taskIds,
         agentIds: found.flatMap(({ agentId }) => (agentId === null ? [] : [agentId])),
       });
