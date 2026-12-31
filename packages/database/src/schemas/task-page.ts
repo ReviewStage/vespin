@@ -3,6 +3,7 @@ import { index, integer, jsonb, pgTable, text, unique, uuid } from "drizzle-orm/
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization } from "./auth.js";
+import { page } from "./page.js";
 import { task } from "./task.js";
 
 export const taskPageVersion = pgTable(
@@ -14,7 +15,9 @@ export const taskPageVersion = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     taskId: uuid("task_id").references(() => task.id, { onDelete: "cascade" }),
     agentId: uuid("agent_id").references(() => agentTable.id, { onDelete: "set null" }),
-    pageId: uuid("page_id").notNull(),
+    pageId: uuid("page_id")
+      .notNull()
+      .references(() => page.id, { onDelete: "cascade" }),
     version: integer("version").notNull(),
     title: text("title").notNull(),
     html: text("html").notNull(),

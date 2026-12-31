@@ -17,6 +17,7 @@ import { Database } from "../core/query.js";
 import { findRow, findRowOption, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
+import { page } from "../schemas/page.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -149,6 +150,16 @@ const findRevisable = SqlSchema.findOneOption({
         .orderBy(desc(taskPageVersion.version))
         .limit(1),
     ),
+});
+
+const insertPage = SqlSchema.void({
+  Request: Schema.Struct({
+    id: Schema.String,
+    organizationId: Schema.String,
+    taskId: Schema.NullOr(Schema.String),
+    createdAt: Schema.Date,
+  }),
+  execute: (row) => Database.use((db) => db.insert(page).values(row)),
 });
 
 const insertVersion = findRow({
@@ -322,9 +333,20 @@ export function writePage(
         if (Option.isNone(next)) return Option.none<WrittenPage>();
         const at = yield* DateTime.nowAsDate;
 
+        const columns = columnsOf(next.value.home, shownBy);
+
+        if (admitted.pageId === undefined) {
+          yield* insertPage({
+            id: pageId,
+            organizationId: workspaceId,
+            taskId: columns.taskId,
+            createdAt: at,
+          });
+        }
+
         const row = yield* insertVersion({
           workspaceId,
-          ...columnsOf(next.value.home, shownBy),
+          ...columns,
           pageId,
           version: next.value.version,
           title: admitted.title,
