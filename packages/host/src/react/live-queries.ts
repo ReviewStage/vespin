@@ -47,7 +47,10 @@ export function automationWorkspaceRunsQuery(workspaceId: string | undefined) {
   );
 }
 
-export function workspaceIntegrationsQuery(workspaceId: string | undefined) {
+export function workspaceIntegrationsQuery(
+  workspaceId: string | undefined,
+  { rests }: { readonly rests?: true } = {},
+) {
   return liveReadQuery(
     LIVE_READ.WORKSPACE_INTEGRATIONS,
     workspaceId === undefined
@@ -59,6 +62,7 @@ export function workspaceIntegrationsQuery(workspaceId: string | undefined) {
             retry: ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY,
             key: { workspaceId },
           },
+          ...(rests && { rests }),
         },
   );
 }

@@ -7,6 +7,8 @@ import {
   WORKSPACE_DELETE_WORDS,
 } from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useRead, workspaceMembersQuery } from "@repo/host/react";
 import {
   APP_SETTING_SCHEMA,
   joinedTeamOf,
@@ -43,7 +45,7 @@ import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
 import { useHoldExpiredServerToasts } from "../expired-server-toasts.js";
 import { confirmFailure } from "../failure-report.js";
-import { providerKeysQuery, workspaceMembersQuery } from "../live-reads.js";
+import { providerKeysQuery } from "../live-reads.js";
 import { MacDownloadLink } from "../mac-download-link.js";
 import { signOutSayingFailure } from "../settings/account-section.js";
 import { AgentConnectSection } from "../settings/agent-auth-section.js";
@@ -142,13 +144,9 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   useSetupStepShown(step, audience);
   const leftTeam = audience === SETUP_AUDIENCE.ME ? team : undefined;
 
-  const leftRead = useQuery({
-    ...workspaceMembersQuery(leftTeam),
-    enabled: leftTeam !== undefined && last,
-  });
-
-  const leftMembers = leftRead.data;
-  const leftUnread = leftTeam !== undefined && leftMembers === undefined && !leftRead.isError;
+  const leftRead = useRead(workspaceMembersQuery(leftTeam, last ? {} : { rests: true }));
+  const leftMembers = heldValue(leftRead);
+  const leftUnread = leftTeam !== undefined && leftRead.standing === HELD_STANDING.NEVER;
 
   const joined =
     leftMembers === undefined

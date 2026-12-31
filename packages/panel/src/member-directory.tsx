@@ -6,6 +6,7 @@ import type { MessagePreview } from "@repo/features/message-preview-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useTransportLiveRead, workspaceMembersQuery } from "@repo/host/react";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 import {
   ACTOR_KIND,
@@ -16,7 +17,6 @@ import {
   SOMEONE_REASON,
   slackPersonActor,
 } from "./actor-model.js";
-import { useLiveRead, workspaceMembersQuery } from "./live-reads.js";
 import { selectAccount, useAppStateSlice } from "./use-app-state.js";
 
 export interface Directory {
@@ -46,7 +46,7 @@ function useDirectoryOf(
   readerId: string | undefined,
 ): Directory {
   const workspaceId = workspace?.id;
-  const { held: read, retry } = useLiveRead(workspaceMembersQuery(workspaceId));
+  const { held: read, retry } = useTransportLiveRead(workspaceMembersQuery(workspaceId));
   const rows = heldValue(read);
   const members = rows?.members;
   const former = rows === undefined ? undefined : (rows.former ?? NOBODY_LEFT);

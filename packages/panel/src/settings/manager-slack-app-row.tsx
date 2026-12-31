@@ -22,6 +22,8 @@ import {
 } from "@repo/features/slack-manager-app-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
+import { heldValue } from "@repo/host/held-read";
+import { useRead, workspaceIntegrationsQuery } from "@repo/host/react";
 import {
   AccountWords,
   BUTTON_VARIANT,
@@ -46,7 +48,6 @@ import { askAct } from "../act.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
-import { workspaceIntegrationsQuery } from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
@@ -305,7 +306,7 @@ export function useManagerSlackSetup(workspaceId: string, agentId: string) {
   }>();
 
   const asked = { workspaceId, agentId };
-  const slack = useQuery(workspaceIntegrationsQuery(workspaceId)).data?.slack;
+  const slack = heldValue(useRead(workspaceIntegrationsQuery(workspaceId)))?.slack;
   const tokenRead = useQuery(slackConfigTokenQuery(workspaceId, useSignedInAccountId()));
 
   const waitingSince =

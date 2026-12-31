@@ -12,6 +12,7 @@ import { managesAs } from "@repo/features/workspace-role";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useRead, workspaceMembersQuery } from "@repo/host/react";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import {
   AVATAR_SIZE,
@@ -40,10 +41,9 @@ import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import type { ChangeMessage } from "@tanstack/react-db";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { failureShown } from "../failure-report.js";
-import { repositoryListsQuery, useLiveRead, workspaceMembersQuery } from "../live-reads.js";
+import { repositoryListsQuery, useLiveRead } from "../live-reads.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useTaskMovesWhile } from "../task-list-collections.js";
 
@@ -117,7 +117,7 @@ type UseOwnersToAskResult = {
 };
 
 export function useOwnersToAsk(workspaceId: string | undefined): UseOwnersToAskResult {
-  const members = useQuery(workspaceMembersQuery(workspaceId)).data?.members;
+  const members = heldValue(useRead(workspaceMembersQuery(workspaceId)))?.members;
 
   const owners = (members ?? []).filter((each) => managesAs(each.role));
 
