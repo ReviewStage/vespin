@@ -259,6 +259,12 @@ function layerOf(opener: HTMLElement): MenuLayer {
   return opener.closest('[aria-modal="true"]') === null ? MENU_LAYER.WINDOW : MENU_LAYER.DIALOG;
 }
 
+function homeOf(opener: HTMLElement): HTMLElement {
+  const full = document.fullscreenElement;
+
+  return full instanceof HTMLElement && full.contains(opener) ? full : document.body;
+}
+
 interface ButtonBox {
   left: number;
   right: number;
@@ -1525,11 +1531,13 @@ function FloatingMenu({
     document.addEventListener("pointerdown", pressed, true);
     window.addEventListener("blur", away);
     window.addEventListener("resize", leave);
+    document.addEventListener("fullscreenchange", leave);
 
     return () => {
       document.removeEventListener("pointerdown", pressed, true);
       window.removeEventListener("blur", away);
       window.removeEventListener("resize", leave);
+      document.removeEventListener("fullscreenchange", leave);
     };
   }, [onClose, opener, leaving]);
 
@@ -1651,6 +1659,7 @@ function FloatingMenu({
         className="ui-menu"
         aria-label={label}
         layer={layer}
+        container={homeOf(opener)}
         anchor={anchor}
         side={hung.grow === MENU_GROW.UP ? "top" : "bottom"}
         align={placement.align === MENU_ALIGN.END ? "end" : "start"}
@@ -2108,8 +2117,10 @@ function MenuSheet({
 }
 
 export function Menu(props: MenuProps): React.ReactPortal {
-  const { placement } = props.menu;
-  const sheet = useMemo(() => inNarrowRoom(), [placement]);
+  const { placement, opener } = props.menu;
+  const home = homeOf(opener);
+  const narrow = useMemo(() => inNarrowRoom(), [placement]);
+  const sheet = narrow && home === document.body;
 
   return createPortal(
     sheet ? (
@@ -2117,6 +2128,6 @@ export function Menu(props: MenuProps): React.ReactPortal {
     ) : (
       <FloatingMenu {...props} groups={inlinePages(props.groups)} />
     ),
-    document.body,
+    home,
   );
 }

@@ -49,7 +49,7 @@ import { readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectAgentDefault } from "@repo/host/app-state-reads";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   modelsQuery,
   repositoryListQuery,
@@ -165,8 +165,12 @@ export function useDevicePlatform(deviceId: string | undefined): DevicePlatform 
   return heldValue(held)?.macs?.find((device) => device.deviceId === deviceId)?.platform;
 }
 
+export function useModelsRead(): HeldRead<ModelsAnswer> {
+  return useHeld(useShownModelsQuery());
+}
+
 export function useModelCatalog(): ModelsAnswer | undefined {
-  return heldValue(useHeld(useShownModelsQuery()));
+  return heldValue(useModelsRead());
 }
 
 export function useCatalogElsewhere(workspaceId: string | undefined): boolean {

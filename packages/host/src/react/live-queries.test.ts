@@ -5,7 +5,7 @@ import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { ACT_KIND } from "../acts.js";
-import type { AppStateSnapshot } from "../app-state.js";
+import { type AppStateSnapshot, EVERY_WORKSPACE } from "../app-state.js";
 import { appStateStore } from "../app-state-slices.js";
 import { initialAppState } from "../client/app-state-store.js";
 import type { ActPortClient } from "../contract/index.js";
@@ -188,6 +188,17 @@ it("follows and retries GitHub's repositories by workspace, and its token by acc
     { standing: HELD_STANDING.LIVE, value: [] },
     { standing: HELD_STANDING.LIVE, value: { token: null } },
   ]);
+});
+
+it("follows and retries every workspace's repositories by no workspace of its own", async () => {
+  const page = await mounted(() => useLiveRead(repositoryListQuery(EVERY_WORKSPACE)));
+
+  expect(page.opened.mock.calls).toEqual([[{}]]);
+  await act(async () => page.now()?.retry());
+  expect(page.retried.mock.calls).toEqual([[{}]]);
+
+  await page.write({ [LIVE_READ.REPOSITORY_LISTS]: { [EVERY_WORKSPACE]: { failed: true } } });
+  expect(page.now()?.held).toEqual({ standing: HELD_STANDING.NEVER_FAILED });
 });
 
 it("follows and retries a manager's followers by workspace and agent, and machines by account", async () => {

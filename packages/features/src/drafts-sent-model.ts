@@ -223,15 +223,38 @@ export function unsentAgentId(
   return send.kind === UNSENT_SEND_KIND.CHAT_SEND ? send.agentId : itemAgentId;
 }
 
+export interface UnsentWorkspaceRows {
+  readonly agentIdOf: (send: UnsentSend) => string | undefined;
+  readonly agentWorkspaces: ReadonlyMap<string, string | undefined>;
+  readonly taskWorkspaces: ReadonlyMap<string, string>;
+}
+
+function unsentWorkspaceId(
+  send: UnsentSend,
+  { agentIdOf, agentWorkspaces, taskWorkspaces }: UnsentWorkspaceRows,
+): string | undefined {
+  if (send.workspaceId !== undefined) return send.workspaceId;
+
+  const taskWorkspace =
+    send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE && send.taskId !== null
+      ? taskWorkspaces.get(send.taskId)
+      : undefined;
+
+  if (taskWorkspace !== undefined) return taskWorkspace;
+  const agentId = agentIdOf(send);
+
+  return agentId === undefined ? undefined : agentWorkspaces.get(agentId);
+}
+
 export function workspaceUnsentSends(
   sends: readonly UnsentSend[],
   workspaceId: string | undefined,
-  workspaceOf: (send: UnsentSend) => string | undefined,
+  rows: UnsentWorkspaceRows,
 ): readonly UnsentSend[] {
   if (workspaceId === undefined || sends.length === 0) return sends;
 
   return sends.filter((send) => {
-    const known = workspaceOf(send);
+    const known = unsentWorkspaceId(send, rows);
 
     return known === undefined || known === workspaceId;
   });

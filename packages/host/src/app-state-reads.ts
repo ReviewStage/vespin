@@ -78,6 +78,10 @@ function adoptAppStateDelivery(
   return delivery.version < held.version ? held : withAppStateDelivery(held, delivery);
 }
 
+export function accountKeyOf({ account }: Pick<AppState, "account">): string | undefined {
+  return account.status === ACCOUNT_STATUS.SIGNED_IN ? (account.id ?? account.email) : undefined;
+}
+
 export interface AppStateBridgeReads {
   readonly requestAppState: () => Promise<AppStateRead>;
   readonly onAppState: (listener: (delivery: AppStateDelivery) => void) => () => void;

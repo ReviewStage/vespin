@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { Schema } from "effect";
 import { describe, it } from "vitest";
-import { CUSTOM_MCP_AUTH, customMcpAddRequestSchema } from "./custom-mcp-wire.js";
+import {
+  CUSTOM_MCP_AUTH,
+  customMcpAddRequestSchema,
+  customMcpSetupProposalOf,
+} from "./custom-mcp-wire.js";
 
 const isAddRequest = Schema.is(customMcpAddRequestSchema);
 
@@ -22,5 +26,21 @@ describe("a custom MCP server's credential header", () => {
 
   it("takes a header of the member's own", () => {
     assert.equal(isAddRequest(withHeader("X-API-Key")), true);
+  });
+});
+
+describe("the server a setup card proposes", () => {
+  const proposal = { name: "tracker", url: "https://tracker.example.test/mcp" };
+
+  it("is read from the card", () => {
+    assert.deepEqual(customMcpSetupProposalOf({ proposal }), proposal);
+  });
+
+  it.each([
+    { card: "no proposal", proposal: undefined },
+    { card: "another kind of proposal", proposal: { kind: "manager", request: {} } },
+    { card: "an address that is not https", proposal: { ...proposal, url: "http://a.test" } },
+  ])("is absent from a card with $card", ({ proposal: held }) => {
+    assert.equal(customMcpSetupProposalOf({ proposal: held }), undefined);
   });
 });

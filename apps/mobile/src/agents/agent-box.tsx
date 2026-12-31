@@ -82,6 +82,7 @@ function machineMenu(
 
 function agentModelChoices(pick: AgentModelPick, mode: AgentMode | undefined): ModelChoices {
   return {
+    loading: pick.loading,
     models: pick.models,
     model: pick.model,
     onModel: pick.pickModel,

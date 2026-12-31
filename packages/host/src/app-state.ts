@@ -242,6 +242,7 @@ export interface AppInboxStartOut {
   readonly key: string;
   readonly itemId: string;
   readonly taskId: string | null;
+  readonly workspaceId: string;
   readonly text: string;
   readonly attachments: readonly AgentAttachment[];
   readonly at: number;
@@ -266,6 +267,7 @@ export interface AppQueuedInboxMessageSend {
   readonly key: string;
   readonly itemId: string;
   readonly taskId: string | null;
+  readonly workspaceId?: string | undefined;
   readonly text: string;
   readonly attachments?: readonly AgentAttachment[] | undefined;
   readonly answers?: InboxAnswers | undefined;
@@ -277,6 +279,7 @@ export interface AppQueuedChatSend {
   readonly kind: typeof QUEUED_MESSAGE_SEND_KIND.CHAT_SEND;
   readonly key: string;
   readonly agentId: string;
+  readonly workspaceId?: string | undefined;
   readonly text: string;
   readonly threadRoot?: string | undefined;
   readonly broadcast?: boolean | undefined;

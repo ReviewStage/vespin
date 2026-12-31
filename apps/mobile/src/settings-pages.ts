@@ -73,6 +73,7 @@ const ABOUT_WORDS = [
   "What's new",
   "Help",
   "Email us",
+  "Star on GitHub",
   ...TOUCH_ABOUT_FIELDS.flatMap((field) => settingLabel(field) ?? []),
 ];
 

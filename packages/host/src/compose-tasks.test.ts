@@ -997,6 +997,53 @@ it.effect(
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
+it.effect("a repository file's follow streams its read as it opens, then each answer", () =>
+  Effect.gen(function* () {
+    const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+    const harness = yield* subject(service);
+    const file = { taskId: INVITES, path: "src/seats.ts" };
+
+    const holding = (line: string) => ({
+      file: {
+        path: file.path,
+        repository: "acme/relay",
+        branch: "main",
+        commit: line,
+        firstLine: 1,
+        lineCount: 1,
+        lines: [line],
+      },
+    });
+
+    service.files[file.path] = holding("const seats = 3;");
+    const live = harness.tasks.acts.TASKS_FILE_FOLLOW.live?.(file);
+    assert.ok(live);
+    assert.equal(live.slice, LIVE_READ.REPOSITORY_FILE);
+    assert.equal(live.read, undefined);
+
+    const streamed: unknown[] = [];
+    live.subscribe(() => streamed.push(live.read));
+
+    const toldNow = () =>
+      toldLast(harness, LIVE_READ.REPOSITORY_FILE)?.[INVITES]?.[NO_REPOSITORY]?.[AT_HEAD]?.[
+        file.path
+      ];
+
+    yield* harness.follow("TASKS_FILE_FOLLOW", file);
+    yield* followSettled;
+    const first = toldNow();
+    assert.ok(first?.rows !== undefined);
+    assert.match(JSON.stringify(first), /seats = 3/);
+    assert.deepEqual(streamed, [first]);
+
+    service.files[file.path] = holding("const seats = 5;");
+    yield* harness.retry("TASKS_FILE_FOLLOW", file);
+    yield* followSettled;
+    assert.match(JSON.stringify(live.read), /seats = 5/);
+    assert.deepEqual(streamed, [first, toldNow()]);
+  }),
+);
+
 it.effect(
   "a path list kept from a launch before whose read fails stands kept and failed, so a callback waiting past the kept copy takes it rather than waiting for good",
   () =>

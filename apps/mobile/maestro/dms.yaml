@@ -47,7 +47,7 @@ env:
           below:
             text: "Managers(, [0-9]+)?"
       - assertVisible:
-          text: "New Manager"
+          text: "New manager"
           below:
             text: "Release manager"
       - assertVisible: "Settings"

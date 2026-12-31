@@ -1,5 +1,5 @@
 import { type FailureFacts, refusedFacts } from "@repo/features/failure-facts";
-import type { LIVE_READ } from "@repo/features/live-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import {
   type ChaptersGenerator,
   type PullRequestChaptersLiveAnswer,
@@ -120,6 +120,7 @@ export function heldRepositoryChapters(
 ): Effect.Effect<HeldSlice<RepositoryPullRequestKey>, never, Scope.Scope> {
   return Effect.map(
     heldSlice<typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS, RepositoryPullRequestKey>({
+      slice: LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS,
       empty: NO_KEYS_HELD,
       path: (key) => [key.workspaceId, key.repository, String(key.number)],
       gate: dependencies.gate,

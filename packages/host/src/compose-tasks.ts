@@ -51,7 +51,7 @@ import {
 } from "@repo/features/live-read";
 import {
   LIVE_POLL,
-  type LIVE_READ,
+  LIVE_READ,
   LIVE_SIGNED_OUT,
   pagedSyncParams,
   type SealedLiveQueryWire,
@@ -233,7 +233,7 @@ import {
   PageVersionKey,
 } from "./kept-content.js";
 import { keptRevisions } from "./kept-revisions.js";
-import { type HeldAnswers, heldSlice, rowWriteOn } from "./live-collection.js";
+import { type HeldAnswers, heldSlice, rowWriteOn, toldReads } from "./live-collection.js";
 import {
   confirmWrite,
   FOLLOW_BACKOFF,
@@ -956,6 +956,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   };
 
   const linkStandings = yield* heldFetch<typeof LIVE_READ.LINK_STANDINGS, LinkStandingKey>({
+    slice: LIVE_READ.LINK_STANDINGS,
     kept: keptLinkStandings(dependencies, (workspaceId) => reaches.workspace(workspaceId)),
     empty: NO_KEYS_HELD,
     path: (link) => [link.workspaceId, link.address],
@@ -966,12 +967,19 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   });
 
   let repositoryListsFetched: AppRepositoryLists = NO_KEYS_HELD;
-  const toldRepositoryLists = liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW);
+
+  const toldRepositoryLists = toldReads<typeof LIVE_READ.REPOSITORY_LISTS, string>({
+    slice: LIVE_READ.REPOSITORY_LISTS,
+    empty: NO_KEYS_HELD,
+    path: (workspace) => [workspace],
+    tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW),
+  });
 
   const tellRepositoryLists = (): void =>
-    toldRepositoryLists(appRepositoryWritten.drawn(repositoryListsFetched));
+    toldRepositoryLists.tell(appRepositoryWritten.drawn(repositoryListsFetched));
 
   const repositoryLists = yield* heldFetch<typeof LIVE_READ.REPOSITORY_LISTS, string>({
+    slice: LIVE_READ.REPOSITORY_LISTS,
     empty: NO_KEYS_HELD,
     path: (workspace) => [workspace],
     gate,
@@ -1154,6 +1162,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const wholeSyncParams = () => pagedSyncParams("", undefined);
 
   const heldHistories = yield* heldSlice<typeof LIVE_READ.HISTORY, string>({
+    slice: LIVE_READ.HISTORY,
     empty: NO_KEYS_HELD,
     path: (taskId) => [taskId],
     gate,
@@ -1267,6 +1276,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   }
 
   const heldPageReads = yield* heldSlice<typeof LIVE_READ.PAGES, PageOwnerKey>({
+    slice: LIVE_READ.PAGES,
     empty: NO_PAGES,
     path: (owner) => [owner.kind, owner.id],
     gate,
@@ -1276,6 +1286,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   });
 
   const heldBrowserTabs = yield* heldSlice<typeof LIVE_READ.BROWSER_TABS, BrowserTabsOwnerKey>({
+    slice: LIVE_READ.BROWSER_TABS,
     kept: ephemeral(NOT_KEPT.PRIVATE),
     empty: NO_BROWSER_TABS,
     path: (owner) => [owner.kind, owner.id],
@@ -2078,6 +2089,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     });
 
   const personPages = yield* heldSlice<typeof LIVE_READ.PERSON_PAGE, PersonPageKey>({
+    slice: LIVE_READ.PERSON_PAGE,
     kept: keptWhile(
       keptPersonPages({ store: dependencies.held, readerId: dependencies.accountId }),
       (key) => reaches.workspace(key.workspaceId),
@@ -2263,6 +2275,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     });
 
   const settledRuns = yield* heldSlice<typeof LIVE_READ.TASK_PAGE, string>({
+    slice: LIVE_READ.TASK_PAGE,
     kept: NOT_STORED,
     empty: NO_KEYS_HELD,
     path: (workspaceId) => [workspaceId],
@@ -3834,6 +3847,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     TASKS_SETTLED_FOLLOW: { hold: ({ workspaceId }) => settledRuns.hold(workspaceId) },
     TASKS_PERSON_PAGE_FOLLOW: {
       hold: (key) => personPages.hold(new PersonPageKey(key)),
+      live: (key) => personPages.live(new PersonPageKey(key)),
       retry: (key) =>
         Effect.suspend(() => {
           const page = new PersonPageKey(key);
@@ -3844,24 +3858,35 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     },
     TASKS_REPOSITORIES_FOLLOW: {
       hold: ({ workspaceId }) => repositoryLists.hold(workspaceId ?? EVERY_WORKSPACE),
+      live: ({ workspaceId }) => toldRepositoryLists.live(workspaceId ?? EVERY_WORKSPACE),
       retry: ({ workspaceId }) => repositoryLists.retry(workspaceId ?? EVERY_WORKSPACE),
     },
     TASKS_FILE_FOLLOW: {
       hold: (file) => repositoryFiles.files.hold(repositoryFileKey(file)),
+      live: (file) => repositoryFiles.files.live(repositoryFileKey(file)),
       retry: (file) => repositoryFiles.files.retry(repositoryFileKey(file)),
     },
     TASKS_FOLDER_FOLLOW: {
       hold: (folder) => repositoryFiles.folders.hold(repositoryFolderKey(folder)),
+      live: (folder) => repositoryFiles.folders.live(repositoryFolderKey(folder)),
       retry: (folder) => repositoryFiles.folders.retry(repositoryFolderKey(folder)),
     },
     TASKS_PATHS_FOLLOW: {
       hold: (place) => repositoryFiles.paths.hold(repositoryPathsKey(place)),
+      live: (place) => repositoryFiles.paths.live(repositoryPathsKey(place)),
       retry: (place) => repositoryFiles.paths.retry(repositoryPathsKey(place)),
     },
-    TASKS_LINK_STANDING_FOLLOW: { hold: (link) => linkStandings.hold(new LinkStandingKey(link)) },
-    TASKS_BROWSER_TABS_FOLLOW: { hold: (place) => heldBrowserTabs.hold(browserTabsOwnerOf(place)) },
+    TASKS_LINK_STANDING_FOLLOW: {
+      hold: (link) => linkStandings.hold(new LinkStandingKey(link)),
+      live: (link) => linkStandings.live(new LinkStandingKey(link)),
+    },
+    TASKS_BROWSER_TABS_FOLLOW: {
+      hold: (place) => heldBrowserTabs.hold(browserTabsOwnerOf(place)),
+      live: (place) => heldBrowserTabs.live(browserTabsOwnerOf(place)),
+    },
     TASKS_PAGES_FOLLOW: {
       hold: (place) => heldPageReads.hold(pageOwnerOf(place)),
+      live: (place) => heldPageReads.live(pageOwnerOf(place)),
       now: (place) => heldPageReads.now(pageOwnerOf(place)),
     },
     TASKS_HELD_FOLLOW: {
@@ -3870,15 +3895,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           Effect.andThen(openedOutside(taskId), relationsOpened(taskId, false)),
           Effect.andThen(taskFollowed(taskId), documents.hold(taskId)),
         ),
+      live: ({ taskId }) => documents.live(taskId),
       now: ({ taskId }) => documents.now(taskId),
       retry: ({ taskId }) => (gate() ? documents.retry(taskId) : Effect.void),
     },
     TASKS_HISTORY_FOLLOW: {
       hold: ({ taskId }) => heldHistories.hold(taskId),
+      live: ({ taskId }) => heldHistories.live(taskId),
       retry: ({ taskId }) => (gate() ? heldHistories.retry(taskId) : Effect.void),
     },
     TASKS_COMMENTS_FOLLOW: {
       hold: (scope) => comments.hold(commentSubjectOf(scope)),
+      live: (scope) => comments.live(commentSubjectOf(scope)),
       now: (scope) => comments.now(commentSubjectOf(scope)),
       retry: (scope) => comments.retry(commentSubjectOf(scope)),
     },

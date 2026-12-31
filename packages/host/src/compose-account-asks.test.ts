@@ -5,6 +5,7 @@ import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
 import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_ASK_DECISION } from "@repo/features/machine-ask-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
@@ -16,6 +17,7 @@ import { Deferred, Effect, Fiber, PubSub, Stream } from "effect";
 import { afterEach, expect, vi } from "vitest";
 import { WORKSPACE_OWN_MEMORIES } from "./app-state.js";
 import { MESSAGE, pooled } from "./messages-pool.js";
+import { AGENT } from "./task-list-collections.js";
 import {
   GITHUB_TOKEN,
   heldInMemory,
@@ -29,6 +31,7 @@ import {
   subject,
 } from "./testing/agents-subject.js";
 import { messageRow } from "./testing/message-row.js";
+import { agentListRow } from "./testing/task-list-rows.js";
 
 it.effect(
   "a provider key passes through to the service once and is answered back, and held for the windows, as its hint alone, each write's answer laid where the keys are held",
@@ -675,9 +678,14 @@ it.effect(
 
       yield* acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
       yield* settled;
+      const live = acts.GITHUB_TOKEN_FOLLOW.live?.(undefined);
+      assert.ok(live);
+      const streamed: unknown[] = [];
+      live.subscribe(() => streamed.push(live.read));
       const saving = yield* Effect.forkChild(acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN }));
       yield* settled;
       const drawn = githubToken().at(-1);
+      const drawnLive = live.read;
       yield* Deferred.succeed(answered, undefined);
       const heard = yield* Fiber.join(saving);
       yield* settled;
@@ -685,6 +693,9 @@ it.effect(
       assert.ok(isRecord(drawn));
       const drawnRead = drawn["user-dana"];
       assert.ok(isRecord(drawnRead) && isRecord(drawnRead.rows) && isRecord(drawnRead.rows.token));
+      assert.deepEqual(drawnLive, drawnRead);
+      assert.deepEqual(streamed[0], drawnRead);
+      assert.deepEqual(live.read, { rows: { token: null } });
       const { hint, login, sending } = drawnRead.rows.token;
       assert.deepEqual({ hint, login, sending }, { hint: "…wxyz", login: "", sending: true });
       assert.deepEqual(heard, { token: null, rejected: GITHUB_TOKEN_REJECTION.NO_REPO_SCOPE });
@@ -694,7 +705,7 @@ it.effect(
 );
 
 it.effect(
-  "a GitHub token save answered after another account signed in leaves that account's token as it is",
+  "a GitHub token save answered after another account signed in leaves that account's token as it is, and its stream never reads the first account's",
   () =>
     Effect.gen(function* () {
       let signedIn = "user-dana";
@@ -713,9 +724,24 @@ it.effect(
         }),
       );
 
+      vi.spyOn(client, "readGitHubToken").mockImplementation(() =>
+        Effect.sync(() => ({ token: signedIn === "user-dana" ? SAVED_TOKEN : null })),
+      );
+
+      const live = () => acts.GITHUB_TOKEN_FOLLOW.live?.(undefined);
+      yield* Effect.scoped(
+        Effect.andThen(acts.GITHUB_TOKEN_FOLLOW.hold(undefined), Effect.andThen(settled, settled)),
+      );
+      expect(live()?.read).toEqual({ rows: { token: SAVED_TOKEN } });
+
       const pending = yield* Effect.forkChild(acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN }));
       yield* Deferred.await(started);
       signedIn = "user-eve";
+      const eve = live();
+      assert.ok(eve);
+      expect(eve.read).toBeUndefined();
+      const streamed: unknown[] = [];
+      eve.subscribe(() => streamed.push(eve.read));
       yield* acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
       yield* settled;
       yield* Deferred.succeed(release, undefined);
@@ -723,12 +749,15 @@ it.effect(
       yield* settled;
 
       expect(reply).toMatchObject({ failure: AGENT_CALL_FAILURE.UNANSWERED });
-      expect(githubToken().at(-1)).toEqual({ "user-eve": { rows: { token: null } } });
+      expect(githubToken().at(-1)).toMatchObject({ "user-eve": { rows: { token: null } } });
+      expect(eve.read).toEqual({ rows: { token: null } });
+      expect(JSON.stringify(streamed)).not.toContain(SAVED_TOKEN.hint);
     }),
 );
 
 const LATER_ITEM: LaterRow = {
   id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  workspaceId: "workspace-1",
   subject: {
     kind: LATER_SUBJECT.MESSAGE,
     messageId: "7b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
@@ -815,6 +844,54 @@ it.effect(
       );
       assert.deepEqual(completing, [[LATER_ITEM.id, NOW]], "completed before the service answers");
       assert.deepEqual(removed, [], "gone before the service answers");
+    }),
+);
+
+it.effect(
+  "each account follow streams the signed-in account's read as it lands, never another account's, and nothing signed out",
+  () =>
+    Effect.gen(function* () {
+      let signedIn: string | undefined = "user-dana";
+      const { acts, live } = yield* subject({ accountId: () => signedIn });
+      const heard = vi.fn();
+      const later = acts.LATER_FOLLOW.live?.(undefined);
+      const unsubscribe = later?.subscribe(heard);
+      expect(later?.read).toBeUndefined();
+
+      live.later.set({ items: [LATER_ITEM] });
+      yield* acts.LATER_FOLLOW.hold(undefined);
+      yield* settled;
+
+      expect(later?.read).toMatchObject({ rows: [{ id: LATER_ITEM.id }] });
+      expect(heard).toHaveBeenCalled();
+      unsubscribe?.();
+
+      const slices = () =>
+        [
+          acts.HOSTS_FOLLOW,
+          acts.MACHINES_FOLLOW,
+          acts.MACHINE_ASKS_FOLLOW,
+          acts.VIEW_CHOICES_FOLLOW,
+          acts.LATER_FOLLOW,
+        ].map((follow) => follow.live?.(undefined)?.slice);
+
+      expect(slices()).toEqual([
+        LIVE_READ.HOSTS,
+        LIVE_READ.MACHINES,
+        LIVE_READ.MACHINE_ASKS,
+        LIVE_READ.VIEW_CHOICES,
+        LIVE_READ.LATER,
+      ]);
+      expect(acts.AGENTS_ORIGIN_FOLLOW.live?.({ agentId: "agent-1" })?.slice).toBe(
+        LIVE_READ.AGENT_ORIGINS,
+      );
+
+      signedIn = "user-eve";
+      expect(acts.LATER_FOLLOW.live?.(undefined)?.read).toBeUndefined();
+      expect(later?.read).toMatchObject({ rows: [{ id: LATER_ITEM.id }] });
+
+      signedIn = undefined;
+      expect(slices()).toEqual([undefined, undefined, undefined, undefined, undefined]);
     }),
 );
 
@@ -969,6 +1046,14 @@ it.effect(
 
       const message = pooled(messageRow("message-1", 1, { text: "Ship it?" }), []);
       yield* messages.answer([message]);
+
+      const agents = yield* pool.stand(AGENT, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.PENDING),
+      });
+
+      yield* agents.answer([{ ...agentListRow("task-1", 1), id: "manager-a" }]);
       live.later.set({ items: [] });
       yield* acts.LATER_FOLLOW.hold(undefined);
       yield* settled;

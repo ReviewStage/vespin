@@ -1,6 +1,6 @@
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
-import type { LIVE_READ } from "@repo/features/live-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import type { PagePlace } from "@repo/features/page-wire";
 import type { Task } from "@repo/features/task-wire";
 import {
@@ -626,6 +626,7 @@ export function heldPoolRows(
     const shown = MutableHashMap.empty<PoolRowsKey, number>();
 
     const slice = yield* heldSlice<typeof LIVE_READ.POOL_ROWS, PoolRowsKey>({
+      slice: LIVE_READ.POOL_ROWS,
       empty: NO_KEYS_HELD,
       path: (key) => [key.kind, key.index, key.value],
       gate: dependencies.gate,
@@ -700,6 +701,7 @@ export function heldPoolThreads(
     let replied: AppPoolThreads = NO_KEYS_HELD;
 
     const slice = yield* heldSlice<typeof LIVE_READ.POOL_THREAD, PoolThreadKey>({
+      slice: LIVE_READ.POOL_THREAD,
       empty: NO_KEYS_HELD,
       path: (key) => [key.agentId, key.root],
       gate: dependencies.gate,
@@ -771,6 +773,7 @@ export function heldPoolTurns(
     const shown = MutableHashMap.empty<PoolTurnsKey, number>();
 
     const slice = yield* heldSlice<typeof LIVE_READ.POOL_TURNS, PoolTurnsKey>({
+      slice: LIVE_READ.POOL_TURNS,
       empty: NO_KEYS_HELD,
       path: (key) => [key.agentId, key.call ?? OWN_TRANSCRIPT],
       gate: dependencies.gate,

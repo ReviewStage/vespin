@@ -44,6 +44,7 @@ import { uploadPreviewUrl } from "../attachment-upload.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 import { type MediaCommentCount, useMediaCommentCounts } from "./media-comment-counts.js";
+import { useOpenInThread } from "./open-in-thread.js";
 import { useOpenOnPictureAsk } from "./page-section-ask.js";
 
 const BOX_CHIPS = new WeakMap<MessageAttachment, FileChip>();
@@ -192,7 +193,10 @@ export const AttachedFileChips = memo(function AttachedFileChips({
   const [commentsAsked, setCommentsAsked] = useState(false);
   const openable = files.filter((file) => chipBase64(file) !== "");
 
+  const openInThread = useOpenInThread();
+
   const open = (file: FileChip, withComments: boolean) => {
+    if (openInThread(file.mediaId ?? file.url, withComments)) return;
     setCommentsAsked(withComments);
     setViewing(openable.indexOf(file));
   };
@@ -200,8 +204,9 @@ export const AttachedFileChips = memo(function AttachedFileChips({
   const comments = useMediaCommentCounts(files.map((file) => file.mediaId));
 
   useOpenOnPictureAsk(mediaIdsOf(openable), (mediaId) => {
-    setCommentsAsked(true);
-    setViewing(openable.findIndex((file) => file.mediaId === mediaId));
+    const file = openable.find((each) => each.mediaId === mediaId);
+
+    if (file !== undefined) open(file, true);
   });
 
   const viewer =

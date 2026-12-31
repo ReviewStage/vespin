@@ -24,6 +24,7 @@ import {
 } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { hostsQuery, useTransportLiveRead } from "@repo/host/react";
 import {
   ANNOUNCE,
   BUTTON_VARIANT,
@@ -71,7 +72,6 @@ import { copyThroughShell } from "../copy-feedback.js";
 import { type PresenceBook, presenceStanding, useDevicePresence } from "../device-presence.js";
 import { confirmFailure } from "../failure-report.js";
 import { focusSeek } from "../focus-seek.js";
-import { hostsQuery, useLiveRead } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { type MachineLanding, useSettingsMachineLanding } from "../places/routed-exits.js";
 import { showToast } from "../toast.js";
@@ -473,7 +473,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
 
   useSecond();
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const { held, retry } = useLiveRead(hostsQuery(signedIn ? accountId : undefined));
+  const { held, retry } = useTransportLiveRead(hostsQuery(signedIn ? accountId : undefined));
   const read = heldValue(held);
   const hosts = read?.hosts;
   const installScriptUrl = read?.installScriptUrl;

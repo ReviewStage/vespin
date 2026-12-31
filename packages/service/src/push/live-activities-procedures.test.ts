@@ -5,15 +5,30 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { listLiveActivityPhones } from "@repo/database/models/live-activity-store";
 import { registerPushDevice } from "@repo/database/models/push-device-store";
-import { getTestDB, openAccount } from "@repo/database/testing";
+import { turns } from "@repo/database/schemas/storage";
+import {
+  getTestDB,
+  openAccount,
+  openAgentConversation,
+  openRunningTurn,
+  openWorkspace,
+} from "@repo/database/testing";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
-import { HTTP_METHOD, type WireBoundaryInput } from "@repo/wire";
-import { Clock, Effect, Layer, Option } from "effect";
+import { HTTP_METHOD, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
+import { eq } from "drizzle-orm";
+import { Clock, DateTime, Duration, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
 import { type Answer, hostedAnswer } from "../testing/hosted-route.js";
-import { APNS_PUSH_TYPE, type ApnsSender } from "./apns.js";
+import {
+  APNS_LIVE_ACTIVITY_EVENT,
+  APNS_PUSH_TYPE,
+  type ApnsNotification,
+  type ApnsSender,
+} from "./apns.js";
+import { LIVE_ACTIVITY_CAUSE, refreshLiveActivity } from "./live-activities.js";
 import { liveActivitiesProcedures } from "./live-activities-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -85,6 +100,21 @@ function post(path: string, userId: string, body: WireBoundaryInput) {
   });
 }
 
+const activityPushes = (sent: readonly ApnsNotification[]) =>
+  sent.flatMap(({ pushType, device, payload: { aps } }) =>
+    pushType === APNS_PUSH_TYPE.LIVE_ACTIVITY
+      ? [[device.token, aps.event, aps["content-state"]?.running]]
+      : [],
+  );
+
+const runningAgent = (userId: string, workspaceId: string) =>
+  Effect.gen(function* () {
+    const conversationId = yield* openAgentConversation(userId, workspaceId);
+    yield* openRunningTurn({ userId, conversationId }, []);
+
+    return conversationId;
+  });
+
 it.layer(getTestDB())("the live activities route", (it) => {
   it.effect(
     "a token lands on the bearer's own phone in lower case, and one for another's phone is answered not found",
@@ -145,5 +175,56 @@ it.layer(getTestDB())("the live activities route", (it) => {
         2,
       );
     });
+  });
+
+  it.effect("an activity token pushes what changed since the start", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const { owner, phone, ask } = yield* openAccounts(sender.layer);
+      const [startToken, activityToken] = [token(), token()];
+      const workspaceId = yield* openWorkspace(owner);
+      yield* runningAgent(owner, workspaceId);
+      yield* ask(START_TOKEN_PATH, owner, { ...phone, token: startToken });
+
+      yield* TestClock.adjust(Duration.seconds(30));
+      yield* runningAgent(owner, workspaceId);
+      yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+      yield* ask(ACTIVITY_TOKEN_PATH, owner, { ...phone, token: activityToken });
+
+      assert.deepEqual(activityPushes(sender.sent), [
+        [startToken.toLowerCase(), APNS_LIVE_ACTIVITY_EVENT.START, 1],
+        [activityToken.toLowerCase(), APNS_LIVE_ACTIVITY_EVENT.UPDATE, 2],
+      ]);
+    }).pipe(Effect.provide(sender.layer));
+  });
+
+  it.effect("an activity token that arrives after all work finished ends the activity", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const { owner, phone, ask } = yield* openAccounts(sender.layer);
+      const [startToken, activityToken] = [token(), token()];
+      const conversationId = yield* runningAgent(owner, yield* openWorkspace(owner));
+      yield* ask(START_TOKEN_PATH, owner, { ...phone, token: startToken });
+
+      yield* (yield* Database)
+        .update(turns)
+        .set({ status: TURN_STATUS.SETTLED, settledAt: yield* DateTime.nowAsDate })
+        .where(eq(turns.conversationId, conversationId));
+      yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+      const [finished] = yield* listLiveActivityPhones(owner);
+      assert.equal(finished?.startedAt, null);
+
+      yield* ask(ACTIVITY_TOKEN_PATH, owner, { ...phone, token: activityToken });
+
+      assert.deepEqual(activityPushes(sender.sent), [
+        [startToken.toLowerCase(), APNS_LIVE_ACTIVITY_EVENT.START, 1],
+        [activityToken.toLowerCase(), APNS_LIVE_ACTIVITY_EVENT.END, 0],
+      ]);
+      const [ended] = yield* listLiveActivityPhones(owner);
+      assert.equal(ended?.activityToken, null);
+      assert.equal(ended?.startedAt, null);
+    }).pipe(Effect.provide(sender.layer));
   });
 });

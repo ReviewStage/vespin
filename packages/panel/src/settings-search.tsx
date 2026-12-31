@@ -83,6 +83,7 @@ import { appPlatform } from "./app-platform.js";
 import { coarsePointerNow } from "./coarse-pointer.js";
 import { drawnVisibly, focusSeek } from "./focus-seek.js";
 import { focusSearchField, Highlighted } from "./search-field.js";
+import { GITHUB_STAR_LABEL } from "./settings/github-star-section.js";
 import { settingsPageOf } from "./settings/pages.js";
 import { settingsPageShown } from "./settings/settings-rows.js";
 
@@ -142,6 +143,12 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
       label: `${PRODUCT_NAME} for iOS`,
       page: SETTINGS_VIEW.ABOUT,
       haystack: ["iphone mobile phone app testflight beta qr code download install"],
+    },
+    {
+      id: SETTINGS_SEARCH_ROW.GITHUB_STAR,
+      label: GITHUB_STAR_LABEL,
+      page: SETTINGS_VIEW.ABOUT,
+      haystack: ["repository repo open source code stars"],
     },
     ...(input.accountDrawn
       ? [

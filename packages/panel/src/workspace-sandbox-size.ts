@@ -5,13 +5,13 @@ import {
 } from "@repo/features/workspace-sandbox-size-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { sandboxSizeQuery, useTransportLiveRead } from "@repo/host/react";
 import type { SandboxVcpus } from "@repo/wire";
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { askAct, sendAct } from "./act.js";
-import { sandboxSizeHeldQuery, useLiveRead } from "./live-reads.js";
 import { QUERY_ROOT } from "./query-keys.js";
 
-export function sandboxSizeQuery(workspaceId: string) {
+export function sandboxSizeReadQuery(workspaceId: string) {
   return queryOptions({
     queryKey: [QUERY_ROOT.WORKSPACE_SANDBOX_SIZE, workspaceId],
     queryFn: () => askAct(ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ, { workspaceId }),
@@ -33,7 +33,7 @@ function vcpusOf(answer: WorkspaceSandboxSizeAnswer | undefined): SandboxVcpus |
 }
 
 export function useSandboxSize(workspaceId: string, wanted = true): SandboxSizeRead {
-  const { held, retry } = useLiveRead(sandboxSizeHeldQuery(wanted ? workspaceId : undefined));
+  const { held, retry } = useTransportLiveRead(sandboxSizeQuery(wanted ? workspaceId : undefined));
   const answer = heldValue(held);
 
   return {
@@ -51,7 +51,7 @@ async function drawAnswer(
   workspaceId: string,
   answer: WorkspaceSandboxSizeAnswer,
 ): Promise<void> {
-  const { queryKey } = sandboxSizeQuery(workspaceId);
+  const { queryKey } = sandboxSizeReadQuery(workspaceId);
   await queries.cancelQueries({ queryKey, exact: true });
   queries.setQueryData(queryKey, answer);
 }

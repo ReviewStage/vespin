@@ -23,7 +23,7 @@ import { githubTokenAnswerSchema } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
 import type { DevicePresenceAnswer } from "@repo/features/host-wire";
 import { LATER_READ } from "@repo/features/later-live";
-import type { LIVE_READ } from "@repo/features/live-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { MACHINES_READ } from "@repo/features/machine-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
@@ -75,6 +75,7 @@ import { besidePool, besidePoolByInnerKey } from "./fetch-beside.js";
 import {
   type AccountHeld,
   accountHeld,
+  accountLive,
   type HeldFetch,
   heldFetch,
   unfetched,
@@ -84,7 +85,7 @@ import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
 import { heldLater, laterChanged, laterPut, laterRemoved, laterSaved } from "./later-follow.js";
-import type { HeldSlice } from "./live-collection.js";
+import { type HeldSlice, toldReads } from "./live-collection.js";
 import { heldMachineAsks, machineAskAnswered } from "./machine-asks-follow.js";
 import { heldMachines, machineChange, machineRemove } from "./machines-follow.js";
 import {
@@ -400,6 +401,7 @@ function fetchedPresence(
   const { client, kernel, focus, accountId } = dependencies;
 
   return heldFetch<typeof LIVE_READ.DEVICE_PRESENCE, string>({
+    slice: LIVE_READ.DEVICE_PRESENCE,
     kept: ephemeral(NOT_KEPT.MOMENT),
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],
@@ -466,6 +468,7 @@ function fetchedReads(
     const presence = yield* fetchedPresence(dependencies, asked);
 
     const keys = yield* heldFetch<typeof LIVE_READ.PROVIDER_KEYS, AccountWorkspaceKey>({
+      slice: LIVE_READ.PROVIDER_KEYS,
       kept: keptProviderKeys(dependencies.held),
       empty: NO_KEYS_HELD,
       path: ({ userId, workspaceId }) => [userId, workspaceId],
@@ -495,7 +498,15 @@ function fetchedReads(
       ),
     });
 
+    const tokenTold = toldReads<typeof LIVE_READ.GITHUB_TOKEN, string>({
+      slice: LIVE_READ.GITHUB_TOKEN,
+      empty: NO_KEYS_HELD,
+      path: (userId) => [userId],
+      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.GITHUB_TOKEN_FOLLOW),
+    });
+
     const token = yield* heldFetch<typeof LIVE_READ.GITHUB_TOKEN, string>({
+      slice: LIVE_READ.GITHUB_TOKEN,
       kept: keptAccountRead(dependencies, "githubToken", keptGitHubTokenSchema),
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
@@ -507,14 +518,18 @@ function fetchedReads(
               "failure" in answer ? Option.none() : Option.some({ token: answer.token }),
             )
           : Effect.succeed(Option.none()),
-      tell: yield* besidePool(
-        dependencies.pool,
-        GITHUB_TOKEN_KIND,
-        liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.GITHUB_TOKEN_FOLLOW),
-      ),
+      tell: yield* besidePool(dependencies.pool, GITHUB_TOKEN_KIND, tokenTold.tell),
+    });
+
+    const commandsTold = toldReads<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
+      slice: LIVE_READ.ALLOWED_COMMANDS,
+      empty: NO_KEYS_HELD,
+      path: (userId) => [userId],
+      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.ALLOWED_COMMANDS_FOLLOW),
     });
 
     const commands = yield* heldFetch<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
+      slice: LIVE_READ.ALLOWED_COMMANDS,
       kept: keptAccountRead(dependencies, "allowedCommands", allowedCommandsAnswerSchema),
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
@@ -528,21 +543,17 @@ function fetchedReads(
                 : Effect.succeed(Option.some({ commands: answer.commands })),
             )
           : Effect.succeed(Option.none()),
-      tell: yield* besidePool(
-        dependencies.pool,
-        ALLOWED_COMMANDS_KIND,
-        liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.ALLOWED_COMMANDS_FOLLOW),
-      ),
+      tell: yield* besidePool(dependencies.pool, ALLOWED_COMMANDS_KIND, commandsTold.tell),
     });
 
     return {
       presence,
       presenceHold: yield* accountHeld(presence, accountId),
-      commands,
+      commands: { ...commands, live: commandsTold.live },
       commandsHold: yield* accountHeld(commands, accountId),
       keys,
       keysHold: yield* accountHeld(toldWorkspacesHeld(keys, dependencies.keysWorkspace), accountId),
-      token,
+      token: { ...token, live: tokenTold.live },
       tokenHold: yield* accountHeld(token, accountId),
     };
   });
@@ -818,6 +829,7 @@ function actsOf(
     ),
     VIEW_CHOICES_FOLLOW: {
       hold: () => viewChoicesHold.hold,
+      live: () => accountLive(viewChoices, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, viewChoices),
     },
     LATER_PUT: declaredWrite(
@@ -844,6 +856,7 @@ function actsOf(
     ),
     LATER_FOLLOW: {
       hold: () => laterHold.hold,
+      live: () => accountLive(later, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, later),
     },
     SOUND_CHOOSE: declaredWrite(
@@ -880,10 +893,12 @@ function actsOf(
     ),
     MACHINE_ASKS_FOLLOW: {
       hold: () => machineAsksHold.hold,
+      live: () => accountLive(machineAsks, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, machineAsks),
     },
     MACHINES_FOLLOW: {
       hold: () => machinesHold.hold,
+      live: () => accountLive(machines, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, machines),
     },
     HOSTS_ALLOWED_APPS: () => asked(client.machineAllowedApps()),
@@ -893,10 +908,12 @@ function actsOf(
     HOSTS_PAIRING_DENY: ({ code }) => asked(client.denyHostPairing(code)),
     HOSTS_FOLLOW: {
       hold: () => hostsHold.hold,
+      live: () => accountLive(hosts, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, hosts),
     },
     HOSTS_PRESENCE_FOLLOW: {
       hold: () => fetched.presenceHold.hold,
+      live: () => accountLive(fetched.presence, dependencies.accountId),
       retry: () => fetched.presence.wake(() => true),
     },
     PROVIDER_KEYS_FOLLOW: {
@@ -905,15 +922,19 @@ function actsOf(
     },
     GITHUB_TOKEN_FOLLOW: {
       hold: () => fetched.tokenHold.hold,
+      live: () => accountLive(fetched.token, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, fetched.token),
     },
     ALLOWED_COMMANDS_FOLLOW: {
       hold: () => fetched.commandsHold.hold,
+      live: () => accountLive(fetched.commands, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, fetched.commands),
     },
     MEMORIES_FOLLOW: {
       hold: ({ workspaceId, managerId }) =>
         memories.hold(new MemoriesKey({ workspaceId, managerId })),
+      live: ({ workspaceId, managerId }) =>
+        memories.live(new MemoriesKey({ workspaceId, managerId })),
       retry: ({ workspaceId, managerId }) =>
         memories.retry(new MemoriesKey({ workspaceId, managerId })),
     },

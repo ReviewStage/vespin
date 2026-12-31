@@ -14,6 +14,8 @@ import {
   machineRefusalOf,
 } from "@repo/features/tool-call-model";
 import { ACT_KIND } from "@repo/host/acts";
+import { heldValue } from "@repo/host/held-read";
+import { machinesQuery, useRead } from "@repo/host/react";
 import {
   BANNER_GLYPH,
   BUTTON_SIZE,
@@ -35,7 +37,7 @@ import { personActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { browserOnMac } from "../app-platform.js";
 import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
-import { machinesQuery, workspaceToolsQuery } from "../live-reads.js";
+import { workspaceToolsQuery } from "../live-reads.js";
 import { MacDownloadLink } from "../mac-download-link.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
@@ -273,7 +275,7 @@ function useOwnMac(
   accountId: string | undefined,
 ): CallMachine | undefined {
   const own = owner.userId === accountId;
-  const machines = useQuery(machinesQuery(own ? accountId : undefined)).data;
+  const machines = heldValue(useRead(machinesQuery(own ? accountId : undefined)));
 
   const mac = machines?.find(
     (machine) => machine.platform === DEVICE_PLATFORM.DARWIN && machine.listening,

@@ -22,6 +22,7 @@ import {
   type RowKind,
   type WriteDeclaration,
 } from "./entity-pool.js";
+import type { InvalidationEvent } from "./invalidation-bus.js";
 import { ephemeral, NOT_KEPT } from "./read-keeping.js";
 
 const rowSchema = Schema.Struct({ id: Schema.String, name: Schema.String, runs: Schema.Number });
@@ -1801,5 +1802,158 @@ it.effect.each(WRITES_OUT)(
       assert.deepEqual(sent, ["first"]);
       assert.deepEqual(list.rows.rows(), [TRIAGE]);
       assert.deepEqual(pool.queued(), []);
+    }).pipe(Effect.scoped),
+);
+
+const SCOPED: RowKind<Row, FieldChange<Row>> = {
+  ...fieldKind((row: Row) => row.id),
+  scopesOf: (row) => [row.name],
+};
+
+function hearing(
+  pool: EntityPool,
+  kind: InvalidationEvent["kind"],
+  ...scopeIds: readonly string[]
+) {
+  const heard: InvalidationEvent[] = [];
+
+  const stop = pool.invalidations.subscribe(
+    scopeIds.map((scopeId) => ({ kind, scopeId })),
+    (event) => heard.push(event),
+  );
+
+  return { taken: () => heard.splice(0), stop };
+}
+
+const HOLDS: PoolRead<Row, FieldChange<Row>> = {
+  redraw: () => Effect.void,
+  confirmation: () => undefined,
+  kept: ephemeral(NOT_KEPT.HOLDER),
+};
+
+it.effect(
+  "a kind that names its rows' scopes wakes only the scopes a row leaves and enters, told apart by an answer and a standing write",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const list = yield* pool.stand(SCOPED, HOLDS);
+      const triage = hearing(pool, SCOPED, "Triage");
+      const deploy = hearing(pool, SCOPED, "Deploy", "Shipped");
+
+      const event = (scopes: readonly string[], keys: readonly string[], source: string) => ({
+        kind: SCOPED,
+        scopes: new Set(scopes),
+        keys,
+        source,
+      });
+
+      yield* list.answer([{ id: "1", name: "Triage", runs: 0 }]);
+      assert.deepEqual(triage.taken(), [event(["Triage"], ["1"], "sync")]);
+      assert.deepEqual(deploy.taken(), []);
+
+      yield* list.answer([{ id: "2", name: "Deploy", runs: 0 }], { gone: [] });
+      assert.deepEqual(triage.taken(), []);
+      assert.deepEqual(deploy.taken(), [event(["Deploy"], ["2"], "sync")]);
+
+      const gate = yield* Deferred.make<void>();
+
+      const moves: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+        kind: SCOPED,
+        keys: () => ["1"],
+        change: (name) => () => ({ name }),
+        send: () => Effect.as(Deferred.await(gate), { refused: "refused" }),
+      };
+
+      const write = yield* Effect.forkChild(pool.write(moves, "Shipped"));
+      yield* settled;
+      const laid = event(["Triage", "Shipped"], ["1"], "optimistic");
+      assert.deepEqual(triage.taken(), [laid], "the scope the row leaves hears it");
+      assert.deepEqual(deploy.taken(), [laid], "one event reaches a listener of two scopes once");
+
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(write);
+      const undone = event(["Shipped", "Triage"], ["1"], "optimistic");
+      assert.deepEqual(triage.taken(), [undone]);
+
+      triage.stop();
+      yield* list.answer([], { gone: ["1"] });
+      assert.deepEqual(triage.taken(), [], "a listener let go hears nothing more");
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "an answer under a standing write wakes the scope the write shows its row in, which reads the row as drawn",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const list = yield* pool.stand(SCOPED, HOLDS);
+      yield* list.answer([{ id: "1", name: "Triage", runs: 0 }]);
+
+      yield* Effect.forkChild(
+        pool.write(
+          { ...RENAMES, kind: SCOPED, send: () => Effect.never },
+          {
+            id: "1",
+            name: "Shipped",
+            runs: 0,
+          },
+        ),
+      );
+      yield* settled;
+      const read: unknown[] = [];
+
+      pool.invalidations.subscribe([{ kind: SCOPED, scopeId: "Shipped" }], () => {
+        read.push(pool.row(SCOPED, "1"), pool.standing(SCOPED)?.drawn.base.get("1"));
+      });
+
+      yield* list.answer([{ id: "1", name: "Triage", runs: 3 }]);
+
+      const drawn = { id: "1", name: "Shipped", runs: 3 };
+      assert.deepEqual(read, [drawn, drawn]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a write over a row no one has read, and a reset, wake every scope of their kind alone",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool(ENDLESS);
+      yield* pool.stand(SCOPED, HOLDS);
+      const scoped = hearing(pool, SCOPED, "Triage");
+      const other = hearing(pool, ROW, "Triage");
+      const seen = { times: 0 };
+
+      pool.watch(() => {
+        seen.times += 1;
+      });
+
+      const unread = { id: "9", name: "Triage", runs: 0 };
+
+      const write = yield* Effect.forkChild(
+        pool.write({ ...RENAMES, kind: SCOPED, send: () => Effect.never }, unread),
+      );
+
+      yield* settled;
+      assert.deepEqual(scoped.taken(), [
+        { kind: SCOPED, scopes: "all", keys: ["9"], source: "optimistic" },
+      ]);
+      yield* Fiber.interrupt(write);
+      scoped.taken();
+
+      yield* pool.resetReplica(QUEUED_ON_RESET.DISCARDED);
+      assert.deepEqual(scoped.taken(), [{ kind: SCOPED, scopes: "all", keys: [], source: "sync" }]);
+
+      const before = seen.times;
+      const list = yield* standing(pool);
+      yield* list.rows.answer([unread]);
+
+      const renamed = yield* Effect.forkChild(
+        pool.write({ ...RENAMES, send: () => Effect.never }, { ...unread, name: "Shipped" }),
+      );
+
+      yield* settled;
+      yield* Fiber.interrupt(renamed);
+      assert.ok(seen.times > before, "the broadcast still hears a kind that names no scopes");
+      assert.deepEqual([...other.taken(), ...scoped.taken()], []);
     }).pipe(Effect.scoped),
 );

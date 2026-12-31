@@ -51,6 +51,8 @@ import {
   Spinner,
 } from "@repo/ui";
 import { PlusIcon } from "@repo/ui/icons";
+import { useDisclosure } from "@repo/ui/use-disclosure";
+import { useId, useRef, useState } from "react";
 import { useOfferedModelsQuery } from "../account-choices.js";
 import { readFailedShown } from "../failure-report.js";
 import { HarnessMark } from "../harness-mark.js";
@@ -183,6 +185,46 @@ export function settledChoice(
   if (models === undefined || choice === undefined) return undefined;
 
   return choiceAtModel(models, choice.model, choice);
+}
+
+interface DrawnModelMenu {
+  readonly id: string;
+  readonly leaving: boolean;
+  readonly ref: (element: HTMLElement | null) => void;
+  readonly onClose: () => void;
+  readonly onLeave: (left: EventTarget | null) => void;
+}
+
+export function useModelMenu<Root extends HTMLElement>() {
+  const [open, setOpen] = useState(false);
+  const { mounted, leaving, ref } = useDisclosure(open);
+  const id = useId();
+  const root = useRef<Root>(null);
+  const focusOnClose = useRef<HTMLButtonElement>(null);
+
+  const drawn: DrawnModelMenu | undefined = mounted
+    ? {
+        id,
+        leaving,
+        ref,
+        onClose: () => {
+          setOpen(false);
+          focusOnClose.current?.focus();
+        },
+        onLeave: (left) => {
+          if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
+        },
+      }
+    : undefined;
+
+  const trigger = {
+    "aria-haspopup": "dialog" as const,
+    "aria-expanded": open,
+    "aria-controls": open ? id : undefined,
+    onClick: () => setOpen(!open),
+  };
+
+  return { open, setOpen, root, focusOnClose, trigger, drawn };
 }
 
 export function ModelMenu(props: {

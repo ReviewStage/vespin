@@ -4,7 +4,9 @@ import {
   GAP,
   IconButton,
   ImageIcon,
+  PHOTO_TILE_SIZE,
   PhotoPick,
+  PhotoTile,
   Stack,
   useFilePicker,
 } from "@repo/ui";
@@ -32,7 +34,7 @@ function Picks(): React.JSX.Element {
   );
 }
 
-function Photo({ name }: { name: string }): React.JSX.Element {
+function usePhoto() {
   const [photo, setPhoto] = useState<string | undefined>(undefined);
 
   const picker = useFilePicker({
@@ -49,7 +51,30 @@ function Photo({ name }: { name: string }): React.JSX.Element {
     [photo],
   );
 
+  return { photo, picker, remove: photo === undefined ? undefined : () => setPhoto(undefined) };
+}
+
+function Photo({ name }: { name: string }): React.JSX.Element {
+  const { photo, picker } = usePhoto();
+
   return <PhotoPick name={name} unnamed="Workspace" photo={photo} picker={picker} />;
+}
+
+function WidePhoto(): React.JSX.Element {
+  const { photo, picker, remove } = usePhoto();
+
+  return (
+    <PhotoTile
+      size={PHOTO_TILE_SIZE.WIDE}
+      set={photo !== undefined}
+      picker={picker}
+      onRemove={remove}
+    >
+      {photo === undefined ? undefined : (
+        <img className="block size-full rounded-held object-cover" src={photo} alt="" />
+      )}
+    </PhotoTile>
+  );
 }
 
 function FilePickers(): React.JSX.Element {
@@ -63,6 +88,9 @@ function FilePickers(): React.JSX.Element {
           <Photo name="" />
           <Photo name="Acme" />
         </Stack>
+      </CatalogSection>
+      <CatalogSection id="file-picker-wide-photo" title="A wide photo">
+        <WidePhoto />
       </CatalogSection>
     </>
   );

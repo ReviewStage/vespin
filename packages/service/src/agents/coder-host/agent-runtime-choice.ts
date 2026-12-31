@@ -538,6 +538,11 @@ export const teammateMacOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   return [...offers.values()];
 });
 
+export const workspaceMacOffers = (readerId: string, workspaceId: string) =>
+  Effect.map(teammateMacOffers(readerId), (offers) =>
+    offers.filter((offer) => offer.workspaceIds.includes(workspaceId)),
+  );
+
 const SETUP_REFUSAL = {
   [DEVICE_SETUP.PREPARING]: LOCAL_AGENT_REFUSAL.PREPARING,
   [DEVICE_SETUP.FAILED]: LOCAL_AGENT_REFUSAL.SETUP_FAILED,

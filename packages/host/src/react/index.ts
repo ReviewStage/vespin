@@ -1,8 +1,20 @@
+export type { LiveReadFollow } from "../read-transport.js";
+
+export type { HostFollow } from "../shared-follows.js";
+
 export { type ActVariables, actMutation, useActMutation } from "./act-mutations.js";
 
 export { agentOriginQuery } from "./agent-origin.js";
 
+export { agentPullRequestQuery } from "./agent-pull-request.js";
+
+export { agentSuggestionQuery } from "./agent-suggestion.js";
+
 export { agentWorkspaceToolsQuery } from "./agent-tools.js";
+
+export { allowedCommandsQuery } from "./allowed-commands.js";
+
+export { devicePresenceQuery } from "./device-presence.js";
 
 export { heldTaskQuery } from "./held-task.js";
 
@@ -17,13 +29,25 @@ export {
   useHostActs,
 } from "./host-data.js";
 
+export {
+  HostReadProvider,
+  useGroupRows,
+  useLiveReadSource,
+  useRead,
+  useReads,
+  useRow,
+  useRowsOf,
+  useShellState,
+  useTransportLiveRead,
+} from "./host-read.js";
+
 export { hostsQuery } from "./hosts.js";
 
 export { useInboxItemsRetry } from "./inbox-items.js";
 
 export { inboxThreadOlderQuery } from "./inbox-thread-older.js";
 
-export { installedSkillsQuery } from "./installed-skills.js";
+export { installedSkillContentQuery, installedSkillsQuery } from "./installed-skills.js";
 
 export { integrationToolsQuery } from "./integration-tools.js";
 
@@ -45,7 +69,7 @@ export {
   workspaceIntegrationsQuery,
 } from "./live-queries.js";
 
-export { type LiveReadFollow, type LiveReadQuery, liveReadQuery } from "./live-read-query.js";
+export { type LiveReadQuery, liveReadQuery } from "./live-read-query.js";
 
 export {
   type LiveReadHeld,
@@ -81,6 +105,7 @@ export { providerKeysQuery } from "./provider-keys.js";
 export {
   pullRequestChecksQuery,
   pullRequestConversationQuery,
+  pullRequestPublishedQuery,
   pullRequestQuery,
   reviewOptionsQuery,
 } from "./pull-request.js";
@@ -93,11 +118,15 @@ export { pullRequestViewedQuery } from "./pull-request-viewed.js";
 
 export { readerThreadsQuery } from "./reader-threads.js";
 
+export {
+  repositoryFileQuery,
+  repositoryFolderQuery,
+  repositoryPathsQuery,
+} from "./repository-files.js";
+
 export { sandboxSetupQuery } from "./sandbox-setup.js";
 
 export { sandboxSizeQuery } from "./sandbox-size.js";
-
-export type { HostFollow } from "./shared-follows.js";
 
 export { shownAgentQuery } from "./shown-agent.js";
 

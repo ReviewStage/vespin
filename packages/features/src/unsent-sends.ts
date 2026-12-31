@@ -20,6 +20,7 @@ interface QueuedInboxSendInput {
   readonly key: string;
   readonly itemId: string;
   readonly taskId: string | null;
+  readonly workspaceId?: string | undefined;
   readonly text: string;
   readonly attachments?: readonly unknown[] | undefined;
   readonly answers?: InboxAnswers | undefined;
@@ -31,6 +32,7 @@ interface QueuedChatSendInput {
   readonly kind: typeof UNSENT_SEND_KIND.CHAT_SEND;
   readonly key: string;
   readonly agentId: string;
+  readonly workspaceId?: string | undefined;
   readonly text: string;
   readonly threadRoot?: string | undefined;
   readonly broadcast?: boolean | undefined;
@@ -47,6 +49,7 @@ export type RefusedSendInput = QueuedSendInput &
 interface UnsentSendBase {
   readonly key: string;
   readonly state: UnsentSendState;
+  readonly workspaceId?: string | undefined;
   readonly text: string;
   readonly at: number;
   readonly why?: string | undefined;
@@ -94,6 +97,7 @@ function queuedSendOf(entry: QueuedSendInput): UnsentSend {
       key: entry.key,
       state: UNSENT_SEND_STATE.QUEUED,
       agentId: entry.agentId,
+      ...(entry.workspaceId === undefined ? undefined : { workspaceId: entry.workspaceId }),
       text: entry.text,
       ...(entry.threadRoot === undefined ? undefined : { threadRoot: entry.threadRoot }),
       ...(entry.broadcast === undefined ? undefined : { broadcast: entry.broadcast }),
@@ -107,6 +111,7 @@ function queuedSendOf(entry: QueuedSendInput): UnsentSend {
     state: UNSENT_SEND_STATE.QUEUED,
     itemId: entry.itemId,
     taskId: entry.taskId,
+    ...(entry.workspaceId === undefined ? undefined : { workspaceId: entry.workspaceId }),
     text: entry.text,
     ...(entry.answers === undefined ? undefined : { answers: entry.answers }),
     ...(entry.revision === undefined ? undefined : { revision: entry.revision }),
@@ -123,6 +128,7 @@ function failedFromUndelivered(reply: UndeliveredReply): UnsentInboxSend {
     state: UNSENT_SEND_STATE.FAILED,
     itemId: reply.itemId,
     taskId: reply.taskId,
+    ...(reply.workspaceId === undefined ? undefined : { workspaceId: reply.workspaceId }),
     text: reply.text,
     ...(reply.answers === undefined ? undefined : { answers: reply.answers }),
     ...(reply.revision === undefined ? undefined : { revision: reply.revision }),

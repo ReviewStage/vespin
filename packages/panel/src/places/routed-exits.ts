@@ -1,3 +1,4 @@
+import type { UsageManager } from "@repo/settings/settings-views";
 import { Store, useSelector } from "@tanstack/react-store";
 import { createContext, createElement, type ReactNode, useContext, useState } from "react";
 import { type MessageSearchKept, NO_MESSAGE_SEARCH_KEPT } from "../tasks/message-search-kept.js";
@@ -16,6 +17,7 @@ export interface RoutedMemory {
   readonly personNames: Store<ReadonlyMap<string, string>>;
   readonly personLanding: Store<PersonLandings>;
   readonly settingsMachine: Store<MachineLandings>;
+  readonly settingsUsage: Store<UsageLandings>;
   readonly messageSearch: Store<MessageSearchKept>;
 }
 
@@ -37,6 +39,17 @@ export interface MachineLandings {
 
 export interface MachineLanding {
   readonly machineId: string;
+  readonly ask: number;
+}
+
+export interface UsageLandings {
+  readonly asks: number;
+  readonly at: UsageLanding | undefined;
+}
+
+export interface UsageLanding {
+  readonly workspaceId: string;
+  readonly manager: UsageManager;
   readonly ask: number;
 }
 
@@ -76,6 +89,18 @@ export function useSettingsMachineLanding(): MachineLanding | undefined {
   return useSelector(useSettingsMachineStore(), (held) => held.at);
 }
 
+export function useSettingsUsageStore(): Store<UsageLandings> {
+  const [own] = useState(() => new Store<UsageLandings>({ asks: 0, at: undefined }));
+
+  return useContext(RoutedExitsContext)?.memory.settingsUsage ?? own;
+}
+
+export function useSettingsUsageLanding(workspaceId: string): UsageLanding | undefined {
+  const landing = useSelector(useSettingsUsageStore(), (held) => held.at);
+
+  return landing?.workspaceId === workspaceId ? landing : undefined;
+}
+
 export function RoutedExitsProvider({ children }: { readonly children?: ReactNode }): ReactNode {
   const [routed] = useState(() => ({
     exits: {
@@ -89,6 +114,7 @@ export function RoutedExitsProvider({ children }: { readonly children?: ReactNod
       personNames: new Store<ReadonlyMap<string, string>>(new Map()),
       personLanding: new Store<PersonLandings>({ asks: 0, at: undefined }),
       settingsMachine: new Store<MachineLandings>({ asks: 0, at: undefined }),
+      settingsUsage: new Store<UsageLandings>({ asks: 0, at: undefined }),
       messageSearch: new Store<MessageSearchKept>(NO_MESSAGE_SEARCH_KEPT),
     },
   }));
