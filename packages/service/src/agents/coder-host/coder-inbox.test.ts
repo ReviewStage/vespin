@@ -251,7 +251,7 @@ const person = (id: string) =>
   `[@Ada](${encodeMention({ kind: MENTION_KIND.PERSON, userId: id }, { workspace: "acme", repository: null })})`;
 
 const post = (agent: ThreadPoster, value: Record<string, WireBoundaryInput>, sandbox = noSandbox) =>
-  postToInbox(agent, input({ to: person(agent.userId), ...value }), sandbox);
+  postToInbox(agent, input({ to: person(agent.userId), ...value }), sandbox, randomUUID());
 
 const onlyItem = (agent: Pick<InboxAgent, "userId"> & { readonly taskId: string }) =>
   Effect.map(

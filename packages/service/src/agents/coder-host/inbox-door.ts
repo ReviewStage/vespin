@@ -1,4 +1,4 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readAgentHeaderOfConversation } from "@repo/database/models/agent-store";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
 import { Effect, Option } from "effect";
@@ -21,6 +21,7 @@ export type InboxCall =
       readonly tool: typeof INBOX_TOOL.POST;
       readonly input: UnparsedWireValue;
       readonly sandbox: InboxSandboxDoor;
+      readonly clientKey: Effect.Effect<string, StoreFailure, DatabaseServices>;
     }
   | {
       readonly tool: typeof INBOX_TOOL.WITHDRAW | typeof INBOX_TOOL.LIST | typeof INBOX_TOOL.READ;
@@ -43,7 +44,7 @@ export function runAgentInbox(
 
     switch (call.tool) {
       case INBOX_TOOL.POST:
-        return yield* postToInbox(agent, call.input, call.sandbox);
+        return yield* postToInbox(agent, call.input, call.sandbox, yield* call.clientKey);
       case INBOX_TOOL.WITHDRAW:
         return yield* withdrawAsk(agent, call.input);
       case INBOX_TOOL.LIST:
