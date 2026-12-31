@@ -31,6 +31,7 @@ beforeAll(() => import("@repo/features/markdown-plain-text"));
 function laterRow(id: string, remindAt: number): LaterLiveRow {
   return {
     id,
+    workspaceId: "workspace-1",
     subject: {
       kind: LATER_SUBJECT.MESSAGE,
       messageId: `message-${id}`,
