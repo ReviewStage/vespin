@@ -866,8 +866,15 @@ describe("the account's local database", () => {
 
           yield* Effect.scoped(
             Effect.gen(function* () {
+              const { liveReads } = Context.get(first.built, HostAssemblyTag);
+              const tools = liveReads.of(LIVE_READ.WORKSPACE_TOOLS);
+              const woken: unknown[] = [];
+              tools?.subscribeKey([ACME_AGENT.id], () =>
+                woken.push(tools.readKey([ACME_AGENT.id])?.rows),
+              );
               yield* first.acts.AGENTS_WORKSPACE_TOOLS_FOLLOW.hold(agent);
-              yield* settled(() => toolsOf().some((tools) => tools.rows !== undefined));
+              yield* settled(() => toolsOf().some((told) => told.rows !== undefined));
+              assert.deepEqual(woken.at(-1), toolsOf().at(-1)?.rows);
             }),
           );
         }),

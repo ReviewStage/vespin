@@ -30,9 +30,7 @@ import {
 } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { expect } from "vitest";
-import { HostedEnvironment } from "../environment.js";
 import { NO_GITHUB } from "../testing/github-app-fake.js";
-import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import { SlackApp, slackAppService } from "./slack-app.js";
@@ -139,10 +137,6 @@ const recordingSlack = (bearers: (string | undefined)[], bodies: URLSearchParams
           ),
         ),
         integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
-        Layer.succeed(HostedEnvironment, {
-          ...noHostedEnvironment,
-          deploymentOrigin: "https://app.test",
-        }),
         ConfigProvider.layer(
           ConfigProvider.fromUnknown({ [PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS]: RING_VARIABLE }),
         ),
@@ -165,7 +159,7 @@ const saveWorkspaceBot = (organizationId: string, token: string, scopes: readonl
 
 it.layer(getTestDB())("the Slack bot", (it) => {
   it.effect(
-    "sends a Manager's message only on its own app's token, under that app's name with the Manager's face, and not at all before that app is installed, while the shared bot names no face",
+    "sends a Manager's message only on its own app's token, naming no icon so Slack draws the app's own, and not at all before that app is installed",
     () => {
       const bearers: (string | undefined)[] = [];
       const bodies: URLSearchParams[] = [];
@@ -223,16 +217,12 @@ it.layer(getTestDB())("the Slack bot", (it) => {
           "Bearer xoxb-manager",
         ]);
         assert.deepEqual(
-          [bodies[0], bodies[2], bodies[3]].map((body) => [
-            body?.get("username"),
-            body?.get("icon_url"),
-            body?.get("icon_emoji"),
+          bodies.map((body) => [
+            body.get("username"),
+            body.get("icon_url"),
+            body.get("icon_emoji"),
           ]),
-          [
-            [null, "https://app.test/api/slack/manager-face?character=cat&color=blue&v=5", null],
-            [null, null, null],
-            [null, null, ":rocket:"],
-          ],
+          bearers.map(() => [null, null, null]),
         );
       }).pipe(Effect.provide(recordingSlack(bearers, bodies)));
     },
@@ -256,7 +246,6 @@ it.layer(getTestDB())("the Slack bot", (it) => {
           Layer.mergeAll(
             Layer.succeed(HttpClient.HttpClient, slack),
             integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
-            Layer.succeed(HostedEnvironment, noHostedEnvironment),
             ConfigProvider.layer(
               ConfigProvider.fromUnknown({
                 [PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS]: RING_VARIABLE,
@@ -340,8 +329,7 @@ it.layer(getTestDB())("the Slack bot", (it) => {
     const transfer = slackFileTransferFake();
 
     return Effect.gen(function* () {
-      const face = { icon_emoji: ":rocket:" };
-      const bot = slackWorkspaceBotOver(randomUUID(), slack, transfer, face);
+      const bot = slackWorkspaceBotOver(randomUUID(), slack, transfer);
 
       const sent = yield* bot.reply("C0001", "1.0", {
         ...CONTENT,
@@ -354,14 +342,14 @@ it.layer(getTestDB())("the Slack bot", (it) => {
           words: message.initial_comment ?? message.text,
           files: message.files,
           thread: message.thread_ts,
-          icon: message.icon_emoji,
+          icon: message.icon_emoji ?? message.icon_url,
         })),
         [
           {
             words: CONTENT.text,
             files: JSON.stringify([{ id: "F0001", title: "shot.png" }]),
             thread: "1.0",
-            icon: ":rocket:",
+            icon: undefined,
           },
         ],
       );
@@ -462,8 +450,7 @@ it.layer(getTestDB())("the Slack bot", (it) => {
       };
 
       return Effect.gen(function* () {
-        const face = { icon_emoji: ":rocket:" };
-        const bot = slackWorkspaceBotOver(randomUUID(), slack, transfer, face);
+        const bot = slackWorkspaceBotOver(randomUUID(), slack, transfer);
 
         const refused = yield* Effect.all([
           Effect.flip(bot.post("C0002", CONTENT)),

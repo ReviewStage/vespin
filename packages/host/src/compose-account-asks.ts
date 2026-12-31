@@ -23,7 +23,7 @@ import { githubTokenAnswerSchema } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
 import type { DevicePresenceAnswer } from "@repo/features/host-wire";
 import { LATER_READ } from "@repo/features/later-live";
-import type { LIVE_READ } from "@repo/features/live-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { MACHINES_READ } from "@repo/features/machine-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
@@ -400,6 +400,7 @@ function fetchedPresence(
   const { client, kernel, focus, accountId } = dependencies;
 
   return heldFetch<typeof LIVE_READ.DEVICE_PRESENCE, string>({
+    slice: LIVE_READ.DEVICE_PRESENCE,
     kept: ephemeral(NOT_KEPT.MOMENT),
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],
@@ -466,6 +467,7 @@ function fetchedReads(
     const presence = yield* fetchedPresence(dependencies, asked);
 
     const keys = yield* heldFetch<typeof LIVE_READ.PROVIDER_KEYS, AccountWorkspaceKey>({
+      slice: LIVE_READ.PROVIDER_KEYS,
       kept: keptProviderKeys(dependencies.held),
       empty: NO_KEYS_HELD,
       path: ({ userId, workspaceId }) => [userId, workspaceId],
@@ -496,6 +498,7 @@ function fetchedReads(
     });
 
     const token = yield* heldFetch<typeof LIVE_READ.GITHUB_TOKEN, string>({
+      slice: LIVE_READ.GITHUB_TOKEN,
       kept: keptAccountRead(dependencies, "githubToken", keptGitHubTokenSchema),
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
@@ -515,6 +518,7 @@ function fetchedReads(
     });
 
     const commands = yield* heldFetch<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
+      slice: LIVE_READ.ALLOWED_COMMANDS,
       kept: keptAccountRead(dependencies, "allowedCommands", allowedCommandsAnswerSchema),
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],

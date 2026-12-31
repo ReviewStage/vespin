@@ -51,7 +51,7 @@ import {
 } from "@repo/features/live-read";
 import {
   LIVE_POLL,
-  type LIVE_READ,
+  LIVE_READ,
   LIVE_SIGNED_OUT,
   pagedSyncParams,
   type SealedLiveQueryWire,
@@ -956,6 +956,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   };
 
   const linkStandings = yield* heldFetch<typeof LIVE_READ.LINK_STANDINGS, LinkStandingKey>({
+    slice: LIVE_READ.LINK_STANDINGS,
     kept: keptLinkStandings(dependencies, (workspaceId) => reaches.workspace(workspaceId)),
     empty: NO_KEYS_HELD,
     path: (link) => [link.workspaceId, link.address],
@@ -972,6 +973,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     toldRepositoryLists(appRepositoryWritten.drawn(repositoryListsFetched));
 
   const repositoryLists = yield* heldFetch<typeof LIVE_READ.REPOSITORY_LISTS, string>({
+    slice: LIVE_READ.REPOSITORY_LISTS,
     empty: NO_KEYS_HELD,
     path: (workspace) => [workspace],
     gate,
@@ -1154,6 +1156,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const wholeSyncParams = () => pagedSyncParams("", undefined);
 
   const heldHistories = yield* heldSlice<typeof LIVE_READ.HISTORY, string>({
+    slice: LIVE_READ.HISTORY,
     empty: NO_KEYS_HELD,
     path: (taskId) => [taskId],
     gate,
@@ -1267,6 +1270,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   }
 
   const heldPageReads = yield* heldSlice<typeof LIVE_READ.PAGES, PageOwnerKey>({
+    slice: LIVE_READ.PAGES,
     empty: NO_PAGES,
     path: (owner) => [owner.kind, owner.id],
     gate,
@@ -1276,6 +1280,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   });
 
   const heldBrowserTabs = yield* heldSlice<typeof LIVE_READ.BROWSER_TABS, BrowserTabsOwnerKey>({
+    slice: LIVE_READ.BROWSER_TABS,
     kept: ephemeral(NOT_KEPT.PRIVATE),
     empty: NO_BROWSER_TABS,
     path: (owner) => [owner.kind, owner.id],
@@ -2078,6 +2083,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     });
 
   const personPages = yield* heldSlice<typeof LIVE_READ.PERSON_PAGE, PersonPageKey>({
+    slice: LIVE_READ.PERSON_PAGE,
     kept: keptWhile(
       keptPersonPages({ store: dependencies.held, readerId: dependencies.accountId }),
       (key) => reaches.workspace(key.workspaceId),
@@ -2263,6 +2269,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     });
 
   const settledRuns = yield* heldSlice<typeof LIVE_READ.TASK_PAGE, string>({
+    slice: LIVE_READ.TASK_PAGE,
     kept: NOT_STORED,
     empty: NO_KEYS_HELD,
     path: (workspaceId) => [workspaceId],

@@ -131,6 +131,7 @@ import { type KeepingSession, keepingSessions } from "./keeping-sessions.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "./kept-content.js";
 import { heardWords, keptWordsInMemory } from "./kept-words.js";
 import { shutdownStepsFlushingEvents } from "./lifecycle.js";
+import { LiveReadGathering, type LiveReadHub, liveReadHub } from "./live-read-hub.js";
 import { liveSocketClient } from "./live-socket.js";
 import {
   inboxKeepingOf,
@@ -340,7 +341,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 > {
   const platform = new Set<HostPlatformConcern>(chosen);
 
-  const build = Effect.gen(function* () {
+  const composed = Effect.fnUntraced(function* (liveReads: LiveReadHub) {
     const kernel = yield* HostKernelTag;
     const identity = yield* AppIdentity;
     const hostService = yield* HostService;
@@ -1389,6 +1390,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       concerns: new Set(Object.values(HOST_CONCERN).filter(running)),
       startOrder: HOST_START_ORDER.flatMap((name) => (running(name) ? [concerns[name]] : [])),
       inboxRows: inboxRowsSource(pool, keptWords),
+      liveReads,
       ...(kernel.runMode.requiresAccount
         ? undefined
         : { fixtureInbox: fixtureInboxStore(pool, keptWords) }),
@@ -1425,6 +1427,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     };
 
     return assembly;
+  });
+
+  const build = Effect.suspend(() => {
+    const { hub, gather } = liveReadHub();
+
+    return Effect.provideService(composed(hub), LiveReadGathering, gather);
   });
 
   const checked: Layer.Layer<

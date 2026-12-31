@@ -1,5 +1,5 @@
 import type { ViewChoiceWriteParams, ViewChoiceWrittenView } from "@repo/features/agent-view";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   VIEW_CHOICES_READ,
   type ViewChoiceLiveRow,
@@ -66,6 +66,7 @@ export function heldViewChoices(
   dependencies: ViewChoicesFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.VIEW_CHOICES, string>({
+    slice: LIVE_READ.VIEW_CHOICES,
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],
     gate: dependencies.gate,

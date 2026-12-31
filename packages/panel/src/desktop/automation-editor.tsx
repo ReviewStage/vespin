@@ -180,7 +180,6 @@ import { GLYPH } from "@repo/ui/icons";
 import { inputProblem, UNREPORTED } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
-import { useDisclosure } from "@repo/ui/use-disclosure";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { Predicate, Result } from "effect";
@@ -217,7 +216,7 @@ import { agentMenuRow, useAgentRowPlace } from "../tasks/agent-menu-row.js";
 import { agentName } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
 import type { MentionableAgent } from "../tasks/mention-picker.js";
-import { ModelMenu } from "../tasks/model-menu.js";
+import { ModelMenu, useModelMenu } from "../tasks/model-menu.js";
 import { CHIP_PLACE, RepositoryChip, type RepositoryChooser } from "../tasks/repository-chip.js";
 import { OwnServersRow } from "../tasks/servers-row.js";
 import { mentionableAgent } from "../tasks/task-mentions.js";
@@ -1484,51 +1483,30 @@ function ModelPicker({
   readModels: () => void;
   onChoose: (choice: ModelChoice) => void;
 }): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const drawn = useDisclosure(open);
-  const menuId = useId();
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
+  const menu = useModelMenu<HTMLDivElement>();
 
   return (
-    <div className="automation-model-picker relative flex min-w-0" ref={root}>
+    <div className="automation-model-picker relative flex min-w-0" ref={menu.root}>
       <Chip
-        ref={trigger}
+        ref={menu.focusOnClose}
         look={CHIP_LOOK.FIELD}
         width={CHIP_WIDTH.MIN_FIELD}
         chevron
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen(!open)}
+        {...menu.trigger}
       >
         <ChipName>Choose a model</ChipName>
       </Chip>
-      {drawn.mounted ? (
+      {menu.drawn === undefined ? null : (
         <ModelMenu
-          leaving={drawn.leaving}
-          ref={drawn.ref}
-          id={menuId}
+          {...menu.drawn}
           align={POPOVER_ALIGN.END}
           models={models}
           failed={modelsFailed}
           onRetry={readModels}
           chosen={undefined}
-          onChoose={(choice) => {
-            onChoose(choice);
-            setOpen(false);
-          }}
-          onClose={close}
-          onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
-          }}
+          onChoose={onChoose}
         />
-      ) : null}
+      )}
     </div>
   );
 }

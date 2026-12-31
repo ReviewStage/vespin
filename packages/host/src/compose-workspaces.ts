@@ -20,7 +20,7 @@ import {
   type WorkspaceTokenRepository,
   workspaceTokenRepositorySchema,
 } from "@repo/features/github-repositories-wire";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import {
   GITHUB_DISCONNECT_FAILURE,
@@ -689,6 +689,7 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
       toldTokenRepositories(tokenRepositoryWritten.drawn(tokenRepositoriesFetched));
 
     const tokenRepositories = yield* heldFetch<typeof LIVE_READ.TOKEN_REPOSITORIES, string>({
+      slice: LIVE_READ.TOKEN_REPOSITORIES,
       kept: keptWorkspaceRead(
         dependencies,
         "tokenRepositories",
@@ -1380,6 +1381,7 @@ function workspacePersonMachines({ dependencies, served, gate }: WorkspacesReach
   const { kernel, client } = dependencies;
 
   return heldFetch<typeof LIVE_READ.PERSON_MACHINES, PersonMachinesKey>({
+    slice: LIVE_READ.PERSON_MACHINES,
     kept: keptWhile(
       keptPersonMachines({ store: dependencies.held, readerId: dependencies.accountId }),
       (key) => dependencies.tasks.reaches.workspace(key.workspaceId),
@@ -1409,6 +1411,7 @@ function workspaceBilling({ dependencies, served, gate }: WorkspacesReach) {
   const { kernel, client, held: store, accountId } = dependencies;
 
   return heldFetch<typeof LIVE_READ.WORKSPACE_BILLING, string>({
+    slice: LIVE_READ.WORKSPACE_BILLING,
     kept: keptWhile(
       keptAsIs(store, {
         read: "workspace-billing",
@@ -1483,6 +1486,7 @@ function workspaceBillingUsage({ dependencies, served, gate }: WorkspacesReach) 
         };
 
   return heldFetch<typeof LIVE_READ.WORKSPACE_BILLING_USAGE, string>({
+    slice: LIVE_READ.WORKSPACE_BILLING_USAGE,
     kept: keptWhile(seen, (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId)),
     empty: NO_KEYS_HELD,
     path: (workspaceId) => [workspaceId],

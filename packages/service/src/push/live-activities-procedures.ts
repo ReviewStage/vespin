@@ -41,6 +41,11 @@ const registered = Effect.fnUntraced(function* (
 
   if (!held) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
+  yield* afterResponse(
+    "a registered live activity token's refresh",
+    refreshLiveActivity(db.userId, LIVE_ACTIVITY_CAUSE.ROUTINE),
+  );
+
   return DONE;
 });
 
@@ -48,18 +53,9 @@ export function liveActivitiesProcedures(seams: LiveActivitiesProcedureSeams) {
   const signedIn = hosted.liveActivities.use(accountMiddleware(seams.resolveUserId));
 
   return signedIn.router({
-    startToken: handle(
-      hostedOperations["liveActivities.startToken"],
-      function* ({ input, db, userId }) {
-        const done = yield* registered(db, input, LIVE_ACTIVITY_TOKEN.START);
-        yield* afterResponse(
-          "a launched phone's widget push",
-          refreshLiveActivity(userId, LIVE_ACTIVITY_CAUSE.ROUTINE),
-        );
-
-        return done;
-      },
-    ),
+    startToken: handle(hostedOperations["liveActivities.startToken"], function* ({ input, db }) {
+      return yield* registered(db, input, LIVE_ACTIVITY_TOKEN.START);
+    }),
 
     activityToken: handle(
       hostedOperations["liveActivities.activityToken"],

@@ -1,5 +1,10 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import type { MemberDatabase, WorkspaceDatabase } from "@repo/database/core/scoped-db";
+import {
+  openableUsageManagers,
+  type UsageManager,
+  type UsageScope,
+} from "@repo/database/models/usage-scope";
 import {
   earliestWorkspaceAgent,
   workspaceAgentsStarted,
@@ -121,9 +126,13 @@ export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
   };
 });
 
+function privateWorkId(payerId: string): string {
+  return `private-work:${payerId}`;
+}
+
 function privateWorkAgent(payerId: string) {
   return {
-    agentId: `private-work:${payerId}`,
+    agentId: privateWorkId(payerId),
     title: PRIVATE_WORK,
     repository: null,
     privateWork: true,
@@ -229,6 +238,25 @@ function addedCounts<Row extends TokenCounts>(held: Row, row: TokenCounts): Row 
     inputTokens: held.inputTokens + row.inputTokens,
     outputTokens: held.outputTokens + row.outputTokens,
     cachedInputTokens: held.cachedInputTokens + row.cachedInputTokens,
+  };
+}
+
+interface PricedTokens {
+  unpricedTokens: number;
+  listPriceMicroUsd: number | null;
+}
+
+function addedPrice(
+  held: PricedTokens,
+  row: WorkspaceTokenTotal,
+  offered: readonly OfferedModel[],
+): PricedTokens {
+  const priced = pricedTokenRow(row, offered).listPriceMicroUsd;
+
+  return {
+    unpricedTokens: held.unpricedTokens + (priced === null ? tokensOf(row) : 0),
+    listPriceMicroUsd:
+      priced === null ? held.listPriceMicroUsd : (held.listPriceMicroUsd ?? 0) + priced,
   };
 }
 
@@ -340,6 +368,54 @@ function topTokenAgents(totals: readonly WorkspaceTokenTotal[]): readonly TokenA
     .slice(0, TOP_TOKEN_AGENTS);
 }
 
+type TokenManager = NonNullable<BillingTokensAnswer["managers"]>[number];
+
+function tokenManagers(
+  totals: readonly WorkspaceTokenTotal[],
+  openable: readonly UsageManager[],
+  offered: readonly OfferedModel[],
+): readonly TokenManager[] {
+  const managers = new Map(openable.map((manager) => [manager.id, manager]));
+  const byManager = new Map<string, TokenManager>();
+  const agentsOf = new Map<string, Set<string>>();
+
+  for (const row of totals) {
+    if (row.managerId === null) continue;
+    const manager = row.withheld ? undefined : managers.get(row.managerId);
+
+    const shown =
+      manager === undefined
+        ? {
+            agentId: privateWorkId(row.userId),
+            title: PRIVATE_WORK,
+            privateWork: true,
+            userId: row.userId,
+          }
+        : { agentId: manager.id, title: manager.title, userId: manager.userId };
+
+    const held = byManager.get(shown.agentId) ?? {
+      ...shown,
+      agents: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedInputTokens: 0,
+      unpricedTokens: 0,
+      listPriceMicroUsd: null,
+    };
+
+    const agents = agentsOf.get(shown.agentId) ?? new Set<string>();
+    agentsOf.set(shown.agentId, agents.add(row.agentId));
+
+    byManager.set(shown.agentId, {
+      ...addedCounts(held, row),
+      agents: agents.size,
+      ...addedPrice(held, row, offered),
+    });
+  }
+
+  return [...byManager.values()].toSorted((a, b) => tokensOf(b) - tokensOf(a));
+}
+
 type TokenPlan = NonNullable<BillingTokensAnswer["plans"]>[number];
 
 const PLAN_PAYERS: ReadonlySet<string> = new Set(BILLING_PLAN_PAYERS);
@@ -358,8 +434,6 @@ function tokenPlans(
     const { payer } = row;
 
     if (!isPlanPayer(payer)) continue;
-    const priced = pricedTokenRow(row, offered).listPriceMicroUsd;
-    const tokens = tokensOf(row);
     const ofMember = byMember.get(row.userId) ?? new Map<BillingPlanPayer, TokenPlan>();
 
     const held = ofMember.get(payer) ?? {
@@ -372,10 +446,8 @@ function tokenPlans(
 
     ofMember.set(payer, {
       ...held,
-      tokens: held.tokens + tokens,
-      unpricedTokens: held.unpricedTokens + (priced === null ? tokens : 0),
-      listPriceMicroUsd:
-        priced === null ? held.listPriceMicroUsd : (held.listPriceMicroUsd ?? 0) + priced,
+      tokens: held.tokens + tokensOf(row),
+      ...addedPrice(held, row, offered),
     });
     byMember.set(row.userId, ofMember);
   }
@@ -415,6 +487,23 @@ function readWindow(asked: BillingWindow, now: number): ReadWindow {
   };
 }
 
+const usageScopeOf = Effect.fn("web/usageScopeOf")(function* (
+  scoped: WorkspaceDatabase,
+  asked: ActivityWindow,
+  openable: readonly UsageManager[],
+): Effect.fn.Return<UsageScope, HostedRefusal> {
+  const managerId = asked.managerAgentId ?? null;
+
+  if (managerId !== null && !openable.some((manager) => manager.id === managerId)) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  }
+
+  return {
+    member: managesWorkspace(scoped.workspace) ? (asked.userId ?? null) : scoped.userId,
+    managerId,
+  };
+});
+
 export const billingTokens = Effect.fn("web/billingTokens")(function* (
   db: MemberDatabase,
   workspaceId: string,
@@ -422,12 +511,13 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
 ): Effect.fn.Return<BillingTokensAnswer, HostedRefusal, DatabaseServices | ModelCatalog> {
   const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
   const now = yield* Clock.currentTimeMillis;
-  const member = managesWorkspace(scoped.workspace) ? (asked.userId ?? null) : db.userId;
+  const managers = yield* hostedStoreOrUnavailable(openableUsageManagers(scoped));
+  const scope = yield* usageScopeOf(scoped, asked, managers);
   const read = readWindow(asked, now);
   const catalog = yield* ModelCatalog;
 
   const totals = yield* hostedStoreOrUnavailable(
-    workspaceTokenTotals(scoped, read.start, read.end, member, read.zone.id),
+    workspaceTokenTotals(scoped, read.start, read.end, scope, read.zone.id),
   );
 
   const filtered =
@@ -439,7 +529,7 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
 
   const offered = yield* catalog.read;
 
-  const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceAgent(scoped, member));
+  const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceAgent(scoped, scope.member));
 
   const current = monthIn(new Date(now), read.zone);
 
@@ -458,6 +548,7 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
     repositories: tokenRepositories(filtered),
     sources: tokenSources(filtered),
     agents: topTokenAgents(filtered),
+    managers: tokenManagers(filtered, managers, offered),
     rows: mergedTokenRows(filtered.map((row) => pricedTokenRow(row, offered))),
     plans: tokenPlans(filtered, offered),
   };
@@ -484,15 +575,16 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
 ): Effect.fn.Return<BillingActivityAnswer, HostedRefusal, DatabaseServices> {
   const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
   const now = yield* Clock.currentTimeMillis;
-  const member = managesWorkspace(scoped.workspace) ? (asked.userId ?? null) : db.userId;
+  const managers = yield* hostedStoreOrUnavailable(openableUsageManagers(scoped));
+  const scope = yield* usageScopeOf(scoped, asked, managers);
   const read = readWindow(asked, now);
 
   const started = yield* hostedStoreOrUnavailable(
-    workspaceAgentsStarted(scoped, read.start, read.end, member),
+    workspaceAgentsStarted(scoped, read.start, read.end, scope),
   );
 
   const merged = yield* hostedStoreOrUnavailable(
-    workspaceMergedPullRequests(scoped, read.start, read.end, member),
+    workspaceMergedPullRequests(scoped, read.start, read.end, scope),
   );
 
   const calendar = lastDays(dayIn(new Date(now), read.zone), CALENDAR_DAYS);
@@ -503,7 +595,7 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
         scoped,
         dayStartIn(calendar.from, read.zone),
         dayStartIn(shiftedDay(calendar.to, 1), read.zone),
-        member,
+        scope,
         read.zone.id,
       ),
     )).map((row) => [row.day, row.agents]),

@@ -194,7 +194,7 @@ import { queueOnPage } from "./coder-host/agent-queue-page.js";
 import {
   macOffers,
   modelPayerKinds,
-  teammateMacOffers,
+  workspaceMacOffers,
 } from "./coder-host/agent-runtime-choice.js";
 import {
   forwardedImageRefusalWords,
@@ -2636,6 +2636,7 @@ function startValuesOf(
 
 export const runsOnOfStart = Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   runsOn: typeof START_RUNS_ON.Type | undefined,
 ): Effect.fn.Return<
   Result.Result<AgentRunsOnRequest | undefined, string>,
@@ -2653,7 +2654,7 @@ export const runsOnOfStart = Effect.fnUntraced(function* (
       return Result.succeed({ machine: AGENT_MACHINE.DEVICE, deviceId: only.id });
     }
 
-    const teammates = matched.length === 0 ? yield* teammateMacOffers(userId) : [];
+    const teammates = matched.length === 0 ? yield* workspaceMacOffers(userId, workspaceId) : [];
     const theirs = namedTeammateMacs(teammates, runsOn.device);
     const [their] = theirs;
 
@@ -2786,7 +2787,7 @@ export function runStartAgent(
         return agentToolRejected(`Not started: ${forwardedImageRefusalWords(images.failure)}`);
       }
 
-      const runsOn = yield* runsOnOfStart(userId, runsOnAsked);
+      const runsOn = yield* runsOnOfStart(userId, callerWorkspaceId(caller), runsOnAsked);
 
       if (Result.isFailure(runsOn)) return agentToolRejected(runsOn.failure);
       const place: StartWhere = landing?.success.place ?? { taskId };

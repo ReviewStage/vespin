@@ -22,6 +22,7 @@ import type { FixtureInboxStore } from "../fixture-inbox-stored.js";
 import type { HostActTable } from "../host-acts.js";
 import type { HostConcern } from "../host-concerns.js";
 import type { InboxRowsSource } from "../inbox-rows.js";
+import type { LiveReadHub } from "../live-read-hub.js";
 import type { TaskListMoved } from "../task-list-moved.js";
 import { layersInOrder } from "./composer.js";
 
@@ -82,6 +83,7 @@ export interface HostAssembly {
   readonly agentsListed: () => readonly ListedAgent[] | undefined;
   readonly commandPids: () => readonly number[];
   readonly inboxRows: InboxRowsSource;
+  readonly liveReads: LiveReadHub;
   readonly fixtureInbox?: Effect.Effect<FixtureInboxStore, never, Scope.Scope>;
 }
 

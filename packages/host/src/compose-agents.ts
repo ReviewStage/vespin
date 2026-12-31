@@ -709,6 +709,7 @@ export function composeAgents(
     );
 
     const transcriptSlice = yield* heldSlice<typeof LIVE_READ.TRANSCRIPT, TranscriptKey>({
+      slice: LIVE_READ.TRANSCRIPT,
       empty: NO_TRANSCRIPTS,
       path: (key) => [key.agentId, key.callId ?? OWN_TRANSCRIPT],
       gate,
@@ -1201,6 +1202,7 @@ function fetchedReads(
     const gate = gateOf(dependencies);
 
     const tools = yield* heldFetch<typeof LIVE_READ.WORKSPACE_TOOLS, string>({
+      slice: LIVE_READ.WORKSPACE_TOOLS,
       kept: keptWhile(keptWorkspaceTools(dependencies.held), (agentId) =>
         dependencies.reaches.agent(agentId),
       ),
@@ -1225,6 +1227,7 @@ function fetchedReads(
       );
 
     const models = yield* heldFetch<typeof LIVE_READ.MODELS, AccountWorkspaceKey>({
+      slice: LIVE_READ.MODELS,
       empty: NO_KEYS_HELD,
       path: ({ userId, workspaceId }) => [userId, workspaceId],
       gate,
@@ -1236,6 +1239,7 @@ function fetchedReads(
     });
 
     const shownAgents = yield* heldFetch<typeof LIVE_READ.SHOWN_AGENTS, string>({
+      slice: LIVE_READ.SHOWN_AGENTS,
       empty: NO_KEYS_HELD,
       path: (agentId) => [agentId],
       gate,

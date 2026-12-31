@@ -96,7 +96,7 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
           yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
           NOVEMBER.from,
           NOVEMBER.to,
-          null,
+          { member: null, managerId: null },
         )) {
           startedBy.set(
             row.userId,
@@ -110,7 +110,7 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
           yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
           NOVEMBER.from,
           NOVEMBER.to,
-          null,
+          { member: null, managerId: null },
         )) {
           const ofMember = merged.get(row.userId) ?? new Map<string, Set<number>>();
           ofMember.set(row.repository, (ofMember.get(row.repository) ?? new Set()).add(row.number));
@@ -136,7 +136,7 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
             yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
             NOVEMBER.from,
             NOVEMBER.to,
-            grace,
+            { member: grace, managerId: null },
           )).map((row) => [row.userId, row.number]),
           [[grace, 1]],
         );
@@ -179,7 +179,7 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
             owned,
             new Date("2026-01-01T00:00:00Z"),
             new Date("2026-12-01T00:00:00Z"),
-            member,
+            { member, managerId: null },
             "UTC",
           );
 
