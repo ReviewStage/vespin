@@ -220,12 +220,3 @@ export const agentTable = pgTable(
       .where(sql`${table.managerRole} = ${literal(MANAGER_ROLE.CHIEF_OF_STAFF)}`),
   ],
 );
-
-export const agentDelegationTable = pgTable("agent_delegation", {
-  childConversationId: uuid("child_conversation_id")
-    .primaryKey()
-    .references(() => conversations.id, { onDelete: "cascade" }),
-  callId: text("call_id"),
-  model: text("model").notNull(),
-  effort: text("effort").notNull(),
-});
