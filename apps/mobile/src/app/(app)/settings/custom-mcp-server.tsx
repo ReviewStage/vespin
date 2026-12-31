@@ -17,7 +17,12 @@ import {
   serverState,
   urlProblem,
 } from "@repo/features/custom-mcp-form";
-import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
+import {
+  CUSTOM_MCP_AUTH,
+  CUSTOM_MCP_STATUS,
+  type CustomMcpSetupProposal,
+} from "@repo/features/custom-mcp-wire";
+import { loadingWords } from "@repo/features/words";
 import {
   ActionRow,
   ConfirmAsk,
@@ -36,6 +41,7 @@ import {
 } from "@repo/ui-native";
 import { useLocalSearchParams } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
+import { useProposedCustomMcp } from "../../../inbox/proposal-edit-route.js";
 import { READING_SERVERS } from "../../../integrations/custom-mcp-section.js";
 import { useSignedInWorkspace } from "../../../integrations/signed-in-workspace.js";
 import {
@@ -58,6 +64,8 @@ const FIELD_ID = {
   CLIENT_SECRET: "custom-mcp-client-secret-field",
 } as const;
 
+const READING_PROPOSAL = loadingWords("the proposal");
+
 const SAVED_MASK = "••••••••••••";
 
 const AUTH_OPTIONS = CUSTOM_MCP_AUTH_OPTIONS.map(({ value, label }) => ({ id: value, label }));
@@ -72,14 +80,49 @@ interface Refusal {
 }
 
 export default function CustomMcpServerScreen() {
-  const { server } = useLocalSearchParams<{ server?: string }>();
+  const { server, proposal } = useLocalSearchParams<{ server?: string; proposal?: string }>();
   const { accountId, workspaceId } = useSignedInWorkspace();
 
-  return <WorkspaceServer key={`${accountId}:${workspaceId}`} name={server} />;
+  return proposal === undefined ? (
+    <WorkspaceServer key={`${accountId}:${workspaceId}`} name={server} workspaceId={workspaceId} />
+  ) : (
+    <ProposedServer key={`${accountId}:${proposal}`} itemId={proposal} />
+  );
 }
 
-function WorkspaceServer({ name }: { readonly name: string | undefined }) {
-  const read = useCustomMcpServers();
+function ProposedServer({ itemId }: { readonly itemId: string }) {
+  const proposed = useProposedCustomMcp(itemId);
+  const leave = useBackWhenGone(false);
+
+  if (proposed === undefined) {
+    return (
+      <ServerPage title={CUSTOM_MCP_WORDS.ADD}>
+        <ListSection>
+          <LoadingRow words={READING_PROPOSAL} />
+        </ListSection>
+      </ServerPage>
+    );
+  }
+
+  return (
+    <ServerForm
+      workspaceId={proposed.workspaceId}
+      proposal={proposed.proposal}
+      opened={undefined}
+      live={undefined}
+      leave={leave}
+    />
+  );
+}
+
+function WorkspaceServer({
+  name,
+  workspaceId,
+}: {
+  readonly name: string | undefined;
+  readonly workspaceId: string | undefined;
+}) {
+  const read = useCustomMcpServers(workspaceId);
   const live = read.data?.servers.find((each) => each.name === name);
 
   const leave = useBackWhenGone(
@@ -91,7 +134,9 @@ function WorkspaceServer({ name }: { readonly name: string | undefined }) {
   if (opened === undefined && live !== undefined) setOpened(live);
 
   if (name === undefined || opened !== undefined) {
-    return <ServerForm opened={opened} live={live ?? opened} leave={leave} />;
+    return (
+      <ServerForm workspaceId={workspaceId} opened={opened} live={live ?? opened} leave={leave} />
+    );
   }
 
   return (
@@ -144,17 +189,25 @@ function FieldSection({
 }
 
 function ServerForm({
+  workspaceId,
+  proposal,
   opened,
   live,
   leave,
 }: {
+  readonly workspaceId: string | undefined;
+  readonly proposal?: CustomMcpSetupProposal | undefined;
   readonly opened: CustomMcpServer | undefined;
   readonly live: CustomMcpServer | undefined;
   readonly leave: () => void;
 }) {
-  const writes = useCustomMcpWrites();
+  const writes = useCustomMcpWrites(workspaceId);
   const edited = opened?.status === CUSTOM_MCP_STATUS.DRAFT ? undefined : opened;
-  const [blank] = useState(() => (edited === undefined ? draftedForm(opened) : editedForm(edited)));
+
+  const [blank] = useState(() =>
+    edited === undefined ? draftedForm(proposal ?? opened) : editedForm(edited),
+  );
+
   const [form, setForm] = useState<CustomMcpForm>(blank);
   const [advanced, setAdvanced] = useState(blank.clientId !== "");
   const [asking, setAsking] = useState(false);
@@ -256,7 +309,7 @@ function ServerForm({
             initialWords={blank.name}
             onWords={(name) => change({ name })}
             verbatim
-            autoFocus={opened === undefined}
+            autoFocus={opened === undefined && proposal === undefined}
             disabled={busy}
             testId={FIELD_ID.NAME}
           />

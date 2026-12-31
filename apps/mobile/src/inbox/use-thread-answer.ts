@@ -519,6 +519,8 @@ export interface ThreadDraftShown {
 
 export interface ThreadAnswer {
   readonly item: InboxItem;
+  readonly workspaceId: string;
+  readonly readers: boolean;
   readonly shownWith: (draft: InboxDraft) => Omit<ThreadDraftShown, "draft">;
   readonly onDraft: (draft: InboxDraft | ((now: InboxDraft) => InboxDraft)) => void;
   readonly note: string | undefined;
@@ -938,6 +940,8 @@ export function useThreadAnswer(
 
   return {
     item,
+    workspaceId,
+    readers,
     shownWith: (held) => ({
       answerReady:
         unreadableNumber(thread, held) !== undefined ||

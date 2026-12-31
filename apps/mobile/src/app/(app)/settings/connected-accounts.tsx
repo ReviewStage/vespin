@@ -38,7 +38,7 @@ export default function IntegrationsScreen() {
   const workspace = useTasksWorkspace();
   const [query, setQuery] = useState("");
   const found = integrationGroups(listed, query, { workspace, integrations });
-  const servers = useCustomMcpServers();
+  const servers = useCustomMcpServers(workspace?.id);
   const tokens = searchTokens(query);
   const searching = tokens.length > 0;
 
