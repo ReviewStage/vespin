@@ -20,7 +20,6 @@ import {
   isNavigable,
   navigable,
 } from "@repo/features/contract";
-import { HOST_WIRE } from "@repo/features/host-wire";
 import { HTTP_METHOD } from "@repo/wire";
 import { mutation, OPERATION_SCOPE, toProcedure } from "@repo/wire/operation";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
@@ -131,19 +130,12 @@ const queuedContract = {
       .input(Schema.Struct({ id: Schema.String }))
       .output(Schema.flip(itemSchema)),
   },
-  deviceAgents: {
-    poll: oc
-      .meta(openapi({ method: HTTP_METHOD.POST, path: "/api/hosts/{id}/poll" }))
-      .input(Schema.Struct({ id: Schema.String }))
-      .output(Schema.flip(itemSchema)),
-  },
 };
 
 const queued = implement(queuedContract).$context<HostedContext>();
 
 const queuedRouter = queued.router({
   agents: { start: queued.agents.start.handler(({ input }) => ({ name: input.id })) },
-  deviceAgents: { poll: queued.deviceAgents.poll.handler(({ input }) => ({ name: input.id })) },
 });
 
 it.effect(
@@ -153,12 +145,7 @@ it.effect(
       const analytics = recordingProductAnalytics();
 
       // SAFETY: the test procedures yield no service, so the recorder stands in for the web runtime's.
-      const services = Context.add(
-        yield* Layer.build(analytics.layer),
-        HostedEnvironment,
-        noHostedEnvironment,
-      ) as Context.Context<WebServices>;
-
+      const services = (yield* Layer.build(analytics.layer)) as Context.Context<WebServices>;
       const handle = hostedFetch(queuedRouter, () => Effect.succeedSome("user-1"));
 
       const asked = (
@@ -242,79 +229,6 @@ it.effect(
       );
 
       assert.equal(unnamed.status, HOSTED_HTTP_STATUS.NOT_FOUND);
-    }),
-);
-
-it.effect(
-  "an iOS build below the set iOS version is refused as needing an update, and one at or above it, every other client, and every build while none is set is not",
-  () =>
-    Effect.gen(function* () {
-      const analytics = recordingProductAnalytics();
-      const recorder = yield* Layer.build(analytics.layer);
-      const handle = hostedFetch(queuedRouter, () => Effect.succeedSome("user-1"));
-
-      const asked = (
-        minimumIosVersion: string | undefined,
-        headers: Record<string, string>,
-        path = "/api/tasks/ABC/agents",
-      ) =>
-        Effect.promise(async () => {
-          // SAFETY: the test procedures yield no service, so the recorder and the environment stand in for the web runtime's.
-          const services = Context.add(recorder, HostedEnvironment, {
-            ...noHostedEnvironment,
-            minimumIosVersion,
-          }) as Context.Context<WebServices>;
-
-          const answer = await handle(
-            new Request(new URL(path, ORIGIN), { method: HTTP_METHOD.POST, headers }),
-            services,
-          );
-
-          return [answer.status, await answer.json()];
-        });
-
-      const named = (client: string) => ({
-        [CLIENT_HEADER.CLIENT]: client,
-        [CLIENT_HEADER.API_VERSION]: String(HOSTED_API_VERSION),
-      });
-
-      const refused = [
-        HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
-        { error: HOSTED_API_ERROR.HOST_UPGRADE_NEEDED, minimumVersion: "0.1.10" },
-      ];
-
-      const served = [HOSTED_HTTP_STATUS.OK, { name: "ABC" }];
-
-      assert.deepEqual(yield* asked("0.1.10", named("ios/0.1.9")), refused);
-      assert.deepEqual(
-        yield* asked("0.1.10", { ...named("ios/0.1.9"), [IDEMPOTENCY_KEY.HEADER]: "write-1" }),
-        refused,
-      );
-
-      assert.deepEqual(analytics.recorded, [
-        {
-          name: SERVER_EVENT.CLIENT_UPGRADE_REQUIRED,
-          userId: "user-1",
-          properties: {
-            client: "ios",
-            api_version: HOSTED_API_VERSION,
-            minimum_api_version: 36,
-            minimum_version: "0.1.10",
-          },
-          oncePerDay: "ios",
-        },
-      ]);
-
-      for (const client of ["ios/0.1.10", "ios/0.2.0", "desktop/0.1.9", "web/0.1.9", "cli/0.1.9"]) {
-        assert.deepEqual(yield* asked("0.1.10", named(client)), served, client);
-      }
-
-      assert.deepEqual(yield* asked(undefined, named("ios/0.0.1")), served);
-
-      assert.deepEqual(
-        yield* asked("0.1.10", { [HOST_WIRE.VERSION_HEADER]: "0.1.9" }, "/api/hosts/ABC/poll"),
-        served,
-      );
     }),
 );
 
@@ -415,11 +329,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       // SAFETY: the test procedures yield no service, so the test's own context stands in for the web runtime's.
-      const services = Context.add(
-        yield* Effect.context<never>(),
-        HostedEnvironment,
-        noHostedEnvironment,
-      ) as Context.Context<WebServices>;
+      const services = (yield* Effect.context<never>()) as Context.Context<WebServices>;
 
       const handle = hostedFetchAsClient(
         notes.router({ rename: notes.rename.handler(({ input }) => input) }),

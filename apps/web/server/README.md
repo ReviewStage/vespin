@@ -58,7 +58,6 @@ deployment still serves, and Drizzle names every declared column in an insert:
 | `RESEND_API_KEY`, `INVITE_FROM`, `WELCOME_FROM` | Invitation and welcome emails; unset disables them |
 | `FEEDBACK_FROM`, `FEEDBACK_TO` | Sender and recipient of feedback emails, which also need `RESEND_API_KEY`; unset refuses feedback |
 | `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY`, `APNS_BUNDLE_ID` | iOS push notifications; unset disables them |
-| `MIN_IOS_VERSION` | Oldest iOS app version served, such as `0.1.18`; older ones are told to update. Unset serves every version |
 | `POSTHOG_PROJECT_API_KEY`, `POSTHOG_HOST` | Product analytics; unset disables them |
 | `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_PROJECT_ID`, `POSTHOG_API_HOST` | Erases a deleted account's analytics |
 | `LINEAR_APP_CLIENT_ID`, `LINEAR_APP_CLIENT_SECRET`, `LINEAR_APP_WEBHOOK_SECRET` | The Linear app behind Linear automation triggers |

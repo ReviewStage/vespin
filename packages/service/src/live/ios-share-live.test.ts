@@ -29,12 +29,10 @@ import { agentsProcedures } from "../agents/agents-procedures.js";
 import { messagesProcedures } from "../agents/messages-procedures.js";
 import { SessionSandboxes } from "../agents/session-sandboxes.js";
 import { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
-import { HostedEnvironment } from "../environment.js";
 import { modelCatalogLayer } from "../providers/model-catalog.js";
 import { text, transcriptRow } from "../testing/agents-app-support.js";
 import { sessionOfBearer } from "../testing/bearer-session.js";
 import { openGithubUser } from "../testing/github-app-fake.js";
-import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { liveProcedures } from "./live-procedures.js";
@@ -98,7 +96,6 @@ const service = Effect.gen(function* () {
     Layer.succeed(Database, yield* Database),
     noNetwork,
     modelCatalogLayer,
-    Layer.succeed(HostedEnvironment, noHostedEnvironment),
   );
 
   const router = {

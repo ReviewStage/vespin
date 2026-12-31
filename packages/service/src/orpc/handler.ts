@@ -5,19 +5,17 @@ import { ResponseHeadersHandlerPlugin } from "@orpc/server/plugins";
 import type { StandardHandlerInterceptor } from "@orpc/server/standard";
 import { IDEMPOTENCY_KEY } from "@repo/features";
 import {
-  CLIENT_PLATFORM,
   HOSTED_API_VERSION,
   type PresentedClient,
   presentedClient,
 } from "@repo/features/client-identity";
 import { getBodyCap, type HostedContract, isNavigable } from "@repo/features/contract";
-import { HOST_WIRE, hostVersionMeets } from "@repo/features/host-wire";
+import { HOST_WIRE } from "@repo/features/host-wire";
 import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { HTTP_METHOD } from "@repo/wire";
 import { isMutation } from "@repo/wire/operation";
 import { Clock, Context, Effect, Metric, Option } from "effect";
 import { answeredWithSessionCookies, SessionCookies } from "../auth/session-cookies.js";
-import { HostedEnvironment } from "../environment.js";
 import { recordServerEvent, SERVER_EVENT, utcDay } from "../events/server-events.js";
 import { afterResponse } from "../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -200,18 +198,6 @@ function headerlessQueuedWrite(found: MatchedProcedure): boolean {
   return HEADERLESS_QUEUED_WRITES.get(resource)?.includes(procedure) === true;
 }
 
-function iosFloorAbove(
-  client: PresentedClient,
-  services: Context.Context<WebServices>,
-): string | undefined {
-  if (client.platform !== CLIENT_PLATFORM.IOS) return undefined;
-  const { minimumIosVersion } = Context.get(services, HostedEnvironment);
-
-  return minimumIosVersion === undefined || hostVersionMeets(client.version, minimumIosVersion)
-    ? undefined
-    : minimumIosVersion;
-}
-
 const PROCEDURE_METHODS: readonly string[] = Object.values(HTTP_METHOD);
 
 function isHttpPath(pathname: string): pathname is `/${string}` {
@@ -249,11 +235,7 @@ function sameOriginOnly(response: Response): Response {
 function upgradeRequiredCounting(resolveUserId: UserIdResolver) {
   const countedOn = new Map<PresentedClient["platform"], Map<string, string>>();
 
-  return (
-    request: Request,
-    client: PresentedClient,
-    minimumVersion: string | undefined,
-  ): Effect.Effect<void> =>
+  return (request: Request, client: PresentedClient): Effect.Effect<void> =>
     afterResponse(
       SERVER_EVENT.CLIENT_UPGRADE_REQUIRED,
       Effect.gen(function* () {
@@ -273,7 +255,6 @@ function upgradeRequiredCounting(resolveUserId: UserIdResolver) {
             client: client.platform,
             api_version: client.apiVersion,
             minimum_api_version: HOSTED_API_FLOOR,
-            ...(minimumVersion === undefined ? undefined : { minimum_version: minimumVersion }),
           },
           client.platform,
         );
@@ -331,15 +312,11 @@ export function hostedFetch(router: HostedRouter, resolveUserId: UserIdResolver)
   return async (incoming, services) => {
     const request = counted(incoming);
     const client = presentedClient(request.headers);
-    const belowApiFloor = client !== undefined && client.apiVersion < HOSTED_API_FLOOR;
-
-    const iosFloor =
-      client === undefined || belowApiFloor ? undefined : iosFloorAbove(client, services);
 
     if (
       client === undefined
         ? await refusedUnnamed(request)
-        : (belowApiFloor || iosFloor !== undefined) && (await refusedBelowFloor(request))
+        : client.apiVersion < HOSTED_API_FLOOR && (await refusedBelowFloor(request))
     ) {
       if (
         client !== undefined &&
@@ -352,14 +329,14 @@ export function hostedFetch(router: HostedRouter, resolveUserId: UserIdResolver)
       }
 
       if (client !== undefined) {
-        await Effect.runPromiseWith(services)(upgradeRequiredCounted(request, client, iosFloor));
+        await Effect.runPromiseWith(services)(upgradeRequiredCounted(request, client));
       }
 
       return sameOriginOnly(
         refusalResponse(
           request,
           HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
-          hostUpgradeNeeded(iosFloor ?? String(HOSTED_API_FLOOR)),
+          hostUpgradeNeeded(String(HOSTED_API_FLOOR)),
         ),
       );
     }
