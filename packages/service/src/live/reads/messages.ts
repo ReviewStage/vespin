@@ -6,6 +6,7 @@ import {
 } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { itemScope } from "@repo/database/core/scope";
+import { messageAttachments } from "@repo/database/models/message-attachments";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
@@ -288,7 +289,7 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
         answers: inboxMessage.answers,
         addresseeId: inboxMessage.addresseeId,
         addresseeName: nameOf(inboxMessage.addresseeId),
-        attachments: inboxMessage.attachments,
+        attachments: messageAttachments(inboxMessage.id),
         threadRoot: inboxMessage.threadRoot,
         broadcast: inboxMessage.broadcast,
         intent: chatColumns.intent,
