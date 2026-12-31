@@ -325,10 +325,11 @@ function SavedLine({
         <Time at={memory.updatedAt} look={TIME_LOOK.AGO} />
         {` ${MEMORY_SAVED_WORDS.BY} `}
         <ActorRef actor={actor} />
+        {source === undefined ? null : <span> </span>}
       </ActorLine>
       {source === undefined ? null : (
         <ActorLine>
-          {` ${source.taskId === undefined ? MEMORY_SAVED_WORDS.VIA : MEMORY_SAVED_WORDS.FROM} `}
+          {`${source.taskId === undefined ? MEMORY_SAVED_WORDS.VIA : MEMORY_SAVED_WORDS.FROM} `}
           <SourceChip source={source} workspaceStep={workspaceStep} />
         </ActorLine>
       )}
