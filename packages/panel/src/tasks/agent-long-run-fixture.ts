@@ -51,7 +51,7 @@ function agentMention(turn: number): string {
 function pullRequestMention(turn: number): string {
   const number = 5_000 + turn;
 
-  return `[@#${number} ${JOBS[turn % JOBS.length]}](https://github.com/ReviewStage/vespin/pull/${number})`;
+  return `[@#${number} ${JOBS[turn % JOBS.length]}](https://github.com/stageinc/vespin/pull/${number})`;
 }
 
 function toolPart(tool: string, callId: string, input: WireRecord, output: WireValue): WireRecord {
@@ -72,7 +72,7 @@ function turnWords(turn: number): string {
     "| --- | --- | --- |",
     ...rows,
     "",
-    `Next: restack ${pullRequestMention(turn + 1)} onto \`main\` once [the queue](https://github.com/ReviewStage/vespin/queue/main) clears, then start the **next wave** of ${JOBS.length} agents.`,
+    `Next: restack ${pullRequestMention(turn + 1)} onto \`main\` once [the queue](https://github.com/stageinc/vespin/queue/main) clears, then start the **next wave** of ${JOBS.length} agents.`,
   ].join("\n");
 }
 

@@ -358,3 +358,49 @@ test.each(BOXES.flatMap((box) => POST_WAYS.map((way) => ({ ...box, ...way }))))(
     expect(inReview()).toBe(0);
   },
 );
+
+async function openHeldCard(): Promise<{ onClose: () => void; posted: string[] }> {
+  const opened = await openViewer({ reviews: true });
+  await pickPoint();
+  await press("Use 8px{Enter}");
+
+  const pin = page.getByRole("button", { name: "1 comment in your review" });
+  await expect.element(pin).toBeVisible();
+  const at = pin.element().getBoundingClientRect();
+  const picture = need(PICTURE).getBoundingClientRect();
+  expect(at.left).toBeGreaterThan(picture.left);
+  expect(at.right).toBeLessThan(picture.right);
+
+  await userEvent.click(pin);
+  await expect.poll(() => drawn(CARD)?.textContent).toContain("Use 8px");
+
+  return opened;
+}
+
+const heldPins = () =>
+  page.getByRole("button", { name: "1 comment in your review" }).elements().length;
+
+test("a comment in the review has a pin on the picture, whose card Escape closes first", async () => {
+  const { onClose, posted } = await openHeldCard();
+
+  await press("{Escape}");
+  await expect.poll(() => drawn(CARD)).toBeNull();
+  expect(heldPins()).toBe(1);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(posted).toEqual([]);
+
+  await press("{ArrowRight}");
+  await expect.poll(shownPicture).toBe("picture-1.svg");
+  expect(heldPins()).toBe(0);
+});
+
+test("deleting a comment from its pin's card takes the pin and leaves Escape to the viewer", async () => {
+  const { onClose } = await openHeldCard();
+  await userEvent.click(page.getByRole("button", { name: "Comment actions" }));
+  await userEvent.click(page.getByRole("menuitem", { name: /^Delete/ }));
+
+  await expect.poll(() => drawn(CARD)).toBeNull();
+  await expect.poll(heldPins).toBe(0);
+  await press("{Escape}");
+  await expect.poll(() => vi.mocked(onClose).mock.calls.length).toBe(1);
+});

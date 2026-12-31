@@ -7,14 +7,12 @@ export interface RepositoryRemedyDoors {
   readonly openWorkspaceGitHub: (taskId: string) => void;
   readonly openGitHub: (url: string) => void;
   readonly moveTask: (taskId: string, workspaceId: string) => Promise<boolean>;
-  readonly openBilling: (taskId: string, manage: boolean) => void;
 }
 
 const NO_DOORS: RepositoryRemedyDoors = {
   openWorkspaceGitHub: () => undefined,
   openGitHub: () => undefined,
   moveTask: () => Promise.resolve(false),
-  openBilling: () => undefined,
 };
 
 const RepositoryRemedyContext = createContext<RepositoryRemedyDoors>(NO_DOORS);
@@ -45,10 +43,6 @@ export function useRepositoryRemedy(): (
         return () => doors.openGitHub(failure.authorizeUrl);
       case FAILURE_REASON.CONNECT_AGENTS:
         return () => openSettings(agentKeyLink(failure.provider));
-      case FAILURE_REASON.SET_UP_BILLING:
-        return () => doors.openBilling(failure.taskId, false);
-      case FAILURE_REASON.MANAGE_BILLING:
-        return () => doors.openBilling(failure.taskId, true);
       case FAILURE_REASON.MOVE_TASK:
         return () => {
           void doors.moveTask(failure.taskId, failure.workspace.id).then((moved) => {
@@ -57,6 +51,8 @@ export function useRepositoryRemedy(): (
         };
 
       case FAILURE_REASON.API_KEY:
+      case FAILURE_REASON.SET_UP_BILLING:
+      case FAILURE_REASON.MANAGE_BILLING:
       case FAILURE_REASON.OTHER:
         return undefined;
     }

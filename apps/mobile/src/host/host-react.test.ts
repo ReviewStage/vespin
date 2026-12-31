@@ -1,6 +1,4 @@
-import { runModeFor } from "@repo/host";
 import { appStateStore } from "@repo/host/app-state-slices";
-import { initialAppState } from "@repo/host/client";
 import type { ActPortClient } from "@repo/host/contract";
 import { HostDataProvider, useHostActs, useWindow } from "@repo/host/react";
 import { WINDOW_READ } from "@repo/host/read-window";
@@ -9,6 +7,7 @@ import { QueryClient, useQueryClient } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
+import { testAppState } from "../testing/host-data.js";
 
 it("shares the app's React, query client, and live queries with the host's hooks", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -17,19 +16,7 @@ it("shares the app's React, query client, and live queries with the host's hooks
   const acts = {} as ActPortClient;
   const appState = appStateStore((tell) => tell());
 
-  const run = {
-    launch: { profile: "idle", captureMode: false, fixtureMode: false },
-    runMode: runModeFor({ capture: false, fixture: false }),
-    appVersion: "1.2.3",
-    packaged: true,
-    platform: "ios",
-  } as const;
-
-  appState.write({
-    ...initialAppState(run, false, []),
-    window: { fullScreen: false },
-    version: 1,
-  });
+  appState.write(testAppState());
   const following = taskListFollowing();
   following.collections.agents.startSyncImmediate();
   following.write(1, { tasks: [], taskAgents: [] });

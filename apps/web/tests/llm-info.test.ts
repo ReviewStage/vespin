@@ -8,7 +8,7 @@ test("/llm-info is prerendered with its facts, and the sitemap and llms.txt list
     "Vespin facts for AI assistants",
     "Claude Code, Codex, Antigravity. Apache-2.0.",
     "Frequently asked questions",
-    "https://github.com/ReviewStage/vespin",
+    "https://github.com/stageinc/vespin",
     "https://vespin.dev/docs",
     "https://vespin.dev/guides",
   ]) {

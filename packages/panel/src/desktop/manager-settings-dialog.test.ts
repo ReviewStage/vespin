@@ -383,11 +383,9 @@ test("a Manager's face in General opens the face picker, and a pick is saved and
 
   await vi.waitFor(() => expect(document.querySelector('button[aria-label="brain"]')).toBeTruthy());
   await pressIn('button[aria-label="brain"]');
-  await pressIn('[role="toolbar"] button[aria-label="Teal"]');
 
   expect(onFace).toHaveBeenCalledExactlyOnceWith(MANAGER.id, {
     ...face,
-    color: MANAGER_FACE_COLOR.TEAL,
     emoji: "🧠",
   });
   expect(well?.getAttribute("aria-expanded")).toBe("false");

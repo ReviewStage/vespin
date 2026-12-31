@@ -236,7 +236,7 @@ export async function queuesLeftBy(open: () => Promise<AccountDatabase>): Promis
 }
 
 const reportedAs = (kind: string) => (cause: unknown) =>
-  reportUnexpected(kind, { cause: failureKind(cause) });
+  reportUnexpected(kind, { cause: failureKind(cause) }, cause);
 
 const attempted = (kind: string, step: () => Promise<void>) =>
   Effect.tryPromise({ try: step, catch: (cause) => cause }).pipe(Effect.catch(reportedAs(kind)));

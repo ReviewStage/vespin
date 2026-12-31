@@ -2,7 +2,6 @@ import type { ManagerFace, ManagerFaceColor } from "@repo/features/manager-face"
 import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
 import { type Glyph, lucideGlyph } from "./glyph.js";
 import { sectionInk } from "./section-ink.js";
-import { BRAND_COLOR } from "./tokens/brand-colors.js";
 import { MANAGER_FACE_FILL } from "./tokens/manager-face-fills.js";
 
 const MANAGER_FACE_STATE = {
@@ -18,7 +17,7 @@ export function managerFaceAsset(face: ManagerFace, working: boolean): string {
   return `${MANAGER_FACES_FOLDER}/${face.character}-${state}-${face.color}`;
 }
 
-export const MANAGER_FACE_EMOJI_SCALE = 0.62;
+export const MANAGER_FACE_EMOJI_SCALE = 0.84;
 
 export function managerColorFill(color: ManagerFaceColor, dark: boolean): string {
   const fill = MANAGER_FACE_FILL[color];
@@ -26,17 +25,7 @@ export function managerColorFill(color: ManagerFaceColor, dark: boolean): string
   return dark ? fill.DARK : fill.LIGHT;
 }
 
-export function managerFaceFill(face: ManagerFace, dark: boolean): string {
-  return managerColorFill(face.color, dark);
-}
-
 export const MANAGER_FACE_GLYPH_SCALE = 0.8;
-
-export const MANAGER_FACE_EDGE_WIDTH = 0.5;
-
-export function managerFaceEdge(dark: boolean): string | undefined {
-  return dark ? undefined : BRAND_COLOR.LIGHT.CHIP_EDGE_STRONG;
-}
 
 export function managerFaceGlyph(face: ManagerFace): Glyph | undefined {
   return face.glyph === undefined ? undefined : lucideGlyph(face.glyph);

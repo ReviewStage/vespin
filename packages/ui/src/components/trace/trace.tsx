@@ -122,16 +122,21 @@ export function TraceCollapsibleTrigger({
 
 export function TraceCollapsibleContent({
   className,
+  glides = false,
   children,
   ...props
-}: ComponentProps<"div"> & DataMarks): React.JSX.Element | null {
+}: ComponentProps<"div"> & DataMarks & { glides?: boolean | undefined }): React.JSX.Element | null {
   const finding = useDisclosureFinding();
   const drawn = useDisclosureBodyDrawn();
 
-  if (!drawn) return null;
+  if (!drawn && !glides) return null;
 
   return (
-    <CollapsibleContent data-slot={TRACE_SLOT.CONTENT} hiddenUntilFound={finding}>
+    <CollapsibleContent
+      data-slot={TRACE_SLOT.CONTENT}
+      hiddenUntilFound={finding}
+      className={glides ? "ui-disclosure-glide" : undefined}
+    >
       <div className={cn("ui-disclosure-body", className)} {...props}>
         {children}
       </div>

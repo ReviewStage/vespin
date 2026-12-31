@@ -1,9 +1,7 @@
-import { focusManager, onlineManager, QueryClient } from "@tanstack/react-query";
+import { onlineManager, QueryClient } from "@tanstack/react-query";
 import * as Predicate from "effect/Predicate";
 
 const FRESH_FOR_MS = 30_000;
-
-type Listen = (listener: (value: boolean) => void) => () => void;
 
 export function appQueryClient(): QueryClient {
   return new QueryClient({
@@ -16,16 +14,10 @@ export function appQueryClient(): QueryClient {
   });
 }
 
-export function followQueryLifecycle(
-  onAppActiveChanged: Listen,
-  onNetworkChanged: Listen,
+export function followOnline(
+  onNetworkChanged: (listener: (online: boolean) => void) => () => void,
 ): () => void {
-  const stopHearing = onAppActiveChanged((active) => focusManager.setFocused(active));
-
   onlineManager.setEventListener((setOnline) => onNetworkChanged(setOnline));
 
-  return () => {
-    stopHearing();
-    onlineManager.setEventListener(() => () => {});
-  };
+  return () => onlineManager.setEventListener(() => () => {});
 }

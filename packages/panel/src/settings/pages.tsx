@@ -49,10 +49,9 @@ export function settingsPageOf(view: SettingsView): SettingsPage {
 
 export function shownSettingsPageGroups(
   capabilities: readonly HostCapability[],
-  billing: boolean,
 ): readonly { readonly group: SettingsPageGroup; readonly pages: readonly SettingsView[] }[] {
   return SETTINGS_PAGE_GROUPS.map(({ group, pages }) => ({
     group,
-    pages: pages.filter((page) => settingsPageShown(page, capabilities, billing)),
+    pages: pages.filter((page) => settingsPageShown(page, capabilities)),
   })).filter(({ pages }) => pages.length > 0);
 }

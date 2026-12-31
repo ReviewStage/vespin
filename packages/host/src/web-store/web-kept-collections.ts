@@ -403,11 +403,15 @@ const openedWithin = <Database extends { readonly close: () => Promise<void> }>(
     Effect.map(Option.some),
     Effect.catch((failure) =>
       Effect.as(
-        reportUnexpected("the kept store did not open", {
-          store,
-          cause: failureKind(failure),
-          inWorker: Option.getOrUndefined(decodeWorkerFailure(failure))?.workerErrorName,
-        }),
+        reportUnexpected(
+          "the kept store did not open",
+          {
+            store,
+            cause: failureKind(failure),
+            inWorker: Option.getOrUndefined(decodeWorkerFailure(failure))?.workerErrorName,
+          },
+          failure,
+        ),
         Option.none(),
       ),
     ),

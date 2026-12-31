@@ -1,7 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readQueuedFile } from "@repo/database/models/agent-queue-store";
-import { hasHomeRepository } from "@repo/database/models/agent-store";
+import { hasHomeRepository, readManagerBackgroundFile } from "@repo/database/models/agent-store";
 import { readServedConversationPicture } from "@repo/database/models/conversation-pictures";
 import { childConversationId } from "@repo/database/models/ids";
 import { agentCallIdSchema } from "@repo/features/agent-wire";
@@ -14,7 +14,7 @@ import { unparsedWire } from "../core.js";
 import type { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { githubImage } from "../github/github-images.js";
-import { servedAttachment } from "../http/attachment-response.js";
+import { pipedAttachment, servedAttachment } from "../http/attachment-response.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   HOSTED_BYTES_HEADERS,
@@ -37,6 +37,7 @@ import { githubReadRefusal } from "./asked-pull-request.js";
 import { agentPullRequestReach } from "./coder-host/published.js";
 
 const AGENTS_PATH = {
+  BACKGROUND: "/api/agents/background",
   GITHUB_IMAGE: "/api/agents/github-image",
   INBOX_ATTACHMENT: "/api/inbox/attachment",
   PICTURE: "/api/agents/picture",
@@ -163,8 +164,22 @@ const pictureEndpoint = /* @__PURE__ */ Effect.fn("web/agentPictureEndpoint")(fu
   return yield* servedAttachment(request, found.value);
 });
 
+const backgroundEndpoint = /* @__PURE__ */ Effect.fn("web/managerBackgroundEndpoint")(function* (
+  seams: AgentsAppSeams,
+): Effect.fn.Return<HttpServerResponse.HttpServerResponse, HostedRefusal, AgentsServices> {
+  const request = yield* getRequest;
+  const pictureId = yield* uuidOf(request, QUERY.PICTURE);
+  const { agent } = yield* reachedAgent(seams, request);
+  const found = yield* hostedStoreOrUnavailable(readManagerBackgroundFile(agent, pictureId));
+
+  if (Option.isNone(found)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return yield* pipedAttachment(found.value.body.blobKey, found.value.contentType);
+});
+
 export function agentsApp(seams: AgentsAppSeams): WebRoutes<AgentsAppServices> {
   return Layer.mergeAll(
+    HttpRouter.add(ANY_METHOD, AGENTS_PATH.BACKGROUND, hostedRefusing(backgroundEndpoint(seams))),
     HttpRouter.add(
       ANY_METHOD,
       AGENTS_PATH.GITHUB_IMAGE,

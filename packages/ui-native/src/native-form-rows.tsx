@@ -48,7 +48,7 @@ const styles = StyleSheet.create({
   script: { gap: SPACE.S1 },
   note: { gap: SPACE.S1 },
   loading: { alignItems: "center" },
-  listEnd: { alignItems: "center", justifyContent: "center", minHeight: ROW_MIN_HEIGHT },
+  alone: { alignItems: "center", justifyContent: "center", minHeight: ROW_MIN_HEIGHT },
   said: { gap: SPACE_OFF_GRID.S2_5 },
 });
 
@@ -88,7 +88,6 @@ export type ScriptRowProps = {
 export const LOADING_ROW_LOOK = {
   BARE: "bare",
   SAID: "said",
-  LIST_END: "list-end",
 } as const;
 
 export type LoadingRowLook = (typeof LOADING_ROW_LOOK)[keyof typeof LOADING_ROW_LOOK];
@@ -450,17 +449,19 @@ export function NativeScriptRow({ name, script, language }: ScriptRowProps) {
 export function NativeLoadingRow({
   words,
   look,
+  carded,
 }: {
   readonly words: string;
   readonly look: LoadingRowLook;
+  readonly carded: boolean;
 }) {
   const colors = useColors();
   const { frame } = useFormPlace(LEAD_COLUMN.FORM, false);
   const spinner = <ActivityIndicator color={colors.TEXT_MUTED} />;
 
-  if (look === LOADING_ROW_LOOK.LIST_END) {
+  if (look === LOADING_ROW_LOOK.BARE && !carded) {
     return (
-      <View accessible accessibilityLabel={words} style={styles.listEnd}>
+      <View accessible accessibilityLabel={words} style={styles.alone}>
         {spinner}
       </View>
     );

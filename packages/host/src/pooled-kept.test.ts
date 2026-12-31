@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
+import { sentryReporterLayer } from "@repo/features/sentry-reporting";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import {
   ephemeral,
@@ -17,6 +18,7 @@ import { Effect, Order } from "effect";
 import { NOT_STORED } from "./held-kept.js";
 import { pooledSets, preloadedRows } from "./pooled-kept.js";
 import { poolOn } from "./testing/pool-on-disk.js";
+import { keptWordsIn } from "./web-store/web-kept-sqlite.js";
 
 interface Note {
   readonly id: string;
@@ -127,5 +129,50 @@ it.effect(
 
       assert.deepEqual([relieved, loaded?.map((each) => each.id)], [true, ["a", "b"]]);
       yield* close;
+    }),
+);
+
+it.effect(
+  "reports the web store's disk I/O error as a warning, and its other failures as errors",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* folder;
+      const { pool, close } = yield* poolOn(join(directory, "collections.sqlite"));
+      const levels: string[] = [];
+
+      for (const message of ["disk I/O error", "database disk image is malformed"]) {
+        const store = keptWordsIn({ execute: () => Promise.reject(new Error(message)) });
+
+        const kept = yield* pooledSets<string, Note, FieldChange<Note>, Note>(
+          pool,
+          {
+            kind: NOTE,
+            unread: "host.notes.pooledUnread",
+            onDisk: () =>
+              Effect.as(
+                Effect.promise(() => store.all("SELECT 1", [])),
+                [],
+              ),
+            stored: (_owner, line: Note) => line,
+            line: (row) => row,
+            order: BY_ID,
+          },
+          NOT_STORED,
+        );
+
+        yield* Effect.provide(
+          kept.loaded(OWNER),
+          sentryReporterLayer({
+            captureException: (_error, { captureContext }) => {
+              levels.push(captureContext.level);
+
+              return "";
+            },
+          }),
+        );
+      }
+
+      yield* close;
+      assert.deepEqual(levels, ["warning", "error"]);
     }),
 );

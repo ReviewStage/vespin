@@ -15,6 +15,7 @@ import {
   type NewAgent,
   pinAgentCommitted,
   renameAgentCommitted,
+  updateManagerBackgroundCommitted,
   updateManagerPersonalNameCommitted,
 } from "@repo/database/models/agent-store";
 import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
@@ -29,6 +30,7 @@ import { readAccountNames } from "@repo/database/models/workspace-store";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
+import { automation } from "@repo/database/schemas/automation";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
@@ -107,6 +109,7 @@ import {
   TURN_STATUS,
   type TurnStatus,
 } from "@repo/wire";
+import { MANAGER_BACKGROUND_KIND, type ManagerBackground } from "@repo/wire/agents";
 import { eq, sql } from "drizzle-orm";
 import { Clock, Effect, Record as EffectRecord, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -1418,6 +1421,47 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
   );
 
   it.effect(
+    "carry a manager's background to its workspace's members alone, none once it is cleared, and a kind this build does not know as none",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const teammate = yield* openUser;
+        const stranger = yield* openUser;
+        const plan = yield* startTask(owner, { name: "Release notes" });
+        yield* joinWorkspace(plan.workspaceId, teammate);
+        yield* startTask(stranger, { name: "Billing export" });
+        const manager = yield* openManagerAgent(owner, plan.workspaceId);
+        const db = yield* memberDb(owner);
+        const wash = { kind: MANAGER_BACKGROUND_KIND.WASH };
+
+        const drawn = (background: ManagerBackground | null) =>
+          updateManagerBackgroundCommitted({ db, agentId: manager.id, background });
+
+        const seenBy = (userId: string) =>
+          Effect.map(liveRowsOf(userId), ({ agents }) =>
+            agents
+              .filter(({ id }) => id === manager.id)
+              .map((row) => listedAgentOf(row, false, undefined).background),
+          );
+
+        yield* drawn(wash);
+        assert.deepEqual(yield* seenBy(owner), [wash]);
+        assert.deepEqual(yield* seenBy(teammate), [wash]);
+        assert.deepEqual(yield* seenBy(stranger), []);
+
+        yield* drawn(null);
+        assert.deepEqual(yield* seenBy(owner), [undefined]);
+
+        const store = yield* Database;
+        yield* store
+          .update(agentTable)
+          .set({ background: sql`'{"kind":"later"}'::jsonb` })
+          .where(eq(agentTable.id, manager.id));
+        assert.deepEqual(yield* seenBy(owner), [undefined]);
+      }),
+  );
+
+  it.effect(
     "carry the chat message a task or agent came from, and the thread it was a reply in, to whoever can read that chat, reading a way of naming it no build knows as inferred",
     () =>
       Effect.gen(function* () {
@@ -1556,6 +1600,105 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           slackAsk: undefined,
           agent: undefined,
           seen: true,
+        });
+      }),
+  );
+
+  it.effect(
+    "carry the automation run a task or agent first came from to whoever can open the automation, and to no one else",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const owner = yield* openUser;
+        const teammate = yield* openUser;
+        const outsider = yield* openUser;
+        yield* openWorkspace(outsider);
+        const plan = yield* startTask(owner, { name: "Fix the crash" });
+        const { workspaceId } = plan;
+        yield* joinWorkspace(workspaceId, teammate);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const agent = yield* openAgent(owner, { taskId: plan.id }, 30_000);
+        const asked = yield* openAgent(owner, { taskId: plan.id }, 20_000);
+
+        const made = Option.getOrThrow(
+          yield* createAutomation(yield* memberDb(owner), {
+            organizationId: workspaceId,
+            repositories: ["acme/relay"],
+            name: "Crash alerts",
+            trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
+            action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Fix the crash." },
+            guards: AUTOMATION_DEFAULT_GUARDS,
+            nextRunAt: null,
+            webhookSecretHash: null,
+            scope: AUTOMATION_SCOPE.WORKSPACE,
+          }),
+        );
+
+        const run = Option.getOrThrow(
+          yield* recordAutomationRun(made, {
+            dedupeKey: randomUUID(),
+            firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: NOW },
+            firedAt: new Date(NOW),
+          }),
+        );
+
+        const byRun = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.AUTOMATION_RUN, runId: run.id },
+          requesterUserId: null,
+        });
+
+        yield* takeChatLine(manager, { member: owner, chatId: "f7f7f7f7", turnId: null });
+
+        const byMessage = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: "f7f7f7f7" },
+          requesterUserId: owner,
+        });
+
+        const inherited = (originId: string) => ({ originId, how: ORIGIN_LINK_HOW.INHERITED });
+
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.TASK, taskId: plan.id }, [inherited(byRun)]);
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }, [
+          inherited(byRun),
+          inherited(byMessage),
+        ]);
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: asked.id }, [
+          inherited(byMessage),
+          inherited(byRun),
+        ]);
+
+        const runsOf = (reader: string) =>
+          Effect.map(liveRowsOf(reader), (rows) => ({
+            plan: taskListOf(rows, NOW).tasks.find(({ id }) => id === plan.id)?.originRun,
+            agents: Object.fromEntries(
+              rows.agents
+                .filter(({ taskId }) => taskId === plan.id)
+                .map((row) => [row.id, listedAgentOf(row, false, undefined).originRun]),
+            ),
+          }));
+
+        const originRun = {
+          runId: run.id,
+          automationId: made.id,
+          name: "Crash alerts",
+          firedAt: NOW,
+        };
+
+        const shown = { plan: originRun, agents: { [agent.id]: originRun, [asked.id]: undefined } };
+
+        expect(yield* runsOf(owner)).toEqual(shown);
+        expect(yield* runsOf(teammate)).toEqual(shown);
+        expect(yield* runsOf(outsider)).toEqual({ plan: undefined, agents: {} });
+
+        const closed = yield* openPrivateManager(owner, workspaceId);
+        yield* db
+          .update(automation)
+          .set({ privateManagerId: closed.id })
+          .where(eq(automation.id, made.id));
+
+        expect(yield* runsOf(owner)).toEqual(shown);
+        expect(yield* runsOf(teammate)).toEqual({
+          plan: undefined,
+          agents: { [agent.id]: undefined, [asked.id]: undefined },
         });
       }),
   );

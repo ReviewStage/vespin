@@ -1,3 +1,4 @@
+import { CATCH_UP_WORDS } from "@repo/features/catch-up-model";
 import { MANAGER_CHAT_INTRO, managerChatIntro } from "@repo/features/manager-greeting";
 import { MANAGER_SHARING_WORDS, managerEveryoneWords } from "@repo/features/manager-members-view";
 import {
@@ -17,13 +18,14 @@ import { THEME } from "@repo/settings";
 import {
   AVATAR_SIZE,
   Badge,
-  BarItem,
-  BarItems,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   CARD_LOOK,
+  CARD_STACK_LOOK,
   Card,
+  CardStack,
+  type CardStackAct,
   CHOICE_DENSITY,
   CHOICE_LOOK,
   CHOICE_SELECT,
@@ -46,7 +48,6 @@ import {
   PROVIDER_MARK_SIZE,
   ProductMark,
   ProviderMark,
-  SearchIcon,
   surfaceAttributes,
   TEXT_ELEMENT,
   TEXT_TONE,
@@ -55,7 +56,7 @@ import {
   TextArea,
   TextField,
 } from "@repo/ui";
-import { GLYPH, InboxIcon, ListTodoIcon, ZapIcon } from "@repo/ui/icons";
+import { GLYPH } from "@repo/ui/icons";
 import { type ReactNode, useRef } from "react";
 import {
   DESKTOP_PLACE,
@@ -76,9 +77,11 @@ import { MINUTE, STORY_NOW, still, useStory, useTimeline, useTyping } from "./la
 import {
   ChatComposer,
   type LandingAsk,
+  LandingCatchUpHead,
   LandingFeed,
   LandingInboxHead,
   type LandingNotice,
+  ManagerAskCard,
   ManagerComposer,
   type ManagerHolds,
   ManagerPageHead,
@@ -379,7 +382,7 @@ function ChiefScene(): React.JSX.Element {
       ref={ref}
       className="ui-landing-scene ui-landing-closeup"
       role="img"
-      aria-label="You tell your Chief of Staff what's next, it hands each piece to a Manager, and later checks in with a pull request"
+      aria-label="You tell your Chief of Staff what's next, it hands each piece to a manager, and later checks in with a pull request"
       {...DESKTOP_SURFACE}
     >
       <div className="ui-landing-closeup-cards" inert>
@@ -441,6 +444,16 @@ function TemplateForm(): React.JSX.Element {
       <FormField label="Name">
         {(control) => <TextField field={control} value={PICKED_TEMPLATE.name} onChange={still} />}
       </FormField>
+      <FormField label="Instructions">
+        {(control) => (
+          <TextArea
+            field={control}
+            value={PICKED_TEMPLATE.instructions}
+            rows={4}
+            onChange={still}
+          />
+        )}
+      </FormField>
       <FormField label={MANAGER_SHARING_WORDS.ACCESS}>
         {(control) => (
           <PickChipsField
@@ -452,16 +465,6 @@ function TemplateForm(): React.JSX.Element {
             noMatch={FOLLOWING_WORDS.NO_MATCH}
             onPick={still}
             onRemove={still}
-          />
-        )}
-      </FormField>
-      <FormField label="Instructions">
-        {(control) => (
-          <TextArea
-            field={control}
-            value={PICKED_TEMPLATE.instructions}
-            rows={4}
-            onChange={still}
           />
         )}
       </FormField>
@@ -582,7 +585,7 @@ function ManagersScene(): React.JSX.Element {
       ref={ref}
       className="ui-landing-scene ui-landing-closeup"
       role="img"
-      aria-label="A Manager made from the Backend Engineer template introduces itself and asks how to get started"
+      aria-label="A manager made from the Backend Engineer template introduces itself and asks how to get started"
       {...DESKTOP_SURFACE}
     >
       <div className="ui-landing-closeup-cards" inert>
@@ -648,7 +651,7 @@ function InboxScene(): React.JSX.Element {
       ref={ref}
       className="ui-landing-scene ui-landing-closeup"
       role="img"
-      aria-label="The Inbox: a Manager asks you to choose, you pick an option and send it, and the cards below report finished work"
+      aria-label="The Inbox: a manager asks you to choose, you pick an option and send it, and the cards below report finished work"
       {...DESKTOP_SURFACE}
     >
       <div className="ui-landing-closeup-cards" inert>
@@ -830,46 +833,33 @@ function DesktopChief(): React.JSX.Element {
   );
 }
 
-function PhonePlaces(): React.JSX.Element {
-  return (
-    <nav className="ui-landing-phone-places" aria-label="Places">
-      <BarItems>
-        <BarItem icon={<GLYPH.MANAGER />} label={TEAM[MANAGER.CHIEF].name} onPress={still}>
-          Chief
-        </BarItem>
-        <BarItem
-          icon={<InboxIcon />}
-          current
-          count={{ value: 1, noun: "needs you" }}
-          onPress={still}
-        >
-          Inbox
-        </BarItem>
-        <BarItem icon={<ListTodoIcon />} onPress={still}>
-          Tasks
-        </BarItem>
-        <BarItem icon={<ZapIcon />} onPress={still}>
-          Automations
-        </BarItem>
-        <BarItem icon={<SearchIcon />} onPress={still}>
-          Search
-        </BarItem>
-      </BarItems>
-    </nav>
-  );
+const CATCH_UP_ACTS: readonly CardStackAct[] = [
+  { label: CATCH_UP_WORDS.SKIP, onAct: still },
+  { label: CATCH_UP_WORDS.SEND, primary: true, onAct: still },
+];
+
+const CATCH_UP_LEFT = 1 + FEED_NOTICES.length;
+
+function never(): boolean {
+  return false;
 }
 
-function PhoneInbox(): React.JSX.Element {
+function PhoneCatchUp(): React.JSX.Element {
   return (
     <div className="ui-landing-phone-app">
-      <LandingInboxHead lead={<WorkspaceFace size={AVATAR_SIZE.ROW} />} />
-      <div className="ui-landing-phone-feed">
-        <LandingFeed
-          asks={[{ ask: INBOX_ASK, picked: null, answered: false }]}
-          notices={FEED_NOTICES}
-        />
-      </div>
-      <PhonePlaces />
+      <LandingCatchUpHead left={CATCH_UP_LEFT} />
+      <CardStack
+        label="Inbox cards"
+        cardKey={INBOX_ASK.title}
+        place={{ at: 1, total: CATCH_UP_LEFT }}
+        previous={{ label: "Previous card", onStep: undefined }}
+        next={{ label: "Skip to the next card", onStep: still }}
+        acts={CATCH_UP_ACTS}
+        look={CARD_STACK_LOOK.PHONE}
+        holdsKeys={never}
+      >
+        <ManagerAskCard ask={INBOX_ASK} picked={PROGRESS.ACCOUNT} answered={false} alone />
+      </CardStack>
     </div>
   );
 }
@@ -883,8 +873,8 @@ function DevicesScene(): React.JSX.Element {
         </DesktopWindow>
       </div>
       <div className="ui-landing-devices-phone">
-        <LandingPhone label="The Inbox on a phone, a Manager's question on top">
-          <PhoneInbox />
+        <LandingPhone label="Catch up on a phone, a manager's question on top">
+          <PhoneCatchUp />
         </LandingPhone>
       </div>
     </div>

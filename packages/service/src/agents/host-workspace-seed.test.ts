@@ -126,7 +126,7 @@ const openRequestedMac = Effect.gen(function* () {
   const { key, services } = yield* openSeedingMac([], ownInstallation());
   const context = yield* Effect.context<DatabaseServices>();
   const mac = fakeMac();
-  const image = Effect.succeed(`ghcr.io/reviewstage/agent-image@${PINNED}`);
+  const image = Effect.succeed(`ghcr.io/stageinc/agent-image@${PINNED}`);
   const name = seedBuilderName(key);
 
   const builderWanted = Effect.map(

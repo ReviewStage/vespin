@@ -84,6 +84,7 @@ import { STEER_OUTCOME, steerMemberWords } from "../agents/coder-host/steer.js";
 import { runListPortsShared, runMemberSharePort, SHARE_PORT_TOOL } from "../agents/port-tools.js";
 import { TASK_REF_INPUT } from "../agents/task-ref.js";
 import {
+  AGENT_LIST_INCLUDE_WORDS,
   COMPLETED_STATUS_WORDS,
   PAUSED_STATUS_WORDS,
   WORKSPACE_AGENTS_LIST_LIMIT,
@@ -97,6 +98,7 @@ import {
 import { afterResponse } from "../http/after-response.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import { logStoreFailureAmong } from "../http/store-failure.js";
+import { steerChatWords } from "../inbox/member-answer.js";
 import { listWorkspaces } from "../live/reads/workspaces.js";
 import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { settledTaskRefusal } from "../tasks/task-finish.js";
@@ -119,6 +121,7 @@ import {
   acrossWorkspacesWords,
   DESTRUCTIVE,
   IDEMPOTENT_CHANGE,
+  LIST_TASK_WORDS,
   listAsMember,
   listWriteAsMember,
   memberCaller,
@@ -159,12 +162,8 @@ const ListAgentsInputSchema = Schema.Struct({
   taskStatus: LIST_AGENTS_TOOL.inputSchema.fields.taskStatus,
   pullRequest: LIST_AGENTS_TOOL.inputSchema.fields.pullRequest,
   offset: LIST_AGENTS_TOOL.inputSchema.fields.offset,
+  include: LIST_AGENTS_TOOL.inputSchema.fields.include,
 });
-
-const LIST_AGENTS_TASK_WORDS = {
-  opening: "Not run",
-  noTask: `Not run: the member can open no task with that id or key; ${MEMBER_MCP_TOOL.LIST_TASKS} names them.`,
-} as const;
 
 export const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_AGENTS,
@@ -174,7 +173,7 @@ export const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     "model and effort it runs on with the model's name to say it by, its status " +
     `(${Object.values(LISTED_AGENT_STATUS).join(", ")}; ${COMPLETED_STATUS_WORDS}, and ${PAUSED_STATUS_WORDS}) and why where it ` +
     "failed, its repository and the " +
-    "branch its sandbox is on if a turn has ended, one line of what it last did and when " +
+    "branch its sandbox is on if a turn has ended, when it was last active " +
     "(lastActivityAt), a Manager's owns (the first line of its instructions), its task (id " +
     "and name; null for one the member cannot open), and whether it is archived; the newest started " +
     "first, or with words the Managers first and then the newest started, at most " +
@@ -186,7 +185,8 @@ export const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     `a taskId for one task's agents. ` +
     `${acrossWorkspacesWords("agents")} A taskId alone names its workspace. Failed covers a session that ` +
     "ended for good, which no message reaches again; an agent still running long after its " +
-    "last activity may have lost its session.",
+    "last activity may have lost its session. " +
+    AGENT_LIST_INCLUDE_WORDS,
   input: ListAgentsInputSchema,
   annotations: READ_ONLY,
   run: ({ workspace, ...asked }) => {
@@ -197,7 +197,7 @@ export const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     if (asked.taskId !== undefined) {
       const { taskId } = asked;
 
-      return onMemberTask({ taskId }, LIST_AGENTS_TASK_WORDS, (call, held) =>
+      return onMemberTask({ taskId }, LIST_TASK_WORDS, (call, held) =>
         runListAgents(call, { ...asked, taskId: held }),
       );
     }
@@ -746,16 +746,21 @@ const memberMessage = (
       const line = { text, clientKey: call.clientKey };
 
       const sent = yield* Effect.result(
-        steerMemberWords(call.writer, userId, agent, chat === undefined ? line : { ...line, chat }),
+        chat === undefined
+          ? Effect.map(steerMemberWords(call.writer, userId, agent, line), (written) => ({
+              ...written,
+              answer: undefined,
+            }))
+          : steerChatWords(call.writer, yield* memberDb(userId), agent, { ...line, chat }),
       );
 
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));
-      const { outcome } = sent.success;
+      const { outcome, answer } = sent.success;
 
       if (chat !== undefined && root !== undefined && outcome === STEER_OUTCOME.SENT) {
         yield* afterResponse(
           "a chat reply's Slack post",
-          postChatReplyToSlack(agent, root, text, { memberId: userId, messageId: chat.id }),
+          postChatReplyToSlack(agent, root, text, { memberId: userId, messageId: chat.id, answer }),
         );
       }
 

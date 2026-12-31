@@ -15,6 +15,7 @@ import {
   noteGitHubRepository,
   type RepositorySighting,
 } from "@repo/database/models/github-repositories";
+import { checkGrantedAppRepositories } from "@repo/database/models/workspace-repositories";
 import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
@@ -26,6 +27,7 @@ import {
   Config,
   ConfigProvider,
   Context,
+  DateTime,
   Duration,
   Effect,
   Layer,
@@ -93,6 +95,7 @@ const GITHUB_SIGNATURE: HmacSignature = {
 };
 
 const REPOSITORY_ACTION = {
+  CREATED: "created",
   RENAMED: "renamed",
   TRANSFERRED: "transferred",
 } as const;
@@ -343,6 +346,25 @@ const noteSighting = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* Cache.set(noted, sighting.id, Option.some(sighting.fullName));
 });
 
+const checkGranted = /* @__PURE__ */ Effect.fnUntraced(function* (
+  installationId: number,
+  granted: readonly RepositorySighting[],
+): Effect.fn.Return<void, HostedRefusal, DatabaseServices | HttpClient.HttpClient> {
+  const now = yield* DateTime.nowAsDate;
+  yield* hostedStoreOrUnavailable(checkGrantedAppRepositories(installationId, granted, now));
+  yield* installationMacSeedsWarmed(installationId);
+});
+
+const checkCreated = /* @__PURE__ */ Effect.fnUntraced(function* (
+  payload: UnparsedWireValue,
+  sighting: RepositorySighting,
+): Effect.fn.Return<void, HostedRefusal, DatabaseServices | HttpClient.HttpClient> {
+  const read = yield* decodeGitHubDelivery(GITHUB_WEBHOOK_EVENT.REPOSITORY, payload);
+
+  if (read?.action !== REPOSITORY_ACTION.CREATED || read.installation === undefined) return;
+  yield* checkGranted(read.installation.id, [sighting]);
+});
+
 const readAgainOnBranches = /* @__PURE__ */ Effect.fn("web/githubWebhookReadAgain")(function* (
   target: DeliveryTarget,
 ): Effect.fn.Return<
@@ -566,6 +588,17 @@ const actOnDelivery = /* @__PURE__ */ Effect.fnUntraced(function* ({
 
     if (read === undefined) return hostedJsonResponse(200, { read: 0 });
 
+    if (read.action === GRANT_CHANGE_ACTION.ADDED && "repositories_added" in read) {
+      yield* checkGranted(
+        read.installation.id,
+        read.repositories_added.map((one) => ({
+          id: one.id,
+          fullName: one.full_name,
+          updatedAt: new Date(0),
+        })),
+      );
+    }
+
     const status =
       event === GITHUB_WEBHOOK_EVENT.INSTALLATION
         ? INSTALLATION_ACTION_STATUS.get(read.action)
@@ -580,10 +613,6 @@ const actOnDelivery = /* @__PURE__ */ Effect.fnUntraced(function* ({
       read.action === GRANT_CHANGE_ACTION.REMOVED
     ) {
       yield* installationSeedsBuilt(read.installation.id);
-    }
-
-    if (read.action === GRANT_CHANGE_ACTION.ADDED) {
-      yield* installationMacSeedsWarmed(read.installation.id);
     }
 
     return hostedJsonResponse(200, { read: 0 });
@@ -609,7 +638,12 @@ const actOnDelivery = /* @__PURE__ */ Effect.fnUntraced(function* ({
     yield* hostedStoreOrUnavailable(noteMoved(sighting.id, moved, at));
   }
 
-  if (event === GITHUB_WEBHOOK_EVENT.REPOSITORY) return hostedJsonResponse(200, { read: 0 });
+  if (event === GITHUB_WEBHOOK_EVENT.REPOSITORY) {
+    if (sighting !== undefined) yield* checkCreated(payload, sighting);
+
+    return hostedJsonResponse(200, { read: 0 });
+  }
+
   const agentLogin = yield* Effect.orElseSucceed((yield* GitHubApp).botLogin, () => undefined);
 
   const queued = yield* cadenceOrUnavailable(

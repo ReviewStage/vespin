@@ -1,6 +1,6 @@
 import { LIVE_READ } from "@repo/features/live-wire";
 import { hashKey, QueryObserver, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppHostRead, AppHostReads, AppStateSnapshot } from "../app-state.js";
 import { shareAppState } from "../app-state-reads.js";
 import type { ActPortClient, PortActKind } from "../contract/index.js";
@@ -40,39 +40,44 @@ function useSameQuery<Query extends { readonly key: string }>(query: Query): Que
   return same ? held : query;
 }
 
-interface Seed<Read extends LiveReadName> {
-  readonly query: LiveReadQuery<Read>;
+type SelectSlice<Slice> = (state: AppStateSnapshot) => Slice | undefined;
+
+interface Seed<Slice> {
+  readonly key: string;
+  readonly select: SelectSlice<Slice>;
   readonly accountKey: string | undefined;
-  readonly kept: AppHostRead<AppHostReads[Read]> | undefined;
+  readonly kept: Slice | undefined;
 }
 
-function useKeptFirst<Read extends LiveReadName>(
-  query: LiveReadQuery<Read>,
-  accountKey: string | undefined,
-): AppHostRead<AppHostReads[Read]> | undefined {
+export function useKeptFirst<Slice>(
+  query: LiveReadQuery<LiveReadName>,
+  select: SelectSlice<Slice>,
+): Slice | undefined {
   const { appState, keptNow } = useHostData();
-  const live = useAppState(useCallback((state: AppStateSnapshot) => heldAt(state, query), [query]));
+  const accountKey = useAccountKey();
+  const live = useAppState(select);
+  const { key } = query;
 
-  const seedOf = (): Seed<Read> => {
+  const seedOf = (): Seed<Slice> => {
     const state = appState.now();
     const follow = query.asked?.follow;
 
     return {
-      query,
+      key,
+      select,
       accountKey,
       kept:
         live !== undefined || state === undefined || follow === undefined || keptNow === undefined
           ? undefined
-          : heldAt(keptNow(state, [follow]), query),
+          : select(keptNow(state, [follow])),
     };
   };
 
   const [held, hold] = useState(seedOf);
   let seed = held;
 
-  if (held.query !== query || held.accountKey !== accountKey) seed = seedOf();
-  else if (live !== undefined && held.kept !== undefined)
-    seed = { query, accountKey, kept: undefined };
+  if (held.key !== key || held.select !== select || held.accountKey !== accountKey) seed = seedOf();
+  else if (live !== undefined && held.kept !== undefined) seed = { ...held, kept: undefined };
 
   if (seed !== held) hold(seed);
 
@@ -138,13 +143,28 @@ export function useFollowHold(): (query: LiveReadQuery<LiveReadName>) => () => v
   );
 }
 
+export function useReadAgain(): <Read extends LiveReadName>(
+  query: LiveReadQuery<Read, RetriedFollow<Read>>,
+) => Promise<void> {
+  const acts = useHostActs();
+
+  return useCallback(
+    async (query) => {
+      const follow = query.asked?.follow;
+
+      if (follow !== undefined) await askRetry(acts, follow.retry, follow.key);
+    },
+    [acts],
+  );
+}
+
 export function useHeld<Read extends LiveReadName>(
   asked: LiveReadQuery<Read>,
 ): HeldRead<AppHostReads[Read]> {
   const hold = useFollowHold();
   const query = useSameQuery(asked);
-  const accountKey = useAccountKey();
-  const data = useSameRows(query, useKeptFirst(query, accountKey));
+  const select = useCallback((state: AppStateSnapshot) => heldAt(state, query), [query]);
+  const data = useSameRows(query, useKeptFirst(query, select));
 
   useEffect(() => hold(query), [hold, query]);
 
@@ -166,6 +186,7 @@ export function useLiveRead<Read extends LiveReadName>(
 
   const { mutateAsync, isPending: retrying } = useMutation({
     mutationKey: ["live-read-retry", query.key],
+    networkMode: "always",
     mutationFn: async (follow: RetriedFollow<Read>) => askRetry(acts, follow.retry, follow.key),
   });
 
@@ -176,4 +197,57 @@ export function useLiveRead<Read extends LiveReadName>(
   }, [mutateAsync, query]);
 
   return { held, retry, retrying };
+}
+
+function useFollowsHeld(queries: readonly LiveReadQuery<LiveReadName>[]): void {
+  const hold = useFollowHold();
+  const releases = useRef<readonly (() => void)[]>([]);
+
+  const holdThenRelease = useCallback((next: readonly (() => void)[]) => {
+    for (const release of releases.current) release();
+    releases.current = next;
+  }, []);
+
+  useEffect(
+    () => holdThenRelease(queries.map((query) => hold(query))),
+    [hold, holdThenRelease, queries],
+  );
+  useEffect(() => () => holdThenRelease([]), [holdThenRelease]);
+}
+
+export function useHeldList<Read extends LiveReadName>(
+  asked: readonly LiveReadQuery<Read>[],
+): readonly HeldRead<AppHostReads[Read]>[] {
+  const { queries } = useSameQuery({ key: hashKey(asked.map(({ key }) => key)), queries: asked });
+  useFollowsHeld(queries);
+
+  const reads = useAppState(
+    useCallback(
+      (state: AppStateSnapshot) => queries.map((query) => heldAt<Read>(state, query)),
+      [queries],
+    ),
+  );
+
+  return useMemo(() => queries.map((_, at) => heldRead(reads?.[at])), [queries, reads]);
+}
+
+export function useLiveReads<Read extends LiveReadName>(
+  asked: readonly LiveReadQuery<Read, RetriedFollow<Read>>[],
+): readonly Omit<LiveReadHeld<AppHostReads[Read]>, "retrying">[] {
+  const readAgain = useReadAgain();
+  const { queries } = useSameQuery({ key: hashKey(asked.map(({ key }) => key)), queries: asked });
+  const helds = useHeldList<Read>(queries);
+
+  return useMemo(
+    () =>
+      helds.map((held, at) => ({
+        held,
+        retry: async () => {
+          const query = queries[at];
+
+          if (query !== undefined) await readAgain(query).catch(() => undefined);
+        },
+      })),
+    [helds, queries, readAgain],
+  );
 }

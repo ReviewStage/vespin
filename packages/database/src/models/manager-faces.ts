@@ -81,11 +81,13 @@ function drawnColor(color: ManagerFaceColor): ManagerFaceColor {
 function faceFor(agentId: string, worn: readonly ManagerFace[]): ManagerFace {
   const seed = seedOf(agentId);
 
-  const free = (face: ManagerFace) =>
+  const unwornEmoji = (face: ManagerFace) => !worn.some((other) => other.emoji === face.emoji);
+
+  const unwornPair = (face: ManagerFace) =>
     !worn.some((other) => other.emoji === face.emoji && drawnColor(other.color) === face.color);
 
   const walk = [...FACES.slice(seed), ...FACES.slice(0, seed)];
-  const picked = walk.find(free) ?? walk[0];
+  const picked = walk.find(unwornEmoji) ?? walk.find(unwornPair) ?? walk[0];
 
   if (picked === undefined) throw new Error("the faces are empty");
 

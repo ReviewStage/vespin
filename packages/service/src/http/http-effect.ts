@@ -10,8 +10,18 @@ import type { InstalledSkillRefusal } from "@repo/features/installed-skill-wire"
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { RepositoryUnreached } from "@repo/features/repository-reach-wire";
 import { PLAYABLE_VIDEO_TYPE, type PlayableVideoType } from "@repo/features/video-signature";
+import { MANAGER_PHOTO_REFUSAL_WORDS, type ManagerPhotoRefusal } from "@repo/wire/agents";
 import { readEither } from "@repo/wire/effect";
-import { type Cause, Effect, type Layer, Option, Result, type Scope, Stream } from "effect";
+import {
+  type Cause,
+  Effect,
+  type Layer,
+  Option,
+  Result,
+  type Schema,
+  type Scope,
+  Stream,
+} from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { type UnparsedWireValue, unparsedWire, wireUuidSchema } from "../core.js";
 import { ANY_METHOD, ANY_PATH } from "../route.js";
@@ -77,6 +87,7 @@ export const HOSTED_REFUSAL_STATUS = {
   [HOSTED_API_ERROR.ALLOWED_COMMANDS_FULL]: HOSTED_HTTP_STATUS.CONFLICT,
   [HOSTED_API_ERROR.ID_TAKEN]: HOSTED_HTTP_STATUS.CONFLICT,
   [HOSTED_API_ERROR.UPLOAD_NOT_KEPT]: HOSTED_HTTP_STATUS.CONFLICT,
+  [HOSTED_API_ERROR.PHOTO_REFUSED]: HOSTED_HTTP_STATUS.BAD_REQUEST,
   [HOSTED_API_ERROR.SANDBOX_SIZE_FIXED]: HOSTED_HTTP_STATUS.CONFLICT,
   [HOSTED_API_ERROR.TRIGGER_UNAVAILABLE]: HOSTED_HTTP_STATUS.CONFLICT,
   [HOSTED_API_ERROR.TRIGGER_NOT_CONNECTED]: HOSTED_HTTP_STATUS.CONFLICT,
@@ -102,6 +113,8 @@ export type HostedRefusal = {
   readonly hostRemoved?: true;
   readonly approvalStatus?: ApprovalStatus;
   readonly messageKept?: true;
+  readonly photoRefusal?: ManagerPhotoRefusal;
+  readonly message?: string;
 };
 
 export type UserIdResolver<Input = Request> = (
@@ -161,10 +174,19 @@ export const HOSTED_REFUSAL = {
   ALLOWED_COMMANDS_FULL: { error: HOSTED_API_ERROR.ALLOWED_COMMANDS_FULL },
   ID_TAKEN: { error: HOSTED_API_ERROR.ID_TAKEN },
   UPLOAD_NOT_KEPT: { error: HOSTED_API_ERROR.UPLOAD_NOT_KEPT },
+  PHOTO_REFUSED: { error: HOSTED_API_ERROR.PHOTO_REFUSED },
   SANDBOX_SIZE_FIXED: { error: HOSTED_API_ERROR.SANDBOX_SIZE_FIXED },
   TRIGGER_UNAVAILABLE: { error: HOSTED_API_ERROR.TRIGGER_UNAVAILABLE },
   TRIGGER_NOT_CONNECTED: { error: HOSTED_API_ERROR.TRIGGER_NOT_CONNECTED },
 } as const satisfies Record<string, HostedRefusal>;
+
+export function photoRefused(photoRefusal: ManagerPhotoRefusal): HostedRefusal {
+  return {
+    ...HOSTED_REFUSAL.PHOTO_REFUSED,
+    photoRefusal,
+    message: MANAGER_PHOTO_REFUSAL_WORDS[photoRefusal],
+  };
+}
 
 export function planLimitReached(resetsAt: number | undefined, capped = false): HostedRefusal {
   return {
@@ -183,13 +205,6 @@ export function localAgentRefused(
     localAgentRefusal,
     ...(refusedDevice === undefined ? undefined : { refusedDevice }),
   };
-}
-
-export function billingRequired(
-  billingRefusal: BillingRefusal,
-  billingManager: boolean,
-): HostedRefusal {
-  return { ...HOSTED_REFUSAL.BILLING_REQUIRED, billingRefusal, billingManager };
 }
 
 export function approvalSettled(approvalStatus: ApprovalStatus): HostedRefusal {
@@ -416,3 +431,15 @@ export function parseJsonBytes(bytes: Uint8Array): Effect.Effect<UnparsedWireVal
     catch: () => HOSTED_REFUSAL.INVALID_REQUEST,
   });
 }
+
+export const readJsonBody = /* @__PURE__ */ Effect.fnUntraced(function* <S extends Schema.Top>(
+  schema: S & Schema.ConstraintDecoder<unknown>,
+  maximumBytes: number,
+): Effect.fn.Return<S["Type"], HostedRefusal, HttpServerRequest.HttpServerRequest> {
+  const bytes = yield* readBodyBytesEffect(maximumBytes);
+  const read = readEither(schema)(yield* parseJsonBytes(bytes));
+
+  if (Result.isFailure(read)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
+  return read.success;
+});

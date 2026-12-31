@@ -9,6 +9,7 @@ export const FEATURE_FLAG = {
   DISCORD_SERVER_TOOLS: "discord-server-tools",
   MANAGER_PERSONAL_NAME: "manager-personal-name",
   RESOLVE_MANAGER_THREADS: "resolve-manager-threads",
+  MANAGER_CHAT_BACKGROUNDS: "manager-chat-backgrounds",
 } as const;
 
 export type FeatureFlag = (typeof FEATURE_FLAG)[keyof typeof FEATURE_FLAG];

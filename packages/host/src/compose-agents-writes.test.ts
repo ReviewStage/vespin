@@ -26,6 +26,7 @@ import {
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { TURN_STATUS } from "@repo/wire";
+import { MANAGER_BACKGROUND_KIND } from "@repo/wire/agents";
 import { Deferred, Effect, Fiber, Queue } from "effect";
 import { vi } from "vitest";
 import { AGENT, taskListCollections } from "./task-list-collections.js";
@@ -254,6 +255,11 @@ it.effect("a created Manager draws on the press, stands once made, and goes wher
     yield* Effect.forkChild(acts.AGENTS_MANAGER_CHANGE({ agentId: KEY, personalName: "" }));
     yield* settled;
     assert.equal(row(KEY)?.personalName, null);
+
+    const background = { kind: MANAGER_BACKGROUND_KIND.WASH };
+    yield* Effect.forkChild(acts.AGENTS_MANAGER_CHANGE({ agentId: KEY, background }));
+    yield* settled;
+    assert.deepEqual(row(KEY)?.background, background);
 
     const refusedKey = "8c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5";
     sent.mockReturnValue(Effect.succeed(REFUSED));

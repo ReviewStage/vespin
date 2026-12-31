@@ -3,16 +3,11 @@ import { TASKS_READ } from "@repo/features/tasks-view";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import type { KeptNowRead } from "@repo/host/kept-now";
-import { type ReadWindow, readWindow } from "@repo/host/read-window";
+import { HostDataProvider } from "@repo/host/react";
 import { indexWhenSettled, type TaskListCollections } from "@repo/host/task-list-following";
-import {
-  listenToGroups,
-  listenToRow,
-  type RowGroupOf,
-  rowKeysInGroup,
-} from "@repo/host/task-list-row-readers";
+import { useHeldWhileHidden } from "@repo/ui-native";
 import type { Collection } from "@tanstack/react-db";
-import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { Effect } from "effect";
 import Constants from "expo-constants";
 import { useNavigation } from "expo-router";
@@ -25,7 +20,6 @@ import {
   useContext,
   useDeferredValue,
   useEffect,
-  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -45,7 +39,6 @@ import { onAppActiveChanged } from "./app-active.js";
 import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js";
 import { failedHostStart } from "./host-start-failure.js";
 import { InboxRowsContext } from "./inbox-rows-context.js";
-import { KeptNowContext } from "./kept-now-context.js";
 import {
   launchBusyAccount,
   launchBusyAccountOrigin,
@@ -59,10 +52,18 @@ import {
   type StandingMobileHost,
   startMobileHost,
 } from "./mobile-runtime.js";
-import { appQueryClient, followQueryLifecycle } from "./query-lifecycle.js";
+import { appQueryClient, followOnline } from "./query-lifecycle.js";
 import { type StubAnswer, standStubAuthServer, stubAuthSession } from "./stub-auth-server.js";
 import { appState, type FollowedAppStateInto, followAppStateInto } from "./use-app-state.js";
 import { warmIntl } from "./warm-intl.js";
+
+export {
+  useHostActs,
+  useTaskListCollections,
+  useTaskListGroupsRead,
+  useTaskListRow,
+  useTaskListRowsOf,
+} from "@repo/host/react";
 
 const UNVERSIONED = "0.0.0";
 
@@ -83,29 +84,7 @@ type Standing =
     }
   | { readonly failed: true };
 
-const HostActs = createContext<ActPortClient | undefined>(undefined);
-
-const HostFollows = createContext<HostFollow | undefined>(undefined);
-
 const HostCounts = createContext<HostCount | undefined>(undefined);
-
-const TaskListCollectionsContext = createContext<TaskListCollections | undefined>(undefined);
-
-export function useHostActs(): ActPortClient {
-  const acts = useContext(HostActs);
-
-  if (acts === undefined) throw new Error("A screen acted outside the host's provider.");
-
-  return acts;
-}
-
-export function useHostFollow(): HostFollow {
-  const follow = useContext(HostFollows);
-
-  if (follow === undefined) throw new Error("A screen followed outside the host's provider.");
-
-  return follow;
-}
 
 export function useHostCount(): HostCount {
   const count = useContext(HostCounts);
@@ -113,58 +92,6 @@ export function useHostCount(): HostCount {
   if (count === undefined) throw new Error("A screen counted outside the host's provider.");
 
   return count;
-}
-
-export function useTaskListCollections(): TaskListCollections {
-  const collections = useContext(TaskListCollectionsContext);
-
-  if (collections === undefined) {
-    throw new Error("A screen read the task list outside the host's provider.");
-  }
-
-  return collections;
-}
-
-const NO_ROWS: readonly never[] = [];
-
-const LISTEN_TO_NOTHING = (): (() => void) => () => {};
-
-interface GroupsHeld<Row> {
-  readonly ready: boolean;
-  readonly failed: boolean;
-  readonly members: readonly Row[];
-  readonly read: ReadWindow<Row>;
-}
-
-function sameRows<Row>(one: readonly Row[], other: readonly Row[]): boolean {
-  return one.length === other.length && one.every((row, at) => row === other[at]);
-}
-
-function useSameKeys(keys: readonly string[]): readonly string[] {
-  const [held, hold] = useState(keys);
-  const same = sameRows(held, keys);
-
-  if (!same) hold(keys);
-
-  return same ? held : keys;
-}
-
-export function useTaskListRow<Row extends object>(
-  collection: Collection<Row, string>,
-  key: string | undefined,
-): Row | undefined {
-  const subscribe = useCallback(
-    (heard: () => void) => {
-      if (key === undefined) return LISTEN_TO_NOTHING();
-
-      return listenToRow(collection, key, heard);
-    },
-    [collection, key],
-  );
-
-  return useSyncExternalStore(subscribe, () =>
-    key === undefined ? undefined : collection.get(key),
-  );
 }
 
 export function useTaskListHoldsAny<Row extends object>(
@@ -180,105 +107,6 @@ export function useTaskListHoldsAny<Row extends object>(
   );
 
   return useSyncExternalStore(subscribe, () => collection.size > 0);
-}
-
-export function useTaskListRowsOf<Row extends object>(
-  collection: Collection<Row, string>,
-  asked: readonly string[],
-): readonly Row[] {
-  const keys = useSameKeys(asked);
-  const held = useRef<readonly Row[]>(NO_ROWS);
-
-  const subscribe = useCallback(
-    (heard: () => void) => {
-      const stops = [...new Set(keys)].map((key) => listenToRow(collection, key, heard));
-
-      return () => {
-        for (const stop of stops) stop();
-      };
-    },
-    [collection, keys],
-  );
-
-  return useSyncExternalStore(subscribe, () => {
-    const rows = keys.flatMap((key) => {
-      const row = collection.get(key);
-
-      return row === undefined ? [] : [row];
-    });
-
-    const last = held.current;
-
-    if (rows.length === last.length && rows.every((row, at) => row === last[at])) return last;
-    held.current = rows;
-
-    return rows;
-  });
-}
-
-export function useTaskListGroupsRead<Row extends object>(
-  collection: Collection<Row, string>,
-  groupOf: RowGroupOf<Row>,
-  asked: readonly string[],
-  order: (one: Row, other: Row) => number,
-): ReadWindow<Row> {
-  const groups = useSameKeys(asked);
-  const held = useRef<GroupsHeld<Row> | undefined>(undefined);
-
-  const read = useCallback((): ReadWindow<Row> => {
-    const ready = collection.isReady();
-    const failed = collection.status === "error" || collection.status === "crashed";
-
-    const members = !ready
-      ? NO_ROWS
-      : groups.flatMap((group) =>
-          [...rowKeysInGroup(collection, groupOf, group)].flatMap((key) => {
-            const row = collection.get(key);
-
-            return row === undefined ? [] : [row];
-          }),
-        );
-
-    const last = held.current;
-
-    if (
-      last !== undefined &&
-      last.ready === ready &&
-      last.failed === failed &&
-      sameRows(last.members, members)
-    )
-      return last.read;
-
-    const rows = members.toSorted(order);
-    const next = readWindow({ enabled: true, ready, failed, rows }, undefined);
-    held.current = { ready, failed, members, read: next };
-
-    return next;
-  }, [collection, groupOf, groups, order]);
-
-  const subscribe = useCallback(
-    (heard: () => void) => {
-      const hear = (): void => {
-        const was = held.current?.read;
-
-        if (read() !== was) heard();
-      };
-
-      const stopGroups = listenToGroups(collection, groupOf, (touched) => {
-        if (groups.some((group) => touched.has(group))) hear();
-      });
-
-      const stopStatus = collection.on("status:change", hear);
-
-      return () => {
-        stopGroups();
-        stopStatus();
-      };
-    },
-    [collection, groupOf, groups, read],
-  );
-
-  return useSyncExternalStore(subscribe, read);
 }
 
 const LAUNCH_SETTLED_IDLE_MS = 2000;
@@ -413,7 +241,7 @@ function indexWhenAnswered(following: FollowedAppStateInto): () => void {
 }
 
 export function HostProvider({ children }: { readonly children: ReactNode }) {
-  useEffect(() => followQueryLifecycle(onAppActiveChanged, onNetworkChanged), []);
+  useEffect(() => followOnline(onNetworkChanged), []);
   const [standing, setStanding] = useState<Standing | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -517,20 +345,19 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
   }
 
   return (
-    <QueryClientProvider client={standing.client}>
-      <HostActs.Provider value={standing.acts}>
-        <HostFollows.Provider value={standing.follow}>
-          <HostCounts.Provider value={standing.count}>
-            <TaskListCollectionsContext.Provider value={standing.taskList}>
-              <InboxRowsContext.Provider value={standing.inboxRows}>
-                <KeptNowContext.Provider value={standing.keptNow}>
-                  {children}
-                </KeptNowContext.Provider>
-              </InboxRowsContext.Provider>
-            </TaskListCollectionsContext.Provider>
-          </HostCounts.Provider>
-        </HostFollows.Provider>
-      </HostActs.Provider>
-    </QueryClientProvider>
+    <HostDataProvider
+      client={standing.client}
+      acts={standing.acts}
+      follows={standing.follow}
+      appState={appState}
+      taskList={standing.taskList}
+      keptNow={standing.keptNow}
+      useHiddenHold={useHeldWhileHidden}
+      onFocusChanged={onAppActiveChanged}
+    >
+      <HostCounts.Provider value={standing.count}>
+        <InboxRowsContext.Provider value={standing.inboxRows}>{children}</InboxRowsContext.Provider>
+      </HostCounts.Provider>
+    </HostDataProvider>
   );
 }

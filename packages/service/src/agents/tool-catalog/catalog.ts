@@ -146,7 +146,7 @@ import {
   RETIRED_SEND_KEYS,
   runSendToUser,
   SEND_TO_USER_TOOL,
-  withThreadNamed,
+  withOldKeysRead,
 } from "../coder-host/send-to-user-tool.js";
 import { SHOW_MEDIA_TOOL, showMediaToolOf } from "../coder-host/show-media.js";
 import {
@@ -731,7 +731,7 @@ const CATALOG = [
     ...LOADED,
     linkedKeys: SENT_TEXT,
     refusedKeys: RETIRED_SEND_KEYS,
-    renamed: withThreadNamed,
+    renamed: withOldKeysRead,
     gates: [TOOL_GATE.MANAGER],
   }),
   agentTool(READ_CHAT_MESSAGES_TOOL, runReadChatMessages, { gates: [TOOL_GATE.MANAGER] }),
