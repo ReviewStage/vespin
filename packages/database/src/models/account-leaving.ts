@@ -10,11 +10,13 @@ import { managerMember } from "../schemas/manager-member.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { CONVERSATION_KIND } from "../storage-vocabulary.js";
+import { USER_PIN_TARGET } from "../user-pin-vocabulary.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { deleteFollowers } from "./follower-rows.js";
 import { PRIVATE_MANAGER } from "./manager-member-store.js";
 import { deleteSectionEntries } from "./section-entry-rows.js";
+import { deletePinsOn } from "./user-pin-store.js";
 
 type LeavingEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -118,16 +120,13 @@ export function deletePersonalAgents({ userId }: AccountDatabase): LeavingEffect
       const managerIds = idsOf(yield* findPersonalManagers(userId));
       const taskIds = idsOf(yield* findPrivateTasks(managerIds));
       const found = yield* findConversations({ userId, managerIds, taskIds });
+      const agentIds = found.flatMap(({ agentId }) => (agentId === null ? [] : [agentId]));
       yield* deleteTasks(taskIds);
       yield* deleteConversations(idsOf(found));
-      yield* deleteSectionEntries({
-        taskIds,
-        agentIds: found.flatMap(({ agentId }) => (agentId === null ? [] : [agentId])),
-      });
-      yield* deleteFollowers({
-        taskIds,
-        agentIds: found.flatMap(({ agentId }) => (agentId === null ? [] : [agentId])),
-      });
+      yield* deleteSectionEntries({ taskIds, agentIds });
+      yield* deleteFollowers({ taskIds, agentIds });
+      yield* deletePinsOn(USER_PIN_TARGET.TASK, taskIds);
+      yield* deletePinsOn(USER_PIN_TARGET.AGENT, agentIds);
     }),
   );
 }

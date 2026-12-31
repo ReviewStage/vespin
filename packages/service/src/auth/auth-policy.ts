@@ -278,7 +278,7 @@ export function accountDeletion<Pending>(
 }
 
 export interface WorkspaceDeletionSteps<Pending> {
-  readonly before: (organizationId: string) => Promise<Pending>;
+  readonly before: (organizationId: string, userId: string) => Promise<Pending>;
   readonly after: (pending: Pending) => Promise<void>;
 }
 
@@ -286,8 +286,14 @@ export function workspaceDeletion<Pending>(steps: WorkspaceDeletionSteps<Pending
   const pending = new Map<string, Pending>();
 
   return {
-    beforeDeleteOrganization: async ({ organization }: { organization: { id: string } }) => {
-      pending.set(organization.id, await steps.before(organization.id));
+    beforeDeleteOrganization: async ({
+      organization,
+      user,
+    }: {
+      organization: { id: string };
+      user: { id: string };
+    }) => {
+      pending.set(organization.id, await steps.before(organization.id, user.id));
     },
     afterDeleteOrganization: async ({ organization }: { organization: { id: string } }) => {
       const read = pending.get(organization.id);

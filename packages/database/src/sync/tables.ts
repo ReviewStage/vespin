@@ -9,7 +9,6 @@ import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { agentMessageReaction } from "../schemas/agent-message-reaction.js";
 import { agentMilestone } from "../schemas/agent-milestone.js";
-import { agentPin } from "../schemas/agent-pin.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentQueue } from "../schemas/agent-queue.js";
 import { agentRead } from "../schemas/agent-read.js";
@@ -60,10 +59,10 @@ import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
 import { taskPageVersion } from "../schemas/task-page.js";
-import { taskPin } from "../schemas/task-pin.js";
 import { taskRead } from "../schemas/task-read.js";
 import { sectionEntry, taskSection } from "../schemas/task-section.js";
 import { threadRead } from "../schemas/thread-read.js";
+import { userPin } from "../schemas/user-pin.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-variable.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
@@ -549,13 +548,8 @@ export const sectionEntrySync = defineSyncTable(sectionEntry, {
   log: LOG.EVERY,
 });
 
-export const taskPinSync = defineSyncTable(taskPin, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: taskPin.userId }],
-  log: LOG.EVERY,
-});
-
-export const agentPinSync = defineSyncTable(agentPin, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: agentPin.userId }],
+export const userPinSync = defineSyncTable(userPin, {
+  topics: [{ kind: TOPIC.ACCOUNT, column: userPin.userId }],
   log: LOG.EVERY,
 });
 
@@ -1095,8 +1089,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   githubRepositoryReadSync,
   taskSectionSync,
   sectionEntrySync,
-  taskPinSync,
-  agentPinSync,
+  userPinSync,
   taskReadSync,
   commentThreadReadSync,
   agentReadSync,

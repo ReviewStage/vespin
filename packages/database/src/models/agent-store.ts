@@ -94,7 +94,7 @@ import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { findRow, findRowOption, findRows, type RowOf, type SelectedRow } from "../core/rows.js";
 import type { MemberDatabase, ScopedDatabase } from "../core/scoped-db.js";
-import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
+import { CURRENT_TXID } from "../core/txid.js";
 import {
   agentTable,
   type StoredAgentStep,
@@ -104,7 +104,6 @@ import {
   type StoredPullRequest,
   type StoredStartedFrom,
 } from "../schemas/agent.js";
-import { agentPin } from "../schemas/agent-pin.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentRepository } from "../schemas/agent-repository.js";
 import { attachment } from "../schemas/attachment.js";
@@ -124,6 +123,7 @@ import {
   messageSenderSchema,
   NATIVE_RUNTIMES,
 } from "../storage-vocabulary.js";
+import { USER_PIN_TARGET } from "../user-pin-vocabulary.js";
 import { agentAutomationNameSql, agentAutomationRunSql } from "./agent-name.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import {
@@ -166,6 +166,7 @@ import {
 import { deleteSectionEntries } from "./section-entry-rows.js";
 import { TaskAgentUnstopped } from "./task-store.js";
 import { startedTurn } from "./turn-standing.js";
+import { deletePinsOn, writePin } from "./user-pin-store.js";
 import {
   AGENT_IS_PRIVATE,
   AGENT_PRIVATE_MANAGER_ID,
@@ -2587,52 +2588,6 @@ const findVisibleAgentsByIdPrefix = findRows({
     ),
 });
 
-const insertAgentPin = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String, now: Schema.Date }),
-  Result: TxidRowSchema,
-  execute: ({ userId, agentId, now }) =>
-    Database.use((db) =>
-      db
-        .insert(agentPin)
-        .values({ userId, agentId: agentId, pinnedAt: now })
-        .onConflictDoNothing()
-        .returning({ txid: CURRENT_TXID }),
-    ),
-});
-
-const placeAgentPin = SqlSchema.findOneOption({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    agentId: Schema.String,
-    position: Schema.String,
-    now: Schema.Date,
-  }),
-  Result: TxidRowSchema,
-  execute: ({ userId, agentId, position, now }) =>
-    Database.use((db) =>
-      db
-        .insert(agentPin)
-        .values({ userId, agentId: agentId, position, pinnedAt: now })
-        .onConflictDoUpdate({
-          target: [agentPin.userId, agentPin.agentId],
-          set: { position },
-        })
-        .returning({ txid: CURRENT_TXID }),
-    ),
-});
-
-const deleteAgentPin = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
-  Result: TxidRowSchema,
-  execute: ({ userId, agentId }) =>
-    Database.use((db) =>
-      db
-        .delete(agentPin)
-        .where(and(eq(agentPin.userId, userId), eq(agentPin.agentId, agentId)))
-        .returning({ txid: CURRENT_TXID }),
-    ),
-});
-
 const AGENT_HEADER_COLUMNS = {
   id: agentTable.id,
   userId: agentTable.userId,
@@ -2862,6 +2817,7 @@ export function discardAgent(userId: string, agentId: string): AgentStoreEffect<
       if (deleted === undefined) return false;
       yield* deleteSectionEntries({ agentIds: [agentId] });
       yield* deleteFollowers({ agentIds: [agentId] });
+      yield* deletePinsOn(USER_PIN_TARGET.AGENT, [agentId]);
       yield* deleteConversationRow(deleted.conversationId);
 
       return true;
@@ -2907,6 +2863,7 @@ export function deleteAgent<R = never>(
       if (deleted === undefined) return Option.none();
       yield* deleteSectionEntries({ agentIds: [agentId] });
       yield* deleteFollowers({ agentIds: [agentId] });
+      yield* deletePinsOn(USER_PIN_TARGET.AGENT, [agentId]);
       yield* deleteConversations([deleted.conversationId]);
 
       return Option.some({ txid: deleted.txid });
@@ -3785,11 +3742,7 @@ export function pinAgentCommitted(
     if (Option.isNone(found)) return Option.none();
     const now = yield* DateTime.nowAsDate;
 
-    const written = !pinned
-      ? yield* deleteAgentPin({ userId: db.userId, agentId })
-      : position === undefined
-        ? yield* insertAgentPin({ userId: db.userId, agentId, now })
-        : yield* placeAgentPin({ userId: db.userId, agentId, position, now });
+    const written = yield* writePin(db, USER_PIN_TARGET.AGENT, agentId, { pinned, position, now });
 
     const txid = Option.getOrUndefined(written)?.txid;
 

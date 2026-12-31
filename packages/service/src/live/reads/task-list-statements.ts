@@ -18,15 +18,15 @@ import { lastSettledTurnAt } from "@repo/database/models/message-reads";
 import { agentWorksForSeenBy, originRunReachedBy } from "@repo/database/models/origins";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
+import { pinIsOn } from "@repo/database/models/user-pin-store";
 import { MANAGER_IS_PRIVATE, taskReadableBy } from "@repo/database/models/workspace-store";
 import {
-  agentPin,
   agentRead,
   conversations,
   device,
   follower,
-  taskPin,
   taskRead,
+  userPin,
 } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentApproval } from "@repo/database/schemas/agent-approval";
@@ -42,7 +42,6 @@ import {
   agentApprovalSync,
   agentBootSync,
   agentMilestoneSync,
-  agentPinSync,
   agentPullRequestSync,
   agentReadSync,
   agentSandboxSync,
@@ -55,13 +54,14 @@ import {
   messagesSync,
   originLinkSync,
   taskBlockSync,
-  taskPinSync,
   taskReadSync,
   taskSync,
   turnsSync,
+  userPinSync,
   userSync,
   workspaceSandboxSizeSync,
 } from "@repo/database/sync/tables";
+import { USER_PIN_TARGET } from "@repo/database/user-pin-vocabulary";
 import { BOOT_PHASE, type WireBootPhase } from "@repo/features/agent-boot";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/agent-sandbox-wire";
 import { type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
@@ -165,7 +165,7 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
         managerAgentId: outerJoined(manager.id),
         managerName: sql<string | null>`coalesce(${manager.title}, ${manager.model})`,
         managerFace: outerJoined(manager.face),
-        pinPosition: taskPin.position,
+        pinPosition: userPin.position,
         status: task.status,
         priority: task.priority,
         number: task.number,
@@ -190,7 +190,7 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
         followerMachines: followersColumnOf<boolean>(follower.machines),
       },
       instants: {
-        pinnedAt: outerJoined(taskPin.pinnedAt),
+        pinnedAt: outerJoined(userPin.pinnedAt),
         readThrough: sql<Date>`coalesce(${taskRead.readThrough}, ${task.readThrough}, ${task.createdAt})`,
         completedAt: task.completedAt,
         createdAt: task.createdAt,
@@ -200,7 +200,7 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
     (selection) =>
       db
         .selectTasks(selection, narrowed)
-        .leftJoin(taskPin, and(eq(taskPin.taskId, task.id), eq(taskPin.userId, userId)))
+        .leftJoin(userPin, and(eq(userPin.userId, userId), pinIsOn(USER_PIN_TARGET.TASK, task.id)))
         .leftJoin(taskRead, and(eq(taskRead.taskId, task.id), eq(taskRead.userId, userId)))
         .leftJoin(user, eq(user.id, task.userId))
         .leftJoin(assignee, eq(assignee.id, task.assigneeId))
@@ -217,17 +217,17 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
 function pinnedTaskOf(userId: string): SQL {
   const pinnedAgentTasks = queryBuilder
     .select({ taskId: agentTable.taskId })
-    .from(agentPin)
-    .innerJoin(agentTable, eq(agentTable.id, agentPin.agentId))
-    .where(eq(agentPin.userId, userId));
+    .from(userPin)
+    .innerJoin(agentTable, eq(agentTable.id, userPin.targetId))
+    .where(and(eq(userPin.userId, userId), eq(userPin.targetKind, USER_PIN_TARGET.AGENT)));
 
   return (
     or(
       exists(
         queryBuilder
           .select({ one: sql`1` })
-          .from(taskPin)
-          .where(and(eq(taskPin.taskId, task.id), eq(taskPin.userId, userId))),
+          .from(userPin)
+          .where(and(eq(userPin.userId, userId), pinIsOn(USER_PIN_TARGET.TASK, task.id))),
       ),
       sql`${task.id} in (${pinnedAgentTasks})`,
     ) ?? sql`false`
@@ -352,7 +352,7 @@ export function agentsStatement(
         machine: sql<string | null>`${agentTable.machine}`,
         deviceId: agentTable.deviceId,
         deviceName: outerJoined(device.name),
-        pinPosition: agentPin.position,
+        pinPosition: userPin.position,
         turnId: outerJoined(latest.id),
         turnStatus: outerJoined(latest.status),
         cancelRequested: sql<boolean | null>`${isNotNull(latest.cancelRequestedAt)}`,
@@ -374,7 +374,7 @@ export function agentsStatement(
       },
       instants: {
         archivedAt: agentTable.archivedAt,
-        pinnedAt: outerJoined(agentPin.pinnedAt),
+        pinnedAt: outerJoined(userPin.pinnedAt),
         readThrough: sql<Date>`coalesce(${agentRead.readThrough}, ${agentTable.createdAt})`,
         saidAt: agentTable.saidAt,
         createdAt: agentTable.createdAt,
@@ -392,7 +392,10 @@ export function agentsStatement(
     (selection) =>
       db
         .selectAgents(selection, narrowed)
-        .leftJoin(agentPin, and(eq(agentPin.agentId, agentTable.id), eq(agentPin.userId, userId)))
+        .leftJoin(
+          userPin,
+          and(eq(userPin.userId, userId), pinIsOn(USER_PIN_TARGET.AGENT, agentTable.id)),
+        )
         .leftJoin(
           agentRead,
           and(eq(agentRead.agentId, agentTable.id), eq(agentRead.userId, userId)),
@@ -469,9 +472,8 @@ const PENDING_APPROVALS_OF_AGENT = sql<
 export const TASK_LIST_READS = [
   taskBlockSync,
   followerSync,
-  taskPinSync,
   taskReadSync,
-  agentPinSync,
+  userPinSync,
   agentReadSync,
   agentPullRequestSync,
   agentMilestoneSync,

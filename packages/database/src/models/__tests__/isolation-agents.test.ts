@@ -27,13 +27,13 @@ import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentApproval } from "../../schemas/agent-approval.js";
-import { agentPin } from "../../schemas/agent-pin.js";
 import { agentRepository } from "../../schemas/agent-repository.js";
 import { member, organization, user } from "../../schemas/auth.js";
 import { follower } from "../../schemas/follower.js";
 import { githubPersonalToken } from "../../schemas/github-personal-token.js";
 import { conversations, turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
+import { userPin } from "../../schemas/user-pin.js";
 import {
   CONVERSATION_KIND,
   CONVERSATION_RUNTIME,
@@ -1244,9 +1244,9 @@ it.layer(getTestDB())(
               const db = yield* Database;
 
               const pins = yield* db
-                .select({ userId: agentPin.userId })
-                .from(agentPin)
-                .where(eq(agentPin.agentId, agentId));
+                .select({ userId: userPin.userId })
+                .from(userPin)
+                .where(eq(userPin.targetId, agentId));
 
               const left = yield* db
                 .select({ id: conversations.id })

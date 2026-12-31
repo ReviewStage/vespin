@@ -22,8 +22,6 @@ export * from "./agent-message-reaction.js";
 
 export * from "./agent-milestone.js";
 
-export * from "./agent-pin.js";
-
 export * from "./agent-pull-request.js";
 
 export * from "./agent-queue.js";
@@ -194,8 +192,6 @@ export * from "./task-block.js";
 
 export * from "./task-page.js";
 
-export * from "./task-pin.js";
-
 export * from "./task-read.js";
 
 export * from "./task-section.js";
@@ -203,6 +199,8 @@ export * from "./task-section.js";
 export * from "./thread-read.js";
 
 export * from "./usage.js";
+
+export * from "./user-pin.js";
 
 export * from "./voice-call.js";
 

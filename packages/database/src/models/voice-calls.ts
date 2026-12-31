@@ -13,6 +13,7 @@ import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
+import { USER_PIN_TARGET } from "../user-pin-vocabulary.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
@@ -20,6 +21,7 @@ import { transactionArmingDueChecks } from "./due-checks.js";
 import { deleteFollowers } from "./follower-rows.js";
 import { settleManagerChatLines } from "./manager-chat-messages.js";
 import { deleteSectionEntries } from "./section-entry-rows.js";
+import { deletePinsOn } from "./user-pin-store.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 type VoiceCallEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -306,13 +308,16 @@ export function endVoiceCall(callerId: string, id: string): VoiceCallEffect<bool
       yield* deletingAttachments(deleteAgentById(agentId));
       yield* deleteSectionEntries({ agentIds: [agentId] });
       yield* deleteFollowers({ agentIds: [agentId] });
+      yield* deletePinsOn(USER_PIN_TARGET.AGENT, [agentId]);
       yield* deleteConversations([conversationId]);
       const locked = yield* lockCallerTask({ callerId, taskId });
 
       if (Option.isSome(locked)) {
         const emptied = yield* deletingAttachments(deleteEmptyTask({ callerId, taskId }));
-        yield* deleteSectionEntries({ taskIds: emptied.map(({ id }) => id) });
-        yield* deleteFollowers({ taskIds: emptied.map(({ id }) => id) });
+        const taskIds = emptied.map(({ id }) => id);
+        yield* deleteSectionEntries({ taskIds });
+        yield* deleteFollowers({ taskIds });
+        yield* deletePinsOn(USER_PIN_TARGET.TASK, taskIds);
       }
 
       return true;

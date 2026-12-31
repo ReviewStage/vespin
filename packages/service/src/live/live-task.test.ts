@@ -9,6 +9,7 @@ import { pointBrowserTab, upsertBrowserTab } from "@repo/database/models/agent-b
 import { followAgent } from "@repo/database/models/agent-follower-store";
 import {
   createAgent,
+  pinAgentCommitted,
   readAgent,
   recordPendingSwitch,
   renameAgentCommitted,
@@ -1383,7 +1384,12 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
           assert.ok(![...idsOf(part), ...(part.gone ?? [])].some((id) => erins.has(id)));
         }
 
-        const next = moved.tasks.sync?.next;
+        yield* pinAgentCommitted(yield* memberDb(dana), agentId, true, "a1");
+        const pinned = yield* askTasks(dana, moved.tasks.sync?.next ?? assert.fail("no sync id"));
+        assert.deepEqual(idsOf(pinned.agents), [agentId]);
+        assert.deepEqual(pinned.tasks.gone ?? [], [], "a pinned agent names no task gone");
+
+        const next = pinned.tasks.sync?.next;
         assert.ok(next !== undefined);
         const quiet = yield* Effect.forkChild(askTasks(dana, next));
         yield* TestClock.adjust(Duration.seconds(55));
