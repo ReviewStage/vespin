@@ -22,6 +22,7 @@ import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-stor
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
 import { DISPATCH_CLAIM, takeDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { rememberMemory, WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
+import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { turnsWaitingOnDevice } from "@repo/database/models/turn-state";
@@ -122,11 +123,12 @@ import { AgentImage } from "./agent-image.js";
 import { startBoot } from "./boot.js";
 import { CODER, HANDOVER_REFUSAL } from "./bounds.js";
 import { hostWriteCarriedOn } from "./carry-on.js";
+import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { FIRST_BOOT_ATTEMPT } from "./runner-failure.js";
 import { sandboxStoppedIfUnheld } from "./runner-sessions.js";
 import { NativeAgentSessions, routedSessions, TURN_HANDOVER } from "./runtime-sessions.js";
 import { HOST_VM_AWAY_DETAIL } from "./status.js";
-import { agentLineSender, type SteerLine, steerAgent } from "./steer.js";
+import { agentLineSender, STEER_OUTCOME, type SteerLine, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import {
   queuedTurnListener,
@@ -762,6 +764,60 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
         assert.ok(Result.isFailure(again));
         assert.equal(afterResend, TURN_STATUS.QUEUED);
         assert.equal(last, TURN_HANDOVER.FAILED);
+      }),
+  );
+
+  it.effect(
+    "a message sent after a switch of harness reaches the session its refused predecessor opened",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        const target = { userId: agent.userId, conversationId: agent.conversationId };
+        const write = storeWriter({ tools: CODER_TOOL_SET });
+        const sender = { kind: MESSAGE_SENDER.MEMBER, userId } as const;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        yield* claimRuntimeSession(
+          target,
+          `${NATIVE_SESSION_PREFIX.codex}000000000000-${randomUUID()}`,
+          new Date(0),
+        );
+
+        yield* (yield* write).writeAwaitingLine(
+          target,
+          { text: "Fix the invitations.", clientKey: randomUUID(), sender },
+          Effect.succeed({
+            refused: {
+              failure: TURN_FAILURE.PLAN_LIMIT,
+              failureDetail: "The plan is at its limit.",
+            },
+          }),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(1));
+
+        const sent = yield* steerAgent(sessions, write, userId, agent, {
+          text: "Go on.",
+          clientKey: randomUUID(),
+          sender,
+        }).pipe(Effect.provide(services(api)));
+
+        const lines = yield* Database.use((db) =>
+          db
+            .select({ text: runnerLine.text })
+            .from(runnerLine)
+            .where(eq(runnerLine.agentId, agent.id))
+            .orderBy(asc(runnerLine.seq)),
+        );
+
+        assert.equal(sent, STEER_OUTCOME.SENT);
+        assert.equal(lines.length, 2);
+        assert.match(lines[0]?.text ?? "", /Fix the invitations\./u);
+        assert.match(lines[1]?.text ?? "", /Go on\./u);
       }),
   );
 

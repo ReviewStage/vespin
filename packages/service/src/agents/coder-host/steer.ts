@@ -194,6 +194,18 @@ const opensUnclaimed = (agent: Agent) =>
       now - agent.createdAt.getTime() > STARTING_GRACE_MILLIS,
   );
 
+const sessionToSend = /* @__PURE__ */ Effect.fnUntraced(function* (agent: Agent) {
+  const sessionId = yield* hostedStoreOrUnavailable(
+    recordedRuntimeSession({ userId: agent.userId, conversationId: agent.conversationId }),
+  );
+
+  if (sessionId === undefined && !(yield* opensUnclaimed(agent))) {
+    return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
+  }
+
+  return sessionId;
+});
+
 const FORMER_MEMBER = "A former member";
 
 function chatHeader(name: string, chat: SteerChat): string {
@@ -561,7 +573,6 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
         ),
       ),
       task: Effect.result(hostedStoreOrUnavailable(heldTaskOf(userId, agent))),
-      sessionId: Effect.result(hostedStoreOrUnavailable(recordedRuntimeSession(target))),
       running: Effect.result(runningTurnOf(agent)),
       label: Effect.result(hostedStoreOrUnavailable(teammateLabel(agent, line.sender))),
       author: Effect.result(hostedStoreOrUnavailable(chatAuthorOf(line.sender, line.chat))),
@@ -648,14 +659,6 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
         ),
   );
 
-  const sessionId =
-    (yield* Effect.fromResult(read.sessionId)) ??
-    (yield* hostedStoreOrUnavailable(recordedRuntimeSession(target)));
-
-  if (sessionId === undefined && !(yield* opensUnclaimed(agent))) {
-    return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
-  }
-
   const reads = yield* Effect.fromResult(mentionedRead);
 
   const mentioned = reviewers ? undefined : mentionedContext(pointed, task, reads);
@@ -698,7 +701,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     lineId: sentLineId(line.clientKey),
   };
 
-  const send = Effect.gen(function* () {
+  const sendTo = Effect.fnUntraced(function* (sessionId: string | undefined) {
     if (agent.kind !== AGENT_KIND.MANAGER || !runsInSandbox(agent)) {
       return yield* handedToHarness(agentSessions, sessionId, message, outcome);
     }
@@ -729,11 +732,16 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     return yield* handedToHarness(agentSessions, session, message, outcome);
   });
 
-  const handOver = Effect.flatMap(refusalNow(userId, agent, line.handedFor), (refusal) => {
-    if (refusal === undefined) return send;
-    outcome.refused = refusal;
+  const handOver = Effect.gen(function* () {
+    outcome.refused = yield* refusalNow(userId, agent, line.handedFor);
 
-    return Effect.succeed(false);
+    if (outcome.refused !== undefined) return false;
+    const session = yield* Effect.result(sessionToSend(agent));
+
+    if (Result.isSuccess(session)) return yield* sendTo(session.success);
+    outcome.refused = session.failure;
+
+    return false;
   });
 
   const services = yield* Effect.context<DatabaseServices>();
@@ -1130,12 +1138,7 @@ export const resendLostLines = /* @__PURE__ */ Effect.fn("web/resendLostLines")(
       const refusal = yield* hostedStoreOrUnavailable(refusalNow(userId, agent));
 
       if (refusal !== undefined) return yield* Effect.fail(refusal);
-      const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
-
-      if (sessionId === undefined && !(yield* opensUnclaimed(agent))) {
-        return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
-      }
-
+      const sessionId = yield* sessionToSend(agent);
       const message = yield* hostedStoreOrUnavailable(lostLineMessage(target, agent, line));
       const taken = yield* handedToHarness(agentSessions, sessionId, message, outcome);
 
