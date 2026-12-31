@@ -55,9 +55,9 @@ function connectorPresence(): Map<(typeof INTEGRATION_PROVIDER_LIST)[number], bo
   const present = new Map<(typeof INTEGRATION_PROVIDER_LIST)[number], boolean>();
 
   for (const provider of INTEGRATION_PROVIDER_LIST) {
-    const { CONNECTOR_VARIABLE }: IntegrationDefinition = INTEGRATION[provider];
+    const { CONNECTOR_UID }: IntegrationDefinition = INTEGRATION[provider];
 
-    if (CONNECTOR_VARIABLE !== undefined) present.set(provider, configured(CONNECTOR_VARIABLE));
+    if (CONNECTOR_UID !== undefined) present.set(provider, true);
   }
 
   return present;

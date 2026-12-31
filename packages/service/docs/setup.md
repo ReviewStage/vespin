@@ -100,8 +100,10 @@ them into every workspace they join.
 
 ## Integration connectors
 
-Each integration is a Vercel Connect connector, named to the service by
-`<PROVIDER>_CONNECTOR_UID`. A provider with no variable is not offered.
+Each integration is a Vercel Connect connector, named by its `CONNECTOR_UID` in
+`packages/service/src/integrations/integrations.ts`. A deployment on another
+Vercel team changes those UIDs to its own connectors'.
+
 `<PROVIDER>_ALLOWED_ACCOUNTS` (comma separated `@domain.com` or whole emails)
 offers it to some accounts alone. Keep the list in Vercel, never in code.
 
@@ -124,9 +126,6 @@ vercel connect create api.ycombinator.com/v1/mcp --name ycombinator
 vercel connect create mcp.executor.sh --name executor
 vercel connect attach <connector-uid> --yes                   # each: production, preview, development
 ```
-
-Then set each `<PROVIDER>_CONNECTOR_UID` to its connector's UID in the Vercel
-project, for production, preview, and development.
 
 Keep OIDC enabled on the project, or every integration fails. Connect bills
 and rate-limits each token request.
