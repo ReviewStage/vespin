@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { boolean, index, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
+import { sandboxTable } from "./sandbox.js";
 
 export const agentSessionSandboxTable = pgTable(
   "agent_session_sandbox",
@@ -13,6 +14,7 @@ export const agentSessionSandboxTable = pgTable(
     provider: text("provider").notNull(),
     namespace: text("namespace").notNull().default(""),
     instanceId: text("instance_id").notNull(),
+    sandboxId: uuid("sandbox_id").references(() => sandboxTable.id, { onDelete: "cascade" }),
     instanceDeletedAt: timestamptz("instance_deleted_at"),
     snapshotId: text("snapshot_id"),
     snapshotAt: timestamptz("snapshot_at"),
@@ -28,6 +30,7 @@ export const agentSessionSandboxTable = pgTable(
     recordedAt: timestamptz("recorded_at").notNull(),
   },
   (table) => [
+    index("agent_session_sandbox_sandbox").on(table.sandboxId),
     index("agent_session_sandbox_agent").on(table.agentId),
     index("agent_session_sandbox_instance").on(table.instanceId),
     index("agent_session_sandbox_snapshot")

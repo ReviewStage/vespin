@@ -302,7 +302,7 @@ export const originLinkSync = defineSyncTable(originLink, {
 });
 
 export const agentSandboxSync = defineSyncTable(agentSandboxTable, {
-  ignore: [agentSandboxTable.releaseAttemptedAt],
+  ignore: [agentSandboxTable.sandboxId, agentSandboxTable.releaseAttemptedAt],
   topics: [
     { kind: TOPIC.AGENT, column: agentSandboxTable.agentId },
     {

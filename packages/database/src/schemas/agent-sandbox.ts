@@ -1,7 +1,8 @@
 import { sql } from "drizzle-orm";
-import { index, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { index, pgTable, primaryKey, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
+import { sandboxTable } from "./sandbox.js";
 
 export const AGENT_SANDBOX_STATE = {
   LIVE: "live",
@@ -21,6 +22,7 @@ export const agentSandboxTable = pgTable(
   "agent_sandbox",
   {
     sandboxName: text("sandbox_name").primaryKey(),
+    sandboxId: uuid("sandbox_id").references(() => sandboxTable.id, { onDelete: "cascade" }),
     agentId: uuid("agent_id")
       .notNull()
       .references(() => agentTable.id, { onDelete: "cascade" }),
@@ -31,6 +33,7 @@ export const agentSandboxTable = pgTable(
     deletePendingSince: timestamptz("delete_pending_since"),
   },
   (table) => [
+    uniqueIndex("agent_sandbox_sandbox").on(table.sandboxId),
     index("agent_sandbox_agent").on(table.agentId),
     index("agent_sandbox_used").on(table.usedAt),
     index("agent_sandbox_delete_pending")

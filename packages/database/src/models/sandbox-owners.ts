@@ -18,7 +18,7 @@ const OwnerSchema = Schema.Struct({
 export type SandboxOwner = typeof OwnerSchema.Type;
 
 const OWNER_COLUMNS = {
-  sandboxName: sandboxOwnerTable.sandboxName,
+  sandboxName: sandboxTable.providerRef,
   organizationId: sandboxOwnerTable.organizationId,
   agentId: sandboxOwnerTable.agentId,
   userId: sandboxOwnerTable.userId,
@@ -55,7 +55,8 @@ const findOwners = SqlSchema.findAll({
       db
         .select(OWNER_COLUMNS)
         .from(sandboxOwnerTable)
-        .where(inArray(sandboxOwnerTable.sandboxName, [...sandboxNames])),
+        .innerJoin(sandboxTable, eq(sandboxTable.id, sandboxOwnerTable.sandboxId))
+        .where(inArray(sandboxTable.providerRef, [...sandboxNames])),
     ),
 });
 
@@ -67,6 +68,7 @@ const findSeedBuilders = SqlSchema.findAll({
       db
         .select(OWNER_COLUMNS)
         .from(sandboxOwnerTable)
+        .innerJoin(sandboxTable, eq(sandboxTable.id, sandboxOwnerTable.sandboxId))
         .where(
           and(
             eq(sandboxOwnerTable.organizationId, organizationId),

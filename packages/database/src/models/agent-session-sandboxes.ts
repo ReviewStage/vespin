@@ -293,7 +293,7 @@ const findActiveUnmigratedSandboxNames = SqlSchema.findAll({
           .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
           .leftJoin(
             agentSandboxTable,
-            eq(agentSandboxTable.sandboxName, agentSessionSandboxTable.instanceId),
+            eq(agentSandboxTable.sandboxId, agentSessionSandboxTable.sandboxId),
           )
           .where(
             and(
@@ -332,7 +332,7 @@ const findReferencedDriveSandboxNames = SqlSchema.findAll({
           .innerJoin(agentTable, eq(agentTable.id, agentSessionSandboxTable.agentId))
           .leftJoin(
             agentSandboxTable,
-            eq(agentSandboxTable.sandboxName, agentSessionSandboxTable.instanceId),
+            eq(agentSandboxTable.sandboxId, agentSessionSandboxTable.sandboxId),
           )
           .where(
             and(
@@ -362,7 +362,7 @@ const findReferencedDriveSandboxNames = SqlSchema.findAll({
                   .from(agentSessionSandboxTable)
                   .where(
                     and(
-                      eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName),
+                      eq(agentSessionSandboxTable.sandboxId, agentSandboxTable.sandboxId),
                       or(
                         ne(agentSessionSandboxTable.provider, provider),
                         ne(agentSessionSandboxTable.namespace, namespace),
