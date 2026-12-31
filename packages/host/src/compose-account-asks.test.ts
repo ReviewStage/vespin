@@ -848,7 +848,7 @@ it.effect(
 );
 
 it.effect(
-  "each account follow streams the signed-in account's read as it lands, and nothing signed out",
+  "each account follow streams the signed-in account's read as it lands, never another account's, and nothing signed out",
   () =>
     Effect.gen(function* () {
       let signedIn: string | undefined = "user-dana";
@@ -885,6 +885,10 @@ it.effect(
       expect(acts.AGENTS_ORIGIN_FOLLOW.live?.({ agentId: "agent-1" })?.slice).toBe(
         LIVE_READ.AGENT_ORIGINS,
       );
+
+      signedIn = "user-eve";
+      expect(acts.LATER_FOLLOW.live?.(undefined)?.read).toBeUndefined();
+      expect(later?.read).toMatchObject({ rows: [{ id: LATER_ITEM.id }] });
 
       signedIn = undefined;
       expect(slices()).toEqual([undefined, undefined, undefined, undefined, undefined]);
