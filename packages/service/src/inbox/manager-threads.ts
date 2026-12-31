@@ -6,7 +6,7 @@ import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
-import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
+import { message } from "@repo/database/schemas/message";
 import { threadRead } from "@repo/database/schemas/thread-read";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -252,23 +252,18 @@ export function threadsMemberIsIn(
 function pinsOfThread(selection: SelectedFields) {
   return queryBuilder
     .select(selection)
-    .from(managerChatPin)
-    .innerJoin(
-      PINNED_MESSAGE_TABLE,
-      and(
-        eq(PINNED_MESSAGE.agentId, managerChatPin.agentId),
-        eq(PINNED_MESSAGE.id, managerChatPin.messageId),
-      ),
-    )
+    .from(message)
+    .innerJoin(PINNED_MESSAGE_TABLE, eq(PINNED_MESSAGE_TABLE.id, message.id))
     .where(
       and(
-        eq(managerChatPin.agentId, THREAD_ROOT.agentId),
+        isNotNull(message.pinnedAt),
+        eq(PINNED_MESSAGE.agentId, THREAD_ROOT.agentId),
         sql`coalesce(${PINNED_MESSAGE.threadRoot}, ${PINNED_MESSAGE.id}) = ${THREAD_ROOT.id}`,
       ),
     );
 }
 
-export const THREAD_PINNED_AT = sql<Date>`(${pinsOfThread({ pinnedAt: sql`max(${managerChatPin.pinnedAt})` })})`;
+export const THREAD_PINNED_AT = sql<Date>`(${pinsOfThread({ pinnedAt: sql`max(${message.pinnedAt})` })})`;
 
 export const THREAD_PINNED = sql<boolean>`${exists(pinsOfThread({ one: sql`1` }))}`;
 

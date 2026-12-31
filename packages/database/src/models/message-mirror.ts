@@ -103,10 +103,27 @@ const unsourcedMessages: MirrorRead<number> = Effect.flatMap(SqlClient.SqlClient
   ),
 );
 
+const pinDrift: MirrorRead<MirrorDrift & { readonly unsourced: number }> = Effect.flatMap(
+  SqlClient.SqlClient,
+  (sql) =>
+    Effect.map(
+      sql<MirrorDrift & { readonly unsourced: number }>`
+        with pin as (select p.*, message_pin_target(p) as target from manager_chat_pin p)
+        select count(*)::int as rows,
+          count(*) filter (where t.pinned_at is null)::int as missing,
+          count(*) filter (where t.pinned_at is not null and (pin.pinned_at, pin.pinned_by_user_id, case pin.pinned_by_kind when 'agent' then pin.agent_id end) is distinct from (t.pinned_at, t.pinned_by_user_id, t.pinned_by_agent_id))::int as differing,
+          (select count(*)::int from message m where m.pinned_at is not null and not exists (select 1 from pin p where p.target = m.id)) as unsourced
+        from pin left join message t on t.id = pin.target
+      `,
+      (rows) => rows[0] ?? { rows: 0, missing: 0, differing: 0, unsourced: 0 },
+    ),
+);
+
 export const readMessageMirrorDrift = /* @__PURE__ */ Effect.all({
   commentThreads: driftOf(MIRRORED_SOURCES.commentThreads),
   comments: driftOf(MIRRORED_SOURCES.comments),
   inbox: driftOf(MIRRORED_SOURCES.inbox),
   transcripts: driftOf(MIRRORED_SOURCES.transcripts),
   unsourced: unsourcedMessages,
+  pins: pinDrift,
 });

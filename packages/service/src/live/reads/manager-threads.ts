@@ -10,7 +10,7 @@ import { attachment } from "@repo/database/schemas/attachment";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { laterItem } from "@repo/database/schemas/later-item";
-import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
+import { message } from "@repo/database/schemas/message";
 import { threadRead } from "@repo/database/schemas/thread-read";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
@@ -21,6 +21,7 @@ import {
   laterItemSync,
   managerChatPinSync,
   managerChatReactionSync,
+  messagePinSync,
   slackAgentThreadSync,
   threadReadSync,
   userSync,
@@ -41,6 +42,7 @@ import {
   eq,
   exists,
   inArray,
+  isNotNull,
   not,
   or,
   type SQL,
@@ -74,6 +76,7 @@ import { inThreads, pinnedLeftOut, pinnedShown, shownInThread } from "../thread-
 import { managerChatTopics } from "./manager-chat.js";
 import {
   movedMessageWays,
+  movedPinChatIds,
   standing,
   messagesStatement as threadMessagesStatement,
 } from "./messages.js";
@@ -265,6 +268,7 @@ export const managerThreadsRead = bindLiveRead(MANAGER_THREADS_READ, {
     inboxMessageSync,
     managerChatReactionSync,
     managerChatPinSync,
+    messagePinSync,
     slackAgentThreadSync,
     attachmentSync,
     userSync,
@@ -286,6 +290,7 @@ export const managerChatPinsRead = bindLiveRead(MANAGER_CHAT_PINS_READ, {
     inboxMessageSync,
     managerChatReactionSync,
     managerChatPinSync,
+    messagePinSync,
     slackAgentThreadSync,
     attachmentSync,
     userSync,
@@ -470,6 +475,7 @@ export const managerThreadRowsRead = bindLiveRead(MANAGER_THREAD_ROWS_READ, {
     inboxMessageSync,
     managerChatReactionSync,
     managerChatPinSync,
+    messagePinSync,
     slackAgentThreadSync,
     attachmentSync,
     userSync,
@@ -552,7 +558,7 @@ function pinRowsDelta(userId: string, agentId: string, moved: SyncMoved) {
     replied,
   );
 
-  const pins = moved.keys(managerChatPinSync, managerChatPin.messageId);
+  const pins = movedPinChatIds(moved);
 
   const repinned =
     pins.length === 0
@@ -589,27 +595,39 @@ function movedPinWhere(pins: readonly string[], where: SQL): SQL {
   return sql`exists (select 1 from jsonb_array_elements_text(${JSON.stringify([...new Set(pins)])}::jsonb) as moved_pin(chat_id) where ${where})`;
 }
 
-function unpinnedWhere(userId: string, agentId: string, moved: SyncMoved): SQL | undefined {
-  const pins = moved.keys(managerChatPinSync, managerChatPin.messageId);
+function movedChatIds(agentId: string, moved: SyncMoved): readonly string[] {
+  return moved
+    .named(inboxMessageSync, inboxMessage.chatId, TOPIC.AGENT)
+    .flatMap(({ key, topics }) => (topics.includes(agentId) ? [key] : []));
+}
 
-  if (pins.length === 0) return undefined;
-
-  const stillPinned = queryBuilder
+function pinnedOn(agentId: string, where: SQL) {
+  return queryBuilder
     .select({ one: sql`1` })
-    .from(managerChatPin)
-    .innerJoin(
-      STILL_PINNED_TABLE,
-      and(
-        eq(STILL_PINNED_TABLE.agentId, managerChatPin.agentId),
-        eq(STILL_PINNED_TABLE.chatId, managerChatPin.messageId),
-      ),
-    )
-    .where(
-      and(
-        eq(managerChatPin.agentId, agentId),
-        sql`coalesce(${STILL_PINNED_TABLE.threadRoot}, ${STILL_PINNED_TABLE.chatId}) = coalesce(${UNPINNED_TABLE.threadRoot}, ${UNPINNED_TABLE.chatId})`,
-      ),
-    );
+    .from(message)
+    .innerJoin(STILL_PINNED_TABLE, eq(STILL_PINNED_TABLE.id, message.id))
+    .where(and(isNotNull(message.pinnedAt), eq(STILL_PINNED_TABLE.agentId, agentId), where));
+}
+
+function unpinnedWhere(userId: string, agentId: string, moved: SyncMoved): SQL | undefined {
+  const pins = movedPinChatIds(moved);
+  const chatIds = [...pins, ...movedChatIds(agentId, moved)];
+
+  if (chatIds.length === 0) return undefined;
+
+  const chatMessage = queryBuilder
+    .select({ one: sql`1` })
+    .from(inboxMessage)
+    .where(and(eq(inboxMessage.agentId, agentId), sql`${inboxMessage.chatId} = moved_pin.chat_id`));
+
+  const gone = movedPinWhere(chatIds, sql`not exists (${chatMessage})`);
+
+  if (pins.length === 0) return gone;
+
+  const stillPinned = pinnedOn(
+    agentId,
+    sql`coalesce(${STILL_PINNED_TABLE.threadRoot}, ${STILL_PINNED_TABLE.chatId}) = coalesce(${UNPINNED_TABLE.threadRoot}, ${UNPINNED_TABLE.chatId})`,
+  );
 
   const unpinned = exists(
     queryBuilder
@@ -624,20 +642,7 @@ function unpinnedWhere(userId: string, agentId: string, moved: SyncMoved): SQL |
       ),
   );
 
-  const pinMessage = queryBuilder
-    .select({ one: sql`1` })
-    .from(inboxMessage)
-    .where(and(eq(inboxMessage.agentId, agentId), sql`${inboxMessage.chatId} = moved_pin.chat_id`));
-
-  const pinStanding = queryBuilder
-    .select({ one: sql`1` })
-    .from(managerChatPin)
-    .where(
-      and(
-        eq(managerChatPin.agentId, agentId),
-        sql`${managerChatPin.messageId} = moved_pin.chat_id`,
-      ),
-    );
+  const pinStanding = pinnedOn(agentId, sql`${STILL_PINNED_TABLE.chatId} = moved_pin.chat_id`);
 
   const unshown = queryBuilder
     .select({ one: sql`1` })
@@ -655,19 +660,15 @@ function unpinnedWhere(userId: string, agentId: string, moved: SyncMoved): SQL |
     .select({
       threads: sql`count(distinct coalesce(${STILL_PINNED_TABLE.threadRoot}, ${STILL_PINNED_TABLE.chatId}))`,
     })
-    .from(managerChatPin)
-    .innerJoin(
-      STILL_PINNED_TABLE,
-      and(
-        eq(STILL_PINNED_TABLE.agentId, managerChatPin.agentId),
-        eq(STILL_PINNED_TABLE.chatId, managerChatPin.messageId),
-      ),
-    )
-    .where(eq(managerChatPin.agentId, agentId))}) >= ${MANAGER_CHAT_PINS_SHOWN}`;
+    .from(message)
+    .innerJoin(STILL_PINNED_TABLE, eq(STILL_PINNED_TABLE.id, message.id))
+    .where(
+      and(isNotNull(message.pinnedAt), eq(STILL_PINNED_TABLE.agentId, agentId)),
+    )}) >= ${MANAGER_CHAT_PINS_SHOWN}`;
 
   return or(
     unpinned,
-    movedPinWhere(pins, sql`not exists (${pinMessage})`),
+    gone,
     movedPinWhere(pins, sql`exists (${unshown})`),
     and(movedPinWhere(pins, sql`not exists (${pinStanding})`), atCap),
   );
@@ -684,6 +685,7 @@ export const managerChatPinRowsRead = bindLiveRead(MANAGER_CHAT_PIN_ROWS_READ, {
     inboxMessageSync,
     managerChatReactionSync,
     managerChatPinSync,
+    messagePinSync,
     slackAgentThreadSync,
     attachmentSync,
     userSync,

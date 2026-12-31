@@ -30,8 +30,8 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { laterItem } from "@repo/database/schemas/later-item";
-import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
+import { message } from "@repo/database/schemas/message";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
 import { threadRead } from "@repo/database/schemas/thread-read";
 import { INBOX_ATTACHMENT_KIND, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
@@ -44,8 +44,8 @@ import {
   inboxItemSync,
   inboxMessageSync,
   laterItemSync,
-  managerChatPinSync,
   managerChatReactionSync,
+  messagePinSync,
   slackAgentThreadSync,
   threadReadSync,
   userSync,
@@ -488,7 +488,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
             replied: [reacted.root],
           },
           {
-            row: rowOf(managerChatPinSync, managerChatPin.messageId, pinned.root),
+            row: rowOf(messagePinSync, message.chatId, pinned.root),
             replied: [pinned.root],
           },
           {
@@ -906,9 +906,9 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
 
         const pinMoved: SyncMoved = {
           keys: (table, column) => {
-            if (table !== managerChatPinSync) return [];
+            if (table !== messagePinSync) return [];
 
-            return column === managerChatPin.messageId ? [reply] : [replyRow];
+            return column === message.chatId ? [reply] : [replyRow];
           },
           topics: () => [],
           named: () => [],

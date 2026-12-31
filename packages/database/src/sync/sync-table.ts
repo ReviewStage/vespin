@@ -37,10 +37,16 @@ interface SyncLookupTopic<T extends PgTable> {
   readonly changes?: readonly ColumnOf<T>[];
 }
 
+interface SyncLookupVia {
+  readonly key: PgColumn;
+  readonly to: PgColumn;
+}
+
 interface SyncLookup<T extends PgTable> {
   readonly through: PgTable;
   readonly key: PgColumn;
   readonly by: ColumnOf<T>;
+  readonly via?: SyncLookupVia;
   readonly topics: readonly SyncLookupTopic<T>[];
 }
 
@@ -52,6 +58,7 @@ export interface SyncTableOptions<T extends PgTable> {
   readonly log?: SyncLogWrites;
   readonly logUpdatesOf?: readonly ColumnOf<T>[];
   readonly logKey?: readonly ColumnOf<T>[];
+  readonly updatesOnly?: boolean;
 }
 
 export interface SyncColumnTopic {
@@ -61,10 +68,17 @@ export interface SyncColumnTopic {
   readonly changes: readonly string[];
 }
 
+interface SyncTableLookupVia {
+  readonly table: string;
+  readonly key: string;
+  readonly to: string;
+}
+
 export interface SyncTableLookup {
   readonly table: string;
   readonly key: string;
   readonly by: string;
+  readonly via: SyncTableLookupVia | undefined;
   readonly topics: readonly SyncColumnTopic[];
 }
 
@@ -81,6 +95,7 @@ export interface SyncTable {
   readonly topics: readonly SyncColumnTopic[];
   readonly lookups: readonly SyncTableLookup[];
   readonly log: SyncTableLog | undefined;
+  readonly updatesOnly: boolean;
 }
 
 function assertColumnOf(table: PgTable, column: PgColumn, role: string): void {
@@ -89,6 +104,13 @@ function assertColumnOf(table: PgTable, column: PgColumn, role: string): void {
       `${role} ${column.name} is not a column of ${getTableConfig(table).name}, which declares it`,
     );
   }
+}
+
+function viaOf({ key, to }: SyncLookupVia): SyncTableLookupVia {
+  const table = getColumnTable(key);
+  assertColumnOf(table, to, "the column a lookup goes on by");
+
+  return { table: getTableConfig(table).name, key: key.name, to: to.name };
 }
 
 function lookupOf<T extends PgTable>(table: T, lookup: SyncLookup<T>): SyncTableLookup {
@@ -111,6 +133,7 @@ function lookupOf<T extends PgTable>(table: T, lookup: SyncLookup<T>): SyncTable
     table: getTableConfig(lookup.through).name,
     key: lookup.key.name,
     by: lookup.by.name,
+    via: lookup.via === undefined ? undefined : viaOf(lookup.via),
     topics: lookup.topics.map((topic) => ({
       kind: topic.kind,
       column: topic.column.name,
@@ -134,7 +157,7 @@ function primaryKeyOf(table: PgTable): readonly string[] {
 
 export function defineSyncTable<T extends PgTable>(
   table: T,
-  { topics, ignore = [], log, logUpdatesOf = [], logKey }: SyncTableOptions<T>,
+  { topics, ignore = [], log, logUpdatesOf = [], logKey, updatesOnly = false }: SyncTableOptions<T>,
 ): SyncTable {
   const config = getTableConfig(table);
 
@@ -224,5 +247,6 @@ export function defineSyncTable<T extends PgTable>(
             key: logKey === undefined ? primaryKeyOf(table) : logKey.map(({ name }) => name),
             updatesOf: logUpdatesOf.map((column) => column.name),
           },
+    updatesOnly,
   };
 }

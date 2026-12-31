@@ -6,6 +6,7 @@ import {
   inboxMessageSync,
   managerChatPinSync,
   managerChatReactionSync,
+  messagePinSync,
   slackAgentThreadSync,
 } from "@repo/database/sync/tables";
 import {
@@ -142,6 +143,7 @@ const CHAT_READS = [
   inboxMessageSync,
   managerChatReactionSync,
   managerChatPinSync,
+  messagePinSync,
   slackAgentThreadSync,
   ...SCOPE_INBOX_READS,
 ];

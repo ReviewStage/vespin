@@ -44,6 +44,7 @@ import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
 import { managerEveryone } from "../schemas/manager-everyone.js";
 import { managerMember } from "../schemas/manager-member.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
+import { message, thread } from "../schemas/message.js";
 import { messageQuote } from "../schemas/message-quote.js";
 import { originLink } from "../schemas/origin.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
@@ -399,6 +400,46 @@ export const managerChatPinSync = defineSyncTable(managerChatPin, {
   ],
   log: LOG.ROWS,
   logKey: [managerChatPin.agentId, managerChatPin.messageId, managerChatPin.inboxMessageId],
+});
+
+const MESSAGE_PIN_COLUMNS: readonly PgColumn[] = [
+  message.id,
+  message.chatId,
+  message.threadId,
+  message.inboxItemId,
+  message.pinnedAt,
+  message.pinnedByUserId,
+  message.pinnedByAgentId,
+];
+
+const MESSAGE_PIN_TOPICS = [
+  { kind: TOPIC.AGENT, column: agentTable.id },
+  { kind: TOPIC.WORKSPACE_MANAGER_CHATS, column: agentTable.organizationId },
+];
+
+export const messagePinSync = defineSyncTable(message, {
+  topics: [
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: message.threadId,
+      via: { key: thread.id, to: thread.agentId },
+      topics: MESSAGE_PIN_TOPICS,
+    },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: message.inboxItemId,
+      via: { key: inboxItem.id, to: inboxItem.agentId },
+      topics: MESSAGE_PIN_TOPICS,
+    },
+  ],
+  ignore: Object.values(getTableColumns(message)).filter(
+    (column) => !MESSAGE_PIN_COLUMNS.includes(column),
+  ),
+  log: LOG.EVERY,
+  logKey: [message.id, message.chatId],
+  updatesOnly: true,
 });
 
 export const memberSync = defineSyncTable(member, {
@@ -1130,6 +1171,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentMessageReactionSync,
   managerChatReactionSync,
   managerChatPinSync,
+  messagePinSync,
   agentFollowerSync,
   messageQuoteSync,
   managerMemberSync,

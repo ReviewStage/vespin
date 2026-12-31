@@ -54,7 +54,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in, among 2,000 mess
            from generate_series(0, $3::int - 1) as n order by n`,
           [owner, agentId, unpinned],
         );
-        yield* sql.unsafe("analyze inbox_message, inbox_item, manager_chat_pin");
+        yield* sql.unsafe("analyze inbox_message, inbox_item, message");
 
         const [pinned] = yield* pinnedOf(owner, agentId);
 

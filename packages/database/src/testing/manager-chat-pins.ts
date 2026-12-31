@@ -1,19 +1,22 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { Database } from "../core/query.js";
+import { MESSAGE_AGENT } from "../models/manager-chat-reactions.js";
+import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
-import { managerChatPin } from "../schemas/manager-chat-pin.js";
+import { message } from "../schemas/message.js";
 
 export const messagePinsOf = (agentId: string) =>
   Database.use((db) =>
     db
       .select({
-        messageId: inboxMessage.id,
-        chatId: inboxMessage.chatId,
-        pinnedByUserId: managerChatPin.pinnedByUserId,
-        pinnedAt: managerChatPin.pinnedAt,
+        messageId: message.id,
+        chatId: message.chatId,
+        pinnedByUserId: message.pinnedByUserId,
+        pinnedAt: sql<Date>`${message.pinnedAt}`.mapWith(message.pinnedAt),
       })
-      .from(managerChatPin)
-      .innerJoin(inboxMessage, eq(inboxMessage.id, managerChatPin.inboxMessageId))
-      .where(eq(managerChatPin.agentId, agentId))
-      .orderBy(desc(managerChatPin.pinnedAt)),
+      .from(message)
+      .innerJoin(inboxMessage, eq(inboxMessage.id, message.id))
+      .leftJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+      .where(and(eq(MESSAGE_AGENT, agentId), isNotNull(message.pinnedAt)))
+      .orderBy(desc(message.pinnedAt)),
   );
