@@ -53,6 +53,11 @@ export interface MirrorDrift {
   readonly differing: number;
 }
 
+interface ReactionDrift extends MirrorDrift {
+  readonly unmessaged: number;
+  readonly unsourced: number;
+}
+
 type MirrorRead<A> = Effect.Effect<A, SqlError, SqlClient.SqlClient>;
 
 const driftedBatch = (source: MirroredSource, after: string) =>
@@ -103,10 +108,38 @@ const unsourcedMessages: MirrorRead<number> = Effect.flatMap(SqlClient.SqlClient
   ),
 );
 
+const REACTION_SOURCES = `
+  select reaction_message_of_line(reactor_agent_id, line_id) as message_id, null::text as reactor_user_id,
+    reactor_agent_id, kind, emoji, created_at
+  from agent_message_reaction
+  union all
+  select reaction_message_of_chat(inbox_message_id, agent_id, message_id), reactor_user_id,
+    case when reactor_user_id is null then agent_id end, kind, emoji, created_at
+  from manager_chat_reaction
+  union all
+  select comment_id, user_id, null::uuid, kind, emoji, created_at from description_comment_reaction`;
+
+const reactionDrift: MirrorRead<ReactionDrift> = Effect.flatMap(SqlClient.SqlClient, (sql) =>
+  Effect.map(
+    sql<ReactionDrift>`
+      select count(s.kind)::int as rows,
+        count(*) filter (where s.kind is not null and s.message_id is null)::int as unmessaged,
+        count(*) filter (where s.message_id is not null and t.id is null)::int as missing,
+        count(*) filter (where s.message_id is not null and t.id is not null and (s.emoji, s.created_at) is distinct from (t.emoji, t.created_at))::int as differing,
+        count(*) filter (where s.kind is null)::int as unsourced
+      from (${sql.literal(REACTION_SOURCES)}) s
+      full join reaction t on t.message_id = s.message_id and t.kind = s.kind
+        and coalesce(t.reactor_user_id, t.reactor_agent_id::text) = coalesce(s.reactor_user_id, s.reactor_agent_id::text)
+    `,
+    ([drift]) => drift ?? { rows: 0, missing: 0, differing: 0, unmessaged: 0, unsourced: 0 },
+  ),
+);
+
 export const readMessageMirrorDrift = /* @__PURE__ */ Effect.all({
   commentThreads: driftOf(MIRRORED_SOURCES.commentThreads),
   comments: driftOf(MIRRORED_SOURCES.comments),
   inbox: driftOf(MIRRORED_SOURCES.inbox),
   transcripts: driftOf(MIRRORED_SOURCES.transcripts),
   unsourced: unsourcedMessages,
+  reactions: reactionDrift,
 });

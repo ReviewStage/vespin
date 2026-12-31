@@ -172,6 +172,8 @@ export * from "./pull-request-chapters.js";
 
 export * from "./push-device.js";
 
+export * from "./reaction.js";
+
 export * from "./red-pull-request-notice.js";
 
 export * from "./reply-button.js";

@@ -280,12 +280,16 @@ it.layer(getTestDB())("the message mirror", (it) => {
           discard: true,
         });
 
-        const drift = Effect.map(readMessageMirrorDrift, ({ unsourced, ...sources }) => ({
-          rows: Object.values(sources).every((source) => source.rows > 0),
-          missing: Object.values(sources).map((source) => source.missing > 0),
-          differing: Object.values(sources).reduce((sum, source) => sum + source.differing, 0),
-          unsourced,
-        }));
+        const drift = Effect.map(readMessageMirrorDrift, (read) => {
+          const sources = [read.commentThreads, read.comments, read.inbox, read.transcripts];
+
+          return {
+            rows: sources.every((source) => source.rows > 0),
+            missing: sources.map((source) => source.missing > 0),
+            differing: sources.reduce((sum, source) => sum + source.differing, 0),
+            unsourced: read.unsourced,
+          };
+        });
 
         const none = {
           rows: true,
@@ -305,5 +309,80 @@ it.layer(getTestDB())("the message mirror", (it) => {
         yield* backfill;
         expect(yield* drift).toEqual({ ...none, differing: 1 });
       }),
+  );
+
+  it.effect("keeps every reaction on its message, from its first write or the backfill", () =>
+    Effect.gen(function* () {
+      const { sql, owner, workspaceId, manager } = yield* openWorld;
+      const guest = yield* openAccount;
+      const { taskId, agentId, itemId } = yield* openTask(owner, workspaceId);
+      const { threadId, commentId } = yield* commentOn(taskId, { workspaceId, author: owner });
+      const lineId = randomUUID();
+      const askId = randomUUID();
+      const given = { kind: "thumbsup", emoji: "👍", createdAt: AT };
+      yield* sql`insert into messages (id, user_id, conversation_id, seq, client_id, role, parts, placed_at, sender, sender_agent_id)
+        values (${lineId}, ${owner}, ${manager.conversationId}, 900003, 'line-3', 'user', '[]', now(), 'agent', ${agentId})`;
+      yield* sql`insert into inbox_message (id, item_id, author, text, created_at) values (${askId}, ${itemId}, 'agent', 'Go?', ${AT})`;
+
+      const [root] = yield* sql<{
+        readonly id: string;
+      }>`select id from inbox_message where agent_id = ${manager.id} and chat_id = ${ROOT}`;
+
+      const rootId = root?.id ?? "";
+
+      yield* sql`insert into agent_message_reaction (sender_agent_id, line_id, reactor_agent_id, kind, emoji, created_at)
+        values (${agentId}, 'line-3', ${manager.id}, ${given.kind}, ${given.emoji}, ${AT})`;
+      yield* sql`insert into manager_chat_reaction (agent_id, message_id, inbox_message_id, reactor_kind, reactor_user_id, kind, emoji, created_at)
+        values (${manager.id}, ${ROOT}, null, 'agent', null, ${given.kind}, ${given.emoji}, ${AT}),
+          (${manager.id}, ${ROOT}, ${rootId}, 'person', ${guest}, ${given.kind}, ${given.emoji}, ${AT}),
+          (${agentId}, null, ${askId}, 'person', ${owner}, ${given.kind}, ${given.emoji}, ${AT})`;
+      yield* sql`insert into description_comment_reaction (comment_id, thread_id, user_id, kind, emoji, created_at)
+        values (${commentId}, ${threadId}, ${guest}, ${given.kind}, ${given.emoji}, ${AT})`;
+
+      const held = Effect.map(
+        sql<{ readonly on: string; readonly by: string }>`
+          select message_id as "on", coalesce(reactor_user_id, reactor_agent_id::text) as "by", kind, emoji, created_at as "createdAt"
+          from reaction where message_id in (${lineId}, ${rootId}, ${askId}, ${commentId})`,
+        (rows) => new Map(rows.map(({ on, by, ...rest }) => [`${on} ${by}`, rest])),
+      );
+
+      const drift = Effect.map(readMessageMirrorDrift, ({ reactions }) => reactions);
+      const none = { missing: 0, differing: 0, unmessaged: 0, unsourced: 0 };
+
+      const all = new Map(
+        [
+          [lineId, manager.id],
+          [rootId, manager.id],
+          [rootId, guest],
+          [askId, owner],
+          [commentId, guest],
+        ].map((key) => [key.join(" "), given]),
+      );
+
+      expect(yield* held).toEqual(all);
+      expect(yield* drift).toEqual({ ...none, rows: 5 });
+
+      yield* sql`delete from reaction`;
+      expect(yield* drift).toEqual({ ...none, rows: 5, missing: 5 });
+
+      const statements = yield* migrationStatements("20261231044108_reaction_backfill");
+      yield* Effect.forEach(statements, (statement) => sql.unsafe(statement), { discard: true });
+      expect(yield* held).toEqual(all);
+      expect(yield* drift).toEqual({ ...none, rows: 5 });
+
+      yield* sql`update manager_chat_reaction set message_id = null where inbox_message_id = ${rootId}`;
+      expect(yield* held).toEqual(all);
+
+      yield* sql`delete from manager_chat_reaction where agent_id = ${manager.id} and reactor_kind = 'agent'`;
+      yield* sql`delete from "user" where id = ${guest}`;
+      expect([...(yield* held).keys()].toSorted()).toEqual(
+        [`${lineId} ${manager.id}`, `${askId} ${owner}`].toSorted(),
+      );
+
+      yield* sql`delete from messages where id = ${lineId}`;
+      yield* sql`delete from inbox_message where id = ${askId}`;
+      expect((yield* held).size).toBe(0);
+      expect(yield* drift).toEqual({ ...none, rows: 1, unmessaged: 1 });
+    }),
   );
 });
