@@ -169,7 +169,7 @@ it.layer(getTestDB())("pruning runner lines", (it) => {
       ];
 
       for (const [seq, line] of lines.entries()) {
-        const lineId = line.turn === undefined ? null : randomUUID();
+        const lineId = randomUUID();
 
         if (line.turn !== undefined) {
           const [turn] = yield* db
@@ -201,7 +201,7 @@ it.layer(getTestDB())("pruning runner lines", (it) => {
           agentId: agent.agentId,
           launch: 1,
           text: line.text,
-          lineId,
+          lineId: line.turn === undefined ? null : lineId,
           createdAt: ago(line.written),
           acceptedAt: line.accepted === true ? ago(line.written) : null,
           files:
