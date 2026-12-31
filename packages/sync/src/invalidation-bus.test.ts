@@ -81,3 +81,29 @@ it("a listener that subscribes anew as it hears an event waits for the next, and
   bus.emit(event);
   assert.deepEqual(heard, { anew: 2, letGo: 0 });
 });
+
+it("a listener that throws is reported with its event, and the listeners after it still hear the event", () => {
+  const reported: [unknown, InvalidationEvent][] = [];
+  const bus = invalidationBus({ onError: (cause, event) => reported.push([cause, event]) });
+  const scopes = [{ kind: MESSAGE, scopeId: "chat:1" }];
+  const failure = new Error("the listener failed");
+  const heard: InvalidationEvent[] = [];
+
+  bus.subscribe(scopes, () => {
+    throw failure;
+  });
+  bus.subscribe(scopes, (event) => heard.push(event));
+
+  const event = {
+    kind: MESSAGE,
+    scopes: EVERY_SCOPE,
+    keys: ["m"],
+    source: INVALIDATION_SOURCE.SYNC,
+  } as const;
+
+  assert.doesNotThrow(() => bus.emit(event));
+  assert.deepEqual(heard, [event]);
+  assert.equal(reported.length, 1);
+  assert.equal(reported[0]?.[0], failure);
+  assert.equal(reported[0]?.[1], event);
+});
