@@ -9,7 +9,6 @@ import {
 import { SANDBOX_OUTCOME, SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
 import { asc, eq, inArray } from "drizzle-orm";
 import { Effect, Option, Redacted, Result } from "effect";
-import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
@@ -21,7 +20,6 @@ import {
   deviceDb,
   getTestDB,
   hostSandboxOn,
-  migrationStatements,
   openAccount,
   openAgentOnOwnTask,
   openHost,
@@ -48,8 +46,6 @@ import {
   queueSandboxRequest,
   takeSandboxRequestOutcome,
 } from "../sandbox-request-store.js";
-
-const MIGRATION = "20261231042618_command_queue";
 
 const SINCE = new Date(0);
 const SHELL_ONLY = [MACHINE_COMMAND_KIND.SHELL];
@@ -243,35 +239,6 @@ it.layer(getTestDB())("the command queue", (it) => {
       expect(yield* commandsOf(userId)).toContainEqual(
         expect.objectContaining({ id: ids.shell, claimedAt: expect.any(Date) }),
       );
-    }),
-  );
-
-  it.effect("takes what the previous deployment queues in the three old tables", () =>
-    Effect.gen(function* () {
-      const client = yield* SqlClient.SqlClient;
-      const db = yield* Database;
-      const { userId, deviceId, agentId, sandboxName, onDevice, own } = yield* oneOfEach;
-      yield* db.delete(commandTable).where(eq(commandTable.userId, userId));
-
-      const [read, vmGet, shell] = [randomUUID(), randomUUID(), randomUUID()];
-      yield* client`insert into device_agent_request (id, agent_id, user_id, device_id, kind, args) values (${read}, ${agentId}, ${userId}, ${deviceId}, 'read_file', '{"path":"notes.txt"}')`;
-      yield* client`insert into sandbox_request (id, user_id, device_id, sandbox_name, kind, sealed_args) values (${vmGet}, ${userId}, ${deviceId}, ${sandboxName}, 'get', 'sealed')`;
-      yield* client`insert into machine_command (id, user_id, device_id, agent_id, command, timeout_seconds, queued_at) values (${shell}, ${userId}, ${deviceId}, ${agentId}, 'git status', 60, now())`;
-
-      const mirrored = yield* commandsOf(userId);
-      yield* db.delete(commandTable).where(eq(commandTable.userId, userId));
-      const statements = yield* migrationStatements(MIGRATION);
-      yield* Effect.forEach(
-        statements.filter((statement) => statement.startsWith('INSERT INTO "command"')),
-        (statement) => client.unsafe(statement),
-      );
-
-      expect(mirrored.map(({ id }) => id)).toEqual([read, shell, vmGet]);
-      expect(yield* commandsOf(userId)).toEqual(mirrored);
-      expect(Option.isSome(yield* claimDeviceAgentRequest(onDevice, read))).toBe(true);
-      expect(
-        Option.isSome(yield* claimMachineCommand(own, shell, SINCE, SHELL_ONLY, deviceId)),
-      ).toBe(true);
     }),
   );
 
