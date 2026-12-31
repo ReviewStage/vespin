@@ -12,7 +12,7 @@ export const TILE_SIZE = {
   PAGE: "page",
 } as const;
 
-type TileSize = (typeof TILE_SIZE)[keyof typeof TILE_SIZE];
+export type TileSize = (typeof TILE_SIZE)[keyof typeof TILE_SIZE];
 
 const AVATAR_OF = {
   [TILE_SIZE.INLINE]: AVATAR_SIZE.MARK,
