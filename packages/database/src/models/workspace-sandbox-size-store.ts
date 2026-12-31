@@ -2,8 +2,14 @@ import { SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/wire";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  type StoreFailure,
+} from "../core/query.js";
 import type { ManagedWorkspaceDatabase } from "../core/scoped-db.js";
+import { workspaceSandboxSetting as setting } from "../schemas/workspace-sandbox-setting.js";
 import { workspaceSandboxSize as size } from "../schemas/workspace-sandbox-size.js";
 
 type SizeEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -42,6 +48,17 @@ const upsertVcpus = SqlSchema.void({
     ),
 });
 
+const upsertSetting = SqlSchema.void({
+  Request: Schema.Struct({ organizationId: Schema.String, vcpus: VcpusSchema, now: Schema.Date }),
+  execute: ({ organizationId, vcpus, now }) =>
+    Database.use((db) =>
+      db
+        .insert(setting)
+        .values({ organizationId, vcpus, updatedAt: now })
+        .onConflictDoUpdate({ target: setting.organizationId, set: { vcpus, updatedAt: now } }),
+    ),
+});
+
 export function readWorkspaceSandboxVcpus(
   organizationId: string,
   unchosen: SandboxVcpus,
@@ -70,5 +87,7 @@ export function setWorkspaceSandboxVcpus(
   vcpus: SandboxVcpus,
   now: Date,
 ): SizeEffect<void> {
-  return upsertVcpus({ organizationId: db.workspace.id, vcpus, now });
+  const write = { organizationId: db.workspace.id, vcpus, now };
+
+  return inTransaction(Effect.andThen(upsertVcpus(write), upsertSetting(write)));
 }

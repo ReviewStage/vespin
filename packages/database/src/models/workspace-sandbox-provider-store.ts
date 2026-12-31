@@ -2,8 +2,14 @@ import { SANDBOX_PROVIDER, type SandboxProviderKey, StoredSandboxProviderSchema 
 import { eq } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  type StoreFailure,
+} from "../core/query.js";
 import { workspaceSandboxProvider as chosen } from "../schemas/workspace-sandbox-provider.js";
+import { workspaceSandboxSetting as setting } from "../schemas/workspace-sandbox-setting.js";
 
 type ProviderEffect<A, E = never> = Effect.Effect<A, E | StoreFailure, DatabaseServices>;
 
@@ -38,6 +44,21 @@ const upsertProvider = SqlSchema.void({
     ),
 });
 
+const upsertSetting = SqlSchema.void({
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    provider: Schema.String,
+    now: Schema.Date,
+  }),
+  execute: ({ organizationId, provider, now }) =>
+    Database.use((db) =>
+      db
+        .insert(setting)
+        .values({ organizationId, provider, updatedAt: now })
+        .onConflictDoUpdate({ target: setting.organizationId, set: { provider, updatedAt: now } }),
+    ),
+});
+
 export function readWorkspaceSandboxProvider(
   organizationId: string,
 ): ProviderEffect<SandboxProviderKey | undefined> {
@@ -53,5 +74,10 @@ export function setWorkspaceSandboxProvider(
 ): ProviderEffect<void, WorkspaceSandboxProviderRefused> {
   return provider === SANDBOX_PROVIDER.HOST
     ? Effect.fail(new WorkspaceSandboxProviderRefused({ provider }))
-    : upsertProvider({ organizationId, provider, now });
+    : inTransaction(
+        Effect.andThen(
+          upsertProvider({ organizationId, provider, now }),
+          upsertSetting({ organizationId, provider, now }),
+        ),
+      );
 }
