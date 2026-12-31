@@ -1,3 +1,32 @@
+-- Live traffic uses these three tables, so all are locked at once before any trigger or column changes,
+-- under a short lock_timeout, holding nothing between attempts.
+SET LOCAL statement_timeout = '150s';
+--> statement-breakpoint
+DO $$
+DECLARE
+	attempt int := 0;
+	deadline timestamptz := clock_timestamp() + interval '2 minutes';
+BEGIN
+	LOOP
+		attempt := attempt + 1;
+		BEGIN
+			PERFORM set_config('lock_timeout', least(100 * attempt, 500) || 'ms', true);
+			LOCK TABLE "member", "organization", "user" IN ACCESS EXCLUSIVE MODE;
+			RETURN;
+		EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
+			IF clock_timestamp() > deadline THEN
+				RAISE;
+			END IF;
+		END;
+		PERFORM pg_sleep(least(0.2 * attempt, 3) * (0.5 + random()));
+	END LOOP;
+END
+$$;
+--> statement-breakpoint
+SET LOCAL lock_timeout = '5s';
+--> statement-breakpoint
+SET LOCAL statement_timeout = '30s';
+--> statement-breakpoint
 DROP TRIGGER IF EXISTS "app_sync_update" ON "user";
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS "app_sync_write" ON "user";
@@ -186,3 +215,5 @@ $app_sync$;
 CREATE TRIGGER "app_sync_write" AFTER INSERT OR DELETE ON "organization" FOR EACH ROW EXECUTE FUNCTION "app_sync_organization"();
 --> statement-breakpoint
 CREATE TRIGGER "app_sync_update" AFTER UPDATE ON "organization" FOR EACH ROW WHEN (OLD."id" IS DISTINCT FROM NEW."id" OR OLD."name" IS DISTINCT FROM NEW."name" OR OLD."slug" IS DISTINCT FROM NEW."slug" OR OLD."logo" IS DISTINCT FROM NEW."logo" OR OLD."created_at" IS DISTINCT FROM NEW."created_at" OR OLD."metadata" IS DISTINCT FROM NEW."metadata" OR OLD."settings" IS DISTINCT FROM NEW."settings") EXECUTE FUNCTION "app_sync_organization"();
+--> statement-breakpoint
+SET LOCAL statement_timeout TO DEFAULT;
