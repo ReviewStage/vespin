@@ -84,6 +84,7 @@ const TASK_UNWATCHED_COLUMNS = [
   task.agentEdits,
   task.descriptionEdits,
   task.doneBy,
+  task.stallState,
 ];
 
 const TASK_UNLISTED_COLUMNS: readonly PgColumn[] = [

@@ -26,6 +26,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { taskSearchDocument, trigramIndexed } from "../search-expressions.js";
+import type { TaskStallState } from "../task-stall-state.js";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable, type StoredArchive } from "./agent.js";
 import { organization, user } from "./auth.js";
@@ -72,6 +73,7 @@ export const task = pgTable(
     updatedAt: updatedAt(),
     readThrough: timestamptz("read_through"),
     fromMessage: jsonb("from_message").$type<FromMessage>(),
+    stallState: jsonb("stall_state").$type<TaskStallState>(),
   },
   (table) => [
     index("task_user_created").on(table.userId, table.createdAt),
@@ -83,6 +85,7 @@ export const task = pgTable(
     index("task_from_message")
       .on(sql`(${table.fromMessage}->>'agentId')`, sql`(${table.fromMessage}->>'chatId')`)
       .where(sql`${table.fromMessage} is not null`),
+    index("task_stalled").on(table.id).where(sql`${table.stallState} is not null`),
     index("task_search").using("gin", taskSearchDocument(table)),
     index("task_name_search_trigram").using("gin", trigramIndexed(table.name)),
     index("task_description_search_trigram").using("gin", trigramIndexed(table.description)),
