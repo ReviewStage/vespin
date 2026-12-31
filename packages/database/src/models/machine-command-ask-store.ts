@@ -29,8 +29,8 @@ import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database } from "../core/query.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING } from "../core/txid.js";
+import { COMMAND_FAMILY, commandTable } from "../schemas/command.js";
 import { device } from "../schemas/device.js";
-import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { changeMachine } from "./device-store.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -73,26 +73,27 @@ const insertAsk = SqlSchema.findAll({
         .insert(machineCommandAsk)
         .select(
           db
-            .selectMachineCommands(
+            .selectCommands(
+              COMMAND_FAMILY.MACHINE_COMMAND,
               {
-                id: sql<string>`${machineCommand.id}`.as("id"),
-                userId: sql<string>`${machineCommand.userId}`.as("user_id"),
+                id: sql<string>`${commandTable.id}`.as("id"),
+                userId: sql<string>`${commandTable.userId}`.as("user_id"),
                 deviceId: sql<string>`${device.id}`.as("device_id"),
-                agentId: sql<string | null>`${machineCommand.agentId}`.as("agent_id"),
+                agentId: sql<string | null>`${commandTable.agentId}`.as("agent_id"),
                 subject: sql<MachineAskSubject>`${JSON.stringify(subject)}::jsonb`.as("subject"),
                 askedAt: sql<Date>`${now}::timestamptz`.as("asked_at"),
                 expiresAt: sql<Date>`${expiresAt}::timestamptz`.as("expires_at"),
               },
               and(
-                eq(machineCommand.id, id),
-                isNotNull(machineCommand.claimedAt),
-                or(isNull(machineCommand.deviceId), eq(machineCommand.deviceId, device.id)),
+                eq(commandTable.id, id),
+                isNotNull(commandTable.claimedAt),
+                or(isNull(commandTable.deviceId), eq(commandTable.deviceId, device.id)),
                 isNull(device.removedAt),
               ),
             )
             .innerJoin(
               device,
-              and(eq(device.id, deviceId), eq(device.userId, machineCommand.userId)),
+              and(eq(device.id, deviceId), eq(device.userId, commandTable.userId)),
             ),
         )
         .onConflictDoNothing({ target: machineCommandAsk.id })

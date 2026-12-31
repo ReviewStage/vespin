@@ -14,10 +14,10 @@ import { DateTime, Effect, Option, Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { DeviceDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { findRowOption, type RowOf } from "../core/rows.js";
 import type { DeviceDatabase } from "../core/scoped-db.js";
+import { COMMAND_FAMILY, type CommandFamily, commandTable } from "../schemas/command.js";
 import { device } from "../schemas/device.js";
-import { sandboxRequest } from "../schemas/device-agent.js";
+import { sandboxTable } from "../schemas/sandbox.js";
 import {
   type KeyRing,
   openSandboxRequestArgs,
@@ -66,6 +66,8 @@ const DeviceRowKeySchema = Schema.Struct({
   id: Schema.String,
 });
 
+const IS_REQUEST = eq(commandTable.family, COMMAND_FAMILY.SANDBOX_REQUEST);
+
 const insertRequest = SqlSchema.findAll({
   Request: Schema.Struct({
     ...DeviceRowKeySchema.fields,
@@ -78,25 +80,30 @@ const insertRequest = SqlSchema.findAll({
   execute: ({ userId, deviceId, id, sandboxName, kind, sealedArgs, now }) =>
     Database.use((db) =>
       db
-        .insert(sandboxRequest)
+        .insert(commandTable)
         .select((qb) =>
           qb
             .select({
               id: sql<string>`${id}::uuid`.as("id"),
+              family: sql<CommandFamily>`${COMMAND_FAMILY.SANDBOX_REQUEST}`.as("family"),
+              organizationId: sql<string | null>`${sandboxTable.organizationId}`.as(
+                "organization_id",
+              ),
               userId: sql<string>`${device.userId}`.as("user_id"),
               deviceId: sql<string>`${device.id}`.as("device_id"),
+              sandboxId: sql<string | null>`${sandboxTable.id}`.as("sandbox_id"),
               sandboxName: sql<string>`${sandboxName}`.as("sandbox_name"),
               kind: sql<SandboxRequestKind>`${kind}`.as("kind"),
               sealedArgs: sql<string>`${sealedArgs}`.as("sealed_args"),
-              sealedOutcome: sql<string | null>`null::text`.as("sealed_outcome"),
               createdAt: sql<Date>`${now}::timestamptz`.as("created_at"),
             })
             .from(device)
+            .leftJoin(sandboxTable, eq(sandboxTable.providerRef, sandboxName))
             .where(
               and(eq(device.id, deviceId), eq(device.userId, userId), isNull(device.removedAt)),
             ),
         )
-        .returning({ id: sandboxRequest.id }),
+        .returning({ id: commandTable.id }),
     ),
 });
 
@@ -107,31 +114,38 @@ const findWaiting = SqlSchema.findAll({
   Result: WaitingSchema,
   execute: ({ db }) =>
     db
-      .selectSandboxRequests(
+      .selectCommands(
+        COMMAND_FAMILY.SANDBOX_REQUEST,
         {
-          id: sandboxRequest.id,
-          sandboxName: sandboxRequest.sandboxName,
-          kind: sandboxRequest.kind,
+          id: commandTable.id,
+          sandboxName: commandTable.sandboxName,
+          kind: commandTable.kind,
         },
-        and(isNull(sandboxRequest.claimedAt), inArray(sandboxRequest.kind, SANDBOX_REQUEST_KINDS)),
+        and(isNull(commandTable.claimedAt), inArray(commandTable.kind, SANDBOX_REQUEST_KINDS)),
       )
-      .orderBy(asc(sandboxRequest.createdAt)),
+      .orderBy(asc(commandTable.createdAt)),
 });
 
-const claimRequest = findRowOption({
+const claimRequest = SqlSchema.findOneOption({
   Request: Schema.Struct({ ...DeviceWorkKeySchema.fields, now: Schema.Date }),
+  Result: Schema.Struct({
+    ...WaitingSchema.fields,
+    deviceId: Schema.String,
+    sealed: Schema.String,
+  }),
   execute: ({ db, id, now }) =>
     db
-      .updateSandboxRequests(
+      .updateCommands(
+        COMMAND_FAMILY.SANDBOX_REQUEST,
         { claimedAt: now },
-        and(eq(sandboxRequest.id, id), isNull(sandboxRequest.claimedAt)),
+        and(eq(commandTable.id, id), isNull(commandTable.claimedAt)),
       )
       .returning({
-        id: sandboxRequest.id,
-        sandboxName: sandboxRequest.sandboxName,
-        kind: sandboxRequest.kind,
-        deviceId: sandboxRequest.deviceId,
-        sealed: sandboxRequest.sealedArgs,
+        id: commandTable.id,
+        sandboxName: commandTable.sandboxName,
+        kind: commandTable.kind,
+        deviceId: commandTable.deviceId,
+        sealed: commandTable.sealedArgs,
       }),
 });
 
@@ -145,41 +159,46 @@ const writeOutcome = SqlSchema.findAll({
   Result: WaitingSchema,
   execute: ({ db, id, answering, sealedOutcome, now }) =>
     db
-      .updateSandboxRequests(
-        { answeredAt: now, sealedOutcome },
+      .updateCommands(
+        COMMAND_FAMILY.SANDBOX_REQUEST,
+        { settledAt: now, sealedOutcome },
         and(
-          eq(sandboxRequest.id, id),
-          isNotNull(sandboxRequest.claimedAt),
-          isNull(sandboxRequest.answeredAt),
-          answering === null ? undefined : eq(sandboxRequest.kind, answering),
+          eq(commandTable.id, id),
+          isNotNull(commandTable.claimedAt),
+          isNull(commandTable.settledAt),
+          answering === null ? undefined : eq(commandTable.kind, answering),
         ),
       )
       .returning({
-        id: sandboxRequest.id,
-        sandboxName: sandboxRequest.sandboxName,
-        kind: sandboxRequest.kind,
+        id: commandTable.id,
+        sandboxName: commandTable.sandboxName,
+        kind: commandTable.kind,
       }),
 });
 
-const takeOutcome = findRowOption({
+const takeOutcome = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
+  Result: Schema.Struct({
+    id: Schema.String,
+    deviceId: Schema.String,
+    sealed: Schema.NullOr(Schema.String),
+  }),
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
-        .delete(sandboxRequest)
+        .delete(commandTable)
         .where(
           and(
-            eq(sandboxRequest.id, id),
-            eq(sandboxRequest.userId, userId),
-            isNotNull(sandboxRequest.answeredAt),
+            eq(commandTable.id, id),
+            eq(commandTable.userId, userId),
+            IS_REQUEST,
+            isNotNull(commandTable.settledAt),
           ),
         )
         .returning({
-          id: sandboxRequest.id,
-          sandboxName: sandboxRequest.sandboxName,
-          kind: sandboxRequest.kind,
-          deviceId: sandboxRequest.deviceId,
-          sealed: sandboxRequest.sealedOutcome,
+          id: commandTable.id,
+          deviceId: commandTable.deviceId,
+          sealed: commandTable.sealedOutcome,
         }),
     ),
 });
@@ -189,8 +208,8 @@ const deleteRequest = SqlSchema.void({
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
-        .delete(sandboxRequest)
-        .where(and(eq(sandboxRequest.id, id), eq(sandboxRequest.userId, userId))),
+        .delete(commandTable)
+        .where(and(eq(commandTable.id, id), eq(commandTable.userId, userId), IS_REQUEST)),
     ),
 });
 
@@ -205,17 +224,18 @@ const deleteWaitingOf = SqlSchema.findAll({
   execute: ({ userId, deviceId, sandboxName, kinds }) =>
     Database.use((db) =>
       db
-        .delete(sandboxRequest)
+        .delete(commandTable)
         .where(
           and(
-            eq(sandboxRequest.userId, userId),
-            eq(sandboxRequest.deviceId, deviceId),
-            isNull(sandboxRequest.claimedAt),
-            eq(sandboxRequest.sandboxName, sandboxName),
-            inArray(sandboxRequest.kind, kinds),
+            eq(commandTable.userId, userId),
+            IS_REQUEST,
+            eq(commandTable.deviceId, deviceId),
+            isNull(commandTable.claimedAt),
+            eq(commandTable.sandboxName, sandboxName),
+            inArray(commandTable.kind, kinds),
           ),
         )
-        .returning({ kind: sandboxRequest.kind }),
+        .returning({ kind: commandTable.kind }),
     ),
 });
 
@@ -224,14 +244,16 @@ const deleteExpired = SqlSchema.void({
   execute: ({ userId, before }) =>
     Database.use((db) =>
       db
-        .delete(sandboxRequest)
-        .where(and(eq(sandboxRequest.userId, userId), lt(sandboxRequest.createdAt, before))),
+        .delete(commandTable)
+        .where(
+          and(eq(commandTable.userId, userId), IS_REQUEST, lt(commandTable.createdAt, before)),
+        ),
     ),
 });
 
 function ownerOf(
   userId: string,
-  row: Pick<RowOf<typeof claimRequest>, "id" | "deviceId">,
+  row: { readonly id: string; readonly deviceId: string },
 ): SandboxRequestOwner {
   return { userId, deviceId: row.deviceId, requestId: row.id };
 }

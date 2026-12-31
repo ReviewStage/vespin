@@ -22,8 +22,9 @@ import {
 import { agentSandboxTable, agentSandboxTerminalTable } from "@repo/database/schemas/agent-sandbox";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
+import { COMMAND_FAMILY, commandTable } from "@repo/database/schemas/command";
 import { device } from "@repo/database/schemas/device";
-import { deviceAgentLine, deviceAgentRequest } from "@repo/database/schemas/device-agent";
+import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { messages, turns } from "@repo/database/schemas/storage";
 import {
   DEVICE_LAYOUT,
@@ -196,8 +197,9 @@ const seedMachine = ({ mark, userId, agentId, deviceId, now }: TestTenant) =>
         payload: { said: mark },
         claimedAt,
       });
-      yield* db.insert(deviceAgentRequest).values({
+      yield* db.insert(commandTable).values({
         ...row,
+        family: COMMAND_FAMILY.AGENT_REQUEST,
         id: randomUUID(),
         kind: DEVICE_AGENT_REQUEST_KIND.READ_FILE,
         args: { path: mark },

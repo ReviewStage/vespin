@@ -2,23 +2,36 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { readAttachmentBlobTombstones } from "@repo/database/models/attachment-blob-tombstones";
 import {
+  claimMachineCommand,
   macListeningSince,
   queueMachineCommand,
+  withdrawMachineCommand,
 } from "@repo/database/models/machine-command-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
-import { MACHINE_COMMAND_KIND, type MachineCommand } from "@repo/features/machine-command-wire";
+import {
+  COMPUTER_ACTION,
+  MACHINE_COMMAND_KIND,
+  type MachineCommand,
+} from "@repo/features/machine-command-wire";
+import { mp4Bytes } from "@repo/wire/testing";
 import { Clock, type Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
+import { purgeAttachmentBlobs } from "../storage/attachment-blob-purge.js";
+import { readMachineRecording } from "../storage/machine-recordings.js";
+import { type MemoryBlobStore, memoryBlobStore } from "../testing/blob-store-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { machineCommandsProcedures } from "./machine-commands-procedures.js";
 
 const ORIGIN = "https://app.test";
 const MACHINE_COMMANDS = "/api/mac-commands";
 const CLAIM = "/api/mac-commands/claim";
+const RECORDING = "/api/mac-commands/recording";
 const LISTENING = "/api/mac-commands/listening";
 const JSON_TYPE = "application/json";
 
@@ -66,12 +79,13 @@ function request(
   });
 }
 
-const bytes = (incoming: Request) =>
+const bytes = (incoming: Request, blobs: MemoryBlobStore = memoryBlobStore()) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
+      blobs.layer,
     );
 
     const context = yield* Effect.context<SqlClient.SqlClient>().pipe(Effect.provide(services));
@@ -182,6 +196,67 @@ it.layer(getTestDB())("a command run on the developer's Mac", (it) => {
         );
         assert.equal(yield* macListeningSince("user-listens", since), true);
         assert.equal(yield* macListeningSince("user-silent", since), false);
+      }),
+  );
+
+  it.effect(
+    "a recording is kept in Blob for its own account alone, and its object goes once replaced, refused, or answered",
+    () =>
+      Effect.gen(function* () {
+        yield* account("user-records");
+        yield* account("user-records-other");
+        const blobs = memoryBlobStore();
+        const since = new Date(yield* Clock.currentTimeMillis);
+
+        const queued: MachineCommand = {
+          id: randomUUID(),
+          kind: MACHINE_COMMAND_KIND.COMPUTER,
+          conversationId: randomUUID(),
+          action: { op: COMPUTER_ACTION.STOP_RECORDING },
+          timeoutSeconds: 60,
+        };
+
+        yield* queueMachineCommand("user-records", queued);
+        yield* claimMachineCommand(yield* memberDb("user-records"), queued.id, since, [
+          MACHINE_COMMAND_KIND.COMPUTER,
+        ]);
+
+        const post = (userId: string, mp4: Uint8Array) =>
+          bytes(
+            request({
+              method: "POST",
+              path: RECORDING,
+              userId,
+              body: JSON.stringify({ id: queued.id, mp4: Buffer.from(mp4).toString("base64") }),
+            }),
+            blobs,
+          );
+
+        const read = (userId: string) =>
+          readMachineRecording(userId, queued.id).pipe(Effect.provide(blobs.layer));
+
+        const purge = Effect.provide(purgeAttachmentBlobs(), blobs.layer);
+
+        assert.deepEqual(
+          yield* post("user-records-other", mp4Bytes(64, 48)),
+          refused(HOSTED_HTTP_STATUS.NOT_FOUND, "not-found"),
+        );
+        assert.equal((yield* post("user-records", mp4Bytes(64, 48))).status, HOSTED_HTTP_STATUS.OK);
+        assert.equal((yield* post("user-records", mp4Bytes(80, 60))).status, HOSTED_HTTP_STATUS.OK);
+        assert.equal(blobs.objects.size, 3);
+
+        assert.equal(yield* purge, 2, "the refused and the replaced recordings go");
+        assert.deepEqual(yield* read("user-records"), Option.some(mp4Bytes(80, 60)));
+        assert.deepEqual(yield* read("user-records-other"), Option.none());
+
+        yield* withdrawMachineCommand("user-records-other", queued.id);
+        assert.equal(yield* purge, 0, "another account withdraws nothing");
+        assert.deepEqual(yield* read("user-records"), Option.some(mp4Bytes(80, 60)));
+
+        yield* withdrawMachineCommand("user-records", queued.id);
+        assert.equal(yield* purge, 1, "the answered command's recording goes with its row");
+        assert.equal(blobs.objects.size, 0);
+        assert.deepEqual(yield* readAttachmentBlobTombstones(10), []);
       }),
   );
 });

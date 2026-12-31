@@ -43,15 +43,16 @@ import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { member, user } from "../schemas/auth.js";
 import { automationRun } from "../schemas/automation.js";
+import { COMMAND_FAMILY, type CommandFamily, commandTable } from "../schemas/command.js";
 import { device } from "../schemas/device.js";
 import {
-  machineCommand,
   machineCommandDeviceListener,
   machineCommandListener,
 } from "../schemas/machine-command.js";
 import { conversations, messages } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { MESSAGE_SENDER } from "../storage-vocabulary.js";
+import { attachmentBlobPurgeNudged } from "./attachment-blob-tombstones.js";
 import { InstantColumnSchema } from "./columns.js";
 import { armCommandsAway, isDefaultMachine } from "./device-store.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -154,18 +155,27 @@ const QueuedRowSchema = Schema.Struct({
   now: Schema.Date,
 });
 
+const IS_COMMAND = eq(commandTable.family, COMMAND_FAMILY.MACHINE_COMMAND);
+
+const workspaceOf = (agentId: string | null) =>
+  sql<
+    string | null
+  >`(select ${agentTable.organizationId} from ${agentTable} where ${agentTable.id} = ${agentId}::uuid)`;
+
 const insertCommand = SqlSchema.void({
   Request: QueuedRowSchema,
   execute: (row) =>
     Database.use((db) =>
-      db.insert(machineCommand).values({
+      db.insert(commandTable).values({
         id: row.id,
+        family: COMMAND_FAMILY.MACHINE_COMMAND,
+        organizationId: workspaceOf(row.agentId),
         userId: row.userId,
         kind: row.kind,
         command: row.command,
         timeoutSeconds: row.timeoutSeconds,
         agentId: row.agentId,
-        queuedAt: row.now,
+        createdAt: row.now,
       }),
     ),
 });
@@ -176,18 +186,20 @@ const insertDeviceCommand = SqlSchema.findAll({
   execute: (row) =>
     Database.use((db) =>
       db
-        .insert(machineCommand)
+        .insert(commandTable)
         .select((qb) =>
           qb
             .select({
               id: sql<string>`${row.id}::uuid`.as("id"),
+              family: sql<CommandFamily>`${COMMAND_FAMILY.MACHINE_COMMAND}`.as("family"),
+              organizationId: workspaceOf(row.agentId).as("organization_id"),
               userId: sql<string>`${device.userId}`.as("user_id"),
               deviceId: sql<string>`${device.id}`.as("device_id"),
               kind: sql<MachineCommandKind>`${row.kind}`.as("kind"),
               command: sql<string>`${row.command}::text`.as("command"),
               timeoutSeconds: sql<number>`${row.timeoutSeconds}::integer`.as("timeout_seconds"),
               agentId: sql<string | null>`${row.agentId}::uuid`.as("agent_id"),
-              queuedAt: sql<Date>`${row.now}::timestamptz`.as("queued_at"),
+              createdAt: sql<Date>`${row.now}::timestamptz`.as("created_at"),
             })
             .from(device)
             .where(
@@ -198,7 +210,7 @@ const insertDeviceCommand = SqlSchema.findAll({
               ),
             ),
         )
-        .returning({ id: machineCommand.id }),
+        .returning({ id: commandTable.id }),
     ),
 });
 
@@ -209,11 +221,11 @@ function waiting(
 ): SQL | undefined {
   return and(
     deviceId === null
-      ? isNull(machineCommand.deviceId)
-      : or(isNull(machineCommand.deviceId), eq(machineCommand.deviceId, deviceId)),
-    inArray(machineCommand.kind, kinds),
-    isNull(machineCommand.claimedAt),
-    gte(machineCommand.queuedAt, queuedSince),
+      ? isNull(commandTable.deviceId)
+      : or(isNull(commandTable.deviceId), eq(commandTable.deviceId, deviceId)),
+    inArray(commandTable.kind, kinds),
+    isNull(commandTable.claimedAt),
+    gte(commandTable.createdAt, queuedSince),
   );
 }
 
@@ -227,12 +239,18 @@ const claimWaiting = SqlSchema.findAll({
   }),
   Result: ClaimedSchema,
   execute: ({ db, deviceId, queuedSince, kinds, now }) =>
-    db.claimWaitingMachineCommands(now, waiting(deviceId, queuedSince, kinds)).returning({
-      id: machineCommand.id,
-      kind: machineCommand.kind,
-      command: machineCommand.command,
-      timeoutSeconds: machineCommand.timeoutSeconds,
-    }),
+    db
+      .claimWaitingCommands(
+        COMMAND_FAMILY.MACHINE_COMMAND,
+        now,
+        waiting(deviceId, queuedSince, kinds),
+      )
+      .returning({
+        id: commandTable.id,
+        kind: commandTable.kind,
+        command: commandTable.command,
+        timeoutSeconds: commandTable.timeoutSeconds,
+      }),
 });
 
 const claimOne = SqlSchema.findOneOption({
@@ -246,15 +264,16 @@ const claimOne = SqlSchema.findOneOption({
   Result: ClaimedSchema,
   execute: ({ db, id, deviceId, queuedSince, kinds, now }) =>
     db
-      .updateMachineCommands(
+      .updateCommands(
+        COMMAND_FAMILY.MACHINE_COMMAND,
         { claimedAt: now },
-        and(eq(machineCommand.id, id), waiting(deviceId, queuedSince, kinds)),
+        and(eq(commandTable.id, id), waiting(deviceId, queuedSince, kinds)),
       )
       .returning({
-        id: machineCommand.id,
-        kind: machineCommand.kind,
-        command: machineCommand.command,
-        timeoutSeconds: machineCommand.timeoutSeconds,
+        id: commandTable.id,
+        kind: commandTable.kind,
+        command: commandTable.command,
+        timeoutSeconds: commandTable.timeoutSeconds,
       }),
 });
 
@@ -268,24 +287,33 @@ const findWaiting = SqlSchema.findAll({
   Result: Schema.Struct({ id: Schema.String }),
   execute: ({ db, deviceId, queuedSince, kinds }) =>
     db
-      .selectMachineCommands({ id: machineCommand.id }, waiting(deviceId, queuedSince, kinds))
-      .orderBy(asc(machineCommand.queuedAt)),
+      .selectCommands(
+        COMMAND_FAMILY.MACHINE_COMMAND,
+        { id: commandTable.id },
+        waiting(deviceId, queuedSince, kinds),
+      )
+      .orderBy(asc(commandTable.createdAt)),
 });
 
 const writeResult = SqlSchema.findAll({
-  Request: Schema.Struct({ ...OwnCommandKeySchema.fields, result: machineCommandResultSchema }),
+  Request: Schema.Struct({
+    ...OwnCommandKeySchema.fields,
+    result: machineCommandResultSchema,
+    now: Schema.Date,
+  }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ db, id, result }) =>
+  execute: ({ db, id, result, now }) =>
     db
-      .updateMachineCommands(
-        { result },
+      .updateCommands(
+        COMMAND_FAMILY.MACHINE_COMMAND,
+        { result, settledAt: now },
         and(
-          eq(machineCommand.id, id),
-          isNotNull(machineCommand.claimedAt),
-          isNull(machineCommand.result),
+          eq(commandTable.id, id),
+          isNotNull(commandTable.claimedAt),
+          isNull(commandTable.result),
         ),
       )
-      .returning({ id: machineCommand.id }),
+      .returning({ id: commandTable.id }),
 });
 
 const writeAgentResults = SqlSchema.void({
@@ -297,42 +325,52 @@ const writeAgentResults = SqlSchema.void({
   execute: ({ agentId, result, now }) =>
     Database.use((db) =>
       db
-        .update(machineCommand)
-        .set({ result, claimedAt: sql`coalesce(${machineCommand.claimedAt}, ${now})` })
-        .where(and(eq(machineCommand.agentId, agentId), isNull(machineCommand.result))),
+        .update(commandTable)
+        .set({
+          result,
+          claimedAt: sql`coalesce(${commandTable.claimedAt}, ${now})`,
+          settledAt: now,
+        })
+        .where(and(IS_COMMAND, eq(commandTable.agentId, agentId), isNull(commandTable.result))),
     ),
 });
 
 const writeRecording = SqlSchema.findAll({
-  Request: Schema.Struct({ ...OwnCommandKeySchema.fields, recording: Schema.Uint8Array }),
+  Request: Schema.Struct({
+    ...OwnCommandKeySchema.fields,
+    blobKey: Schema.String,
+    byteCount: Schema.Number,
+  }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ db, id, recording }) =>
+  execute: ({ db, id, blobKey, byteCount }) =>
     db
-      .updateMachineCommands(
-        { recording },
+      .updateCommands(
+        COMMAND_FAMILY.MACHINE_COMMAND,
+        { blobKey, blobBytes: byteCount },
         and(
-          eq(machineCommand.id, id),
-          eq(machineCommand.kind, MACHINE_COMMAND_KIND.COMPUTER),
-          isNotNull(machineCommand.claimedAt),
-          isNull(machineCommand.result),
+          eq(commandTable.id, id),
+          eq(commandTable.kind, MACHINE_COMMAND_KIND.COMPUTER),
+          isNotNull(commandTable.claimedAt),
+          isNull(commandTable.result),
         ),
       )
-      .returning({ id: machineCommand.id }),
+      .returning({ id: commandTable.id }),
 });
 
 const findRecording = SqlSchema.findOneOption({
   Request: CommandKeySchema,
-  Result: Schema.Struct({ recording: Schema.Uint8Array }),
+  Result: Schema.Struct({ blobKey: Schema.String }),
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
-        .select({ recording: machineCommand.recording })
-        .from(machineCommand)
+        .select({ blobKey: commandTable.blobKey })
+        .from(commandTable)
         .where(
           and(
-            eq(machineCommand.id, id),
-            eq(machineCommand.userId, userId),
-            isNotNull(machineCommand.recording),
+            eq(commandTable.id, id),
+            eq(commandTable.userId, userId),
+            IS_COMMAND,
+            isNotNull(commandTable.blobKey),
           ),
         ),
     ),
@@ -344,13 +382,14 @@ const findResult = SqlSchema.findOneOption({
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
-        .select({ result: machineCommand.result })
-        .from(machineCommand)
+        .select({ result: commandTable.result })
+        .from(commandTable)
         .where(
           and(
-            eq(machineCommand.id, id),
-            eq(machineCommand.userId, userId),
-            isNotNull(machineCommand.result),
+            eq(commandTable.id, id),
+            eq(commandTable.userId, userId),
+            IS_COMMAND,
+            isNotNull(commandTable.result),
           ),
         ),
     ),
@@ -569,13 +608,15 @@ const findCommandMachines = SqlSchema.findAll({
     ),
 });
 
-const deleteCommand = SqlSchema.void({
+const deleteCommand = SqlSchema.findAll({
   Request: CommandKeySchema,
+  Result: Schema.Struct({ blobKey: Schema.NullOr(Schema.String) }),
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
-        .delete(machineCommand)
-        .where(and(eq(machineCommand.id, id), eq(machineCommand.userId, userId))),
+        .delete(commandTable)
+        .where(and(eq(commandTable.id, id), eq(commandTable.userId, userId), IS_COMMAND))
+        .returning({ blobKey: commandTable.blobKey }),
     ),
 });
 
@@ -738,7 +779,9 @@ export function settleMachineCommand(
   id: string,
   result: MachineCommandResult,
 ): TaskStoreEffect<boolean> {
-  return Effect.map(writeResult({ db, id, result }), (rows) => rows.length > 0);
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    Effect.map(writeResult({ db, id, result, now }), (rows) => rows.length > 0),
+  );
 }
 
 export function settleAgentMachineCommands(
@@ -753,18 +796,18 @@ export function settleAgentMachineCommands(
 export function keepMachineCommandRecording(
   db: MemberDatabase,
   id: string,
-  recording: Uint8Array,
+  recording: { readonly blobKey: string; readonly byteCount: number },
 ): TaskStoreEffect<boolean> {
-  return Effect.map(writeRecording({ db, id, recording }), (rows) => rows.length > 0);
+  return Effect.map(writeRecording({ db, id, ...recording }), (rows) => rows.length > 0);
 }
 
 export function machineCommandRecording(
   userId: string,
   id: string,
-): TaskStoreEffect<Option.Option<Uint8Array>> {
+): TaskStoreEffect<Option.Option<string>> {
   return Effect.map(
     findRecording({ userId, id }),
-    Option.map(({ recording }) => recording),
+    Option.map(({ blobKey }) => blobKey),
   );
 }
 
@@ -779,5 +822,7 @@ export function machineCommandResult(
 }
 
 export function withdrawMachineCommand(userId: string, id: string): TaskStoreEffect<void> {
-  return deleteCommand({ userId, id });
+  return Effect.flatMap(deleteCommand({ userId, id }), (rows) =>
+    rows.some((row) => row.blobKey !== null) ? attachmentBlobPurgeNudged : Effect.void,
+  );
 }

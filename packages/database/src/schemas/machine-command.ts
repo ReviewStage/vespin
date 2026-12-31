@@ -1,42 +1,9 @@
-import {
-  COMPUTER_RECORDING_BOUNDS,
-  MACHINE_COMMAND_KIND,
-  MACHINE_USAGE_BOUNDS,
-  type MachineCommandKind,
-  type MachineCommandResult,
-} from "@repo/features/machine-command-wire";
+import { MACHINE_USAGE_BOUNDS } from "@repo/features/machine-command-wire";
 import { sql } from "drizzle-orm";
-import { check, index, integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
-import { bound, bytea, timestamptz } from "./_helpers.js";
-import { agentTable } from "./agent.js";
+import { check, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { bound, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
 import { device } from "./device.js";
-
-export const machineCommand = pgTable(
-  "machine_command",
-  {
-    id: uuid("id").primaryKey(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
-    deviceId: uuid("device_id").references(() => device.id, { onDelete: "cascade" }),
-    agentId: uuid("agent_id").references(() => agentTable.id, { onDelete: "set null" }),
-    kind: text("kind").$type<MachineCommandKind>().notNull().default(MACHINE_COMMAND_KIND.SHELL),
-    command: text("command"),
-    timeoutSeconds: integer("timeout_seconds").notNull(),
-    queuedAt: timestamptz("queued_at").notNull(),
-    claimedAt: timestamptz("claimed_at"),
-    result: jsonb("result").$type<MachineCommandResult>(),
-    recording: bytea("recording"),
-  },
-  (table) => [
-    index("machine_command_waiting").on(table.userId, table.claimedAt),
-    check(
-      "machine_command_recording_bound",
-      sql`${table.recording} is null or octet_length(${table.recording}) <= ${bound(COMPUTER_RECORDING_BOUNDS.MAX_BYTES)}`,
-    ),
-  ],
-);
 
 export const machineCommandListener = pgTable("machine_command_listener", {
   userId: text("user_id")

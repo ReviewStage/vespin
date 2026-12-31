@@ -34,12 +34,9 @@ import {
 import { agentTable } from "../schemas/agent.js";
 import { member } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
+import { COMMAND_FAMILY, type CommandFamily, commandTable } from "../schemas/command.js";
 import { device } from "../schemas/device.js";
-import type {
-  deviceAgentLine,
-  deviceAgentRequest,
-  sandboxRequest,
-} from "../schemas/device-agent.js";
+import type { deviceAgentLine } from "../schemas/device-agent.js";
 import type { hostSandboxTable } from "../schemas/host-sandbox.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
@@ -282,11 +279,7 @@ export function ownDeviceScope(viewer: Viewer): SQL {
 
 export function deviceWorkScope(
   viewer: Viewer,
-  row:
-    | typeof deviceAgentLine
-    | typeof deviceAgentRequest
-    | typeof sandboxRequest
-    | typeof hostSandboxTable,
+  row: typeof deviceAgentLine | typeof commandTable | typeof hostSandboxTable,
 ): SQL {
   const nothing = () => REACHES_NOTHING;
 
@@ -294,6 +287,15 @@ export function deviceWorkScope(
     runner: nothing,
     device: ({ deviceId, userId }) => and(eq(row.userId, userId), eq(row.deviceId, deviceId)),
   });
+}
+
+export function commandScope(viewer: Viewer, family: CommandFamily): SQL | undefined {
+  return and(
+    eq(commandTable.family, family),
+    family === COMMAND_FAMILY.MACHINE_COMMAND
+      ? selfScope(viewer, commandTable.userId)
+      : deviceWorkScope(viewer, commandTable),
+  );
 }
 
 export function itemScope(viewer: Viewer): SQL {
