@@ -61,6 +61,8 @@ export function recordAuthCount(count: AuthCount) {
   }
 }
 
+const withoutIdToken = async () => ({ data: { idToken: null } });
+
 export const authDatabaseHooks = {
   user: {
     create: {
@@ -74,7 +76,9 @@ export const authDatabaseHooks = {
     },
   },
   account: {
+    update: { before: withoutIdToken },
     create: {
+      before: withoutIdToken,
       after: async (account: { readonly userId: string; readonly providerId: string }) => {
         if (account.providerId !== SOCIAL_PROVIDER.GITHUB) return;
 
