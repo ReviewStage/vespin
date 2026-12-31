@@ -46,8 +46,9 @@ import {
 import { findRow, findRowOption, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID } from "../core/txid.js";
-import { user } from "../schemas/auth.js";
-import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
+import { jsonMerged, MemberPreferencesSchema } from "../preferences-json.js";
+import { member, user } from "../schemas/auth.js";
+import { accountPreference } from "../schemas/preferences.js";
 import { InstantColumnSchema } from "./columns.js";
 
 export const WORKSPACE_PREFERENCE_KEYS = ["agentPermissionMode", "workingStyle", "voice"] as const;
@@ -217,18 +218,9 @@ const findPreference = findRowOption({
     ),
 });
 
-const MEMBER_PREFERENCE_COLUMNS = {
-  agentModel: workspaceMemberPreference.agentModel,
-  agentEffort: workspaceMemberPreference.agentEffort,
-  agentContextWindow: workspaceMemberPreference.agentContextWindow,
-  agentPermissionMode: workspaceMemberPreference.agentPermissionMode,
-  workingStyle: workspaceMemberPreference.workingStyle,
-  voice: workspaceMemberPreference.voice,
-};
+type MemberPreferences = typeof MemberPreferencesSchema.Type;
 
-type MemberPreferenceRow = RowOf<typeof findMemberPreference>;
-
-const NO_MEMBER_PREFERENCE: MemberPreferenceRow = {
+const NO_MEMBER_PREFERENCE = {
   agentModel: null,
   agentEffort: null,
   agentContextWindow: null,
@@ -237,21 +229,27 @@ const NO_MEMBER_PREFERENCE: MemberPreferenceRow = {
   voice: null,
 };
 
+function memberPreferenceOf({ updatedAt: _updatedAt, ...choices }: MemberPreferences) {
+  return { ...NO_MEMBER_PREFERENCE, ...choices };
+}
+
 const MemberKeySchema = Schema.Struct({ userId: Schema.String, workspaceId: Schema.String });
+
+type MemberPreferenceRow = RowOf<typeof findMemberPreference>;
+
+const NO_MEMBERSHIP: MemberPreferenceRow = { preferences: {} };
+
+const MEMBER_PREFERENCE_DECODERS = { preferences: MemberPreferencesSchema };
 
 const findMemberPreference = findRowOption({
   Request: MemberKeySchema,
+  decode: MEMBER_PREFERENCE_DECODERS,
   execute: ({ userId, workspaceId }) =>
     Database.use((db) =>
       db
-        .select(MEMBER_PREFERENCE_COLUMNS)
-        .from(workspaceMemberPreference)
-        .where(
-          and(
-            eq(workspaceMemberPreference.organizationId, workspaceId),
-            eq(workspaceMemberPreference.userId, userId),
-          ),
-        )
+        .select({ preferences: member.preferences })
+        .from(member)
+        .where(and(eq(member.organizationId, workspaceId), eq(member.userId, userId)))
         .limit(1),
     ),
 });
@@ -283,13 +281,16 @@ export function readMemberPreferences(
     Effect.all([findPreference(userId), findMemberPreference({ userId, workspaceId })], {
       concurrency: "unbounded",
     }),
-    ([account, member]) =>
-      Option.isNone(account) && Option.isNone(member)
+    ([account, scoped]) => {
+      const { preferences } = Option.getOrElse(scoped, () => NO_MEMBERSHIP);
+
+      return Option.isNone(account) && Object.keys(preferences).length === 0
         ? undefined
         : snapshotOf({
             ...Option.getOrElse(account, () => EMPTY_PREFERENCE_ROW),
-            ...Option.getOrElse(member, () => NO_MEMBER_PREFERENCE),
-          }),
+            ...memberPreferenceOf(preferences),
+          });
+    },
   );
 }
 
@@ -462,33 +463,23 @@ const upsertPreference = findRow({
   },
 });
 
-const MemberPreferenceWriteSchema = Schema.Struct({
-  userId: Schema.String,
-  workspaceId: Schema.String,
-  agentPermissionMode: Schema.optionalKey(Schema.Literals(PERMISSION_MODE_LIST)),
-  workingStyle: Schema.optionalKey(Schema.Literals(WORKING_STYLE_LIST)),
-  voice: Schema.optionalKey(LiveVoiceSchema),
-  agentModel: Schema.optionalKey(Schema.String),
-  agentEffort: Schema.optionalKey(Schema.String),
-  agentContextWindow: Schema.optionalKey(Schema.NullOr(contextWindowSchema)),
-  updatedAt: Schema.Date,
-});
-
-const upsertMemberPreference = SqlSchema.void({
-  Request: MemberPreferenceWriteSchema,
-  execute: ({ userId, workspaceId, ...columns }) =>
+const mergeMemberPreference = findRow({
+  Request: Schema.Struct({
+    ...MemberKeySchema.fields,
+    preferences: MemberPreferencesSchema,
+  }),
+  decode: MEMBER_PREFERENCE_DECODERS,
+  execute: ({ userId, workspaceId, preferences }) =>
     Database.use((db) =>
       db
-        .insert(workspaceMemberPreference)
-        .values({ organizationId: workspaceId, userId, ...columns })
-        .onConflictDoUpdate({
-          target: [workspaceMemberPreference.organizationId, workspaceMemberPreference.userId],
-          set: columns,
-        }),
+        .update(member)
+        .set({ preferences: jsonMerged(member.preferences, [], preferences) })
+        .where(and(eq(member.organizationId, workspaceId), eq(member.userId, userId)))
+        .returning({ preferences: member.preferences }),
     ),
 });
 
-function memberColumnsOf(write: AccountPreferencesWrite) {
+function memberChoicesOf(write: AccountPreferencesWrite): MemberPreferences {
   const { agentPermissionMode, workingStyle, voice, agent } = write;
 
   return {
@@ -567,17 +558,24 @@ export function writeMemberPreferences(
     Effect.gen(function* () {
       const { row, updatedAt } = yield* keptAccountRow(userId, write);
 
-      const member = memberColumnsOf(write);
+      const choices = memberChoicesOf(write);
 
-      if (Object.keys(member).length > 0) {
-        yield* upsertMemberPreference({ userId, workspaceId, ...member, updatedAt });
-      }
+      const { preferences } =
+        Object.keys(choices).length > 0
+          ? yield* mergeMemberPreference({
+              userId,
+              workspaceId,
+              preferences: { ...choices, updatedAt },
+            }).pipe(Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)))
+          : Option.getOrElse(
+              yield* findMemberPreference({ userId, workspaceId }),
+              () => NO_MEMBERSHIP,
+            );
 
-      const scoped = yield* findMemberPreference({ userId, workspaceId });
       const { txid, ...account } = row;
 
       return {
-        ...snapshotOf({ ...account, ...Option.getOrElse(scoped, () => NO_MEMBER_PREFERENCE) }),
+        ...snapshotOf({ ...account, ...memberPreferenceOf(preferences) }),
         txid,
       };
     }),

@@ -1,13 +1,14 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { selfScope } from "@repo/database/core/scope";
 import { accountSound, accountSoundChoice } from "@repo/database/schemas/account-sound";
-import { accountPreference, workspaceMemberPreference } from "@repo/database/schemas/preferences";
+import { member } from "@repo/database/schemas/auth";
+import { accountPreference } from "@repo/database/schemas/preferences";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   accountPreferenceSync,
   accountSoundChoiceSync,
   accountSoundSync,
-  workspaceMemberPreferenceSync,
+  memberSync,
 } from "@repo/database/sync/tables";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
 import { and, eq, sql } from "drizzle-orm";
@@ -16,12 +17,7 @@ import { LIVE_SCOPE } from "../live-scope.js";
 
 export const accountPreferencesRead = bindLiveRead(ACCOUNT_PREFERENCES_READ, {
   scope: { of: LIVE_SCOPE.SELF },
-  reads: [
-    accountPreferenceSync,
-    workspaceMemberPreferenceSync,
-    accountSoundSync,
-    accountSoundChoiceSync,
-  ],
+  reads: [accountPreferenceSync, memberSync, accountSoundSync, accountSoundChoiceSync],
   look: QUIET_LOOK,
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   statements: ({ userId, workspaceId }, viewer) => ({
@@ -30,14 +26,14 @@ export const accountPreferencesRead = bindLiveRead(ACCOUNT_PREFERENCES_READ, {
       {
         ordered: false,
         columns: {
-          agentModel: workspaceMemberPreference.agentModel,
-          agentEffort: workspaceMemberPreference.agentEffort,
-          agentContextWindow: workspaceMemberPreference.agentContextWindow,
+          agentModel: sql<string | null>`${member.preferences} ->> 'agentModel'`,
+          agentEffort: sql<string | null>`${member.preferences} ->> 'agentEffort'`,
+          agentContextWindow: sql<string | null>`${member.preferences} ->> 'agentContextWindow'`,
           chaptersModel: accountPreference.chaptersModel,
           slackNotifications: sql<boolean | null>`true`,
           runsOnMachine: accountPreference.runsOnMachine,
           runsOnDeviceId: accountPreference.runsOnDeviceId,
-          storedDigest: sql<string>`md5((to_jsonb(${accountPreference}) - 'updated_at')::text || coalesce((to_jsonb(${workspaceMemberPreference}) - 'updated_at' - 'created_at')::text, ''))`,
+          storedDigest: sql<string>`md5((to_jsonb(${accountPreference}) - 'updated_at')::text || coalesce((${member.preferences} - 'updatedAt')::text, ''))`,
         },
       },
       (selection) =>
@@ -45,11 +41,11 @@ export const accountPreferencesRead = bindLiveRead(ACCOUNT_PREFERENCES_READ, {
           .select(selection)
           .from(accountPreference)
           .leftJoin(
-            workspaceMemberPreference,
+            member,
             and(
-              eq(workspaceMemberPreference.userId, accountPreference.userId),
+              eq(member.userId, accountPreference.userId),
               eq(
-                workspaceMemberPreference.organizationId,
+                member.organizationId,
                 workspaceId === undefined || workspaceId === ""
                   ? sql`home_workspace_of(${userId})`
                   : workspaceId,
