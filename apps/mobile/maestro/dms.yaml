@@ -39,6 +39,7 @@ env:
           text: ".*Agents (hidden|shown)"
           above:
             text: "Managers(, [0-9]+)?"
+      - assertVisible: "Managers, [0-9]+"
       - assertVisible: "View options"
       - assertVisible: "Add"
       - assertVisible:

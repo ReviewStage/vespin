@@ -285,14 +285,12 @@ function HeadWords({ act }: { readonly act: SectionWordsAct }) {
 
 function HeadPress({
   heard,
-  value,
   folded,
   onFold,
   menu,
   children,
 }: {
   readonly heard: string;
-  readonly value: string | undefined;
   readonly folded: boolean;
   readonly onFold: (() => void) | undefined;
   readonly menu: readonly LongPressGroup[];
@@ -302,7 +300,7 @@ function HeadPress({
 
   const spoken =
     onFold === undefined
-      ? { accessibilityValue: value === undefined ? undefined : { text: value } }
+      ? undefined
       : {
           accessibilityValue: { text: folded ? FOLD_HEARD.SHUT : FOLD_HEARD.OPEN },
           accessibilityHint: FOLD_HINT,
@@ -401,8 +399,7 @@ function SectionHead({
 
   const pressed = (
     <HeadPress
-      heard={counted === undefined || home ? title : `${title}, ${counted}`}
-      value={home ? counted : undefined}
+      heard={counted === undefined ? title : `${title}, ${counted}`}
       folded={folded}
       onFold={foldable ? () => onFold(!folded) : undefined}
       menu={menu}
