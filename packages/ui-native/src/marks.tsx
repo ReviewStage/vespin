@@ -366,7 +366,7 @@ export function AgentTile({
 
   if (working && showsWork) {
     return (
-      <ZStack modifiers={[frame({ width: size, height: size })]}>
+      <ZStack modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}>
         <WorkingMark />
       </ZStack>
     );
