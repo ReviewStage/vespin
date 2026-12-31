@@ -509,7 +509,7 @@ export { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
 
 export {
   type OriginMessageRead,
-  OriginSection,
+  OriginStripRow,
   OriginTrailStrip,
   TaskOriginSection,
 } from "./origin-section.js";
