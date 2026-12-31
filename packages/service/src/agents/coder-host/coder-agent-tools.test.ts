@@ -4788,6 +4788,8 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
     });
   }
 
+  expect(UPDATE_TASK_REFUSAL.NOT_MEMBER).toContain(AGENT_TOOL.LIST_WORKSPACE_MEMBERS);
+  expect(CREATE_TASK_REFUSAL.NOT_MEMBER).toContain(AGENT_TOOL.LIST_WORKSPACE_MEMBERS);
   assert.deepEqual(
     await call(
       AGENT_TOOL.CREATE_TASK,
