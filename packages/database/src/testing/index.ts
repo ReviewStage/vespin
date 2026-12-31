@@ -18,6 +18,8 @@ export * from "./pull-requests.js";
 
 export * from "./query-plans.js";
 
+export * from "./repositories.js";
+
 export * from "./sql-client.js";
 
 export * from "./store-rows.js";

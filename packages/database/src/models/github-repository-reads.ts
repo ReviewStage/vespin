@@ -20,9 +20,10 @@ import { agentTable } from "../schemas/agent.js";
 import { agentRepository } from "../schemas/agent-repository.js";
 import { member } from "../schemas/auth.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
+import { githubRepository } from "../schemas/github-repository.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { task } from "../schemas/task.js";
-import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
+import { workspaceRepository } from "../schemas/workspace-repository.js";
 import { JOINS_PRIMARY_REPOSITORY } from "./primary-repository.js";
 import { repositoryIdNamed, resolvedRepositoryId } from "./repository-ids.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -92,16 +93,21 @@ const findUnaskedConnectedRepositories = findRows({
   execute: ({ userId, since }) =>
     Database.use((db) =>
       db
-        .selectDistinct({ repository: sql<string>`lower(${workspaceTokenRepository.repository})` })
+        .selectDistinct({ repository: sql<string>`lower(${githubRepository.fullName})` })
         .from(member)
         .innerJoin(
-          workspaceTokenRepository,
-          eq(workspaceTokenRepository.organizationId, member.organizationId),
+          workspaceRepository,
+          eq(workspaceRepository.organizationId, member.organizationId),
+        )
+        .innerJoin(
+          githubRepository,
+          eq(githubRepository.id, workspaceRepository.githubRepositoryId),
         )
         .where(
           and(
             eq(member.userId, userId),
-            notExists(askedSince(userId, workspaceTokenRepository.repository, since)),
+            isNotNull(workspaceRepository.tokenAddedAt),
+            notExists(askedSince(userId, githubRepository.fullName, since)),
           ),
         ),
     ),

@@ -59,9 +59,10 @@ import { conversations } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
-import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
+import { workspaceRepository } from "../schemas/workspace-repository.js";
 import { INVITATION_STATUS } from "../storage-vocabulary.js";
 import { PRIMARY_REPOSITORY, primaryRepositoryOf } from "./primary-repository.js";
+import { repositoryNameOf } from "./repository-ids.js";
 import { SERVED_EXPERIMENT_ROWS } from "./workspace-experiment-store.js";
 import {
   PERSONAL_WORKSPACE_METADATA,
@@ -682,16 +683,17 @@ function seenThroughGitHub(userId: string, row: GitHubReachedColumns): SQL {
 function readsEveryTokenRepository(userId: string, organizationId: SQLWrapper): SQL {
   return notExists(
     queryBuilder
-      .select({ one: workspaceTokenRepository.id })
-      .from(workspaceTokenRepository)
+      .select({ one: workspaceRepository.id })
+      .from(workspaceRepository)
       .where(
         and(
-          eq(workspaceTokenRepository.organizationId, organizationId),
+          eq(workspaceRepository.organizationId, organizationId),
+          isNotNull(workspaceRepository.tokenAddedAt),
           workspaceReachableBy(
-            workspaceTokenRepository.addedByUserId,
-            workspaceTokenRepository.organizationId,
+            workspaceRepository.tokenAddedByUserId,
+            workspaceRepository.organizationId,
           ),
-          not(readsOnToken(userId, workspaceTokenRepository.repository)),
+          not(readsOnToken(userId, repositoryNameOf(workspaceRepository.githubRepositoryId))),
         ),
       ),
   );
@@ -851,9 +853,14 @@ const AGENT_TASK_IS_GITHUB_SCOPED = exists(
 
 const WORKSPACE_HOLDS_TOKEN_REPOSITORY = exists(
   queryBuilder
-    .select({ one: workspaceTokenRepository.id })
-    .from(workspaceTokenRepository)
-    .where(eq(workspaceTokenRepository.organizationId, agentTable.organizationId)),
+    .select({ one: workspaceRepository.id })
+    .from(workspaceRepository)
+    .where(
+      and(
+        eq(workspaceRepository.organizationId, agentTable.organizationId),
+        isNotNull(workspaceRepository.tokenAddedAt),
+      ),
+    ),
 );
 
 const CODER_OPEN_TO_WORKSPACE = and(

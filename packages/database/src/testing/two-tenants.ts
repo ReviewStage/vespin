@@ -86,6 +86,7 @@ import {
   INVITATION_STATUS,
 } from "../storage-vocabulary.js";
 import { DEVICE_LAYOUT } from "./devices.js";
+import { registerRepositories } from "./repositories.js";
 import { openInboxItem, openManagerAgent, openPrivateManager } from "./task-agents.js";
 import { createTask } from "./tasks.js";
 import { openRunningTurn } from "./turns.js";
@@ -213,6 +214,7 @@ const seedWorkspace = ({ mark, userId, workspaceId, repository, now }: TenantPla
     const owned = yield* workspaceDb(userId, workspaceId, WORKSPACE_ROLE.OWNER);
     yield* setWorkspaceSandboxVcpus(owned, 8, now);
     yield* setInstallScript(owned, `echo ${mark}`, now);
+    yield* registerRepositories(repository, `${mark}/side`);
     yield* setRepositorySetup(owned, repository, REPOSITORY_SCRIPT_KIND.SETUP, `echo ${mark}`, now);
     yield* setRunActions(owned, repository, [{ label: mark, command: `echo ${mark}` }], now);
     yield* rememberMemory(

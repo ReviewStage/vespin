@@ -8,7 +8,7 @@ import {
   RUN_ACTION_AVAILABILITY,
   type RunActionAvailability,
 } from "@repo/features/workspace-sandbox-setup-wire";
-import { and, asc, eq, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import {
@@ -18,13 +18,16 @@ import {
   type StoreFailure,
 } from "../core/query.js";
 import type { ManagedWorkspaceDatabase, WorkspaceDatabase } from "../core/scoped-db.js";
+import { githubRepository } from "../schemas/github-repository.js";
+import { workspaceRepository as home } from "../schemas/workspace-repository.js";
 import {
   workspaceInstallScript as install,
   workspaceRepositoryRunAction as runAction,
   workspaceRepositorySetup as setup,
 } from "../schemas/workspace-sandbox-script.js";
 import { InstantColumnSchema } from "./columns.js";
-import { mirrorWorkspaceRepositories } from "./workspace-repositories.js";
+import { repositoryIdNamed } from "./repository-ids.js";
+import { openWorkspaceRepository, type RepositoryUnregistered } from "./workspace-repositories.js";
 
 type ScriptEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -36,7 +39,6 @@ const KindSchema = Schema.Literals(Object.values(REPOSITORY_SCRIPT_KIND));
 
 const SetupSchema = Schema.Struct({
   repository: Schema.String,
-  kind: KindSchema,
   script: Schema.String,
   updatedAt: InstantColumnSchema,
 });
@@ -67,13 +69,6 @@ function namedRepository(
   );
 }
 
-const SETUP_COLUMNS = {
-  repository: setup.repository,
-  kind: setup.kind,
-  script: setup.script,
-  updatedAt: setup.updatedAt,
-};
-
 const findInstall = SqlSchema.findOneOption({
   Request: Schema.String,
   Result: InstallSchema,
@@ -92,22 +87,15 @@ const findSetups = SqlSchema.findAll({
   execute: (organizationId) =>
     Database.use((db) =>
       db
-        .select(SETUP_COLUMNS)
-        .from(setup)
-        .where(eq(setup.organizationId, organizationId))
-        .orderBy(asc(sql`lower(${setup.repository})`), asc(setup.kind)),
-    ),
-});
-
-const findSetup = SqlSchema.findOneOption({
-  Request: RepositoryKeySchema,
-  Result: SetupSchema,
-  execute: ({ organizationId, repository, kind }) =>
-    Database.use((db) =>
-      db
-        .select(SETUP_COLUMNS)
-        .from(setup)
-        .where(namedRepository(organizationId, repository, kind)),
+        .select({
+          repository: githubRepository.fullName,
+          script: home.setupScript,
+          updatedAt: sql`coalesce(${home.setupUpdatedAt}, ${home.updatedAt})`,
+        })
+        .from(home)
+        .innerJoin(githubRepository, eq(githubRepository.id, home.githubRepositoryId))
+        .where(and(eq(home.organizationId, organizationId), isNotNull(home.setupScript)))
+        .orderBy(asc(sql`lower(${githubRepository.fullName})`)),
     ),
 });
 
@@ -139,6 +127,48 @@ const SetupWriteSchema = Schema.Struct({
   ...RepositoryKeySchema.fields,
 });
 
+const writeScript = SqlSchema.void({
+  Request: Schema.Struct({
+    id: Schema.String,
+    kind: KindSchema,
+    script: Schema.String,
+    now: Schema.Date,
+  }),
+  execute: ({ id, kind, script, now }) =>
+    Database.use((db) =>
+      db
+        .update(home)
+        .set(
+          kind === REPOSITORY_SCRIPT_KIND.SETUP
+            ? { setupScript: script, setupUpdatedAt: now }
+            : { archiveScript: script },
+        )
+        .where(eq(home.id, id)),
+    ),
+});
+
+const clearScript = SqlSchema.findAll({
+  Request: RepositoryKeySchema,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ organizationId, repository, kind }) => {
+    const isSetup = kind === REPOSITORY_SCRIPT_KIND.SETUP;
+
+    return Database.use((db) =>
+      db
+        .update(home)
+        .set(isSetup ? { setupScript: null, setupUpdatedAt: null } : { archiveScript: null })
+        .where(
+          and(
+            eq(home.organizationId, organizationId),
+            eq(home.githubRepositoryId, repositoryIdNamed(repository)),
+            isNotNull(isSetup ? home.setupScript : home.archiveScript),
+          ),
+        )
+        .returning({ id: home.id }),
+    );
+  },
+});
+
 const updateSetup = SqlSchema.findAll({
   Request: SetupWriteSchema,
   Result: Schema.Struct({ id: Schema.String }),
@@ -162,16 +192,10 @@ const insertSetup = SqlSchema.void({
     ),
 });
 
-const deleteSetup = SqlSchema.findAll({
+const deleteSetup = SqlSchema.void({
   Request: RepositoryKeySchema,
-  Result: Schema.Struct({ id: Schema.String }),
   execute: ({ organizationId, repository, kind }) =>
-    Database.use((db) =>
-      db
-        .delete(setup)
-        .where(namedRepository(organizationId, repository, kind))
-        .returning({ id: setup.id }),
-    ),
+    Database.use((db) => db.delete(setup).where(namedRepository(organizationId, repository, kind))),
 });
 
 const RunActionSchema = Schema.Struct({
@@ -198,7 +222,7 @@ export interface RunActionWrite {
 
 const RUN_ACTION_COLUMNS = {
   id: runAction.id,
-  repository: runAction.repository,
+  repository: githubRepository.fullName,
   label: runAction.label,
   command: runAction.command,
   icon: runAction.icon,
@@ -227,8 +251,10 @@ const findRunActions = SqlSchema.findAll({
       db
         .select(RUN_ACTION_COLUMNS)
         .from(runAction)
-        .where(eq(runAction.organizationId, organizationId))
-        .orderBy(asc(sql`lower(${runAction.repository})`), asc(runAction.position)),
+        .innerJoin(home, eq(home.id, runAction.workspaceRepositoryId))
+        .innerJoin(githubRepository, eq(githubRepository.id, home.githubRepositoryId))
+        .where(eq(home.organizationId, organizationId))
+        .orderBy(asc(sql`lower(${githubRepository.fullName})`), asc(runAction.position)),
     ),
 });
 
@@ -240,15 +266,31 @@ const findRepositoryRunActions = SqlSchema.findAll({
       db
         .select(RUN_ACTION_COLUMNS)
         .from(runAction)
-        .where(namedRunActions(organizationId, repository))
+        .innerJoin(home, eq(home.id, runAction.workspaceRepositoryId))
+        .innerJoin(githubRepository, eq(githubRepository.id, home.githubRepositoryId))
+        .where(
+          and(
+            eq(home.organizationId, organizationId),
+            eq(home.githubRepositoryId, repositoryIdNamed(repository)),
+          ),
+        )
         .orderBy(asc(runAction.position)),
     ),
 });
 
 const deleteRunActions = SqlSchema.void({
-  Request: RunActionsKeySchema,
-  execute: ({ organizationId, repository }) =>
-    Database.use((db) => db.delete(runAction).where(namedRunActions(organizationId, repository))),
+  Request: Schema.Struct({ ...RunActionsKeySchema.fields, workspaceRepositoryId: Schema.String }),
+  execute: ({ organizationId, repository, workspaceRepositoryId }) =>
+    Database.use((db) =>
+      db
+        .delete(runAction)
+        .where(
+          or(
+            eq(runAction.workspaceRepositoryId, workspaceRepositoryId),
+            namedRunActions(organizationId, repository),
+          ),
+        ),
+    ),
 });
 
 const insertRunAction = SqlSchema.findAll({
@@ -256,7 +298,7 @@ const insertRunAction = SqlSchema.findAll({
   Request: Schema.Struct({
     ...RunActionsKeySchema.fields,
     id: Schema.optionalKey(Schema.String),
-    workspaceRepositoryId: Schema.NullOr(Schema.String),
+    workspaceRepositoryId: Schema.String,
     position: Schema.Number,
     label: Schema.String,
     command: Schema.String,
@@ -286,14 +328,6 @@ export function listRepositorySetups(
   return findSetups(db.workspace.id);
 }
 
-export function readRepositorySetup(
-  organizationId: string,
-  repository: string,
-  kind: RepositoryScriptKind,
-): ScriptEffect<Option.Option<WorkspaceRepositorySetup>> {
-  return findSetup({ organizationId, repository, kind });
-}
-
 export function setInstallScript(
   db: ManagedWorkspaceDatabase,
   script: string,
@@ -312,16 +346,17 @@ export const setRepositorySetup = /* @__PURE__ */ Effect.fnUntraced(function* (
   kind: RepositoryScriptKind,
   script: string,
   now: Date,
-): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
+): Effect.fn.Return<void, StoreFailure | RepositoryUnregistered, DatabaseServices> {
   const organizationId = db.workspace.id;
   const write = { organizationId, repository, kind, script, now };
 
   yield* inTransaction(
     Effect.gen(function* () {
+      const id = yield* openWorkspaceRepository(db, repository, now);
+      yield* writeScript({ id, kind, script, now });
       const updated = yield* updateSetup(write);
 
       if (updated.length === 0) yield* insertSetup(write);
-      yield* mirrorWorkspaceRepositories(organizationId, [repository]);
     }),
   );
 });
@@ -335,10 +370,10 @@ export function removeRepositorySetup(
 
   return inTransaction(
     Effect.gen(function* () {
-      const deleted = yield* deleteSetup({ organizationId, repository, kind });
-      yield* mirrorWorkspaceRepositories(organizationId, [repository]);
+      const cleared = yield* clearScript({ organizationId, repository, kind });
+      yield* deleteSetup({ organizationId, repository, kind });
 
-      return deleted.length > 0;
+      return cleared.length > 0;
     }),
   );
 }
@@ -359,7 +394,11 @@ export const editRunActions = <E, R>(
   repository: string,
   edit: (standing: readonly WorkspaceRunAction[]) => Effect.Effect<readonly RunActionWrite[], E, R>,
   now: Date,
-): Effect.Effect<readonly string[], StoreFailure | E, DatabaseServices | R> =>
+): Effect.Effect<
+  readonly string[],
+  StoreFailure | RepositoryUnregistered | E,
+  DatabaseServices | R
+> =>
   Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
@@ -373,11 +412,10 @@ export const editRunActions = <E, R>(
         );
 
         const keepable = new Set(standing.map((row) => row.id));
-        yield* deleteRunActions({ organizationId, repository });
 
-        const [workspaceRepositoryId = null] = yield* mirrorWorkspaceRepositories(organizationId, [
-          repository,
-        ]);
+        const workspaceRepositoryId = yield* openWorkspaceRepository(db, repository, stamped);
+
+        yield* deleteRunActions({ organizationId, repository, workspaceRepositoryId });
 
         let defaulted = false;
         const ids: string[] = [];
@@ -413,6 +451,6 @@ export function setRunActions(
   repository: string,
   actions: readonly RunActionWrite[],
   now: Date,
-): ScriptEffect<void> {
+): Effect.Effect<void, StoreFailure | RepositoryUnregistered, DatabaseServices> {
   return Effect.asVoid(editRunActions(db, repository, () => Effect.succeed(actions), now));
 }

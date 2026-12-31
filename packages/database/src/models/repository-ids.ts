@@ -5,6 +5,10 @@ export function repositoryIdNamed(name: string | null): SQL<number | null> {
   return sql`(select ${githubRepository.id} from ${githubRepository} where lower(${githubRepository.fullName}) = lower(${name}::text))`;
 }
 
+export function repositoryNameOf(id: SQLWrapper): SQL<string> {
+  return sql<string>`(select ${githubRepository.fullName} from ${githubRepository} where ${githubRepository.id} = ${id})`;
+}
+
 export function repositoryIdsNamed(names: readonly string[]): SQL<number[] | null> {
   if (names.length === 0) return sql`'{}'::bigint[]`;
   const ids = sql.join(names.map(repositoryIdNamed), sql`, `);

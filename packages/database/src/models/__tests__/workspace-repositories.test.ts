@@ -7,7 +7,11 @@ import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { githubRepository } from "../../schemas/github-repository.js";
 import { workspaceRepository } from "../../schemas/workspace-repository.js";
-import { workspaceRepositoryRunAction } from "../../schemas/workspace-sandbox-script.js";
+import {
+  workspaceRepositoryRunAction,
+  workspaceRepositorySetup,
+} from "../../schemas/workspace-sandbox-script.js";
+import { workspaceTokenRepository } from "../../schemas/workspace-token-repository.js";
 import {
   getTestDB,
   openAccount,
@@ -19,6 +23,7 @@ import { noteGitHubRepositories, noteGitHubRepository } from "../github-reposito
 import {
   checkedAppRepositoryIds,
   moveAppRepositories,
+  RepositoryUnregistered,
   setAppRepositoriesChecked,
 } from "../workspace-repositories.js";
 import {
@@ -64,6 +69,28 @@ const rowsOf = (organizationId: string) =>
       .orderBy(asc(workspaceRepository.githubRepositoryId));
   });
 
+const copiesOf = (organizationId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const tokens = yield* db
+      .select({
+        repository: workspaceTokenRepository.repository,
+        addedBy: workspaceTokenRepository.addedByUserId,
+        addedAt: workspaceTokenRepository.addedAt,
+      })
+      .from(workspaceTokenRepository)
+      .where(eq(workspaceTokenRepository.organizationId, organizationId));
+
+    const scripts = yield* db
+      .select({ script: workspaceRepositorySetup.script })
+      .from(workspaceRepositorySetup)
+      .where(eq(workspaceRepositorySetup.organizationId, organizationId))
+      .orderBy(asc(workspaceRepositorySetup.script));
+
+    return { tokens, scripts: scripts.map((row) => row.script) };
+  });
+
 const actionsOf = (organizationId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -104,7 +131,6 @@ it.layer(getTestDB())("a workspace's repositories by GitHub id", (it) => {
       yield* setRepositorySetup(owned, name.toLowerCase(), SETUP, "pnpm install", new Date(3));
       yield* setRepositorySetup(owned, name, ARCHIVE, "pnpm clean", new Date(3));
       yield* setRunActions(owned, name, [{ label: "Dev", command: "pnpm dev" }], new Date(3));
-      yield* setRepositorySetup(owned, `acme/${randomUUID()}`, SETUP, "unknown", new Date(3));
       yield* setRepositorySetup(strangers, name, SETUP, "theirs", new Date(3));
 
       expect(yield* rowsOf(workspace)).toEqual([
@@ -118,13 +144,39 @@ it.layer(getTestDB())("a workspace's repositories by GitHub id", (it) => {
       ]);
       expect(yield* actionsOf(workspace)).toEqual([{ label: "Dev", repository }]);
 
+      expect(yield* copiesOf(workspace)).toEqual({
+        tokens: [{ repository: name, addedBy: owner, addedAt: new Date(1) }],
+        scripts: ["pnpm clean", "pnpm install"],
+      });
+
       yield* removeWorkspaceTokenRepositories(yield* memberDb(owner), workspace, [
         { repository: name, addedByUserId: owner },
       ]);
       yield* removeRepositorySetup(owned, name, SETUP);
 
       expect(yield* rowsOf(workspace)).toEqual([{ ...NOTHING, repository, archive: "pnpm clean" }]);
+      expect(yield* copiesOf(workspace)).toEqual({ tokens: [], scripts: ["pnpm clean"] });
       expect(yield* rowsOf(elsewhere)).toEqual([{ ...NOTHING, repository, setup: "theirs" }]);
+    }),
+  );
+
+  it.effect("a script or run action for a repository GitHub never named is refused, not lost", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const workspace = yield* openWorkspace(owner);
+      const owned = yield* workspaceDb(owner, workspace, WORKSPACE_ROLE.OWNER);
+      const name = `acme/${randomUUID()}`;
+      const refused = new RepositoryUnregistered({ repository: name });
+
+      expect(
+        yield* Effect.flip(setRepositorySetup(owned, name, SETUP, "pnpm install", new Date(1))),
+      ).toEqual(refused);
+      expect(
+        yield* Effect.flip(
+          setRunActions(owned, name, [{ label: "Dev", command: "a" }], new Date(1)),
+        ),
+      ).toEqual(refused);
+      expect(yield* copiesOf(workspace)).toEqual({ tokens: [], scripts: [] });
     }),
   );
 

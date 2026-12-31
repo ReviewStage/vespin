@@ -24,7 +24,13 @@ import {
 } from "@repo/database/models/workspace-sandbox-script-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { createTask, openTaskAgent, openWorkspace, workspaceDb } from "@repo/database/testing";
+import {
+  createTask,
+  openTaskAgent,
+  openWorkspace,
+  registerRepositories,
+  workspaceDb,
+} from "@repo/database/testing";
 import { QUEUE_DELIVERY, QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_MACHINE, QUEUE_CHANGE } from "@repo/features/agent-wire";
@@ -145,6 +151,7 @@ it.effect(
         );
 
         assert.ok("memory" in kept);
+        yield* registerRepositories("acme/relay");
         yield* setRunActions(
           yield* workspaceDb(stranger.userId, elsewhere, WORKSPACE_ROLE.OWNER),
           "acme/relay",

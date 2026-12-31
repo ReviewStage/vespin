@@ -31,6 +31,7 @@ import {
   joinWorkspace,
   leaveWorkspace,
   openWorkspace,
+  registerRepositories,
   startTask,
   workspaceDb,
 } from "@repo/database/testing";
@@ -438,6 +439,7 @@ it.layer(getTestDB())("a workspace's sandbox moved read", (it) => {
 
         yield* setWorkspaceSandboxVcpus(owned, 8, savedAt);
         yield* setInstallScript(owned, `echo ${secretWords}`, savedAt);
+        yield* registerRepositories("acme/relay");
         yield* setRepositorySetup(
           owned,
           "acme/relay",

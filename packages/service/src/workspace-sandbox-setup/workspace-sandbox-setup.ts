@@ -1,5 +1,6 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { MemberDatabase, WorkspaceDatabase } from "@repo/database/core/scoped-db";
+import type { RepositoryUnregistered } from "@repo/database/models/workspace-repositories";
 import {
   listScriptRuns,
   type WorkspaceScriptRun,
@@ -43,6 +44,19 @@ import {
 class RunActionEditRefused extends Data.TaggedError("RunActionEditRefused")<{
   readonly refusal: HostedRefusal;
 }> {}
+
+function savedOnRepository<A, R>(
+  write: Effect.Effect<A, StoreFailure | RepositoryUnregistered, R>,
+): Effect.Effect<A, HostedRefusal, R> {
+  const settled = write.pipe(
+    Effect.map(Result.succeed),
+    Effect.catchTag("RepositoryUnregistered", () =>
+      Effect.succeed(Result.fail(HOSTED_REFUSAL.NOT_FOUND)),
+    ),
+  );
+
+  return Effect.flatMap(hostedStoreOrUnavailable(settled), Effect.fromResult);
+}
 
 function removes(script: string): boolean {
   return script.trim().length === 0;
@@ -188,14 +202,12 @@ const setupAnswer = Effect.fn("web/workspaceSandboxSetupAnswer")(function* (
     ]),
   );
 
-  const setups = scripts
-    .filter((row) => row.kind === REPOSITORY_SCRIPT_KIND.SETUP)
-    .map((row) => ({
-      repository: row.repository,
-      script: row.script,
-      updatedAt: row.updatedAt.getTime(),
-      ...lastRunOf(runs, CLOUD_SETUP_SCRIPT.SETUP, row.repository),
-    }));
+  const setups = scripts.map((row) => ({
+    repository: row.repository,
+    script: row.script,
+    updatedAt: row.updatedAt.getTime(),
+    ...lastRunOf(runs, CLOUD_SETUP_SCRIPT.SETUP, row.repository),
+  }));
 
   return {
     install: Option.match(install, {
@@ -245,7 +257,7 @@ export const saveRepositorySetup = Effect.fn("web/saveRepositorySetup")(function
 ): Effect.fn.Return<WorkspaceSandboxSetupAnswer, HostedRefusal, DatabaseServices> {
   const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
   const now = yield* DateTime.nowAsDate;
-  yield* hostedStoreOrUnavailable(
+  yield* savedOnRepository(
     removes(script)
       ? Effect.asVoid(removeRepositorySetup(scoped, repository, REPOSITORY_SCRIPT_KIND.SETUP))
       : setRepositorySetup(scoped, repository, REPOSITORY_SCRIPT_KIND.SETUP, script, now),
@@ -262,7 +274,7 @@ export const saveRunActions = Effect.fn("web/saveRunActions")(function* (
 ): Effect.fn.Return<WorkspaceSandboxSetupAnswer, HostedRefusal, DatabaseServices> {
   const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
   const now = yield* DateTime.nowAsDate;
-  yield* hostedStoreOrUnavailable(setRunActions(scoped, repository, actions, now));
+  yield* savedOnRepository(setRunActions(scoped, repository, actions, now));
 
   return yield* setupAnswer(scoped);
 });
@@ -276,7 +288,7 @@ export const editRunAction = Effect.fn("web/editRunAction")(function* (
   const now = yield* DateTime.nowAsDate;
   let at: number | undefined;
 
-  const written = yield* hostedStoreOrUnavailable(
+  const written = yield* savedOnRepository(
     editRunActions(
       scoped,
       edit.repository,

@@ -465,8 +465,7 @@
   "packages/database/src/models/workspace-experiment-store.ts": ["graduatedOnSince"],
   "packages/database/src/models/workspace-repositories.ts": [
     "carryOverUnchecked",
-    "checkedAppRepositoryIds",
-    "mirrorWorkspaceRepositories"
+    "checkedAppRepositoryIds"
   ],
   "packages/database/src/models/workspace-sandbox-provider-store.ts": [
     "readWorkspaceSandboxProvider",
@@ -474,7 +473,6 @@
   ],
   "packages/database/src/models/workspace-sandbox-script-store.ts": [
     "readInstallScript",
-    "readRepositorySetup",
     "readRunActions"
   ],
   "packages/database/src/models/workspace-sandbox-size-store.ts": ["readWorkspaceSandboxVcpus"],

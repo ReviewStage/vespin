@@ -7,7 +7,7 @@ import { agentTable } from "../schemas/agent.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { turns } from "../schemas/storage.js";
 import { workspaceDriveRepository } from "../schemas/workspace-drive-repository.js";
-import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
+import { workspaceRepository } from "../schemas/workspace-repository.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 import { repositoryIdNamed, resolvedRepositoryId } from "./repository-ids.js";
 
@@ -109,8 +109,9 @@ const findActiveWorkspaces = SqlSchema.findAll({
           .from(githubInstallation)
           .where(isNotNull(githubInstallation.organizationId)),
         db
-          .select({ organizationId: workspaceTokenRepository.organizationId })
-          .from(workspaceTokenRepository),
+          .select({ organizationId: workspaceRepository.organizationId })
+          .from(workspaceRepository)
+          .where(isNotNull(workspaceRepository.tokenAddedAt)),
       ).as("connected");
 
       return db

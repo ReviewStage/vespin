@@ -46,7 +46,7 @@ import {
 import { automation } from "../../schemas/automation.js";
 import { integrationConnection } from "../../schemas/integration.js";
 import { slackInstallation } from "../../schemas/slack-installation.js";
-import { workspaceTokenRepository } from "../../schemas/workspace-token-repository.js";
+import { workspaceRepository } from "../../schemas/workspace-repository.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
   acceptInvitation,
@@ -63,6 +63,7 @@ import {
   openPrivateTask,
   openTaskAgent,
   openWorkspace,
+  registerRepositories,
   startTask,
   WORKSPACE_ROLE,
   workspaceDb,
@@ -155,7 +156,6 @@ import {
   listRepositorySetups,
   listRunActions,
   readInstallScript,
-  readRepositorySetup,
   readRunActions,
   removeInstallScript,
   removeRepositorySetup,
@@ -448,15 +448,12 @@ it.layer(getTestDB())(
           const mine = yield* openOwnedWorkspace;
           const theirs = yield* openOwnedWorkspace;
           yield* setInstallScript(theirs, "theirs", AT);
+          yield* registerRepositories("acme/relay");
           yield* setRepositorySetup(theirs, "acme/relay", SETUP, "theirs", AT);
           yield* setRunActions(theirs, "acme/relay", [{ label: "Dev", command: "theirs" }], AT);
 
           assert.equal(Option.isNone(yield* readInstallScript(mine.workspace.id)), true);
           assert.deepEqual(yield* listRepositorySetups(mine), []);
-          assert.equal(
-            Option.isNone(yield* readRepositorySetup(mine.workspace.id, "acme/relay", SETUP)),
-            true,
-          );
           assert.equal(yield* removeInstallScript(mine), false);
           assert.equal(yield* removeRepositorySetup(mine, "acme/relay", SETUP), false);
           assert.deepEqual(yield* listRunActions(mine), []);
@@ -644,6 +641,7 @@ it.layer(getTestDB())(
 
             const workspace = yield* openWorkspace(dean);
             yield* joinWorkspace(workspace, charles);
+            yield* registerRepositories("acme/relay", "acme/site");
 
             yield* addWorkspaceTokenRepositories(
               yield* memberDb(charles),
@@ -699,6 +697,7 @@ it.layer(getTestDB())(
             const [ada, grace] = [yield* openAccount, yield* openAccount];
             const workspace = yield* openWorkspace(ada);
             yield* joinWorkspace(workspace, grace);
+            yield* registerRepositories("acme/relay");
             yield* addWorkspaceTokenRepositories(
               yield* memberDb(grace),
               workspace,
@@ -709,11 +708,14 @@ it.layer(getTestDB())(
             yield* db.delete(user).where(eq(user.id, grace));
 
             const kept = yield* db
-              .select({ addedBy: workspaceTokenRepository.addedByUserId })
-              .from(workspaceTokenRepository)
-              .where(eq(workspaceTokenRepository.organizationId, workspace));
+              .select({
+                addedBy: workspaceRepository.tokenAddedByUserId,
+                addedAt: workspaceRepository.tokenAddedAt,
+              })
+              .from(workspaceRepository)
+              .where(eq(workspaceRepository.organizationId, workspace));
 
-            expect(kept).toEqual([{ addedBy: null }]);
+            expect(kept).toEqual([{ addedBy: null, addedAt: new Date(1) }]);
             expect(yield* listWorkspaceTokenRepositories(yield* memberDb(ada), workspace)).toEqual(
               [],
             );

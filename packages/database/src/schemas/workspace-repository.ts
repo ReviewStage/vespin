@@ -22,7 +22,9 @@ export const workspaceRepository = pgTable(
       onDelete: "set null",
     }),
     appCheckedAt: timestamptz("app_checked_at"),
+    appUncheckedAt: timestamptz("app_unchecked_at"),
     setupScript: text("setup_script"),
+    setupUpdatedAt: timestamptz("setup_updated_at"),
     archiveScript: text("archive_script"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -34,6 +36,9 @@ export const workspaceRepository = pgTable(
     ),
     index("workspace_repository_github_repository").on(table.githubRepositoryId),
     index("workspace_repository_token_added_by").on(table.tokenAddedByUserId),
+    index("workspace_repository_organization_token")
+      .on(table.organizationId)
+      .where(sql`${table.tokenAddedAt} is not null`),
     index("workspace_repository_app_checked_by").on(table.appCheckedByUserId),
     check(
       "workspace_repository_token_added",

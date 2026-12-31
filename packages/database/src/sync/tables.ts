@@ -70,6 +70,7 @@ import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-v
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
 import { workspacePreference } from "../schemas/workspace-preference.js";
+import { workspaceRepository } from "../schemas/workspace-repository.js";
 import {
   workspaceInstallScript,
   workspaceRepositoryRunAction,
@@ -1072,7 +1073,21 @@ export const workspaceInstallScriptSync = defineSyncTable(workspaceInstallScript
   topics: [{ kind: TOPIC.WORKSPACE, column: workspaceInstallScript.organizationId }],
 });
 
-export const workspaceRepositorySetupSync = defineSyncTable(workspaceRepositorySetup, {
+export const workspaceRepositorySync = defineSyncTable(workspaceRepository, {
+  topics: [{ kind: TOPIC.WORKSPACE, column: workspaceRepository.organizationId }],
+  ignore: [
+    workspaceRepository.tokenAddedByUserId,
+    workspaceRepository.tokenAddedAt,
+    workspaceRepository.appCheckedByUserId,
+    workspaceRepository.appCheckedAt,
+    workspaceRepository.appUncheckedAt,
+    workspaceRepository.archiveScript,
+    workspaceRepository.createdAt,
+    workspaceRepository.updatedAt,
+  ],
+});
+
+const workspaceRepositorySetupSync = defineSyncTable(workspaceRepositorySetup, {
   topics: [{ kind: TOPIC.WORKSPACE, column: workspaceRepositorySetup.organizationId }],
 });
 
@@ -1101,6 +1116,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   workspacePreferenceSync,
   workspaceSandboxSizeSync,
   workspaceInstallScriptSync,
+  workspaceRepositorySync,
   workspaceRepositorySetupSync,
   workspaceRepositoryRunActionSync,
   githubApprovalRequestSync,

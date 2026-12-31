@@ -1,9 +1,7 @@
-import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
-import { and, eq, inArray, isNotNull, isNull, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect, Option, Schema } from "effect";
+import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { MemberDatabaseSchema } from "../core/member-database.js";
 import {
   Database,
   type DatabaseServices,
@@ -11,125 +9,75 @@ import {
   queryBuilder,
   type StoreFailure,
 } from "../core/query.js";
-import type { MemberDatabase } from "../core/scoped-db.js";
+import type { ManagedWorkspaceDatabase, MemberDatabase } from "../core/scoped-db.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubRepository } from "../schemas/github-repository.js";
 import { workspaceRepository } from "../schemas/workspace-repository.js";
-import { workspaceRepositorySetup } from "../schemas/workspace-sandbox-script.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import { workspaceUncheckedAppRepository } from "../schemas/workspace-unchecked-app-repository.js";
 import { noteGitHubRepositories, type RepositorySighting } from "./github-repositories.js";
 import { workspaceReachableBy } from "./workspace-store.js";
 
-const NamedSchema = Schema.Struct({
-  organizationId: Schema.String,
-  names: Schema.Array(Schema.String),
-});
-
-const IdSchema = Schema.Struct({ id: Schema.String });
-
 const loweredName = sql<string>`lower(${githubRepository.fullName})`;
 
-const lockRows = SqlSchema.findAll({
-  Request: NamedSchema,
-  Result: IdSchema,
-  execute: ({ organizationId, names }) =>
-    Database.use((db) => {
-      const named = db
-        .select({ id: githubRepository.id })
-        .from(githubRepository)
-        .where(inArray(loweredName, [...names]))
-        .as("named");
+export class RepositoryUnregistered extends Data.TaggedError("RepositoryUnregistered")<{
+  readonly repository: string;
+}> {}
 
-      return db
+export function blankRow({ organizationId, now }: { organizationId: string; now: Date }) {
+  const at = sql<Date>`${now.toISOString()}::timestamptz`;
+
+  return {
+    id: sql<string>`gen_random_uuid()`.as("id"),
+    organizationId: sql<string>`${organizationId}::text`.as("organization_id"),
+    githubRepositoryId: githubRepository.id,
+    tokenAddedByUserId: sql<string | null>`null::text`.as("token_added_by_user_id"),
+    tokenAddedAt: sql<Date | null>`null::timestamptz`.as("token_added_at"),
+    appCheckedByUserId: sql<string | null>`null::text`.as("app_checked_by_user_id"),
+    appCheckedAt: sql<Date | null>`null::timestamptz`.as("app_checked_at"),
+    appUncheckedAt: sql<Date | null>`null::timestamptz`.as("app_unchecked_at"),
+    setupScript: sql<string | null>`null::text`.as("setup_script"),
+    setupUpdatedAt: sql<Date | null>`null::timestamptz`.as("setup_updated_at"),
+    archiveScript: sql<string | null>`null::text`.as("archive_script"),
+    createdAt: at.as("created_at"),
+    updatedAt: at.as("updated_at"),
+  };
+}
+
+export const ROW_KEY = [workspaceRepository.organizationId, workspaceRepository.githubRepositoryId];
+
+const openRow = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    repository: Schema.String,
+    now: Schema.Date,
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ organizationId, repository, now }) =>
+    Database.use((db) =>
+      db
         .insert(workspaceRepository)
         .select((qb) =>
           qb
-            .select({
-              id: sql<string>`gen_random_uuid()`.as("id"),
-              organizationId: sql<string>`${organizationId}::text`.as("organization_id"),
-              githubRepositoryId: named.id,
-              tokenAddedByUserId: sql<null>`null::text`.as("token_added_by_user_id"),
-              tokenAddedAt: sql<null>`null::timestamptz`.as("token_added_at"),
-              appCheckedByUserId: sql<null>`null::text`.as("app_checked_by_user_id"),
-              appCheckedAt: sql<null>`null::timestamptz`.as("app_checked_at"),
-              setupScript: sql<null>`null::text`.as("setup_script"),
-              archiveScript: sql<null>`null::text`.as("archive_script"),
-              createdAt: sql<Date>`now()`.as("created_at"),
-              updatedAt: sql<Date>`now()`.as("updated_at"),
-            })
-            .from(named)
-            .orderBy(named.id),
+            .select(blankRow({ organizationId, now }))
+            .from(githubRepository)
+            .where(eq(loweredName, repository.toLowerCase())),
         )
-        .onConflictDoUpdate({
-          target: [workspaceRepository.organizationId, workspaceRepository.githubRepositoryId],
-          set: { updatedAt: sql`excluded.updated_at` },
-        })
-        .returning({ id: workspaceRepository.id });
-    }),
-});
-
-const setupScript = alias(workspaceRepositorySetup, "setup_script");
-
-const archiveScript = alias(workspaceRepositorySetup, "archive_script");
-
-const fillRows = SqlSchema.void({
-  Request: Schema.Struct({ organizationId: Schema.String, ids: Schema.Array(Schema.String) }),
-  execute: ({ organizationId, ids }) =>
-    Database.use((db) =>
-      db
-        .update(workspaceRepository)
-        .set({
-          tokenAddedByUserId: sql`${workspaceTokenRepository.addedByUserId}`,
-          tokenAddedAt: sql`${workspaceTokenRepository.addedAt}`,
-          setupScript: sql`${setupScript.script}`,
-          archiveScript: sql`${archiveScript.script}`,
-        })
-        .from(githubRepository)
-        .leftJoin(
-          workspaceTokenRepository,
-          and(
-            eq(workspaceTokenRepository.organizationId, organizationId),
-            sql`lower(${workspaceTokenRepository.repository}) = ${loweredName}`,
-          ),
-        )
-        .leftJoin(
-          setupScript,
-          and(
-            eq(setupScript.organizationId, organizationId),
-            sql`lower(${setupScript.repository}) = ${loweredName}`,
-            eq(setupScript.kind, REPOSITORY_SCRIPT_KIND.SETUP),
-          ),
-        )
-        .leftJoin(
-          archiveScript,
-          and(
-            eq(archiveScript.organizationId, organizationId),
-            sql`lower(${archiveScript.repository}) = ${loweredName}`,
-            eq(archiveScript.kind, REPOSITORY_SCRIPT_KIND.ARCHIVE),
-          ),
-        )
-        .where(
-          and(
-            inArray(workspaceRepository.id, [...ids]),
-            eq(githubRepository.id, workspaceRepository.githubRepositoryId),
-          ),
-        ),
+        .onConflictDoUpdate({ target: ROW_KEY, set: { updatedAt: sql`excluded.updated_at` } })
+        .returning({ id: workspaceRepository.id }),
     ),
 });
 
-export const mirrorWorkspaceRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
-  organizationId: string,
-  repositories: readonly string[],
-): Effect.fn.Return<readonly string[], StoreFailure, DatabaseServices> {
-  const names = [...new Set(repositories.map((repository) => repository.toLowerCase()))];
+export const openWorkspaceRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: ManagedWorkspaceDatabase,
+  repository: string,
+  now: Date,
+): Effect.fn.Return<string, StoreFailure | RepositoryUnregistered, DatabaseServices> {
+  const row = yield* openRow({ organizationId: db.workspace.id, repository, now });
 
-  if (names.length === 0) return [];
-  const ids = (yield* lockRows({ organizationId, names })).map((row) => row.id);
+  if (Option.isNone(row)) return yield* new RepositoryUnregistered({ repository });
 
-  if (ids.length > 0) yield* fillRows({ organizationId, ids });
-
-  return ids;
+  return row.value.id;
 });
 
 const RepositoryIdsSchema = Schema.Array(Schema.Number);
@@ -151,8 +99,6 @@ const findCheckedIds = SqlSchema.findAll({
     ),
 });
 
-const CheckedRowSchema = Schema.Struct({ id: Schema.Number });
-
 const checkRows = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.NullOr(Schema.String),
@@ -160,27 +106,17 @@ const checkRows = SqlSchema.findAll({
     repositoryIds: RepositoryIdsSchema,
     now: Schema.Date,
   }),
-  Result: CheckedRowSchema,
-  execute: ({ userId, organizationId, repositoryIds, now }) => {
-    const checkedAt = sql<Date>`${now.toISOString()}::timestamptz`;
-
-    return Database.use((db) =>
+  Result: Schema.Struct({ id: Schema.Number }),
+  execute: ({ userId, organizationId, repositoryIds, now }) =>
+    Database.use((db) =>
       db
         .insert(workspaceRepository)
         .select((qb) =>
           qb
             .select({
-              id: sql<string>`gen_random_uuid()`.as("id"),
-              organizationId: sql<string>`${organizationId}::text`.as("organization_id"),
-              githubRepositoryId: githubRepository.id,
-              tokenAddedByUserId: sql<null>`null::text`.as("token_added_by_user_id"),
-              tokenAddedAt: sql<null>`null::timestamptz`.as("token_added_at"),
+              ...blankRow({ organizationId, now }),
               appCheckedByUserId: sql<string | null>`${userId}::text`.as("app_checked_by_user_id"),
-              appCheckedAt: checkedAt.as("app_checked_at"),
-              setupScript: sql<null>`null::text`.as("setup_script"),
-              archiveScript: sql<null>`null::text`.as("archive_script"),
-              createdAt: checkedAt.as("created_at"),
-              updatedAt: checkedAt.as("updated_at"),
+              appCheckedAt: sql<Date>`${now.toISOString()}::timestamptz`.as("app_checked_at"),
             })
             .from(githubRepository)
             .where(
@@ -192,17 +128,17 @@ const checkRows = SqlSchema.findAll({
             .orderBy(githubRepository.id),
         )
         .onConflictDoUpdate({
-          target: [workspaceRepository.organizationId, workspaceRepository.githubRepositoryId],
+          target: ROW_KEY,
           set: {
             appCheckedByUserId: sql`excluded.app_checked_by_user_id`,
             appCheckedAt: sql`excluded.app_checked_at`,
+            appUncheckedAt: null,
             updatedAt: sql`excluded.updated_at`,
           },
           setWhere: isNull(workspaceRepository.appCheckedAt),
         })
         .returning({ id: workspaceRepository.githubRepositoryId }),
-    );
-  },
+    ),
 });
 
 const namesOf = (repositoryIds: readonly number[]) =>
@@ -211,9 +147,30 @@ const namesOf = (repositoryIds: readonly number[]) =>
     .from(githubRepository)
     .where(inArray(githubRepository.id, [...repositoryIds]));
 
-const deleteTokenRows = SqlSchema.findAll({
-  Request: Schema.Struct({ organizationId: Schema.String, repositoryIds: RepositoryIdsSchema }),
-  Result: Schema.Struct({ repository: Schema.String }),
+const RepositoriesKeySchema = Schema.Struct({
+  organizationId: Schema.String,
+  repositoryIds: RepositoryIdsSchema,
+});
+
+const clearTokens = SqlSchema.void({
+  Request: RepositoriesKeySchema,
+  execute: ({ organizationId, repositoryIds }) =>
+    Database.use((db) =>
+      db
+        .update(workspaceRepository)
+        .set({ tokenAddedByUserId: null, tokenAddedAt: null })
+        .where(
+          and(
+            eq(workspaceRepository.organizationId, organizationId),
+            inArray(workspaceRepository.githubRepositoryId, [...repositoryIds]),
+            isNotNull(workspaceRepository.tokenAddedAt),
+          ),
+        ),
+    ),
+});
+
+const deleteTokenRows = SqlSchema.void({
+  Request: RepositoriesKeySchema,
   execute: ({ organizationId, repositoryIds }) =>
     Database.use((db) =>
       db
@@ -223,47 +180,18 @@ const deleteTokenRows = SqlSchema.findAll({
             eq(workspaceTokenRepository.organizationId, organizationId),
             inArray(sql`lower(${workspaceTokenRepository.repository})`, namesOf(repositoryIds)),
           ),
-        )
-        .returning({ repository: workspaceTokenRepository.repository }),
+        ),
     ),
 });
 
 const dropTakenOverTokens = /* @__PURE__ */ Effect.fnUntraced(function* (
   organizationId: string,
-  checked: readonly (typeof CheckedRowSchema.Type)[],
+  repositoryIds: readonly number[],
 ): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
-  if (checked.length === 0) return;
+  if (repositoryIds.length === 0) return;
 
-  const dropped = yield* deleteTokenRows({
-    organizationId,
-    repositoryIds: checked.map((row) => row.id),
-  });
-
-  yield* mirrorWorkspaceRepositories(
-    organizationId,
-    dropped.map((row) => row.repository),
-  );
-});
-
-const uncheckRows = SqlSchema.void({
-  Request: Schema.Struct({
-    db: MemberDatabaseSchema,
-    organizationId: Schema.String,
-    repositoryIds: RepositoryIdsSchema,
-    now: Schema.Date,
-  }),
-  execute: ({ db, organizationId, repositoryIds, now }) =>
-    db.updateWorkspaceRepositories(
-      {
-        appCheckedByUserId: null,
-        appCheckedAt: null,
-        updatedAt: sql`${now.toISOString()}::timestamptz`,
-      },
-      and(
-        eq(workspaceRepository.organizationId, organizationId),
-        inArray(workspaceRepository.githubRepositoryId, [...repositoryIds]),
-      ),
-    ),
+  yield* clearTokens({ organizationId, repositoryIds });
+  yield* deleteTokenRows({ organizationId, repositoryIds });
 });
 
 const MemberWriteSchema = Schema.Struct({
@@ -271,6 +199,39 @@ const MemberWriteSchema = Schema.Struct({
   organizationId: Schema.String,
   repositoryIds: RepositoryIdsSchema,
   now: Schema.Date,
+});
+
+const uncheckRows = SqlSchema.void({
+  Request: MemberWriteSchema,
+  execute: ({ userId, organizationId, repositoryIds, now }) =>
+    Database.use((db) =>
+      db
+        .insert(workspaceRepository)
+        .select((qb) =>
+          qb
+            .select({
+              ...blankRow({ organizationId, now }),
+              appUncheckedAt: sql<Date>`${now.toISOString()}::timestamptz`.as("app_unchecked_at"),
+            })
+            .from(githubRepository)
+            .where(
+              and(
+                inArray(githubRepository.id, [...repositoryIds]),
+                workspaceReachableBy(userId, sql`${organizationId}`),
+              ),
+            )
+            .orderBy(githubRepository.id),
+        )
+        .onConflictDoUpdate({
+          target: ROW_KEY,
+          set: {
+            appCheckedByUserId: null,
+            appCheckedAt: null,
+            appUncheckedAt: sql`coalesce(${workspaceRepository.appUncheckedAt}, excluded.app_unchecked_at)`,
+            updatedAt: sql`excluded.updated_at`,
+          },
+        }),
+    ),
 });
 
 const rememberUnchecked = SqlSchema.void({
@@ -344,21 +305,18 @@ const claimCarryOver = SqlSchema.findAll({
 });
 
 const findUncheckedIds = SqlSchema.findAll({
-  Request: Schema.Struct({ organizationId: Schema.String, repositoryIds: RepositoryIdsSchema }),
+  Request: RepositoriesKeySchema,
   Result: Schema.Struct({ id: Schema.Number }),
   execute: ({ organizationId, repositoryIds }) =>
     Database.use((db) =>
       db
-        .select({ id: githubRepository.id })
-        .from(githubRepository)
-        .innerJoin(
-          workspaceUncheckedAppRepository,
-          sql`lower(${workspaceUncheckedAppRepository.repository}) = ${loweredName}`,
-        )
+        .select({ id: workspaceRepository.githubRepositoryId })
+        .from(workspaceRepository)
         .where(
           and(
-            eq(workspaceUncheckedAppRepository.organizationId, organizationId),
-            inArray(githubRepository.id, [...repositoryIds]),
+            eq(workspaceRepository.organizationId, organizationId),
+            inArray(workspaceRepository.githubRepositoryId, [...repositoryIds]),
+            isNotNull(workspaceRepository.appUncheckedAt),
           ),
         ),
     ),
@@ -380,7 +338,10 @@ const checkUnlessUnchecked = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (repositoryIds.length === 0) return;
   const checked = yield* checkRows({ userId: null, organizationId, repositoryIds, now });
-  yield* dropTakenOverTokens(organizationId, checked);
+  yield* dropTakenOverTokens(
+    organizationId,
+    checked.map((row) => row.id),
+  );
 });
 
 export function checkedAppRepositoryIds(
@@ -402,22 +363,22 @@ export const setAppRepositoriesChecked = /* @__PURE__ */ Effect.fnUntraced(funct
     organizationId: workspaceId,
     repositoryIds: repositories.map((one) => one.id),
     now,
+    userId: db.userId,
   };
 
   yield* noteGitHubRepositories(repositories);
 
   yield* inTransaction(
     checked
-      ? Effect.andThen(
-          forgetUnchecked({ ...write, userId: db.userId }),
-          Effect.flatMap(checkRows({ ...write, userId: db.userId }), (rows) =>
-            dropTakenOverTokens(workspaceId, rows),
-          ),
-        )
-      : Effect.andThen(
-          uncheckRows({ ...write, db }),
-          rememberUnchecked({ ...write, userId: db.userId }),
-        ),
+      ? Effect.gen(function* () {
+          const rows = yield* checkRows(write);
+          yield* dropTakenOverTokens(
+            workspaceId,
+            rows.map((row) => row.id),
+          );
+          yield* forgetUnchecked(write);
+        })
+      : Effect.andThen(uncheckRows(write), rememberUnchecked(write)),
   );
 });
 
@@ -476,19 +437,32 @@ const OwnerMoveSchema = Schema.Struct({
 
 const ownerOf = (fullName: SQLWrapper) => sql<string>`lower(split_part(${fullName}, '/', 1))`;
 
+const CHOSEN = or(
+  isNotNull(workspaceRepository.appCheckedAt),
+  isNotNull(workspaceRepository.appUncheckedAt),
+);
+
 const clearOwnerChecks = SqlSchema.void({
-  Request: Schema.Struct({ organizationId: Schema.String, owners: Schema.Array(Schema.String) }),
-  execute: ({ organizationId, owners }) =>
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    owners: Schema.Array(Schema.String),
+    unchecked: Schema.Boolean,
+  }),
+  execute: ({ organizationId, owners, unchecked }) =>
     Database.use((db) =>
       db
         .update(workspaceRepository)
-        .set({ appCheckedByUserId: null, appCheckedAt: null })
+        .set({
+          appCheckedByUserId: null,
+          appCheckedAt: null,
+          ...(unchecked && { appUncheckedAt: null }),
+        })
         .from(githubRepository)
         .where(
           and(
             eq(workspaceRepository.organizationId, organizationId),
             eq(githubRepository.id, workspaceRepository.githubRepositoryId),
-            isNotNull(workspaceRepository.appCheckedAt),
+            CHOSEN,
             inArray(ownerOf(githubRepository.fullName), [...owners]),
           ),
         ),
@@ -496,26 +470,19 @@ const clearOwnerChecks = SqlSchema.void({
 });
 
 const copyOwnerChecks = SqlSchema.findAll({
-  Request: OwnerMoveSchema,
-  Result: CheckedRowSchema,
-  execute: ({ source, target, owners }) =>
+  Request: Schema.Struct({ ...OwnerMoveSchema.fields, now: Schema.Date }),
+  Result: Schema.Struct({ id: Schema.Number, checked: Schema.Boolean }),
+  execute: ({ source, target, owners, now }) =>
     Database.use((db) =>
       db
         .insert(workspaceRepository)
         .select((qb) =>
           qb
             .select({
-              id: sql<string>`gen_random_uuid()`.as("id"),
-              organizationId: sql<string>`${target}::text`.as("organization_id"),
-              githubRepositoryId: workspaceRepository.githubRepositoryId,
-              tokenAddedByUserId: sql<null>`null::text`.as("token_added_by_user_id"),
-              tokenAddedAt: sql<null>`null::timestamptz`.as("token_added_at"),
+              ...blankRow({ organizationId: target, now }),
               appCheckedByUserId: workspaceRepository.appCheckedByUserId,
               appCheckedAt: workspaceRepository.appCheckedAt,
-              setupScript: sql<null>`null::text`.as("setup_script"),
-              archiveScript: sql<null>`null::text`.as("archive_script"),
-              createdAt: sql<Date>`now()`.as("created_at"),
-              updatedAt: sql<Date>`now()`.as("updated_at"),
+              appUncheckedAt: workspaceRepository.appUncheckedAt,
             })
             .from(workspaceRepository)
             .innerJoin(
@@ -525,21 +492,25 @@ const copyOwnerChecks = SqlSchema.findAll({
             .where(
               and(
                 eq(workspaceRepository.organizationId, source),
-                isNotNull(workspaceRepository.appCheckedAt),
+                CHOSEN,
                 inArray(ownerOf(githubRepository.fullName), [...owners]),
               ),
             )
             .orderBy(workspaceRepository.githubRepositoryId),
         )
         .onConflictDoUpdate({
-          target: [workspaceRepository.organizationId, workspaceRepository.githubRepositoryId],
+          target: ROW_KEY,
           set: {
             appCheckedByUserId: sql`excluded.app_checked_by_user_id`,
             appCheckedAt: sql`excluded.app_checked_at`,
+            appUncheckedAt: sql`coalesce(${workspaceRepository.appUncheckedAt}, excluded.app_unchecked_at)`,
             updatedAt: sql`excluded.updated_at`,
           },
         })
-        .returning({ id: workspaceRepository.githubRepositoryId }),
+        .returning({
+          id: workspaceRepository.githubRepositoryId,
+          checked: sql<boolean>`${workspaceRepository.appCheckedAt} is not null`,
+        }),
     ),
 });
 
@@ -590,9 +561,14 @@ export const moveAppRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (owners.length === 0) return;
   const move = { source, target, owners };
+  const now = yield* DateTime.nowAsDate;
+  yield* clearOwnerChecks({ organizationId: target, owners, unchecked: false });
+  const copied = yield* copyOwnerChecks({ ...move, now });
+  yield* dropTakenOverTokens(
+    target,
+    copied.flatMap((row) => (row.checked ? [row.id] : [])),
+  );
+  yield* clearOwnerChecks({ organizationId: source, owners, unchecked: true });
   yield* deleteRepeatedUnchecked(move);
   yield* moveUnchecked(move);
-  yield* clearOwnerChecks({ organizationId: target, owners });
-  yield* dropTakenOverTokens(target, yield* copyOwnerChecks(move));
-  yield* clearOwnerChecks({ organizationId: source, owners });
 });
