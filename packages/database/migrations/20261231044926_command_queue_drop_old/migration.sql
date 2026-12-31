@@ -28,6 +28,12 @@ SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint
 SET LOCAL statement_timeout = '30s';
 --> statement-breakpoint
+-- Dropping a table fires no row trigger, so a recording only "machine_command" still names is tombstoned here. A file
+-- answer needs none: its key is tombstoned before its upload.
+INSERT INTO "attachment_blob_tombstone" ("key")
+SELECT "recording_blob_key" FROM "machine_command" WHERE "recording_blob_key" IS NOT NULL
+ON CONFLICT ("key") DO UPDATE SET "created_at" = least("attachment_blob_tombstone"."created_at", excluded."created_at");
+--> statement-breakpoint
 DROP TABLE IF EXISTS "device_agent_request";
 --> statement-breakpoint
 DROP TABLE IF EXISTS "sandbox_request";
