@@ -8,7 +8,6 @@ import {
   foregroundStyle,
   frame,
   lineLimit,
-  listRowBackground,
   monospacedDigit,
   onGeometryChange,
 } from "@expo/ui/swift-ui/modifiers";
@@ -108,7 +107,6 @@ function PartRow({ row }: { readonly row: ContextRow }) {
     <HStack
       spacing={SPACE.S2}
       modifiers={[
-        listRowBackground(colors.RAISED),
         accessibilityElement("ignore"),
         accessibilityLabel(row.label),
         accessibilityValue(value),
@@ -175,7 +173,12 @@ export function ContextRows({
       {open ? rows.map((row) => <PartRow key={row.part} row={row} />) : null}
       {open
         ? contextStats(context, now).map((stat) => (
-            <ValueRow key={stat.label} label={stat.label} value={stat.value} />
+            <ValueRow
+              key={stat.label}
+              ground={ROW_GROUND.SYSTEM}
+              label={stat.label}
+              value={stat.value}
+            />
           ))
         : null}
     </>
@@ -235,7 +238,6 @@ export function ModelCostRow({
     <HStack
       spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[
-        listRowBackground(colors.RAISED),
         accessibilityElement("ignore"),
         accessibilityLabel(model),
         accessibilityValue(heard),
