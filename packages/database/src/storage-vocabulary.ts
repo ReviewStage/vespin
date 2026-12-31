@@ -72,3 +72,11 @@ export const INBOX_ATTACHMENT_KIND = {
 
 export type InboxAttachmentKind =
   (typeof INBOX_ATTACHMENT_KIND)[keyof typeof INBOX_ATTACHMENT_KIND];
+
+export const SECTION_ENTRY_TARGET = {
+  TASK: "task",
+  AGENT: "agent",
+} as const;
+
+export type SectionEntryTargetKind =
+  (typeof SECTION_ENTRY_TARGET)[keyof typeof SECTION_ENTRY_TARGET];

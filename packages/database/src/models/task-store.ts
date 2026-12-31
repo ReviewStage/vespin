@@ -63,7 +63,6 @@ import { task, taskNumberCounter } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { taskPin } from "../schemas/task-pin.js";
 import { taskRead } from "../schemas/task-read.js";
-import { taskSectionEntry } from "../schemas/task-section.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { AGENT_PLACE, agentPlaceOf } from "./agent-place.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
@@ -77,6 +76,7 @@ import { transactionArmingDueChecks } from "./due-checks.js";
 import { TASK_HOME_REPOSITORY } from "./home-repository.js";
 import { settleAgentInboxItems, settleTaskInboxItems } from "./inbox-settle.js";
 import { taskMadeByRun } from "./run-tasks.js";
+import { deleteSectionEntries } from "./section-entry-rows.js";
 import {
   leaveTaskBlocks,
   lockTasksForBlocks,
@@ -1641,12 +1641,6 @@ function pinAsAsked(
     : placePin({ userId: db.userId, taskId, position, now });
 }
 
-const leaveSections = SqlSchema.void({
-  Request: Schema.String,
-  execute: (taskId) =>
-    Database.use((db) => db.delete(taskSectionEntry).where(eq(taskSectionEntry.taskId, taskId))),
-});
-
 const followingAgentsAndInbox = Effect.fnUntraced(function* (
   taskId: string,
   organizationId: string,
@@ -1970,7 +1964,7 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
           yield* followingAgentsAndInbox(taskId, row.organizationId);
 
           if (row.organizationId !== locked.value.organizationId) {
-            yield* leaveSections(taskId);
+            yield* deleteSectionEntries({ taskIds: [taskId] });
             yield* leaveTaskBlocks(taskId);
           }
         });
@@ -2260,6 +2254,7 @@ export function deleteTaskCommitted<R = never>(
       const removed = yield* deletingAttachments(removeTask({ db, taskId }));
 
       if (Option.isNone(removed)) return Option.none();
+      yield* deleteSectionEntries({ taskIds: [taskId], agentIds: agents.map(({ id }) => id) });
       yield* deleteConversations(conversationIds);
 
       return Option.some({ txid: removed.value.txid });
