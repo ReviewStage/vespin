@@ -95,6 +95,7 @@ it.layer(getTestDB())("the message mirror", (it) => {
       yield* sql`insert into messages (id, user_id, conversation_id, seq, turn_id, client_id, role, parts, placed_at, sender, sender_name, sender_agent_id, awaits_turn_id)
         values (${id}, ${owner}, ${manager.conversationId}, 900001, ${turnId}, 'line-1', 'assistant', '[]', now(), 'agent', 'Ada', ${manager.id}, ${turnId})`;
       yield* sql`update messages set revision = 2 where id = ${id}`;
+
       const streaming = {
         kind: "transcript",
         conversation: manager.conversationId,
