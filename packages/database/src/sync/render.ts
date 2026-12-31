@@ -86,12 +86,13 @@ function lookedUp(
 ): string {
   const parent = quoteIdentifier(lookup.table);
   const pairs = topics.map((topic) => `(${topicJson(topic, parent)})`).join(", ");
+  const by = `${record}.${quoteIdentifier(lookup.by)}`;
 
   return [
     "sync_topics := sync_topics || coalesce((",
     `\t\t\tSELECT jsonb_agg("sync_lookup"."topic") FROM ${parent}`,
     `\t\t\tCROSS JOIN LATERAL (VALUES ${pairs}) AS "sync_lookup"("topic")`,
-    `\t\t\tWHERE ${parent}.${quoteIdentifier(lookup.key)} = ${record}.${quoteIdentifier(lookup.by)}`,
+    `\t\t\tWHERE ${parent}.${quoteIdentifier(lookup.key)} = ${lookup.byCast === undefined ? by : `${by}::${lookup.byCast}`}`,
     "\t\t), '[]');",
   ].join("\n");
 }
@@ -100,17 +101,31 @@ function lookupChanged(lookup: SyncTableLookup, topic: SyncColumnTopic): string 
   return ["TG_OP <> 'UPDATE'", ...[lookup.by, ...topic.changes].map(distinct)].join(" OR ");
 }
 
+function nestedWhen(condition: string, statement: string): string {
+  return `IF ${condition} THEN\n\t\t\t${statement.replaceAll("\n", "\n\t")}\n\t\tEND IF;`;
+}
+
 function lookupTopics(lookup: SyncTableLookup, record: Record): readonly string[] {
   const written = lookup.topics.filter((topic) => topic.on === TOPIC_ON.WRITE);
   const changed = lookup.topics.filter((topic) => topic.on === TOPIC_ON.CHANGE);
 
-  return [
+  const statements = [
     ...(written.length === 0 ? [] : [lookedUp(lookup, written, record)]),
-    ...changed.map(
-      (topic) =>
-        `IF ${lookupChanged(lookup, topic)} THEN\n\t\t\t${lookedUp(lookup, [topic], record).replaceAll("\n", "\n\t")}\n\t\tEND IF;`,
+    ...changed.map((topic) =>
+      nestedWhen(lookupChanged(lookup, topic), lookedUp(lookup, [topic], record)),
     ),
   ];
+
+  const when = lookup.when;
+
+  if (when === undefined) return statements;
+
+  return statements.map((statement) =>
+    nestedWhen(
+      `${record}.${quoteIdentifier(when.column)} = ${quoteLiteral(when.equals)}`,
+      statement,
+    ),
+  );
 }
 
 function recordBlock(table: SyncTable, record: Record): string {

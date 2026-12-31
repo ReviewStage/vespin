@@ -5,7 +5,7 @@ import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { ACT_KIND } from "../acts.js";
-import type { AppStateSnapshot } from "../app-state.js";
+import { type AppStateSnapshot, EVERY_WORKSPACE } from "../app-state.js";
 import { appStateStore } from "../app-state-slices.js";
 import { initialAppState } from "../client/app-state-store.js";
 import type { ActPortClient } from "../contract/index.js";
@@ -190,6 +190,17 @@ it("follows and retries GitHub's repositories by workspace, and its token by acc
   ]);
 });
 
+it("follows and retries every workspace's repositories by no workspace of its own", async () => {
+  const page = await mounted(() => useLiveRead(repositoryListQuery(EVERY_WORKSPACE)));
+
+  expect(page.opened.mock.calls).toEqual([[{}]]);
+  await act(async () => page.now()?.retry());
+  expect(page.retried.mock.calls).toEqual([[{}]]);
+
+  await page.write({ [LIVE_READ.REPOSITORY_LISTS]: { [EVERY_WORKSPACE]: { failed: true } } });
+  expect(page.now()?.held).toEqual({ standing: HELD_STANDING.NEVER_FAILED });
+});
+
 it("follows and retries a manager's followers by workspace and agent, and machines by account", async () => {
   const page = await mounted(() => [
     useLiveRead(agentFollowersQuery("acme", "scout")),
@@ -215,9 +226,9 @@ it("follows and retries a manager's followers by workspace and agent, and machin
 it("follows and retries the account's models, reading no other account's or workspace's", async () => {
   const page = await mounted(() => useLiveRead(modelsQuery("ada", "acme")));
 
-  expect(page.opened.mock.calls).toEqual([[undefined]]);
+  expect(page.opened.mock.calls).toEqual([[{ workspaceId: "acme" }]]);
   await act(async () => page.now()?.retry());
-  expect(page.retried.mock.calls).toEqual([[undefined]]);
+  expect(page.retried.mock.calls).toEqual([[{ workspaceId: "acme" }]]);
 
   await page.write({
     [LIVE_READ.MODELS]: {
@@ -247,7 +258,7 @@ it("reads the models it rests on without following them, and follows once it sto
   resting = false;
   await page.draw();
   expect(page.now()?.held).toEqual(live);
-  expect(page.opened.mock.calls).toEqual([[undefined]]);
+  expect(page.opened.mock.calls).toEqual([[{ workspaceId: "acme" }]]);
 
   resting = true;
   await page.draw();

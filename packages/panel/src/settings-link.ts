@@ -8,7 +8,7 @@ import {
   settingsViewNamed,
 } from "@repo/settings/settings-views";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useSettingsMachineStore } from "./places/routed-exits.js";
+import { useSettingsMachineStore, useSettingsUsageStore } from "./places/routed-exits.js";
 import { ROUTED_PLACE, useWindowPlace } from "./places/routed-places.js";
 
 export interface SettingsRoute {
@@ -46,6 +46,7 @@ export function useSettingsRoute(input: {
   const navigate = useNavigate();
   const here = useWindowPlace();
   const landings = useSettingsMachineStore();
+  const usageLandings = useSettingsUsageStore();
   const standing = here.place === ROUTED_PLACE.SETTINGS;
   const { params } = here;
   const slug = standing ? params.workspace : undefined;
@@ -112,7 +113,8 @@ export function useSettingsRoute(input: {
   };
 
   const open = (link: SettingsLink) => {
-    const { machineId } = link;
+    const { machineId, usageManager } = link;
+    const linked = link.workspaceId ?? workspaceId ?? listedId;
 
     landings.setState((held) => {
       const asks = held.asks + 1;
@@ -120,9 +122,21 @@ export function useSettingsRoute(input: {
       return { asks, at: machineId === undefined ? undefined : { machineId, ask: asks } };
     });
 
+    usageLandings.setState((held) => {
+      const asks = held.asks + 1;
+
+      return {
+        asks,
+        at:
+          usageManager === undefined || linked === undefined
+            ? undefined
+            : { workspaceId: linked, manager: usageManager, ask: asks },
+      };
+    });
+
     const to = link.listed === true ? undefined : link.page;
     const within = to === undefined ? undefined : link.sub;
-    const under = slugFor(link.workspaceId ?? workspaceId ?? listedId);
+    const under = slugFor(linked);
 
     const shown =
       standing && !narrow && to === view && within === sub && under === slug && to !== undefined;

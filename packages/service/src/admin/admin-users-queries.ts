@@ -7,9 +7,8 @@ import {
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { utcDayKey } from "@repo/database/models/quota";
 import { session, user } from "@repo/database/schemas/auth";
-import { adminFavorite } from "@repo/database/schemas/favorite";
 import type { AdminMetricsScope, AdminMetricsWindow } from "@repo/features/admin-wire";
-import { and, count, desc, eq, ilike, isNotNull, max, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, ilike, max, or, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { meaningfulActions, utcDay } from "./admin-activity-queries.js";
@@ -83,7 +82,6 @@ const RosterRowSchema = Schema.Struct({
   createdAt: InstantColumnSchema,
   activeDays: NullableAggregateColumnSchema,
   lastActiveDay: Schema.NullOr(Schema.String),
-  favorite: Schema.Boolean,
 });
 
 function rosterActivity(lookbackStart: Date, windowStart: Date) {
@@ -109,7 +107,6 @@ const findRosterRows = SqlSchema.findAll({
     search: Schema.NullOr(Schema.String),
     lookbackStart: Schema.Date,
     windowStart: Schema.Date,
-    viewerId: Schema.String,
   }),
   Result: RosterRowSchema,
   execute: (request) => {
@@ -123,14 +120,9 @@ const findRosterRows = SqlSchema.findAll({
           createdAt: user.createdAt,
           activeDays: activity.activeDays,
           lastActiveDay: utcDay(activity.lastActionAt),
-          favorite: isNotNull(adminFavorite.adminId),
         })
         .from(user)
         .leftJoin(activity, eq(activity.userId, user.id))
-        .leftJoin(
-          adminFavorite,
-          and(eq(adminFavorite.userId, user.id), eq(adminFavorite.adminId, request.viewerId)),
-        )
         .where(keptByRoster(request))
         .orderBy(mostRecentlyActiveFirst, desc(user.createdAt))
         .limit(ADMIN_USERS_LIMIT),
@@ -142,7 +134,6 @@ export function readAdminUsersSource(input: {
   now: number;
   scope: AdminMetricsScope;
   search: string | undefined;
-  viewerId: string;
   windowDays: AdminMetricsWindow;
 }): Effect.Effect<AdminUserListSource, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
@@ -160,7 +151,7 @@ export function readAdminUsersSource(input: {
       [
         findRosterTotal(kept),
         findSessionsSeen(kept),
-        findRosterRows({ ...kept, lookbackStart, windowStart, viewerId: input.viewerId }),
+        findRosterRows({ ...kept, lookbackStart, windowStart }),
         findUserTotal(input.scope),
         findSignInLinks(input.scope),
       ],
@@ -182,7 +173,6 @@ export function readAdminUsersSource(input: {
         activeDays: row.activeDays ?? 0,
         lastActiveDay: row.lastActiveDay,
         lastSeenAt: sessionSeenByUser.get(row.id) ?? null,
-        favorite: row.favorite,
       })),
     };
   });

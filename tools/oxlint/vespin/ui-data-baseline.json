@@ -31,7 +31,7 @@
   "apps/web/src/consent.tsx": 2,
   "apps/web/src/desktop-session.tsx": 1,
   "apps/web/src/sign-in-choices.tsx": 1,
-  "packages/panel/src/admin/admin-queries.ts": 12,
+  "packages/panel/src/admin/admin-queries.ts": 11,
   "packages/panel/src/billing.ts": 2,
   "packages/panel/src/code-coloring.ts": 1,
   "packages/panel/src/custom-mcp-reads.ts": 1,

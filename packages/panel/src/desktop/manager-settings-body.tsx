@@ -70,6 +70,7 @@ import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-pl
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { AutomationRows } from "./automations-page.js";
+import { ManagerBackgroundRow } from "./manager-background-row.js";
 import { ManagerConnectionsSection } from "./manager-connections-section.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import type {
@@ -580,12 +581,14 @@ function GeneralSection({
   const box = useAgentBox({ agentId: agent.id, agent, agents });
   const { archive, deletion } = acts;
   const personalNames = useFeatureFlag(FEATURE_FLAG.MANAGER_PERSONAL_NAME) === true;
+  const backgrounds = useFeatureFlag(FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS) === true;
 
   return (
     <>
       <ManagerProfile agent={agent} agents={agents} personalNames={personalNames} />
       <SettingsSection>
         {personalNames ? <TitleRow agent={agent} agents={agents} /> : null}
+        {backgrounds ? <ManagerBackgroundRow agent={agent} /> : null}
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} box={box} />
         <PermissionsRow agent={agent} box={box} />

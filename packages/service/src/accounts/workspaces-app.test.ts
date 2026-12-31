@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { registerDevice } from "@repo/database/models/device-store";
 import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
 import { checkedAppRepositoryIds } from "@repo/database/models/workspace-repositories";
@@ -241,6 +242,7 @@ const answered = <A>(
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       github.layer,

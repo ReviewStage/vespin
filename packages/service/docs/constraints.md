@@ -83,6 +83,8 @@ you are changing.
 
 - Never call another service inside a transaction.
 - `LISTEN` needs `DATABASE_URL_UNPOOLED`. A pooler cannot hold one.
+- Give Previews a Redis of their own. Their database is a copy, so the ids in
+  their keys are production's and would hold its locks and spend its limits.
 - Write a `message_part` row and its message's `revision` in one transaction. A
   transcript read whose cursor is past that revision skips the message, so the
   part is never sent.

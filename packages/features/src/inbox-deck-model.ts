@@ -61,13 +61,15 @@ export const DECK_DONE = {
   READ: "read",
 } as const;
 
+interface DeckRead<Item extends InboxRow> {
+  readonly kind: typeof DECK_DONE.READ;
+  readonly items: readonly Item[];
+  readonly thread: ManagerThreadView | undefined;
+}
+
 export type DeckDone<Item extends InboxRow> =
   | { readonly kind: typeof DECK_DONE.RESOLVE; readonly items: readonly Item[] }
-  | {
-      readonly kind: typeof DECK_DONE.READ;
-      readonly items: readonly Item[];
-      readonly thread: ManagerThreadView | undefined;
-    };
+  | DeckRead<Item>;
 
 export interface DeckView<Holder, Item extends InboxRow> {
   readonly deck: InboxDeck;
@@ -97,7 +99,7 @@ function openItems<Item extends InboxRow>(items: readonly Item[]): readonly Item
   return items.filter((item) => item.status === INBOX_STATUS.OPEN);
 }
 
-function deckCardAsk<Holder, Item extends InboxRow>(
+export function deckCardAsk<Holder, Item extends InboxRow>(
   card: DeckCard<Holder, Item>,
 ): string | undefined {
   const asks = openItems(deckCardItems(card)).flatMap((item) => item.digest.openAsks);
@@ -374,8 +376,12 @@ export function deckDone<Holder, Item extends InboxRow>(
 ): DeckDone<Item> {
   const open = openItems(deckCardItems(card));
 
-  if (open.length > 0) return { kind: DECK_DONE.RESOLVE, items: open };
+  return open.length > 0 ? { kind: DECK_DONE.RESOLVE, items: open } : deckRead(card);
+}
 
+export function deckRead<Holder, Item extends InboxRow>(
+  card: DeckCard<Holder, Item>,
+): DeckRead<Item> {
   return {
     kind: DECK_DONE.READ,
     items: deckCardItems(card).filter(isUnread),

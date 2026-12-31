@@ -61,6 +61,7 @@ import {
   agentWarmParamsSchema,
   agentWorkspaceListParamsSchema,
   attachmentUploadAnswerViewSchema,
+  attachmentUploadParamsSchema,
   chaptersProviderAnswerViewSchema,
   chaptersProviderWriteParamsSchema,
   chatSentOrCalledAnswerViewSchema,
@@ -94,7 +95,6 @@ import {
   agentViewersAnswerViewSchema,
   agentViewersParamsSchema,
 } from "@repo/features/agent-viewers-view";
-import { attachmentUploadRequestSchema } from "@repo/features/agent-wire";
 import {
   HOST_PAIRING_CALL_FAILURE,
   hostPairingApproveViewSchema,
@@ -121,6 +121,7 @@ import {
   agentSharedPortAnswerViewSchema,
 } from "@repo/features/port-forward-acts";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { tasksWorkspaceParamsSchema } from "@repo/features/tasks-view";
 import { ACT } from "@repo/sync";
 import { Schema as EffectSchema } from "effect";
 import { actProcedure, exactInput } from "./base.js";
@@ -315,7 +316,7 @@ export const AGENT_ACTS = declaredActs({
     byHand: true,
   }),
   AGENTS_ATTACHMENT_UPLOAD: hostAct({
-    input: attachmentUploadRequestSchema,
+    input: attachmentUploadParamsSchema,
     output: attachmentUploadAnswerViewSchema,
     refusal: "Could not upload the file on this system.",
     panelOnly: true,
@@ -859,7 +860,8 @@ export const AGENT_FOLLOWS = liveFollows({
   }),
   AGENTS_MODELS_FOLLOW: liveFollow({
     slice: LIVE_READ.MODELS,
-    hold: HOLD.ACCOUNT,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
     refusal: "Could not follow the models on this system.",
     panelOnly: true,
     retry: {

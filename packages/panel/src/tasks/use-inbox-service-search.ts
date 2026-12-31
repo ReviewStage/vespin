@@ -5,10 +5,10 @@ import {
 } from "@repo/features/inbox-service-search";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems } from "@repo/host/app-state";
-import { useQuery } from "@tanstack/react-query";
+import { heldValue } from "@repo/host/held-read";
+import { inboxFoundQuery, useRead } from "@repo/host/react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { askAct } from "../act.js";
-import { inboxFoundQuery } from "../live-reads.js";
 
 export interface InboxServiceSearchRead {
   readonly found: AppInboxItems | undefined;
@@ -36,7 +36,7 @@ export function useInboxServiceSearch(
   useEffect(() => () => search.leave(), [search]);
 
   const searching = useSyncExternalStore(search.subscribe, search.searching);
-  const { data } = useQuery(inboxFoundQuery(asks ? place : undefined));
+  const read = heldValue(useRead(inboxFoundQuery(asks ? place : undefined)));
 
-  return { found: asks ? data?.items : undefined, searching };
+  return { found: asks ? read?.items : undefined, searching };
 }

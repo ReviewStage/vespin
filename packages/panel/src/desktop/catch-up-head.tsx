@@ -1,7 +1,7 @@
 import { CATCH_UP_WORDS, catchUpLeftWords } from "@repo/features/catch-up-model";
 import { IconButton, Tooltip } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import type { FocusStanding } from "../tasks/inbox-focus.js";
+import type { FocusFinish, FocusStanding } from "../tasks/inbox-focus.js";
 import { useLaterOverdue } from "../tasks/later-list.js";
 import {
   INBOX_HEAD_VIEW,
@@ -12,18 +12,18 @@ import {
 } from "./inbox-views.js";
 import { PhoneBack, PhoneHead, PlaceMore, type TaskHeadBack } from "./phone-head.js";
 
-const DONE = "Done";
-
 function CatchUpMenu({
+  workspaceId,
   choice,
   shown,
-  onDone,
+  finish,
 }: {
+  workspaceId: string | undefined;
   choice: InboxViewChoice;
   shown: boolean;
-  onDone: (() => void) | undefined;
+  finish: FocusFinish | undefined;
 }): React.JSX.Element {
-  const overdue = useLaterOverdue();
+  const overdue = useLaterOverdue(workspaceId);
 
   const viewItem = (view: InboxHeadView, detail?: string) => ({
     label: INBOX_VIEW_WORDS[view],
@@ -38,9 +38,9 @@ function CatchUpMenu({
       thing={CATCH_UP_WORDS.TITLE}
       shown={shown}
       groups={() => [
-        ...(onDone === undefined
+        ...(finish === undefined
           ? []
-          : [[{ label: DONE, icon: <GLYPH.DONE />, onSelect: onDone }]]),
+          : [[{ label: finish.label, icon: finish.icon, onSelect: finish.onAct }]]),
         [
           ...choice.shown
             .filter((view) => view !== INBOX_HEAD_VIEW.FOCUS)
@@ -53,11 +53,13 @@ function CatchUpMenu({
 }
 
 export function CatchUpHead({
+  workspaceId,
   choice,
   shown,
   away,
   standing,
 }: {
+  workspaceId: string | undefined;
   choice: InboxViewChoice;
   shown: boolean;
   away: TaskHeadBack | undefined;
@@ -90,7 +92,12 @@ export function CatchUpHead({
               />
             </Tooltip>
           )}
-          <CatchUpMenu choice={choice} shown={shown} onDone={standing?.finish} />
+          <CatchUpMenu
+            workspaceId={workspaceId}
+            choice={choice}
+            shown={shown}
+            finish={standing?.finish}
+          />
         </>
       }
     />

@@ -210,13 +210,18 @@ it.effect(
       const kept = pullRequestsOf(standing);
       taken.length = 0;
       yield* rested(SETTINGS_PAGE.HOSTS);
+      const hosts = taken.map((read) => read.split(" ")[0]);
+      taken.length = 0;
+      yield* rested(SETTINGS_PAGE.AGENTS);
+      const agents = [...taken];
       yield* Scope.close(scope, Exit.void);
 
       assert.deepEqual(none, []);
       assert.deepEqual(kept, [1, 2, 3, 4]);
-      assert.deepEqual(
-        taken.map((read) => read.split(" ")[0]),
-        ["hosts", "machines"],
-      );
+      assert.deepEqual(hosts, ["hosts", "machines"]);
+      assert.deepEqual(agents, [
+        `providerKeys {"workspaceId":"${WORKSPACE_ID}"}`,
+        `models {"workspaceId":"${WORKSPACE_ID}"}`,
+      ]);
     }),
 );

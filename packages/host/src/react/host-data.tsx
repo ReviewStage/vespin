@@ -3,8 +3,8 @@ import { createContext, type ReactNode, useContext, useEffect, useMemo } from "r
 import type { AppStateStore } from "../app-state-slices.js";
 import type { ActPortClient } from "../contract/index.js";
 import type { KeptNowRead } from "../kept-now.js";
+import { type HoldFollow, type HostFollow, sharedFollows } from "../shared-follows.js";
 import type { TaskListCollections } from "../task-list-following.js";
-import { type HoldFollow, type HostFollow, sharedFollows } from "./shared-follows.js";
 
 export type AppStateReads = Omit<AppStateStore, "write">;
 

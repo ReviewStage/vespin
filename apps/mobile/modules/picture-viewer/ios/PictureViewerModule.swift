@@ -2,6 +2,7 @@ import AVFoundation
 import CoreImage
 import ExpoModulesCore
 import UIKit
+import VespinPlaybackAudio
 import VisionKit
 
 private let mostZoom: CGFloat = 4
@@ -44,6 +45,7 @@ private func imageViews(under view: UIView, sized size: CGSize) -> [UIImageView]
 }
 
 private func thumbnail(at place: CGRect, under root: UIView, in window: UIWindow) -> UIImageView? {
+  guard !place.isEmpty else { return nil }
   var node = root.hitTest(root.convert(CGPoint(x: place.midX, y: place.midY), from: window), with: nil)
   for _ in 0..<ancestorReach {
     guard let view = node else { break }
@@ -107,9 +109,15 @@ private func fitted(_ size: CGSize, in rect: CGRect) -> CGRect {
   return CGRect(x: rect.midX - fit.width / 2, y: rect.midY - fit.height / 2, width: fit.width, height: fit.height)
 }
 
-private func bytes(at url: URL) async throws -> Data {
-  if url.isFileURL || url.scheme == "data" { return try Data(contentsOf: url) }
-  return try await URLSession.shared.data(from: url).0
+private func bytes(of entry: PictureEntry) async throws -> Data {
+  if entry.source.isFileURL || entry.source.scheme == "data" { return try Data(contentsOf: entry.source) }
+  return try await URLSession.shared.data(for: request(for: entry)).0
+}
+
+private func request(for entry: PictureEntry) -> URLRequest {
+  var request = URLRequest(url: entry.source)
+  for (field, value) in entry.headers { request.setValue(value, forHTTPHeaderField: field) }
+  return request
 }
 
 private let pageGap: CGFloat = 20
@@ -213,9 +221,7 @@ private let videoHeadersKey = "AVURLAssetHTTPHeaderFieldsKey"
 private let emojiMarkScale: CGFloat = 0.84
 
 private func downloadedVideo(_ entry: PictureEntry) async throws -> URL {
-  var request = URLRequest(url: entry.source)
-  for (field, value) in entry.headers { request.setValue(value, forHTTPHeaderField: field) }
-  let (downloaded, response) = try await URLSession.shared.download(for: request)
+  let (downloaded, response) = try await URLSession.shared.download(for: request(for: entry))
   guard let answer = response as? HTTPURLResponse, (200..<300).contains(answer.statusCode) else {
     throw URLError(.badServerResponse)
   }
@@ -563,9 +569,9 @@ final class PicturePage: UIViewController, ViewerPage, UIScrollViewDelegate, UIG
       }
       return
     }
-    let source = entry.source
+    let entry = entry
     let read = Task.detached(priority: .userInitiated) { () -> UIImage? in
-      guard let decoded = UIImage(data: try await bytes(at: source)) else { return nil }
+      guard let decoded = UIImage(data: try await bytes(of: entry)) else { return nil }
       return await decoded.byPreparingForDisplay() ?? decoded
     }
     Task { [weak self] in
@@ -855,7 +861,7 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
         thumb = nil
       } else if entry.kind == .video {
         thumb = await posterImage(of: videoAsset(entry), most: targetSize)
-      } else if let data = try? await bytes(at: entry.source), !Task.isCancelled, let full = UIImage(data: data) {
+      } else if let data = try? await bytes(of: entry), !Task.isCancelled, let full = UIImage(data: data) {
         thumb = await full.byPreparingThumbnail(ofSize: targetSize) ?? full
       } else {
         thumb = nil
@@ -1051,6 +1057,7 @@ private final class PlaybackBar: UIVisualEffectView {
   private var seeking = false
   private var latestSeek = 0
   private var resumes = false
+  private var audio: PlaybackAudio?
 
   init(onActivity: @escaping () -> Void) {
     self.onActivity = onActivity
@@ -1131,6 +1138,7 @@ private final class PlaybackBar: UIVisualEffectView {
     seeking = false
     resumes = false
     next?.isMuted = muted
+    audio = next.map { PlaybackAudio($0) }
     status = next?.observe(\.timeControlStatus) { [weak self] _, _ in
       Task { @MainActor in
         self?.refresh()
@@ -1190,6 +1198,7 @@ private final class PlaybackBar: UIVisualEffectView {
   private func beginScrub() {
     scrubbing = true
     resumes = resumes || player?.timeControlStatus != .paused
+    audio?.held = resumes
     player?.pause()
     onActivity()
   }
@@ -1203,6 +1212,7 @@ private final class PlaybackBar: UIVisualEffectView {
     guard !scrubbing, !seeking else { return }
     if resumes, !ended { player?.play() }
     resumes = false
+    audio?.held = false
     refresh()
   }
 

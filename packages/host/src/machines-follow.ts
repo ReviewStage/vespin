@@ -1,6 +1,6 @@
 import type { HostDoneAnswerView, MachineChangeParams } from "@repo/features/agent-view";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { machineCommandModeSchema } from "@repo/features/machine-command-wire";
 import {
   MACHINES_READ,
@@ -73,6 +73,7 @@ export function heldMachines(
   dependencies: MachinesFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.MACHINES, string>({
+    slice: LIVE_READ.MACHINES,
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],
     gate: dependencies.gate,

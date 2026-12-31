@@ -48,7 +48,7 @@ import {
   WORDS_KIND,
 } from "@repo/ui-native";
 
-import { Stack, usePathname, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import {
   memo,
   type ReactElement,
@@ -83,6 +83,7 @@ import {
   useSplitSelection,
 } from "../split-route.js";
 import { StackBarLead } from "../stack-column-bar.js";
+import { LANDING_PARAM } from "../stack-router.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { type SectionIconAsk, useSectionIconAsk } from "../tasks/section-icon-ask.js";
@@ -97,8 +98,7 @@ import { type AgentAsking, AgentListRow, useAgentRowAsk } from "./task-screens.j
 
 const AGENTS_WORDS = {
   TITLE: IOS_PLACE_WORDS.HOME,
-  ADD: "Add",
-  NEW_MANAGER: "New Manager",
+  NEW_MANAGER: "New manager",
   VIEW_OPTIONS: "View options",
   SORT_BY: "Sort by",
   EXPAND_ALL: "Expand all",
@@ -290,6 +290,7 @@ function sidebarViewOptions(
   reveal: RevealHold,
 ): BarMenu {
   const { label, symbol, choices } = acts.sortBy;
+  const { newSection } = acts;
 
   return {
     label: AGENTS_WORDS.VIEW_OPTIONS,
@@ -297,7 +298,10 @@ function sidebarViewOptions(
     choices: [],
     actions: [],
     submenus: [{ label, symbol, choices, actions: [] }],
-    groups: [{ items: foldAllActs(dms, list, reveal) }],
+    groups: [
+      { items: foldAllActs(dms, list, reveal) },
+      ...(newSection === undefined ? [] : [{ items: [newSection] }]),
+    ],
   };
 }
 
@@ -310,7 +314,11 @@ function listViewOptions(
   return {
     label: AGENTS_WORDS.VIEW_OPTIONS,
     symbol: GLYPH.OPTIONS,
-    groups: [[acts.sortBy], foldAllActs(dms, list, reveal)],
+    groups: [
+      [acts.sortBy],
+      foldAllActs(dms, list, reveal),
+      ...(acts.newSection === undefined ? [] : [[acts.newSection]]),
+    ],
   };
 }
 
@@ -333,10 +341,6 @@ function topOf(
       if (!open) reveal.onHold([agent.id]);
     },
   };
-}
-
-function headActs({ newManager, newSection }: HeadActs): readonly RowAction[] {
-  return [newManager, ...(newSection === undefined ? [] : [newSection])];
 }
 
 function agentGroups<Options>(
@@ -402,22 +406,16 @@ function agentGroups<Options>(
     folded: folds.managers,
     onFold: folds.onManagers,
     options: viewOptions(dms, list, acts, reveal),
-    add: {
-      label: AGENTS_WORDS.ADD,
-      acts: headActs(acts).map(({ label, symbol, onPress }) => ({
-        label,
-        symbol: symbol ?? GLYPH.ADD,
-        onPress,
-      })),
-    },
+    add: { label, acts: [act] },
     menu: [
-      headActs(acts),
+      [acts.newManager],
       [
         {
           label: AGENTS_WORDS.VIEW_OPTIONS,
           symbol: GLYPH.OPTIONS,
           choices: [],
           submenus: [acts.sortBy],
+          actions: acts.newSection === undefined ? [] : [acts.newSection],
         },
       ],
     ],
@@ -622,10 +620,22 @@ function DmsStackScreen() {
 function DmsPageScreen({ selection }: { readonly selection: UseSplitSelectionResult }) {
   const { selected, unselect } = selection;
 
+  const {
+    id,
+    message,
+    [LANDING_PARAM]: landing,
+  } = useLocalSearchParams<{ id?: string; message?: string; [LANDING_PARAM]?: string }>();
+
   return selected === undefined ? (
     <NoAgentPage />
   ) : (
-    <PickedAgentPage key={selected} id={selected} onLeaveRoot={() => unselect(selected)} />
+    <PickedAgentPage
+      key={selected}
+      id={selected}
+      message={id === selected ? message : undefined}
+      landing={landing}
+      onLeaveRoot={() => unselect(selected)}
+    />
   );
 }
 
@@ -643,9 +653,13 @@ function useLeaveOnArchive(id: string, onLeave: () => void): void {
 
 function PickedAgentPage({
   id,
+  message,
+  landing,
   onLeaveRoot,
 }: {
   readonly id: string;
+  readonly message: string | undefined;
+  readonly landing: string | undefined;
   readonly onLeaveRoot: () => void;
 }) {
   const lead = useDetailColumnBar(undefined).lead ?? [];
@@ -654,7 +668,12 @@ function PickedAgentPage({
   return (
     <>
       <StackBarLead lead={lead} />
-      <AgentConversationPage id={id} onLeaveRoot={onLeaveRoot} />
+      <AgentConversationPage
+        id={id}
+        message={message}
+        landing={landing}
+        onLeaveRoot={onLeaveRoot}
+      />
     </>
   );
 }

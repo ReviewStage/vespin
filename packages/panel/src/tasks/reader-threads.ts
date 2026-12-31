@@ -5,18 +5,14 @@ import type {
 import { selectReaderThreads } from "@repo/host/app-state-reads";
 import { type HeldRead, heldRead, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
-import { useQuery } from "@tanstack/react-query";
+import { poolRowsQuery, useReadHold } from "@repo/host/react";
 import { useMemo } from "react";
-import { poolRowsQuery } from "../live-reads.js";
 import { useAppStateSlice } from "../use-app-state.js";
 
 const notHeld = (): undefined => undefined;
 
 export function useReaderThreads(readerId: string | undefined): HeldRead<ManagerThreadsPageView> {
-  useQuery({
-    ...poolRowsQuery(POOL_KIND.MANAGER_THREAD, POOL_INDEX.WHOLE, readerId),
-    notifyOnChangeProps: [],
-  });
+  useReadHold(poolRowsQuery(POOL_KIND.MANAGER_THREAD, POOL_INDEX.WHOLE, readerId));
 
   const read = useAppStateSlice(readerId === undefined ? notHeld : selectReaderThreads(readerId));
 

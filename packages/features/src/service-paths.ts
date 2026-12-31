@@ -36,6 +36,7 @@ export const HOSTED_SERVICE_PATH = {
   ACCOUNT_INTEGRATIONS_CONNECTED: "/api/account/integrations/connected",
   ACCOUNT_CUSTOM_MCP_SERVERS_BEGIN: "/api/account/custom-mcp-servers/begin",
   ACCOUNT_CUSTOM_MCP_SERVERS_CONNECTED: "/api/account/custom-mcp-servers/connected",
+  ACCOUNT_CUSTOM_MCP_SERVERS_CLIENT_METADATA: "/api/account/custom-mcp-servers/client-metadata",
   INBOX: INBOX_PATH,
   LATER: LATER_PATH,
   INBOX_READ: "/api/inbox/read",
@@ -256,6 +257,21 @@ export function agentPicturePath(agentId: string, pictureId: string, callId?: st
   const owner = callId === undefined ? agent : `${agent}/subagents/${encodeURIComponent(callId)}`;
 
   return `${owner}/pictures/${encodeURIComponent(pictureId)}`;
+}
+
+const agentBackgroundsPath = (agentId: string): string =>
+  `/api/agents/${encodeURIComponent(agentId)}/background`;
+
+export function managerPhotoUploadPath(agentId: string): string {
+  return `${agentBackgroundsPath(agentId)}/upload`;
+}
+
+export function managerPhotoPath(agentId: string): string {
+  return `${agentBackgroundsPath(agentId)}/photo`;
+}
+
+export function agentBackgroundPath(agentId: string, pictureId: string): string {
+  return `${agentBackgroundsPath(agentId)}/${encodeURIComponent(pictureId)}`;
 }
 
 export function agentGitHubImagePath(agentId: string, src: string): string {

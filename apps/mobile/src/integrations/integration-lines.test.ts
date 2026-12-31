@@ -62,6 +62,12 @@ test("an app's row names its accounts", () => {
   });
 });
 
+test("an app only the workspace connected names the workspace's accounts", () => {
+  expect(appWords([], { statusOf: () => undefined }, new Map(), ["Acme HQ"]).lines).toEqual([
+    { text: "Acme HQ" },
+  ]);
+});
+
 test("an app's row warns of one account's problem without writing it out", () => {
   expect(
     notionWords(INTEGRATION_STATUS.CONNECTED, { health: { kind: CONNECTION_HEALTH.FAILED } }),

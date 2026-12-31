@@ -2,7 +2,7 @@ import { agentAtWork } from "@repo/features/agent-status";
 import { agentStateWords } from "@repo/features/glyph-state";
 import { providerOf } from "@repo/features/model-label";
 import { cardTitle } from "@repo/features/plain-words";
-import { selectInboxReader, shareAppState } from "@repo/host/app-state-reads";
+import { selectInboxReader } from "@repo/host/app-state-reads";
 import {
   AgentTranscript,
   agentTitleMark,
@@ -31,6 +31,7 @@ import {
 
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { keptTranscript } from "../agents/kept-transcript.js";
 import {
   useAgentMedia,
   useAgentTranscript,
@@ -105,7 +106,7 @@ export function WorkerScreen() {
     [transcript, delegated?.task, failed, writing, readerId, toggles, whole.read, placeAddress],
   );
 
-  const items = useKept(built, shareAppState);
+  const items = useKept(built, keptTranscript);
 
   const cuts = useMemo(() => openCuts(items), [items]);
   useEffect(() => whole.ask(cuts), [whole, cuts]);

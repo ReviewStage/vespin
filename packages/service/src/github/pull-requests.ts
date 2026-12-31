@@ -323,7 +323,7 @@ export const GITHUB_REVIEW_STATE = new Map<string, ReviewState>([
   ["COMMENTED", REVIEW_STATE.COMMENTED],
 ]);
 
-export const GITHUB_BOT_TYPE = "Bot";
+const GITHUB_BOT_TYPE = "Bot";
 
 const GITHUB_USER_TYPE = "User";
 

@@ -122,6 +122,33 @@ describe("BeforeAfterPlayer", () => {
     expect(onExpand).toHaveBeenCalledTimes(1);
   });
 
+  it("plays both videos at the speed chosen from the menu", () => {
+    const host = mount(
+      createElement(BeforeAfterPlayer, {
+        beforeDataUrl: SAMPLE_VIDEO_DATA_URL,
+        afterDataUrl: SAMPLE_VIDEO_DATA_URL,
+        label: "Invite acceptance flow",
+        beforeLabel: "Before",
+        afterLabel: "After",
+        marks: MARKS,
+      }),
+    );
+
+    const button = host.querySelector<HTMLButtonElement>('button[aria-label^="Playback speed"]');
+    act(() => button?.click());
+
+    const choice = [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find(
+      (item) => item.textContent === "1.5×",
+    );
+
+    act(() => choice?.click());
+
+    expect([...host.querySelectorAll("video")].map((video) => video.playbackRate)).toEqual([
+      1.5, 1.5,
+    ]);
+    expect(button?.textContent).toBe("1.5×");
+  });
+
   it("starts playing in the viewer like a single video, and waits for a press inline", () => {
     const props = {
       beforeDataUrl: SAMPLE_VIDEO_DATA_URL,

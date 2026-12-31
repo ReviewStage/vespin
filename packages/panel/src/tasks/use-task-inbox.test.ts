@@ -27,12 +27,11 @@ import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, UNSEQUENCED } from "@repo/host/pool-rows";
-import { act, createElement, Fragment } from "react";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { DRAFT_PLACE, useDraft, useDraftsOwner } from "../composer-drafts.js";
 import { installShownFailureReporter } from "../failure-report.js";
-import { LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, fakeAppBridge, heldUntilClosed } from "../testing/app-bridge.js";
 import { handHostReads, signedInAs } from "../testing/app-state.js";
 import {
@@ -408,11 +407,7 @@ async function ownKeptInbox(
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(root);
   await act(async () => {
-    root.render(
-      withQueryClient(
-        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Card)),
-      ),
-    );
+    root.render(withQueryClient(createElement(Card)));
   });
   await settle();
 

@@ -4,16 +4,25 @@ import { ACT_KIND } from "../acts.js";
 import { liveReadQuery } from "./live-read-query.js";
 
 export function pullRequestChaptersQuery(
-  { workspaceId, repository, number }: RepositoryPullRequestParams,
+  pullRequest: RepositoryPullRequestParams | undefined,
   { rests }: { readonly rests?: true } = {},
 ) {
-  return liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS, {
-    ids: [workspaceId, repository, String(number)],
-    follow: {
-      kind: ACT_KIND.CHAPTERS_REPOSITORY_FOLLOW,
-      retry: ACT_KIND.CHAPTERS_REPOSITORY_RETRY,
-      key: { workspaceId, repository, number },
-    },
-    ...(rests && { rests }),
-  });
+  return liveReadQuery(
+    LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS,
+    pullRequest === undefined
+      ? undefined
+      : {
+          ids: [pullRequest.workspaceId, pullRequest.repository, String(pullRequest.number)],
+          follow: {
+            kind: ACT_KIND.CHAPTERS_REPOSITORY_FOLLOW,
+            retry: ACT_KIND.CHAPTERS_REPOSITORY_RETRY,
+            key: {
+              workspaceId: pullRequest.workspaceId,
+              repository: pullRequest.repository,
+              number: pullRequest.number,
+            },
+          },
+          ...(rests && { rests }),
+        },
+  );
 }

@@ -3,12 +3,12 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { HOME_TILE, type HomeTile, homeTiles } from "@repo/features/home-groups-model";
 import { heldValue } from "@repo/host/held-read";
 import { openTaskCount } from "@repo/host/open-task-count";
+import { useRead, workspaceAutomationsQuery } from "@repo/host/react";
 import { type CountTile, CountTiles } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { useMemo, useSyncExternalStore } from "react";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { AUTOMATIONS_WORDS, DRAFTS_AND_SENT_WORDS, HOME_WORDS } from "../history-titles.js";
-import { automationsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { taskListRead, useCatchUpCount } from "./places-waiting.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
@@ -84,7 +84,7 @@ export function PhoneHomeTiles({
   const workspaceId = tasks.workspace?.id;
   const catchUp = useCatchUpCount(tasks);
   const drafts = useWorkspaceDrafts(workspaceId).length;
-  const automations = heldValue(useHeld(automationsQuery(workspaceId)));
+  const automations = heldValue(useRead(workspaceAutomationsQuery(workspaceId)));
   const openTasks = useOpenTaskCount(workspaceId);
 
   const listed = taskListRead(tasks);

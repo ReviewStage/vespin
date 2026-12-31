@@ -1,20 +1,27 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { type AgentFork, forkStart } from "@repo/features/agent-fork-model";
 import { startRefusalWords } from "@repo/features/agent-refusal-words";
+import { withRunnableWindows } from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   AGENT_MACHINE,
   type AgentAttachment,
   type AgentRunsOnRequest,
+  CONTEXT_WINDOW,
 } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
 import { machineName } from "@repo/features/machine-name";
 import { connectedModels, modelsRunOn } from "@repo/features/model-connect";
 import {
   choiceAtModel,
+  choiceOn,
+  contextWindowsOf,
   effortDescription,
   effortLabel,
   effortsOf,
+  longWindowNote,
+  windowLabel,
+  windowOf,
 } from "@repo/features/model-effort";
 import {
   modelSearchRows,
@@ -42,7 +49,7 @@ import { readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectAgentDefault } from "@repo/host/app-state-reads";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   modelsQuery,
   repositoryListQuery,
@@ -53,6 +60,7 @@ import {
 } from "@repo/host/react";
 import {
   CHOICE_MARK,
+  type ContextChoice,
   type ModelOption,
   type PickOption,
   type SpeedRowChoice,
@@ -62,6 +70,7 @@ import {
 import { randomUUID } from "expo-crypto";
 import { useMemo, useState } from "react";
 import { useMenuRepositoryPictures } from "../menu-photos.js";
+import { startRequest } from "./start-request.js";
 import { useRecentTasks } from "./task-windows.js";
 import { useTasksWorkspace } from "./tasks-workspace.js";
 
@@ -85,6 +94,7 @@ export interface ModelPick {
   readonly pickModel: (model: string) => void;
   readonly pickEffort: (effort: string) => void;
   readonly speed: SpeedRowChoice | undefined;
+  readonly context: ContextChoice | undefined;
   readonly device: MacOffer | undefined;
   readonly devices: readonly MacOffer[];
   readonly failed: string | undefined;
@@ -119,6 +129,34 @@ export function effortOptions(
   }));
 }
 
+interface ContextRead extends Omit<ContextChoice, "onPick"> {
+  readonly choiceAt: (window: string) => ModelChoice;
+}
+
+export function contextRead(
+  catalog: readonly CatalogModel[],
+  choice: ModelChoice,
+): ContextRead | undefined {
+  const windows = contextWindowsOf(catalog, choice.model);
+
+  if (windows === undefined) return undefined;
+
+  return {
+    options: [
+      { id: CONTEXT_WINDOW.STANDARD, label: windowLabel(windows.standardTokens) },
+      { id: CONTEXT_WINDOW.LONG, label: windowLabel(windows.longTokens) },
+    ],
+    picked: windowOf(catalog, choice),
+    note: longWindowNote(windows),
+    choiceAt: (window) =>
+      choiceOn(
+        catalog,
+        choice,
+        window === CONTEXT_WINDOW.STANDARD ? CONTEXT_WINDOW.STANDARD : CONTEXT_WINDOW.LONG,
+      ),
+  };
+}
+
 export function useDevicePlatform(deviceId: string | undefined): DevicePlatform | undefined {
   const accountId = signedInAccountId(useAppState(selectAccount));
   const workspaceId = useTasksWorkspace()?.id;
@@ -127,8 +165,12 @@ export function useDevicePlatform(deviceId: string | undefined): DevicePlatform 
   return heldValue(held)?.macs?.find((device) => device.deviceId === deviceId)?.platform;
 }
 
+export function useModelsRead(): HeldRead<ModelsAnswer> {
+  return useHeld(useShownModelsQuery());
+}
+
 export function useModelCatalog(): ModelsAnswer | undefined {
-  return heldValue(useHeld(useShownModelsQuery()));
+  return heldValue(useModelsRead());
 }
 
 export function useCatalogElsewhere(workspaceId: string | undefined): boolean {
@@ -166,7 +208,9 @@ export function useModelPick(
 
   const catalog = useMemo(
     () =>
-      modelsRunOn(read?.models, elsewhere ? { providers: MODEL_PROVIDERS } : device) ?? NO_MODELS,
+      withRunnableWindows(
+        modelsRunOn(read?.models, elsewhere ? { providers: MODEL_PROVIDERS } : device) ?? NO_MODELS,
+      ),
     [read?.models, elsewhere, device],
   );
 
@@ -179,6 +223,8 @@ export function useModelPick(
   );
 
   const speeds = shown === undefined ? undefined : speedRead(catalog, shown.model);
+
+  const context = shown === undefined ? undefined : contextRead(catalog, shown);
 
   const pickAt = (id: string) => {
     const next = choiceAtModel(catalog, id, shown ?? {});
@@ -194,7 +240,9 @@ export function useModelPick(
     model,
     pickModel: (picked) => pickAt(pickedModelId(catalog, picked, shown?.model)),
     pickEffort: (effort) => {
-      if (shown !== undefined) setPicked({ ...shown, effort });
+      if (shown !== undefined) {
+        setPicked(choiceOn(catalog, { model: shown.model, effort }, shown.contextWindow));
+      }
     },
     speed:
       speeds === undefined || "resting" in speeds
@@ -204,6 +252,10 @@ export function useModelPick(
             picked: speeds.speed,
             onPick: (speed) => pickAt(speeds.idAt(speed)),
           },
+    context:
+      context === undefined
+        ? undefined
+        : { ...context, onPick: (window) => setPicked(context.choiceAt(window)) },
     device,
     devices,
     failed:
@@ -319,23 +371,21 @@ interface StartAsk {
   readonly runsOn: string;
 }
 
-function briefOf(prompt: string | undefined) {
-  return prompt === undefined ? { blank: true } : { prompt };
-}
-
 export function useStartAgent(taskId: string): (ask: StartAsk) => Promise<StartAnswer> {
   const acts = useHostActs();
   const [key] = useState(randomUUID);
 
   return async ({ prompt, attachments, picked, runsOn }) => {
-    const answer = await acts[ACT_KIND.AGENTS_START]({
-      taskId,
-      idempotencyKey: key,
-      ...briefOf(prompt),
-      ...(attachments === undefined ? undefined : { attachments: [...attachments] }),
-      ...(picked === undefined ? undefined : { model: picked.model, effort: picked.effort }),
-      ...(runsOn === CLOUD ? undefined : { runsOn: runsOnOf(runsOn) }),
-    }).catch(unanswered("The agent's start"));
+    const answer = await acts[ACT_KIND.AGENTS_START](
+      startRequest({
+        taskId,
+        idempotencyKey: key,
+        prompt,
+        attachments,
+        picked,
+        runsOn: runsOn === CLOUD ? undefined : runsOnOf(runsOn),
+      }),
+    ).catch(unanswered("The agent's start"));
 
     if ("failure" in answer) return { refused: startRefusalWords(answer, taskId) };
 

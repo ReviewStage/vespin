@@ -331,7 +331,7 @@ function NoChaptersYet({
   choices: readonly ChaptersRunsOn[] | undefined;
   onGenerate: () => void;
 }): React.JSX.Element {
-  const preferences = useAccountPreferences().data;
+  const preferences = useAccountPreferences();
 
   const picked =
     preferences === undefined ? undefined : chaptersProviderOf(preferences.chaptersModel);

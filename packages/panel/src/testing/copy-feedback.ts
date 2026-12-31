@@ -20,7 +20,6 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { useDraftsOwner } from "../composer-drafts.js";
 import { PanelHostData } from "../host-data.js";
 import { IntegrationStatusesProvider } from "../integration-statuses.js";
-import { LiveReadSubscription } from "../live-reads.js";
 import { appStateQuery, followAppState } from "../use-app-state.js";
 import { seedLanded } from "./landed-reads.js";
 
@@ -100,12 +99,7 @@ function TestAppStateSubscription({ children }: { children: ReactNode }): ReactE
     return following.stop;
   }, [following]);
 
-  return createElement(
-    PanelHostData,
-    { client, taskList: following.taskList },
-    createElement(LiveReadSubscription),
-    children,
-  );
+  return createElement(PanelHostData, { client, taskList: following.taskList }, children);
 }
 
 export function withQueryClient(element: ReactNode): ReactElement {

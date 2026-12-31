@@ -37,8 +37,10 @@ import {
   type KEYS_ON,
   UNREAD,
 } from "./app-state.js";
+import type { LiveReadEvent } from "./contract/index.js";
 import type { HeldKeeping } from "./held-kept.js";
 import { TX_WAIT_TIMEOUT } from "./live-follow.js";
+import { LiveReadGathering, type LiveReadHandle } from "./live-read-hub.js";
 
 export function rowsOf<Row extends object>(collection: {
   readonly toArray: readonly Row[];
@@ -416,13 +418,23 @@ export interface HeldAnswers<Rows> {
   readonly kept: () => boolean;
 }
 
+export interface HeldKeyRead extends LiveReadEvent {
+  readonly subscribe: (listener: () => void) => () => void;
+}
+
 export interface HeldSlice<Key> {
+  readonly live: (key: Key) => HeldKeyRead;
   readonly hold: HeldReads<Key>["hold"];
   readonly held: HeldReads<Key>["held"];
   readonly retry: (key: Key) => Effect.Effect<void>;
   readonly open: Effect.Effect<void>;
   readonly drop: HeldReads<Key>["drop"];
   readonly end: Effect.Effect<void>;
+}
+
+export interface HeldKeys<Key, Rows> {
+  readonly readKey: (key: Key) => AppHostRead<Rows> | undefined;
+  readonly subscribeKey: (key: Key, listener: () => void) => () => void;
 }
 
 export interface HeldBudget {
@@ -487,11 +499,98 @@ export function readAt<Level extends object>(
   return level as AppHostRead<unknown> | undefined;
 }
 
+interface PathListening {
+  readonly path: readonly string[];
+  readonly entries: Set<{ readonly listener: () => void }>;
+  read: AppHostRead<unknown> | undefined;
+}
+
+interface PathListeners {
+  readonly subscribe: (path: readonly string[], listener: () => void) => () => void;
+  readonly laid: (path: readonly string[]) => void;
+  readonly replaced: () => void;
+}
+
+function pathListeners(
+  readNow: (path: readonly string[]) => AppHostRead<unknown> | undefined,
+): PathListeners {
+  const listening = new Map<string, PathListening>();
+
+  const wake = (at: PathListening) => {
+    const read = readNow(at.path);
+
+    if (read === at.read) return;
+    at.read = read;
+
+    for (const { listener } of [...at.entries]) listener();
+  };
+
+  return {
+    subscribe: (path, listener) => {
+      const key = JSON.stringify(path);
+      const at = listening.get(key) ?? { path, entries: new Set(), read: readNow(path) };
+      const entry = { listener };
+      listening.set(key, at);
+      at.entries.add(entry);
+
+      return () => {
+        at.entries.delete(entry);
+
+        if (at.entries.size === 0 && listening.get(key) === at) listening.delete(key);
+      };
+    },
+    laid: (path) => {
+      if (listening.size === 0) return;
+      const at = listening.get(JSON.stringify(path));
+
+      if (at !== undefined) wake(at);
+    },
+    replaced: () => {
+      for (const at of [...listening.values()]) wake(at);
+    },
+  };
+}
+
+interface ToldReads<Slice extends SliceKeyed, Key> {
+  readonly tell: (slice: AppState[Slice]) => void;
+  readonly live: (key: Key) => HeldKeyRead;
+}
+
+export function toldReads<Slice extends SliceKeyed, Key>(options: {
+  readonly slice: Slice;
+  readonly empty: AppState[Slice];
+  readonly path: (key: Key) => HostReadKeyPath<Slice>;
+  readonly tell: (slice: AppState[Slice]) => void;
+}): ToldReads<Slice, Key> {
+  let told = options.empty;
+  const listeners = pathListeners((path) => readAt(told, path));
+
+  return {
+    tell: (slice) => {
+      told = slice;
+      options.tell(slice);
+      listeners.replaced();
+    },
+    live: (key) => {
+      const path = options.path(key);
+
+      return {
+        slice: options.slice,
+        get read() {
+          return readAt(told, path);
+        },
+        subscribe: (listener) => listeners.subscribe(path, listener),
+      };
+    },
+  };
+}
+
 const encoder = new TextEncoder();
 
 const KEEP_EVERY = Duration.seconds(10);
 
 export function heldSlice<Slice extends SliceKeyed, Key>(options: {
+  readonly slice: Slice;
   readonly empty: AppState[Slice];
   readonly path: (key: Key) => HostReadKeyPath<Slice>;
   readonly gate: () => boolean;
@@ -503,9 +602,14 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
   readonly denied?: ((rows: AppHostReads[Slice]) => boolean) | undefined;
   readonly keptFails?: boolean | undefined;
   readonly now?: (key: Key) => Effect.Effect<AppHostReads[Slice] | undefined> | undefined;
-}): Effect.Effect<HeldSlice<Key> & HeldRows<Key, AppHostReads[Slice]>, never, Scope.Scope> {
+}): Effect.Effect<
+  HeldSlice<Key> & HeldRows<Key, AppHostReads[Slice]> & HeldKeys<Key, AppHostReads[Slice]>,
+  never,
+  Scope.Scope
+> {
   return Effect.gen(function* () {
     let held = options.empty;
+    const listeners = pathListeners((path) => readAt(held, path));
     const keptAnswers = keptOf(options.kept);
     const keeping = yield* Queue.unbounded<{ readonly key: Key; readonly forget: boolean }>();
     const settling = yield* FiberMap.make<Key>();
@@ -514,13 +618,23 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
     const served = MutableHashMap.empty<Key, AppHostReads[Slice]>();
 
     const lay = (key: Key, read: AppHostRead<AppHostReads[Slice]> | undefined) => {
+      const path = options.path(key);
       // SAFETY: a read laid at a key's path keeps the slice's own shape, which that path is declared by.
-      held = withKeyLaid(held, options.path(key), read) as AppState[Slice];
+      held = withKeyLaid(held, path, read) as AppState[Slice];
       MutableHashMap.remove(sizes, key);
       options.tell(held);
+      listeners.laid(path);
     };
 
     const readOf = (key: Key) => readAt(held, options.path(key));
+
+    const keys: LiveReadHandle<Slice> = {
+      // SAFETY: what a key's path holds is that key's read (`HostReadKeyPath`), whose rows are its slice's.
+      readKey: (path) => readAt(held, path) as AppHostRead<AppHostReads[Slice]> | undefined,
+      subscribeKey: listeners.subscribe,
+    };
+
+    (yield* LiveReadGathering)(options.slice, keys);
 
     const keepNow = (key: Key) =>
       Effect.suspend(() => {
@@ -729,6 +843,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         MutableHashMap.clear(served);
         held = options.empty;
         options.tell(held);
+        listeners.replaced();
       }),
       {
         pause: options.pause === true,
@@ -756,6 +871,19 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           );
         }),
       held: reads.held,
+      live: (key) => {
+        const path = options.path(key);
+
+        return {
+          slice: options.slice,
+          get read() {
+            return keys.readKey(path);
+          },
+          subscribe: (listener) => keys.subscribeKey(path, listener),
+        };
+      },
+      readKey: (key) => keys.readKey(options.path(key)),
+      subscribeKey: (key, listener) => keys.subscribeKey(options.path(key), listener),
       now: (key) => ({
         path: options.path(key),
         rows: Effect.suspend(() => {

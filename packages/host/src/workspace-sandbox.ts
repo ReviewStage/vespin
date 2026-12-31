@@ -1,6 +1,6 @@
 import { WORKSPACE_CALL_FAILURE } from "@repo/features";
 import type { FailureFacts } from "@repo/features/failure-facts";
-import type { LIVE_READ } from "@repo/features/live-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import {
   WORKSPACE_SANDBOX_MOVED_READ,
   type WorkspaceSandboxMoved,
@@ -15,6 +15,7 @@ import { type AppSandboxSetups, type AppSandboxSizes, NO_KEYS_HELD } from "./app
 import { besidePoolByKey } from "./fetch-beside.js";
 import { type HeldFetch, heldFetch, unfetched } from "./held-fetch.js";
 import type { HeldKeeping } from "./held-kept.js";
+import { type HeldKeyRead, toldReads } from "./live-collection.js";
 import { accountSeal, pushLive } from "./live-push.js";
 import {
   type InstallScriptPut,
@@ -75,6 +76,7 @@ export interface WorkspaceSandboxDependencies {
 
 interface SandboxFollow {
   readonly hold: (workspaceId: string) => Effect.Effect<void, never, Scope.Scope>;
+  readonly live: (workspaceId: string) => HeldKeyRead;
   readonly retry: (workspaceId: string) => Effect.Effect<void>;
 }
 
@@ -145,10 +147,18 @@ export function workspaceSandbox(
           ),
         );
 
+    const setupsTold = toldReads<typeof LIVE_READ.WORKSPACE_SANDBOX_SETUP, string>({
+      slice: LIVE_READ.WORKSPACE_SANDBOX_SETUP,
+      empty: NO_KEYS_HELD,
+      path: (workspaceId) => [workspaceId],
+      tell: dependencies.tell.setup,
+    });
+
     const setups: HeldFetch<string, WorkspaceSandboxSetupAnswer> = yield* heldFetch<
       typeof LIVE_READ.WORKSPACE_SANDBOX_SETUP,
       string
     >({
+      slice: LIVE_READ.WORKSPACE_SANDBOX_SETUP,
       kept: dependencies.kept.setup,
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
@@ -159,13 +169,21 @@ export function workspaceSandbox(
         owedSetups,
         askedLater(() => setups),
       ),
-      tell: yield* besidePoolByKey(pool, SANDBOX_SETUP_KIND, dependencies.tell.setup),
+      tell: yield* besidePoolByKey(pool, SANDBOX_SETUP_KIND, setupsTold.tell),
+    });
+
+    const sizesTold = toldReads<typeof LIVE_READ.WORKSPACE_SANDBOX_SIZE, string>({
+      slice: LIVE_READ.WORKSPACE_SANDBOX_SIZE,
+      empty: NO_KEYS_HELD,
+      path: (workspaceId) => [workspaceId],
+      tell: dependencies.tell.size,
     });
 
     const sizes: HeldFetch<string, WorkspaceSandboxSizeAnswer> = yield* heldFetch<
       typeof LIVE_READ.WORKSPACE_SANDBOX_SIZE,
       string
     >({
+      slice: LIVE_READ.WORKSPACE_SANDBOX_SIZE,
       kept: dependencies.kept.size,
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
@@ -176,7 +194,7 @@ export function workspaceSandbox(
         owedSizes,
         askedLater(() => sizes),
       ),
-      tell: yield* besidePoolByKey(pool, SANDBOX_SIZE_KIND, dependencies.tell.size),
+      tell: yield* besidePoolByKey(pool, SANDBOX_SIZE_KIND, sizesTold.tell),
     });
 
     const moved = <Rows>(read: HeldFetch<string, Rows>, owed: Owed, workspaceId: string) =>
@@ -239,8 +257,12 @@ export function workspaceSandbox(
         );
       });
 
-    const followOf = (read: Pick<HeldFetch<string, unknown>, "hold" | "retry">): SandboxFollow => ({
+    const followOf = (
+      read: Pick<HeldFetch<string, unknown>, "hold" | "retry">,
+      told: Pick<SandboxFollow, "live">,
+    ): SandboxFollow => ({
       hold: (workspaceId) => Effect.andThen(holdMoved(workspaceId), read.hold(workspaceId)),
+      live: told.live,
       retry: read.retry,
     });
 
@@ -272,8 +294,8 @@ export function workspaceSandbox(
     const writes = sandboxWrites(dependencies.now);
 
     return {
-      setup: followOf(setups),
-      size: followOf(sizes),
+      setup: followOf(setups, setupsTold),
+      size: followOf(sizes, sizesTold),
       installScript: atOnce(writes.installScript(laid(setups, calls.putInstallScript))),
       repositorySetup: atOnce(writes.repositorySetup(laid(setups, calls.putRepositorySetup))),
       runActions: atOnce(writes.runActions(laid(setups, calls.putRunActions))),

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { AGENT_CALL_FAILURE } from "./agent-view.js";
 import { AGENT_KIND } from "./agent-wire.js";
 import { COMPOSER_DRAFT_PLACE } from "./composer-draft-wire.js";
 import {
@@ -23,11 +24,21 @@ import {
   workspaceDrafts,
   workspaceUnsentSends,
 } from "./drafts-sent-model.js";
-import { UNDELIVERED_FILES_LOST, UNDELIVERED_WORDS } from "./inbox-undelivered.js";
+import {
+  keptUndelivered,
+  UNDELIVERED_FILES_LOST,
+  UNDELIVERED_WORDS,
+  undeliveredFromKept,
+} from "./inbox-undelivered.js";
 import { INBOX_REPLY, INBOX_STATUS } from "./inbox-wire.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
 import { SENT_PLACE, type SentRow } from "./sent-wire.js";
-import { UNSENT_SEND_KIND, UNSENT_SEND_STATE, type UnsentSend } from "./unsent-sends.js";
+import {
+  UNSENT_SEND_KIND,
+  UNSENT_SEND_STATE,
+  type UnsentSend,
+  unsentSendsOf,
+} from "./unsent-sends.js";
 
 const AGENT_1 = "11111111-1111-4111-8111-111111111111";
 const AGENT_2 = "22222222-2222-4222-8222-222222222222";
@@ -609,15 +620,98 @@ describe("unsent sends helpers", () => {
       },
     ];
 
-    const workspaces = new Map([
-      ["ws-1", WORKSPACE_1],
-      ["ws-2", "workspace-2"],
-    ]);
+    const rows = {
+      agentIdOf: (send: UnsentSend) => unsentAgentId(send),
+      agentWorkspaces: new Map([
+        [AGENT_1, WORKSPACE_1],
+        [AGENT_2, "workspace-2"],
+      ]),
+      taskWorkspaces: new Map<string, string>(),
+    };
 
-    expect(
-      workspaceUnsentSends(sends, WORKSPACE_1, (send) => workspaces.get(send.key)).map(
-        (send) => send.key,
-      ),
-    ).toEqual(["ws-1", "ws-unknown"]);
+    expect(workspaceUnsentSends(sends, WORKSPACE_1, rows).map((send) => send.key)).toEqual([
+      "ws-1",
+      "ws-unknown",
+    ]);
+  });
+
+  it("places an Inbox send kept with no workspace by its task, then by its agent", () => {
+    const send: UnsentSend = {
+      kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
+      key: "kept",
+      state: UNSENT_SEND_STATE.FAILED,
+      itemId: "item-1",
+      taskId: "task-1",
+      text: "Kept by an older build",
+      files: 0,
+      filesLost: false,
+      at: 1000,
+    };
+
+    const byAgent = {
+      agentIdOf: () => AGENT_1,
+      agentWorkspaces: new Map([[AGENT_1, "workspace-2"]]),
+      taskWorkspaces: new Map<string, string>(),
+    };
+
+    const byTask = { ...byAgent, taskWorkspaces: new Map([["task-1", WORKSPACE_1]]) };
+
+    expect(workspaceUnsentSends([send], WORKSPACE_1, byTask)).toEqual([send]);
+    expect(workspaceUnsentSends([send], "workspace-2", byTask)).toEqual([]);
+    expect(workspaceUnsentSends([send], WORKSPACE_1, byAgent)).toEqual([]);
+    expect(workspaceUnsentSends([send], "workspace-2", byAgent)).toEqual([send]);
+  });
+
+  it("shows a queued, refused, or undelivered send only in the workspace it was sent in, with none of its rows held", () => {
+    const { all } = unsentSendsOf({
+      queued: [
+        {
+          kind: UNSENT_SEND_KIND.CHAT_SEND,
+          key: "queued",
+          agentId: AGENT_1,
+          workspaceId: WORKSPACE_1,
+          text: "Queued",
+          at: 1000,
+        },
+      ],
+      refused: [
+        {
+          kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
+          key: "refused",
+          itemId: "item-gone",
+          taskId: null,
+          workspaceId: WORKSPACE_1,
+          text: "Refused",
+          at: 2000,
+          failure: AGENT_CALL_FAILURE.NOT_PERMITTED,
+        },
+      ],
+      undelivered: [
+        undeliveredFromKept(
+          keptUndelivered({
+            key: "undelivered",
+            itemId: "item-gone",
+            taskId: null,
+            workspaceId: WORKSPACE_1,
+            text: "Undelivered",
+            attachments: [],
+            files: 0,
+            at: 3000,
+            why: "",
+          }),
+        ),
+      ],
+      refusedWhy: () => "",
+    });
+
+    const shownIn = (workspaceId: string) =>
+      workspaceUnsentSends(all, workspaceId, {
+        agentIdOf: () => undefined,
+        agentWorkspaces: new Map(),
+        taskWorkspaces: new Map(),
+      }).map((send) => send.key);
+
+    expect(shownIn(WORKSPACE_1)).toEqual(["undelivered", "refused", "queued"]);
+    expect(shownIn("workspace-2")).toEqual([]);
   });
 });

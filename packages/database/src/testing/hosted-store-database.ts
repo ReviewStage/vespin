@@ -1,8 +1,9 @@
 import { atInstant } from "@repo/wire/testing";
-import { type Effect, type Layer, ManagedRuntime } from "effect";
+import { type Effect, Layer, ManagedRuntime } from "effect";
 import type { DatabaseServices, QueryError } from "../core/query.js";
 import { sqlClientOverUrl } from "../core/sql-client.js";
 import { openAccount } from "./accounts.js";
+import { testRedis } from "./redis.js";
 import { openMigratedPglite, sqlClientOverPglite } from "./sql-client.js";
 import { cloneStoreTestPostgres, STORE_TEST_DATABASE_ENVIRONMENT } from "./test-postgres.js";
 
@@ -51,7 +52,7 @@ async function openPglite(): Promise<OpenedDatabase> {
   const client = await openMigratedPglite();
 
   return {
-    sql: sqlClientOverPglite(client),
+    sql: Layer.merge(sqlClientOverPglite(client), testRedis),
     close: () => client.close(),
   };
 }
@@ -60,7 +61,7 @@ async function openNodePostgres(connectionString: string): Promise<OpenedDatabas
   const clone = await cloneStoreTestPostgres(connectionString);
 
   return {
-    sql: sqlClientOverUrl(clone.connectionString),
+    sql: Layer.merge(sqlClientOverUrl(clone.connectionString), testRedis),
     close: () => clone.drop(),
   };
 }

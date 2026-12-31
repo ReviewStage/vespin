@@ -1,6 +1,6 @@
 # Privacy
 
-Effective date: December 28, 2026
+Effective date: December 31, 2026
 
 ## 1\. Introduction
 
@@ -161,8 +161,8 @@ data with:
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.
 - **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Sail
-  and Instabox (sandboxes), Neon (database), PostHog (usage data and session
-  replays), Sentry (error monitoring), Resend (email), Stripe (billing),
+  and Instabox (sandboxes), Neon and Upstash (databases), PostHog (usage data
+  and session replays), Sentry (error monitoring), Resend (email), Stripe (billing),
   and Slack.
 - **Integrations you connect:** they receive what your agents send them.
 - **Legal requirements:** where required by law, regulation, or legal process.

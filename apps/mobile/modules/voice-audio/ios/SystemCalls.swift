@@ -188,5 +188,6 @@ final class SystemCalls: NSObject, CXProviderDelegate {
 
   func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
     VoiceAudio.deactivated(audioSession)
+    if current == nil { VoiceAudio.ended(audioSession) }
   }
 }

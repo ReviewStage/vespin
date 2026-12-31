@@ -238,7 +238,9 @@ export {
   MANAGER_PHOTO_BOUNDS,
   MANAGER_PHOTO_REFUSAL,
   MANAGER_PHOTO_REFUSAL_WORDS,
+  type ManagerPhotoAnswer,
   type ManagerPhotoRefusal,
+  type ManagerPhotoRequest,
   managerPhotoAnswerSchema,
   managerPhotoRequestSchema,
   managerPhotoTypeSchema,
@@ -280,8 +282,6 @@ export {
   PULL_REQUEST_STATE,
   type PullRequestState,
 } from "./pull-request-state.js";
-
-export type { ReplyButtonAction } from "./reply-button-wire.js";
 
 export {
   type RunActionOutputAnswer,

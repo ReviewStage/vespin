@@ -38,7 +38,7 @@ export const noUnseededDetailReadRule = defineRule({
     },
     messages: {
       unseeded:
-        "This screen's first paint waits on a read of the service. Draw what is held first (`useHeld`, `usePoolRows`, or the app state), and ask only for what is missing: pass `enabled` from the held row, or seed the read with `initialData` or `placeholderData`.",
+        "This screen's first paint waits on a read of the service. Draw what is held first (`useRead`, `usePoolRows`, or the app state), and ask only for what is missing: pass `enabled` from the held row, or seed the read with `initialData` or `placeholderData`.",
     },
   },
   createOnce(context) {

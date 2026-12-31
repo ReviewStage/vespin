@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { readAttachmentBlobTombstones } from "@repo/database/models/attachment-blob-tombstones";
 import { attachment } from "@repo/database/schemas/attachment";
 import {
@@ -65,6 +66,7 @@ const opened = Effect.gen(function* () {
         Layer.mergeAll(
           blobs.layer,
           Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+          Layer.succeed(Redis, yield* Redis),
           Layer.succeed(Database, yield* Database),
           Layer.succeed(Clock.Clock, yield* Clock.Clock),
         ),

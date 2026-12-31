@@ -1,4 +1,4 @@
-import { DESKTOP_DOWNLOAD_URL, REPOSITORY_URL } from "@repo/features/desktop-download";
+import { REPOSITORY_URL } from "@repo/features/desktop-download";
 import { PANEL_PATH } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
@@ -21,11 +21,15 @@ import { GUIDES_PATH } from "./guides";
 import { SiteBarPages } from "./landing/landing-page";
 import { SiteFootLinks } from "./landing/site-foot";
 
-const DOCS_URL = "/docs";
+export const DOCS_URL = "/docs";
 
 const DEMO_URL = "/demo";
 
-const DISCORD_URL = "/discord";
+export const DISCORD_URL = "/discord";
+
+export const MAC_REQUIREMENT = "macOS 14+";
+
+export const DOWNLOAD_THANKS_PATH = "/download/thanks";
 
 export const WEB_APP_URL = PANEL_PATH;
 
@@ -114,13 +118,15 @@ export function SiteNavigation({ current }: ChromeProps): React.JSX.Element {
 
 export function SiteDownload({
   variant = BUTTON_VARIANT.PRIMARY,
+  href = DOWNLOAD_THANKS_PATH,
 }: {
   readonly variant?: ButtonVariant;
+  readonly href?: string;
 }): React.JSX.Element {
   return (
     <ButtonLink
       variant={variant}
-      href={DESKTOP_DOWNLOAD_URL}
+      href={href}
       icon={<ProviderMark provider={MARK_PROVIDER.APPLE} />}
       onClick={() => captureSiteEvent(SITE_EVENT.DOWNLOAD_PRESS)}
     >
@@ -134,7 +140,7 @@ export function SiteBarDownload(): React.JSX.Element {
     <ButtonLink
       variant={BUTTON_VARIANT.PRIMARY}
       corners={BUTTON_CORNERS.ROUND}
-      href={DESKTOP_DOWNLOAD_URL}
+      href={DOWNLOAD_THANKS_PATH}
       label="Download for Mac"
       onClick={() => captureSiteEvent(SITE_EVENT.DOWNLOAD_PRESS)}
     >
@@ -146,7 +152,7 @@ export function SiteBarDownload(): React.JSX.Element {
 export function SiteFooterLinks({ current }: ChromeProps): React.JSX.Element {
   return (
     <SiteFootLinks
-      facts={["Apache-2.0", "macOS 14+"]}
+      facts={["Apache-2.0", MAC_REQUIREMENT]}
       links={[
         { label: "About", href: SITE_PAGE.ABOUT, current: currentOf(SITE_PAGE.ABOUT, current) },
         { label: "Docs", href: DOCS_URL },

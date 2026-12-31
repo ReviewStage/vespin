@@ -32,7 +32,7 @@ export const uiDataThroughHostRule = defineRule({
     },
     messages: {
       rawRead:
-        "A hand-written `queryFn` fetches outside `@repo/host`, so the surface opens on a wait instead of rows the host already holds. In the panel, desktop and web pass `useQuery` a live read from `packages/panel/src/live-reads.ts`; in the iOS app read through `useAppState` or `useWindow` (`apps/mobile/src/host/`). Data no live read serves yet gets one in `@repo/host`. This file holds more than `tools/oxlint/vespin/ui-data-baseline.json` allows.",
+        "A hand-written `queryFn` fetches outside `@repo/host`, so the surface opens on a wait instead of rows the host already holds. In the panel, desktop and web pass `useRead` a live read's query, both from `@repo/host/react`; in the iOS app read through `useAppState` or `useWindow` (`apps/mobile/src/host/`). Data no live read serves yet gets one in `@repo/host`. This file holds more than `tools/oxlint/vespin/ui-data-baseline.json` allows.",
       rawWrite:
         "A hand-written `mutationFn` writes around `@repo/host`'s declared writes. Serve the act with `declaredWrite` (`packages/sync/src/door.ts`) in `@repo/host`; the panel then sends it by `useMutation(actMutation(ACT_KIND.X))` (`packages/panel/src/act-mutations.ts`), and the iOS app by calling `acts[ACT_KIND.X]`. This file holds more than `tools/oxlint/vespin/ui-data-baseline.json` allows.",
       rawClient:

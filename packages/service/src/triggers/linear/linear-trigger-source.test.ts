@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { createAutomation, listAutomationRuns } from "@repo/database/models/automation-store";
 import { linkIntegrationInstallation } from "@repo/database/models/integration-installation-store";
@@ -33,6 +34,7 @@ interface BotActor {
 const standing = Effect.gen(function* () {
   const services = Layer.mergeAll(
     Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+    Layer.succeed(Redis, yield* Redis),
     Layer.succeed(Database, yield* Database),
     Layer.succeed(Clock.Clock, yield* Clock.Clock),
     Layer.succeed(SentryApp, sentryAppService(undefined, [])),

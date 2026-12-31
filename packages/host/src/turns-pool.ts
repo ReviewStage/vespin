@@ -70,6 +70,8 @@ const TURNS_FIRST_DRAWN = 50;
 
 const UNREAD_BELOW = 0;
 
+const STREAMING_FRAME = "16 millis";
+
 export type PooledTurn = Omit<AgentTranscriptMessage, "seq"> & {
   readonly seq: number;
   readonly agentId: string;
@@ -1248,6 +1250,30 @@ export function turnsPool(
             }
           };
 
+          const frames = yield* Queue.sliding<void>(1);
+          let framing = false;
+          let waiting = false;
+
+          const drafted = () => {
+            const streaming = overlayOf(transcript).rows.size > 0;
+            waiting = streaming && framing;
+
+            if (waiting) return;
+
+            if (streaming) {
+              framing = true;
+              Queue.offerUnsafe(frames, undefined);
+            }
+
+            lay();
+          };
+
+          const frameEnded = Effect.sync(() => {
+            framing = false;
+
+            if (waiting) drafted();
+          });
+
           let limit = 0;
 
           const widened = (to: number) =>
@@ -1267,7 +1293,7 @@ export function turnsPool(
             },
             heard: () => {
               heard = true;
-              lay();
+              drafted();
             },
           };
 
@@ -1279,6 +1305,14 @@ export function turnsPool(
             Effect.forever(Effect.andThen(Queue.take(prefetches), olderOf(key))),
           );
           yield* Effect.forkScoped(Effect.forever(Effect.flatMap(Queue.take(widens), widened)));
+          yield* Effect.forkScoped(
+            Effect.forever(
+              Queue.take(frames).pipe(
+                Effect.andThen(Effect.sleep(STREAMING_FRAME)),
+                Effect.andThen(frameEnded),
+              ),
+            ),
+          );
 
           yield* Effect.acquireRelease(
             Effect.sync(() => query.subscribeChanges(lay, { includeInitialState: false })),

@@ -11,6 +11,7 @@ import {
   openMigratedPglite,
   sqlClientOverPglite,
 } from "@repo/database/testing";
+import { testRedis } from "@repo/database/testing/redis";
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireRecord } from "@repo/wire";
 import { betterAuth } from "better-auth";
@@ -206,7 +207,7 @@ export function memberMcpStanding(options: MemberMcpStandingOptions = {}) {
 
     const services = Layer.mergeAll(
       memorySandbox().layer,
-      Layer.succeedContext(yield* Layer.build(sqlClientOverPglite(client))),
+      Layer.succeedContext(yield* Layer.build(Layer.merge(sqlClientOverPglite(client), testRedis))),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       options.github ?? NO_GITHUB,
       modelCatalogOf(options.catalog ?? []),
