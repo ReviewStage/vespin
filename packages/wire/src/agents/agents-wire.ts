@@ -22,7 +22,7 @@ import { AGENT_BOUNDS } from "./agent-bounds.js";
 import { agentCredentialSourceSchema } from "./agent-payer.js";
 import { disabledServersSchema } from "./agent-servers.js";
 import { agentSummarySchema } from "./agent-summary.js";
-import { managerBackgroundSchema } from "./manager-background.js";
+import { managerBackgroundPresetSchema } from "./manager-background.js";
 import { managerFacePickSchema } from "./manager-face.js";
 import { managerInstructionsSchema, managerPersonalNameSchema } from "./manager-wire.js";
 
@@ -50,7 +50,7 @@ export const agentPersonalNameRequestSchema = EffectSchema.Struct({
 });
 
 export const agentBackgroundRequestSchema = EffectSchema.Struct({
-  background: EffectSchema.NullOr(managerBackgroundSchema),
+  background: EffectSchema.NullOr(managerBackgroundPresetSchema),
 });
 
 export const managerChangeRequestSchema = EffectSchema.Union([

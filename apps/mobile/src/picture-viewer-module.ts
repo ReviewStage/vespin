@@ -16,9 +16,6 @@ interface ShownPicture {
   readonly markInkLight: string | null;
   readonly markInkDark: string | null;
   readonly markEmoji: string | null;
-  readonly markEmojiFill: string | null;
-  readonly markEmojiFillDark: string | null;
-  readonly markEmojiEdge: string | null;
 }
 
 declare class PictureViewerModule extends NativeModule {

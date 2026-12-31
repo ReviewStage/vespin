@@ -6,7 +6,6 @@ import {
   type ClaudeCodeConfig,
   GATEWAY_ENV,
   INPUT_LINE,
-  type InputLine,
   PERMISSION_MODE,
   RUNNER_ENV,
   RUNNER_EVENT,
@@ -158,7 +157,7 @@ import {
   githubReaching,
 } from "../../testing/github-app-fake.js";
 import { requestOf } from "../../testing/host-mac-fake.js";
-import { eventsRoute, numbered, sandboxLaunch } from "../../testing/runner-rig.js";
+import { eventsRoute, numbered, sandboxLaunch, wordsOf } from "../../testing/runner-rig.js";
 import {
   launchBearer,
   launchConfig,
@@ -229,9 +228,6 @@ const LAYOUT: MachineLayout = {
   permissionModes: true,
   fetchesFiles: true,
 };
-
-const developerContent = (line: InputLine | undefined) =>
-  line?.type === INPUT_LINE.MESSAGE ? line.content.slice(1) : [];
 
 const saveGatewayKey = (
   userId: string,
@@ -839,7 +835,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(command.env[RUNNER_ENV.LINES_URL], `${LINES_URL}${FIRST_LAUNCH}&launch=0`);
         assert.ok(first?.type === INPUT_LINE.MESSAGE);
         assert.equal(first.uuid, lineId);
-        assert.deepEqual(developerContent(first), [{ type: "text", text: "Fix the invitations." }]);
+        assert.deepEqual(wordsOf(first), ["Fix the invitations."]);
 
         const visible = JSON.stringify([
           command.args,

@@ -25,8 +25,7 @@ import {
   hostedRefusing,
   hostedStoreOrUnavailable,
   jsonOf,
-  parseJsonBytes,
-  readBodyBytesEffect,
+  readJsonBody,
 } from "../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { BlobStore } from "../storage/blob-store.js";
@@ -320,21 +319,10 @@ const admittedPublisher = /* @__PURE__ */ Effect.fnUntraced(function* <R>(
   );
 });
 
-const publishBody = /* @__PURE__ */ Effect.fnUntraced(function* <S extends Schema.Top>(
-  schema: S & Schema.ConstraintDecoder<unknown>,
-): Effect.fn.Return<S["Type"], HostedRefusal, HttpServerRequest.HttpServerRequest> {
-  const bytes = yield* readBodyBytesEffect(PUBLISH_BODY_BYTES);
-  const read = readEither(schema)(yield* parseJsonBytes(bytes));
-
-  if (Result.isFailure(read)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-
-  return read.success;
-});
-
 function prepareEndpoint<R>(seams: IosUpdatesSeams<R>) {
   return Effect.gen(function* () {
     const publisher = yield* admittedPublisher(seams);
-    const request = yield* publishBody(iosUpdatePrepareRequestSchema);
+    const request = yield* readJsonBody(iosUpdatePrepareRequestSchema, PUBLISH_BODY_BYTES);
     const blobs = yield* BlobStore;
     const unique = new Map(request.assets.map((asset) => [asset.hash, asset]));
 
@@ -447,7 +435,7 @@ const assetsKept = /* @__PURE__ */ Effect.fnUntraced(function* (
 function commitEndpoint<R>(seams: IosUpdatesSeams<R>) {
   return Effect.gen(function* () {
     const publisher = yield* admittedPublisher(seams);
-    const request = yield* publishBody(iosUpdateCommitRequestSchema);
+    const request = yield* readJsonBody(iosUpdateCommitRequestSchema, PUBLISH_BODY_BYTES);
 
     if (!isIosUpdateChannel(request.channel)) {
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);

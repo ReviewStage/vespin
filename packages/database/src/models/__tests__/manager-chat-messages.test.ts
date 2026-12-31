@@ -7,8 +7,11 @@ import { and, eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
+import { ORIGIN_KIND } from "../../origin-vocabulary.js";
 import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
+import { origin } from "../../schemas/origin.js";
+import { slackChatMessage, slackInstallation } from "../../schemas/slack-installation.js";
 import { voiceCallTable } from "../../schemas/voice-call.js";
 import {
   getTestDB,
@@ -82,6 +85,27 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
         .update(inboxMessage)
         .set({ itemId: askId })
         .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.chatId, "0f0f0f0f")));
+      yield* db.insert(origin).values({
+        organizationId: workspaceId,
+        kind: ORIGIN_KIND.MEMBER_MESSAGE,
+        agentId: manager.id,
+        chatId: "0f0f0f0f",
+      });
+      yield* db.insert(slackInstallation).values({
+        organizationId: workspaceId,
+        teamId: "T0001",
+        teamName: "Team",
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      yield* db.insert(slackChatMessage).values({
+        agentId: manager.id,
+        chatId: "0f0f0f0f",
+        organizationId: workspaceId,
+        channelId: "C1",
+        ts: "1.1",
+        createdAt: NOW,
+      });
 
       const byTeammate = yield* deleteOwnManagerChatThread(
         yield* memberDb(teammate),

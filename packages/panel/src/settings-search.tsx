@@ -90,7 +90,6 @@ const SETTINGS_SEARCH_INPUT_ID = "settings-search-input";
 
 export type SettingsSearchInput = SettingsRowsInput & {
   workspace?: Workspace | undefined;
-  billing?: boolean | undefined;
   features?: readonly EarlyAccessFeature[] | undefined;
 };
 
@@ -363,9 +362,7 @@ export function settingsSearchEntries(input: SettingsSearchInput): readonly Sett
 
   const fixed = [...settingsSectionEntries(input), ...fixedEntries(input)];
 
-  const pages = SETTINGS_PAGE_LIST.filter((page) =>
-    settingsPageShown(page, input.capabilities, input.billing === true),
-  );
+  const pages = SETTINGS_PAGE_LIST.filter((page) => settingsPageShown(page, input.capabilities));
 
   return pages
     .flatMap((page) => [
@@ -385,9 +382,7 @@ export interface SettingsSearchCorpus {
 
 export function settingsSearchCorpus(input: SettingsSearchInput): SettingsSearchCorpus {
   return {
-    pages: SETTINGS_PAGE_LIST.filter((page) =>
-      settingsPageShown(page, input.capabilities, input.billing === true),
-    ),
+    pages: SETTINGS_PAGE_LIST.filter((page) => settingsPageShown(page, input.capabilities)),
     entries: settingsSearchEntries(input),
   };
 }

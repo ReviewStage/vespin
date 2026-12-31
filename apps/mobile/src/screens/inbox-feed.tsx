@@ -169,7 +169,7 @@ import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
 import { pendingThreadFile, useThreadAnswer } from "../inbox/use-thread-answer.js";
 import { useThreadOlder } from "../inbox/use-thread-older.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
-import type { Later } from "../later/use-later.js";
+import { type Later, useLater } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
 import { useOpenLink } from "../open-link.js";
@@ -188,7 +188,7 @@ import {
   rowMessageParts,
 } from "./inbox-ask.js";
 import { InboxItemBox } from "./inbox-item-box.js";
-import type { useRemind } from "./inbox-remind.js";
+import { useRemind } from "./inbox-remind.js";
 import { ChatThreadBox } from "./manager-thread-screens.js";
 
 const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
@@ -1860,8 +1860,6 @@ export function InboxFeedList({
   onOpenItem,
   onRefresh,
   empty,
-  later,
-  removeDue,
   failure,
   onAtEnd,
   look = FEED_CARD_LOOK.DIGEST,
@@ -1873,8 +1871,6 @@ export function InboxFeedList({
   readonly onOpenItem: (id: string) => void;
   readonly onRefresh: () => Promise<void>;
   readonly empty: ReactNode | undefined;
-  readonly later: Pick<Later, "clearDue">;
-  readonly removeDue: ReturnType<typeof useRemind>["removeDue"];
   readonly failure: FeedReadFailure | undefined;
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
 }) {
@@ -1897,6 +1893,8 @@ export function InboxFeedList({
     [read],
   );
 
+  const { removeDue } = useRemind();
+  const later = useLater();
   const laterNow = useRef(later);
 
   useEffect(() => {
@@ -1966,20 +1964,23 @@ export function InboxFeedList({
   );
 
   return (
-    <LinkWorkspace id={workspaceId}>
-      <FeedList
-        sections={sections}
-        keyOf={entryKey}
-        card={card}
-        swipesOf={swipesOf}
-        onRefresh={onRefresh}
-        empty={empty}
-        failure={failure}
-        onAtEnd={onAtEnd}
-        scope={workspaceId}
-        bar={bar}
-        testId={INBOX_FEED_ID}
-      />
-    </LinkWorkspace>
+    <>
+      <LinkWorkspace id={workspaceId}>
+        <FeedList
+          sections={sections}
+          keyOf={entryKey}
+          card={card}
+          swipesOf={swipesOf}
+          onRefresh={onRefresh}
+          empty={empty}
+          failure={failure}
+          onAtEnd={onAtEnd}
+          scope={workspaceId}
+          bar={bar}
+          testId={INBOX_FEED_ID}
+        />
+      </LinkWorkspace>
+      {later.sheet}
+    </>
   );
 }

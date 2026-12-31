@@ -170,6 +170,7 @@ import {
 } from "@repo/features/video-signature";
 import { withVia, writeViaRowFields } from "@repo/features/write-via";
 import { isUuid, Viewer } from "@repo/wire";
+import { sentLineId } from "@repo/wire/host-ids";
 import {
   and,
   asc,
@@ -1361,6 +1362,46 @@ const findOpenAsksInThread = SqlSchema.findAll({
         )
         .orderBy(inboxItem.key),
     ),
+});
+
+const findAskRepliedTo = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    ...AgentKeySchema.fields,
+    threadRoot: Schema.String,
+    clientKey: Schema.String,
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, agentId, threadRoot, clientKey }) => {
+    const answeredByIt = sql`${inboxItem.answerKey} is not distinct from ${clientKey}`;
+
+    const sentBefore = queryBuilder
+      .select({ id: CHAT_SIBLING.id })
+      .from(CHAT_SIBLING_TABLE)
+      .where(and(eq(CHAT_SIBLING.agentId, agentId), eq(CHAT_SIBLING_TABLE.clientKey, clientKey)));
+
+    return Database.use((db) =>
+      db
+        .select({ id: inboxItem.id })
+        .from(inboxItem)
+        .where(
+          and(
+            eq(inboxItem.userId, userId),
+            eq(inboxItem.agentId, agentId),
+            inArray(inboxItem.key, chatThreadIds(agentId, threadRoot)),
+            or(
+              answeredByIt,
+              and(
+                eq(inboxItem.status, INBOX_STATUS.OPEN),
+                isNotNull(inboxItem.openAskMessageId),
+                notExists(sentBefore),
+              ),
+            ),
+          ),
+        )
+        .orderBy(desc(answeredByIt), desc(inboxItem.postedAt))
+        .limit(1),
+    );
+  },
 });
 
 const closeThreadAsks = SqlSchema.findAll({
@@ -3744,6 +3785,16 @@ export interface OpenAskInThread {
   readonly text: string;
 }
 
+export function askRepliedTo(
+  agent: Pick<InboxAgent, "userId" | "agentId">,
+  reply: { readonly threadRoot: string; readonly clientKey: string },
+): InboxStoreEffect<Option.Option<string>> {
+  return Effect.map(
+    findAskRepliedTo({ ...agent, ...reply }),
+    Option.map(({ id }) => id),
+  );
+}
+
 export function openAsksInThread(
   agent: Pick<InboxAgent, "userId" | "agentId">,
   key: string,
@@ -5025,13 +5076,19 @@ const findChatAnswers = SqlSchema.findAll({
   }),
   Result: Schema.Struct({
     id: Schema.String,
+    key: Schema.String,
     answers: inboxAnswersSchema,
     ask: Schema.NullOr(inboxReadAskSchema),
   }),
   execute: ({ db, agentId, messageIds }) =>
     db
       .selectInboxItems(
-        { id: inboxMessage.id, answers: inboxMessage.answers, ask: ASK_MESSAGE.ask },
+        {
+          id: inboxMessage.id,
+          key: inboxItem.key,
+          answers: inboxMessage.answers,
+          ask: ASK_MESSAGE.ask,
+        },
         and(
           inArray(inboxMessage.id, messageIds),
           isNotNull(inboxMessage.answers),
@@ -5049,6 +5106,7 @@ const findChatAnswers = SqlSchema.findAll({
 });
 
 export interface ChatAnswer {
+  readonly key: string;
   readonly ask: InboxAsk | undefined;
   readonly answers: InboxAnswers;
 }
@@ -5066,10 +5124,70 @@ export function readChatAnswers(
       new Map(
         rows.map((row) => [
           row.id,
-          { ask: row.ask === null ? undefined : knownAsk(row.ask), answers: row.answers },
+          {
+            key: row.key,
+            ask: row.ask === null ? undefined : knownAsk(row.ask),
+            answers: row.answers,
+          },
         ]),
       ),
   );
+}
+
+const findThreadLines = SqlSchema.findAll({
+  Request: Schema.Struct({
+    db: ScopedDatabaseSchema,
+    agentId: Schema.String,
+    itemId: Schema.String,
+  }),
+  Result: Schema.Struct({
+    key: Schema.String,
+    clientKey: Schema.NullOr(Schema.String),
+    answers: Schema.NullOr(inboxAnswersSchema),
+    ask: Schema.NullOr(inboxReadAskSchema),
+  }),
+  execute: ({ db, agentId, itemId }) =>
+    db
+      .selectInboxItems(
+        {
+          key: inboxItem.key,
+          clientKey: inboxMessage.clientKey,
+          answers: inboxMessage.answers,
+          ask: ASK_MESSAGE.ask,
+        },
+        and(eq(inboxItem.id, itemId), eq(inboxItem.agentId, agentId)),
+      )
+      .innerJoin(inboxMessage, eq(inboxItem.id, inboxMessage.itemId))
+      .leftJoin(
+        ASK_MESSAGE,
+        and(
+          eq(ASK_MESSAGE.itemId, inboxMessage.itemId),
+          eq(sql`${ASK_MESSAGE.id}::text`, sql`${inboxMessage.answers} ->> 'ask'`),
+        ),
+      ),
+});
+
+export interface ThreadLineRead {
+  readonly key: string;
+  readonly answer: ChatAnswer | undefined;
+}
+
+export function readThreadLine(
+  db: ScopedDatabase,
+  agentId: string,
+  line: { readonly itemId: string; readonly lineId: string },
+): InboxStoreEffect<Option.Option<ThreadLineRead>> {
+  return Effect.map(findThreadLines({ db, agentId, itemId: line.itemId }), (rows) => {
+    const row = rows.find(
+      ({ clientKey }) => clientKey !== null && sentLineId(clientKey) === line.lineId,
+    );
+
+    if (row === undefined) return Option.none();
+    const { key, answers } = row;
+    const ask = row.ask === null ? undefined : knownAsk(row.ask);
+
+    return Option.some({ key, answer: answers === null ? undefined : { key, ask, answers } });
+  });
 }
 
 const MessageEditSchema = Schema.Struct({

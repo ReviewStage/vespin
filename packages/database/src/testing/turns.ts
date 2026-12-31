@@ -154,6 +154,8 @@ export const takeRelayedLine = (
     readonly sender: string;
     readonly turnId: string | null;
     readonly origins: readonly string[];
+    readonly words?: string;
+    readonly lineId?: string;
   },
 ) =>
   Effect.gen(function* () {
@@ -165,9 +167,9 @@ export const takeRelayedLine = (
       ...target,
       seq: written,
       turnId: line.turnId,
-      clientId: randomUUID(),
+      clientId: line.lineId ?? randomUUID(),
       role: MESSAGE_ROLE.USER,
-      parts: [{ type: "text", text: TEST_LINE_WORDS }],
+      parts: [{ type: "text", text: line.words ?? TEST_LINE_WORDS }],
       metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE, origins: line.origins },
       placedAt: at,
       finishedAt: at,

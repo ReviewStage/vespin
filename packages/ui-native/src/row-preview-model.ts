@@ -51,8 +51,6 @@ import {
   MANAGER_FACE_EMOJI_SCALE,
   MANAGER_FACE_GLYPH_SCALE,
   managerFaceAsset,
-  managerFaceEdge,
-  managerFaceFill,
   managerFaceGlyph,
   managerFaceInk,
 } from "./manager-face-look.js";
@@ -520,12 +518,11 @@ export type PreviewNode =
       readonly kind: typeof PREVIEW_NODE.FACE;
       readonly size: number;
       readonly corner: number;
-      readonly hue: string;
+      readonly hue?: string | undefined;
       readonly letter: string;
       readonly letterSize: number;
       readonly letterInk: string;
       readonly picture?: string | undefined;
-      readonly edge?: string | undefined;
     }
   | { readonly kind: typeof PREVIEW_NODE.RULE; readonly ink: string };
 
@@ -830,11 +827,9 @@ function agentTile(
       kind: PREVIEW_NODE.FACE,
       size,
       corner: size / 2,
-      hue: managerFaceFill(face, look.dark),
       letter: face.emoji,
       letterSize: size * MANAGER_FACE_EMOJI_SCALE,
       letterInk: look.colors.TEXT,
-      edge: managerFaceEdge(look.dark),
     };
 
   if (face !== undefined)

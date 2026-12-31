@@ -505,7 +505,7 @@ function sayTurnFailed(
   failed: FailedTurn,
   harness: ConversationRuntime,
   payer: AgentPayer | undefined,
-  missingAtCustomEndpoint: boolean,
+  failedAtCustomEndpoint: boolean,
   ids: Readonly<Record<string, string>>,
 ) {
   const attributes = {
@@ -523,7 +523,7 @@ function sayTurnFailed(
 
   return Effect.andThen(
     Effect.logError("runner-events: a native turn failed").pipe(Effect.annotateLogs(attributes)),
-    failed.expected || missingAtCustomEndpoint || (failed.refused && paysOwnCredential(payer))
+    failed.expected || failedAtCustomEndpoint || (failed.refused && paysOwnCredential(payer))
       ? Effect.void
       : ErrorReporter.report(Cause.fail(issue)),
   );
@@ -1447,11 +1447,11 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   const { runtimeSessionId } = runner;
 
   for (const failed of applied.failed) {
-    const missingAtCustomEndpoint =
-      failed.notFound === true &&
+    const failedAtCustomEndpoint =
+      failed.providerAnswered === true &&
       (yield* paidThroughCustomEndpoint(posting, payer, subscriptionId));
 
-    yield* sayTurnFailed(failed, harness, payer, missingAtCustomEndpoint, {
+    yield* sayTurnFailed(failed, harness, payer, failedAtCustomEndpoint, {
       agentId: agent.value.id,
       conversationId: target.conversationId,
       ...(taskId === null ? undefined : { taskId }),

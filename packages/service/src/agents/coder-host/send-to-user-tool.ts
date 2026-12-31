@@ -162,7 +162,6 @@ const SEND_TO_USER_INPUT = Schema.Struct({
     ),
   ),
   title: inboxThreadPostInputSchema.fields.title,
-  replaces: inboxThreadPostInputSchema.fields.replaces,
   fromMessage: FROM_MESSAGE_INPUT,
 });
 
@@ -204,6 +203,7 @@ const CHAT_ASK_WORDS =
   "it shows in chat and their Inbox, and their reply arrives in that message's thread. " +
   "title is its name in the Inbox (default: the first line of text). " +
   askWords("text") +
+  "and a new ask replaces it: put every question still needed in the new one. " +
   `Withdraw an ask you no longer need with ${INBOX_TOOL.WITHDRAW} (key = message id).`;
 
 export const SEND_TO_USER_TOOL = {
@@ -216,9 +216,12 @@ function isFilled(value: WireRecord[string] | undefined): boolean {
   return Predicate.isString(value) && value.trim() !== "";
 }
 
-export function withThreadNamed(input: UnparsedWireValue): UnparsedWireValue {
-  if (!isRecord(input) || input.thread !== undefined || input.thread_ts === undefined) return input;
-  const { thread_ts: thread, ...rest } = input;
+export function withOldKeysRead(input: UnparsedWireValue): UnparsedWireValue {
+  if (!isRecord(input)) return input;
+  const { replaces: _replaces, ...sent } = input;
+
+  if (sent.thread !== undefined || sent.thread_ts === undefined) return sent;
+  const { thread_ts: thread, ...rest } = sent;
 
   return { ...rest, thread };
 }
@@ -620,7 +623,7 @@ export function sentToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { ask, intent, to, title, replaces, fromMessage } = send;
+  const { ask, intent, to, title, fromMessage } = send;
   const threadTs = send.thread === NEW_THREAD ? undefined : send.thread;
 
   const poster = posterOf(manager);
@@ -657,15 +660,6 @@ export function sentToUser(
     const askedBefore = Option.isSome(sentBefore)
       ? Option.isSome(yield* agentInboxItemOfKey(poster, sentBefore.value.id))
       : false;
-
-    const standing =
-      ask === undefined || threadTs === undefined || askedBefore
-        ? undefined
-        : yield* openAskStanding(poster, threadTs, replaces);
-
-    if (standing !== undefined) {
-      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(standing));
-    }
 
     const noticed =
       to !== undefined && NOTICED_INTENTS.has(intent) && Option.isNone(sentBefore)
