@@ -129,6 +129,7 @@ export {
   type AnyLiveFollowDeclaration,
   type FollowKey,
   isLiveFollow,
+  type LiveReadEvent,
 } from "./live-follow.js";
 
 export {

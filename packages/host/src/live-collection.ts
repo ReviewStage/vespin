@@ -37,6 +37,7 @@ import {
   type KEYS_ON,
   UNREAD,
 } from "./app-state.js";
+import type { LiveReadEvent } from "./contract/index.js";
 import type { HeldKeeping } from "./held-kept.js";
 import { TX_WAIT_TIMEOUT } from "./live-follow.js";
 import { LiveReadGathering, type LiveReadHandle } from "./live-read-hub.js";
@@ -417,7 +418,12 @@ export interface HeldAnswers<Rows> {
   readonly kept: () => boolean;
 }
 
+export interface HeldKeyRead extends LiveReadEvent {
+  readonly subscribe: (listener: () => void) => () => void;
+}
+
 export interface HeldSlice<Key> {
+  readonly live: (key: Key) => HeldKeyRead;
   readonly hold: HeldReads<Key>["hold"];
   readonly held: HeldReads<Key>["held"];
   readonly retry: (key: Key) => Effect.Effect<void>;
@@ -831,6 +837,17 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           );
         }),
       held: reads.held,
+      live: (key) => {
+        const path = options.path(key);
+
+        return {
+          slice: options.slice,
+          get read() {
+            return keys.readKey(path);
+          },
+          subscribe: (listener) => keys.subscribeKey(path, listener),
+        };
+      },
       readKey: (key) => keys.readKey(options.path(key)),
       subscribeKey: (key, listener) => keys.subscribeKey(options.path(key), listener),
       now: (key) => ({
