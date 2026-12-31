@@ -64,7 +64,7 @@ const pageRow = (pageId: string) =>
   Database.use((db) => db.select().from(page).where(eq(page.id, pageId)));
 
 it.layer(getTestDB())("the page migrations", (it) => {
-  it.effect("give every page a row, and the previous release's later writes one too", () =>
+  it.effect("give every page a row, under the previous release's writes too", () =>
     Effect.gen(function* () {
       const db = yield* Database;
       const client = yield* SqlClient.SqlClient;
@@ -75,6 +75,7 @@ it.layer(getTestDB())("the page migrations", (it) => {
       const onTask = randomUUID();
       const onNoTask = randomUUID();
       const later = randomUUID();
+      const gone = randomUUID();
 
       yield* client`drop trigger "page_from_version" on "task_page_version"`;
       yield* client`drop function "page_from_version"`;
@@ -86,7 +87,9 @@ it.layer(getTestDB())("the page migrations", (it) => {
           version(workspace, taskId, onTask, 2, SECOND_AT),
           version(workspace, null, onNoTask, 1, FIRST_AT),
         ]);
-      yield* db.insert(descriptionCommentThread).values(threadOn(workspace, onNoTask));
+      yield* db
+        .insert(descriptionCommentThread)
+        .values([threadOn(workspace, onNoTask), threadOn(workspace, gone)]);
 
       const statements = yield* Effect.forEach(MIGRATIONS, migrationStatements);
       yield* Effect.forEach(statements.flat(), (statement) => client.unsafe(statement));
@@ -97,6 +100,12 @@ it.layer(getTestDB())("the page migrations", (it) => {
       expect(yield* pageRow(onNoTask)).toEqual([
         { id: onNoTask, organizationId: workspace, taskId: null, createdAt: FIRST_AT },
       ]);
+
+      const kept = yield* db
+        .select({ pageId: descriptionCommentThread.pageId })
+        .from(descriptionCommentThread);
+
+      expect(kept).toEqual([{ pageId: onNoTask }]);
 
       yield* db.insert(taskPageVersion).values(version(workspace, taskId, later, 1, SECOND_AT));
       yield* db

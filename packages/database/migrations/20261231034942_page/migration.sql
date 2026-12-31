@@ -45,6 +45,11 @@ SELECT DISTINCT ON ("page_id") "page_id", "workspace_id", "task_id", "at"
 FROM "task_page_version"
 ORDER BY "page_id", "version";
 --> statement-breakpoint
+-- Deleting a private Manager deleted its pages' versions and left their comment threads, which nothing can open.
+DELETE FROM "description_comment_thread"
+WHERE "page_id" IS NOT NULL
+	AND NOT EXISTS (SELECT 1 FROM "page" WHERE "page"."id" = "description_comment_thread"."page_id");
+--> statement-breakpoint
 CREATE FUNCTION "page_from_version"() RETURNS trigger LANGUAGE plpgsql AS $page_from_version$
 BEGIN
 	INSERT INTO "page" ("id", "organization_id", "task_id", "created_at")
