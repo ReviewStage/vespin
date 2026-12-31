@@ -1,5 +1,8 @@
 -- "agent_environment_variable" is declared no longer, and this release reads and writes it nowhere, but the release
 -- before it still does while this one migrates. The next release's migration drops it.
+-- Members cannot leave a manager until this commits: the old trigger function would clear only the old table's copy.
+LOCK TABLE "manager_member" IN SHARE MODE;
+--> statement-breakpoint
 DROP INDEX IF EXISTS "workspace_environment_variable_name";
 --> statement-breakpoint
 -- A sealed value is bound to its organization, agent, and name, never its table or row id, so it moves as it is.
