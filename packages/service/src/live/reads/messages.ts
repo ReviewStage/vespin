@@ -143,16 +143,30 @@ function shownPinned(agentId: string, narrowed?: SQL): SQL | undefined {
   );
 }
 
-function chosenOf({ kind, id, root }: ThreadKey): SQL | undefined {
-  switch (kind) {
+const NAMED_MESSAGE = alias(inboxMessage, "named_message");
+
+function threadRootOf({ id, root }: ThreadKey): SQL {
+  const named = queryBuilder
+    .select({ root: sql`coalesce(${NAMED_MESSAGE.threadRoot}, ${NAMED_MESSAGE.chatId})` })
+    .from(NAMED_MESSAGE)
+    .where(and(eq(NAMED_MESSAGE.agentId, id), eq(NAMED_MESSAGE.chatId, root)));
+
+  return sql`coalesce((${named}), ${root})`;
+}
+
+function chosenOf(key: ThreadKey): SQL | undefined {
+  switch (key.kind) {
     case THREAD_KEY.ITEM:
       return undefined;
     case THREAD_KEY.PINNED:
-      return shownPinned(id);
-    case THREAD_KEY.CHAT:
-      return root === ""
-        ? or(isNull(inboxMessage.threadRoot), eq(inboxMessage.broadcast, true))
-        : or(eq(inboxMessage.chatId, root), eq(inboxMessage.threadRoot, root));
+      return shownPinned(key.id);
+    case THREAD_KEY.CHAT: {
+      if (key.root === "")
+        return or(isNull(inboxMessage.threadRoot), eq(inboxMessage.broadcast, true));
+      const root = threadRootOf(key);
+
+      return or(eq(inboxMessage.chatId, root), eq(inboxMessage.threadRoot, root));
+    }
   }
 }
 
@@ -164,10 +178,16 @@ function keyRows(key: ReachedKey): SQL {
   return and(homeOf(key), chosenOf(key), beforeOf(key)) ?? sql`true`;
 }
 
-function anchorsOf({ kind, id, root, before }: ThreadKey): SQL | undefined {
+function anchorsOf(key: ThreadKey): SQL | undefined {
+  const { kind, id, root, before } = key;
+
   if (before !== "") return undefined;
 
-  if (kind === THREAD_KEY.CHAT) return root === "" ? undefined : eq(inboxMessage.chatId, root);
+  if (kind === THREAD_KEY.CHAT) {
+    return root === ""
+      ? undefined
+      : or(eq(inboxMessage.chatId, root), eq(inboxMessage.chatId, threadRootOf(key)));
+  }
 
   if (kind === THREAD_KEY.PINNED) return undefined;
 
