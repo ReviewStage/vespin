@@ -10,6 +10,7 @@ import { UNDELIVERED_WORDS } from "@repo/features/inbox-undelivered";
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
+import { RedWordsBacking } from "./chat-background.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage, glyphSymbol } from "./glyph.js";
 import { glyphBox } from "./glyph-box-model.js";
@@ -87,17 +88,19 @@ export function NativeUndeliveredStatus({
   const colors = useColors();
 
   return (
-    <View style={styles.label}>
-      <SymbolView
-        name={glyphSymbol(GLYPH.FAILED)}
-        size={glyphBox(GLYPH.FAILED, MARK_SIZE.INLINE_GLYPH)}
-        tintColor={colors.DANGER}
-        accessibilityElementsHidden
-      />
-      <NativeText style={[styles.words, { color: colors.DANGER_TEXT }]}>
-        {undeliveredWords(newThread, status)}
-      </NativeText>
-    </View>
+    <RedWordsBacking>
+      <View style={styles.label}>
+        <SymbolView
+          name={glyphSymbol(GLYPH.FAILED)}
+          size={glyphBox(GLYPH.FAILED, MARK_SIZE.INLINE_GLYPH)}
+          tintColor={colors.DANGER}
+          accessibilityElementsHidden
+        />
+        <NativeText style={[styles.words, { color: colors.DANGER_TEXT }]}>
+          {undeliveredWords(newThread, status)}
+        </NativeText>
+      </View>
+    </RedWordsBacking>
   );
 }
 

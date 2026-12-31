@@ -9,10 +9,11 @@ import { BUZZ, buzz } from "./haptics.js";
 import { type IntegrationMarkAsset, TEMPLATE_MARK_ASSETS } from "./integration-marks.js";
 import { KIND_BADGE_WORDS, type KindBadgeKind } from "./kind-badge.js";
 import { LINE_SIGN, lineCount, lineCountInk } from "./line-counts.js";
+import { useFacesShowWork } from "./marks.js";
 import { MenuButton } from "./menu-button.js";
 import { AgentFace } from "./message-row.js";
 import { NativeGlyph } from "./native-glyph.js";
-import { NativeWorkingFace } from "./native-marks.js";
+import { NativeWorkingFace, NativeWorkingMark } from "./native-marks.js";
 import { NativeTaskStatusMark } from "./native-row-marks.js";
 import { NativeText } from "./native-text.js";
 import { Press } from "./press.js";
@@ -130,10 +131,16 @@ export function NativeAgentTile({
   readonly size: number;
   readonly working?: boolean | undefined;
 }) {
-  return face === undefined ? (
-    <AgentFace harness={harness} size={size} />
+  const showsWork = useFacesShowWork();
+
+  if (face !== undefined) return <NativeWorkingFace face={face} size={size} working={working} />;
+
+  return working && showsWork ? (
+    <View style={[styles.centered, { width: size, height: size }]}>
+      <NativeWorkingMark />
+    </View>
   ) : (
-    <NativeWorkingFace face={face} size={size} working={working} />
+    <AgentFace harness={harness} size={size} />
   );
 }
 

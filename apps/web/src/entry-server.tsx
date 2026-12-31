@@ -9,6 +9,7 @@ import {
   changelogRoutes,
   type PageHead,
 } from "./changelog-releases";
+import { DownloadThanksPage } from "./DownloadThanksPage";
 import { GUIDES, GuidesPage } from "./GuidesPage";
 import { type GuideText, guideMarkdown, guideRoutes, LLMS_TEXT_FILE, llmsText } from "./guides";
 import { LlmInfoPage } from "./LlmInfoPage";
@@ -21,6 +22,7 @@ const PRERENDERED_PAGES = {
   "about.html": AboutPage,
   "llm-info.html": LlmInfoPage,
   "privacy.html": PrivacyPage,
+  "download/thanks.html": DownloadThanksPage,
   "404.html": NotFoundPage,
 } as const satisfies Readonly<Record<string, () => React.JSX.Element>>;
 

@@ -3,7 +3,6 @@ import {
   PROVIDER_KEY_ENCRYPTION_ENVIRONMENT,
   parseKeyRing,
 } from "@repo/database/models/provider-key-seal";
-import { readHostVersion } from "@repo/features/host-wire";
 import { PROVIDER_KEY_PROVIDER, type ProviderKeyProvider } from "@repo/features/provider-key-wire";
 import { Config, ConfigProvider, Context, Effect, Layer, Option, Redacted, Result } from "effect";
 import {
@@ -36,10 +35,6 @@ const SUGGESTIONS_ENVIRONMENT = {
   OPENAI_API_KEY: "SUGGESTIONS_OPENAI_API_KEY",
 } as const;
 
-const CLIENT_FLOOR_ENVIRONMENT = {
-  MIN_IOS_VERSION: "MIN_IOS_VERSION",
-} as const;
-
 export const PREVIEW_API_KEY_ENVIRONMENT = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: "PREVIEW_ANTHROPIC_API_KEY",
   [PROVIDER_KEY_PROVIDER.OPENAI]: "PREVIEW_OPENAI_API_KEY",
@@ -66,7 +61,6 @@ export interface HostedEnvironmentValues {
   readonly deployment: string | undefined;
   readonly deploymentOrigin: string | undefined;
   readonly onPreview: boolean;
-  readonly minimumIosVersion: string | undefined;
 }
 
 export class HostedEnvironment extends Context.Service<
@@ -132,16 +126,6 @@ const logUnreadableKeyRing = Effect.fnUntraced(function* (keys: Redacted.Redacte
   }
 });
 
-const readableIosFloor = Effect.fnUntraced(function* (floor: string | undefined) {
-  if (floor === undefined || readHostVersion(floor) !== undefined) return floor;
-
-  yield* Effect.logError(
-    `${CLIENT_FLOOR_ENVIRONMENT.MIN_IOS_VERSION} is not a version such as 0.1.18, so no iOS build is refused by it`,
-  );
-
-  return undefined;
-});
-
 export const secret = (name: string) =>
   Config.map(Config.option(Config.Redacted(name)), presentSecret);
 
@@ -178,7 +162,6 @@ export const hostedEnvironment = Layer.effect(
         suggestionsOpenAiApiKey: secret(SUGGESTIONS_ENVIRONMENT.OPENAI_API_KEY),
         deployment: plain(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT),
       }),
-      iosFloor: plain(CLIENT_FLOOR_ENVIRONMENT.MIN_IOS_VERSION),
       origin: Config.all({
         named: plain(DEPLOYMENT_ORIGIN_ENVIRONMENT.NAMED),
         productionHost: plain(DEPLOYMENT_ORIGIN_ENVIRONMENT.PRODUCTION_HOST),
@@ -199,18 +182,16 @@ export const hostedEnvironment = Layer.effect(
         ),
       }),
     }),
-    Effect.fnUntraced(function* ({ values, iosFloor, origin, previewApiKeys }) {
+    ({ values, origin, previewApiKeys }) => {
       const { deployment } = values;
-      yield* logUnreadableKeyRing(values.providerKeyEncryptionKeys);
 
-      return {
+      return Effect.as(logUnreadableKeyRing(values.providerKeyEncryptionKeys), {
         ...values,
         previewApiKeys: previewApiKeysOf(deployment, previewApiKeys),
         deploymentOrigin: deploymentOriginOf({ deployment, ...origin }),
         onPreview: deployment === DEPLOYMENT_ENVIRONMENT.PREVIEW,
-        minimumIosVersion: yield* readableIosFloor(iosFloor),
-      };
-    }),
+      });
+    },
   ).pipe(
     Effect.provideServiceEffect(
       ConfigProvider.ConfigProvider,

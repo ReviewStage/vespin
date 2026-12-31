@@ -18,6 +18,7 @@ import { loadingWords } from "@repo/features/words";
 import { CONNECT_AGENT, CONNECT_APP_NAME, type ConnectAgent } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { mcpClientsQuery, useTransportLiveRead } from "@repo/host/react";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   ALIGN,
@@ -57,7 +58,6 @@ import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
-import { mcpClientsQuery, useLiveRead } from "../live-reads.js";
 import { linkPressOf, useOpenLink } from "../tasks/use-open-link.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { useRefusalToast } from "./instant-writes.js";
@@ -335,7 +335,7 @@ function ConnectRows({
 
 export function McpSection(): React.JSX.Element {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const { held, retry } = useLiveRead(mcpClientsQuery(accountId));
+  const { held, retry } = useTransportLiveRead(mcpClientsQuery(accountId));
   const rows = heldValue(held);
   const [revoked, setRevoked] = useState<ReadonlyMap<string, McpClient>>(new Map());
   const [known, setKnown] = useState<McpGrants | undefined>(undefined);

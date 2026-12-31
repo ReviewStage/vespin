@@ -40,7 +40,6 @@ import {
 } from "effect";
 import { readAccountPerson } from "../accounts/account-person.js";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
-import { text } from "../core.js";
 import { plain, secret } from "../environment.js";
 import { INTEGRATION, type IntegrationDefinition } from "./integrations.js";
 import { credentialFreeLine, namesSecret } from "./mcp-tools.js";
@@ -528,35 +527,30 @@ function connectorFromEnvironment(
   cache: ConnectTokenCache | undefined,
 ) {
   const {
-    CONNECTOR_VARIABLE,
+    CONNECTOR_UID,
     ALLOWED_ACCOUNTS_VARIABLE,
     MULTIPLE_ACCOUNTS_VARIABLE,
     ADD_ACCOUNT_PROMPT,
   }: IntegrationDefinition = INTEGRATION[provider];
 
-  if (CONNECTOR_VARIABLE === undefined || ALLOWED_ACCOUNTS_VARIABLE === undefined) {
+  if (CONNECTOR_UID === undefined || ALLOWED_ACCOUNTS_VARIABLE === undefined) {
     return Effect.succeed(UNCONFIGURED_CONNECTOR);
   }
 
   return Effect.map(
     Config.all([
-      Config.option(Config.String(CONNECTOR_VARIABLE)),
       Config.option(Config.String(ALLOWED_ACCOUNTS_VARIABLE)),
       MULTIPLE_ACCOUNTS_VARIABLE === undefined
         ? Config.succeed(Option.none<string>())
         : Config.option(Config.String(MULTIPLE_ACCOUNTS_VARIABLE)),
     ]),
-    ([connectorRead, allowedRead, multipleRead]): ConnectorService => {
-      const connector = text(Option.getOrUndefined(connectorRead));
-
-      if (connector === undefined) return UNCONFIGURED_CONNECTOR;
-
+    ([allowedRead, multipleRead]): ConnectorService => {
       const multipleAccounts =
         MULTIPLE_ACCOUNTS_VARIABLE !== undefined &&
         !Option.exists(multipleRead, (word) => SINGLE_ACCOUNT_WORDS.has(word.trim().toLowerCase()));
 
       const configured: ConnectorService = {
-        ...vercelConnector(connector, VERCEL_CONNECT_SDK, cache),
+        ...vercelConnector(CONNECTOR_UID, VERCEL_CONNECT_SDK, cache),
         multipleAccounts,
         ...(ADD_ACCOUNT_PROMPT !== undefined
           ? { addAccountPrompt: ADD_ACCOUNT_PROMPT }

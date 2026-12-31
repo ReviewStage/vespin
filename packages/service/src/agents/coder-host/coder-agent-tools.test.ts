@@ -2005,6 +2005,68 @@ test("list_machines lists the cloud, the starter's own devices, and a teammate's
   );
 });
 
+test("an agent is neither told of nor started by name on the Mac of someone who shares only another workspace with its starter", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const [studio, garage, attic] = [randomUUID(), randomUUID(), randomUUID()];
+
+  await database.run(
+    Effect.gen(function* () {
+      for (const [userId, id, name] of [
+        [agents.caller.userId, studio, "Studio"],
+        [agents.teammates.userId, garage, "Garage"],
+        [agents.otherWorkspaces.userId, attic, "Attic"],
+      ] as const) {
+        yield* registerDevice(userId, { id, name, ...DEVICE_LAYOUT });
+      }
+    }),
+  );
+
+  const listed = await call(AGENT_TOOL.LIST_MACHINES, {});
+
+  assert.ok(isWireArray(listed.runsOn), JSON.stringify(listed));
+  assert.deepEqual(
+    listed.runsOn.map((place) => (isRecord(place) ? place.id : undefined)),
+    [undefined, studio, garage],
+  );
+
+  const runsOn = { machine: AGENT_MACHINE.DEVICE, device: "Test's Attic" };
+
+  const refusal = {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason:
+      `Not started: no device of the member's or their teammates' is named "Test's Attic". Their devices: "Studio" (deviceId ${studio}, online). ` +
+      `Teammates' Macs: "Test's Garage" (deviceId ${garage}). Name one by its name or its deviceId, or start it in the cloud with runsOn {"machine":"vercel"}.`,
+  };
+
+  const started = await call(
+    AGENT_TOOL.START_AGENT,
+    {
+      ...CHOSEN,
+      taskId: tasks.invitations,
+      prompt: "Bill by seat.",
+      runsOn,
+    },
+    "call-attic",
+  );
+
+  assert.deepEqual(started, refusal);
+
+  const manager = await managerOn(agents.caller.userId, workspaceId);
+  const managerCall = await peerCaller(hostOf(), manager, agentSessions.services);
+
+  assert.deepEqual(
+    await managerCall(
+      AGENT_TOOL.CREATE_MANAGER,
+      { name: "Release manager", model: OPUS, effort: "low", runsOn },
+      "make-manager-attic",
+    ),
+    refusal,
+  );
+  assert.equal(agentSessions.sent.length, 0, "nothing was started");
+});
+
 test("message_agent refuses an id's start that opens several agents' ids, naming each, and counts none of another workspace's", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);

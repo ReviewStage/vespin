@@ -15,6 +15,7 @@ import { mediaIdsOf } from "./attached-file-chips.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 import { useMediaCommentCounts } from "./media-comment-counts.js";
+import { useOpenInThread } from "./open-in-thread.js";
 import { useOpenOnPictureAsk } from "./page-section-ask.js";
 
 export interface WordFiles {
@@ -25,7 +26,7 @@ export interface WordFiles {
 
 export const WordFilesContext = createContext<WordFiles | undefined>(undefined);
 
-function namedBy(file: FileChip, name: string): boolean {
+function namedBy(file: NamedFile, name: string): boolean {
   if (file.name !== name) return false;
 
   return !isPictureName(name) || file.mediaType.startsWith("image/");
@@ -132,12 +133,20 @@ function useWordFileViewer(
     { readonly name: string; readonly withComments: boolean } | undefined
   >(undefined);
 
+  const openInThread = useOpenInThread();
+
+  const open = (name: string, withComments: boolean) => {
+    const file = files.find((each) => each.name === name);
+
+    if (!openInThread(file?.mediaId ?? file?.url, withComments)) setViewing({ name, withComments });
+  };
+
   const at = viewing === undefined ? -1 : files.findIndex((file) => file.name === viewing.name);
 
   useOpenOnPictureAsk(mediaIdsOf(files), (mediaId) => {
     const name = files.find((file) => file.mediaId === mediaId)?.name;
 
-    if (name !== undefined) setViewing({ name, withComments: true });
+    if (name !== undefined) open(name, true);
   });
 
   const viewer =
@@ -156,13 +165,13 @@ function useWordFileViewer(
     );
 
   return {
-    open: (name) => setViewing({ name, withComments: false }),
-    openComments: (name) => setViewing({ name, withComments: true }),
+    open: (name) => open(name, false),
+    openComments: (name) => open(name, true),
     viewer,
   };
 }
 
-function filesInWords<File extends FileChip>(
+export function filesInWords<File extends NamedFile>(
   files: readonly File[],
   words: string,
 ): readonly File[] {

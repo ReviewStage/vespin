@@ -3,6 +3,7 @@ import {
   NO_REPOSITORY_DRAFT,
   REPOSITORY_CHOICE_WORDS,
   repositoriesChosen,
+  repositoriesSelectAll,
   repositoriesSettled,
   repositoryNames,
   shownRepositoryAccounts,
@@ -10,7 +11,7 @@ import {
   type WorkspaceRepositoryAccount,
   workspaceRepositories,
 } from "@repo/features/github-repository-choice";
-import { ACT_UNREACHED_WORDS, SELECTION_WORDS } from "@repo/features/words";
+import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -275,31 +276,26 @@ function AccountChecklistSection({
   readonly onChoose: (repositories: readonly WorkspaceRepository[], checked: boolean) => void;
 }) {
   const { login, repositories } = account;
-  const onApp = repositories.filter((one) => one.onApp && !one.locked);
-  const every = onApp.every((one) => one.checked);
+  const all = repositoriesSelectAll(repositories);
 
-  const options = repositories.map((one): PickOption => {
-    const hints = [
-      one.private === true ? REPOSITORY_CHOICE_WORDS.PRIVATE : undefined,
-      one.note,
-    ].filter((part) => part !== undefined);
-
-    return {
+  const options = repositories.map(
+    (one): PickOption => ({
       id: one.fullName,
       label: repositoryNames(one.fullName).name,
-      hint: hints.length === 0 ? undefined : hints.join(" · "),
+      lock: one.private === true ? REPOSITORY_CHOICE_WORDS.PRIVATE : undefined,
+      hint: one.note,
       lead: { kind: CHOICE_MARK.REPOSITORY, repository: one.fullName, picture: undefined },
       disabled: disabled || one.locked,
-    };
-  });
+    }),
+  );
 
   return (
     <ListSection title={login} footer={emptyWords(account)}>
-      {onApp.length === 0 ? null : (
+      {all === undefined ? null : (
         <ActionRow
-          label={every ? SELECTION_WORDS.DESELECT_ALL : SELECTION_WORDS.SELECT_ALL}
+          label={all.label}
           disabled={disabled}
-          onPress={() => onChoose(onApp, !every)}
+          onPress={() => onChoose(all.repositories, all.checked)}
         />
       )}
       <PickRows

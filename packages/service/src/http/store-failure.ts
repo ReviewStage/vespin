@@ -1,4 +1,5 @@
 import { MessagesUnreadable, type StoreFailure } from "@repo/database/core/query";
+import { RedisFailure } from "@repo/database/core/redis";
 import { failureCode, failureDetail, failureKind } from "@repo/runtime/effect";
 import { Effect, Option, Predicate, Schema } from "effect";
 import { BlobStoreFailure, logBlobStoreFailure } from "../storage/blob-store.js";
@@ -10,7 +11,8 @@ function isStoreFailure<Failure>(failure: Failure): failure is Failure & StoreFa
     Predicate.isTagged(failure, "SqlError") ||
     Predicate.isTagged(failure, "EffectDrizzleQueryError") ||
     Schema.isSchemaError(failure) ||
-    failure instanceof MessagesUnreadable
+    failure instanceof MessagesUnreadable ||
+    failure instanceof RedisFailure
   );
 }
 

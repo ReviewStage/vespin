@@ -97,7 +97,7 @@ import { MessageLinkCard } from "./message-link-card.js";
 import { useMinuteWhile } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
 import { Picture, unreadWords } from "./picture.js";
-import { PictureSet, type SetPicture } from "./picture-set.js";
+import { PictureSet, type SetPicture, type StripBleed } from "./picture-set.js";
 import {
   LoaderImage,
   PICTURE_FIT,
@@ -291,6 +291,7 @@ interface Drawing {
   readonly wordPicture: (name: string) => MarkdownWordPicture | undefined;
   readonly viewPictures: ReturnType<typeof usePicturesView>;
   readonly listDepth?: number | undefined;
+  readonly stripBleed?: StripBleed | undefined;
   readonly openMarked: ((id: string) => void) | undefined;
   readonly linkCards: ReadonlyMap<MarkdownBlock, MarkdownChip>;
   readonly loneCards: boolean;
@@ -1163,6 +1164,7 @@ function ListItem({
         drawing={{
           ...drawing,
           lineWidth: drawing.lineWidth - indent,
+          stripBleed: undefined,
           listDepth: (drawing.listDepth ?? 0) + 1,
         }}
         gap={NESTED_GAP}
@@ -1601,7 +1603,11 @@ function AlertView({
       </View>
       <Blocks
         blocks={block.blocks}
-        drawing={{ ...drawing, lineWidth: drawing.lineWidth - QUOTE_INSET }}
+        drawing={{
+          ...drawing,
+          lineWidth: drawing.lineWidth - QUOTE_INSET,
+          stripBleed: undefined,
+        }}
         gap={NESTED_GAP}
       />
     </View>
@@ -1693,7 +1699,11 @@ function BlockView({
         <Quote>
           <Blocks
             blocks={block.blocks}
-            drawing={{ ...drawing, lineWidth: drawing.lineWidth - QUOTE_INSET }}
+            drawing={{
+              ...drawing,
+              lineWidth: drawing.lineWidth - QUOTE_INSET,
+              stripBleed: undefined,
+            }}
             gap={NESTED_GAP}
           />
         </Quote>
@@ -1796,6 +1806,7 @@ function Blocks({
       >
         {run.length > 1 ? (
           <PictureSet
+            bleed={drawing.stripBleed}
             pictures={run.flatMap(([place, each]) => {
               const media = stripMedia(each, drawing);
 
@@ -1856,6 +1867,7 @@ type MarkdownProps = {
   readonly linkCards?: boolean | undefined;
   readonly quoteHolder?: LinkedMessageKey | undefined;
   readonly hugged?: boolean | undefined;
+  readonly stripBleed?: StripBleed | undefined;
 };
 
 export interface MarkdownWordPicture {
@@ -1922,6 +1934,7 @@ function MarkdownInWindow({
   linkCards = false,
   quoteHolder,
   hugged = false,
+  stripBleed,
   window: { fontScale, width },
 }: MarkdownProps & { readonly window: ScaledSize }) {
   const colors = useColors();
@@ -1994,6 +2007,7 @@ function MarkdownInWindow({
     viewPictures,
     openMarked: onOpenMarked,
     linkCards: cards,
+    stripBleed,
     loneCards: linkCards,
     quoteHolder,
   };

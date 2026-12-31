@@ -1,5 +1,5 @@
 import { customMcpNameSchema, customMcpUrlSchema } from "@repo/wire/custom-mcp-servers";
-import { Schema as EffectSchema } from "effect";
+import { Schema as EffectSchema, Option } from "effect";
 
 export {
   CUSTOM_MCP_ADD_FAILURE,
@@ -41,6 +41,21 @@ export function sameCustomMcpOrigin(one: string, other: string): boolean {
 }
 
 export const isCustomMcpUrl = EffectSchema.is(customMcpUrlSchema);
+
+const customMcpSetupProposalSchema = EffectSchema.Struct({
+  name: customMcpNameSchema,
+  url: customMcpUrlSchema,
+});
+
+export type CustomMcpSetupProposal = typeof customMcpSetupProposalSchema.Type;
+
+const readSetupProposal = EffectSchema.decodeUnknownOption(customMcpSetupProposalSchema);
+
+export function customMcpSetupProposalOf(ask: {
+  readonly proposal?: unknown;
+}): CustomMcpSetupProposal | undefined {
+  return Option.getOrUndefined(readSetupProposal(ask.proposal));
+}
 
 export const CUSTOM_MCP_CALLBACK_QUERY = {
   CODE: "code",

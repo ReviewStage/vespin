@@ -10,16 +10,8 @@ import { SLACK_EMOJI_NAMES } from "@repo/features/slack-emoji-names";
 
 let index: SlackEmojiIndex | undefined;
 
-function emojiIndex(): SlackEmojiIndex {
+export function reactionNamed(name: string): SlackEmoji | undefined {
   index ??= slackEmojiIndex(SLACK_EMOJI_NAMES, EMOJI_DATA);
 
-  return index;
-}
-
-export function reactionNamed(name: string): SlackEmoji | undefined {
-  return reactionOfName(emojiIndex(), emojiNameOf(name));
-}
-
-export function slackEmojiOf(emoji: string): SlackEmoji | undefined {
-  return emojiIndex().byEmoji(emoji);
+  return reactionOfName(index, emojiNameOf(name));
 }

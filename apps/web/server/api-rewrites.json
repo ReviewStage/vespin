@@ -163,6 +163,10 @@
     "dest": "/api/default.js?route=account/custom-mcp-servers/begin"
   },
   {
+    "src": "/api/account/custom-mcp-servers/client-metadata",
+    "dest": "/api/default.js?route=account/custom-mcp-servers/client-metadata"
+  },
+  {
     "src": "/api/account/custom-mcp-servers/connected",
     "dest": "/api/default.js?route=account/custom-mcp-servers/connected"
   },

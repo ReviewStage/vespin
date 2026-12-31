@@ -17,6 +17,7 @@ import {
   type HostFollow,
   pullRequestChecksQuery,
   pullRequestConversationQuery,
+  pullRequestPublishedQuery,
   pullRequestQuery,
   reviewOptionsQuery,
   useFollowHold,
@@ -41,6 +42,11 @@ const cases = [
     PULL_REQUEST_PART.CONVERSATION,
     LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION,
     pullRequestConversationQuery,
+  ],
+  [
+    PULL_REQUEST_PART.PUBLISHED,
+    LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED,
+    pullRequestPublishedQuery,
   ],
   [PULL_REQUEST_PART.REVIEW_OPTIONS, LIVE_READ.REPOSITORY_REVIEW_OPTIONS, reviewOptionsQuery],
 ] as const;

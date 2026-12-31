@@ -31,6 +31,7 @@ import { replayMaskedError } from "./marks.js";
 export const FIELD_WIDTH: Readonly<Record<ChipWidth, string>> = {
   [CHIP_WIDTH.AUTO]: "w-auto max-w-full",
   [CHIP_WIDTH.FIELD]: "w-chip-field max-w-full",
+  [CHIP_WIDTH.WIDE_FIELD]: "w-chip-field-wide max-w-full",
   [CHIP_WIDTH.MIN_FIELD]: "w-auto min-w-chip-min-field max-w-full",
   [CHIP_WIDTH.FIXED]: "w-chip-field-half max-w-full",
   [CHIP_WIDTH.FILL]: "w-full",

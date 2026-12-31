@@ -1,4 +1,4 @@
-import { isRecord, type UnparsedWireValue, type WireRecord } from "@repo/wire";
+import { isRecord, type UnparsedWireValue, type WireRecord, wireUuidSchema } from "@repo/wire";
 import { APP_PANEL_TAB, APP_SETTING_ID, type AppPanelTab } from "@repo/wire/app-settings";
 import { Option, Record, Schema, SchemaGetter } from "effect";
 import { readHostVersion } from "../host-wire.js";
@@ -151,6 +151,8 @@ export const PRODUCT_EVENT_PROPERTY = {
   ROW_KIND: "row_kind",
   DROPPED: "dropped",
   APP_BUILD: "app_build",
+  OTA_UPDATE_ID: "ota_update_id",
+  UPTIME_SECONDS: "uptime_seconds",
   FIRST_ROWS: "first_rows",
   LANDING: "landing",
   BUILD_LAUNCH: "build_launch",
@@ -391,6 +393,24 @@ const rungElapsedSeconds = rungOf(PRODUCT_ELAPSED_SECONDS, PRODUCT_ELAPSED_SECON
 
 export const productElapsedSeconds = (milliseconds: number) =>
   rungElapsedSeconds(milliseconds / 1000);
+
+const PRODUCT_UPTIME_SECONDS = {
+  UNDER_A_MINUTE: 0,
+  MINUTE: 60,
+  FIVE_MINUTES: 300,
+  QUARTER_HOUR: 900,
+  HALF_HOUR: 1800,
+  HOUR: 3600,
+  TWO_HOURS: 7200,
+  FOUR_HOURS: 14_400,
+  EIGHT_HOURS: 28_800,
+  DAY: 86_400,
+} as const;
+
+const rungUptimeSeconds = rungOf(PRODUCT_UPTIME_SECONDS, PRODUCT_UPTIME_SECONDS.UNDER_A_MINUTE);
+
+export const productUptimeSeconds = (milliseconds: number) =>
+  rungUptimeSeconds(milliseconds / 1000);
 
 const PRODUCT_LAUNCH_SECONDS = {
   UNDER_A_FIFTH: 0,
@@ -961,6 +981,8 @@ const sessionCountSchema = Schema.Literals(Object.values(PRODUCT_SESSION_COUNT_B
 
 const elapsedSecondsSchema = Schema.Literals(Object.values(PRODUCT_ELAPSED_SECONDS));
 
+const uptimeSecondsSchema = Schema.Literals(Object.values(PRODUCT_UPTIME_SECONDS));
+
 const launchSecondsSchema = Schema.Literals(Object.values(PRODUCT_LAUNCH_SECONDS));
 
 const drawnMillisecondsSchema = Schema.Literals(Object.values(PRODUCT_DRAWN_MS));
@@ -1054,6 +1076,8 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.ROW_KIND]: Schema.Literals(Object.values(PRODUCT_ROW_KIND)),
   [PRODUCT_EVENT_PROPERTY.DROPPED]: sessionCountSchema,
   [PRODUCT_EVENT_PROPERTY.APP_BUILD]: buildNumberSchema,
+  [PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID]: wireUuidSchema,
+  [PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS]: uptimeSecondsSchema,
   [PRODUCT_EVENT_PROPERTY.FIRST_ROWS]: Schema.Literals(Object.values(PRODUCT_FIRST_ROWS)),
   [PRODUCT_EVENT_PROPERTY.LANDING]: Schema.Literals(Object.values(PRODUCT_LANDING)),
   [PRODUCT_EVENT_PROPERTY.BUILD_LAUNCH]: Schema.Literals(Object.values(PRODUCT_BUILD_LAUNCH)),
@@ -1346,8 +1370,17 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.DISPLAY_MS,
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
   ],
-  [PRODUCT_EVENT.TAP_LAG]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
-  [PRODUCT_EVENT.KEY_LAG]: [PRODUCT_EVENT_PROPERTY.APP_BUILD, PRODUCT_EVENT_PROPERTY.KEY_SURFACE],
+  [PRODUCT_EVENT.TAP_LAG]: [
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+    PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID,
+    PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS,
+  ],
+  [PRODUCT_EVENT.KEY_LAG]: [
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+    PRODUCT_EVENT_PROPERTY.OTA_UPDATE_ID,
+    PRODUCT_EVENT_PROPERTY.UPTIME_SECONDS,
+    PRODUCT_EVENT_PROPERTY.KEY_SURFACE,
+  ],
   [PRODUCT_EVENT.MENU_SHOWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.SETUP_STEP]: [PRODUCT_EVENT_PROPERTY.SETUP_WAY],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };

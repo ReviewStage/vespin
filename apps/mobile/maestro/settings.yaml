@@ -105,6 +105,7 @@ env:
 - waitForAnimationToEnd
 - assertVisible: "What's new"
 - assertVisible: "Send feedback"
+- assertVisible: "Star on GitHub"
 - takeScreenshot: settings-about
 - tapOn:
     id: "BackButton"

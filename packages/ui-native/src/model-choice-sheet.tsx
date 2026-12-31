@@ -44,7 +44,7 @@ import {
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
-import { FAST_WORD, SPEED_LABEL, SPEED_WORD } from "@repo/features/model-effort";
+import { CONTEXT_WORD, FAST_WORD, SPEED_LABEL, SPEED_WORD } from "@repo/features/model-effort";
 import {
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
@@ -56,9 +56,11 @@ import {
   type SearchableModel,
 } from "@repo/features/model-search";
 import { MODEL_SPEED, type ModelProvider, type ModelSpeed } from "@repo/features/models-wire";
+import { loadingWords } from "@repo/features/words";
 import { type ReactNode, useState } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { useComposerHold } from "./composer-hold.js";
+import { EmptyState } from "./empty-state.js";
 import { MenuPickRow } from "./form-rows.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { softTopEdge } from "./interactions.js";
@@ -78,6 +80,7 @@ const USAGE_BAR = LAYOUT_SIZE.USAGE_BAR;
 const MORE_PAGE = "more-models";
 
 const CHOICE_WORDS = {
+  LOADING: loadingWords("the models"),
   MODEL: "Model",
   EFFORT: "Effort",
   OPTIONS: "Options",
@@ -122,6 +125,13 @@ type FastResting = {
 
 export type SpeedRowChoice = SpeedChoice | FastResting;
 
+export type ContextChoice = {
+  readonly options: readonly PickOption[];
+  readonly picked: string;
+  readonly onPick: (window: string) => void;
+  readonly note: string;
+};
+
 export const STANDING_TONE = {
   NOTE: "note",
   ATTENTION: "attention",
@@ -136,6 +146,7 @@ export type ProviderStanding = {
 };
 
 export type ModelChoices = {
+  readonly loading?: boolean | undefined;
   readonly models: readonly ModelOption[];
   readonly model: string | undefined;
   readonly onModel: (model: string) => void;
@@ -143,6 +154,7 @@ export type ModelChoices = {
   readonly effort: string | undefined;
   readonly onEffort: (effort: string) => void;
   readonly speed?: SpeedRowChoice | undefined;
+  readonly context?: ContextChoice | undefined;
   readonly standingOf?: ((provider: ModelProvider) => ProviderStanding | undefined) | undefined;
   readonly mode?: ModeChoice | undefined;
   readonly note?: string | undefined;
@@ -446,10 +458,12 @@ type ModelSearch = ReturnType<typeof useModelSearch>;
 function ModelPage({
   title,
   search,
+  loading = false,
   children,
 }: {
   readonly title: string;
   readonly search: ModelSearch;
+  readonly loading?: boolean | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
@@ -463,16 +477,20 @@ function ModelPage({
         search.field,
       ]}
     >
-      <Form
-        key={search.query.trim() === "" ? "all" : "found"}
-        modifiers={[
-          scrollContentBackground("hidden"),
-          scrollDismissesKeyboard("interactively"),
-          softTopEdge(),
-        ]}
-      >
-        {children}
-      </Form>
+      {loading ? (
+        <EmptyState title={CHOICE_WORDS.LOADING} symbol={GLYPH.MODELS} loading />
+      ) : (
+        <Form
+          key={search.query.trim() === "" ? "all" : "found"}
+          modifiers={[
+            scrollContentBackground("hidden"),
+            scrollDismissesKeyboard("interactively"),
+            softTopEdge(),
+          ]}
+        >
+          {children}
+        </Form>
+      )}
     </ZStack>
   );
 }
@@ -510,7 +528,18 @@ function ModelSections({
 }
 
 function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) | undefined }) {
-  const { models, model, onModel, efforts, effort, onEffort, onDone } = props;
+  const {
+    loading = false,
+    models,
+    model,
+    onModel,
+    efforts,
+    effort,
+    onEffort,
+    context,
+    onDone,
+  } = props;
+
   const colors = useColors();
   const search = useModelSearch();
   const moreSearch = useModelSearch();
@@ -537,7 +566,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
   return (
     <NavigationStack path={path} onPathChange={turnTo} modifiers={[tint(colors.TEXT)]}>
       <Toolbar>
-        <ModelPage title={CHOICE_WORDS.MODEL} search={search}>
+        <ModelPage title={CHOICE_WORDS.MODEL} search={search} loading={loading}>
           {props.note === undefined ? null : (
             <Section footer={<SectionFooter words={props.note} tone={FOOTER_TONE.FAILURE} />}>
               {null}
@@ -556,8 +585,15 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
               <MoreLink />
             </Section>
           )}
-          {!choosesEffort && props.speed === undefined ? null : (
-            <Section title={CHOICE_WORDS.OPTIONS}>
+          {!choosesEffort && props.speed === undefined && context === undefined ? null : (
+            <Section
+              title={CHOICE_WORDS.OPTIONS}
+              footer={
+                context === undefined ? undefined : (
+                  <SectionFooter words={context.note} tone={FOOTER_TONE.NOTE} />
+                )
+              }
+            >
               {choosesEffort ? (
                 <MenuPickRow
                   label={CHOICE_WORDS.EFFORT}
@@ -567,6 +603,14 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
                 />
               ) : null}
               {props.speed === undefined ? null : <SpeedRow speed={props.speed} />}
+              {context === undefined ? null : (
+                <MenuPickRow
+                  label={CONTEXT_WORD}
+                  options={context.options}
+                  picked={context.picked}
+                  onPick={context.onPick}
+                />
+              )}
             </Section>
           )}
           {props.mode === undefined ? null : (
@@ -588,7 +632,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
         )}
       </Toolbar>
       <NavigationDestination value={MORE_PAGE}>
-        <ModelPage title={MORE_MODELS_LABEL} search={moreSearch}>
+        <ModelPage title={MORE_MODELS_LABEL} search={moreSearch} loading={loading}>
           <ModelSections
             groups={moreSearch.query.trim() === "" ? more : found(moreSearch.query)}
             model={model}

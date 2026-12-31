@@ -1083,11 +1083,21 @@ const findOpenSetupAsks = SqlSchema.findAll({
     subject: Schema.NullOr(Schema.String),
     to: Schema.NullOr(Schema.String),
   }),
-  Result: Schema.Struct({ itemId: Schema.String, askId: Schema.String }),
+  Result: Schema.Struct({
+    itemId: Schema.String,
+    askId: Schema.String,
+    subject: Schema.NullOr(Schema.String),
+    proposedUrl: Schema.NullOr(Schema.String),
+  }),
   execute: ({ userId, key, workspaceId, agentId, subject, to }) =>
     Database.use((db) =>
       db
-        .select({ itemId: inboxItem.id, askId: inboxMessage.id })
+        .select({
+          itemId: inboxItem.id,
+          askId: inboxMessage.id,
+          subject: sql<string | null>`${inboxMessage.ask} ->> 'subject'`,
+          proposedUrl: sql<string | null>`${inboxMessage.ask} -> 'proposal' ->> 'url'`,
+        })
         .from(inboxItem)
         .innerJoin(inboxMessage, eq(inboxMessage.id, inboxItem.openAskMessageId))
         .where(
@@ -1106,6 +1116,8 @@ const findOpenSetupAsks = SqlSchema.findAll({
     ),
 });
 
+export type OpenSetupAsk = Effect.Success<ReturnType<typeof findOpenSetupAsks>>[number];
+
 export function readOpenSetupAsks(
   userId: string,
   key: string,
@@ -1113,7 +1125,7 @@ export function readOpenSetupAsks(
   agentId: string | null = null,
   subject: string | null = null,
   to: string | null = null,
-): InboxStoreEffect<readonly { readonly itemId: string; readonly askId: string }[]> {
+): InboxStoreEffect<readonly OpenSetupAsk[]> {
   return findOpenSetupAsks({ userId, key, workspaceId, agentId, subject, to });
 }
 

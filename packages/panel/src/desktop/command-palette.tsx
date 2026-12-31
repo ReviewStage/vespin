@@ -68,7 +68,12 @@ import type {
 } from "@repo/features/workspace-wire";
 import type { AppInboxTask } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldRead, heldValue, standingHolds } from "@repo/host/held-read";
-import type { LiveReadHeld } from "@repo/host/react";
+import {
+  type LiveReadHeld,
+  repositoryPathsQuery,
+  useTransportLiveRead,
+  workspaceMembersQuery,
+} from "@repo/host/react";
 import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import type { SettingsSearchEntry } from "@repo/settings/settings-sections";
 import {
@@ -168,7 +173,6 @@ import { useEarlyAccessFeatures } from "../feature-flags.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
 import { type CopyLink, inSidePanel } from "../links-at-hand.js";
 import type { LinkAtHand } from "../links-at-hand-model.js";
-import { repositoryPathsQuery, useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { MemberDirectory, useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { PANEL_SPAN, useKeystrokeSpans } from "../panel-spans.js";
@@ -2019,7 +2023,7 @@ const PaletteBody = memo(function PaletteBody({
 
   const tokens = searchTokens(sought);
   const pageEmpty = phone && filter === PALETTE_FILTER.ALL && tokens.length === 0;
-  const membersRead = useLiveRead(workspaceMembersQuery(tasks.workspace?.id));
+  const membersRead = useTransportLiveRead(workspaceMembersQuery(tasks.workspace?.id));
   const members = heldValue(membersRead.held)?.members;
 
   const tasksShown =
@@ -2160,10 +2164,9 @@ const PaletteBody = memo(function PaletteBody({
   const filesPlace =
     taskId === undefined || repository === null ? undefined : { taskId, repository };
 
-  const { held: filesRead, retry: retryFiles } = useLiveRead({
-    ...repositoryPathsQuery(filesPlace),
-    enabled: filesAsked,
-  });
+  const { held: filesRead, retry: retryFiles } = useTransportLiveRead(
+    repositoryPathsQuery(filesPlace, filesAsked ? {} : { rests: true }),
+  );
 
   const held = filesOpen ? filesHeld(filesRead) : undefined;
 

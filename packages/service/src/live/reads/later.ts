@@ -24,6 +24,7 @@ import {
   LATER_SUBJECT_COLUMN,
   LATER_SUBJECT_JOINED,
   LATER_TASK,
+  LATER_WORKSPACE_COLUMN,
   laterPlaces,
   laterReachedBy,
 } from "../../later/later-store.js";
@@ -84,6 +85,7 @@ export const laterServed = serve(
         {
           columns: {
             id: laterItem.id,
+            workspaceId: sql<string>`${LATER_WORKSPACE_COLUMN}`,
             subject: sql<LaterLiveRow["subject"]>`${LATER_SUBJECT_COLUMN}`,
           },
           instants: {

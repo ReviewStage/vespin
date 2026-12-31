@@ -41,6 +41,7 @@ import type { TranscriptReader } from "@repo/features/transcript-copy";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActPayload } from "@repo/host/contract";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useLiveReadSource } from "@repo/host/react";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { listenToGroups, type RowHeard, rowKeysInGroup } from "@repo/host/task-list-row-readers";
 import { STATUS_TONE } from "@repo/ui";
@@ -76,7 +77,6 @@ import {
   useNewAgentDraftStanding,
 } from "../composer-drafts.js";
 import type { ShownFailure } from "../failure-report.js";
-import { retryLiveRead } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import type { RenameTerms } from "../rename-write.js";
@@ -1027,6 +1027,7 @@ export function useAgents(input: {
   const archiving = useIsMutating({ mutationKey: [ROW_WRITE.AGENT_ARCHIVE.kind] }) > 0;
   const mintKey = input.mintKey ?? (() => crypto.randomUUID());
   const { held: offered } = useOfferedModels();
+  const sourceOf = useLiveReadSource();
   const modelsQuery = useOfferedModelsQuery();
   const modelsAsked = useRef(modelsQuery);
   modelsAsked.current = modelsQuery;
@@ -1161,10 +1162,12 @@ export function useAgents(input: {
       Effect.all(
         [
           Effect.promise(() =>
-            retryLiveRead(modelsAsked.current).then(
-              () => true,
-              () => false,
-            ),
+            sourceOf(modelsAsked.current)
+              .retry()
+              .then(
+                () => true,
+                () => false,
+              ),
           ).pipe(
             Effect.andThen((answered) =>
               Effect.sync(() =>
@@ -1181,7 +1184,7 @@ export function useAgents(input: {
         { concurrency: "unbounded", discard: true },
       ),
     );
-  }, [settleModels]);
+  }, [settleModels, sourceOf]);
 
   useEffect(() => {
     if (modelsLanded === 0) return;

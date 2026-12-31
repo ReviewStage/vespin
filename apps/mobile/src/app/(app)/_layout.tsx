@@ -272,7 +272,7 @@ export default function GuardedScreens() {
           />
           <Stack.Screen
             name={SHEET_ROUTE.NEW_MANAGER}
-            options={{ presentation: "modal", title: "New Manager" }}
+            options={{ presentation: "modal", title: "New manager" }}
           />
           <Stack.Screen
             name={SHEET_ROUTE.MANAGER_SETTINGS}

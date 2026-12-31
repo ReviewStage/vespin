@@ -4,12 +4,12 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { RepositoryFileAnswer } from "@repo/features/tasks-view";
 import { loadingWords } from "@repo/features/words";
 import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
+import { repositoryFileQuery, useTransportLiveRead } from "@repo/host/react";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { EmptyState, ERROR_STATE_PLACEMENT, ErrorState, FILL_ELEMENT, Fill } from "@repo/ui";
 import { useEffect, useMemo, useRef } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { unreadShown } from "../failure-report.js";
-import { repositoryFileQuery, repositoryReadPlace, useLiveRead } from "../live-reads.js";
 import {
   FILE_READ,
   type FileRead,
@@ -18,6 +18,7 @@ import {
   refusalLine,
   refusalPasses,
 } from "./file-tab-model.js";
+import { repositoryReadPlace } from "./repository-read-place.js";
 import { useMentionDrop, useTaskMentions } from "./task-mentions.js";
 import type { OpenFile, RepositoryFilePlace } from "./use-side-panel.js";
 import {
@@ -129,7 +130,7 @@ export function FileTab({
   const pinned = file.commit;
 
   const at = repositoryReadPlace(place, repository);
-  const { held, retry } = useLiveRead(repositoryFileQuery(at, file.path, pinned));
+  const { held, retry } = useTransportLiveRead(repositoryFileQuery(at, file.path, pinned));
   const read = useMemo(() => fileReadOf(held), [held]);
 
   const told = useRef(onRead);

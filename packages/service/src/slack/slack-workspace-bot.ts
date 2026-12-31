@@ -9,7 +9,6 @@ import {
   type SlackChannel,
   type SlackFileTransfer,
   type SlackMessage,
-  type SlackOwnFace,
   type SlackTeam,
   type SlackTeammate,
   type SlackThreadedMessage,
@@ -162,7 +161,6 @@ export function slackWorkspaceBotOver(
   organizationId: string,
   api: SlackWebApi | undefined,
   transfer?: SlackFileTransfer,
-  ownFace?: SlackOwnFace,
 ): SlackWorkspaceBot {
   if (api === undefined) {
     return {
@@ -237,7 +235,7 @@ export function slackWorkspaceBotOver(
 
         const place = { channel: opened.channel.id, threadTs };
 
-        return Option.some(yield* sentMessage(api, transfer, place, content, ownFace));
+        return Option.some(yield* sentMessage(api, transfer, place, content));
       }),
     memberOf: (teamId, slackUserId) => memberOfSlackUser(api, organizationId, teamId, slackUserId),
     update: (channel, ts, content) =>
@@ -245,13 +243,11 @@ export function slackWorkspaceBotOver(
         api(SLACK_METHOD.CHAT_UPDATE, { channel, ts, ...contentArgs(content) }),
       ),
     post: (channel, content) =>
-      sentMessage(api, transfer, { channel, threadTs: undefined }, content, ownFace).pipe(
+      sentMessage(api, transfer, { channel, threadTs: undefined }, content).pipe(
         Effect.map(Option.some),
       ),
     reply: (channel, threadTs, content) =>
-      sentMessage(api, transfer, { channel, threadTs }, content, ownFace).pipe(
-        Effect.map(Option.some),
-      ),
+      sentMessage(api, transfer, { channel, threadTs }, content).pipe(Effect.map(Option.some)),
     threadMessages: (channel, threadTs) =>
       latestInThread(api, channel, threadTs, Number(THREAD_PAGE_READ)).pipe(
         Effect.map(({ root, latest }) => [

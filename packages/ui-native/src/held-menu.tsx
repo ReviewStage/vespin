@@ -6,14 +6,18 @@ import {
   createContext,
   type ReactElement,
   type ReactNode,
+  type RefObject,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useBoldText, useScaledSize } from "./accessibility.js";
 import type { TitleMark } from "./bar-title-model.js";
+import { useOverChatBackground } from "./chat-background.js";
 import { ContextMenu } from "./context-menu.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { glyphBox } from "./glyph-box-model.js";
@@ -33,7 +37,7 @@ import { MessageBar } from "./message-bar.js";
 import { COPY_MESSAGE } from "./message-bar-model.js";
 import { NativeText as Text } from "./native-text.js";
 import { OwnPresses, Press } from "./press.js";
-import { useRecycledRowState } from "./recycled-row.js";
+import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import {
   filledGroups,
   type LongPressGroup,
@@ -41,10 +45,24 @@ import {
   type RowAction,
 } from "./row-menu-model.js";
 import { NativeSelectableWords } from "./selectable-words-native.js";
+import {
+  type ListedPicture,
+  NO_PLACE,
+  originWords,
+  type PictureOrigin,
+  type PicturePlace,
+  type ThreadMediaRow,
+  threadPictures,
+  VIEWED_KIND,
+  type ViewedKind,
+  type ViewedPicture,
+} from "./thread-media-model.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
 import { LINE_HEIGHT_SCALE, TEXT_FONT } from "./tokens/type.js";
 import { type UndeliveredLine, undeliveredMenu } from "./undelivered-menu-model.js";
+
+export { type PictureOrigin, VIEWED_KIND, type ViewedPicture } from "./thread-media-model.js";
 
 const REGULAR_WEIGHT = 400;
 const BOLD_TEXT_WEIGHT = 500;
@@ -62,35 +80,6 @@ export interface HeldAct {
   readonly symbol: Glyph;
   readonly destructive?: boolean | undefined;
   readonly onPress: () => void;
-}
-
-interface PicturePlace {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-export const VIEWED_KIND = { PICTURE: "picture", VIDEO: "video" } as const;
-
-type ViewedKind = (typeof VIEWED_KIND)[keyof typeof VIEWED_KIND];
-
-export interface ViewedPicture {
-  readonly kind: ViewedKind;
-  readonly source: string;
-  readonly headers: Readonly<Record<string, string>> | undefined;
-  readonly title: string;
-  readonly subtitle: string | undefined;
-  readonly caption: string | undefined;
-  readonly mark?: TitleMark | undefined;
-  readonly startSeconds?: number | undefined;
-  readonly place: PicturePlace;
-}
-
-export interface PictureOrigin {
-  readonly by?: string | undefined;
-  readonly at?: number | undefined;
-  readonly mark?: TitleMark | undefined;
 }
 
 export interface Keeping {
@@ -119,11 +108,17 @@ export interface ThumbnailRef {
 }
 
 interface SetMember {
-  readonly picture: Omit<ViewedPicture, "place">;
+  readonly row: string | undefined;
+  readonly picture: ListedPicture;
   readonly drawn: ThumbnailRef;
 }
 
-const SetDoor = createContext<Set<SetMember> | undefined>(undefined);
+interface PictureSetHeld {
+  readonly members: Set<SetMember>;
+  readonly rows?: RefObject<() => readonly ThreadMediaRow[]> | undefined;
+}
+
+const SetDoor = createContext<PictureSetHeld | undefined>(undefined);
 
 const SelectingDoor = createContext<
   { readonly words: string; readonly done: () => void } | undefined
@@ -188,9 +183,27 @@ export function usePictureOrigin(): PictureOrigin | undefined {
 }
 
 function OwnPictureSet({ children }: { readonly children: ReactNode }) {
-  const [members] = useState(() => new Set<SetMember>());
+  const [set] = useState((): PictureSetHeld => ({ members: new Set() }));
 
-  return <SetDoor value={members}>{children}</SetDoor>;
+  return <SetDoor value={set}>{children}</SetDoor>;
+}
+
+export function ThreadPicturesProvider({
+  rows,
+  children,
+}: {
+  readonly rows: () => readonly ThreadMediaRow[];
+  readonly children: ReactNode;
+}) {
+  const rowsNow = useRef(rows);
+
+  useLayoutEffect(() => {
+    rowsNow.current = rows;
+  }, [rows]);
+
+  const [set] = useState((): PictureSetHeld => ({ members: new Set(), rows: rowsNow }));
+
+  return <SetDoor value={set}>{children}</SetDoor>;
 }
 
 export function PictureSetProvider({
@@ -202,7 +215,9 @@ export function PictureSetProvider({
 }) {
   const outer = useContext(SetDoor);
 
-  return outer === undefined || apart ? <OwnPictureSet>{children}</OwnPictureSet> : children;
+  const own = outer === undefined || (apart && outer.rows === undefined);
+
+  return own ? <OwnPictureSet>{children}</OwnPictureSet> : children;
 }
 
 function placeOf(drawn: ThumbnailRef): Promise<PicturePlace | undefined> {
@@ -222,26 +237,25 @@ function placeOf(drawn: ThumbnailRef): Promise<PicturePlace | undefined> {
 async function viewAmong(
   keeping: Keeping,
   members: readonly SetMember[],
+  rows: readonly ThreadMediaRow[] | undefined,
   pressed: SetMember,
   startSeconds: number | undefined,
 ): Promise<void> {
-  const placed = await Promise.all(
-    members.map(async (member) => ({ member, place: await placeOf(member.drawn) })),
+  const measured = await Promise.all(
+    members.map(async (member) => ({ ...member, place: await placeOf(member.drawn) })),
   );
 
-  const inOrder = placed
-    .filter((each) => each.place !== undefined || each.member === pressed)
-    .map((each) => ({ ...each, place: each.place ?? { x: 0, y: 0, width: 0, height: 0 } }))
-    .sort((a, b) => a.place.y - b.place.y || a.place.x - b.place.x);
-
-  keeping.view(
-    inOrder.map(({ member, place }) => ({
-      ...member.picture,
-      startSeconds: member === pressed ? startSeconds : undefined,
-      place,
-    })),
-    inOrder.findIndex((each) => each.member === pressed),
+  const placed = measured.flatMap((each) =>
+    each.place === undefined && each.drawn !== pressed.drawn
+      ? []
+      : [{ ...each, place: each.place ?? NO_PLACE }],
   );
+
+  const shown = placed.find(({ drawn }) => drawn === pressed.drawn);
+
+  if (shown === undefined) return;
+  const { pictures, index } = threadPictures(rows, placed, shown, startSeconds);
+  keeping.view(pictures, index);
 }
 
 export interface ViewedSource {
@@ -275,8 +289,8 @@ export function useMediaView(
   const keeping = useContext(KeepingDoor);
   const origin = useContext(OriginDoor);
   const set = useContext(SetDoor);
-  const title = origin?.by ?? name;
-  const subtitle = origin?.at === undefined ? undefined : dayAndTimeText(origin.at);
+  const row = useRecycledRow();
+  const { title, subtitle } = originWords(origin, name);
   const rawMark = origin?.mark;
   const markAsset = rawMark?.asset;
   const markInkLight = rawMark?.ink?.light;
@@ -298,29 +312,36 @@ export function useMediaView(
 
   useEffect(() => {
     if (set === undefined || viewed === undefined) return;
-    const standing: SetMember = { picture: { ...viewed, title, subtitle, caption, mark }, drawn };
-    set.add(standing);
 
-    return () => {
-      set.delete(standing);
-    };
-  }, [set, viewed, title, subtitle, caption, mark, drawn]);
-
-  if (keeping === undefined || viewed === undefined) return undefined;
-
-  return (startSeconds) => {
-    const members = set === undefined ? [] : [...set];
-
-    const pressed = members.find((each) => each.drawn === drawn) ?? {
+    const standing: SetMember = {
+      row,
       picture: { ...viewed, title, subtitle, caption, mark },
       drawn,
     };
 
-    void viewAmong(keeping, members.includes(pressed) ? members : [pressed], pressed, startSeconds);
+    set.members.add(standing);
+
+    return () => {
+      set.members.delete(standing);
+    };
+  }, [set, row, viewed, title, subtitle, caption, mark, drawn]);
+
+  if (keeping === undefined || viewed === undefined) return undefined;
+
+  return (startSeconds) => {
+    const members = set === undefined ? [] : [...set.members];
+    const pressed = members.find((each) => each.drawn === drawn);
+
+    if (pressed === undefined) {
+      const alone = { row, picture: { ...viewed, title, subtitle, caption, mark }, drawn };
+      void viewAmong(keeping, [alone], undefined, alone, startSeconds);
+
+      return;
+    }
+
+    void viewAmong(keeping, members, set?.rows?.current(), pressed, startSeconds);
   };
 }
-
-const NO_PLACE: PicturePlace = { x: 0, y: 0, width: 0, height: 0 };
 
 export function usePicturesView():
   | ((
@@ -666,8 +687,10 @@ export function MessageWashProvider({
 export function useMessageGround(): readonly string[] {
   const ground = useColors().GROUND;
   const washes = useContext(WashDoor);
+  const over = useOverChatBackground();
+  const painted = [ground, ...washes];
 
-  return [ground, ...washes];
+  return over ? painted.map(() => "transparent") : painted;
 }
 
 export function heldItem(act: HeldAct): RowAction {
@@ -720,6 +743,8 @@ export function HeldMenu({
   readonly children: ReactElement;
 }) {
   const groups = [...own, ...useContext(LeadGroupsDoor)];
+  const { GROUND } = useColors();
+  const over = useOverChatBackground();
   const allGroups: readonly LongPressGroup[] = [acts.map(heldItem), ...groups];
 
   if (filledGroups(allGroups).length === 0)
@@ -764,7 +789,13 @@ export function HeldMenu({
         { marginHorizontal: -across, marginVertical: -down },
       ]}
     >
-      <ContextMenu groups={allGroups} title={title} corner={corner} style={styles.host}>
+      <ContextMenu
+        groups={allGroups}
+        title={title}
+        corner={corner}
+        liftGround={over && ground !== undefined ? GROUND : undefined}
+        style={styles.host}
+      >
         {content}
       </ContextMenu>
     </View>

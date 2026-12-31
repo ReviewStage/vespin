@@ -55,9 +55,7 @@ const githubApp = githubAppFromEnvironment.pipe(
 );
 
 const slackBot = slackBotFromEnvironment.pipe(
-  Layer.provide(
-    Layer.mergeAll(FetchHttpClient.layer, hostedEnvironment, integrationConnectFromEnvironment),
-  ),
+  Layer.provide(Layer.mergeAll(FetchHttpClient.layer, integrationConnectFromEnvironment)),
 );
 
 const apnsSender = apnsSenderFromEnvironment.pipe(Layer.provide(apnsHttp2Transport));

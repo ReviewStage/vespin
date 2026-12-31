@@ -5,6 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlConnection from "effect/sql/SqlConnection";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { databaseOverPgClient } from "../core/query.js";
+import { testRedis } from "./redis.js";
 
 const refused = () =>
   Effect.fail(
@@ -42,7 +43,9 @@ const refusingPgClient = Effect.map(
     }),
 );
 
-export const noDatabase = Layer.provideMerge(
-  databaseOverPgClient,
-  PgClient.layerFrom(refusingPgClient),
-).pipe(Layer.provide(Reactivity.layer));
+export const noDatabase = Layer.merge(
+  Layer.provideMerge(databaseOverPgClient, PgClient.layerFrom(refusingPgClient)).pipe(
+    Layer.provide(Reactivity.layer),
+  ),
+  testRedis,
+);

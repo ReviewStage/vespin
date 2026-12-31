@@ -1783,3 +1783,25 @@ test("an on-hover hint keeps both the resting count and the hover shortcut on th
   expect(tasks?.querySelector(".ui-menu-item-hint-rest")).toBeNull();
   expect(tasks?.querySelector(".ui-menu-item-hint-hover")?.textContent).toBe("⇧⌘B");
 });
+
+test("a menu opened inside a full-screen element floats inside it, even in a narrow room, and closes as full screen ends", () => {
+  document.documentElement.setAttribute("data-ui-room", "narrow");
+  const host = mount(createElement(Harness, { groups: taskGroups([]) }));
+  Object.defineProperty(document, "fullscreenElement", { configurable: true, value: host });
+
+  try {
+    act(() => host.querySelector("button")?.click());
+
+    expect(host.querySelector('[role="menu"]')).not.toBeNull();
+    expect(document.querySelector(".ui-menu-sheet-rows")).toBeNull();
+
+    Reflect.deleteProperty(document, "fullscreenElement");
+    act(() => {
+      document.dispatchEvent(new Event("fullscreenchange"));
+    });
+
+    expect(host.querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
+  } finally {
+    Reflect.deleteProperty(document, "fullscreenElement");
+  }
+});

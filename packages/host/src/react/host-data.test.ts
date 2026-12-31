@@ -8,6 +8,7 @@ import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wi
 import { COMMENT_SUBJECT } from "@repo/features/tasks-view";
 import { type Collection, createCollection } from "@tanstack/react-db";
 import { focusManager, onlineManager, QueryClient } from "@tanstack/react-query";
+import { Effect, Scope } from "effect";
 import { act, createElement, type ReactElement, type ReactNode, useEffect } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import {
@@ -24,8 +25,10 @@ import { ACT_KIND } from "../acts.js";
 import { type AppStateSnapshot, NO_DESCRIPTION_COMMENTS } from "../app-state.js";
 import { appStateStore } from "../app-state-slices.js";
 import { initialAppState } from "../client/app-state-store.js";
+import { portTransport } from "../client/port-transport.js";
 import type { ActPortClient } from "../contract/index.js";
 import { HELD_STANDING, type HeldRead, heldValue } from "../held-read.js";
+import type { InboxRowsSource } from "../inbox-rows.js";
 import type { KeptNowRead } from "../kept-now.js";
 import { POOL_INDEX, POOL_KIND, type PoolRow, type PoolRowsFollow } from "../pool-rows.js";
 import { type ReadWindow, WINDOW_READ } from "../read-window.js";
@@ -35,6 +38,7 @@ import {
   HostDataProvider,
   type HostDataProviderProps,
   type HostFollow,
+  HostReadProvider,
   type LiveReadHeld,
   type LiveReadQuery,
   laterQuery,
@@ -155,6 +159,7 @@ function standing(over: Partial<HostDataProviderProps> = {}) {
   };
 
   return {
+    acts: props.acts,
     appState,
     following,
     followed,
@@ -671,7 +676,24 @@ it("keeps a pool window's rows drawn while its read is laid again, and never for
     return null;
   }
 
-  draw(host.within(createElement(Reader, { value: THREAD_ID })));
+  const transport = Effect.runSync(
+    portTransport({
+      acts: host.acts,
+      state: {
+        snapshot: host.appState.now,
+        subscribe: (heard) => host.appState.hear(heard),
+        taskList: host.following.collections,
+      },
+      // SAFETY: no screen here reads the Inbox's rows.
+      inboxRows: {} as InboxRowsSource,
+      report: (message) => expect.unreachable(message),
+    }).pipe(Scope.provide(Scope.makeUnsafe())),
+  );
+
+  const read = (value: string | undefined) =>
+    host.within(createElement(HostReadProvider, { transport }, createElement(Reader, { value })));
+
+  draw(read(THREAD_ID));
   expect(drawn[0]).toEqual({ status: WINDOW_READ.ROWS, rows: KEPT, settled: false });
 
   act(() => host.appState.write(withRows(EMPTY, THREAD_ID, { rows: LIVE })));
@@ -681,10 +703,10 @@ it("keeps a pool window's rows drawn while its read is laid again, and never for
   expect(drawn.at(-1)).toEqual({ status: WINDOW_READ.ROWS, rows: LIVE, settled: false });
 
   drawn.length = 0;
-  draw(host.within(createElement(Reader, { value: OTHER_THREAD_ID })));
+  draw(read(OTHER_THREAD_ID));
   expect(new Set(drawn.map(({ status }) => status))).toEqual(new Set([WINDOW_READ.READING]));
 
-  draw(host.within(createElement(Reader, { value: undefined })));
+  draw(read(undefined));
   expect(drawn.at(-1)).toEqual({ status: WINDOW_READ.READING });
 });
 

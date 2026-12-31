@@ -569,8 +569,6 @@ export const tasksLinkStandingParamsSchema = EffectSchema.Struct({
   ),
 });
 
-export type TasksLinkStandingParams = typeof tasksLinkStandingParamsSchema.Type;
-
 export const BROWSER_TAB_RENAMES = {
   [HOSTED_API_ERROR.INVALID_REQUEST]: "invalid-address",
   [HOSTED_API_ERROR.AGENT_NOT_READY]: "not-ready",

@@ -11,7 +11,7 @@ import {
   descriptionCommentThreadSchema,
 } from "@repo/features/description-comment-wire";
 import { refusedFacts } from "@repo/features/failure-facts";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   COMMENT_SUBJECT,
   TASK_CALL_FAILURE,
@@ -440,6 +440,7 @@ export const descriptionCommentReads = Effect.fnUntraced(function* (
   const kept = yield* pooledThreads(dependencies.pool, beside, confirmedOf);
 
   return yield* heldSlice<typeof LIVE_READ.DESCRIPTION_COMMENTS, CommentSubjectKey>({
+    slice: LIVE_READ.DESCRIPTION_COMMENTS,
     empty: NO_DESCRIPTION_COMMENTS,
     path: (subject) =>
       subject.pageId !== undefined

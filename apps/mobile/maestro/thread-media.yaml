@@ -1,0 +1,71 @@
+appId: dev.vespin.ios
+tags: [media, manager-chat, inbox]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+- extendedWaitUntil:
+    visible: "Clear the release backlog.*"
+    timeout: 30000
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "invite-preview.png"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
+- tapOn: "invite-preview.png"
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-scrubber-item-0"
+      selected: true
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: thread-media-chat
+- swipe:
+    direction: LEFT
+- assertVisible:
+    id: "picture-viewer-scrubber-item-1"
+    selected: true
+- assertVisible: "The invite dialog"
+- waitForAnimationToEnd
+- takeScreenshot: thread-media-chat-next-message
+- tapOn:
+    id: "picture-viewer-close"
+- assertNotVisible:
+    id: "picture-viewer-close"
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000a"
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "invite-flow.webm.*"
+      BELOW: "Recorded the invite flow|Teammate invitations.*"
+      BESIDE: ${FLOATING_TABS}
+- extendedWaitUntil:
+    visible: "invite-flow.webm, \\d+:\\d\\d"
+    timeout: 15000
+- tapOn: "invite-flow.webm, \\d+:\\d\\d"
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-scrubber-item-8"
+      selected: true
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: thread-media-inbox-video
+- tapOn:
+    id: "picture-viewer-close"
+- assertNotVisible:
+    id: "picture-viewer-close"

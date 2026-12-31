@@ -1,6 +1,6 @@
 import type { HostedTaskClient } from "@repo/features";
 import type { FailureFacts } from "@repo/features/failure-facts";
-import type { LIVE_READ } from "@repo/features/live-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import {
   TASK_FILE_REFUSAL,
   type TaskFileAnswer,
@@ -301,6 +301,7 @@ export function repositoryFileReads(
     };
 
     const filesRead = yield* heldFetch<typeof LIVE_READ.REPOSITORY_FILE, RepositoryFileKey>({
+      slice: LIVE_READ.REPOSITORY_FILE,
       kept: keeping.files,
       keptFails: true,
       empty: NO_KEYS_HELD,
@@ -312,6 +313,7 @@ export function repositoryFileReads(
     });
 
     const foldersRead = yield* heldFetch<typeof LIVE_READ.REPOSITORY_FOLDER, RepositoryFolderKey>({
+      slice: LIVE_READ.REPOSITORY_FOLDER,
       kept: keeping.folders,
       keptFails: true,
       empty: NO_KEYS_HELD,
@@ -323,6 +325,7 @@ export function repositoryFileReads(
     });
 
     const pathsRead = yield* heldFetch<typeof LIVE_READ.REPOSITORY_PATHS, RepositoryPathsKey>({
+      slice: LIVE_READ.REPOSITORY_PATHS,
       kept: keeping.paths,
       keptFails: true,
       empty: NO_KEYS_HELD,

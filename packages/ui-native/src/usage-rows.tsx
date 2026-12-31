@@ -8,7 +8,6 @@ import {
   foregroundStyle,
   frame,
   lineLimit,
-  listRowBackground,
   monospacedDigit,
   onGeometryChange,
 } from "@expo/ui/swift-ui/modifiers";
@@ -34,7 +33,14 @@ import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { HarnessMark } from "./marks.js";
-import { PressedRow, RowLead, VALUE_INK, ValueRow, WordsAndEnd } from "./settings-form.js";
+import {
+  PressedRow,
+  ROW_GROUND,
+  RowLead,
+  VALUE_INK,
+  ValueRow,
+  WordsAndEnd,
+} from "./settings-form.js";
 import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -101,7 +107,6 @@ function PartRow({ row }: { readonly row: ContextRow }) {
     <HStack
       spacing={SPACE.S2}
       modifiers={[
-        listRowBackground(colors.RAISED),
         accessibilityElement("ignore"),
         accessibilityLabel(row.label),
         accessibilityValue(value),
@@ -142,6 +147,7 @@ export function ContextRows({
   return (
     <>
       <PressedRow
+        ground={ROW_GROUND.SYSTEM}
         label={label}
         value={[total, open ? FOLD_HEARD.OPEN : FOLD_HEARD.SHUT]}
         onPress={() => {
@@ -167,7 +173,12 @@ export function ContextRows({
       {open ? rows.map((row) => <PartRow key={row.part} row={row} />) : null}
       {open
         ? contextStats(context, now).map((stat) => (
-            <ValueRow key={stat.label} label={stat.label} value={stat.value} />
+            <ValueRow
+              key={stat.label}
+              ground={ROW_GROUND.SYSTEM}
+              label={stat.label}
+              value={stat.value}
+            />
           ))
         : null}
     </>
@@ -227,7 +238,6 @@ export function ModelCostRow({
     <HStack
       spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[
-        listRowBackground(colors.RAISED),
         accessibilityElement("ignore"),
         accessibilityLabel(model),
         accessibilityValue(heard),

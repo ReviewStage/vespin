@@ -673,7 +673,6 @@ export function fakeService(tasks: Task[]): FakeService {
     },
     admin: {
       read: unasked,
-      favorite: unasked,
     },
     workspaces: {
       tokenRepositories: unasked,

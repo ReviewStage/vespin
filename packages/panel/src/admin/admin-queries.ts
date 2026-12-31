@@ -1,4 +1,3 @@
-import type { AdminUserList } from "@repo/features/admin-answer-wire";
 import {
   ADMIN_READ,
   type AdminDayQuery,
@@ -8,8 +7,6 @@ import {
   type AdminWorkspaceQuery,
   type AdminWorkspacesQuery,
 } from "@repo/features/admin-wire";
-import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { STATUS_TONE } from "@repo/ui";
 import {
   keepPreviousData,
   type QueryKey,
@@ -19,18 +16,11 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Option, Schema } from "effect";
 import { QUERY_ROOT } from "../query-keys.js";
-import { showToast } from "../toast.js";
 import { type AdminReads, useAdminDoors } from "./admin-doors.js";
 import type { AdminReadArms } from "./admin-read-view.js";
 
-const ADMIN_WRITE = {
-  FAVORITE: "favorite",
-  SIGN_OUT: "sign-out",
-} as const;
-
-const FAVORITE_FAILED = "Couldn't save the favorite.";
+const SIGN_OUT = "sign-out";
 
 const ADMIN_READ_OPTIONS = { retry: false } as const;
 
@@ -149,64 +139,12 @@ export function useAdminRead<T, Key extends QueryKey>(
   return { read, gate };
 }
 
-interface FavoritePress {
-  readonly id: string;
-  readonly favorite: boolean;
-}
-
-const readPress = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
-
-export function useFavoriteMutation(reads: AdminReads) {
-  const queryClient = useQueryClient();
-  const rosters = { queryKey: [QUERY_ROOT.ADMIN, ADMIN_READ.USERS] };
-  const mutationKey = [QUERY_ROOT.ADMIN, ADMIN_WRITE.FAVORITE];
-
-  const draw = ({ id, favorite }: FavoritePress) =>
-    queryClient.setQueriesData<AdminUserList>(rosters, (list) =>
-      list === undefined
-        ? undefined
-        : { ...list, rows: list.rows.map((row) => (row.id === id ? { ...row, favorite } : row)) },
-    );
-
-  return useMutation({
-    mutationKey,
-    scope: { id: ADMIN_WRITE.FAVORITE },
-    mutationFn: async (press: FavoritePress) => {
-      if (!(await reads.favorite(press.id, press.favorite)))
-        throw new Error("The favorite was not saved.");
-    },
-    onMutate: async (press) => {
-      await queryClient.cancelQueries(rosters);
-      draw(press);
-    },
-    onSuccess: (_, press) => draw(press),
-    onError: (cause, press) => {
-      showToast({
-        words: FAVORITE_FAILED,
-        tone: STATUS_TONE.DANGER,
-        failure: { surface: FAILURE_SURFACE.ADMIN_WRITE, cause },
-      });
-
-      const newer = queryClient.isMutating({
-        mutationKey,
-        predicate: (mutation) =>
-          Option.exists(readPress(mutation.state.variables), (read) => read.id === press.id),
-      });
-
-      if (newer <= 1) draw({ ...press, favorite: !press.favorite });
-    },
-    onSettled: () => {
-      if (queryClient.isMutating({ mutationKey }) <= 1) void queryClient.invalidateQueries(rosters);
-    },
-  });
-}
-
 export function useAdminSignOut(signOut: () => Promise<void>) {
   const queryClient = useQueryClient();
   const reads = { queryKey: [QUERY_ROOT.ADMIN] };
 
   return useMutation({
-    mutationKey: [QUERY_ROOT.ADMIN, ADMIN_WRITE.SIGN_OUT],
+    mutationKey: [QUERY_ROOT.ADMIN, SIGN_OUT],
     mutationFn: async () => {
       await queryClient.cancelQueries(reads);
       await signOut();

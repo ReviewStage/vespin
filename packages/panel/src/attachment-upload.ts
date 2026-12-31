@@ -56,7 +56,7 @@ export async function uploadedTypeOf(file: File): Promise<UploadedAttachmentType
   return picture === PICTURE_TYPE.GIF && isUploadedType(picture) ? picture : undefined;
 }
 
-async function putStraight(
+export async function putStraight(
   url: string,
   headers: Readonly<Record<string, string>>,
   file: File,

@@ -5,7 +5,7 @@ import {
   type GitHubRepository,
   type WorkspaceTokenRepository,
 } from "./github-repositories-wire.js";
-import { loadingWords, noMatchWords, readFailedWords, TERM } from "./words.js";
+import { loadingWords, noMatchWords, readFailedWords, SELECTION_WORDS, TERM } from "./words.js";
 import type { WorkspaceGithubInstallation } from "./workspace-wire.js";
 
 export const REPOSITORY_CHOICE_WORDS = {
@@ -20,85 +20,20 @@ export const REPOSITORY_CHOICE_WORDS = {
   NOT_READ: readFailedWords("the repositories"),
 } as const;
 
-export function removeRepositoryQuestion(fullName: string) {
-  return {
-    title: `Remove ${fullName}?`,
-    body: "Agents in this workspace can't use it until someone adds it again.",
-    verb: "Remove repository",
-  } as const;
-}
-
 export type ShownGitHubAccount = Pick<WorkspaceGithubInstallation, "login" | "active"> &
   Partial<Pick<WorkspaceGithubInstallation, "installationId">>;
 
-export interface ListedGitHubAccount {
-  readonly key: string | number;
-  readonly login: string;
-  readonly repositories: readonly GitHubRepository[];
-}
-
-const NO_REPOSITORIES: readonly GitHubRepository[] = [];
-
-function repositoriesByOwner(
-  repositories: readonly GitHubRepository[],
-): ReadonlyMap<string, readonly GitHubRepository[]> {
-  const byOwner = new Map<string, GitHubRepository[]>();
-
-  for (const one of repositories) {
-    if (one.access === GITHUB_ACCESS.TOKEN) continue;
-    const key = one.owner.toLowerCase();
-    const owned = byOwner.get(key);
-
-    if (owned === undefined) byOwner.set(key, [one]);
-    else owned.push(one);
-  }
-
-  return byOwner;
-}
-
-export function listedGitHubAccounts(
+function connectedLogins(
   answer: GitHubRepositoriesAnswer,
   accounts: readonly ShownGitHubAccount[],
-): readonly ListedGitHubAccount[] {
-  const byOwner = repositoriesByOwner(answer.repositories);
-
+): readonly string[] {
   return accounts.map((account) => {
     const listed = answer.installations?.find(
       (one) => one.installationId === account.installationId,
     );
 
-    const login = listed?.login ?? account.login;
-
-    return {
-      key: account.installationId ?? account.login,
-      login,
-      repositories: byOwner.get(login.toLowerCase()) ?? NO_REPOSITORIES,
-    };
+    return listed?.login ?? account.login;
   });
-}
-
-export interface TokenRepositoryOwner {
-  readonly login: string;
-  readonly repositories: readonly WorkspaceTokenRepository[];
-}
-
-export function tokenRepositoryOwners(
-  listed: readonly WorkspaceTokenRepository[],
-): readonly TokenRepositoryOwner[] {
-  const byOwner = new Map<string, { login: string; repositories: WorkspaceTokenRepository[] }>();
-
-  for (const repository of listed) {
-    const { owner: login } = repositoryNames(repository.fullName);
-    const key = login.toLowerCase();
-    const owner = byOwner.get(key);
-
-    if (owner === undefined) byOwner.set(key, { login, repositories: [repository] });
-    else owner.repositories.push(repository);
-  }
-
-  return [...byOwner.values()].sort((one, other) =>
-    one.login.localeCompare(other.login, undefined, { sensitivity: "base" }),
-  );
 }
 
 export function repositoryNames(fullName: string) {
@@ -401,7 +336,7 @@ export function workspaceRepositories({
   return {
     accounts: repositoryAccounts(
       [...byName.values()],
-      answer === undefined ? [] : listedGitHubAccounts(answer, accounts).map(({ login }) => login),
+      answer === undefined ? [] : connectedLogins(answer, accounts),
     ),
     checked: checked.size,
     tokenRequest: hasChanges(tokenChanges) ? tokenRequest(workspaceId, tokenChanges) : undefined,
@@ -424,6 +359,19 @@ export function repositoriesChosen(repositories: readonly WorkspaceRepository[],
     }
 
     return next;
+  };
+}
+
+export function repositoriesSelectAll(repositories: readonly WorkspaceRepository[]) {
+  const covered = repositories.filter((one) => one.onApp && !one.locked);
+
+  if (covered.length === 0) return undefined;
+  const checked = covered.some((one) => !one.checked);
+
+  return {
+    label: checked ? SELECTION_WORDS.SELECT_ALL : SELECTION_WORDS.DESELECT_ALL,
+    repositories: covered,
+    checked,
   };
 }
 

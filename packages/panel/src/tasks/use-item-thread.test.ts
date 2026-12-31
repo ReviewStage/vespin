@@ -18,7 +18,6 @@ import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/hos
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
-import { LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
 import {
@@ -323,13 +322,7 @@ async function drawn(
 
   const container = globalThis.document.body.appendChild(globalThis.document.createElement("div"));
   root = createRoot(container);
-  await act(async () =>
-    root?.render(
-      withQueryClient(
-        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(drawing)),
-      ),
-    ),
-  );
+  await act(async () => root?.render(withQueryClient(createElement(drawing))));
   await settleQueries();
 
   return container;
@@ -571,18 +564,7 @@ test("a typed answer whose ask arrives on an older page draws that ask in the an
 
   const container = globalThis.document.body.appendChild(globalThis.document.createElement("div"));
   root = createRoot(container);
-  await act(async () =>
-    root?.render(
-      withQueryClient(
-        createElement(
-          Fragment,
-          null,
-          createElement(LiveReadSubscription),
-          createElement(TypedAnswerDrawn),
-        ),
-      ),
-    ),
-  );
+  await act(async () => root?.render(withQueryClient(createElement(TypedAnswerDrawn))));
   await settleQueries();
 
   const answered = container.querySelector("[data-inbox-answered]");

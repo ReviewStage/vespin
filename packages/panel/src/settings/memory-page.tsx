@@ -35,6 +35,7 @@ import {
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { memoriesQuery, useTransportLiveRead } from "@repo/host/react";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -95,7 +96,6 @@ import { useCopyToast } from "../copy-feedback.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
-import { memoriesQuery, useLiveRead } from "../live-reads.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useHandedWords } from "../tasks/box-words.js";
@@ -325,10 +325,11 @@ function SavedLine({
         <Time at={memory.updatedAt} look={TIME_LOOK.AGO} />
         {` ${MEMORY_SAVED_WORDS.BY} `}
         <ActorRef actor={actor} />
+        {source === undefined ? null : <span> </span>}
       </ActorLine>
       {source === undefined ? null : (
         <ActorLine>
-          {` ${source.taskId === undefined ? MEMORY_SAVED_WORDS.VIA : MEMORY_SAVED_WORDS.FROM} `}
+          {`${source.taskId === undefined ? MEMORY_SAVED_WORDS.VIA : MEMORY_SAVED_WORDS.FROM} `}
           <SourceChip source={source} workspaceStep={workspaceStep} />
         </ActorLine>
       )}
@@ -1003,7 +1004,11 @@ export function MemorySection({
 }): React.JSX.Element {
   const workspaceId = workspace?.id;
   const managerId = scope.kind === MEMORY_SCOPE.MANAGER ? scope.managerId : undefined;
-  const { held, retry } = useLiveRead(memoriesQuery(signedIn ? workspaceId : undefined, managerId));
+
+  const { held, retry } = useTransportLiveRead(
+    memoriesQuery(signedIn ? workspaceId : undefined, managerId),
+  );
+
   const memories = heldValue(held);
 
   if (!signedIn) return <SettingsLine>{PAGE_LINE.SIGNED_OUT}</SettingsLine>;

@@ -9,8 +9,8 @@ import {
   PULL_REQUEST_WRITE_OUTCOME,
 } from "@repo/features/pull-request-write-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { pullRequestViewedQuery, useTransportLiveRead } from "@repo/host/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { repositoryPullRequestViewedQuery, useLiveRead } from "../live-reads.js";
 import type { ViewedMarks } from "./changes-list.js";
 import type { PullRequestSource } from "./pull-request-source.js";
 import { noteOf, type WriteNote } from "./pull-request-writes.js";
@@ -45,8 +45,8 @@ export function useViewedFiles(
 ): ViewedFiles {
   const { pullRequest, write } = source;
 
-  const { held, retry } = useLiveRead(
-    repositoryPullRequestViewedQuery(reading === undefined ? undefined : pullRequest),
+  const { held, retry } = useTransportLiveRead(
+    pullRequestViewedQuery(reading === undefined ? undefined : pullRequest),
   );
 
   const [refused, setRefused] = useState<WriteNote | undefined>(undefined);

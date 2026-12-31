@@ -111,7 +111,7 @@ import { messagesPool } from "./messages-pool.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows } from "./pool-rows-read.js";
-import { AGENT as AGENT_KIND } from "./task-list-collections.js";
+import { AGENT as AGENT_KIND, PLAN } from "./task-list-collections.js";
 import {
   AGENT,
   AGENT_ID,
@@ -4340,6 +4340,138 @@ it.effect(
       });
       yield* settled;
       expect(relaunched.messageSends().at(-1)).toEqual({ queued: [], refused: [] });
+    }),
+);
+
+it.effect(
+  "a chat send and an Inbox reply queued before a relaunch name the workspace they were sent in, with no agent or item held after it",
+  () =>
+    Effect.gen(function* () {
+      let minted = 0;
+
+      const before = yield* entityPool({
+        mintKey: () => {
+          minted += 1;
+
+          return `workspace-write-${minted}`;
+        },
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
+      const first = yield* subject({ pool: before });
+
+      const agents = yield* before.stand(AGENT_KIND, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.PENDING),
+      });
+
+      yield* agents.answer([
+        { ...agentListRow(TASK_ID, 1_000), id: AGENT_ID, workspaceId: WORKSPACE_ID },
+      ]);
+      first.sealItems(LIVE_ANSWERED);
+      yield* first.open;
+      yield* settled;
+      deliverCatchUpItem(first.live);
+      yield* toldTimes(first.accountItems, 1);
+
+      first.leaveWritesUnanswered(true);
+      vi.spyOn(first.client, "chatSend").mockReturnValue(
+        Effect.succeed({
+          failure: AGENT_CALL_FAILURE.UNANSWERED,
+          cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 },
+        }),
+      );
+
+      yield* Effect.forkChild(
+        first.acts.AGENTS_CHAT_SEND({
+          agentId: AGENT_ID,
+          text: "Status update?",
+          clientKey: DELIVERED_KEY,
+        }),
+      );
+      yield* Effect.forkChild(
+        first.acts.AGENTS_INBOX_MESSAGE({
+          itemId: CATCH_UP_ITEM.id,
+          text: "Ship it",
+          clientKey: SENT_KEY,
+        }),
+      );
+      yield* settled;
+
+      const kept = before.queued();
+      expect(kept).toHaveLength(2);
+
+      const after = yield* entityPool({
+        mintKey: () => "workspace-write-after",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
+      const relaunched = yield* subject({ pool: after });
+      yield* Effect.forkChild(Effect.scoped(Effect.andThen(relaunched.lifetime, Effect.never)));
+      yield* settled;
+      relaunched.leaveWritesUnanswered(true);
+      yield* after.requeue(kept, relaunched.queueable);
+      yield* settled;
+
+      expect(relaunched.messageSends().at(-1)).toMatchObject({
+        queued: [
+          { kind: "chat-send", key: DELIVERED_KEY, workspaceId: WORKSPACE_ID },
+          { kind: "inbox-message", key: SENT_KEY, workspaceId: WORKSPACE_ID },
+        ],
+        refused: [],
+      });
+    }),
+);
+
+it.effect(
+  "an Inbox reply names its task's workspace over its agent's, which lags a task's move",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool({
+        mintKey: () => "task-workspace-write",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
+      const harness = yield* subject({ pool });
+
+      const plans = yield* pool.stand(PLAN, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.PENDING),
+      });
+
+      const agents = yield* pool.stand(AGENT_KIND, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.PENDING),
+      });
+
+      yield* plans.answer([{ ...planListRow(TASK_ID, "Invite flow"), workspaceId: WORKSPACE_ID }]);
+      yield* agents.answer([
+        { ...agentListRow(TASK_ID, 1_000), id: AGENT_ID, workspaceId: "workspace-moved-from" },
+      ]);
+      yield* Effect.forkChild(Effect.scoped(Effect.andThen(harness.lifetime, Effect.never)));
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      deliverCatchUpItem(harness.live);
+      yield* toldTimes(harness.accountItems, 1);
+
+      harness.leaveWritesUnanswered(true);
+      yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_MESSAGE({
+          itemId: CATCH_UP_ITEM.id,
+          text: "Ship it",
+          clientKey: SENT_KEY,
+        }),
+      );
+      yield* settled;
+
+      expect(pool.queued()).toMatchObject([{ input: { workspaceId: WORKSPACE_ID } }]);
     }),
 );
 

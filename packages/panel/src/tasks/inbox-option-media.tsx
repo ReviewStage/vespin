@@ -35,7 +35,7 @@ function isRecording(file: InboxOptionFile): boolean {
   return isVideoType(file.mediaType);
 }
 
-function fileWords(label: string, file: InboxOptionFile, at: number): string {
+export function optionFileWords(label: string, file: InboxOptionFile, at: number): string {
   return `${label} · ${file.caption ?? `${at + 1}`}`;
 }
 
@@ -143,7 +143,7 @@ function pieceOf(
 ): OptionMediaPiece {
   switch (piece.type) {
     case INBOX_OPTION_MEDIA.FILE: {
-      const words = fileWords(option.label, piece, at);
+      const words = optionFileWords(option.label, piece, at);
 
       return {
         kind: isRecording(piece) ? OPTION_MEDIA_KIND.RECORDING : OPTION_MEDIA_KIND.PICTURE,

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { type AnyContractRouter, ProcedureContract } from "@orpc/contract";
-import { Database } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { LATER_SUBJECT as STORED_SUBJECT } from "@repo/database/later-vocabulary";
 import { readAgent } from "@repo/database/models/agent-store";
@@ -101,12 +102,10 @@ interface Asked {
 
 interface KeyedCall {
   readonly asked: Asked;
-  readonly landed: Effect.Effect<boolean, unknown, Database | SqlClient.SqlClient>;
+  readonly landed: Effect.Effect<boolean, unknown, DatabaseServices>;
 }
 
-type KeyedRow = (
-  userId: string,
-) => Effect.Effect<KeyedCall, unknown, Database | SqlClient.SqlClient>;
+type KeyedRow = (userId: string) => Effect.Effect<KeyedCall, unknown, DatabaseServices>;
 
 const DEVELOPER = { actor: DESCRIPTION_ACTOR.DEVELOPER } as const;
 
@@ -508,6 +507,7 @@ const sending = (
       Effect.provide(
         Layer.mergeAll(
           Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+          Layer.succeed(Redis, yield* Redis),
           Layer.succeed(Database, yield* Database),
           Layer.succeed(Clock.Clock, yield* Clock.Clock),
           github.layer,

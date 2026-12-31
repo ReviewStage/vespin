@@ -1,6 +1,7 @@
 import { AUTOMATION_FOLLOW } from "@repo/features/automation-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "../acts.js";
+import { EVERY_WORKSPACE } from "../app-state.js";
 import { liveReadQuery } from "./live-read-query.js";
 
 function automationsFollow<Kind extends (typeof AUTOMATION_FOLLOW)[keyof typeof AUTOMATION_FOLLOW]>(
@@ -14,7 +15,10 @@ function automationsFollow<Kind extends (typeof AUTOMATION_FOLLOW)[keyof typeof 
   } as const;
 }
 
-export function workspaceAutomationsQuery(workspaceId: string | undefined) {
+export function workspaceAutomationsQuery(
+  workspaceId: string | undefined,
+  { rests }: { readonly rests?: true } = {},
+) {
   return liveReadQuery(
     LIVE_READ.AUTOMATIONS,
     workspaceId === undefined
@@ -22,6 +26,7 @@ export function workspaceAutomationsQuery(workspaceId: string | undefined) {
       : {
           ids: [workspaceId],
           follow: automationsFollow(AUTOMATION_FOLLOW.WORKSPACE, workspaceId),
+          ...(rests && { rests }),
         },
   );
 }
@@ -47,7 +52,10 @@ export function automationWorkspaceRunsQuery(workspaceId: string | undefined) {
   );
 }
 
-export function workspaceIntegrationsQuery(workspaceId: string | undefined) {
+export function workspaceIntegrationsQuery(
+  workspaceId: string | undefined,
+  { rests }: { readonly rests?: true } = {},
+) {
   return liveReadQuery(
     LIVE_READ.WORKSPACE_INTEGRATIONS,
     workspaceId === undefined
@@ -59,11 +67,15 @@ export function workspaceIntegrationsQuery(workspaceId: string | undefined) {
             retry: ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY,
             key: { workspaceId },
           },
+          ...(rests && { rests }),
         },
   );
 }
 
-export function repositoryListQuery(workspaceId: string | undefined) {
+export function repositoryListQuery(
+  workspaceId: string | undefined,
+  { rests }: { readonly rests?: true } = {},
+) {
   return liveReadQuery(
     LIVE_READ.REPOSITORY_LISTS,
     workspaceId === undefined
@@ -73,8 +85,9 @@ export function repositoryListQuery(workspaceId: string | undefined) {
           follow: {
             kind: ACT_KIND.TASKS_REPOSITORIES_FOLLOW,
             retry: ACT_KIND.TASKS_REPOSITORIES_RETRY,
-            key: { workspaceId },
+            key: workspaceId === EVERY_WORKSPACE ? {} : { workspaceId },
           },
+          ...(rests && { rests }),
         },
   );
 }
