@@ -53,7 +53,7 @@ export interface MirrorDrift {
   readonly differing: number;
 }
 
-export interface ReactionDrift extends MirrorDrift {
+interface ReactionDrift extends MirrorDrift {
   readonly unmessaged: number;
   readonly unsourced: number;
 }
