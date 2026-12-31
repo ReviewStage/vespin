@@ -171,10 +171,6 @@
     "dest": "/api/default.js?route=account/integrations/connected"
   },
   {
-    "src": "/api/agents/chapters",
-    "dest": "/api/default.js?route=agents/chapters"
-  },
-  {
     "src": "/api/agents/git-credential",
     "dest": "/api/default.js?route=agents/git-credential"
   },
@@ -249,10 +245,6 @@
   {
     "src": "/api/previews/sign-in",
     "dest": "/api/default.js?route=previews/sign-in"
-  },
-  {
-    "src": "/api/pull-requests/chapters",
-    "dest": "/api/default.js?route=pull-requests/chapters"
   },
   {
     "src": "/api/pull-requests/github-image",
