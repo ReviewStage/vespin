@@ -3,6 +3,7 @@ import {
   CUSTOM_MCP_STATUS,
   type CustomMcpSetupProposal,
   customMcpSetupProposalOf,
+  sameCustomMcpOrigin,
 } from "./custom-mcp-wire.js";
 import { inboxRowOf } from "./inbox-digest.js";
 import { answerOf } from "./inbox-draft.js";
@@ -670,7 +671,10 @@ export function customMcpSetupCard(
   if (stood.standing === SETUP_STANDING.CLOSED) return { ...stood, detail: proposal.url };
 
   const server = ownServers?.find(
-    (each) => each.name === proposal.name && each.status !== CUSTOM_MCP_STATUS.DRAFT,
+    (each) =>
+      each.name === proposal.name &&
+      sameCustomMcpOrigin(each.url, proposal.url) &&
+      each.status !== CUSTOM_MCP_STATUS.DRAFT,
   );
 
   if (server?.status === CUSTOM_MCP_STATUS.CONNECTED) {

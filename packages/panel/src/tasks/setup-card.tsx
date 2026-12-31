@@ -638,12 +638,13 @@ function CustomMcpAskCard({
         doors={{
           onAct: own ? (signsIn ? signIn : () => open({ drafted: proposal })) : undefined,
           onDismiss: answer && (() => answer(INBOX_REPLY.DECLINED)),
-          onSettings: own
-            ? () => {
-                openSettings({ page: SETTINGS_VIEW.CONNECTED_ACCOUNTS, workspaceId });
-                landOnSettingsRow(SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS);
-              }
-            : undefined,
+          onSettings: () => {
+            openSettings({
+              page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
+              ...(workspaceId === undefined ? undefined : { workspaceId }),
+            });
+            landOnSettingsRow(SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS);
+          },
           busy: busy || press?.kind === SETUP_PRESS.PENDING,
         }}
       />

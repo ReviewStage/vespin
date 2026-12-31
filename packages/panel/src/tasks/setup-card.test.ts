@@ -218,7 +218,7 @@ async function drawnProposal({
   servers = [],
   readerId = ADA.userId,
 }: {
-  reply?: InboxReplyKind;
+  reply?: InboxReplyKind | undefined;
   servers?: CustomMcpServersAnswer["servers"];
   readerId?: string;
 }) {
@@ -277,12 +277,19 @@ async function drawnProposal({
     act(() => root.unmount());
     container.remove();
   });
-  await act(async () => root.render(withQueryClient(createElement(Card))));
+  const openSettings = vi.fn();
+  await act(async () =>
+    root.render(
+      withQueryClient(
+        createElement(OpenSettingsProvider, { value: openSettings }, createElement(Card)),
+      ),
+    ),
+  );
   await settleQueries();
 
   const press = async (label: string) => {
     const button = [...document.querySelectorAll("button")].find((each) =>
-      each.textContent?.trim().startsWith(label),
+      (each.getAttribute("aria-label") ?? each.textContent).trim().startsWith(label),
     );
 
     if (button === undefined) throw new Error(`No ${label} button`);
@@ -295,7 +302,7 @@ async function drawnProposal({
       (button) => button.getAttribute("aria-label") ?? button.textContent,
     );
 
-  return { container, labels, read, add, signIn, press };
+  return { container, labels, read, add, signIn, openSettings, press };
 }
 
 test("a proposed MCP server opens the form filled in with its whole address, and is added to the ask's workspace only on Save", async () => {
@@ -362,6 +369,13 @@ test.each([
     words: ["Add tracker", PROPOSAL.url],
     buttons: ["Set up", "Open in Settings"],
   },
+  ...[CUSTOM_MCP_STATUS.CONNECTED, CUSTOM_MCP_STATUS.SIGN_IN].map((status) => ({
+    name: `a ${status} server of that name at another host is not the proposed one`,
+    reply: undefined,
+    servers: standing(status).map((each) => ({ ...each, url: "https://other.example.test/mcp" })),
+    words: ["Add tracker", PROPOSAL.url],
+    buttons: ["Set up", "Open in Settings", "Not now"],
+  })),
 ])("$name", async ({ reply, servers, words, buttons }) => {
   const { container, labels } = await drawnProposal({ reply, servers });
 
@@ -370,7 +384,7 @@ test.each([
 });
 
 test("a teammate's proposal never reads or offers the reader's own server of that name", async () => {
-  const { container, labels, read } = await drawnProposal({
+  const { container, labels, read, openSettings, press } = await drawnProposal({
     servers: standing(CUSTOM_MCP_STATUS.SIGN_IN),
     readerId: "user-grace",
   });
@@ -379,4 +393,9 @@ test("a teammate's proposal never reads or offers the reader's own server of tha
   expect(labels()).not.toContain("Sign in");
   expect(labels()).not.toContain("Set up");
   expect(read).not.toHaveBeenCalled();
+  await press("Open in Settings");
+  expect(openSettings).toHaveBeenCalledExactlyOnceWith({
+    page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
+    workspaceId: ASK_WORKSPACE,
+  });
 });
