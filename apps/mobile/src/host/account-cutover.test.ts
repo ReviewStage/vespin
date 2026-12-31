@@ -343,6 +343,27 @@ it.live("opens one account's file once, however many ask for it at a time", () =
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
+it.live("another account neither reads nor changes what one account left unsent", () =>
+  Effect.gen(function* () {
+    const root = yield* temporary;
+    const backend = yield* backendOf(root, BUILD.THIS);
+    const mine = yield* backend.open(ACCOUNT);
+    yield* filled(mine);
+
+    const theirs = yield* backend.open("account-2");
+    const read = yield* keptBy(theirs);
+    const { outbox, refused, drafts } = yield* queuesOf(theirs);
+    yield* outbox.replaced({ ...queued("k1"), input: { text: "theirs" } });
+    yield* outbox.removed(queued("k3"));
+    yield* refused.keep([]);
+    yield* drafts.kept("task-1", '{"id":"theirs"}');
+    yield* drafts.settled("task-1");
+
+    expect(read).toEqual({ outbox: [], refused: [], drafts: [], list: undefined });
+    expect(yield* keptBy(mine)).toEqual(FILLED);
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
 const QUEUE_TABLES = /\b(?:outbox|refused|draft|cursor)\b/u;
 
 const isSlow = (step: string) =>
