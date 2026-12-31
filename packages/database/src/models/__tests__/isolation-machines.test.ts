@@ -32,13 +32,13 @@ import { device } from "../../schemas/device.js";
 import { deviceAgentLine } from "../../schemas/device-agent.js";
 import { HOST_SANDBOX_STATE } from "../../schemas/host-sandbox.js";
 import { machineCommandDeviceListener } from "../../schemas/machine-command.js";
-import { messages } from "../../schemas/storage.js";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import {
   DEVICE_LAYOUT,
   deviceDb,
   getTestDB,
   hostSandboxOn,
+  insertMessageRows,
   joinWorkspace,
   openAccounts,
   openAgentConversation,
@@ -1039,19 +1039,17 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           const workspace = yield* openWorkspace(starter);
           const conversationId = yield* openAgentConversation(starter, workspace);
           const placedAt = yield* now;
-          yield* Database.use((db) =>
-            db.insert(messages).values({
-              userId: starter,
-              conversationId,
-              seq: 1,
-              clientId: randomUUID(),
-              role: MESSAGE_ROLE.USER,
-              parts: [],
-              placedAt,
-              sender: MESSAGE_SENDER.MEMBER,
-              senderUserId: teammate,
-            }),
-          );
+          yield* insertMessageRows({
+            userId: starter,
+            conversationId,
+            seq: 1,
+            clientId: randomUUID(),
+            role: MESSAGE_ROLE.USER,
+            parts: [],
+            placedAt,
+            sender: MESSAGE_SENDER.MEMBER,
+            senderUserId: teammate,
+          });
           assert.equal(yield* heardFromAnotherAccount({ userId: starter, conversationId }), true);
           assert.equal(yield* heardFromAnotherAccount({ userId: teammate, conversationId }), false);
         }),

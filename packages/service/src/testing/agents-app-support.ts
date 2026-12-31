@@ -9,8 +9,14 @@ import { queuedTurnOf } from "@repo/database/models/turn-state";
 import { storeWriter, turnWaitingLines } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
+import { messagePart } from "@repo/database/schemas/message-part";
 import { messages } from "@repo/database/schemas/storage";
-import { fakeWorkspaceSeams, openWorkspace, startTask } from "@repo/database/testing";
+import {
+  fakeWorkspaceSeams,
+  insertMessageRows,
+  openWorkspace,
+  startTask,
+} from "@repo/database/testing";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { firstMessageParts } from "@repo/features/agent-replay";
 import {
@@ -24,7 +30,7 @@ import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire
 import { memorySandbox } from "@repo/sandbox/testing";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   Array as Arr,
   Clock,
@@ -963,6 +969,17 @@ export const picture = (mark: number) => ({
   height: 720,
 });
 
+export const garbleStoredParts = (conversationId: string) =>
+  Database.use((db) =>
+    db
+      .update(messagePart)
+      .set({ part: sql`'{"type":"text"}'::jsonb` })
+      .from(messages)
+      .where(
+        and(eq(messages.id, messagePart.messageId), eq(messages.conversationId, conversationId)),
+      ),
+  );
+
 export const transcriptRow = (
   agent: { readonly userId: string; readonly conversationId: string },
   seq: number,
@@ -970,25 +987,20 @@ export const transcriptRow = (
   parts: WireBoundaryInput,
 ) =>
   Effect.map(
-    Database.use((db) =>
-      db
-        .insert(messages)
-        .values({
-          userId: agent.userId,
-          conversationId: agent.conversationId,
-          seq,
-          clientId: randomUUID(),
-          role,
-          // SAFETY: the parts are the stored vocabulary's, spelled as the relay writes them.
-          parts: parts as never,
-          metadata:
-            role === MESSAGE_ROLE.USER
-              ? userMetadataOf(TURN_TRIGGER.ASK)
-              : { author: MESSAGE_AUTHOR.MODEL },
-          placedAt: new Date(),
-        })
-        .returning({ id: messages.id }),
-    ),
+    insertMessageRows({
+      userId: agent.userId,
+      conversationId: agent.conversationId,
+      seq,
+      clientId: randomUUID(),
+      role,
+      // SAFETY: the parts are the stored vocabulary's, spelled as the relay writes them.
+      parts: parts as never,
+      metadata:
+        role === MESSAGE_ROLE.USER
+          ? userMetadataOf(TURN_TRIGGER.ASK)
+          : { author: MESSAGE_AUTHOR.MODEL },
+      placedAt: new Date(),
+    }),
     ([row]) => row?.id ?? assert.fail("the row was not written"),
   );
 

@@ -9,8 +9,13 @@ import { writePage } from "@repo/database/models/task-pages";
 import { saveDescriptionText } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { messages } from "@repo/database/schemas/storage";
-import { createTask, openInboxItem, openTaskAgent, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  insertMessageRows,
+  openInboxItem,
+  openTaskAgent,
+  openWorkspace,
+} from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   INBOX_ASK,
@@ -536,7 +541,7 @@ it.effect(
                 });
               }
 
-              yield* db.insert(messages).values({
+              yield* insertMessageRows({
                 userId: member.userId,
                 conversationId,
                 seq: index + 1,

@@ -9,7 +9,6 @@ import {
   type TurnOrigin,
   type TurnStatus,
 } from "@repo/wire";
-import type { StoredUIMessage } from "@repo/wire/ui-messages";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -109,7 +108,6 @@ export const messages = pgTable(
     turnId: uuid("turn_id").references((): AnyPgColumn => turns.id, { onDelete: "set null" }),
     clientId: text("client_id").notNull(),
     role: text("role").$type<MessageRole>().notNull(),
-    parts: jsonb("parts").$type<StoredUIMessage["parts"]>().notNull(),
     metadata: jsonb("metadata").$type<StoredMessageMetadata>(),
     createdAt: createdAt(),
     finishedAt: timestamptz("finished_at"),

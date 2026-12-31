@@ -8,11 +8,11 @@ import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   createTask,
   getTestDB,
+  insertMessageRows,
   joinWorkspace,
   leaveWorkspace,
   openManagerAgent,
@@ -142,9 +142,8 @@ const keptBeside = (
     const kept = Option.getOrThrow(yield* keepPictureBytesOne(target, picture));
 
     if (shown) {
-      const db = yield* Database;
       const now = new Date();
-      yield* db.insert(messages).values({
+      yield* insertMessageRows({
         ...target,
         seq: 1,
         clientId: randomUUID(),
@@ -198,8 +197,7 @@ const shownPair = (
       beforeMarks: BEFORE_MARKS,
     };
 
-    const db = yield* Database;
-    yield* db.insert(messages).values({
+    yield* insertMessageRows({
       ...target,
       seq: 1,
       clientId: randomUUID(),

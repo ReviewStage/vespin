@@ -5,9 +5,14 @@ import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
-import { messages } from "../../schemas/storage.js";
 import { MESSAGE_SENDER } from "../../storage-vocabulary.js";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
+import {
+  getTestDB,
+  insertMessageRows,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "../../testing/index.js";
 import {
   newestAgentLineFrom,
   reactAgentMessage,
@@ -37,21 +42,19 @@ const heardFrom = (
   Effect.gen(function* () {
     const clientId = randomUUID();
 
-    yield* Database.use((db) =>
-      db.insert(messages).values({
-        ...target,
-        seq,
-        clientId,
-        role: MESSAGE_ROLE.USER,
-        parts: [{ type: "text", text: "Opened the pull request." }],
-        metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
-        placedAt: REACTED_AT,
-        sender: MESSAGE_SENDER.AGENT,
-        senderName: "Worker",
-        senderAgentId,
-        withdrawnAt,
-      }),
-    );
+    yield* insertMessageRows({
+      ...target,
+      seq,
+      clientId,
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "Opened the pull request." }],
+      metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+      placedAt: REACTED_AT,
+      sender: MESSAGE_SENDER.AGENT,
+      senderName: "Worker",
+      senderAgentId,
+      withdrawnAt,
+    });
 
     return clientId;
   });

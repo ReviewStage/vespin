@@ -6,10 +6,10 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
 import { slackInstallation } from "../../schemas/slack-installation.js";
-import { messages } from "../../schemas/storage.js";
 import { SLACK_THREAD_ORIGIN } from "../../storage-vocabulary.js";
 import {
   getTestDB,
+  insertMessageRows,
   migrationStatements,
   openAccount,
   openManagerAgent,
@@ -51,7 +51,7 @@ const installHearing = (teamUrl: string | null, permalinks: readonly string[]) =
       userId,
       origin: SLACK_THREAD_ORIGIN.START,
     });
-    yield* db.insert(messages).values(
+    yield* insertMessageRows(
       permalinks.map((url, at) => ({
         userId,
         conversationId: agent.conversationId,

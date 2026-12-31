@@ -8,11 +8,13 @@ import { registerDevice } from "@repo/database/models/device-store";
 import { childConversationId } from "@repo/database/models/ids";
 import { storeWriter } from "@repo/database/models/writer";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
-import { conversations, messages } from "@repo/database/schemas/storage";
+import { messagePart } from "@repo/database/schemas/message-part";
+import { conversations } from "@repo/database/schemas/storage";
 import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   DEVICE_LAYOUT,
   getTestDB,
+  insertMessageRows,
   joinWorkspace,
   madeManagerInPlace,
   openChiefOfStaff,
@@ -611,9 +613,9 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         );
         assert.deepEqual(yield* workerPart(other), notFound);
         yield* db
-          .update(messages)
-          .set({ parts: sql`'[{"type":"text"}]'::jsonb` })
-          .where(eq(messages.id, journal));
+          .update(messagePart)
+          .set({ part: sql`'{"type":"text"}'::jsonb` })
+          .where(eq(messagePart.messageId, journal));
         assert.deepEqual(
           yield* part(owner, 1),
           refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
@@ -970,20 +972,18 @@ it.layer(getTestDB())("an agent's pictures", (it) => {
         const [NEWEST, PAGE] = [CODER.NEWEST_PAGE, AGENT_BOUNDS.MESSAGES_PAGE];
         const total = NEWEST + PAGE + 37;
         const said = Array.from({ length: total }, (_, at) => `Step ${at}.`);
-        yield* Database.use((db) =>
-          db.insert(messages).values(
-            said.map((words, at) => ({
-              userId: stored.userId,
-              conversationId: stored.conversationId,
-              seq: at + 2,
-              clientId: randomUUID(),
-              role: MESSAGE_ROLE.ASSISTANT,
-              // SAFETY: the parts are the stored vocabulary's, spelled as the relay writes them.
-              parts: [text(words)] as never,
-              metadata: { author: MESSAGE_AUTHOR.MODEL },
-              placedAt: new Date(),
-            })),
-          ),
+        yield* insertMessageRows(
+          said.map((words, at) => ({
+            userId: stored.userId,
+            conversationId: stored.conversationId,
+            seq: at + 2,
+            clientId: randomUUID(),
+            role: MESSAGE_ROLE.ASSISTANT,
+            // SAFETY: the parts are the stored vocabulary's, spelled as the relay writes them.
+            parts: [text(words)] as never,
+            metadata: { author: MESSAGE_AUTHOR.MODEL },
+            placedAt: new Date(),
+          })),
         );
 
         const wordsOf = (page: { readonly messages: readonly AgentTranscriptMessage[] }) =>

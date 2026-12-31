@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { agentTable } from "@repo/database/schemas/agent";
-import { conversations, messages } from "@repo/database/schemas/storage";
+import { conversations } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
+  insertMessageRows,
   joinWorkspace,
   openAgentOnOwnTask,
   openWorkspace,
@@ -118,7 +119,7 @@ const openAgent = (ownerId: string, workspaceId: string, said = CALL_HELD) =>
 
     if (row === undefined) return yield* Effect.die("the agent has no row");
 
-    yield* db.insert(messages).values(
+    yield* insertMessageRows(
       said.map(([role, text, metadata], seq) => ({
         userId: ownerId,
         conversationId: row.conversationId,

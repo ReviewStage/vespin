@@ -37,6 +37,7 @@ import {
 import {
   createTask,
   getTestDB,
+  insertMessageRows,
   joinManager,
   joinWorkspace,
   leaveWorkspace,
@@ -1917,7 +1918,7 @@ it.layer(getTestDB())("the copies kept with a message", (it) => {
 
       const holder = { agentId, messageId: "line-1" };
 
-      yield* db.insert(messages).values({
+      yield* insertMessageRows({
         conversationId: chat?.conversationId ?? assert.fail("no conversation"),
         seq: 1,
         clientId: holder.messageId,

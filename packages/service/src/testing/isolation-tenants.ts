@@ -24,10 +24,11 @@ import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
 import { deviceAgentLine, deviceAgentRequest } from "@repo/database/schemas/device-agent";
-import { messages, turns } from "@repo/database/schemas/storage";
+import { turns } from "@repo/database/schemas/storage";
 import {
   DEVICE_LAYOUT,
   deviceDb,
+  insertMessageRows,
   joinManager,
   openChiefOfStaff,
   openPrivateManager,
@@ -334,7 +335,7 @@ const seedReached = ({ mark, userId, teammateId, workspaceId, deviceId, now }: T
       .returning({ id: attachment.id });
 
     if (picture === undefined) return yield* Effect.die("the shown picture was not written");
-    yield* db.insert(messages).values({
+    yield* insertMessageRows({
       ...turn,
       userId,
       seq: 1_000_000,

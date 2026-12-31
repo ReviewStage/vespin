@@ -18,7 +18,7 @@ import {
 } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import { messages, turns } from "@repo/database/schemas/storage";
+import { turns } from "@repo/database/schemas/storage";
 import { task as taskRow } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
@@ -37,12 +37,13 @@ import { memorySandbox } from "@repo/sandbox/testing";
 
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, ErrorReporter, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import { endedAt } from "../../testing/agent-turns.js";
+import { garbleStoredParts } from "../../testing/agents-app-support.js";
 import { githubReaching } from "../../testing/github-app-fake.js";
 import { scriptedHarnessLayer } from "../../testing/native-harness-fake.js";
 import { recordingSessions } from "../../testing/recording-sessions.js";
@@ -259,17 +260,15 @@ it.layer(SUITE)("a started agent's final message handed to its starter", (it) =>
     Effect.gen(function* () {
       const agentSessions = recordingSessions();
       const { agent } = yield* openStarted();
-      const db = yield* Database;
 
       const garbled = Layer.effect(
         SettledTurnListener,
         Effect.map(SettledTurnListener, (listener) => ({
           heard: (turn: SettledAgentTurn) =>
-            db
-              .update(messages)
-              .set({ parts: sql`'[{"type":"text"}]'::jsonb` })
-              .where(eq(messages.conversationId, agent.conversationId))
-              .pipe(Effect.orDie, Effect.andThen(listener.heard(turn))),
+            garbleStoredParts(agent.conversationId).pipe(
+              Effect.orDie,
+              Effect.andThen(listener.heard(turn)),
+            ),
         })),
       ).pipe(Layer.provide(reporting(agentSessions)));
 

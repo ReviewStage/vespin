@@ -628,7 +628,6 @@ const MessageInsertSchema = Schema.Struct({
   turnId: Schema.NullOr(Schema.String),
   clientId: Schema.String,
   role: MessageRoleSchema,
-  parts: StoredPartsColumnSchema,
   metadata: Schema.NullOr(MessageMetadataColumnSchema),
   createdAt: Schema.Date,
   placedAt: Schema.Date,
@@ -756,7 +755,6 @@ const insertMessageRow = findRowOption({
           turnId: row.turnId,
           clientId: row.clientId,
           role: row.role,
-          parts: row.parts,
           metadata: row.metadata,
           createdAt: row.createdAt,
           placedAt: row.placedAt,
@@ -1191,7 +1189,6 @@ const insertMessage = /* @__PURE__ */ Effect.fnUntraced(function* (
     turnId: nullable(row.turnId),
     clientId: row.clientId,
     role: row.message.role,
-    parts: row.message.parts,
     metadata: nullable(metadata),
     createdAt,
     placedAt: createdAt,
@@ -1209,6 +1206,7 @@ const insertMessage = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 
   const written = yield* required(inserted, "the message insert answered no row");
+  yield* writeParts({ id: written.id, stored: 0, parts: row.message.parts.map(unwrittenPart) });
 
   return { id: written.id, seq, txid: written.txid };
 });

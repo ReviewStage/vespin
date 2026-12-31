@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import { recordAgentPullRequests } from "@repo/database/models/agent-pull-requests";
 import {
   type Agent,
@@ -12,9 +11,8 @@ import {
 } from "@repo/database/models/agent-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import type { StoredStartedFrom } from "@repo/database/schemas/agent";
-import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { asMember, getTestDB, startTask } from "@repo/database/testing";
+import { asMember, getTestDB, insertMessageRows, startTask } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
@@ -223,8 +221,7 @@ const keptBeside = (
     const kept = Option.getOrThrow(yield* keepPictureBytesOne(target, picture));
 
     if (shown) {
-      const db = yield* Database;
-      yield* db.insert(messages).values({
+      yield* insertMessageRows({
         id: messageIdOf(kept.id),
         ...target,
         seq: mark,

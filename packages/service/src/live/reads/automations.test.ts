@@ -15,10 +15,11 @@ import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization } from "@repo/database/schemas/auth";
-import { messages, turns } from "@repo/database/schemas/storage";
+import { turns } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
+  insertMessageRows,
   openAccount,
   openAgentOnOwnTask,
   openChiefOfStaff,
@@ -151,20 +152,18 @@ const sentCarryOnLine = (on: Conversing, cutOffTurnId: string, turnId: string) =
     seq += 1;
     const at = new Date(seq * 1_000);
 
-    yield* Database.use((db) =>
-      db.insert(messages).values({
-        ...on,
-        seq: 100_000 + seq,
-        turnId,
-        clientId: sentLineId(carryOnKey(cutOffTurnId)),
-        role: MESSAGE_ROLE.USER,
-        parts: [{ type: "text", text: "Carry on." }],
-        metadata: { channel: MESSAGE_CHANNEL.CARRY_ON, reason: CARRY_ON_REASON.RUNNER_LOST },
-        placedAt: at,
-        finishedAt: at,
-        sender: MESSAGE_SENDER.APP,
-      }),
-    );
+    yield* insertMessageRows({
+      ...on,
+      seq: 100_000 + seq,
+      turnId,
+      clientId: sentLineId(carryOnKey(cutOffTurnId)),
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "Carry on." }],
+      metadata: { channel: MESSAGE_CHANNEL.CARRY_ON, reason: CARRY_ON_REASON.RUNNER_LOST },
+      placedAt: at,
+      finishedAt: at,
+      sender: MESSAGE_SENDER.APP,
+    });
   });
 
 const sentRunLine = (on: Conversing, runId: string, turnId: string | null) =>
@@ -172,21 +171,19 @@ const sentRunLine = (on: Conversing, runId: string, turnId: string | null) =>
     seq += 1;
     const at = new Date(seq * 1_000);
 
-    yield* Database.use((db) =>
-      db.insert(messages).values({
-        ...on,
-        seq: 100_000 + seq,
-        turnId,
-        clientId: sentLineId(runId),
-        role: MESSAGE_ROLE.USER,
-        parts: [{ type: "text", text: "Sweep the inbox." }],
-        metadata: { channel: MESSAGE_CHANNEL.AUTOMATION },
-        placedAt: at,
-        finishedAt: at,
-        sender: MESSAGE_SENDER.AUTOMATION,
-        senderName: "Inbox sweep",
-      }),
-    );
+    yield* insertMessageRows({
+      ...on,
+      seq: 100_000 + seq,
+      turnId,
+      clientId: sentLineId(runId),
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "Sweep the inbox." }],
+      metadata: { channel: MESSAGE_CHANNEL.AUTOMATION },
+      placedAt: at,
+      finishedAt: at,
+      sender: MESSAGE_SENDER.AUTOMATION,
+      senderName: "Inbox sweep",
+    });
   });
 
 const runHandedToManager = Effect.gen(function* () {

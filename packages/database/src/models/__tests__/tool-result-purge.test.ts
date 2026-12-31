@@ -10,7 +10,7 @@ import { attachment } from "../../schemas/attachment.js";
 import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
 import { conversations, messages } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
-import { getTestDB, openAccounts } from "../../testing/index.js";
+import { getTestDB, insertMessageRows, openAccounts } from "../../testing/index.js";
 import { partsOf } from "../message-parts.js";
 import { purgeToolResults } from "../tool-result-purge.js";
 
@@ -72,7 +72,7 @@ const conversationWithMail = (userId: string, sharedWithIssue = false) =>
       byteCount: 1,
     };
 
-    yield* db.insert(messages).values({
+    yield* insertMessageRows({
       userId,
       conversationId,
       seq: 1,
@@ -83,7 +83,7 @@ const conversationWithMail = (userId: string, sharedWithIssue = false) =>
     });
 
     if (sharedWithIssue) {
-      yield* db.insert(messages).values({
+      yield* insertMessageRows({
         userId,
         conversationId,
         seq: 2,

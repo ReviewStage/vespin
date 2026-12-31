@@ -11,12 +11,13 @@ import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
-import { conversations, messages, turns } from "../../schemas/storage.js";
+import { conversations, turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
 import { MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import {
   createTask,
   getTestDB,
+  insertMessageRows,
   openChiefOfStaff,
   openManagerAgent,
   openTaskAgent,
@@ -107,9 +108,8 @@ const lineIn = (
   line: TurnLine = {},
 ) =>
   Effect.gen(function* () {
-    const db = yield* Database;
     seq += 1;
-    yield* db.insert(messages).values({
+    yield* insertMessageRows({
       userId: target.owner,
       conversationId: target.conversationId,
       seq,

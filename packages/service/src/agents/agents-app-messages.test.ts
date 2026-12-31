@@ -31,12 +31,12 @@ import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { queuedMessage } from "@repo/database/schemas/agent-queue";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
-import { messages } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   createTask,
   getTestDB,
+  insertMessageRows,
   joinWorkspace,
   madeChiefOfStaffInPlace,
   madeManagerInPlace,
@@ -2434,21 +2434,19 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
       const stored = Option.getOrThrow(yield* readAgent(owner, agent.id));
       const messageId = randomUUID();
 
-      yield* Database.use((db) =>
-        db.insert(messages).values({
-          userId: owner,
-          conversationId: stored.conversationId,
-          seq: 1_000_001,
-          clientId: messageId,
-          role: MESSAGE_ROLE.USER,
-          parts: [{ type: "text", text: "Opened the pull request." }],
-          metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
-          placedAt: new Date(0),
-          sender: MESSAGE_SENDER.AGENT,
-          senderName: "Worker",
-          senderAgentId: agent.id,
-        }),
-      );
+      yield* insertMessageRows({
+        userId: owner,
+        conversationId: stored.conversationId,
+        seq: 1_000_001,
+        clientId: messageId,
+        role: MESSAGE_ROLE.USER,
+        parts: [{ type: "text", text: "Opened the pull request." }],
+        metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+        placedAt: new Date(0),
+        sender: MESSAGE_SENDER.AGENT,
+        senderName: "Worker",
+        senderAgentId: agent.id,
+      });
 
       const previewed = (bearer: string) => {
         const asked = request(`/api/agents/{id}/messages/${messageId}/preview`, bearer, {

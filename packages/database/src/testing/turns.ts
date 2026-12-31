@@ -5,8 +5,9 @@ import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/w
 import { Effect } from "effect";
 import { Database } from "../core/query.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
-import { messages, turns } from "../schemas/storage.js";
+import { turns } from "../schemas/storage.js";
 import { MESSAGE_SENDER } from "../storage-vocabulary.js";
+import { insertMessageRows } from "./store-rows.js";
 
 export type TestLineSender =
   | { readonly member: string }
@@ -67,7 +68,7 @@ export const openRunningTurn = (
     for (const sender of senders) {
       written += 1;
 
-      yield* db.insert(messages).values({
+      yield* insertMessageRows({
         ...target,
         seq: written,
         turnId: turn.id,
@@ -93,23 +94,20 @@ export const takeChatLine = (
     written += 1;
     const at = new Date(written * 1_000);
 
-    const [taken] = yield* db
-      .insert(messages)
-      .values({
-        userId: manager.userId,
-        conversationId: manager.conversationId,
-        seq: written,
-        turnId: line.turnId,
-        clientId: randomUUID(),
-        role: MESSAGE_ROLE.USER,
-        parts: [{ type: "text", text: line.words ?? TEST_LINE_WORDS }],
-        metadata: { channel: MESSAGE_CHANNEL.TYPED },
-        placedAt: at,
-        finishedAt: at,
-        takenAfterStep: line.afterStep ?? null,
-        ...senderColumns({ member: line.member }),
-      })
-      .returning({ id: messages.id });
+    const [taken] = yield* insertMessageRows({
+      userId: manager.userId,
+      conversationId: manager.conversationId,
+      seq: written,
+      turnId: line.turnId,
+      clientId: randomUUID(),
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: line.words ?? TEST_LINE_WORDS }],
+      metadata: { channel: MESSAGE_CHANNEL.TYPED },
+      placedAt: at,
+      finishedAt: at,
+      takenAfterStep: line.afterStep ?? null,
+      ...senderColumns({ member: line.member }),
+    });
 
     if (taken === undefined) return yield* Effect.die("the line was not written");
 
@@ -133,11 +131,10 @@ export const beginTurnSteps = (
   steps: number,
 ) =>
   Effect.gen(function* () {
-    const db = yield* Database;
     written += 1;
     const at = new Date(written * 1_000);
 
-    yield* db.insert(messages).values({
+    yield* insertMessageRows({
       ...target,
       seq: written,
       turnId,
@@ -157,11 +154,10 @@ export const takeRelayedLine = (
   },
 ) =>
   Effect.gen(function* () {
-    const db = yield* Database;
     written += 1;
     const at = new Date(written * 1_000);
 
-    yield* db.insert(messages).values({
+    yield* insertMessageRows({
       ...target,
       seq: written,
       turnId: line.turnId,
@@ -185,11 +181,10 @@ export const takeAutomationLine = (
   },
 ) =>
   Effect.gen(function* () {
-    const db = yield* Database;
     written += 1;
     const at = new Date(written * 1_000);
 
-    yield* db.insert(messages).values({
+    yield* insertMessageRows({
       ...target,
       seq: written,
       turnId: line.turnId,

@@ -5,10 +5,10 @@ import { Database } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { organization } from "@repo/database/schemas/auth";
-import { messages } from "@repo/database/schemas/storage";
 import {
   createTask,
   getTestDB,
+  insertMessageRows,
   openAccount,
   openAgentOnOwnTask,
   openManagerAgent,
@@ -224,20 +224,18 @@ it.layer(getTestDB())("a message a message links", (it) => {
       const messageId = randomUUID();
       const said = `${"x".repeat(6_000)} end of the reply`;
 
-      yield* Database.use((db) =>
-        db.insert(messages).values({
-          id: messageId,
-          userId: dean,
-          conversationId: coder.conversationId,
-          seq: 1,
-          clientId: randomUUID(),
-          role: MESSAGE_ROLE.ASSISTANT,
-          parts: [{ type: "text", text: said }],
-          metadata: { author: MESSAGE_AUTHOR.MODEL },
-          placedAt: new Date("2026-12-20T10:00:00Z"),
-          finishedAt: new Date("2026-12-20T10:00:00Z"),
-        }),
-      );
+      yield* insertMessageRows({
+        id: messageId,
+        userId: dean,
+        conversationId: coder.conversationId,
+        seq: 1,
+        clientId: randomUUID(),
+        role: MESSAGE_ROLE.ASSISTANT,
+        parts: [{ type: "text", text: said }],
+        metadata: { author: MESSAGE_AUTHOR.MODEL },
+        placedAt: new Date("2026-12-20T10:00:00Z"),
+        finishedAt: new Date("2026-12-20T10:00:00Z"),
+      });
 
       const words = linkOf({ kind: LINK_DESTINATION.MESSAGE, agentId: coderId, messageId }, "acme");
 

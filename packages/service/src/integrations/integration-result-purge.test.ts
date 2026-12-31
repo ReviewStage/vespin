@@ -5,7 +5,12 @@ import { Database } from "@repo/database/core/query";
 import { partsOf } from "@repo/database/models/message-parts";
 import { conversations, messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
-import { getTestDB, openAgentConversation, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  insertMessageRows,
+  openAgentConversation,
+  openWorkspace,
+} from "@repo/database/testing";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
@@ -84,17 +89,15 @@ const PARTS = [
 ];
 
 const resultsIn = (userId: string, conversationId: string, parts = PARTS) =>
-  Effect.flatMap(Database, (db) =>
-    db.insert(messages).values({
-      userId,
-      conversationId,
-      seq: 1,
-      clientId: randomUUID(),
-      role: MESSAGE_ROLE.ASSISTANT,
-      parts,
-      placedAt: new Date(),
-    }),
-  );
+  insertMessageRows({
+    userId,
+    conversationId,
+    seq: 1,
+    clientId: randomUUID(),
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts,
+    placedAt: new Date(),
+  });
 
 const connectedGmailWithResults = Effect.gen(function* () {
   const db = yield* Database;
@@ -109,7 +112,7 @@ const connectedGmailWithResults = Effect.gen(function* () {
     .returning({ id: conversations.id });
 
   const conversationId = conversation?.id ?? assert.fail("no conversation");
-  yield* db.insert(messages).values({
+  yield* insertMessageRows({
     userId,
     conversationId,
     seq: 1,

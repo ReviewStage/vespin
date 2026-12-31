@@ -8,10 +8,10 @@ import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
-import { messages } from "../../schemas/storage.js";
 import { MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import {
   getTestDB,
+  insertMessageRows,
   openAccount,
   openAgentOnOwnTask,
   openManagerAgent,
@@ -127,26 +127,21 @@ it.layer(getTestDB())("a linked message", (it) => {
         const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
         const picture = "https://avatars.slack-edge.com/hunter_72.png";
 
-        const [line] = yield* Database.use((db) =>
-          db
-            .insert(messages)
-            .values({
-              userId: owner,
-              conversationId: manager.conversationId,
-              seq: 1,
-              clientId: randomUUID(),
-              role: MESSAGE_ROLE.USER,
-              parts: [],
-              metadata: {
-                channel: MESSAGE_CHANNEL.SLACK,
-                words: "Can you make the changes from this thread?",
-                by: "Hunter",
-                by_avatar: picture,
-              },
-              placedAt: SENT,
-            })
-            .returning({ id: messages.id }),
-        );
+        const [line] = yield* insertMessageRows({
+          userId: owner,
+          conversationId: manager.conversationId,
+          seq: 1,
+          clientId: randomUUID(),
+          role: MESSAGE_ROLE.USER,
+          parts: [],
+          metadata: {
+            channel: MESSAGE_CHANNEL.SLACK,
+            words: "Can you make the changes from this thread?",
+            by: "Hunter",
+            by_avatar: picture,
+          },
+          placedAt: SENT,
+        });
 
         yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: manager.id,
@@ -200,21 +195,19 @@ it.layer(getTestDB())("a linked message", (it) => {
           Effect.gen(function* () {
             const clientId = randomUUID();
 
-            yield* Database.use((db) =>
-              db.insert(messages).values({
-                userId: owner,
-                conversationId: receiver.conversationId,
-                seq,
-                clientId,
-                role: MESSAGE_ROLE.USER,
-                parts: [{ type: "text", text: "Opened the pull request." }],
-                metadata: { channel },
-                placedAt: SENT,
-                sender: MESSAGE_SENDER.AGENT,
-                senderName: "Worker",
-                senderAgentId: sender,
-              }),
-            );
+            yield* insertMessageRows({
+              userId: owner,
+              conversationId: receiver.conversationId,
+              seq,
+              clientId,
+              role: MESSAGE_ROLE.USER,
+              parts: [{ type: "text", text: "Opened the pull request." }],
+              metadata: { channel },
+              placedAt: SENT,
+              sender: MESSAGE_SENDER.AGENT,
+              senderName: "Worker",
+              senderAgentId: sender,
+            });
 
             return { agentId: receiver.id, messageId: clientId };
           });

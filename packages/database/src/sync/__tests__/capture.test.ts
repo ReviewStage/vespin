@@ -407,7 +407,7 @@ const openChildConversation = Effect.gen(function* () {
   const child = yield* openAgentConversation(owner, workspaceId);
 
   yield* sql`update conversations set parent_conversation_id = ${parent} where id = ${child}`;
-  yield* sql`insert into messages (user_id, conversation_id, seq, client_id, role, parts, placed_at) values (${owner}, ${child}, 0, 'streamed', 'assistant', '[]'::jsonb, now())`;
+  yield* sql`insert into messages (user_id, conversation_id, seq, client_id, role, placed_at) values (${owner}, ${child}, 0, 'streamed', 'assistant', now())`;
 
   return { sql, parent, child };
 });
@@ -418,7 +418,7 @@ it.layer(getTestDB())("a child conversation's journal", (it) => {
       const { sql, child } = yield* openChildConversation;
 
       yield* expectTopicsFire(
-        sql`with bumped as (update conversations set journal_revision = journal_revision + 1 where id = ${child} returning id) update messages set parts = '[{"type":"text","text":"Hello"}]'::jsonb where conversation_id in (select id from bumped)`,
+        sql`with bumped as (update conversations set journal_revision = journal_revision + 1 where id = ${child} returning id, journal_revision), revised as (update messages set revision = bumped.journal_revision from bumped where conversation_id = bumped.id returning messages.id) insert into message_part (message_id, place, part) select id, 0, '{"type":"text","text":"Hello"}'::jsonb from revised`,
         [[TOPIC.CONVERSATION, child]],
       );
     }),
