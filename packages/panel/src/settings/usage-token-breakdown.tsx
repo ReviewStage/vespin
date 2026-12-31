@@ -464,6 +464,7 @@ function ManagerRows({
   member,
   provider,
   named,
+  against,
   total,
   includeAgents,
   onIncludeAgents,
@@ -474,14 +475,16 @@ function ManagerRows({
   member: string | undefined;
   provider: ModelProvider | undefined;
   named: Named;
+  against: DayRange;
   total: number;
   includeAgents: boolean;
   onIncludeAgents: (included: boolean) => void;
 }): React.JSX.Element {
-  const { data, isError, error, refetch } = useQuery(
+  const read = useQuery(
     billingTokensQuery(workspaceId, range, manages, member, provider, undefined, includeAgents),
   );
 
+  const data = read.data !== undefined && sameRange(read.data, against) ? read.data : undefined;
   const lines = data === undefined ? [] : managerLines(data, named, member, includeAgents);
 
   return (
@@ -492,12 +495,12 @@ function ManagerRows({
         onChange={onIncludeAgents}
       />
       {data === undefined ? (
-        isError ? (
+        read.isError ? (
           <ReadFailed
             line={WORDS.MANAGERS_READ_FAILED}
             surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
-            error={error}
-            onRetry={() => void refetch()}
+            error={read.error}
+            onRetry={() => void read.refetch()}
           />
         ) : (
           <UsageTokenBreakdownSkeleton />
@@ -630,6 +633,7 @@ export function UsageTokenBreakdown({
           member={member}
           provider={provider}
           named={named}
+          against={answer}
           total={total}
           includeAgents={includeAgents}
           onIncludeAgents={onIncludeAgents}

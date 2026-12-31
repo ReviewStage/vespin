@@ -762,6 +762,24 @@ test("Include agents shows on the Manager tab, starts on, and off counts each ma
   expect(container.textContent).toContain("Coding agents started");
 });
 
+test("manager rows read for other days than the page's total are not drawn against it", async () => {
+  const { container, asked } = mountUsage(ACME, (answer, includeAgents) => ({
+    ...withChatsOnly(answer, includeAgents),
+    ...(includeAgents ? undefined : { from: "2026-01-01" }),
+  }));
+
+  await vi.waitFor(() => expect(buttonNamed(container, "Manager")).toBeDefined());
+  act(() => buttonNamed(container, "Manager")?.click());
+  await vi.waitFor(() => expect(container.textContent).toContain("30K · 50%"));
+
+  act(() => includeAgentsSwitch(container)?.click());
+  await vi.waitFor(() => expect(asked.some((each) => each.includeAgents === false)).toBe(true));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+  expect(container.textContent).toContain("Counts each manager's chat only.");
+  expect(container.textContent).not.toContain("6K · 10%");
+});
+
 test("Include agents off under one manager counts its chat alone and drops what only agents do", async () => {
   const linked = createElement(
     RoutedExitsProvider,
