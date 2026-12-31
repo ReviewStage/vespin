@@ -1771,6 +1771,101 @@ test("a Manager's thread card says Slack, linking the Slack thread, only where t
   assert.deepEqual(slackLinks("Hold the digest a day?"), []);
 });
 
+test.each(["a Manager's thread", "a task's thread"])(
+  "a picture pressed in %s opens the viewer on it among the whole thread's pictures, and the arrows cross messages",
+  async (held) => {
+    const inChat = held === "a Manager's thread";
+    const png = { contentType: "image/png", base64: "iVBORw0KGgo=" } as const;
+    const read = () => Promise.resolve(png);
+    fakeActPort({
+      [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+        Promise.resolve({ id: itemId, unread }),
+      [ACT_KIND.AGENTS_PICTURE]: read,
+      [ACT_KIND.AGENTS_INBOX_ATTACHMENT]: read,
+    });
+
+    const thread = managerThread(3, "Which header ships?", APART);
+    const sent = [["Before"], ["Shared"], ["Shared", "After"]];
+
+    const messages = sent.map((names, at) => ({
+      ...thread.root,
+      id: at === 0 ? thread.root.id : `chat-3-reply-${String(at)}`,
+      seq: 3 + at,
+      clientKey: `chat-3-${String(at)}`,
+      threadRoot: at === 0 ? null : thread.rootId,
+      createdAt: thread.root.createdAt + at,
+      attachments: names.map((name) => ({
+        id: `picture-${name}`,
+        mediaType: png.contentType,
+        width: 40,
+        height: 30,
+        byteCount: 8,
+        name,
+        caption: name,
+      })),
+    }));
+
+    const [root = thread.root, ...replies] = messages;
+
+    const item: InboxItem = {
+      ...SUBJECT,
+      thread: sent.map((names, at) => ({
+        id: `f1b2c3d4-0000-4000-8000-00000000010${String(at)}`,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: `Round ${String(at)}`,
+        files: names.map((name) => ({
+          attachmentId: `picture-${name}`,
+          name: `${name}.png`,
+          mediaType: png.contentType,
+          width: 40,
+          height: 30,
+        })),
+        createdAt: 4_000 + at,
+      })),
+    };
+
+    handInbox(
+      [inChat ? SUBJECT : item],
+      inChat ? [{ ...thread, latestSeq: 5, replyCount: 2, root, replies }] : [],
+    );
+
+    const visit = await drawAppWindow();
+    await visit(`/${ACME.slug}/inbox`);
+    await settleWindow();
+    await openFeed();
+
+    const card = cardTitled(inChat ? thread.root.text : SUBJECT.title);
+
+    const pictures = [...card.querySelectorAll("button")].filter((button) =>
+      (button.getAttribute("aria-label") ?? "").includes("Shared"),
+    );
+
+    expect(pictures).toHaveLength(2);
+    act(() => pictures.at(-1)?.click());
+    await settleWindow();
+
+    const viewer = () => document.querySelector(".attachment-viewer");
+    const shown = () => viewer()?.querySelector("h2")?.textContent;
+
+    const step = async (key: string) => {
+      act(() => {
+        viewer()?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      });
+      await settleWindow();
+
+      return shown();
+    };
+
+    expect(document.querySelectorAll(".attachment-viewer")).toHaveLength(1);
+    expect(shown()).toBe("Shared.png");
+    expect(await step("ArrowRight")).toBe("After.png");
+    expect(await step("ArrowRight")).toBe("Before.png");
+    expect(await step("ArrowRight")).toBe("Shared.png");
+    expect(await step("ArrowRight")).toBe("Shared.png");
+    expect(await step("ArrowRight")).toBe("After.png");
+  },
+);
+
 test("the reader's own reply on a Manager's thread card offers Edit, which opens it in place", async () => {
   const thread = managerThread(3, "Which branch ships tonight?", APART);
   const words = "Ship main tonight.";

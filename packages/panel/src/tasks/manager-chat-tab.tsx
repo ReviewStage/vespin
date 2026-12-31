@@ -243,6 +243,8 @@ import {
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { SlackUnsentLine } from "./slack-unsent-line.js";
+import { ThreadGallery } from "./thread-gallery.js";
+import { chatThreadMedia, type ThreadMediaLine } from "./thread-gallery-media.js";
 import { olderStanding, type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
 import { newestThreadMessage, useThreadSuggestAsk } from "./thread-suggest.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
@@ -978,6 +980,19 @@ function heldRowsOf(
       held,
     })),
   );
+}
+
+function threadLineOf(row: ChatRow): readonly ThreadMediaLine[] {
+  switch (row.kind) {
+    case CHAT_ROW.MESSAGE:
+      return [{ kind: CHAT_THREAD_LINE.CHAT, message: row.line.message }];
+    case CHAT_ROW.ANSWER:
+      return [{ kind: CHAT_THREAD_LINE.INBOX, item: row.item, message: row.message }];
+    case CHAT_ROW.RESOLVED:
+      return [{ kind: CHAT_THREAD_LINE.RESOLVED, item: row.item, resolve: row.resolve }];
+    default:
+      return [];
+  }
 }
 
 function threadRowsOf(
@@ -2547,6 +2562,8 @@ function ManagerThreadTabBody({
 
   const askScope = logDrawn ? list : NO_SCOPE;
 
+  const threadMedia = () => chatThreadMedia(rows.flatMap(threadLineOf), pictures, asks);
+
   const log =
     failure !== undefined ? (
       <TranscriptReadFailed
@@ -2602,7 +2619,7 @@ function ManagerThreadTabBody({
         <AgentTabFrame label={TAB_WORDS.THREAD} drops>
           <AgentPicturesProvider value={pictures}>
             <UndeliveredLines value={marks}>
-              {log}
+              <ThreadGallery media={threadMedia}>{log}</ThreadGallery>
               <AgentTabFoot>
                 <ChatThreadBox
                   messages={threadIds}
