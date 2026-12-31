@@ -24,9 +24,8 @@ import {
   useMenu,
 } from "@repo/ui";
 import { useAsyncAction } from "@repo/ui/use-async-action";
-import { useDisclosure } from "@repo/ui/use-disclosure";
 import { ArrowRightIcon, ChevronDownIcon } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useState } from "react";
 import { ACTOR_KIND } from "../actor-model.js";
 import { ActorMark } from "../actor-ref.js";
 import { DRAFT_PLACE, type Draft, EMPTY_DRAFT, useDraftWriter } from "../composer-drafts.js";
@@ -37,7 +36,7 @@ import { COMPOSER_ROOM_CLASS } from "./agent-composer.js";
 import { CONTINUED_IN, modelLabel, modelsRunOn } from "./agent-model.js";
 import { AgentActorRef, type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { useContinueDoor, useTakeoverUnavailable } from "./fork-action.js";
-import { ModelMenu, settledChoice } from "./model-menu.js";
+import { ModelMenu, settledChoice, useModelMenu } from "./model-menu.js";
 import { refusalOffer } from "./refusal-offer.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
 import type { AgentsControl } from "./use-agents.js";
@@ -202,10 +201,7 @@ export function RefusalContinue({
 }): React.JSX.Element | null {
   const { busy, note, start } = useContinueStart(agent.id, control, carry);
   const [picked, setPicked] = useState<ModelChoice | undefined>(undefined);
-  const [open, setOpen] = useState(false);
-  const drawn = useDisclosure(open);
-  const menuId = useId();
-  const root = useRef<HTMLSpanElement>(null);
+  const menu = useModelMenu<HTMLSpanElement>();
   const remedy = useRepositoryRemedy();
   const unavailable = useTakeoverUnavailable();
 
@@ -232,11 +228,9 @@ export function RefusalContinue({
           provider: offer.connect,
         };
 
-  const close = () => setOpen(false);
-
   return (
     <span
-      ref={root}
+      ref={menu.root}
       className="relative inline-flex flex-wrap items-center gap-x-control-gap gap-y-tight-gap"
       data-refusal-offer=""
     >
@@ -254,10 +248,7 @@ export function RefusalContinue({
           <IconButton
             icon={<ChevronDownIcon aria-hidden="true" />}
             label={CONTINUED_COPY.CHOOSE_MODEL}
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            aria-controls={open ? menuId : undefined}
-            onClick={() => setOpen(!open)}
+            {...menu.trigger}
           />
         </span>
       )}
@@ -265,11 +256,9 @@ export function RefusalContinue({
         <TextButton onClick={() => remedy(connect)?.()}>{remedyLabel(connect)}</TextButton>
       )}
       <ContinueNote note={note} />
-      {drawn.mounted ? (
+      {menu.drawn === undefined ? null : (
         <ModelMenu
-          leaving={drawn.leaving}
-          ref={drawn.ref}
-          id={menuId}
+          {...menu.drawn}
           align={POPOVER_ALIGN.START}
           models={models}
           failed={control.modelsFailed}
@@ -277,12 +266,8 @@ export function RefusalContinue({
           chosen={settledChoice(models, choice)}
           startsNew
           onChoose={setPicked}
-          onClose={close}
-          onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) close();
-          }}
         />
-      ) : null}
+      )}
     </span>
   );
 }
