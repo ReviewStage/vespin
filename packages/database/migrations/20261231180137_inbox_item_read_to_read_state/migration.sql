@@ -46,8 +46,9 @@ SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint
 SET LOCAL statement_timeout = '30s';
 --> statement-breakpoint
--- A mirrored mark moves "read_state" as this release's own marks do: a read only moves the cursor forward, and an
--- unread may set it back. A deleted item's marks go with it, since "read_state" has no foreign key to "inbox_item".
+-- Only what the previous release's write changed is mirrored, since the rest of its row may be older than a mark this
+-- release made: a read moves the cursor forward, and an unread from an earlier point sets it back. A deleted
+-- item's marks go with it, since "read_state" has no foreign key to "inbox_item".
 CREATE OR REPLACE FUNCTION "inbox_item_read_mirror"() RETURNS trigger LANGUAGE plpgsql AS $inbox_item_read_mirror$
 BEGIN
 	IF TG_OP = 'DELETE' THEN
@@ -59,10 +60,16 @@ BEGIN
 	VALUES (NEW."user_id", 'inbox_item', NEW."item_id"::text, '', NEW."read_through", NEW."marked_unread")
 	ON CONFLICT ("user_id", "target_kind", "target_id", "scope_id") DO UPDATE SET
 		"read_through" = CASE
-			WHEN excluded."marked_unread" THEN coalesce(excluded."read_through", "kept"."read_through")
-			ELSE greatest("kept"."read_through", excluded."read_through")
+			WHEN NEW."marked_unread"
+				AND NEW."read_through" IS DISTINCT FROM OLD."read_through"
+				AND (OLD."marked_unread" IS NOT TRUE OR NEW."read_through" < OLD."read_through")
+				THEN NEW."read_through"
+			ELSE greatest("kept"."read_through", NEW."read_through")
 		END,
-		"marked_unread" = excluded."marked_unread";
+		"marked_unread" = CASE
+			WHEN NEW."marked_unread" IS DISTINCT FROM coalesce(OLD."marked_unread", false) THEN NEW."marked_unread"
+			ELSE "kept"."marked_unread"
+		END;
 	RETURN NULL;
 END
 $inbox_item_read_mirror$;

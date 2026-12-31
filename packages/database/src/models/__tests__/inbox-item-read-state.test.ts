@@ -29,6 +29,7 @@ import { deleteConversations } from "../conversation-delete.js";
 import { markTargetRead, markTargetUnread, readReadState } from "../read-state.js";
 import { endVoiceCall, insertVoiceCall } from "../voice-calls.js";
 
+const EARLIEST = new Date("2026-12-30T11:30:00Z");
 const EARLIER = new Date("2026-12-30T12:00:00Z");
 const LATER = new Date("2026-12-30T12:30:00Z");
 
@@ -299,7 +300,10 @@ it.layer(getTestDB())("the move of inbox_item_read", (it) => {
         assert.deepEqual(yield* markOf(owner, id), [LATER, false]);
 
         yield* markBefore(id, owner, { readThrough: EARLIER, markedUnread: true });
-        assert.deepEqual(yield* markOf(owner, id), [EARLIER, true]);
+        assert.deepEqual(yield* markOf(owner, id), [LATER, true]);
+
+        yield* markBefore(id, owner, { readThrough: EARLIEST, markedUnread: true });
+        assert.deepEqual(yield* markOf(owner, id), [EARLIEST, true]);
 
         yield* markBefore(id, owner, { readThrough: LATER, markedUnread: false });
         assert.deepEqual(yield* markOf(owner, id), [LATER, false]);
@@ -307,6 +311,15 @@ it.layer(getTestDB())("the move of inbox_item_read", (it) => {
         yield* markTargetRead(yield* memberDb(reader), itemTarget(id), EARLIER);
         yield* markBefore(id, reader, { readThrough: null, markedUnread: true });
         assert.deepEqual(yield* markOf(reader, id), [EARLIER, true]);
+
+        yield* markBefore(id, reader, { readThrough: LATER, markedUnread: false });
+        assert.deepEqual(yield* markOf(reader, id), [LATER, false]);
+
+        const seen = yield* openInboxItem(owner, workspaceId, taskId, agentId, false);
+        yield* markBefore(seen, owner, { readThrough: EARLIEST, markedUnread: false });
+        yield* markTargetUnread(yield* memberDb(owner), itemTarget(seen));
+        yield* markBefore(seen, owner, { readThrough: LATER, markedUnread: false });
+        assert.deepEqual(yield* markOf(owner, seen), [LATER, true]);
 
         yield* client`delete from inbox_item where id = ${id}`;
         assert.deepEqual(yield* markedAmong([id]), []);
