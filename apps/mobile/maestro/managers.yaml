@@ -135,11 +135,11 @@ env:
 - runFlow:
     file: subflows/tree-row.yaml
     env:
-      ROW: "New Manager"
+      ROW: "New manager"
       ROW_ID: "none"
 - waitForAnimationToEnd
 - takeScreenshot: managers-new-row
-- tapOn: "New Manager"
+- tapOn: "New manager"
 - extendedWaitUntil:
     visible: "Access"
     timeout: 10000
@@ -333,8 +333,9 @@ env:
 - tapOn: "Teal"
 - assertVisible: "Teal planet"
 - tapOn: "😀"
-- assertVisible: "Teal 😀"
-- tapOn: "Done"
+- extendedWaitUntil:
+    notVisible: "Smileys & People"
+    timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-face
@@ -347,9 +348,9 @@ env:
 - tapOn:
     id: "manager-repositories"
 - extendedWaitUntil:
-    visible: "ReviewStage/ledger"
+    visible: "stageinc/ledger"
     timeout: 10000
-- assertVisible: "ReviewStage/vespin"
+- assertVisible: "stageinc/vespin"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-repositories
@@ -420,7 +421,7 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-emoji
-- tapOn: "Orange"
+- assertNotVisible: "Orange"
 - tapOn:
     id: "manager-face-search"
 - inputText: "cat"
@@ -459,7 +460,6 @@ env:
     timeout: 10000
 - takeScreenshot: managers-face-search
 - tapOn: "🦊"
-- tapOn: "Done"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-emoji

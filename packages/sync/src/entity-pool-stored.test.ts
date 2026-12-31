@@ -25,6 +25,7 @@ import {
   type WriteDeclaration,
   wholeChange,
 } from "./entity-pool.js";
+import type { InvalidationEvent } from "./invalidation-bus.js";
 import { ephemeral, NOT_KEPT } from "./read-keeping.js";
 import type { KeepCollection, RowCollection } from "./synced-collection.js";
 import { nodeKeptCollections } from "./testing/index.js";
@@ -1362,4 +1363,38 @@ it.effect(
         );
       }),
     ),
+);
+
+it.effect(
+  "a stored kind that names scopes wakes those of the rows an answer moves, and every scope when the whole table is replaced",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+      const scoped: RowKind<Row, FieldChange<Row>> = { ...STORED, scopesOf: (row) => [row.name] };
+
+      const heard = yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, kept: KEPT }, scoped);
+          const events: Omit<InvalidationEvent, "kind">[] = [];
+
+          pool.invalidations.subscribe([{ kind: scoped, scopeId: "Ada" }], ({ kind, ...event }) => {
+            assert.equal(kind, scoped);
+            events.push(event);
+          });
+
+          yield* owner.rows.answer([ADA], { gone: [] });
+          yield* owner.rows.answer([BO], { gone: [] });
+          yield* owner.rows.answer([{ ...ADA, name: "Ada L" }], { gone: [] });
+          yield* owner.rows.answer([BO, CY]);
+
+          return events;
+        }),
+      );
+
+      assert.deepEqual(heard, [
+        { scopes: new Set(["Ada"]), keys: ["a"], source: "sync" },
+        { scopes: new Set(["Ada", "Ada L"]), keys: ["a"], source: "sync" },
+        { scopes: "all", keys: ["b", "c", "a"], source: "sync" },
+      ]);
+    }),
 );

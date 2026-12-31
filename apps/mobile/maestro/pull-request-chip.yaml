@@ -21,20 +21,20 @@ env:
 - assertVisible: "Preview"
 - assertNotVisible: "Copy message"
 - waitForAnimationToEnd
-- assertNotVisible: "ReviewStage/vespin › #128"
+- assertNotVisible: "stageinc/vespin › #128"
 - takeScreenshot: pull-request-chip-synced
 - runFlow:
     file: subflows/dismiss.yaml
     env:
       POINT: "97%, 50%"
 - assertNotVisible: "Copy link"
-- assertNotVisible: "ReviewStage/vespin › #128"
+- assertNotVisible: "stageinc/vespin › #128"
 - assertVisible: ".*is up for your review.*"
 - takeScreenshot: pull-request-chip-held-dismissed
 - tapOn:
     text: ".*is up for your review.*"
     point: "3%, 50%"
-- assertVisible: "ReviewStage/vespin › #128"
+- assertVisible: "stageinc/vespin › #128"
 - assertNotVisible: "Copy link"
 - takeScreenshot: pull-request-chip-tapped
 - runFlow:
@@ -63,7 +63,7 @@ env:
           env:
             POINT: "97%, 50%"
       - assertNotVisible: "Copy link"
-      - assertNotVisible: "ReviewStage/vespin › #128"
+      - assertNotVisible: "stageinc/vespin › #128"
       - assertVisible: ".*is up for your review.*"
 - launchApp:
     clearState: true
@@ -114,21 +114,21 @@ env:
 - assertVisible: "Preview"
 - assertNotVisible: "Copy message"
 - waitForAnimationToEnd
-- assertNotVisible: "ReviewStage/vespin › #128"
+- assertNotVisible: "stageinc/vespin › #128"
 - takeScreenshot: pull-request-chip-catch-up-held
 - runFlow:
     file: subflows/dismiss.yaml
     env:
       POINT: "97%, 50%"
 - assertNotVisible: "Copy link"
-- assertNotVisible: "ReviewStage/vespin › #128"
+- assertNotVisible: "stageinc/vespin › #128"
 - assertVisible: "10 left"
 - assertVisible: ".*sends the invite; withdrawing one is next.*"
 - takeScreenshot: pull-request-chip-catch-up-dismissed
 - tapOn:
     text: ".*sends the invite; withdrawing one is next.*"
     point: "3%, 35%"
-- assertVisible: "ReviewStage/vespin › #128"
+- assertVisible: "stageinc/vespin › #128"
 - takeScreenshot: pull-request-chip-catch-up-tapped
 - launchApp:
     clearState: true
@@ -159,17 +159,17 @@ env:
 - assertVisible: "Preview"
 - assertNotVisible: "Copy message"
 - waitForAnimationToEnd
-- assertNotVisible: "ReviewStage/vespin › #318"
+- assertNotVisible: "stageinc/vespin › #318"
 - takeScreenshot: pull-request-chip-made-held
 - runFlow:
     file: subflows/dismiss.yaml
     env:
       POINT: "97%, 50%"
 - assertNotVisible: "Copy link"
-- assertNotVisible: "ReviewStage/vespin › #318"
+- assertNotVisible: "stageinc/vespin › #318"
 - assertVisible: "Pull request #318.*"
 - tapOn: "Pull request #318.*"
-- assertVisible: "ReviewStage/vespin › #318"
+- assertVisible: "stageinc/vespin › #318"
 - takeScreenshot: pull-request-chip-made-tapped
 - launchApp:
     clearState: true

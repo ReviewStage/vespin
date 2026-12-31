@@ -16,6 +16,7 @@ import { Deferred, Effect, Fiber, PubSub, Stream } from "effect";
 import { afterEach, expect, vi } from "vitest";
 import { WORKSPACE_OWN_MEMORIES } from "./app-state.js";
 import { MESSAGE, pooled } from "./messages-pool.js";
+import { AGENT } from "./task-list-collections.js";
 import {
   GITHUB_TOKEN,
   heldInMemory,
@@ -29,6 +30,7 @@ import {
   subject,
 } from "./testing/agents-subject.js";
 import { messageRow } from "./testing/message-row.js";
+import { agentListRow } from "./testing/task-list-rows.js";
 
 it.effect(
   "a provider key passes through to the service once and is answered back, and held for the windows, as its hint alone, each write's answer laid where the keys are held",
@@ -729,6 +731,7 @@ it.effect(
 
 const LATER_ITEM: LaterRow = {
   id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  workspaceId: "workspace-1",
   subject: {
     kind: LATER_SUBJECT.MESSAGE,
     messageId: "7b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
@@ -969,6 +972,14 @@ it.effect(
 
       const message = pooled(messageRow("message-1", 1, { text: "Ship it?" }), []);
       yield* messages.answer([message]);
+
+      const agents = yield* pool.stand(AGENT, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.PENDING),
+      });
+
+      yield* agents.answer([{ ...agentListRow("task-1", 1), id: "manager-a" }]);
       live.later.set({ items: [] });
       yield* acts.LATER_FOLLOW.hold(undefined);
       yield* settled;

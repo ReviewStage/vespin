@@ -40,6 +40,7 @@ import {
   PickRows,
   PUSH_ROW_GOES,
   PushRow,
+  ROW_GROUND,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -92,7 +93,7 @@ import { useWorkspaceMark } from "../workspace-switcher.js";
 import { ManagerSlackAppSection } from "./manager-slack-app-section.js";
 
 const WORDS = {
-  NEW_MANAGER: "New Manager",
+  NEW_MANAGER: "New manager",
   SETTINGS: "Manager settings",
   TITLE: "Title",
   TITLE_PLACEHOLDER: "Release captain",
@@ -290,7 +291,7 @@ function AccessSection({
           onPress={held.retry}
         />
       ) : (
-        <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} />
+        <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} ground={ROW_GROUND.RAISED} />
       )}
     </ListSection>
   );
@@ -658,14 +659,14 @@ export function ManagerSettingsScreen() {
                   model={model.model}
                   paying={model.paying}
                   onModel={model.pickModel}
-                  disabled={!settled}
+                  disabled={!settled || model.loading}
                 />
                 <MenuPickRow
                   label={WORDS.EFFORT}
                   options={model.efforts}
                   picked={model.effort}
                   onPick={model.pickEffort}
-                  disabled={!settled}
+                  disabled={!settled || model.loading}
                 />
               </ListSection>
               <ModelPlanSection paying={model.paying} models={model.models} onConnect={connect} />

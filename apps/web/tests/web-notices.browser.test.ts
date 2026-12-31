@@ -19,6 +19,7 @@ beforeAll(() => import("@repo/features/markdown-plain-text"));
 
 const DUE_ROW: LaterLiveRow = {
   id: "due",
+  workspaceId: "workspace",
   subject: {
     kind: LATER_SUBJECT.MESSAGE,
     messageId: "message",

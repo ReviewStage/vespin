@@ -1,4 +1,5 @@
 import { PROVIDER_KEY_ENCRYPTION_ENVIRONMENT } from "@repo/database/models/provider-key-seal";
+import { utcMonthKey } from "@repo/features/admin-wire";
 import { INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
 import { Effect } from "effect";
 import {
@@ -9,8 +10,6 @@ import {
   socialClientConfigured,
 } from "../auth/auth-deployment.js";
 import { sessionCredential } from "../auth/session-credential.js";
-import { BILLING_ENVIRONMENT } from "../billing/billing-environment.js";
-import { text } from "../core.js";
 import { INTEGRATION, type IntegrationDefinition } from "../integrations/integrations.js";
 import { CRON_ENVIRONMENT } from "../maintenance/maintenance-bounds.js";
 import { SENTRY_ENVIRONMENT } from "../observability/sentry.js";
@@ -21,11 +20,6 @@ import {
 } from "../providers/posthog.js";
 import type { AdminViewer } from "./admin-access.js";
 import { readAdminAccountSource } from "./admin-account-queries.js";
-import {
-  readAdminAccountSandboxUsage,
-  readAdminBilling,
-  readAdminWorkspaceBilling,
-} from "./admin-billing-queries.js";
 import { buildAdminCatalog } from "./admin-catalog.js";
 import { readAdminCost } from "./admin-cost-queries.js";
 import { buildAdminDayDetail } from "./admin-day.js";
@@ -61,9 +55,9 @@ function connectorPresence(): Map<(typeof INTEGRATION_PROVIDER_LIST)[number], bo
   const present = new Map<(typeof INTEGRATION_PROVIDER_LIST)[number], boolean>();
 
   for (const provider of INTEGRATION_PROVIDER_LIST) {
-    const { CONNECTOR_VARIABLE }: IntegrationDefinition = INTEGRATION[provider];
+    const { CONNECTOR_UID }: IntegrationDefinition = INTEGRATION[provider];
 
-    if (CONNECTOR_VARIABLE !== undefined) present.set(provider, configured(CONNECTOR_VARIABLE));
+    if (CONNECTOR_UID !== undefined) present.set(provider, true);
   }
 
   return present;
@@ -113,8 +107,6 @@ export function hostedAdminSeams(api: AdminSessionApi): AdminProcedureSeams {
 
   const projectId = (process.env[POSTHOG_ENVIRONMENT.PROJECT_ID] ?? "").trim();
 
-  const exemptWorkspaceId = text(process.env[BILLING_ENVIRONMENT.BILLING_EXEMPT_WORKSPACE_ID]);
-
   const analyticsConsoleUrl = projectId
     ? posthogProjectConsoleUrl(projectId, process.env[POSTHOG_ENVIRONMENT.API_HOST])
     : undefined;
@@ -131,7 +123,6 @@ export function hostedAdminSeams(api: AdminSessionApi): AdminProcedureSeams {
         overview: buildAdminOverview(sources.overview, now, windowDays),
       })),
     readCost: (now, scope, windowDays) => readAdminCost({ now, scope, windowDays }),
-    readBilling: (month, now) => readAdminBilling(month, now, exemptWorkspaceId),
     readUsers: (now, scope, viewerId, windowDays, search) =>
       Effect.map(readAdminUsersSource({ now, scope, search, viewerId, windowDays }), (source) =>
         buildAdminUserList(source, now, windowDays, search),
@@ -142,14 +133,13 @@ export function hostedAdminSeams(api: AdminSessionApi): AdminProcedureSeams {
           [
             readAdminUserSource({ userId, now }),
             readAdminAccountSource({ userId, now, windowDays }),
-            readAdminAccountSandboxUsage(userId, now),
           ],
           { concurrency: "unbounded" },
         ),
-        ([source, support, sandboxUsage]) =>
+        ([source, support]) =>
           source && {
             ...buildAdminUserDetail(source, support, now, windowDays),
-            sandboxUsage,
+            sandboxUsage: { month: utcMonthKey(now), workspaces: [] },
             analyticsPersonUrl:
               analyticsConsoleUrl && posthogPersonConsoleUrl(analyticsConsoleUrl, userId),
           },
@@ -169,16 +159,17 @@ export function hostedAdminSeams(api: AdminSessionApi): AdminProcedureSeams {
       ),
     readWorkspace: (id, now) =>
       Effect.map(
-        Effect.all(
-          [
-            readAdminWorkspaceSource({ now, id }),
-            readAdminWorkspaceBilling(id, now, exemptWorkspaceId),
-          ],
-          {
-            concurrency: "unbounded",
+        readAdminWorkspaceSource({ now, id }),
+        (source) =>
+          source && {
+            ...buildAdminWorkspaceDetail(source, now),
+            billing: {
+              currentMonth: utcMonthKey(now),
+              months: [],
+              wouldRefuse: false,
+              members: [],
+            },
           },
-        ),
-        ([source, billing]) => source && { ...buildAdminWorkspaceDetail(source, now), billing },
       ),
     writeFavorite: (adminId, userId, favorite) => writeAdminFavorite({ adminId, userId, favorite }),
   };

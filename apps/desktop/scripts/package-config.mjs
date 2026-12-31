@@ -86,7 +86,6 @@ export function projectKeyDefine(env) {
   };
 }
 
-export const APP_UPDATE_FEED_URL =
-  "https://github.com/ReviewStage/vespin/releases/latest/download/";
+export const APP_UPDATE_FEED_URL = "https://github.com/stageinc/vespin/releases/latest/download/";
 
 export const APP_UPDATE_CACHE_DIR_NAME = "dev.vespin.app.updater";

@@ -1,5 +1,5 @@
 import type { TaskCallResult } from "@repo/features";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import type { TaskRecordLiveAnswer } from "@repo/features/task-record-live";
 import { type Task, taskSchema } from "@repo/features/task-wire";
 import { type HeldTask, TASK_CALL_FAILURE, type TaskCallFailure } from "@repo/features/tasks-view";
@@ -362,6 +362,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
   const kept = yield* pooledDescriptions(dependencies.pool, keptDescriptions(dependencies.held));
 
   const held = yield* heldSlice<typeof LIVE_READ.HELD_TASK, string>({
+    slice: LIVE_READ.HELD_TASK,
     empty: NO_KEYS_HELD,
     path: (taskId) => [taskId],
     gate,

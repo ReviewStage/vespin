@@ -64,14 +64,6 @@ export function keptHandedImages(
   );
 }
 
-const SENDER_LABEL_LEAD = "[sender: ";
-
-const SENDER_LABEL_TAIL = ", a teammate]";
-
-export function senderLabel(teammate: string): string {
-  return `${SENDER_LABEL_LEAD}${teammate}${SENDER_LABEL_TAIL}`;
-}
-
 export const STORED_FILE_OPTION = "vespinStoredFile";
 
 const StoredFileOptionSchema = Schema.Struct({
@@ -212,20 +204,16 @@ function placedContent(
 export function turnContent(
   text: string,
   attachments: readonly HandedFile[],
-  mentioned?: string,
-  sender?: string,
 ): string | UserContent {
-  if (attachments.length === 0 && mentioned === undefined && sender === undefined) return text;
+  if (attachments.length === 0) return text;
   const placed = placedContent(text, attachments);
   const rest = placed?.rest ?? attachments;
   const texts = rest.filter(isInlinedText);
   const others = rest.filter((file) => !isInlinedText(file));
 
   return [
-    ...(sender === undefined ? [] : [{ type: "text" as const, text: sender }]),
     ...(placed?.lead ?? []),
     ...(placed?.words ?? (text === "" ? [] : [{ type: "text" as const, text }])),
-    ...(mentioned === undefined ? [] : [{ type: "text" as const, text: mentioned }]),
     ...texts.flatMap(attachedFileParts),
     ...others.flatMap(handedFileParts),
   ];

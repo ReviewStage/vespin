@@ -20,7 +20,7 @@ import {
   type InstalledSkillScope,
 } from "@repo/features/installed-skill-wire";
 import { orderedLiveRows } from "@repo/features/live-read";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { skillListFields } from "@repo/features/pending-skills-model";
 import type { SkillForm } from "@repo/features/skill-form";
 import {
@@ -84,6 +84,7 @@ export function heldInstalledSkills(
   dependencies: InstalledSkillsFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.INSTALLED_SKILLS, string>({
+    slice: LIVE_READ.INSTALLED_SKILLS,
     empty: NO_KEYS_HELD,
     path: (workspaceId) => [workspaceId],
     gate: dependencies.gate,

@@ -12,7 +12,7 @@ import {
   settingRowsDrawnForPage,
   type settingRowsForPage,
 } from "@repo/settings";
-import { type FootRow, Reveal, type RowActions } from "@repo/ui";
+import { type ChipWidth, type FootRow, Reveal, type RowActions } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
 import { APP_SETTING_KIND, APP_TOGGLE_VALUE } from "@repo/wire/app-settings";
 import { useSettingRowWrite } from "./row-write.js";
@@ -135,6 +135,7 @@ function SchemaChoiceRow({
   value,
   options,
   search,
+  width,
   faces,
   icons,
   action,
@@ -147,6 +148,7 @@ function SchemaChoiceRow({
   detail: string | undefined;
   value: string;
   options: readonly SettingOption[];
+  width: ChipWidth | undefined;
   faces: ((token: string) => React.ReactNode) | undefined;
   icons: ((token: string) => React.ReactNode) | undefined;
   search: string | undefined;
@@ -211,6 +213,7 @@ function SchemaChoiceRow({
         return true;
       }}
       placeholder={search}
+      width={width}
       {...(isAppSettingId(id) ? { anchor: id } : undefined)}
       action={action}
       foot={menu?.foot}
@@ -224,6 +227,7 @@ export function SchemaSettingRows({
   page,
   section = SETTING_SECTION.MAIN,
   view,
+  widths,
   faces,
   icons,
   marks,
@@ -235,6 +239,7 @@ export function SchemaSettingRows({
   page: (typeof SCHEMA_SETTINGS_PAGE)[keyof typeof SCHEMA_SETTINGS_PAGE];
   section?: SettingSection;
   view: SettingsRowsInput;
+  widths?: ((field: AppSettingField) => ChipWidth | undefined) | undefined;
   faces?: ((field: AppSettingField, token: string) => React.ReactNode) | undefined;
   icons?: ((field: AppSettingField, token: string) => React.ReactNode) | undefined;
   marks?: ((field: AppSettingField) => React.ReactNode) | undefined;
@@ -290,6 +295,7 @@ export function SchemaSettingRows({
         value={control.value}
         options={control.options}
         search={control.search}
+        width={widths?.(field)}
         faces={faces === undefined ? undefined : (token) => faces(field, token)}
         icons={icons === undefined ? undefined : (token) => icons(field, token)}
         action={actions?.(field)}

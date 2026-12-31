@@ -35,6 +35,7 @@ import {
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
+import { MANAGER_BACKGROUND_KIND, MANAGER_PHOTO_REFUSAL } from "@repo/wire/agents";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect } from "effect";
 import { act, type ComponentProps, createElement, Fragment } from "react";
@@ -389,6 +390,173 @@ test("a Manager's face in General opens the face picker, and a pick is saved and
     emoji: "🧠",
   });
   expect(well?.getAttribute("aria-expanded")).toBe("false");
+});
+
+const PHOTO = {
+  kind: MANAGER_BACKGROUND_KIND.PHOTO,
+  dark: "0197f3a0-0000-7000-8000-00000000000d",
+  light: "0197f3a0-0000-7000-8000-00000000000e",
+} as const;
+
+const PRESIGNED = { upload: "signed", url: "https://storage.test/original", headers: {} };
+
+function photoActs(
+  answers: Partial<Record<AnyAct["kind"], Extract<FakeActAnswer, { value: unknown }>["value"]>>,
+): Pick<AnyAct, "kind" | "payload">[] {
+  const sent: Pick<AnyAct, "kind" | "payload">[] = [];
+
+  fakeActs({
+    act: ({ kind, payload }): Promise<FakeActAnswer> => {
+      const value = answers[kind];
+
+      if (value === undefined) {
+        return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+      }
+
+      sent.push({ kind, payload });
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value });
+    },
+  });
+
+  return sent;
+}
+
+function backgroundsOn(): void {
+  onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.MANAGER_CHAT_BACKGROUNDS])));
+}
+
+function photoTile(label: string): HTMLButtonElement | null {
+  return document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+}
+
+async function choosePhoto(file: File): Promise<void> {
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+
+  if (input === null) throw new Error("Photo input not found");
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
+  await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+}
+
+test("a manager's background row is drawn only with its flag on", () => {
+  drawBody({});
+  expect(photoTile("Add photo")).toBeNull();
+
+  act(() => backgroundsOn());
+  expect(photoTile("Add photo")).not.toBeNull();
+});
+
+test("a chosen photo goes straight to storage and is then kept as the manager's background", async () => {
+  backgroundsOn();
+
+  const sent = photoActs({
+    [ACT_KIND.AGENTS_ATTACHMENT_UPLOAD]: PRESIGNED,
+    [ACT_KIND.AGENTS_MANAGER_CHANGE]: SAVED_AGENT,
+  });
+
+  const put = vi.fn(() => Promise.resolve(new Response(null, { status: 200 })));
+  vi.stubGlobal("fetch", put);
+  onTestFinished(() => void vi.unstubAllGlobals());
+  drawBody({});
+  const file = new File(["photo"], "beach.jpg", { type: "image/jpeg" });
+  await choosePhoto(file);
+
+  await vi.waitFor(() =>
+    expect(sent).toEqual([
+      {
+        kind: ACT_KIND.AGENTS_ATTACHMENT_UPLOAD,
+        payload: { agentId: MANAGER.id, mediaType: "image/jpeg", byteCount: 5 },
+      },
+      {
+        kind: ACT_KIND.AGENTS_MANAGER_CHANGE,
+        payload: { agentId: MANAGER.id, photo: { upload: "signed", mediaType: "image/jpeg" } },
+      },
+    ]),
+  );
+  expect(put).toHaveBeenCalledExactlyOnceWith(PRESIGNED.url, {
+    method: "PUT",
+    headers: {},
+    body: file,
+  });
+  expect(document.querySelector('[role="alert"]')?.textContent ?? "").toBe("");
+});
+
+test.each([
+  {
+    file: new File(["photo"], "beach.heic"),
+    answers: {
+      [ACT_KIND.AGENTS_ATTACHMENT_UPLOAD]: {
+        failure: AGENT_CALL_FAILURE.PHOTO_REFUSED,
+        photoRefusal: MANAGER_PHOTO_REFUSAL.HEIC,
+      },
+    },
+    words: "HEIC and AVIF photos aren't supported. Choose a JPEG, PNG, WebP, or GIF.",
+  },
+  {
+    file: new File(["photo"], "beach.jpg", { type: "image/jpeg" }),
+    answers: {
+      [ACT_KIND.AGENTS_ATTACHMENT_UPLOAD]: PRESIGNED,
+      [ACT_KIND.AGENTS_MANAGER_CHANGE]: {
+        failure: AGENT_CALL_FAILURE.PHOTO_REFUSED,
+        photoRefusal: MANAGER_PHOTO_REFUSAL.SMALL,
+      },
+    },
+    words: "Choose a photo at least 480 pixels on each side.",
+  },
+  {
+    file: new File(["photo"], "beach.jpg", { type: "image/jpeg" }),
+    answers: {},
+    words: "The photo was not saved.",
+  },
+])("a photo that is refused says why: $words", async ({ file, answers, words }) => {
+  backgroundsOn();
+  photoActs(answers);
+  vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 200 })));
+  onTestFinished(() => void vi.unstubAllGlobals());
+  drawBody({});
+  await choosePhoto(file);
+
+  await vi.waitFor(() => expect(document.body.textContent).toContain(words));
+  expect(photoTile("Add photo")?.disabled).toBe(false);
+});
+
+test("a manager's photo is previewed from its own route and deleted only once confirmed", async () => {
+  backgroundsOn();
+
+  const sent = photoActs({
+    [ACT_KIND.AGENTS_PICTURE]: { contentType: "image/webp", base64: "AAAA" },
+    [ACT_KIND.AGENTS_MANAGER_CHANGE]: SAVED_AGENT,
+  });
+
+  drawBody({ agent: { ...MANAGER, background: PHOTO } });
+
+  await vi.waitFor(() =>
+    expect(document.querySelector(".ph-mask img")?.getAttribute("src")).toBe(
+      "data:image/webp;base64,AAAA",
+    ),
+  );
+  expect(sent).toEqual([
+    {
+      kind: ACT_KIND.AGENTS_PICTURE,
+      payload: { agentId: MANAGER.id, pictureId: PHOTO.light, background: true },
+    },
+  ]);
+
+  await act(async () => photoTile("Change photo")?.click());
+  await vi.waitFor(() => expect(menuItem("Replace photo")).toBeDefined());
+  await act(async () => menuItem("Delete photo")?.click());
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("Delete this background photo?"),
+  );
+  expect(sent).toHaveLength(1);
+
+  await press("Delete photo");
+  await vi.waitFor(() =>
+    expect(sent[1]).toEqual({
+      kind: ACT_KIND.AGENTS_MANAGER_CHANGE,
+      payload: { agentId: MANAGER.id, background: null },
+    }),
+  );
 });
 
 test("a private Manager's and a Chief of Staff's settings each hold a Slack app", async () => {

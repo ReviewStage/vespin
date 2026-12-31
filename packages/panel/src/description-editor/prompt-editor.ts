@@ -44,6 +44,7 @@ import {
   type TriggerMatch,
   triggerAt,
 } from "./mention-trigger.js";
+import { pastedPlain, plainPaste } from "./plain-paste.js";
 
 const EDITOR_CLASS = "description-document-text prompt-editor-text";
 
@@ -294,6 +295,8 @@ export function mountPromptEditor(host: HTMLElement, props: PromptEditorProps): 
   const opened = documentOpened(manager, withLf(markdown), mentions);
   held = { sources: new Map(), lead: opened.lead, ending: opened.ending };
 
+  const plainly = plainPaste();
+
   const editor: Editor = new Editor({
     element: host,
     editable,
@@ -317,7 +320,11 @@ export function mountPromptEditor(host: HTMLElement, props: PromptEditorProps): 
       }),
       handleTextInput: (view, from, to, words) =>
         hasPickers ? typedAtChipSpace(view, from, to, words) : false,
-      handlePaste: (view, event) => {
+      transformPastedText: plainly.heardText,
+      transformPastedHTML: plainly.heardHtml,
+      handlePaste: (view, event, slice) => {
+        const asPlain = plainly.taken();
+
         if (!editor.isEditable) return true;
         const plain = event.clipboardData?.getData("text/plain") ?? "";
 
@@ -326,6 +333,8 @@ export function mountPromptEditor(host: HTMLElement, props: PromptEditorProps): 
 
           return true;
         }
+
+        if (asPlain) return pastedPlain(view, slice);
 
         if (mentions !== undefined && pastedMention(view, event, mentions.pasted)) return true;
 

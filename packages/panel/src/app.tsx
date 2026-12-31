@@ -54,7 +54,6 @@ import { useAppCommand, useAppKeymap, useMenuCommands, useMenuOffers } from "./a
 import { appPlatform } from "./app-platform.js";
 import { type SettingsDoors, useSettingsPanel, useShownUpdate } from "./app-settings.js";
 import { useAutomationsRoute } from "./automations-route.js";
-import { useBillingShown, useOpenTaskBilling } from "./billing.js";
 import { StandingCallProvider } from "./call/standing-call.js";
 import { playCompletionSound } from "./completion-sound.js";
 import { useDraftsOwner } from "./composer-drafts.js";
@@ -96,7 +95,12 @@ import { useLinkDestinationLandings } from "./places/link-landings.js";
 import { useLinkReads } from "./places/link-reads.js";
 import { useBackToOr, useNarrowBacks } from "./places/narrow-backs.js";
 import { usePlaceArrivals, usePlaceBinding } from "./places/place-binding.js";
-import { type PlaceLeave, type ShellLeaveAsk, usePlaceLeave } from "./places/place-leave.js";
+import {
+  type PlaceLeave,
+  PlaceLeaveProvider,
+  type ShellLeaveAsk,
+  usePlaceLeave,
+} from "./places/place-leave.js";
 import { useAdminDoor, useAutomationsDoor, usePersonDoor } from "./places/routed-doors.js";
 import { RoutedExitsProvider, useRoutedExits } from "./places/routed-exits.js";
 import { ROUTED_PLACE } from "./places/routed-places.js";
@@ -308,7 +312,6 @@ interface DrawnTaskInput {
   requestMicrophone: SettingsDoors["onRequestMicrophone"];
   workspacesRead: WorkspacesRead;
   openWorkspaceGitHub: RepositoryRemedyDoors["openWorkspaceGitHub"];
-  openBilling: RepositoryRemedyDoors["openBilling"];
   gitHubConnect: GitHubConnectControl;
   gates: ComponentProps<typeof DesktopShell>["gates"];
 }
@@ -342,7 +345,6 @@ function DrawnTask({
   requestMicrophone,
   workspacesRead,
   openWorkspaceGitHub,
-  openBilling,
   gitHubConnect,
   gates,
 }: DrawnTaskInput): React.JSX.Element {
@@ -466,15 +468,7 @@ function DrawnTask({
     tellWorkspaceShown({ workspaceId: shownWorkspaceId });
   }, [windowLooked, tellsShownFor, shownWorkspaceId, tellWorkspaceShown]);
 
-  const billing = useBillingShown(
-    tasks.workspaces.find((each) => each.id === settingsPlace.workspaceId),
-  );
-
-  const shownView = shownSettingsView(
-    settingsPlace.view,
-    run?.capabilities ?? NO_CAPABILITIES,
-    billing,
-  );
+  const shownView = shownSettingsView(settingsPlace.view, run?.capabilities ?? NO_CAPABILITIES);
 
   const chooseSettingsView = useSteadyDoor((view: SettingsView, sub?: SettingsSubPage) =>
     goSettings(sub === undefined ? { page: view } : { page: view, sub }),
@@ -612,9 +606,8 @@ function DrawnTask({
       openWorkspaceGitHub,
       openGitHub: openRepositoryOnGitHub,
       moveTask: tasks.onMoveTask,
-      openBilling,
     }),
-    [openWorkspaceGitHub, tasks.onMoveTask, openBilling],
+    [openWorkspaceGitHub, tasks.onMoveTask],
   );
 
   const messageReveal = useMemo(
@@ -715,16 +708,18 @@ function DrawnTask({
                                             >
                                               <SidebarPinnedContext value={!sidebar.collapsed}>
                                                 <ForwardProvider readerId={tasks.me}>
-                                                  <SettingsShell
-                                                    gates={gates}
-                                                    tab={tab}
-                                                    onTabChange={changeTab}
-                                                    tasks={tasks}
-                                                    sidebar={sidebar}
-                                                    room={room}
-                                                    settingsStep={settingsStep}
-                                                    doors={settingsDoors}
-                                                  />
+                                                  <PlaceLeaveProvider value={placeLeave}>
+                                                    <SettingsShell
+                                                      gates={gates}
+                                                      tab={tab}
+                                                      onTabChange={changeTab}
+                                                      tasks={tasks}
+                                                      sidebar={sidebar}
+                                                      room={room}
+                                                      settingsStep={settingsStep}
+                                                      doors={settingsDoors}
+                                                    />
+                                                  </PlaceLeaveProvider>
                                                 </ForwardProvider>
                                               </SidebarPinnedContext>
                                             </StandingCallProvider>
@@ -946,7 +941,6 @@ function AppWindow(): React.JSX.Element {
   const workspacesRead = useWorkspacesRead();
 
   const openWorkspaceGitHub = useOpenWorkspaceGitHub(openSettings);
-  const openBilling = useOpenTaskBilling(openSettings);
 
   const gitHubConnect = useAccountGitHub();
 
@@ -1001,7 +995,6 @@ function AppWindow(): React.JSX.Element {
       requestMicrophone={requestMicrophone}
       workspacesRead={workspacesRead}
       openWorkspaceGitHub={openWorkspaceGitHub}
-      openBilling={openBilling}
       gitHubConnect={gitHubConnect}
       gates={gates}
     />

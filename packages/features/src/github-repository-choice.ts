@@ -5,7 +5,7 @@ import {
   type GitHubRepository,
   type WorkspaceTokenRepository,
 } from "./github-repositories-wire.js";
-import { loadingWords, noMatchWords, readFailedWords, TERM } from "./words.js";
+import { loadingWords, noMatchWords, readFailedWords, SELECTION_WORDS, TERM } from "./words.js";
 import type { WorkspaceGithubInstallation } from "./workspace-wire.js";
 
 export const REPOSITORY_CHOICE_WORDS = {
@@ -20,85 +20,20 @@ export const REPOSITORY_CHOICE_WORDS = {
   NOT_READ: readFailedWords("the repositories"),
 } as const;
 
-export function removeRepositoryQuestion(fullName: string) {
-  return {
-    title: `Remove ${fullName}?`,
-    body: "Agents in this workspace can't use it until someone adds it again.",
-    verb: "Remove repository",
-  } as const;
-}
-
 export type ShownGitHubAccount = Pick<WorkspaceGithubInstallation, "login" | "active"> &
   Partial<Pick<WorkspaceGithubInstallation, "installationId">>;
 
-export interface ListedGitHubAccount {
-  readonly key: string | number;
-  readonly login: string;
-  readonly repositories: readonly GitHubRepository[];
-}
-
-const NO_REPOSITORIES: readonly GitHubRepository[] = [];
-
-function repositoriesByOwner(
-  repositories: readonly GitHubRepository[],
-): ReadonlyMap<string, readonly GitHubRepository[]> {
-  const byOwner = new Map<string, GitHubRepository[]>();
-
-  for (const one of repositories) {
-    if (one.access === GITHUB_ACCESS.TOKEN) continue;
-    const key = one.owner.toLowerCase();
-    const owned = byOwner.get(key);
-
-    if (owned === undefined) byOwner.set(key, [one]);
-    else owned.push(one);
-  }
-
-  return byOwner;
-}
-
-export function listedGitHubAccounts(
+function connectedLogins(
   answer: GitHubRepositoriesAnswer,
   accounts: readonly ShownGitHubAccount[],
-): readonly ListedGitHubAccount[] {
-  const byOwner = repositoriesByOwner(answer.repositories);
-
+): readonly string[] {
   return accounts.map((account) => {
     const listed = answer.installations?.find(
       (one) => one.installationId === account.installationId,
     );
 
-    const login = listed?.login ?? account.login;
-
-    return {
-      key: account.installationId ?? account.login,
-      login,
-      repositories: byOwner.get(login.toLowerCase()) ?? NO_REPOSITORIES,
-    };
+    return listed?.login ?? account.login;
   });
-}
-
-export interface TokenRepositoryOwner {
-  readonly login: string;
-  readonly repositories: readonly WorkspaceTokenRepository[];
-}
-
-export function tokenRepositoryOwners(
-  listed: readonly WorkspaceTokenRepository[],
-): readonly TokenRepositoryOwner[] {
-  const byOwner = new Map<string, { login: string; repositories: WorkspaceTokenRepository[] }>();
-
-  for (const repository of listed) {
-    const { owner: login } = repositoryNames(repository.fullName);
-    const key = login.toLowerCase();
-    const owner = byOwner.get(key);
-
-    if (owner === undefined) byOwner.set(key, { login, repositories: [repository] });
-    else owner.repositories.push(repository);
-  }
-
-  return [...byOwner.values()].sort((one, other) =>
-    one.login.localeCompare(other.login, undefined, { sensitivity: "base" }),
-  );
 }
 
 export function repositoryNames(fullName: string) {
@@ -116,16 +51,6 @@ interface ChoosableRepository {
 export interface RepositoryChecklist {
   readonly rows: readonly ChoosableRepository[];
   readonly checked: readonly string[];
-}
-
-export function ownedBy(list: RepositoryChecklist, login: string): RepositoryChecklist {
-  const key = login.toLowerCase();
-  const owned = (fullName: string) => repositoryNames(fullName).owner.toLowerCase() === key;
-
-  return {
-    rows: list.rows.filter(({ fullName }) => owned(fullName)),
-    checked: list.checked.filter(owned),
-  };
 }
 
 export type RepositoryDraft = ReadonlyMap<string, boolean>;
@@ -280,4 +205,196 @@ export function repositoryChoice({
     appRequest: hasChanges(appChanges) ? appRequest(workspaceId, appChanges) : undefined,
     tokenRequest: hasChanges(tokenChanges) ? tokenRequest(workspaceId, tokenChanges) : undefined,
   };
+}
+
+export interface WorkspaceRepository {
+  readonly fullName: string;
+  readonly private?: boolean | undefined;
+  readonly checked: boolean;
+  readonly saved: boolean;
+  readonly onApp: boolean;
+  readonly locked: boolean;
+  readonly note?: string | undefined;
+}
+
+export interface WorkspaceRepositoryAccount {
+  readonly login: string;
+  readonly connected: boolean;
+  readonly repositories: readonly WorkspaceRepository[];
+}
+
+function sameWords(one: string, other: string): number {
+  return one.localeCompare(other, undefined, { sensitivity: "base" });
+}
+
+function repositoryAccounts(
+  repositories: readonly WorkspaceRepository[],
+  connected: readonly string[],
+): readonly WorkspaceRepositoryAccount[] {
+  const byLogin = new Map<
+    string,
+    { login: string; connected: boolean; repositories: WorkspaceRepository[] }
+  >();
+
+  for (const login of connected) {
+    byLogin.set(login.toLowerCase(), { login, connected: true, repositories: [] });
+  }
+
+  for (const repository of repositories) {
+    const { owner: login } = repositoryNames(repository.fullName);
+    const key = login.toLowerCase();
+    const account = byLogin.get(key);
+
+    if (account === undefined) {
+      byLogin.set(key, { login, connected: false, repositories: [repository] });
+    } else {
+      account.repositories.push(repository);
+    }
+  }
+
+  return [...byLogin.values()]
+    .map((account) => ({
+      ...account,
+      repositories: account.repositories.toSorted((one, other) =>
+        sameWords(one.fullName, other.fullName),
+      ),
+    }))
+    .sort((one, other) => sameWords(one.login, other.login));
+}
+
+export function workspaceRepositories({
+  workspaceId,
+  manages,
+  accounts,
+  answer,
+  tokenListed,
+  draft,
+}: {
+  readonly workspaceId: string;
+  readonly manages: boolean;
+  readonly accounts: readonly ShownGitHubAccount[];
+  readonly answer: GitHubRepositoriesAnswer | undefined;
+  readonly tokenListed: readonly WorkspaceTokenRepository[];
+  readonly draft: RepositoryDraft;
+}) {
+  const appSaved = appChecklist(
+    answer === undefined || manages ? answer : { ...answer, unchecked: [] },
+  );
+
+  const app = drafted(appSaved, manages ? draft : NO_REPOSITORY_DRAFT);
+  const onApp = new Set(app.checked.map((one) => one.toLowerCase()));
+  const tokenSaved = tokenChecklist(answer, tokenListed, onApp);
+  const token = drafted(tokenSaved, draft);
+  const checked = new Set([...app.checked, ...token.checked].map((one) => one.toLowerCase()));
+
+  const saved = new Set(
+    [...appSaved.checked, ...tokenSaved.checked].map((one) => one.toLowerCase()),
+  );
+
+  const byName = new Map<string, WorkspaceRepository>();
+
+  for (const { fullName, private: hidden, disabled: note } of token.rows) {
+    const key = fullName.toLowerCase();
+
+    byName.set(key, {
+      fullName,
+      private: hidden,
+      checked: checked.has(key),
+      saved: saved.has(key),
+      onApp: false,
+      locked: note !== undefined,
+      note,
+    });
+  }
+
+  for (const { fullName, private: hidden } of app.rows) {
+    const key = fullName.toLowerCase();
+
+    byName.set(key, {
+      fullName,
+      private: hidden,
+      checked: checked.has(key),
+      saved: saved.has(key),
+      onApp: true,
+      locked: !manages,
+    });
+  }
+
+  const appChanges = changesOf(appSaved, app);
+  const held = tokenListed.map(({ fullName }) => fullName);
+  const unticked = held.filter((fullName) => draft.get(fullName.toLowerCase()) === false);
+
+  const tokenChanges = {
+    checked: changesOf(tokenSaved, token).checked,
+    unchecked: [
+      ...new Map(
+        [...appChanges.unchecked, ...unticked].map((one) => [one.toLowerCase(), one] as const),
+      ).values(),
+    ],
+  };
+
+  return {
+    accounts: repositoryAccounts(
+      [...byName.values()],
+      answer === undefined ? [] : connectedLogins(answer, accounts),
+    ),
+    checked: checked.size,
+    tokenRequest: hasChanges(tokenChanges) ? tokenRequest(workspaceId, tokenChanges) : undefined,
+    appRequest: hasChanges(appChanges) ? appRequest(workspaceId, appChanges) : undefined,
+  };
+}
+
+export function repositoriesChosen(repositories: readonly WorkspaceRepository[], checked: boolean) {
+  return (draft: RepositoryDraft): RepositoryDraft => {
+    const next = new Map(draft);
+
+    for (const one of repositories) {
+      const key = one.fullName.toLowerCase();
+
+      if (one.locked || one.checked === checked) continue;
+
+      const drafted = next.delete(key);
+
+      if (!drafted || (checked && !one.saved)) next.set(key, checked);
+    }
+
+    return next;
+  };
+}
+
+export function repositoriesSelectAll(repositories: readonly WorkspaceRepository[]) {
+  const covered = repositories.filter((one) => one.onApp && !one.locked);
+
+  if (covered.length === 0) return undefined;
+  const checked = covered.some((one) => !one.checked);
+
+  return {
+    label: checked ? SELECTION_WORDS.SELECT_ALL : SELECTION_WORDS.DESELECT_ALL,
+    repositories: covered,
+    checked,
+  };
+}
+
+export function repositoriesSettled(names: readonly string[]) {
+  const settled = new Set(names.map((one) => one.toLowerCase()));
+
+  return (draft: RepositoryDraft): RepositoryDraft =>
+    new Map([...draft].filter(([key]) => !settled.has(key)));
+}
+
+export function shownRepositoryAccounts(
+  accounts: readonly WorkspaceRepositoryAccount[],
+  { editing, query }: { readonly editing: boolean; readonly query: string },
+): readonly WorkspaceRepositoryAccount[] {
+  const sought = query.trim().toLowerCase();
+
+  return accounts.flatMap((account) => {
+    const listed = account.repositories.filter(({ checked }) => editing || checked);
+    const shown = listed.filter(({ fullName }) => fullName.toLowerCase().includes(sought));
+
+    const bare =
+      account.connected && listed.length === 0 && account.login.toLowerCase().includes(sought);
+
+    return shown.length > 0 || bare ? [{ ...account, repositories: shown }] : [];
+  });
 }

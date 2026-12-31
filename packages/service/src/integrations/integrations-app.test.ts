@@ -52,7 +52,6 @@ import { integrationsProcedures } from "./integrations-procedures.js";
 
 const ORIGIN = "https://app.test";
 const SLACK = INTEGRATION_PROVIDER.SLACK;
-const SLACK_CONNECTOR = { SLACK_CONNECTOR_UID: "oauth/slack" } as const;
 const NOTION = INTEGRATION_PROVIDER.NOTION;
 
 const DEPLOYMENT = { VERCEL_ENV: "production", BETTER_AUTH_URL: ORIGIN } as const;
@@ -226,7 +225,7 @@ it.layer(getTestDB())("the integrations an account is offered", (it) => {
     () =>
       Effect.gen(function* () {
         yield* quietGuard;
-        const group = yield* standing(SLACK_CONNECTOR);
+        const group = yield* standing({});
         const account = yield* openAccount("kim@cookie-settle.example");
         assert.equal((yield* group.connectSlack(account)).status, HOSTED_HTTP_STATUS.OK);
 
@@ -259,7 +258,7 @@ it.layer(getTestDB())("the integrations an account is offered", (it) => {
     "a sign-in one member began reaches the provider and completes only in that member's own signed-in browser, and a browser signed in as anyone else is asked to sign in",
     () =>
       Effect.gen(function* () {
-        const group = yield* standing(SLACK_CONNECTOR);
+        const group = yield* standing({});
         const owner = yield* openAccount("ana@forwarded-sign-in.example");
         const other = yield* openAccount("ben@forwarded-sign-in.example");
         const begun = yield* group.connectSlack(owner);
@@ -292,7 +291,7 @@ it.layer(getTestDB())("the integrations an account is offered", (it) => {
     "a connect naming no workspace lands in the member's most recently active one, one naming another of theirs mints its own grant there, and one naming a workspace they are not in is not found",
     () =>
       Effect.gen(function* () {
-        const group = yield* standing(SLACK_CONNECTOR);
+        const group = yield* standing({});
         const owner = yield* openAccount("di@workspace-connect.example");
         const stranger = yield* openAccount("ed@workspace-connect.example");
         const quiet = yield* openWorkspace(owner);
@@ -329,7 +328,7 @@ it.layer(getTestDB())("the integrations an account is offered", (it) => {
     "a sign-in Vercel Connect could not begin is ended, so it neither stays pending nor settles later",
     () =>
       Effect.gen(function* () {
-        const group = yield* standing(SLACK_CONNECTOR, { unreachable: true });
+        const group = yield* standing({}, { unreachable: true });
         const owner = yield* openAccount("cy@unreachable-connect.example");
         const begun = yield* group.connectSlack(owner);
         // SAFETY: a connect answers the address the client opens.
@@ -352,7 +351,7 @@ it.layer(getTestDB())("the integrations an account is offered", (it) => {
     "a procedure's refusals are byte for byte the old group's: each bare, under no cache header, and the caller read before the provider or the body",
     () =>
       Effect.gen(function* () {
-        const group = yield* standing(SLACK_CONNECTOR);
+        const group = yield* standing({ NOTION_ALLOWED_ACCOUNTS: "@elsewhere.example" });
         const userId = yield* openAccount("bea@bytes.example");
 
         const refusal = (status: number, error: string) => ({

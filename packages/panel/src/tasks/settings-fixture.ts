@@ -1,5 +1,6 @@
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
 import { LIVED_IN_ME, LIVED_IN_MEMBERS, LIVED_IN_PEOPLE, refOf } from "@repo/demo/people";
+import { LIVED_IN_MANAGER_KEY, LIVED_IN_MANAGERS, livedInManagerId } from "@repo/demo/stories";
 import {
   LIVED_IN_ORG,
   LIVED_IN_PERSONAL_WORKSPACE,
@@ -10,8 +11,6 @@ import type { AllowedCommand } from "@repo/features/allowed-command-wire";
 import {
   BILLING_TOKEN_SOURCE,
   type BillingActivityAnswer,
-  type BillingDailyUsageAnswer,
-  type BillingStatusAnswer,
   type BillingTokensAnswer,
   PRIVATE_WORK,
 } from "@repo/features/billing-wire";
@@ -266,7 +265,6 @@ const SETTINGS_LINKS: ReadonlyMap<string, SettingsLink> = new Map<string, Settin
   [RUN_PROFILE.SETTINGS_GIT, { page: SETTINGS_VIEW.GIT }],
   [RUN_PROFILE.SETTINGS_WORKSPACE, { page: SETTINGS_VIEW.WORKSPACE, workspaceId: WORKSPACE.STAGE }],
   [RUN_PROFILE.SETTINGS_USAGE, { page: SETTINGS_VIEW.USAGE, workspaceId: WORKSPACE.STAGE }],
-  [RUN_PROFILE.SETTINGS_BILLING, { page: SETTINGS_VIEW.BILLING, workspaceId: WORKSPACE.STAGE }],
   [RUN_PROFILE.SETTINGS_AGENTS, { page: SETTINGS_VIEW.AGENTS }],
   [RUN_PROFILE.SETTINGS_HOSTS, { page: SETTINGS_VIEW.HOSTS }],
   [RUN_PROFILE.SETTINGS_THIS_MAC, { page: SETTINGS_VIEW.THIS_MAC }],
@@ -668,7 +666,7 @@ function memoryAgent(id: string, title: string, model: string, agoDays: number):
     status: AGENT_STATUS.COMPLETED,
     turnId: null,
     workspaceId: WORKSPACE.STAGE,
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     settledAt: NOW - agoDays * DAY + HOUR,
   };
 }
@@ -909,49 +907,6 @@ function spread(total: number, weights: readonly number[], days: number): number
   return amounts;
 }
 
-function stagedDailyUsage(month: string, through: number, scale: number) {
-  const first = Date.parse(`${month}-01T00:00:00Z`);
-  const days = Math.floor((through - first) / DAY) + 1;
-
-  return STAGED_USAGE_SHARES.flatMap(({ userId, amountMicroUsd, weights }) => {
-    const total = Math.round(amountMicroUsd * scale);
-
-    return spread(total, weights, days).flatMap((amount, at) =>
-      amount === 0
-        ? []
-        : [
-            {
-              day: new Date(first + at * DAY).toISOString().slice(0, 10),
-              userId,
-              amountMicroUsd: amount,
-            },
-          ],
-    );
-  });
-}
-
-const STAGED_BILLING_STATUS: BillingStatusAnswer = {
-  live: true,
-  setUp: false,
-  blocked: false,
-  usage: [{ kind: "sandbox_session", amountMicroUsd: 12_400_000 }],
-  includedMicroUsd: 10_000_000,
-  owedMicroUsd: 2_400_000,
-};
-
-function stagedBillingDaily(month: string): BillingDailyUsageAnswer {
-  return {
-    live: true,
-    month,
-    months: ["2026-10", "2026-09", "2026-08"],
-    generatedAt: NOW,
-    days:
-      month === "2026-10"
-        ? stagedDailyUsage(month, NOW, 1)
-        : stagedDailyUsage(month, Date.parse(`${month}-01T00:00:00Z`) + 29 * DAY, 2.6),
-  };
-}
-
 function privateWorkAgent(person: Person) {
   return {
     agentId: `private-work:${person.userId}`,
@@ -959,25 +914,6 @@ function privateWorkAgent(person: Person) {
     repository: null,
     privateWork: true,
     userId: person.userId,
-  };
-}
-
-function stagedAgent(
-  index: number,
-  title: string,
-  repository: string,
-  person: Person,
-  amountMicroUsd: number,
-) {
-  return {
-    agentId: `7a1c0e00-0000-4000-8000-00000000000${index}`,
-    title,
-    taskId: null,
-    repository,
-    userId: person.userId,
-    amountMicroUsd,
-    sessions: Math.round(amountMicroUsd / 260_000),
-    billedMinutes: Math.round(amountMicroUsd / 5_600),
   };
 }
 
@@ -1046,9 +982,9 @@ const STAGED_TOKEN_ROWS = [
 ];
 
 const STAGED_TOKEN_REPOSITORY_SHARES = [
-  { repository: "ReviewStage/vespin", share: 0.53 },
-  { repository: "ReviewStage/web", share: 0.3 },
-  { repository: "ReviewStage/api", share: 0.1 },
+  { repository: "stageinc/vespin", share: 0.53 },
+  { repository: "stageinc/web", share: 0.3 },
+  { repository: "stageinc/api", share: 0.1 },
   { repository: PRIVATE_WORK, privateWork: true, share: 0.06 },
   { repository: null, share: 0.01 },
 ] as const;
@@ -1067,35 +1003,118 @@ const STAGED_SANDBOX_MINUTES = [
 const STAGED_TOKEN_AGENTS = [
   {
     title: "Fix the relay's reconnect backoff",
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     person: FIXTURE_PERSON.CHARLES,
     share: 0.234,
   },
   {
     title: "Usage alerts",
-    repository: "ReviewStage/vespin",
+    repository: "stageinc/vespin",
     person: FIXTURE_PERSON.DEAN,
     share: 0.14,
   },
   {
     title: "Move checkout to the new pricing table",
-    repository: "ReviewStage/web",
+    repository: "stageinc/web",
     person: FIXTURE_PERSON.CHARLES,
     share: 0.127,
   },
   {
     title: "Flaky export test",
-    repository: "ReviewStage/api",
+    repository: "stageinc/api",
     person: FIXTURE_PERSON.CHARLES,
     share: 0.087,
   },
   {
     title: "Dark mode for the dashboard",
-    repository: "ReviewStage/web",
+    repository: "stageinc/web",
     person: FIXTURE_PERSON.DEAN,
     share: 0.069,
   },
 ] as const;
+
+const STAGED_TOKEN_MANAGERS = [
+  { key: LIVED_IN_MANAGER_KEY.PRODUCT, share: 0.31, agents: 12, unpriced: 0 },
+  { key: LIVED_IN_MANAGER_KEY.BUG_FIXER, share: 0.18, agents: 8, unpriced: 0.1 },
+  { key: LIVED_IN_MANAGER_KEY.INFRA, share: 0.09, agents: 4, unpriced: 0 },
+  { key: LIVED_IN_MANAGER_KEY.RELEASES, share: 0.06, agents: 3, unpriced: 1 },
+] as const;
+
+const STAGED_PRIVATE_MANAGER_SHARE = 0.04;
+
+type StagedManager = NonNullable<BillingTokensAnswer["managers"]>[number];
+
+type ManagerCounts = Pick<
+  StagedManager,
+  "inputTokens" | "outputTokens" | "cachedInputTokens" | "listPriceMicroUsd"
+>;
+
+function managerUsage(total: ManagerCounts, share: number, unpricedShare: number) {
+  const counts = scaledCounts(total, share);
+  const price = total.listPriceMicroUsd;
+  const unpriced = price === null ? 1 : unpricedShare;
+
+  return {
+    ...counts,
+    unpricedTokens: Math.round((counts.inputTokens + counts.outputTokens) * unpriced),
+    listPriceMicroUsd:
+      price === null || unpriced === 1 ? null : Math.round(price * share * (1 - unpriced)),
+  };
+}
+
+const STAGED_MANAGERS = STAGED_TOKEN_MANAGERS.flatMap(({ key, ...usage }) =>
+  LIVED_IN_MANAGERS.flatMap((manager) =>
+    manager.key !== key
+      ? []
+      : [
+          {
+            ...usage,
+            agentId: livedInManagerId(manager),
+            title: manager.title,
+            userId: refOf(manager.owner).userId,
+          },
+        ],
+  ),
+);
+
+function managerShare(managerAgentId: string | undefined): number {
+  if (managerAgentId === undefined) return 1;
+
+  return STAGED_MANAGERS.find((manager) => manager.agentId === managerAgentId)?.share ?? 0;
+}
+
+function stagedManagers(
+  total: ManagerCounts,
+  member: string | undefined,
+  managerAgentId: string | undefined,
+): readonly StagedManager[] {
+  const listed = STAGED_MANAGERS.flatMap(({ share, unpriced, ...manager }) =>
+    managerAgentId !== undefined && manager.agentId !== managerAgentId
+      ? []
+      : [
+          {
+            ...manager,
+            ...managerUsage(total, managerAgentId === undefined ? share : 1, unpriced),
+          },
+        ],
+  );
+
+  const { userId } = FIXTURE_PERSON.CHARLES;
+
+  if (managerAgentId !== undefined || (member !== undefined && member !== userId)) return listed;
+
+  return [
+    ...listed,
+    {
+      agentId: `private-work:${userId}`,
+      title: PRIVATE_WORK,
+      privateWork: true,
+      userId,
+      agents: 2,
+      ...managerUsage(total, STAGED_PRIVATE_MANAGER_SHARE, 0),
+    },
+  ];
+}
 
 const CALENDAR_DAYS = 371;
 
@@ -1178,9 +1197,10 @@ function stagedTokensAnswer(
   range: DayRange,
   member: string | undefined,
   provider: ModelProvider | undefined,
+  managerAgentId: string | undefined,
 ): BillingTokensAnswer {
   const days = rangeDays(range);
-  const scale = rangeScale(days);
+  const scale = rangeScale(days) * managerShare(managerAgentId);
 
   const allRows = STAGED_TOKEN_ROWS.map((row) => ({
     ...row,
@@ -1204,6 +1224,12 @@ function stagedTokensAnswer(
 
   const allTotal = sumRows(allRows);
   const total = sumRows(rows);
+
+  const listPriceMicroUsd = rows.reduce<number | null>(
+    (sum, row) => (row.listPriceMicroUsd === null ? sum : (sum ?? 0) + row.listPriceMicroUsd),
+    null,
+  );
+
   const hasTokens = total.inputTokens + total.outputTokens > 0;
   const allTurns = allRows.reduce((sum, row) => sum + row.turns, 0);
   const totalTurns = rows.reduce((sum, row) => sum + row.turns, 0);
@@ -1262,6 +1288,9 @@ function stagedTokensAnswer(
               ]
             : []),
         ],
+    managers: hasTokens
+      ? stagedManagers({ ...total, listPriceMicroUsd }, member, managerAgentId)
+      : [],
     rows,
   };
 }
@@ -1288,8 +1317,13 @@ function stagedCalendar(seed: number): BillingActivityAnswer["calendar"] {
   });
 }
 
-function stagedActivityAnswer(range: DayRange, member: string | undefined): BillingActivityAnswer {
-  const scale = rangeScale(rangeDays(range));
+function stagedActivityAnswer(
+  range: DayRange,
+  member: string | undefined,
+  managerAgentId: string | undefined,
+): BillingActivityAnswer {
+  const share = managerShare(managerAgentId);
+  const scale = rangeScale(rangeDays(range)) * share;
   const scaled = (count: number) => Math.round(count * scale);
 
   const counts = (agentsStarted: number, pullRequestsMerged: number) => ({
@@ -1331,15 +1365,18 @@ function stagedActivityAnswer(range: DayRange, member: string | undefined): Bill
     calendar:
       member !== undefined && theirs === undefined
         ? stagedCalendar(0).map((each) => ({ ...each, agentsStarted: 0 }))
-        : stagedCalendar(at + 1),
+        : stagedCalendar(at + 1).map((each) => ({
+            ...each,
+            agentsStarted: Math.round(each.agentsStarted * share),
+          })),
     members: member === undefined ? members : theirs === undefined ? [] : [theirs],
     repositories:
       repoScale === 0
         ? []
         : [
-            { repository: "ReviewStage/vespin", ...repoCounts(19, 12) },
-            { repository: "ReviewStage/web", ...repoCounts(11, 6) },
-            { repository: "ReviewStage/api", ...repoCounts(5, 2) },
+            { repository: "stageinc/vespin", ...repoCounts(19, 12) },
+            { repository: "stageinc/web", ...repoCounts(11, 6) },
+            { repository: "stageinc/api", ...repoCounts(5, 2) },
             { repository: PRIVATE_WORK, privateWork: true, ...repoCounts(2, 1) },
             { repository: null, ...repoCounts(1, 0) },
           ],
@@ -1406,13 +1443,13 @@ let acmeSandboxSetup: WorkspaceSandboxSetupAnswer = {
   },
   setups: [
     {
-      repository: "ReviewStage/api",
+      repository: "stageinc/api",
       script: "uv sync\ndocker compose pull",
       updatedAt: NOW - DAY,
       lastRun: { ranAt: NOW - 2 * HOUR, exitCode: 1, agent: SETUP_RUN_AGENT.LOGIN },
     },
     {
-      repository: "ReviewStage/vespin",
+      repository: "stageinc/vespin",
       script: "pnpm install\ncp .env.example .env\ndocker compose up -d --wait",
       updatedAt: NOW - 2 * HOUR,
       lastRun: { ranAt: NOW - 3 * DAY, exitCode: 0, agent: SETUP_RUN_AGENT.RELAY },
@@ -1421,7 +1458,7 @@ let acmeSandboxSetup: WorkspaceSandboxSetupAnswer = {
   archives: [],
   runActions: [
     {
-      repository: "ReviewStage/vespin",
+      repository: "stageinc/vespin",
       actions: [
         { id: "5b7c1e1a-3f0d-4c55-9a52-0d7f2b9e6a01", label: "Dev server", command: "pnpm dev" },
         {
@@ -1572,83 +1609,10 @@ const ANSWERS: StagedAnswers = {
     ),
   }),
   [ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]: () => acmeSandboxSetup,
-  [ACT_KIND.WORKSPACE_BILLING_STATUS]: () => STAGED_BILLING_STATUS,
-  [ACT_KIND.WORKSPACE_BILLING_MEMBERS]: () => ({
-    live: true,
-    members: [
-      { userId: FIXTURE_PERSON.CHARLES.userId, amountMicroUsd: 6_100_000 },
-      { userId: FIXTURE_PERSON.DEAN.userId, amountMicroUsd: 4_250_000 },
-      { userId: null, amountMicroUsd: 250_000 },
-    ],
-  }),
-  [ACT_KIND.WORKSPACE_BILLING_DAILY]: ({ month = "2026-10" }) => stagedBillingDaily(month),
-  [ACT_KIND.WORKSPACE_BILLING_BREAKDOWN]: ({ month = "2026-10" }) => ({
-    month,
-    repositories: [
-      {
-        repository: "ReviewStage/vespin",
-        amountMicroUsd: 6_850_000,
-        sessions: 41,
-        billedMinutes: 1_212,
-      },
-      {
-        repository: "ReviewStage/web",
-        amountMicroUsd: 3_300_000,
-        sessions: 23,
-        billedMinutes: 604,
-      },
-      {
-        repository: "ReviewStage/api",
-        amountMicroUsd: 1_100_000,
-        sessions: 7,
-        billedMinutes: 201,
-      },
-      {
-        repository: PRIVATE_WORK,
-        privateWork: true,
-        amountMicroUsd: 900_000,
-        sessions: 5,
-        billedMinutes: 160,
-      },
-      { repository: null, amountMicroUsd: 250_000, sessions: 1, billedMinutes: 48 },
-    ],
-    agents: [
-      stagedAgent(
-        0,
-        "Fix the relay's reconnect backoff",
-        "ReviewStage/vespin",
-        FIXTURE_PERSON.CHARLES,
-        2_400_000,
-      ),
-      stagedAgent(1, "Usage alerts", "ReviewStage/vespin", FIXTURE_PERSON.DEAN, 1_900_000),
-      stagedAgent(
-        2,
-        "Move checkout to the new pricing table",
-        "ReviewStage/web",
-        FIXTURE_PERSON.CHARLES,
-        1_550_000,
-      ),
-      stagedAgent(3, "Flaky export test", "ReviewStage/api", FIXTURE_PERSON.CHARLES, 1_200_000),
-      stagedAgent(
-        4,
-        "Dark mode for the dashboard",
-        "ReviewStage/web",
-        FIXTURE_PERSON.DEAN,
-        980_000,
-      ),
-      {
-        ...privateWorkAgent(FIXTURE_PERSON.DEAN),
-        taskId: null,
-        amountMicroUsd: 900_000,
-        sessions: 5,
-        billedMinutes: 160,
-      },
-    ],
-  }),
   [ACT_KIND.WORKSPACE_BILLING_TOKENS]: (asked) =>
-    stagedTokensAnswer(stagedRange(asked), asked.userId, asked.provider),
+    stagedTokensAnswer(stagedRange(asked), asked.userId, asked.provider, asked.managerAgentId),
   [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) =>
-    stagedActivityAnswer(stagedRange(asked), asked.userId),
+    stagedActivityAnswer(stagedRange(asked), asked.userId, asked.managerAgentId),
   [ACT_KIND.AUTOMATIONS_RUNS_DAILY]: (asked) => stagedAutomationRunsDaily(asked),
   [ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL]: () => undefined,
   [ACT_KIND.WORKSPACE_SLACK_CHANNELS_READ]: () => acmeSlackChannels,
@@ -2133,13 +2097,9 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
     [LIVE_READ.TOKEN_REPOSITORIES]: STAGED_TOKEN_REPOSITORIES,
     [LIVE_READ.MCP_CLIENTS]: STAGED_MCP_CLIENTS,
     [LIVE_READ.REPOSITORY_LISTS]: STAGED_REPOSITORIES,
-    [LIVE_READ.WORKSPACE_BILLING]: { [WORKSPACE.STAGE]: { rows: STAGED_BILLING_STATUS } },
     [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: { [WORKSPACE.STAGE]: { rows: acmeSandboxSize } },
     [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: { [WORKSPACE.STAGE]: { rows: acmeSandboxSetup } },
     [LIVE_READ.WORKSPACE_ENVIRONMENT]: { [WORKSPACE.STAGE]: { rows: acmeVariables } },
-    [LIVE_READ.WORKSPACE_BILLING_USAGE]: {
-      [WORKSPACE.STAGE]: { rows: stagedBillingDaily("2026-10") },
-    },
   };
 }
 

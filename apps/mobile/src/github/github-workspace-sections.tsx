@@ -1,4 +1,3 @@
-import { githubUserAvatarUrl } from "@repo/features/account-picture";
 import {
   activeGitHubAccounts,
   GITHUB_CONNECT_ANOTHER,
@@ -9,14 +8,12 @@ import {
   githubMoveHere,
   githubMoveQuestion,
 } from "@repo/features/github-held-elsewhere";
-import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import {
-  listedGitHubAccounts,
-  REPOSITORY_CHOICE_WORDS,
-  tokenRepositoryOwners,
+  NO_REPOSITORY_DRAFT,
+  workspaceRepositories,
 } from "@repo/features/github-repository-choice";
 import { NO_ACCOUNT_WORDS } from "@repo/features/integration-settings-words";
-import { ACT_UNREACHED_WORDS, countWords, noneYetWords, TERM } from "@repo/features/words";
+import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -24,11 +21,8 @@ import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
   ConfirmAsk,
   ConnectionRow,
-  EmptyState,
   GLYPH,
   ListSection,
-  LoadingRow,
-  MemberRow,
   PUSH_ROW_GOES,
   PushRow,
   useAsyncAction,
@@ -190,66 +184,27 @@ function GitHubRepositoriesSection({ workspace }: { readonly workspace: Workspac
   const tokens = useTokenRepositories(workspace.id);
   const holdsToken = useHoldsGitHubToken();
 
-  const edits =
-    (connected && managesWorkspace(workspace)) ||
-    holdsToken ||
-    tokens.listed.some((one) => one.removable);
+  if (!connected && !holdsToken && !tokens.failed && tokens.listed.length === 0) return null;
 
-  const listingFailed = connected && listing.failed;
-  const failed = listingFailed || tokens.failed;
-  const reading = !failed && ((connected && listing.answer === undefined) || !tokens.read);
-  const owned = connected || tokens.failed || tokens.listed.length > 0;
+  const { checked } = workspaceRepositories({
+    workspaceId: workspace.id,
+    manages: managesWorkspace(workspace),
+    accounts,
+    answer: listing.answer,
+    tokenListed: tokens.listed,
+    draft: NO_REPOSITORY_DRAFT,
+  });
 
-  if (!owned && !edits) return null;
-
-  const open = (access: GitHubAccess, login: string) =>
-    router.push({ pathname: SETTINGS_ROUTE.GITHUB_ACCOUNT, params: { access, login } });
+  const read = tokens.read && (!connected || listing.answer !== undefined);
 
   return (
-    <ListSection
-      title={GITHUB_WORDS.REPOSITORIES}
-      footer={owned || reading ? undefined : noneYetWords(TERM.REPOSITORY)}
-    >
-      {connected && listing.answer !== undefined
-        ? listedGitHubAccounts(listing.answer, accounts).map(({ key, login, repositories }) => (
-            <MemberRow
-              key={`${GITHUB_ACCESS.APP}:${key}`}
-              name={login}
-              line={countWords(repositories.length, TERM.REPOSITORY)}
-              picture={githubUserAvatarUrl({ login })}
-              onOpen={() => open(GITHUB_ACCESS.APP, login)}
-            />
-          ))
-        : null}
-      {tokenRepositoryOwners(tokens.listed).map(({ login, repositories }) => (
-        <MemberRow
-          key={`${GITHUB_ACCESS.TOKEN}:${login}`}
-          name={login}
-          line={`${countWords(repositories.length, TERM.REPOSITORY)} · ${REPOSITORY_CHOICE_WORDS.TOKEN}`}
-          picture={githubUserAvatarUrl({ login })}
-          onOpen={() => open(GITHUB_ACCESS.TOKEN, login)}
-        />
-      ))}
-      {reading ? <LoadingRow words={REPOSITORY_CHOICE_WORDS.READING} /> : null}
-      {failed ? (
-        <EmptyState
-          title={REPOSITORY_CHOICE_WORDS.NOT_READ}
-          symbol={GLYPH.FAILED}
-          readFailed
-          retry={() => {
-            if (listingFailed) listing.retry();
-
-            if (tokens.failed) tokens.retry();
-          }}
-        />
-      ) : null}
-      {edits ? (
-        <PushRow
-          label={GITHUB_WORDS.EDIT}
-          goes={PUSH_ROW_GOES.PAGE}
-          onPress={() => router.push(SETTINGS_ROUTE.GITHUB_REPOSITORIES)}
-        />
-      ) : null}
+    <ListSection>
+      <PushRow
+        label={GITHUB_WORDS.REPOSITORIES}
+        detail={read ? String(checked) : undefined}
+        goes={PUSH_ROW_GOES.PAGE}
+        onPress={() => router.push(SETTINGS_ROUTE.GITHUB_REPOSITORIES)}
+      />
     </ListSection>
   );
 }

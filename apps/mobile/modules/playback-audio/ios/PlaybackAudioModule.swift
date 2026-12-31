@@ -2,7 +2,7 @@ import AVFoundation
 import ExpoModulesCore
 
 final class PlaybackAudioObject: SharedObject {
-  private(set) var audio: PlaybackAudio?
+  private var audio: PlaybackAudio?
 
   init(_ player: AVPlayer) {
     audio = PlaybackAudio(player)
@@ -18,8 +18,6 @@ public final class PlaybackAudioModule: Module {
 
     Class("PlaybackAudio", PlaybackAudioObject.self) {
       Constructor { (player: SharedRef<AVPlayer>) -> PlaybackAudioObject in PlaybackAudioObject(player.ref) }
-
-      Property("hasSound") { (object: PlaybackAudioObject) -> Bool in object.audio?.hasSound ?? false }
     }
   }
 }

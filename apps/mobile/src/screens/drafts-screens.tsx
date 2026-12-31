@@ -24,13 +24,12 @@ import {
   ConfirmAsk,
   DraftRow,
   EmptyState,
+  FabricListSection,
+  FabricRowForEach,
+  FabricRowList,
   GLYPH,
   LIST_LOOK,
   type ListScopes,
-  ListSection,
-  RowForEach,
-  RowList,
-  Screen,
   SentMessageRow,
   UnsentMessageRow,
 } from "@repo/ui-native";
@@ -208,91 +207,88 @@ export function DraftsScreen() {
   return (
     <>
       <Stack.Screen options={{ title: DRAFTS_AND_SENT_WORDS, headerLargeTitleEnabled: false }} />
-      <Screen>
-        <RowList
-          look={LIST_LOOK.PLAIN}
-          barStands
-          scopes={scopes}
-          empty={empty}
-          onRefresh={tab === DRAFTS_TAB.SENT ? sent.retry : undefined}
-          onSelect={(id) => {
-            if (tab === DRAFTS_TAB.DRAFTS) {
-              const draft = draftsByKey.get(id);
+      <FabricRowList
+        look={LIST_LOOK.PLAIN}
+        scopes={scopes}
+        empty={empty}
+        onRefresh={tab === DRAFTS_TAB.SENT ? sent.retry : undefined}
+        onSelect={(id) => {
+          if (tab === DRAFTS_TAB.DRAFTS) {
+            const draft = draftsByKey.get(id);
 
-              if (draft !== undefined) actions.openDraft(draft);
-            } else if (tab === DRAFTS_TAB.UNSENT) {
-              const send = unsentByKey.get(id);
+            if (draft !== undefined) actions.openDraft(draft);
+          } else if (tab === DRAFTS_TAB.UNSENT) {
+            const send = unsentByKey.get(id);
 
-              if (send !== undefined) actions.openUnsent(send);
-            } else {
-              const row = sentById.get(id);
+            if (send !== undefined) actions.openUnsent(send);
+          } else {
+            const row = sentById.get(id);
 
-              if (row !== undefined) actions.openSent(row);
-            }
-          }}
-        >
-          {tab === DRAFTS_TAB.DRAFTS && drafts.length > 0 ? (
-            <ListSection>
-              <RowForEach data={drafts} keyOf={draftKey}>
-                {(draft) => {
-                  const agent = agents.get(draft.place.agentId);
+            if (row !== undefined) actions.openSent(row);
+          }
+        }}
+      >
+        {tab === DRAFTS_TAB.DRAFTS && drafts.length > 0 ? (
+          <FabricListSection>
+            <FabricRowForEach data={drafts} keyOf={draftKey}>
+              {(draft) => {
+                const agent = agents.get(draft.place.agentId);
 
-                  const item =
-                    draft.place.kind === COMPOSER_DRAFT_PLACE.INBOX
-                      ? inboxItemAt(inboxItems, draft.place)
-                      : undefined;
+                const item =
+                  draft.place.kind === COMPOSER_DRAFT_PLACE.INBOX
+                    ? inboxItemAt(inboxItems, draft.place)
+                    : undefined;
 
-                  return (
-                    <DraftRow
-                      id={draft.placeKey}
-                      place={agentPlaceName(agent, null)}
-                      context={draftPlaceTitle(draft.place, item?.title)}
-                      body={draft.text}
-                      picks={draftPickSummary(draft)}
-                      attachmentCount={draft.attachmentCount}
-                      agent={agentLookOf(agent)}
-                      onEdit={() => actions.openDraft(draft)}
-                      onOpenAgent={() => actions.openAgent(draft.place.agentId)}
-                      onDelete={() => setDeleting(draft)}
-                    />
-                  );
-                }}
-              </RowForEach>
-            </ListSection>
-          ) : null}
-          {tab === DRAFTS_TAB.UNSENT && unsent.all.length > 0 ? (
-            <ListSection>
-              <RowForEach data={unsent.all} keyOf={unsentKey}>
-                {renderUnsentRow}
-              </RowForEach>
-            </ListSection>
-          ) : null}
-          {tab === DRAFTS_TAB.SENT && sent.messages.length > 0 ? (
-            <ListSection>
-              <RowForEach data={sent.messages} keyOf={sentKey}>
-                {(row) => {
-                  const agent = agents.get(row.agentId);
-                  const preview = sentPreviewText(row);
+                return (
+                  <DraftRow
+                    id={draft.placeKey}
+                    place={agentPlaceName(agent, null)}
+                    context={draftPlaceTitle(draft.place, item?.title)}
+                    body={draft.text}
+                    picks={draftPickSummary(draft)}
+                    attachmentCount={draft.attachmentCount}
+                    agent={agentLookOf(agent)}
+                    onEdit={() => actions.openDraft(draft)}
+                    onOpenAgent={() => actions.openAgent(draft.place.agentId)}
+                    onDelete={() => setDeleting(draft)}
+                  />
+                );
+              }}
+            </FabricRowForEach>
+          </FabricListSection>
+        ) : null}
+        {tab === DRAFTS_TAB.UNSENT && unsent.all.length > 0 ? (
+          <FabricListSection>
+            <FabricRowForEach data={unsent.all} keyOf={unsentKey}>
+              {renderUnsentRow}
+            </FabricRowForEach>
+          </FabricListSection>
+        ) : null}
+        {tab === DRAFTS_TAB.SENT && sent.messages.length > 0 ? (
+          <FabricListSection>
+            <FabricRowForEach data={sent.messages} keyOf={sentKey}>
+              {(row) => {
+                const agent = agents.get(row.agentId);
+                const preview = sentPreviewText(row);
 
-                  return (
-                    <SentMessageRow
-                      id={row.id}
-                      place={agentPlaceName(agent, row.agentTitle)}
-                      context={sentPlaceTitle(row)}
-                      body={preview}
-                      sentAt={row.sentAt}
-                      agent={agentLookOf(agent)}
-                      onOpen={() => actions.openSent(row)}
-                      onCopy={() => actions.copyText(preview)}
-                      onOpenAgent={() => actions.openAgent(row.agentId)}
-                    />
-                  );
-                }}
-              </RowForEach>
-            </ListSection>
-          ) : null}
-        </RowList>
-      </Screen>
+                return (
+                  <SentMessageRow
+                    id={row.id}
+                    place={agentPlaceName(agent, row.agentTitle)}
+                    context={sentPlaceTitle(row)}
+                    body={preview}
+                    sentAt={row.sentAt}
+                    agent={agentLookOf(agent)}
+                    onOpen={() => actions.openSent(row)}
+                    onCopy={() => actions.copyText(preview)}
+                    onOpenAgent={() => actions.openAgent(row.agentId)}
+                  />
+                );
+              }}
+            </FabricRowForEach>
+          </FabricListSection>
+        ) : null}
+      </FabricRowList>
       <ConfirmAsk
         title={DRAFTS_SENT_WORDS.DELETE_TITLE}
         message={DRAFTS_SENT_WORDS.DELETE_BODY}

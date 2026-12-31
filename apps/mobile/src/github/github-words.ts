@@ -8,7 +8,6 @@ export const GITHUB_WORDS = {
   CONNECT: "Connect",
   MANAGE: "Manage on GitHub",
   REPOSITORIES: "Repositories",
-  EDIT: "Edit repositories",
   OPENING: "Opening GitHub",
   READING: loadingWords("the repositories"),
   READ_FAILED: readFailedWords("the repositories"),

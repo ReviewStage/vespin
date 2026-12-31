@@ -1,4 +1,4 @@
-import { type ReactNode, useSyncExternalStore } from "react";
+import { createElement, type ReactNode, type Ref, useSyncExternalStore } from "react";
 import type { ScaledSize } from "react-native";
 
 const SCREEN_SCALE = 3;
@@ -45,8 +45,10 @@ export function useWindowDimensions(): ScaledSize {
 
 export const Platform = { constants: { reactNativeVersion: { major: 0, minor: 88, patch: 1 } } };
 
-export function View({ children }: { readonly children?: ReactNode }): ReactNode {
-  return children;
+type ViewProps = { readonly children?: ReactNode; readonly ref?: Ref<unknown> };
+
+export function View({ children, ref }: ViewProps): ReactNode {
+  return createElement("View", { ref }, children);
 }
 
 class Value {

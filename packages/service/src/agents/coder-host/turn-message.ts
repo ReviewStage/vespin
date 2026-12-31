@@ -21,7 +21,7 @@ import { matchWorkspaceMemories, memoriesRecalledBy } from "../../accounts/works
 import { SERVER_MEMORY_SEARCH_VIA } from "../../events/server-events.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { taskHistoryServed } from "../../live/reads/task-history.js";
-import { standingContext } from "../agent-runtime/standing-context.js";
+import { type TurnClock, taskContext } from "../agent-runtime/standing-context.js";
 import { recallSource } from "../memory-provenance.js";
 import { recordMemoryRecalls, recordMemorySearch } from "../memory-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
@@ -48,7 +48,6 @@ import {
   type TurnReply,
   taskKey,
   taskWithLead,
-  timeWithLead,
   turnKindWords,
 } from "./turn-context.js";
 import { workingStyleChangedWords } from "./working-style-lines.js";
@@ -63,6 +62,7 @@ export interface CoderTurn {
 export interface CoderTurnMessage {
   readonly text: string | undefined;
   readonly handed: TurnHanded;
+  readonly clock: TurnClock;
 }
 
 const PREVIOUS_TURN_READ = 2;
@@ -98,7 +98,6 @@ const taskOf = (
   agent: Agent,
   turn: CoderTurn,
   handed: TurnHanded,
-  now: number,
 ) =>
   Effect.gen(function* () {
     if (agent.taskId === null) return yield* tasklessOf(admitted, turn);
@@ -140,9 +139,7 @@ const taskOf = (
       return { key: opening ? handed.task : key, text: undefined, opening, words };
     }
 
-    const clock = { now, timeZone: admitted.timeZone };
-
-    const text = taskWithLead(standingContext(stored.value, clock, threads, datedFrom));
+    const text = taskWithLead(taskContext(stored.value, admitted.timeZone, threads, datedFrom));
 
     return { key, text, opening, words };
   }).pipe(
@@ -279,10 +276,9 @@ export function coderTurnMessage<R = never>(
 ): Effect.Effect<CoderTurnMessage, never, DatabaseServices | R> {
   return Effect.gen(function* () {
     const zoned = { ...admitted, timeZone: yield* developerZone(admitted) };
-    const task = yield* taskOf(zoned, agent, turn, handed, now);
+    const task = yield* taskOf(zoned, agent, turn, handed);
     const memories = task?.opening === true ? yield* memoriesOf(agent, task.words) : undefined;
     const clock = { now, timeZone: zoned.timeZone };
-    const standing = task?.text ?? timeWithLead(standingContext(undefined, clock));
 
     const reply = turnReplyOf(agent);
     const ask = yield* turnAskOf(agent, turn, handed, reply);
@@ -316,11 +312,11 @@ export function coderTurnMessage<R = never>(
       workingStyle.text,
       rules.text,
       reactions.text,
-      standing,
+      task?.text,
       memories,
     ].filter((part) => part !== undefined);
 
-    return { text: parts.join("\n\n"), handed: next };
+    return { text: parts.length === 0 ? undefined : parts.join("\n\n"), handed: next, clock };
   });
 }
 

@@ -140,7 +140,6 @@ export const SECTION = {
   AGENT_PREFERENCES: "agent-preferences",
   PROVIDERS: "providers",
   WORKSPACE_API_KEYS: "workspace-api-keys",
-  VOICE: "voice",
   PERMISSIONS: "permissions",
   NOTIFICATIONS: "notifications",
   YOUR_SOUNDS: "your-sounds",
@@ -342,11 +341,6 @@ export const SETTINGS_SECTIONS = {
     words:
       "workspace api key keys shared team provider providers anthropic openai cursor google gateway base url",
     drawn: teamWorkspaceShown,
-  },
-  [SECTION.VOICE]: {
-    found: SECTION_FOUND.ROWS,
-    rows: SECTION_ROWS.SCHEMA,
-    head: "Voice",
   },
   [SECTION.PERMISSIONS]: {
     found: SECTION_FOUND.PAGE,

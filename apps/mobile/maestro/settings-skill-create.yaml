@@ -18,7 +18,7 @@ tags: [settings]
 - takeScreenshot: settings-skill-create
 - tapOn:
     id: "skill-source"
-- inputText: "npx skills add ReviewStage/agent-skills"
+- inputText: "npx skills add stageinc/agent-skills"
 - tapOn: "Fill"
 - extendedWaitUntil:
     visible: "frontend-design.*"

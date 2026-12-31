@@ -11,7 +11,7 @@ const LOOPBACK_NAMES = new Set(["localhost", "::1", "[::1]"]);
 
 const LOOPBACK_IPV4_NETWORK = "127";
 
-function loopbackHost(host: string): boolean {
+export function loopbackHost(host: string): boolean {
   const named = host.toLowerCase();
 
   return (

@@ -1,4 +1,12 @@
+import { createHash } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import {
+  type KeyRing,
+  openConnectToken,
+  PROVIDER_KEY_ENCRYPTION_ENVIRONMENT,
+  parseKeyRing,
+  sealConnectToken,
+} from "@repo/database/models/provider-key-seal";
 import {
   INTEGRATION_LABEL_MAX,
   INTEGRATION_NAME,
@@ -16,9 +24,23 @@ import {
   startAuthorization,
   UserAuthorizationRequiredError,
 } from "@vercel/connect";
-import { Config, Context, Data, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { getCache } from "@vercel/functions";
+import {
+  Clock,
+  Config,
+  Context,
+  Data,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { readAccountPerson } from "../accounts/account-person.js";
-import { text } from "../core.js";
+import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
+import { plain, secret } from "../environment.js";
 import { INTEGRATION, type IntegrationDefinition } from "./integrations.js";
 import { credentialFreeLine, namesSecret } from "./mcp-tools.js";
 
@@ -192,10 +214,145 @@ function grantAccountName(response: ConnectTokenResponse): string | undefined {
   return undefined;
 }
 
+export type ConnectTokenStore = Pick<ReturnType<typeof getCache>, "get" | "set" | "delete">;
+
+export interface ConnectTokenCache {
+  readonly store: ConnectTokenStore;
+  readonly ring: KeyRing;
+}
+
+const TOKEN_CACHE = {
+  NAMESPACE: "connect-token-v1",
+  EXPIRY_BUFFER: Duration.minutes(5),
+  KEPT_AT_MOST: Duration.minutes(45),
+} as const;
+
+const CachedTokenSchema = Schema.fromJsonString(
+  Schema.Struct({
+    token: Schema.String,
+    accountName: Schema.optional(Schema.String),
+    expiresAt: Schema.Number,
+  }),
+);
+
+const PAST_SDK_PROCESS_CACHE = true;
+
+const decodeSealedEntry = Schema.decodeUnknownOption(Schema.String);
+
+const encodeCachedToken = Schema.encodeSync(CachedTokenSchema);
+
+const decodeCachedToken = Schema.decodeUnknownOption(CachedTokenSchema);
+
+function tokenCacheKey(connector: string, subject: string): string {
+  return createHash("sha256")
+    .update(JSON.stringify([connector, subject]))
+    .digest("hex");
+}
+
+function cacheStep<A>(step: string, run: () => Promise<A>): Effect.Effect<Option.Option<A>> {
+  return Effect.tryPromise(run).pipe(
+    Effect.map(Option.some),
+    Effect.catch(() =>
+      Effect.as(
+        Effect.logWarning(`the Vercel Connect token cache failed to ${step}`),
+        Option.none<A>(),
+      ),
+    ),
+  );
+}
+
+const cachedToken = /* @__PURE__ */ Effect.fnUntraced(function* (
+  { store, ring }: ConnectTokenCache,
+  connector: string,
+  subject: string,
+): Effect.fn.Return<Option.Option<IntegrationToken>> {
+  const kept = yield* cacheStep("read", () => store.get(tokenCacheKey(connector, subject)));
+
+  const sealed = Option.flatMap(kept, decodeSealedEntry);
+
+  if (Option.isNone(sealed)) return Option.none();
+  const opened = openConnectToken(ring, { connector, subject }, sealed.value);
+
+  if (Result.isFailure(opened)) return Option.none();
+  const now = yield* Clock.currentTimeMillis;
+
+  return Option.map(
+    Option.filter(
+      decodeCachedToken(Redacted.value(opened.success)),
+      ({ expiresAt }) => expiresAt > now,
+    ),
+    ({ token, accountName }) => ({
+      token: Redacted.make(token),
+      ...(accountName !== undefined ? { accountName } : undefined),
+    }),
+  );
+});
+
+const keepToken = /* @__PURE__ */ Effect.fnUntraced(function* (
+  { store, ring }: ConnectTokenCache,
+  connector: string,
+  subject: string,
+  { token, accountName }: IntegrationToken,
+  tokenExpiresAt: number,
+): Effect.fn.Return<void> {
+  const now = yield* Clock.currentTimeMillis;
+  const latest = now + Duration.toMillis(TOKEN_CACHE.KEPT_AT_MOST);
+
+  const namesExpiry = tokenExpiresAt > 0;
+
+  const expiresAt = namesExpiry
+    ? Math.min(tokenExpiresAt - Duration.toMillis(TOKEN_CACHE.EXPIRY_BUFFER), latest)
+    : latest;
+
+  const ttl = Math.floor((expiresAt - now) / 1000);
+
+  if (ttl < 1) return;
+
+  const sealed = sealConnectToken(
+    ring,
+    { connector, subject },
+    Redacted.make(encodeCachedToken({ token: Redacted.value(token), accountName, expiresAt })),
+  );
+
+  yield* cacheStep("write", () => store.set(tokenCacheKey(connector, subject), sealed, { ttl }));
+});
+
+function forgetToken(
+  { store }: ConnectTokenCache,
+  connector: string,
+  subject: string,
+): Effect.Effect<void> {
+  return Effect.asVoid(cacheStep("delete", () => store.delete(tokenCacheKey(connector, subject))));
+}
+
 export function vercelConnector(
   connector: string,
   sdk: ConnectSdk = VERCEL_CONNECT_SDK,
+  cache?: ConnectTokenCache,
 ): ConnectorService {
+  const issuedToken = Effect.fnUntraced(function* (
+    subject: string,
+    forceRefresh: boolean,
+  ): Effect.fn.Return<
+    { readonly issued: IntegrationToken; readonly expiresAt: number },
+    IntegrationConnectFailure
+  > {
+    const response = yield* Effect.tryPromise({
+      try: () => sdk.getTokenResponse(connector, subjectOf(subject), { forceRefresh }),
+      catch: failureOf,
+    });
+
+    const accountName = grantAccountName(response);
+
+    return {
+      issued: {
+        token: Redacted.make(response.token),
+        ...(accountName !== undefined ? { accountName } : undefined),
+      },
+      expiresAt: response.expiresAt,
+    };
+  });
+
   return {
     configured: true,
     multipleAccounts: false,
@@ -216,25 +373,29 @@ export function vercelConnector(
               ),
         ),
       ),
-    token: (subject, { fresh }) =>
-      Effect.tryPromise({
-        try: () => sdk.getTokenResponse(connector, subjectOf(subject), { forceRefresh: fresh }),
-        catch: failureOf,
-      }).pipe(
-        Effect.map((response): IntegrationToken => {
-          const accountName = grantAccountName(response);
+    token: Effect.fnUntraced(function* (subject, { fresh }) {
+      if (cache === undefined) return (yield* issuedToken(subject, fresh)).issued;
 
-          return {
-            token: Redacted.make(response.token),
-            ...(accountName !== undefined ? { accountName } : undefined),
-          };
-        }),
-      ),
+      if (fresh) {
+        yield* forgetToken(cache, connector, subject);
+      } else {
+        const kept = yield* cachedToken(cache, connector, subject);
+
+        if (Option.isSome(kept)) return kept.value;
+      }
+
+      const { issued, expiresAt } = yield* issuedToken(subject, PAST_SDK_PROCESS_CACHE);
+      yield* keepToken(cache, connector, subject, issued, expiresAt);
+
+      return issued;
+    }),
     revoke: (subject) =>
       Effect.tryPromise({
         try: () => sdk.revokeToken(connector, subjectOf(subject)),
         catch: failureOf,
-      }),
+      }).pipe(
+        Effect.ensuring(cache === undefined ? Effect.void : forgetToken(cache, connector, subject)),
+      ),
   };
 }
 
@@ -337,37 +498,59 @@ export const accountIntegrationConnect = /* @__PURE__ */ Effect.fn("web/accountI
 
 const SINGLE_ACCOUNT_WORDS: ReadonlySet<string> = new Set(["off", "false", "0"]);
 
-function connectorFromEnvironment(provider: IntegrationProvider) {
+const tokenCacheFromEnvironment = Config.map(
+  Config.all({
+    deployment: plain(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT),
+    keys: secret(PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS),
+  }),
+  ({ deployment, keys }): ConnectTokenCache | undefined => {
+    const ring = parseKeyRing(keys);
+
+    const deployed =
+      deployment === DEPLOYMENT_ENVIRONMENT.PRODUCTION ||
+      deployment === DEPLOYMENT_ENVIRONMENT.PREVIEW;
+
+    if (!deployed || Result.isFailure(ring)) return undefined;
+
+    return {
+      store: getCache({
+        namespace: TOKEN_CACHE.NAMESPACE,
+        keyHashFunction: (alreadyHashed) => alreadyHashed,
+      }),
+      ring: ring.success,
+    };
+  },
+);
+
+function connectorFromEnvironment(
+  provider: IntegrationProvider,
+  cache: ConnectTokenCache | undefined,
+) {
   const {
-    CONNECTOR_VARIABLE,
+    CONNECTOR_UID,
     ALLOWED_ACCOUNTS_VARIABLE,
     MULTIPLE_ACCOUNTS_VARIABLE,
     ADD_ACCOUNT_PROMPT,
   }: IntegrationDefinition = INTEGRATION[provider];
 
-  if (CONNECTOR_VARIABLE === undefined || ALLOWED_ACCOUNTS_VARIABLE === undefined) {
+  if (CONNECTOR_UID === undefined || ALLOWED_ACCOUNTS_VARIABLE === undefined) {
     return Effect.succeed(UNCONFIGURED_CONNECTOR);
   }
 
   return Effect.map(
     Config.all([
-      Config.option(Config.String(CONNECTOR_VARIABLE)),
       Config.option(Config.String(ALLOWED_ACCOUNTS_VARIABLE)),
       MULTIPLE_ACCOUNTS_VARIABLE === undefined
         ? Config.succeed(Option.none<string>())
         : Config.option(Config.String(MULTIPLE_ACCOUNTS_VARIABLE)),
     ]),
-    ([connectorRead, allowedRead, multipleRead]): ConnectorService => {
-      const connector = text(Option.getOrUndefined(connectorRead));
-
-      if (connector === undefined) return UNCONFIGURED_CONNECTOR;
-
+    ([allowedRead, multipleRead]): ConnectorService => {
       const multipleAccounts =
         MULTIPLE_ACCOUNTS_VARIABLE !== undefined &&
         !Option.exists(multipleRead, (word) => SINGLE_ACCOUNT_WORDS.has(word.trim().toLowerCase()));
 
       const configured: ConnectorService = {
-        ...vercelConnector(connector),
+        ...vercelConnector(CONNECTOR_UID, VERCEL_CONNECT_SDK, cache),
         multipleAccounts,
         ...(ADD_ACCOUNT_PROMPT !== undefined
           ? { addAccountPrompt: ADD_ACCOUNT_PROMPT }
@@ -388,8 +571,13 @@ export const integrationConnectFromEnvironment: Layer.Layer<
 > = Layer.effect(
   IntegrationConnect,
   Effect.map(
-    Effect.forEach(INTEGRATION_PROVIDER_LIST, (provider) =>
-      Effect.map(connectorFromEnvironment(provider), (connector) => [provider, connector] as const),
+    Effect.flatMap(tokenCacheFromEnvironment, (cache) =>
+      Effect.forEach(INTEGRATION_PROVIDER_LIST, (provider) =>
+        Effect.map(
+          connectorFromEnvironment(provider, cache),
+          (connector) => [provider, connector] as const,
+        ),
+      ),
     ),
     // SAFETY: the entries are one per provider of INTEGRATION_PROVIDER_LIST, which is every provider.
     (entries) => Object.fromEntries(entries) as IntegrationConnectService,

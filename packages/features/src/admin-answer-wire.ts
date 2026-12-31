@@ -398,7 +398,7 @@ export interface AdminBillingMemberUsage {
   usageUsd: number;
 }
 
-export interface AdminWorkspaceBilling {
+interface AdminWorkspaceBilling {
   currentMonth: string;
   months: AdminWorkspaceBillingMonth[];
   wouldRefuse: boolean;

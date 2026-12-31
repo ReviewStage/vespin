@@ -31,6 +31,7 @@ import {
 import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import { WORKSPACE_SERVICES, workspaceServiceOffered } from "@repo/features/workspace-services";
 import { ACT_KIND } from "@repo/host/acts";
+import { integrationsQuery, useReadAgain } from "@repo/host/react";
 import { askForName, GLYPH, type MemberRowAct, TRY_AGAIN_WORDS } from "@repo/ui-native";
 import { createContext, type ReactNode, use, useCallback, useEffect, useState } from "react";
 import { cutLabel } from "../cut-label.js";
@@ -105,6 +106,7 @@ function useIntegrationActs(
   onAsk: (row: ServerRow) => void,
 ) {
   const acts = useHostActs();
+  const readAgain = useReadAgain();
   const write = useWrite();
   const [refusals, setRefusals] = useState<ReadonlyMap<string, string>>(new Map());
 
@@ -299,7 +301,7 @@ function useIntegrationActs(
 
     if (workspaceId === undefined) return;
 
-    void acts[ACT_KIND.INTEGRATIONS_RETRY]({ workspaceId }).catch((cause: unknown) =>
+    void readAgain(integrationsQuery(workspaceId)).catch((cause: unknown) =>
       console.error("Failed to refetch integrations.", cause),
     );
   };
@@ -378,7 +380,7 @@ function useIntegrationsPage(active: boolean) {
   const { integrations } = useWorkspaceIntegrations(active ? statuses.workspaceId : undefined);
   const listed = [...rows, ...workspaceOnlyRows(statuses, integrations)];
 
-  return { statuses, page, rows, listed, asked, setAsked };
+  return { statuses, page, rows, listed, integrations, asked, setAsked };
 }
 
 type IntegrationsPage = ReturnType<typeof useIntegrationsPage>;

@@ -300,7 +300,7 @@ function MemoryUse({ memory }: { memory: MemorySummary }): React.JSX.Element {
 
   return (
     <SettingsRowValue>
-      {recalls30d === 0 ? MEMORY_UNRECALLED_WORDS.NONE : recallsText(recalls30d)}
+      {recalls30d === 0 ? null : recallsText(recalls30d)}
       <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
         {MEMORY_UNRECALLED_WORDS.LAST}{" "}
         <Time at={lastRecalledAt} look={TIME_LOOK.AGO} hint={false} />
@@ -325,10 +325,11 @@ function SavedLine({
         <Time at={memory.updatedAt} look={TIME_LOOK.AGO} />
         {` ${MEMORY_SAVED_WORDS.BY} `}
         <ActorRef actor={actor} />
+        {source === undefined ? null : <span> </span>}
       </ActorLine>
       {source === undefined ? null : (
         <ActorLine>
-          {` ${source.taskId === undefined ? MEMORY_SAVED_WORDS.VIA : MEMORY_SAVED_WORDS.FROM} `}
+          {`${source.taskId === undefined ? MEMORY_SAVED_WORDS.VIA : MEMORY_SAVED_WORDS.FROM} `}
           <SourceChip source={source} workspaceStep={workspaceStep} />
         </ActorLine>
       )}
@@ -368,7 +369,7 @@ function MemoryRow({
         ),
         description: <SavedLine shown={shown} workspaceStep={workspaceStep} />,
         control: <MemoryUse memory={memory} />,
-        controls: SETTINGS_ROW_CONTROLS.BESIDE,
+        controls: SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW,
         align: SETTINGS_ROW_ALIGN.FIRST_LINE,
       }}
     />

@@ -10,6 +10,7 @@ import {
   inboxOpening,
   type ListedComposerDraft,
   sentDestination,
+  type UnsentWorkspaceRows,
   unsentAgentId,
   unsentCanRetry,
   workspaceDrafts,
@@ -80,7 +81,7 @@ import {
 import { dropUndelivered } from "../inbox/undelivered.js";
 import { useChatAskRoute, useHeldRoute, useOpeningRoute } from "../inbox/use-held-route.js";
 import { useOnOwnTab } from "../tab-route.js";
-import { useAgentRowsOf, useHeldAgentOf } from "../tasks/task-windows.js";
+import { useAgentRowsOf, useHeldAgentOf, useTaskRowsOf } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
 
 const UNANSWERED: SentListAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
@@ -128,17 +129,21 @@ export function useWorkspaceUnsentSends(
 
   const agents = useAgentRowsOf(candidateAgentIds);
 
+  const tasks = useTaskRowsOf(
+    unsent.all.flatMap((send) =>
+      send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE && send.taskId !== null ? [send.taskId] : [],
+    ),
+  );
+
   return useMemo(() => {
-    const agentWorkspace = new Map(agents.map((agent) => [agent.id, agent.workspaceId]));
-
-    const workspaceOf = (send: UnsentSend): string | undefined => {
-      const agentId = inboxItemAgentId(send, inboxItems);
-
-      return agentId === undefined ? undefined : agentWorkspace.get(agentId);
+    const rows: UnsentWorkspaceRows = {
+      agentIdOf: (send) => inboxItemAgentId(send, inboxItems),
+      agentWorkspaces: new Map(agents.map((agent) => [agent.id, agent.workspaceId])),
+      taskWorkspaces: new Map(tasks.map((task) => [task.id, task.workspaceId])),
     };
 
-    const failed = workspaceUnsentSends(unsent.failed, workspaceId, workspaceOf);
-    const queued = workspaceUnsentSends(unsent.queued, workspaceId, workspaceOf);
+    const failed = workspaceUnsentSends(unsent.failed, workspaceId, rows);
+    const queued = workspaceUnsentSends(unsent.queued, workspaceId, rows);
     const all = [...failed, ...queued];
 
     return {
@@ -146,7 +151,7 @@ export function useWorkspaceUnsentSends(
       failedCount: failed.length,
       totalCount: all.length,
     };
-  }, [unsent, agents, inboxItems, workspaceId]);
+  }, [unsent, agents, tasks, inboxItems, workspaceId]);
 }
 
 interface WorkspaceDraftsRead {

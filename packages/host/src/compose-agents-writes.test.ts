@@ -26,6 +26,7 @@ import {
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { TURN_STATUS } from "@repo/wire";
+import { MANAGER_BACKGROUND_KIND } from "@repo/wire/agents";
 import { Deferred, Effect, Fiber, Queue } from "effect";
 import { vi } from "vitest";
 import { AGENT, taskListCollections } from "./task-list-collections.js";
@@ -90,6 +91,7 @@ const listed = Effect.gen(function* () {
 
   const harness = yield* subject({
     pool,
+    agentListed: () => AGENT_SUMMARY,
   });
 
   return {
@@ -255,11 +257,38 @@ it.effect("a created Manager draws on the press, stands once made, and goes wher
     yield* settled;
     assert.equal(row(KEY)?.personalName, null);
 
+    const background = { kind: MANAGER_BACKGROUND_KIND.WASH };
+    yield* Effect.forkChild(acts.AGENTS_MANAGER_CHANGE({ agentId: KEY, background }));
+    yield* settled;
+    assert.deepEqual(row(KEY)?.background, background);
+
     const refusedKey = "8c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5";
     sent.mockReturnValue(Effect.succeed(REFUSED));
     yield* acts.AGENTS_CREATE_MANAGER({ ...request, idempotencyKey: refusedKey });
     yield* settled;
     assert.equal(row(refusedKey), undefined);
+  }),
+);
+
+it.effect("a manager's photo is sent apart from its other changes and draws once kept", () =>
+  Effect.gen(function* () {
+    const { acts, client, row } = yield* listed;
+    const photo = { upload: "signed", mediaType: "image/jpeg" } as const;
+
+    const background = {
+      kind: MANAGER_BACKGROUND_KIND.PHOTO,
+      dark: "0197f3a0-0000-7000-8000-00000000000d",
+      light: "0197f3a0-0000-7000-8000-00000000000e",
+    };
+
+    const kept = vi.spyOn(client, "managerPhoto").mockReturnValue(Effect.succeed(REFUSED));
+    assert.deepEqual(yield* acts.AGENTS_MANAGER_CHANGE({ agentId: AGENT_ID, photo }), REFUSED);
+
+    kept.mockReturnValue(Effect.succeed({ background }));
+    yield* Effect.forkChild(acts.AGENTS_MANAGER_CHANGE({ agentId: AGENT_ID, photo }));
+    yield* settled;
+    assert.deepEqual(row()?.background, background);
+    assert.deepEqual(kept.mock.calls[1], [AGENT_ID, photo]);
   }),
 );
 

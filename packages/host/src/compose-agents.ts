@@ -151,6 +151,7 @@ import {
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
+import type { ManagerPhotoRequest } from "@repo/wire/agents";
 import {
   Clock,
   Effect,
@@ -332,7 +333,7 @@ import {
 } from "./scope-inbox-follow.js";
 import { heldToAccount } from "./settings-writes.js";
 import { heldAgentSuggestions } from "./suggestion-follow.js";
-import { AGENT } from "./task-list-collections.js";
+import { AGENT, PLAN } from "./task-list-collections.js";
 import type { AgentRow } from "./task-list-rows.js";
 import { threadMarked, threadReminded } from "./thread-marks.js";
 import {
@@ -387,6 +388,9 @@ export type AgentClient = Pick<
   | "startFrom"
   | "createManager"
   | "attachmentUpload"
+  | "managerPhotoUpload"
+  | "managerPhoto"
+  | "managerBackgroundPicture"
   | "messagesNow"
   | "agentPart"
   | "messagesNewest"
@@ -705,6 +709,7 @@ export function composeAgents(
     );
 
     const transcriptSlice = yield* heldSlice<typeof LIVE_READ.TRANSCRIPT, TranscriptKey>({
+      slice: LIVE_READ.TRANSCRIPT,
       empty: NO_TRANSCRIPTS,
       path: (key) => [key.agentId, key.callId ?? OWN_TRANSCRIPT],
       gate,
@@ -1197,6 +1202,7 @@ function fetchedReads(
     const gate = gateOf(dependencies);
 
     const tools = yield* heldFetch<typeof LIVE_READ.WORKSPACE_TOOLS, string>({
+      slice: LIVE_READ.WORKSPACE_TOOLS,
       kept: keptWhile(keptWorkspaceTools(dependencies.held), (agentId) =>
         dependencies.reaches.agent(agentId),
       ),
@@ -1221,6 +1227,7 @@ function fetchedReads(
       );
 
     const models = yield* heldFetch<typeof LIVE_READ.MODELS, AccountWorkspaceKey>({
+      slice: LIVE_READ.MODELS,
       empty: NO_KEYS_HELD,
       path: ({ userId, workspaceId }) => [userId, workspaceId],
       gate,
@@ -1232,6 +1239,7 @@ function fetchedReads(
     });
 
     const shownAgents = yield* heldFetch<typeof LIVE_READ.SHOWN_AGENTS, string>({
+      slice: LIVE_READ.SHOWN_AGENTS,
       empty: NO_KEYS_HELD,
       path: (agentId) => [agentId],
       gate,
@@ -1600,14 +1608,42 @@ function composed(
     ({ agentId, ...request }) => asked(client.changeFace(agentId, request)),
   );
 
-  const managerChanged = agentWrite<ManagerChangeParams>(
+  const photoKept = (agentId: string, photo: ManagerPhotoRequest) =>
+    Effect.map(asked(client.managerPhoto(agentId, photo)), (answer): AgentAgentAnswer => {
+      if ("failure" in answer) return answer;
+      const agent = dependencies.agentListed(agentId);
+
+      return agent === undefined
+        ? { failure: AGENT_CALL_FAILURE.UNANSWERED }
+        : { agent: { ...agent, background: answer.background } };
+    });
+
+  const managerChangeSent = agentWrite<ManagerChangeParams>(
     (request) => () => {
       if ("credentialSource" in request) return { credentialSource: request.credentialSource };
 
+      if ("background" in request) return { background: request.background };
+
       return "personalName" in request ? { personalName: request.personalName || null } : {};
     },
-    ({ agentId, ...request }) => asked(client.changeManager(agentId, request)),
+    ({ agentId, ...request }) =>
+      "photo" in request
+        ? photoKept(agentId, request.photo)
+        : asked(client.changeManager(agentId, request)),
   );
+
+  const managerChanged: typeof managerChangeSent = {
+    ...managerChangeSent,
+    send: (input, sent) =>
+      Effect.map(managerChangeSent.send(input, sent), (written) => {
+        if (!("photo" in input && "answer" in written && "agent" in written.answer)) return written;
+        const { background } = written.answer.agent;
+
+        const standsAs: FieldChange<AgentRow> = () => ({ background: background ?? null });
+
+        return { ...written, standsAs };
+      }),
+  };
 
   const archived = agentWrite<AgentArchiveParams>(
     ({ archived: archive }) => {
@@ -2132,6 +2168,9 @@ function composed(
   ): DeclaredHandler<(input: Input) => Effect.Effect<Output, Refusal>> =>
     declaredAfter(dependencies.inboxKeepingKnown, declaredEither(keptLean, lean, whole));
 
+  const inboxRowAt = (itemId: string) =>
+    dependencies.pool.row(INBOX_THREAD, itemId) ?? dependencies.pool.row(INBOX_ITEM, itemId);
+
   const messageWritten = messageWrites({
     pool: dependencies.pool,
     sendOnce: declaredWrite(dependencies.pool, chatSentOnce),
@@ -2145,10 +2184,21 @@ function composed(
     now: kernel.now,
     stood: dependencies.messagesStood,
     tell: (told) => kernel.emit(GATEWAY_EVENT.MESSAGE_SENDS_CHANGED, told),
-    taskIdOf: (itemId) =>
-      dependencies.pool.row(INBOX_THREAD, itemId)?.taskId ??
-      dependencies.pool.row(INBOX_ITEM, itemId)?.taskId ??
-      null,
+    taskIdOf: (itemId) => inboxRowAt(itemId)?.taskId ?? null,
+    workspaceIdOf: (sentTo) => {
+      const agentWorkspace = (agentId: string) =>
+        dependencies.pool.row(AGENT, agentId)?.workspaceId;
+
+      if ("agentId" in sentTo) return agentWorkspace(sentTo.agentId);
+      const row = inboxRowAt(sentTo.itemId);
+
+      if (row === undefined) return undefined;
+
+      const taskWorkspace =
+        row.taskId === null ? undefined : dependencies.pool.row(PLAN, row.taskId)?.workspaceId;
+
+      return taskWorkspace ?? agentWorkspace(row.agentId);
+    },
   });
 
   const chatSentUnpooled = declaredWrite(dependencies.pool, chatSent);
@@ -2260,7 +2310,12 @@ function composed(
           queues.messageAsked,
         ),
     }),
-    AGENTS_ATTACHMENT_UPLOAD: (request) => asked(client.attachmentUpload(request)),
+    AGENTS_ATTACHMENT_UPLOAD: (request) =>
+      asked(
+        "agentId" in request
+          ? client.managerPhotoUpload(request)
+          : client.attachmentUpload(request),
+      ),
     AGENTS_CHAT_SEND: (params) =>
       messageWritten.sends(params) ? messageWritten.sent(params) : chatSentUnpooled(params),
     AGENTS_CHAT_UNSEND: (params) => Effect.asVoid(messageWritten.unsent(params)),
@@ -2414,10 +2469,18 @@ function composed(
         client.inboxAttachment(itemId, attachmentId, playable),
         (attachment) => ("base64" in attachment ? attachment : undefined),
       ),
-    AGENTS_PICTURE: ({ agentId, pictureId, callId, playable = PLAYABLE_VIDEO_TYPE.WEBM }) =>
+    AGENTS_PICTURE: ({
+      agentId,
+      pictureId,
+      callId,
+      playable = PLAYABLE_VIDEO_TYPE.WEBM,
+      background,
+    }) =>
       keptAsked(
         new AgentPictureKey({ agentId, pictureId, callId, playable }),
-        client.agentPicture(agentId, pictureId, callId, playable),
+        background === true
+          ? client.managerBackgroundPicture(agentId, pictureId)
+          : client.agentPicture(agentId, pictureId, callId, playable),
         (picture) => ("base64" in picture ? picture : undefined),
       ),
     AGENTS_INBOX_THREAD_OLDER_FOLLOW: {
@@ -2429,6 +2492,7 @@ function composed(
     },
     AGENTS_SUGGESTION_FOLLOW: {
       hold: ({ agentId }) => suggestions.hold(agentId),
+      live: ({ agentId }) => suggestions.live(agentId),
       retry: ({ agentId }) => suggestions.retry(agentId),
     },
     AGENTS_FOLLOWERS_FOLLOW: {

@@ -41,8 +41,10 @@ export function appWords(
   rows: readonly ServerRow[],
   statuses: Statuses,
   refusals: ReadonlyMap<string, string>,
+  workspaceNames: readonly string[] = [],
 ): AppWords {
-  const names = heldRows(rows, statuses).flatMap((row) => row.accountName ?? []);
+  const ownNames = heldRows(rows, statuses).flatMap((row) => row.accountName ?? []);
+  const names = ownNames.length > 0 ? ownNames : workspaceNames;
 
   const standing = rows.flatMap((row) => {
     const line = rowLines(row, undefined)[0];

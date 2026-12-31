@@ -8,7 +8,7 @@ import { streamFrom } from "./act-stream.js";
 import { appStateReadsIn } from "./use-app-state.js";
 
 // SAFETY: each property sends the act it names, so this answers as the port's client does.
-const PANEL_ACTS = new Proxy({} as ActPortClient, {
+export const PANEL_ACTS: ActPortClient = new Proxy({} as ActPortClient, {
   get: (_none, kind: PortActKind) => (variables: ActVariables<PortActKind>) =>
     sendAct(kind, variables),
 });

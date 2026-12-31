@@ -1,0 +1,558 @@
+import { writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { NodeFileSystem } from "@effect/platform-node";
+import { it } from "@effect/vitest";
+import { UNSEQUENCED } from "@repo/host/pool-rows";
+import { temporaryDirectoryScoped } from "@repo/runtime/testing";
+import { invalidationBus } from "@repo/sync";
+import {
+  AGENT_VIEWPORT,
+  ENTITY_KIND,
+  MANAGER_THREAD_VIEWPORT,
+  MESSAGE_VIEWPORT,
+  type MessageColumns,
+  PLAN_VIEWPORT,
+  TURN_VIEWPORT,
+  type ViewportKind,
+  type ViewportScope,
+} from "@repo/sync/store-contract";
+import { Effect } from "effect";
+import { describe, expect } from "vitest";
+import { rowUpserted } from "./account-schema.js";
+import { type AccountSqlite, openAccountSqlite } from "./account-sqlite.js";
+import type { ExpoAsyncDatabase, OpenDatabaseAsync } from "./expo-sqlite-driver.js";
+import { protectedOpen } from "./file-protection.js";
+import { nodeOpenDatabaseAsync } from "./node-sqlite-stand-in.js";
+import { sqliteQueryEngine, sqliteRowStore } from "./sqlite-row-store.js";
+
+const device = Effect.gen(function* () {
+  const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
+  const file = `${root}/account.sqlite`;
+  const connections: { readonly own: boolean; readonly database: ExpoAsyncDatabase }[] = [];
+  const protectedPaths: string[] = [];
+  let open = 0;
+
+  const counted: OpenDatabaseAsync = async (name, options, directory) => {
+    const database = await nodeOpenDatabaseAsync(name, options, directory);
+    open += 1;
+    connections.push({ own: options?.useNewConnection === true, database });
+
+    return {
+      ...database,
+      closeAsync: async () => {
+        open -= 1;
+        await database.closeAsync();
+      },
+    };
+  };
+
+  const protecting = protectedOpen(
+    (paths) => protectedPaths.push(...paths),
+    (work) => work(),
+  );
+
+  return {
+    file,
+    connections,
+    protectedPaths,
+    openCount: () => open,
+    opening: () => openAccountSqlite(counted, protecting, file),
+  };
+});
+
+const opened = Effect.gen(function* () {
+  const made = yield* device;
+
+  const account = yield* Effect.acquireRelease(Effect.promise(made.opening), (database) =>
+    Effect.promise(() => database.close()),
+  );
+
+  return { ...made, account };
+});
+
+const task = (id: string, taken_at: number | null, payload: string) =>
+  rowUpserted("tasks", {
+    id,
+    workspace_id: "w1",
+    created_at: 1,
+    updated_at: 1,
+    taken_at,
+    payload,
+  });
+
+const message = (id: string, words: string, taken_at: number) =>
+  rowUpserted("inbox_messages", {
+    id,
+    thread_id: "t1",
+    created_at: 1,
+    words,
+    taken_at,
+    payload: "{}",
+  });
+
+const PRAGMAS = [
+  "journal_mode",
+  "synchronous",
+  "foreign_keys",
+  "busy_timeout",
+  "temp_store",
+  "cache_size",
+  "auto_vacuum",
+  "query_only",
+] as const;
+
+const settingsOf = ({ own, database }: { own: boolean; database: ExpoAsyncDatabase }) => ({
+  own,
+  settings: PRAGMAS.map(
+    (name) => Object.values(database.getAllSync(`PRAGMA ${name}`, [])[0] ?? {})[0],
+  ),
+});
+
+const WRITER = { own: false, settings: ["wal", 1, 1, 5000, 2, -16000, 2, 0] };
+
+const READER = { own: true, settings: ["wal", 2, 1, 5000, 2, -16000, 2, 1] };
+
+it.effect("opens a writer and a read-only reader, on first open and after a park", () =>
+  Effect.gen(function* () {
+    const { account, connections, file, protectedPaths } = yield* opened;
+    const first = connections.map(settingsOf);
+    yield* Effect.promise(account.park);
+    yield* Effect.promise(account.resume);
+
+    expect({ first, again: connections.slice(2).map(settingsOf) }).toEqual({
+      first: [WRITER, READER],
+      again: [WRITER, READER],
+    });
+    expect(protectedPaths).toEqual([
+      file.slice(0, file.lastIndexOf("/")),
+      file,
+      `${file}-wal`,
+      `${file}-shm`,
+    ]);
+  }),
+);
+
+it.effect("holds no file open in the background, where a write lands and a read waits", () =>
+  Effect.gen(function* () {
+    const { account, openCount } = yield* opened;
+    yield* Effect.promise(account.park);
+    const parkedAt = openCount();
+    yield* Effect.promise(() => account.write([task("a", 1, "away")]));
+    const written = openCount();
+    const reading = account.read("SELECT payload FROM tasks WHERE id = ?", ["a"]);
+    yield* Effect.promise(account.resume);
+    const rows = yield* Effect.promise(() => reading);
+
+    expect({ parkedAt, written, rows }).toEqual({
+      parkedAt: 0,
+      written: 0,
+      rows: [{ payload: "away" }],
+    });
+  }),
+);
+
+it.effect("a write that fails keeps none of its statements", () =>
+  Effect.gen(function* () {
+    const { account } = yield* opened;
+
+    const failed = yield* Effect.promise(() =>
+      account.write([task("a", 1, "kept"), { sql: "INSERT INTO nowhere VALUES (1)" }]).then(
+        () => false,
+        () => true,
+      ),
+    );
+
+    const rows = yield* Effect.promise(() => account.read("SELECT id FROM tasks"));
+
+    expect({ failed, rows }).toEqual({ failed: true, rows: [] });
+  }),
+);
+
+it.effect("a file that is no database fails to open and leaves no connection", () =>
+  Effect.gen(function* () {
+    const { file, opening, openCount } = yield* device;
+    writeFileSync(file, "not a database".repeat(100));
+
+    const failed = yield* Effect.promise(() =>
+      opening().then(
+        () => false,
+        () => true,
+      ),
+    );
+
+    expect({ failed, open: openCount() }).toEqual({ failed: true, open: 0 });
+  }),
+);
+
+it.effect(
+  "an older row never replaces a newer one, and an undated one lands and keeps the mark",
+  () =>
+    Effect.gen(function* () {
+      const { account } = yield* opened;
+      const payloads: unknown[] = [];
+
+      for (const row of [
+        task("a", 5, "first"),
+        task("a", 4, "older"),
+        task("a", 5, "same"),
+        task("a", 6, "newer"),
+        task("a", null, "undated"),
+        task("a", 1, "dated"),
+      ]) {
+        yield* Effect.promise(() => account.write([row]));
+        const [kept] = yield* Effect.promise(() => account.read("SELECT payload FROM tasks"));
+        payloads.push(kept?.payload);
+      }
+
+      expect(payloads).toEqual(["first", "first", "same", "newer", "undated", "undated"]);
+    }),
+);
+
+const FOUND = `SELECT inbox_messages.id FROM inbox_messages_fts
+JOIN inbox_messages ON inbox_messages.message_row = inbox_messages_fts.rowid
+WHERE inbox_messages_fts MATCH ? ORDER BY inbox_messages_fts.rank LIMIT 50`;
+
+it.effect(
+  "message search follows each message as it is added, changed, passed over, and gone",
+  () =>
+    Effect.gen(function* () {
+      const { account } = yield* opened;
+
+      const found = (words: string) =>
+        Effect.promise(async () => (await account.read(FOUND, [words])).map(({ id }) => id));
+
+      yield* Effect.promise(() => account.write([message("m1", "ship the build", 2)]));
+      const added = yield* found("buil");
+      yield* Effect.promise(() => account.write([message("m1", "stale words", 1)]));
+      const passedOver = yield* found("stale");
+      yield* Effect.promise(() => account.write([message("m1", "hold the release", 3)]));
+      const changed = [yield* found("buil"), yield* found("release")];
+
+      yield* Effect.promise(() =>
+        account.write([{ sql: "DELETE FROM inbox_messages WHERE id = ?", params: ["m1"] }]),
+      );
+
+      expect({ added, passedOver, changed, gone: yield* found("release") }).toEqual({
+        added: ["m1"],
+        passedOver: [],
+        changed: [[], ["m1"]],
+        gone: [],
+      });
+    }),
+);
+
+it.effect("a table whose version moved is made again alone, and unsent work stays", () =>
+  Effect.gen(function* () {
+    const { file, opening } = yield* device;
+    const account = yield* Effect.promise(opening);
+
+    const cursor = (read: string, table: string) => ({
+      sql: "INSERT INTO sync_cursors (read, workspace, table_name, cursor) VALUES (?, 'w1', ?, 'c')",
+      params: [read, table],
+    });
+
+    yield* Effect.promise(() =>
+      account.write([
+        task("a", 1, "{}"),
+        message("m1", "ship the build", 1),
+        cursor("taskList.plans", "tasks"),
+        cursor("inbox.messages", "inbox_messages"),
+        {
+          sql: "INSERT INTO outbox (name, idempotency_key, input, trace_parent, baggage) VALUES ('send', 'k1', '{}', 'trace', 'bag')",
+        },
+        { sql: "INSERT INTO refused (entry) VALUES ('{}')" },
+        rowUpserted("drafts", { task_id: "a", taken_at: 1, payload: "{}" }),
+      ]),
+    );
+    yield* Effect.promise(account.close);
+
+    const counts = Effect.gen(function* () {
+      const reopened = yield* Effect.promise(opening);
+
+      const [row] = yield* Effect.promise(() =>
+        reopened.read(`SELECT
+          (SELECT COUNT(*) FROM tasks) AS tasks,
+          (SELECT COUNT(*) FROM inbox_messages) AS messages,
+          (SELECT group_concat(read) FROM sync_cursors) AS cursors,
+          (SELECT group_concat(trace_parent || baggage) FROM outbox) AS outbox,
+          (SELECT COUNT(*) FROM refused) AS refused,
+          (SELECT COUNT(*) FROM drafts) AS drafts`),
+      );
+
+      yield* Effect.promise(reopened.close);
+
+      return row;
+    });
+
+    const bumped = (table: string) => {
+      const other = new DatabaseSync(file);
+      other
+        .prepare("UPDATE meta SET value = 'before' WHERE key = ?")
+        .run(`schema_version:${table}`);
+      other.close();
+    };
+
+    const whole = {
+      tasks: 1,
+      messages: 1,
+      cursors: "inbox.messages,taskList.plans",
+      outbox: "tracebag",
+      refused: 1,
+      drafts: 1,
+    };
+
+    expect(yield* counts).toEqual(whole);
+    bumped("tasks");
+    expect(yield* counts).toEqual({ ...whole, tasks: 0, cursors: "inbox.messages" });
+    bumped("inbox_messages");
+    expect(yield* counts).toEqual({ ...whole, tasks: 0, messages: 0, cursors: null });
+  }),
+);
+
+const QUERIES = {
+  tasks: {
+    updated:
+      "SELECT payload FROM tasks WHERE workspace_id = ? AND (updated_at, id) < (?, ?) ORDER BY updated_at DESC, id DESC LIMIT 50",
+    number: "SELECT payload FROM tasks WHERE number = ?",
+    originAgent: "SELECT payload FROM tasks WHERE workspace_id = ? AND origin_agent_id = ?",
+    managerAgent: "SELECT payload FROM tasks WHERE workspace_id = ? AND manager_agent_id = ?",
+    fromManager: "SELECT payload FROM tasks WHERE from_message_agent_id = ?",
+  },
+  agents: {
+    kind: "SELECT payload FROM agents WHERE workspace_id = ? AND kind = ? AND archived_at IS NULL ORDER BY created_at, id",
+    pinned:
+      "SELECT payload FROM agents WHERE pinned_at IS NOT NULL AND archived_at IS NULL ORDER BY pinned_at, id",
+    startedBy: "SELECT payload FROM agents WHERE started_by_agent_id = ? AND archived_at IS NULL",
+    startedFrom:
+      "SELECT payload FROM agents WHERE started_from_agent_id = ? ORDER BY created_at, id",
+    fromManager: "SELECT payload FROM agents WHERE from_message_agent_id = ?",
+    worksFor:
+      "SELECT agents.payload FROM agent_works_for JOIN agents ON agents.id = agent_works_for.agent_id WHERE agent_works_for.user_id = ?",
+  },
+  inbox: {
+    attention:
+      "SELECT payload FROM inbox_threads WHERE needs_attention = 1 AND (updated_at, id) < (?, ?) ORDER BY updated_at DESC, id DESC LIMIT 50",
+    updated:
+      "SELECT payload FROM inbox_threads WHERE (updated_at, id) < (?, ?) ORDER BY updated_at DESC, id DESC LIMIT 50",
+    agent:
+      "SELECT payload FROM inbox_threads WHERE agent_id = ? AND (updated_at, id) < (?, ?) ORDER BY updated_at DESC, id DESC LIMIT 50",
+    task: "SELECT payload FROM inbox_threads WHERE task_id = ? AND (updated_at, id) < (?, ?) ORDER BY updated_at DESC, id DESC LIMIT 50",
+    messages:
+      "SELECT payload FROM inbox_messages WHERE thread_id = ? AND (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT 50",
+    search: FOUND,
+  },
+  messages: {
+    chatId:
+      "SELECT payload FROM messages WHERE agent_id = ? AND chat_id = ? AND (seq, id) < (?, ?) ORDER BY seq DESC, id DESC LIMIT 50",
+    itemAgent: "SELECT payload FROM messages WHERE item_agent_id = ? ORDER BY item_id",
+    unsequenced: `SELECT payload FROM messages WHERE seq = ${UNSEQUENCED} ORDER BY item_id`,
+  },
+  comments: {
+    task: "SELECT payload FROM comment_threads WHERE task_id = ? AND page_id IS NULL",
+    page: "SELECT payload FROM comment_threads WHERE page_id = ?",
+  },
+  pages: {
+    task: "SELECT payload FROM pages WHERE task_id = ?",
+    agent: "SELECT payload FROM pages WHERE agent_id = ?",
+    record: "SELECT payload FROM task_records WHERE id = ?",
+    revisions: "SELECT payload FROM revisions WHERE task_id = ?",
+    draft: "SELECT payload FROM drafts WHERE task_id = ?",
+  },
+  heldRead: {
+    leastRecent: "SELECT read, key, size FROM held_read WHERE at <= ? ORDER BY at LIMIT 50",
+    byKey: "SELECT json FROM held_read WHERE read = ? AND key = ? AND version = ?",
+  },
+} as const;
+
+type EveryViewport = {
+  readonly [Kind in ViewportKind]: {
+    readonly [By in ViewportScope<Kind>["where"]["by"]]: Extract<
+      ViewportScope<Kind>["where"],
+      { readonly by: By }
+    >;
+  };
+};
+
+const VIEWPORTS: EveryViewport = {
+  turn: { transcript: { by: TURN_VIEWPORT.TRANSCRIPT, agentId: "a1", call: "own" } },
+  message: {
+    chat: { by: MESSAGE_VIEWPORT.CHAT, agentId: "a1" },
+    thread: { by: MESSAGE_VIEWPORT.THREAD, agentId: "a1", root: "r1" },
+    item: { by: MESSAGE_VIEWPORT.ITEM, itemId: "i1" },
+    pinned: { by: MESSAGE_VIEWPORT.PINNED, agentId: "a1" },
+  },
+  plan: {
+    open: { by: PLAN_VIEWPORT.OPEN, workspaceId: "w1" },
+    pinned: { by: PLAN_VIEWPORT.PINNED, workspaceId: "w1" },
+    children: { by: PLAN_VIEWPORT.CHILDREN, parentTaskId: "p1" },
+  },
+  agent: {
+    workspace: { by: AGENT_VIEWPORT.WORKSPACE, workspaceId: "w1" },
+    task: { by: AGENT_VIEWPORT.TASK, taskId: "p1" },
+  },
+  manager_thread: {
+    whole: { by: MANAGER_THREAD_VIEWPORT.WHOLE },
+    agent: { by: MANAGER_THREAD_VIEWPORT.AGENT, agentId: "a1" },
+  },
+};
+
+const SENT: MessageColumns = {
+  id: "m1",
+  agentId: "a1",
+  itemId: null,
+  threadRoot: null,
+  topLevel: true,
+  seq: 1,
+  clientKey: "k1",
+  pinnedAt: null,
+};
+
+const storeQueries = Effect.gen(function* () {
+  const ran: { readonly name: string; readonly sql: string }[] = [];
+  let name = "";
+  const noted = (sql: string) => ran.push({ name, sql });
+
+  const database: Pick<AccountSqlite, "read" | "write" | "writeOver"> = {
+    read: async (sql) => {
+      noted(sql);
+
+      return [];
+    },
+    write: async () => {},
+    writeOver: async (held, statements) => {
+      for (const { sql } of [...held, ...statements]) {
+        if (!sql.startsWith("INSERT")) noted(sql);
+      }
+
+      return held.map(() => []);
+    },
+  };
+
+  const engine = sqliteQueryEngine(database);
+
+  const store = sqliteRowStore({
+    database,
+    bus: invalidationBus(),
+    kinds: { turn: {}, message: {}, plan: {}, agent: {}, manager_thread: {}, transcript_head: {} },
+    hostColumns: {
+      turn: () => ({}),
+      message: () => ({}),
+      plan: ({ createdAt }) => ({ updated_at: createdAt }),
+      agent: () => ({ kind: "coder" }),
+      manager_thread: () => ({}),
+      transcript_head: () => ({}),
+    },
+  });
+
+  const kinds = Object.values(ENTITY_KIND);
+
+  for (const kind of kinds) {
+    if (kind === ENTITY_KIND.TRANSCRIPT_HEAD) continue;
+
+    for (const [by, where] of Object.entries(VIEWPORTS[kind])) {
+      name = `${kind}.${by}`;
+      yield* engine.viewport({ kind, where, limit: 50 });
+      yield* engine.viewport({ kind, where, limit: 50, after: { at: 1, id: "a" } });
+    }
+  }
+
+  const { turn, message: said } = VIEWPORTS;
+  name = "turn.replaced";
+  yield* store.replaceScope({
+    scope: { kind: ENTITY_KIND.TURN, where: turn.transcript },
+    rows: [],
+    takenAt: 1n,
+  });
+
+  for (const where of [said.chat, said.thread, said.item]) {
+    name = `message.${where.by}.replaced`;
+    yield* store.replaceScope({
+      scope: { kind: ENTITY_KIND.MESSAGE, where },
+      rows: [SENT],
+      takenAt: 1n,
+    });
+  }
+
+  for (const kind of kinds) {
+    name = `${kind}.keys`;
+    yield* store.getByKeys(kind, ["a", "b"]);
+    yield* store.commit([{ kind, upserts: [], deletes: ["a", "b"], takenAt: 1n }]);
+  }
+
+  name = "cursor";
+  yield* store.getCursor({ read: "turns", workspace: "w1" });
+
+  return ran;
+});
+
+const MATCHED_BY_WORDS = /^SCAN inbox_messages_fts VIRTUAL TABLE INDEX \d+:M\d+$/;
+
+const isSlow = (step: string) =>
+  (step.includes("SCAN") && !MATCHED_BY_WORDS.test(step)) || step.includes("USE TEMP B-TREE");
+
+describe("query plans", () => {
+  const plansOf = (read: AccountSqlite["read"]) =>
+    Effect.gen(function* () {
+      const written = Object.entries(QUERIES).flatMap(([family, queries]) =>
+        Object.entries(queries).map(([name, sql]) => ({ name: `${family}.${name}`, sql })),
+      );
+
+      const stored = yield* storeQueries;
+
+      return yield* Effect.promise(async () => {
+        const plans: { readonly name: string; readonly steps: readonly string[] }[] = [];
+
+        for (const { name, sql } of [...written, ...stored]) {
+          const steps = await read(`EXPLAIN QUERY PLAN ${sql}`);
+          plans.push({ name, steps: steps.map(({ detail }) => String(detail)) });
+        }
+
+        return plans;
+      });
+    });
+
+  it.effect("every query searches an index, and none sorts in a temporary B-tree", () =>
+    Effect.gen(function* () {
+      const { account } = yield* opened;
+      const plans = yield* plansOf(account.read);
+
+      expect(plans.filter(({ steps }) => steps.length === 0 || steps.some(isSlow))).toEqual([]);
+    }),
+  );
+
+  it.effect("every index the schema makes serves a query", () =>
+    Effect.gen(function* () {
+      const { account } = yield* opened;
+      const steps = (yield* plansOf(account.read)).flatMap((plan) => plan.steps).join("\n");
+
+      const indexes = yield* Effect.promise(() =>
+        account.read("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%'"),
+      );
+
+      expect(indexes.length).toBeGreaterThan(0);
+      expect(indexes.filter(({ name }) => !new RegExp(`\\b${name}\\b`).test(steps))).toEqual([]);
+    }),
+  );
+
+  it.effect("the gate refuses a full scan, a sort, and a word index read without a match", () =>
+    Effect.gen(function* () {
+      const { account } = yield* opened;
+
+      const slow = yield* Effect.promise(() =>
+        Promise.all(
+          [
+            "SELECT payload FROM tasks",
+            "SELECT payload FROM tasks WHERE workspace_id = ? ORDER BY number",
+            "SELECT rowid FROM inbox_messages_fts",
+          ].map(async (sql) =>
+            (await account.read(`EXPLAIN QUERY PLAN ${sql}`)).some(({ detail }) =>
+              isSlow(String(detail)),
+            ),
+          ),
+        ),
+      );
+
+      expect(slow).toEqual([true, true, true]);
+    }),
+  );
+});

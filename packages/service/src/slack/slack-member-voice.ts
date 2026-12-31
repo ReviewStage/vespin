@@ -73,7 +73,7 @@ function slackMemberVoiceOver(
     slackUserId,
     upload: (files) => uploadedFiles(api, transfer, files),
     reply: (channel, threadTs, content, uploaded) =>
-      messageWithUploaded(api, { channel, threadTs }, content, uploaded, undefined).pipe(
+      messageWithUploaded(api, { channel, threadTs }, content, uploaded).pipe(
         Effect.mapError(memberRefusalOf),
       ),
     update: (channel, ts, content) =>

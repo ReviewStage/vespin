@@ -1,10 +1,7 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { ACT_KIND } from "@repo/host/acts";
-import { selectAccount, selectIntegrations } from "@repo/host/app-state-reads";
-
-import { useMemo } from "react";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
+import { selectAccount } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { integrationsQuery, useHeld } from "@repo/host/react";
 import { useAppState } from "../host/use-app-state.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 
@@ -21,13 +18,12 @@ export function useSignedInWorkspaceId(): string | undefined {
 }
 
 export function useIntegrationsRead(active = true) {
-  const acts = useHostActs();
   const { accountId, workspaceId } = useSignedInWorkspace();
-  useLiveFollow(active ? workspaceId : undefined, (id) =>
-    acts[ACT_KIND.INTEGRATIONS_FOLLOW]({ workspaceId: id }),
-  );
-  const select = useMemo(() => selectIntegrations(workspaceId), [workspaceId]);
-  const held = useAppState(select);
+  const read = useHeld(integrationsQuery(workspaceId, active ? undefined : { rests: true }));
 
-  return { accountId, workspaceId, held };
+  return {
+    accountId,
+    workspaceId,
+    held: { rows: heldValue(read), failed: read.standing === HELD_STANDING.NEVER_FAILED },
+  };
 }

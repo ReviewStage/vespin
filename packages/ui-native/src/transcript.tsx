@@ -59,6 +59,7 @@ import { BUTTON_LOOK } from "./button.js";
 import { CallMarkRule } from "./call-mark.js";
 import { useCardStyle } from "./card.js";
 import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
+import { RedWordsBacking, useOverChatBackground } from "./chat-background.js";
 import {
   BUBBLE_CORNER,
   BUBBLE_PADDING,
@@ -132,7 +133,7 @@ import { NativeButton } from "./native-button.js";
 import { NativeWorkingFace, NativeWorkingMark } from "./native-marks.js";
 import { NativeText as Text, useTextRamp } from "./native-text.js";
 import { Picture } from "./picture.js";
-import { PictureSet } from "./picture-set.js";
+import { MESSAGE_BLEED, PictureSet, type StripBleed } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { usePlaceholderDrawn } from "./placeholder-scope.js";
 import { OwnPresses, Press } from "./press.js";
@@ -410,6 +411,10 @@ function rowWidthOf(item: TranscriptItem, drawing: RowDrawing): number {
   return rowWidth(drawing.column, item.depth) - chatWorkShift(item, drawing);
 }
 
+function rowBleed({ paddingLeft }: InsetResult): StripBleed {
+  return { start: paddingLeft, end: SPACE.S4 };
+}
+
 function reactionGroups(
   item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>,
   drawing: RowDrawing,
@@ -537,6 +542,7 @@ function InboxReplyBody({
             onOpenLink: drawing.onOpenLink,
           }}
           width={width}
+          bleed={MESSAGE_BLEED}
         />
       </MessageMenu>
     </>
@@ -552,8 +558,10 @@ function joinsStrip(shown: ShownMedia): boolean {
 
 function ShownRun({
   media,
+  bleed,
   drawing,
 }: {
+  readonly bleed: StripBleed;
   readonly media: readonly ShownMedia[];
   readonly drawing: RowDrawing;
 }) {
@@ -567,6 +575,7 @@ function ShownRun({
       return (
         <PictureSet
           key={key}
+          bleed={bleed}
           pictures={run.map((shown, at) => ({
             key: shown.id ?? String(at),
             source: shownSource(drawing, shown),
@@ -690,9 +699,12 @@ function ChannelSaid({
           })()}
       <HeldLeadProvider acts={threadAct} groups={reacting}>
         <PictureOriginProvider origin={origin}>
-          {item.shown === undefined ? null : <ShownRun media={item.shown} drawing={drawing} />}
+          {item.shown === undefined ? null : (
+            <ShownRun media={item.shown} bleed={MESSAGE_BLEED} drawing={drawing} />
+          )}
           <PictureSet
             atEnd={false}
+            bleed={MESSAGE_BLEED}
             pictures={(item.pictures ?? []).map((picture) => ({
               key: picture.key,
               source: picture.url ?? saidSource(drawing, picture.pictureId),
@@ -736,7 +748,7 @@ function ChannelSaid({
             return piece.kind === CHAT_PIECE.PICTURES ? (
               <HeldLeadProvider key={index} acts={threadAct} groups={reacting}>
                 <PictureOriginProvider origin={origin}>
-                  <ShownRun media={piece.pictures} drawing={drawing} />
+                  <ShownRun media={piece.pictures} bleed={MESSAGE_BLEED} drawing={drawing} />
                 </PictureOriginProvider>
               </HeldLeadProvider>
             ) : (
@@ -764,6 +776,7 @@ function ChannelSaid({
                         repository={drawing.repository}
                         onOpenLink={drawing.onOpenLink}
                         width={width}
+                        stripBleed={MESSAGE_BLEED}
                         wordPictures={item.wordPictures}
                         wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
                         after={lastWords ? editedAfter(item, sender.name, drawing) : undefined}
@@ -1600,6 +1613,7 @@ function OpeningCard({
   const { open } = card;
   const look = CARD_LOOK[card.lead];
   const cardStyle = useCardStyle();
+  const overBackground = useOverChatBackground();
 
   return (
     <View style={cardStyle}>
@@ -1607,7 +1621,7 @@ function OpeningCard({
         words={item.words}
         link={drawing.messageLink?.(item.place.row)}
         width={rowWidth(drawing.column)}
-        surface={colors.SURFACE}
+        surface={overBackground ? "transparent" : colors.SURFACE}
         undelivered={drawing.undelivered?.(item.place.row)}
       >
         <Press
@@ -2143,19 +2157,23 @@ function WorkerRow({ item, drawing }: { readonly item: WorkerItem; readonly draw
         <StandingMark standing={endStanding(item)} />
       </Press>
       {item.failure === undefined ? null : (
-        <View style={[styles.body, styles.failure]}>
-          <SymbolView
-            name={glyphSymbol(GLYPH.FAILED)}
-            size={size}
-            tintColor={colors.DANGER}
-            accessibilityElementsHidden
-          />
-          <Text
-            selectable
-            style={{ flex: 1, fontSize: ROLE_SIZE.ROW_LINE, color: colors.DANGER_TEXT }}
-          >
-            {item.failure}
-          </Text>
+        <View style={styles.body}>
+          <RedWordsBacking>
+            <View style={styles.failure}>
+              <SymbolView
+                name={glyphSymbol(GLYPH.FAILED)}
+                size={size}
+                tintColor={colors.DANGER}
+                accessibilityElementsHidden
+              />
+              <Text
+                selectable
+                style={{ flex: 1, fontSize: ROLE_SIZE.ROW_LINE, color: colors.DANGER_TEXT }}
+              >
+                {item.failure}
+              </Text>
+            </View>
+          </RedWordsBacking>
         </View>
       )}
       {item.open && !opens ? (
@@ -2206,10 +2224,12 @@ function saidOrigin(item: SaidItem, writers: TranscriptWriters | undefined): Pic
 function SaidCarried({
   item,
   atEnd,
+  bleed,
   drawing,
 }: {
   readonly item: SaidItem;
   readonly atEnd: boolean;
+  readonly bleed: StripBleed;
   readonly drawing: RowDrawing;
 }) {
   return (
@@ -2217,6 +2237,7 @@ function SaidCarried({
       <PictureOriginProvider origin={saidOrigin(item, drawing.writers)}>
         <PictureSet
           atEnd={atEnd}
+          bleed={bleed}
           pictures={(item.pictures ?? []).map((picture) => ({
             key: picture.key,
             source: picture.url ?? saidSource(drawing, picture.pictureId),
@@ -2308,7 +2329,12 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
       )}
       {(item.pictures ?? []).length + (item.files ?? []).length === 0 ? null : (
         <WaitingContent waiting={waiting} style={[styles.bubbleCarried, side]}>
-          <SaidCarried item={item} atEnd={!item.received} drawing={drawing} />
+          <SaidCarried
+            item={item}
+            atEnd={!item.received}
+            bleed={rowBleed(inset(0))}
+            drawing={drawing}
+          />
         </WaitingContent>
       )}
       {words.trim() === "" ? (
@@ -2358,7 +2384,8 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
 
 function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing: RowDrawing }) {
   const { writers } = drawing;
-  const carried = <SaidCarried item={item} atEnd={false} drawing={drawing} />;
+  const bleed = item.card === undefined ? MESSAGE_BLEED : rowBleed(inset(0));
+  const carried = <SaidCarried item={item} atEnd={false} bleed={bleed} drawing={drawing} />;
   const undelivered = drawing.undelivered?.(item.place.row);
   const waiting = undelivered === undefined && drawing.waiting?.(item.place.row);
   const undeliveredUnder = <UndeliveredUnder line={undelivered} />;
@@ -2449,6 +2476,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
                     repository={drawing.repository}
                     onOpenLink={drawing.onOpenLink}
                     width={width}
+                    stripBleed={MESSAGE_BLEED}
                     wordPictures={item.wordPictures}
                     wordPicture={(picture) =>
                       wordPictureOf(drawing, item.wordPictures?.get(picture))
@@ -2612,6 +2640,7 @@ function RowBody({
                   repository={drawing.repository}
                   onOpenLink={drawing.onOpenLink}
                   width={rowWidthOf(item, drawing)}
+                  stripBleed={rowBleed(rowInset(item, drawing))}
                 />
               </MessageWords>
             </View>
@@ -2659,7 +2688,7 @@ function RowBody({
       return (
         <View style={[styles.row, mediaInset, styles.media]}>
           <HeldLeadProvider acts={workActs}>
-            <ShownRun media={item.media} drawing={drawing} />
+            <ShownRun media={item.media} bleed={rowBleed(mediaInset)} drawing={drawing} />
           </HeldLeadProvider>
         </View>
       );
@@ -3153,6 +3182,7 @@ export function AgentTranscript({
   }, [askIndex]);
   const [askShown, setAskShown] = useState(true);
   const colors = useColors();
+  const overBackground = useOverChatBackground();
   const sidesInset = useStackSideInset();
   const shownTold = useRef(onRowsShown);
   useEffect(() => {
@@ -3545,7 +3575,7 @@ export function AgentTranscript({
   return (
     <SafeAreaView
       edges={sidesInset ? NO_EDGES : SIDE_EDGES}
-      style={[styles.list, { backgroundColor: colors.GROUND }]}
+      style={[styles.list, { backgroundColor: overBackground ? "transparent" : colors.GROUND }]}
     >
       <View
         style={styles.list}

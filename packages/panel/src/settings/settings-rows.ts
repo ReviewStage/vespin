@@ -34,22 +34,19 @@ const PAGE_CAPABILITY = {
 export function settingsPageShown(
   view: SettingsView,
   capabilities: readonly HostCapability[],
-  billing: boolean,
 ): boolean {
   const capability: HostCapability | null = PAGE_CAPABILITY[view];
 
   return (
-    (capability === null || capabilities.includes(capability)) &&
-    (view !== SETTINGS_VIEW.BILLING || billing)
+    (capability === null || capabilities.includes(capability)) && view !== SETTINGS_VIEW.BILLING
   );
 }
 
 export function shownSettingsView(
   view: SettingsView,
   capabilities: readonly HostCapability[],
-  billing: boolean,
 ): SettingsView {
-  return settingsPageShown(view, capabilities, billing) ? view : SETTINGS_VIEW.ACCOUNT;
+  return settingsPageShown(view, capabilities) ? view : SETTINGS_VIEW.ACCOUNT;
 }
 
 export function shownWorkspace(control: ListedWorkspaces): Workspace | undefined {
@@ -63,14 +60,12 @@ export function settingsRowsInput({
   account,
   capabilities,
   workspace,
-  billing = false,
   features,
 }: {
   settings?: AppSettingsView | undefined;
   account: AccountSnapshot;
   capabilities: readonly HostCapability[];
   workspace?: ListedWorkspaces | undefined;
-  billing?: boolean;
   features?: SettingsSearchInput["features"];
 }): SettingsSearchInput | undefined {
   if (!settings) return undefined;
@@ -82,7 +77,6 @@ export function settingsRowsInput({
     accountDrawn,
     capabilities,
     workspace: shown,
-    billing,
     features,
   };
 }

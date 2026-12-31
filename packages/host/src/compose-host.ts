@@ -34,7 +34,7 @@ import {
 } from "@repo/features/client-identity";
 import { HostedInstalledSkillClient } from "@repo/features/installed-skill-client";
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
-import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_POLL, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MESSAGE_QUOTES_READ } from "@repo/features/message-quotes-live";
 import { MANAGER_THREAD_ROWS_READ, MESSAGES_READ } from "@repo/features/messages-live";
@@ -131,6 +131,7 @@ import { type KeepingSession, keepingSessions } from "./keeping-sessions.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "./kept-content.js";
 import { heardWords, keptWordsInMemory } from "./kept-words.js";
 import { shutdownStepsFlushingEvents } from "./lifecycle.js";
+import { LiveReadGathering, type LiveReadHub, liveReadHub } from "./live-read-hub.js";
 import { liveSocketClient } from "./live-socket.js";
 import {
   inboxKeepingOf,
@@ -193,6 +194,12 @@ type HostAssemblyRequirements =
   | FileSystem.FileSystem
   | Path.Path
   | HttpClient.HttpClient;
+
+function poolSyncParams(poll: boolean, sync: string | undefined) {
+  if (sync === undefined) return undefined;
+
+  return poll || sync === "" ? { sync } : { sync, [LIVE_POLL.HOLD]: LIVE_POLL.UNHELD };
+}
 
 function goneWhereNotFound<A extends object>(answer: A) {
   return "failure" in answer
@@ -334,7 +341,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 > {
   const platform = new Set<HostPlatformConcern>(chosen);
 
-  const build = Effect.gen(function* () {
+  const composed = Effect.fnUntraced(function* (liveReads: LiveReadHub) {
     const kernel = yield* HostKernelTag;
     const identity = yield* AppIdentity;
     const hostService = yield* HostService;
@@ -577,7 +584,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
               {
                 ...messagesParams(key),
                 userId,
-                ...(sync === undefined ? undefined : { sync }),
+                ...poolSyncParams(poll, sync),
                 ...(before === undefined ? undefined : { before }),
               },
               poll ? { after } : undefined,
@@ -602,7 +609,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             MANAGER_THREAD_ROWS_READ,
             {
               userId,
-              ...(sync === undefined ? undefined : { sync }),
+              ...poolSyncParams(poll, sync),
               ...(before === undefined ? undefined : { before }),
             },
             poll ? { after } : undefined,
@@ -1383,6 +1390,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       concerns: new Set(Object.values(HOST_CONCERN).filter(running)),
       startOrder: HOST_START_ORDER.flatMap((name) => (running(name) ? [concerns[name]] : [])),
       inboxRows: inboxRowsSource(pool, keptWords),
+      liveReads,
       ...(kernel.runMode.requiresAccount
         ? undefined
         : { fixtureInbox: fixtureInboxStore(pool, keptWords) }),
@@ -1419,6 +1427,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     };
 
     return assembly;
+  });
+
+  const build = Effect.suspend(() => {
+    const { hub, gather } = liveReadHub();
+
+    return Effect.provideService(composed(hub), LiveReadGathering, gather);
   });
 
   const checked: Layer.Layer<

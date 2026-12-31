@@ -11,8 +11,8 @@ import {
 import { Clock, type Context, Duration, Effect, type Fiber, Schedule, Scope } from "effect";
 
 export const UPDATE_ENDPOINT = {
-  UPDATE_FEED_URL: "https://github.com/ReviewStage/vespin/releases/latest/download/",
-  LATEST_RELEASE_PAGE_URL: "https://github.com/ReviewStage/vespin/releases/latest",
+  UPDATE_FEED_URL: "https://github.com/stageinc/vespin/releases/latest/download/",
+  LATEST_RELEASE_PAGE_URL: "https://github.com/stageinc/vespin/releases/latest",
   CHANGELOG_PAGE_URL: LINK_PAGE.CHANGELOG,
 } as const;
 

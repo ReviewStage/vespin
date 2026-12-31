@@ -195,6 +195,7 @@ import {
   ManagerAsksProvider,
   ThreadHeldReplies,
   useChatAsks,
+  useMessageAsks,
   useMessageResolve,
   useRevealedAskRead,
   useThreadWaits,
@@ -242,6 +243,8 @@ import {
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { SlackUnsentLine } from "./slack-unsent-line.js";
+import { ThreadGallery } from "./thread-gallery.js";
+import { chatThreadMedia, type ThreadMediaLine } from "./thread-gallery-media.js";
 import { olderStanding, type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
 import { newestThreadMessage, useThreadSuggestAsk } from "./thread-suggest.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
@@ -462,6 +465,7 @@ function ManagerMessage({
   const workDrawn = work !== null && (toggle.shown || finding);
 
   const workRest = useUntilFound<HTMLDivElement>(workDrawn && !toggle.shown, toggle.onShow);
+  const asks = useMessageAsks(message.id);
 
   return (
     <ChatMessageBody agentId={doors.agentId} message={message}>
@@ -479,6 +483,7 @@ function ManagerMessage({
             pinned={chatPinnedWords(message)}
             pinnedBy={chatPinnedBy(message)}
             open={thread.open}
+            asks={asks}
             later={later?.mark}
             contextMenu={actions.contextMenu}
             held={actions.held}
@@ -975,6 +980,19 @@ function heldRowsOf(
       held,
     })),
   );
+}
+
+function threadLineOf(row: ChatRow): readonly ThreadMediaLine[] {
+  switch (row.kind) {
+    case CHAT_ROW.MESSAGE:
+      return [{ kind: CHAT_THREAD_LINE.CHAT, message: row.line.message }];
+    case CHAT_ROW.ANSWER:
+      return [{ kind: CHAT_THREAD_LINE.INBOX, item: row.item, message: row.message }];
+    case CHAT_ROW.RESOLVED:
+      return [{ kind: CHAT_THREAD_LINE.RESOLVED, item: row.item, resolve: row.resolve }];
+    default:
+      return [];
+  }
 }
 
 function threadRowsOf(
@@ -2544,6 +2562,8 @@ function ManagerThreadTabBody({
 
   const askScope = logDrawn ? list : NO_SCOPE;
 
+  const threadMedia = () => chatThreadMedia(rows.flatMap(threadLineOf), pictures, asks);
+
   const log =
     failure !== undefined ? (
       <TranscriptReadFailed
@@ -2599,29 +2619,31 @@ function ManagerThreadTabBody({
         <AgentTabFrame label={TAB_WORDS.THREAD} drops>
           <AgentPicturesProvider value={pictures}>
             <UndeliveredLines value={marks}>
-              {log}
-              <AgentTabFoot>
-                <ChatThreadBox
-                  messages={threadIds}
-                  shown={shown}
-                  agent={agent}
-                  replyScope={askScope}
-                  inThread={composer.sendWords}
-                  askAt={logDrawn ? askAt : undefined}
-                  takesFocus={takesFocus}
-                  read={chatBox.transcript}
-                  chatBox={chatBox.dock({
-                    box: threadReplyBox(box),
-                    approvalsWaiting: chatBox.approvals.waiting,
-                    transcript: chatBox.transcript,
-                    queue: undefined,
-                    wording: THREAD_BOX_WORDS,
-                    replyScope: logDrawn ? list : undefined,
-                    takesFocus,
-                    suggestsIn: root,
-                  })}
-                />
-              </AgentTabFoot>
+              <ThreadGallery media={threadMedia}>
+                {log}
+                <AgentTabFoot>
+                  <ChatThreadBox
+                    messages={threadIds}
+                    shown={shown}
+                    agent={agent}
+                    replyScope={askScope}
+                    inThread={composer.sendWords}
+                    askAt={logDrawn ? askAt : undefined}
+                    takesFocus={takesFocus}
+                    read={chatBox.transcript}
+                    chatBox={chatBox.dock({
+                      box: threadReplyBox(box),
+                      approvalsWaiting: chatBox.approvals.waiting,
+                      transcript: chatBox.transcript,
+                      queue: undefined,
+                      wording: THREAD_BOX_WORDS,
+                      replyScope: logDrawn ? list : undefined,
+                      takesFocus,
+                      suggestsIn: root,
+                    })}
+                  />
+                </AgentTabFoot>
+              </ThreadGallery>
             </UndeliveredLines>
           </AgentPicturesProvider>
         </AgentTabFrame>

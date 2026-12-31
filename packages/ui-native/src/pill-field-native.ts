@@ -10,9 +10,6 @@ export interface NativePill {
   readonly thumbnail?: string | undefined;
   readonly video?: string | undefined;
   readonly emoji?: string | undefined;
-  readonly emojiFill?: string | undefined;
-  readonly emojiFillDark?: string | undefined;
-  readonly emojiEdge?: string | undefined;
   readonly faceLetter?: string | undefined;
   readonly faceHue?: string | undefined;
   readonly faceHueDark?: string | undefined;

@@ -12,6 +12,7 @@ import type { InboxItem } from "@repo/features/inbox-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
+import { MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
   managerIsOnlyYours,
   managerLockWords,
@@ -104,6 +105,7 @@ import { useDropsHanded } from "../tasks/handed-drops.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import { ThreadDoneKey } from "../tasks/inbox-feed.js";
 import { ManagerAsksProvider, useManagerAsks } from "../tasks/manager-chat-ask.js";
+import { ManagerChatBackground, useManagerBackground } from "../tasks/manager-chat-background.js";
 import { ManagerInstructionsProvider } from "../tasks/manager-chat-intro.js";
 import { ManagerChatPinsTab } from "../tasks/manager-chat-pins-tab.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
@@ -601,7 +603,7 @@ function OwnAgentPage({
   const messageAsked = useMessageAsked(agent.id);
 
   const chosenThread = useSelector(held.inboxThread);
-  const inboxView = useInboxView(chosenThread, mailThread.thread);
+  const inboxView = useInboxView(chosenThread, mailThread);
 
   const setChosenThread = (next: string | undefined) => held.inboxThread.setState(() => next);
 
@@ -709,6 +711,8 @@ function OwnAgentPage({
 
   const panels = (value: ManagerView) => ({ tab: `${ids}tab-${value}`, panel: `${ids}panel` });
   const chat = manager && view === MANAGER_VIEW.MESSAGES;
+  const chosenBackground = useManagerBackground(agent.background);
+  const background = chat ? chosenBackground : undefined;
 
   const openTarget = (target: ToolTarget) => {
     if (target.kind !== TOOL_TARGET.TASK) return;
@@ -1004,8 +1008,16 @@ function OwnAgentPage({
                 className="agent-page"
                 aria-label={label}
                 data-chat={chat ? "" : undefined}
+                data-background={background?.kind}
                 hidden={sidePanel.fullScreen}
               >
+                {background === undefined ? null : (
+                  <ManagerChatBackground
+                    agentId={agent.id}
+                    background={background}
+                    color={agent.face?.color ?? MANAGER_FACE_COLOR.GRAY}
+                  />
+                )}
                 {away !== undefined && view !== MANAGER_VIEW.MESSAGES ? (
                   <PhoneHead
                     place={PHONE_PLACE}

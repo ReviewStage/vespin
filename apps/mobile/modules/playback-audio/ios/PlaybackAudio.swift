@@ -67,7 +67,7 @@ public final class PlaybackAudio {
     PlaybackSession.set(ObjectIdentifier(self), heard: false)
   }
 
-  public var hasSound: Bool {
+  @MainActor private var hasSound: Bool {
     player.currentItem?.tracks.contains { $0.assetTrack?.mediaType == .audio } ?? false
   }
 

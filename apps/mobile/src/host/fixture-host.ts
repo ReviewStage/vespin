@@ -13,7 +13,6 @@ import {
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_SCOPE, type AutomationWorkspaceRun } from "@repo/features/automation-wire";
-import { BILLING_USAGE_KIND, type BillingStatusAnswer } from "@repo/features/billing-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
@@ -21,7 +20,10 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
-import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
+import type {
+  GitHubRepositoriesAnswer,
+  WorkspaceTokenRepository,
+} from "@repo/features/github-repositories-wire";
 import {
   GITHUB_TOKEN_STATUS,
   type GitHubTokenSummary,
@@ -157,6 +159,7 @@ import {
   viewChoicesAppState,
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
+import { FIXTURE_MANAGER_PHOTO } from "@repo/host/fixture-manager-photo";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
@@ -430,6 +433,22 @@ function withoutChiefOfStaff(lists: TaskListParts): TaskListParts {
   return { ...lists, taskAgents: agents.filter((agent) => !servesAsChief(agent)) };
 }
 
+function withManagerPhoto(lists: TaskListParts): TaskListParts {
+  const agents = lists.taskAgents;
+
+  const plain = (agent: ListedAgent) =>
+    agent.kind === AGENT_KIND.MANAGER && agent.background !== FIXTURE_MANAGER_PHOTO;
+
+  if (agents === undefined || !agents.some(plain)) return lists;
+
+  return {
+    ...lists,
+    taskAgents: agents.map((agent) =>
+      plain(agent) ? { ...agent, background: FIXTURE_MANAGER_PHOTO } : agent,
+    ),
+  };
+}
+
 function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnapshot {
   const automations = held[LIVE_READ.AUTOMATIONS];
   const listed = automations?.[FIXTURE_IDS.WORKSPACE];
@@ -451,6 +470,8 @@ function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnap
 const EMPTY_TASKS = new WeakSet<object>();
 
 const NO_CHIEF_OF_STAFF = new WeakSet<object>();
+
+const MANAGER_PHOTOS = new WeakSet<object>();
 
 const INBOX_STORED = new WeakSet<object>();
 
@@ -614,7 +635,7 @@ function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppSt
 const MERGED_FOLLOW_UP = {
   number: 131,
   title: "Let an owner resend an invite that expired from the members page, with a fresh link",
-  url: "https://github.com/ReviewStage/vespin/pull/131",
+  url: "https://github.com/stageinc/vespin/pull/131",
 } as const;
 
 const MERGED = new WeakMap<
@@ -873,23 +894,36 @@ function keepAppRepositories(
   return rows;
 }
 
-const FIXTURE_BILLING: BillingStatusAnswer = {
-  live: true,
-  setUp: true,
-  blocked: false,
-  usage: [{ kind: BILLING_USAGE_KIND.SANDBOX_SESSION, amountMicroUsd: 12_480_000 }],
-  includedMicroUsd: 20_000_000,
-  owedMicroUsd: 0,
-};
+type TokenListings = Readonly<
+  Record<string, { readonly rows: readonly WorkspaceTokenRepository[] }>
+>;
 
-function stagedBilling(
-  held: AppStateSnapshot,
-): AppStateSnapshot[typeof LIVE_READ.WORKSPACE_BILLING] {
-  const billing = held[LIVE_READ.WORKSPACE_BILLING];
+const TOKEN_REPOSITORIES = new WeakMap<object, TokenListings>();
 
-  if (billing[FIXTURE_IDS.WORKSPACE]?.rows !== undefined) return billing;
+function keepTokenRepositories(
+  state: FixtureState,
+  act: PortActCall,
+): PortActResult<typeof ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET> | undefined {
+  if (act.kind !== ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET) return undefined;
+  const { workspaceId, repositories, added, alsoRemoved = [] } = act.payload;
+  const held = state.snapshot()[LIVE_READ.TOKEN_REPOSITORIES][workspaceId]?.rows;
 
-  return { ...billing, [FIXTURE_IDS.WORKSPACE]: { rows: FIXTURE_BILLING } };
+  if (held === undefined) return undefined;
+  const removed = new Set(added ? alsoRemoved : repositories);
+
+  const arrived = (added ? repositories : []).map((fullName) => ({
+    fullName,
+    addedBy: "Dean Stratakos",
+    addedAt: Date.now(),
+    removable: true,
+  }));
+
+  const rows = [...arrived, ...held.filter((one) => !removed.has(one.fullName))];
+
+  TOKEN_REPOSITORIES.set(state, { ...TOKEN_REPOSITORIES.get(state), [workspaceId]: { rows } });
+  stageFixture(state);
+
+  return rows;
 }
 
 const KEPT_SENDS = new WeakMap<object, ReadonlyMap<string, readonly SendingMessage[]>>();
@@ -1138,6 +1172,8 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
   if (scenario.noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
+  if (scenario.managerPhoto) MANAGER_PHOTOS.add(state);
+
   if (scenario.unsentSends) UNSENT_SENDS.add(state);
 
   if (scenario.dueReminder && !THREAD_REMINDERS.has(state)) {
@@ -1268,11 +1304,14 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     network: stagedNetwork(held, scenario.updateNeeded === true),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, state),
     [LIVE_READ.MODELS]: stagedModels(inbox, state),
-    [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
     [LIVE_READ.GITHUB_TOKEN]: stagedGitHubToken(state, inbox),
     [LIVE_READ.REPOSITORY_LISTS]: {
       ...inbox[LIVE_READ.REPOSITORY_LISTS],
       ...APP_REPOSITORIES.get(state),
+    },
+    [LIVE_READ.TOKEN_REPOSITORIES]: {
+      ...inbox[LIVE_READ.TOKEN_REPOSITORIES],
+      ...TOKEN_REPOSITORIES.get(state),
     },
   };
 
@@ -1286,7 +1325,8 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   );
 
   const emptied = EMPTY_TASKS.has(state) ? withoutTasks(landed) : landed;
-  const lists = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
+  const chiefed = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
+  const lists = MANAGER_PHOTOS.has(state) ? withManagerPhoto(chiefed) : chiefed;
 
   stagedLists.add(lists);
   state.update(
@@ -2094,7 +2134,7 @@ export function fixtureActs(
 
         if (token !== undefined) return Promise.resolve(token);
 
-        const repositories = keepAppRepositories(state, act);
+        const repositories = keepAppRepositories(state, act) ?? keepTokenRepositories(state, act);
 
         if (repositories !== undefined) return Promise.resolve(repositories);
 

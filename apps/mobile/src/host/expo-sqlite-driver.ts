@@ -32,7 +32,7 @@ const ACCOUNT_PRAGMAS = `${WRITER_PRAGMAS} PRAGMA temp_store = MEMORY;`;
 
 const READER_PRAGMAS = "PRAGMA busy_timeout = 50; PRAGMA query_only = ON;";
 
-const OWN_CONNECTION: SQLiteOpenOptions = { useNewConnection: true };
+export const OWN_CONNECTION: SQLiteOpenOptions = { useNewConnection: true };
 
 type BindValues = SQLiteBindValue[];
 
@@ -51,7 +51,7 @@ interface ExpoDatabase {
 
 type OpenDatabase = (databaseName: string, options: undefined, directory: string) => ExpoDatabase;
 
-interface ExpoAsyncDatabase {
+export interface ExpoAsyncDatabase {
   readonly execAsync: (source: string) => Promise<void>;
   readonly runAsync: (source: string, params: BindValues) => Promise<SQLiteRunResult>;
   readonly getAllAsync: <Row>(source: string, params: BindValues) => Promise<Row[]>;
@@ -59,7 +59,7 @@ interface ExpoAsyncDatabase {
   readonly closeAsync: () => Promise<void>;
 }
 
-type OpenDatabaseAsync = (
+export type OpenDatabaseAsync = (
   databaseName: string,
   options: SQLiteOpenOptions | undefined,
   directory: string,
@@ -70,7 +70,7 @@ interface PlacedFile {
   readonly folder: string;
 }
 
-function placed(file: string): PlacedFile {
+export function placed(file: string): PlacedFile {
   const slash = file.lastIndexOf("/");
 
   if (slash <= 0 || slash === file.length - 1) throw new Error(`not a file in a folder: ${file}`);
@@ -110,7 +110,7 @@ interface KeptConnections {
   reader: ExpoAsyncDatabase | undefined;
 }
 
-async function openedWith(
+export async function openedWith(
   opening: Promise<ExpoAsyncDatabase>,
   pragmas: string,
 ): Promise<ExpoAsyncDatabase> {
@@ -149,7 +149,7 @@ async function connectionsAt(
   return { writer: writer.value, reader: reader.value };
 }
 
-async function connectionsClosed(connections: KeptConnections): Promise<void> {
+export async function connectionsClosed(connections: KeptConnections): Promise<void> {
   const { reader, writer } = connections;
 
   if (reader !== undefined) {
@@ -160,7 +160,7 @@ async function connectionsClosed(connections: KeptConnections): Promise<void> {
   await writer.closeAsync();
 }
 
-function primitivesOver(open: ExpoAsyncDatabase): SqlitePrimitives {
+export function primitivesOver(open: ExpoAsyncDatabase): SqlitePrimitives {
   return {
     exec: (sql) => open.execAsync(sql),
     all: (sql, params) => open.getAllAsync<SqliteRow>(sql, bindValues(params)),

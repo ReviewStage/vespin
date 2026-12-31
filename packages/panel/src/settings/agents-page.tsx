@@ -406,6 +406,7 @@ export function AgentsPage({
     <>
       <SettingsGroup title={SETTINGS_SCOPE_HEADING.YOU}>
         <AgentsSection signedIn={signedIn} ownKeys={ownKeys} view={view} />
+        {signedIn && view !== undefined ? <VoiceSection view={view} /> : null}
         <SettingsSection
           {...settingsSectionHead(SECTION.PROVIDERS)}
           caption={PROVIDERS_CAPTION}
@@ -413,7 +414,6 @@ export function AgentsPage({
         >
           <AgentAuthSection signedIn={signedIn} />
         </SettingsSection>
-        {signedIn && view !== undefined ? <VoiceSection view={view} /> : null}
         {signedIn && view !== undefined ? <ManagersSection view={view} /> : null}
       </SettingsGroup>
       <WorkspaceApiKeysSection signedIn={signedIn} />

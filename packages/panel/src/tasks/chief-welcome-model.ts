@@ -1,11 +1,12 @@
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
+import { SETUP_WORDS } from "@repo/settings";
 
 export const CHIEF_START = {
   SETUP_TITLE: "Get set up",
   ASKS_TITLE: "Try one of these",
   MANAGERS: "Create your Managers",
   ENVIRONMENT: "Set up your cloud environment",
-  AGENT: "Connect an agent",
+  AGENT: SETUP_WORDS.AGENT,
   GITHUB: "Connect GitHub",
   FIRST_TASK: "Ask for your first task",
   FIRST_TASK_DONE: "Sent. Your Chief of Staff takes it from here.",

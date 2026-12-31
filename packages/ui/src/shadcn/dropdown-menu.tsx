@@ -30,7 +30,7 @@ type DropdownMenuPlacement = Pick<
   | "collisionBoundary"
   | "collisionAvoidance"
   | "collisionPadding"
-> & { layer?: string | undefined };
+> & { layer?: string | undefined; container?: HTMLElement | undefined };
 
 function DropdownMenuContent({
   align = "start",
@@ -42,11 +42,12 @@ function DropdownMenuContent({
   collisionAvoidance,
   collisionPadding,
   layer,
+  container,
   className,
   ...props
 }: MenuPrimitive.Popup.Props & DropdownMenuPlacement) {
   return (
-    <MenuPrimitive.Portal>
+    <MenuPrimitive.Portal container={container}>
       <MenuPrimitive.Positioner
         className="isolate z-menu data-[layer=dialog]:z-menu-over-dialog"
         data-layer={layer}

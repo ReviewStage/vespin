@@ -44,20 +44,20 @@ const README = { path: "README.md", folder: false };
 describe("repositoriesPathCandidates", () => {
   it("offers a lone repository's files as a task agent's picker does, with no repository folder", () => {
     const rows = repositoriesPathCandidates(
-      [{ repository: "ReviewStage/vespin", paths: [README] }],
+      [{ repository: "stageinc/vespin", paths: [README] }],
       "stage",
     );
 
     expect(offeredFiles(rows, "files:")).toEqual([
-      { name: "README.md", target: "https://github.com/ReviewStage/vespin/blob/HEAD/README.md" },
+      { name: "README.md", target: "https://github.com/stageinc/vespin/blob/HEAD/README.md" },
     ]);
   });
 
   it("browses each of several repositories under a folder named for it, and finds a path in each", () => {
     const rows = repositoriesPathCandidates(
       [
-        { repository: "ReviewStage/vespin", paths: [README] },
-        { repository: "ReviewStage/site", paths: [README] },
+        { repository: "stageinc/vespin", paths: [README] },
+        { repository: "stageinc/site", paths: [README] },
       ],
       "stage",
     );
@@ -65,13 +65,13 @@ describe("repositoriesPathCandidates", () => {
     expect(offeredFiles(rows, "files:").map((row) => row.name)).toEqual(["vespin/", "site/"]);
 
     expect(offeredFiles(rows, "files:site/")).toEqual([
-      { name: "site/", target: "https://github.com/ReviewStage/site" },
-      { name: "README.md", target: "https://github.com/ReviewStage/site/blob/HEAD/README.md" },
+      { name: "site/", target: "https://github.com/stageinc/site" },
+      { name: "README.md", target: "https://github.com/stageinc/site/blob/HEAD/README.md" },
     ]);
 
     expect(offeredFiles(rows, "files:readme").map((row) => row.target)).toEqual([
-      "https://github.com/ReviewStage/vespin/blob/HEAD/README.md",
-      "https://github.com/ReviewStage/site/blob/HEAD/README.md",
+      "https://github.com/stageinc/vespin/blob/HEAD/README.md",
+      "https://github.com/stageinc/site/blob/HEAD/README.md",
     ]);
   });
 
@@ -366,7 +366,7 @@ describe("mentionOffer category order", () => {
     const rows = repositoriesPathCandidates(
       [
         {
-          repository: "ReviewStage/vespin",
+          repository: "stageinc/vespin",
           paths: [
             { path: "src", folder: true },
             { path: "src/invites.ts", folder: false },

@@ -40,7 +40,7 @@ import { modelLabel } from "@repo/features/model-label";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { scheduledText, sinceText } from "@repo/features/time-format";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
-import { ACT_KIND } from "@repo/host/acts";
+import { useFollowHold, workspaceMembersQuery } from "@repo/host/react";
 import {
   ActionRow,
   AUTOMATION_ROW_LOOK,
@@ -70,7 +70,7 @@ import {
 } from "@repo/ui-native";
 
 import { Stack, useRouter } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { editAutomationRoute } from "../automations/automation-editor-route.js";
 import { automationRoute, automationRunsRoute } from "../automations/automation-routes.js";
 import {
@@ -88,8 +88,6 @@ import {
   useWorkspaceOlderRuns,
 } from "../automations/use-automations.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
 import { useWorkspaces } from "../host/use-app-state.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -222,11 +220,9 @@ function AutomationPage({
 }) {
   const read = useWorkspaceAutomations(workspace.id);
   const acts = useAutomationActs();
-  const hostActs = useHostActs();
+  const hold = useFollowHold();
   const automation = read.rows?.find((each) => each.id === automationId);
-  useLiveFollow(workspace.id, (id) =>
-    hostActs[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }),
-  );
+  useEffect(() => hold(workspaceMembersQuery(workspace.id)), [hold, workspace.id]);
 
   if (automation === undefined) {
     return (

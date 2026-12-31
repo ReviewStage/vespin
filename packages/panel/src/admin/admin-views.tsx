@@ -5,7 +5,6 @@ import { ADMINS_HIDDEN } from "./prefs.js";
 import { ADMIN_PAGE, ADMIN_TAB, type AdminTab, type AdminView, adminSectionOf } from "./routing.js";
 import { AccountScreen } from "./screens/account.js";
 import { AgentsScreen } from "./screens/agents.js";
-import { BillingScreen } from "./screens/billing.js";
 import { CostScreen } from "./screens/cost.js";
 import { DashboardScreen } from "./screens/dashboard.js";
 import { DayScreen } from "./screens/day.js";
@@ -83,8 +82,6 @@ export function AdminViews({
       );
     case ADMIN_TAB.COST:
       return <CostScreen {...shared} {...roster} {...windowed} onOpenAccount={openAccount} />;
-    case ADMIN_TAB.BILLING:
-      return <BillingScreen {...shared} onOpenWorkspace={openWorkspace} />;
     case ADMIN_TAB.RELIABILITY:
       return (
         <ReliabilityScreen {...shared} {...roster} {...windowed} onOpenAccount={openAccount} />

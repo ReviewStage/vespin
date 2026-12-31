@@ -19,7 +19,6 @@ import {
 import { inboxInOrder } from "@repo/features/inbox-live";
 import { INBOX_SEARCH_PLACE, type InboxSearchPlace } from "@repo/features/inbox-service-search";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
-import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
@@ -42,10 +41,8 @@ import {
   type AppInboxStarts,
   type AppManagerChat,
   type AppManagerChatThread,
-  type AppMemories,
   type AppMessageSends,
   type AppPoolThreads,
-  type AppProviderKeyList,
   type AppQueuedMessageSend,
   type AppRefusedMessageSend,
   type AppState,
@@ -53,7 +50,6 @@ import {
   type AppStateRead,
   type AppStateSnapshot,
   type AppTranscript,
-  memoriesHolder,
   NO_INBOX_STARTS,
   NO_MESSAGE_SENDS,
   OWN_TRANSCRIPT,
@@ -80,6 +76,10 @@ function adoptAppStateDelivery(
   delivery: AppStateDelivery,
 ): AppStateSnapshot {
   return delivery.version < held.version ? held : withAppStateDelivery(held, delivery);
+}
+
+export function accountKeyOf({ account }: Pick<AppState, "account">): string | undefined {
+  return account.status === ACCOUNT_STATUS.SIGNED_IN ? (account.id ?? account.email) : undefined;
 }
 
 export interface AppStateBridgeReads {
@@ -275,12 +275,6 @@ const selectListedThreads = (accountId: string) => (state: AppState) =>
     | RowsRead<typeof POOL_KIND.MANAGER_THREAD>
     | undefined;
 
-export const selectMessageQuotes = (holder: string) => (state: AppStateSnapshot) =>
-  // SAFETY: the pool lays a holder key's rows from that kind alone (`heldPoolRows`).
-  state[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE_QUOTES]?.[POOL_INDEX.HOLDER]?.[holder] as
-    | RowsRead<typeof POOL_KIND.MESSAGE_QUOTES>
-    | undefined;
-
 type ThreadsRead = AppHostRead<ManagerThreadsPageView>;
 
 function threadsReadOf(
@@ -297,9 +291,6 @@ function threadsReadOf(
 export const selectReaderThreads = keyedSelect((accountId: string) =>
   memoizedSelect((state: AppState) => [selectListedThreads(accountId)(state)], threadsReadOf),
 );
-
-export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
-  state[LIVE_READ.MCP_CLIENTS][accountId];
 
 export const LIVE_MARK = {
   MAC_OFFLINE: "mac-offline",
@@ -1197,32 +1188,6 @@ export const selectModels = keyedSelect(
         : state[LIVE_READ.MODELS][accountId]?.[workspaceId];
     },
 );
-
-export function selectProviderKeys(
-  workspaceId: string | undefined,
-): (state: AppStateSnapshot) => AppHostRead<AppProviderKeyList> | undefined {
-  return (state) => {
-    const accountId = signedInAccountId(state.account);
-
-    return accountId === undefined || workspaceId === undefined
-      ? undefined
-      : state[LIVE_READ.PROVIDER_KEYS][accountId]?.[workspaceId];
-  };
-}
-
-export function selectIntegrations(
-  workspaceId: string | undefined,
-): (state: AppStateSnapshot) => AppHostRead<IntegrationStatusesAnswer> | undefined {
-  return (state) =>
-    workspaceId === undefined ? undefined : state[LIVE_READ.INTEGRATIONS][workspaceId];
-}
-
-export function selectWorkspaceMemories(
-  workspaceId: string,
-  managerId?: string,
-): (state: AppStateSnapshot) => AppMemories[string][string] | undefined {
-  return (state) => state[LIVE_READ.MEMORIES][workspaceId]?.[memoriesHolder(managerId)];
-}
 
 const NO_CHAT_ASKS: ReadonlyMap<string, InboxItem> = new Map();
 

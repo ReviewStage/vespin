@@ -417,7 +417,7 @@ describe("a host's pre-warm of its agent image", () => {
       return { beaten, reads };
     });
 
-  const MANIFEST_READ = `/v2/reviewstage/agent-image/manifests/${IMAGE}`;
+  const MANIFEST_READ = `/v2/stageinc/agent-image/manifests/${IMAGE}`;
 
   it.effect("starts once its first beat names the image, and only once over later beats", () =>
     Effect.gen(function* () {

@@ -73,9 +73,9 @@ export function memoryUseLine(
   now: number,
 ): string {
   if (lastRecalledAt === null) return MEMORY_UNRECALLED_WORDS.NEVER;
-  const recalls = recalls30d === 0 ? MEMORY_UNRECALLED_WORDS.NONE : recallsText(recalls30d);
+  const last = `${MEMORY_UNRECALLED_WORDS.LAST} ${agoText(lastRecalledAt, now)}`;
 
-  return `${recalls} · ${MEMORY_UNRECALLED_WORDS.LAST} ${agoText(lastRecalledAt, now)}`;
+  return recalls30d === 0 ? last : `${recallsText(recalls30d)} · ${last}`;
 }
 
 export interface MemorySourceDoor {

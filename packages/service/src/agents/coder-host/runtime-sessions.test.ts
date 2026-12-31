@@ -454,14 +454,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
               : [sent.message],
           );
 
-          assert.match(
-            texts[0]?.[0] ?? "",
-            new RegExp(
-              `^\\[sender: \\[@Test User\\]\\(https://vespin\\.dev/[^/]+/person/${teammate}\\), a teammate\\]$`,
-              "u",
-            ),
-          );
-          assert.deepEqual(texts[0]?.slice(1), ["Also the emails."]);
+          assert.deepEqual(texts[0], ["Also the emails."]);
           assert.equal(claudeCode.messages[1]?.message, "Also the emails.");
 
           const [kept] = yield* (yield* Database)

@@ -110,16 +110,18 @@ Removes a member. An owner removes admins and members; an admin removes members.
 
 ### list_tasks
 
-The workspace's tasks, newest first, 50 a page, with how many match in all, each with the Manager it is under, and your sidebar sections. Leave `workspace` out to list every workspace's, 20 a group. Pass a list to `status` for several at once, such as the open ones; `nameContains` matches whole words and their plurals.
+The workspace's tasks, newest first, 50 a page, with how many match in all, each with the manager it is under, how many of its pull requests are open (`openPrCount`), and how many of its agents are at work now (`activeAgentCount`). Pass `include` for each task's followers or your sidebar sections. Leave `workspace` out to list every workspace's, 20 a group. Pass a list to `status` for several at once, such as the open ones; `nameContains` matches whole words and their plurals.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string | The workspace's slug; leave it out to list every workspace the member belongs to in one answer. (1 to 48 characters) |
+| `include` | array of `followers` \| `sections` | What to add to the answer: followers for each task's followers, sections for the sidebar sections and each task's sectionId; leave it out for neither. (1 to 2 items) |
 | `nameContains` | string | Only the tasks whose name or repository holds each of these as a whole word, whatever their case and punctuation, so ski finds no skill; leave it out for all. (1 to 200 characters) |
 | `repository` | string | Only the tasks working in this repository, as owner/name; leave it out for all. (up to 140 characters) |
 | `manager` | string or null | Only the tasks under this Manager, by its id as list_agents answered it or its agent mention link, or null for the tasks under none; leave it out for all. |
 | `status` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled` or array of `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled` | Only the tasks at this status, or at any status of a list, such as ["backlog","todo","in-progress"] for the open ones; omit for all. (at least 1 item) |
 | `assignee` | string or null | Only the tasks assigned to this member, by their mention link, or null for the tasks no one is assigned to; leave it out for all. (1 to 2000 characters) |
+| `parentTaskId` | string | Only the direct sub-tasks of this task, by the id list_tasks answered or its key, such as ACME-42, or "none" for the top-level tasks alone; leave it out for all. (1 to 64 characters) |
 | `offset` | integer | How many of the matching tasks to pass over, newest first: the nextOffset an earlier list answered, to read the next page; leave it out for the first. (at least 0) |
 
 ### read_task
@@ -165,7 +167,7 @@ Changes a task's name, status, priority, assignee, Manager, pin, section, parent
 | `priority` | `none` \| `urgent` \| `high` \| `medium` \| `low` | How much the task matters; none for a task no one has weighed yet. |
 | `assignee` | string or null | The member on it now, by their mention link, `[@Name](https://vespin.dev/<workspace>/person/<id>)`, or its address alone; null for no one. (1 to 2000 characters) |
 | `manager` | string or null | The unarchived Manager it is under, apart from its assignee, by its id from list_agents or its mention link; null for none. (1 to 2000 characters) |
-| `sectionId` | string or null | The sidebar section the member keeps it in, by the id list_tasks or create_section answered; it leaves the section it stood in and lands at the top of this one. null takes it out of its section, back under Tasks. (1 to 36 characters) |
+| `sectionId` | string or null | The sidebar section the member keeps it in, by the id list_tasks with include sections or create_section answered; it leaves the section it stood in and lands at the top of this one. null takes it out of its section, back under Tasks. (1 to 36 characters) |
 | `parentTaskId` | string or null | The task it becomes a sub-task of, by id or key, never itself or one of its own sub-tasks; null for none. (1 to 64 characters) |
 | `blockedBy` | object | The tasks it waits on, to add and to take away, each by id or key; a block is advice, never a lock. |
 | `blocks` | object | The tasks that wait on it, to add and to take away, each by id or key; a block is advice, never a lock. |
@@ -248,7 +250,7 @@ Deletes a sidebar section. Its tasks go back under Tasks.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `sectionId` | string, required | The section's id, as list_tasks or create_section answered it. (1 to 36 characters) |
+| `sectionId` | string, required | The section's id, as list_tasks with include sections or create_section answered it. (1 to 36 characters) |
 
 ### read_page
 
@@ -279,6 +281,7 @@ Coding agents and Managers, newest first, 50 a page, with each one's status, mod
 | `taskStatus` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled` | Only agents on a task of this status. |
 | `pullRequest` | object | Only agents that opened this pull request or work on its branch; repository is owner/name. |
 | `offset` | integer | The nextOffset an earlier list answered, for its next page. (at least 0) |
+| `include` | array of `activity` \| `face` | What to add to each agent: activity for one line of what it last did, face for a manager's picture; leave it out for neither. (1 to 2 items) |
 
 ### read_agent
 
@@ -1115,7 +1118,7 @@ Answers a link that connects an integration, for you to open in your browser. In
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `provider` | `executor` \| `github` \| `gmail` \| `google-calendar` \| `google-drive` \| `granola` \| `linear` \| `mercury` \| `neon` \| `notion` \| `posthog` \| `resend` \| `sentry` \| `slack` \| `stripe` \| `supabase` \| `vercel` \| `ycombinator`, required | The provider to sign in to. |
+| `provider` | `executor` \| `github` \| `gmail` \| `google-calendar` \| `google-drive` \| `granola` \| `linear` \| `luma` \| `mercury` \| `neon` \| `notion` \| `posthog` \| `resend` \| `sentry` \| `slack` \| `stripe` \| `supabase` \| `vercel` \| `ycombinator`, required | The provider to sign in to. |
 | `account` | object, required | Which account: &#123;connection&#125; to sign one in by its name, or &#123;add: true&#125; for a new one. |
 | `workspace` | string | The slug of the workspace whose integrations to act on; optional, the member's most recently active workspace where left out. Each workspace holds its own accounts. (1 to 48 characters) |
 

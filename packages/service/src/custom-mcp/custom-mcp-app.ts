@@ -9,13 +9,25 @@ import {
 } from "@repo/features/integration-wire";
 import { PREVIEW_SIGN_IN } from "@repo/features/preview-sign-in";
 import { failureKind } from "@repo/runtime/effect";
+import { HTTP_METHOD } from "@repo/wire";
 import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { type InstallCallbackSeams, signedInAs } from "../auth/install-initiator.js";
 import type { HostedEnvironment } from "../environment.js";
-import { hostedNotFoundRoute, hostedStoreOrUnavailable } from "../http/http-effect.js";
+import {
+  HOSTED_REFUSAL,
+  hostedNotFoundRoute,
+  hostedRefusing,
+  hostedStoreOrUnavailable,
+} from "../http/http-effect.js";
 import { hostedKeyRing } from "../orpc/base.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
+import {
+  ClientMetadataOrigins,
+  callbackUrlOf,
+  clientMetadataOf,
+  clientMetadataUrlOf,
+} from "./custom-mcp-oauth.js";
 import {
   CUSTOM_MCP_BEGIN_TO,
   customMcpBeginTarget,
@@ -115,6 +127,38 @@ export function customMcpApp(
       ANY_METHOD,
       HOSTED_SERVICE_PATH.ACCOUNT_CUSTOM_MCP_SERVERS_CONNECTED,
       callbackEndpoint(seams),
+    ),
+    hostedNotFoundRoute,
+  );
+}
+
+const CLIENT_METADATA_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "cache-control": "public, max-age=3600",
+} as const;
+
+const clientMetadataEndpoint = Effect.gen(function* () {
+  const request = yield* Effect.orDie(
+    Effect.flatMap(HttpServerRequest.HttpServerRequest, HttpServerRequest.toWeb),
+  );
+
+  const { origin } = new URL(request.url);
+  const origins = yield* ClientMetadataOrigins;
+
+  if (!origins.has(origin)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return HttpServerResponse.jsonUnsafe(
+    { client_id: clientMetadataUrlOf(origin), ...clientMetadataOf(callbackUrlOf(origin)) },
+    { headers: CLIENT_METADATA_HEADERS },
+  );
+});
+
+export function customMcpClientMetadataApp(): WebRoutes<never> {
+  return Layer.mergeAll(
+    HttpRouter.add(
+      HTTP_METHOD.GET,
+      HOSTED_SERVICE_PATH.ACCOUNT_CUSTOM_MCP_SERVERS_CLIENT_METADATA,
+      hostedRefusing(clientMetadataEndpoint),
     ),
     hostedNotFoundRoute,
   );

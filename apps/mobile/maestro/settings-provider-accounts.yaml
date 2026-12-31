@@ -251,7 +251,7 @@ tags: [settings, account]
 - waitForAnimationToEnd
 - tapOn: "Skip"
 - waitForAnimationToEnd
-- assertVisible: "Connect a provider"
+- assertVisible: "Connect agents"
 - assertVisible: "Connected"
 - assertVisible: "Not connected"
 - takeScreenshot: setup-provider-accounts

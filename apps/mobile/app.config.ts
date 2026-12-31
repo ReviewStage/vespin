@@ -296,7 +296,6 @@ const LIVE_ACTIVITY: AppExtension = {
     Text: "TEXT",
     TextMuted: "TEXT_MUTED",
     Danger: "DANGER_FILL",
-    ManagerFaceEdge: "CHIP_EDGE_STRONG",
     Well: "WELL",
   },
   SYMBOLS: [
@@ -1178,6 +1177,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
         CADisableMinimumFrameDurationOnPhone: true,
         UIBackgroundModes: ["audio", "voip"],
         NSSupportsLiveActivities: true,
+        NSSupportsLiveActivitiesFrequentUpdates: true,
         NSUserActivityTypes: ["dev.vespin.viewing", "INSendMessageIntent"],
         NSPhotoLibraryAddUsageDescription:
           "Vespin saves the pictures and recordings you choose to your library.",

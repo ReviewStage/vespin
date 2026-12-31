@@ -1,50 +1,7 @@
 import { hashKey } from "@tanstack/react-query";
 import { Predicate } from "effect";
-import type {
-  AppHostRead,
-  AppHostReads,
-  AppStateSnapshot,
-  HOST_READ_SLICE,
-  HostReadKeyPath,
-  HostReadSlice,
-  KEYS_ON,
-} from "../app-state.js";
-import type {
-  FollowKey,
-  HostFollow,
-  LiveFollowKind,
-  LiveRetryKind,
-  PortActKind,
-} from "../contract/index.js";
-
-export type LiveReadName = keyof AppHostReads & HostReadSlice;
-
-type LiveReadIds<Read extends LiveReadName> =
-  (typeof HOST_READ_SLICE)[Read]["on"] extends typeof KEYS_ON.ROWS
-    ? readonly []
-    : HostReadKeyPath<Read>;
-
-type FollowNamed<Kind extends LiveFollowKind> = Extract<HostFollow, { readonly kind: Kind }>;
-
-export type LiveReadFollow<Read extends LiveReadName> = {
-  [Kind in LiveFollowKind]: Read extends FollowNamed<Kind>["told"][number]
-    ? {
-        readonly kind: Kind;
-        readonly key: FollowKey<FollowNamed<Kind>>;
-        readonly retry?: LiveRetryKind<Kind>;
-      }
-    : never;
-}[LiveFollowKind];
-
-export type RetriedFollow<Read extends LiveReadName> = LiveReadFollow<Read> & {
-  readonly retry: PortActKind;
-};
-
-interface LiveReadAsked<Read extends LiveReadName, Follow extends LiveReadFollow<Read>> {
-  readonly ids: LiveReadIds<Read>;
-  readonly follow?: Follow;
-  readonly rests?: true;
-}
+import type { AppHostRead, AppHostReads, AppStateSnapshot } from "../app-state.js";
+import type { LiveReadAsked, LiveReadFollow, LiveReadName } from "../read-transport.js";
 
 const LIVE_READ_QUERY: unique symbol = Symbol("LiveReadQuery");
 

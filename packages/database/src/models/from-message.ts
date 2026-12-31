@@ -236,6 +236,20 @@ const findTurnCarried = findRows({
     ),
 });
 
+const findLineCarried = findRows({
+  Request: Schema.Struct({ ...CallerSchema.fields, lineId: Schema.String }),
+  execute: (request) =>
+    Database.use((db) =>
+      db
+        .select(carriedColumns)
+        .from(messages)
+        .innerJoin(carriedOrigins, sql`true`)
+        .innerJoin(origin, sql`${origin.id}::text = ${carriedOrigin}`)
+        .leftJoin(user, eq(user.id, origin.requesterUserId))
+        .where(and(relayedLineOfCaller(request), eq(messages.id, request.lineId))),
+    ),
+});
+
 function requestersOf(
   lines: readonly RowOf<typeof findNamedLine>[],
   carried: readonly RowOf<typeof findNamedCarried>[],
@@ -275,6 +289,20 @@ function carriedOf(carried: readonly RowOf<typeof findNamedCarried>[]): readonly
 
   return [...byId.values()];
 }
+
+function fromMessageIdsOf(origins: readonly CarriedOrigin[]): readonly string[] {
+  return origins.flatMap(({ said, automationRunId }) => {
+    const id = said?.chatId ?? automationRunId;
+
+    return id === null ? [] : [id];
+  });
+}
+
+export const lineFromMessageIds = (
+  caller: FromMessageCaller,
+  lineId: string,
+): Effect.Effect<readonly string[], StoreFailure, DatabaseServices> =>
+  Effect.map(findLineCarried({ ...caller, lineId }), (rows) => fromMessageIdsOf(carriedOf(rows)));
 
 function hasMultipleCauses(
   lines: readonly RowOf<typeof findNamedLine>[],

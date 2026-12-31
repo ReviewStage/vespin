@@ -11,6 +11,7 @@ import { readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
+import { machinesQuery, useReadAgain } from "@repo/host/react";
 import {
   ActionRow,
   ConfirmAsk,
@@ -72,6 +73,7 @@ function MachinePage({
   readonly machineId: string;
 }) {
   const acts = useHostActs();
+  const readAgain = useReadAgain();
   const write = useWrite();
   const [asking, setAsking] = useState(false);
   const { listed, settled, machinesStanding } = useYourMachines(accountId);
@@ -83,7 +85,7 @@ function MachinePage({
   const question = removeQuestion(machine);
 
   const retrySettings = () =>
-    void acts[ACT_KIND.MACHINES_RETRY]().catch((cause: unknown) =>
+    void readAgain(machinesQuery(accountId)).catch((cause: unknown) =>
       console.error("Failed to refetch machine settings.", cause),
     );
 

@@ -33,6 +33,7 @@ export function undeliveredOfRefused(send: RefusedInboxSend): UndeliveredReply {
   return {
     key: send.key,
     taskId: send.taskId,
+    ...(send.workspaceId === undefined ? undefined : { workspaceId: send.workspaceId }),
     itemId: send.itemId,
     text: send.text,
     attachments: send.attachments ?? [],
@@ -196,6 +197,7 @@ export async function sendInboxStart(
         if (readerId === undefined) return;
         keepUndelivered(readerId, {
           ...line,
+          workspaceId: line.workspaceId ?? workspaceId,
           why: heard ? words : UNHEARD_UNDELIVERED,
           startsThread: true,
         });

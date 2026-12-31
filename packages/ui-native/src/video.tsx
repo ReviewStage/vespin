@@ -34,7 +34,6 @@ import {
   usePictureEvents,
   usePictureRef,
 } from "./picture-source.js";
-import { usePlaybackAudio } from "./playback-audio.js";
 import { Press } from "./press.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
@@ -360,12 +359,7 @@ function PlayingVideo({
     if (hasMarks) made.timeUpdateEventInterval = TIME_UPDATE_INTERVAL_S;
   });
 
-  usePlaybackAudio(player);
-
-  const view = useRef<VideoView>(null);
   const drawn = useRef<ComponentRef<typeof View>>(null);
-  const [full, setFull] = useState(false);
-  const floating = useRef(false);
   const { status } = useEvent(player, "statusChange", { status: player.status });
   const { videoTrack } = useEvent(player, "videoTrackChange", { videoTrack: player.videoTrack });
 
@@ -462,31 +456,15 @@ function PlayingVideo({
 
   const runs = length === undefined ? undefined : playheadText(length * 1000);
 
-  const open =
-    viewAmong === undefined
-      ? () => void view.current?.enterFullscreen()
-      : () => {
-          player.pause();
-          viewAmong();
-        };
-
-  const closeFullScreen = () => {
-    if (!floating.current) player.pause();
-    setFull(false);
-  };
-
-  const startFloating = () => {
-    floating.current = true;
-    player.play();
-  };
+  const open = viewAmong === undefined ? undefined : () => viewAmong();
 
   const ready = status === "readyToPlay";
 
   const seekTo = (timeMs: number) => {
     if (!ready) return;
-    player.currentTime = timeMs / MS_PER_SECOND;
-    player.play();
-    void view.current?.enterFullscreen();
+    const seconds = timeMs / MS_PER_SECOND;
+    player.currentTime = seconds;
+    viewAmong?.(seconds);
   };
 
   const playerBlock = (
@@ -497,23 +475,16 @@ function PlayingVideo({
           style={[styles.frame, tiled]}
           accessible
           accessibilityLabel={runs === undefined ? heard : `${heard}, ${runs}`}
-          accessibilityHint={OPENS_FULL_SCREEN}
+          accessibilityHint={open === undefined ? undefined : OPENS_FULL_SCREEN}
           onAccessibilityTap={open}
           testID={status === "readyToPlay" ? VIDEO_PLAYER_ID : undefined}
         >
           <VideoView
-            ref={view}
             player={player}
-            nativeControls={full}
-            allowsVideoFrameAnalysis={full}
-            onFullscreenEnter={() => setFull(true)}
-            onFullscreenExit={closeFullScreen}
-            onPictureInPictureStart={startFloating}
-            onPictureInPictureStop={() => {
-              floating.current = false;
-            }}
+            nativeControls={false}
+            allowsVideoFrameAnalysis={false}
             contentFit={heardAs === undefined ? "contain" : "cover"}
-            fullscreenOptions={{ enable: true }}
+            fullscreenOptions={{ enable: false }}
             allowsPictureInPicture
             style={[StyleSheet.absoluteFill, { backgroundColor: colors.WELL }]}
           />
@@ -536,7 +507,7 @@ function PlayingVideo({
         {standsAlone(marks) ? (
           <VideoStepList
             marks={marks}
-            currentTimeMs={currentTime * MS_PER_SECOND}
+            currentTimeMs={Math.round(currentTime * MS_PER_SECOND)}
             ready={ready}
             onSeek={seekTo}
           />

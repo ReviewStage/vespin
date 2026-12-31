@@ -32,7 +32,7 @@ export const TASK_SECTION_TOOL_REFUSAL = {
   UNREADABLE_CREATE:
     `Not made: give a title of at most ${TASK_SECTION_BOUNDS.MAX_TITLE_CHARS} characters, ` +
     "and an emoji as one emoji or none.",
-  UNREADABLE_SECTION: `Not run: name the section by the id ${AGENT_TOOL.LIST_TASKS} answered.`,
+  UNREADABLE_SECTION: `Not run: name the section by the id ${AGENT_TOOL.LIST_TASKS} with include sections answered.`,
   FULL:
     "Not made: the developer you work for already keeps the most sections an account may, " +
     `${TASK_SECTION_BOUNDS.MAX_SECTIONS}; delete one first.`,
@@ -55,7 +55,7 @@ const CREATE_SECTION_INPUT = Schema.Struct({
 
 const SECTION_ID = describeWire(
   wireUuidSchema,
-  `The section's id, as ${AGENT_TOOL.LIST_TASKS} or ${AGENT_TOOL.CREATE_SECTION} answered it.`,
+  `The section's id, as ${AGENT_TOOL.LIST_TASKS} with include sections or ${AGENT_TOOL.CREATE_SECTION} answered it.`,
 );
 
 const DELETE_SECTION_INPUT = Schema.Struct({ sectionId: SECTION_ID });
@@ -78,7 +78,7 @@ export const DELETE_SECTION_TOOL = {
   name: AGENT_TOOL.DELETE_SECTION,
   description:
     "Delete a section of your workspace's sidebar that the developer you work for keeps, by " +
-    `its id as ${AGENT_TOOL.LIST_TASKS} answered it, as their Delete section would: the tasks ` +
+    `its id as ${AGENT_TOOL.LIST_TASKS} with include sections answered it, as their Delete section would: the tasks ` +
     "in it go back under Tasks, and none of them is deleted. Delete one only when the developer " +
     "asks for it; section null in the answer is one already deleted.",
   inputSchema: DELETE_SECTION_INPUT,

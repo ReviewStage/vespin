@@ -1,6 +1,6 @@
 import { WORKSPACE_CALL_FAILURE } from "@repo/features";
 import type { FailureFacts } from "@repo/features/failure-facts";
-import type { LIVE_READ } from "@repo/features/live-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import {
   WORKSPACE_SANDBOX_MOVED_READ,
   type WorkspaceSandboxMoved,
@@ -149,6 +149,7 @@ export function workspaceSandbox(
       typeof LIVE_READ.WORKSPACE_SANDBOX_SETUP,
       string
     >({
+      slice: LIVE_READ.WORKSPACE_SANDBOX_SETUP,
       kept: dependencies.kept.setup,
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
@@ -166,6 +167,7 @@ export function workspaceSandbox(
       typeof LIVE_READ.WORKSPACE_SANDBOX_SIZE,
       string
     >({
+      slice: LIVE_READ.WORKSPACE_SANDBOX_SIZE,
       kept: dependencies.kept.size,
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],

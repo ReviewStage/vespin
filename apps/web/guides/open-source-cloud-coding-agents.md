@@ -29,9 +29,9 @@ We build Vespin, so we're biased. Everything below comes from each project's rep
 | [Roomote](https://github.com/RooCodeInc/Roomote) | Apache-2.0 | OpenCode, on the model you pick | Docker, or a hosted sandbox such as Modal, E2B, or Daytona | The app and its databases |
 | [Open-Inspect](https://github.com/open-inspect/background-agents) | MIT | OpenCode, Claude Agent, Codex | A sandbox provider such as Modal, Daytona, or E2B | The control plane, web app, and sandbox account |
 | [Robin](https://github.com/langchain-ai/open-swe) (`open-swe` repo) | MIT, except vendored code | Its own, built on Deep Agents | LangSmith sandboxes by default | A LangGraph deployment |
-| [Vespin](https://github.com/ReviewStage/vespin) | Apache-2.0 | Claude Code, Codex, Antigravity, Grok Build | Vespin's cloud sandboxes, your Mac, or your Linux server | Nothing, or the machines |
+| [Vespin](https://github.com/stageinc/vespin) | Apache-2.0 | Claude Code, Codex, Antigravity, Grok Build | Vespin's cloud sandboxes, your Mac, or your Linux server | Nothing, or the machines |
 
-The license covers the tool, not always the agent inside it. Vespin uses Anthropic's Claude Agent SDK, for example, which is [proprietary](https://github.com/ReviewStage/vespin#license).
+The license covers the tool, not always the agent inside it. Vespin uses Anthropic's Claude Agent SDK, for example, which is [proprietary](https://github.com/stageinc/vespin#license).
 
 ## Run agents on machines you already have
 
