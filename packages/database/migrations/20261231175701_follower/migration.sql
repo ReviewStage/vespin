@@ -1,3 +1,33 @@
+-- The new foreign key locks "user", which live traffic writes, and retiring the old tables' sync locks both of them, so all
+-- three are locked first, under a short lock_timeout, holding nothing between attempts.
+SET LOCAL statement_timeout = '150s';
+--> statement-breakpoint
+DO $$
+DECLARE
+	attempt int := 0;
+	deadline timestamptz := clock_timestamp() + interval '2 minutes';
+BEGIN
+	LOOP
+		attempt := attempt + 1;
+		BEGIN
+			PERFORM set_config('lock_timeout', least(100 * attempt, 500) || 'ms', true);
+			LOCK TABLE "user" IN SHARE ROW EXCLUSIVE MODE;
+			LOCK TABLE "task_follower", "agent_follower" IN ACCESS EXCLUSIVE MODE;
+			RETURN;
+		EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
+			IF clock_timestamp() > deadline THEN
+				RAISE;
+			END IF;
+		END;
+		PERFORM pg_sleep(least(0.2 * attempt, 3) * (0.5 + random()));
+	END LOOP;
+END
+$$;
+--> statement-breakpoint
+SET LOCAL lock_timeout = '5s';
+--> statement-breakpoint
+SET LOCAL statement_timeout = '30s';
+--> statement-breakpoint
 DROP TRIGGER IF EXISTS "app_sync_update" ON "follower";
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS "app_sync_write" ON "follower";
@@ -113,3 +143,5 @@ $app_sync$;
 CREATE TRIGGER "app_sync_write" AFTER INSERT OR DELETE ON "follower" FOR EACH ROW EXECUTE FUNCTION "app_sync_follower"();
 --> statement-breakpoint
 CREATE TRIGGER "app_sync_update" AFTER UPDATE ON "follower" FOR EACH ROW WHEN (OLD."target_kind" IS DISTINCT FROM NEW."target_kind" OR OLD."target_id" IS DISTINCT FROM NEW."target_id" OR OLD."user_id" IS DISTINCT FROM NEW."user_id" OR OLD."machines" IS DISTINCT FROM NEW."machines" OR OLD."created_at" IS DISTINCT FROM NEW."created_at") EXECUTE FUNCTION "app_sync_follower"();
+--> statement-breakpoint
+SET LOCAL statement_timeout TO DEFAULT;
