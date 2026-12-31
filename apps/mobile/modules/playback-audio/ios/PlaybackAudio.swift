@@ -5,23 +5,28 @@ private enum PlaybackSession {
   private static let log = Logger(subsystem: "dev.vespin.ios", category: "playback-audio")
   private static let queue = DispatchQueue(label: "dev.vespin.ios.playback-audio", qos: .userInitiated)
   private static var heard = Set<ObjectIdentifier>()
+  private static var active = false
 
   static func set(_ id: ObjectIdentifier, heard isHeard: Bool) {
     queue.async {
-      let wasPlaying = !heard.isEmpty
       if isHeard { heard.insert(id) } else { heard.remove(id) }
-      let isPlaying = !heard.isEmpty
       let session = AVAudioSession.sharedInstance()
       let heldByCallOrDictation = session.category == .playAndRecord
-      guard !heldByCallOrDictation else { return }
+      guard !heldByCallOrDictation else {
+        active = false
+        return
+      }
 
       do {
-        if isPlaying, !wasPlaying {
+        if heard.isEmpty {
+          defer { rest(session) }
+          let wasActive = active
+          active = false
+          if wasActive { try session.setActive(false, options: .notifyOthersOnDeactivation) }
+        } else if !active {
           try session.setCategory(.playback, mode: .moviePlayback)
           try session.setActive(true)
-        } else if !isPlaying {
-          defer { rest(session) }
-          if wasPlaying { try session.setActive(false, options: .notifyOthersOnDeactivation) }
+          active = true
         }
       } catch {
         log.error("The audio session did not change: \(error.localizedDescription, privacy: .public)")

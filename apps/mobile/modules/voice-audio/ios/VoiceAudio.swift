@@ -40,6 +40,8 @@ enum VoiceAudio {
   }
 
   static func ended(_ audioSession: AVAudioSession) {
+    let stillSetForCall = audioSession.category == .playAndRecord && audioSession.mode == .voiceChat
+    guard stillSetForCall else { return }
     do {
       try audioSession.setCategory(.ambient)
     } catch {
