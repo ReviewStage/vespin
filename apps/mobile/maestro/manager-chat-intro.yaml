@@ -21,7 +21,7 @@ tags: [manager-chat]
 - takeScreenshot: manager-chat-intro
 - tapOn: "Edit instructions"
 - extendedWaitUntil:
-    visible: "Settings"
+    visible: "Manager settings"
     timeout: 10000
 - assertVisible: "Docs manager"
 - waitForAnimationToEnd:
