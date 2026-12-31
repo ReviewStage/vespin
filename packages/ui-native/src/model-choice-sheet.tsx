@@ -65,6 +65,7 @@ import { MenuPickRow } from "./form-rows.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { softTopEdge } from "./interactions.js";
 import { HarnessMark } from "./marks.js";
+import { replayPrivate } from "./replay-private.js";
 import { SectionFooter } from "./row-list.js";
 import { FOOTER_TONE } from "./section-look.js";
 import { type PickOption, PickRows, ToggleRow } from "./settings-form.js";
@@ -267,6 +268,7 @@ function StandingWords({
           monospacedDigit(),
           ...(stacked ? [] : [lineLimit(1), fixedSize()]),
           foregroundStyle(ink),
+          replayPrivate(),
         ]}
       >
         {words}
