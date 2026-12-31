@@ -6,6 +6,8 @@ export { type ActVariables, actMutation, useActMutation } from "./act-mutations.
 
 export { agentOriginQuery } from "./agent-origin.js";
 
+export { agentSuggestionQuery } from "./agent-suggestion.js";
+
 export { agentWorkspaceToolsQuery } from "./agent-tools.js";
 
 export { heldTaskQuery } from "./held-task.js";

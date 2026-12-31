@@ -26,13 +26,7 @@ function openTransport(client: QueryClient, taskList: TaskListCollections): Host
     portTransport({
       acts: PANEL_ACTS,
       state: {
-        snapshot: () => {
-          const state = appStateIn(client);
-
-          if (state === undefined) throw new Error("A host read is made before the app state is.");
-
-          return state;
-        },
+        snapshot: () => appStateIn(client),
         subscribe: (heard) => onDocumentWritten(client, () => heard()),
         taskList,
       },

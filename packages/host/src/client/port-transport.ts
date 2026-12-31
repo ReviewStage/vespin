@@ -58,8 +58,6 @@ export function portTransport({
       return () => held.interruptUnsafe();
     }, streamed);
 
-    const accountKey = () => accountKeyOf(window.snapshot());
-
     const liveRead = <Read extends LiveReadName>(
       read: Read,
       { ids, follow, rests }: LiveReadAsked<Read>,
@@ -67,14 +65,23 @@ export function portTransport({
       const stored = rows(read, ids);
       const followed = rests === true ? undefined : follow;
       const askedKey = JSON.stringify([followed?.kind, followed?.key]);
-      const followKey = () => `${accountKey()} ${askedKey}`;
+
+      const followKey = () => {
+        const state = window.snapshot();
+
+        return state === undefined ? undefined : `${accountKeyOf(state)} ${askedKey}`;
+      };
 
       const snapshot = (): AppHostRead<AppHostReads[Read]> | undefined => {
-        const laidInDocumentAlone = window.snapshot().run.fixtureMode;
+        const laidInDocumentAlone = window.snapshot()?.run.fixtureMode === true;
+        const key = followKey();
 
-        if (followed === undefined || laidInDocumentAlone) return stored.snapshot();
+        if (followed === undefined || key === undefined || laidInDocumentAlone) {
+          return stored.snapshot();
+        }
+
         // SAFETY: a follow's stream yields its own events, by `followProcedureOf`.
-        const event = streamed.get(followKey()) as LiveReadEvent | undefined;
+        const event = streamed.get(key) as LiveReadEvent | undefined;
 
         if (event?.slice !== read) return stored.snapshot();
 
@@ -87,17 +94,22 @@ export function portTransport({
         subscribe: (listener) => {
           if (followed === undefined) return stored.subscribe(listener);
           const hear = whenMoved(snapshot, listener);
-          const hold = () => holdFollow(followKey(), () => openFollow(acts, followed), hear);
-          let heldFor = accountKey();
-          let release = hold();
+
+          const hold = (key: string | undefined) =>
+            key === undefined
+              ? () => undefined
+              : holdFollow(key, () => openFollow(acts, followed), hear);
+
+          let heldFor = followKey();
+          let release = hold(heldFor);
 
           const unhear = window.subscribe(() => {
-            const account = accountKey();
+            const key = followKey();
 
-            if (account !== heldFor) {
-              heldFor = account;
+            if (key !== heldFor) {
+              heldFor = key;
               release();
-              release = hold();
+              release = hold(key);
             }
 
             hear();

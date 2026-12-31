@@ -12,7 +12,7 @@ import {
 import { taskListFollowing } from "../task-list-following.js";
 import { AppStateStore, publishAppStateChanges } from "./app-state-store.js";
 
-export interface WindowState extends ReadSource<AppState> {
+export interface WindowState extends ReadSource<AppState | undefined> {
   readonly taskList: HostReadTransport["taskList"];
 }
 
@@ -31,6 +31,8 @@ function shellReader(state: WindowState): () => ShellState {
 
   return () => {
     const now = state.snapshot();
+
+    if (now === undefined) throw new Error("The shell is read before the app state is.");
 
     if (read?.from === now) return read.shell;
     const held = read?.shell;
@@ -130,11 +132,14 @@ export function stateReads(
       whenMoved,
       window,
       rows: <Read extends LiveReadName>(read: Read, ids: LiveReadAsked<Read>["ids"]) =>
-        readFromState(
-          () =>
-            // SAFETY: what a read's slice holds at its whole path of ids is that read (`HOST_READ_SLICE`).
-            readAt(window.snapshot()[read], ids) as AppHostRead<AppHostReads[Read]> | undefined,
-        ),
+        readFromState(() => {
+          const now = window.snapshot();
+
+          if (now === undefined) return undefined;
+
+          // SAFETY: what a read's slice holds at its whole path of ids is that read (`HOST_READ_SLICE`).
+          return readAt(now[read], ids) as AppHostRead<AppHostReads[Read]> | undefined;
+        }),
       shell: readFromState(shellReader(window)),
       taskList: window.taskList,
     };
