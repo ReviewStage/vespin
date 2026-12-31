@@ -578,7 +578,7 @@ const chatSendProcedure = (writer: Effect.Effect<StoreWriter>) =>
 
     if (chat === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-    const { txid, outcome } = yield* steerChatWords(
+    const { txid, outcome, answer } = yield* steerChatWords(
       writer,
       db,
       agent,
@@ -610,6 +610,7 @@ const chatSendProcedure = (writer: Effect.Effect<StoreWriter>) =>
           memberId: userId,
           messageId,
           attachments: handed,
+          answer,
         }),
       );
     }

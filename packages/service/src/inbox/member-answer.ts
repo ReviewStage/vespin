@@ -14,6 +14,7 @@ import { readersItem } from "@repo/features/inbox-list-model";
 import {
   chatAnswerMessage,
   INBOX_ASK,
+  INBOX_ASK_STATUS,
   INBOX_REPLY,
   type InboxAnswers,
   type InboxItem,
@@ -39,6 +40,7 @@ import {
   STEER_OUTCOME,
   type SteerChat,
   type SteerLine,
+  type SteerWritten,
   steerAgent,
   steerMemberWords,
 } from "../agents/coder-host/steer.js";
@@ -54,6 +56,8 @@ import {
 import { logStoreFailure } from "../http/store-failure.js";
 import { pushThreadSettled } from "../push/inbox-pushes.js";
 import { refreshItemWaitersAfterResponse } from "../push/live-activities.js";
+import type { SlackBlock } from "../slack/slack-bot.js";
+import { chatAnswerBlocks } from "../slack/slack-chat-asks.js";
 import { postChatAnswerToSlack, redrawChatAskInSlack } from "../slack/slack-chat-mirror.js";
 import {
   answerInboxAsk,
@@ -250,6 +254,10 @@ export const answerRecorded = /* @__PURE__ */ Effect.fnUntraced(function* (
   return answered.value;
 });
 
+function answerOnSlack(itemId: string) {
+  return afterResponse("an answer's Slack post", postChatAnswerToSlack(itemId));
+}
+
 function answerCounted(
   db: MemberDatabase,
   agentId: string,
@@ -289,10 +297,7 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
   const asked = recorded.ask;
   const setup = asked?.type === INBOX_ASK.SETUP;
 
-  const mirrored =
-    sent.inSlack !== true
-      ? afterResponse("an answer's Slack post", postChatAnswerToSlack(itemId))
-      : Effect.void;
+  const mirrored = sent.inSlack !== true ? answerOnSlack(itemId) : Effect.void;
 
   if (!setup && !inboxAnswerHeard(item, reply, attachments)) {
     yield* counted;
@@ -446,6 +451,10 @@ function keptThough(cause: Cause.Cause<HostedRefusal>): boolean {
   return Option.exists(Cause.findErrorOption(cause), (refusal) => refusal.messageKept === true);
 }
 
+interface ChatWordsSteered extends SteerWritten {
+  readonly answer: readonly SlackBlock[] | undefined;
+}
+
 export const steerChatWords = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   db: MemberDatabase,
@@ -456,7 +465,10 @@ export const steerChatWords = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { chat, clientKey, text, attachments = [] } = line;
   const said = { text, clientKey, attachments };
 
-  const plain = steerMemberWords(writer, db.userId, agent, line, retry);
+  const plain = Effect.map(
+    steerMemberWords(writer, db.userId, agent, line, retry),
+    (written): ChatWordsSteered => ({ ...written, answer: undefined }),
+  );
 
   if (chat.threadRoot === null) return yield* plain;
 
@@ -472,12 +484,12 @@ export const steerChatWords = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (answers === undefined) return yield* plain;
   const { item, outcome, ask } = yield* answerRecorded(db, itemId.value, { ...said, answers });
-  const answer = item.thread?.findLast((message) => message.clientKey === clientKey);
+  const kept = item.thread?.findLast((message) => message.clientKey === clientKey);
 
   if (
     outcome === INBOX_ASK_ANSWER.NOT_OPEN ||
     outcome === INBOX_ASK_ANSWER.REFUSED ||
-    answer === undefined
+    kept === undefined
   ) {
     return yield* plain;
   }
@@ -498,7 +510,7 @@ export const steerChatWords = /* @__PURE__ */ Effect.fnUntraced(function* (
       ...line,
       text: heard,
       metadata: threadLine(THREAD_LINE_EVENT.ANSWER, item.id),
-      chat: { ...chat, text, inboxMessageId: answer.id },
+      chat: { ...chat, text, inboxMessageId: kept.id },
     },
     retry,
   ).pipe(
@@ -516,8 +528,13 @@ export const steerChatWords = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* settledForAgent(agent.id, item.id);
 
   if (written.outcome === STEER_OUTCOME.QUEUED) {
-    yield* afterResponse("an answer's Slack post", postChatAnswerToSlack(item.id));
+    yield* answerOnSlack(item.id);
   }
 
-  return written;
+  const answer =
+    ask === undefined
+      ? undefined
+      : chatAnswerBlocks({ ...ask, status: INBOX_ASK_STATUS.ANSWERED }, answers);
+
+  return { ...written, answer } satisfies ChatWordsSteered;
 });

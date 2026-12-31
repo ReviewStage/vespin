@@ -1688,29 +1688,39 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a plain chat reply in an ask's thread from the member it waits on answers the ask once however often it is sent, while a teammate's leaves it open",
+    "a plain chat reply in an ask's thread from the member it waits on answers the ask once however often it is sent, while a teammate's leaves it open and an outsider's is refused",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
         const asked = yield* askedOnManagerChat(agentSessions);
         const { owner, other, task, agent, ask, askId, item, read } = asked;
-        yield* joinWorkspace(task.workspaceId, other);
 
-        const reply = (userId: string, text: string, clientKey: string = randomUUID()) =>
+        const send = (userId: string, text: string, clientKey: string = randomUUID()) =>
+          ask(
+            request(AGENT_CHAT_MESSAGES, userId, {
+              method: "POST",
+              id: agent.id,
+              body: { id: clientKey, text, clientKey, threadRoot: "a1b2c3d4" },
+            }),
+          );
+
+        const reply = (...said: Parameters<typeof send>) =>
           Effect.map(
-            ask(
-              request(AGENT_CHAT_MESSAGES, userId, {
-                method: "POST",
-                id: agent.id,
-                body: { id: clientKey, text, clientKey, threadRoot: "a1b2c3d4" },
-              }),
-            ),
+            send(...said),
             (answered) =>
               readAnswer(agentChatSendAnswerSchema, HOSTED_HTTP_STATUS.ACCEPTED, answered)
                 .messageId,
           );
 
         const standing = Effect.map(read(), ({ items }) => items.find(({ id }) => id === item.id));
+
+        assert.deepEqual(
+          yield* send(other, "Ship it."),
+          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+          "an account outside the workspace",
+        );
+        assert.equal((yield* standing)?.status, INBOX_STATUS.OPEN);
+        yield* joinWorkspace(task.workspaceId, other);
 
         yield* TestClock.adjust("1 second");
         yield* reply(other, "I like it.");

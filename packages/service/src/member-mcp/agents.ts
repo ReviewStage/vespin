@@ -748,17 +748,20 @@ const memberMessage = (
 
       const sent = yield* Effect.result(
         chat === undefined
-          ? steerMemberWords(call.writer, userId, agent, line)
+          ? Effect.map(steerMemberWords(call.writer, userId, agent, line), (written) => ({
+              ...written,
+              answer: undefined,
+            }))
           : steerChatWords(call.writer, yield* memberDb(userId), agent, { ...line, chat }),
       );
 
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));
-      const { outcome } = sent.success;
+      const { outcome, answer } = sent.success;
 
       if (chat !== undefined && root !== undefined && outcome === STEER_OUTCOME.SENT) {
         yield* afterResponse(
           "a chat reply's Slack post",
-          postChatReplyToSlack(agent, root, text, { memberId: userId, messageId: chat.id }),
+          postChatReplyToSlack(agent, root, text, { memberId: userId, messageId: chat.id, answer }),
         );
       }
 
