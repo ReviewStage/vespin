@@ -1,4 +1,4 @@
-import { Schema as EffectSchema } from "effect";
+import { Schema as EffectSchema, SchemaTransformation } from "effect";
 import { AGENT_PAYER } from "../agents/agent-payer.js";
 import { modelProviderSchema } from "../agents/model-provider.js";
 import { arrayReadingKnown, itemKind, literalsReadingUnknown } from "../lenient-read.js";
@@ -11,6 +11,7 @@ export const BILLING_QUERY = {
   TO: "to",
   USER_ID: "userId",
   MANAGER_AGENT_ID: "managerAgentId",
+  INCLUDE_AGENTS: "includeAgents",
   PROVIDER: "provider",
   TIME_ZONE: "timeZone",
 } as const;
@@ -66,6 +67,7 @@ export const billingActivityRequestSchema = EffectSchema.Struct({
   [BILLING_QUERY.TO]: EffectSchema.optionalKey(billingDaySchema),
   [BILLING_QUERY.USER_ID]: EffectSchema.optionalKey(EffectSchema.String),
   [BILLING_QUERY.MANAGER_AGENT_ID]: EffectSchema.optionalKey(EffectSchema.String),
+  [BILLING_QUERY.INCLUDE_AGENTS]: EffectSchema.optionalKey(EffectSchema.Boolean),
   [BILLING_QUERY.TIME_ZONE]: EffectSchema.optionalKey(EffectSchema.String),
 });
 
@@ -77,6 +79,30 @@ export const billingRangeRequestSchema = EffectSchema.Struct({
 });
 
 export type BillingRangeRequest = typeof billingRangeRequestSchema.Type;
+
+const booleanText = EffectSchema.Literals(["true", "false"]).pipe(
+  EffectSchema.decodeTo(
+    EffectSchema.Boolean,
+    SchemaTransformation.transform({
+      decode: (text): boolean => text === "true",
+      encode: (value) => (value ? "true" : "false"),
+    }),
+  ),
+);
+
+const queryFields = {
+  [BILLING_QUERY.INCLUDE_AGENTS]: EffectSchema.optionalKey(booleanText),
+};
+
+export const billingActivityQuerySchema = EffectSchema.Struct({
+  ...billingActivityRequestSchema.fields,
+  ...queryFields,
+});
+
+export const billingRangeQuerySchema = EffectSchema.Struct({
+  ...billingRangeRequestSchema.fields,
+  ...queryFields,
+});
 
 export const billingDailyUsageAnswerSchema = EffectSchema.Struct({
   live: EffectSchema.Boolean,

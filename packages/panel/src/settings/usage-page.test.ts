@@ -286,13 +286,15 @@ function activityAnswer(
 
 function mountUsage(
   workspace: Workspace,
-  shown: (answer: BillingTokensAnswer) => BillingTokensAnswer = (answer) => answer,
+  shown: (answer: BillingTokensAnswer, includeAgents: boolean) => BillingTokensAnswer = (answer) =>
+    answer,
   page: ReactElement = createElement(UsagePage, { workspace }),
 ) {
   const asked: {
     kind: string;
     userId: string | undefined;
     managerAgentId?: string | undefined;
+    includeAgents?: boolean | undefined;
     provider?: ModelProvider | undefined;
     from?: string | undefined;
     to?: string | undefined;
@@ -303,19 +305,28 @@ function mountUsage(
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
         const { from = "2026-11-01", to = "2026-11-30", userId, provider } = request.payload;
-        const { timeZone, managerAgentId } = request.payload;
-        asked.push({ kind: request.kind, userId, managerAgentId, provider, from, to, timeZone });
+        const { timeZone, managerAgentId, includeAgents } = request.payload;
+        asked.push({
+          kind: request.kind,
+          userId,
+          managerAgentId,
+          includeAgents,
+          provider,
+          from,
+          to,
+          timeZone,
+        });
 
         return Promise.resolve({
           status: FAKE_ANSWER.DONE,
-          value: shown(tokensAnswer(from, to, userId, provider)),
+          value: shown(tokensAnswer(from, to, userId, provider), includeAgents ?? true),
         });
       }
 
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
         const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
-        const { timeZone, managerAgentId } = request.payload;
-        asked.push({ kind: request.kind, userId, managerAgentId, timeZone });
+        const { timeZone, managerAgentId, includeAgents } = request.payload;
+        asked.push({ kind: request.kind, userId, managerAgentId, includeAgents, timeZone });
 
         return Promise.resolve({
           status: FAKE_ANSWER.DONE,
@@ -706,6 +717,84 @@ test("lists usage per manager, keeping private work unnamed, and filters every s
   for (const kind of [ACT_KIND.WORKSPACE_BILLING_TOKENS, ACT_KIND.WORKSPACE_BILLING_ACTIVITY]) {
     expect(asked).toContainEqual(expect.objectContaining({ kind, managerAgentId: RELEASES }));
   }
+});
+
+function includeAgentsSwitch(container: HTMLElement): HTMLElement | null {
+  return container.querySelector<HTMLElement>('[role="switch"][aria-label="Include agents"]');
+}
+
+function withChatsOnly(answer: BillingTokensAnswer, includeAgents: boolean): BillingTokensAnswer {
+  const managed = withManagers(answer);
+
+  if (includeAgents) return managed;
+
+  return {
+    ...managed,
+    managers: (managed.managers ?? []).map((row) => ({
+      ...row,
+      agents: 1,
+      inputTokens: 6_000,
+      outputTokens: 0,
+      cachedInputTokens: 3_000,
+    })),
+  };
+}
+
+test("Include agents shows on the Manager tab, starts on, and off counts each manager's chat only there", async () => {
+  const { container, asked } = mountUsage(ACME, withChatsOnly);
+
+  await vi.waitFor(() => expect(buttonNamed(container, "Manager")).toBeDefined());
+  expect(includeAgentsSwitch(container)).toBeNull();
+  act(() => buttonNamed(container, "Manager")?.click());
+
+  await vi.waitFor(() => expect(container.textContent).toContain("30K · 50%"));
+  expect(includeAgentsSwitch(container)?.getAttribute("aria-checked")).toBe("true");
+  expect(container.textContent).toContain("Counts each manager's chat and the agents it started.");
+  expect(asked.some((each) => each.includeAgents !== undefined)).toBe(false);
+
+  act(() => includeAgentsSwitch(container)?.click());
+
+  await vi.waitFor(() => expect(container.textContent).toContain("6K · 10%"));
+  expect(includeAgentsSwitch(container)?.getAttribute("aria-checked")).toBe("false");
+  expect(container.textContent).toContain("Counts each manager's chat only.");
+  expect(container.textContent).not.toContain("1 agent ·");
+  expect(container.textContent).toContain("60K");
+  expect(container.textContent).toContain("Coding agents started");
+});
+
+test("Include agents off under one manager counts its chat alone and drops what only agents do", async () => {
+  const linked = createElement(
+    RoutedExitsProvider,
+    null,
+    createElement(LinkedUsage, { workspaceId: ACME.id }),
+  );
+
+  const { container, asked } = mountUsage(ACME, withChatsOnly, linked);
+
+  await vi.waitFor(() => {
+    expect(includeAgentsSwitch(container)?.getAttribute("aria-checked")).toBe("true");
+    expect(container.textContent).toContain("Coding agents started");
+    expect(container.textContent).toContain("Activity");
+  });
+  expect(container.textContent).toContain("Counts this manager's chat and the agents it started.");
+
+  act(() => includeAgentsSwitch(container)?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Counts this manager's chat only.");
+    expect(container.textContent).toContain("Cache hit rate");
+    expect(container.textContent).not.toMatch(
+      /Coding agents started|Pull requests merged|Activity/,
+    );
+  });
+
+  expect(asked).toContainEqual(
+    expect.objectContaining({
+      kind: ACT_KIND.WORKSPACE_BILLING_TOKENS,
+      managerAgentId: RELEASES,
+      includeAgents: false,
+    }),
+  );
 });
 
 function LinkedUsage({ workspaceId }: { workspaceId: string }): ReactElement {
