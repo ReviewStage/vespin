@@ -45,16 +45,19 @@ private struct CallPress {
 public final class LiveActivityModule: Module {
   private static let callPressed = Notification.Name("dev.vespin.live-activity.call-press")
   private static let tokensKey = "dev.vespin.live-activity.tokens"
+  private static let sentTokensKey = "dev.vespin.live-activity.sent-tokens"
   private static let activityTokenPath = "/api/account/live-activities/activity-token"
 
   private var listening: Set<String> = []
   private var startToken: String?
   private var activityTokens: [String: String] = [:]
+  private var sentTokens: Set<String> = []
   private var superseded: Set<String> = []
   private var watchers: [Task<Void, Never>] = []
   private var followed: Set<String> = []
   private var callPressObserver: NSObjectProtocol?
   private var activeObserver: NSObjectProtocol?
+  private var backgroundObserver: NSObjectProtocol?
   private var callPressQueue: AsyncStream<CallPress>.Continuation?
   private var callPressTaker: Task<Void, Never>?
 
@@ -74,6 +77,11 @@ public final class LiveActivityModule: Module {
         forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
       ) { [weak self] _ in
         Task { @MainActor in self?.keepAgentsWidget() }
+      }
+      self.backgroundObserver = NotificationCenter.default.addObserver(
+        forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+      ) { [weak self] _ in
+        MainActor.assumeIsolated { self?.sendUnsentTokens() }
       }
       let (callPresses, nextCallPress) = AsyncStream.makeStream(of: CallPress.self)
       self.callPressQueue = nextCallPress
@@ -104,6 +112,9 @@ public final class LiveActivityModule: Module {
       }
       if let activeObserver = self.activeObserver {
         NotificationCenter.default.removeObserver(activeObserver)
+      }
+      if let backgroundObserver = self.backgroundObserver {
+        NotificationCenter.default.removeObserver(backgroundObserver)
       }
     }
 
@@ -321,10 +332,9 @@ public final class LiveActivityModule: Module {
 
   @MainActor private func took(activity id: String, token: String) {
     guard !superseded.contains(id) else { return }
-    let fresh = activityTokens[id] != token
     activityTokens[id] = token
     keepTokens()
-    if fresh { send(activityToken: token) }
+    sendUnsentTokens()
     if listening.contains("onActivityToken") { sendEvent("onActivityToken", ["token": token]) }
   }
 
@@ -357,11 +367,20 @@ public final class LiveActivityModule: Module {
     let kept = UserDefaults.standard.dictionary(forKey: Self.tokensKey) as? [String: String] ?? [:]
     let standing = Set(Activity<AgentsActivityAttributes>.activities.map(\.id))
     activityTokens = kept.filter { standing.contains($0.key) }
+    sentTokens = Set(UserDefaults.standard.stringArray(forKey: Self.sentTokensKey) ?? [])
     keepTokens()
   }
 
   @MainActor private func keepTokens() {
+    sentTokens.formIntersection(activityTokens.values)
     UserDefaults.standard.set(activityTokens, forKey: Self.tokensKey)
+    UserDefaults.standard.set(Array(sentTokens), forKey: Self.sentTokensKey)
+  }
+
+  @MainActor private func sendUnsentTokens() {
+    for token in activityTokens.values where !sentTokens.contains(token) {
+      send(activityToken: token)
+    }
   }
 
   @MainActor private func send(activityToken token: String) {
@@ -375,8 +394,15 @@ public final class LiveActivityModule: Module {
     background = application.beginBackgroundTask(withName: "live-activity-token") {
       application.endBackgroundTask(background)
     }
-    URLSession.shared.dataTask(with: request) { _, _, _ in
-      DispatchQueue.main.async { application.endBackgroundTask(background) }
+    URLSession.shared.dataTask(with: request) { [weak self] _, response, _ in
+      let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+      DispatchQueue.main.async {
+        if let self, (200..<300).contains(status) {
+          self.sentTokens.insert(token)
+          self.keepTokens()
+        }
+        application.endBackgroundTask(background)
+      }
     }.resume()
   }
 
