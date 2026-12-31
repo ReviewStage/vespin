@@ -30,8 +30,6 @@ export * from "./agent-sandbox.js";
 
 export * from "./agent-session-sandbox.js";
 
-export * from "./agent-viewer.js";
-
 export * from "./attachment.js";
 
 export * from "./attachment-blob-tombstone.js";
@@ -125,8 +123,6 @@ export * from "./message-quote.js";
 export * from "./native-call-key.js";
 
 export * from "./origin.js";
-
-export * from "./presence.js";
 
 export * from "./push-device.js";
 

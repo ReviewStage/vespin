@@ -17,6 +17,7 @@ import {
   deleteReadStateOfGoneInboxItems,
   inboxItemIdsWhere,
 } from "@repo/database/models/inbox-item-delete";
+import { forgetPresence } from "@repo/database/models/presence-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { storeWriter } from "@repo/database/models/writer";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -158,5 +159,6 @@ export const afterAccountDeletion = /* @__PURE__ */ Effect.fn("web/afterAccountD
     yield* schedulesForgotten(pending.schedules);
 
     if (pending.email !== undefined) yield* onboardingForgotten(pending.email);
+    yield* forgetPresence(yield* memberDb(userId));
   },
 );

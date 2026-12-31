@@ -21,21 +21,21 @@ const heldFor = (stamp: boolean) =>
   });
 
 it.layer(getTestDB())("the held-push sweep's take", (it) => {
-  it.effect("answers each hold with its own member's last activity", () =>
+  it.effect("waits out its own member's last activity, and takes an unseen member's at once", () =>
     Effect.gen(function* () {
       const first = yield* heldFor(true);
       yield* TestClock.adjust("1 minute");
       const second = yield* heldFor(true);
       const unseen = yield* heldFor(false);
 
-      const lastActivityTaken = (userId: string) =>
-        Effect.map(takeAbsentHoldsOf(userId, new Date(10 * 60_000), 10), (taken) =>
-          taken.map((hold) => [hold.userId, hold.lastActiveAt?.getTime() ?? null]),
+      const takenOf = (userId: string) =>
+        Effect.map(takeAbsentHoldsOf(userId, new Date(30_000), 10), (taken) =>
+          taken.map((hold) => hold.userId),
         );
 
-      assert.deepEqual(yield* lastActivityTaken(first), [[first, 0]]);
-      assert.deepEqual(yield* lastActivityTaken(second), [[second, 60_000]]);
-      assert.deepEqual(yield* lastActivityTaken(unseen), [[unseen, null]]);
+      assert.deepEqual(yield* takenOf(first), [first]);
+      assert.deepEqual(yield* takenOf(second), []);
+      assert.deepEqual(yield* takenOf(unseen), [unseen]);
     }),
   );
 

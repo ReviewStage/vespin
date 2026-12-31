@@ -74,6 +74,7 @@ import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 import {
   HOST_VM_AWAY_DETAIL,
   hostAwayDetail,
@@ -324,11 +325,17 @@ it.layer(getTestDB())("a held phone alert", (it) => {
       yield* TestClock.adjust(Duration.minutes(1));
       yield* stampPresence(userId);
 
+      const stampedAt = yield* Clock.currentTimeMillis;
+
       yield* TestClock.adjust(Duration.minutes(1));
+      assert.deepEqual(
+        yield* heldPushDueCheck.handle(userId, yield* Clock.currentTimeMillis),
+        dueCheckMoved(stampedAt + PRESENCE.WINDOW_MS),
+      );
       assert.equal(sender.sent.length, 0);
 
       yield* TestClock.adjust(Duration.minutes(1));
-      assert.equal(sender.sent.length, 1);
+      yield* Effect.promise(() => vi.waitFor(() => assert.equal(sender.sent.length, 1)));
     }).pipe(
       Effect.provide(dueCheckListener),
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),

@@ -180,7 +180,6 @@
   "packages/database/src/models/base-drive-repositories.ts": ["workspaceDriveOwner"],
   "packages/database/src/models/chief-of-staff-rounds.ts": [
     "advanceBookedRound",
-    "memberActiveSince",
     "readRoundState",
     "roundChangedSince",
     "roundOfAgent",
