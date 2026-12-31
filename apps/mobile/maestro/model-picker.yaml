@@ -83,11 +83,28 @@ tags: [agents, managers, account]
 - assertVisible: "Claude, \\d+%"
 - tapOn:
     id: "model-provider-anthropic"
-- extendedWaitUntil:
-    visible: "Plans & API keys"
-    timeout: 10000
+- assertVisible: "Claude usage"
+- assertVisible: "Weekly"
+- assertVisible: "Usage cap.*"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-usage
+- tapOn:
+    id: "BackButton"
+- assertVisible: "Claude, \\d+%"
+- assertNotVisible: "Claude usage"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-usage-back
+- eraseText
+- runFlow:
+    file: subflows/model-sheet.yaml
+    env:
+      ELEMENT: "Codex, At limit.*"
+- tapOn:
+    id: "model-provider-openai"
+- assertVisible: "Codex usage"
+- assertVisible: "Manage usage in ChatGPT"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-usage-codex
 - launchApp:
     clearState: true
     arguments:

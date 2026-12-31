@@ -1,8 +1,29 @@
-import { CREDENTIAL_WORDS } from "@repo/features/agent-credentials-model";
+import {
+  CREDENTIAL_WORDS,
+  credentialsOf,
+  HARNESS_PLAN,
+  keepsPlan,
+  keyLineWords,
+  keysOf,
+  type PlanProvider,
+  planLineWords,
+  planProblemWords,
+  planStanding,
+  plansOf,
+} from "@repo/features/agent-credentials-model";
 import { PAYER_MARK } from "@repo/features/agent-payer-model";
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { planUsageMeters } from "@repo/features/plan-usage-model";
+import { percentWords, planUsageMeters } from "@repo/features/plan-usage-model";
+import {
+  apiKeyName,
+  PROVIDER_KEY_KIND,
+  type ProviderKeySummary,
+  type ProviderKeysAnswer,
+  planNamesOf,
+  planStopped,
+  type SubscriptionKeySummary,
+} from "@repo/features/provider-key-wire";
 import {
   outOfRoomWords,
   providerOutOfRoomWords,
@@ -17,15 +38,17 @@ import {
   type PickOption,
   PUSH_ROW_GOES,
   PushRow,
+  ROW_GROUND,
   STANDING_TONE,
   useMinute,
+  ValueRow,
 } from "@repo/ui-native";
 import { useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import { useAgentKeys, useManageChatGptUsage } from "../agent-keys/agent-keys.js";
 import { PlanMeterRows } from "../plan-meter-rows.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
-import type { ModelPaying } from "./use-agent-usage.js";
+import { type ModelPaying, WORKSPACE_KEY } from "./use-agent-usage.js";
 
 const CONNECT = "Connect";
 
@@ -103,6 +126,114 @@ export function ModelPlanSection({
   );
 }
 
+function PlanUsageSection({
+  provider,
+  plan,
+  name,
+}: {
+  readonly provider: PlanProvider;
+  readonly plan: SubscriptionKeySummary;
+  readonly name: string;
+}) {
+  const now = useMinute();
+  const manageUsage = useManageChatGptUsage();
+  const meters = planStanding(plan) ? planUsageMeters(plan, now) : undefined;
+
+  const status = planStopped(plan, now)
+    ? planLineWords(provider, plan, now)
+    : planProblemWords(provider, plan, now);
+
+  return (
+    <ListSection footer={meters?.updated}>
+      <NoteRow ground={ROW_GROUND.SYSTEM} harness={provider} words={name} line={status} />
+      {meters === undefined ? null : (
+        <PlanMeterRows rows={meters.rows} now={now} ground={ROW_GROUND.SYSTEM} />
+      )}
+      {plan.stopAtPercent !== undefined ? (
+        <ValueRow
+          ground={ROW_GROUND.SYSTEM}
+          label={CREDENTIAL_WORDS.USAGE_CAP_TITLE}
+          value={percentWords(plan.stopAtPercent)}
+        />
+      ) : null}
+      {plan.kind === PROVIDER_KEY_KIND.CHATGPT_OAUTH ? (
+        <PushRow
+          ground={ROW_GROUND.SYSTEM}
+          label={CREDENTIAL_WORDS.MANAGE_USAGE}
+          goes={PUSH_ROW_GOES.OUT}
+          onPress={manageUsage}
+          testId={MANAGE_USAGE_ROW_ID}
+        />
+      ) : null}
+    </ListSection>
+  );
+}
+
+function KeyUsageSection({
+  provider,
+  held,
+  name,
+}: {
+  readonly provider: ModelProvider;
+  readonly held: ProviderKeySummary;
+  readonly name: string;
+}) {
+  const now = useMinute();
+
+  return (
+    <ListSection>
+      <NoteRow
+        ground={ROW_GROUND.SYSTEM}
+        symbol={GLYPH.KEY}
+        words={name}
+        line={keyLineWords(provider, held, now)}
+      />
+    </ListSection>
+  );
+}
+
+function ProviderUsageSections({
+  provider,
+  keys,
+}: {
+  readonly provider: ModelProvider;
+  readonly keys: ProviderKeysAnswer;
+}) {
+  const plans = plansOf(keys, provider);
+  const names = planNamesOf(provider, plans);
+  const workspaceKeys = (keys.workspaceKeys ?? []).filter((key) => key.provider === provider);
+
+  return (
+    <>
+      {credentialsOf(plans, keysOf(keys, provider)).map((credential) =>
+        "key" in credential ? (
+          <KeyUsageSection
+            key={credential.id}
+            provider={provider}
+            held={credential.key}
+            name={apiKeyName(credential.key)}
+          />
+        ) : keepsPlan(provider) ? (
+          <PlanUsageSection
+            key={credential.id}
+            provider={provider}
+            plan={credential.plan}
+            name={names.get(credential.plan.id) ?? HARNESS_PLAN[provider].planName}
+          />
+        ) : null,
+      )}
+      {workspaceKeys.map((key) => (
+        <KeyUsageSection
+          key={`workspace-${key.id ?? key.hint}`}
+          provider={provider}
+          held={key}
+          name={WORKSPACE_KEY}
+        />
+      ))}
+    </>
+  );
+}
+
 type SheetPlan = Pick<ModelChoices, "standingOf"> & { readonly onDismissed: () => void };
 
 export function useSheetPlan({
@@ -124,7 +255,7 @@ export function useSheetPlan({
   const now = useMinute();
   useFreshKeys(shown && paying.own);
 
-  const onPress = () => {
+  const connect = () => {
     dismiss();
 
     if (pops) openKeys();
@@ -134,19 +265,32 @@ export function useSheetPlan({
   return {
     standingOf: (provider) => {
       if (unconnected(models, provider)) {
-        return { words: CONNECT, tone: STANDING_TONE.LINK, onPress };
+        return {
+          words: CONNECT,
+          tone: STANDING_TONE.LINK,
+          page: (
+            <ListSection>
+              <PushRow
+                ground={ROW_GROUND.SYSTEM}
+                label={connectWords(provider)}
+                goes={PUSH_ROW_GOES.PAGE}
+                onPress={connect}
+              />
+            </ListSection>
+          ),
+        };
       }
 
       const usage = keys === undefined ? undefined : providerUsage(keys, provider, now);
 
-      if (usage !== undefined) {
+      if (keys !== undefined && usage !== undefined) {
         const { words, usedPercent, attention } = usage;
 
         return {
           words,
           usedPercent,
           tone: attention ? STANDING_TONE.ATTENTION : STANDING_TONE.NOTE,
-          onPress,
+          page: <ProviderUsageSections provider={provider} keys={keys} />,
         };
       }
 

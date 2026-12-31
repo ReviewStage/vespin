@@ -79,12 +79,17 @@ const USAGE_BAR = LAYOUT_SIZE.USAGE_BAR;
 
 const MORE_PAGE = "more-models";
 
+function usagePage(provider: ModelProvider): string {
+  return `usage-${provider}`;
+}
+
 const CHOICE_WORDS = {
   LOADING: loadingWords("the models"),
   MODEL: "Model",
   EFFORT: "Effort",
   OPTIONS: "Options",
   DONE: "Done",
+  USAGE_OF: (harness: string) => `${harness} usage`,
 } as const;
 
 export type ModelOption = PickOption &
@@ -135,7 +140,7 @@ export type ProviderStanding = {
   readonly words: string;
   readonly tone: (typeof STANDING_TONE)[keyof typeof STANDING_TONE];
   readonly usedPercent?: number | undefined;
-  readonly onPress?: (() => void) | undefined;
+  readonly page?: ReactNode;
 };
 
 export type ModelChoices = {
@@ -253,15 +258,17 @@ function UsageBar({ share, attention }: { readonly share: number; readonly atten
 function HarnessHead({
   title,
   standing,
+  onOpen,
   testId,
 }: {
   readonly title: string;
   readonly standing: ProviderStanding;
+  readonly onOpen: () => void;
   readonly testId: string;
 }) {
   const colors = useColors();
   const stacked = useAccessibilitySize();
-  const { words, tone, usedPercent, onPress } = standing;
+  const { words, tone, usedPercent, page } = standing;
 
   const ink = {
     [STANDING_TONE.NOTE]: colors.TEXT_MUTED,
@@ -307,7 +314,7 @@ function HarnessHead({
       )}
       <Spacer />
       {stacked ? null : usage}
-      {onPress === undefined ? null : (
+      {page === undefined ? null : (
         <Image
           {...glyphImage(GLYPH.DISCLOSURE)}
           modifiers={[
@@ -319,11 +326,11 @@ function HarnessHead({
     </HStack>
   );
 
-  if (onPress === undefined) return row;
+  if (page === undefined) return row;
 
   return (
     <SwiftUIButton
-      onPress={onPress}
+      onPress={onOpen}
       modifiers={[
         buttonStyle("plain"),
         accessibilityLabel(`${title}, ${words}`),
@@ -338,10 +345,12 @@ function HarnessHead({
 function HarnessSection({
   provider,
   standing,
+  onUsage,
   children,
 }: {
   readonly provider: ModelProvider;
   readonly standing: ProviderStanding | undefined;
+  readonly onUsage: (provider: ModelProvider) => void;
   readonly children: ReactNode;
 }) {
   const title = harnessNameOf(provider);
@@ -351,7 +360,12 @@ function HarnessSection({
   return (
     <Section
       header={
-        <HarnessHead title={title} standing={standing} testId={`model-provider-${provider}`} />
+        <HarnessHead
+          title={title}
+          standing={standing}
+          onOpen={() => onUsage(provider)}
+          testId={`model-provider-${provider}`}
+        />
       }
     >
       {children}
@@ -373,9 +387,20 @@ export function ModelChoiceSheet(props: ModelChoiceSheetProps) {
   );
 }
 
+function useOpenings(presented: boolean): number {
+  const [opening, setOpening] = useState({ presented, count: 0 });
+
+  if (opening.presented !== presented) {
+    setOpening({ presented, count: presented ? opening.count + 1 : opening.count });
+  }
+
+  return opening.count;
+}
+
 function ModelChoiceForm(props: ModelChoiceSheetProps) {
   const { presented, onDismiss, onDismissed } = props;
   const colors = useColors();
+  const openings = useOpenings(presented);
 
   return (
     <Host matchContents style={{ position: "absolute" }}>
@@ -393,7 +418,7 @@ function ModelChoiceForm(props: ModelChoiceSheetProps) {
             presentationBackground(colors.GROUPED),
           ]}
         >
-          <ModelChoiceList {...props} onDone={onDismiss} />
+          <ModelChoiceList key={openings} {...props} onDone={onDismiss} />
         </Group>
       </BottomSheet>
     </Host>
@@ -454,7 +479,7 @@ function ModelPage({
   children,
 }: {
   readonly title: string;
-  readonly search: ModelSearch;
+  readonly search?: ModelSearch | undefined;
   readonly loading?: boolean | undefined;
   readonly children: ReactNode;
 }) {
@@ -466,14 +491,14 @@ function ModelPage({
         containerBackground(colors.GROUPED, "navigation"),
         navigationTitle(title),
         navigationBarTitleDisplayMode("inline"),
-        search.field,
+        ...(search === undefined ? [] : [search.field]),
       ]}
     >
       {loading ? (
         <EmptyState title={CHOICE_WORDS.LOADING} symbol={GLYPH.MODELS} loading />
       ) : (
         <Form
-          key={search.query.trim() === "" ? "all" : "found"}
+          key={search === undefined || search.query.trim() === "" ? "all" : "found"}
           modifiers={[
             scrollContentBackground("hidden"),
             scrollDismissesKeyboard("interactively"),
@@ -491,11 +516,13 @@ function ModelSections({
   groups,
   model,
   standingOf,
+  onUsage,
   onModel,
 }: {
   readonly groups: readonly ProviderModels<ModelOption>[];
   readonly model: string | undefined;
   readonly standingOf: ModelChoices["standingOf"];
+  readonly onUsage: (provider: ModelProvider) => void;
   readonly onModel: (model: string) => void;
 }) {
   const colors = useColors();
@@ -513,6 +540,7 @@ function ModelSections({
       key={group.provider}
       provider={group.provider}
       standing={standingOf?.(group.provider)}
+      onUsage={onUsage}
     >
       <HarnessModels models={group.models} model={model} onModel={onModel} />
     </HarnessSection>
@@ -528,6 +556,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
   const choosesEffort = efforts.length > 1;
 
   const more = moreModels(models);
+  const providers = [...new Set(models.map((option) => option.provider))];
 
   const found = (query: string) => modelsByProvider(matchingModels(models, query));
 
@@ -536,13 +565,15 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
   };
 
   const turnTo = (pages: string[]) => {
-    if (pages.length === 0) {
+    if (path.includes(MORE_PAGE) && pages.length === 0) {
       search.end();
       moreSearch.end();
     }
 
     setPath(pages);
   };
+
+  const openUsage = (provider: ModelProvider) => turnTo([...path, usagePage(provider)]);
 
   return (
     <NavigationStack path={path} onPathChange={turnTo} modifiers={[tint(colors.TEXT)]}>
@@ -558,6 +589,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
               groups={found(search.query)}
               model={model}
               standingOf={props.standingOf}
+              onUsage={openUsage}
               onModel={pickModel}
             />
           )}
@@ -603,6 +635,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
             groups={moreSearch.query.trim() === "" ? more : found(moreSearch.query)}
             model={model}
             standingOf={props.standingOf}
+            onUsage={openUsage}
             onModel={(id) => {
               turnTo([]);
               pickModel(id);
@@ -610,18 +643,21 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
           />
         </ModelPage>
       </NavigationDestination>
+      {providers.map((provider) => (
+        <NavigationDestination key={provider} value={usagePage(provider)}>
+          <ModelPage title={CHOICE_WORDS.USAGE_OF(harnessNameOf(provider))}>
+            {props.standingOf?.(provider)?.page}
+          </ModelPage>
+        </NavigationDestination>
+      ))}
     </NavigationStack>
   );
 }
 
 export function ModelChoicePopover(props: ModelChoicePopoverProps) {
   const { chip, presented, onDismiss } = props;
-  const [opening, setOpening] = useState({ presented, count: 0 });
+  const openings = useOpenings(presented);
   useComposerHold(presented);
-
-  if (opening.presented !== presented) {
-    setOpening({ presented, count: presented ? opening.count + 1 : opening.count });
-  }
 
   return (
     <Popover
@@ -633,7 +669,7 @@ export function ModelChoicePopover(props: ModelChoicePopoverProps) {
       <Popover.Trigger>{chip}</Popover.Trigger>
       <Popover.Content>
         <ElevatedGround>
-          <PopoverChoices key={opening.count} {...props} />
+          <PopoverChoices key={openings} {...props} />
         </ElevatedGround>
       </Popover.Content>
     </Popover>
