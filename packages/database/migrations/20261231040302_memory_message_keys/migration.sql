@@ -1,0 +1,2 @@
+ALTER TABLE "memory" ADD CONSTRAINT "memory_message_id_messages_id_fkey" FOREIGN KEY ("message_id") REFERENCES "messages"("id") ON DELETE SET NULL NOT VALID;--> statement-breakpoint
+ALTER TABLE "memory_recall" ADD CONSTRAINT "memory_recall_message_id_messages_id_fkey" FOREIGN KEY ("message_id") REFERENCES "messages"("id") ON DELETE CASCADE NOT VALID;
