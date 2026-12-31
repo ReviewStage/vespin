@@ -5,6 +5,7 @@ import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
 import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_ASK_DECISION } from "@repo/features/machine-ask-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
@@ -843,6 +844,54 @@ it.effect(
       );
       assert.deepEqual(completing, [[LATER_ITEM.id, NOW]], "completed before the service answers");
       assert.deepEqual(removed, [], "gone before the service answers");
+    }),
+);
+
+it.effect(
+  "each account follow streams the signed-in account's read as it lands, never another account's, and nothing signed out",
+  () =>
+    Effect.gen(function* () {
+      let signedIn: string | undefined = "user-dana";
+      const { acts, live } = yield* subject({ accountId: () => signedIn });
+      const heard = vi.fn();
+      const later = acts.LATER_FOLLOW.live?.(undefined);
+      const unsubscribe = later?.subscribe(heard);
+      expect(later?.read).toBeUndefined();
+
+      live.later.set({ items: [LATER_ITEM] });
+      yield* acts.LATER_FOLLOW.hold(undefined);
+      yield* settled;
+
+      expect(later?.read).toMatchObject({ rows: [{ id: LATER_ITEM.id }] });
+      expect(heard).toHaveBeenCalled();
+      unsubscribe?.();
+
+      const slices = () =>
+        [
+          acts.HOSTS_FOLLOW,
+          acts.MACHINES_FOLLOW,
+          acts.MACHINE_ASKS_FOLLOW,
+          acts.VIEW_CHOICES_FOLLOW,
+          acts.LATER_FOLLOW,
+        ].map((follow) => follow.live?.(undefined)?.slice);
+
+      expect(slices()).toEqual([
+        LIVE_READ.HOSTS,
+        LIVE_READ.MACHINES,
+        LIVE_READ.MACHINE_ASKS,
+        LIVE_READ.VIEW_CHOICES,
+        LIVE_READ.LATER,
+      ]);
+      expect(acts.AGENTS_ORIGIN_FOLLOW.live?.({ agentId: "agent-1" })?.slice).toBe(
+        LIVE_READ.AGENT_ORIGINS,
+      );
+
+      signedIn = "user-eve";
+      expect(acts.LATER_FOLLOW.live?.(undefined)?.read).toBeUndefined();
+      expect(later?.read).toMatchObject({ rows: [{ id: LATER_ITEM.id }] });
+
+      signedIn = undefined;
+      expect(slices()).toEqual([undefined, undefined, undefined, undefined, undefined]);
     }),
 );
 

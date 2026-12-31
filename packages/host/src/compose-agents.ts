@@ -2488,6 +2488,7 @@ function composed(
     },
     AGENTS_ORIGIN_FOLLOW: {
       hold: ({ agentId }) => origins.hold(agentId),
+      live: ({ agentId }) => origins.live(agentId),
       retry: ({ agentId }) => origins.retry(agentId),
     },
     AGENTS_SUGGESTION_FOLLOW: {

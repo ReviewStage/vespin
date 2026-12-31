@@ -829,6 +829,7 @@ function actsOf(
     ),
     VIEW_CHOICES_FOLLOW: {
       hold: () => viewChoicesHold.hold,
+      live: () => accountLive(viewChoices, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, viewChoices),
     },
     LATER_PUT: declaredWrite(
@@ -855,6 +856,7 @@ function actsOf(
     ),
     LATER_FOLLOW: {
       hold: () => laterHold.hold,
+      live: () => accountLive(later, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, later),
     },
     SOUND_CHOOSE: declaredWrite(
@@ -891,10 +893,12 @@ function actsOf(
     ),
     MACHINE_ASKS_FOLLOW: {
       hold: () => machineAsksHold.hold,
+      live: () => accountLive(machineAsks, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, machineAsks),
     },
     MACHINES_FOLLOW: {
       hold: () => machinesHold.hold,
+      live: () => accountLive(machines, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, machines),
     },
     HOSTS_ALLOWED_APPS: () => asked(client.machineAllowedApps()),
@@ -904,6 +908,7 @@ function actsOf(
     HOSTS_PAIRING_DENY: ({ code }) => asked(client.denyHostPairing(code)),
     HOSTS_FOLLOW: {
       hold: () => hostsHold.hold,
+      live: () => accountLive(hosts, dependencies.accountId),
       retry: () => retriedFor(dependencies.accountId, hosts),
     },
     HOSTS_PRESENCE_FOLLOW: {

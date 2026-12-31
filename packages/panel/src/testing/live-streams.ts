@@ -1,7 +1,6 @@
-import type { ACT_KIND } from "@repo/host/acts";
-import type { LiveReadEvent, PortActResult } from "@repo/host/contract";
+import type { LiveFollowKind, LiveReadEvent, PortActResult } from "@repo/host/contract";
 
-export function suggestionStreams() {
+export function liveStreams<Kind extends LiveFollowKind>() {
   const open = new Set<(event: LiveReadEvent) => Promise<void>>();
 
   const follow = () => {
@@ -27,7 +26,7 @@ export function suggestionStreams() {
     };
 
     // SAFETY: the window reads oRPC's stream as an async iterator alone, which this is.
-    return stream as PortActResult<typeof ACT_KIND.AGENTS_SUGGESTION_FOLLOW>;
+    return stream as PortActResult<Kind>;
   };
 
   return { open, follow };

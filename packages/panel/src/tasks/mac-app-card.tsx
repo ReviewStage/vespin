@@ -1,10 +1,10 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { computerAppNamed } from "@repo/features/agent-parts";
 import type { CallMachine } from "@repo/features/tool-call-model";
+import { heldValue } from "@repo/host/held-read";
+import { machinesQuery, useRead } from "@repo/host/react";
 import { MacAppCard } from "@repo/ui";
 import { PICTURE_STATE } from "@repo/ui/picture-read";
-import { useQuery } from "@tanstack/react-query";
-import { machinesQuery } from "../live-reads.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { useComputerApps, useKeptPicture } from "./agent-pictures.js";
 import { useAllowedAppIcon, useAskedAppIcon, useMacAppIcon } from "./mac-apps.js";
@@ -18,7 +18,11 @@ function useAlwaysAllowed(
   spellings: readonly (string | undefined)[],
 ): boolean | undefined {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const machines = useQuery(machinesQuery(machineId === undefined ? undefined : accountId)).data;
+
+  const machines = heldValue(
+    useRead(machinesQuery(machineId === undefined ? undefined : accountId)),
+  );
+
   const settings = machines?.find((machine) => machine.id === machineId)?.settings;
 
   if (settings === undefined) return undefined;
