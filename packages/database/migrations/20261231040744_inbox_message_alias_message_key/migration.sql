@@ -1,0 +1,1 @@
+ALTER TABLE "inbox_message_alias" ADD CONSTRAINT "inbox_message_alias_message_id_inbox_message_id_fkey" FOREIGN KEY ("message_id") REFERENCES "inbox_message"("id") ON DELETE CASCADE NOT VALID;
