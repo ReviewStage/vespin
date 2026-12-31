@@ -55,9 +55,7 @@
     background: var(--ui-display-landing-bar);
     backdrop-filter: blur(16px);
     white-space: nowrap;
-    transition-property:
-      transform, left, right, max-width, height, padding, border-radius, border-color,
-      background-color;
+    transition-property: background-color;
     transition-duration: var(--ui-duration-shape);
     transition-timing-function: var(--ui-motion-pane);
   }
@@ -1371,13 +1369,6 @@
     .ui-landing-bar-call,
     .ui-landing-bar-pages {
       display: none;
-    }
-
-    .ui-landing-bar[data-floating="true"] .ui-landing-bar-in {
-      right: 10px;
-      left: 10px;
-      padding: 0 14px;
-      transform: translateY(10px);
     }
 
     .ui-landing-hero-words {
