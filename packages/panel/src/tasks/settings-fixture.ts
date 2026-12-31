@@ -953,7 +953,7 @@ const STAGED_USAGE_MONTHS = [...STAGED_USAGE_SCALE.keys()];
 const STAGED_TOKEN_ROWS = [
   stagedTokens(
     FIXTURE_PERSON.CHARLES,
-    "anthropic/claude-opus-5.5",
+    "anthropic/claude-opus-5.6",
     214,
     48_200_000,
     41_300_000,
@@ -971,7 +971,7 @@ const STAGED_TOKEN_ROWS = [
   ),
   stagedTokens(
     FIXTURE_PERSON.DEAN,
-    "anthropic/claude-sonnet-5.5",
+    "anthropic/claude-sonnet-5.6",
     158,
     22_400_000,
     19_800_000,
