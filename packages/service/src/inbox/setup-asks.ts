@@ -22,11 +22,22 @@ import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { type OpenSetupAsk, readOpenSetupAsks } from "./inbox-store.js";
 import { answeredAsMember } from "./member-answer.js";
 
-const answeredDone = (userId: string, open: readonly OpenSetupAsk[]) => {
+const settledAsks = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  key: string,
+  workspaceId: string | null,
+  subject: string | null = null,
+  to: string | null = null,
+  settles: (ask: OpenSetupAsk) => boolean = () => true,
+) {
   const writer = storeWriter({ tools: CODER_TOOL_SET });
 
-  return Effect.forEach(
-    open,
+  const open = yield* hostedStoreOrUnavailable(
+    readOpenSetupAsks(userId, key, workspaceId, null, subject, to),
+  );
+
+  yield* Effect.forEach(
+    open.filter(settles),
     ({ itemId, askId }) =>
       Effect.flatMap(memberDb(userId), (db) =>
         answeredAsMember(writer, db, itemId, {
@@ -42,43 +53,6 @@ const answeredDone = (userId: string, open: readonly OpenSetupAsk[]) => {
         ),
       ),
     { discard: true },
-  );
-};
-
-const settledAsks = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-  key: string,
-  workspaceId: string | null,
-  subject: string | null = null,
-  to: string | null = null,
-) {
-  const open = yield* hostedStoreOrUnavailable(
-    readOpenSetupAsks(userId, key, workspaceId, null, subject, to),
-  );
-
-  yield* answeredDone(userId, open);
-});
-
-type ConnectedServer = Pick<HeldCustomMcpServer, "name" | "url">;
-
-function sameAddress(proposed: string | null, connected: string): boolean {
-  return proposed !== null && URL.parse(proposed)?.href === URL.parse(connected)?.href;
-}
-
-const settledCustomMcpAsks = /* @__PURE__ */ Effect.fnUntraced(function* (
-  { userId, organizationId }: CustomMcpOwner,
-  { name, url }: ConnectedServer,
-) {
-  const open = yield* hostedStoreOrUnavailable(
-    readOpenSetupAsks(userId, SETTINGS_PAGE.CONNECTED_ACCOUNTS, organizationId),
-  );
-
-  yield* answeredDone(
-    userId,
-    open.filter(
-      ({ subject, proposedUrl }) =>
-        subject === null || subject === name || sameAddress(proposedUrl, url),
-    ),
   );
 });
 
@@ -110,15 +84,29 @@ export function settleWorkspaceSetupAsks(
   userId: string,
   workspaceId: string,
   key: string,
+  settles?: (ask: OpenSetupAsk) => boolean,
 ): Effect.Effect<void, never, SetupSettleServices> {
-  return afterResponse("a workspace setup card's settling", settledAsks(userId, key, workspaceId));
+  return afterResponse(
+    "a workspace setup card's settling",
+    settledAsks(userId, key, workspaceId, null, null, settles),
+  );
+}
+
+function sameAddress(proposed: string | null, connected: string): boolean {
+  return proposed !== null && URL.parse(proposed)?.href === URL.parse(connected)?.href;
 }
 
 export function settleCustomMcpAsks(
-  owner: CustomMcpOwner,
-  server: ConnectedServer,
+  { userId, organizationId }: CustomMcpOwner,
+  { name, url }: Pick<HeldCustomMcpServer, "name" | "url">,
 ): Effect.Effect<void, never, SetupSettleServices> {
-  return afterResponse("a custom MCP setup card's settling", settledCustomMcpAsks(owner, server));
+  return settleWorkspaceSetupAsks(
+    userId,
+    organizationId,
+    SETTINGS_PAGE.CONNECTED_ACCOUNTS,
+    ({ subject, proposedUrl }) =>
+      subject === null || subject === name || sameAddress(proposedUrl, url),
+  );
 }
 
 export function settleProposalAsk(
