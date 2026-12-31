@@ -1,7 +1,7 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { readLink } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import { messageCardSource } from "@repo/features/message-card-model";
+import { messageCardLink, messageCardSource } from "@repo/features/message-card-model";
 import {
   type LinkedMessageKey,
   linkedMessageOf,
@@ -120,7 +120,7 @@ function LinkedQuote({
         }
         words={words}
         openHint={ORIGIN_WORDS.OPEN_MESSAGE}
-        onOpen={() => onOpenLink(target)}
+        onOpen={() => onOpenLink(messageCardLink(target, linked, preview))}
       >
         {drawWords(words)}
       </MessageQuoteCard>

@@ -61,7 +61,9 @@ export function useShownAgent(): string | undefined {
   return iosRouteAgent(pathname) ?? (pathname === SPLIT_TAB.AGENTS ? picked : undefined);
 }
 
-type RootNavigation = NativeStackNavigationProp<Record<string, { selected?: string } | undefined>>;
+type RootNavigation = NativeStackNavigationProp<
+  Record<string, { selected?: string; message?: string | undefined } | undefined>
+>;
 
 type HeldPick = { readonly id: string; readonly over: string | undefined };
 
@@ -121,7 +123,7 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
 
     if (navigation.isFocused()) {
       pick(id);
-      router.setParams({ selected: id });
+      router.setParams({ selected: id, message: undefined });
       showPickedPage();
 
       return;
@@ -129,7 +131,7 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
 
     arrival.wait(() => {
       pick(id);
-      navigation.setParams({ selected: id });
+      navigation.setParams({ selected: id, message: undefined });
       showPickedPage();
     });
 
