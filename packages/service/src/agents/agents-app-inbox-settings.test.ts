@@ -923,6 +923,11 @@ it.layer(getTestDB())("the developer's inbox: settings and setup tools", (it) =>
       reason: "must be https",
     },
     {
+      why: "a key in its address",
+      input: { name: "wiki", url: `${PUBLIC_SERVER_URL}?api_key=fixture` },
+      reason: "Call add without name and url",
+    },
+    {
       why: "a private address",
       input: { name: "wiki", url: "https://10.0.0.7/mcp" },
       reason: "private, loopback",
