@@ -230,7 +230,7 @@ const seedWorkspace = ({ mark, userId, workspaceId, repository, now }: TenantPla
       files: [
         {
           path: "SKILL.md",
-          bytes: new TextEncoder().encode(`---\nname: ${mark}-notes\n---\n# Notes\n`),
+          byteCount: 1,
           blobKey: `skill-files/${mark}`,
         },
       ],

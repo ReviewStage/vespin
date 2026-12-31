@@ -1,15 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { DatabaseServices } from "@repo/database/core/query";
-import {
-  type InstalledSkillFile,
-  nameSkillFileBlob,
-  readUncopiedSkillFiles,
-  type SkillFileBody,
-  type StoredSkillFile,
+import type {
+  InstalledSkillFile,
+  StoredSkillFile,
 } from "@repo/database/models/installed-skill-store";
-import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import { Effect, Option } from "effect";
-import { AttachmentUploads, withAttachmentUploads } from "./attachment-uploads.js";
+import { AttachmentUploads } from "./attachment-uploads.js";
 import {
   BLOB_STORE_FAILURE,
   BLOB_STORE_OPERATION,
@@ -21,33 +16,27 @@ const SKILL_FILE_BLOB = {
   PATH_PREFIX: "skill-files/",
   CONTENT_TYPE: "application/octet-stream",
   AT_ONCE: 8,
-  COPIED_PER_RUN: 200,
 } as const;
-
-const putSkillFile = (id: string, bytes: Uint8Array) =>
-  Effect.gen(function* () {
-    const blobKey = `${SKILL_FILE_BLOB.PATH_PREFIX}${id}`;
-    yield* (yield* AttachmentUploads).record({ id, keys: [blobKey] });
-    yield* (yield* BlobStore).put(blobKey, bytes, SKILL_FILE_BLOB.CONTENT_TYPE);
-
-    return blobKey;
-  });
 
 export function putSkillFiles(
   files: readonly InstalledSkillFile[],
 ): Effect.Effect<readonly StoredSkillFile[], BlobStoreFailure, AttachmentUploads> {
   return Effect.forEach(
     files,
-    (file) =>
-      Effect.map(putSkillFile(randomUUID(), file.bytes), (blobKey) => ({ ...file, blobKey })),
+    ({ path, bytes }) =>
+      Effect.gen(function* () {
+        const id = randomUUID();
+        const blobKey = `${SKILL_FILE_BLOB.PATH_PREFIX}${id}`;
+        yield* (yield* AttachmentUploads).record({ id, keys: [blobKey] });
+        yield* (yield* BlobStore).put(blobKey, bytes, SKILL_FILE_BLOB.CONTENT_TYPE);
+
+        return { path, byteCount: bytes.byteLength, blobKey };
+      }),
     { concurrency: SKILL_FILE_BLOB.AT_ONCE },
   );
 }
 
-export function skillFileBytes(body: SkillFileBody): Effect.Effect<Uint8Array, BlobStoreFailure> {
-  if (body.blobKey === null) return Effect.succeed(body.bytes);
-  const { blobKey } = body;
-
+export function skillFileBytes(blobKey: string): Effect.Effect<Uint8Array, BlobStoreFailure> {
   return Effect.flatMap(
     Effect.flatMap(BlobStore, (store) => store.get(blobKey)),
     Option.match({
@@ -63,22 +52,3 @@ export function skillFileBytes(body: SkillFileBody): Effect.Effect<Uint8Array, B
     }),
   );
 }
-
-export const copySkillFilesToBlob: Effect.Effect<
-  number,
-  TaskStoreFailure | BlobStoreFailure,
-  DatabaseServices
-> = Effect.gen(function* () {
-  const batch = yield* readUncopiedSkillFiles(SKILL_FILE_BLOB.COPIED_PER_RUN);
-
-  yield* withAttachmentUploads(
-    Effect.forEach(
-      batch,
-      ({ id, bytes }) =>
-        Effect.flatMap(putSkillFile(id, bytes), (blobKey) => nameSkillFileBlob(id, blobKey)),
-      { concurrency: SKILL_FILE_BLOB.AT_ONCE, discard: true },
-    ),
-  );
-
-  return batch.length;
-});

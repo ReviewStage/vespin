@@ -567,7 +567,7 @@ it.layer(getTestDB())("the installed skills' live read", (it) => {
               files: [
                 {
                   path: "SKILL.md",
-                  bytes: new TextEncoder().encode(`---\nname: ${name}\n---\n# ${name}\n`),
+                  byteCount: 1,
                   blobKey: `skill-files/${name}`,
                 },
               ],

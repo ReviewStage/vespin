@@ -8,18 +8,16 @@ import {
   sessionInstalledSkills,
 } from "@repo/database/models/installed-skill-store";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
-import { installedSkillFile } from "@repo/database/schemas/installed-skill";
 import { asMember, getTestDB, openAccount } from "@repo/database/testing";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { noNetwork } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { dueCheckListener } from "../due-checks/due-checks.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import { withAttachmentUploads } from "./attachment-uploads.js";
-import { copySkillFilesToBlob, putSkillFiles, skillFileBytes } from "./skill-file-blobs.js";
+import { putSkillFiles, skillFileBytes } from "./skill-file-blobs.js";
 
 const blobs = memoryBlobStore();
 
@@ -43,38 +41,29 @@ const installed = (userId: string, files: readonly StoredSkillFile[]) =>
     }),
   );
 
-const onlyBody = (userId: string) =>
+const onlyFile = (userId: string) =>
   Effect.gen(function* () {
     const [skill] = yield* asMember(userId, (db) => sessionInstalledSkills(db, null));
-    const body = skill?.files[0]?.body;
-    assert.ok(body);
+    const file = skill?.files[0];
+    assert.ok(file);
 
-    return { blobKey: body.blobKey, text: new TextDecoder().decode(yield* skillFileBytes(body)) };
+    const bytes = yield* skillFileBytes(file.blobKey);
+
+    return { blobKey: file.blobKey, text: new TextDecoder().decode(bytes) };
   });
 
 it.layer(services)("a skill file's stored object", (it) => {
-  it.effect("is copied from a row an older build wrote, and purged once the skill is removed", () =>
+  it.effect("is read back, and purged once the skill is removed", () =>
     Effect.gen(function* () {
       const userId = yield* openAccount;
 
       const skill = Option.getOrThrow(
-        yield* installed(userId, [{ ...FILE, blobKey: "skill-files/unused" }]),
+        yield* withAttachmentUploads(
+          Effect.flatMap(putSkillFiles([FILE]), (files) => installed(userId, files)),
+        ),
       );
 
-      yield* Database.use((db) =>
-        db
-          .update(installedSkillFile)
-          .set({ blobKey: null, byteCount: null })
-          .where(eq(installedSkillFile.skillId, skill.id)),
-      );
-      assert.deepEqual(yield* onlyBody(userId), { blobKey: null, text: TEXT });
-
-      assert.equal(yield* copySkillFilesToBlob, 1);
-      assert.equal(yield* copySkillFilesToBlob, 0);
-      yield* TestClock.adjust(Duration.minutes(20));
-
-      const { blobKey, text } = yield* onlyBody(userId);
-      assert.ok(blobKey);
+      const { blobKey, text } = yield* onlyFile(userId);
       assert.equal(text, TEXT);
 
       yield* asMember(userId, (db) => removeInstalledSkill(db, skill.id));
@@ -92,7 +81,7 @@ it.layer(services)("a skill file's stored object", (it) => {
       );
 
       yield* install;
-      const { blobKey: kept } = yield* onlyBody(userId);
+      const { blobKey: kept } = yield* onlyFile(userId);
       assert.equal((yield* Effect.flip(install))._tag, "InstalledSkillNameTaken");
 
       const refused = [...blobs.objects.keys()].filter((key) => key !== kept);

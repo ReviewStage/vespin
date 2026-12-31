@@ -2172,7 +2172,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         files: [
           {
             path: "SKILL.md",
-            bytes: new TextEncoder().encode("---\nname: release-notes\n---\n# Notes\n"),
+            byteCount: 1,
             blobKey: "skill-files/release-notes",
           },
         ],
@@ -2729,7 +2729,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
               files: [
                 {
                   path: "SKILL.md",
-                  bytes: new TextEncoder().encode(`# ${name}\n`),
+                  byteCount: 1,
                   blobKey: `skill-files/${name}`,
                 },
               ],
