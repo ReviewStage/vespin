@@ -652,7 +652,7 @@
           }
         },
         {
-          "src": "/(about|llm-info|privacy|changelog|changelog/page/\\d+|changelog/\\d+\\.\\d+\\.\\d+|guides|guides/[a-z0-9]+(?:-[a-z0-9]+)*)/",
+          "src": "/(about|download/thanks|llm-info|privacy|changelog|changelog/page/\\d+|changelog/\\d+\\.\\d+\\.\\d+|guides|guides/[a-z0-9]+(?:-[a-z0-9]+)*)/",
           "status": 308,
           "headers": {
             "Location": "/$1"
@@ -679,6 +679,10 @@
         {
           "src": "/about",
           "dest": "/about.html"
+        },
+        {
+          "src": "/download/thanks",
+          "dest": "/download/thanks.html"
         },
         {
           "src": "/llm-info",
