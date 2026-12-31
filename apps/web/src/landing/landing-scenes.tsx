@@ -1,4 +1,3 @@
-import { CATCH_UP_WORDS } from "@repo/features/catch-up-model";
 import { MANAGER_CHAT_INTRO, managerChatIntro } from "@repo/features/manager-greeting";
 import { MANAGER_SHARING_WORDS, managerEveryoneWords } from "@repo/features/manager-members-view";
 import {
@@ -22,10 +21,7 @@ import {
   BUTTON_VARIANT,
   Button,
   CARD_LOOK,
-  CARD_STACK_LOOK,
   Card,
-  CardStack,
-  type CardStackAct,
   CHOICE_DENSITY,
   CHOICE_LOOK,
   CHOICE_SELECT,
@@ -77,11 +73,9 @@ import { MINUTE, STORY_NOW, still, useStory, useTimeline, useTyping } from "./la
 import {
   ChatComposer,
   type LandingAsk,
-  LandingCatchUpHead,
   LandingFeed,
   LandingInboxHead,
   type LandingNotice,
-  ManagerAskCard,
   ManagerComposer,
   type ManagerHolds,
   ManagerPageHead,
@@ -833,37 +827,6 @@ function DesktopChief(): React.JSX.Element {
   );
 }
 
-const CATCH_UP_ACTS: readonly CardStackAct[] = [
-  { label: CATCH_UP_WORDS.SKIP, onAct: still },
-  { label: CATCH_UP_WORDS.SEND, primary: true, onAct: still },
-];
-
-const CATCH_UP_LEFT = 1 + FEED_NOTICES.length;
-
-function never(): boolean {
-  return false;
-}
-
-function PhoneCatchUp(): React.JSX.Element {
-  return (
-    <div className="ui-landing-phone-app">
-      <LandingCatchUpHead left={CATCH_UP_LEFT} />
-      <CardStack
-        label="Inbox cards"
-        cardKey={INBOX_ASK.title}
-        place={{ at: 1, total: CATCH_UP_LEFT }}
-        previous={{ label: "Previous card", onStep: undefined }}
-        next={{ label: "Skip to the next card", onStep: still }}
-        acts={CATCH_UP_ACTS}
-        look={CARD_STACK_LOOK.PHONE}
-        holdsKeys={never}
-      >
-        <ManagerAskCard ask={INBOX_ASK} picked={PROGRESS.ACCOUNT} answered={false} alone />
-      </CardStack>
-    </div>
-  );
-}
-
 function DevicesScene(): React.JSX.Element {
   return (
     <div className="ui-landing-scene ui-landing-devices">
@@ -873,9 +836,10 @@ function DevicesScene(): React.JSX.Element {
         </DesktopWindow>
       </div>
       <div className="ui-landing-devices-phone">
-        <LandingPhone label="Catch up on a phone, a manager's question on top">
-          <PhoneCatchUp />
-        </LandingPhone>
+        <LandingPhone
+          src="/assets/iphone-home.webp"
+          alt="Home in the iPhone app: your Chief of Staff, and your managers with their agents under them"
+        />
       </div>
     </div>
   );
