@@ -16,8 +16,8 @@ import {
 import { queryBuilder } from "../core/query.js";
 import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentBootTable } from "../schemas/agent-boot.js";
 import { turns } from "../schemas/storage.js";
+import { AGENT_BOOT } from "./agent-boot-columns.js";
 
 interface TurnColumns {
   readonly status: SQLWrapper;
@@ -61,17 +61,7 @@ export function agentAtWork(): SQL {
         .where(and(eq(turns.conversationId, agentTable.conversationId), standing)),
     );
 
-  const booting = exists(
-    queryBuilder
-      .select({ agentId: agentBootTable.agentId })
-      .from(agentBootTable)
-      .where(
-        and(
-          eq(agentBootTable.agentId, agentTable.id),
-          inArray(agentBootTable.phase, UNSETTLED_BOOT_PHASES),
-        ),
-      ),
-  );
+  const booting = sql`coalesce(${inArray(AGENT_BOOT.PHASE, UNSETTLED_BOOT_PHASES)}, false)`;
 
   return sql`(${hasTurn(inArray(turns.status, TURN_OPEN))} or (${not(hasTurn())} and ${booting}))`;
 }

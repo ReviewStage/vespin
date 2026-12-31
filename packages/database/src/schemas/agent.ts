@@ -38,6 +38,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { AgentBootState } from "../agent-boot-state.js";
 import { createdAt, literal, timestamptz } from "./_helpers.js";
 import { accountProviderKey } from "./account-provider-key.js";
 import { organization, user } from "./auth.js";
@@ -186,6 +187,7 @@ export const agentTable = pgTable(
     idempotencyKey: text("idempotency_key").notNull(),
     createdAt: createdAt(),
     fromMessage: jsonb("from_message").$type<FromMessage>(),
+    bootState: jsonb("boot_state").$type<AgentBootState>(),
   },
   (table) => [
     uniqueIndex("agent_user_idempotency").on(table.userId, table.idempotencyKey),
@@ -215,6 +217,9 @@ export const agentTable = pgTable(
     index("agent_on_branch")
       .on(sql`lower(${table.repository})`, table.branch)
       .where(sql`${table.branch} is not null`),
+    index("agent_boot_state_deadline")
+      .on(sql`((${table.bootState}->>'deadlineAt')::bigint)`)
+      .where(sql`${table.bootState} is not null`),
     uniqueIndex("agent_chief_of_staff")
       .on(table.organizationId, table.servesUserId)
       .where(sql`${table.managerRole} = ${literal(MANAGER_ROLE.CHIEF_OF_STAFF)}`),

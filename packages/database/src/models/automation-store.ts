@@ -61,11 +61,11 @@ import { findRowOption, findRows, type RowOf, type SelectedRow } from "../core/r
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentBootTable } from "../schemas/agent-boot.js";
 import { member } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
 import { memberPresence } from "../schemas/presence.js";
 import { conversations, turns } from "../schemas/storage.js";
+import { AGENT_BOOT } from "./agent-boot-columns.js";
 import { BootPhaseColumnSchema } from "./agent-boot-store.js";
 import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -640,20 +640,20 @@ const findDailyRuns = SqlSchema.findAll({
         sql`, `,
       )})`;
 
-      const bootStarting = sql`${agentBootTable.phase} in (${sql.join(
+      const bootStarting = sql`${AGENT_BOOT.PHASE} in (${sql.join(
         [BOOT_PHASE.STARTING, BOOT_PHASE.BUILDING, BOOT_PHASE.HANDING_OFF].map(
           (each) => sql`${each}`,
         ),
         sql`, `,
       )})`;
 
-      const bootFailed = eq(agentBootTable.phase, BOOT_PHASE.FAILED);
+      const bootFailed = eq(AGENT_BOOT.PHASE, BOOT_PHASE.FAILED);
 
       const startupGraceEnd = sql`${agentTable.createdAt} + (${STARTING_GRACE_MILLIS} * interval '1 millisecond')`;
 
-      const withinGrace = and(isNull(agentBootTable.phase), sql`now() < ${startupGraceEnd}`);
+      const withinGrace = and(isNull(AGENT_BOOT.PHASE), sql`now() < ${startupGraceEnd}`);
 
-      const pastGrace = and(isNull(agentBootTable.phase), sql`now() >= ${startupGraceEnd}`);
+      const pastGrace = and(isNull(AGENT_BOOT.PHASE), sql`now() >= ${startupGraceEnd}`);
 
       const startedActive = and(runStarted(automationRun), not(handedOn));
 
@@ -702,7 +702,6 @@ const findDailyRuns = SqlSchema.findAll({
           agentTable,
           and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(db.userId)),
         )
-        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
         .leftJoinLateral(latestTurn, sql`true`)
         .where(
           and(
@@ -913,7 +912,7 @@ const archivableAgentColumns = {
   conversationId: agentTable.conversationId,
   createdAt: agentTable.createdAt,
   brief: AGENT_BRIEF_OF_ROW,
-  boot: agentBootTable.phase,
+  boot: AGENT_BOOT.PHASE,
   archivedAt: agentTable.archivedAt,
   conversationSeq: conversations.nextMessageSeq,
   runAgents: sql<number>`(${queryBuilder
@@ -953,7 +952,6 @@ const findRunArchivableAgentsOf = SqlSchema.findAll({
         .innerJoin(automation, eq(automation.id, automationRun.automationId))
         .innerJoin(agentTable, eq(agentTable.automationRunId, automationRun.id))
         .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
-        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
         .where(
           and(
             archivableAgent,

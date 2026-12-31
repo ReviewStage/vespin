@@ -5,7 +5,6 @@ import { runAsSystem } from "@repo/database/core/scoped-db";
 import { ATTACHMENT_BLOB_PURGE_NUDGE } from "@repo/database/models/attachment-blob-tombstones";
 import { DUE_CHECK_KIND, type DueCheckKind } from "@repo/database/models/due-checks";
 import {
-  agentBootTable,
   agentSandboxTable,
   agentSessionSandboxTable,
   agentTable,
@@ -33,6 +32,7 @@ import {
   openHost,
   openManagerAgent,
   openWorkspace,
+  setAgentBoot,
 } from "@repo/database/testing";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
@@ -135,11 +135,11 @@ const OVERDUE_ROW = {
   [DUE_CHECK_KIND.WAITED_TURN]: Effect.map(openTurn({ waitsUntil: PAST }), ({ id }) => id),
   [DUE_CHECK_KIND.AGENT_BOOT]: Effect.gen(function* () {
     const { agentId } = yield* openAgent;
-    yield* Database.use((db) =>
-      db
-        .insert(agentBootTable)
-        .values({ agentId, phase: BOOT_PHASE.STARTING, phaseAt: PAST, deadlineAt: PAST }),
-    );
+    yield* setAgentBoot(agentId, {
+      phase: BOOT_PHASE.STARTING,
+      phaseAt: PAST,
+      deadlineAt: PAST,
+    });
 
     return agentId;
   }),
