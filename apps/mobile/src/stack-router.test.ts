@@ -5,6 +5,7 @@ import type {
   RouterConfigOptions,
 } from "expo-router";
 import { describe, expect, it } from "vitest";
+import { keepPick } from "./split-picks.js";
 import { deduplicatePushRouter, isDuplicatePush } from "./stack-router.js";
 
 type StackRouterOverride = NonNullable<NativeStackNavigatorProps["UNSTABLE_router"]>;
@@ -326,6 +327,68 @@ describe("deduplicatePushRouter", () => {
         configOptions,
       ),
     ).toMatchObject({ state: { index: 2 } });
+  });
+
+  it("takes an open agent page to each message pushed on it, the same one again included, and pushes any other", () => {
+    const router = deduplicatePushRouter(baseRouter());
+    const name = "agents/[id]/index";
+
+    const state = stackState([
+      { key: "agents-0", name: "agents/index" },
+      { key: "agent-1", name, params: { id: "manager", brief: "blank" } },
+    ]);
+
+    const landed = (message: string, landing: string) =>
+      stackState([
+        { key: "agents-0", name: "agents/index" },
+        { key: "agent-1", name, params: { id: "manager", brief: "blank", message, landing } },
+      ]);
+
+    const pushed = (from: StackState, params: Record<string, string>) =>
+      router.getStateForAction?.(from, pushAction(name, params), configOptions);
+
+    expect(pushed(state, { id: "manager", message: "one" })).toEqual({
+      state: landed("one", "1"),
+      affectedRouteKey: "agent-1",
+    });
+    expect(pushed(landed("one", "1"), { id: "manager", message: "one" })).toEqual({
+      state: landed("one", "2"),
+      affectedRouteKey: "agent-1",
+    });
+    expect(pushed(landed("one", "2"), { id: "manager", message: "two" })).toEqual({
+      state: landed("two", "3"),
+      affectedRouteKey: "agent-1",
+    });
+    expect(pushed(state, { id: "other", message: "one" })).toMatchObject({ state: { index: 2 } });
+  });
+
+  it("takes the agent picked beside the sidebar to a message pushed on it, and pushes another agent's or one with none picked", () => {
+    const router = deduplicatePushRouter(baseRouter());
+    const root = stackState([{ key: "agents-0", name: "agents/index", params: { selected: "a" } }]);
+
+    const pushed = (id: string) =>
+      router.getStateForAction?.(
+        root,
+        pushAction("agents/[id]/index", { id, message: "one" }),
+        configOptions,
+      );
+
+    keepPick("/agents", "a");
+
+    expect(pushed("a")).toEqual({
+      state: stackState([
+        {
+          key: "agents-0",
+          name: "agents/index",
+          params: { selected: "a", id: "a", message: "one", landing: "1" },
+        },
+      ]),
+      affectedRouteKey: "agents-0",
+    });
+    expect(pushed("b")).toMatchObject({ state: { index: 1 } });
+
+    keepPick("/agents", undefined);
+    expect(pushed("a")).toMatchObject({ state: { index: 1 } });
   });
 
   it("lets a push into a route that holds a navigator through before its nested state is resolved", () => {

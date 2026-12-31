@@ -104,6 +104,7 @@ interface PictureScope {
 function paramsOf(scope: PictureScope, id: string): PictureSourceParams {
   switch (scope.owner) {
     case PICTURE_OWNER.AGENT:
+    case PICTURE_OWNER.AGENT_BACKGROUND:
       return { owner: scope.owner, agentId: scope.ownerId, pictureId: id };
     case PICTURE_OWNER.TASK:
       return { owner: scope.owner, taskId: scope.ownerId, attachmentId: id };

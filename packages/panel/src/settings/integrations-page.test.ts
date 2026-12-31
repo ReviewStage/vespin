@@ -116,7 +116,7 @@ function sectionTitled(container: HTMLElement, title: string): HTMLElement | und
   );
 }
 
-test("Slack's page has Workspace, You, and the Managers in and not in Slack, with one Connect on your row", async () => {
+test("Slack's page has You, Workspace, and the Managers in and not in Slack, with one Connect on your row", async () => {
   const connect = vi.fn(() => Promise.resolve({ opened: true as const }));
 
   const container = mountSlack(INTEGRATION_STATUS.DISCONNECTED, {
@@ -125,8 +125,8 @@ test("Slack's page has Workspace, You, and the Managers in and not in Slack, wit
 
   await vi.waitFor(() => expect(sectionTitled(container, "Not in Slack")).toBeDefined());
   expect([...container.querySelectorAll("h2")].map((head) => head.textContent)).toEqual([
-    "Workspace",
     "You",
+    "Workspace",
     "Managers",
   ]);
   expect(sectionTitled(container, "Workspace")?.textContent).toContain("Acme Slack");
@@ -174,10 +174,15 @@ test("a Slack connected for replies alone stays listed and can be disconnected",
   expect(disconnect).toHaveBeenCalledOnce();
 });
 
-test("Managers wait for the bot, and the one already in Slack stays listed", async () => {
+test("Workspace leads until the bot is connected, and Managers wait for it", async () => {
   const container = mountSlack(INTEGRATION_STATUS.DISCONNECTED, {}, {});
 
   await vi.waitFor(() => expect(sectionTitled(container, "In Slack")).toBeDefined());
+  expect([...container.querySelectorAll("h2")].map((head) => head.textContent)).toEqual([
+    "Workspace",
+    "You",
+    "Managers",
+  ]);
 
   expect(sectionTitled(container, "Workspace")?.querySelector("button")?.textContent).toBe(
     "Connect",

@@ -62,6 +62,10 @@
     justify-content: flex-end;
   }
 
+  .ui-settings-row-value {
+    text-align: end;
+  }
+
   .ui-settings-row-subject {
     flex: 1 1 0;
   }
@@ -137,6 +141,30 @@
       justify-content: flex-start;
     }
 
+    .ui-settings-row[data-controls="beside-until-narrow"][data-align="first-line"]:not(
+        [data-density="compact"],
+        [data-labels-control="true"]
+      )
+      .ui-settings-row-subject {
+      flex-basis: 100%;
+    }
+
+    .ui-settings-row[data-controls="beside-until-narrow"][data-align="first-line"]:not(
+        [data-density="compact"],
+        [data-labels-control="true"]
+      )
+      .ui-settings-row-leading {
+      min-inline-size: var(--ui-settings-row-mark-size);
+    }
+
+    .ui-settings-row[data-controls="beside-until-narrow"][data-align="first-line"]:not(
+        [data-density="compact"],
+        [data-labels-control="true"]
+      )
+      .ui-settings-row-value {
+      text-align: start;
+    }
+
     .ui-settings-row:not([data-density="compact"], [data-labels-control="true"])
       .ui-settings-row-title {
       flex-wrap: nowrap;
@@ -149,7 +177,11 @@
       flex: none;
     }
 
-    .ui-settings-row:not([data-density="compact"], [data-labels-control="true"])
+    .ui-settings-row:not(
+        [data-density="compact"],
+        [data-labels-control="true"],
+        [data-align="first-line"]
+      )
       .ui-settings-row-label:not(:has(input, textarea)) {
       display: block;
       min-width: 0;

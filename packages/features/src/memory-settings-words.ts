@@ -82,7 +82,6 @@ export function memorySaveRefusal(
 }
 
 export const MEMORY_UNRECALLED_WORDS = {
-  NONE: "No recalls",
   LAST: "Last",
   NEVER: "Never recalled",
 } as const;

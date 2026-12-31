@@ -731,11 +731,19 @@ export function LoadingRow(props: LoadingRowProps) {
   );
 }
 
-export function ValueRow({ label, value }: { readonly label: string; readonly value: string }) {
+export function ValueRow({
+  ground = ROW_GROUND.RAISED,
+  label,
+  value,
+}: {
+  readonly ground?: RowGround | undefined;
+  readonly label: string;
+  readonly value: string;
+}) {
   const colors = useColors();
 
   return (
-    <LabeledContent label={label} modifiers={[listRowBackground(colors.RAISED)]}>
+    <LabeledContent label={label} modifiers={rowGround(ground, colors)}>
       <Text modifiers={[foregroundStyle(VALUE_INK)]}>{value}</Text>
     </LabeledContent>
   );

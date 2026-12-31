@@ -14,6 +14,7 @@ import {
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useBoldText, useScaledSize } from "./accessibility.js";
 import type { TitleMark } from "./bar-title-model.js";
+import { useOverChatBackground } from "./chat-background.js";
 import { ContextMenu } from "./context-menu.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { glyphBox } from "./glyph-box-model.js";
@@ -83,6 +84,7 @@ export interface ViewedPicture {
   readonly subtitle: string | undefined;
   readonly caption: string | undefined;
   readonly mark?: TitleMark | undefined;
+  readonly startSeconds?: number | undefined;
   readonly place: PicturePlace;
 }
 
@@ -222,6 +224,7 @@ async function viewAmong(
   keeping: Keeping,
   members: readonly SetMember[],
   pressed: SetMember,
+  startSeconds: number | undefined,
 ): Promise<void> {
   const placed = await Promise.all(
     members.map(async (member) => ({ member, place: await placeOf(member.drawn) })),
@@ -233,7 +236,11 @@ async function viewAmong(
     .sort((a, b) => a.place.y - b.place.y || a.place.x - b.place.x);
 
   keeping.view(
-    inOrder.map(({ member, place }) => ({ ...member.picture, place })),
+    inOrder.map(({ member, place }) => ({
+      ...member.picture,
+      startSeconds: member === pressed ? startSeconds : undefined,
+      place,
+    })),
     inOrder.findIndex((each) => each.member === pressed),
   );
 }
@@ -255,7 +262,9 @@ export function usePictureView(
     [source],
   );
 
-  return useMediaView(viewed, name, drawn, caption);
+  const view = useMediaView(viewed, name, drawn, caption);
+
+  return view === undefined ? undefined : () => view();
 }
 
 export function useMediaView(
@@ -263,7 +272,7 @@ export function useMediaView(
   name: string,
   drawn: ThumbnailRef,
   caption?: string | undefined,
-): (() => void) | undefined {
+): ((startSeconds?: number) => void) | undefined {
   const keeping = useContext(KeepingDoor);
   const origin = useContext(OriginDoor);
   const set = useContext(SetDoor);
@@ -300,7 +309,7 @@ export function useMediaView(
 
   if (keeping === undefined || viewed === undefined) return undefined;
 
-  return () => {
+  return (startSeconds) => {
     const members = set === undefined ? [] : [...set];
 
     const pressed = members.find((each) => each.drawn === drawn) ?? {
@@ -308,7 +317,7 @@ export function useMediaView(
       drawn,
     };
 
-    void viewAmong(keeping, members.includes(pressed) ? members : [pressed], pressed);
+    void viewAmong(keeping, members.includes(pressed) ? members : [pressed], pressed, startSeconds);
   };
 }
 
@@ -609,8 +618,10 @@ export function MessageWashProvider({
 export function useMessageGround(): readonly string[] {
   const ground = useColors().GROUND;
   const washes = useContext(WashDoor);
+  const over = useOverChatBackground();
+  const painted = [ground, ...washes];
 
-  return [ground, ...washes];
+  return over ? painted.map(() => "transparent") : painted;
 }
 
 export function heldItem(act: HeldAct): RowAction {
@@ -663,6 +674,8 @@ export function HeldMenu({
   readonly children: ReactElement;
 }) {
   const groups = [...own, ...useContext(LeadGroupsDoor)];
+  const { GROUND } = useColors();
+  const over = useOverChatBackground();
   const allGroups: readonly LongPressGroup[] = [acts.map(heldItem), ...groups];
 
   if (filledGroups(allGroups).length === 0)
@@ -707,7 +720,13 @@ export function HeldMenu({
         { marginHorizontal: -across, marginVertical: -down },
       ]}
     >
-      <ContextMenu groups={allGroups} title={title} corner={corner} style={styles.host}>
+      <ContextMenu
+        groups={allGroups}
+        title={title}
+        corner={corner}
+        liftGround={over && ground !== undefined ? GROUND : undefined}
+        style={styles.host}
+      >
         {content}
       </ContextMenu>
     </View>

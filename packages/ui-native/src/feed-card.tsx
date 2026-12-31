@@ -334,12 +334,14 @@ function FeedNewRule({ unread }: { readonly unread: boolean }) {
 function FeedMessageRow({
   message,
   room,
+  margin,
   gap,
   drawing,
   look,
 }: {
   readonly message: FeedCardMessage;
   readonly room: number;
+  readonly margin: number;
   readonly gap: number;
   readonly look: FeedCardLook;
   readonly drawing: ThreadDrawing;
@@ -392,6 +394,7 @@ function FeedMessageRow({
             }}
             drawing={drawing}
             width={room}
+            bleed={{ start: margin + LAYOUT_SIZE.MESSAGE.SEAT, end: margin }}
             placed={inThread && writer.agent}
           />
         </PictureOriginProvider>
@@ -523,7 +526,14 @@ export function FeedCard({
         >
           {newAboveRoot ? <FeedNewRule unread={unread} /> : null}
           {root === undefined ? null : (
-            <FeedMessageRow message={root} room={room} gap={0} drawing={drawing} look={look} />
+            <FeedMessageRow
+              message={root}
+              room={room}
+              margin={margin}
+              gap={0}
+              drawing={drawing}
+              look={look}
+            />
           )}
           {hasEarlier ? <EarlierRepliesRow earlier={earlier} /> : null}
           {replies.map((reply, index) => {
@@ -540,6 +550,7 @@ export function FeedCard({
                 <FeedMessageRow
                   message={reply}
                   room={room}
+                  margin={margin}
                   gap={reply.continues === true ? 0 : lead}
                   drawing={drawing}
                   look={look}

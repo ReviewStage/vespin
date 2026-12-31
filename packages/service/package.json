@@ -191,7 +191,7 @@
     "openai": "catalog:",
     "parse5": "8.1.1",
     "pg": "catalog:",
-    "posthog-node": "6.14.0",
+    "posthog-node": "6.15.0",
     "request-filtering-agent": "3.3.2",
     "sharp": "0.35.6",
     "undici": "8.14.1",

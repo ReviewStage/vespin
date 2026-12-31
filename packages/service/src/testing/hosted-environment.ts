@@ -17,4 +17,5 @@ export const noHostedEnvironment: HostedEnvironmentValues = {
   deployment: undefined,
   deploymentOrigin: undefined,
   onPreview: false,
+  minimumIosVersion: undefined,
 };

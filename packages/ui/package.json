@@ -89,7 +89,7 @@
     "effect": "catalog:",
     "lucide-react": "catalog:",
     "mdast-util-newline-to-break": "2.0.0",
-    "motion": "15.0.3",
+    "motion": "15.0.4",
     "pdfjs-dist": "6.5.438",
     "qrcode.react": "4.2.0",
     "react": "catalog:",

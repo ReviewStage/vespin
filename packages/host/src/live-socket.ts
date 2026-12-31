@@ -98,6 +98,8 @@ function isLiveRead(
 }
 
 function isHeldRead(url: URL): boolean {
+  if (url.searchParams.get(LIVE_POLL.HOLD) === LIVE_POLL.UNHELD) return false;
+
   return (
     url.searchParams.has(LIVE_POLL.AFTER) || (url.searchParams.get(LIVE_POLL.SYNC) ?? "") !== ""
   );

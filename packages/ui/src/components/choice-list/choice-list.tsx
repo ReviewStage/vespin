@@ -112,6 +112,8 @@ const ROWS_ROW_COMPACT = "ui-choice-card flex flex-col gap-2 px-settings-row-inl
 
 const ROWS_ROW_FLUSH = "px-0";
 
+const ROWS_ROW_NESTED = "border-t-0";
+
 const ROWS_BODY_INSET = "ps-[calc(var(--ui-space-16)+var(--ui-space-12))]";
 
 const CARD_RING = {
@@ -130,6 +132,7 @@ export interface ChoiceOption<Value extends string> {
   below?: ReactNode;
   state?: ReactNode;
   disabled?: boolean | undefined;
+  locked?: boolean | undefined;
   tone?: StatusTone | undefined;
   replayMasked?: boolean | undefined;
 }
@@ -164,6 +167,7 @@ export interface ChoiceListOpen<Value extends string> extends ChoiceListBase<Val
   look?: ChoiceLook | undefined;
   density?: ChoiceDensity | undefined;
   flush?: boolean | undefined;
+  nested?: boolean | undefined;
   numbered?: boolean | undefined;
   flow?: ChoiceFlow | undefined;
   focusRef?: React.RefObject<HTMLButtonElement | null> | undefined;
@@ -237,6 +241,7 @@ function ChoiceWords({
   option,
   look,
   compact = false,
+  nested = false,
   after,
   number,
   words = asWritten,
@@ -244,6 +249,7 @@ function ChoiceWords({
   option: ChoiceOption<string>;
   look?: ChoiceLook | undefined;
   compact?: boolean;
+  nested?: boolean;
   after?: ReactNode;
   number?: number | undefined;
   words?: WordsDrawer | undefined;
@@ -255,7 +261,8 @@ function ChoiceWords({
       <span className="ui-choice-head flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
         <span
           className={cn(
-            "ui-choice-label min-w-0 font-label wrap-anywhere",
+            "ui-choice-label min-w-0 wrap-anywhere",
+            nested ? "font-text" : "font-label",
             labelFlex(option, look),
           )}
         >
@@ -341,6 +348,7 @@ function RowInside({
   checked,
   look,
   compact = false,
+  nested,
   number,
   words,
 }: {
@@ -349,6 +357,7 @@ function RowInside({
   checked: boolean;
   look: ChoiceLook;
   compact?: boolean;
+  nested: boolean;
   number: number | undefined;
   words: WordsDrawer | undefined;
 }): React.JSX.Element {
@@ -368,9 +377,20 @@ function RowInside({
           {option.mark}
         </span>
       )}
-      <ChoiceWords option={option} look={look} compact={compact} number={number} words={words} />
+      <ChoiceWords
+        option={option}
+        look={look}
+        compact={compact}
+        nested={nested}
+        number={number}
+        words={words}
+      />
     </>
   );
+}
+
+function unavailable(option: ChoiceOption<string>): boolean {
+  return option.disabled === true || option.locked === true;
 }
 
 function held(look: ChoiceLook): boolean {
@@ -388,6 +408,7 @@ function ChoiceRow({
   look,
   compact = false,
   flush,
+  nested,
   across,
   number,
   focusRef,
@@ -404,6 +425,7 @@ function ChoiceRow({
   look: ChoiceLook;
   compact?: boolean;
   flush: boolean;
+  nested: boolean;
   across: boolean;
   number: number | undefined;
   focusRef: React.RefObject<HTMLButtonElement | null> | undefined;
@@ -454,6 +476,7 @@ function ChoiceRow({
       checked={checked}
       look={look}
       compact={compact}
+      nested={nested && look === CHOICE_LOOK.ROWS}
       number={number}
       words={words}
     />
@@ -473,8 +496,9 @@ function ChoiceRow({
       className={cn(
         rows ? (compact ? ROWS_ROW_COMPACT : ROWS_ROW) : CARD,
         rows && flush && ROWS_ROW_FLUSH,
+        rows && nested && ROWS_ROW_NESTED,
         !rows && (checked ? CARD_RING.picked : CARD_RING.rest),
-        option.detail !== undefined && "opacity-55",
+        (option.detail !== undefined || option.locked === true) && "opacity-55",
       )}
       data-checked={checked}
       data-unavailable={option.detail === undefined ? undefined : true}
@@ -517,13 +541,14 @@ function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.
     look = CHOICE_LOOK.PLAIN,
     density = CHOICE_DENSITY.REGULAR,
     flush = false,
+    nested = false,
     numbered = false,
     flow = CHOICE_FLOW.DOWN,
   } = props;
 
   const one = select === CHOICE_SELECT.ONE;
   const still = disabled || readOnly;
-  const open = options.filter((option) => option.disabled !== true);
+  const open = options.filter((option) => !unavailable(option));
   const landing = open.find((option) => value.includes(option.value)) ?? open[0];
 
   const roving = useRovingKeys<HTMLElement>({
@@ -560,12 +585,13 @@ function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.
       option={option}
       checked={value.includes(option.value)}
       tabStop={!one}
-      disabled={disabled || option.disabled === true}
+      disabled={disabled || unavailable(option)}
       readOnly={readOnly}
       dims={!readOnly && !held(look)}
       look={look}
       compact={density === CHOICE_DENSITY.COMPACT}
       flush={flush}
+      nested={nested}
       across={flow === CHOICE_FLOW.ACROSS}
       number={numbered && index < CHOICE_NUMBERED_ROWS ? index + 1 : undefined}
       focusRef={option === landing ? focusRef : undefined}
