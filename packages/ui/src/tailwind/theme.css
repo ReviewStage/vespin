@@ -46,6 +46,7 @@
   --spacing-column-inset: var(--ui-space-12);
   --spacing-attention-mark: 14px;
   --spacing-find-field: 240px;
+  --spacing-message-search-field: 400px;
   --spacing-call-window-card: 248px;
   --radius-disc: 50%;
   --radius-held: inherit;
@@ -330,7 +331,6 @@
   --spacing-popover-room: var(--ui-popover-room, none);
   --spacing-hover-card-glyph: var(--ui-hover-card-glyph);
   --spacing-hover-card-list: var(--ui-hover-card-list-height);
-  --spacing-repository-lines: calc(6.5 * var(--ui-space-24));
   --container-dialog-confirm: min(var(--ui-dialog-confirm-width), 100%);
   --container-dialog-wide: min(var(--ui-dialog-wide-width), 100%);
   --container-dialog-message: min(var(--ui-dialog-message-width), 100%);

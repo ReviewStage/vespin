@@ -151,6 +151,7 @@ import {
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
+import type { ManagerPhotoRequest } from "@repo/wire/agents";
 import {
   Clock,
   Effect,
@@ -387,6 +388,9 @@ export type AgentClient = Pick<
   | "startFrom"
   | "createManager"
   | "attachmentUpload"
+  | "managerPhotoUpload"
+  | "managerPhoto"
+  | "managerBackgroundPicture"
   | "messagesNow"
   | "agentPart"
   | "messagesNewest"
@@ -1600,7 +1604,17 @@ function composed(
     ({ agentId, ...request }) => asked(client.changeFace(agentId, request)),
   );
 
-  const managerChanged = agentWrite<ManagerChangeParams>(
+  const photoKept = (agentId: string, photo: ManagerPhotoRequest) =>
+    Effect.map(asked(client.managerPhoto(agentId, photo)), (answer): AgentAgentAnswer => {
+      if ("failure" in answer) return answer;
+      const agent = dependencies.agentListed(agentId);
+
+      return agent === undefined
+        ? { failure: AGENT_CALL_FAILURE.UNANSWERED }
+        : { agent: { ...agent, background: answer.background } };
+    });
+
+  const managerChangeSent = agentWrite<ManagerChangeParams>(
     (request) => () => {
       if ("credentialSource" in request) return { credentialSource: request.credentialSource };
 
@@ -1608,8 +1622,24 @@ function composed(
 
       return "personalName" in request ? { personalName: request.personalName || null } : {};
     },
-    ({ agentId, ...request }) => asked(client.changeManager(agentId, request)),
+    ({ agentId, ...request }) =>
+      "photo" in request
+        ? photoKept(agentId, request.photo)
+        : asked(client.changeManager(agentId, request)),
   );
+
+  const managerChanged: typeof managerChangeSent = {
+    ...managerChangeSent,
+    send: (input, sent) =>
+      Effect.map(managerChangeSent.send(input, sent), (written) => {
+        if (!("photo" in input && "answer" in written && "agent" in written.answer)) return written;
+        const { background } = written.answer.agent;
+
+        const standsAs: FieldChange<AgentRow> = () => ({ background: background ?? null });
+
+        return { ...written, standsAs };
+      }),
+  };
 
   const archived = agentWrite<AgentArchiveParams>(
     ({ archived: archive }) => {
@@ -2262,7 +2292,12 @@ function composed(
           queues.messageAsked,
         ),
     }),
-    AGENTS_ATTACHMENT_UPLOAD: (request) => asked(client.attachmentUpload(request)),
+    AGENTS_ATTACHMENT_UPLOAD: (request) =>
+      asked(
+        "agentId" in request
+          ? client.managerPhotoUpload(request)
+          : client.attachmentUpload(request),
+      ),
     AGENTS_CHAT_SEND: (params) =>
       messageWritten.sends(params) ? messageWritten.sent(params) : chatSentUnpooled(params),
     AGENTS_CHAT_UNSEND: (params) => Effect.asVoid(messageWritten.unsent(params)),
@@ -2416,10 +2451,18 @@ function composed(
         client.inboxAttachment(itemId, attachmentId, playable),
         (attachment) => ("base64" in attachment ? attachment : undefined),
       ),
-    AGENTS_PICTURE: ({ agentId, pictureId, callId, playable = PLAYABLE_VIDEO_TYPE.WEBM }) =>
+    AGENTS_PICTURE: ({
+      agentId,
+      pictureId,
+      callId,
+      playable = PLAYABLE_VIDEO_TYPE.WEBM,
+      background,
+    }) =>
       keptAsked(
         new AgentPictureKey({ agentId, pictureId, callId, playable }),
-        client.agentPicture(agentId, pictureId, callId, playable),
+        background === true
+          ? client.managerBackgroundPicture(agentId, pictureId)
+          : client.agentPicture(agentId, pictureId, callId, playable),
         (picture) => ("base64" in picture ? picture : undefined),
       ),
     AGENTS_INBOX_THREAD_OLDER_FOLLOW: {

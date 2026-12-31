@@ -183,6 +183,18 @@ function roleItem(
   return { role, accelerator: shortcutAccelerator(APP_SHORTCUTS[command].chord) };
 }
 
+function pastePlainItems(): MenuItemConstructorOptions[] {
+  return [
+    { role: "pasteAndMatchStyle", accelerator: "CommandOrControl+Alt+Shift+V" },
+    {
+      role: "pasteAndMatchStyle",
+      accelerator: "CommandOrControl+Shift+V",
+      visible: false,
+      acceleratorWorksWhenHidden: true,
+    },
+  ];
+}
+
 function opening(item: MenuItemConstructorOptions): MenuItemConstructorOptions {
   return { ...item, label: `${item.label}…` };
 }
@@ -434,6 +446,7 @@ function fullMenuTemplate(
         { role: "cut" },
         { role: "copy" },
         { role: "paste" },
+        ...pastePlainItems(),
         { role: "selectAll" },
         SEPARATOR,
         {

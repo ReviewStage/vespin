@@ -412,6 +412,7 @@ function VideoBar({
   playback,
   frame,
   full,
+  viewer,
   muted,
   segments,
   onToggle,
@@ -425,6 +426,7 @@ function VideoBar({
   playback: Playback;
   frame: number;
   full: boolean;
+  viewer: boolean;
   muted: boolean | undefined;
   segments: readonly SliderSegment[];
   onToggle: () => void;
@@ -479,7 +481,7 @@ function VideoBar({
         valueText={time}
         onChange={onSeek}
       />
-      <span className={BAR_EXTRA}>
+      <span className={viewer ? "contents" : BAR_EXTRA}>
         <SpeedMenu
           menu={speedMenu}
           speed={playback.speed}
@@ -704,6 +706,7 @@ export function VideoPlayer({
           playback={playback}
           frame={frameSeconds}
           full={full}
+          viewer={viewer}
           muted={sound ? muted : undefined}
           segments={segments}
           onToggle={() => toggleOf(video.current)}

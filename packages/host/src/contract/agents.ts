@@ -61,6 +61,7 @@ import {
   agentWarmParamsSchema,
   agentWorkspaceListParamsSchema,
   attachmentUploadAnswerViewSchema,
+  attachmentUploadParamsSchema,
   chaptersProviderAnswerViewSchema,
   chaptersProviderWriteParamsSchema,
   chatSentOrCalledAnswerViewSchema,
@@ -94,7 +95,6 @@ import {
   agentViewersAnswerViewSchema,
   agentViewersParamsSchema,
 } from "@repo/features/agent-viewers-view";
-import { attachmentUploadRequestSchema } from "@repo/features/agent-wire";
 import {
   HOST_PAIRING_CALL_FAILURE,
   hostPairingApproveViewSchema,
@@ -315,7 +315,7 @@ export const AGENT_ACTS = declaredActs({
     byHand: true,
   }),
   AGENTS_ATTACHMENT_UPLOAD: hostAct({
-    input: attachmentUploadRequestSchema,
+    input: attachmentUploadParamsSchema,
     output: attachmentUploadAnswerViewSchema,
     refusal: "Could not upload the file on this system.",
     panelOnly: true,

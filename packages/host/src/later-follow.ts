@@ -36,7 +36,7 @@ type LaterSend<Params, Answer> = (params: Params, key: string | undefined) => Ef
 function keptLater(store: HeldKeptStore | undefined): HeldKeeping<string, readonly LaterLiveRow[]> {
   return keptAsIs(store, {
     read: "later",
-    version: 1,
+    version: 2,
     entries: KEPT_ACCOUNTS,
     keyOf: (userId: string) => userId,
     schema: keptLaterSchema,
@@ -135,32 +135,37 @@ function laterMessage(pool: EntityPool, subject: LaterSubject) {
   });
 }
 
-function savedSubject(
+function savedOn(
   pool: EntityPool,
   subject: LaterSubject,
   message: PooledMessage,
-): LaterLiveRow["subject"] {
+): Pick<LaterLiveRow, "workspaceId" | "subject"> | undefined {
   const itemId = "itemId" in subject ? subject.itemId : message.itemId;
 
   const item =
     itemId === null ? undefined : (pool.row(INBOX_THREAD, itemId) ?? pool.row(INBOX_ITEM, itemId));
 
   const agentId = message.agentId ?? item?.agentId ?? null;
-  const agentTitle = agentId === null ? null : (pool.row(AGENT, agentId)?.title ?? null);
+  const agent = agentId === null ? undefined : pool.row(AGENT, agentId);
+
+  if (agent === undefined) return undefined;
 
   return {
-    kind: LATER_SUBJECT.MESSAGE,
-    messageId: message.id,
-    agentId,
-    chatId: message.chatId,
-    threadRoot: message.threadRoot,
-    itemId,
-    taskId: item?.taskId ?? null,
-    title: item?.title ?? agentTitle,
-    authorUserId: message.userId,
-    authorName: message.name ?? agentTitle,
-    preview: message.text.slice(0, LATER_BOUNDS.PREVIEW_CHARS),
-    sentAt: message.createdAt,
+    workspaceId: agent.workspaceId,
+    subject: {
+      kind: LATER_SUBJECT.MESSAGE,
+      messageId: message.id,
+      agentId,
+      chatId: message.chatId,
+      threadRoot: message.threadRoot,
+      itemId,
+      taskId: item?.taskId ?? null,
+      title: item?.title ?? agent.title,
+      authorUserId: message.userId,
+      authorName: message.name ?? agent.title,
+      preview: message.text.slice(0, LATER_BOUNDS.PREVIEW_CHARS),
+      sentAt: message.createdAt,
+    },
   };
 }
 
@@ -170,19 +175,12 @@ export function laterSaved(
 ): Effect.Effect<LaterSaved> {
   return Effect.map(laterMessage(pool, subject), (message) => {
     const id = createId();
+    const on = message === undefined ? undefined : savedOn(pool, subject, message);
 
     return {
       put: { id, subject, remindAt },
       drawn:
-        message === undefined
-          ? undefined
-          : {
-              id,
-              subject: savedSubject(pool, subject, message),
-              savedAt: now(),
-              remindAt,
-              completedAt: null,
-            },
+        on === undefined ? undefined : { id, ...on, savedAt: now(), remindAt, completedAt: null },
     };
   });
 }

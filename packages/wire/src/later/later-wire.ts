@@ -77,6 +77,7 @@ export const laterSubjectRowSchema = readingUnknownAs(
 
 export const laterRowFields = {
   id: EffectSchema.String,
+  workspaceId: EffectSchema.String,
   subject: laterSubjectRowSchema,
   savedAt: countedNumber,
   remindAt: EffectSchema.NullOr(countedNumber),

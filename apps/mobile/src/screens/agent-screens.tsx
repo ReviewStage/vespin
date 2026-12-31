@@ -288,6 +288,7 @@ import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import { useSplashKept } from "../splash.js";
 import { nativeMenu } from "../stack-bar-menu.js";
+import { LANDING_PARAM } from "../stack-router.js";
 import { useSteady } from "../steady.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
@@ -299,6 +300,7 @@ import { useAgentOriginTrail, useOriginMessage } from "../tasks/use-origin-trail
 import { useChatThreadPanel, useInspectorThread, useOpenChatThread } from "../thread-panel.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
+import { useFieldLetGo } from "../use-field-let-go.js";
 import { PicturesProvider, useAgentPictureFiles } from "../use-pictures.js";
 import { useAgentTalk, useCallSeat } from "../voice-call.js";
 import { answerEditHead } from "./inbox-ask.js";
@@ -612,6 +614,7 @@ function AgentComposerArea({
   onTalk,
   trailing,
   openModels,
+  modelsShown,
   threads,
   pullRequest,
   onOpenPullRequest,
@@ -633,6 +636,7 @@ function AgentComposerArea({
   readonly onTalk: (() => void) | undefined;
   readonly trailing: ReactNode;
   readonly openModels: (() => void) | undefined;
+  readonly modelsShown: boolean;
   readonly threads: AgentThreadsDock | undefined;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
@@ -653,6 +657,8 @@ function AgentComposerArea({
     undefined,
     openModels,
   );
+
+  useFieldLetGo(composer.pills.field, modelsShown);
 
   rigBusyRender(composer.words !== "");
   const dictated = useDictation(composer.words, composer.onWords);
@@ -734,23 +740,31 @@ export function AgentScreen() {
     id = "",
     brief,
     message,
+    [LANDING_PARAM]: landing,
   } = useLocalSearchParams<{
     id: string;
     brief?: string;
     message?: string;
+    [LANDING_PARAM]?: string;
   }>();
 
-  return <AgentConversationPage id={id} brief={brief} message={message} />;
+  return <AgentConversationPage id={id} brief={brief} message={message} landing={landing} />;
 }
 
 type AgentConversationPageProps = {
   readonly id: string;
   readonly brief?: string | undefined;
   readonly message?: string | undefined;
+  readonly landing?: string | undefined;
   readonly onLeaveRoot?: (() => void) | undefined;
 };
 
-export function AgentConversationPage({ id, message, ...opening }: AgentConversationPageProps) {
+export function AgentConversationPage({
+  id,
+  message,
+  landing,
+  ...opening
+}: AgentConversationPageProps) {
   const listed = useAgentRow(id || undefined);
   const manager = listed?.kind === AGENT_KIND.MANAGER;
   const body = useAgentBodyHeldAtFirst(id, listed && manager);
@@ -758,6 +772,17 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const [chosen, setView] = useState<ManagerView>(MANAGER_VIEW.MESSAGES);
   const [switched, setSwitched] = useState(false);
+  const [viewedLanding, setViewedLanding] = useState(landing);
+
+  if (landing !== viewedLanding) {
+    setViewedLanding(landing);
+
+    if (landing !== undefined) {
+      setSwitched(false);
+      setView(MANAGER_VIEW.MESSAGES);
+    }
+  }
+
   const waiting = useAgentThreadsLine(id, manager)?.waiting ?? 0;
   const inbox = useAgentInboxStanding(id);
   const pinned = useManagerPins(manager ? id : undefined).threads?.length ?? 0;
@@ -799,6 +824,7 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
         id={id}
         {...opening}
         message={switched ? undefined : message}
+        landing={landing}
         views={views}
         pinned={pinned}
       />
@@ -859,6 +885,7 @@ const AgentConversation = memo(function AgentConversation({
   id,
   brief,
   message,
+  landing: landingNamed,
   views,
   pinned,
   readOnly = false,
@@ -1576,7 +1603,8 @@ const AgentConversation = memo(function AgentConversation({
     });
 
   const [landed, setLanded] = useState<string | undefined>(undefined);
-  const seeking = chat && message !== undefined && landed !== message;
+  const landingAt = message === undefined ? undefined : `${message} ${landingNamed ?? ""}`;
+  const seeking = chat && message !== undefined && landed !== landingAt;
   const heldThreads = managerThreads.page?.threads;
 
   const unplaced =
@@ -1610,25 +1638,36 @@ const AgentConversation = memo(function AgentConversation({
 
   useFocusEffect(
     useCallback(() => {
-      if (message === undefined || landedOn.current === message || landingThread === undefined) {
+      if (message === undefined || landedOn.current === landingAt || landingThread === undefined) {
         return;
       }
 
-      landedOn.current = message;
-      setLanded(message);
-      router.replace({
+      landedOn.current = landingAt;
+      setLanded(landingAt);
+
+      const thread = {
         pathname: onOwnTab("/agents/[id]/thread/[root]"),
         params: { id, root: landingThread, message },
-      });
-    }, [message, landingThread, router, onOwnTab, id]),
+      };
+
+      if (landingNamed === undefined) router.replace(thread);
+      else router.push(thread);
+    }, [message, landingAt, landingNamed, landingThread, router, onOwnTab, id]),
   );
 
   useEffect(() => {
-    if (message === undefined || landedOn.current === message || shown === undefined) return;
+    if (message === undefined) {
+      landedOn.current = undefined;
+      setLanded(undefined);
+
+      return;
+    }
+
+    if (landedOn.current === landingAt || shown === undefined) return;
 
     const land = () => {
-      landedOn.current = message;
-      setLanded(message);
+      landedOn.current = landingAt;
+      setLanded(landingAt);
       setReveal((was) => ({ messageId: message, serial: (was?.serial ?? 0) + 1 }));
     };
 
@@ -1649,14 +1688,14 @@ const AgentConversation = memo(function AgentConversation({
     }
 
     if (soughtGone) {
-      landedOn.current = message;
-      setLanded(message);
+      landedOn.current = landingAt;
+      setLanded(landingAt);
 
       return;
     }
 
     if (seeksInChat && older !== undefined && !older.reading && !older.failed) older.onRead();
-  }, [message, shown, chat, landingKind, items, older, soughtGone, seeksInChat]);
+  }, [message, landingAt, shown, chat, landingKind, items, older, soughtGone, seeksInChat]);
 
   const openPullRequest = (url: string, from?: ProductOpenedFrom) =>
     openPullRequestOf({ url, workspaceId, agentId: id, from });
@@ -1751,6 +1790,7 @@ const AgentConversation = memo(function AgentConversation({
         onTalk={talk.onTalk}
         trailing={box.trailing}
         openModels={box.openModels}
+        modelsShown={box.modelsShown}
         archived={archived}
         onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}
         firstAsk={

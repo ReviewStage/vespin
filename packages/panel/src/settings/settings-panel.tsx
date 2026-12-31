@@ -21,6 +21,7 @@ import { CloudEnvironmentPage } from "./cloud-environment-page.js";
 import { DeveloperSection } from "./developer-section.js";
 import { ExperimentalPage } from "./experimental-page.js";
 import { GitPage } from "./git-page.js";
+import { GitHubStarSection } from "./github-star-section.js";
 import { HostsSection } from "./hosts-section.js";
 import { type IntegrationsFilter, IntegrationsSection } from "./integrations-page.js";
 import { IosAppSection } from "./ios-app-section.js";
@@ -198,6 +199,8 @@ export function SettingsPanel({
       ) : null}
 
       {view === SETTINGS_VIEW.ABOUT ? <IosAppSection /> : null}
+
+      {view === SETTINGS_VIEW.ABOUT ? <GitHubStarSection /> : null}
 
       {view === SETTINGS_VIEW.ABOUT && panelView ? <DeveloperSection view={panelView} /> : null}
 

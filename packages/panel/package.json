@@ -31,6 +31,8 @@
     "./settings/workspace-integrations": "./src/settings/workspace-integrations.js",
     "./demo-invite": "./src/demo-invite.js",
     "./demo-run": "./src/demo-run.js",
+    "./shell-room": "./src/shell-room.js",
+    "./desktop/search-place": "./src/desktop/search-place.js",
     "./desktop/task-row": "./src/desktop/task-row.js",
     "./desktop/tasks-page-options": "./src/desktop/tasks-page-options.js",
     "./entities/entity-glyph": "./src/entities/entity-glyph.js",

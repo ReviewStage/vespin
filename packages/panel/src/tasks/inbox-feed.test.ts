@@ -22,6 +22,7 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "@repo/features/inbox-wire";
+import type { LaterLiveRow } from "@repo/features/later-live";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -2459,3 +2460,81 @@ test.each([
     expect(mail.textContent).toContain(`${BUTTON.title} at 4000.`);
   },
 );
+
+test("Later and its overdue count hold the shown workspace's items alone, for a member of two", async () => {
+  const personal = { ...ACME, id: "workspace-personal", name: "Personal", slug: "personal" };
+
+  const laterIn = (workspaceId: string, title: string, remindAt: number | null): LaterLiveRow => ({
+    id: `${workspaceId} ${title}`,
+    workspaceId,
+    subject: {
+      kind: LATER_SUBJECT.MESSAGE,
+      messageId: `${title} message`,
+      agentId: AGENT.id,
+      chatId: null,
+      threadRoot: null,
+      itemId: `${title} item`,
+      taskId: null,
+      title,
+      authorUserId: null,
+      authorName: null,
+      preview: "",
+      sentAt: 1_000,
+    },
+    savedAt: 1_000,
+    remindAt,
+    completedAt: null,
+  });
+
+  handInbox([SUBJECT], [], true, { ...TASKS, workspaces: [ACME, personal] });
+
+  const laterOf = async ({ id, slug }: typeof ACME) => {
+    window.localStorage.setItem("app.chosenWorkspace", JSON.stringify(id));
+    const visit = await drawAppWindow();
+
+    await layAppState(() => ({
+      [LIVE_READ.LATER]: {
+        [READER]: {
+          rows: [
+            laterIn(ACME.id, "Acme overdue", 1_000),
+            laterIn(ACME.id, "Acme aside", null),
+            laterIn(personal.id, "Personal overdue", 1_000),
+            laterIn(personal.id, "Personal aside", null),
+            laterIn(personal.id, "Personal second aside", null),
+          ],
+        },
+      },
+    }));
+
+    await visit(`/${slug}/inbox`);
+    await settleWindow();
+
+    const button = [...document.querySelectorAll<HTMLElement>("button")].find((each) =>
+      /^Later\d*$/.test(each.textContent?.trim() ?? ""),
+    );
+
+    assert.ok(button, "the Inbox head offers Later");
+    const count = button.textContent?.trim();
+    act(() => button.click());
+    await settleWindow();
+
+    const listed = [
+      ...document.querySelectorAll<HTMLElement>('section[aria-label="Later"] li'),
+    ].flatMap(
+      (row) => /(Acme|Personal)( second)? (overdue|aside)/.exec(row.textContent ?? "")?.[0] ?? [],
+    );
+
+    letAppWindowGo();
+
+    return { count, listed };
+  };
+
+  assert.deepEqual(await laterOf(ACME), {
+    count: "Later1",
+    listed: ["Acme overdue", "Acme aside"],
+  });
+  assert.deepEqual(await laterOf(personal), {
+    count: "Later1",
+    listed: ["Personal overdue", "Personal aside", "Personal second aside"],
+  });
+});

@@ -82,7 +82,7 @@ const MARKDOWN_LINK = String.raw`!?\[@?((?:\\.|[^\]\\\n])*)\]\((?:[^()\s]|\([^()
 
 const MARKDOWN_STRONG = "**";
 
-const HEADLINE_OPTIONS = `MaxFragments=2, MaxWords=${MESSAGE_SEARCH_LIMITS.SNIPPET_WORDS}, MinWords=8, StartSel=${MARK.START}, StopSel=${MARK.STOP}, FragmentDelimiter=" … "`;
+const HEADLINE_OPTIONS = `MaxFragments=2, MaxWords=${MESSAGE_SEARCH_LIMITS.SNIPPET_WORDS}, MinWords=8, ShortWord=0, StartSel=${MARK.START}, StopSel=${MARK.STOP}, FragmentDelimiter=" … "`;
 
 const SOURCE = { MESSAGE: "message", ITEM: "item", TASK: "task" } as const;
 
