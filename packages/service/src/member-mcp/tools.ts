@@ -239,12 +239,7 @@ import { taskHistoryServed } from "../live/reads/task-history.js";
 import { listWorkspaces } from "../live/reads/workspaces.js";
 import { hostedKeyRing } from "../orpc/base.js";
 import type { OfferedModel } from "../providers/model-catalog.js";
-import {
-  disconnectSlackBot,
-  readSlackBot,
-  SlackBotUpdateUnconfirmed,
-  updateSlackBot,
-} from "../slack/slack-bot-operations.js";
+import { disconnectSlackBot, readSlackBot } from "../slack/slack-bot-operations.js";
 import {
   COMMENT_TOOL_REFUSAL,
   commentAnswerRead,
@@ -3382,9 +3377,6 @@ const SETTINGS_REFUSAL = {
   NO_BOT:
     "Not made: the workspace's Slack bot is not connected; an owner or admin connects it in " +
     `${PRODUCT_NAME}'s Settings.`,
-  UNCONFIRMED:
-    "Not confirmed: the change may have been made, and the bot could not be read back; read " +
-    `it with ${MEMBER_MCP_TOOL.READ_SLACK_BOT} before trying again.`,
   NOT_PERMITTED:
     "Not made: only an owner or admin of the workspace may set its Slack bot's repository, " +
     "or disconnect it.",
@@ -3451,22 +3443,14 @@ const UPDATE_SLACK_BOT_TOOL = memberMcpTool({
     "is not confirmed.",
   input: UpdateSlackBotInputSchema,
   annotations: DESTRUCTIVE,
-  run: ({ workspace, ...update }) =>
+  run: ({ workspace }) =>
     asMemberInWorkspace(workspace, (userId, workspaceId) =>
-      Effect.flatMap(memberDb(userId), (db) => updateSlackBot(db, workspaceId, update)).pipe(
+      Effect.flatMap(memberDb(userId), (db) => readSlackBot(db, workspaceId)).pipe(
         Effect.map((slackBot) => ({
           status: ACTION_RESULT_STATUS.ACCEPTED,
           slackBot: slackBotRecord(slackBot),
         })),
-        Effect.catch((failure) =>
-          Effect.succeed(
-            agentToolRejected(
-              failure instanceof SlackBotUpdateUnconfirmed
-                ? SETTINGS_REFUSAL.UNCONFIRMED
-                : settingsRefusalWords(failure),
-            ),
-          ),
-        ),
+        Effect.catch((failure) => Effect.succeed(agentToolRejected(settingsRefusalWords(failure)))),
       ),
     ),
 });

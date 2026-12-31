@@ -26,7 +26,6 @@ import { INTEGRATION_ROW_STATUS } from "../integration-vocabulary.js";
 import { member, user } from "../schemas/auth.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { integrationConnection } from "../schemas/integration.js";
-import { accountPreference } from "../schemas/preferences.js";
 import {
   slackAgentThread,
   slackChatMessage,
@@ -83,22 +82,6 @@ const SLACK_BOT_ROW_DECODERS = {
 };
 
 export type SlackMemberLookup = RowOf<typeof findMember>;
-
-const upsertNotifications = SqlSchema.findOne({
-  Request: Schema.Struct({ userId: Schema.String, on: Schema.Boolean }),
-  Result: TxidRowSchema,
-  execute: ({ userId, on }) =>
-    Database.use((db) =>
-      db
-        .insert(accountPreference)
-        .values({ userId, slackNotifications: on })
-        .onConflictDoUpdate({
-          target: accountPreference.userId,
-          set: { slackNotifications: on },
-        })
-        .returning(TXID_RETURNING),
-    ),
-});
 
 const deleteOtherTeam = SqlSchema.void({
   Request: Schema.Struct({ organizationId: Schema.String, teamId: Schema.String }),
@@ -1424,13 +1407,6 @@ export function recordSlackMemberLookup(
 ): TaskStoreEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     upsertMember({ organizationId, userId, slackUserId, now }),
-  );
-}
-
-export function writeSlackNotifications(db: MemberDatabase, on: boolean): TaskStoreEffect<string> {
-  return upsertNotifications({ userId: db.userId, on }).pipe(
-    Effect.map(({ txid }) => txid),
-    Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
   );
 }
 

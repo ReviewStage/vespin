@@ -8,7 +8,6 @@ import {
   installSlackBot,
   listWorkspaceSlackChannels,
   readSlackBot,
-  setSlackNotifications,
 } from "./slack-bot-operations.js";
 
 export interface SlackBotProcedureSeams {
@@ -39,7 +38,7 @@ export function slackBotProcedures(seams: SlackBotProcedureSeams) {
     notifications: handle(
       hostedOperations["workspaceSlackBot.notifications"],
       function* ({ input, db }) {
-        return yield* setSlackNotifications(db, input.workspaceId, input.notifications);
+        return yield* readSlackBot(db, input.workspaceId);
       },
     ),
     repository: handle(hostedOperations["workspaceSlackBot.repository"], function* ({ input, db }) {

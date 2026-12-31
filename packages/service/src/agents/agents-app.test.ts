@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -12,7 +10,6 @@ import { createTask, DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/
 import { HOSTED_API_ERROR } from "@repo/features";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_BOUNDS, AGENT_MACHINE, agentAnswerSchema } from "@repo/features/agent-wire";
-import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { RUN_STATUS } from "@repo/features/turn-run";
 import type { WireBoundaryInput } from "@repo/wire";
 import { TOOL_PART_STATE, toolPartType } from "@repo/wire/ui-messages";
@@ -343,26 +340,5 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
 
         expect(Option.getOrThrow(yield* readAgent(owner, source.id)).archivedAt).toBeNull();
       }),
-  );
-});
-
-it.layer(getTestDB())("a new agent's servers", (it) => {
-  it.effect("a member's stored new-agent servers pick no longer turns any server off", () =>
-    Effect.gen(function* () {
-      const { owner, task, ask } = yield* openTask();
-      yield* writeAccountPreferences(yield* memberDb(owner), {
-        newAgentServersOff: JSON.stringify([INTEGRATION_PROVIDER.LINEAR]),
-      });
-
-      const started = readAnswer(
-        agentAnswerSchema,
-        HOSTED_HTTP_STATUS.CREATED,
-        yield* ask(
-          startAs(owner, task.id, { idempotencyKey: randomUUID(), model: SOL, effort: "low" }),
-        ),
-      ).agent;
-
-      expect(Option.getOrThrow(yield* readAgent(owner, started.id)).disabledServers).toEqual([]);
-    }),
   );
 });

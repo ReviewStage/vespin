@@ -270,6 +270,28 @@ it.layer(getTestDB())("a write from a build that still sends Show tips", (it) =>
   );
 });
 
+it.layer(getTestDB())("a write of a preference no longer kept", (it) => {
+  const retired = { inbox: false, newAgentServersOff: JSON.stringify(["linear"]) };
+
+  it.effect("is accepted and answered without it, and refused when it cannot be read", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts;
+
+      const written = yield* ask(request(owner, { ...retired, developerMode: true }));
+      expect(written.status).toBe(HOSTED_HTTP_STATUS.OK);
+      assert.equal(partOf(written, "developerMode"), true);
+      assert.equal(partOf(written, "newAgentServersOff"), undefined);
+
+      for (const [field, value] of Object.entries(retired)) {
+        const alone = yield* ask(request(owner, { [field]: value }));
+        expect(alone.status, field).toBe(HOSTED_HTTP_STATUS.OK);
+        const refused = yield* ask(request(owner, { [field]: 7 }));
+        expect(refused.status, field).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+      }
+    }),
+  );
+});
+
 it.layer(getTestDB())("a member who turned the Inbox off", (it) => {
   it.effect("is answered with the Inbox on, so a released build shows it", () =>
     Effect.gen(function* () {
@@ -329,9 +351,7 @@ it.layer(getTestDB())("the preferences a write keeps as sent", (it) => {
     voice: LIVE_VOICE.ASH,
     turnNotifications: false,
     githubWakesOff: JSON.stringify(["review"]),
-    newAgentServersOff: JSON.stringify(["linear"]),
     workspaceOrder: JSON.stringify(["workspace-a"]),
-    inbox: true,
     developerMode: true,
     lineNumbers: false,
   };

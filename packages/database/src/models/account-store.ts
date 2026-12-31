@@ -95,9 +95,7 @@ export interface AccountPreferencesWrite extends DiffDisplayWrite {
   introsSeen?: string;
   tipsSeen?: string;
   githubWakesOff?: string;
-  newAgentServersOff?: string;
   workspaceOrder?: string;
-  inbox?: boolean;
   developerMode?: boolean;
   agent?: ModelChoice;
   chaptersModel?: ChaptersPick;
@@ -138,9 +136,7 @@ const PREFERENCE_COLUMNS = {
   introsSeen: accountPreference.introsSeen,
   tipsSeen: accountPreference.tipsSeen,
   githubWakesOff: accountPreference.githubWakesOff,
-  newAgentServersOff: accountPreference.newAgentServersOff,
   workspaceOrder: accountPreference.workspaceOrder,
-  inbox: accountPreference.inbox,
   developerMode: accountPreference.developerMode,
   agentModel: accountPreference.agentModel,
   agentEffort: accountPreference.agentEffort,
@@ -193,9 +189,7 @@ function snapshotOf(row: PreferenceRow): AccountPreferencesRow {
         ...(introsSeen === undefined ? undefined : { introsSeen }),
         ...(tipsSeen === undefined ? undefined : { tipsSeen }),
         ...(row.githubWakesOff ? { githubWakesOff: row.githubWakesOff } : undefined),
-        ...(row.newAgentServersOff ? { newAgentServersOff: row.newAgentServersOff } : undefined),
         ...(row.workspaceOrder ? { workspaceOrder: row.workspaceOrder } : undefined),
-        ...(row.inbox === null ? undefined : { inbox: row.inbox }),
         ...(row.developerMode === null ? undefined : { developerMode: row.developerMode }),
         ...diffDisplayOf(row),
       }) ?? {},
@@ -393,9 +387,7 @@ const PreferenceWriteSchema = Schema.Struct({
   introsSeen: Schema.optionalKey(Schema.String),
   tipsSeen: Schema.optionalKey(Schema.String),
   githubWakesOff: Schema.optionalKey(Schema.String),
-  newAgentServersOff: Schema.optionalKey(Schema.String),
   workspaceOrder: Schema.optionalKey(Schema.String),
-  inbox: Schema.optionalKey(Schema.Boolean),
   developerMode: Schema.optionalKey(Schema.Boolean),
   lineNumbers: Schema.optionalKey(Schema.Boolean),
   wordWrap: Schema.optionalKey(Schema.Boolean),

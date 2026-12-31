@@ -70,12 +70,6 @@ export { isKeepAwake, KEEP_AWAKE, KEEP_AWAKE_DEFAULT, type KeepAwake } from "./k
 export { MACHINE_COMMAND_MODE_LABEL, MACHINE_COMMAND_MODE_OPTIONS } from "./machine-commands.js";
 
 export {
-  isNewAgentServersOffJson,
-  newAgentServersOffFrom,
-  newAgentServersOffJsonOf,
-} from "./new-agent-servers.js";
-
-export {
   type OnboardingSurvey,
   onboardingSurveyFrom,
   onboardingSurveyHasAnswer,

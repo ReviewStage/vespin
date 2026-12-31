@@ -49,7 +49,6 @@ import {
   disconnectSlackBot,
   listWorkspaceSlackChannels,
   readSlackBot,
-  setSlackNotifications,
 } from "./slack-bot-operations.js";
 import { slackWorkspaceBotOver } from "./slack-workspace-bot.js";
 
@@ -402,7 +401,6 @@ it.layer(getTestDB())("the Slack bot", (it) => {
           Effect.flip(readSlackBot(outside, workspace)),
           Effect.flip(listWorkspaceSlackChannels(outside, workspace)),
           Effect.flip(connectedSlackBot(outside, workspace)),
-          Effect.flip(setSlackNotifications(outside, workspace, false)),
         ]);
 
         assert.deepEqual(

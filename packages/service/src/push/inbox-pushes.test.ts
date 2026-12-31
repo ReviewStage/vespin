@@ -5,7 +5,6 @@ import { CONNECTION_LOST_DETAIL, connectionLostFailure } from "@repo/agent-runne
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { markAgentRead } from "@repo/database/models/agent-chat-reads";
 import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
@@ -277,12 +276,11 @@ it.layer(getTestDB())("a failed turn's phone alert", (it) => {
 });
 
 it.layer(getTestDB())("a finished turn's phone alert", (it) => {
-  it.effect("is never sent, even to a member who turned the Inbox off", () => {
+  it.effect("is never sent", () => {
     const sender = recordingApnsSender();
 
     return Effect.gen(function* () {
       const userId = yield* memberAwayPhone;
-      yield* writeAccountPreferences(yield* memberDb(userId), { inbox: false });
       const conversationId = yield* agentConversationOf(userId);
       const agent = Option.getOrThrow(yield* readAgentOfConversation(userId, conversationId));
 

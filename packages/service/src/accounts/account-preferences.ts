@@ -73,9 +73,7 @@ const PLAIN_PREFERENCE_FIELDS = [
   "voice",
   "turnNotifications",
   "githubWakesOff",
-  "newAgentServersOff",
   "workspaceOrder",
-  "inbox",
   "developerMode",
   ...DIFF_DISPLAY_FIELDS,
 ] as const satisfies readonly (AccountPreferenceField & keyof AccountPreferencesWrite)[];
@@ -86,13 +84,20 @@ const MERGED_PREFERENCE_FIELDS = [
   "tipsSeen",
 ] as const satisfies readonly (AccountPreferenceField & keyof AccountPreferencesWrite)[];
 
+const RETIRED_PREFERENCE_FIELDS = [
+  "newAgentServersOff",
+  "inbox",
+] as const satisfies readonly AccountPreferenceField[];
+
 type HandledPreferenceField =
   | (typeof PLAIN_PREFERENCE_FIELDS)[number]
-  | (typeof MERGED_PREFERENCE_FIELDS)[number];
+  | (typeof MERGED_PREFERENCE_FIELDS)[number]
+  | (typeof RETIRED_PREFERENCE_FIELDS)[number];
 
 const HANDLED_PREFERENCE_FIELDS = [
   ...PLAIN_PREFERENCE_FIELDS,
   ...MERGED_PREFERENCE_FIELDS,
+  ...RETIRED_PREFERENCE_FIELDS,
 ] as const satisfies [AccountPreferenceField] extends [HandledPreferenceField]
   ? readonly AccountPreferenceField[]
   : never;
@@ -279,6 +284,12 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
 
     if (tipsSeen === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     write.tipsSeen = tipsSeen;
+  }
+
+  for (const field of RETIRED_PREFERENCE_FIELDS) {
+    if (body[field] !== undefined && ownPreferenceFromWire(field, body[field]) === undefined) {
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    }
   }
 
   for (const field of PLAIN_PREFERENCE_FIELDS) {
