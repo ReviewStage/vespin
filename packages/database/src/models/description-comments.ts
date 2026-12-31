@@ -20,8 +20,9 @@ import { SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database } from "../core/query.js";
 import { type MemberDatabase, memberDb } from "../core/scoped-db.js";
-import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
+import { attachment, descriptionComment } from "../schemas/attachment.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
+import { thread } from "../schemas/message.js";
 import { task } from "../schemas/task.js";
 import { type AttachmentBody, attachmentBodyFields, attachmentBodyOf } from "./attachment-body.js";
 import { findReachableTask, lockOpenDescriptionText } from "./comment-task-reach.js";
@@ -74,11 +75,8 @@ const findStamps = SqlSchema.findAll({
   Result: StampRowSchema,
   execute: ({ db, taskId, subject }) =>
     db
-      .selectTasks(
-        STAMP_COLUMNS,
-        and(eq(descriptionCommentThread.taskId, taskId), ...onSubject(subject)),
-      )
-      .innerJoin(descriptionCommentThread, eq(task.id, descriptionCommentThread.taskId)),
+      .selectTasks(STAMP_COLUMNS, and(eq(thread.taskId, taskId), ...onSubject(subject)))
+      .innerJoin(thread, eq(task.id, thread.taskId)),
 });
 
 const findMediaCommentCounts = SqlSchema.findAll({
@@ -93,20 +91,15 @@ const findMediaCommentCounts = SqlSchema.findAll({
     Database.use((store) =>
       store
         .select({
-          mediaId: sql<string>`${descriptionCommentThread.mediaId}`,
-          open: sql<number>`count(*) filter (where ${descriptionCommentThread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN})::int`,
+          mediaId: sql<string>`${thread.mediaId}`,
+          open: sql<number>`count(*) filter (where ${thread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN})::int`,
           total: sql<number>`count(*)::int`,
           unread: sql<number>`count(*) filter (where ${openUnreadFor(db.userId)})::int`,
         })
-        .from(descriptionCommentThread)
+        .from(thread)
         .leftJoin(commentThreadRead, readerMarkOn(db.userId))
-        .where(
-          and(
-            eq(descriptionCommentThread.taskId, taskId),
-            isNotNull(descriptionCommentThread.mediaId),
-          ),
-        )
-        .groupBy(descriptionCommentThread.mediaId),
+        .where(and(eq(thread.taskId, taskId), isNotNull(thread.mediaId)))
+        .groupBy(thread.mediaId),
     ),
 });
 

@@ -13,8 +13,8 @@ import { SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, queryBuilder } from "../core/query.js";
 import { type MemberDatabase, memberDb } from "../core/scoped-db.js";
-import { descriptionCommentThread } from "../schemas/attachment.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
+import { thread } from "../schemas/message.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import type { WithStoredFiles } from "./attachment-body.js";
@@ -91,15 +91,15 @@ function tasklessPageReadableBy(userId: string): SQL {
       .from(taskPageVersion)
       .where(
         and(
-          eq(taskPageVersion.pageId, descriptionCommentThread.pageId),
-          eq(taskPageVersion.workspaceId, descriptionCommentThread.workspaceId),
+          eq(taskPageVersion.pageId, thread.pageId),
+          eq(taskPageVersion.workspaceId, thread.organizationId),
           isNull(taskPageVersion.taskId),
           pageReadableBy(userId),
         ),
       ),
   );
 
-  return sql`(${isNull(descriptionCommentThread.taskId)} and ${readable})`;
+  return sql`(${isNull(thread.taskId)} and ${readable})`;
 }
 
 const findPageCommentCounts = SqlSchema.findAll({
@@ -118,25 +118,23 @@ const findPageCommentCounts = SqlSchema.findAll({
     Database.use((store) =>
       store
         .select({
-          pageId: sql<string>`${descriptionCommentThread.pageId}`,
-          open: sql<number>`count(*) filter (where ${descriptionCommentThread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN})::int`,
+          pageId: sql<string>`${thread.pageId}`,
+          open: sql<number>`count(*) filter (where ${thread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN})::int`,
           total: sql<number>`count(*)::int`,
           unread: sql<number>`count(*) filter (where ${openUnreadFor(db.userId)})::int`,
         })
-        .from(descriptionCommentThread)
+        .from(thread)
         .leftJoin(commentThreadRead, readerMarkOn(db.userId))
-        .leftJoin(task, eq(task.id, descriptionCommentThread.taskId))
+        .leftJoin(task, eq(task.id, thread.taskId))
         .where(
           and(
-            inArray(descriptionCommentThread.pageId, [...pageIds]),
-            isNull(descriptionCommentThread.mediaId),
-            sql`((${isNotNull(descriptionCommentThread.taskId)} and ${taskReachableBy(db.userId)}) or ${tasklessPageReadableBy(db.userId)})`,
-            workspaceId === undefined
-              ? undefined
-              : eq(descriptionCommentThread.workspaceId, workspaceId),
+            inArray(thread.pageId, [...pageIds]),
+            isNull(thread.mediaId),
+            sql`((${isNotNull(thread.taskId)} and ${taskReachableBy(db.userId)}) or ${tasklessPageReadableBy(db.userId)})`,
+            workspaceId === undefined ? undefined : eq(thread.organizationId, workspaceId),
           ),
         )
-        .groupBy(descriptionCommentThread.pageId),
+        .groupBy(thread.pageId),
     ),
 });
 

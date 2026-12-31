@@ -5,15 +5,15 @@ import {
 } from "@repo/features/description-comment-wire";
 import type { ReadMark } from "@repo/features/read-mark";
 import { isUuid } from "@repo/wire";
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { type MemberDatabase, memberDb } from "../core/scoped-db.js";
-import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
-import { descriptionCommentVersion } from "../schemas/description-comment-version.js";
+import { MESSAGE_THREAD_KIND } from "../message-vocabulary.js";
+import { attachment, descriptionComment } from "../schemas/attachment.js";
+import { message, thread } from "../schemas/message.js";
 import { type AttachmentBody, attachmentBodyFields, attachmentBodyOf } from "./attachment-body.js";
-import { InstantColumnSchema } from "./columns.js";
 import { REACH, type Reach, taskReached } from "./comment-task-reach.js";
 import { type CommentThreadReadMark, commentThreadMarked } from "./comment-thread-reads.js";
 import {
@@ -47,13 +47,15 @@ const findThreadHome = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .select({
-          workspaceId: descriptionCommentThread.workspaceId,
-          taskId: descriptionCommentThread.taskId,
-          attachmentId: descriptionCommentThread.attachmentId,
-          pageId: descriptionCommentThread.pageId,
+          workspaceId: thread.organizationId,
+          taskId: thread.taskId,
+          attachmentId: thread.attachmentId,
+          pageId: thread.pageId,
         })
-        .from(descriptionCommentThread)
-        .where(eq(descriptionCommentThread.id, threadId)),
+        .from(thread)
+        .where(
+          and(eq(thread.id, threadId), eq(thread.kind, MESSAGE_THREAD_KIND.DESCRIPTION_COMMENT)),
+        ),
     ),
 });
 
@@ -68,12 +70,12 @@ const findCommentFileThread = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .select({
-          threadId: descriptionComment.threadId,
+          threadId: message.threadId,
           contentType: attachment.contentType,
           blobKey: attachment.blobKey,
         })
         .from(attachment)
-        .innerJoin(descriptionComment, eq(descriptionComment.id, attachment.descriptionCommentId))
+        .innerJoin(message, eq(message.id, attachment.descriptionCommentId))
         .where(eq(attachment.id, fileId)),
     ),
 });
@@ -259,38 +261,31 @@ export function readCommentThreadHolder(
 
 const MAX_COMMENT_VERSIONS_READ = 100;
 
-const CommentVersionSchema = Schema.Struct({
-  words: Schema.String,
-  writtenAt: InstantColumnSchema,
-  replacedAt: InstantColumnSchema,
-});
+export interface CommentVersion {
+  readonly words: string;
+  readonly writtenAt: Date;
+  readonly replacedAt: Date;
+}
 
-export type CommentVersion = typeof CommentVersionSchema.Type;
-
-const findCommentVersions = SqlSchema.findAll({
+const findEditHistory = SqlSchema.findOneOption({
   Request: Schema.Struct({ threadId: Schema.String, entryId: Schema.String }),
-  Result: CommentVersionSchema,
+  Result: Schema.Struct({
+    edits: Schema.NullOr(
+      Schema.Array(
+        Schema.Struct({
+          text: Schema.String,
+          written_at: Schema.DateFromString,
+          replaced_at: Schema.DateFromString,
+        }),
+      ),
+    ),
+  }),
   execute: ({ threadId, entryId }) =>
     Database.use((db) =>
       db
-        .select({
-          words: descriptionCommentVersion.words,
-          writtenAt: descriptionCommentVersion.writtenAt,
-          replacedAt: descriptionCommentVersion.replacedAt,
-        })
-        .from(descriptionCommentVersion)
-        .innerJoin(
-          descriptionComment,
-          eq(descriptionComment.id, descriptionCommentVersion.commentId),
-        )
-        .where(
-          and(
-            eq(descriptionCommentVersion.commentId, entryId),
-            eq(descriptionComment.threadId, threadId),
-          ),
-        )
-        .orderBy(desc(descriptionCommentVersion.replacedAt))
-        .limit(MAX_COMMENT_VERSIONS_READ),
+        .select({ edits: message.editHistory })
+        .from(message)
+        .where(and(eq(message.id, entryId), eq(message.threadId, threadId))),
     ),
 });
 
@@ -304,9 +299,19 @@ export function readCommentVersions(
     const home = yield* readCommentThreadHome(db, threadId, workspaceId);
 
     if (Option.isNone(home) || !isUuid(entryId)) return Option.map(home, () => []);
-    const versions = yield* findCommentVersions({ threadId, entryId });
+    const found = yield* findEditHistory({ threadId, entryId });
+    const edits = Option.getOrNull(found)?.edits ?? [];
 
-    return Option.some(versions);
+    return Option.some(
+      edits
+        .slice(-MAX_COMMENT_VERSIONS_READ)
+        .map((edit) => ({
+          words: edit.text,
+          writtenAt: edit.written_at,
+          replacedAt: edit.replaced_at,
+        }))
+        .reverse(),
+    );
   });
 }
 

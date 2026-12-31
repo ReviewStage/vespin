@@ -18,10 +18,11 @@ import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
-import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
+import { attachment } from "../schemas/attachment.js";
 import { user } from "../schemas/auth.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
 import { descriptionCommentReaction } from "../schemas/description-comment-reaction.js";
+import { message, thread } from "../schemas/message.js";
 import { InstantColumnSchema } from "./columns.js";
 import { READER_MARKED_UNREAD, READER_READ_THROUGH, readerMarkOn } from "./comment-thread-reads.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -51,19 +52,13 @@ export const ThreadHomeSchema = Schema.Union([
 export type ThreadHome = typeof ThreadHomeSchema.Type;
 
 export function onHome(home: ThreadHome): SQL {
-  if ("taskId" in home) return eq(descriptionCommentThread.taskId, home.taskId);
+  if ("taskId" in home) return eq(thread.taskId, home.taskId);
 
-  if ("attachmentId" in home) return eq(descriptionCommentThread.attachmentId, home.attachmentId);
+  if ("attachmentId" in home) return eq(thread.attachmentId, home.attachmentId);
 
-  if ("attachmentIds" in home)
-    return inArray(descriptionCommentThread.attachmentId, [...home.attachmentIds]);
+  if ("attachmentIds" in home) return inArray(thread.attachmentId, [...home.attachmentIds]);
 
-  return (
-    and(
-      isNull(descriptionCommentThread.taskId),
-      eq(descriptionCommentThread.pageId, home.pageId),
-    ) ?? sql`false`
-  );
+  return and(isNull(thread.taskId), eq(thread.pageId, home.pageId)) ?? sql`false`;
 }
 
 const ThreadRowSchema = Schema.Struct({
@@ -90,22 +85,22 @@ const ThreadRowSchema = Schema.Struct({
 type ThreadRow = typeof ThreadRowSchema.Type;
 
 const THREAD_COLUMNS = {
-  id: descriptionCommentThread.id,
-  scope: descriptionCommentThread.scope,
-  quote: descriptionCommentThread.quote,
-  anchorFrom: descriptionCommentThread.anchorFrom,
-  anchorTo: descriptionCommentThread.anchorTo,
-  section: descriptionCommentThread.section,
-  pageId: descriptionCommentThread.pageId,
-  pageVersion: descriptionCommentThread.pageVersion,
-  pageElement: descriptionCommentThread.pageElement,
-  mediaId: descriptionCommentThread.mediaId,
-  mediaRegion: descriptionCommentThread.mediaRegion,
-  mediaTimestampMs: descriptionCommentThread.mediaTimestampMs,
-  status: descriptionCommentThread.status,
-  revision: descriptionCommentThread.revision,
-  createdAt: descriptionCommentThread.createdAt,
-  updatedAt: descriptionCommentThread.updatedAt,
+  id: thread.id,
+  scope: thread.scope,
+  quote: thread.quote,
+  anchorFrom: thread.anchorFrom,
+  anchorTo: thread.anchorTo,
+  section: thread.section,
+  pageId: thread.pageId,
+  pageVersion: thread.pageVersion,
+  pageElement: thread.pageElement,
+  mediaId: thread.mediaId,
+  mediaRegion: thread.mediaRegion,
+  mediaTimestampMs: thread.mediaTimestampMs,
+  status: thread.status,
+  revision: thread.revision,
+  createdAt: thread.createdAt,
+  updatedAt: thread.updatedAt,
 };
 
 const READER_MARK_COLUMNS = {
@@ -123,20 +118,14 @@ export type SubjectFilter = typeof SubjectSchema.Type;
 
 export function onSubject(subject: SubjectFilter): readonly SQL[] {
   if (subject.pageId !== null) {
-    return [
-      eq(descriptionCommentThread.pageId, subject.pageId),
-      isNull(descriptionCommentThread.mediaId),
-    ];
+    return [eq(thread.pageId, subject.pageId), isNull(thread.mediaId)];
   }
 
   if (subject.mediaId !== null) {
-    return [
-      isNull(descriptionCommentThread.pageId),
-      eq(descriptionCommentThread.mediaId, subject.mediaId),
-    ];
+    return [isNull(thread.pageId), eq(thread.mediaId, subject.mediaId)];
   }
 
-  return [isNull(descriptionCommentThread.pageId), isNull(descriptionCommentThread.mediaId)];
+  return [isNull(thread.pageId), isNull(thread.mediaId)];
 }
 
 const EntryRowSchema = Schema.Struct({
@@ -171,23 +160,23 @@ export const COMMENT_REACTIONS = sql<readonly DescriptionCommentReaction[]>`(
   )
   from ${descriptionCommentReaction}
   inner join ${user} as reactor on reactor.id = ${descriptionCommentReaction.userId}
-  where ${descriptionCommentReaction.commentId} = ${descriptionComment.id}
+  where ${descriptionCommentReaction.commentId} = ${message.id}
 )`;
 
 const ENTRY_COLUMNS = {
-  id: descriptionComment.id,
-  threadId: descriptionComment.threadId,
-  kind: descriptionComment.kind,
-  actor: descriptionComment.actor,
-  userId: descriptionComment.userId,
+  id: message.id,
+  threadId: message.threadId,
+  kind: message.entryKind,
+  actor: message.authorKind,
+  userId: message.authorUserId,
   userName: user.name,
-  agentId: descriptionComment.agentId,
-  words: descriptionComment.words,
-  askedActor: descriptionComment.askedActor,
-  askedAgentId: descriptionComment.askedAgentId,
+  agentId: message.authorAgentId,
+  words: message.text,
+  askedActor: message.askedActor,
+  askedAgentId: message.askedAgentId,
   reactions: COMMENT_REACTIONS,
-  createdAt: descriptionComment.createdAt,
-  editedAt: descriptionComment.editedAt,
+  createdAt: message.createdAt,
+  editedAt: message.editedAt,
 };
 
 export const findThreads = SqlSchema.findAll({
@@ -202,21 +191,21 @@ export const findThreads = SqlSchema.findAll({
     Database.use((db) => {
       const threads =
         readerId === undefined
-          ? db.select(THREAD_COLUMNS).from(descriptionCommentThread)
+          ? db.select(THREAD_COLUMNS).from(thread)
           : db
               .select({ ...THREAD_COLUMNS, ...READER_MARK_COLUMNS })
-              .from(descriptionCommentThread)
+              .from(thread)
               .leftJoin(commentThreadRead, readerMarkOn(readerId));
 
       return threads
         .where(
           and(
             onHome(home),
-            ids === undefined ? undefined : inArray(descriptionCommentThread.id, [...ids]),
+            ids === undefined ? undefined : inArray(thread.id, [...ids]),
             ...(subject === undefined ? [] : onSubject(subject)),
           ),
         )
-        .orderBy(asc(descriptionCommentThread.createdAt), asc(descriptionCommentThread.id));
+        .orderBy(asc(thread.createdAt), asc(thread.id));
     }),
 });
 
@@ -227,10 +216,10 @@ export const findEntries = SqlSchema.findAll({
     Database.use((db) =>
       db
         .select(ENTRY_COLUMNS)
-        .from(descriptionComment)
-        .leftJoin(user, eq(user.id, descriptionComment.userId))
-        .where(inArray(descriptionComment.threadId, [...threadIds]))
-        .orderBy(asc(descriptionComment.threadId), asc(descriptionComment.seq)),
+        .from(message)
+        .leftJoin(user, eq(user.id, message.authorUserId))
+        .where(inArray(message.threadId, [...threadIds]))
+        .orderBy(asc(message.threadId), asc(message.seq)),
     ),
 });
 
@@ -242,10 +231,10 @@ export const StampRowSchema = Schema.Struct({
 });
 
 export const STAMP_COLUMNS = {
-  id: descriptionCommentThread.id,
-  revision: descriptionCommentThread.revision,
-  status: descriptionCommentThread.status,
-  updatedAt: descriptionCommentThread.updatedAt,
+  id: thread.id,
+  revision: thread.revision,
+  status: thread.status,
+  updatedAt: thread.updatedAt,
 };
 
 export function stampOf(row: typeof StampRowSchema.Type): DescriptionCommentStamp {
@@ -259,7 +248,7 @@ export const findHomeStamps = SqlSchema.findAll({
     Database.use((db) =>
       db
         .select(STAMP_COLUMNS)
-        .from(descriptionCommentThread)
+        .from(thread)
         .where(and(onHome(home), ...onSubject(subject))),
     ),
 });

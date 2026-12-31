@@ -1,6 +1,6 @@
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readCommentPicture } from "@repo/database/models/media-comments";
-import { descriptionCommentThread } from "@repo/database/schemas/attachment";
+import { thread } from "@repo/database/schemas/message";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   commentThreadReadSync,
@@ -22,11 +22,11 @@ interface MediaCommentsParams {
 }
 
 function onPicture({ id }: MediaCommentsParams): SQL {
-  return eq(descriptionCommentThread.attachmentId, id);
+  return eq(thread.attachmentId, id);
 }
 
 function offPicture({ id }: MediaCommentsParams): SQL {
-  return sql`${descriptionCommentThread.attachmentId} is distinct from ${id}::uuid`;
+  return sql`${thread.attachmentId} is distinct from ${id}::uuid`;
 }
 
 function mediaCommentsTopics({ userId, id }: MediaCommentsParams) {

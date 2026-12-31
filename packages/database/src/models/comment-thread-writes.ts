@@ -25,6 +25,7 @@ import { CURRENT_TXID } from "../core/txid.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { descriptionCommentReaction } from "../schemas/description-comment-reaction.js";
 import { descriptionCommentVersion } from "../schemas/description-comment-version.js";
+import { thread } from "../schemas/message.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import {
   type StoredNamedFile,
@@ -77,7 +78,7 @@ const countThreads = SqlSchema.findOne({
     Database.use((db) =>
       db
         .select({ count: sql<number>`count(*)::int` })
-        .from(descriptionCommentThread)
+        .from(thread)
         .where(and(onHome(home), ...(subject === undefined ? [] : onSubject(subject)))),
     ),
 });

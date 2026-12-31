@@ -10,8 +10,8 @@ import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { findRow } from "../core/rows.js";
 import { CURRENT_TXID } from "../core/txid.js";
-import { descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
+import { message, thread } from "../schemas/message.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 export interface CommentThreadReadMark {
@@ -25,10 +25,8 @@ export const COMMENT_READS_SINCE = new Date("2026-12-16T20:00:00.000Z");
 
 export function readerMarkOn(readerId: string): SQL {
   return (
-    and(
-      eq(commentThreadRead.threadId, descriptionCommentThread.id),
-      eq(commentThreadRead.userId, readerId),
-    ) ?? sql`false`
+    and(eq(commentThreadRead.threadId, thread.id), eq(commentThreadRead.userId, readerId)) ??
+    sql`false`
   );
 }
 
@@ -37,7 +35,7 @@ export const READER_READ_THROUGH = sql<Date>`coalesce(${commentThreadRead.readTh
 export const READER_MARKED_UNREAD = sql<boolean>`coalesce(${commentThreadRead.markedUnread}, false)`;
 
 export function openUnreadFor(readerId: string): SQL {
-  return sql`(${descriptionCommentThread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN} and (${READER_MARKED_UNREAD} or exists (select 1 from ${descriptionComment} where ${descriptionComment.threadId} = ${descriptionCommentThread.id} and ${descriptionComment.kind} = ${DESCRIPTION_COMMENT_ENTRY.COMMENT} and ${descriptionComment.createdAt} > ${READER_READ_THROUGH} and not (${descriptionComment.actor} = ${DESCRIPTION_COMMENT_ACTOR.MEMBER} and ${descriptionComment.userId} is not distinct from ${readerId}))))`;
+  return sql`(${thread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN} and (${READER_MARKED_UNREAD} or exists (select 1 from ${message} where ${message.threadId} = ${thread.id} and ${message.entryKind} = ${DESCRIPTION_COMMENT_ENTRY.COMMENT} and ${message.createdAt} > ${READER_READ_THROUGH} and not (${message.authorKind} = ${DESCRIPTION_COMMENT_ACTOR.MEMBER} and ${message.authorUserId} is not distinct from ${readerId}))))`;
 }
 
 const MarkRequestSchema = Schema.Struct({
