@@ -401,16 +401,32 @@ export const managerChatPinSync = defineSyncTable(managerChatPin, {
   logKey: [managerChatPin.agentId, managerChatPin.messageId, managerChatPin.inboxMessageId],
 });
 
+const MEMBER_SHARED_COLUMNS = Object.values(getTableColumns(member)).filter(
+  (column) => column !== member.preferences,
+);
+
+const sharedMemberChange = { on: TOPIC_ON.CHANGE, changes: MEMBER_SHARED_COLUMNS } as const;
+
 export const memberSync = defineSyncTable(member, {
   topics: [
-    { kind: TOPIC.WORKSPACE, column: member.organizationId },
-    { kind: TOPIC.WORKSPACE_PEOPLE, column: member.organizationId },
-    { kind: TOPIC.WORKSPACE_AUTOMATIONS, column: member.organizationId },
+    { kind: TOPIC.WORKSPACE, column: member.organizationId, ...sharedMemberChange },
+    { kind: TOPIC.WORKSPACE_PEOPLE, column: member.organizationId, ...sharedMemberChange },
+    { kind: TOPIC.WORKSPACE_AUTOMATIONS, column: member.organizationId, ...sharedMemberChange },
     { kind: TOPIC.ACCOUNT, column: member.userId },
-    { kind: TOPIC.ACCOUNT_INBOX, column: member.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: member.userId, ...sharedMemberChange },
   ],
   log: LOG.EVERY,
 });
+
+const USER_UNWATCHED_COLUMNS = [user.updatedAt, user.lastLoginMethod, user.timeZone];
+
+const USER_UNSHARED_COLUMNS: readonly PgColumn[] = [...USER_UNWATCHED_COLUMNS, user.preferences];
+
+const USER_SHARED_COLUMNS = Object.values(getTableColumns(user)).filter(
+  (column) => !USER_UNSHARED_COLUMNS.includes(column),
+);
+
+const sharedUserChange = { on: TOPIC_ON.CHANGE, changes: USER_SHARED_COLUMNS } as const;
 
 export const userSync = defineSyncTable(user, {
   topics: [
@@ -420,12 +436,12 @@ export const userSync = defineSyncTable(user, {
       key: member.userId,
       by: user.id,
       topics: [
-        { kind: TOPIC.WORKSPACE, column: member.organizationId },
-        { kind: TOPIC.WORKSPACE_PEOPLE, column: member.organizationId },
+        { kind: TOPIC.WORKSPACE, column: member.organizationId, ...sharedUserChange },
+        { kind: TOPIC.WORKSPACE_PEOPLE, column: member.organizationId, ...sharedUserChange },
       ],
     },
   ],
-  ignore: [user.updatedAt, user.lastLoginMethod, user.timeZone],
+  ignore: USER_UNWATCHED_COLUMNS,
   log: LOG.EVERY,
 });
 

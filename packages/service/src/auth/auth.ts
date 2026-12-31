@@ -46,6 +46,7 @@ import {
   SESSION_BEARER,
   SESSION_COOKIE_CACHE,
   tokenClientClaim,
+  USER_FIELDS,
   workspaceDeletion,
 } from "./auth-policy.js";
 import { CLI_OAUTH_CLIENT, DESKTOP_OAUTH_CLIENT, IOS_OAUTH_CLIENT } from "./oauth-clients.js";
@@ -148,6 +149,7 @@ export const auth = betterAuth({
   databaseHooks: authDatabaseHooks,
   account: ACCOUNT_TOKEN_STORAGE,
   user: {
+    additionalFields: USER_FIELDS,
     deleteUser: accountDeletion((): OrganizationDeletionApi => auth.api, accountDeletionSteps),
   },
   session: SESSION_COOKIE_CACHE,
