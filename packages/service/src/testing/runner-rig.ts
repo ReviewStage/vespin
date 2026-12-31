@@ -75,6 +75,7 @@ export interface Launched {
   readonly ahead: readonly string[];
   readonly texts: readonly string[];
   readonly whole: readonly string[];
+  readonly blocks: readonly (readonly string[])[];
   readonly resent: readonly boolean[];
 }
 
@@ -92,6 +93,9 @@ const wordsAt = (content: readonly ContentBlock[]) => {
 
   return enveloped === -1 ? 1 : enveloped;
 };
+
+export const blocksOf = (line: InputLine): readonly (readonly string[])[] =>
+  line.type === INPUT_LINE.MESSAGE ? [textsIn(line.content)] : [];
 
 export const wholeOf = (line: InputLine): readonly string[] =>
   line.type === INPUT_LINE.MESSAGE ? [textsIn(line.content).join("\n")] : [];
@@ -142,6 +146,7 @@ export const sandboxLaunch = (userId: string, command: FakeCommand) =>
       ahead: lines.flatMap(aheadOf),
       texts: lines.flatMap(wordsOf),
       whole: lines.flatMap(wholeOf),
+      blocks: lines.flatMap(blocksOf),
       resent: lines.flatMap(resentOf),
     };
 

@@ -104,6 +104,7 @@ import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
   aheadOf,
+  blocksOf,
   eventsRoute,
   instructionsHolding,
   type Launched,
@@ -439,6 +440,7 @@ const macLaunch = (userId: string, deviceId: string, lineId: string) =>
       ahead: lines.flatMap(aheadOf),
       texts: lines.flatMap(wordsOf),
       whole: lines.flatMap(wholeOf),
+      blocks: lines.flatMap(blocksOf),
       resent: lines.flatMap(resentOf),
     };
 

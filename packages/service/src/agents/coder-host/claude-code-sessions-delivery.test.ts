@@ -1353,6 +1353,7 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
       reported,
       handed,
       wrapped: Effect.map(launched, ({ whole }) => whole),
+      blocks: Effect.map(launched, (read) => read.blocks),
       stored,
       delivered: sessions
         .deliverTurn(opened.sessionId, agent.conversationId)
@@ -1456,7 +1457,7 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
     "a member's command to a Manager stands last and alone, where Claude Code runs it, and an agent's stays words",
     () =>
       Effect.gen(function* () {
-        const { manager, steered, reported, wrapped, delivered } = yield* gatheringManager;
+        const { manager, steered, reported, blocks, delivered } = yield* gatheringManager;
         const { agent: worker } = yield* openAgent;
 
         yield* steered({
@@ -1466,9 +1467,10 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
         yield* reported(worker, "/compact");
         yield* delivered;
 
-        const [asked, relayed] = (yield* wrapped).slice(-2);
-        assert.match(asked ?? "", /<event kind="member" [\s\S]*<\/turn>\n\/compact$/u);
-        assert.match(relayed ?? "", /<message>\/compact<\/message>\n {2}<\/event>$/u);
+        const [asked = [], relayed = []] = (yield* blocks).slice(-2);
+        assert.equal(asked.at(-1), "/compact");
+        assert.match(asked.at(-2) ?? "", /<event kind="member" [\s\S]*<\/turn>$/u);
+        assert.match(relayed.at(-1) ?? "", /<message>\/compact<\/message>\n {2}<\/event>$/u);
       }),
   );
 

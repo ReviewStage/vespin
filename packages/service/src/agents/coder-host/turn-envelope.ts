@@ -45,7 +45,7 @@ export interface TurnEventSaid {
 
 const UTC_ZONE = "UTC";
 
-const ENVELOPE_TAG = /<(?=\s*\/?\s*(?:turn|event|message|ask-answer|task|repo)(?:[\s/>]|$))/giu;
+const ENVELOPE_TAG = /<(?=\s*(?:\/\s*)?(?:turn|event|message|ask-answer|task|repo)(?:[\s/>]|$))/giu;
 
 export function withoutEnvelopeTags(text: string): string {
   return text.replace(ENVELOPE_TAG, "&lt;");

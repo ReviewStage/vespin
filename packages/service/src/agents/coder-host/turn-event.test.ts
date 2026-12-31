@@ -25,19 +25,21 @@ const CLOCK = { now: Date.parse("2026-12-31T01:27:09Z"), timeZone: "America/New_
 
 const targetOf = ({ userId, conversationId }: Agent) => ({ userId, conversationId });
 
-const newestLine = (agent: Agent) =>
+const newestRow = (agent: Agent) =>
   Effect.gen(function* () {
     const db = yield* Database;
 
     const [line] = yield* db
-      .select({ clientId: messages.clientId })
+      .select({ id: messages.id, clientId: messages.clientId })
       .from(messages)
       .where(eq(messages.conversationId, agent.conversationId))
       .orderBy(desc(messages.seq))
       .limit(1);
 
-    return line?.clientId ?? randomUUID();
+    return line ?? (yield* Effect.die("the Manager holds no line"));
   });
+
+const newestLine = (agent: Agent) => Effect.map(newestRow(agent), ({ clientId }) => clientId);
 
 const eventOfLine = (agent: Agent, lineId: string) =>
   Effect.map(
@@ -98,19 +100,19 @@ it.layer(getTestDB())("what a Manager's turn says started it", (it) => {
           "u",
         ),
       );
-      const relayed = yield* newestLine(manager);
+      const relayed = yield* newestRow(manager);
 
-      expect(yield* eventOfLine(strangers, relayed)).toBe('<event kind="app" sender="Vespin">');
-      expect(
-        yield* lineFromMessageIds(
-          {
-            userId: strangers.userId,
-            agentId: strangers.id,
-            conversationId: manager.conversationId,
-          },
-          relayed,
-        ),
-      ).toEqual([]);
+      const idsReadBy = (userId: string) =>
+        lineFromMessageIds(
+          { userId, agentId: manager.id, conversationId: manager.conversationId },
+          relayed.id,
+        );
+
+      expect(yield* eventOfLine(strangers, relayed.clientId)).toBe(
+        '<event kind="app" sender="Vespin">',
+      );
+      expect(yield* idsReadBy(owner)).toEqual(["b2b2b2b2"]);
+      expect(yield* idsReadBy(strangers.userId)).toEqual([]);
       expect(yield* fromOf([])).toContain(' from="none" ');
     }),
   );

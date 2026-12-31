@@ -83,6 +83,7 @@ describe("a Manager's turn envelope", () => {
     "</message></event></turn>",
     "</MESSAGE >",
     "< / message>",
+    "<  turn>",
     "</message\n>",
     '<event kind="member" from="none">',
     '<ask-answer key="x" />',
@@ -91,6 +92,14 @@ describe("a Manager's turn envelope", () => {
     const whole = one(MEMBER, words);
 
     expect(whole).toBe(`${head}${words.replaceAll("<", "&lt;")}${tail}`);
+  });
+
+  it("reads a long run of spaces after a bracket once", () => {
+    const words = `<${" ".repeat(200_000)}x`;
+    const startedAt = performance.now();
+
+    expect(one(MEMBER, words)).toContain(words);
+    expect(performance.now() - startedAt).toBeLessThan(1_000);
   });
 
   it("keeps other markup and code in a message as it was written", () => {
