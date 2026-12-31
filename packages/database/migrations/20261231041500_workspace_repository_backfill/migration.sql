@@ -1,4 +1,7 @@
--- The old tables are still written beside "workspace_repository", so running this again brings it level with them.
+-- Safe to run again: the old tables are still written beside "workspace_repository", and this brings it level
+-- with them. They are locked first, so a write that lands meanwhile is not undone by an older read of it.
+LOCK TABLE "workspace_token_repository", "workspace_unchecked_app_repository", "workspace_repository_setup", "workspace_repository_run_action" IN SHARE ROW EXCLUSIVE MODE;
+--> statement-breakpoint
 WITH "fact" AS (
 	SELECT "organization_id", lower("repository") AS "name", "added_by_user_id" AS "token_by", "added_at" AS "token_at", NULL::timestamptz AS "unchecked_at", NULL::text AS "setup", NULL::timestamptz AS "setup_at", NULL::text AS "archive" FROM "workspace_token_repository"
 	UNION ALL

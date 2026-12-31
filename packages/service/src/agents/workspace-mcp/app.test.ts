@@ -17,7 +17,12 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { member, user } from "@repo/database/schemas/auth";
 import { conversations } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openManagerAgent, startTask } from "@repo/database/testing";
+import {
+  getTestDB,
+  openManagerAgent,
+  registerRepositories,
+  startTask,
+} from "@repo/database/testing";
 import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -449,6 +454,8 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         const fetch = yield* standing;
         const agent = yield* agentWithBearer;
         const client = yield* connected(fetch, agent.bearer);
+
+        yield* registerRepositories("acme/relay");
 
         const save = (script: string) =>
           Effect.promise(() =>
