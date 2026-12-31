@@ -73,11 +73,10 @@ import { addWorkspaceTokenRepositories } from "../models/workspace-token-reposit
 import { agentTable } from "../schemas/agent.js";
 import { attachment } from "../schemas/attachment.js";
 import { invitation, organization, user } from "../schemas/auth.js";
-import { descriptionRevision } from "../schemas/description-revision.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { integrationConnection } from "../schemas/integration.js";
-import { task } from "../schemas/task.js";
+import { descriptionRevision, task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
 import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-variable.js";
 import {

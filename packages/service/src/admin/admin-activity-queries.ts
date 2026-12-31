@@ -1,7 +1,6 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { agentTable } from "@repo/database/schemas/agent";
-import { descriptionRevision } from "@repo/database/schemas/description-revision";
-import { task } from "@repo/database/schemas/task";
+import { descriptionRevision, task } from "@repo/database/schemas/task";
 import { MEANINGFUL_ACTION, type MeaningfulAction } from "@repo/features/admin-overview-vocabulary";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import {

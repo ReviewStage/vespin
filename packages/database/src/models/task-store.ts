@@ -5,8 +5,10 @@ import {
   type FromMessage,
 } from "@repo/features/agent-wire";
 import {
+  type AgentEditTaken,
   type DescriptionAgentEdit,
   descriptionAgentEditSchema,
+  withAgentEdit,
 } from "@repo/features/description-notes";
 import type { DescriptionSectionWriter } from "@repo/features/description-sections";
 import { DEVICE_KIND } from "@repo/features/device-agent-wire";
@@ -71,7 +73,13 @@ import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } 
 import { deleteConversations } from "./conversation-delete.js";
 import { readDescriptionFileTypes } from "./description-attachments.js";
 import { descriptionEditsSeenBy } from "./description-edit-labels.js";
-import { readLastEdit, readSectionWriters } from "./description-revisions.js";
+import {
+  type DescriptionWriter,
+  journalUnmovedEdit,
+  readLastEdit,
+  readSectionWriters,
+  recordRevision,
+} from "./description-revisions.js";
 import { type Device, devicesNamed } from "./device-store.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { TASK_HOME_REPOSITORY } from "./home-repository.js";
@@ -174,6 +182,7 @@ export interface NewTask {
   readonly fromMessage?: FromMessage;
   readonly parentTaskId?: string;
   readonly text?: string;
+  readonly viaClientId?: string | undefined;
 }
 
 export interface TaskChanges {
@@ -497,14 +506,6 @@ const keepDescriptionEdits = SqlSchema.void({
             sql`date_trunc('milliseconds', ${task.updatedAt}) = ${savedAt.toISOString()}::timestamptz`,
           ),
         ),
-    ),
-});
-
-export const forgetDescriptionEdits = SqlSchema.void({
-  Request: Schema.String,
-  execute: (taskId) =>
-    Database.use((db) =>
-      db.update(task).set({ descriptionEdits: null }).where(eq(task.id, taskId)),
     ),
 });
 
@@ -986,20 +987,28 @@ const replaceText = findRowOption({
     taskId: Schema.String,
     text: Schema.String,
     agentEdits: Schema.optionalKey(Schema.Array(descriptionAgentEditSchema)),
+    headSeq: Schema.optionalKey(Schema.Number),
     now: Schema.Date,
   }),
   decode: TASK_ROW_DECODERS,
-  execute: ({ db, taskId, text, agentEdits, now }) =>
+  execute: ({ db, taskId, text, agentEdits, headSeq, now }) =>
     db
       .updateTasks(
         {
           description: text,
-          ...(agentEdits ? { agentEdits } : undefined),
+          ...(agentEdits === undefined ? undefined : { agentEdits }),
+          ...(headSeq === undefined ? undefined : { headSeq }),
           updatedAt: now,
         },
         eq(task.id, taskId),
       )
       .returning(TASK_COLUMNS),
+});
+
+const pointAtRevision = SqlSchema.void({
+  Request: Schema.Struct({ taskId: Schema.String, headSeq: Schema.Number }),
+  execute: ({ taskId, headSeq }) =>
+    Database.use((db) => db.update(task).set({ headSeq }).where(eq(task.id, taskId))),
 });
 
 const lockTask = findRowOption({
@@ -1282,6 +1291,28 @@ function startedValues(
   });
 }
 
+function recordStartText(
+  db: MemberDatabase,
+  row: TaskRow,
+  started: NewTask,
+): TaskStoreEffect<void> {
+  if (row.description === "") return Effect.void;
+
+  return Effect.flatMap(
+    recordRevision({
+      taskId: row.id,
+      writer: started.origin ?? { actor: DESCRIPTION_ACTOR.DEVELOPER },
+      userId: db.userId,
+      before: "",
+      after: row.description,
+      changes: 1,
+      savedBefore: Option.none(),
+      viaClientId: started.viaClientId,
+    }),
+    ({ seq }) => pointAtRevision({ taskId: row.id, headSeq: seq }),
+  );
+}
+
 export function createTaskCommitted(
   db: MemberDatabase,
   started: NewTask,
@@ -1306,6 +1337,7 @@ export function createTaskCommitted(
           assigneeId: row.assigneeId,
           creatorActor: row.creatorActor,
         });
+        yield* recordStartText(db, row, started);
         yield* writeReceiptKept;
 
         return { task: yield* storedTaskOf(db, row), txid };
@@ -1353,6 +1385,7 @@ export function createTaskCommittedOnce(
             assigneeId: row.assigneeId,
             creatorActor: row.creatorActor,
           });
+          yield* recordStartText(db, row, started);
           yield* writeReceiptKept;
 
           return { task: yield* storedTaskOf(db, row), txid, made: true };
@@ -1385,6 +1418,7 @@ export function createTaskOnce(
         if (Option.isSome(row)) {
           const { id: taskId, assigneeId, creatorActor } = row.value;
           yield* followStartedTask({ taskId, starterId: db.userId, assigneeId, creatorActor });
+          yield* recordStartText(db, row.value, started);
         }
 
         return yield* Effect.transposeOption(Option.map(row, (made) => taskOf(db, made)));
@@ -1570,22 +1604,90 @@ export function readTaskForUpdate(
   );
 }
 
-export interface DescriptionTextSaveExtras {
-  readonly agentEdits?: readonly DescriptionAgentEdit[];
+export interface DescriptionSave {
+  readonly writer: DescriptionWriter;
+  readonly text: string;
+  readonly changes: number;
+  readonly viaClientId: string | undefined;
+  readonly agentEdit: AgentEditTaken | undefined;
+}
+
+export interface DescriptionSaved {
+  readonly task: Task;
+  readonly txid: string | undefined;
+}
+
+export function saveDescription(
+  db: MemberDatabase,
+  stored: StoredTask,
+  save: DescriptionSave,
+): TaskStoreEffect<Option.Option<DescriptionSaved>> {
+  return Effect.gen(function* () {
+    const { text, agentEdit } = save;
+    const taskId = stored.task.id;
+
+    const recorded =
+      text === stored.text
+        ? undefined
+        : yield* recordRevision({
+            taskId,
+            writer: save.writer,
+            userId: db.userId,
+            before: stored.text,
+            after: text,
+            changes: save.changes,
+            savedBefore: stored.saved
+              ? Option.some(new Date(stored.task.updatedAt))
+              : Option.none(),
+            viaClientId: save.viaClientId,
+            agentEdit,
+          });
+
+    if (recorded === undefined && agentEdit !== undefined) {
+      yield* journalUnmovedEdit(taskId, agentEdit);
+    }
+
+    const row = yield* replaceText({
+      db,
+      taskId,
+      text,
+      ...(agentEdit === undefined
+        ? undefined
+        : { agentEdits: withAgentEdit(stored.agentEdits, agentEdit) }),
+      ...(recorded === undefined ? undefined : { headSeq: recorded.seq }),
+      now: yield* DateTime.nowAsDate,
+    });
+
+    return yield* Effect.transposeOption(
+      Option.map(row, (saved) =>
+        Effect.map(taskOf(db, saved), (task) => ({ task, txid: recorded?.txid })),
+      ),
+    );
+  });
 }
 
 export function saveDescriptionText(
   db: MemberDatabase,
   taskId: string,
   text: string,
-  extras: DescriptionTextSaveExtras = {},
 ): TaskStoreEffect<Option.Option<Task>> {
-  return Effect.gen(function* () {
-    const now = yield* DateTime.nowAsDate;
-    const row = yield* replaceText({ db, taskId, text, ...extras, now });
+  const saved = Effect.gen(function* () {
+    const stored = yield* readTaskForUpdate(db, taskId);
 
-    return yield* Effect.transposeOption(Option.map(row, (saved) => taskOf(db, saved)));
+    if (Option.isNone(stored)) return Option.none();
+
+    const written = yield* saveDescription(db, stored.value, {
+      writer: { actor: DESCRIPTION_ACTOR.DEVELOPER },
+      text,
+      changes: 1,
+      viaClientId: undefined,
+      agentEdit: undefined,
+    });
+
+    return Option.map(written, ({ task }) => task);
   });
+
+  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(saved));
 }
 
 function columnChangesOf(

@@ -7,7 +7,7 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import { descriptionRevision } from "@repo/database/schemas/description-revision";
+import { descriptionRevision } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, openChiefOfStaff, startTask } from "@repo/database/testing";
 import { revisionsOf, TASK_HISTORY_READ } from "@repo/features/task-history-live";

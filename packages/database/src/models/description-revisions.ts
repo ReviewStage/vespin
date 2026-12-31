@@ -1,4 +1,10 @@
 import {
+  type AgentEditTaken,
+  type DescriptionAgentEdit,
+  descriptionAgentEditSchema,
+  withAgentEdit,
+} from "@repo/features/description-notes";
+import {
   type DescriptionSectionWriter,
   type DescriptionSectionWriterWho,
   sectionWritersOf,
@@ -9,6 +15,7 @@ import {
   type DescriptionEditor,
   type DescriptionLastEdit,
   type DescriptionRevisionAnswer,
+  type TaskOrigin,
   UNKNOWN_AGENT_LABEL,
 } from "@repo/features/task-wire";
 import { withVia } from "@repo/features/write-via";
@@ -22,7 +29,7 @@ import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { oauthClient, user } from "../schemas/auth.js";
-import { descriptionRevision } from "../schemas/description-revision.js";
+import { descriptionRevision } from "../schemas/task.js";
 
 export const DESCRIPTION_REVISION = {
   JOIN_WITHIN_MS: 10 * 60_000,
@@ -35,19 +42,28 @@ export type DescriptionWriter =
 
 export interface DescriptionSaveRecord {
   readonly taskId: string;
-  readonly writer: DescriptionWriter;
+  readonly writer: DescriptionWriter | TaskOrigin;
   readonly userId: string;
   readonly before: string;
   readonly after: string;
   readonly changes: number;
   readonly savedBefore: Option.Option<Date>;
   readonly viaClientId?: string | undefined;
+  readonly agentEdit?: AgentEditTaken | undefined;
 }
 
 type RevisionRow = RowOf<typeof findNewestRevision>;
 
+export interface RecordedRevision {
+  readonly seq: number;
+  readonly txid: string;
+}
+
+const AgentEditsColumnSchema = Schema.NullOr(Schema.Array(descriptionAgentEditSchema));
+
 const findNewestRevision = findRowOption({
   Request: Schema.String,
+  decode: { agentEdits: AgentEditsColumnSchema },
   execute: (taskId) =>
     Database.use((db) =>
       db
@@ -60,6 +76,7 @@ const findNewestRevision = findRowOption({
           changes: descriptionRevision.changes,
           at: descriptionRevision.at,
           restoredFrom: descriptionRevision.restoredFrom,
+          agentEdits: descriptionRevision.agentEdits,
         })
         .from(descriptionRevision)
         .where(eq(descriptionRevision.taskId, taskId))
@@ -81,6 +98,7 @@ const insertRevision = SqlSchema.findOne({
     startedAt: Schema.Date,
     at: Schema.Date,
     restoredFrom: Schema.NullOr(Schema.Number),
+    agentEdits: AgentEditsColumnSchema,
   }),
   Result: TxidRowSchema,
   execute: (revision) =>
@@ -94,6 +112,7 @@ const moveRevisionOn = SqlSchema.findOne({
     description: Schema.String,
     changes: Schema.Number,
     at: Schema.Date,
+    agentEdits: AgentEditsColumnSchema,
   }),
   Result: TxidRowSchema,
   execute: ({ taskId, seq, ...moved }) =>
@@ -103,6 +122,21 @@ const moveRevisionOn = SqlSchema.findOne({
         .set(moved)
         .where(and(eq(descriptionRevision.taskId, taskId), eq(descriptionRevision.seq, seq)))
         .returning(TXID_RETURNING),
+    ),
+});
+
+const journalOnRevision = SqlSchema.void({
+  Request: Schema.Struct({
+    taskId: Schema.String,
+    seq: Schema.Number,
+    agentEdits: Schema.Array(descriptionAgentEditSchema),
+  }),
+  execute: ({ taskId, seq, agentEdits }) =>
+    Database.use((db) =>
+      db
+        .update(descriptionRevision)
+        .set({ agentEdits })
+        .where(and(eq(descriptionRevision.taskId, taskId), eq(descriptionRevision.seq, seq))),
     ),
 });
 
@@ -200,15 +234,15 @@ function memberOf(record: DescriptionSaveRecord): string | null {
   return record.writer.actor === DESCRIPTION_ACTOR.AGENT ? null : record.userId;
 }
 
-function agentOf(writer: DescriptionWriter): string | null {
-  return writer.actor === DESCRIPTION_ACTOR.AGENT ? writer.agentId : null;
+function agentOf(writer: DescriptionSaveRecord["writer"]): string | null {
+  return writer.actor === DESCRIPTION_ACTOR.AGENT ? (writer.agentId ?? null) : null;
 }
 
 function viaOf(record: DescriptionSaveRecord): string | null {
   return record.writer.actor === DESCRIPTION_ACTOR.DEVELOPER ? (record.viaClientId ?? null) : null;
 }
 
-function restoredOf(writer: DescriptionWriter): number | null {
+function restoredOf(writer: DescriptionSaveRecord["writer"]): number | null {
   return writer.actor === DESCRIPTION_ACTOR.DEVELOPER ? (writer.restoredFrom ?? null) : null;
 }
 
@@ -224,6 +258,13 @@ function joins(newest: RevisionRow, record: DescriptionSaveRecord, now: Date): b
     newest.viaClientId === viaOf(record) &&
     now.getTime() - newest.at.getTime() <= DESCRIPTION_REVISION.JOIN_WITHIN_MS
   );
+}
+
+function journaled(
+  journal: readonly DescriptionAgentEdit[] | null,
+  edit: AgentEditTaken | undefined,
+): readonly DescriptionAgentEdit[] | null {
+  return edit === undefined ? journal : withAgentEdit(journal ?? [], edit);
 }
 
 function recordEarlier(
@@ -244,6 +285,7 @@ function recordEarlier(
           startedAt: at,
           at,
           restoredFrom: null,
+          agentEdits: null,
         }).pipe(Effect.catchTag("NoSuchElementError", Effect.die)),
         1,
       ),
@@ -260,7 +302,7 @@ function writerOf(row: SectionRevisionRow): DescriptionSectionWriterWho {
 
 export function recordRevision(
   record: DescriptionSaveRecord,
-): Effect.Effect<string, StoreFailure, DatabaseServices> {
+): Effect.Effect<RecordedRevision, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
     const { writer, after } = record;
@@ -273,16 +315,19 @@ export function recordRevision(
         description: after,
         changes: newest.value.changes + record.changes,
         at: now,
+        agentEdits: journaled(newest.value.agentEdits, record.agentEdit),
       }).pipe(Effect.catchTag("NoSuchElementError", Effect.die));
 
-      return moved.txid;
+      return { seq: newest.value.seq, txid: moved.txid };
     }
 
     const last = Option.isSome(newest) ? newest.value.seq : yield* recordEarlier(record);
 
+    const seq = last + 1;
+
     const inserted = yield* insertRevision({
       taskId: record.taskId,
-      seq: last + 1,
+      seq,
       actor: writer.actor,
       userId: memberOf(record),
       agentId: agentOf(writer),
@@ -292,10 +337,25 @@ export function recordRevision(
       startedAt: now,
       at: now,
       restoredFrom: restoredOf(writer),
+      agentEdits: journaled(null, record.agentEdit),
     }).pipe(Effect.catchTag("NoSuchElementError", Effect.die));
 
-    return inserted.txid;
+    return { seq, txid: inserted.txid };
   });
+}
+
+export function journalUnmovedEdit(
+  taskId: string,
+  edit: AgentEditTaken,
+): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  return Effect.flatMap(
+    findNewestRevision(taskId),
+    Option.match({
+      onNone: () => Effect.void,
+      onSome: ({ seq, agentEdits }) =>
+        journalOnRevision({ taskId, seq, agentEdits: withAgentEdit(agentEdits ?? [], edit) }),
+    }),
+  );
 }
 
 export function readLastEdit(
