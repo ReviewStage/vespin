@@ -1156,8 +1156,8 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
               (option.symbol === undefined ? null : (
                 <Image {...glyphImage(option.symbol)} color={colors.TEXT_MUTED} />
               ))}
-            <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
-              <HStack alignment="firstTextBaseline" spacing={GLYPH_GAP.REGULAR}>
+            <HStack spacing={GLYPH_GAP.REGULAR}>
+              <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
                 <Text
                   modifiers={[
                     foregroundStyle(option.disabled === true ? colors.TEXT_MUTED : colors.TEXT),
@@ -1165,19 +1165,19 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
                 >
                   {option.label}
                 </Text>
-                {option.lock === undefined ? null : <PrivateMark />}
-              </HStack>
-              {option.hint === undefined ? null : (
-                <Text
-                  modifiers={[
-                    font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                    foregroundStyle(colors.TEXT_MUTED),
-                  ]}
-                >
-                  {option.hint}
-                </Text>
-              )}
-            </VStack>
+                {option.hint === undefined ? null : (
+                  <Text
+                    modifiers={[
+                      font({ textStyle: TYPE_ROLE.ROW_LINE }),
+                      foregroundStyle(colors.TEXT_MUTED),
+                    ]}
+                  >
+                    {option.hint}
+                  </Text>
+                )}
+              </VStack>
+              {option.lock === undefined ? null : <PrivateMark />}
+            </HStack>
             <Spacer />
             {pickedIds.includes(option.id) ? <PickedCheck /> : null}
           </HStack>
