@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 
+const REPOSITORY_MODEL = "@repo/database/models/agent-repositories";
 const errors = [];
 
 async function load(specifier) {
@@ -14,6 +15,7 @@ async function load(specifier) {
 
 const instructions = await load("./agents/coder-host/instructions.js");
 const catalog = await load("./agents/tool-catalog/catalog.js");
+const agentRepositories = await import(REPOSITORY_MODEL).catch(() => ({}));
 const gates = await load("./agents/tool-catalog/gates.js");
 const checkout = await load("./agents/coder-host/checkout.js");
 const protocol = await load("@repo/agent-runner/protocol");
@@ -38,6 +40,11 @@ const experiments = new Proxy(
 );
 
 const TASK_ID = "00000000-0000-4000-8000-0000000000aa";
+const REPOSITORY = "acme/app";
+
+const REPOSITORIES = agentRepositories.besideOwn
+  ? [{ repository: REPOSITORY, baseBranch: "main", headBranch: null, pullRequest: null }]
+  : [REPOSITORY];
 
 const BASE = {
   id: "00000000-0000-4000-8000-000000000001",
@@ -124,7 +131,7 @@ function promptOf(agent, open) {
     taskNumber: 42,
     standing: standingOf(agent, open),
     harness: protocol.RUNNER_HARNESS?.CLAUDE_CODE,
-    repositories: ["acme/app"],
+    repositories: REPOSITORIES,
     unconnected: [],
     rules: [],
     wakesOff: [],
