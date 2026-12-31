@@ -1,3 +1,4 @@
+import { keepIdentity } from "@repo/wire";
 import type { OpenedStream } from "./follow-stream.js";
 
 export type HostFollow = <View>(
@@ -5,29 +6,45 @@ export type HostFollow = <View>(
   take: (view: View) => void,
 ) => () => void;
 
-export type HoldFollow = (key: string, open: () => Promise<OpenedStream<unknown>>) => () => void;
+export type HoldFollow = (
+  key: string,
+  open: () => Promise<OpenedStream<unknown>>,
+  hear?: () => void,
+) => () => void;
 
 interface SharedFollow {
-  holders: number;
+  readonly holders: Set<{ readonly hear: (() => void) | undefined }>;
   readonly stop: () => void;
 }
 
-export function sharedFollows(follow: HostFollow): HoldFollow {
+export function sharedFollows(follow: HostFollow, latest?: Map<string, unknown>): HoldFollow {
   const held = new Map<string, SharedFollow>();
 
-  return (key, open) => {
-    const shared = held.get(key) ?? { holders: 0, stop: follow(open, () => undefined) };
-    shared.holders += 1;
+  const opened = (key: string, open: () => Promise<OpenedStream<unknown>>): SharedFollow => {
+    const holders: SharedFollow["holders"] = new Set();
+
+    const stop = follow(open, (view) => {
+      const letGo = holders.size === 0;
+
+      if (latest === undefined || letGo) return;
+      latest.set(key, keepIdentity(latest.get(key), view));
+
+      for (const { hear } of holders) hear?.();
+    });
+
+    return { holders, stop };
+  };
+
+  return (key, open, hear) => {
+    const shared = held.get(key) ?? opened(key, open);
+    const holder = { hear };
+    shared.holders.add(holder);
     held.set(key, shared);
-    let released = false;
 
     return () => {
-      if (released) return;
-      released = true;
-      shared.holders -= 1;
-
-      if (shared.holders > 0) return;
+      if (!shared.holders.delete(holder) || shared.holders.size > 0) return;
       held.delete(key);
+      latest?.delete(key);
       shared.stop();
     };
   };

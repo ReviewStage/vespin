@@ -1,6 +1,7 @@
 import { Effect, FiberSet, type Scope } from "effect";
-import type { AppHostReads } from "../app-state.js";
-import type { ActPortClient, PortActKind } from "../contract/index.js";
+import type { AppHostRead, AppHostReads } from "../app-state.js";
+import { accountKeyOf } from "../app-state-reads.js";
+import type { ActPortClient, LiveReadEvent, PortActKind } from "../contract/index.js";
 import { defectReported } from "../defect-reported.js";
 import { followStream, type OpenedStream } from "../follow-stream.js";
 import type { InboxRowsSource } from "../inbox-rows.js";
@@ -13,11 +14,11 @@ import type {
 } from "../read-transport.js";
 import { sharedFollows } from "../shared-follows.js";
 import type { AppStateStore } from "./app-state-store.js";
-import { stateReads } from "./state-reads.js";
+import { stateReads, type WindowState } from "./state-reads.js";
 
 interface PortTransportDependencies {
   readonly acts: ActPortClient;
-  readonly state: AppStateStore;
+  readonly state: AppStateStore | WindowState;
   readonly inboxRows: InboxRowsSource;
   readonly report: (message: string) => void;
 }
@@ -45,7 +46,9 @@ export function portTransport({
   return Effect.gen(function* () {
     const fibers = yield* FiberSet.make<void>();
     const run = yield* FiberSet.runtime(fibers)();
-    const { rows, shell, taskList } = yield* stateReads(state, report);
+    const { rows, shell, taskList, whenMoved, window } = yield* stateReads(state, report);
+
+    const streamed = new Map<string, unknown>();
 
     const holdFollow = sharedFollows((open, take) => {
       const held = run(
@@ -53,24 +56,52 @@ export function portTransport({
       );
 
       return () => held.interruptUnsafe();
-    });
+    }, streamed);
+
+    const accountKey = () => accountKeyOf(window.snapshot());
 
     const liveRead = <Read extends LiveReadName>(
       read: Read,
       { ids, follow, rests }: LiveReadAsked<Read>,
     ): LiveReadSource<AppHostReads[Read]> => {
-      const { snapshot, subscribe } = rows(read, ids);
+      const stored = rows(read, ids);
+      const followed = rests === true ? undefined : follow;
+      const askedKey = JSON.stringify([followed?.kind, followed?.key]);
+      const followKey = () => `${accountKey()} ${askedKey}`;
+
+      const snapshot = (): AppHostRead<AppHostReads[Read]> | undefined => {
+        const laidInDocumentAlone = window.snapshot().run.fixtureMode;
+
+        if (followed === undefined || laidInDocumentAlone) return stored.snapshot();
+        // SAFETY: a follow's stream yields its own events, by `followProcedureOf`.
+        const event = streamed.get(followKey()) as LiveReadEvent | undefined;
+
+        if (event?.slice !== read) return stored.snapshot();
+
+        // SAFETY: an event names its slice, and carries that slice's read at the follow's own key.
+        return event.read as AppHostRead<AppHostReads[Read]> | undefined;
+      };
 
       return {
         snapshot,
         subscribe: (listener) => {
-          const unhear = subscribe(listener);
+          if (followed === undefined) return stored.subscribe(listener);
+          const hear = whenMoved(snapshot, listener);
+          const hold = () => holdFollow(followKey(), () => openFollow(acts, followed), hear);
+          let heldFor = accountKey();
+          let release = hold();
 
-          if (follow === undefined || rests === true) return unhear;
+          const unhear = window.subscribe(() => {
+            const account = accountKey();
 
-          const release = holdFollow(JSON.stringify([follow.kind, follow.key]), () =>
-            openFollow(acts, follow),
-          );
+            if (account !== heldFor) {
+              heldFor = account;
+              release();
+              release = hold();
+            }
+
+            hear();
+          });
 
           return () => {
             unhear();
