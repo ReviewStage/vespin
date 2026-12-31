@@ -1792,7 +1792,7 @@ const AgentConversation = memo(function AgentConversation({
               onOpenThread={openThread}
               onEndPress={endLine.onPress}
               onEditInstructions={
-                chat && agent !== undefined ? () => openSettings(agent) : undefined
+                chat && shown !== undefined ? () => openSettings(shown) : undefined
               }
               undelivered={undelivered}
               waiting={chat ? chatWaiting : lineWaiting}

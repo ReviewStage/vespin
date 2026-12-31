@@ -11,15 +11,17 @@ import { GLYPH } from "./glyph.js";
 import { NativeManagerFace } from "./message-row.js";
 import { NativeButton } from "./native-button.js";
 import { NativeText as Text } from "./native-text.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
 
 const styles = StyleSheet.create({
-  intro: { alignItems: "flex-start", gap: SPACE.S1 },
-  face: { marginBottom: SPACE.S2 },
+  intro: { alignItems: "flex-start" },
+  face: { marginBottom: SPACE.S3 },
+  words: { gap: SPACE.S1 },
   name: { fontSize: TEXT_SIZE.TITLE_3, fontWeight: "600" },
-  edit: { marginTop: SPACE.S2 },
+  edit: { marginTop: SPACE.S3 },
 });
 
 export function ManagerChatIntro({
@@ -43,12 +45,14 @@ export function ManagerChatIntro({
           <NativeManagerFace face={face} size={faceSize} />
         </View>
       )}
-      <Text accessibilityRole="header" style={[styles.name, { color: colors.TEXT }]}>
-        {name}
-      </Text>
-      <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}>
-        {chief ? CHIEF_OF_STAFF_CHAT_INTRO : managerChatIntro(name)}
-      </Text>
+      <ReplayPrivate style={styles.words}>
+        <Text accessibilityRole="header" style={[styles.name, { color: colors.TEXT }]}>
+          {name}
+        </Text>
+        <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}>
+          {chief ? CHIEF_OF_STAFF_CHAT_INTRO : managerChatIntro(name)}
+        </Text>
+      </ReplayPrivate>
       {onEdit === undefined ? null : (
         <View style={styles.edit}>
           <NativeButton
