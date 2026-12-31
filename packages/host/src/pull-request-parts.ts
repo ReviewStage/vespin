@@ -70,6 +70,7 @@ import {
 } from "./held-kept.js";
 import type { KeptNow } from "./host-acts.js";
 import { type ListMove, movesBetween } from "./list-moves.js";
+import type { HeldKeyRead } from "./live-collection.js";
 import { accountSeal, pushLive } from "./live-push.js";
 import {
   conversationJoined,
@@ -127,6 +128,7 @@ export interface AgentPullRequestsDependencies {
 
 export interface PullRequestParts<Params> {
   readonly hold: (params: Params) => Effect.Effect<void, never, Scope.Scope>;
+  readonly live: (params: Params) => HeldKeyRead;
   readonly retry: (params: Params) => Effect.Effect<void>;
   readonly open: Effect.Effect<void>;
   readonly end: Effect.Effect<void>;
@@ -729,6 +731,7 @@ export function agentPullRequests(
 
     return {
       hold: ({ agentId }) => published.hold(agentId),
+      live: ({ agentId }) => published.live(agentId),
       retry: ({ agentId }) => published.retry(agentId),
       open: published.open,
       end: published.end,
@@ -1212,6 +1215,7 @@ export function repositoryPullRequestParts(
           holdMoved(repositoryKeyOf(params)),
           fetches[params.part].hold(repositoryKeyOf(params)),
         ),
+      live: (params) => fetches[params.part].live(repositoryKeyOf(params)),
       now: (params) => ({
         ...fetches[params.part].now(repositoryKeyOf(params)),
         slice: PART_SLICE[params.part],

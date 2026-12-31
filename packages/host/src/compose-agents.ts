@@ -303,6 +303,7 @@ import {
   type HeldRows,
   type HeldSlice,
   heldSlice,
+  toldReads,
 } from "./live-collection.js";
 import { MANAGER_THREAD, type ManagerThreadChange, pooledThread } from "./manager-threads-pool.js";
 import { keptMessageSearch } from "./message-search-kept.js";
@@ -1201,6 +1202,13 @@ function fetchedReads(
     const { client, kernel, focus, accountId } = dependencies;
     const gate = gateOf(dependencies);
 
+    const toolsTold = toldReads<typeof LIVE_READ.WORKSPACE_TOOLS, string>({
+      slice: LIVE_READ.WORKSPACE_TOOLS,
+      empty: NO_KEYS_HELD,
+      path: (agentId) => [agentId],
+      tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_WORKSPACE_TOOLS_FOLLOW),
+    });
+
     const tools = yield* heldFetch<typeof LIVE_READ.WORKSPACE_TOOLS, string>({
       slice: LIVE_READ.WORKSPACE_TOOLS,
       kept: keptWhile(keptWorkspaceTools(dependencies.held), (agentId) =>
@@ -1214,11 +1222,7 @@ function fetchedReads(
         Effect.map(asked(client.workspaceTools(agentId)), (answer) =>
           "failure" in answer ? Option.none() : Option.some(answer),
         ),
-      tell: yield* besidePoolByKey(
-        dependencies.pool,
-        AGENT_TOOLS_KIND,
-        liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_WORKSPACE_TOOLS_FOLLOW),
-      ),
+      tell: yield* besidePoolByKey(dependencies.pool, AGENT_TOOLS_KIND, toolsTold.tell),
     });
 
     const modelsAsked = (workspaceId: string) =>
@@ -1258,7 +1262,7 @@ function fetchedReads(
     });
 
     return {
-      tools,
+      tools: { ...tools, live: toolsTold.live },
       models,
       modelsHold: yield* accountHeld(
         toldWorkspacesHeld(models, dependencies.modelsWorkspace),
@@ -2498,10 +2502,12 @@ function composed(
     },
     AGENTS_FOLLOWERS_FOLLOW: {
       hold: (key) => followers.hold(new AgentFollowersKey(key)),
+      live: (key) => followers.live(new AgentFollowersKey(key)),
       retry: (key) => followers.retry(new AgentFollowersKey(key)),
     },
     CHAPTERS_REPOSITORY_FOLLOW: {
       hold: (key) => repositoryChapters.hold(repositoryKeyOf(key)),
+      live: (key) => repositoryChapters.live(repositoryKeyOf(key)),
       retry: (key) => repositoryChapters.retry(repositoryKeyOf(key)),
     },
     AGENTS_MODELS_FOLLOW: {
@@ -2517,18 +2523,21 @@ function composed(
       now: (transcript) => transcriptSlice.now(transcriptKeyOf(transcript)),
       retry: (transcript) => transcriptSlice.retry(transcriptKeyOf(transcript)),
     },
-    AGENTS_PULL_REQUEST_FOLLOW: { hold: parts.hold, retry: parts.retry },
+    AGENTS_PULL_REQUEST_FOLLOW: { hold: parts.hold, live: parts.live, retry: parts.retry },
     PULL_REQUESTS_PART_FOLLOW: {
       hold: repositoryParts.hold,
+      live: repositoryParts.live,
       now: repositoryParts.now,
       retry: repositoryParts.retry,
     },
     AGENTS_WORKSPACE_TOOLS_FOLLOW: {
       hold: ({ agentId }) => tools.hold(agentId),
+      live: ({ agentId }) => tools.live(agentId),
       retry: ({ agentId }) => tools.retry(agentId),
     },
     AGENTS_SHOWN_FOLLOW: {
       hold: ({ agentId }) => shownAgents.hold(agentId),
+      live: ({ agentId }) => shownAgents.live(agentId),
       now: ({ agentId }) => shownAgents.now(agentId),
       retry: ({ agentId }) => shownAgents.retry(agentId),
     },
