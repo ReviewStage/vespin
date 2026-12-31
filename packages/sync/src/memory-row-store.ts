@@ -1,13 +1,17 @@
 import { Effect } from "effect";
 import {
+  ENTITY_KIND,
   type EntityKind,
   type EntityRows,
   type KindWriteBatch,
   type QueryEngine,
   type RowStore,
+  replacedBy,
   type SyncCursor,
   type SyncCursorName,
   scopeHolds,
+  UNSEQUENCED,
+  type ViewportKind,
   type ViewportQuery,
   type ViewportResult,
   viewportCursorOf,
@@ -42,12 +46,27 @@ export function memoryRowStore<Rows extends EntityRows>(): MemoryRowStore<Rows> 
     message: new Map(),
     plan: new Map(),
     agent: new Map(),
+    manager_thread: new Map(),
+    transcript_head: new Map(),
   };
 
   const cursors = new Map<string, string>();
 
   const moveCursor = (cursor: SyncCursor | undefined) => {
     if (cursor !== undefined) cursors.set(cursorKey(cursor), cursor.value);
+  };
+
+  const dropReplaced = (upserted: readonly string[]) => {
+    const written = upserted.flatMap((id) => tables.message.get(id)?.row ?? []);
+    const held = Array.from(tables.message.values(), ({ row }) => row);
+
+    for (const row of written) {
+      for (const other of held) {
+        if (replacedBy(other, row)) tables.message.delete(other.id);
+
+        if (replacedBy(row, other)) tables.message.delete(row.id);
+      }
+    }
   };
 
   const write = <Kind extends EntityKind>(batch: KindWriteBatch<Rows, Kind>) => {
@@ -66,6 +85,7 @@ export function memoryRowStore<Rows extends EntityRows>(): MemoryRowStore<Rows> 
       if (!takenLater(table.get(key), takenAt)) table.delete(key);
     }
 
+    if (batch.kind === ENTITY_KIND.MESSAGE) dropReplaced(batch.upserts.map((row) => row.id));
     moveCursor(batch.cursor);
   };
 
@@ -92,7 +112,9 @@ export function memoryRowStore<Rows extends EntityRows>(): MemoryRowStore<Rows> 
         const answered = new Set(rows.map((row) => row.id));
 
         const deletes = Array.from(tables[scope.kind].values()).flatMap(({ row }) =>
-          scopeHolds(scope, row) && !answered.has(row.id) ? [row.id] : [],
+          row.seq !== UNSEQUENCED && scopeHolds(scope, row) && !answered.has(row.id)
+            ? [row.id]
+            : [],
         );
 
         write({ kind: scope.kind, upserts: rows, deletes, takenAt, cursor });
@@ -111,7 +133,7 @@ export function memoryQueryEngine<Rows extends EntityRows>(
   store: Pick<MemoryRowStore<Rows>, "rowsOf">,
 ): MemoryQueryEngine<Rows> {
   return {
-    viewport: <Kind extends EntityKind>(query: ViewportQuery<Kind>) =>
+    viewport: <Kind extends ViewportKind>(query: ViewportQuery<Kind>) =>
       Effect.sync((): ViewportResult<Rows[Kind]> => {
         const found = store
           .rowsOf(query.kind)

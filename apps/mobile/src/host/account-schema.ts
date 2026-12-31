@@ -193,6 +193,7 @@ CREATE TABLE messages (
   top_level INTEGER NOT NULL DEFAULT 0,
   seq INTEGER NOT NULL,
   client_key TEXT,
+  pinned_at INTEGER,
   taken_at INTEGER,
   payload TEXT NOT NULL
 );
@@ -202,6 +203,7 @@ CREATE INDEX idx_msg_thread_root ON messages (agent_id, thread_root, seq DESC, i
 CREATE INDEX idx_msg_item ON messages (item_id, seq DESC, id DESC) WHERE item_id IS NOT NULL;
 CREATE INDEX idx_msg_item_agent ON messages (item_agent_id, item_id) WHERE item_agent_id IS NOT NULL;
 CREATE INDEX idx_msg_unsequenced ON messages (seq, item_id) WHERE seq = ${UNSEQUENCED};
+CREATE INDEX idx_msg_pinned ON messages (agent_id, seq DESC, id DESC) WHERE pinned_at IS NOT NULL;
 CREATE INDEX idx_msg_client_key ON messages (client_key) WHERE client_key IS NOT NULL;`,
   },
   {
@@ -209,28 +211,14 @@ CREATE INDEX idx_msg_client_key ON messages (client_key) WHERE client_key IS NOT
     version: 1,
     create: `
 CREATE TABLE manager_threads (
-  root_message_id TEXT PRIMARY KEY,
+  id TEXT PRIMARY KEY,
   agent_id TEXT NOT NULL,
   latest_seq INTEGER NOT NULL,
   taken_at INTEGER,
   payload TEXT NOT NULL
 );
-CREATE INDEX idx_mgr_threads_latest ON manager_threads (latest_seq DESC, root_message_id);
-CREATE INDEX idx_mgr_threads_agent ON manager_threads (agent_id, latest_seq DESC, root_message_id);`,
-  },
-  {
-    name: "manager_pins",
-    version: 1,
-    create: `
-CREATE TABLE manager_pins (
-  id TEXT PRIMARY KEY,
-  agent_id TEXT NOT NULL,
-  pinned_at INTEGER NOT NULL,
-  root_seq INTEGER NOT NULL,
-  taken_at INTEGER,
-  payload TEXT NOT NULL
-);
-CREATE INDEX idx_mgr_pins_agent ON manager_pins (agent_id, pinned_at DESC, root_seq DESC);`,
+CREATE INDEX idx_mgr_threads_latest ON manager_threads (latest_seq DESC, id DESC);
+CREATE INDEX idx_mgr_threads_agent ON manager_threads (agent_id, latest_seq DESC, id DESC);`,
   },
   {
     name: "turns",
@@ -251,7 +239,7 @@ CREATE INDEX idx_turns_transcript ON turns (agent_id, call, seq DESC, id DESC);`
     version: 1,
     create: `
 CREATE TABLE transcript_heads (
-  agent_id TEXT PRIMARY KEY,
+  id TEXT PRIMARY KEY,
   taken_at INTEGER,
   payload TEXT NOT NULL
 ) WITHOUT ROWID;`,
@@ -349,10 +337,9 @@ const ROW_KEY = {
   inbox_threads: "id",
   inbox_messages: "id",
   messages: "id",
-  manager_threads: "root_message_id",
-  manager_pins: "id",
+  manager_threads: "id",
   turns: "id",
-  transcript_heads: "agent_id",
+  transcript_heads: "id",
   task_records: "id",
   comment_threads: "id",
   pages: "id",
