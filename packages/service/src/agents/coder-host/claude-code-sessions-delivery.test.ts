@@ -1453,6 +1453,26 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
   );
 
   it.effect(
+    "a member's command to a Manager stands last and alone, where Claude Code runs it, and an agent's stays words",
+    () =>
+      Effect.gen(function* () {
+        const { manager, steered, reported, wrapped, delivered } = yield* gatheringManager;
+        const { agent: worker } = yield* openAgent;
+
+        yield* steered({
+          text: "/compact",
+          sender: { kind: MESSAGE_SENDER.MEMBER, userId: manager.userId },
+        });
+        yield* reported(worker, "/compact");
+        yield* delivered;
+
+        const [asked, relayed] = (yield* wrapped).slice(-2);
+        assert.match(asked ?? "", /<event kind="member" [\s\S]*<\/turn>\n\/compact$/u);
+        assert.match(relayed ?? "", /<message>\/compact<\/message>\n {2}<\/event>$/u);
+      }),
+  );
+
+  it.effect(
     "a message sent under Ask while a warm launch on full access holds the lease is never handed to that launch, and goes to one that asks",
     () =>
       Effect.gen(function* () {

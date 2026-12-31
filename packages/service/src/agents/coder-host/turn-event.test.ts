@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
+import { lineFromMessageIds } from "@repo/database/models/from-message";
 import { recordOrigin } from "@repo/database/models/origins";
 import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
 import { messages } from "@repo/database/schemas/storage";
@@ -18,7 +19,7 @@ import {
 import { desc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { expect } from "vitest";
-import { envelopedContent } from "./turn-event.js";
+import { envelopedLine } from "./turn-event.js";
 
 const CLOCK = { now: Date.parse("2026-12-31T01:27:09Z"), timeZone: "America/New_York" };
 
@@ -39,11 +40,11 @@ const newestLine = (agent: Agent) =>
   });
 
 const eventOfLine = (agent: Agent, lineId: string) =>
-  Effect.map(envelopedContent(agent, lineId, [{ type: "text", text: "Hi." }], CLOCK), (blocks) => {
-    const [first] = blocks;
-
-    return first?.type === "text" ? first.text.split("\n")[1]?.trim() : undefined;
-  });
+  Effect.map(
+    envelopedLine(agent, lineId, [{ type: "text", text: "Hi." }], CLOCK),
+    ({ content: [first] }) =>
+      first?.type === "text" ? first.text.split("\n")[1]?.trim() : undefined,
+  );
 
 const opened = Effect.gen(function* () {
   const owner = yield* openAccount;
@@ -75,6 +76,7 @@ it.layer(getTestDB())("what a Manager's turn says started it", (it) => {
   it.effect("names another agent and the member message it relays, or none", () =>
     Effect.gen(function* () {
       const { owner, workspaceId, manager, turnId } = yield* opened;
+      const { manager: strangers } = yield* opened;
       const chief = yield* openManagerAgent(owner, workspaceId);
       yield* takeChatLine(chief, { member: owner, chatId: "b2b2b2b2", turnId: null });
 
@@ -96,6 +98,19 @@ it.layer(getTestDB())("what a Manager's turn says started it", (it) => {
           "u",
         ),
       );
+      const relayed = yield* newestLine(manager);
+
+      expect(yield* eventOfLine(strangers, relayed)).toBe('<event kind="app" sender="Vespin">');
+      expect(
+        yield* lineFromMessageIds(
+          {
+            userId: strangers.userId,
+            agentId: strangers.id,
+            conversationId: manager.conversationId,
+          },
+          relayed,
+        ),
+      ).toEqual([]);
       expect(yield* fromOf([])).toContain(' from="none" ');
     }),
   );

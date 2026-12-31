@@ -33,7 +33,7 @@ import {
   type TurnHanded,
 } from "./turn-context.js";
 import { withoutEnvelopeTags } from "./turn-envelope.js";
-import { envelopedContent } from "./turn-event.js";
+import { envelopedLine } from "./turn-event.js";
 import {
   coderTurnMessage,
   handedValue,
@@ -153,23 +153,17 @@ export const openedLine = <R = never>(
       handed.enveloped?.turnId === turnId &&
       handed.enveloped.lineId !== sent.line.uuid;
 
-    const content = manages
-      ? yield* envelopedContent(
+    const envelope = manages
+      ? yield* envelopedLine(
           agent,
           sent.line.uuid,
           sent.line.content,
           joins ? undefined : opened.clock,
         )
-      : sent.line.content;
-
-    const enveloped = joins
-      ? handed.enveloped
-      : manages && turnId !== undefined
-        ? { turnId, lineId: sent.line.uuid }
-        : undefined;
+      : undefined;
 
     const switched = fresh ? handed.switched : undefined;
-    const beside = besideBytes(opened.text, content);
+    const beside = besideBytes(opened.text, envelope?.content ?? sent.line.content);
 
     const replay =
       switched !== undefined
@@ -189,12 +183,21 @@ export const openedLine = <R = never>(
       ...(words.length === 0 ? [] : [{ type: "text" as const, text: words.join("\n\n") }]),
     ];
 
-    const route = commandRouteOf(ctx.harness, content, replay !== undefined);
+    const route =
+      envelope?.relayed === true
+        ? COMMAND_ROUTE.WORDS
+        : commandRouteOf(ctx.harness, sent.line.content, replay !== undefined);
 
-    const read =
-      route !== COMMAND_ROUTE.BARE &&
-      route !== COMMAND_ROUTE.COMPACT &&
-      route !== COMMAND_ROUTE.GOAL;
+    const content = envelope?.contentOn(route) ?? sent.line.content;
+    const named = route !== COMMAND_ROUTE.COMPACT && route !== COMMAND_ROUTE.GOAL;
+
+    const enveloped = joins
+      ? handed.enveloped
+      : manages && named && turnId !== undefined
+        ? { turnId, lineId: sent.line.uuid }
+        : undefined;
+
+    const read = named && route !== COMMAND_ROUTE.BARE;
 
     const standing = { memoryOn: true, descriptionsOn: true };
     const kept = fresh && Option.isNone(pending) ? standing : (handed.experiments ?? standing);

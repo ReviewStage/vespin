@@ -25,12 +25,13 @@ import { Effect, Option, Predicate, Schema } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { restoredSessionEntries } from "../../storage/session-entry-blobs.js";
 import { SANDBOX_LAYOUT, sandboxLayoutOf } from "../machine/sandbox-machine.js";
+import { COMMAND_ROUTE, commandRouteOf, HARNESS_COMMANDS } from "./harness-commands.js";
 import { coderInstructionsWith } from "./native-agent-sessions.js";
 import { harnessOf } from "./native-runtime.js";
 import type { RunnerFile } from "./runner-message.js";
 import { runnerContent } from "./runner-sessions.js";
 import { lostLineMessage } from "./steer.js";
-import { envelopedContent } from "./turn-event.js";
+import { envelopedLine } from "./turn-event.js";
 
 const UNSENT: SentTurnAnswer = { unsent: true };
 
@@ -166,10 +167,14 @@ const rebuiltContent = (
       fileImages: SANDBOX_LAYOUT.fileImages,
     });
 
-    return {
-      content: yield* envelopedContent(agent, line.clientId, content, { now, timeZone }),
-      files,
-    };
+    const envelope = yield* envelopedLine(agent, line.clientId, content, { now, timeZone });
+
+    const route =
+      harness === SENT_TURN_HARNESS.UNKNOWN || envelope.relayed
+        ? COMMAND_ROUTE.WORDS
+        : commandRouteOf(HARNESS_COMMANDS[harness], content, false);
+
+    return { content: envelope.contentOn(route), files };
   });
 
 const rebuiltInstructions = (userId: string, agent: Agent, harness: SentTurnHarness) =>

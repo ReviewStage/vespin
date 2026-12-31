@@ -232,7 +232,7 @@ import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
 import { CREATE_MANAGER_REFUSAL, runCreateOrProposeManager } from "./coder-host/manager-create.js";
 import { NativeAgentSessions } from "./coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
-import { envelopedContent } from "./coder-host/turn-event.js";
+import { envelopedLine } from "./coder-host/turn-event.js";
 import { runSettings } from "./settings-tool.js";
 import { runSkills } from "./skills-tool.js";
 import { runWorkspaceSetup } from "./workspace-setup-tool.js";
@@ -979,7 +979,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       assert.ok(Predicate.isString(words) && lineId !== undefined);
       const agent = Option.getOrThrow(yield* readAgent(owner, agentId));
       const content = [{ type: "text" as const, text: words }];
-      const blocks = yield* envelopedContent(agent, lineId, content, undefined);
+      const { content: blocks } = yield* envelopedLine(agent, lineId, content, undefined);
 
       return blocks.map((block) => (block.type === "text" ? block.text : "")).join("\n");
     });

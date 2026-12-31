@@ -17,6 +17,7 @@ import { Effect, Option } from "effect";
 import { type ChatAnswer, readChatAnswers } from "../../inbox/inbox-store.js";
 import type { TurnClock } from "../agent-runtime/standing-context.js";
 import { workspaceNamingOf, workspaceStepOf, writtenMention } from "../written-mentions.js";
+import { COMMAND_ROUTE, type CommandRoute } from "./harness-commands.js";
 import {
   type AskAnswerShown,
   TURN_EVENT,
@@ -147,26 +148,51 @@ const eventOf = (agent: Agent, line: LineCause): EventEffect<TurnEvent> => {
   }
 };
 
-export const envelopedContent = (
+interface EnvelopedLine {
+  readonly relayed: boolean;
+  readonly content: readonly ContentBlock[];
+  readonly contentOn: (route: CommandRoute) => readonly ContentBlock[];
+}
+
+export const envelopedLine = (
   agent: Agent,
   lineId: string,
   content: readonly ContentBlock[],
   clock: TurnClock | undefined,
-): EventEffect<readonly ContentBlock[]> =>
+): EventEffect<EnvelopedLine> =>
   Effect.gen(function* () {
     const found = yield* readLineCause(
       { userId: agent.userId, conversationId: agent.conversationId },
       lineId,
     );
 
-    if (Option.isNone(found)) return turnEnvelope(clock, [{ event: APP_EVENT, content }]);
-    const event = yield* eventOf(agent, found.value);
-    const { mentioned } = lineRead(found.value.parts);
+    const event = Option.isNone(found) ? APP_EVENT : yield* eventOf(agent, found.value);
 
-    return [
-      ...turnEnvelope(clock, [{ event, content }]),
-      ...(mentioned === undefined
-        ? []
-        : [{ type: "text" as const, text: withoutEnvelopeTags(mentioned) }]),
-    ];
+    const mentioned = Option.isNone(found) ? undefined : lineRead(found.value.parts).mentioned;
+
+    const notes: readonly ContentBlock[] =
+      mentioned === undefined ? [] : [{ type: "text", text: withoutEnvelopeTags(mentioned) }];
+
+    const enveloped = [...turnEnvelope(clock, [{ event, content }]), ...notes];
+
+    return {
+      relayed: event.kind === TURN_EVENT.AGENT,
+      content: enveloped,
+      contentOn: (route) => {
+        switch (route) {
+          case COMMAND_ROUTE.WORDS:
+          case COMMAND_ROUTE.ESCAPED:
+            return enveloped;
+          case COMMAND_ROUTE.BARE:
+            return [
+              ...turnEnvelope(clock, [{ event, content: [{ type: "text", text: "" }] }]),
+              ...notes,
+              ...content,
+            ];
+          case COMMAND_ROUTE.COMPACT:
+          case COMMAND_ROUTE.GOAL:
+            return [...content, ...notes];
+        }
+      },
+    };
   });
