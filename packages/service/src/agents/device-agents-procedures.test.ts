@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { createAgent, latestTurnsOf } from "@repo/database/models/agent-store";
 import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { hostSandboxNamed, recordHostSandbox } from "@repo/database/models/host-sandboxes";
@@ -32,7 +33,7 @@ import { Clock, type Context, Duration, Effect, Layer, Option, Redacted } from "
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
-import { HOST_VERSION } from "../auth/device-secret.js";
+import { HOST_VERSION, hostSecretHash } from "../auth/device-secret.js";
 import { TURN_ORIGIN, TURN_STATUS } from "../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import {
@@ -611,6 +612,25 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
         assert.equal(removed, HOSTED_HTTP_STATUS.OK);
         assert.equal(beatAfterRemove, HOSTED_HTTP_STATUS.UNAUTHORIZED, "Remove refuses its secret");
       }),
+  );
+
+  it.effect("a pairing keeps neither its poll secret nor the host's own in Redis", () =>
+    Effect.gen(function* () {
+      const owner = yield* account();
+      const { pollSecret, userCode } = yield* startedPairing;
+      yield* byCode(owner, PATH.PAIRING_APPROVE, userCode);
+      const { use } = yield* Redis;
+      const keys = yield* use((client) => client.keys("*"));
+      const session = `host-pairing:session:${hostSecretHash(pollSecret)}`;
+      const kept = yield* use((client) => client.hgetall(session));
+
+      assert.ok(kept !== null);
+      assert.ok(!JSON.stringify([keys, kept]).includes(pollSecret));
+      const handed = yield* pollPairing(pollSecret);
+      assert.equal(handed.status, HOSTED_HTTP_STATUS.OK);
+      assert.ok(handed.body.deviceSecret.startsWith(HOST_WIRE.DEVICE_SECRET_PREFIX));
+      assert.equal(yield* use((client) => client.exists(session)), 0);
+    }),
   );
 
   it.effect(

@@ -1,19 +1,17 @@
 import { liveKeysIn } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { selfScope } from "@repo/database/core/scope";
-import { device, hostPairing } from "@repo/database/schemas";
+import { device } from "@repo/database/schemas";
 import { TOPIC } from "@repo/database/sync/notification";
-import { deviceSync, hostPairingSync } from "@repo/database/sync/tables";
+import { deviceSync } from "@repo/database/sync/tables";
 import { HOSTS_READ } from "@repo/features/host-live";
 import type { Viewer } from "@repo/wire";
-import { and, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import { and, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { installScriptUrlOf } from "../../agents/hosts-procedures.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement, QUIET_LOOK } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
-
-const pairingLapsesAt: SQL<Date | null> = sql`(select ${hostPairing.expiresAt} from ${hostPairing} where ${eq(hostPairing.deviceId, device.id)} limit 1)`;
 
 const calledIn: SQL<boolean> = sql<boolean>`${device.home} is not null`;
 
@@ -34,7 +32,7 @@ function hostsStatement(viewer: Viewer, narrowed?: SQL) {
         calledIn: calledIn,
         away: away,
       },
-      instants: { pairingLapsesAt, joinedAt: device.createdAt },
+      instants: { pairingLapsesAt: device.pairingExpiresAt, joinedAt: device.createdAt },
     },
     (selection) =>
       queryBuilder
@@ -52,15 +50,12 @@ function hostsStatement(viewer: Viewer, narrowed?: SQL) {
 }
 
 function movedHosts(moved: SyncMoved): SQL {
-  return liveKeysIn(device.id, [
-    ...moved.keys(deviceSync, device.id),
-    ...moved.keys(hostPairingSync, hostPairing.deviceId),
-  ]);
+  return liveKeysIn(device.id, moved.keys(deviceSync, device.id));
 }
 
 export const hostsRead = bindLiveRead(HOSTS_READ, {
   scope: { of: LIVE_SCOPE.SELF },
-  reads: [deviceSync, hostPairingSync],
+  reads: [deviceSync],
   look: QUIET_LOOK,
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   statements: (_params, viewer) => ({ hosts: hostsStatement(viewer) }),

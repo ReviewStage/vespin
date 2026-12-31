@@ -22,7 +22,6 @@ import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubPullRequestMove } from "../schemas/github-pull-request-move.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
-import { hostPairing } from "../schemas/host-pairing.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { installedSkill } from "../schemas/installed-skill.js";
@@ -464,24 +463,6 @@ export const deviceSync = defineSyncTable(device, {
     device.allowedAppLooks,
   ],
   log: LOG.EVERY,
-});
-
-export const hostPairingSync = defineSyncTable(hostPairing, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: hostPairing.userId }],
-  ignore: [
-    hostPairing.pollSecretHash,
-    hostPairing.userCode,
-    hostPairing.name,
-    hostPairing.platform,
-    hostPairing.arch,
-    hostPairing.version,
-    hostPairing.ip,
-    hostPairing.status,
-    hostPairing.createdAt,
-    hostPairing.polledAt,
-  ],
-  log: LOG.EVERY,
-  logKey: [hostPairing.id, hostPairing.deviceId],
 });
 
 export const invitationSync = defineSyncTable(invitation, {
@@ -991,7 +972,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   memberSync,
   userSync,
   deviceSync,
-  hostPairingSync,
   invitationSync,
   organizationSync,
   workspaceFormerSlugSync,

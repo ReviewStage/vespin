@@ -78,8 +78,6 @@ export * from "./github-repository-read.js";
 
 export * from "./held-push.js";
 
-export * from "./host-pairing.js";
-
 export * from "./host-sandbox.js";
 
 export * from "./host-workspace-seed.js";
