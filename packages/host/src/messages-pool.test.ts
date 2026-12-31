@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { HOSTED_API_ERROR } from "@repo/features";
@@ -38,7 +39,18 @@ import {
   rowOf,
 } from "@repo/sync";
 import { createLiveQueryCollection, eq, inArray, isNull } from "@tanstack/db";
-import { Deferred, Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Equal,
+  Exit,
+  Fiber,
+  Option,
+  Queue,
+  Schema,
+  Scope,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import type { AppPoolRows, AppPoolThreads } from "./app-state.js";
@@ -1607,6 +1619,194 @@ it.effect.each([
 );
 
 const idsOf = (rows: readonly PooledMessage[]) => rows.map(({ id }) => id).toSorted();
+
+const KEPT_ROOT = messageRow("root", 1);
+
+const KEPT_REPLY = messageRow("reply", 2, { threadRoot: "chat-root" });
+
+const WITHDRAWN = messageRow("withdrawn", 3, { threadRoot: "chat-root" });
+
+const KEPT_THREAD = [KEPT_ROOT, KEPT_REPLY, WITHDRAWN];
+
+const NEW_REPLY = messageRow("new-reply", 4, { threadRoot: "chat-root" });
+
+const OTHER_THREADS = Array.from({ length: 20 }, (_, at) =>
+  messageRow(`other-${at}`, at + 10, at % 2 === 0 ? {} : { threadRoot: `chat-other-${at - 1}` }),
+);
+
+const widened = (follow: { readonly pool: EntityPool }) =>
+  Effect.andThen(
+    Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 0))),
+    keptOf(follow, ["root"]),
+  );
+
+it.effect.each<{ readonly answer: string; readonly said: Said; readonly drawn: readonly string[] }>(
+  [
+    {
+      answer: "whole",
+      said: { rows: [...KEPT_THREAD, NEW_REPLY], next: "2" },
+      drawn: ["new-reply", "reply", "root", "withdrawn"],
+    },
+    {
+      answer: "delta",
+      said: { rows: [NEW_REPLY], past: "1", next: "2" },
+      drawn: ["new-reply", "reply", "root", "withdrawn"],
+    },
+    {
+      answer: "shorter whole",
+      said: { rows: [KEPT_ROOT, KEPT_REPLY, NEW_REPLY], next: "2" },
+      drawn: ["new-reply", "reply", "root"],
+    },
+    {
+      answer: "withdrawing delta",
+      said: { rows: [NEW_REPLY], past: "1", next: "2", gone: ["withdrawn"] },
+      drawn: ["new-reply", "reply", "root"],
+    },
+  ],
+)(
+  "a $answer answer draws over a kept thread before it is in the pool, is live once its thread's rows are, and reads no other thread",
+  ({ said, drawn: ids }) =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const seeded = yield* scripted(file, TOP);
+      yield* seeded.answered({ rows: [...KEPT_THREAD, ...OTHER_THREADS], next: "1" });
+      yield* seeded.sealed;
+      yield* seeded.close;
+
+      const disk = new DatabaseSync(file, { readOnly: true });
+      const commits = () => disk.prepare("SELECT COUNT(*) AS count FROM applied_tx").get()?.count;
+      const committed = commits();
+
+      const follow = yield* scripted(file, undefined, SLOW_STEP_MS);
+      const collection = yield* follow.pool.collection(MESSAGE);
+      const loaded = new Set<string>();
+
+      collection.subscribeChanges(
+        (changes) => {
+          for (const { key } of changes) loaded.add(String(key));
+        },
+        { includeInitialState: false },
+      );
+
+      const frames: {
+        readonly ids: readonly string[];
+        readonly painted: boolean;
+        readonly pooled: boolean;
+        readonly commits: unknown;
+      }[] = [];
+
+      const kept = yield* Deferred.make<void>();
+      const live = yield* Deferred.make<void>();
+
+      yield* Effect.forkChild(
+        follow.messages.drawn(POOL_INDEX.THREAD, "root", (rows, painted = false) => {
+          frames.push({
+            ids: idsOf(rows),
+            painted,
+            pooled: collection.has(NEW_REPLY.id),
+            commits: commits(),
+          });
+
+          if (rows.length === KEPT_THREAD.length) Deferred.doneUnsafe(kept, Effect.void);
+
+          if (!painted) Deferred.doneUnsafe(live, Effect.void);
+        }),
+      );
+      yield* Deferred.await(kept);
+      yield* widened(follow);
+      yield* follow.answered(said);
+      yield* Deferred.await(live);
+      disk.close();
+
+      const first = frames.findIndex((frame) => frame.ids.includes(NEW_REPLY.id));
+      assert.deepEqual(frames[first], { ids, painted: true, pooled: false, commits: committed });
+      assert.ok(frames.slice(first).every((frame) => Equal.equals(frame.ids, ids)));
+
+      const landed = frames.find(({ painted }) => !painted);
+      assert.deepEqual([landed?.ids, landed?.pooled], [ids, true]);
+
+      if (ids.includes(WITHDRAWN.id)) assert.equal(landed?.commits, committed);
+
+      assert.deepEqual(
+        [...loaded].filter((id) => id.startsWith("other-")),
+        [],
+      );
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "an answer drawn ahead over a kept thread keeps an edit still being sent, and replaces the local row it lands",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const thread = { agentId: AGENT, root: "chat-root" };
+      const seeded = yield* scripted(file, TOP);
+      yield* seeded.answered({ rows: KEPT_THREAD, next: "1" });
+      yield* seeded.sealed;
+      yield* seeded.close;
+
+      const follow = yield* scripted(file, undefined, SLOW_STEP_MS);
+      const chat = yield* chatDrawn(follow);
+      yield* chat.until((rows) => rows.length === 1);
+      const frames: (readonly PooledMessage[])[] = [];
+      const told = yield* Queue.unbounded<boolean>();
+
+      yield* Effect.forkChild(
+        follow.messages.drawnThread(thread, (rows, painted = false) => {
+          frames.push(rows);
+          Queue.offerUnsafe(told, painted);
+        }),
+      );
+
+      const until = (drawn: (rows: readonly PooledMessage[], painted: boolean) => boolean) =>
+        Effect.gen(function* () {
+          let painted = yield* Queue.take(told);
+
+          while (!drawn(frames.at(-1) ?? [], painted)) painted = yield* Queue.take(told);
+        });
+
+      yield* Queue.offer(chat.answers, { agent: AGENT_SUMMARY, messageId: SENT_KEY });
+      yield* chat.writes.sent({ ...SENT, threadRoot: "chat-root" });
+      yield* until(holdsSent);
+      yield* widened(follow);
+
+      yield* Effect.forkChild(
+        chat.writes.edited({
+          agentId: AGENT,
+          messageId: "chat-reply",
+          clientKey: "edit-key",
+          text: "edited",
+        }),
+      );
+
+      const edited = (rows: readonly PooledMessage[]) =>
+        rows.some(({ id, text }) => id === "reply" && text === "edited");
+
+      yield* until(edited);
+      const from = frames.length;
+
+      const landed = messageRow("landed", 4, {
+        chatId: SENT_KEY,
+        clientKey: SENT_KEY,
+        threadRoot: "chat-root",
+      });
+
+      const answer = { rows: [...KEPT_THREAD, landed], next: "2" };
+      yield* follow.answered({ rows: [], past: "1", next: "2" });
+      yield* follow.answered(answer);
+      yield* until((_rows, painted) => !painted);
+
+      const drawn = frames.slice(from);
+      assert.ok(drawn.length > 0);
+      assert.ok(drawn.every(edited));
+      assert.ok(
+        drawn.every((rows) => rows.filter((row) => row.clientKey === SENT_KEY).length === 1),
+      );
+      assert.deepEqual(idsOf(drawn.at(-1) ?? []), ["landed", "reply", "root", "withdrawn"]);
+      yield* follow.close;
+    }),
+);
 
 const PINNED_ROOT = messageRow("pinned-root", 1, { pinnedAt: 40, pinnedByName: "A member" });
 
