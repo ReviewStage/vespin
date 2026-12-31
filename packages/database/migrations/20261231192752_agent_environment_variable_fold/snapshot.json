@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "dfab28a4-5915-45da-a3b2-0417a4ca1d79",
-  "prevIds": ["c4844c80-edc1-44f1-8455-5ad68413bbcb"],
+  "id": "7b5b1f72-45fd-46cd-a636-a8decc3b542a",
+  "prevIds": ["92f776d4-2dd0-4a38-8f32-39437d28363c"],
   "ddl": [
     {
       "isRlsEnabled": false,
