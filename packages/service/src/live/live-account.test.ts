@@ -201,7 +201,9 @@ it.layer(getTestDB())("the account's live reads", (it) => {
 
         yield* addSound(yield* memberDb(eli), "Knock", clipOf(2), SOUND_CLIP_SLOT.FINISH);
         yield* keepRunsOnPick(dana, { machine: AGENT_MACHINE.VERCEL });
-        yield* keepRunsOnPick(eli, { machine: AGENT_MACHINE.DEVICE, deviceId: randomUUID() });
+        const eliMac = randomUUID();
+        yield* registerDevice(eli, { id: eliMac, name: "Studio", ...DEVICE_LAYOUT });
+        yield* keepRunsOnPick(eli, { machine: AGENT_MACHINE.DEVICE, deviceId: eliMac });
 
         const answered = yield* ask({ bearer: dana, path: "/api/live/account-preferences" });
         assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
