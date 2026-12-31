@@ -8,9 +8,7 @@ import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { HTTP_METHOD, type WireBoundaryInput } from "@repo/wire";
 import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
-import { HostedEnvironment } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { type Answer, hostedAnswer } from "../testing/hosted-route.js";
 import { pushDevicesProcedures } from "./push-devices-procedures.js";
 
@@ -49,7 +47,6 @@ const answer = (procedures: ReturnType<typeof pushDevicesProcedures>, request: R
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
-      Layer.succeed(HostedEnvironment, noHostedEnvironment),
     );
 
     const response = yield* hostedAnswer({ pushDevices: procedures }, services, request);
