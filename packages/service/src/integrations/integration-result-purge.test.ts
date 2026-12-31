@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { conversations, messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
 import { getTestDB, openAgentConversation, openWorkspace } from "@repo/database/testing";
@@ -17,6 +18,10 @@ import {
 } from "@repo/wire/ui-messages";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
+import { SqlClient } from "effect/sql";
+import { workspaceDelete } from "../accounts/workspace-delete.js";
+import { AutomationCadence } from "../automations/automation-cadence.js";
+import { accountDeletionTestServices } from "../testing/account-deletion-services.js";
 import { fixtureGitHubApp, openGithubUser } from "../testing/github-app-fake.js";
 import {
   CONNECTOR_ASKED_NOTHING,
@@ -40,6 +45,16 @@ const REFUSING_GRANTS = integrationConnectOf(() => ({
     ),
   revoke: () => Effect.void,
 }));
+
+const DELETION_SERVICES = Layer.mergeAll(
+  accountDeletionTestServices,
+  Layer.succeed(AutomationCadence, {
+    keep: () => Effect.void,
+    forget: () => Effect.void,
+    publish: () => Effect.void,
+    fireDue: Effect.succeed(0),
+  }),
+);
 
 function remoteInput(connection: string | undefined) {
   return {
@@ -268,5 +283,31 @@ it.layer(
           ...UNTOUCHED_OUTPUTS,
         ]);
       }),
+  );
+
+  it.effect("a workspace's deletion that fails leaves its agents' results as they were", () =>
+    Effect.gen(function* () {
+      const { owner, userId } = yield* connectedGmailWithResults;
+      const client = yield* SqlClient.SqlClient;
+      const conversationId = yield* openAgentConversation(userId, owner.organizationId);
+      yield* resultsIn(userId, conversationId);
+      yield* client`create function refuse_delete() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`;
+      yield* client`create trigger refuse_delete before delete on organization for each row execute function refuse_delete()`;
+
+      const deletion = workspaceDelete(yield* memberDb(userId), owner.organizationId, false).pipe(
+        Effect.provide(DELETION_SERVICES),
+      );
+
+      assert.ok(Result.isFailure(yield* Effect.result(deletion)));
+      assert.deepEqual(yield* outputsOf(conversationId), [
+        "Subject: offer letter",
+        "No thread matches from:alice@example.com",
+        ...UNTOUCHED_OUTPUTS,
+      ]);
+
+      yield* client`drop trigger refuse_delete on organization`;
+      yield* deletion;
+      assert.equal(yield* outputsOf(conversationId), undefined);
+    }),
   );
 });

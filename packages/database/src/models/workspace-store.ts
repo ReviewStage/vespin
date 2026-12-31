@@ -283,7 +283,6 @@ const findWorkspacesWithTasks = SqlSchema.findAll({
 const WorkspaceAgentConversationSchema = Schema.Struct({
   agentId: Schema.String,
   userId: Schema.NullOr(Schema.String),
-  conversationId: Schema.String,
   sessionId: Schema.NullOr(Schema.String),
   repository: Schema.NullOr(Schema.String),
   deviceId: Schema.NullOr(Schema.String),
@@ -298,7 +297,6 @@ const findWorkspaceAgentConversations = SqlSchema.findAll({
         .select({
           agentId: agentTable.id,
           userId: agentTable.userId,
-          conversationId: agentTable.conversationId,
           sessionId: conversations.runtimeSessionId,
           repository: PRIMARY_REPOSITORY,
           deviceId: sql<

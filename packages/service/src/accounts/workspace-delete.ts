@@ -2,7 +2,6 @@ import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { type Agent, listAgentsOfDeletedWorkspace } from "@repo/database/models/agent-store";
 import { listMemories, MEMORY_SCOPE } from "@repo/database/models/memory-store";
 import { latestTurnsOfReached } from "@repo/database/models/message-reads";
-import { deleteWorkspaceRows } from "@repo/database/models/organization-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
@@ -14,8 +13,8 @@ import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js
 import { revokeIntegrationGrant } from "../integrations/integration-connect.js";
 import { readWorkspaceIntegrationConnections } from "../integrations/integration-store.js";
 import { workspaceAs } from "./workspace-access.js";
-import { afterWorkspaceDeletion, beforeWorkspaceDeletion } from "./workspace-deletion.js";
-import { endedGrantResultsPurged, memberChanged } from "./workspace-member-operations.js";
+import { deletedWorkspace } from "./workspace-deletion.js";
+import { memberChanged } from "./workspace-member-operations.js";
 import { listMembers } from "./workspace-members.js";
 
 const DELETE_AGENTS_PAGE = 100;
@@ -92,17 +91,10 @@ export const workspaceDelete = Effect.fn("web/workspaceDelete")(function* (
   }
 
   yield* everyTurnStoppedByStarter(STOPPER, agents);
-  const pending = yield* hostedStoreOrUnavailable(beforeWorkspaceDeletion(workspace.id));
   const grants = yield* hostedStoreOrUnavailable(readWorkspaceIntegrationConnections(workspace.id));
-  yield* endedGrantResultsPurged(grants);
-  const deleted = yield* hostedStoreOrUnavailable(deleteWorkspaceRows(scoped, ifAlone));
+  const deleted = yield* hostedStoreOrUnavailable(deletedWorkspace(scoped, ifAlone));
 
   if (!deleted) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  yield* afterWorkspaceDeletion(pending).pipe(
-    Effect.catchCause((cause) =>
-      Effect.logError("A deletion's settling failed after its row was deleted", cause),
-    ),
-  );
   yield* Effect.forEach(grants, revokeIntegrationGrant, { discard: true });
   yield* memberChanged(db.userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.DELETE);
 
