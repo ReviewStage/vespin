@@ -336,7 +336,7 @@ export const UPDATE_TASK_REFUSAL = {
     `${AGENT_TOOL.LIST_TASKS} names them.`,
   NOT_MEMBER:
     "Not run: that assignee is no member of the task's workspace, or names no person; name a " +
-    `member by the mention link ${AGENT_TOOL.LIST_TASKS} hands you, or null for no one.`,
+    `member by the mention link ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} hands you, or null for no one.`,
   NOT_MANAGER:
     "Not run: that manager is no unarchived Manager of the task's workspace, or names no agent; " +
     `name a Manager by its id or agent mention link as ${AGENT_TOOL.LIST_AGENTS} or ` +

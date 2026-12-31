@@ -254,7 +254,7 @@ export const CREATE_TASK_REFUSAL = {
   NOT_MEMBER:
     "Not made: that assignee is no member of the workspace, or can't open the Manager the task is " +
     "under, or names no person; name a member by " +
-    `the mention link ${AGENT_TOOL.LIST_TASKS} hands you, or leave it out for no one.`,
+    `the mention link ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} hands you, or leave it out for no one.`,
   NOT_MANAGER:
     "Not made: that manager is no unarchived Manager of the workspace, or names no agent; name " +
     `one by its id or agent mention link as ${AGENT_TOOL.LIST_AGENTS} or ` +
