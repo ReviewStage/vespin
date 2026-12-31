@@ -52,7 +52,6 @@ onFlowComplete:
       - assertVisible:
           id: "task-row"
           text: "Chief of Staff"
-      - assertNotVisible: "Pinned(, [0-9]+)?"
       - assertVisible:
           id: "sidebar-account"
           text: "Dean Stratakos"

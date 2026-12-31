@@ -11,6 +11,7 @@ env:
       - scrollUntilVisible:
           element: "${ROW}"
           direction: UP
+      - waitForAnimationToEnd
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true' && DIRECTION != 'UP'}
