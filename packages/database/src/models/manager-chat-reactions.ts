@@ -7,11 +7,13 @@ import { SqlSchema } from "effect/sql";
 import { ScopedDatabaseSchema } from "../core/member-database.js";
 import { Database, inTransaction } from "../core/query.js";
 import type { ScopedDatabase } from "../core/scoped-db.js";
+import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
 import { user } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
+import { reaction } from "../schemas/reaction.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 import { agentReachableBy, itemVisibleTo } from "./workspace-store.js";
 
@@ -130,9 +132,7 @@ const ReactionKeySchema = Schema.Struct({
   reactorUserId: Schema.NullOr(Schema.String),
 });
 
-function reactionOfMessage(): SQL {
-  return sql`(${managerChatReaction.inboxMessageId} = ${inboxMessage.id} or (${managerChatReaction.agentId} = ${inboxMessage.agentId} and ${managerChatReaction.messageId} = ${inboxMessage.chatId}))`;
-}
+const REACTOR_KIND = sql<ManagerChatAuthor>`case when ${reaction.reactorUserId} is null then ${literal(MANAGER_CHAT_AUTHOR.AGENT)} else ${literal(MANAGER_CHAT_AUTHOR.PERSON)} end`;
 
 const insertReaction = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -213,16 +213,16 @@ const findTranscriptReactions = SqlSchema.findAll({
       .selectInboxMessages(
         {
           messageId: TRANSCRIPT_ENTRY,
-          kind: managerChatReaction.kind,
-          reactorKind: managerChatReaction.reactorKind,
-          reactorUserId: managerChatReaction.reactorUserId,
+          kind: reaction.kind,
+          reactorKind: REACTOR_KIND,
+          reactorUserId: reaction.reactorUserId,
           reactorName: user.name,
         },
-        and(eq(managerChatReaction.agentId, agentId), inArray(TRANSCRIPT_ENTRY, [...entryIds])),
+        and(eq(inboxMessage.agentId, agentId), inArray(TRANSCRIPT_ENTRY, [...entryIds])),
       )
-      .innerJoin(managerChatReaction, reactionOfMessage())
-      .leftJoin(user, eq(user.id, managerChatReaction.reactorUserId))
-      .orderBy(asc(managerChatReaction.createdAt)),
+      .innerJoin(reaction, eq(reaction.messageId, inboxMessage.id))
+      .leftJoin(user, eq(user.id, reaction.reactorUserId))
+      .orderBy(asc(reaction.createdAt)),
 });
 
 const MemberReactionSchema = Schema.Struct({
@@ -251,20 +251,22 @@ const findMemberReactionsSince = SqlSchema.findAll({
         {
           messageId: sql<string>`${inboxMessage.id}::text`,
           words: sql<string>`left(${inboxMessage.text}, ${wordsChars})`,
-          emoji: managerChatReaction.emoji,
+          emoji: reaction.emoji,
           reactorName: user.name,
-          createdAt: managerChatReaction.createdAt,
+          createdAt: reaction.createdAt,
           total: sql<number>`(count(*) over ())::int`,
         },
         and(
-          eq(managerChatReaction.agentId, agentId),
+          eq(MESSAGE_AGENT, agentId),
           eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.AGENT),
-          gt(managerChatReaction.createdAt, since),
+          isNotNull(reaction.reactorUserId),
+          gt(reaction.createdAt, since),
         ),
       )
-      .innerJoin(managerChatReaction, reactionOfMessage())
-      .innerJoin(user, eq(user.id, managerChatReaction.reactorUserId))
-      .orderBy(desc(managerChatReaction.createdAt), asc(user.name))
+      .leftJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+      .innerJoin(reaction, eq(reaction.messageId, inboxMessage.id))
+      .innerJoin(user, eq(user.id, reaction.reactorUserId))
+      .orderBy(desc(reaction.createdAt), asc(user.name))
       .limit(limit),
 });
 
@@ -273,18 +275,18 @@ function givenQuery(userId: string, messageId: SQL<string>, where: SQL | undefin
     db
       .select({
         messageId,
-        kind: managerChatReaction.kind,
-        reactorKind: managerChatReaction.reactorKind,
-        reactorUserId: managerChatReaction.reactorUserId,
+        kind: reaction.kind,
+        reactorKind: REACTOR_KIND,
+        reactorUserId: reaction.reactorUserId,
         reactorName: user.name,
       })
       .from(inboxMessage)
       .leftJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
       .innerJoin(agentTable, eq(agentTable.id, MESSAGE_AGENT))
-      .innerJoin(managerChatReaction, reactionOfMessage())
-      .leftJoin(user, eq(user.id, managerChatReaction.reactorUserId))
+      .innerJoin(reaction, eq(reaction.messageId, inboxMessage.id))
+      .leftJoin(user, eq(user.id, reaction.reactorUserId))
       .where(and(where, messageReachableBy(userId)))
-      .orderBy(asc(managerChatReaction.createdAt)),
+      .orderBy(asc(reaction.createdAt)),
   );
 }
 

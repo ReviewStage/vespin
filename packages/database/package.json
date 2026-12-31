@@ -228,6 +228,8 @@
     "./schemas/device": "./src/schemas/device.js",
     "./schemas/message-quote": "./src/schemas/message-quote.js",
     "./schemas/memory": "./src/schemas/memory.js",
+    "./schemas/message": "./src/schemas/message.js",
+    "./schemas/reaction": "./src/schemas/reaction.js",
     "./schemas/message-part": "./src/schemas/message-part.js",
     "./schemas/personal-workspace": "./src/schemas/personal-workspace.js",
     "./schemas/workspace-experiment": "./src/schemas/workspace-experiment.js",

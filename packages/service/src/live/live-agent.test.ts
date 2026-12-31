@@ -185,6 +185,20 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         const { agent } = started.value;
         const { agent: peer } = peerStarted.value;
 
+        yield* (yield* Database).insert(messages).values(
+          ["line-1", "line-2"].map((clientId, seq) => ({
+            userId: owner,
+            conversationId: agent.conversationId,
+            seq,
+            clientId,
+            role: MESSAGE_ROLE.USER,
+            parts: [{ type: "text" as const, text: "Opened the pull request." }],
+            placedAt: new Date("2026-12-09T11:00:00Z"),
+            sender: MESSAGE_SENDER.AGENT,
+            senderAgentId: peer.id,
+          })),
+        );
+
         const react = (lineId: string, reacted: boolean) =>
           reactAgentMessage({
             senderAgentId: peer.id,

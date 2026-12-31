@@ -21,7 +21,7 @@ import { Database } from "../core/query.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { user } from "../schemas/auth.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
-import { descriptionCommentReaction } from "../schemas/description-comment-reaction.js";
+import { reaction } from "../schemas/reaction.js";
 import { InstantColumnSchema } from "./columns.js";
 import { READER_MARKED_UNREAD, READER_READ_THROUGH, readerMarkOn } from "./comment-thread-reads.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -161,17 +161,17 @@ export const COMMENT_REACTIONS = sql<readonly DescriptionCommentReaction[]>`(
   select coalesce(
     jsonb_agg(
       jsonb_build_object(
-        'kind', ${descriptionCommentReaction.kind},
-        'emoji', ${descriptionCommentReaction.emoji},
+        'kind', ${reaction.kind},
+        'emoji', ${reaction.emoji},
         'by', jsonb_build_object('userId', reactor.id, 'name', reactor.name)
       )
-      order by ${descriptionCommentReaction.createdAt}, ${descriptionCommentReaction.kind}, reactor.id
+      order by ${reaction.createdAt}, ${reaction.kind}, reactor.id
     ),
     '[]'::jsonb
   )
-  from ${descriptionCommentReaction}
-  inner join ${user} as reactor on reactor.id = ${descriptionCommentReaction.userId}
-  where ${descriptionCommentReaction.commentId} = ${descriptionComment.id}
+  from ${reaction}
+  inner join ${user} as reactor on reactor.id = ${reaction.reactorUserId}
+  where ${reaction.messageId} = ${descriptionComment.id}
 )`;
 
 const ENTRY_COLUMNS = {

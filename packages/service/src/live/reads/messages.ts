@@ -18,6 +18,7 @@ import {
 } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
+import { reaction } from "@repo/database/schemas/reaction";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
@@ -401,15 +402,10 @@ function markedByManagerOf(renamed: readonly string[]): SQL | undefined {
   if (renamed.length === 0) return undefined;
 
   const reacted = queryBuilder
-    .select({ one: managerChatReaction.messageId })
-    .from(managerChatReaction)
+    .select({ one: reaction.id })
+    .from(reaction)
     .where(
-      and(
-        eq(managerChatReaction.agentId, inboxMessage.agentId),
-        eq(managerChatReaction.messageId, inboxMessage.chatId),
-        isNull(managerChatReaction.reactorUserId),
-        liveKeysIn(managerChatReaction.agentId, renamed),
-      ),
+      and(eq(reaction.messageId, inboxMessage.id), liveKeysIn(reaction.reactorAgentId, renamed)),
     );
 
   const pinned = queryBuilder
@@ -440,17 +436,17 @@ function repliedByOf(renamed: readonly string[]): SQL {
   )`;
 }
 
-const REACTION_ON_MESSAGE = sql`(${eq(managerChatReaction.inboxMessageId, inboxMessage.id)} or (${eq(managerChatReaction.agentId, inboxMessage.agentId)} and ${eq(managerChatReaction.messageId, inboxMessage.chatId)}))`;
-
 const PIN_ON_MESSAGE = sql`(${eq(managerChatPin.inboxMessageId, inboxMessage.id)} or (${eq(managerChatPin.agentId, inboxMessage.agentId)} and ${eq(managerChatPin.messageId, inboxMessage.chatId)}))`;
 
 function namedMemberOf(renamed: readonly string[]): SQL | undefined {
   if (renamed.length === 0) return undefined;
 
   const reacted = queryBuilder
-    .select({ one: managerChatReaction.messageId })
-    .from(managerChatReaction)
-    .where(and(REACTION_ON_MESSAGE, liveKeysIn(managerChatReaction.reactorUserId, renamed)));
+    .select({ one: reaction.id })
+    .from(reaction)
+    .where(
+      and(eq(reaction.messageId, inboxMessage.id), liveKeysIn(reaction.reactorUserId, renamed)),
+    );
 
   const pinned = queryBuilder
     .select({ one: managerChatPin.messageId })
