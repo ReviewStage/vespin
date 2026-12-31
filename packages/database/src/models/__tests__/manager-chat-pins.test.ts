@@ -333,6 +333,10 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
           now: SAID_AT,
         });
 
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`insert into manager_chat_pin (agent_id, message_id, inbox_message_id, pinned_by_kind, pinned_by_user_id, pinned_at)
+          values (${manager.id}, 'c3c3c3c3', ${inboxMessageId}, 'person', ${owner}, ${FIRST_PIN})`;
+
         yield* deleteDroppedManagerChat(yield* memberDb(owner), manager.id, {
           turnIds: [],
           lineIds: [],

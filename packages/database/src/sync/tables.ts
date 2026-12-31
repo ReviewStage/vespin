@@ -39,7 +39,6 @@ import { integrationInstallation } from "../schemas/integration-installation.js"
 import { laterItem } from "../schemas/later-item.js";
 import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
-import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
 import { managerEveryone } from "../schemas/manager-everyone.js";
 import { managerMember } from "../schemas/manager-member.js";
@@ -379,27 +378,6 @@ export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
     managerChatReaction.messageId,
     managerChatReaction.inboxMessageId,
   ],
-});
-
-export const managerChatPinSync = defineSyncTable(managerChatPin, {
-  topics: [
-    { kind: TOPIC.AGENT, column: managerChatPin.agentId },
-    {
-      through: agentTable,
-      key: agentTable.id,
-      by: managerChatPin.agentId,
-      topics: [
-        {
-          kind: TOPIC.WORKSPACE_MANAGER_CHATS,
-          column: agentTable.organizationId,
-          on: TOPIC_ON.CHANGE,
-          changes: [managerChatPin.pinnedByUserId],
-        },
-      ],
-    },
-  ],
-  log: LOG.ROWS,
-  logKey: [managerChatPin.agentId, managerChatPin.messageId, managerChatPin.inboxMessageId],
 });
 
 const MESSAGE_PIN_COLUMNS: readonly PgColumn[] = [
@@ -1170,7 +1148,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   voiceCallSync,
   agentMessageReactionSync,
   managerChatReactionSync,
-  managerChatPinSync,
   messagePinSync,
   agentFollowerSync,
   messageQuoteSync,

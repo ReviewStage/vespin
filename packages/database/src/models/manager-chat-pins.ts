@@ -1,10 +1,9 @@
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
-import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, inTransaction } from "../core/query.js";
 import { TXID_RETURNING } from "../core/txid.js";
-import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { message } from "../schemas/message.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 import {
@@ -74,56 +73,6 @@ const unpinOnMessage = SqlSchema.findAll({
     ),
 });
 
-const insertPinRow = SqlSchema.void({
-  Request: PinWriteSchema,
-  execute: ({ userId, held, by, now }) =>
-    Database.use((db) =>
-      db
-        .insert(managerChatPin)
-        .values({
-          agentId: held.agentId,
-          messageId: held.chatId,
-          inboxMessageId: held.id,
-          pinnedByKind: by,
-          pinnedByUserId: by === MANAGER_CHAT_AUTHOR.PERSON ? userId : null,
-          pinnedAt: now,
-        })
-        .onConflictDoNothing(),
-    ),
-});
-
-const deletePinRow = SqlSchema.void({
-  Request: HeldMessageSchema,
-  execute: ({ id, agentId, chatId }) =>
-    Database.use((db) =>
-      db
-        .delete(managerChatPin)
-        .where(
-          or(
-            eq(managerChatPin.inboxMessageId, id),
-            chatId === null
-              ? undefined
-              : and(eq(managerChatPin.agentId, agentId), eq(managerChatPin.messageId, chatId)),
-          ),
-        ),
-    ),
-});
-
-const writePin = Effect.fnUntraced(function* (write: typeof PinWriteSchema.Type) {
-  const written = yield* pinOnMessage(write);
-
-  if (written.length > 0) yield* insertPinRow(write);
-
-  return written;
-});
-
-const removePin = Effect.fnUntraced(function* (held: HeldMessage) {
-  const written = yield* unpinOnMessage(held);
-  yield* deletePinRow(held);
-
-  return written;
-});
-
 function pinWritten(
   userId: string,
   held: HeldMessage | undefined,
@@ -133,7 +82,7 @@ function pinWritten(
     return Effect.succeed({ status: MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE } as const);
   }
 
-  const writing = pinned ? writePin({ userId, held, by, now }) : removePin(held);
+  const writing = pinned ? pinOnMessage({ userId, held, by, now }) : unpinOnMessage(held);
 
   return Effect.map(writing, ([written]) =>
     written === undefined

@@ -4,7 +4,6 @@ import { chatColumns, chatColumnsOf, inboxMessage } from "@repo/database/schemas
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   inboxMessageSync,
-  managerChatPinSync,
   managerChatReactionSync,
   messagePinSync,
   slackAgentThreadSync,
@@ -142,7 +141,6 @@ function asksStatements(userId: string, agentId: string, span: PageSpan) {
 const CHAT_READS = [
   inboxMessageSync,
   managerChatReactionSync,
-  managerChatPinSync,
   messagePinSync,
   slackAgentThreadSync,
   ...SCOPE_INBOX_READS,

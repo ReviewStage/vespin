@@ -259,12 +259,12 @@ it.layer(getTestDB())("a Manager chat's capture", (it) => {
         );
 
         const pinned = yield* expectTopicsFire(
-          sql`insert into manager_chat_pin (agent_id, message_id, pinned_by_kind, pinned_at) values (${agentId}, 'a1a1a1a1', ${MANAGER_CHAT_AUTHOR.AGENT}, now())`,
+          sql`update message set pinned_at = now(), pinned_by_agent_id = ${agentId} where thread_id = ${agentId} and chat_id = 'a1a1a1a1'`,
           [agent, chats],
         );
 
         const unpinned = yield* expectTopicsFire(
-          sql`delete from manager_chat_pin where agent_id = ${agentId}`,
+          sql`update message set pinned_at = null, pinned_by_agent_id = null where thread_id = ${agentId} and chat_id = 'a1a1a1a1'`,
           [agent, chats],
         );
 
@@ -289,8 +289,6 @@ it.layer(getTestDB())("a Manager chat's capture", (it) => {
         for (const [table, write] of [
           ["manager_chat_reaction", reacted],
           ["manager_chat_reaction", unreacted],
-          ["manager_chat_pin", pinned],
-          ["manager_chat_pin", unpinned],
         ] as const) {
           assert.deepEqual(yield* loggedRows(table, write.txids), [{ key: [messageKey] }]);
         }

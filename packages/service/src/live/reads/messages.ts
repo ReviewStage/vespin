@@ -16,7 +16,6 @@ import {
   SHOWN_AUTHOR_USER_ID,
   SLACK_AUTHOR_NAME,
 } from "@repo/database/schemas/inbox-message";
-import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { message } from "@repo/database/schemas/message";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
@@ -26,7 +25,6 @@ import {
   attachmentSync,
   inboxItemSync,
   inboxMessageSync,
-  managerChatPinSync,
   managerChatReactionSync,
   messagePinSync,
   slackAgentThreadSync,
@@ -453,17 +451,13 @@ function namedMemberOf(renamed: readonly string[]): SQL | undefined {
 }
 
 export function movedPinChatIds(moved: SyncMoved): readonly string[] {
-  return [
-    ...moved.keys(messagePinSync, message.chatId),
-    ...moved.keys(managerChatPinSync, managerChatPin.messageId),
-  ];
+  return moved.keys(messagePinSync, message.chatId);
 }
 
 function markedByIdOf(moved: SyncMoved): SQL {
   return liveKeysIn(inboxMessage.id, [
     ...moved.keys(managerChatReactionSync, managerChatReaction.inboxMessageId),
     ...moved.keys(messagePinSync, message.id),
-    ...moved.keys(managerChatPinSync, managerChatPin.inboxMessageId),
   ]);
 }
 
@@ -605,7 +599,6 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
   reads: [
     inboxMessageSync,
     managerChatReactionSync,
-    managerChatPinSync,
     messagePinSync,
     slackAgentThreadSync,
     attachmentSync,

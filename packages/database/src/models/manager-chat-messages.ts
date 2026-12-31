@@ -36,7 +36,6 @@ import { type MemberDatabase, memberDb, type ScopedDatabase } from "../core/scop
 import { agentTable } from "../schemas/agent.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
-import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
 import { messages, turns } from "../schemas/storage.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
@@ -700,26 +699,6 @@ const deleteKeptReactions = SqlSchema.void({
     ),
 });
 
-const deleteKeptPins = SqlSchema.void({
-  Request: ThreadsSchema,
-  execute: ({ agentId, ids }) =>
-    Database.use((db) =>
-      db.delete(managerChatPin).where(
-        and(
-          eq(managerChatPin.agentId, agentId),
-          isNull(managerChatPin.inboxMessageId),
-          inArray(
-            managerChatPin.messageId,
-            queryBuilder
-              .select({ id: sql<string>`${inboxMessage.chatId}` })
-              .from(inboxMessage)
-              .where(keptInThreads(agentId, ids)),
-          ),
-        ),
-      ),
-    ),
-});
-
 function keptChatIds(agentId: string, ids: readonly string[]) {
   return queryBuilder
     .select({ id: sql<string>`${inboxMessage.chatId}` })
@@ -739,23 +718,6 @@ const unchainKeptReactions = SqlSchema.void({
             eq(managerChatReaction.agentId, agentId),
             isNotNull(managerChatReaction.inboxMessageId),
             inArray(managerChatReaction.messageId, keptChatIds(agentId, ids)),
-          ),
-        ),
-    ),
-});
-
-const unchainKeptPins = SqlSchema.void({
-  Request: ThreadsSchema,
-  execute: ({ agentId, ids }) =>
-    Database.use((db) =>
-      db
-        .update(managerChatPin)
-        .set({ messageId: null })
-        .where(
-          and(
-            eq(managerChatPin.agentId, agentId),
-            isNotNull(managerChatPin.inboxMessageId),
-            inArray(managerChatPin.messageId, keptChatIds(agentId, ids)),
           ),
         ),
     ),
@@ -792,9 +754,7 @@ const deleteChatRows = SqlSchema.void({
 const deleteThreads = Effect.fnUntraced(function* (threads: typeof ThreadsSchema.Type) {
   yield* deleteChatThreadsQuotes(threads.agentId, threads.ids);
   yield* deleteKeptReactions(threads);
-  yield* deleteKeptPins(threads);
   yield* unchainKeptReactions(threads);
-  yield* unchainKeptPins(threads);
   yield* detachKept(threads);
   yield* deleteChatRows(threads);
 });
@@ -918,19 +878,6 @@ const reactionsChatKeyed = SqlSchema.void({
     ),
 });
 
-const pinsChatKeyed = SqlSchema.void({
-  Request: TwinKeySchema,
-  execute: ({ agentId, chatId, inboxMessageId }) =>
-    Database.use((db) =>
-      db
-        .update(managerChatPin)
-        .set({ agentId, messageId: chatId })
-        .where(
-          and(eq(managerChatPin.inboxMessageId, inboxMessageId), isNull(managerChatPin.messageId)),
-        ),
-    ),
-});
-
 export function writeManagerChatMessage(
   db: MemberDatabase,
   write: ManagerChatWrite,
@@ -984,7 +931,6 @@ export function writeManagerChatMessage(
         if (inserted !== undefined && inboxMessageId !== null) {
           const key = { agentId, chatId: inserted.id, inboxMessageId };
           yield* reactionsChatKeyed(key);
-          yield* pinsChatKeyed(key);
         }
 
         return inserted === undefined
