@@ -103,19 +103,6 @@ export const slackAgentThread = pgTable(
   ],
 );
 
-export const slackChannelRepository = pgTable(
-  "slack_channel_repository",
-  {
-    organizationId: text("organization_id")
-      .notNull()
-      .references(() => slackInstallation.organizationId, { onDelete: "cascade" }),
-    channelId: text("channel_id").notNull(),
-    repository: text("repository").notNull(),
-    updatedAt: timestamptz("updated_at").notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.organizationId, t.channelId] })],
-);
-
 export const slackChatMessage = pgTable(
   "slack_chat_message",
   {
