@@ -269,6 +269,10 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-usage
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/full-sheet.yaml
 - scrollUntilVisible:
     element: "Weekly"
     direction: DOWN
