@@ -5,6 +5,7 @@ import { TURN_ORIGIN, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
+import { agentTable } from "../../schemas/agent.js";
 import { turns } from "../../schemas/storage.js";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
 import { readAgent } from "../agent-store.js";
@@ -17,6 +18,7 @@ import {
   releaseConversationWaitedTurns,
   releaseTurnFromDevice,
   releaseWaitedTurn,
+  stopTurn,
   turnAwaitsPickup,
   turnsAwaitingRunner,
   waitedTurnOf,
@@ -253,6 +255,27 @@ it.layer(getTestDB())("a paused turn", (it) => {
         Option.some({ ...target, turnId, status: TURN_STATUS.RUNNING }),
       );
       expect(yield* standingOf(turnId)).toEqual(going(TURN_STATUS.RUNNING));
+    }),
+  );
+
+  it.effect("a stop outlives the agent that asked for it", () =>
+    Effect.gen(function* () {
+      const target = yield* openTarget;
+      const by = yield* openAgentOnOwnTask(target.userId, yield* openWorkspace(target.userId));
+      const turnId = yield* turnIn(target, TURN_STATUS.RUNNING);
+
+      const stopOf = Database.use((db) =>
+        db
+          .select({ at: turns.cancelRequestedAt, by: turns.cancelRequestedBy })
+          .from(turns)
+          .where(eq(turns.id, turnId)),
+      );
+
+      yield* stopTurn(target, { turnId, at: NOW, key: null, by });
+      expect(yield* stopOf).toEqual([{ at: NOW, by }]);
+
+      yield* Database.use((db) => db.delete(agentTable).where(eq(agentTable.id, by)));
+      expect(yield* stopOf).toEqual([{ at: NOW, by: null }]);
     }),
   );
 });
