@@ -9,7 +9,7 @@ import { memberDb } from "../../core/scoped-db.js";
 import { device } from "../../schemas/device.js";
 import { hostSandboxTable } from "../../schemas/host-sandbox.js";
 import { deviceDb, getTestDB, hostSandboxOn, openAccounts, openHost } from "../../testing/index.js";
-import { recordDeviceBeat } from "../device-presence.js";
+import { recordDeviceBeat, withLatestBeat } from "../device-presence.js";
 import {
   beatDevice,
   devicesNamed,
@@ -79,10 +79,11 @@ it.layer(getTestDB())("a device's beats", (it) => {
 
   it.effect("keep a host's idle VMs and workspace seeds in the sweeps until they stop", () =>
     Effect.gen(function* () {
-      const { owner } = yield* openAccounts;
+      const { owner, other } = yield* openAccounts;
       const host = yield* openHost(owner);
       const sandbox = hostSandboxOn(host, {});
-      yield* Database.use((db) => db.insert(hostSandboxTable).values(sandbox));
+      const teammates = { ...hostSandboxOn(host, {}), userId: other };
+      yield* Database.use((db) => db.insert(hostSandboxTable).values([sandbox, teammates]));
       yield* Database.use((db) =>
         db
           .update(device)
@@ -94,7 +95,7 @@ it.layer(getTestDB())("a device's beats", (it) => {
       const swept = (since: Date) =>
         Effect.all({
           idle: Effect.map(idleHostSandboxes(idleBefore, since, 1_000), (rows) =>
-            rows.some(({ name }) => name === sandbox.name),
+            [sandbox, teammates].filter((vm) => rows.some(({ name }) => name === vm.name)),
           ),
           seeds: Effect.map(
             hostWorkspaceSeedKeysOfWorkspace(host.organizationId, since),
@@ -103,10 +104,10 @@ it.layer(getTestDB())("a device's beats", (it) => {
         });
 
       const beatAt = yield* later(600);
-      expect(yield* swept(beatAt)).toEqual({ idle: false, seeds: 0 });
+      expect(yield* swept(beatAt)).toEqual({ idle: [], seeds: 0 });
       yield* beat(owner, host.deviceId);
-      expect(yield* swept(beatAt)).toEqual({ idle: true, seeds: 1 });
-      expect(yield* swept(new Date(beatAt.getTime() + 1))).toEqual({ idle: false, seeds: 0 });
+      expect(yield* swept(beatAt)).toEqual({ idle: [sandbox, teammates], seeds: 1 });
+      expect(yield* swept(new Date(beatAt.getTime() + 1))).toEqual({ idle: [], seeds: 0 });
     }),
   );
 
@@ -159,12 +160,28 @@ it.layer(getTestDB())("a device's beats", (it) => {
       const { deviceId } = yield* openHost(owner);
       const { lastSeenAt } = yield* rowOf(deviceId);
 
-      const at = yield* later(600);
+      yield* later(600);
       expect(yield* beat(other, deviceId)).toEqual(Option.none());
-      yield* recordDeviceBeat({ userId: other, id: deviceId }, at);
 
       expect((yield* devicesNamed([deviceId])).get(deviceId)?.lastSeenAt).toEqual(lastSeenAt);
       expect(yield* devicesSeenSince(yield* memberDb(other), new Date(0))).toEqual([]);
+    }),
+  );
+
+  it.effect("are kept apart by account, though two name one device", () =>
+    Effect.gen(function* () {
+      const { owner, other } = yield* openAccounts;
+      const id = randomUUID();
+      const never = new Date(0);
+      const beatAt = yield* later(600);
+      yield* recordDeviceBeat({ userId: other, id }, beatAt);
+
+      const seen = yield* withLatestBeat([
+        { userId: owner, id, lastSeenAt: never },
+        { userId: other, id, lastSeenAt: never },
+      ]);
+
+      expect(seen.map(({ lastSeenAt }) => lastSeenAt)).toEqual([never, beatAt]);
     }),
   );
 });

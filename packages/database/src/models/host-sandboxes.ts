@@ -309,11 +309,17 @@ const setUsed = SqlSchema.findAll({
 
 const findIdle = SqlSchema.findAll({
   Request: Schema.Struct({ before: Schema.Date, limit: Schema.Number }),
-  Result: Schema.Struct({ ...HostSandboxSchema.fields, lastSeenAt: Schema.Date }),
+  Result: Schema.Struct({
+    sandbox: HostSandboxSchema,
+    host: Schema.Struct({ id: Schema.String, userId: Schema.String, lastSeenAt: Schema.Date }),
+  }),
   execute: ({ before, limit }) =>
     Database.use((db) =>
       db
-        .select({ ...HOST_SANDBOX_COLUMNS, lastSeenAt: device.lastSeenAt })
+        .select({
+          sandbox: HOST_SANDBOX_COLUMNS,
+          host: { id: device.id, userId: device.userId, lastSeenAt: device.lastSeenAt },
+        })
         .from(hostSandboxTable)
         .innerJoin(device, eq(device.id, hostSandboxTable.deviceId))
         .where(
@@ -549,12 +555,16 @@ export function idleHostSandboxes(
   since: Date,
   limit: number,
 ): HostSandboxEffect<readonly HostSandbox[]> {
-  return Effect.flatMap(findIdle({ before, limit }), (sandboxes) =>
-    seenSince(
-      sandboxes.map((sandbox) => ({ ...sandbox, id: sandbox.deviceId })),
+  return Effect.gen(function* () {
+    const idle = yield* findIdle({ before, limit });
+
+    const online = yield* seenSince(
+      idle.map(({ sandbox, host }) => ({ ...host, sandbox })),
       since,
-    ),
-  );
+    );
+
+    return online.map(({ sandbox }) => sandbox);
+  });
 }
 
 export function hostSandboxesWantedOn(
