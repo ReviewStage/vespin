@@ -98,7 +98,7 @@ env:
     text: "Edit…"
     below: "Releases keep slipping because nobody owns them.*"
 - extendedWaitUntil:
-    visible: "New Manager"
+    visible: "New manager"
     timeout: 5000
 - assertVisible: "It starts with the instructions proposed for it."
 - waitForAnimationToEnd:

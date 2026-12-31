@@ -17,9 +17,9 @@ env:
 - runFlow:
     file: subflows/tree-row.yaml
     env:
-      ROW: "New Manager"
+      ROW: "New manager"
       ROW_ID: "none"
-- tapOn: "New Manager"
+- tapOn: "New manager"
 - extendedWaitUntil:
     visible: "Access"
     timeout: 10000
