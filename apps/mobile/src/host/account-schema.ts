@@ -1,6 +1,7 @@
 import type { SqlStatement } from "@repo/host/account-sql";
 import type { SqliteRow } from "@repo/host/kept-sqlite";
 import { UNSEQUENCED } from "@repo/host/pool-rows";
+import { TASK_SETTLED } from "@repo/wire/tasks";
 
 interface CachedTable {
   readonly name: string;
@@ -51,6 +52,8 @@ CREATE TABLE sync_cursors (
 ) WITHOUT ROWID;`,
 };
 
+const SETTLED = TASK_SETTLED.map((status) => `'${status}'`).join(", ");
+
 const CACHED_TABLES: readonly CachedTable[] = [
   CURSORS_TABLE,
   {
@@ -63,7 +66,7 @@ CREATE TABLE tasks (
   parent_task_id TEXT,
   number INTEGER,
   status TEXT,
-  is_settled INTEGER NOT NULL DEFAULT 0,
+  is_settled INTEGER NOT NULL GENERATED ALWAYS AS (ifnull(status IN (${SETTLED}), 0)) STORED,
   pinned_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
@@ -77,7 +80,7 @@ CREATE TABLE tasks (
   payload TEXT NOT NULL
 );
 CREATE INDEX idx_tasks_ws_open ON tasks (workspace_id, is_settled, created_at DESC, id DESC);
-CREATE INDEX idx_tasks_ws_pinned ON tasks (workspace_id, pinned_at, id) WHERE pinned_at IS NOT NULL;
+CREATE INDEX idx_tasks_ws_pinned ON tasks (workspace_id, created_at DESC, id DESC) WHERE pinned_at IS NOT NULL;
 CREATE INDEX idx_tasks_ws_updated ON tasks (workspace_id, updated_at DESC, id DESC);
 CREATE INDEX idx_tasks_parent ON tasks (parent_task_id, created_at DESC, id DESC) WHERE parent_task_id IS NOT NULL;
 CREATE INDEX idx_tasks_number ON tasks (number) WHERE number IS NOT NULL;
@@ -193,10 +196,10 @@ CREATE TABLE messages (
   taken_at INTEGER,
   payload TEXT NOT NULL
 );
-CREATE INDEX idx_msg_chat_top ON messages (agent_id, top_level, seq DESC) WHERE agent_id IS NOT NULL;
-CREATE INDEX idx_msg_chat_id ON messages (agent_id, chat_id, seq DESC) WHERE chat_id IS NOT NULL;
-CREATE INDEX idx_msg_thread_root ON messages (agent_id, thread_root, seq DESC) WHERE thread_root IS NOT NULL;
-CREATE INDEX idx_msg_item ON messages (item_id, seq DESC) WHERE item_id IS NOT NULL;
+CREATE INDEX idx_msg_chat_top ON messages (agent_id, top_level, seq DESC, id DESC) WHERE agent_id IS NOT NULL;
+CREATE INDEX idx_msg_chat_id ON messages (agent_id, chat_id, seq DESC, id DESC) WHERE chat_id IS NOT NULL;
+CREATE INDEX idx_msg_thread_root ON messages (agent_id, thread_root, seq DESC, id DESC) WHERE thread_root IS NOT NULL;
+CREATE INDEX idx_msg_item ON messages (item_id, seq DESC, id DESC) WHERE item_id IS NOT NULL;
 CREATE INDEX idx_msg_item_agent ON messages (item_agent_id, item_id) WHERE item_agent_id IS NOT NULL;
 CREATE INDEX idx_msg_unsequenced ON messages (seq, item_id) WHERE seq = ${UNSEQUENCED};
 CREATE INDEX idx_msg_client_key ON messages (client_key) WHERE client_key IS NOT NULL;`,
@@ -241,7 +244,7 @@ CREATE TABLE turns (
   taken_at INTEGER,
   payload TEXT NOT NULL
 );
-CREATE INDEX idx_turns_transcript ON turns (agent_id, call, seq DESC);`,
+CREATE INDEX idx_turns_transcript ON turns (agent_id, call, seq DESC, id DESC);`,
   },
   {
     name: "transcript_heads",
@@ -365,7 +368,11 @@ export function rowUpserted(table: AccountTable, row: SqliteRow): SqlStatement {
 
   const changes = columns
     .filter((column) => column !== key)
-    .map((column) => `${column} = excluded.${column}`);
+    .map((column) =>
+      column === "taken_at"
+        ? `taken_at = ifnull(excluded.taken_at, ${table}.taken_at)`
+        : `${column} = excluded.${column}`,
+    );
 
   return {
     sql: `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})

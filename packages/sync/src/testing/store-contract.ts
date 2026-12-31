@@ -345,6 +345,38 @@ export function storeContract<SubjectFailure>(
       }),
     );
 
+    verify(
+      "draws a workspace's pinned plans, settled ones too, which its open plans leave out",
+      (kept) =>
+        Effect.gen(function* () {
+          const { store, engine } = kept;
+          yield* store.commit([
+            {
+              kind: ENTITY_KIND.PLAN,
+              upserts: [
+                plan("pinned", { createdAt: 1, pinnedAt: 9 }),
+                plan("pinned-done", { createdAt: 2, pinnedAt: 8, status: "done" }),
+                plan("unpinned", { createdAt: 3, pinnedAt: null }),
+                plan("elsewhere", { createdAt: 4, pinnedAt: 7, workspaceId: "w2" }),
+              ],
+              deletes: [],
+            },
+          ]);
+
+          const pages = (where: ViewportQuery<typeof ENTITY_KIND.PLAN>["where"]) =>
+            pagesOf(engine, { kind: ENTITY_KIND.PLAN, where, limit: 1 });
+
+          expect(yield* pages({ by: PLAN_VIEWPORT.PINNED, workspaceId: "w1" })).toEqual([
+            ["pinned-done"],
+            ["pinned"],
+          ]);
+          expect(yield* pages({ by: PLAN_VIEWPORT.OPEN, workspaceId: "w1" })).toEqual([
+            ["unpinned"],
+            ["pinned"],
+          ]);
+        }),
+    );
+
     verify("draws a workspace's unarchived agents and a task's agents, oldest first", (kept) =>
       Effect.gen(function* () {
         const { store, engine } = kept;

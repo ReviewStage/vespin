@@ -1,0 +1,445 @@
+import type { SqlStatement } from "@repo/host/account-sql";
+import type { SqliteRow, SqliteValue } from "@repo/host/kept-sqlite";
+import {
+  EVERY_SCOPE,
+  INVALIDATION_SOURCE,
+  type InvalidationBus,
+  type InvalidationEvent,
+} from "@repo/sync";
+import {
+  AGENT_VIEWPORT,
+  ENTITY_KIND,
+  type EntityKind,
+  type EntityRows,
+  type KindWriteBatch,
+  MESSAGE_VIEWPORT,
+  PLAN_VIEWPORT,
+  type QueryEngine,
+  type RowStore,
+  type SyncCursor,
+  type SyncCursorName,
+  scopeIdsOf,
+  type ViewportQuery,
+  type ViewportResult,
+  type ViewportScope,
+  viewportCursorOf,
+} from "@repo/sync/store-contract";
+import { Data, Effect, Predicate } from "effect";
+import { type AccountTable, rowUpserted } from "./account-schema.js";
+import type { AccountSqlite } from "./account-sqlite.js";
+
+class AccountSqliteFailed extends Data.TaggedError("AccountSqliteFailed")<{
+  readonly cause: unknown;
+}> {}
+
+interface Condition {
+  readonly sql: string;
+  readonly params: readonly SqliteValue[];
+}
+
+interface KindTable<Kind extends EntityKind> {
+  readonly name: AccountTable;
+  readonly columns: Readonly<Record<keyof EntityRows[Kind] & string, string>>;
+  readonly placedAt: string;
+  readonly newestFirst: boolean;
+  readonly matching: (where: ViewportScope<Kind>["where"]) => Condition;
+}
+
+type KindTables = { readonly [Kind in EntityKind]: KindTable<Kind> };
+
+const TABLE: KindTables = {
+  turn: {
+    name: "turns",
+    columns: { id: "id", agentId: "agent_id", call: "call", seq: "seq" },
+    placedAt: "seq",
+    newestFirst: true,
+    matching: ({ agentId, call }) => ({
+      sql: "agent_id = ? AND call = ?",
+      params: [agentId, call],
+    }),
+  },
+  message: {
+    name: "messages",
+    columns: {
+      id: "id",
+      agentId: "agent_id",
+      itemId: "item_id",
+      threadRoot: "thread_root",
+      topLevel: "top_level",
+      seq: "seq",
+    },
+    placedAt: "seq",
+    newestFirst: true,
+    matching: (where) => {
+      switch (where.by) {
+        case MESSAGE_VIEWPORT.CHAT:
+          return { sql: "agent_id = ? AND top_level = 1", params: [where.agentId] };
+        case MESSAGE_VIEWPORT.THREAD:
+          return { sql: "agent_id = ? AND thread_root = ?", params: [where.agentId, where.root] };
+        case MESSAGE_VIEWPORT.ITEM:
+          return { sql: "item_id = ?", params: [where.itemId] };
+      }
+    },
+  },
+  plan: {
+    name: "tasks",
+    columns: {
+      id: "id",
+      workspaceId: "workspace_id",
+      parentTaskId: "parent_task_id",
+      status: "status",
+      pinnedAt: "pinned_at",
+      createdAt: "created_at",
+    },
+    placedAt: "created_at",
+    newestFirst: true,
+    matching: (where) => {
+      switch (where.by) {
+        case PLAN_VIEWPORT.OPEN:
+          return { sql: "workspace_id = ? AND is_settled = 0", params: [where.workspaceId] };
+        case PLAN_VIEWPORT.PINNED:
+          return { sql: "workspace_id = ? AND pinned_at IS NOT NULL", params: [where.workspaceId] };
+        case PLAN_VIEWPORT.CHILDREN:
+          return { sql: "parent_task_id = ?", params: [where.parentTaskId] };
+      }
+    },
+  },
+  agent: {
+    name: "agents",
+    columns: {
+      id: "id",
+      workspaceId: "workspace_id",
+      taskId: "task_id",
+      archivedAt: "archived_at",
+      createdAt: "created_at",
+    },
+    placedAt: "created_at",
+    newestFirst: false,
+    matching: (where) => {
+      switch (where.by) {
+        case AGENT_VIEWPORT.WORKSPACE:
+          return { sql: "workspace_id = ? AND archived_at IS NULL", params: [where.workspaceId] };
+        case AGENT_VIEWPORT.TASK:
+          return { sql: "task_id = ?", params: [where.taskId] };
+      }
+    },
+  },
+};
+
+const NO_WORKSPACE = "";
+
+const CURSOR_MOVED =
+  "INSERT OR REPLACE INTO sync_cursors (read, workspace, table_name, cursor) VALUES (?, ?, ?, ?)";
+
+const CURSOR_READ = "SELECT cursor FROM sync_cursors WHERE read = ? AND workspace = ?";
+
+const STORE_KINDS = Object.values(ENTITY_KIND);
+
+const RESET: readonly SqlStatement[] = STORE_KINDS.flatMap((kind) => [
+  { sql: `DELETE FROM ${TABLE[kind].name}` },
+  { sql: "DELETE FROM sync_cursors WHERE table_name = ?", params: [TABLE[kind].name] },
+]);
+
+interface NeededColumns {
+  readonly turn: SqliteRow;
+  readonly message: SqliteRow;
+  readonly plan: SqliteRow & { readonly updated_at: number };
+  readonly agent: SqliteRow & { readonly kind: string };
+}
+
+type HostColumns<Rows extends EntityRows> = {
+  readonly [Kind in EntityKind]: (row: Rows[Kind]) => NeededColumns[Kind];
+};
+
+type BusKinds = { readonly [Kind in EntityKind]: InvalidationEvent["kind"] };
+
+export interface SqliteRowStoreOptions<Rows extends EntityRows> {
+  readonly database: Pick<AccountSqlite, "read" | "write" | "writeOver">;
+  readonly bus: Pick<InvalidationBus, "emit">;
+  readonly kinds: BusKinds;
+  readonly hostColumns: HostColumns<Rows>;
+}
+
+export type SqliteRowStore<Rows extends EntityRows> = RowStore<Rows, AccountSqliteFailed>;
+
+export type SqliteQueryEngine<Rows extends EntityRows> = QueryEngine<Rows, AccountSqliteFailed>;
+
+type Invalidated = Map<EntityKind, { readonly scopes: Set<string>; readonly keys: Set<string> }>;
+
+interface HeldRead {
+  readonly kind: EntityKind;
+  readonly statement: SqlStatement;
+}
+
+function attempted<A>(step: () => Promise<A>): Effect.Effect<A, AccountSqliteFailed> {
+  return Effect.tryPromise({ try: step, catch: (cause) => new AccountSqliteFailed({ cause }) });
+}
+
+function rowOf<Row>({ payload }: SqliteRow): Row {
+  // SAFETY: the store alone writes these tables, and each payload it reads is a row of its table's kind, or that row's contract fields.
+  return JSON.parse(String(payload)) as Row;
+}
+
+type FieldValue = SqliteValue | boolean | undefined;
+
+function sqliteValue(value: FieldValue): SqliteValue {
+  return Predicate.isBoolean(value) ? Number(value) : (value ?? null);
+}
+
+function contractColumns<Kind extends EntityKind>(kind: Kind, row: EntityRows[Kind]): SqliteRow {
+  const values = new Map<string, FieldValue>(Object.entries(row));
+
+  return Object.fromEntries(
+    Object.entries(TABLE[kind].columns).map(([field, column]) => [
+      column,
+      sqliteValue(values.get(field)),
+    ]),
+  );
+}
+
+function listed(keys: readonly string[]): string {
+  return `(${keys.map(() => "?").join(", ")})`;
+}
+
+function markOf(takenAt: bigint | undefined): string | null {
+  return takenAt === undefined ? null : String(takenAt);
+}
+
+function deleted(kind: EntityKind, { sql, params }: Condition, takenAt: bigint | undefined) {
+  const mark = markOf(takenAt);
+  const from = `DELETE FROM ${TABLE[kind].name} WHERE ${sql}`;
+
+  return mark === null
+    ? { sql: from, params }
+    : { sql: `${from} AND (taken_at IS NULL OR taken_at <= ?)`, params: [...params, mark] };
+}
+
+function keyed(keys: readonly string[]): Condition {
+  return { sql: `id IN ${listed(keys)}`, params: keys };
+}
+
+function cursorMoved(kind: EntityKind, cursor: SyncCursor | undefined): readonly SqlStatement[] {
+  return cursor === undefined
+    ? []
+    : [
+        {
+          sql: CURSOR_MOVED,
+          params: [cursor.read, cursor.workspace ?? NO_WORKSPACE, TABLE[kind].name, cursor.value],
+        },
+      ];
+}
+
+function heldRead(kind: EntityKind, { sql, params }: Condition): HeldRead {
+  const { name, columns } = TABLE[kind];
+  const fields = Object.entries(columns).map(([field, column]) => `'${field}', ${column}`);
+
+  return {
+    kind,
+    statement: {
+      sql: `SELECT json_object(${fields.join(", ")}) AS payload FROM ${name} WHERE ${sql}`,
+      params,
+    },
+  };
+}
+
+function heldByKeys(kind: EntityKind, keys: readonly string[]): readonly HeldRead[] {
+  return keys.length === 0 ? [] : [heldRead(kind, keyed(keys))];
+}
+
+function noted<Kind extends EntityKind>(
+  invalidated: Invalidated,
+  kind: Kind,
+  rows: readonly EntityRows[Kind][],
+): void {
+  if (rows.length === 0) return;
+  const { scopes, keys } = invalidated.get(kind) ?? { scopes: new Set(), keys: new Set() };
+
+  for (const row of rows) {
+    keys.add(row.id);
+
+    for (const scope of scopeIdsOf(kind, row)) scopes.add(scope);
+  }
+
+  invalidated.set(kind, { scopes, keys });
+}
+
+export function sqliteRowStore<Rows extends EntityRows>({
+  database,
+  bus,
+  kinds,
+  hostColumns,
+}: SqliteRowStoreOptions<Rows>): SqliteRowStore<Rows> {
+  const upserted = <Kind extends EntityKind>(
+    kind: Kind,
+    row: Rows[Kind],
+    takenAt: bigint | undefined,
+  ) =>
+    rowUpserted(TABLE[kind].name, {
+      ...hostColumns[kind](row),
+      ...contractColumns(kind, row),
+      taken_at: markOf(takenAt),
+      payload: JSON.stringify(row),
+    });
+
+  const written = <Kind extends EntityKind>({
+    kind,
+    upserts,
+    deletes,
+    takenAt,
+    cursor,
+  }: KindWriteBatch<Rows, Kind>): readonly SqlStatement[] => [
+    ...upserts.map((row) => upserted(kind, row, takenAt)),
+    ...(deletes.length === 0 ? [] : [deleted(kind, keyed(deletes), takenAt)]),
+    ...cursorMoved(kind, cursor),
+  ];
+
+  const committed = (
+    held: readonly HeldRead[],
+    statements: readonly SqlStatement[],
+    invalidated: Invalidated,
+  ) =>
+    Effect.uninterruptible(
+      Effect.map(
+        attempted(() =>
+          database.writeOver(
+            held.map(({ statement }) => statement),
+            statements,
+          ),
+        ),
+        (answers) => {
+          for (const [index, { kind }] of held.entries()) {
+            noted(
+              invalidated,
+              kind,
+              (answers[index] ?? []).map((row) => rowOf<EntityRows[typeof kind]>(row)),
+            );
+          }
+
+          for (const [kind, { scopes, keys }] of invalidated) {
+            bus.emit({
+              kind: kinds[kind],
+              scopes,
+              keys: [...keys],
+              source: INVALIDATION_SOURCE.SYNC,
+            });
+          }
+        },
+      ),
+    );
+
+  return {
+    getByKeys: <Kind extends EntityKind>(kind: Kind, keys: readonly string[]) =>
+      keys.length === 0
+        ? Effect.succeed(new Map<string, Rows[Kind]>())
+        : Effect.map(
+            attempted(() => {
+              const { sql, params } = keyed(keys);
+
+              return database.read(
+                `SELECT id, payload FROM ${TABLE[kind].name} WHERE ${sql}`,
+                params,
+              );
+            }),
+            (rows) => new Map(rows.map((row) => [String(row.id), rowOf<Rows[Kind]>(row)])),
+          ),
+    commit: (batches) =>
+      Effect.suspend(() => {
+        const invalidated: Invalidated = new Map();
+
+        for (const { kind, upserts } of batches) noted(invalidated, kind, upserts);
+
+        return committed(
+          batches.flatMap(({ kind, upserts, deletes }) =>
+            heldByKeys(kind, [...upserts.map((row) => row.id), ...deletes]),
+          ),
+          batches.flatMap((batch) => written(batch)),
+          invalidated,
+        );
+      }),
+    replaceScope: ({ scope, rows, takenAt, cursor }) =>
+      Effect.suspend(() => {
+        const { kind } = scope;
+        const invalidated: Invalidated = new Map();
+        const answered = rows.map((row) => row.id);
+        const within = TABLE[kind].matching(scope.where);
+        noted(invalidated, kind, rows);
+
+        const gone = {
+          sql: `${within.sql} AND id NOT IN ${listed(answered)}`,
+          params: [...within.params, ...answered],
+        };
+
+        return committed(
+          [heldRead(kind, within), ...heldByKeys(kind, answered)],
+          [
+            deleted(kind, gone, takenAt),
+            ...written({ kind, upserts: rows, deletes: [], takenAt, cursor }),
+          ],
+          invalidated,
+        );
+      }),
+    getCursor: ({ read, workspace }: SyncCursorName) =>
+      Effect.map(
+        attempted(() => database.read(CURSOR_READ, [read, workspace ?? NO_WORKSPACE])),
+        ([row]) => (Predicate.isString(row?.cursor) ? row.cursor : undefined),
+      ),
+    reset: Effect.uninterruptible(
+      Effect.map(
+        attempted(() => database.write(RESET)),
+        () => {
+          for (const kind of STORE_KINDS) {
+            bus.emit({
+              kind: kinds[kind],
+              scopes: EVERY_SCOPE,
+              keys: [],
+              source: INVALIDATION_SOURCE.SYNC,
+            });
+          }
+        },
+      ),
+    ),
+  };
+}
+
+function viewportRead<Kind extends EntityKind>({
+  kind,
+  where,
+  limit,
+  after,
+}: ViewportQuery<Kind>): Condition {
+  const { name, matching, placedAt, newestFirst } = TABLE[kind];
+  const { sql, params } = matching(where);
+
+  const past =
+    after === undefined ? "" : ` AND (${placedAt}, id) ${newestFirst ? "<" : ">"} (?, ?)`;
+
+  const order = newestFirst ? "DESC" : "ASC";
+
+  return {
+    sql: `SELECT payload FROM ${name} WHERE ${sql}${past} ORDER BY ${placedAt} ${order}, id ${order} LIMIT ?`,
+    params: [...params, ...(after === undefined ? [] : [after.at, after.id]), limit + 1],
+  };
+}
+
+export function sqliteQueryEngine<Rows extends EntityRows>(
+  database: Pick<AccountSqlite, "read">,
+): SqliteQueryEngine<Rows> {
+  return {
+    viewport: <Kind extends EntityKind>(query: ViewportQuery<Kind>) =>
+      Effect.map(
+        attempted(() => {
+          const { sql, params } = viewportRead(query);
+
+          return database.read(sql, params);
+        }),
+        (found): ViewportResult<Rows[Kind]> => {
+          const rows = found.slice(0, query.limit).map((row) => rowOf<Rows[Kind]>(row));
+          const last = rows.at(-1);
+
+          return last === undefined || found.length === rows.length
+            ? { rows, hasMore: false, nextCursor: undefined }
+            : { rows, hasMore: true, nextCursor: viewportCursorOf(query.kind, last) };
+        },
+      ),
+  };
+}

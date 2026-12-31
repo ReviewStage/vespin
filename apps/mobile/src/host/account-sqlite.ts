@@ -29,6 +29,10 @@ const READER_PRAGMAS = `${CONNECTION_PRAGMAS} PRAGMA query_only = ON;`;
 export interface AccountSqlite extends Parking {
   readonly read: (sql: string, params?: readonly SqliteValue[]) => Promise<readonly SqliteRow[]>;
   readonly write: (statements: readonly SqlStatement[]) => Promise<void>;
+  readonly writeOver: (
+    held: readonly SqlStatement[],
+    statements: readonly SqlStatement[],
+  ) => Promise<readonly (readonly SqliteRow[])[]>;
   readonly close: () => Promise<void>;
 }
 
@@ -84,6 +88,18 @@ export function openAccountSqlite(
       read: (query, params = []) =>
         database.use(({ reader }) => primitivesOver(reader).all(query, params)),
       write: (statements) => sql.batch(statements),
+      writeOver: (held, statements) =>
+        database.usedAway(({ inTurn }) =>
+          inTurn(async (writer) => {
+            const rows: (readonly SqliteRow[])[] = [];
+
+            for (const { sql: query, params = [] } of held)
+              rows.push(await writer.all(query, params));
+            await accountSqlOver((step) => step(writer)).batch(statements);
+
+            return rows;
+          }),
+        ),
       park: database.park,
       resume: database.resume,
       close: database.close,
