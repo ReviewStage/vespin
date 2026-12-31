@@ -4,6 +4,7 @@ import { TURN_STATUS, TURN_UNFINISHED } from "@repo/wire";
 import { Data, Effect, Result } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
+import { SESSION_FILE_PREFIX } from "../schemas/claude-session-entry.js";
 
 export const PREVIEW_FORK_ENVIRONMENT = {
   DEPLOYMENT: "VERCEL_ENV",
@@ -45,6 +46,7 @@ interface PreviewForkScrubbed {
   readonly turns: number;
   readonly runnerLeases: number;
   readonly sessionClaims: number;
+  readonly sessionFiles: number;
   readonly queuedMessages: number;
   readonly pausedQueues: number;
   readonly wakeups: number;
@@ -212,6 +214,15 @@ const scrub = (databaseHost: string) =>
       `,
     );
 
+    const sessionFiles = counted(
+      yield* sql<CountRow>`
+        with gone as (
+          delete from claude_session_blob where starts_with(key, ${`${SESSION_FILE_PREFIX}/`}) returning 1
+        )
+        select count(*) as count from gone
+      `,
+    );
+
     const queuedMessages = counted(
       yield* sql<CountRow>`
         with gone as (delete from queued_message returning 1)
@@ -268,6 +279,7 @@ const scrub = (databaseHost: string) =>
       turns,
       runnerLeases,
       sessionClaims,
+      sessionFiles,
       queuedMessages,
       pausedQueues,
       wakeups,

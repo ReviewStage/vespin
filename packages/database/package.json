@@ -190,6 +190,7 @@
     "./models/workspace-activity": "./src/models/workspace-activity.js",
     "./schemas": "./src/schemas/index.js",
     "./schemas/account-provider-key": "./src/schemas/account-provider-key.js",
+    "./schemas/claude-session-entry": "./src/schemas/claude-session-entry.js",
     "./schemas/custom-mcp-server": "./src/schemas/custom-mcp-server.js",
     "./schemas/description-comment-reaction": "./src/schemas/description-comment-reaction.js",
     "./schemas/github-personal-token": "./src/schemas/github-personal-token.js",

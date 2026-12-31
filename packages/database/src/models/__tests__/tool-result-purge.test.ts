@@ -7,7 +7,7 @@ import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { attachment } from "../../schemas/attachment.js";
-import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
+import { claudeSessionBlob, claudeSessionEntries } from "../../schemas/claude-session-entry.js";
 import { conversations, messages } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
 import { getTestDB, openAccounts } from "../../testing/index.js";
@@ -101,6 +101,10 @@ const conversationWithMail = (userId: string, sharedWithIssue = false) =>
       opens: true,
     });
 
+    yield* db
+      .insert(claudeSessionBlob)
+      .values({ key: `session-files/${randomUUID()}`, conversationId });
+
     return conversationId;
   });
 
@@ -124,9 +128,15 @@ const standing = (conversationId: string) =>
       .from(attachment)
       .where(eq(attachment.conversationId, conversationId));
 
+    const files = yield* db
+      .select({ key: claudeSessionBlob.key })
+      .from(claudeSessionBlob)
+      .where(eq(claudeSessionBlob.conversationId, conversationId));
+
     return {
       outputs: lines.map((line) => line.output),
       entries: entries.length,
+      files: files.length,
       pictures: pictures.length,
     };
   });
@@ -143,10 +153,16 @@ it.layer(getTestDB())("purging an integration's tool results", (it) => {
         const purged = yield* purgeToolResults(owner, PURGE);
 
         assert.deepEqual(purged, { parts: 1, pictures: 1, sessions: 1 });
-        assert.deepEqual(yield* standing(owned), { outputs: [PURGED], entries: 0, pictures: 0 });
+        assert.deepEqual(yield* standing(owned), {
+          outputs: [PURGED],
+          entries: 0,
+          files: 0,
+          pictures: 0,
+        });
         assert.deepEqual(yield* standing(others), {
           outputs: [MAIL_PART.output],
           entries: 1,
+          files: 1,
           pictures: 1,
         });
       }),
@@ -163,6 +179,7 @@ it.layer(getTestDB())("purging an integration's tool results", (it) => {
       assert.deepEqual(yield* standing(shared), {
         outputs: [PURGED, ISSUE_PART.output],
         entries: 0,
+        files: 0,
         pictures: 1,
       });
     }),

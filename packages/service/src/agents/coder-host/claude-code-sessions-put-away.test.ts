@@ -84,6 +84,7 @@ import {
 } from "../../testing/sandbox-due-checks.js";
 import { sandboxesMovedTo } from "../../workspace-sandbox-size/workspace-sandbox-size.js";
 import { withRecordedSandbox } from "../agent-sandbox-open.js";
+import { sandboxHeldForFiles, sandboxLetGoOfFiles } from "../native-events/session-file-hold.js";
 import { homeOf } from "../sandbox-home.js";
 import { recordedSandboxBeat, touchAgentSandbox } from "../sandbox-use.js";
 import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
@@ -186,6 +187,8 @@ const turnOpenBehindEnded = (agent: Agent, status: TurnOpenStatus) =>
     );
   });
 
+const UPLOAD_THEN = { LET_GO: "let go", NEW_TURN: "new turn", DIED: "died" } as const;
+
 const PUT_AWAY_BY = {
   SWEEP: "the sweep",
   SWEEP_CLAIMED_FIRST: "a sweep that claimed it before the turn opened",
@@ -243,6 +246,58 @@ it.layer(SUITE)("putting away a coding agent's sandbox on Claude Code", (it) => 
 
       assert.equal(idled, true);
       assert.equal(api.memory.state.stopped.length, 1);
+    }),
+  );
+
+  it.effect.each([
+    { name: "is let go", next: UPLOAD_THEN.LET_GO, stopped: 1 },
+    { name: "is let go while a new turn runs", next: UPLOAD_THEN.NEW_TURN, stopped: 0 },
+    { name: "is never let go, its runner having died", next: UPLOAD_THEN.DIED, stopped: 1 },
+  ])("a sandbox held for a session's files outlasts its idle runner, and once it $name", (row) =>
+    Effect.gen(function* () {
+      const { api, agent, sessionId } = yield* openedIdle;
+      const target = { userId: agent.userId, conversationId: agent.conversationId };
+      const uploading = { target, sessionId, launch: yield* runnerLaunchOf(agent.id) };
+      const after = keptAfterResponse();
+      const provided = Layer.merge(services(api), after.layer);
+
+      yield* sandboxHeldForFiles(uploading).pipe(Effect.provide(provided));
+
+      const idled = yield* runnerIdled({ target, sessionId, sequence: uploading.launch }).pipe(
+        Effect.provide(provided),
+      );
+
+      assert.deepEqual([idled, api.memory.state.stopped.length], [false, 0]);
+
+      if (row.next === UPLOAD_THEN.DIED) {
+        yield* TestClock.adjust(Duration.minutes(3));
+        yield* dueSandboxesChecked.pipe(Effect.provide(provided));
+      } else {
+        if (row.next === UPLOAD_THEN.NEW_TURN) {
+          yield* turnOpenBehindEnded(agent, TURN_STATUS.RUNNING);
+        }
+
+        yield* sandboxLetGoOfFiles(uploading).pipe(Effect.provide(provided));
+      }
+
+      yield* after.run.pipe(Effect.provide(provided));
+      assert.equal(api.memory.state.stopped.length, row.stopped);
+    }),
+  );
+
+  it.effect("a Manager kept warm for its member stays warm once its files are uploaded", () =>
+    Effect.gen(function* () {
+      const { api, target, agent, sessionId } = yield* idledAs(AGENT_KIND.MANAGER, true);
+      const uploading = { target, sessionId, launch: yield* runnerLaunchOf(agent.id) };
+      const after = keptAfterResponse();
+
+      yield* sandboxHeldForFiles(uploading).pipe(
+        Effect.andThen(sandboxLetGoOfFiles(uploading)),
+        Effect.andThen(after.run),
+        Effect.provide(Layer.merge(services(api), after.layer)),
+      );
+
+      assert.equal(api.memory.state.stopped.length, 0);
     }),
   );
 

@@ -100,7 +100,7 @@ import {
   providerTargetOf,
 } from "../reconnect.js";
 import { RUNNER_SPAN } from "../trace.js";
-import { transcriptStore } from "../transcripts.js";
+import { transcriptStore, turnFilesKept } from "../transcripts.js";
 import {
   type Approvals,
   denyForMessage,
@@ -1284,6 +1284,8 @@ const takeTurnCompleted = Effect.fn("agent-runner/codex/takeTurnCompleted")(func
   launch.state = IDLE;
   yield* mirrored(launch);
 
+  if (launch.mirror !== undefined) yield* turnFilesKept(launch.mirror.store);
+
   if (state.stopping) {
     const waiting = launch.queue.takeAll();
     launch.sent.clear();
@@ -1689,7 +1691,9 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
     config.transcriptsUrl === undefined || codexHome === undefined
       ? undefined
       : {
-          store: transcriptStore(config.transcriptsUrl, context.bearer, context.trace.headers),
+          store: transcriptStore(config.transcriptsUrl, context.bearer, context.trace.headers, {
+            inCloud: !runsOnHost(context.env),
+          }),
           codexHome,
         };
 

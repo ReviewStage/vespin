@@ -95,7 +95,7 @@ import {
   providerTargetOf,
 } from "../reconnect.js";
 import { type LaunchTrace, RUNNER_SPAN } from "../trace.js";
-import { subagentsReadOnceListed, transcriptStore } from "../transcripts.js";
+import { subagentsReadOnceListed, transcriptStore, turnFilesKept } from "../transcripts.js";
 import {
   type Approvals,
   canUseToolOf,
@@ -402,6 +402,7 @@ function userMessage(uuid: UUID, content: MessageContent, turnRunning: boolean):
 interface Launch {
   readonly session: ClaudeCodeSession;
   readonly annotate: (message: SDKMessage) => Annotated<SDKMessage>;
+  readonly filesKept: Effect.Effect<void, never, Scope.Scope>;
   readonly prompts: Queue.Queue<SDKUserMessage, Cause.Done>;
   readonly sink: Pick<EventSink, "emit">;
   readonly approvals: Approvals;
@@ -669,6 +670,7 @@ const takeMessage = Effect.fn("agent-runner/takeMessage")(function* (
   yield* launch.sink.emit(annotated.message);
 
   if (message.type !== SDK_MESSAGE.RESULT) return;
+  yield* launch.filesKept;
   const inFlight = MutableRef.getAndSet(launch.inFlight, undefined);
 
   if (yield* Ref.get(launch.stopping)) {
@@ -952,7 +954,10 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
     config.transcriptsUrl === undefined
       ? undefined
       : subagentsReadOnceListed(
-          transcriptStore(config.transcriptsUrl, bearer, trace.headers, { fromLatestCompaction }),
+          transcriptStore(config.transcriptsUrl, bearer, trace.headers, {
+            inCloud: !runsOnHost(context.env),
+            fromLatestCompaction,
+          }),
         );
 
   const resumed = yield* resumePointOf(claudeCode, config.cwd, opening, store).pipe(Effect.result);
@@ -1011,6 +1016,7 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
   const launch: Launch = {
     session,
     annotate: memoryWatch.annotate,
+    filesKept: store === undefined ? Effect.void : turnFilesKept(store),
     prompts,
     sink,
     approvals,

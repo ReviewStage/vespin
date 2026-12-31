@@ -106,5 +106,8 @@ export const LATE_CATCH = {
 export const ATTACHMENT_BLOB_PURGE = {
   TOMBSTONES_PER_SWEEP: 1_000,
   PATHNAMES_PER_DELETE: 100,
-  UNNAMED_SESSION_BLOB_MS: 30 * 60 * 1000,
+  SESSION_BLOB: {
+    unnamedMs: Duration.toMillis(Duration.minutes(30)),
+    sessionFileMs: Duration.toMillis(Duration.days(90)),
+  },
 } as const;

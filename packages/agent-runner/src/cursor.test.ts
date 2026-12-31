@@ -249,8 +249,11 @@ function fakeTranscripts(held: readonly unknown[] = [], refused = 0) {
       appended.push({ key: call.key, entries: call.entries });
     }
 
-    const answer =
-      call.call === RUNNER_TRANSCRIPTS.CALL.LOAD_PAGE ? { entries: held, next: null } : {};
+    const answer = {
+      ...(call.call === RUNNER_TRANSCRIPTS.CALL.LOAD_PAGE && { entries: held, next: null }),
+      ...(call.call === RUNNER_TRANSCRIPTS.CALL.READ_FILE && { url: null }),
+      ...(call.call === RUNNER_TRANSCRIPTS.CALL.UPLOAD_FILE && { upload: null }),
+    };
 
     return new Response(JSON.stringify(answer));
   });
@@ -567,6 +570,33 @@ it.effect("skips a line it cannot read and a stop for another launch, and takes 
 
     for (let step = 0; step < 50; step += 1) yield* Effect.yieldNow;
     assert.equal(run.pollUnsafe(), undefined);
+    yield* write({ type: INPUT_LINE.STOP, launch: FIRST_SEQUENCE });
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.STOPPED);
+    assert.deepEqual(messagesOf(service.applied).at(-1), {
+      type: RUNNER_EVENT.END,
+      reason: RUNNER_END.STOPPED,
+    });
+  }),
+);
+
+it.effect("ends a Stop, and its runner, without waiting for its session's file", () =>
+  Effect.gen(function* () {
+    fakeTranscripts();
+    const answering = vi.mocked(fetch).getMockImplementation();
+    vi.mocked(fetch).mockImplementation((url, init) => {
+      if (!String(init?.body).includes(RUNNER_TRANSCRIPTS.CALL.UPLOAD_FILE)) {
+        return answering?.(url, init) ?? Promise.reject(new Error("unanswered"));
+      }
+
+      return new Promise(() => undefined);
+    });
+    const service = fakeService(RUNNER_EVENT.END);
+    const { until, write, run } = yield* launch([HELD_RUN], service);
+
+    yield* write({ ...CONFIG, transcriptsUrl: TRANSCRIPTS_URL });
+    yield* write(message("Read the README.", LINE.FIRST));
+    yield* until(({ sent }) => sent.length === 1);
     yield* write({ type: INPUT_LINE.STOP, launch: FIRST_SEQUENCE });
 
     assert.equal(yield* Fiber.join(run), RUNNER_END.STOPPED);

@@ -29,6 +29,7 @@ import {
   RUNNER_FAILURE,
   RUNNER_GATEWAY,
   RUNNER_PLACE,
+  RUNNER_TRANSCRIPTS,
   type RunnerConfig,
   type RunnerEvent,
 } from "./protocol.js";
@@ -295,6 +296,38 @@ it.effect.each([
       assert.ok(ASKED_COMMAND.startsWith(command.slice(0, -1)));
       assert.equal(input.description, BASH_ASK.input.description);
     }),
+);
+
+it.effect("ends a Stop, and its runner, without waiting for its session's file", () =>
+  Effect.gen(function* () {
+    const service = fakeService([], BASH_ASK.requestId);
+    const { cli, write, run } = yield* launch(ASKED_STOPPED_TURN, service);
+    let uploading = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const { call } = JSON.parse(String(init?.body));
+
+      if (call === RUNNER_TRANSCRIPTS.CALL.LOAD_PAGE) {
+        return Response.json({ entries: [], next: null });
+      }
+
+      if (call !== RUNNER_TRANSCRIPTS.CALL.UPLOAD_FILE) return Response.json({});
+      uploading = true;
+
+      return new Promise<Response>(() => undefined);
+    });
+    yield* write({ ...ASK_CONFIG, transcriptsUrl: "https://app.test/runner/transcripts" });
+    yield* write(FIRST_MESSAGE);
+    yield* service.seen;
+    yield* Effect.promise(async () =>
+      cli.options?.sessionStore?.append({ projectKey: "p", sessionId: "s" }, [{ type: "user" }]),
+    );
+    yield* write({ type: INPUT_LINE.STOP });
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.STOPPED);
+    assert.equal(kinds(service.applied).at(-1), RUNNER_EVENT.END);
+    assert.equal(uploading, true);
+    vi.restoreAllMocks();
+  }),
 );
 
 it.effect("applies the first of two answers to one ask, and skips the second", () =>
@@ -1122,7 +1155,7 @@ it.effect.each(RESUMES)(
       const loads = vi
         .spyOn(globalThis, "fetch")
         .mockImplementation(async () =>
-          Response.json({ entries: [], next: null, subkeys: ["subagents/agent-1"] }),
+          Response.json({ url: null, entries: [], next: null, subkeys: ["subagents/agent-1"] }),
         );
 
       const key = { projectKey: "p", sessionId: CONFIG.resume ?? "" };
@@ -1131,7 +1164,10 @@ it.effect.each(RESUMES)(
         await cli.options?.sessionStore?.load(key);
         await cli.options?.sessionStore?.listSubkeys?.(key);
       });
-      const [main, , subagent] = loads.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+
+      const asked = loads.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+      const main = asked.find(({ call }) => call === RUNNER_TRANSCRIPTS.CALL.LOAD_PAGE);
+      const subagent = asked.at(-1);
       vi.restoreAllMocks();
 
       assert.equal(main.fromLatestCompaction, fromLatestCompaction);

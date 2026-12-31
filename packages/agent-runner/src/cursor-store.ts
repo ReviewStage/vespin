@@ -6,11 +6,11 @@ import type {
   LocalAgentStore,
   LocalAgentStoreListResult,
 } from "@cursor/sdk";
-import { Data, Duration, Effect, Option, Schema, Semaphore } from "effect";
+import { Data, Duration, Effect, Option, Schema, type Scope, Semaphore } from "effect";
 import { RUNNER_TRANSCRIPTS } from "./protocol.js";
-import type { transcriptStore } from "./transcripts.js";
+import { type TranscriptStore, turnFilesKept } from "./transcripts.js";
 
-type TranscriptStore = Pick<ReturnType<typeof transcriptStore>, "append" | "load">;
+type CursorTranscripts = Omit<TranscriptStore, "listSessions" | "delete" | "listSubkeys">;
 
 const CURSOR_ENTRY = {
   AGENT: "agent",
@@ -115,12 +115,13 @@ export interface CursorStore {
   readonly instructionsDue: (agentId: string) => boolean;
   readonly dueInstructions: (agentId: string, due: boolean) => void;
   readonly mirror: Effect.Effect<void, StoreUnkept>;
+  readonly turnKept: Effect.Effect<void, never, Scope.Scope>;
 }
 
 export function cursorStore(
   cwd: string,
   held: readonly CursorEntry[],
-  transcripts: TranscriptStore | undefined,
+  transcripts: CursorTranscripts | undefined,
   forkAs?: string,
 ): CursorStore {
   const agents = new Map<string, LocalAgentDocument>();
@@ -328,6 +329,10 @@ export function cursorStore(
     sending.withPermit,
   );
 
+  const turnMirrored = Effect.catch(mirror, () =>
+    Effect.logWarning("agent-runner: the Cursor agent's store was not mirrored"),
+  );
+
   return {
     store,
     holds: (agentId) => agents.has(agentId),
@@ -337,6 +342,11 @@ export function cursorStore(
     instructionsDue: (agentId) => due.get(agentId) === true,
     dueInstructions,
     mirror,
+    turnKept: Effect.suspend(() =>
+      transcripts === undefined || unsent.length === 0
+        ? Effect.void
+        : turnFilesKept(transcripts, turnMirrored),
+    ),
   };
 }
 
@@ -408,7 +418,7 @@ function batchOf(unsent: readonly CursorEntry[]): CursorEntry[] {
 }
 
 export const restoredEntries = Effect.fn("agent-runner/cursor/restoredEntries")(function* (
-  transcripts: TranscriptStore,
+  transcripts: CursorTranscripts,
   agentId: string,
 ) {
   const entries = yield* Effect.tryPromise(() => transcripts.load(keyOf(agentId)));
