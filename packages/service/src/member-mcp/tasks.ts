@@ -71,15 +71,14 @@ export const MEMBER_LIST_TASKS_TOOL = memberMcpTool({
     `stands (its status: ${Object.values(TASK_STATUS).join(", ")}) and how much it matters (its ` +
     "priority), who it is assigned to (its assignee's mention link, null for no one), the " +
     "Manager it is under (its agent mention link, null for none), the " +
-    "repository its agents work in (null for none yet), who started it, its followers (each " +
-    "with their name and id, whether they are its assignee, and whether its " +
-    "agents may use their machines; absent where the workspace keeps none), how many of its " +
-    "agents' pull requests are open, drafts among them (openPrCount), how many of its agents " +
-    "are at work now (activeAgentCount), the sectionId of the " +
-    "sidebar section the member keeps it in (null for none), the newest first and at most " +
+    "repository its agents work in (null for none yet), who started it, how many of its " +
+    "agents' pull requests are open, drafts among them (openPrCount), and how many of its agents " +
+    "are at work now (activeAgentCount), the newest first and at most " +
     `${TASKS_LIST_LIMIT} a page, with nextOffset where more stand and total, how many match ` +
-    "in all; and beside them every " +
-    "section the member keeps in that workspace's sidebar, each with its id and title. Narrow " +
+    "in all. include adds what is left out by default: followers, each task's followers (each " +
+    "with their name and id, whether they are its assignee, and whether its agents may use " +
+    "their machines); sections, every section the member keeps in that workspace's sidebar, " +
+    "each with its id and title, and the sectionId of the one each task is in (null for none). Narrow " +
     "it by words of a task's name or repository with nameContains, by its repository, by the " +
     "Manager it is under with manager, by where it stands with status, by " +
     "who it is assigned to with assignee, and by the task it is a sub-task of with " +
@@ -212,7 +211,7 @@ const MEMBER_UPDATE_SECTION = Schema.optionalKey(
   describeWire(
     Schema.NullOr(wireUuidSchema),
     "The sidebar section the member keeps it in, by the id " +
-      `${MEMBER_MCP_TOOL.LIST_TASKS} or ${MEMBER_MCP_TOOL.CREATE_SECTION} answered; it leaves ` +
+      `${MEMBER_MCP_TOOL.LIST_TASKS} with include sections or ${MEMBER_MCP_TOOL.CREATE_SECTION} answered; it leaves ` +
       "the section it stood in and lands at the top of this one. null takes it out of its " +
       "section, back under Tasks.",
   ),
