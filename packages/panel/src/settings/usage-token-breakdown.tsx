@@ -335,9 +335,7 @@ function managerLines(
       countWords(row.agents, TERM.AGENT, { grouped: true }),
       row.privateWork === true && member === undefined ? named.nameOf?.(row.userId) : undefined,
       cachedWords(row),
-      row.unpricedTokens === 0 || row.listPriceMicroUsd === null
-        ? undefined
-        : WORDS.unpriced(row.unpricedTokens),
+      row.unpricedTokens === 0 ? undefined : WORDS.unpriced(row.unpricedTokens),
     ]),
     tokens: tokensOf(row),
     listPriceMicroUsd: row.listPriceMicroUsd,
@@ -502,7 +500,8 @@ export function UsageTokenBreakdown({
   const offered = Object.values(BREAKDOWN).filter(
     (each) =>
       (each !== BREAKDOWN.MEMBER || (nameOf !== undefined && member === undefined)) &&
-      (each !== BREAKDOWN.MANAGER || (answer.managers !== undefined && manager === undefined)) &&
+      (each !== BREAKDOWN.MANAGER ||
+        ((answer.managers ?? []).length > 0 && manager === undefined)) &&
       (each !== BREAKDOWN.SOURCE || answer.sources !== undefined),
   );
 

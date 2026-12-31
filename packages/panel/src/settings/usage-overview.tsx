@@ -776,9 +776,7 @@ export function ManagerUsageTotals(props: ManagerUsageOf): React.JSX.Element | n
   const words = [
     WORDS.tokens(row.inputTokens + row.outputTokens),
     formatEstimatedUsd(row.listPriceMicroUsd),
-    ...(row.listPriceMicroUsd === null || row.unpricedTokens === 0
-      ? []
-      : [WORDS.unpriced(row.unpricedTokens)]),
+    ...(row.unpricedTokens === 0 ? [] : [WORDS.unpriced(row.unpricedTokens)]),
   ];
 
   return (

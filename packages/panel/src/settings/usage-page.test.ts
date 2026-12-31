@@ -678,7 +678,9 @@ test("lists usage per manager, keeping private work unnamed, and filters every s
     expect(container.textContent).toContain("4 agents · 50% cached · 5K unpriced");
     expect(container.textContent).toContain("~$0.60");
     expect(container.textContent).toContain(PRIVATE_WORK);
-    expect(container.textContent).toContain("2 agents · Theo Lindqvist · 50% cached");
+    expect(container.textContent).toContain(
+      "2 agents · Theo Lindqvist · 50% cached · 30K unpriced",
+    );
   });
   expect(container.innerHTML).not.toMatch(/private-work:|Secret launch/);
 
@@ -716,6 +718,13 @@ function LinkedUsage({ workspaceId }: { workspaceId: string }): ReactElement {
 
   return createElement(UsagePage, { workspace: ACME });
 }
+
+test("offers no Manager tab when no manager used tokens", async () => {
+  const { container } = mountUsage(ACME, (input) => ({ ...withManagers(input), managers: [] }));
+
+  await vi.waitFor(() => expect(buttonNamed(container, "Agent")).toBeDefined());
+  expect(buttonNamed(container, "Manager")).toBeUndefined();
+});
 
 test("a link to a manager's usage opens filtered to it, only in that manager's workspace", async () => {
   const linkedTo = (workspaceId: string) =>
