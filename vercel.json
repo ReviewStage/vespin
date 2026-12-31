@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/repository-id-columns": true,
       "**": false
     }
   },
