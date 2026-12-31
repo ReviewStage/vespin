@@ -165,6 +165,7 @@ const DECLARED_TABLES = [
   "session",
   "session_claim",
   "slack_agent_thread",
+  "slack_channel_repository",
   "slack_chat_message",
   "slack_config_token",
   "slack_heard_message",

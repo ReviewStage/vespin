@@ -1,43 +1,6 @@
-SET LOCAL statement_timeout = '150s';
---> statement-breakpoint
-DO $$
-DECLARE
-	attempt int := 0;
-	deadline timestamptz := clock_timestamp() + interval '2 minutes';
-BEGIN
-	IF to_regclass('slack_channel_repository') IS NULL THEN
-		RETURN;
-	END IF;
-	LOOP
-		attempt := attempt + 1;
-		BEGIN
-			PERFORM set_config('lock_timeout', least(100 * attempt, 500) || 'ms', true);
-			LOCK TABLE "slack_channel_repository" IN ACCESS EXCLUSIVE MODE;
-			LOCK TABLE "slack_installation" IN ACCESS EXCLUSIVE MODE;
-			RETURN;
-		EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
-			IF clock_timestamp() > deadline THEN
-				RAISE;
-			END IF;
-		END;
-		PERFORM pg_sleep(least(0.2 * attempt, 3) * (0.5 + random()));
-	END LOOP;
-END
-$$;
---> statement-breakpoint
-SET LOCAL lock_timeout = '5s';
---> statement-breakpoint
-SET LOCAL statement_timeout = '30s';
---> statement-breakpoint
 DROP TRIGGER IF EXISTS "app_sync_update" ON "slack_installation";
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS "app_sync_write" ON "slack_installation";
---> statement-breakpoint
-DROP TABLE IF EXISTS "slack_channel_repository";
---> statement-breakpoint
-DROP FUNCTION IF EXISTS "app_sync_slack_channel_repository"();
---> statement-breakpoint
-SET LOCAL statement_timeout TO DEFAULT;
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION "app_sync_slack_installation"() RETURNS trigger LANGUAGE plpgsql AS $app_sync$
 DECLARE
