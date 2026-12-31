@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { AGENT_CALL_FAILURE } from "./agent-view.js";
 import { AGENT_KIND } from "./agent-wire.js";
 import { COMPOSER_DRAFT_PLACE } from "./composer-draft-wire.js";
 import {
@@ -23,11 +24,21 @@ import {
   workspaceDrafts,
   workspaceUnsentSends,
 } from "./drafts-sent-model.js";
-import { UNDELIVERED_FILES_LOST, UNDELIVERED_WORDS } from "./inbox-undelivered.js";
+import {
+  keptUndelivered,
+  UNDELIVERED_FILES_LOST,
+  UNDELIVERED_WORDS,
+  undeliveredFromKept,
+} from "./inbox-undelivered.js";
 import { INBOX_REPLY, INBOX_STATUS } from "./inbox-wire.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
 import { SENT_PLACE, type SentRow } from "./sent-wire.js";
-import { UNSENT_SEND_KIND, UNSENT_SEND_STATE, type UnsentSend } from "./unsent-sends.js";
+import {
+  UNSENT_SEND_KIND,
+  UNSENT_SEND_STATE,
+  type UnsentSend,
+  unsentSendsOf,
+} from "./unsent-sends.js";
 
 const AGENT_1 = "11111111-1111-4111-8111-111111111111";
 const AGENT_2 = "22222222-2222-4222-8222-222222222222";
@@ -619,5 +630,54 @@ describe("unsent sends helpers", () => {
         (send) => send.key,
       ),
     ).toEqual(["ws-1", "ws-unknown"]);
+  });
+
+  it("shows a queued, refused, or undelivered send only in the workspace it was sent in, with none of its rows held", () => {
+    const { all } = unsentSendsOf({
+      queued: [
+        {
+          kind: UNSENT_SEND_KIND.CHAT_SEND,
+          key: "queued",
+          agentId: AGENT_1,
+          workspaceId: WORKSPACE_1,
+          text: "Queued",
+          at: 1000,
+        },
+      ],
+      refused: [
+        {
+          kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
+          key: "refused",
+          itemId: "item-gone",
+          taskId: null,
+          workspaceId: WORKSPACE_1,
+          text: "Refused",
+          at: 2000,
+          failure: AGENT_CALL_FAILURE.NOT_PERMITTED,
+        },
+      ],
+      undelivered: [
+        undeliveredFromKept(
+          keptUndelivered({
+            key: "undelivered",
+            itemId: "item-gone",
+            taskId: null,
+            workspaceId: WORKSPACE_1,
+            text: "Undelivered",
+            attachments: [],
+            files: 0,
+            at: 3000,
+            why: "",
+          }),
+        ),
+      ],
+      refusedWhy: () => "",
+    });
+
+    const shownIn = (workspaceId: string) =>
+      workspaceUnsentSends(all, workspaceId, () => undefined).map((send) => send.key);
+
+    expect(shownIn(WORKSPACE_1)).toEqual(["undelivered", "refused", "queued"]);
+    expect(shownIn("workspace-2")).toEqual([]);
   });
 });

@@ -231,7 +231,7 @@ export function workspaceUnsentSends(
   if (workspaceId === undefined || sends.length === 0) return sends;
 
   return sends.filter((send) => {
-    const known = workspaceOf(send);
+    const known = send.workspaceId ?? workspaceOf(send);
 
     return known === undefined || known === workspaceId;
   });

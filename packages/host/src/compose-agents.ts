@@ -2164,6 +2164,9 @@ function composed(
   ): DeclaredHandler<(input: Input) => Effect.Effect<Output, Refusal>> =>
     declaredAfter(dependencies.inboxKeepingKnown, declaredEither(keptLean, lean, whole));
 
+  const inboxRowAt = (itemId: string) =>
+    dependencies.pool.row(INBOX_THREAD, itemId) ?? dependencies.pool.row(INBOX_ITEM, itemId);
+
   const messageWritten = messageWrites({
     pool: dependencies.pool,
     sendOnce: declaredWrite(dependencies.pool, chatSentOnce),
@@ -2177,10 +2180,12 @@ function composed(
     now: kernel.now,
     stood: dependencies.messagesStood,
     tell: (told) => kernel.emit(GATEWAY_EVENT.MESSAGE_SENDS_CHANGED, told),
-    taskIdOf: (itemId) =>
-      dependencies.pool.row(INBOX_THREAD, itemId)?.taskId ??
-      dependencies.pool.row(INBOX_ITEM, itemId)?.taskId ??
-      null,
+    taskIdOf: (itemId) => inboxRowAt(itemId)?.taskId ?? null,
+    workspaceIdOf: (sentTo) => {
+      const agentId = "agentId" in sentTo ? sentTo.agentId : inboxRowAt(sentTo.itemId)?.agentId;
+
+      return agentId === undefined ? undefined : dependencies.pool.row(AGENT, agentId)?.workspaceId;
+    },
   });
 
   const chatSentUnpooled = declaredWrite(dependencies.pool, chatSent);

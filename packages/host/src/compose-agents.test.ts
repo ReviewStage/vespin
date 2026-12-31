@@ -4343,6 +4343,89 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a chat send and an Inbox reply queued before a relaunch name the workspace they were sent in, with no agent or item held after it",
+  () =>
+    Effect.gen(function* () {
+      let minted = 0;
+
+      const before = yield* entityPool({
+        mintKey: () => {
+          minted += 1;
+
+          return `workspace-write-${minted}`;
+        },
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
+      const first = yield* subject({ pool: before });
+
+      const agents = yield* before.stand(AGENT_KIND, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.PENDING),
+      });
+
+      yield* agents.answer([
+        { ...agentListRow(TASK_ID, 1_000), id: AGENT_ID, workspaceId: WORKSPACE_ID },
+      ]);
+      first.sealItems(LIVE_ANSWERED);
+      yield* first.open;
+      yield* settled;
+      deliverCatchUpItem(first.live);
+      yield* toldTimes(first.accountItems, 1);
+
+      first.leaveWritesUnanswered(true);
+      vi.spyOn(first.client, "chatSend").mockReturnValue(
+        Effect.succeed({
+          failure: AGENT_CALL_FAILURE.UNANSWERED,
+          cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 },
+        }),
+      );
+
+      yield* Effect.forkChild(
+        first.acts.AGENTS_CHAT_SEND({
+          agentId: AGENT_ID,
+          text: "Status update?",
+          clientKey: DELIVERED_KEY,
+        }),
+      );
+      yield* Effect.forkChild(
+        first.acts.AGENTS_INBOX_MESSAGE({
+          itemId: CATCH_UP_ITEM.id,
+          text: "Ship it",
+          clientKey: SENT_KEY,
+        }),
+      );
+      yield* settled;
+
+      const kept = before.queued();
+      expect(kept).toHaveLength(2);
+
+      const after = yield* entityPool({
+        mintKey: () => "workspace-write-after",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
+      const relaunched = yield* subject({ pool: after });
+      yield* Effect.forkChild(Effect.scoped(Effect.andThen(relaunched.lifetime, Effect.never)));
+      yield* settled;
+      relaunched.leaveWritesUnanswered(true);
+      yield* after.requeue(kept, relaunched.queueable);
+      yield* settled;
+
+      expect(relaunched.messageSends().at(-1)).toMatchObject({
+        queued: [
+          { kind: "chat-send", key: DELIVERED_KEY, workspaceId: WORKSPACE_ID },
+          { kind: "inbox-message", key: SENT_KEY, workspaceId: WORKSPACE_ID },
+        ],
+        refused: [],
+      });
+    }),
+);
+
 const DELIVERED_KEY = "b4a2d3e5-6f70-4b8c-9d0e-1f2a3b4c5d6e";
 
 it.effect(

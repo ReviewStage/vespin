@@ -87,12 +87,16 @@ export interface MessageWritesDependencies {
   readonly now: () => number;
   readonly tell?: (sends: AppMessageSends) => void;
   readonly taskIdOf?: (itemId: string) => string | null;
+  readonly workspaceIdOf?: (sentTo: SentTo) => string | undefined;
 }
+
+type SentTo = { readonly agentId: string } | { readonly itemId: string };
 
 interface SendInput<Params> {
   readonly params: Params;
   readonly at: number;
   readonly sender: MessageSender | null;
+  readonly workspaceId?: string | undefined;
 }
 
 interface SendPlan<Params, Answer> {
@@ -179,27 +183,36 @@ export const senderSchema = Schema.NullOr(
   Schema.Struct({ userId: Schema.String, name: Schema.NullOr(Schema.String) }),
 );
 
-const queuedChatInputSchema = Schema.Struct({
-  params: agentChatSendParamsSchema,
+const sentFields = {
   at: Schema.Number,
   sender: senderSchema,
+  workspaceId: Schema.optional(Schema.String),
+};
+
+const queuedChatInputSchema = Schema.Struct({
+  params: agentChatSendParamsSchema,
+  ...sentFields,
 });
 
 const queuedInboxInputSchema = Schema.Struct({
   params: agentInboxMessageParamsSchema,
-  at: Schema.Number,
-  sender: senderSchema,
+  ...sentFields,
 });
 
 const decodeQueuedChatInput = Schema.decodeUnknownOption(queuedChatInputSchema);
 const decodeQueuedInboxInput = Schema.decodeUnknownOption(queuedInboxInputSchema);
 const decodeQueuedInboxParams = Schema.decodeUnknownOption(agentInboxMessageParamsSchema);
 
-function queuedChatSendOf(params: AgentChatSendParams, at: number): AppQueuedChatSend {
+function queuedChatSendOf({
+  params,
+  at,
+  workspaceId,
+}: Omit<SendInput<AgentChatSendParams>, "sender">): AppQueuedChatSend {
   return {
     kind: QUEUED_MESSAGE_SEND_KIND.CHAT_SEND,
     key: params.clientKey,
     agentId: params.agentId,
+    ...(workspaceId === undefined ? undefined : { workspaceId }),
     text: params.text,
     ...(params.threadRoot === undefined ? undefined : { threadRoot: params.threadRoot }),
     ...(params.broadcast === undefined ? undefined : { broadcast: params.broadcast }),
@@ -208,8 +221,7 @@ function queuedChatSendOf(params: AgentChatSendParams, at: number): AppQueuedCha
 }
 
 function queuedInboxSendOf(
-  params: AgentInboxMessageParams,
-  at: number,
+  { params, at, workspaceId }: Omit<SendInput<AgentInboxMessageParams>, "sender">,
   taskId: string | null,
 ): AppQueuedInboxMessageSend {
   return {
@@ -217,6 +229,7 @@ function queuedInboxSendOf(
     key: params.clientKey,
     itemId: params.itemId,
     taskId,
+    ...(workspaceId === undefined ? undefined : { workspaceId }),
     text: params.text,
     ...(params.attachments === undefined || params.attachments.length === 0
       ? undefined
@@ -453,7 +466,7 @@ function sendDeclaration<Params extends { readonly clientKey: string }, Answer e
       }),
     queue: {
       name: queue.name,
-      input: Schema.Struct({ params: queue.params, at: Schema.Number, sender: senderSchema }),
+      input: Schema.Struct({ params: queue.params, ...sentFields }),
       queued: () => queue.queued,
       holds: () => true,
     },
@@ -479,24 +492,29 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
   const { pool, now, sender } = dependencies;
   const stood = dependencies.stood ?? Effect.void;
   const taskIdOf = dependencies.taskIdOf ?? (() => null);
+  const workspaceIdOf = dependencies.workspaceIdOf ?? (() => undefined);
   const refused = new Map<string, AppRefusedMessageSend>();
   let told: string | undefined;
+
+  const unkeyedInput = (params: AgentInboxMessageParams, at: number) => ({
+    params,
+    at,
+    workspaceId: workspaceIdOf(params),
+  });
 
   const queuedSendOf = (
     entry: ReturnType<EntityPool["queued"]>[number],
   ): Option.Option<AppQueuedMessageSend> => {
     switch (entry.name) {
       case MESSAGE_QUEUED_WRITE.CHAT_SEND:
-        return Option.map(decodeQueuedChatInput(entry.input), ({ params, at }) =>
-          queuedChatSendOf(params, at),
-        );
+        return Option.map(decodeQueuedChatInput(entry.input), queuedChatSendOf);
       case MESSAGE_QUEUED_WRITE.INBOX_MESSAGE:
-        return Option.map(decodeQueuedInboxInput(entry.input), ({ params, at }) =>
-          queuedInboxSendOf(params, at, taskIdOf(params.itemId)),
+        return Option.map(decodeQueuedInboxInput(entry.input), (input) =>
+          queuedInboxSendOf(input, taskIdOf(input.params.itemId)),
         );
       case MESSAGE_QUEUED_WRITE.INBOX_MESSAGE_OUT:
         return Option.map(decodeQueuedInboxParams(entry.input), (params) =>
-          queuedInboxSendOf(params, entry.laidAt, taskIdOf(params.itemId)),
+          queuedInboxSendOf(unkeyedInput(params, entry.laidAt), taskIdOf(params.itemId)),
         );
       default:
         return Option.none();
@@ -537,7 +555,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
   };
 
   const refusedInbox: MessageWrites["refusedInbox"] = (params, refusal, at) => {
-    recordRefused(queuedInboxSendOf(params, at, taskIdOf(params.itemId)), refusal);
+    recordRefused(queuedInboxSendOf(unkeyedInput(params, at), taskIdOf(params.itemId)), refusal);
   };
 
   const chatSent = (params: AgentChatSendParams): SentMessage => ({
@@ -558,7 +576,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     undefined,
     (input, refusal) => {
       if (refusal === undefined) clearRefused(input.params.clientKey);
-      else recordRefused(queuedChatSendOf(input.params, input.at), refusal);
+      else recordRefused(queuedChatSendOf(input), refusal);
     },
   );
 
@@ -586,15 +604,24 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     dependencies.messageBeside,
     (input, refusal) => {
       if (refusal === undefined) clearRefused(input.params.clientKey);
-      else refusedInbox(input.params, refusal, input.at);
+      else recordRefused(queuedInboxSendOf(input, taskIdOf(input.params.itemId)), refusal);
     },
   );
 
   const clientMinted = (params: ClientMinted) =>
     isChosenId(params.clientKey) && (params.id === undefined || params.id === params.clientKey);
 
-  const sentInput = <Params extends ClientMinted>(params: Params) =>
-    Effect.sync((): SendInput<Params> => ({ params, at: now(), sender: sender() ?? null }));
+  const sentInput = <Params extends ClientMinted & SentTo>(params: Params) =>
+    Effect.sync((): SendInput<Params> => {
+      const workspaceId = workspaceIdOf(params);
+
+      return {
+        params,
+        at: now(),
+        sender: sender() ?? null,
+        ...(workspaceId === undefined ? undefined : { workspaceId }),
+      };
+    });
 
   const pressing = <
     Params extends { readonly agentId: string; readonly messageId: string },

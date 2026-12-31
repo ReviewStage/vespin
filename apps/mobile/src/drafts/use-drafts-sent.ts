@@ -80,7 +80,7 @@ import {
 import { dropUndelivered } from "../inbox/undelivered.js";
 import { useChatAskRoute, useHeldRoute, useOpeningRoute } from "../inbox/use-held-route.js";
 import { useOnOwnTab } from "../tab-route.js";
-import { useAgentRowsOf, useHeldAgentOf } from "../tasks/task-windows.js";
+import { useAgentRowsOf, useHeldAgentOf, useTaskRowsOf } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
 
 const UNANSWERED: SentListAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
@@ -128,13 +128,24 @@ export function useWorkspaceUnsentSends(
 
   const agents = useAgentRowsOf(candidateAgentIds);
 
+  const tasks = useTaskRowsOf(
+    unsent.all.flatMap((send) =>
+      send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE && send.taskId !== null ? [send.taskId] : [],
+    ),
+  );
+
   return useMemo(() => {
     const agentWorkspace = new Map(agents.map((agent) => [agent.id, agent.workspaceId]));
+    const taskWorkspace = new Map(tasks.map((task) => [task.id, task.workspaceId]));
 
     const workspaceOf = (send: UnsentSend): string | undefined => {
       const agentId = inboxItemAgentId(send, inboxItems);
 
-      return agentId === undefined ? undefined : agentWorkspace.get(agentId);
+      const byAgent = agentId === undefined ? undefined : agentWorkspace.get(agentId);
+
+      if (byAgent !== undefined || send.kind === UNSENT_SEND_KIND.CHAT_SEND) return byAgent;
+
+      return send.taskId === null ? undefined : taskWorkspace.get(send.taskId);
     };
 
     const failed = workspaceUnsentSends(unsent.failed, workspaceId, workspaceOf);
@@ -146,7 +157,7 @@ export function useWorkspaceUnsentSends(
       failedCount: failed.length,
       totalCount: all.length,
     };
-  }, [unsent, agents, inboxItems, workspaceId]);
+  }, [unsent, agents, tasks, inboxItems, workspaceId]);
 }
 
 interface WorkspaceDraftsRead {
