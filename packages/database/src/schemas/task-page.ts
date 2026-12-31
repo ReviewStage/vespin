@@ -10,7 +10,7 @@ export const taskPageVersion = pgTable(
   "task_page_version",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    workspaceId: text("workspace_id")
+    organizationId: text("organization_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
     taskId: uuid("task_id").references(() => task.id, { onDelete: "cascade" }),
@@ -28,6 +28,6 @@ export const taskPageVersion = pgTable(
     unique("task_page_version_page_version").on(table.pageId, table.version),
     index("task_page_version_task").on(table.taskId),
     index("task_page_version_agent").on(table.agentId),
-    index("task_page_version_workspace").on(table.workspaceId),
+    index("task_page_version_organization").on(table.organizationId),
   ],
 );

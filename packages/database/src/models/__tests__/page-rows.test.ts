@@ -33,13 +33,21 @@ const FIRST_AT = new Date("2026-12-10T12:00:00.000Z");
 const SECOND_AT = new Date("2026-12-11T12:00:00.000Z");
 
 function version(
-  workspaceId: string,
+  organizationId: string,
   taskId: string | null,
   pageId: string,
   number: number,
   at: Date,
 ): typeof taskPageVersion.$inferInsert {
-  return { workspaceId, taskId, pageId, version: number, title: "Plan", html: "<h1>Plan</h1>", at };
+  return {
+    organizationId,
+    taskId,
+    pageId,
+    version: number,
+    title: "Plan",
+    html: "<h1>Plan</h1>",
+    at,
+  };
 }
 
 function threadOn(
@@ -108,10 +116,7 @@ it.layer(getTestDB())("the page migrations", (it) => {
       expect(kept).toEqual([{ pageId: onNoTask }]);
 
       yield* db.insert(taskPageVersion).values(version(workspace, taskId, later, 1, SECOND_AT));
-      yield* db
-        .update(taskPageVersion)
-        .set({ workspaceId: elsewhere })
-        .where(eq(taskPageVersion.taskId, taskId));
+      yield* client`update "task_page_version" set "workspace_id" = ${elsewhere} where "task_id" = ${taskId}`;
 
       expect(yield* pageRow(later)).toEqual([
         { id: later, organizationId: elsewhere, taskId, createdAt: SECOND_AT },

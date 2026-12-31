@@ -922,11 +922,11 @@ function pageHomeReadableBy(userId: string): SQL {
 }
 
 export function pageReadableBy(userId: string): SQL {
-  return sql`(${workspaceReachableBy(userId, taskPageVersion.workspaceId)} and ${pageHomeReadableBy(userId)})`;
+  return sql`(${workspaceReachableBy(userId, taskPageVersion.organizationId)} and ${pageHomeReadableBy(userId)})`;
 }
 
 export function pageRevisableIn(userId: string, workspaceId: string): SQL {
-  return and(pageReadableBy(userId), eq(taskPageVersion.workspaceId, workspaceId)) ?? sql`false`;
+  return and(pageReadableBy(userId), eq(taskPageVersion.organizationId, workspaceId)) ?? sql`false`;
 }
 
 export function reachableAgentRow(userId: string, agentId: string): SQL {
