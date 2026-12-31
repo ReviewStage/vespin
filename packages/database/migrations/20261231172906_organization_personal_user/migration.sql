@@ -1,6 +1,6 @@
 -- "personal_workspace" becomes "organization"."personal_user_id". Nothing declares the table from this release on, but the
--- release before it still reads and writes it while this one migrates, so the next release's migration drops it
--- (apps/web/server/README.md, "Dropping a column").
+-- release before it still reads and writes it while this one migrates, so a trigger copies its inserts over, and the next
+-- release's migration drops both (apps/web/server/README.md, "Dropping a column").
 SET LOCAL statement_timeout = '150s';
 --> statement-breakpoint
 DO $$
@@ -47,6 +47,17 @@ WHERE "personal_workspace"."organization_id" = "organization"."id";
 ALTER TABLE "organization" ADD CONSTRAINT "organization_personal_user_id_key" UNIQUE("personal_user_id");
 --> statement-breakpoint
 ALTER TABLE "organization" ADD CONSTRAINT "organization_personal_user_id_user_id_fkey" FOREIGN KEY ("personal_user_id") REFERENCES "user"("id") ON DELETE SET NULL;
+--> statement-breakpoint
+CREATE FUNCTION organization_personal_user_copy() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE "organization" SET "personal_user_id" = NEW."user_id"
+  WHERE "id" = NEW."organization_id" AND "personal_user_id" IS NULL
+    AND NOT EXISTS (SELECT 1 FROM "organization" WHERE "personal_user_id" = NEW."user_id");
+  RETURN NULL;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER organization_personal_user_copy AFTER INSERT ON "personal_workspace" FOR EACH ROW EXECUTE FUNCTION organization_personal_user_copy();
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION home_workspace_of(p_user_id text, p_except text DEFAULT NULL) RETURNS text LANGUAGE sql STABLE AS $$
   SELECT m.organization_id

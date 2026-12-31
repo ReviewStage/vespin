@@ -280,6 +280,21 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
   );
 
   it.effect(
+    "a first workspace the release before links in its own table is linked here at once",
+    () =>
+      Effect.gen(function* () {
+        const seams = yield* fakeWorkspaceSeams;
+        const sql = yield* SqlClient.SqlClient;
+        const userId = yield* openUser("Dorothy Vaughan");
+        const slug = `workspace-${randomUUID()}`;
+        const { id } = yield* seams.createOrganization({ name: slug, slug, userId, metadata: {} });
+        yield* sql`insert into personal_workspace (user_id, organization_id, created_at) values (${userId}, ${id}, now())`;
+
+        assert.deepEqual(yield* personalWorkspaceOf(userId), Option.some(id));
+      }),
+  );
+
+  it.effect(
     "a workspace is one account's personal one alone: no one else finds or claims it, and deleting that account leaves it to its other members",
     () =>
       Effect.gen(function* () {
