@@ -84,6 +84,7 @@ const TASK_UNWATCHED_COLUMNS = [
   task.agentEdits,
   task.descriptionEdits,
   task.doneBy,
+  task.repositoryId,
 ];
 
 const TASK_UNLISTED_COLUMNS: readonly PgColumn[] = [
@@ -233,6 +234,7 @@ export const agentSync = defineSyncTable(agentTable, {
     agentTable.allowedServers,
     agentTable.runnerLaunchedAt,
     agentTable.cwd,
+    agentTable.repositoryId,
   ],
   log: LOG.EVERY,
 });
@@ -250,6 +252,7 @@ export const agentMilestoneSync = defineSyncTable(agentMilestone, {
       ],
     },
   ],
+  ignore: [agentMilestone.repositoryId],
   log: LOG.EVERY,
 });
 
@@ -266,6 +269,7 @@ export const agentPullRequestSync = defineSyncTable(agentPullRequest, {
       ],
     },
   ],
+  ignore: [agentPullRequest.repositoryId],
   log: LOG.EVERY,
 });
 
@@ -298,6 +302,7 @@ export const originLinkSync = defineSyncTable(originLink, {
       ],
     },
   ],
+  ignore: [originLink.repositoryId],
   log: LOG.EVERY,
 });
 
@@ -523,7 +528,7 @@ export const githubRepositoryReadSync = defineSyncTable(githubRepositoryRead, {
     { kind: TOPIC.ACCOUNT, column: githubRepositoryRead.userId },
     { kind: TOPIC.ACCOUNT_INBOX, column: githubRepositoryRead.userId },
   ],
-  ignore: [githubRepositoryRead.checkedAt],
+  ignore: [githubRepositoryRead.checkedAt, githubRepositoryRead.repositoryId],
   log: LOG.EVERY,
 });
 
@@ -544,6 +549,7 @@ export const agentSectionEntrySync = defineSyncTable(agentSectionEntry, {
 
 export const repositoryPinSync = defineSyncTable(repositoryPin, {
   topics: [{ kind: TOPIC.ACCOUNT, column: repositoryPin.userId }],
+  ignore: [repositoryPin.repositoryId],
   log: LOG.EVERY,
 });
 
@@ -853,6 +859,7 @@ export const automationSync = defineSyncTable(automation, {
     { kind: TOPIC.ACCOUNT, column: automation.userId },
     { kind: TOPIC.ACCOUNT_INBOX, column: automation.userId },
   ],
+  ignore: [automation.repositoryIds],
   log: LOG.ROWS,
 });
 
@@ -902,7 +909,7 @@ export const agentBrowserTabSync = defineSyncTable(agentBrowserTab, {
 
 export const pullRequestChaptersSync = defineSyncTable(pullRequestChapters, {
   topics: [{ kind: TOPIC.WORKSPACE_CHAPTERS, column: pullRequestChapters.organizationId }],
-  ignore: [pullRequestChapters.requestedBy],
+  ignore: [pullRequestChapters.requestedBy, pullRequestChapters.repositoryId],
 });
 
 export const githubPullRequestMoveSync = defineSyncTable(githubPullRequestMove, {

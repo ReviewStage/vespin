@@ -1,25 +1,47 @@
-import { and, eq, inArray, lt, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import {
+  and,
+  arrayContains,
+  eq,
+  inArray,
+  lt,
+  ne,
+  or,
+  type SQL,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentMilestone } from "../schemas/agent-milestone.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentRepository } from "../schemas/agent-repository.js";
 import { automation } from "../schemas/automation.js";
+import { githubMentionAgent } from "../schemas/github-mention.js";
 import { githubPullRequestMove } from "../schemas/github-pull-request-move.js";
 import { githubRepository } from "../schemas/github-repository.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
+import {
+  hostWorkspaceSeedFailureTable,
+  hostWorkspaceSeedTable,
+} from "../schemas/host-workspace-seed.js";
+import { originLink } from "../schemas/origin.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
+import { redPullRequestNotice } from "../schemas/red-pull-request-notice.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
 import { task } from "../schemas/task.js";
+import { workspaceDriveRepository } from "../schemas/workspace-drive-repository.js";
 import { workspaceRepository } from "../schemas/workspace-repository.js";
 import {
   workspaceRepositoryRunAction,
   workspaceRepositorySetup,
 } from "../schemas/workspace-sandbox-script.js";
+import { workspaceSandboxScriptRun } from "../schemas/workspace-sandbox-script-run.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import { workspaceUncheckedAppRepository } from "../schemas/workspace-unchecked-app-repository.js";
+import { repositoryIdNamed, resolvedRepositoryId } from "./repository-ids.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 export interface RepositorySighting {
@@ -176,6 +198,44 @@ const deleteCopiedWorkspaceRepositories = SqlSchema.void({
     ),
 });
 
+const NAMING_ONE_REPOSITORY = [
+  agentTable,
+  agentMilestone,
+  agentPullRequest,
+  agentRepository,
+  githubMentionAgent,
+  githubRepositoryRead,
+  hostWorkspaceSeedFailureTable,
+  originLink,
+  pullRequestChapters,
+  redPullRequestNotice,
+  repositoryPin,
+  task,
+  workspaceDriveRepository,
+  workspaceSandboxScriptRun,
+] as const;
+
+const LISTING_REPOSITORIES = [automation, hostWorkspaceSeedTable] as const;
+
+function moveRepositoryIds({ stale, live }: typeof ReplacementSchema.Type): TaskStoreEffect<void> {
+  return Database.use((db) =>
+    Effect.gen(function* () {
+      for (const table of NAMING_ONE_REPOSITORY) {
+        yield* db.update(table).set({ repositoryId: live }).where(eq(table.repositoryId, stale));
+      }
+
+      for (const table of LISTING_REPOSITORIES) {
+        yield* db
+          .update(table)
+          .set({
+            repositoryIds: sql`array_replace(${table.repositoryIds}, ${stale}::bigint, ${live}::bigint)`,
+          })
+          .where(arrayContains(table.repositoryIds, [stale]));
+      }
+    }),
+  );
+}
+
 const deleteReplaced = SqlSchema.void({
   Request: ReplacementSchema,
   execute: ({ stale }) =>
@@ -193,6 +253,7 @@ function replaceRepository(stale: number, seen: typeof SightingSchema.Type): Tas
     yield* copyWorkspaceRepositories(replacement);
     yield* moveRunActions(replacement);
     yield* deleteCopiedWorkspaceRepositories(replacement);
+    yield* moveRepositoryIds(replacement);
     yield* deleteReplaced(replacement);
   });
 }
@@ -288,13 +349,17 @@ const copyPins = SqlSchema.void({
             .select({
               userId: repositoryPin.userId,
               repository: sql<string>`${to}::text`.as("repository"),
+              repositoryId: repositoryIdNamed(to).as("repository_id"),
               pinnedAt: sql<Date>`min(${repositoryPin.pinnedAt})`.as("pinned_at"),
             })
             .from(repositoryPin)
             .where(and(namedAs(repositoryPin.repository, from), ne(repositoryPin.repository, to)))
             .groupBy(repositoryPin.userId),
         )
-        .onConflictDoNothing(),
+        .onConflictDoUpdate({
+          target: [repositoryPin.userId, repositoryPin.repository],
+          set: { repositoryId: resolvedRepositoryId(repositoryPin.repositoryId) },
+        }),
     ),
 });
 
@@ -319,13 +384,17 @@ const copyReads = SqlSchema.void({
             .select({
               userId: githubRepositoryRead.userId,
               repository: sql<string>`${to.toLowerCase()}::text`.as("repository"),
+              repositoryId: repositoryIdNamed(to).as("repository_id"),
               readable: githubRepositoryRead.readable,
               checkedAt: githubRepositoryRead.checkedAt,
             })
             .from(githubRepositoryRead)
             .where(eq(githubRepositoryRead.repository, from.toLowerCase())),
         )
-        .onConflictDoNothing(),
+        .onConflictDoUpdate({
+          target: [githubRepositoryRead.userId, githubRepositoryRead.repository],
+          set: { repositoryId: resolvedRepositoryId(githubRepositoryRead.repositoryId) },
+        }),
     ),
 });
 

@@ -11,6 +11,7 @@ import {
   type PullRequestChaptersFailure,
 } from "../pull-request-chapters-vocabulary.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
+import { repositoryIdNamed, resolvedRepositoryId } from "./repository-ids.js";
 import { reachesWorkspace } from "./workspace-store.js";
 
 export const CHAPTER_GENERATION_STALE_MS = 5 * 60_000;
@@ -111,6 +112,7 @@ const upsertClaim = findRows({
         .insert(pullRequestChapters)
         .values({
           ...request,
+          repositoryId: repositoryIdNamed(request.repository),
           status: PULL_REQUEST_CHAPTERS_STATUS.GENERATING,
           startedAt: now,
           createdAt: now,
@@ -124,6 +126,7 @@ const upsertClaim = findRows({
             pullRequestChapters.headSha,
           ],
           set: {
+            repositoryId: resolvedRepositoryId(pullRequestChapters.repositoryId),
             baseSha: request.baseSha,
             status: PULL_REQUEST_CHAPTERS_STATUS.GENERATING,
             failureKind: null,

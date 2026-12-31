@@ -14,6 +14,7 @@ import { agentTable, type StoredPullRequest } from "../schemas/agent.js";
 import { agentMilestone } from "../schemas/agent-milestone.js";
 import { turns } from "../schemas/storage.js";
 import type { AgentStoreEffect } from "./agent-store.js";
+import { repositoryIdNamed } from "./repository-ids.js";
 
 const MILESTONE_BOUNDS = { LISTED: 40, FAILED_CHECKS: 5, CHECK_NAME_CHARS: 120 } as const;
 
@@ -86,6 +87,7 @@ export function recordPullRequestMilestones(
           kind,
           at,
           repository,
+          repositoryId: repositoryIdNamed(repository),
           number: pullRequest.number,
           failedChecks: kind === AGENT_MILESTONE.CHECKS_FAILED && named.length > 0 ? named : null,
         })),
@@ -113,7 +115,14 @@ export function recordReviewMilestone(
     Database.use((db) =>
       db
         .insert(agentMilestone)
-        .values(agentIds.map((agentId) => ({ ...step, agentId, kind: AGENT_MILESTONE.REVIEWED })))
+        .values(
+          agentIds.map((agentId) => ({
+            ...step,
+            repositoryId: repositoryIdNamed(step.repository),
+            agentId,
+            kind: AGENT_MILESTONE.REVIEWED,
+          })),
+        )
         .onConflictDoNothing({ target: [agentMilestone.agentId, agentMilestone.reviewId] }),
     ),
   );

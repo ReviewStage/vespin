@@ -25,6 +25,7 @@ import { agentWakeupTable } from "../schemas/agent-wakeup.js";
 import { redPullRequestNotice } from "../schemas/red-pull-request-notice.js";
 import { turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
+import { repositoryIdNamed } from "./repository-ids.js";
 
 type RedPullRequestEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -221,6 +222,7 @@ const claimNotice = SqlSchema.findAll({
         .values({
           organizationId,
           repository: repository.toLowerCase(),
+          repositoryId: repositoryIdNamed(repository),
           number,
           day,
           managerAgentId,
