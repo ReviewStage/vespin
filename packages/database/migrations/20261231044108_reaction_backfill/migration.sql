@@ -17,10 +17,10 @@ DECLARE
 	v_source text;
 	v_copied bigint;
 	v_left bigint;
-	v_idle int;
+	v_deadline timestamptz;
 BEGIN
 	FOREACH v_source IN ARRAY v_sources LOOP
-		v_idle := 0;
+		v_deadline := clock_timestamp() + interval '2 minutes';
 		LOOP
 			v_copied := 0;
 			BEGIN
@@ -29,15 +29,17 @@ BEGIN
 				NULL;
 			END;
 			COMMIT;
-			CONTINUE WHEN v_copied > 0;
+			IF v_copied > 0 THEN
+				v_deadline := clock_timestamp() + interval '2 minutes';
+				CONTINUE;
+			END IF;
 			EXECUTE format('SELECT count(*) ' || v_missing, v_source) INTO v_left;
 			EXIT WHEN v_left = 0;
-			v_idle := v_idle + 1;
-			IF v_idle > 20 THEN
+			IF clock_timestamp() > v_deadline THEN
 				RAISE EXCEPTION '% reactions could not be copied: %', v_left, v_source;
 			END IF;
 			COMMIT;
-			PERFORM pg_sleep(0.5);
+			PERFORM pg_sleep(1);
 		END LOOP;
 	END LOOP;
 END
