@@ -144,6 +144,7 @@
     "./models/sandbox-pool": "./src/models/sandbox-pool.js",
     "./models/agent-runner-record": "./src/models/agent-runner-record.js",
     "./models/agent-wakeups": "./src/models/agent-wakeups.js",
+    "./models/agent-working-boards": "./src/models/agent-working-boards.js",
     "./models/due-checks": "./src/models/due-checks.js",
     "./models/agent-chat-reads": "./src/models/agent-chat-reads.js",
     "./models/comment-thread-delete": "./src/models/comment-thread-delete.js",

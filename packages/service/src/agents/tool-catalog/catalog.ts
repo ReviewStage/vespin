@@ -209,6 +209,12 @@ import {
 } from "../task-section-tools.js";
 import { CREATE_TASK_TOOL, READ_TASK_TOOL, runCreateTask, runReadTask } from "../task-tools.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
+import {
+  READ_WORKING_BOARD_TOOL,
+  runReadWorkingBoard,
+  runUpdateWorkingBoard,
+  UPDATE_WORKING_BOARD_TOOL,
+} from "../working-board-tools.js";
 import { RETIRED_LIST_KEYS } from "../workspace-agents.js";
 import { LIST_WORKSPACE_MEMBERS_TOOL, runListWorkspaceMembers } from "../workspace-member-tool.js";
 import { runWorkspaceSetup, WORKSPACE_SETUP_TOOL } from "../workspace-setup-tool.js";
@@ -674,6 +680,8 @@ const CATALOG = [
   agentTool(SEARCH_MEMORY_TOOL, runAgentRecall, MANAGER_LOADED),
   agentTool(LIST_MEMORIES_TOOL, runAgentListMemories),
   agentTool(FORGET_MEMORY_TOOL, runAgentForget),
+  agentTool(READ_WORKING_BOARD_TOOL, runReadWorkingBoard, { gates: [TOOL_GATE.MANAGER] }),
+  agentTool(UPDATE_WORKING_BOARD_TOOL, runUpdateWorkingBoard, { gates: [TOOL_GATE.MANAGER] }),
   commentTool(READ_COMMENTS_TOOL),
   commentTool(REPLY_TO_COMMENT_TOOL),
   commentTool(UPDATE_COMMENT_TOOL),

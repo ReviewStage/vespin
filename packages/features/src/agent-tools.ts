@@ -42,6 +42,8 @@ export const AGENT_TOOL = {
   SEARCH_MEMORY: "search_memory",
   LIST_MEMORIES: "list_memories",
   FORGET_MEMORY: "forget_memory",
+  READ_WORKING_BOARD: "read_working_board",
+  UPDATE_WORKING_BOARD: "update_working_board",
   WEB_SEARCH: "web_search",
   READ_WEB_PAGE: "read_web_page",
   RUN_ON_MAC: "run_on_mac",

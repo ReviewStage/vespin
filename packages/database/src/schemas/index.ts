@@ -24,6 +24,8 @@ export * from "./agent-sandbox.js";
 
 export * from "./agent-session-sandbox.js";
 
+export * from "./agent-working-board.js";
+
 export * from "./attachment.js";
 
 export * from "./attachment-blob-tombstone.js";

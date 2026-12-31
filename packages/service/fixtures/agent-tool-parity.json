@@ -655,7 +655,9 @@
       "schedule_wakeup",
       "chat_send",
       "chat_search",
-      "list_open_asks"
+      "list_open_asks",
+      "read_working_board",
+      "update_working_board"
     ]
   }
 }
