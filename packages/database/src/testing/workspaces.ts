@@ -89,6 +89,14 @@ export const openWorkspace = (ownerId: string) =>
     return id;
   });
 
+export const makePersonal = (organizationId: string, userId: string) =>
+  Database.use((db) =>
+    db
+      .update(organization)
+      .set({ personalUserId: userId })
+      .where(eq(organization.id, organizationId)),
+  );
+
 export interface TestInstallation {
   readonly installationId: number;
   readonly accountId: number;
