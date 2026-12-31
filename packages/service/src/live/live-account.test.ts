@@ -23,10 +23,11 @@ import {
 } from "@repo/database/models/installed-skill-store";
 import { queueMachineCommand } from "@repo/database/models/machine-command-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
+import { markTargetRead } from "@repo/database/models/read-state";
 import { keepRunsOnPick } from "@repo/database/models/runs-on-pick";
-import { markThreadRead } from "@repo/database/models/thread-reads";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { jsonMerged } from "@repo/database/preferences-json";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -44,7 +45,6 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import {
   ACCOUNT_PREFERENCES_READ,
   accountPreferencesOfLiveRows,
@@ -990,11 +990,20 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
         const past = whole.stamps.sync?.next;
         assert.ok(past !== undefined);
 
-        const thread = { agentId: manager.id, kind: THREAD_KIND.MANAGER_CHAT, threadId: key };
-        yield* markThreadRead(eli, thread, new Date(now));
-        yield* markThreadRead(dana, { ...thread, threadId: randomUUID() }, new Date(now));
+        const thread = {
+          kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
+          agentId: manager.id,
+          threadId: key,
+        };
+
+        yield* markTargetRead(yield* memberDb(eli), thread, new Date(now));
+        yield* markTargetRead(
+          yield* memberDb(dana),
+          { ...thread, threadId: randomUUID() },
+          new Date(now),
+        );
         assert.deepEqual(unreadIn(yield* asked("")), [[id, true]]);
-        yield* markThreadRead(dana, thread, new Date(now));
+        yield* markTargetRead(yield* memberDb(dana), thread, new Date(now));
         assert.deepEqual(unreadIn(yield* asked(past)), [[id, false]]);
       }),
   );

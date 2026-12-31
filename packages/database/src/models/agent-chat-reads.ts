@@ -8,10 +8,9 @@ import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { chatColumns, inboxMessage } from "../schemas/inbox-message.js";
 import { readState } from "../schemas/read-state.js";
-import { threadRead } from "../schemas/thread-read.js";
-import { THREAD_KIND } from "../thread-read-vocabulary.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 import { markTargetRead, markTargetSeen, markTargetUnread, readersMarkOn } from "./read-state.js";
+import { threadMark, threadMarkIs } from "./thread-reads.js";
 
 const stampSaid = SqlSchema.void({
   Request: Schema.Struct({ agentId: Schema.String, now: Schema.Date }),
@@ -44,19 +43,18 @@ const findUnreadMessage = SqlSchema.findOneOption({
         .from(inboxMessage)
         .leftJoin(readState, readersMarkOn({ userId }, READ_STATE_TARGET.AGENT, agentId))
         .leftJoin(
-          threadRead,
-          and(
-            eq(threadRead.agentId, agentId),
-            eq(threadRead.userId, userId),
-            eq(threadRead.threadKind, THREAD_KIND.MANAGER_CHAT),
-            sql`${threadRead.threadId} = coalesce(${chatColumns.threadRoot}, ${chatColumns.id})`,
-          ),
+          threadMark,
+          threadMarkIs(threadMark, {
+            userId,
+            agentId,
+            threadId: sql`coalesce(${chatColumns.threadRoot}, ${chatColumns.id})`,
+          }),
         )
         .where(
           and(
             eq(chatColumns.agentId, agentId),
             eq(chatColumns.id, messageId),
-            sql`coalesce(greatest(${readState.readThrough}, ${threadRead.readThrough}) < ${chatColumns.createdAt}, true)`,
+            sql`coalesce(greatest(${readState.readThrough}, ${threadMark.readThrough}) < ${chatColumns.createdAt}, true)`,
           ),
         ),
     ),

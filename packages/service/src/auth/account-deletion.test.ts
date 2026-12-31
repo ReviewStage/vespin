@@ -11,7 +11,7 @@ import { markAgentRead } from "@repo/database/models/agent-chat-reads";
 import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
-import { markTargetUnread, readReadStates } from "@repo/database/models/read-state";
+import { markTargetUnread, readReadState, readReadStates } from "@repo/database/models/read-state";
 import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
 import { workspaceSeams } from "@repo/database/models/workspace-seams";
 import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
@@ -405,9 +405,18 @@ it.effect(
 
         for (const drive of [...left, sharedDrive]) route.sandboxes.state.volumes.add(drive);
 
+        const thread = {
+          kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
+          agentId,
+          threadId: "release",
+        };
+
+        yield* markTargetUnread(reader, thread);
+
         const deleted = yield* route.post("delete-user", {}, ada.cookie);
 
         assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
+        assert.equal((yield* readReadState(reader, thread)).markedUnread, false);
         assert.deepEqual(route.sandboxes.state.deletedVolumes.toSorted(), left.toSorted());
         assert.deepEqual([...route.sandboxes.state.volumes], [sharedDrive]);
         assert.deepEqual(

@@ -53,7 +53,6 @@ import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { sectionEntry, taskSection } from "../schemas/task-section.js";
-import { threadRead } from "../schemas/thread-read.js";
 import { userPin } from "../schemas/user-pin.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-variable.js";
@@ -555,14 +554,6 @@ export const commentThreadReadSync = defineSyncTable(commentThreadRead, {
   log: LOG.EVERY,
 });
 
-export const threadReadSync = defineSyncTable(threadRead, {
-  topics: [
-    { kind: TOPIC.ACCOUNT, column: threadRead.userId },
-    { kind: TOPIC.ACCOUNT_INBOX, column: threadRead.userId },
-  ],
-  log: LOG.EVERY,
-});
-
 export const laterItemSync = defineSyncTable(laterItem, {
   topics: [
     { kind: TOPIC.ACCOUNT, column: laterItem.userId },
@@ -1046,7 +1037,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   sectionEntrySync,
   userPinSync,
   commentThreadReadSync,
-  threadReadSync,
   laterItemSync,
   machineCommandSync,
   machineCommandAskSync,

@@ -178,8 +178,6 @@ export * from "./task-page.js";
 
 export * from "./task-section.js";
 
-export * from "./thread-read.js";
-
 export * from "./usage.js";
 
 export * from "./user-pin.js";

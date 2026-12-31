@@ -18,16 +18,18 @@ import {
 } from "@repo/database/models/manager-chat-reactions";
 import { closeToEveryone } from "@repo/database/models/manager-everyone-store";
 import {
+  markTargetRead,
+  markTargetUnread,
+  readReadState,
+  readReadStates,
+} from "@repo/database/models/read-state";
+import {
   claimSlackThreadChatRoot,
   linkSlackInstallation,
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
 import type { SyncWindowRow } from "@repo/database/models/sync-log";
-import {
-  markThreadRead,
-  markThreadUnread,
-  readThreadMarks,
-} from "@repo/database/models/thread-reads";
+import { READ_STATE_TARGET, type ReadStateTargetKind } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
@@ -37,8 +39,8 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
+import { readState } from "@repo/database/schemas/read-state";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
-import { threadRead } from "@repo/database/schemas/thread-read";
 import {
   CONVERSATION_RUNTIME,
   INBOX_ATTACHMENT_KIND,
@@ -55,12 +57,11 @@ import {
   laterItemSync,
   managerChatPinSync,
   managerChatReactionSync,
+  readStateSync,
   slackAgentThreadSync,
-  threadReadSync,
   userSync,
 } from "@repo/database/sync/tables";
 import { getTestDB, joinManager, joinWorkspace, openWorkspace } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
@@ -92,6 +93,7 @@ import {
   answerInboxAsk,
   closeInboxItemAsMember,
   INBOX_ASK_ANSWER,
+  markedThreadIds,
   markInboxItemRead,
   markInboxItemSeen,
   markInboxItemUnread,
@@ -273,6 +275,24 @@ const topicsOf = (reader: string) =>
 
     return Effect.isEffect(looked) ? yield* looked : looked;
   });
+
+it("a moved read mark names a thread only where it is a thread's", () => {
+  const markOf = (targetKind: ReadStateTargetKind, scopeId: string): SyncWindowRow => ({
+    table: readStateSync.name,
+    key: [{ target_kind: targetKind, target_id: "a", scope_id: scopeId }],
+    topics: [],
+    reached: true,
+  });
+
+  const { MANAGER_CHAT_THREAD, ...unscoped } = READ_STATE_TARGET;
+  const others = Object.values(unscoped).map((kind) => markOf(kind, ""));
+
+  assert.deepEqual(markedThreadIds(syncMovedOf(others)), []);
+  assert.deepEqual(
+    markedThreadIds(syncMovedOf([...others, markOf(MANAGER_CHAT_THREAD, "release")])),
+    ["release"],
+  );
+});
 
 it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
   it.effect(
@@ -731,8 +751,9 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
             row: rowOf(laterItemSync, laterItem.messageId, reminded.replyRow),
             marked: [reminded.root],
           },
-          { row: rowOf(threadReadSync, threadRead.threadId, read.root), marked: [read.root] },
-          { row: rowOf(threadReadSync, threadRead.threadId, pinned.root), marked: [pinned.root] },
+          { row: rowOf(readStateSync, readState.scopeId, read.root), marked: [read.root] },
+          { row: rowOf(readStateSync, readState.scopeId, pinned.root), marked: [pinned.root] },
+          { row: rowOf(readStateSync, readState.scopeId, "") },
           {
             row: rowOf(agentSync, agentTable.id, closed, [
               [TOPIC.WORKSPACE_MANAGER_CHATS, workspace],
@@ -965,9 +986,13 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
           [replied, false, true],
         ]);
 
-        yield* markThreadRead(
-          reader,
-          { agentId: manager, kind: THREAD_KIND.MANAGER_CHAT, threadId: mentionedAgain },
+        yield* markTargetRead(
+          yield* memberDb(reader),
+          {
+            agentId: manager,
+            kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
+            threadId: mentionedAgain,
+          },
           at(6),
         );
         assert.deepEqual(
@@ -1084,7 +1109,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
       assert.equal(current.before, current.threads.at(-2)?.latestSeq);
 
       const markedElsewhere: SyncMoved = {
-        keys: (table) => (table === threadReadSync ? [mentioned] : []),
+        keys: (table) => (table === readStateSync ? [mentioned] : []),
         topics: () => [],
         named: () => [],
       };
@@ -1461,21 +1486,23 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
 
         const readPastThread = {
           agentId: manager,
-          kind: THREAD_KIND.MANAGER_CHAT,
+          kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
           threadId: readPast,
         };
 
-        yield* markThreadRead(reader, readPastThread, at(20));
+        yield* markTargetRead(yield* memberDb(reader), readPastThread, at(20));
 
         const marksOf = (userId: string) =>
           Effect.map(
-            readThreadMarks(
-              userId,
-              THREAD_KIND.MANAGER_CHAT,
-              [last, followed, resolved, resolvedEarly, readPast].map((threadId) => ({
-                agentId: manager,
-                threadId,
-              })),
+            Effect.flatMap(memberDb(userId), (db) =>
+              readReadStates(
+                db,
+                [last, followed, resolved, resolvedEarly, readPast].map((threadId) => ({
+                  kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
+                  agentId: manager,
+                  threadId,
+                })),
+              ),
             ),
             (marks) => marks.map(({ readThrough, doneThrough }) => [readThrough, doneThrough]),
           );
@@ -1525,10 +1552,18 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
 
         const markOf = (userId: string) =>
           Effect.map(
-            readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, [
-              { agentId: manager, threadId: marked },
-            ]),
-            ([mark]) => [mark?.readThrough, mark?.markedUnread, mark?.doneThrough],
+            Effect.flatMap(memberDb(userId), (db) =>
+              readReadState(db, {
+                kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
+                agentId: manager,
+                threadId: marked,
+              }),
+            ),
+            ({ readThrough, markedUnread, doneThrough }) => [
+              readThrough,
+              markedUnread,
+              doneThrough,
+            ],
           );
 
         const outsiderDb = yield* memberDb(outsider);
@@ -1551,7 +1586,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
 
         const markedThread = {
           agentId: manager,
-          kind: THREAD_KIND.MANAGER_CHAT,
+          kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
           threadId: marked,
         };
 
@@ -1574,12 +1609,12 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         ]);
         assert.deepEqual(yield* markOf(owner), [null, false, null]);
 
-        yield* markThreadRead(reader, markedThread, at(23));
+        yield* markTargetRead(yield* memberDb(reader), markedThread, at(23));
         assert.deepEqual(yield* itemOf(reader), [false, at(23).getTime()], "the thread's own mark");
         assert.deepEqual((yield* itemOf(owner))[0], true, "a teammate's read is their own");
 
         assert.deepEqual(yield* markInboxItemRead(db, markedAsk.id), {}, "nothing moved");
-        yield* markThreadUnread(reader, markedThread, at(21));
+        yield* markTargetUnread(yield* memberDb(reader), markedThread, at(21));
         const { marked: threads } = yield* markInboxAndThreadsRead(db, workspace);
         assert.equal(threads, 3, "the two threads replied in and this one");
         assert.equal((yield* itemOf(reader))[0], false);

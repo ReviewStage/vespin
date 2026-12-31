@@ -421,13 +421,6 @@
   "packages/database/src/models/task-block-store.ts": ["taskBlockIdsFor", "taskBlockedFor"],
   "packages/database/src/models/task-pages.ts": ["writePage"],
   "packages/database/src/models/task-section-store.ts": ["entryReadableBy", "sectionReadableBy"],
-  "packages/database/src/models/thread-reads.ts": [
-    "markThreadDone",
-    "markThreadRead",
-    "markThreadSeen",
-    "markThreadUnread",
-    "readThreadMarks"
-  ],
   "packages/database/src/models/tool-result-purge.ts": ["purgeToolResults"],
   "packages/database/src/models/turn-state.ts": [
     "releasePlanWaitedTurns",
