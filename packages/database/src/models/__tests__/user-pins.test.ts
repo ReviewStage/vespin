@@ -238,6 +238,8 @@ it.layer(getTestDB())("a member's pins", (it) => {
       yield* client`insert into task_pin (user_id, task_id, position, pinned_at) values (${dean}, ${taskId}, 'a1', '2026-12-01T00:00:00Z')`;
       yield* client`insert into agent_pin (user_id, agent_id, position, pinned_at) values (${dean}, ${manager.id}, null, '2026-12-02T00:00:00Z')`;
 
+      yield* Database.use((db) => db.delete(userPin).where(eq(userPin.userId, dean)));
+
       const copied = Effect.forEach(yield* migrationStatements(MIGRATION), (statement) =>
         client.unsafe(statement),
       );
@@ -259,6 +261,36 @@ it.layer(getTestDB())("a member's pins", (it) => {
       );
 
       assert.deepEqual(pinnedAt, [{ at: new Date("2026-12-02T00:00:00Z") }]);
+    }),
+  );
+
+  it.effect("follow what the release before writes to the two old tables, and no one else's", () =>
+    Effect.gen(function* () {
+      const client = yield* SqlClient.SqlClient;
+      const { dean, charles, workspace } = yield* openPinned;
+
+      const { id: taskId } = yield* createTask(dean, {
+        organizationId: workspace,
+        name: "Rollout",
+      });
+
+      const agentId = yield* openTaskAgent(dean, workspace, taskId);
+      const before = yield* pinsOf(dean);
+      const teammates = yield* pinsOf(charles);
+
+      yield* client`insert into task_pin (user_id, task_id, position, pinned_at) values (${dean}, ${taskId}, null, now())`;
+      yield* client`insert into agent_pin (user_id, agent_id, position, pinned_at) values (${dean}, ${agentId}, 'b2', now())`;
+      yield* client`update task_pin set position = 'b1' where user_id = ${dean} and task_id = ${taskId}`;
+
+      const pinnedTask = { kind: TASK, id: taskId, position: "b1" };
+      const pinnedAgent = { kind: AGENT, id: agentId, position: "b2" };
+      assert.deepEqual(yield* pinsOf(dean), [...before, pinnedTask, pinnedAgent]);
+
+      yield* client`delete from agent_pin where user_id = ${dean} and agent_id = ${agentId}`;
+      assert.deepEqual(yield* pinsOf(dean), [...before, pinnedTask]);
+      yield* client`delete from task where id = ${taskId}`;
+      assert.deepEqual(yield* pinsOf(dean), before);
+      assert.deepEqual(yield* pinsOf(charles), teammates);
     }),
   );
 
