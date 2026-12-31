@@ -1,9 +1,6 @@
 import { liveKeysIn } from "@repo/database/core/live-statement";
-import {
-  attachment,
-  descriptionComment,
-  descriptionCommentThread,
-} from "@repo/database/schemas/attachment";
+import { attachment } from "@repo/database/schemas/attachment";
+import { message, thread } from "@repo/database/schemas/message";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   attachmentSync,
@@ -38,13 +35,9 @@ interface TaskCommentsSubject {
 
 function ofSubject({ id, page, media }: TaskCommentsSubject): SQL | undefined {
   return and(
-    eq(descriptionCommentThread.taskId, id),
-    page === EMPTY_SUBJECT_PARAM
-      ? isNull(descriptionCommentThread.pageId)
-      : eq(descriptionCommentThread.pageId, page),
-    media === EMPTY_SUBJECT_PARAM
-      ? isNull(descriptionCommentThread.mediaId)
-      : eq(descriptionCommentThread.mediaId, media),
+    eq(thread.taskId, id),
+    page === EMPTY_SUBJECT_PARAM ? isNull(thread.pageId) : eq(thread.pageId, page),
+    media === EMPTY_SUBJECT_PARAM ? isNull(thread.mediaId) : eq(thread.mediaId, media),
   );
 }
 
@@ -65,9 +58,7 @@ function threadsStatement(
 
 function entriesStatement(subject: TaskCommentsSubject, reached: SQL, narrowed?: SQL) {
   return commentEntriesStatement(TASK_COMMENTS_READ.parts.entries, (rows) =>
-    rows.where(
-      and(eq(descriptionComment.taskId, subject.id), ofSubject(subject), reached, narrowed),
-    ),
+    rows.where(and(eq(thread.taskId, subject.id), ofSubject(subject), reached, narrowed)),
   );
 }
 
@@ -111,9 +102,9 @@ export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
           params.userId,
           params,
           reached,
-          liveKeysIn(descriptionCommentThread.id, keys.threads),
+          liveKeysIn(thread.id, keys.threads),
         ),
-        entries: entriesStatement(params, reached, liveKeysIn(descriptionComment.id, keys.entries)),
+        entries: entriesStatement(params, reached, liveKeysIn(message.id, keys.entries)),
         files: filesStatement(params, reached, movedCommentFiles(keys)),
       };
     },

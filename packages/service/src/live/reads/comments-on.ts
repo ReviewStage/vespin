@@ -1,6 +1,6 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { descriptionComment, descriptionCommentThread } from "@repo/database/schemas/attachment";
+import { message, thread } from "@repo/database/schemas/message";
 import { descriptionCommentSync, descriptionCommentThreadSync } from "@repo/database/sync/tables";
 import type { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import { and, eq, type SQL } from "drizzle-orm";
@@ -21,19 +21,16 @@ export function withheldComments(off: SQL, moved: SyncMoved) {
   return {
     threads: liveStatementOf(
       queryBuilder
-        .select({ id: descriptionCommentThread.id })
-        .from(descriptionCommentThread)
-        .where(and(liveKeysIn(descriptionCommentThread.id, keys.threads), off)),
+        .select({ id: thread.id })
+        .from(thread)
+        .where(and(liveKeysIn(thread.id, keys.threads), off)),
     ),
     entries: liveStatementOf(
       queryBuilder
-        .select({ id: descriptionComment.id })
-        .from(descriptionComment)
-        .leftJoin(
-          descriptionCommentThread,
-          eq(descriptionCommentThread.id, descriptionComment.threadId),
-        )
-        .where(and(liveKeysIn(descriptionComment.id, keys.entries), off)),
+        .select({ id: message.id })
+        .from(message)
+        .leftJoin(thread, eq(thread.id, message.threadId))
+        .where(and(liveKeysIn(message.id, keys.entries), off)),
     ),
   };
 }
@@ -75,8 +72,8 @@ export function commentsOn(
         const keys = movedCommentKeys(moved);
 
         return statements(params, reached, {
-          threads: liveKeysIn(descriptionCommentThread.id, keys.threads),
-          entries: liveKeysIn(descriptionComment.id, keys.entries),
+          threads: liveKeysIn(thread.id, keys.threads),
+          entries: liveKeysIn(message.id, keys.entries),
           files: movedCommentFiles(keys),
         });
       },

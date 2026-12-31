@@ -212,6 +212,7 @@
     "./schemas/github-installation": "./src/schemas/github-installation.js",
     "./schemas/inbox": "./src/schemas/inbox.js",
     "./schemas/attachment": "./src/schemas/attachment.js",
+    "./schemas/message": "./src/schemas/message.js",
     "./schemas/comment-thread-read": "./src/schemas/comment-thread-read.js",
     "./schemas/attachment-blob-tombstone": "./src/schemas/attachment-blob-tombstone.js",
     "./schemas/inbox-item-read": "./src/schemas/inbox-item-read.js",

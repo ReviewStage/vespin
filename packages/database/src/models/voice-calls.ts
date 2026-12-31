@@ -7,7 +7,7 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import { findRow, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
-import { descriptionCommentThread } from "../schemas/attachment.js";
+import { thread } from "../schemas/message.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
@@ -224,14 +224,7 @@ const deleteEmptyTask = SqlSchema.void({
             ),
           ),
           not(exists(child)),
-          not(
-            exists(
-              db
-                .select({ id: descriptionCommentThread.id })
-                .from(descriptionCommentThread)
-                .where(eq(descriptionCommentThread.taskId, taskId)),
-            ),
-          ),
+          not(exists(db.select({ id: thread.id }).from(thread).where(eq(thread.taskId, taskId)))),
           not(
             exists(
               db

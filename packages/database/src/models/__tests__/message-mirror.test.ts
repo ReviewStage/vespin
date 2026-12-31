@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { memberDb } from "../../core/scoped-db.js";
 import {
@@ -15,6 +15,7 @@ import {
   openTaskAgent,
   openWorkspace,
 } from "../../testing/index.js";
+import { readCommentThread } from "../comment-threads.js";
 import { type ManagerChatWrite, writeManagerChatMessage } from "../manager-chat-messages.js";
 import { readMessageMirrorDrift } from "../message-mirror.js";
 
@@ -305,5 +306,19 @@ it.layer(getTestDB())("the message mirror", (it) => {
         yield* backfill;
         expect(yield* drift).toEqual({ ...none, differing: 1 });
       }),
+  );
+
+  it.effect("answers no comment thread for the id of a chat's or a transcript's", () =>
+    Effect.gen(function* () {
+      const { sql, owner, manager } = yield* openWorld;
+      const db = yield* memberDb(owner);
+      yield* sql`insert into messages (id, user_id, conversation_id, seq, client_id, role, parts, placed_at)
+        values (${randomUUID()}, ${owner}, ${manager.conversationId}, 900003, 'line-3', 'user', '[]', now())`;
+
+      for (const id of [manager.id, manager.conversationId]) {
+        expect(yield* sql`select 1 from thread where id = ${id}`).toHaveLength(1);
+        expect(yield* readCommentThread(db, id)).toEqual(Option.none());
+      }
+    }),
   );
 });

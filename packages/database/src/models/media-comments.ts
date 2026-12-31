@@ -14,8 +14,9 @@ import { SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseClient } from "../core/query.js";
 import { type MemberDatabase, memberDb } from "../core/scoped-db.js";
-import { attachment, descriptionCommentThread } from "../schemas/attachment.js";
+import { attachment } from "../schemas/attachment.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
+import { thread } from "../schemas/message.js";
 import {
   type AttachmentBody,
   attachmentBodyFields,
@@ -85,8 +86,8 @@ const findCommentedCopies = SqlSchema.findAll({
     Database.use((store) =>
       store
         .selectDistinct({ id: attachment.id })
-        .from(descriptionCommentThread)
-        .innerJoin(attachment, eq(attachment.id, descriptionCommentThread.attachmentId))
+        .from(thread)
+        .innerJoin(attachment, eq(attachment.id, thread.attachmentId))
         .innerJoin(copiedFrom, eq(copiedFrom.sha256, attachment.sha256))
         .where(
           and(
@@ -115,18 +116,15 @@ const findPictureCommentCounts = SqlSchema.findAll({
       store
         .select({
           attachmentId: attachment.id,
-          open: sql<number>`count(*) filter (where ${descriptionCommentThread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN})::int`,
+          open: sql<number>`count(*) filter (where ${thread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN})::int`,
           total: sql<number>`count(*)::int`,
           unread: sql<number>`count(*) filter (where ${openUnreadFor(db.userId)})::int`,
         })
-        .from(descriptionCommentThread)
+        .from(thread)
         .leftJoin(commentThreadRead, readerMarkOn(db.userId))
-        .innerJoin(attachment, eq(attachment.id, descriptionCommentThread.attachmentId))
+        .innerJoin(attachment, eq(attachment.id, thread.attachmentId))
         .where(
-          and(
-            inArray(descriptionCommentThread.attachmentId, [...attachmentIds]),
-            attachmentReadableBy(db.userId),
-          ),
+          and(inArray(thread.attachmentId, [...attachmentIds]), attachmentReadableBy(db.userId)),
         )
         .groupBy(attachment.id),
     ),

@@ -14,6 +14,7 @@ import {
 import { user } from "@repo/database/schemas/auth";
 import { commentThreadRead } from "@repo/database/schemas/comment-thread-read";
 import { descriptionCommentReaction } from "@repo/database/schemas/description-comment-reaction";
+import { message, thread } from "@repo/database/schemas/message";
 import {
   attachmentSync,
   commentThreadReadSync,
@@ -22,35 +23,41 @@ import {
   descriptionCommentThreadSync,
 } from "@repo/database/sync/tables";
 import type { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
-import { DESCRIPTION_COMMENT_ENTRY } from "@repo/features/description-comment-wire";
+import {
+  DESCRIPTION_COMMENT_ENTRY,
+  type DescriptionCommentActor,
+  type DescriptionCommentEntryKind,
+  type DescriptionCommentScope,
+  type DescriptionCommentStatus,
+} from "@repo/features/description-comment-wire";
 import { and, eq, or, type SQL, sql } from "drizzle-orm";
 import type { SyncMoved } from "../../sync/live-query.js";
-import { liveRowsStatement, type Orderable, outerJoined } from "../live-read-binding.js";
+import { columnAs, liveRowsStatement, type Orderable, outerJoined } from "../live-read-binding.js";
 
 type CommentParts = (typeof TASK_COMMENTS_READ)["parts"];
 
 const THREAD_COLUMNS = {
   ordered: false,
   columns: {
-    id: descriptionCommentThread.id,
-    scope: descriptionCommentThread.scope,
-    quote: descriptionCommentThread.quote,
-    anchorFrom: descriptionCommentThread.anchorFrom,
-    anchorTo: descriptionCommentThread.anchorTo,
-    section: descriptionCommentThread.section,
-    pageId: descriptionCommentThread.pageId,
-    pageVersion: descriptionCommentThread.pageVersion,
-    pageElement: descriptionCommentThread.pageElement,
-    mediaId: descriptionCommentThread.mediaId,
-    mediaRegion: descriptionCommentThread.mediaRegion,
-    mediaTimestampMs: descriptionCommentThread.mediaTimestampMs,
-    status: descriptionCommentThread.status,
-    revision: descriptionCommentThread.revision,
+    id: thread.id,
+    scope: columnAs<DescriptionCommentScope>(thread.scope),
+    quote: columnAs<string>(thread.quote),
+    anchorFrom: thread.anchorFrom,
+    anchorTo: thread.anchorTo,
+    section: columnAs<string>(thread.section),
+    pageId: thread.pageId,
+    pageVersion: thread.pageVersion,
+    pageElement: thread.pageElement,
+    mediaId: thread.mediaId,
+    mediaRegion: thread.mediaRegion,
+    mediaTimestampMs: thread.mediaTimestampMs,
+    status: columnAs<DescriptionCommentStatus>(thread.status),
+    revision: columnAs<number>(thread.revision),
     markedUnread: READER_MARKED_UNREAD,
   },
   instants: {
-    createdAt: descriptionCommentThread.createdAt,
-    updatedAt: descriptionCommentThread.updatedAt,
+    createdAt: thread.createdAt,
+    updatedAt: columnAs<Date>(thread.updatedAt),
     readThrough: READER_READ_THROUGH,
   },
 } as const;
@@ -58,20 +65,20 @@ const THREAD_COLUMNS = {
 const ENTRY_COLUMNS = {
   ordered: false,
   columns: {
-    id: descriptionComment.id,
-    threadId: descriptionComment.threadId,
-    seq: descriptionComment.seq,
-    kind: descriptionComment.kind,
-    actor: descriptionComment.actor,
-    userId: descriptionComment.userId,
+    id: message.id,
+    threadId: message.threadId,
+    seq: sql<number>`${message.seq}::int`,
+    kind: columnAs<DescriptionCommentEntryKind>(message.entryKind),
+    actor: columnAs<DescriptionCommentActor>(message.authorKind),
+    userId: message.authorUserId,
     userName: outerJoined(user.name),
-    agentId: descriptionComment.agentId,
-    words: descriptionComment.words,
-    askedActor: descriptionComment.askedActor,
-    askedAgentId: descriptionComment.askedAgentId,
+    agentId: message.authorAgentId,
+    words: message.text,
+    askedActor: message.askedActor,
+    askedAgentId: message.askedAgentId,
     reactions: COMMENT_REACTIONS,
   },
-  instants: { createdAt: descriptionComment.createdAt, editedAt: descriptionComment.editedAt },
+  instants: { createdAt: message.createdAt, editedAt: message.editedAt },
 } as const;
 
 const FILE_COLUMNS = {
@@ -91,7 +98,7 @@ function threadRows(
 ) {
   return queryBuilder
     .select(selection)
-    .from(descriptionCommentThread)
+    .from(thread)
     .leftJoin(commentThreadRead, readerMarkOn(userId));
 }
 
@@ -100,12 +107,9 @@ function entryRows(
 ) {
   return queryBuilder
     .select(selection)
-    .from(descriptionComment)
-    .innerJoin(
-      descriptionCommentThread,
-      eq(descriptionCommentThread.id, descriptionComment.threadId),
-    )
-    .leftJoin(user, eq(user.id, descriptionComment.userId));
+    .from(message)
+    .innerJoin(thread, eq(thread.id, message.threadId))
+    .leftJoin(user, eq(user.id, message.authorUserId));
 }
 
 function fileRows(selection: LiveSelection<(typeof FILE_COLUMNS)["columns"], object>) {
@@ -113,16 +117,13 @@ function fileRows(selection: LiveSelection<(typeof FILE_COLUMNS)["columns"], obj
     .select(selection)
     .from(attachment)
     .innerJoin(
-      descriptionComment,
+      message,
       and(
-        eq(descriptionComment.id, attachment.descriptionCommentId),
-        eq(descriptionComment.kind, DESCRIPTION_COMMENT_ENTRY.COMMENT),
+        eq(message.id, attachment.descriptionCommentId),
+        eq(message.entryKind, DESCRIPTION_COMMENT_ENTRY.COMMENT),
       ),
     )
-    .innerJoin(
-      descriptionCommentThread,
-      eq(descriptionCommentThread.id, descriptionComment.threadId),
-    );
+    .innerJoin(thread, eq(thread.id, message.threadId));
 }
 
 export function commentThreadsStatement(
@@ -165,7 +166,6 @@ export function movedCommentKeys(moved: SyncMoved) {
 
 export function movedCommentFiles(keys: ReturnType<typeof movedCommentKeys>): SQL {
   return (
-    or(liveKeysIn(attachment.id, keys.files), liveKeysIn(descriptionComment.id, keys.entries)) ??
-    sql`false`
+    or(liveKeysIn(attachment.id, keys.files), liveKeysIn(message.id, keys.entries)) ?? sql`false`
   );
 }

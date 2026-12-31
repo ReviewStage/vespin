@@ -33,6 +33,11 @@ const UNWATCHED: readonly Unwatched[] = [
     because: "a part is written in the transaction that moves its message's revision",
   },
   {
+    tables: ["thread", "message"],
+    reads: ["taskComments", "pageComments", "mediaComments"],
+    because: "a trigger writes them in the transaction that writes their description_comment rows",
+  },
+  {
     tables: ["origin"],
     because: "an origin is written once, before the origin_link that brings it into a read",
   },

@@ -1,6 +1,6 @@
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readPageById } from "@repo/database/models/task-pages";
-import { descriptionCommentThread } from "@repo/database/schemas/attachment";
+import { thread } from "@repo/database/schemas/message";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   attachmentSync,
@@ -24,10 +24,7 @@ interface PageCommentsParams {
 }
 
 function onPage({ id }: PageCommentsParams): SQL {
-  return (
-    and(eq(descriptionCommentThread.pageId, id), isNull(descriptionCommentThread.mediaId)) ??
-    sql`false`
-  );
+  return and(eq(thread.pageId, id), isNull(thread.mediaId)) ?? sql`false`;
 }
 
 function offPage(params: PageCommentsParams): SQL {

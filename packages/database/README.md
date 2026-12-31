@@ -44,4 +44,5 @@ The hosted store's schema, queries, and migrations.
   `message_mirror_*` triggers. A migration that adds, drops, or renames a column
   of a source updates that source's mirror function and its comparison in
   `src/models/message-mirror.ts`. A message's parts stay in
-  `message_part` under the same id. Nothing reads the two tables yet.
+  `message_part` under the same id. Comments are read from
+  them; every other read, and every write, still uses the source tables.
