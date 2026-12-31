@@ -40,6 +40,7 @@ import {
   GAP,
   Inline,
   SETTINGS_ROW_CONTROLS,
+  SETTINGS_SECTION_FRAME,
   SettingsGroup,
   SettingsRow,
   SettingsSection,
@@ -63,11 +64,10 @@ import { useConnectSize } from "./integration-provider-page.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
-import { GitHubAccountRows } from "./workspace-github-accounts.js";
+import { WorkspaceRepositoryList } from "./workspace-github-accounts.js";
 import {
   AddTokenRepository,
   TOKEN_REPOSITORIES_READ,
-  TokenOwnerRows,
   useTokenRepositories,
 } from "./workspace-token-repositories.js";
 
@@ -218,6 +218,21 @@ function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Elem
     repositories.read === TOKEN_REPOSITORIES_READ.FAILED ||
     repositories.listed.length > 0;
 
+  const actions = (
+    <Inline gap={GAP.CONTROL}>
+      <AddTokenRepository
+        workspaceId={workspace.id}
+        repositories={repositories}
+        onRefused={setAddRefusal}
+      />
+      {edits ? (
+        <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => setEditing(true)}>
+          Edit
+        </Button>
+      ) : null}
+    </Inline>
+  );
+
   return (
     <>
       {manages ? (
@@ -267,27 +282,17 @@ function GitHubSections({ workspace }: { workspace: Workspace }): React.JSX.Elem
       ) : owns || edits ? (
         <SettingsSection
           {...settingsSectionHead(SECTION.GITHUB_ACCOUNTS)}
-          action={
-            <Inline gap={GAP.CONTROL}>
-              <AddTokenRepository
-                workspaceId={workspace.id}
-                repositories={repositories}
-                onRefused={setAddRefusal}
-              />
-              {edits ? (
-                <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => setEditing(true)}>
-                  Edit
-                </Button>
-              ) : null}
-            </Inline>
-          }
+          frame={SETTINGS_SECTION_FRAME.NONE}
+          action={owns ? undefined : actions}
           empty={owns ? undefined : noneYetWords(TERM.REPOSITORY)}
         >
           {owns ? (
-            <>
-              <GitHubAccountRows workspaceId={workspace.id} connections={connections} />
-              <TokenOwnerRows repositories={repositories} />
-            </>
+            <WorkspaceRepositoryList
+              workspace={workspace}
+              connections={connections}
+              tokens={repositories}
+              actions={actions}
+            />
           ) : null}
         </SettingsSection>
       ) : null}

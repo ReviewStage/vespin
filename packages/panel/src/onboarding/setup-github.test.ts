@@ -22,6 +22,7 @@ import { GitHubRepositoriesEditor } from "../settings/github-repositories-editor
 import { WorkspaceConnectionGroup } from "../settings/workspace-integrations.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
+import { type } from "../testing/automations-page.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { AppInstall, GitHubSetup, useGitHubReached } from "./setup-github.js";
 
@@ -295,7 +296,7 @@ test("Settings opens the checklist from Edit, Cancel drops the selection, and Sa
       provider: INTEGRATION_PROVIDER.GITHUB,
     }),
   );
-  await vi.waitFor(() => expect(document.body.textContent).toContain("1 repository"));
+  await vi.waitFor(() => expect(repositoriesListed()).toEqual([["acme", ["relay"]]]));
   expect(document.body.querySelector('[role="checkbox"]')).toBeNull();
 
   await pressButton("Edit");
@@ -312,6 +313,13 @@ test("Settings opens the checklist from Edit, Cancel drops the selection, and Sa
     { workspaceId: WORKSPACE_ID, repositories: ["acme/ledger"], checked: true },
   ]);
 });
+
+function repositoriesListed() {
+  return [...document.body.querySelectorAll("ul[aria-labelledby]")].map((list) => [
+    document.getElementById(list.getAttribute("aria-labelledby") ?? "")?.textContent,
+    [...list.querySelectorAll("li")].map((one) => one.textContent),
+  ]);
+}
 
 const ON_TOKEN: WorkspaceTokenRepository = {
   fullName: "acme/ledger",
@@ -369,18 +377,79 @@ test("a repository unchecked on the App and then on the token saves both changes
   );
 });
 
-test("Settings still removes a token repository while GitHub's list cannot be read", async () => {
+test("Settings lists the App's and the token's repositories once an account, searches them, and leaves removing to Edit", async () => {
   const sent = recordSaves();
+
+  const workspace: Workspace = {
+    id: WORKSPACE_ID,
+    name: "Acme",
+    role: WORKSPACE_ROLE.MEMBER,
+    github: { login: "acme", active: true },
+    githubInstallations: [
+      { installationId: 101, login: "acme", active: true },
+      { installationId: 102, login: "empty", active: true },
+    ],
+  };
+
+  mountDrawn(
+    { installed: true, repositories: [RELAY] },
+    createElement(WorkspaceConnectionGroup, { workspace, provider: INTEGRATION_PROVIDER.GITHUB }),
+    [ON_TOKEN, { ...ON_TOKEN, fullName: "Birch/site", removable: false }],
+  );
+  await vi.waitFor(() =>
+    expect(repositoriesListed()).toEqual([
+      ["acme", ["ledger", "relay"]],
+      ["Birch", ["site"]],
+    ]),
+  );
+  expect(document.body.textContent).toContain("emptyNo repositories");
+  expect(document.body.textContent).not.toContain("Token");
+  expect(document.body.querySelector('button[aria-haspopup="menu"]')).toBeNull();
+
+  const search = document.body.querySelector<HTMLInputElement>(
+    'input[aria-label="Search repositories"]',
+  );
+
+  if (search === null) throw new Error("No search field.");
+  type(search, "birch");
+  expect(repositoriesListed()).toEqual([["Birch", ["site"]]]);
+  type(search, "nothing");
+  expect(document.body.textContent).toContain("No repositories match");
+
+  await pressButton("Edit");
+  await openTokenTab();
+  await press("checkbox", "ledger");
+  await pressButton("Save");
+  await vi.waitFor(() =>
+    expect(sent).toEqual([
+      { workspaceId: WORKSPACE_ID, repositories: ["acme/ledger"], added: false },
+    ]),
+  );
+});
+
+test("Settings still lists and removes a token repository while GitHub's list cannot be read", async () => {
+  const sent = recordSaves();
+
+  const workspace: Workspace = {
+    id: WORKSPACE_ID,
+    name: "Acme",
+    role: WORKSPACE_ROLE.OWNER,
+    github: { login: "empty", active: true },
+    githubInstallations: [{ installationId: 102, login: "empty", active: true }],
+  };
 
   mountDrawn(
     undefined,
-    createElement(GitHubRepositoriesEditor, {
-      workspaceId: WORKSPACE_ID,
-      connected: false,
-      onClose: () => undefined,
-    }),
+    createElement(WorkspaceConnectionGroup, { workspace, provider: INTEGRATION_PROVIDER.GITHUB }),
     [ON_TOKEN],
   );
+  await vi.waitFor(() => expect(repositoriesListed()).toEqual([["acme", ["ledger"]]]));
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("emptyCouldn't load repositories"),
+  );
+
+  await pressButton("Edit");
+  await openTokenTab();
   await press("checkbox", "ledger");
   await pressButton("Save");
   await vi.waitFor(() =>
