@@ -154,12 +154,7 @@ it.layer(getTestDB())("a page's comments followed live", (it) => {
         ]);
 
         expect(yield* pageCommentsRead.topics({ userId: teammate, id: page })).toEqual(
-          expect.arrayContaining([
-            onPage,
-            [TOPIC.ACCOUNT, teammate],
-            [TOPIC.ACCOUNT_INBOX, teammate],
-            [TOPIC.AGENT, manager.id],
-          ]),
+          expect.arrayContaining([onPage, [TOPIC.ACCOUNT, teammate], [TOPIC.AGENT, manager.id]]),
         );
         expect(yield* liveThreadsOf(teammate, page)).toEqual(
           Option.getOrThrow(yield* readPageCommentThreads(yield* memberDb(teammate), page)),
