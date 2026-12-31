@@ -149,7 +149,7 @@ export const ORGANIZATION_OPTIONS = {
     member: { additionalFields: { preferences: SERVER_ONLY_JSON } },
     organization: {
       additionalFields: {
-          settings: SERVER_ONLY_JSON,
+        settings: SERVER_ONLY_JSON,
         personalUserId: { type: "string", required: false, input: false, returned: false },
       },
     },

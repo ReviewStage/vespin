@@ -41,6 +41,7 @@ import {
   type DatabaseServices,
   queryBuilder,
   type StoreFailure,
+  violatesUnique,
 } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import type { ScopedDatabase, WorkspaceDatabase } from "../core/scoped-db.js";
@@ -172,6 +173,8 @@ const findOwnedPersonalOrganization = SqlSchema.findOneOption({
     ),
 });
 
+const PERSONAL_USER_KEY = "organization_personal_user_id_key";
+
 const updatePersonalUser = SqlSchema.void({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
   execute: ({ userId, organizationId }) =>
@@ -179,7 +182,18 @@ const updatePersonalUser = SqlSchema.void({
       db
         .update(organization)
         .set({ personalUserId: userId })
-        .where(and(eq(organization.id, organizationId), isNull(organization.personalUserId))),
+        .where(
+          and(
+            eq(organization.id, organizationId),
+            isNull(organization.personalUserId),
+            sql`not exists (select 1 from ${organization} as "held" where "held"."personal_user_id" = ${userId})`,
+          ),
+        ),
+    ).pipe(
+      Effect.catchIf(
+        (failure) => violatesUnique(failure, PERSONAL_USER_KEY),
+        () => Effect.void,
+      ),
     ),
 });
 

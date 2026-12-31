@@ -54,6 +54,9 @@ BEGIN
   WHERE "id" = NEW."organization_id" AND "personal_user_id" IS NULL
     AND NOT EXISTS (SELECT 1 FROM "organization" WHERE "personal_user_id" = NEW."user_id");
   RETURN NULL;
+EXCEPTION WHEN unique_violation THEN
+  -- This release linked another workspace to the account meanwhile, and that one stands.
+  RETURN NULL;
 END
 $$;
 --> statement-breakpoint

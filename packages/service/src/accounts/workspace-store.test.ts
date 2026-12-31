@@ -29,7 +29,7 @@ import { WORKSPACES_READ, workspacesOf } from "@repo/features/workspace-live";
 import { WORKSPACE_PHOTO_TYPE } from "@repo/features/workspace-wire";
 import { EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
-import { Cause, DateTime, Effect, Exit, Option, Schema } from "effect";
+import { Cause, DateTime, Effect, Exit, Latch, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { listWorkspaces, workspacesRead } from "../live/reads/workspaces.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
@@ -257,6 +257,37 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
           pullRequestFooter: true,
         },
       ]);
+    }),
+  );
+
+  it.effect("two ensures that each make a workspace at once link one, and both answer it", () =>
+    Effect.gen(function* () {
+      const plugin = yield* fakeWorkspaceSeams;
+      const userId = yield* openUser("Annie Easley");
+      const bothMade = yield* Latch.make();
+      const made: string[] = [];
+
+      const racing: WorkspaceSeams = {
+        createOrganization: (creation) =>
+          Effect.gen(function* () {
+            const slug = `${creation.slug}-${randomUUID()}`;
+            const created = yield* plugin.createOrganization({ ...creation, slug });
+            made.push(created.id);
+
+            if (made.length === 2) yield* bothMade.open;
+            yield* bothMade.await;
+
+            return created;
+          }),
+      };
+
+      const ensure = ensurePersonalWorkspace(userId, racing);
+      const [first, second] = yield* Effect.all([ensure, ensure], { concurrency: 2 });
+      const linked = Option.getOrThrow(first);
+
+      assert.ok(made.includes(linked));
+      assert.deepEqual(second, first);
+      assert.deepEqual(yield* personalWorkspaceOf(userId), first);
     }),
   );
 
