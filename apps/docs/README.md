@@ -52,8 +52,8 @@ can't find it in the code, leave it out.
 ### Page shape
 
 - Frontmatter: a `title` of one to three words, and a `description` of one
-  line with no period ("Start agents on a schedule, on GitHub and Sentry
-  events, or from a webhook").
+  line with no period ("Run agents on a schedule, on an event, or from a
+  webhook").
 - The first sentence defines the subject: "An automation starts an agent with
   a prompt you write whenever its trigger fires." The second says why it
   exists or what it gives you. No heading above them.
@@ -82,7 +82,8 @@ can't find it in the code, leave it out.
 
 - Name a control exactly as the app spells and capitalizes it, in bold:
   **New automation**, **Select all**, **Got it**. Find the string in
-  `packages/panel/src` or `packages/ui/src`; don't paraphrase it.
+  `packages/features/src`, `packages/panel/src`, `packages/settings/src`, or
+  `packages/ui/src`; don't paraphrase it.
 - A path through Settings uses `›`: **Settings › Workspace**.
 - Keys go in `<kbd>`, one chord per element, with the Mac's glyphs as
   `apps/docs/shortcuts.mdx` prints them: <kbd>⇧⌘I</kbd>, a range as
@@ -110,7 +111,7 @@ From the first draft of `index.mdx`, a list that sold the product:
 > - Agents that work together: they start other agents, message each other,
 >   and manage your task board.
 
-What it says now, which tells the reader what happens and what they do:
+The rewrite, which tells the reader what happens and what they do:
 
 > You describe a task, and Claude Code or Codex agents work on it in cloud
 > sandboxes and open pull requests. When an agent needs a decision, a to-do,
@@ -121,7 +122,7 @@ From an early draft of the docs, a step that described the screen:
 > **Watch the agent work.** The task opens on its agent's tab, which shows
 > each step the agent takes.
 
-What it says now, a fact the reader can't see for themselves:
+The rewrite, a fact the reader can't see for themselves:
 
 > The agent works in a cloud sandbox with its own checkout of the
 > repository, not in your local checkout.
