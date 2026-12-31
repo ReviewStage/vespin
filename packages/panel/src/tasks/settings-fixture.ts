@@ -416,14 +416,14 @@ const TOOLS = [
 
 const MODELS: readonly CatalogModel[] = [
   {
-    id: "anthropic/claude-opus-5.5",
-    name: "Claude Opus 5.5",
+    id: "anthropic/claude-opus-5.6",
+    name: "Claude Opus 5.6",
     provider: MODEL_PROVIDER.ANTHROPIC,
     efforts: ["low", "medium", "high", "max"],
   },
   {
-    id: "anthropic/claude-sonnet-5.5",
-    name: "Claude Sonnet 5.5",
+    id: "anthropic/claude-sonnet-5.6",
+    name: "Claude Sonnet 5.6",
     provider: MODEL_PROVIDER.ANTHROPIC,
     efforts: ["low", "medium", "high"],
   },
@@ -675,7 +675,7 @@ const MEMORY_AGENTS: readonly ListedAgent[] = [
   memoryAgent(
     MEMORY_AGENT.CLAUDE,
     "feat(service): usage alerts at 80%",
-    "anthropic/claude-opus-5.5",
+    "anthropic/claude-opus-5.6",
     2,
   ),
   memoryAgent(
@@ -713,7 +713,7 @@ const SLACK_MANAGERS: readonly ListedAgent[] = stagedSlackManagers.map(({ agentI
   const face = SLACK_MANAGER_FACES.get(agentId);
 
   return {
-    ...memoryAgent(agentId, title ?? "Manager", "anthropic/claude-opus-5.5", 24),
+    ...memoryAgent(agentId, title ?? "Manager", "anthropic/claude-opus-5.6", 24),
     taskId: null,
     kind: AGENT_KIND.MANAGER,
     ...(face === undefined ? undefined : { face }),
@@ -1794,7 +1794,7 @@ const STAGED_MODELS: AppModels = {
 
 const STAGED_PREFERENCE_ROWS = {
   rows: {
-    agent: { model: "anthropic/claude-opus-5.5", effort: "high" },
+    agent: { model: "anthropic/claude-opus-5.6", effort: "high" },
     chaptersModel: CHAPTERS_MODEL.SONNET,
     sounds: { list: [], choices: { finish: undefined, ask: undefined } },
   },
