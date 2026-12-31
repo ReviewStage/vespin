@@ -932,6 +932,12 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
   }
 }
 
+private extension UIView {
+  func setHidden(_ hidden: Bool) {
+    if isHidden != hidden { isHidden = hidden }
+  }
+}
+
 private final class PictureTitlePill: UIVisualEffectView {
   private let titleLabel = UILabel()
   private let subtitleLabel = UILabel()
@@ -1001,14 +1007,14 @@ private final class PictureTitlePill: UIVisualEffectView {
   func configure(title: String?, attributedTitle: NSAttributedString?, subtitle: String?) {
     if let attributedTitle {
       titleLabel.attributedText = attributedTitle
-      titleLabel.isHidden = attributedTitle.length == 0
+      titleLabel.setHidden(attributedTitle.length == 0)
     } else {
       titleLabel.attributedText = nil
       titleLabel.text = title
-      titleLabel.isHidden = title?.isEmpty ?? true
+      titleLabel.setHidden(title?.isEmpty ?? true)
     }
     subtitleLabel.text = subtitle
-    subtitleLabel.isHidden = subtitle?.isEmpty ?? true
+    subtitleLabel.setHidden(subtitle?.isEmpty ?? true)
     invalidateIntrinsicContentSize()
     superview?.setNeedsLayout()
   }
@@ -1677,7 +1683,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   private func follow(_ player: AVPlayer?) {
     let appears = playback.isHidden && player != nil
-    playback.isHidden = player == nil
+    playback.setHidden(player == nil)
     playback.follow(player)
     restLater()
     guard appears else { return }
