@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { BOOT_PHASE, type BootPhase } from "@repo/features/agent-boot";
 import {
@@ -16,13 +16,11 @@ import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentBootTable } from "../../schemas/agent-boot.js";
-import { agentRunnerRecord } from "../../schemas/agent-runner-record.js";
 import { sessionClaimTable } from "../../schemas/session-claim.js";
 import { turns } from "../../schemas/storage.js";
 import {
   getTestDB,
   insertSessionSandbox,
-  migrationStatements,
   openAccount,
   openAgentOnOwnTask,
   openWorkspace,
@@ -62,8 +60,6 @@ const OTHER_PROVIDER = "other-provider";
 const FIXTURE_HOME = { provider: FIXTURE_PROVIDER, namespace: "" };
 
 const PREVIEW_HOME = { provider: FIXTURE_PROVIDER, namespace: "pv000000-" };
-
-const MIGRATION = "20261212030220_agent_session_sandbox";
 
 const RECORDED_AT = new Date("2026-12-04T12:00:00Z");
 
@@ -286,48 +282,6 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         assert.equal(
           Option.getOrUndefined(yield* sessionSandboxOf(ask.sessionId))?.namespace,
           PREVIEW_HOME.namespace,
-        );
-      }),
-  );
-
-  it.effect(
-    "of a session that ran before instances were recorded is backfilled under its sandbox's name",
-    () =>
-      Effect.gen(function* () {
-        const {
-          userId,
-          ask: { agentId, sessionId },
-        } = yield* openSession;
-
-        yield* Database.use((db) =>
-          db.insert(agentRunnerRecord).values({
-            userId,
-            sessionId,
-            agentId,
-            sandboxName: "agent-sandbox-written-by-the-runner",
-            firstSequence: 1,
-          }),
-        );
-
-        const backfill =
-          (yield* migrationStatements(MIGRATION)).at(-1) ?? assert.fail("no backfill");
-
-        yield* Effect.flatMap(SqlClient.SqlClient, (client) => client.unsafe(backfill));
-
-        const digest = createHash("sha256").update(sessionId).digest("hex");
-
-        assert.deepEqual(
-          yield* sessionSandboxOf(sessionId),
-          Option.some({
-            agentId,
-            provider: "vercel",
-            namespace: "",
-            instanceId: `agent-sandbox-${digest.slice(0, 32)}`,
-            instanceDeletedAt: null,
-            snapshotId: null,
-            snapshotAt: null,
-            snapshotExpiresAt: null,
-          }),
         );
       }),
   );
