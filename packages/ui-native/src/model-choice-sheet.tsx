@@ -598,7 +598,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
         )}
       </Toolbar>
       <NavigationDestination value={MORE_PAGE}>
-        <ModelPage title={MORE_MODELS_LABEL} search={moreSearch}>
+        <ModelPage title={MORE_MODELS_LABEL} search={moreSearch} loading={loading}>
           <ModelSections
             groups={moreSearch.query.trim() === "" ? more : found(moreSearch.query)}
             model={model}
