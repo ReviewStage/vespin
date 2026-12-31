@@ -33,6 +33,16 @@ const UNWATCHED: readonly Unwatched[] = [
     because: "a part is written in the transaction that moves its message's revision",
   },
   {
+    tables: ["reaction"],
+    because:
+      "a trigger writes it in the transaction that writes the older reaction table, which the read watches",
+  },
+  {
+    tables: ["message", "thread"],
+    reads: ["agentTranscript"],
+    because: "they only place a reaction, and are written before it",
+  },
+  {
     tables: ["origin"],
     because: "an origin is written once, before the origin_link that brings it into a read",
   },
