@@ -137,9 +137,6 @@ export const agentTable = pgTable(
       .default(CONTEXT_WINDOW.LONG),
     descriptionSnapshot: text("description_snapshot"),
     prompt: text("prompt"),
-    repository: text("repository"),
-    branch: text("branch"),
-    startBranch: text("start_branch"),
     cwd: text("cwd"),
     title: text("title"),
     personalName: text("personal_name"),
@@ -211,9 +208,6 @@ export const agentTable = pgTable(
     index("agent_device_live")
       .on(table.deviceId)
       .where(sql`${table.deviceId} is not null and ${table.archivedAt} is null`),
-    index("agent_on_branch")
-      .on(sql`lower(${table.repository})`, table.branch)
-      .where(sql`${table.branch} is not null`),
     uniqueIndex("agent_chief_of_staff")
       .on(table.organizationId, table.servesUserId)
       .where(sql`${table.managerRole} = ${literal(MANAGER_ROLE.CHIEF_OF_STAFF)}`),

@@ -3,7 +3,6 @@ import { alias } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
-import { agentTable } from "../schemas/agent.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentRepository } from "../schemas/agent-repository.js";
 import { automation } from "../schemas/automation.js";
@@ -228,17 +227,6 @@ const relabelTasks = SqlSchema.void({
         .update(task)
         .set({ repository: to })
         .where(and(namedAs(task.repository, from), ne(task.repository, to))),
-    ),
-});
-
-const relabelAgents = SqlSchema.void({
-  Request: RelabelSchema,
-  execute: ({ from, to }) =>
-    Database.use((db) =>
-      db
-        .update(agentTable)
-        .set({ repository: to })
-        .where(and(namedAs(agentTable.repository, from), ne(agentTable.repository, to))),
     ),
 });
 
@@ -536,7 +524,6 @@ const relabelRunActions = SqlSchema.void({
 function relabel(move: typeof RelabelSchema.Type): TaskStoreEffect<void> {
   return Effect.gen(function* () {
     yield* relabelTasks(move);
-    yield* relabelAgents(move);
     yield* relabelAgentRepositories(move);
     yield* relabelAgentPullRequests(move);
     yield* relabelAutomations(move);

@@ -34,6 +34,7 @@ import {
   openAccount,
   openChiefOfStaff,
   openWorkspace,
+  setPrimaryRepository,
   updateTask,
   WORKSPACE_ROLE,
   workspaceDb,
@@ -701,9 +702,9 @@ it.layer(getTestDB())(
             conversationId,
             model: "anthropic/claude-opus-5.5",
             effort: "high",
-            repository: "acme/api",
             idempotencyKey: randomUUID(),
           });
+          yield* setPrimaryRepository(id, "acme/api");
 
           return id;
         });

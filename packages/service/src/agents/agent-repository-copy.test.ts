@@ -14,6 +14,7 @@ import {
   openAgentOnOwnTask,
   openManagerAgent,
   openWorkspace,
+  setPrimaryRepository,
   WORKSPACE_ROLE,
   workspaceDb,
 } from "@repo/database/testing";
@@ -422,12 +423,7 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
         const workspaceId = yield* openWorkspace(owner);
         yield* connectWorkspaceGitHub(workspaceId, installation);
         const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
-        yield* Database.use((db) =>
-          db
-            .update(agentTable)
-            .set({ startBranch: "agent/work" })
-            .where(eq(agentTable.id, agentId)),
-        );
+        yield* setPrimaryRepository(agentId, "acme/api", { baseBranch: "agent/work" });
 
         const sandbox = memorySandbox({
           run: (command) =>
@@ -482,9 +478,10 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
         yield* Database.use((db) =>
           db
             .update(agentTable)
-            .set({ repository: null, cwd: "/workspace/acme/api" })
+            .set({ cwd: "/workspace/acme/api" })
             .where(eq(agentTable.id, agentId)),
         );
+        yield* setPrimaryRepository(agentId, null);
 
         const sandbox = memorySandbox({
           run: (command) =>
@@ -542,12 +539,7 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
         const workspaceId = yield* openWorkspace(owner);
         yield* connectWorkspaceGitHub(workspaceId, installation);
         const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
-        yield* Database.use((db) =>
-          db
-            .update(agentTable)
-            .set({ repository: "acme/old-api" })
-            .where(eq(agentTable.id, agentId)),
-        );
+        yield* setPrimaryRepository(agentId, "acme/old-api");
 
         const sandbox = memorySandbox({
           run: (command) =>

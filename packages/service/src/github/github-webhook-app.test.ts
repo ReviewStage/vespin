@@ -47,6 +47,7 @@ import {
   openManagerAgent,
   openRunningTurn,
   openWorkspace,
+  setPrimaryRepository,
   startTask,
   updateTask,
 } from "@repo/database/testing";
@@ -1604,9 +1605,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
 
         if (!inRepository) {
-          yield* Database.use((db) =>
-            db.update(agentTable).set({ repository: null }).where(eq(agentTable.id, agent.id)),
-          );
+          yield* setPrimaryRepository(agent.id, null);
         }
 
         const wake = yield* checksCompletedWakeOf(

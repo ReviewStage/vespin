@@ -17,6 +17,7 @@ import {
   getTestDB,
   openAccount,
   openTaskAgent,
+  setPrimaryRepository,
   startTask,
   WORKSPACE_ROLE,
   workspaceDb,
@@ -333,8 +334,9 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         const task = yield* startTask(userId, { name: "Teammate invitations" });
         const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
         yield* Database.use((db) =>
-          db.update(agentTable).set({ repository: own, cwd }).where(eq(agentTable.id, agentId)),
+          db.update(agentTable).set({ cwd }).where(eq(agentTable.id, agentId)),
         );
+        yield* setPrimaryRepository(agentId, own);
         const now = yield* DateTime.nowAsDate;
 
         const kept = yield* Effect.forEach(["acme/api", "acme/web"], (repository) =>

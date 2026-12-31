@@ -17,7 +17,12 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { member, user } from "@repo/database/schemas/auth";
 import { conversations } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openManagerAgent, startTask } from "@repo/database/testing";
+import {
+  getTestDB,
+  openManagerAgent,
+  setPrimaryRepository,
+  startTask,
+} from "@repo/database/testing";
 import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -370,9 +375,10 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         yield* Database.use((db) =>
           db
             .update(agentTable)
-            .set({ githubAccess: access, repository: "Acme/Relay" })
+            .set({ githubAccess: access })
             .where(eq(agentTable.id, agent.agentId)),
         );
+        yield* setPrimaryRepository(agent.agentId, "Acme/Relay");
 
         const tool = TOOL_CATALOG.get(AGENT_TOOL.LIST_MODELS);
         assert.ok(tool);

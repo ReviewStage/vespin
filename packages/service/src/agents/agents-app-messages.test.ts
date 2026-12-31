@@ -42,6 +42,7 @@ import {
   madeManagerInPlace,
   messagePinsOf,
   openWorkspace,
+  setPrimaryRepository,
   startTask,
 } from "@repo/database/testing";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
@@ -1151,12 +1152,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           );
 
         const onTask = yield* page();
-        yield* Database.use((db) =>
-          db
-            .update(agentTable)
-            .set({ repository: RELAY_FULL_NAME, branch: "luke/invite-links" })
-            .where(eq(agentTable.id, agent.id)),
-        );
+        yield* setPrimaryRepository(agent.id, RELAY_FULL_NAME, { headBranch: "luke/invite-links" });
         const ended = yield* page();
         const outside = yield* ask(request(AGENT, other, { id: agent.id }));
 

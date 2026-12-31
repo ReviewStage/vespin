@@ -16,7 +16,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { turns } from "@repo/database/schemas/storage";
-import { DEVICE_LAYOUT, deviceDb, getTestDB } from "@repo/database/testing";
+import { DEVICE_LAYOUT, deviceDb, getTestDB, setPrimaryRepository } from "@repo/database/testing";
 import {
   DEVICE_AGENT_REQUEST_KIND,
   DEVICE_CAPABILITY,
@@ -260,11 +260,9 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
 
           if (own === null) {
             yield* Database.use((db) =>
-              db
-                .update(agentTable)
-                .set({ repository: null, cwd })
-                .where(eq(agentTable.id, opened.agent.id)),
+              db.update(agentTable).set({ cwd }).where(eq(agentTable.id, opened.agent.id)),
             );
+            yield* setPrimaryRepository(opened.agent.id, null);
             yield* Database.use((db) =>
               db.execute(
                 sql`insert into agent_repository (agent_id, repository, position, base_branch) values (${opened.agent.id}, 'Acme/Api', 1, 'release'), (${opened.agent.id}, 'Acme/Relay', 2, 'beta')`,

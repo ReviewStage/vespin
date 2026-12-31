@@ -20,6 +20,7 @@ import {
   openPrivateTask,
   openTaskAgent,
   openWorkspace,
+  setPrimaryRepository,
   takeChatLine,
 } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -258,7 +259,7 @@ it.layer(getTestDB())("a message of a coding agent's transcript", (it) => {
         Database.use((db) => db.update(agentTable).set(patch).where(eq(agentTable.id, agentId)));
 
       yield* patched(scoped.id, { githubAccess: GITHUB_ACCESS.TOKEN });
-      yield* patched(homeless.id, { repository: null });
+      yield* setPrimaryRepository(homeless.id, null);
 
       const copied = (source: typeof open, holder: typeof shared) =>
         Effect.gen(function* () {

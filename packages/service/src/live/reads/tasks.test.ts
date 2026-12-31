@@ -48,6 +48,7 @@ import {
   openPrivateTask,
   openWorkspace,
   planOf,
+  setPrimaryRepository,
   startTask,
   takeChatLine,
   updateTask,
@@ -1374,8 +1375,9 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         const db = yield* Database;
         yield* db
           .update(agentTable)
-          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
           .where(eq(agentTable.id, manager.id));
+        yield* setPrimaryRepository(manager.id, "acme/private");
 
         const teammates = yield* liveRowsOf(teammate);
         const row = teammates.tasks.find(({ id }) => id === managed.id);

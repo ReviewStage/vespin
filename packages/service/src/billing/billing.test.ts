@@ -17,6 +17,7 @@ import {
   openPrivateTask,
   openTaskAgent,
   openWorkspace,
+  setPrimaryRepository,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
 import {
@@ -663,7 +664,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           assert.ok(agent);
 
           if (repository !== undefined) {
-            yield* db.update(agentTable).set({ repository }).where(eq(agentTable.id, agentId));
+            yield* setPrimaryRepository(agentId, repository);
           }
 
           yield* db.insert(turns).values({

@@ -29,6 +29,7 @@ import {
   openPrivateTask,
   openRunningTurn,
   openTaskAgent,
+  setPrimaryRepository,
   sqlClientOverPglite,
 } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -195,10 +196,7 @@ const openWorkspaces = (
       .update(conversations)
       .set({ runtimeSessionId: "session-of-grace" })
       .where(eq(conversations.id, agent.conversationId));
-    yield* db
-      .update(agentTable)
-      .set({ repository: "acme/relay" })
-      .where(eq(agentTable.id, agentId));
+    yield* setPrimaryRepository(agentId, "acme/relay");
     route.sandboxes.stand({
       name: "sandbox-of-grace",
       tags: { [SESSION_TAG]: "session-of-grace" },
@@ -213,8 +211,9 @@ const openWorkspaces = (
     const local = yield* openAgentOnOwnTask(grace, solo.id);
     yield* db
       .update(agentTable)
-      .set({ machine: AGENT_MACHINE.DEVICE, deviceId: mac, repository: "acme/relay" })
+      .set({ machine: AGENT_MACHINE.DEVICE, deviceId: mac })
       .where(eq(agentTable.id, local));
+    yield* setPrimaryRepository(local, "acme/relay");
     assert.ok(
       Option.isSome(
         yield* queueDeviceAgentLine(grace, {

@@ -82,7 +82,7 @@ const UNWATCHED: readonly Unwatched[] = [
   {
     tables: ["agent_repository"],
     because:
-      "its first repository is written with the agent row, and another just before its pull request",
+      "its first repository is written with the agent row, and a branch or another repository just before its pull request",
   },
   {
     tables: ["workspace_token_repository"],

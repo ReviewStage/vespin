@@ -40,6 +40,7 @@ import {
   openManagerAgent,
   openTaskAgent,
   openWorkspace,
+  setPrimaryRepository,
   startTask,
 } from "@repo/database/testing";
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
@@ -1236,8 +1237,9 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
 
         yield* db
           .update(agentTable)
-          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "octo-member/side" })
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
           .where(eq(agentTable.id, hidden));
+        yield* setPrimaryRepository(hidden, "octo-member/side");
 
         const open = (agentId: string, address: string) =>
           Effect.flatMap(conversationOf(agentId), (conversationId) =>

@@ -699,8 +699,6 @@ const insertAgent = findRow({
     contextWindow: contextWindowSchema,
     descriptionSnapshot: Schema.NullOr(Schema.String),
     prompt: Schema.NullOr(Schema.String),
-    repository: Schema.NullOr(Schema.String),
-    startBranch: Schema.NullOr(Schema.String),
     cwd: Schema.NullOr(Schema.String),
     disabledServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
     mentionedServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
@@ -740,8 +738,6 @@ const insertAgent = findRow({
           contextWindow: write.contextWindow,
           descriptionSnapshot: write.descriptionSnapshot,
           prompt: write.prompt,
-          repository: write.repository,
-          startBranch: write.startBranch,
           cwd: write.cwd,
           disabledServers: write.disabledServers,
           mentionedServers: write.mentionedServers,
@@ -789,19 +785,18 @@ const insertAgentRepositories = SqlSchema.void({
   Request: Schema.Struct({
     agentId: Schema.String,
     repositories: Schema.Array(
-      Schema.Struct({ repository: Schema.String, baseBranch: Schema.NullOr(Schema.String) }),
+      Schema.Struct({
+        position: Schema.Int,
+        repository: Schema.String,
+        baseBranch: Schema.NullOr(Schema.String),
+      }),
     ),
   }),
   execute: ({ agentId, repositories }) =>
     Database.use((db) =>
-      db.insert(agentRepository).values(
-        repositories.map((extra, index) => ({
-          agentId,
-          position: index + 1,
-          repository: extra.repository,
-          baseBranch: extra.baseBranch,
-        })),
-      ),
+      db
+        .insert(agentRepository)
+        .values(repositories.map((repository) => ({ agentId, ...repository }))),
     ),
 });
 
@@ -1026,7 +1021,21 @@ const updateAgentBranchRow = SqlSchema.void({
   }),
   execute: ({ userId, agentId, branch }) =>
     Database.use((db) =>
-      db.update(agentTable).set({ branch }).where(reachableAgent(userId, agentId)),
+      db
+        .update(agentRepository)
+        .set({ headBranch: branch })
+        .where(
+          and(
+            eq(agentRepository.position, PRIMARY_POSITION),
+            inArray(
+              agentRepository.agentId,
+              db
+                .select({ id: agentTable.id })
+                .from(agentTable)
+                .where(reachableAgent(userId, agentId)),
+            ),
+          ),
+        ),
     ),
 });
 
@@ -2802,8 +2811,6 @@ export function createAgent(
           contextWindow: started.contextWindow ?? CONTEXT_WINDOW.LONG,
           descriptionSnapshot: started.descriptionSnapshot,
           prompt: started.prompt,
-          repository: started.repository,
-          startBranch: started.startBranch ?? null,
           cwd: started.cwd ?? null,
           disabledServers: storedServers(started.disabledServers ?? []),
           mentionedServers: storedServers(started.mentionedServers ?? []),
@@ -2832,16 +2839,25 @@ export function createAgent(
           yield* pickManagerFace(row.id, organizationId, started.face);
         }
 
-        const extras = started.extraRepositories ?? [];
+        const repositories = [
+          ...(started.repository === null
+            ? []
+            : [
+                {
+                  position: PRIMARY_POSITION,
+                  repository: started.repository,
+                  baseBranch: started.startBranch ?? null,
+                },
+              ]),
+          ...(started.extraRepositories ?? []).map((extra, index) => ({
+            position: PRIMARY_POSITION + 1 + index,
+            repository: extra.repository,
+            baseBranch: extra.baseBranch ?? null,
+          })),
+        ];
 
-        if (extras.length > 0) {
-          yield* insertAgentRepositories({
-            agentId: row.id,
-            repositories: extras.map((extra) => ({
-              repository: extra.repository,
-              baseBranch: extra.baseBranch ?? null,
-            })),
-          });
+        if (repositories.length > 0) {
+          yield* insertAgentRepositories({ agentId: row.id, repositories });
         }
 
         const agent = Option.getOrThrow(yield* findAgentHoldingId(row.id));

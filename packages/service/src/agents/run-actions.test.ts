@@ -17,6 +17,7 @@ import {
   openAccount,
   openAgentOnOwnTask,
   openWorkspace,
+  setPrimaryRepository,
   workspaceDb,
 } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -122,9 +123,11 @@ it.layer(getTestDB())("a run action's output", (it) => {
 
         const [row] = yield* db
           .update(agentTable)
-          .set({ repository: null, cwd: "/workspace" })
+          .set({ cwd: "/workspace" })
           .where(eq(agentTable.id, agentId))
           .returning({ workspaceId: agentTable.organizationId });
+
+        yield* setPrimaryRepository(agentId, null);
 
         if (row === undefined) return yield* Effect.die("the agent just written is gone");
 

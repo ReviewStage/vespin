@@ -6,7 +6,12 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { hasRepository, readAgent } from "@repo/database/models/agent-store";
 import { addWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { getTestDB, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  openAgentOnOwnTask,
+  openWorkspace,
+  setPrimaryRepository,
+} from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { SANDBOX_GIT_CREDENTIAL, SandboxRegistry } from "@repo/sandbox";
 import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
@@ -90,12 +95,12 @@ it.effect("a member's own GitHub token reaches no file, command or environment o
       store
         .update(agentTable)
         .set({
-          repository: OWN,
           githubAccess: GITHUB_ACCESS.TOKEN,
           sandboxProvider: MEMORY_PROVIDER,
         })
         .where(eq(agentTable.id, agentId)),
     );
+    yield* setPrimaryRepository(agentId, OWN);
 
     const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
     assert.ok(hasRepository(agent));
