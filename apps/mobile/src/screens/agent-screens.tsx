@@ -299,6 +299,7 @@ import { useAgentOriginTrail, useOriginMessage } from "../tasks/use-origin-trail
 import { useChatThreadPanel, useInspectorThread, useOpenChatThread } from "../thread-panel.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
+import { useFieldLetGo } from "../use-field-let-go.js";
 import { PicturesProvider, useAgentPictureFiles } from "../use-pictures.js";
 import { useAgentTalk, useCallSeat } from "../voice-call.js";
 import { answerEditHead } from "./inbox-ask.js";
@@ -612,6 +613,7 @@ function AgentComposerArea({
   onTalk,
   trailing,
   openModels,
+  modelsShown,
   threads,
   pullRequest,
   onOpenPullRequest,
@@ -633,6 +635,7 @@ function AgentComposerArea({
   readonly onTalk: (() => void) | undefined;
   readonly trailing: ReactNode;
   readonly openModels: (() => void) | undefined;
+  readonly modelsShown: boolean;
   readonly threads: AgentThreadsDock | undefined;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
@@ -653,6 +656,8 @@ function AgentComposerArea({
     undefined,
     openModels,
   );
+
+  useFieldLetGo(composer.pills.field, modelsShown);
 
   rigBusyRender(composer.words !== "");
   const dictated = useDictation(composer.words, composer.onWords);
@@ -1751,6 +1756,7 @@ const AgentConversation = memo(function AgentConversation({
         onTalk={talk.onTalk}
         trailing={box.trailing}
         openModels={box.openModels}
+        modelsShown={box.modelsShown}
         archived={archived}
         onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}
         firstAsk={
