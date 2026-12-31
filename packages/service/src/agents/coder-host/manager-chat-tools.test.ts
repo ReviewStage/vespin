@@ -517,7 +517,7 @@ it.layer(getTestDB())("chat_read_thread", (it) => {
 
         const read = yield* runReadChatThread(
           callOf(manager),
-          unparsedWire({ message_id: "c7208bf1", response_format: "concise" }),
+          unparsedWire({ thread: "c7208bf1", response_format: "concise" }),
         );
 
         expect(read).toMatchObject({
@@ -642,7 +642,7 @@ it.layer(getTestDB())("chat_search across chats", (it) => {
 
       expect(Result.isSuccess(forwarded)).toBe(true);
 
-      const thread = yield* runReadChatThread(callOf(shared), unparsedWire({ message_id: link }));
+      const thread = yield* runReadChatThread(callOf(shared), unparsedWire({ thread: link }));
       expect(rowsOf(thread).map((row) => [row.message_id, row.from])).toEqual([
         ["other000", "Ada Lovelace"],
         ["other001", "Product"],
@@ -651,7 +651,7 @@ it.layer(getTestDB())("chat_search across chats", (it) => {
       const closed = yield* runReadChatThread(
         callOf(shared),
         unparsedWire({
-          message_id: `https://vespin.dev/acme/agent/${secret.id}/message/secret00`,
+          thread: `https://vespin.dev/acme/agent/${secret.id}/message/secret00`,
         }),
       );
 

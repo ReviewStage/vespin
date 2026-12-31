@@ -253,7 +253,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
 
         const thread = yield* runReadChatThread(
           callOf(agent),
-          unparsedWire({ message_id: again.message_id }),
+          unparsedWire({ thread: again.message_id }),
         );
 
         assert.deepEqual(idsOf(thread), [
@@ -336,7 +336,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         }
 
         assert.deepEqual(
-          reactionsOn(yield* runReadChatThread(callOf(agent), unparsedWire({ message_id: "p1" }))),
+          reactionsOn(yield* runReadChatThread(callOf(agent), unparsedWire({ thread: "p1" }))),
           [null],
         );
 

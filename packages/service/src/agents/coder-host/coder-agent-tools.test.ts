@@ -4,6 +4,7 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { writeMemberPreferences } from "@repo/database/models/account-store";
 import { readAgentMessageReactions } from "@repo/database/models/agent-message-reactions";
+import { recordAgentPullRequests } from "@repo/database/models/agent-pull-requests";
 import { readAgentRepositories } from "@repo/database/models/agent-repositories";
 import {
   agentTaskId,
@@ -43,6 +44,7 @@ import { removeWorkspaceMember } from "@repo/database/models/organization-store"
 import { linkOrigins, readSubjectOrigins } from "@repo/database/models/origins";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { readRunsOnPick } from "@repo/database/models/runs-on-pick";
+import { readTaskCounts } from "@repo/database/models/task-counts";
 import { listTaskFollowers } from "@repo/database/models/task-follower-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
@@ -91,11 +93,14 @@ import {
   AGENT_STATUS,
   agentMessageReplyLine,
   agentMessageWords,
+  CHECK_SUMMARY,
   CONTEXT_WINDOW,
   FROM_MESSAGE_HOW,
   LISTED_AGENT_STATUS,
   MANAGER_ROLE,
   type ManagerRole,
+  PULL_REQUEST_STATE,
+  type PullRequestState,
 } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
@@ -4239,6 +4244,34 @@ test.each([
   },
 );
 
+test("list_tasks narrows to a parent's direct sub-tasks by its id or key, or to the top-level tasks by none", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const alice = agents.caller.userId;
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
+  const under = (name: string, parentTaskId: string) =>
+    database.run(createTask(alice, { organizationId: workspaceId, name, parentTaskId }));
+
+  const child = await under("Child", tasks.billing);
+  const grandchild = await under("Grandchild", child.id);
+
+  const listed = async (parentTaskId: string) =>
+    listedIds(await call(AGENT_TOOL.LIST_TASKS, { parentTaskId }), "tasks");
+
+  const read = await call(AGENT_TOOL.READ_TASK, { taskId: tasks.billing });
+  assert.ok(isRecord(read.task) && isWireString(read.task.key), JSON.stringify(read));
+
+  expect(await listed(tasks.billing)).toEqual([child.id]);
+  expect(await listed(read.task.key)).toEqual([child.id]);
+  expect(await listed(child.id)).toEqual([grandchild.id]);
+  expect(await listed(grandchild.id)).toEqual([]);
+  expect((await listed("none")).toSorted()).toEqual([tasks.billing, tasks.invitations].toSorted());
+  expect((await call(AGENT_TOOL.LIST_TASKS, { parentTaskId: "a task" })).status).toBe(
+    ACTION_RESULT_STATUS.REJECTED,
+  );
+});
+
 async function retiredAgentOn(userId: string, taskId: string): Promise<StartedAgent> {
   return claimed(userId, {
     ...AGENT_CHOICE,
@@ -5848,6 +5881,48 @@ test("an agent on a private Manager's side reads the public side and writes none
   }
 });
 
+test("list_tasks answers a private parent task, or one of another workspace, as one that does not exist, and lists a sub-task of it the caller can open as top-level", async () => {
+  const { workspaceId, tasks, agents, alice, raise, inside, caller } = await openSides();
+
+  const publicChild = await database.run(
+    createTask(alice, { organizationId: workspaceId, name: "Public child" }),
+  );
+
+  await database.run(
+    Effect.flatMap(Database, (db) =>
+      db.update(task).set({ parentTaskId: raise.id }).where(eq(task.id, publicChild.id)),
+    ),
+  );
+
+  const insider = await caller(inside);
+  const outsider = await caller(agents.caller);
+  const teammate = await caller(agents.teammates);
+  const read = await insider(AGENT_TOOL.READ_TASK, { taskId: raise.id });
+  assert.ok(isRecord(read.task) && isWireString(read.task.key), JSON.stringify(read));
+  const [prefix] = read.task.key.split("-");
+
+  expect(
+    listedIds(await insider(AGENT_TOOL.LIST_TASKS, { parentTaskId: raise.id }), "tasks"),
+  ).toEqual([publicChild.id]);
+
+  for (const call of [outsider, teammate]) {
+    const missing = await call(AGENT_TOOL.LIST_TASKS, { parentTaskId: randomUUID() });
+    expect(missing).toEqual({
+      status: ACTION_RESULT_STATUS.REJECTED,
+      reason:
+        "Not run: no task of your workspace has the id or key parentTaskId names; list_tasks names them.",
+    });
+
+    for (const parentTaskId of [raise.id, read.task.key, `${prefix}-99999`, tasks.elsewhere]) {
+      expect(await call(AGENT_TOOL.LIST_TASKS, { parentTaskId })).toEqual(missing);
+    }
+
+    const top = listedIds(await call(AGENT_TOOL.LIST_TASKS, { parentTaskId: "none" }), "tasks");
+    expect(top).toContain(publicChild.id);
+    expect(top).not.toContain(raise.id);
+  }
+});
+
 test("what an agent on a private task makes stays under its private Manager, and a public agent makes nothing there", async () => {
   const { workspaceId, tasks, agents, alice, manager, raise, inside, caller } = await openSides();
   const insider = await caller(inside);
@@ -6209,6 +6284,76 @@ test.each([
     }
   },
 );
+
+test("list_tasks counts each task's open pull requests once and its agents at work, leaving out paused and archived agents and those the caller cannot open", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const alice = agents.caller.userId;
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const hidden = await agentOn(alice, tasks.billing);
+  const paused = await agentOn(alice, tasks.invitations);
+
+  const publish = (agent: StartedAgent, number: number, state: PullRequestState) =>
+    Effect.flatMap(memberDb(agent.userId), (db) =>
+      recordAgentPullRequests(db, agent.id, [
+        {
+          repository: RELAY_FULL_NAME,
+          headBranch: `agent/${number}`,
+          pullRequest: {
+            number,
+            title: "Expire teammate invitations",
+            url: `https://github.com/${RELAY_FULL_NAME}/pull/${number}`,
+            state,
+            checks: CHECK_SUMMARY.PASSING,
+            additions: 12,
+            deletions: 3,
+            changedFiles: 2,
+          },
+          failedChecks: [],
+        },
+      ]),
+    );
+
+  await turnOn(agents.caller, false);
+  await turnOn(agents.archived, false);
+  await turnOn(agents.teammates, true);
+  await turnOn(hidden, false);
+  const pausedTurn = await turnOn(paused, false);
+  await database.run(
+    Effect.gen(function* () {
+      yield* publish(agents.caller, 41, PULL_REQUEST_STATE.OPEN);
+      yield* publish(paused, 41, PULL_REQUEST_STATE.OPEN);
+      yield* publish(agents.caller, 42, PULL_REQUEST_STATE.MERGED);
+      yield* publish(agents.archived, 43, PULL_REQUEST_STATE.DRAFT);
+      yield* publish(hidden, 44, PULL_REQUEST_STATE.OPEN);
+      const db = yield* Database;
+      yield* db
+        .update(turns)
+        .set({ status: TURN_STATUS.PAUSED, waitsUntil: new Date(NOW) })
+        .where(eq(turns.id, pausedTurn));
+      yield* db
+        .update(agentTable)
+        .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+        .where(eq(agentTable.id, hidden.id));
+    }),
+  );
+
+  const listed = await call(AGENT_TOOL.LIST_TASKS, {});
+  assert.ok(isWireArray(listed.tasks), JSON.stringify(listed));
+  expect(listed.tasks).toHaveLength(2);
+  expect(listed.tasks).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: tasks.invitations, openPrCount: 2, activeAgentCount: 1 }),
+      expect.objectContaining({ id: tasks.billing, openPrCount: 0, activeAgentCount: 0 }),
+    ]),
+  );
+
+  const own = await database.run(
+    Effect.flatMap(memberDb(alice), (db) => readTaskCounts(db, [tasks.billing])),
+  );
+
+  expect(own.get(tasks.billing)).toEqual({ openPrCount: 1, activeAgentCount: 1 });
+});
 
 test("list_tasks, read_task, read_page, and update_task's blocks never name a task its starter reached on their own GitHub token to an agent whose transcript every teammate reads, nor the agent on it that showed a page elsewhere, while an agent on it reads it and its repository's other tasks", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
