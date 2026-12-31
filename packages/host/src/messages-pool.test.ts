@@ -1408,9 +1408,12 @@ function chatDrawn(
 
 const holdsSent = (rows: readonly PooledMessage[]) => rows.some(({ id }) => id === SENT_KEY);
 
-it.effect(
-  "a send draws first in the chat before its answer, and stays drawn through the answer and the read that lands it",
-  () =>
+it.effect.each([
+  { name: "the read that lands it", itemId: null },
+  { name: "the read that lands it as the answer to an open ask", itemId: "item-a" },
+])(
+  "a send draws first in the chat before its answer, and stays drawn once through the answer and $name",
+  ({ itemId }) =>
     Effect.gen(function* () {
       const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
       const chat = yield* chatDrawn(follow);
@@ -1430,6 +1433,7 @@ it.effect(
       yield* follow.answered({ rows: OLD, next: "11" });
 
       const landedRow = messageRow("landed", 4, {
+        itemId,
         chatId: SENT_KEY,
         clientKey: SENT_KEY,
         author: INBOX_MESSAGE_AUTHOR.MEMBER,
@@ -1437,7 +1441,7 @@ it.effect(
       });
 
       yield* follow.answered({ rows: [landedRow], past: "11", next: "12" });
-      const landed = yield* chat.until((rows) => rows[0]?.seq === 4);
+      const landed = yield* chat.until((rows) => rows.some(({ seq }) => seq === 4));
 
       assert.deepEqual(
         landed.map(({ id }) => id),
