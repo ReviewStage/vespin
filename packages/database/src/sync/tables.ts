@@ -1057,7 +1057,7 @@ const workspacePreferenceSync = defineSyncTable(workspacePreference, {
   log: LOG.EVERY,
 });
 
-export const workspaceSandboxSettingSync = defineSyncTable(workspaceSandboxSetting, {
+const workspaceSandboxSettingSync = defineSyncTable(workspaceSandboxSetting, {
   topics: [{ kind: TOPIC.WORKSPACE, column: workspaceSandboxSetting.organizationId }],
   log: LOG.EVERY,
 });
