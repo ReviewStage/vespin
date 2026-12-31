@@ -34,7 +34,7 @@ import {
 } from "@repo/features/client-identity";
 import { HostedInstalledSkillClient } from "@repo/features/installed-skill-client";
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
-import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_POLL, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MESSAGE_QUOTES_READ } from "@repo/features/message-quotes-live";
 import { MANAGER_THREAD_ROWS_READ, MESSAGES_READ } from "@repo/features/messages-live";
@@ -193,6 +193,12 @@ type HostAssemblyRequirements =
   | FileSystem.FileSystem
   | Path.Path
   | HttpClient.HttpClient;
+
+function poolSyncParams(poll: boolean, sync: string | undefined) {
+  if (sync === undefined) return undefined;
+
+  return poll || sync === "" ? { sync } : { sync, [LIVE_POLL.HOLD]: LIVE_POLL.UNHELD };
+}
 
 function goneWhereNotFound<A extends object>(answer: A) {
   return "failure" in answer
@@ -577,7 +583,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
               {
                 ...messagesParams(key),
                 userId,
-                ...(sync === undefined ? undefined : { sync }),
+                ...poolSyncParams(poll, sync),
                 ...(before === undefined ? undefined : { before }),
               },
               poll ? { after } : undefined,
@@ -602,7 +608,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             MANAGER_THREAD_ROWS_READ,
             {
               userId,
-              ...(sync === undefined ? undefined : { sync }),
+              ...poolSyncParams(poll, sync),
               ...(before === undefined ? undefined : { before }),
             },
             poll ? { after } : undefined,
