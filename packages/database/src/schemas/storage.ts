@@ -31,6 +31,7 @@ import {
   type MessageSender,
 } from "../storage-vocabulary.js";
 import { createdAt, literal, timestamptz } from "./_helpers.js";
+import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
 
 export const conversations = pgTable(
@@ -174,7 +175,9 @@ export const turns = pgTable(
     endsBy: timestamptz("ends_by"),
     attempt: bigint("attempt", { mode: "number" }).notNull().default(0),
     cancelRequestKey: text("cancel_request_key"),
-    cancelRequestedBy: uuid("cancel_requested_by"),
+    cancelRequestedBy: uuid("cancel_requested_by").references((): AnyPgColumn => agentTable.id, {
+      onDelete: "set null",
+    }),
     fastRefused: boolean("fast_refused").notNull().default(false),
     descriptionNotesTaken: integer("description_notes_taken").notNull().default(0),
     files: jsonb("files").$type<TurnFilesSummaryView>(),
@@ -187,6 +190,9 @@ export const turns = pgTable(
       table.queuedAt.desc().nullsFirst(),
       table.id.desc().nullsFirst(),
     ),
+    index("turns_cancel_requested_by")
+      .on(table.cancelRequestedBy)
+      .where(sql`${table.cancelRequestedBy} is not null`),
     index("turns_open_deadline")
       .on(table.leaseUntil)
       .where(
