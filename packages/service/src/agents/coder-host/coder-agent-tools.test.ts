@@ -3021,7 +3021,7 @@ test("a Chief of Staff and a teammate's public Manager message each other, while
 
   expect(asked.status, JSON.stringify(asked)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
   expect(asked).not.toHaveProperty("note");
-  expect(lastWords().endsWith(`${NOTE}\n\n${agentMessageReplyLine(chiefId)}`)).toBe(true);
+  expect(lastWords()).toBe(NOTE);
 
   expect(await asManager(AGENT_TOOL.REACT_TO_AGENT, { agentId: chiefId, name: "eyes" })).toEqual({
     status: ACTION_RESULT_STATUS.ACCEPTED,

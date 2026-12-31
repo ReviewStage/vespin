@@ -133,27 +133,27 @@ function developerTimeText({ now, timeZone }: TurnClock): string {
   return `${DEVELOPER_TIME_MARKER} ${day}, ${time} ${zone} (UTC ${utc}), offset ${offset}. Today is ${todayMention}.${unknown}`;
 }
 
-export function standingContext(
-  stored: StoredTask | undefined,
-  clock: TurnClock,
+export function taskContext(
+  stored: StoredTask,
+  timeZone: string | undefined,
   comments: readonly DescriptionCommentThread[] = [],
   datedFrom: number | undefined = undefined,
 ): string {
-  const heading = [
-    `${TASK_MARKER} ${new Date(clock.now).toISOString()}`,
-    developerTimeText(clock),
-  ].join("\n");
-
-  if (!stored) return heading;
   const { task } = stored;
 
-  const description = [
+  return [
+    `Name: ${task.name}`,
+    ...briefText(stored),
     DOCUMENT_MARKER,
     JSON.stringify(task.description),
-    ...staleText(stored, datedFrom, clock.timeZone),
+    ...staleText(stored, datedFrom, timeZone),
     ...agentEditsText(stored.agentEdits),
     ...openThreadsText(comments),
-  ];
+  ].join("\n");
+}
 
-  return [heading, `Name: ${task.name}`, ...briefText(stored), ...description].join("\n");
+export function timeContext(clock: TurnClock): string {
+  return [`${TASK_MARKER} ${new Date(clock.now).toISOString()}`, developerTimeText(clock)].join(
+    "\n",
+  );
 }

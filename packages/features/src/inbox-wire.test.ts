@@ -21,6 +21,8 @@ import {
 import { sentStamp } from "./inbox-list-model.js";
 import {
   answeredAsk,
+  chatAnswerMessage,
+  chatAnswerSaid,
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
@@ -647,4 +649,24 @@ test("a new do ask names a step, while one posted before without any still reads
   assert.equal(EffectSchema.is(inboxThreadPostInputSchema)(post), false);
   assert.equal(EffectSchema.is(inboxThreadPostInputSchema)(named), true);
   assert.equal(EffectSchema.is(inboxThreadPostReadSchema)(post), true);
+});
+
+test("a chat answer's own words leave its header and keep the values, ticks, and note given", () => {
+  const item = { title: "Ship  it?" };
+
+  const said = (...answer: Parameters<typeof chatAnswerMessage>) =>
+    chatAnswerSaid(chatAnswerMessage(...answer));
+
+  expect(said(item, { reply: INBOX_REPLY.APPROVED })).toBe("");
+  expect(
+    said(item, {
+      reply: INBOX_REPLY.SUBMITTED,
+      values: [{ label: "Region", value: "us-east-1" }],
+      note: "One.\n\nTwo.",
+    }),
+  ).toMatch(/^[^\n]*Region[^\n]*us-east-1[^\n]*\n\nOne\.\n\nTwo\.$/u);
+  expect(
+    said(item, { reply: INBOX_REPLY.NOT_DONE }, { steps: ["Merge", "Deploy"], ticked: [1] }),
+  ).toBe("- [ ] Merge\n- [x] Deploy");
+  expect(chatAnswerSaid("Ship it.")).toBeUndefined();
 });
