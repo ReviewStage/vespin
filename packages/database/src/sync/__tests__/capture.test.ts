@@ -5,6 +5,13 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
+import { memberDb } from "../../core/scoped-db.js";
+import {
+  deleteReadStateForTargets,
+  markTargetRead,
+  markTargetUnread,
+} from "../../models/read-state.js";
+import { READ_STATE_TARGET } from "../../read-state-vocabulary.js";
 import { timestamptz } from "../../schemas/_helpers.js";
 import {
   expectTopicsFire,
@@ -12,6 +19,7 @@ import {
   installSyncTables,
   openAccount,
   openAgentConversation,
+  openInboxItem,
   openManagerAgent,
   openWorkspace,
   startTask,
@@ -394,6 +402,50 @@ it.layer(getTestDB())("a browser tab's capture", (it) => {
       assert.deepEqual(logged?.topics, [
         [TOPIC.AGENT, agentId],
         [TOPIC.TASK, taskId],
+      ]);
+    }),
+  );
+});
+
+it.layer(getTestDB())("a read mark's capture", (it) => {
+  it.effect("wakes its reader, and an Inbox item's task and agent too", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const task = yield* startTask(owner, { name: "Billing" });
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      const itemId = yield* openInboxItem(owner, workspaceId, task.id, manager.id, false);
+
+      const reader = yield* memberDb(owner);
+
+      const ofReader = [
+        [TOPIC.ACCOUNT, owner],
+        [TOPIC.ACCOUNT_INBOX, owner],
+      ] as const;
+
+      yield* expectTopicsFire(
+        markTargetRead(reader, { kind: READ_STATE_TARGET.TASK, id: task.id }, new Date()),
+        ofReader,
+      );
+
+      const item = { kind: READ_STATE_TARGET.INBOX_ITEM, id: itemId } as const;
+      const ofItem = [...ofReader, [TOPIC.TASK, task.id], [TOPIC.AGENT, manager.id]] as const;
+
+      yield* expectTopicsFire(markTargetUnread(reader, item), ofItem);
+      yield* expectTopicsFire(markTargetUnread(reader, item), []);
+
+      const deleted = yield* expectTopicsFire(
+        deleteReadStateForTargets(item.kind, [itemId]),
+        ofItem,
+      );
+
+      const [logged] = yield* sql<{
+        key: unknown;
+      }>`select key from sync_log where table_name = 'read_state' and txid::text in ${sql.in(deleted.txids)}`;
+
+      assert.deepEqual(logged?.key, [
+        { user_id: owner, target_kind: item.kind, target_id: itemId, scope_id: "" },
       ]);
     }),
   );

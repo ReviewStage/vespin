@@ -49,6 +49,7 @@ import { originLink } from "../schemas/origin.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
+import { readState } from "../schemas/read-state.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
 import { runnerLine } from "../schemas/runner-line.js";
 import {
@@ -832,6 +833,23 @@ export const inboxItemReadSync = defineSyncTable(inboxItemRead, {
   logKey: [inboxItemRead.id, inboxItemRead.itemId],
 });
 
+const readStateSync = defineSyncTable(readState, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: readState.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: readState.userId },
+    {
+      through: inboxItem,
+      key: inboxItem.id,
+      by: readState.targetId,
+      topics: [
+        { kind: TOPIC.TASK, column: inboxItem.taskId },
+        { kind: TOPIC.AGENT, column: inboxItem.agentId },
+      ],
+    },
+  ],
+  log: LOG.EVERY,
+});
+
 export const attachmentSync = defineSyncTable(attachment, {
   topics: [
     { kind: TOPIC.TASK, column: attachment.taskId },
@@ -1143,6 +1161,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   inboxItemSync,
   inboxMessageSync,
   inboxItemReadSync,
+  readStateSync,
   attachmentSync,
   automationSync,
   automationRunSync,

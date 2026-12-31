@@ -86,12 +86,13 @@ function lookedUp(
 ): string {
   const parent = quoteIdentifier(lookup.table);
   const pairs = topics.map((topic) => `(${topicJson(topic, parent)})`).join(", ");
+  const by = `${record}.${quoteIdentifier(lookup.by)}`;
 
   return [
     "sync_topics := sync_topics || coalesce((",
     `\t\t\tSELECT jsonb_agg("sync_lookup"."topic") FROM ${parent}`,
     `\t\t\tCROSS JOIN LATERAL (VALUES ${pairs}) AS "sync_lookup"("topic")`,
-    `\t\t\tWHERE ${parent}.${quoteIdentifier(lookup.key)} = ${record}.${quoteIdentifier(lookup.by)}`,
+    `\t\t\tWHERE ${parent}.${quoteIdentifier(lookup.key)} = ${lookup.byCast === undefined ? by : `${by}::${lookup.byCast}`}`,
     "\t\t), '[]');",
   ].join("\n");
 }

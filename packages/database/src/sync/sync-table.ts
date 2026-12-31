@@ -65,6 +65,7 @@ export interface SyncTableLookup {
   readonly table: string;
   readonly key: string;
   readonly by: string;
+  readonly byCast: string | undefined;
   readonly topics: readonly SyncColumnTopic[];
 }
 
@@ -111,6 +112,8 @@ function lookupOf<T extends PgTable>(table: T, lookup: SyncLookup<T>): SyncTable
     table: getTableConfig(lookup.through).name,
     key: lookup.key.name,
     by: lookup.by.name,
+    byCast:
+      lookup.by.getSQLType() === lookup.key.getSQLType() ? undefined : lookup.key.getSQLType(),
     topics: lookup.topics.map((topic) => ({
       kind: topic.kind,
       column: topic.column.name,
