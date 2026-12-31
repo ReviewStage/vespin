@@ -7,7 +7,7 @@ import type {
 import type { SandboxRequestKind } from "@repo/features/sandbox-request-wire";
 import { sql } from "drizzle-orm";
 import { bigint, index, integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
-import { bytea, createdAt, timestamptz } from "./_helpers.js";
+import { createdAt, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
 import { device } from "./device.js";
@@ -60,7 +60,8 @@ export const deviceAgentRequest = pgTable(
       .references(() => device.id, { onDelete: "cascade" }),
     kind: text("kind").$type<DeviceAgentRequestKind>().notNull(),
     args: jsonb("args").$type<DeviceAgentObject>().notNull(),
-    bytes: bytea("bytes"),
+    bytesBlobKey: text("bytes_blob_key"),
+    byteCount: integer("byte_count"),
     createdAt: createdAt(),
     claimedAt: timestamptz("claimed_at"),
     settledAt: timestamptz("settled_at"),

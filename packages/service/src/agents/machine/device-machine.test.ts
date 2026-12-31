@@ -6,7 +6,6 @@ import { Database } from "@repo/database/core/query";
 import { scopedDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
-  answerDeviceAgentRequest,
   claimDeviceAgentRequest,
   deviceAgentLinesWaiting,
   deviceAgentRequestsWaiting,
@@ -37,6 +36,7 @@ import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { openLocalAgent } from "../../testing/local-agent.js";
 import { runnerIdled } from "../coder-host/runner-sessions.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
+import { keptDeviceAnswer } from "../device-answer-blob.js";
 import { RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
 import { LaunchRefused } from "./agent-machine.js";
@@ -84,7 +84,7 @@ const hostAnswered = (userId: string, deviceId: string, answer: DeviceAgentAnswe
       scopedDb(yield* Database).for(Viewer.cases.Device.make({ userId, deviceId })),
       request.id,
     );
-    yield* answerDeviceAgentRequest(yield* deviceDb(userId, deviceId), request.id, answer);
+    yield* keptDeviceAnswer(yield* deviceDb(userId, deviceId), request.id, answer);
     yield* TestClock.adjust("1 second");
 
     return { kind: request.kind, args: request.args };

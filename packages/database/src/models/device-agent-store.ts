@@ -6,12 +6,10 @@ import {
   DEVICE_AGENT_REQUEST_KIND,
   DEVICE_CAPABILITY,
   DEVICE_LAUNCH_STEPS,
-  type DeviceAgentAnswer,
   type DeviceAgentLineKind,
   type DeviceAgentObject,
   type DeviceAgentRequestKind,
   type DeviceLaunchStep,
-  deviceAgentAnswerSchema,
   deviceAgentObjectSchema,
   HOST_UPDATE,
 } from "@repo/features/device-agent-wire";
@@ -80,103 +78,12 @@ const WaitingRequestSchema = Schema.Struct({
 
 export type DeviceAgentWaitingRequest = typeof WaitingRequestSchema.Type;
 
-const decodeAnswer = Schema.decodeUnknownEffect(deviceAgentAnswerSchema);
+const StoredAnswerSchema = Schema.Struct({
+  blobKey: Schema.NullOr(Schema.String),
+  byteCount: Schema.NullOr(Schema.Int),
+});
 
-const ANSWER_LINE_END = 0x0a;
-
-const UPLOADED_MARK = "1";
-
-function answerBytes(answer: DeviceAgentAnswer): Uint8Array | null {
-  const encoder = new TextEncoder();
-
-  if (answer.kind === DEVICE_AGENT_REQUEST_KIND.READ_FILE) return answer.bytes;
-
-  if (answer.kind === DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE) {
-    return encoder.encode(answer.uploaded ? UPLOADED_MARK : "");
-  }
-
-  if (answer.kind === DEVICE_AGENT_REQUEST_KIND.FETCH_FILE) {
-    return encoder.encode(answer.fetched ? UPLOADED_MARK : "");
-  }
-
-  if (answer.kind === DEVICE_AGENT_REQUEST_KIND.PROBE_FILE) {
-    const size = encoder.encode(`${answer.size ?? ""}\n`);
-    const kept = new Uint8Array(size.byteLength + answer.head.byteLength);
-    kept.set(size);
-    kept.set(answer.head, size.byteLength);
-
-    return kept;
-  }
-
-  return encoder.encode(`${answer.exit}\n${answer.diff}`);
-}
-
-interface DiffAnswerRead {
-  readonly kind: typeof DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT;
-  readonly exit: number;
-  readonly diff: string;
-}
-
-interface ProbeAnswerRead {
-  readonly kind: typeof DEVICE_AGENT_REQUEST_KIND.PROBE_FILE;
-  readonly size: number | null;
-  readonly head: Uint8Array;
-}
-
-interface UploadAnswerRead {
-  readonly kind: typeof DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE;
-  readonly uploaded: boolean;
-}
-
-interface FetchAnswerRead {
-  readonly kind: typeof DEVICE_AGENT_REQUEST_KIND.FETCH_FILE;
-  readonly fetched: boolean;
-}
-
-function probeOf(kept: Uint8Array): ProbeAnswerRead {
-  const line = kept.indexOf(ANSWER_LINE_END);
-  const head = new TextDecoder().decode(line === -1 ? kept : kept.subarray(0, line));
-  const size = head === "" ? Number.NaN : Number(head);
-
-  return {
-    kind: DEVICE_AGENT_REQUEST_KIND.PROBE_FILE,
-    size: Number.isSafeInteger(size) && size >= 0 ? size : null,
-    head: line === -1 ? new Uint8Array() : kept.slice(line + 1),
-  };
-}
-
-function answerOf(
-  row: RowOf<typeof findAnswer>,
-):
-  | RowOf<typeof findAnswer>
-  | DiffAnswerRead
-  | ProbeAnswerRead
-  | UploadAnswerRead
-  | FetchAnswerRead {
-  const bytes = row.bytes ?? new Uint8Array();
-
-  if (row.kind === DEVICE_AGENT_REQUEST_KIND.PROBE_FILE) return probeOf(bytes);
-
-  if (row.kind === DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE) {
-    return { kind: row.kind, uploaded: new TextDecoder().decode(bytes) === UPLOADED_MARK };
-  }
-
-  if (row.kind === DEVICE_AGENT_REQUEST_KIND.FETCH_FILE) {
-    return { kind: row.kind, fetched: new TextDecoder().decode(bytes) === UPLOADED_MARK };
-  }
-
-  if (row.kind !== DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT) return row;
-  const kept = new TextDecoder().decode(bytes);
-  const line = kept.indexOf("\n");
-  const head = line === -1 ? kept : kept.slice(0, line);
-  const exit = head === "" ? Number.NaN : Number(head);
-
-  return {
-    kind: row.kind,
-    exit: Number.isInteger(exit) ? exit : 1,
-    diff: line === -1 ? "" : kept.slice(line + 1),
-  };
-}
+export type StoredDeviceAgentAnswer = typeof StoredAnswerSchema.Type;
 
 const lineBefore = alias(deviceAgentLine, "line_before");
 
@@ -677,14 +584,14 @@ const decodeWaitingRequests = Schema.decodeUnknownEffect(Schema.Array(WaitingReq
 const writeAnswer = SqlSchema.findAll({
   Request: Schema.Struct({
     ...DeviceRowKeySchema.fields,
-    answer: deviceAgentAnswerSchema,
+    answer: StoredAnswerSchema,
     now: Schema.Date,
   }),
   Result: Schema.Struct({ id: Schema.String }),
   execute: ({ db, id, answer, now }) =>
     db
       .updateDeviceRequests(
-        { settledAt: now, bytes: answerBytes(answer) },
+        { settledAt: now, bytesBlobKey: answer.blobKey, byteCount: answer.byteCount },
         and(
           eq(deviceAgentRequest.id, id),
           isNotNull(deviceAgentRequest.claimedAt),
@@ -701,7 +608,8 @@ const findAnswer = findRowOption({
       db
         .select({
           kind: deviceAgentRequest.kind,
-          bytes: deviceAgentRequest.bytes,
+          blobKey: deviceAgentRequest.bytesBlobKey,
+          byteCount: deviceAgentRequest.byteCount,
         })
         .from(deviceAgentRequest)
         .where(
@@ -1120,23 +1028,20 @@ export function claimDeviceAgentRequest(
 export function answerDeviceAgentRequest(
   db: DeviceDatabase,
   id: string,
-  answer: DeviceAgentAnswer,
+  answer: StoredDeviceAgentAnswer,
 ): DeviceAgentEffect<boolean> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     Effect.map(writeAnswer({ db, id, answer, now }), (rows) => rows.length > 0),
   );
 }
 
+export type AnsweredDeviceAgentRequest = RowOf<typeof findAnswer>;
+
 export function deviceAgentRequestAnswer(
   userId: string,
   id: string,
-): DeviceAgentEffect<Option.Option<DeviceAgentAnswer>> {
-  return Effect.flatMap(findAnswer({ userId, id }), (row) =>
-    Option.match(row, {
-      onNone: () => Effect.succeed(Option.none()),
-      onSome: (answer) => Effect.map(decodeAnswer(answerOf(answer)), Option.some),
-    }),
-  );
+): DeviceAgentEffect<Option.Option<AnsweredDeviceAgentRequest>> {
+  return findAnswer({ userId, id });
 }
 
 export function withdrawDeviceAgentRequest(userId: string, id: string): DeviceAgentEffect<void> {

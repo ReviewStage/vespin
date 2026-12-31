@@ -7,7 +7,6 @@ import {
   DEVICE_AGENT_REQUEST_KIND,
   DEVICE_ARCH,
   DEVICE_PLATFORM,
-  type DeviceAgentAnswer,
 } from "@repo/features/device-agent-wire";
 import {
   MACHINE_ASK_BOUNDS,
@@ -27,6 +26,7 @@ import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { memberDb, scopedDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
+import { attachmentBlobTombstone } from "../../schemas/attachment-blob-tombstone.js";
 import { user } from "../../schemas/auth.js";
 import { device } from "../../schemas/device.js";
 import { deviceAgentLine } from "../../schemas/device-agent.js";
@@ -57,6 +57,7 @@ import {
   liveDeviceAgents,
   queueDeviceAgentLine,
   queueDeviceAgentRequest,
+  withdrawDeviceAgentRequest,
 } from "../device-agent-store.js";
 import {
   allowedAppsOf,
@@ -405,10 +406,7 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
   describe("the Mac agent store", () => {
     const SEALED = "sealed:v1:not-a-real-secret";
 
-    const FILE_ANSWER: DeviceAgentAnswer = {
-      kind: DEVICE_AGENT_REQUEST_KIND.READ_FILE,
-      bytes: new TextEncoder().encode("line one\n"),
-    };
+    const fileAnswer = () => ({ blobKey: `device-answers/${randomUUID()}`, byteCount: 9 });
 
     const startAgent = (userId: string, deviceId?: string) =>
       Effect.gen(function* () {
@@ -478,6 +476,7 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           const other = yield* openAccount();
 
           const requestId = randomUUID();
+          const answer = fileAnswer();
           yield* queueDeviceAgentRequest(owner.userId, {
             id: requestId,
             agentId: owner.agentId,
@@ -507,7 +506,7 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           yield* answerDeviceAgentRequest(
             yield* deviceDb(owner.userId, owner.deviceId),
             requestId,
-            FILE_ANSWER,
+            answer,
           );
 
           assert.deepEqual(queuedByOther, Option.none());
@@ -515,8 +514,20 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           assert.deepEqual(yield* deviceAgentRequestAnswer(other.userId, requestId), Option.none());
           assert.deepEqual(
             yield* deviceAgentRequestAnswer(owner.userId, requestId),
-            Option.some(FILE_ANSWER),
+            Option.some({ kind: DEVICE_AGENT_REQUEST_KIND.READ_FILE, ...answer }),
           );
+
+          const tombstoned = Database.use((db) =>
+            db
+              .select({ key: attachmentBlobTombstone.key })
+              .from(attachmentBlobTombstone)
+              .where(eq(attachmentBlobTombstone.key, answer.blobKey)),
+          );
+
+          yield* withdrawDeviceAgentRequest(other.userId, requestId);
+          assert.deepEqual(yield* tombstoned, [], "another account withdraws none of it");
+          yield* withdrawDeviceAgentRequest(owner.userId, requestId);
+          assert.deepEqual(yield* tombstoned, [{ key: answer.blobKey }]);
         }),
     );
 

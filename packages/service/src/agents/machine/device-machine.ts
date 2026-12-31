@@ -76,6 +76,7 @@ import {
   type CheckoutServices,
   launchCheckoutRead,
 } from "../coder-host/checkout.js";
+import { readDeviceAnswer } from "../device-answer-blob.js";
 import { startsIn, workspaceRootOf } from "../repository-folder.js";
 import { RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 import { connectedRepositories, workspaceFolderOf } from "../workspace-drive.js";
@@ -442,7 +443,11 @@ const asked = (
         wait,
       );
 
-      return Option.flatMap(held, ({ read }) => read);
+      const answered = Option.flatMap(held, ({ read }) => read);
+
+      if (Option.isNone(answered)) return Option.none<DeviceAgentAnswer>();
+
+      return Option.some(yield* stored(ctx, readDeviceAnswer(answered.value)));
     }).pipe(Effect.ensuring(Effect.ignore(stored(ctx, withdrawDeviceAgentRequest(userId, id)))));
 
     if (Option.isNone(answer) || answer.value.kind !== kind) return yield* unavailable();
