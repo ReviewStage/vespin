@@ -97,7 +97,7 @@ import {
 } from "../../testing/claude-code-sessions-rig.js";
 import { requestOf } from "../../testing/host-mac-fake.js";
 import { movedOntoHostVm } from "../../testing/host-vm-agent.js";
-import { sandboxLaunch } from "../../testing/runner-rig.js";
+import { writtenLine as memberLine, sandboxLaunch } from "../../testing/runner-rig.js";
 import {
   launchConfig,
   launchLines,
@@ -1329,6 +1329,41 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
           .find(([path]) => path.endsWith("fallback.pdf"));
 
         expect(uploaded?.[1]).toBe(report);
+      }),
+  );
+
+  it.effect(
+    "a coding agent's first message reaches its runner in the turn's envelope, and its starter's command as the last block",
+    () =>
+      Effect.gen(function* () {
+        const launchedOn = (text: string) =>
+          Effect.gen(function* () {
+            const api = runnerSandboxApi();
+            const { userId, agent } = yield* openAgent;
+
+            const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+              Effect.provide(services(api)),
+            );
+
+            const written = yield* memberLine(agent, text, userId);
+            const opened = yield* deliveredOpen(sessions, written);
+            assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+            const [launch] = api.commands;
+            assert.ok(launch !== undefined);
+
+            return (yield* sandboxLaunch(userId, launch)).blocks[0] ?? [];
+          });
+
+        const worded = (yield* launchedOn("Fix the invitations.")).at(-1) ?? "";
+        assert.match(worded, /^<turn now="[^"]+" tz="[^"]+">\n {2}<event kind="member" sender="/u);
+        assert.match(
+          worded,
+          /<message>Fix the invitations\.<\/message>\n {2}<\/event>\n<\/turn>$/u,
+        );
+
+        const commanded = yield* launchedOn("/compact");
+        assert.equal(commanded.at(-1), "/compact");
+        assert.match(commanded.at(-2) ?? "", /^<turn [\s\S]*<\/turn>$/u);
       }),
   );
 

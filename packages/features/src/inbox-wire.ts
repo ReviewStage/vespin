@@ -1026,6 +1026,16 @@ export function threadLineWords(text: string, event: ThreadLineMetadata["event"]
   return [did, rest.trim()].filter((part) => part !== "").join(PARAGRAPH);
 }
 
+export function threadLineSaid(
+  message: string,
+  event: ThreadLineMetadata["event"],
+): string | undefined {
+  const paragraphs = message.split(PARAGRAPH);
+  const header = paragraphs.findIndex((each) => each.startsWith(`${THREAD_LINE_LEAD[event]} on "`));
+
+  return header === -1 ? undefined : paragraphs.toSpliced(header, 1).join(PARAGRAPH);
+}
+
 export function threadLineTitle(
   text: string,
   event: ThreadLineMetadata["event"],

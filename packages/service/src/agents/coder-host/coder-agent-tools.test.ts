@@ -87,12 +87,10 @@ import {
   AGENT_BOUNDS,
   AGENT_KIND,
   AGENT_MACHINE,
-  AGENT_MESSAGE_LEAD,
   AGENT_PAYER,
   AGENT_RUNTIME,
   AGENT_STATUS,
   agentMessageReplyLine,
-  agentMessageWords,
   CHECK_SUMMARY,
   CONTEXT_WINDOW,
   FROM_MESSAGE_HOW,
@@ -195,6 +193,7 @@ import {
   CONNECTOR_ASKED_NOTHING,
   integrationConnectOf,
 } from "../../testing/integration-connect.js";
+import { newestLineHeard } from "../../testing/line-heard.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { openedOnBoot, scriptedHarness } from "../../testing/native-harness-fake.js";
 import { posthogConfigured, posthogServing } from "../../testing/posthog-flags.js";
@@ -591,6 +590,9 @@ function sentWords(body: string | undefined): string {
 
   return isRecord(first) && Predicate.isString(first.text) ? first.text : "";
 }
+
+const heardBy = (receiver: StartedAgent, body: string | undefined) =>
+  database.run(newestLineHeard(receiver.userId, receiver.id, sentWords(body)));
 
 async function directMessage(
   host: AgentDoorSeams,
@@ -2944,16 +2946,18 @@ test("message_agent hands another agent of the workspace the words under the sen
 
   assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
   expect(sent).not.toHaveProperty("note");
-  const words = sentWords(agentSessions.sent.at(-1)?.body);
+  const body = agentSessions.sent.at(-1)?.body;
+  assert.equal(sentWords(body), NOTE);
+  const heard = await heardBy(agents.teammates, body);
+
   assert.match(
-    words,
+    heard,
     new RegExp(
-      `^${AGENT_MESSAGE_LEAD} · \\[@[^\\]]+\\]\\(https://vespin\\.dev/[^)]+/agent/${agents.caller.id}\\) to you:\\n\\n`,
+      `<event kind="agent" agent-id="${agents.caller.id}" sender="\\[@[^\\]]+\\]\\(https://vespin\\.dev/[^)]+/agent/${agents.caller.id}\\)">`,
       "u",
     ),
-    words,
   );
-  assert.ok(words.endsWith(`${NOTE}\n\n${agentMessageReplyLine(agents.caller.id)}`), words);
+  expect(heard).toContain(`<message>${NOTE}</message>`);
 
   const [line] = await database.run(
     Database.use((db) =>
@@ -3062,8 +3066,10 @@ test("a Chief of Staff and a teammate's public Manager message each other, while
     status: ACTION_RESULT_STATUS.ACCEPTED,
     note: expect.stringContaining("cannot answer you with message_agent"),
   });
-  expect(agentMessageWords(lastWords())).toBe(NOTE);
-  expect(lastWords().endsWith(` to you:\n\n${NOTE}`)).toBe(true);
+  expect(lastWords()).toBe(NOTE);
+  expect(await heardBy(agents.teammates, agentSessions.sent.at(-1)?.body)).not.toContain(
+    "agent-id=",
+  );
 
   const handed = agentSessions.sent.length;
 
@@ -3158,15 +3164,15 @@ test("message_agent forwards a message its sender can read, hands its receiver t
   );
 
   expect(sent.status, JSON.stringify(sent)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
-  expect(agentMessageWords(sentWords(lastBody()))).toMatch(
+  expect(sentWords(lastBody())).toMatch(
     new RegExp(
       `^${NOTE}\\n\\n\\[@Forwarded message\\]\\(https://[^\\s)]+/agent/${open.agentId}/message/${chatId}\\)$`,
       "u",
     ),
   );
-  expect(lastBody()).toMatch(
+  expect(await heardBy(receiver, lastBody())).toMatch(
     new RegExp(
-      `The message \`${chatId}\`, from Ada Lovelace in [^\\n]+'s chat, sent \\d{4}-[\\d:T.-]+Z:\\\\n\\\\n> ${said}`,
+      `The message \`${chatId}\`, from Ada Lovelace in [^\\n]+'s chat, sent \\d{4}-[\\d:T.-]+Z:\\n\\n> ${said}`,
       "u",
     ),
   );
@@ -3214,8 +3220,9 @@ test("message_agent forwards a message its sender can read, hands its receiver t
     );
 
     expect(passed.status, JSON.stringify(passed)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
-    expect(lastBody()).toContain(`The message \`${chatId}\`: not one you can read.`);
-    expect(lastBody()).not.toContain(said);
+    const heard = await heardBy(receiver, lastBody());
+    expect(heard).toContain(`The message \`${chatId}\`: not one you can read.`);
+    expect(heard).not.toContain(said);
     expect(await copyOf(passed.messageId, agentId, owner)).toEqual(Option.none());
   }
 });
@@ -3254,7 +3261,7 @@ test("a linked message's words are handed over only where the sender's own words
     const body = agentSessions.sent.at(-1)?.body ?? "";
     expect(body).toContain(text);
 
-    return body.includes("Look over what changed today.");
+    return (await heardBy(agents.caller, body)).includes("Look over what changed today.");
   };
 
   expect([

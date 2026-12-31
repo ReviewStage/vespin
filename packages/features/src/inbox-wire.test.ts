@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { THREAD_LINE_EVENT } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { expect, test } from "vitest";
 import { AGENT_ATTACHMENT_TYPE } from "./agent-wire.js";
@@ -39,6 +40,7 @@ import {
   inboxStartTitle,
   inboxStartTitlePieces,
   inboxThreadLetGo,
+  inboxThreadMessage,
   inboxThreadOlderDrawn,
   inboxThreadOlderOrReading,
   inboxThreadOlderSlidOn,
@@ -53,6 +55,7 @@ import {
   SETUP_CARD,
   START_TITLE_PIECE,
   standingAsk,
+  threadLineSaid,
 } from "./inbox-wire.js";
 
 const ASK_ID = "6f1c2a4e-1b9d-4c7e-9a52-3d8e0f4b7c11";
@@ -669,4 +672,16 @@ test("a chat answer's own words leave its header and keep the values, ticks, and
     said(item, { reply: INBOX_REPLY.NOT_DONE }, { steps: ["Merge", "Deploy"], ticked: [1] }),
   ).toBe("- [ ] Merge\n- [x] Deploy");
   expect(chatAnswerSaid("Ship it.")).toBeUndefined();
+});
+
+test("a thread line's words are read apart from the header the app wrote over them", () => {
+  const item = { key: "ship", title: "Ship it?" };
+  const answer = inboxAnswerMessage(item, { reply: INBOX_REPLY.APPROVED, note: "Go.\n\nToday." });
+  const pressed = inboxAnswerMessage(item, { reply: INBOX_REPLY.APPROVED });
+
+  expect(threadLineSaid(answer, THREAD_LINE_EVENT.ANSWER)).toBe("Go.\n\nToday.");
+  expect(threadLineSaid(pressed, THREAD_LINE_EVENT.ANSWER)).toBe("");
+  expect(threadLineSaid(`From Slack.\n\n${pressed}`, THREAD_LINE_EVENT.ANSWER)).toBe("From Slack.");
+  expect(threadLineSaid(inboxThreadMessage(item, "Why?"), THREAD_LINE_EVENT.MESSAGE)).toBe("Why?");
+  expect(threadLineSaid("Why?", THREAD_LINE_EVENT.MESSAGE)).toBeUndefined();
 });
