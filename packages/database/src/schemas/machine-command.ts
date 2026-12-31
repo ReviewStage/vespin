@@ -7,7 +7,7 @@ import {
 } from "@repo/features/machine-command-wire";
 import { sql } from "drizzle-orm";
 import { check, index, integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
-import { bound, bytea, timestamptz } from "./_helpers.js";
+import { bound, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
 import { device } from "./device.js";
@@ -27,13 +27,14 @@ export const machineCommand = pgTable(
     queuedAt: timestamptz("queued_at").notNull(),
     claimedAt: timestamptz("claimed_at"),
     result: jsonb("result").$type<MachineCommandResult>(),
-    recording: bytea("recording"),
+    recordingBlobKey: text("recording_blob_key"),
+    recordingBytes: integer("recording_bytes"),
   },
   (table) => [
     index("machine_command_waiting").on(table.userId, table.claimedAt),
     check(
-      "machine_command_recording_bound",
-      sql`${table.recording} is null or octet_length(${table.recording}) <= ${bound(COMPUTER_RECORDING_BOUNDS.MAX_BYTES)}`,
+      "machine_command_recording_stored",
+      sql`(${table.recordingBlobKey} is null) = (${table.recordingBytes} is null) and (${table.recordingBytes} is null or ${table.recordingBytes} between 1 and ${bound(COMPUTER_RECORDING_BOUNDS.MAX_BYTES)})`,
     ),
   ],
 );

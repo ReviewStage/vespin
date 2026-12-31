@@ -71,6 +71,13 @@ export const deletingAttachments = <A, E, R>(
 ): Effect.Effect<A, E | SqlError, R | DatabaseServices> =>
   transactionArmingDueChecks(Effect.tap(write, () => attachmentBlobPurgeNudged));
 
+export function tombstoneBlob(key: string): TombstoneEffect<void> {
+  return Effect.andThen(
+    Database.use((db) => db.insert(attachmentBlobTombstone).values({ key }).onConflictDoNothing()),
+    attachmentBlobPurgeNudged,
+  );
+}
+
 export function readAttachmentBlobTombstones(
   limit: number,
 ): TombstoneEffect<readonly AttachmentBlobTombstone[]> {

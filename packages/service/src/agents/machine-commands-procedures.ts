@@ -9,7 +9,6 @@ import {
   postMachineAsk,
 } from "@repo/database/models/machine-command-ask-store";
 import {
-  keepMachineCommandRecording,
   markMachineListening,
   settleMachineCommand,
 } from "@repo/database/models/machine-command-store";
@@ -27,6 +26,7 @@ import {
 } from "../http/http-effect.js";
 import { settleMachineCommandsAsks } from "../inbox/setup-asks.js";
 import { bearerOnlyMiddleware, hosted } from "../orpc/base.js";
+import { keepMachineRecording } from "../storage/machine-recordings.js";
 import { claimedMachineCommand, machineCommandsFor } from "./machine-command.js";
 
 export interface MachineCommandsProcedureSeams {
@@ -64,7 +64,7 @@ export function machineCommandsProcedures(seams: MachineCommandsProcedureSeams) 
       }
 
       const kept = yield* hostedStoreOrUnavailable(
-        keepMachineCommandRecording(context.db, input.id, bytes.success),
+        keepMachineRecording(context.db, input.id, bytes.success),
       );
 
       if (!kept) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
