@@ -1173,7 +1173,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             const layout = { ...DEVICE_LAYOUT, capabilities: [...capabilities] };
             yield* registerDevice(userId, { id: deviceId, name: "Studio", ...layout });
             yield* recordDeviceLoginLimit(userId, deviceId, CONVERSATION_RUNTIME.CLAUDE_CODE, {
-              resetsAt: new Date(Duration.toMillis(Duration.hours(1))),
+              resetsAt: new Date(Date.now() + Duration.toMillis(Duration.hours(1))),
               named: true,
             });
 
@@ -1336,7 +1336,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             if (version !== undefined) yield* recordHostVersion(deviceId, version);
 
             yield* recordDeviceLoginLimit(userId, deviceId, CONVERSATION_RUNTIME.CLAUDE_CODE, {
-              resetsAt: new Date(Duration.toMillis(Duration.hours(1))),
+              resetsAt: new Date(Date.now() + Duration.toMillis(Duration.hours(1))),
               named: true,
             });
 

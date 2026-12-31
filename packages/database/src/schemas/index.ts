@@ -60,8 +60,6 @@ export * from "./device.js";
 
 export * from "./device-agent.js";
 
-export * from "./device-login-limit.js";
-
 export * from "./follower.js";
 
 export * from "./github-connect-intent.js";
@@ -73,8 +71,6 @@ export * from "./github-installation.js";
 export * from "./github-personal-token.js";
 
 export * from "./github-pull-request-move.js";
-
-export * from "./github-rate-hold.js";
 
 export * from "./github-repository.js";
 
