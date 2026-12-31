@@ -164,6 +164,15 @@ it.layer(getTestDB())("a manager's photo background, over HTTP", (it) => {
       const shared = yield* at.sets(member, manager.id, "#3366cc");
       const hidden = yield* at.sets(owner, closed.id, "#cc6633");
 
+      const files = yield* Database.use((db) =>
+        db
+          .select({ workspaceId: attachment.organizationId })
+          .from(attachment)
+          .where(eq(attachment.backgroundManagerId, manager.id)),
+      );
+
+      expect(files).toEqual([{ workspaceId }, { workspaceId }]);
+
       const read = yield* at.ask(request(AGENT, owner, { id: manager.id }));
       expect(read.body).toMatchObject({ agent: { background: shared } });
 

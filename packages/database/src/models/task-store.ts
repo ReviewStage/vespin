@@ -41,7 +41,7 @@ import {
   UNKNOWN_AGENT_LABEL,
   UNTITLED_TASK_NAME,
 } from "@repo/features/task-wire";
-import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
@@ -58,7 +58,7 @@ import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable, type StoredArchive } from "../schemas/agent.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { inboxItem } from "../schemas/inbox.js";
-import { conversations } from "../schemas/storage.js";
+import { AGENT_CONVERSATION, conversations } from "../schemas/storage.js";
 import { task, taskNumberCounter } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { taskPin } from "../schemas/task-pin.js";
@@ -1664,7 +1664,22 @@ const followingAgentsAndInbox = Effect.fnUntraced(function* (
     db.update(inboxItem).set({ organizationId }).where(eq(inboxItem.taskId, taskId)),
   );
   yield* Database.use((db) =>
-    db.update(attachment).set({ organizationId }).where(eq(attachment.taskId, taskId)),
+    db
+      .update(attachment)
+      .set({ organizationId })
+      .where(
+        or(
+          eq(attachment.taskId, taskId),
+          inArray(
+            attachment.conversationId,
+            db
+              .select({ id: conversations.id })
+              .from(conversations)
+              .innerJoin(agentTable, eq(agentTable.conversationId, AGENT_CONVERSATION))
+              .where(eq(agentTable.taskId, taskId)),
+          ),
+        ),
+      ),
   );
   yield* Database.use((db) =>
     db
