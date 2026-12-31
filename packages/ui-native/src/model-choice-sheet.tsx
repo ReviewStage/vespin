@@ -250,36 +250,27 @@ function UsageBar({ share, attention }: { readonly share: number; readonly atten
   );
 }
 
-function HarnessHead({
-  title,
-  standing,
-  testId,
+function StandingWords({
+  standing: { words, tone, usedPercent },
+  ink,
+  stacked,
 }: {
-  readonly title: string;
   readonly standing: ProviderStanding;
-  readonly testId: string;
+  readonly ink: string;
+  readonly stacked: boolean;
 }) {
-  const colors = useColors();
-  const stacked = useAccessibilitySize();
-  const { words, tone, usedPercent, onPress } = standing;
-
-  const ink = {
-    [STANDING_TONE.NOTE]: colors.TEXT_MUTED,
-    [STANDING_TONE.ATTENTION]: colors.ATTENTION,
-    [STANDING_TONE.LINK]: colors.WORKING,
-  }[tone];
-
-  const type = [
-    font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "medium" }),
-    monospacedDigit(),
-    ...(stacked ? [] : [lineLimit(1), fixedSize()]),
-  ];
-
-  const name = <Text modifiers={stacked ? [] : [lineLimit(1)]}>{title}</Text>;
-
-  const usage = (
+  return (
     <>
-      <Text modifiers={[...type, foregroundStyle(ink)]}>{words}</Text>
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "medium" }),
+          monospacedDigit(),
+          ...(stacked ? [] : [lineLimit(1), fixedSize()]),
+          foregroundStyle(ink),
+        ]}
+      >
+        {words}
+      </Text>
       {usedPercent === undefined ? null : (
         <UsageBar
           share={Math.min(usedPercent / 100, 1)}
@@ -288,6 +279,34 @@ function HarnessHead({
       )}
     </>
   );
+}
+
+function HarnessHead({
+  title,
+  standing,
+  testId,
+}: {
+  readonly title: string;
+  readonly standing: ProviderStanding | undefined;
+  readonly testId: string;
+}) {
+  const colors = useColors();
+  const stacked = useAccessibilitySize();
+  const onPress = standing?.onPress;
+  const tone = standing?.tone ?? STANDING_TONE.NOTE;
+
+  const ink = {
+    [STANDING_TONE.NOTE]: colors.TEXT_MUTED,
+    [STANDING_TONE.ATTENTION]: colors.ATTENTION,
+    [STANDING_TONE.LINK]: colors.WORKING,
+  }[tone];
+
+  const name = <Text modifiers={stacked ? [] : [lineLimit(1)]}>{title}</Text>;
+
+  const usage =
+    standing === undefined ? null : (
+      <StandingWords standing={standing} ink={ink} stacked={stacked} />
+    );
 
   const row = (
     <HStack
@@ -319,14 +338,14 @@ function HarnessHead({
     </HStack>
   );
 
-  if (onPress === undefined) return row;
+  if (standing === undefined || onPress === undefined) return row;
 
   return (
     <SwiftUIButton
       onPress={onPress}
       modifiers={[
         buttonStyle("plain"),
-        accessibilityLabel(`${title}, ${words}`),
+        accessibilityLabel(`${title}, ${standing.words}`),
         accessibilityIdentifier(testId),
       ]}
     >
@@ -344,14 +363,14 @@ function HarnessSection({
   readonly standing: ProviderStanding | undefined;
   readonly children: ReactNode;
 }) {
-  const title = harnessNameOf(provider);
-
-  if (standing === undefined) return <Section title={title}>{children}</Section>;
-
   return (
     <Section
       header={
-        <HarnessHead title={title} standing={standing} testId={`model-provider-${provider}`} />
+        <HarnessHead
+          title={harnessNameOf(provider)}
+          standing={standing}
+          testId={`model-provider-${provider}`}
+        />
       }
     >
       {children}
