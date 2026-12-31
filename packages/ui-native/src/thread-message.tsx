@@ -28,6 +28,7 @@ import {
   type MarkdownVideo,
   type MarkdownWordPicture,
 } from "./markdown.js";
+import { markdownMedia } from "./markdown-media-model.js";
 import type { Face } from "./marks.js";
 import { MediaCaption } from "./media-caption.js";
 import type { MediaSize } from "./media-frame.js";
@@ -48,6 +49,7 @@ import type { MessageReminded } from "./reminder-mark.js";
 import { ReplayPrivate } from "./replay-private.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { messageHeadHeard } from "./thread-items-model.js";
+import { type RowMedia, VIEWED_KIND } from "./thread-media-model.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
@@ -157,7 +159,9 @@ export type ThreadMessage = {
   readonly stamp?: { readonly words: string; readonly ahead: boolean } | undefined;
   readonly after?: readonly ThreadEvent[] | undefined;
   readonly answered?: ReactNode | undefined;
+  readonly answeredMedia?: readonly RowMedia[] | undefined;
   readonly held?: ReactNode | undefined;
+  readonly heldMedia?: readonly RowMedia[] | undefined;
   readonly settled?: string | undefined;
   readonly settles?: SettledSaid | undefined;
   readonly values?: readonly { readonly label: string; readonly words: string }[] | undefined;
@@ -328,6 +332,7 @@ export type MessageParts = Pick<
   ThreadMessage,
   | "stamp"
   | "answered"
+  | "answeredMedia"
   | "values"
   | "words"
   | "typed"
@@ -475,6 +480,51 @@ export function messageOrigin({ writer, at }: Pick<ThreadMessage, "writer" | "at
         })
       : undefined,
   };
+}
+
+function carriedMedia(media: ThreadMedia): readonly RowMedia[] {
+  switch (media.kind) {
+    case THREAD_MEDIA.PICTURE: {
+      const { source, alt, caption } = media;
+
+      return [{ kind: VIEWED_KIND.PICTURE, source, name: alt, caption }];
+    }
+
+    case THREAD_MEDIA.VIDEO:
+      return [{ kind: VIEWED_KIND.VIDEO, source: media.source, name: media.label }];
+    case THREAD_MEDIA.AUDIO:
+    case THREAD_MEDIA.FILE:
+      return [];
+  }
+}
+
+export function messageMedia(
+  message: Pick<
+    ThreadMessage,
+    "answeredMedia" | "heldMedia" | "media" | "words" | "typed" | "wordPictures" | "wordPicture"
+  >,
+  drawing: Pick<ThreadDrawing, "repository" | "githubWords" | "pictureSource" | "videoAt">,
+): readonly RowMedia[] {
+  return [
+    ...(message.answeredMedia ?? []),
+    ...message.media.flatMap(carriedMedia),
+    ...markdownMedia(
+      message.words,
+      {
+        repository: drawing.repository ?? null,
+        typed: message.typed,
+        quoteLines: true,
+        githubWords: drawing.githubWords,
+        pictures: message.wordPictures,
+      },
+      {
+        pictureSource: drawing.pictureSource,
+        videoAt: drawing.videoAt,
+        wordPicture: message.wordPicture,
+      },
+    ),
+    ...(message.heldMedia ?? []),
+  ];
 }
 
 export function ThreadMessageRow({

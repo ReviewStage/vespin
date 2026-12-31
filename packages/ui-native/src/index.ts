@@ -745,6 +745,7 @@ export {
   chatAnswerParts,
   doSteps,
   type OptionMediaDoors,
+  optionMedia,
   SettledAskCard,
 } from "./settled-ask.js";
 
