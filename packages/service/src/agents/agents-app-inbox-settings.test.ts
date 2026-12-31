@@ -9,7 +9,10 @@ import {
   queueAgentMessage,
 } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
-import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
+import {
+  addCustomMcpServer,
+  listCustomMcpServers,
+} from "@repo/database/models/custom-mcp-server-store";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { installSkill } from "@repo/database/models/installed-skill-store";
 import { commandMachinesOf } from "@repo/database/models/machine-command-store";
@@ -36,7 +39,11 @@ import {
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
-import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
+import {
+  CUSTOM_MCP_AUTH,
+  CUSTOM_MCP_STATUS,
+  customMcpSetupProposalOf,
+} from "@repo/features/custom-mcp-wire";
 import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_REPLY, SETUP_CARD } from "@repo/features/inbox-wire";
 import {
   INSTALLED_SKILL_SCOPE,
@@ -53,7 +60,7 @@ import {
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { SETTING_TIER, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
+import { SETTING_TIER, SETTINGS_PAGE, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { TURN_STATUS, type WireBoundaryInput, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, noNetwork, recordingHttpClient } from "@repo/wire/testing";
@@ -127,6 +134,19 @@ const SKILL_REPOSITORY = ({ url }: SentToGitHub): Response | undefined => {
     ? Response.json({ ...file, content: Buffer.from(text).toString("base64") })
     : undefined;
 };
+
+const PUBLIC_SERVER_URL = "https://93.184.215.14/mcp";
+
+const keptServer = (name: string) => ({
+  id: randomUUID(),
+  name,
+  url: PUBLIC_SERVER_URL,
+  auth: CUSTOM_MCP_AUTH.NONE,
+  status: CUSTOM_MCP_STATUS.CONNECTED,
+  sealed: undefined,
+  tools: [],
+  at: new Date(0),
+});
 
 const readPlans = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -845,6 +865,96 @@ it.layer(getTestDB())("the developer's inbox: settings and setup tools", (it) =>
         [listed.includes("Docs"), listed.includes("mcp.example.com")],
         [true, false],
       );
+    }),
+  );
+
+  it.effect(
+    "a named MCP server waits on a card that proposes it, saved nowhere, whoever else keeps the name",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, manager, run } = yield* managerOpened;
+        const { organizationId } = manager;
+        const proposal = { name: "docs-search", url: PUBLIC_SERVER_URL };
+
+        yield* joinWorkspace(organizationId, other);
+        yield* addCustomMcpServer({ organizationId, userId: other }, keptServer(proposal.name));
+
+        const added = yield* run(
+          runWorkspaceSetup(
+            managerCall(manager),
+            unparsedWire({ action: "add", subject: "mcp-servers", ...proposal }),
+            () => assert.fail("the sandbox was opened"),
+          ),
+        );
+
+        assert.equal(added.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(added));
+
+        const [card] = yield* readOpenSetupAsks(
+          owner,
+          SETTINGS_PAGE.CONNECTED_ACCOUNTS,
+          organizationId,
+        );
+
+        assert.ok(card !== undefined);
+        const { ask } = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), card.itemId));
+        assert.ok(ask.type === INBOX_ASK.SETUP);
+        expect(ask).toMatchObject({
+          card: SETUP_CARD.HAND_OFF,
+          title: "Add docs-search",
+          subject: "docs-search",
+          facts: [{ label: "Server", words: PUBLIC_SERVER_URL }],
+        });
+        assert.deepEqual(customMcpSetupProposalOf(ask), proposal);
+        assert.deepEqual(yield* listCustomMcpServers({ organizationId, userId: owner }), []);
+      }),
+  );
+
+  it.effect.each([
+    { why: "no url", input: { name: "wiki" }, reason: "url with name" },
+    { why: "no name", input: { url: PUBLIC_SERVER_URL }, reason: "name with url" },
+    {
+      why: "a name it cannot take",
+      input: { name: "My Wiki", url: PUBLIC_SERVER_URL },
+      reason: "the name must be",
+    },
+    {
+      why: "an address that is not https",
+      input: { name: "wiki", url: "http://93.184.215.14/mcp" },
+      reason: "must be https",
+    },
+    {
+      why: "a private address",
+      input: { name: "wiki", url: "https://10.0.0.7/mcp" },
+      reason: "private, loopback",
+    },
+    {
+      why: "a name the member already keeps",
+      input: { name: "tracker", url: PUBLIC_SERVER_URL },
+      reason: "already keeps",
+    },
+  ])("an MCP server proposed with $why is refused and posts no card", ({ input, reason }) =>
+    Effect.gen(function* () {
+      const { owner, manager, run } = yield* managerOpened;
+      const theirs = { organizationId: manager.organizationId, userId: owner };
+      yield* addCustomMcpServer(theirs, keptServer("tracker"));
+
+      const refused = yield* run(
+        runWorkspaceSetup(
+          managerCall(manager),
+          unparsedWire({ action: "add", subject: "mcp-servers", ...input }),
+          () => assert.fail("the sandbox was opened"),
+        ),
+      );
+
+      expect(refused).toMatchObject({
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason: expect.stringContaining(reason),
+      });
+      assert.deepEqual(
+        yield* readOpenSetupAsks(owner, SETTINGS_PAGE.CONNECTED_ACCOUNTS, manager.organizationId),
+        [],
+      );
+      assert.equal((yield* listCustomMcpServers(theirs)).length, 1);
     }),
   );
 
