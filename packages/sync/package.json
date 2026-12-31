@@ -6,6 +6,7 @@
   "description": "The client half of our sync engine: the pool of rows every read draws from, the writes drawn over it, and the door a row write's method is served through; only its store contract names entity kinds",
   "exports": {
     ".": "./src/index.js",
+    "./inbox-badge-store": "./src/inbox-badge-store.js",
     "./memory-row-store": "./src/memory-row-store.js",
     "./merge-viewport-overlay": "./src/merge-viewport-overlay.js",
     "./operation-hooks": "./src/operation-hooks.js",

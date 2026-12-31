@@ -1,3 +1,4 @@
+import { INBOX_KEPT_WORDS_MOST_TOKENS } from "@repo/wire/inbox";
 import { Effect } from "effect";
 import {
   ENTITY_KIND,
@@ -48,6 +49,8 @@ export function memoryRowStore<Rows extends EntityRows>(): MemoryRowStore<Rows> 
     agent: new Map(),
     manager_thread: new Map(),
     transcript_head: new Map(),
+    inbox_thread: new Map(),
+    inbox_message: new Map(),
   };
 
   const cursors = new Map<string, string>();
@@ -131,6 +134,7 @@ export type MemoryQueryEngine<Rows extends EntityRows> = QueryEngine<Rows, never
 
 export function memoryQueryEngine<Rows extends EntityRows>(
   store: Pick<MemoryRowStore<Rows>, "rowsOf">,
+  wordsOf: (message: Rows["inbox_message"]) => string,
 ): MemoryQueryEngine<Rows> {
   return {
     viewport: <Kind extends ViewportKind>(query: ViewportQuery<Kind>) =>
@@ -146,6 +150,23 @@ export function memoryQueryEngine<Rows extends EntityRows>(
         return last === undefined || found.length === rows.length
           ? { rows, hasMore: false, nextCursor: undefined }
           : { rows, hasMore: true, nextCursor: viewportCursorOf(query.kind, last) };
+      }),
+    count: (scope) =>
+      Effect.sync(() => store.rowsOf(scope.kind).filter((row) => scopeHolds(scope, row)).length),
+    threadsSaying: (typed) =>
+      Effect.sync(() => {
+        const tokens = typed.slice(0, INBOX_KEPT_WORDS_MOST_TOKENS);
+        const saying = new Map<string, readonly string[]>();
+
+        for (const message of store.rowsOf(ENTITY_KIND.INBOX_MESSAGE)) {
+          const words = wordsOf(message);
+          const before = saying.get(message.threadId) ?? [];
+          const said = tokens.filter((token) => before.includes(token) || words.includes(token));
+
+          if (said.length > 0) saying.set(message.threadId, said);
+        }
+
+        return saying;
       }),
   };
 }
