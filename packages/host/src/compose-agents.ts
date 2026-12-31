@@ -333,7 +333,7 @@ import {
 } from "./scope-inbox-follow.js";
 import { heldToAccount } from "./settings-writes.js";
 import { heldAgentSuggestions } from "./suggestion-follow.js";
-import { AGENT } from "./task-list-collections.js";
+import { AGENT, PLAN } from "./task-list-collections.js";
 import type { AgentRow } from "./task-list-rows.js";
 import { threadMarked, threadReminded } from "./thread-marks.js";
 import {
@@ -2182,9 +2182,18 @@ function composed(
     tell: (told) => kernel.emit(GATEWAY_EVENT.MESSAGE_SENDS_CHANGED, told),
     taskIdOf: (itemId) => inboxRowAt(itemId)?.taskId ?? null,
     workspaceIdOf: (sentTo) => {
-      const agentId = "agentId" in sentTo ? sentTo.agentId : inboxRowAt(sentTo.itemId)?.agentId;
+      const agentWorkspace = (agentId: string) =>
+        dependencies.pool.row(AGENT, agentId)?.workspaceId;
 
-      return agentId === undefined ? undefined : dependencies.pool.row(AGENT, agentId)?.workspaceId;
+      if ("agentId" in sentTo) return agentWorkspace(sentTo.agentId);
+      const row = inboxRowAt(sentTo.itemId);
+
+      if (row === undefined) return undefined;
+
+      return (
+        agentWorkspace(row.agentId) ??
+        (row.taskId === null ? undefined : dependencies.pool.row(PLAN, row.taskId)?.workspaceId)
+      );
     },
   });
 
