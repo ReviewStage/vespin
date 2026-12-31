@@ -7,8 +7,8 @@ import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import { registerDevice } from "@repo/database/models/device-store";
 import { childConversationId } from "@repo/database/models/ids";
 import { storeWriter } from "@repo/database/models/writer";
-import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { conversations, messages } from "@repo/database/schemas/storage";
+import { descriptionRevision } from "@repo/database/schemas/task";
 import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   DEVICE_LAYOUT,

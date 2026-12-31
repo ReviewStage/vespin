@@ -4,7 +4,6 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
 import { readDescriptionCommentThreads } from "@repo/database/models/description-comments";
-import { recordRevision } from "@repo/database/models/description-revisions";
 import { writePage } from "@repo/database/models/task-pages";
 import { saveDescriptionText } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -492,15 +491,6 @@ it.effect(
         const conversationId = agent!.conversationId;
         const target = { userId: member.userId, conversationId };
         yield* saveDescriptionText(yield* memberDb(member.userId), task.id, SEAT_PLAN_DESCRIPTION);
-        yield* recordRevision({
-          taskId: task.id,
-          writer: { actor: DESCRIPTION_ACTOR.DEVELOPER },
-          userId: member.userId,
-          before: "",
-          after: SEAT_PLAN_DESCRIPTION,
-          changes: 1,
-          savedBefore: Option.none(),
-        });
 
         const page = yield* writePage(
           member.userId,

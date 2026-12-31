@@ -72,8 +72,6 @@ export * from "./description-comment-reaction.js";
 
 export * from "./description-comment-version.js";
 
-export * from "./description-revision.js";
-
 export * from "./device.js";
 
 export * from "./device-agent.js";

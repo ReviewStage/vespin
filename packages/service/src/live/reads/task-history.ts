@@ -4,7 +4,7 @@ import type { ScopedQueries } from "@repo/database/core/scoped-db";
 import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { oauthClient, user } from "@repo/database/schemas/auth";
-import { descriptionRevision } from "@repo/database/schemas/description-revision";
+import { descriptionRevision } from "@repo/database/schemas/task";
 import { TOPIC } from "@repo/database/sync/notification";
 import { agentSync, descriptionRevisionSync, userSync } from "@repo/database/sync/tables";
 import { hostedOperations } from "@repo/features/contract";
