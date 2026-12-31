@@ -8,6 +8,8 @@ import { invalidationBus } from "@repo/sync";
 import {
   AGENT_VIEWPORT,
   ENTITY_KIND,
+  INBOX_MESSAGE_VIEWPORT,
+  INBOX_THREAD_VIEWPORT,
   MANAGER_THREAD_VIEWPORT,
   MESSAGE_VIEWPORT,
   type MessageColumns,
@@ -208,10 +210,6 @@ it.effect(
     }),
 );
 
-const FOUND = `SELECT inbox_messages.id FROM inbox_messages_fts
-JOIN inbox_messages ON inbox_messages.message_row = inbox_messages_fts.rowid
-WHERE inbox_messages_fts MATCH ? ORDER BY inbox_messages_fts.rank LIMIT 50`;
-
 it.effect(
   "message search follows each message as it is added, changed, passed over, and gone",
   () =>
@@ -219,7 +217,9 @@ it.effect(
       const { account } = yield* opened;
 
       const found = (words: string) =>
-        Effect.promise(async () => (await account.read(FOUND, [words])).map(({ id }) => id));
+        Effect.map(sqliteQueryEngine(account).threadsSaying([words]), (saying) => [
+          ...saying.keys(),
+        ]);
 
       yield* Effect.promise(() => account.write([message("m1", "ship the build", 2)]));
       const added = yield* found("buil");
@@ -233,9 +233,9 @@ it.effect(
       );
 
       expect({ added, passedOver, changed, gone: yield* found("release") }).toEqual({
-        added: ["m1"],
+        added: ["t1"],
         passedOver: [],
-        changed: [[], ["m1"]],
+        changed: [[], ["t1"]],
         gone: [],
       });
     }),
@@ -329,18 +329,6 @@ const QUERIES = {
     worksFor:
       "SELECT agents.payload FROM agent_works_for JOIN agents ON agents.id = agent_works_for.agent_id WHERE agent_works_for.user_id = ?",
   },
-  inbox: {
-    attention:
-      "SELECT payload FROM inbox_threads WHERE needs_attention = 1 AND (updated_at, id) < (?, ?) ORDER BY updated_at DESC, id DESC LIMIT 50",
-    updated:
-      "SELECT payload FROM inbox_threads WHERE (updated_at, id) < (?, ?) ORDER BY updated_at DESC, id DESC LIMIT 50",
-    agent:
-      "SELECT payload FROM inbox_threads WHERE agent_id = ? AND (updated_at, id) < (?, ?) ORDER BY updated_at DESC, id DESC LIMIT 50",
-    task: "SELECT payload FROM inbox_threads WHERE task_id = ? AND (updated_at, id) < (?, ?) ORDER BY updated_at DESC, id DESC LIMIT 50",
-    messages:
-      "SELECT payload FROM inbox_messages WHERE thread_id = ? AND (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT 50",
-    search: FOUND,
-  },
   messages: {
     chatId:
       "SELECT payload FROM messages WHERE agent_id = ? AND chat_id = ? AND (seq, id) < (?, ?) ORDER BY seq DESC, id DESC LIMIT 50",
@@ -394,6 +382,13 @@ const VIEWPORTS: EveryViewport = {
     whole: { by: MANAGER_THREAD_VIEWPORT.WHOLE },
     agent: { by: MANAGER_THREAD_VIEWPORT.AGENT, agentId: "a1" },
   },
+  inbox_thread: {
+    attention: { by: INBOX_THREAD_VIEWPORT.ATTENTION },
+    whole: { by: INBOX_THREAD_VIEWPORT.WHOLE },
+    agent: { by: INBOX_THREAD_VIEWPORT.AGENT, agentId: "a1" },
+    task: { by: INBOX_THREAD_VIEWPORT.TASK, taskId: "p1" },
+  },
+  inbox_message: { thread: { by: INBOX_MESSAGE_VIEWPORT.THREAD, threadId: "i1" } },
 };
 
 const SENT: MessageColumns = {
@@ -406,6 +401,8 @@ const SENT: MessageColumns = {
   clientKey: "k1",
   pinnedAt: null,
 };
+
+const SHORT_SEARCH = "search.short";
 
 const storeQueries = Effect.gen(function* () {
   const ran: { readonly name: string; readonly sql: string }[] = [];
@@ -433,7 +430,16 @@ const storeQueries = Effect.gen(function* () {
   const store = sqliteRowStore({
     database,
     bus: invalidationBus(),
-    kinds: { turn: {}, message: {}, plan: {}, agent: {}, manager_thread: {}, transcript_head: {} },
+    kinds: {
+      turn: {},
+      message: {},
+      plan: {},
+      agent: {},
+      manager_thread: {},
+      transcript_head: {},
+      inbox_thread: {},
+      inbox_message: {},
+    },
     hostColumns: {
       turn: () => ({}),
       message: () => ({}),
@@ -441,6 +447,8 @@ const storeQueries = Effect.gen(function* () {
       agent: () => ({ kind: "coder" }),
       manager_thread: () => ({}),
       transcript_head: () => ({}),
+      inbox_thread: () => ({}),
+      inbox_message: () => ({ words: "" }),
     },
   });
 
@@ -453,6 +461,7 @@ const storeQueries = Effect.gen(function* () {
       name = `${kind}.${by}`;
       yield* engine.viewport({ kind, where, limit: 50 });
       yield* engine.viewport({ kind, where, limit: 50, after: { at: 1, id: "a" } });
+      yield* engine.count({ kind, where });
     }
   }
 
@@ -478,6 +487,11 @@ const storeQueries = Effect.gen(function* () {
     yield* store.getByKeys(kind, ["a", "b"]);
     yield* store.commit([{ kind, upserts: [], deletes: ["a", "b"], takenAt: 1n }]);
   }
+
+  name = "search.indexed";
+  yield* engine.threadsSaying(["build", "ship"]);
+  name = SHORT_SEARCH;
+  yield* engine.threadsSaying(["ci", "ship"]);
 
   name = "cursor";
   yield* store.getCursor({ read: "turns", workspace: "w1" });
@@ -511,12 +525,17 @@ describe("query plans", () => {
       });
     });
 
-  it.effect("every query searches an index, and none sorts in a temporary B-tree", () =>
+  it.effect("every query but a short search searches an index, and none sorts", () =>
     Effect.gen(function* () {
       const { account } = yield* opened;
       const plans = yield* plansOf(account.read);
 
-      expect(plans.filter(({ steps }) => steps.length === 0 || steps.some(isSlow))).toEqual([]);
+      expect(plans.filter(({ steps }) => steps.length === 0 || steps.some(isSlow))).toEqual([
+        {
+          name: SHORT_SEARCH,
+          steps: ["SCAN inbox_messages USING INDEX idx_inbox_messages_thread"],
+        },
+      ]);
     }),
   );
 

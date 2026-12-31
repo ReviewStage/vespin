@@ -126,19 +126,17 @@ CREATE TABLE agent_works_for (
   },
   {
     name: "inbox_threads",
-    version: 1,
+    version: 2,
     create: `
 CREATE TABLE inbox_threads (
   id TEXT PRIMARY KEY,
-  workspace_id TEXT NOT NULL,
   agent_id TEXT,
   task_id TEXT,
   status TEXT NOT NULL,
-  unread INTEGER NOT NULL DEFAULT 0,
+  unread INTEGER,
   remind_at INTEGER,
   needs_attention INTEGER GENERATED ALWAYS AS (status = 'open' OR unread = 1 OR remind_at IS NOT NULL) STORED,
   updated_at INTEGER NOT NULL,
-  touched INTEGER NOT NULL,
   taken_at INTEGER,
   payload TEXT NOT NULL
 );

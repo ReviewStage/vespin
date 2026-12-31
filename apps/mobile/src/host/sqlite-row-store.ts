@@ -11,6 +11,7 @@ import {
   ENTITY_KIND,
   type EntityKind,
   type EntityRows,
+  INBOX_THREAD_VIEWPORT,
   type KindWriteBatch,
   MANAGER_THREAD_VIEWPORT,
   MESSAGE_VIEWPORT,
@@ -27,6 +28,7 @@ import {
   type ViewportScope,
   viewportCursorOf,
 } from "@repo/sync/store-contract";
+import { INBOX_KEPT_WORDS_MOST_TOKENS } from "@repo/wire/inbox";
 import { Data, Effect, Predicate } from "effect";
 import { type AccountTable, rowUpserted } from "./account-schema.js";
 import type { AccountSqlite } from "./account-sqlite.js";
@@ -99,6 +101,22 @@ const TABLE: KindTables = {
     columns: { id: "id", agentId: "agent_id", latestSeq: "latest_seq" },
   },
   transcript_head: { name: "transcript_heads", columns: { id: "id" } },
+  inbox_thread: {
+    name: "inbox_threads",
+    columns: {
+      id: "id",
+      agentId: "agent_id",
+      taskId: "task_id",
+      status: "status",
+      unread: "unread",
+      remindAt: "remind_at",
+      updatedAt: "updated_at",
+    },
+  },
+  inbox_message: {
+    name: "inbox_messages",
+    columns: { id: "id", threadId: "thread_id", createdAt: "created_at" },
+  },
 };
 
 const VIEWED: ViewportTables = {
@@ -164,6 +182,27 @@ const VIEWED: ViewportTables = {
       }
     },
   },
+  inbox_thread: {
+    placedAt: "updated_at",
+    newestFirst: true,
+    matching: (where) => {
+      switch (where.by) {
+        case INBOX_THREAD_VIEWPORT.ATTENTION:
+          return { sql: "needs_attention = 1", params: [] };
+        case INBOX_THREAD_VIEWPORT.WHOLE:
+          return { sql: "updated_at >= 0", params: [] };
+        case INBOX_THREAD_VIEWPORT.AGENT:
+          return { sql: "agent_id = ?", params: [where.agentId] };
+        case INBOX_THREAD_VIEWPORT.TASK:
+          return { sql: "task_id = ?", params: [where.taskId] };
+      }
+    },
+  },
+  inbox_message: {
+    placedAt: "created_at",
+    newestFirst: true,
+    matching: ({ threadId }) => ({ sql: "thread_id = ?", params: [threadId] }),
+  },
 };
 
 const NO_WORKSPACE = "";
@@ -187,6 +226,8 @@ interface NeededColumns {
   readonly agent: SqliteRow & { readonly kind: string };
   readonly manager_thread: SqliteRow;
   readonly transcript_head: SqliteRow;
+  readonly inbox_thread: SqliteRow;
+  readonly inbox_message: SqliteRow & { readonly words: string };
 }
 
 type HostColumns<Rows extends EntityRows> = {
@@ -507,6 +548,34 @@ function viewportRead<Kind extends ViewportKind>({
   };
 }
 
+const NONE_SAYING: ReadonlyMap<string, readonly string[]> = new Map();
+
+const TRIGRAM_CHARACTERS = 3;
+
+function shorterThanTrigram(token: string): boolean {
+  return Array.from(token).length < TRIGRAM_CHARACTERS;
+}
+
+function threadsSayingRead(tokens: readonly string[]): Condition {
+  const says = tokens.map((_, place) => `instr(inbox_messages.words, ?${place + 1}) > 0`);
+  const said = says.map((says, place) => `MAX(${says}) * ${2 ** place}`).join(" + ");
+  const any = `(${says.join(" OR ")})`;
+
+  if (tokens.some(shorterThanTrigram)) {
+    return {
+      sql: `SELECT thread_id, ${said} AS said FROM inbox_messages WHERE ${any} GROUP BY thread_id`,
+      params: tokens,
+    };
+  }
+
+  return {
+    sql: `SELECT inbox_messages.thread_id, ${says.map((says, place) => `(${says}) * ${2 ** place}`).join(" + ")} AS said
+FROM inbox_messages_fts JOIN inbox_messages ON inbox_messages.message_row = inbox_messages_fts.rowid
+WHERE inbox_messages_fts MATCH ?${tokens.length + 1} AND ${any}`,
+    params: [...tokens, tokens.map((token) => `"${token.replaceAll('"', '""')}"`).join(" OR ")],
+  };
+}
+
 export function sqliteQueryEngine<Rows extends EntityRows>(
   database: Pick<AccountSqlite, "read">,
 ): SqliteQueryEngine<Rows> {
@@ -527,5 +596,45 @@ export function sqliteQueryEngine<Rows extends EntityRows>(
             : { rows, hasMore: true, nextCursor: viewportCursorOf(query.kind, last) };
         },
       ),
+    count: <Kind extends ViewportKind>({ kind, where }: ViewportScope<Kind>) =>
+      Effect.map(
+        attempted(() => {
+          const { sql, params } = VIEWED[kind].matching(where);
+
+          return database.read(
+            `SELECT COUNT(*) AS counted FROM ${TABLE[kind].name} WHERE ${sql}`,
+            params,
+          );
+        }),
+        ([row]) => Number(row?.counted),
+      ),
+    threadsSaying: (typed) => {
+      const tokens = typed.slice(0, INBOX_KEPT_WORDS_MOST_TOKENS);
+
+      if (tokens.length === 0) return Effect.succeed(NONE_SAYING);
+
+      return Effect.map(
+        attempted(() => {
+          const { sql, params } = threadsSayingRead(tokens);
+
+          return database.read(sql, params);
+        }),
+        (rows) => {
+          const bits = new Map<string, number>();
+
+          for (const { thread_id, said } of rows) {
+            const thread = String(thread_id);
+            bits.set(thread, (bits.get(thread) ?? 0) | Number(said));
+          }
+
+          return new Map(
+            Array.from(bits, ([thread, said]) => [
+              thread,
+              tokens.filter((_, place) => (said & (2 ** place)) !== 0),
+            ]),
+          );
+        },
+      );
+    },
   };
 }

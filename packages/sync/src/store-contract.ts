@@ -1,3 +1,4 @@
+import { INBOX_STATUS } from "@repo/wire/inbox";
 import { TASK_SETTLED } from "@repo/wire/tasks";
 import type { Effect } from "effect";
 
@@ -8,6 +9,8 @@ export const ENTITY_KIND = {
   AGENT: "agent",
   MANAGER_THREAD: "manager_thread",
   TRANSCRIPT_HEAD: "transcript_head",
+  INBOX_THREAD: "inbox_thread",
+  INBOX_MESSAGE: "inbox_message",
 } as const;
 
 export type EntityKind = (typeof ENTITY_KIND)[keyof typeof ENTITY_KIND];
@@ -61,6 +64,22 @@ interface TranscriptHeadColumns {
   readonly id: string;
 }
 
+export interface InboxThreadColumns {
+  readonly id: string;
+  readonly agentId: string;
+  readonly taskId: string | null;
+  readonly status: string;
+  readonly unread?: boolean | undefined;
+  readonly remindAt?: number | undefined;
+  readonly updatedAt: number;
+}
+
+export interface InboxMessageColumns {
+  readonly id: string;
+  readonly threadId: string;
+  readonly createdAt: number;
+}
+
 export interface EntityRows {
   readonly turn: TurnColumns;
   readonly message: MessageColumns;
@@ -68,6 +87,8 @@ export interface EntityRows {
   readonly agent: AgentColumns;
   readonly manager_thread: ManagerThreadColumns;
   readonly transcript_head: TranscriptHeadColumns;
+  readonly inbox_thread: InboxThreadColumns;
+  readonly inbox_message: InboxMessageColumns;
 }
 
 export const TURN_VIEWPORT = { TRANSCRIPT: "transcript" } as const;
@@ -84,6 +105,15 @@ export const PLAN_VIEWPORT = { OPEN: "open", PINNED: "pinned", CHILDREN: "childr
 export const AGENT_VIEWPORT = { WORKSPACE: "workspace", TASK: "task" } as const;
 
 export const MANAGER_THREAD_VIEWPORT = { WHOLE: "whole", AGENT: "agent" } as const;
+
+export const INBOX_THREAD_VIEWPORT = {
+  ATTENTION: "attention",
+  WHOLE: "whole",
+  AGENT: "agent",
+  TASK: "task",
+} as const;
+
+export const INBOX_MESSAGE_VIEWPORT = { THREAD: "thread" } as const;
 
 interface ViewportWheres {
   readonly turn: {
@@ -110,6 +140,15 @@ interface ViewportWheres {
   readonly manager_thread:
     | { readonly by: typeof MANAGER_THREAD_VIEWPORT.WHOLE }
     | { readonly by: typeof MANAGER_THREAD_VIEWPORT.AGENT; readonly agentId: string };
+  readonly inbox_thread:
+    | { readonly by: typeof INBOX_THREAD_VIEWPORT.ATTENTION }
+    | { readonly by: typeof INBOX_THREAD_VIEWPORT.WHOLE }
+    | { readonly by: typeof INBOX_THREAD_VIEWPORT.AGENT; readonly agentId: string }
+    | { readonly by: typeof INBOX_THREAD_VIEWPORT.TASK; readonly taskId: string };
+  readonly inbox_message: {
+    readonly by: typeof INBOX_MESSAGE_VIEWPORT.THREAD;
+    readonly threadId: string;
+  };
 }
 
 export interface ViewportScope<Kind extends ViewportKind = ViewportKind> {
@@ -137,6 +176,12 @@ export interface QueryEngine<Rows extends EntityRows, Failure> {
   readonly viewport: <Kind extends ViewportKind>(
     query: ViewportQuery<Kind>,
   ) => Effect.Effect<ViewportResult<Rows[Kind]>, Failure>;
+  readonly count: <Kind extends ViewportKind>(
+    scope: ViewportScope<Kind>,
+  ) => Effect.Effect<number, Failure>;
+  readonly threadsSaying: (
+    tokens: readonly string[],
+  ) => Effect.Effect<ReadonlyMap<string, readonly string[]>, Failure>;
 }
 
 export interface SyncCursorName {
@@ -228,6 +273,21 @@ const HELD_BY: HeldBy = {
   },
   manager_thread: (where, row) =>
     where.by === MANAGER_THREAD_VIEWPORT.WHOLE || row.agentId === where.agentId,
+  inbox_thread: (where, row) => {
+    switch (where.by) {
+      case INBOX_THREAD_VIEWPORT.ATTENTION:
+        return (
+          row.status === INBOX_STATUS.OPEN || Boolean(row.unread) || (row.remindAt ?? null) !== null
+        );
+      case INBOX_THREAD_VIEWPORT.WHOLE:
+        return true;
+      case INBOX_THREAD_VIEWPORT.AGENT:
+        return row.agentId === where.agentId;
+      case INBOX_THREAD_VIEWPORT.TASK:
+        return row.taskId === where.taskId;
+    }
+  },
+  inbox_message: (where, row) => row.threadId === where.threadId,
 };
 
 type PlacedAt = {
@@ -240,6 +300,8 @@ const PLACED_AT: PlacedAt = {
   plan: (row) => row.createdAt,
   agent: (row) => row.createdAt,
   manager_thread: (row) => row.latestSeq,
+  inbox_thread: (row) => row.updatedAt,
+  inbox_message: (row) => row.createdAt,
 };
 
 const DIRECTION = {
@@ -248,6 +310,8 @@ const DIRECTION = {
   plan: -1,
   agent: 1,
   manager_thread: -1,
+  inbox_thread: -1,
+  inbox_message: -1,
 } as const satisfies Record<ViewportKind, 1 | -1>;
 
 function byId(one: string, other: string): number {
@@ -295,6 +359,18 @@ const SCOPE_ID: ScopeIds = {
     where.by === AGENT_VIEWPORT.TASK ? [where.by, where.taskId] : [where.by, where.workspaceId],
   manager_thread: (where) =>
     where.by === MANAGER_THREAD_VIEWPORT.AGENT ? [where.by, where.agentId] : [where.by],
+  inbox_thread: (where) => {
+    switch (where.by) {
+      case INBOX_THREAD_VIEWPORT.ATTENTION:
+      case INBOX_THREAD_VIEWPORT.WHOLE:
+        return [where.by];
+      case INBOX_THREAD_VIEWPORT.AGENT:
+        return [where.by, where.agentId];
+      case INBOX_THREAD_VIEWPORT.TASK:
+        return [where.by, where.taskId];
+    }
+  },
+  inbox_message: ({ by, threadId }) => [by, threadId],
 };
 
 export function viewportScopeId<Kind extends ViewportKind>({
@@ -308,6 +384,8 @@ export function rowScopeId(id: string): string {
   return JSON.stringify(["row", id]);
 }
 
+export const INBOX_SEARCH_SCOPE_ID = JSON.stringify(["search"]);
+
 function viewportIdsNear<Kind extends ViewportKind>(
   kind: Kind,
   near: (row: EntityRows[Kind]) => readonly ViewportWheres[Kind][],
@@ -317,6 +395,10 @@ function viewportIdsNear<Kind extends ViewportKind>(
       .filter((where) => HELD_BY[kind](where, row))
       .map((where) => viewportScopeId({ kind, where }));
 }
+
+const inboxMessageViewportIds = viewportIdsNear(ENTITY_KIND.INBOX_MESSAGE, ({ threadId }) => [
+  { by: INBOX_MESSAGE_VIEWPORT.THREAD, threadId },
+]);
 
 type ViewportIds = {
   readonly [Kind in EntityKind]: (row: EntityRows[Kind]) => readonly string[];
@@ -352,6 +434,13 @@ const VIEWPORT_IDS: ViewportIds = {
     { by: MANAGER_THREAD_VIEWPORT.AGENT, agentId },
   ]),
   transcript_head: () => [],
+  inbox_thread: viewportIdsNear(ENTITY_KIND.INBOX_THREAD, ({ agentId, taskId }) => [
+    { by: INBOX_THREAD_VIEWPORT.ATTENTION },
+    { by: INBOX_THREAD_VIEWPORT.WHOLE },
+    { by: INBOX_THREAD_VIEWPORT.AGENT, agentId },
+    ...(taskId === null ? [] : [{ by: INBOX_THREAD_VIEWPORT.TASK, taskId }]),
+  ]),
+  inbox_message: (row) => [...inboxMessageViewportIds(row), INBOX_SEARCH_SCOPE_ID],
 };
 
 export function scopeIdsOf<Kind extends EntityKind>(

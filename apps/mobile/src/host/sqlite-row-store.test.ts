@@ -1,21 +1,37 @@
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
+import type { PoolKindRows } from "@repo/host/pool-rows";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { EVERY_SCOPE, INVALIDATION_SOURCE, type InvalidationBus } from "@repo/sync";
+import {
+  EVERY_SCOPE,
+  INVALIDATION_SOURCE,
+  type InvalidationBus,
+  invalidationBus,
+} from "@repo/sync";
+import { inboxBadgeStore } from "@repo/sync/inbox-badge-store";
 import {
   ENTITY_KIND,
   type EntityKind,
+  type EntityRows,
+  INBOX_MESSAGE_VIEWPORT,
+  INBOX_SEARCH_SCOPE_ID,
+  INBOX_THREAD_VIEWPORT,
   MESSAGE_VIEWPORT,
   type MessageColumns,
   PLAN_VIEWPORT,
   rowScopeId,
   TURN_VIEWPORT,
   UNSEQUENCED,
+  type ViewportScope,
   viewportScopeId,
 } from "@repo/sync/store-contract";
-import { type ContractRows, storeContract } from "@repo/sync/testing/store-contract";
+import {
+  type ContractRows,
+  contractWordsOf,
+  storeContract,
+} from "@repo/sync/testing/store-contract";
 import { Effect } from "effect";
-import { expect } from "vitest";
+import { expect, expectTypeOf } from "vitest";
 import { openAccountSqlite } from "./account-sqlite.js";
 import { protectedOpen } from "./file-protection.js";
 import { nodeOpenDatabaseAsync } from "./node-sqlite-stand-in.js";
@@ -28,6 +44,8 @@ const KINDS: Readonly<Record<EntityKind, { readonly name: string }>> = {
   agent: { name: "agent" },
   manager_thread: { name: "manager_thread" },
   transcript_head: { name: "transcript_head" },
+  inbox_thread: { name: "inbox_thread" },
+  inbox_message: { name: "inbox_message" },
 };
 
 const opened = Effect.gen(function* () {
@@ -60,6 +78,8 @@ const opened = Effect.gen(function* () {
       agent: () => ({ kind: "coder" }),
       manager_thread: () => ({}),
       transcript_head: () => ({}),
+      inbox_thread: () => ({}),
+      inbox_message: (row) => ({ words: contractWordsOf(row) }),
     },
   });
 
@@ -195,6 +215,71 @@ it.effect("a plan that settles wakes the open plans it left, and a reset wakes e
     );
   }),
 );
+
+it.effect("an Inbox thread that stops needing attention wakes the badge, which counts again", () =>
+  Effect.gen(function* () {
+    const { heard, store, engine } = yield* opened;
+    const kind = ENTITY_KIND.INBOX_THREAD;
+    const row = { id: "i1", agentId: "a1", taskId: "p1", status: "answered", updatedAt: 1 };
+    yield* store.commit([{ kind, upserts: [{ ...row, unread: true }], deletes: [] }]);
+    const bus = invalidationBus();
+
+    const badge = yield* inboxBadgeStore({
+      engine,
+      invalidations: bus,
+      inboxThread: KINDS.inbox_thread,
+      onFailure: Effect.die,
+    });
+
+    const told = () =>
+      Effect.callback<number | undefined>((resume) => {
+        const stop = badge.subscribe(() => resume(Effect.succeed(badge.read())));
+
+        return Effect.sync(stop);
+      });
+
+    expect(badge.read() ?? (yield* told())).toBe(1);
+    heard.length = 0;
+    yield* store.commit([{ kind, upserts: [{ ...row, unread: false }], deletes: [] }]);
+
+    const scope = (where: ViewportScope<typeof kind>["where"]) => viewportScopeId({ kind, where });
+
+    expect(heard.map(({ scopes }) => scopes)).toEqual([
+      new Set([
+        rowScopeId("i1"),
+        scope({ by: INBOX_THREAD_VIEWPORT.ATTENTION }),
+        scope({ by: INBOX_THREAD_VIEWPORT.WHOLE }),
+        scope({ by: INBOX_THREAD_VIEWPORT.AGENT, agentId: "a1" }),
+        scope({ by: INBOX_THREAD_VIEWPORT.TASK, taskId: "p1" }),
+      ]),
+    ]);
+
+    for (const event of heard.splice(0)) bus.emit(event);
+    expect(yield* told()).toBe(0);
+
+    yield* store.commit([{ kind, upserts: [{ ...row, updatedAt: 2 }], deletes: [] }]);
+    expect(heard[0]?.scopes).not.toContain(scope({ by: INBOX_THREAD_VIEWPORT.ATTENTION }));
+  }),
+);
+
+it.effect("an Inbox message written wakes its thread and the search", () =>
+  Effect.gen(function* () {
+    const { heard, store } = yield* opened;
+    const kind = ENTITY_KIND.INBOX_MESSAGE;
+    const row = { id: "m1", threadId: "i1", createdAt: 1, text: "said" };
+    yield* store.commit([{ kind, upserts: [row], deletes: [] }]);
+    const thread = { by: INBOX_MESSAGE_VIEWPORT.THREAD, threadId: "i1" } as const;
+
+    expect(heard.map(({ scopes }) => scopes)).toEqual([
+      new Set([rowScopeId("m1"), viewportScopeId({ kind, where: thread }), INBOX_SEARCH_SCOPE_ID]),
+    ]);
+  }),
+);
+
+it("takes the Inbox rows the host holds", () => {
+  expectTypeOf<PoolKindRows["inboxThread"]>().toExtend<EntityRows["inbox_thread"]>();
+  expectTypeOf<PoolKindRows["inboxMessage"]>().toExtend<EntityRows["inbox_message"]>();
+});
 
 it.effect("marks past 2^53 stay apart, for an upsert and a delete", () =>
   Effect.gen(function* () {

@@ -8,6 +8,10 @@ import {
   ENTITY_KIND,
   type EntityRows,
   type EntityWriteBatch,
+  INBOX_MESSAGE_VIEWPORT,
+  INBOX_THREAD_VIEWPORT,
+  type InboxMessageColumns,
+  type InboxThreadColumns,
   MANAGER_THREAD_VIEWPORT,
   MESSAGE_VIEWPORT,
   type MessageColumns,
@@ -28,8 +32,15 @@ import {
 
 type ContractTurn = TurnColumns & { readonly text: string };
 
+type ContractInboxMessage = InboxMessageColumns & { readonly text: string };
+
 export interface ContractRows extends EntityRows {
   readonly turn: ContractTurn;
+  readonly inbox_message: ContractInboxMessage;
+}
+
+export function contractWordsOf({ text }: ContractInboxMessage): string {
+  return text.toLowerCase();
 }
 
 export interface StoreSubject {
@@ -70,6 +81,18 @@ function plan(id: string, change: Partial<PlanColumns>): PlanColumns {
 
 function agent(id: string, change: Partial<AgentColumns>): AgentColumns {
   return { id, workspaceId: "w1", taskId: null, archivedAt: null, createdAt: 1, ...change };
+}
+
+function inboxThread(id: string, change: Partial<InboxThreadColumns>): InboxThreadColumns {
+  return { id, agentId: "a1", taskId: null, status: "closed", updatedAt: 1, ...change };
+}
+
+function inboxMessage(
+  id: string,
+  text: string,
+  change: Partial<InboxMessageColumns> = {},
+): ContractInboxMessage {
+  return { id, threadId: "i1", createdAt: 1, text, ...change };
 }
 
 const idsOf = (rows: readonly { readonly id: string }[]) => rows.map((row) => row.id);
@@ -444,6 +467,115 @@ export function storeContract<SubjectFailure>(
         expect(yield* pages({ by: MANAGER_THREAD_VIEWPORT.AGENT, agentId: "a1" })).toEqual([
           ["new", "old"],
         ]);
+      }),
+    );
+
+    verify(
+      "draws and counts the Inbox threads needing attention, all, an agent's, a task's",
+      (kept) =>
+        Effect.gen(function* () {
+          const { store, engine } = kept;
+          const kind = ENTITY_KIND.INBOX_THREAD;
+          yield* store.commit([
+            {
+              kind,
+              upserts: [
+                inboxThread("open", { updatedAt: 1, status: "open" }),
+                inboxThread("unread", { updatedAt: 2, unread: true, taskId: "p1" }),
+                inboxThread("remind", { updatedAt: 3, remindAt: 9, agentId: "a2" }),
+                inboxThread("read", { updatedAt: 4, unread: false, taskId: "p1" }),
+                inboxThread("answered", { updatedAt: 5, status: "answered", agentId: "a2" }),
+              ],
+              deletes: [],
+            },
+          ]);
+
+          const drawn = (where: ViewportQuery<typeof kind>["where"]) =>
+            Effect.all([pagesOf(engine, { kind, where, limit: 2 }), engine.count({ kind, where })]);
+
+          expect(yield* drawn({ by: INBOX_THREAD_VIEWPORT.ATTENTION })).toEqual([
+            [["remind", "unread"], ["open"]],
+            3,
+          ]);
+          expect(yield* drawn({ by: INBOX_THREAD_VIEWPORT.WHOLE })).toEqual([
+            [["answered", "read"], ["remind", "unread"], ["open"]],
+            5,
+          ]);
+          expect(yield* drawn({ by: INBOX_THREAD_VIEWPORT.AGENT, agentId: "a2" })).toEqual([
+            [["answered", "remind"]],
+            2,
+          ]);
+          expect(yield* drawn({ by: INBOX_THREAD_VIEWPORT.TASK, taskId: "p1" })).toEqual([
+            [["read", "unread"]],
+            2,
+          ]);
+        }),
+    );
+
+    verify("pages an Inbox thread's messages from the newest back", (kept) =>
+      Effect.gen(function* () {
+        const { store, engine } = kept;
+        const kind = ENTITY_KIND.INBOX_MESSAGE;
+        yield* store.commit([
+          {
+            kind,
+            upserts: [
+              inboxMessage("m1", "first", { createdAt: 1 }),
+              inboxMessage("m2", "alike", { createdAt: 2 }),
+              inboxMessage("m3", "alike", { createdAt: 2 }),
+              inboxMessage("m4", "elsewhere", { createdAt: 3, threadId: "i2" }),
+            ],
+            deletes: [],
+          },
+        ]);
+
+        const where = { by: INBOX_MESSAGE_VIEWPORT.THREAD, threadId: "i1" } as const;
+        expect(yield* pagesOf(engine, { kind, where, limit: 2 })).toEqual([["m3", "m2"], ["m1"]]);
+      }),
+    );
+
+    verify("finds the threads saying any token, of any length, and which each says", (kept) =>
+      Effect.gen(function* () {
+        const { store, engine } = kept;
+        const kind = ENTITY_KIND.INBOX_MESSAGE;
+        const saying = (...tokens: readonly string[]) => engine.threadsSaying(tokens);
+        yield* store.commit([
+          {
+            kind,
+            upserts: [
+              inboxMessage("m1", "Ship the build"),
+              inboxMessage("m2", 'Then "tag" v2', { createdAt: 2 }),
+              inboxMessage("m3", "Hold: 100% of CI 🚀🎉 is_red", { threadId: "i2" }),
+              inboxMessage("m4", "日本語", { threadId: "i3" }),
+            ],
+            deletes: [],
+          },
+        ]);
+
+        expect(yield* saying("build", "tag", "gone")).toEqual(new Map([["i1", ["build", "tag"]]]));
+        expect(yield* saying("uil", "hold")).toEqual(
+          new Map([
+            ["i1", ["uil"]],
+            ["i2", ["hold"]],
+          ]),
+        );
+        expect(yield* saying("v2")).toEqual(new Map([["i1", ["v2"]]]));
+        expect(yield* saying("v", "ship", "ci")).toEqual(
+          new Map([
+            ["i1", ["v", "ship"]],
+            ["i2", ["ci"]],
+          ]),
+        );
+        expect(yield* saying("🚀🎉")).toEqual(new Map([["i2", ["🚀🎉"]]]));
+        expect(yield* saying("日本")).toEqual(new Map([["i3", ["日本"]]]));
+        expect(yield* saying('"tag')).toEqual(new Map([["i1", ['"tag']]]));
+        expect(yield* saying("100%", "s_r")).toEqual(new Map([["i2", ["100%", "s_r"]]]));
+        expect(yield* saying("the or", "h*d")).toEqual(new Map());
+        expect(yield* saying()).toEqual(new Map());
+
+        yield* store.commit([{ kind, upserts: [inboxMessage("m1", "Hold it")], deletes: ["m3"] }]);
+        expect(yield* saying("build")).toEqual(new Map());
+        expect(yield* saying("hold")).toEqual(new Map([["i1", ["hold"]]]));
       }),
     );
 
