@@ -1087,6 +1087,7 @@ const findOpenSetupAsks = SqlSchema.findAll({
     itemId: Schema.String,
     askId: Schema.String,
     subject: Schema.NullOr(Schema.String),
+    proposedUrl: Schema.NullOr(Schema.String),
   }),
   execute: ({ userId, key, workspaceId, agentId, subject, to }) =>
     Database.use((db) =>
@@ -1095,6 +1096,7 @@ const findOpenSetupAsks = SqlSchema.findAll({
           itemId: inboxItem.id,
           askId: inboxMessage.id,
           subject: sql<string | null>`${inboxMessage.ask} ->> 'subject'`,
+          proposedUrl: sql<string | null>`${inboxMessage.ask} -> 'proposal' ->> 'url'`,
         })
         .from(inboxItem)
         .innerJoin(inboxMessage, eq(inboxMessage.id, inboxItem.openAskMessageId))

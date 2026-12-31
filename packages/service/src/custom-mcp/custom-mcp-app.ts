@@ -112,7 +112,7 @@ const callbackEndpoint = (seams: InstallCallbackSeams) =>
       status === INTEGRATION_LANDING_STATUS.CONNECTED &&
       signIn?.status === CUSTOM_MCP_STATUS.SIGN_IN
     ) {
-      yield* settleCustomMcpAsks(signIn, signIn.name);
+      yield* settleCustomMcpAsks(signIn, signIn);
     }
 
     return landed(status);

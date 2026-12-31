@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import type { CustomMcpOwner } from "@repo/database/models/custom-mcp-server-store";
+import type {
+  CustomMcpOwner,
+  HeldCustomMcpServer,
+} from "@repo/database/models/custom-mcp-server-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { INBOX_REPLY, setupSettleRefusal } from "@repo/features/inbox-wire";
 import type { MachineCommandMode } from "@repo/features/machine-command-wire";
@@ -56,9 +59,15 @@ const settledAsks = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* answeredDone(userId, open);
 });
 
+type ConnectedServer = Pick<HeldCustomMcpServer, "name" | "url">;
+
+function sameAddress(proposed: string | null, connected: string): boolean {
+  return proposed !== null && URL.parse(proposed)?.href === URL.parse(connected)?.href;
+}
+
 const settledCustomMcpAsks = /* @__PURE__ */ Effect.fnUntraced(function* (
   { userId, organizationId }: CustomMcpOwner,
-  name: string,
+  { name, url }: ConnectedServer,
 ) {
   const open = yield* hostedStoreOrUnavailable(
     readOpenSetupAsks(userId, SETTINGS_PAGE.CONNECTED_ACCOUNTS, organizationId),
@@ -66,7 +75,10 @@ const settledCustomMcpAsks = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   yield* answeredDone(
     userId,
-    open.filter(({ subject }) => subject === null || subject === name),
+    open.filter(
+      ({ subject, proposedUrl }) =>
+        subject === null || subject === name || sameAddress(proposedUrl, url),
+    ),
   );
 });
 
@@ -104,9 +116,9 @@ export function settleWorkspaceSetupAsks(
 
 export function settleCustomMcpAsks(
   owner: CustomMcpOwner,
-  name: string,
+  server: ConnectedServer,
 ): Effect.Effect<void, never, SetupSettleServices> {
-  return afterResponse("a custom MCP setup card's settling", settledCustomMcpAsks(owner, name));
+  return afterResponse("a custom MCP setup card's settling", settledCustomMcpAsks(owner, server));
 }
 
 export function settleProposalAsk(

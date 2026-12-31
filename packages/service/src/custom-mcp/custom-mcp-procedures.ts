@@ -28,11 +28,11 @@ function settleIfConnected(
   name: string,
   { servers }: CustomMcpServersAnswer,
 ) {
-  const connected = servers.some(
+  const connected = servers.find(
     (each) => each.name === name && each.status === CUSTOM_MCP_STATUS.CONNECTED,
   );
 
-  return connected ? settleCustomMcpAsks(owner, name) : Effect.void;
+  return connected === undefined ? Effect.void : settleCustomMcpAsks(owner, connected);
 }
 
 export function customMcpProcedures(seams: CustomMcpProcedureSeams) {

@@ -245,7 +245,7 @@ const memberServerFetch: typeof globalThis.fetch = (input, init = {}) => {
 const setupCardsOpened = Effect.gen(function* () {
   const { owner, task, post, read, run } = yield* openInbox();
 
-  const cardPosted = (key: string, name?: string) =>
+  const cardPosted = (key: string, name?: string, url = SERVER_URL) =>
     Effect.map(
       post({
         key,
@@ -256,9 +256,7 @@ const setupCardsOpened = Effect.gen(function* () {
           card: SETUP_CARD.HAND_OFF,
           key: SETTINGS_PAGE.CONNECTED_ACCOUNTS,
           title: "Add an MCP server",
-          ...(name === undefined
-            ? undefined
-            : { subject: name, proposal: { name, url: SERVER_URL } }),
+          ...(name === undefined ? undefined : { subject: name, proposal: { name, url } }),
         },
         needsReply: false,
       }),
@@ -267,7 +265,7 @@ const setupCardsOpened = Effect.gen(function* () {
 
   const cards = {
     tracker: yield* cardPosted("add-tracker", "tracker"),
-    docs: yield* cardPosted("add-docs", "docs"),
+    docs: yield* cardPosted("add-docs", "docs", MOVED_URL),
     unnamed: yield* cardPosted("add-any"),
   };
 
@@ -368,6 +366,16 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
         yield* calledBack(again.signInUrl, "fixture-code");
         assert.deepEqual(yield* openCards, ["docs"]);
       }),
+  );
+
+  it.effect("a proposed server saved under another name settles its card by its address", () =>
+    Effect.gen(function* () {
+      const { workspaceId, openCards, sent } = yield* setupCardsOpened;
+
+      yield* sent("", { ...withKey("my-tracker", KEY), workspaceId });
+
+      assert.deepEqual(yield* openCards, ["docs"]);
+    }),
   );
 
   it.effect("an OAuth server edited to a key before its sign-in settles its card", () =>
