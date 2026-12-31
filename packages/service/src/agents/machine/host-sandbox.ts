@@ -879,6 +879,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       const vcpus = ask.vcpus ?? HOST_SANDBOX.DEFAULT_VCPUS;
       const now = new Date(yield* Clock.currentTimeMillis);
       const user = ask.user ?? DEFAULT_USER;
+      const tags = { ...ask.tags, [ORGANIZATION_TAG]: organizationId };
 
       const row: HostSandboxRow = {
         name: ask.label,
@@ -886,7 +887,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         deviceId,
         organizationId,
         kind,
-        tags: { ...ask.tags },
+        tags,
         imageDigest: image,
         arch: machine.arch,
         desiredState: HOST_SANDBOX_STATE.CREATING,
@@ -910,7 +911,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
             memoryMib: vcpus * HOST_SANDBOX.MIB_PER_VCPU,
             user: user.name,
             homeFolders: [...user.homeFolders],
-            tags: { ...ask.tags },
+            tags,
             branchable: false,
             env: { ...ask.env },
             ...(seeded === undefined ? undefined : { seed: seeded }),
@@ -1231,7 +1232,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
           {
             label: name,
             from: { blank: true },
-            tags: { [ORGANIZATION_TAG]: owner.organizationId },
+            tags: {},
             env: {},
             user: { name: AGENT_USER, homeFolders: [] },
           },

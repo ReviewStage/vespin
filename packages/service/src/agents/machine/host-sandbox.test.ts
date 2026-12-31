@@ -160,7 +160,7 @@ const openHostAgent = (onHost: boolean) =>
       label: name,
       provider: SANDBOX_PROVIDER.HOST,
       from: { blank: true },
-      tags: { sessionId: randomUUID(), agentId, organizationId: host.organizationId },
+      tags: { sessionId: randomUUID(), agentId },
       env: {},
     };
 
@@ -183,8 +183,9 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     () =>
       Effect.gen(function* () {
         const host = yield* openHostAgent(true);
-        const { api, mac, answering, userId, deviceId } = host;
+        const { api, mac, answering, userId, deviceId, organizationId } = host;
         const ask = { ...host.ask, env: { NO_COLOR: "1" } };
+        const tags = { ...ask.tags, organizationId };
 
         const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
 
@@ -215,9 +216,10 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         assert.deepEqual(started?.args["env"], { HOME: "/home/agent", MODEL_KEY: SECRET });
         assert.ok(mac.seen.every((each) => !each.sealed.includes(SECRET)));
         assert.deepEqual(
-          Option.map(row, (each) => [each.userId, each.deviceId]),
-          Option.some([userId, deviceId]),
+          Option.map(row, (each) => [each.userId, each.deviceId, each.organizationId, each.tags]),
+          Option.some([userId, deviceId, organizationId, tags]),
         );
+        assert.deepEqual(create?.args["tags"], tags);
       }),
   );
 
