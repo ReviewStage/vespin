@@ -13,6 +13,7 @@ import { foldsPressed } from "@repo/features/view-choice-folds";
 import { openedBounded } from "@repo/features/view-choice-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccountId } from "@repo/host/app-state-reads";
+import { HERO_OPEN_MANAGERS } from "@repo/host/fixture-inbox";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { type HeldValue, heldValue, useHeldValue } from "@repo/ui-native";
@@ -41,7 +42,7 @@ const NO_GROUPS: readonly (string | null)[] = [];
 
 const NO_SECTIONS: readonly string[] = [];
 
-const NO_OPENED: readonly string[] = [];
+const NO_OPENED: readonly string[] = HERO_OPEN_MANAGERS;
 
 function selectSections(state: AppStateSnapshot) {
   return state.tasks.taskSections ?? NO_TASK_SECTIONS;

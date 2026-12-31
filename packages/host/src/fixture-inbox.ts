@@ -183,6 +183,7 @@ import {
   type ManagerMemberWire,
   type ManagerServersAnswerView,
 } from "@repo/features/manager-members-view";
+import { MANAGER_TEMPLATE_DRAFT } from "@repo/features/manager-templates";
 import {
   type ManagerThreadMessage,
   type ManagerThreadsPageView,
@@ -3094,6 +3095,82 @@ function ownInvites(task: TaskSummary): TaskSummary {
   };
 }
 
+const HERO_MANAGER = {
+  BACKEND: "1a0c5e70-4b1d-4c5e-9a01-000000000001",
+  FRONTEND: "1a0c5e70-4b1d-4c5e-9a01-000000000002",
+  QA: "1a0c5e70-4b1d-4c5e-9a01-000000000003",
+} as const;
+
+export const HERO_OPEN_MANAGERS: readonly string[] = Object.values(HERO_MANAGER);
+
+function heroManager(
+  id: string,
+  draft: { readonly name: string; readonly face: ManagerFace },
+  ago: number,
+): AgentSummary & { settledAt: number } {
+  return {
+    ...agentOn(id, "", draft.name, AGENT_STATUS.COMPLETED, ago),
+    taskId: null,
+    kind: AGENT_KIND.MANAGER,
+    face: draft.face,
+    settledAt: LANDED - ago,
+  };
+}
+
+function heroAgent(
+  n: number,
+  title: string,
+  manager: string,
+  ago: number,
+  more: Partial<AgentSummary> & { readonly working: boolean },
+): AgentSummary & { settledAt?: number } {
+  const { working, ...rest } = more;
+
+  return {
+    ...agentOn(
+      `1a0c5e70-4b1d-4c5e-9a02-00000000000${n}`,
+      `1a0c5e70-4b1d-4c5e-9a03-00000000000${n}`,
+      title,
+      working ? AGENT_STATUS.RUNNING : AGENT_STATUS.COMPLETED,
+      ago,
+    ),
+    startedByAgentId: manager,
+    ...rest,
+    ...(working ? undefined : { settledAt: LANDED - ago }),
+  };
+}
+
+const HERO_AGENTS = [
+  {
+    ...CHIEF_OF_STAFF,
+    createdAt: LANDED,
+    runStartedAt: LANDED,
+    settledAt: LANDED,
+    face: {
+      character: MANAGER_FACE_CHARACTER.GHOST,
+      color: MANAGER_FACE_COLOR.BLUE,
+      emoji: "👨‍💼",
+    },
+  },
+  heroManager(HERO_MANAGER.BACKEND, MANAGER_TEMPLATE_DRAFT.backend, 3 * MINUTE),
+  heroManager(HERO_MANAGER.FRONTEND, MANAGER_TEMPLATE_DRAFT.frontend, 12 * MINUTE),
+  heroManager(HERO_MANAGER.QA, MANAGER_TEMPLATE_DRAFT.qa, 95 * MINUTE),
+  heroAgent(1, "Stay under GitHub's rate limit", HERO_MANAGER.BACKEND, 3 * MINUTE, {
+    working: true,
+  }),
+  heroAgent(2, "Weekly digest email", HERO_MANAGER.BACKEND, 40 * MINUTE, {
+    working: false,
+    model: CODEX_MODEL,
+    runtime: AGENT_RUNTIME.CODEX,
+  }),
+  heroAgent(3, "Onboarding checklist", HERO_MANAGER.FRONTEND, 12 * MINUTE, { working: true }),
+  heroAgent(4, "Quarantine the billing export test", HERO_MANAGER.QA, 95 * MINUTE, {
+    working: false,
+    model: AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.GOOGLE].model,
+    runtime: AGENT_RUNTIME.GEMINI,
+  }),
+].map((agent) => ({ ...agent, workspaceId: FIXTURE_IDS.WORKSPACE, repository: null }));
+
 export function inboxTasksView(profile: string, list: ListedTasksView): ListedTasksView {
   if (!STAGED_PROFILES.has(profile)) return list;
 
@@ -3109,7 +3186,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     ...LISTED_TASKS,
   ];
 
-  const followed = tasks.flatMap((task) => {
+  const _followed = tasks.flatMap((task) => {
     const agent = AGENTS.get(task.id);
 
     return agent === undefined
@@ -3124,7 +3201,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
         ];
   });
 
-  const manager = {
+  const _manager = {
     ...(profile === RUN_PROFILE.INBOX_MANAGER_WORKING
       ? WORKING_MANAGER
       : { ...MANAGER, settledAt: MANAGER.createdAt }),
@@ -3132,35 +3209,35 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     repository: MANAGER_REPOSITORIES[0],
   };
 
-  const chiefOfStaff = {
+  const _chiefOfStaff = {
     ...CHIEF_OF_STAFF,
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: null,
     settledAt: CHIEF_OF_STAFF.createdAt,
   };
 
-  const placedManagers = PLACED_MANAGERS.map((agent) => ({
+  const _placedManagers = PLACED_MANAGERS.map((agent) => ({
     ...agent,
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: null,
     settledAt: agent.createdAt,
   }));
 
-  const limitedAgents =
+  const _limitedAgents =
     profile === RUN_PROFILE.INBOX_MANAGER_LIMIT
       ? [LIMITED_MANAGER, { ...USAGE_LIMIT_AGENT, startedByAgentId: LIMITED_MANAGER.id }].map(
           (agent) => ({ ...agent, workspaceId: FIXTURE_IDS.WORKSPACE, repository: null }),
         )
       : [];
 
-  const failedAgent = {
+  const _failedAgent = {
     ...FAILED_ALERTS_AGENT,
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: "stageinc/ledger",
     settledAt: LANDED - ALERTS_FAILED_AGO,
   };
 
-  const flakeCheckAgent = {
+  const _flakeCheckAgent = {
     ...FLAKE_CHECK_AGENT,
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: "stageinc/vespin",
@@ -3174,29 +3251,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     listed: true,
     listStatus: TASKS_READ.READY,
     listAnswered: true,
-    taskAgents: [
-      ...(list.taskAgents ?? []).filter(
-        (agent) =>
-          agent.id !== manager.id &&
-          agent.id !== chiefOfStaff.id &&
-          agent.id !== failedAgent.id &&
-          agent.id !== flakeCheckAgent.id &&
-          !placedManagers.some(({ id }) => id === agent.id) &&
-          !followed.some(({ id }) => id === agent.id),
-      ),
-      ...followed,
-      manager,
-      chiefOfStaff,
-      ...placedManagers,
-      ...limitedAgents,
-      failedAgent,
-      flakeCheckAgent,
-      ...SWEEP_AGENTS.map((agent) => ({
-        ...agent,
-        workspaceId: FIXTURE_IDS.WORKSPACE,
-        repository: "stageinc/vespin",
-      })),
-    ],
+    taskAgents: HERO_AGENTS,
     taskAgentPins: [
       ...(list.taskAgentPins ?? []).filter(
         (pin) => !MANAGER_PINS.some(({ agentId }) => agentId === pin.agentId),
