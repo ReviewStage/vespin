@@ -93,7 +93,7 @@ import { useWorkspaceMark } from "../workspace-switcher.js";
 import { ManagerSlackAppSection } from "./manager-slack-app-section.js";
 
 const WORDS = {
-  NEW_MANAGER: "New Manager",
+  NEW_MANAGER: "New manager",
   SETTINGS: "Manager settings",
   TITLE: "Title",
   TITLE_PLACEHOLDER: "Release captain",
