@@ -240,17 +240,17 @@ export interface Answer {
   readonly body: WireBoundaryInput;
 }
 
-interface Opened {
+type Opened = {
   readonly authorization: string;
   readonly message: SessionMessage;
   readonly sessionId: string;
-}
+};
 
-interface Sent {
+type Sent = {
   readonly authorization: string;
   readonly sessionId: string;
   readonly message: SessionMessage;
-}
+};
 
 export function sessionCookieOf(userId: string): string {
   return `better-auth.session_token=${userId}`;
