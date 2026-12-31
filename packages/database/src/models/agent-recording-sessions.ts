@@ -93,8 +93,10 @@ export function takeRecordingSessionMarks(
   ).pipe(Effect.flatMap(([, ...marks]) => readMarks(marks)));
 }
 
-export function clearRecordingSession(conversationId: string): RecordingSessionEffect<void> {
+export function clearRecordingSession(
+  ...conversationIds: readonly string[]
+): RecordingSessionEffect<void> {
   return Redis.use(({ use }) =>
-    Effect.asVoid(use((client) => client.del(sessionKey(conversationId)))),
+    Effect.asVoid(use((client) => client.del(...conversationIds.map(sessionKey)))),
   );
 }
