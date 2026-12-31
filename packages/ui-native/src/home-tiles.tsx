@@ -1,35 +1,14 @@
-import { HStack, ScrollView, Spacer, Button as SwiftUIButton, VStack } from "@expo/ui/swift-ui";
-import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
-import {
-  accessibilityHidden,
-  accessibilityIdentifier,
-  accessibilityLabel,
-  accessibilityValue,
-  background,
-  buttonStyle,
-  foregroundStyle,
-  frame,
-  lineLimit,
-  listRowBackground,
-  listRowInsets,
-  listRowSeparator,
-  type ModifierConfig,
-  monospacedDigit,
-  opacity,
-  padding,
-  strokeBorder,
-} from "@expo/ui/swift-ui/modifiers";
 import { memo } from "react";
-import { useAccessibilitySize } from "./accessibility.js";
-import { cardLook } from "./card.js";
-import { font } from "./font.js";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import type { Glyph } from "./glyph.js";
-import { GlyphImage } from "./glyph-label.js";
 import { useRowInset } from "./layout-margin.js";
-import { Text } from "./text.js";
-import { type BrandColors, useColors } from "./tokens/colors.js";
+import { NativeGlyph } from "./native-glyph.js";
+import { RowWords } from "./native-row-parts.js";
+import { Press } from "./press.js";
+import { useColors } from "./tokens/colors.js";
 import { CARD_SIZE } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { ROLE_SIZE } from "./tokens/type.js";
 
 const COUNT_HELD_PLACE = "0";
 
@@ -42,121 +21,79 @@ export interface HomeTileShown {
   readonly onPress: () => void;
 }
 
-function tileLook(colors: BrandColors, accent: boolean): readonly ModifierConfig[] {
-  if (!accent) return cardLook(colors);
+const styles = StyleSheet.create({
+  tiles: { flexDirection: "row" },
+  tile: {
+    borderRadius: CARD_SIZE.RADIUS,
+    borderWidth: CARD_SIZE.EDGE,
+  },
+  inside: { margin: -CARD_SIZE.EDGE, padding: CARD_SIZE.PADDING, gap: CARD_SIZE.GAP },
+  head: {
+    minWidth: CARD_SIZE.TILE_WIDTH,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  held: { opacity: 0 },
+});
 
-  return [
-    background(
-      colors.ACCENT_WASH,
-      SwiftModifiers.shapes.roundedRectangle({ cornerRadius: CARD_SIZE.RADIUS }),
-    ),
-    strokeBorder({
-      content: colors.ACCENT_EDGE,
-      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-      shape: "roundedRectangle",
-      cornerRadius: CARD_SIZE.RADIUS,
-      style: { lineWidth: CARD_SIZE.EDGE },
-    }),
-  ];
-}
-
-const HomeTile = memo(function HomeTile({
-  tileKey,
-  glyph,
-  label,
-  count,
-  accent: accented,
-  onPress,
-}: {
-  readonly tileKey: string;
-  readonly glyph: Glyph;
-  readonly label: string;
-  readonly count: number | undefined;
-  readonly accent: boolean | undefined;
-  readonly onPress: () => void;
-}) {
+const HomeTile = memo(function HomeTile({ tile }: { readonly tile: HomeTileShown }) {
   const colors = useColors();
   const large = useAccessibilitySize();
-  const counted = count === undefined ? undefined : String(count);
-  const accent = accented === true;
-  const mutedInk = accent ? colors.ACCENT_TEXT : colors.TEXT_MUTED;
-  const labelInk = accent ? colors.ACCENT_TEXT : colors.TEXT;
+  const size = useScaledSize(ROLE_SIZE.ROW_TITLE);
+  const accent = tile.accent === true;
+  const counted = tile.count === undefined ? undefined : String(tile.count);
+  const muted = accent ? colors.ACCENT_TEXT : colors.TEXT_MUTED;
 
   return (
-    <SwiftUIButton
-      onPress={onPress}
-      modifiers={[
-        buttonStyle("plain"),
-        accessibilityIdentifier(`home-tile-${tileKey}`),
-        accessibilityLabel(label),
-        ...(counted === undefined ? [] : [accessibilityValue(counted)]),
+    <Press
+      onPress={tile.onPress}
+      testID={`home-tile-${tile.key}`}
+      accessibilityRole="button"
+      accessibilityLabel={tile.label}
+      accessibilityValue={counted === undefined ? undefined : { text: counted }}
+      style={[
+        styles.tile,
+        {
+          backgroundColor: accent ? colors.ACCENT_WASH : colors.SURFACE,
+          borderColor: accent ? colors.ACCENT_EDGE : colors.CHIP_EDGE,
+        },
       ]}
     >
-      <VStack
-        alignment="leading"
-        spacing={CARD_SIZE.GAP}
-        modifiers={[
-          frame({ minWidth: CARD_SIZE.TILE_WIDTH, alignment: "leading" }),
-          padding({ all: CARD_SIZE.PADDING }),
-          ...tileLook(colors, accent),
-          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-        ]}
-      >
-        <HStack>
-          <GlyphImage glyph={glyph} color={mutedInk} />
-          <Spacer />
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.TIME }),
-              monospacedDigit(),
-              foregroundStyle(mutedInk),
-              ...(counted === undefined ? [opacity(0), accessibilityHidden(true)] : []),
-            ]}
-          >
-            {counted ?? COUNT_HELD_PLACE}
-          </Text>
-        </HStack>
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
-            foregroundStyle(labelInk),
-            ...(large ? [] : [lineLimit(1)]),
-          ]}
+      <View style={styles.inside}>
+        <View style={styles.head}>
+          <NativeGlyph glyph={tile.glyph} size={size} color={muted} />
+          <View style={counted === undefined ? styles.held : undefined}>
+            <RowWords size={ROLE_SIZE.TIME} ink={muted} figures>
+              {counted ?? COUNT_HELD_PLACE}
+            </RowWords>
+          </View>
+        </View>
+        <RowWords
+          size={ROLE_SIZE.ROW_TITLE}
+          weight="600"
+          ink={accent ? colors.ACCENT_TEXT : colors.TEXT}
+          lines={large ? undefined : 1}
         >
-          {label}
-        </Text>
-      </VStack>
-    </SwiftUIButton>
+          {tile.label}
+        </RowWords>
+      </View>
+    </Press>
   );
 });
 
 export function HomeTiles({ tiles }: { readonly tiles: readonly HomeTileShown[] }) {
-  const colors = useColors();
   const inset = useRowInset();
 
   return (
     <ScrollView
-      axes="horizontal"
-      showsIndicators={false}
-      modifiers={[
-        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-        listRowBackground(colors.GROUND),
-        listRowSeparator("hidden"),
-      ]}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={[styles.tiles, { gap: inset.margin, padding: inset.margin }]}
     >
-      <HStack spacing={inset.margin} modifiers={[padding({ all: inset.margin })]}>
-        {tiles.map((tile) => (
-          <HomeTile
-            key={tile.key}
-            tileKey={tile.key}
-            glyph={tile.glyph}
-            label={tile.label}
-            count={tile.count}
-            accent={tile.accent}
-            onPress={tile.onPress}
-          />
-        ))}
-      </HStack>
+      {tiles.map((tile) => (
+        <HomeTile key={tile.key} tile={tile} />
+      ))}
     </ScrollView>
   );
 }
