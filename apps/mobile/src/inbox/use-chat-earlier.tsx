@@ -14,9 +14,12 @@ import { type ComponentProps, type ReactNode, useCallback, useMemo, useState } f
 import {
   useManagerChatThread,
   useManagerChatThreadRetry,
+  useShownAgent,
   useThreadPaged,
 } from "../agents/use-agent.js";
+import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
 import { useMemberPictures } from "../member-pictures.js";
+import type { RowMessageLinks } from "../screens/inbox-ask.js";
 import { chatPictures } from "../screens/inbox-feed.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { useManagerThreads } from "./use-manager-threads.js";
@@ -40,6 +43,7 @@ export function useChatEarlier(
   item: InboxItem,
   readerId: string | undefined,
   agent: Pick<ThreadMessage["writer"], "name" | "harness" | "manager">,
+  { repository, openLink }: RowMessageLinks,
 ): ChatEarlier | undefined {
   const { agentId, chatThread } = item;
   const pictureOf = useMemberPictures();
@@ -62,6 +66,24 @@ export function useChatEarlier(
   );
 
   const messages = thread?.messages ?? NO_CHAT;
+  const messageIds = useMemo(() => new Set(messages.map(({ id }) => id)), [messages]);
+
+  const earlierAsks = useMemo(
+    () => read?.asks?.filter((ask) => ask.id !== item.id),
+    [read?.asks, item.id],
+  );
+
+  const links = useMemo(() => ({ repository, openLink }), [repository, openLink]);
+
+  const { chatAsk } = useChatAskDrawing({
+    agentId: chatThread === undefined ? undefined : agentId,
+    thread: messageIds,
+    threadAsks: earlierAsks,
+    readerId,
+    managerName: agent.name,
+    links,
+    shown: useShownAgent(agentId),
+  });
 
   const placed = useMemo(
     () => messages.map((message) => ({ message, pictures: chatCardPictures(message) })),
@@ -139,6 +161,7 @@ export function useChatEarlier(
         typed: true,
         ...chatPictures(pictures, refOf, retry),
         pictureScope: scope,
+        held: chatAsk(message.id),
         stamp:
           answered?.stamp ??
           (files > 0 ? { words: countWords(files, FILE_NOUN), ahead: false } : undefined),
