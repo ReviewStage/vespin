@@ -1,0 +1,3 @@
+-- "device"."setup_failure" and "device"."update_failure" are declared no longer, and this release reads and writes
+-- them nowhere, but the release before it still names both while this one migrates; the next release's migration
+-- drops them (apps/web/server/README.md, "Dropping a column").

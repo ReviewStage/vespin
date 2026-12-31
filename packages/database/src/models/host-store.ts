@@ -178,9 +178,7 @@ const findHosts = findRows({
           version: device.version,
           home: device.home,
           setup: device.setup,
-          setupFailure: device.setupFailure,
           update: device.updatePhase,
-          updateFailure: device.updateFailure,
         },
         listed(now),
       )

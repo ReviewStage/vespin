@@ -3,7 +3,6 @@ import {
   DEVICE_ARCH,
   DEVICE_CAPABILITY,
   DEVICE_PLATFORM,
-  DEVICE_SETUP,
   DEVICE_VMS_UNAVAILABLE,
   type DeviceArch,
   type DeviceCapability,
@@ -12,7 +11,6 @@ import {
   type DeviceSetup,
   type DeviceVmsUnavailable,
   deviceSetupSchema,
-  HOST_UPDATE,
   type HostUpdate,
   hostUpdateSchema,
 } from "@repo/features/device-agent-wire";
@@ -94,7 +92,6 @@ const DeviceSchema = Schema.Struct({
   cursorSdk: Schema.NullOr(Schema.String),
   agyExecutable: Schema.NullOr(Schema.String),
   setup: Schema.NullOr(deviceSetupSchema),
-  setupFailure: Schema.NullOr(Schema.String),
   agentsPausedAt: Schema.NullOr(Schema.Date),
 });
 
@@ -112,7 +109,6 @@ const DEVICE_COLUMNS = {
   cursorSdk: device.cursorSdk,
   agyExecutable: device.agyExecutable,
   setup: device.setup,
-  setupFailure: device.setupFailure,
   agentsPausedAt: device.agentsPausedAt,
 };
 
@@ -178,7 +174,6 @@ export type DeviceRegistration = Omit<
     readonly agyExecutable?: string | undefined;
     readonly capabilities?: readonly DeviceCapability[] | undefined;
     readonly setup?: DeviceSetup | undefined;
-    readonly setupFailure?: string | undefined;
     readonly vmsUnavailable?: DeviceVmsUnavailable | undefined;
   };
 
@@ -213,7 +208,6 @@ const upsertDevice = SqlSchema.findAll({
     arch: Schema.Literals(Object.values(DEVICE_ARCH)),
     ...MachineColumnsSchema.fields,
     setup: Schema.NullOr(deviceSetupSchema),
-    setupFailure: Schema.NullOr(Schema.String),
     vmsUnavailable: Schema.NullOr(Schema.Literals(Object.values(DEVICE_VMS_UNAVAILABLE))),
     now: Schema.Date,
   }),
@@ -236,7 +230,6 @@ const upsertDevice = SqlSchema.findAll({
     agyExecutable,
     capabilities,
     setup,
-    setupFailure,
     vmsUnavailable,
     now,
   }) =>
@@ -260,7 +253,6 @@ const upsertDevice = SqlSchema.findAll({
           agyExecutable,
           capabilities: [...capabilities],
           setup,
-          setupFailure,
           vmsUnavailable,
           lastSeenAt: now,
           awayAt: null,
@@ -282,7 +274,6 @@ const upsertDevice = SqlSchema.findAll({
             agyExecutable,
             capabilities: [...capabilities],
             setup,
-            setupFailure,
             vmsUnavailable,
             lastSeenAt: now,
             awayAt: null,
@@ -300,7 +291,6 @@ const touchDevice = SqlSchema.findAll({
     updating: Schema.UndefinedOr(
       Schema.Struct({
         phase: Schema.NullOr(hostUpdateSchema),
-        failure: Schema.NullOr(Schema.String),
       }),
     ),
   }),
@@ -325,9 +315,7 @@ const touchDevice = SqlSchema.findAll({
         .set({
           lastSeenAt: now,
           awayAt: null,
-          ...(updating === undefined
-            ? undefined
-            : { updatePhase: updating.phase, updateFailure: updating.failure }),
+          ...(updating === undefined ? undefined : { updatePhase: updating.phase }),
         })
         .from(prior)
         .where(eq(device.id, prior.id))
@@ -796,8 +784,6 @@ export function registerDevice(
         agyExecutable: registered.agyExecutable ?? null,
         capabilities: registered.capabilities ?? [],
         setup: registered.setup ?? null,
-        setupFailure:
-          registered.setup === DEVICE_SETUP.FAILED ? (registered.setupFailure ?? null) : null,
         vmsUnavailable: registered.vmsUnavailable ?? null,
         now,
       });
@@ -820,7 +806,6 @@ export function deviceLayout(
 
 export interface DeviceUpdating {
   readonly update?: HostUpdate | undefined;
-  readonly updateFailure?: string | undefined;
 }
 
 export interface DeviceBeaten {
@@ -838,7 +823,6 @@ export function beatDevice(
       ? undefined
       : {
           phase: update,
-          failure: update === HOST_UPDATE.FAILED ? (updating.updateFailure ?? null) : null,
         };
 
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
