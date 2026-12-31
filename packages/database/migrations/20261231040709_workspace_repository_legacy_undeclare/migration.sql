@@ -1,5 +1,8 @@
 -- "workspace_token_repository", "workspace_unchecked_app_repository" and "workspace_repository_setup" are no longer declared or written. They stand one deployment longer, because the deployment before this one still writes them while this one builds.
 -- This is the SQL of 20261231035332 again, for what the release before that one wrote to the old tables alone while it was being replaced.
+-- The lock comes first, because every live write of these facts starts at "workspace_repository": one that committed between the read and the upsert would be overwritten with what stood before it.
+LOCK TABLE "workspace_repository" IN SHARE ROW EXCLUSIVE MODE;
+--> statement-breakpoint
 WITH "fact" AS (
 	SELECT "organization_id", lower("repository") AS "name", "added_by_user_id" AS "token_by", "added_at" AS "token_at", NULL::timestamptz AS "unchecked_at", NULL::text AS "setup", NULL::timestamptz AS "setup_at", NULL::text AS "archive" FROM "workspace_token_repository"
 	UNION ALL
