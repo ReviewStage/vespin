@@ -14,12 +14,14 @@ tags: [manager-chat]
     env:
       ELEMENT: "This is the start of your chat with Docs manager\\."
       DIRECTION: UP
-- assertVisible: "Edit instructions"
+- assertVisible:
+    id: "manager-chat-edit-instructions"
 - assertNotVisible: "Hi, I'm Docs manager.*"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-chat-intro
-- tapOn: "Edit instructions"
+- tapOn:
+    id: "manager-chat-edit-instructions"
 - extendedWaitUntil:
     visible: "Manager settings"
     timeout: 10000

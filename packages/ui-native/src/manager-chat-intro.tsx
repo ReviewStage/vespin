@@ -16,6 +16,8 @@ import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
 
+const EDIT_ID = "manager-chat-edit-instructions";
+
 const styles = StyleSheet.create({
   intro: { alignItems: "flex-start" },
   face: { marginBottom: SPACE.S3 },
@@ -60,6 +62,7 @@ export function ManagerChatIntro({
             symbol={GLYPH.RENAME}
             look={BUTTON_LOOK.OUTLINED}
             size={BUTTON_SIZE.SMALL}
+            testId={EDIT_ID}
             onPress={onEdit}
           />
         </View>
