@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option, Tracer } from "effect";
+import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
 import { Redis, RedisFailure } from "../../core/redis.js";
 import { memberDb } from "../../core/scoped-db.js";
@@ -20,12 +21,15 @@ import { readAgent } from "../agent-store.js";
 import { readLiveActivityState } from "../live-activity-state.js";
 import {
   claimLiveActivityStart,
+  forgetLiveActivityToken,
   LIVE_ACTIVITY_TOKEN,
+  type LiveActivityRead,
   listLiveActivityPhones,
   listOverdueLiveActivityMembers,
   listRunningAgentTurns,
   pullLiveActivityRefreshDue,
   recordAgentsWidgetPushed,
+  recordLiveActivityEnded,
   recordLiveActivityPushed,
   recordLiveActivityRefreshDue,
   registerLiveActivityToken,
@@ -183,6 +187,62 @@ it.layer(getTestDB())("a phone's live activity", (it) => {
           widgetSentState: null,
         },
       ]);
+    }),
+  );
+
+  it.effect("keeps a replacement token's standing from a write that read the token before it", () =>
+    Effect.gen(function* () {
+      const redis = yield* Redis;
+      const database = yield* Database;
+      const sqlClient = yield* SqlClient.SqlClient;
+
+      const writes = [
+        (userId: string, id: string, read: LiveActivityRead) =>
+          claimLiveActivityStart(userId, id, { startToken: "start", read, now: START }),
+        recordLiveActivityEnded,
+        (userId: string, id: string) =>
+          forgetLiveActivityToken(userId, id, LIVE_ACTIVITY_TOKEN.ACTIVITY, "first"),
+        (userId: string, id: string, { startedAt }: LiveActivityRead) =>
+          recordLiveActivityPushed(userId, id, {
+            startedAt: startedAt ?? START,
+            activityToken: "first",
+            sentAt: START,
+            sentState: "{}",
+          }),
+      ];
+
+      for (const write of writes) {
+        const { userId, db, phone, pushDeviceId } = yield* phoneWithActivity;
+        const register = (token: string) =>
+          registerLiveActivityToken(db, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token);
+        yield* register("first");
+        const [read] = yield* listLiveActivityPhones(userId);
+        assert.ok(read?.startedAt);
+        let replaced = false;
+
+        yield* write(userId, pushDeviceId, read).pipe(
+          Effect.provideService(Redis, {
+            ...redis,
+            use: (call) =>
+              Effect.suspend(() => {
+                if (replaced) return redis.use(call);
+                replaced = true;
+
+                return register("second").pipe(
+                  Effect.provideService(Redis, redis),
+                  Effect.provideService(Database, database),
+                  Effect.provideService(SqlClient.SqlClient, sqlClient),
+                  Effect.orDie,
+                  Effect.andThen(redis.use(call)),
+                );
+              }),
+          }),
+        );
+
+        expect(yield* listLiveActivityPhones(userId)).toEqual([
+          { ...read, activityToken: "second" },
+        ]);
+      }
     }),
   );
 

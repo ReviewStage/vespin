@@ -16,6 +16,7 @@ import { turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
 import {
+  type ActivityStanding,
   bookRefresh,
   claimStart,
   clearStart,
@@ -96,10 +97,7 @@ export interface LiveActivityPush {
   readonly activityToken?: string;
 }
 
-export interface LiveActivityRead {
-  readonly startedAt: Date | null;
-  readonly activityToken: string | null;
-}
+export type LiveActivityRead = ActivityStanding;
 
 const OwnPhoneSchema = Schema.Struct({
   userId: Schema.String,
@@ -109,17 +107,8 @@ const OwnPhoneSchema = Schema.Struct({
 
 const OwnRowSchema = Schema.Struct({ userId: Schema.String, pushDeviceId: Schema.String });
 
-const TokenHeldSchema = Schema.Struct({
-  ...OwnRowSchema.fields,
-  startToken: Schema.optionalKey(Schema.String),
-  activityToken: Schema.optionalKey(Schema.NullOr(Schema.String)),
-});
-
 const ownRow = ({ userId, pushDeviceId }: OwnedPhone) =>
   and(eq(pushDevice.id, pushDeviceId), eq(pushDevice.userId, userId));
-
-const activityTokenIs = (token: string | null) =>
-  token === null ? isNull(pushDevice.liveActivityToken) : eq(pushDevice.liveActivityToken, token);
 
 const findOwnPhone = SqlSchema.findOneOption({
   Request: OwnPhoneSchema,
@@ -143,8 +132,11 @@ const findOwnPhone = SqlSchema.findOneOption({
 });
 
 const findOwnHolding = findRows({
-  Request: TokenHeldSchema,
-  execute: ({ startToken, activityToken, ...phone }) =>
+  Request: Schema.Struct({
+    ...OwnRowSchema.fields,
+    startToken: Schema.optionalKey(Schema.String),
+  }),
+  execute: ({ startToken, ...phone }) =>
     Database.use((db) =>
       db
         .select({ pushDeviceId: pushDevice.id })
@@ -155,7 +147,6 @@ const findOwnHolding = findRows({
             startToken === undefined
               ? undefined
               : eq(pushDevice.liveActivityStartToken, startToken),
-            activityToken === undefined ? undefined : activityTokenIs(activityToken),
           ),
         ),
     ),
@@ -243,7 +234,7 @@ const NO_STATE: LiveActivityState = {
 
 const holds = (
   phone: OwnedPhone,
-  held: { readonly startToken?: string; readonly activityToken?: string | null } = {},
+  held: { readonly startToken?: string } = {},
 ): LiveActivityEffect<boolean> =>
   Effect.map(findOwnHolding({ ...phone, ...held }), (rows) => rows.length > 0);
 
@@ -382,18 +373,15 @@ export function registerLiveActivityToken(
     const found = yield* findOwnPhone({ userId, ...phone });
 
     if (Option.isNone(found)) return false;
-    const { pushDeviceId, activityToken } = found.value;
+    const { pushDeviceId } = found.value;
     const own = { userId, pushDeviceId };
 
     if (kind === LIVE_ACTIVITY_TOKEN.START) {
       yield* updateStartToken({ ...own, token });
       yield* forgetWidgetPushed(own);
     } else {
+      yield* joinStart(own, { now: yield* DateTime.nowAsDate, activityToken: token });
       yield* updateActivityToken({ ...own, token });
-      yield* joinStart(own, {
-        now: yield* DateTime.nowAsDate,
-        replaced: activityToken !== null && activityToken !== token,
-      });
     }
 
     return true;
@@ -414,7 +402,7 @@ export function endLiveActivityOnPhone(
     const { pushDeviceId, activityToken: held } = found.value;
 
     if (activityToken !== undefined && activityToken !== held) return;
-    yield* clearStart({ userId, pushDeviceId });
+    yield* clearStart({ userId, pushDeviceId }, activityToken);
 
     if (held !== null) yield* clearOwnActivityToken({ userId, pushDeviceId, token: held });
   });
@@ -448,12 +436,12 @@ export function claimLiveActivityStart(
 ): LiveActivityEffect<boolean> {
   return Effect.gen(function* () {
     const own = { userId, pushDeviceId };
-    const { startToken, now } = claim;
-    const { startedAt, activityToken } = claim.read;
+    const { startToken, read, now } = claim;
+    const { activityToken } = read;
 
-    if (!(yield* holds(own, { startToken, activityToken }))) return false;
+    if (!(yield* holds(own, { startToken }))) return false;
 
-    if (!(yield* claimStart(own, { read: startedAt, now }))) return false;
+    if (!(yield* claimStart(own, { read, now }))) return false;
 
     if (activityToken !== null) yield* clearOwnActivityToken({ ...own, token: activityToken });
 
@@ -469,20 +457,21 @@ export function releaseLiveActivityStart(
   return Effect.gen(function* () {
     const own = { userId, pushDeviceId };
 
-    if (yield* holds(own, { activityToken: null })) yield* clearStartAsRead(own, claimedAt);
+    if (yield* holds(own)) {
+      yield* clearStartAsRead(own, { startedAt: claimedAt, activityToken: null });
+    }
   });
 }
 
 export function recordLiveActivityPushed(
   userId: string,
   pushDeviceId: string,
-  { activityToken, ...push }: LiveActivityPush,
+  push: LiveActivityPush,
 ): LiveActivityEffect<void> {
   return Effect.gen(function* () {
     const own = { userId, pushDeviceId };
-    const held = activityToken === undefined ? {} : { activityToken };
 
-    if (yield* holds(own, held)) yield* keepPushed(own, push);
+    if (yield* holds(own)) yield* keepPushed(own, push);
   });
 }
 
@@ -505,11 +494,11 @@ export function recordLiveActivityEnded(
 ): LiveActivityEffect<boolean> {
   return Effect.gen(function* () {
     const own = { userId, pushDeviceId };
-    const { startedAt, activityToken } = read;
+    const { activityToken } = read;
 
-    if (!(yield* holds(own, { activityToken }))) return false;
+    if (!(yield* holds(own))) return false;
 
-    if (!(yield* clearStartAsRead(own, startedAt))) return false;
+    if (!(yield* clearStartAsRead(own, read))) return false;
 
     if (activityToken !== null) yield* clearOwnActivityToken({ ...own, token: activityToken });
 
@@ -528,8 +517,8 @@ export function forgetLiveActivityToken(
   if (kind === LIVE_ACTIVITY_TOKEN.START) return clearOwnStartToken({ ...own, token });
 
   return Effect.gen(function* () {
-    if (!(yield* holds(own, { activityToken: token }))) return;
-    yield* clearStart(own);
+    if (!(yield* holds(own))) return;
+    yield* clearStart(own, token);
     yield* clearOwnActivityToken({ ...own, token });
   });
 }

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Duration, Effect, Schema } from "effect";
 import type { DatabaseServices, StoreFailure } from "../core/query.js";
 import { Redis } from "../core/redis.js";
@@ -55,35 +56,42 @@ local due = redis.call("ZSCORE", KEYS[2], ARGV[1])
 local unbookedStart = started and due and tonumber(started) == tonumber(due)
 `;
 
-const START_SCRIPT = `${UNBOOKED_START}
+const ACTIVITY_AS_READ = (read: string) => `
+local held = redis.call("HGET", KEYS[1], "activity")
+if ${read} ~= "any" and held and held ~= ${read} then return 0 end
+`;
+
+const START_SCRIPT = `${UNBOOKED_START}${ACTIVITY_AS_READ("ARGV[3]")}
 if (started or "") ~= ARGV[2] then return 0 end
 if unbookedStart then redis.call("ZREM", KEYS[2], ARGV[1]) end
-redis.call("HSET", KEYS[1], "startedAt", ARGV[3])
-redis.call("HDEL", KEYS[1], "sentState")
-redis.call("ZADD", KEYS[2], "NX", ARGV[3], ARGV[1])
-redis.call("EXPIRE", KEYS[1], ARGV[4])
+redis.call("HSET", KEYS[1], "startedAt", ARGV[4])
+redis.call("HDEL", KEYS[1], "sentState", "activity")
+redis.call("ZADD", KEYS[2], "NX", ARGV[4], ARGV[1])
+redis.call("EXPIRE", KEYS[1], ARGV[5])
 return 1
 `;
 
 const JOIN_SCRIPT = `
+local held = redis.call("HGET", KEYS[1], "activity")
+if held and held ~= ARGV[3] then redis.call("HDEL", KEYS[1], "sentState") end
 redis.call("HSETNX", KEYS[1], "startedAt", ARGV[2])
-if ARGV[3] == "1" then redis.call("HDEL", KEYS[1], "sentState") end
+redis.call("HSET", KEYS[1], "activity", ARGV[3])
 redis.call("ZADD", KEYS[2], "NX", redis.call("HGET", KEYS[1], "startedAt"), ARGV[1])
 redis.call("EXPIRE", KEYS[1], ARGV[4])
 return 1
 `;
 
-const CLEAR_SCRIPT = `${UNBOOKED_START}
+const CLEAR_SCRIPT = `${UNBOOKED_START}${ACTIVITY_AS_READ("ARGV[3]")}
 if ARGV[2] ~= "any" and (started or "") ~= ARGV[2] then return 0 end
 if unbookedStart then redis.call("ZREM", KEYS[2], ARGV[1]) end
-redis.call("HDEL", KEYS[1], "startedAt", "sentState")
+redis.call("HDEL", KEYS[1], "startedAt", "sentState", "activity")
 return 1
 `;
 
-const PUSHED_SCRIPT = `
+const PUSHED_SCRIPT = `${ACTIVITY_AS_READ("ARGV[3]")}
 if redis.call("HGET", KEYS[1], "startedAt") ~= ARGV[2] then return 0 end
-redis.call("HSET", KEYS[1], "sentAt", ARGV[3], "sentState", ARGV[4])
-redis.call("EXPIRE", KEYS[1], ARGV[5])
+redis.call("HSET", KEYS[1], "sentAt", ARGV[4], "sentState", ARGV[5])
+redis.call("EXPIRE", KEYS[1], ARGV[6])
 return 1
 `;
 
@@ -101,6 +109,14 @@ return 1
 const keptSeconds = String(Duration.toSeconds(LIVE_ACTIVITY_STATE_KEPT));
 
 const millis = (at: Date | null) => (at === null ? "" : String(at.getTime()));
+
+const ANY = "any";
+
+const activityOf = (token: string | null | undefined) => {
+  if (token === undefined) return ANY;
+
+  return token === null ? "" : createHash("sha256").update(token).digest("hex");
+};
 
 const asJsonText = (state: string) => JSON.stringify(state);
 
@@ -141,35 +157,53 @@ export function readLiveActivityState(phone: OwnedPhone): StateEffect<LiveActivi
   });
 }
 
+export interface ActivityStanding {
+  readonly startedAt: Date | null;
+  readonly activityToken: string | null;
+}
+
 export function claimStart(
   phone: OwnedPhone,
-  { read, now }: { readonly read: Date | null; readonly now: Date },
+  { read, now }: { readonly read: ActivityStanding; readonly now: Date },
 ): StateEffect<boolean> {
-  return ran(START_SCRIPT, phone, [millis(read), millis(now), keptSeconds]);
+  return ran(START_SCRIPT, phone, [
+    millis(read.startedAt),
+    activityOf(read.activityToken),
+    millis(now),
+    keptSeconds,
+  ]);
 }
 
 export function joinStart(
   phone: OwnedPhone,
-  { now, replaced }: { readonly now: Date; readonly replaced: boolean },
+  { now, activityToken }: { readonly now: Date; readonly activityToken: string },
 ): StateEffect<void> {
-  return Effect.asVoid(ran(JOIN_SCRIPT, phone, [millis(now), replaced ? "1" : "0", keptSeconds]));
+  return Effect.asVoid(
+    ran(JOIN_SCRIPT, phone, [millis(now), activityOf(activityToken), keptSeconds]),
+  );
 }
 
-export function clearStart(phone: OwnedPhone): StateEffect<void> {
-  return Effect.asVoid(ran(CLEAR_SCRIPT, phone, ["any"]));
+export function clearStart(phone: OwnedPhone, activityToken?: string): StateEffect<void> {
+  return Effect.asVoid(ran(CLEAR_SCRIPT, phone, [ANY, activityOf(activityToken)]));
 }
 
-export function clearStartAsRead(phone: OwnedPhone, read: Date | null): StateEffect<boolean> {
-  return ran(CLEAR_SCRIPT, phone, [millis(read)]);
+export function clearStartAsRead(phone: OwnedPhone, read: ActivityStanding): StateEffect<boolean> {
+  return ran(CLEAR_SCRIPT, phone, [millis(read.startedAt), activityOf(read.activityToken)]);
 }
 
 export function keepPushed(
   phone: OwnedPhone,
-  push: { readonly startedAt: Date; readonly sentAt: Date; readonly sentState: string },
+  push: {
+    readonly startedAt: Date;
+    readonly activityToken?: string;
+    readonly sentAt: Date;
+    readonly sentState: string;
+  },
 ): StateEffect<void> {
   return Effect.asVoid(
     ran(PUSHED_SCRIPT, phone, [
       millis(push.startedAt),
+      activityOf(push.activityToken),
       millis(push.sentAt),
       asJsonText(push.sentState),
       keptSeconds,
