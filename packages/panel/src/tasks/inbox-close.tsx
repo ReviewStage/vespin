@@ -179,20 +179,22 @@ export function useInboxResolver(): InboxResolver {
 
       if (fresh.length === 0) return;
 
-      for (const item of fresh) out.current.set(item.id, new Set(reopening));
+      const waiting = new Set(reopening);
+
+      for (const item of fresh) out.current.set(item.id, waiting);
       const resolving = { items: fresh, keys: fresh.map(() => crypto.randomUUID()), words };
 
       const reopen: TakeBackDoor = async (asked) => {
         const answer = await takeBack(asked);
 
-        if (!("failure" in answer) && answer.outcome === TOOK_BACK.TAKEN) onReopened?.();
+        if (!("failure" in answer) && answer.outcome === TOOK_BACK.TAKEN) {
+          for (const each of waiting) each();
+        }
 
         return answer;
       };
 
       void pressTakeBack(RESOLVE_WRITE, { close, takeBack: reopen }, resolving).then((refused) => {
-        const waiting = new Set(fresh.flatMap((item) => [...(out.current.get(item.id) ?? [])]));
-
         for (const item of fresh) out.current.delete(item.id);
 
         if (refused) for (const each of waiting) each();
