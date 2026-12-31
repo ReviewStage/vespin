@@ -145,6 +145,31 @@ it.layer(getTestDB())("what a Manager's turn says started it", (it) => {
     }),
   );
 
+  it.effect("lets no message to a Manager's chat compact it or set its goal", () =>
+    Effect.gen(function* () {
+      const { owner, workspaceId, manager, turnId } = yield* opened;
+      const sender = (yield* openManagerAgent(owner, workspaceId)).id;
+
+      const allowed = Effect.gen(function* () {
+        const { routeAllowed } = yield* envelopedLine(
+          manager,
+          yield* newestLine(manager),
+          [{ type: "text", text: "/compact" }],
+          CLOCK,
+        );
+
+        return [COMMAND_ROUTE.COMPACT, COMMAND_ROUTE.GOAL, COMMAND_ROUTE.BARE].map(routeAllowed);
+      });
+
+      const { WORDS, BARE } = COMMAND_ROUTE;
+      yield* takeChatLine(manager, { member: owner, chatId: "d4d4d4d4", turnId });
+      expect(yield* allowed).toEqual([WORDS, WORDS, BARE]);
+
+      yield* takeRelayedLine(targetOf(manager), { sender, turnId, origins: [] });
+      expect(yield* allowed).toEqual([WORDS, WORDS, WORDS]);
+    }),
+  );
+
   it.effect("names the agent to answer only where its message can be answered", () =>
     Effect.gen(function* () {
       const { owner, workspaceId, manager, turnId } = yield* opened;

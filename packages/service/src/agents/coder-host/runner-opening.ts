@@ -183,10 +183,8 @@ export const openedLine = <R = never>(
       ...(words.length === 0 ? [] : [{ type: "text" as const, text: words.join("\n\n") }]),
     ];
 
-    const route =
-      envelope?.relayed === true
-        ? COMMAND_ROUTE.WORDS
-        : commandRouteOf(ctx.harness, sent.line.content, replay !== undefined);
+    const asked = commandRouteOf(ctx.harness, sent.line.content, replay !== undefined);
+    const route = envelope?.routeAllowed(asked) ?? asked;
 
     const content = envelope?.contentOn(route) ?? sent.line.content;
     const named = route !== COMMAND_ROUTE.COMPACT && route !== COMMAND_ROUTE.GOAL;

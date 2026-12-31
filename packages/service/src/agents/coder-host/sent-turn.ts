@@ -170,9 +170,9 @@ const rebuiltContent = (
     const envelope = yield* envelopedLine(agent, line.clientId, content, { now, timeZone });
 
     const route =
-      harness === SENT_TURN_HARNESS.UNKNOWN || envelope.relayed
+      harness === SENT_TURN_HARNESS.UNKNOWN
         ? COMMAND_ROUTE.WORDS
-        : commandRouteOf(HARNESS_COMMANDS[harness], content, false);
+        : envelope.routeAllowed(commandRouteOf(HARNESS_COMMANDS[harness], content, false));
 
     return { content: envelope.contentOn(route), files };
   });

@@ -168,8 +168,16 @@ function saidBeside(event: TurnEvent, content: readonly ContentBlock[]): readonl
   });
 }
 
+function routeAllowed(event: TurnEvent, route: CommandRoute): CommandRoute {
+  const controls = route === COMMAND_ROUTE.COMPACT || route === COMMAND_ROUTE.GOAL;
+
+  return event.kind === TURN_EVENT.AGENT || (event.kind === TURN_EVENT.MEMBER && controls)
+    ? COMMAND_ROUTE.WORDS
+    : route;
+}
+
 interface EnvelopedLine {
-  readonly relayed: boolean;
+  readonly routeAllowed: (route: CommandRoute) => CommandRoute;
   readonly content: readonly ContentBlock[];
   readonly contentOn: (route: CommandRoute) => readonly ContentBlock[];
 }
@@ -201,7 +209,7 @@ export const envelopedLine = (
     ];
 
     return {
-      relayed: event.kind === TURN_EVENT.AGENT,
+      routeAllowed: (route) => routeAllowed(event, route),
       content: enveloped,
       contentOn: (route) => {
         switch (route) {
