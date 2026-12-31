@@ -144,7 +144,7 @@ export function askWords(words: string): string {
     "select takes concrete actions like Count it / Set it aside, not Yes/No; boolean takes only a true yes or no; more choices than select holds go in free text. " +
     "Never ask for a secret in a field, since answers enter your transcript; use do. " +
     "Any reply from the addressee closes the ask; if they asked a question instead, answer it and ask again. " +
-    "A thread holds one open ask: to ask more, combine every question in one ask with replaces set to the open ask's key. "
+    "A thread holds one open ask, "
   );
 }
 
@@ -173,6 +173,7 @@ const postThreadWords = ({ slackOn }: PostThreadStanding) =>
   pictureWords({ pdf: true }) +
   "The reader never sees your transcript. " +
   askWords("body") +
+  "so to ask more, combine every question in one ask with replaces set to the open ask's key. " +
   "A post without ask is a note or a reply, and opens a settled thread again. " +
   "Every answer reaches you as a message. " +
   threadReachWords(slackOn) +
@@ -365,7 +366,7 @@ export const INBOX_REFUSAL = {
     "Not read: name the thread by threadId as inbox_list_threads answered it, and before only as a page's older answered it.",
   NO_THREAD:
     "Not read: no thread of your workspace that the developer may see has that id; inbox_list_threads lists them.",
-  CHAT_THREAD: `Not read: that id names a message of a Manager's chat, not an Inbox thread; a Manager reads its chat's thread with ${AGENT_TOOL.READ_CHAT_THREAD} and that message_id.`,
+  CHAT_THREAD: `Not read: that id names a message of a Manager's chat, not an Inbox thread; a Manager reads its chat's thread with ${AGENT_TOOL.READ_CHAT_THREAD} and that id as thread.`,
   NO_OPEN_ASK:
     "Not withdrawn: your thread under that key is a notice, which asks nothing; a member settles it.",
   NO_KEYED_THREAD:

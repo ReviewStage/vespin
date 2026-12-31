@@ -828,6 +828,7 @@ test("switching between members holds the last figures, busy, and flashes no fal
 
   await vi.waitFor(() => {
     expect(container.textContent).toContain("50K");
+    expect(container.textContent).toContain("3.5 h");
   });
 
   const mayaPicker = container.querySelector<HTMLButtonElement>(

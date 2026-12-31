@@ -1026,7 +1026,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   );
 
   it.effect(
-    "a 404 from the custom endpoint a Codex key names opens no issue, where one from OpenAI opens one",
+    "an HTTP failure from the custom endpoint a Codex key names opens no issue, where one from OpenAI opens one",
     () =>
       Effect.gen(function* () {
         const reported: unknown[] = [];
@@ -1039,7 +1039,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
 
         const post = yield* standingWith({}, reporting);
 
-        const refusedOn = (baseUrl: string | null) =>
+        const refusedOn = (baseUrl: string | null, codexErrorInfo: WireRecord) =>
           Effect.gen(function* () {
             const agent = yield* agentOn(HARNESS.CODEX, ["Keep requests clean."]);
 
@@ -1059,8 +1059,8 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
             yield* post(
               agent.bearer,
               refusedLaunch(agent.lineId, 0, {
-                message: "unexpected status 404 Not Found: Model is not supported",
-                codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 404 } },
+                message: "the provider refused the request",
+                codexErrorInfo,
                 additionalDetails: null,
               }),
             );
@@ -1068,18 +1068,30 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
             return agent;
           });
 
-        const gateway = yield* refusedOn("https://gateway.example.com/v1");
-        const straight = yield* refusedOn(null);
+        const failures: readonly WireRecord[] = [
+          { httpConnectionFailed: { httpStatusCode: 404 } },
+          { httpConnectionFailed: { httpStatusCode: 502 } },
+          { responseTooManyFailedAttempts: { httpStatusCode: 429 } },
+        ];
 
-        const turnsOf = yield* Effect.forEach([gateway, straight], (agent) =>
+        const gateway = yield* Effect.forEach(failures, (info) =>
+          refusedOn("https://gateway.example.com/v1", info),
+        );
+
+        const straight = yield* Effect.forEach(failures, (info) => refusedOn(null, info));
+
+        const turnsOf = yield* Effect.forEach([...gateway, ...straight], (agent) =>
           transcriptOf(agent.target.conversationId),
         );
 
         assert.deepEqual(
           turnsOf.map((each) => each.turns.map((turn) => turn.status)),
-          [[TURN_STATUS.FAILED], [TURN_STATUS.FAILED]],
+          turnsOf.map(() => [TURN_STATUS.FAILED]),
         );
-        assert.deepEqual(reported, [straight.agentId]);
+        assert.deepEqual(
+          reported,
+          straight.map((agent) => agent.agentId),
+        );
       }),
   );
 

@@ -231,6 +231,7 @@ async function viewed(pictures: readonly ViewedPicture[], index: number): Promis
       title: picture.title,
       subtitle: picture.subtitle ?? null,
       caption: picture.caption ?? null,
+      startSeconds: picture.startSeconds ?? null,
       markAsset: picture.mark?.asset ?? null,
       markInkLight: picture.mark?.ink?.light ?? null,
       markInkDark: picture.mark?.ink?.dark ?? null,

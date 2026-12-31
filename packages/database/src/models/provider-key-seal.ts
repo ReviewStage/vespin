@@ -77,6 +77,7 @@ const SEAL_PURPOSE = {
     DATA_KEY: "luke/sandbox-request/outcome-data-key",
     SECRET: "luke/sandbox-request/outcome",
   },
+  CONNECT_TOKEN: { DATA_KEY: "luke/connect-token/data-key", SECRET: "luke/connect-token/token" },
 } as const;
 
 export type SealPurposeName = keyof typeof SEAL_PURPOSE;
@@ -201,6 +202,11 @@ export interface SandboxRequestOwner {
   readonly userId: string;
   readonly deviceId: string;
   readonly requestId: string;
+}
+
+export interface ConnectTokenOwner {
+  readonly connector: string;
+  readonly subject: string;
 }
 
 export interface DeviceLoginOwner {
@@ -657,6 +663,29 @@ export function openSandboxRequestOutcome(
     ring,
     SEAL_PURPOSE.SANDBOX_REQUEST_OUTCOME,
     sandboxRequestNames(owner),
+    column,
+  );
+}
+
+export function sealConnectToken(
+  ring: KeyRing,
+  owner: ConnectTokenOwner,
+  token: Redacted.Redacted<string>,
+): string {
+  const names = [owner.connector, owner.subject];
+
+  return encodeSealedColumn(sealSecret(ring, SEAL_PURPOSE.CONNECT_TOKEN, names, token));
+}
+
+export function openConnectToken(
+  ring: KeyRing,
+  owner: ConnectTokenOwner,
+  column: string,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  return openSealedColumn(
+    ring,
+    SEAL_PURPOSE.CONNECT_TOKEN,
+    [owner.connector, owner.subject],
     column,
   );
 }

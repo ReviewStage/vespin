@@ -79,8 +79,6 @@ const SAFEGUARD_REFUSALS: ReadonlySet<string | undefined> = new Set([
 
 const HTTP_UNAUTHORIZED = 401;
 
-const HTTP_NOT_FOUND = 404;
-
 const readEnvelope = Schema.decodeUnknownOption(
   Schema.Struct({ method: Schema.String, params: WireValueSchema }),
 );
@@ -569,14 +567,8 @@ function httpStatusOf(value: UnparsedWireValue): number | undefined {
     : undefined;
 }
 
-function connectionStatusOf(info: WireValue | undefined): number | undefined {
-  const kind = codexErrorKind(info);
-
-  return Predicate.isObject(info) &&
-    (kind === CODEX_ERROR_INFO.HTTP_CONNECTION_FAILED ||
-      kind === CODEX_ERROR_INFO.RESPONSE_STREAM_CONNECTION_FAILED)
-    ? httpStatusOf(Object.values(info)[0])
-    : undefined;
+function providerStatusOf(info: WireValue | undefined): number | undefined {
+  return Predicate.isObject(info) ? httpStatusOf(Object.values(info)[0]) : undefined;
 }
 
 function planStatusOfInfo(info: WireValue | undefined): PlanStatus | undefined {
@@ -591,7 +583,7 @@ function planStatusOfInfo(info: WireValue | undefined): PlanStatus | undefined {
       return PLAN_STATUS.INVALID;
     case CODEX_ERROR_INFO.HTTP_CONNECTION_FAILED:
     case CODEX_ERROR_INFO.RESPONSE_STREAM_CONNECTION_FAILED:
-      return connectionStatusOf(info) === HTTP_UNAUTHORIZED ? PLAN_STATUS.INVALID : undefined;
+      return providerStatusOf(info) === HTTP_UNAUTHORIZED ? PLAN_STATUS.INVALID : undefined;
     case CODEX_ERROR_INFO.CONTEXT_WINDOW_EXCEEDED:
     case CODEX_ERROR_INFO.SESSION_BUDGET_EXCEEDED:
     case CODEX_ERROR_INFO.RATE_LIMIT_EXCEEDED:
@@ -661,7 +653,7 @@ function turnCompletedMoments(params: WireValue): readonly NativeMoment[] {
   const planExcludesModel =
     kind === CODEX_ERROR_INFO.MODEL_NOT_FOUND && said.includes(MODEL_NOT_IN_PLAN);
 
-  const notFound = connectionStatusOf(error?.codexErrorInfo) === HTTP_NOT_FOUND;
+  const providerAnswered = providerStatusOf(error?.codexErrorInfo) !== undefined;
 
   const ended: readonly NativeMoment[] = SAFEGUARD_REFUSALS.has(kind)
     ? [{ kind: NATIVE_MOMENT.REFUSED, detail: kept }, { kind: NATIVE_MOMENT.RESULT }]
@@ -670,7 +662,7 @@ function turnCompletedMoments(params: WireValue): readonly NativeMoment[] {
           kind: NATIVE_MOMENT.RESULT,
           failure: kept,
           ...(planExcludesModel ? { planExcludesModel } : undefined),
-          ...(notFound ? { notFound } : undefined),
+          ...(providerAnswered ? { providerAnswered } : undefined),
         },
       ];
 

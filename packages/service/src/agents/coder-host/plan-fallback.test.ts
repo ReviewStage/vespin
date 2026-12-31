@@ -104,6 +104,7 @@ import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
   aheadOf,
+  blocksOf,
   eventsRoute,
   instructionsHolding,
   type Launched,
@@ -114,6 +115,7 @@ import {
   resentOf,
   rigKeyRing,
   sandboxLaunch,
+  wholeOf,
   wordsOf,
   writtenLine,
 } from "../../testing/runner-rig.js";
@@ -437,6 +439,8 @@ const macLaunch = (userId: string, deviceId: string, lineId: string) =>
       firstSequence: config.firstSequence,
       ahead: lines.flatMap(aheadOf),
       texts: lines.flatMap(wordsOf),
+      whole: lines.flatMap(wholeOf),
+      blocks: lines.flatMap(blocksOf),
       resent: lines.flatMap(resentOf),
     };
 

@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { GitHubRepository } from "./github-repositories-wire.js";
 import {
   NO_REPOSITORY_DRAFT,
-  ownedBy,
   REPOSITORY_CHOICE_WORDS,
-  repositoryChoice,
+  type RepositoryDraft,
+  repositoriesChosen,
+  shownRepositoryAccounts,
+  type WorkspaceRepositoryAccount,
+  workspaceRepositories,
 } from "./github-repository-choice.js";
 
 function repository(owner: string, name: string): GitHubRepository {
@@ -18,52 +21,192 @@ function repository(owner: string, name: string): GitHubRepository {
   };
 }
 
-describe("ownedBy", () => {
-  it("lists one account's repositories, ticked or not, and no other account's", () => {
-    const { app } = repositoryChoice({
-      workspaceId: "workspace",
-      answer: {
-        installed: true,
-        repositories: [repository("Acme", "relay"), repository("acme-labs", "ledger")],
-        unchecked: [repository("Acme", "handbook")],
-        installationUrl: "https://github.com/apps/vespin/installations/new",
-      },
-      tokenListed: [],
-      appDraft: NO_REPOSITORY_DRAFT,
-      tokenDraft: NO_REPOSITORY_DRAFT,
-    });
+const ACME = { login: "Acme", active: true } as const;
 
-    const { rows, checked } = ownedBy(app, "acme");
+function rowNamed(accounts: readonly WorkspaceRepositoryAccount[], fullName: string) {
+  const row = accounts
+    .flatMap(({ repositories }) => repositories)
+    .find((one) => one.fullName === fullName);
 
-    expect(rows.map(({ fullName }) => fullName)).toEqual(["Acme/handbook", "Acme/relay"]);
-    expect(checked).toEqual(["Acme/relay"]);
+  if (row === undefined) throw new Error(`No row for ${fullName}.`);
+
+  return row;
+}
+
+function listed(accounts: readonly WorkspaceRepositoryAccount[]) {
+  return accounts.map(({ login, repositories }) => [
+    login,
+    repositories.map(({ fullName, checked }) => `${checked ? "+" : "-"}${fullName}`),
+  ]);
+}
+
+function choice(
+  draft: RepositoryDraft = NO_REPOSITORY_DRAFT,
+  change: Partial<Parameters<typeof workspaceRepositories>[0]> = {},
+) {
+  return workspaceRepositories({
+    workspaceId: "workspace",
+    manages: true,
+    accounts: [ACME, { login: "empty", active: true }],
+    answer: {
+      installed: true,
+      repositories: [repository("Acme", "relay")],
+      unchecked: [repository("Acme", "handbook")],
+      addable: [repository("Acme", "handbook"), repository("birch", "site")],
+      installationUrl: "https://github.com/apps/vespin/installations/new",
+    },
+    tokenListed: [{ fullName: "acme/notes", addedBy: "Ada", addedAt: 1, removable: true }],
+    draft,
+    ...change,
+  });
+}
+
+describe("workspaceRepositories", () => {
+  it("groups the App's and tokens' repositories by account, one row each", () => {
+    const { accounts, checked } = choice();
+
+    expect(listed(accounts)).toEqual([
+      ["Acme", ["-Acme/handbook", "+acme/notes", "+Acme/relay"]],
+      ["birch", ["-birch/site"]],
+      ["empty", []],
+    ]);
+
+    expect(checked).toBe(2);
   });
 
-  it("lists what a token can add beside what is added, and locks a teammate's", () => {
-    const { token } = repositoryChoice({
+  it("sends the App's ticks and a token's in their own requests", () => {
+    const { accounts } = choice();
+
+    const draft = [
+      repositoriesChosen([rowNamed(accounts, "Acme/handbook")], true),
+      repositoriesChosen([rowNamed(accounts, "birch/site")], true),
+      repositoriesChosen([rowNamed(accounts, "acme/notes")], false),
+    ].reduce((held, change) => change(held), NO_REPOSITORY_DRAFT);
+
+    const { appRequest, tokenRequest } = choice(draft);
+
+    expect(appRequest).toEqual({
       workspaceId: "workspace",
+      repositories: ["Acme/handbook"],
+      checked: true,
+    });
+
+    expect(tokenRequest).toEqual({
+      workspaceId: "workspace",
+      repositories: ["birch/site"],
+      added: true,
+      alsoRemoved: ["acme/notes"],
+    });
+  });
+
+  it("takes a token's hold too when the App's repository is unticked", () => {
+    const { accounts } = choice();
+
+    const draft = repositoriesChosen(
+      [rowNamed(accounts, "Acme/relay")],
+      false,
+    )(NO_REPOSITORY_DRAFT);
+
+    const { appRequest, tokenRequest } = choice(draft);
+
+    expect(appRequest).toEqual({
+      workspaceId: "workspace",
+      repositories: ["Acme/relay"],
+      checked: false,
+    });
+
+    expect(tokenRequest).toEqual({
+      workspaceId: "workspace",
+      repositories: ["Acme/relay"],
+      added: false,
+    });
+  });
+
+  it("locks what a member can't change, and adds through their token what the App leaves off", () => {
+    const member = {
+      manages: false,
+      tokenListed: [{ fullName: "acme/notes", addedBy: "Ada", addedAt: 1, removable: false }],
+    };
+
+    const { accounts } = choice(NO_REPOSITORY_DRAFT, member);
+    const locked = accounts.flatMap(({ repositories }) => repositories).filter((one) => one.locked);
+
+    expect(locked.map(({ fullName, note }) => [fullName, note])).toEqual([
+      ["acme/notes", REPOSITORY_CHOICE_WORDS.NOT_YOURS],
+      ["Acme/relay", undefined],
+    ]);
+
+    const every = accounts.flatMap(({ repositories }) => repositories);
+    const ticked = repositoriesChosen(every, true)(NO_REPOSITORY_DRAFT);
+
+    expect(choice(repositoriesChosen(every, false)(NO_REPOSITORY_DRAFT), member)).toMatchObject({
+      appRequest: undefined,
+      tokenRequest: undefined,
+    });
+
+    expect(choice(ticked, member)).toMatchObject({
+      appRequest: undefined,
+      tokenRequest: { repositories: ["Acme/handbook", "birch/site"], added: true },
+    });
+  });
+
+  it("never removes a repository ticked, unticked, and meanwhile added by someone else", () => {
+    const added = {
+      tokenListed: [{ fullName: "birch/site", addedBy: "Ada", addedAt: 1, removable: true }],
+    };
+
+    const site = (held: ReturnType<typeof choice>) => [rowNamed(held.accounts, "birch/site")];
+    const ticked = repositoriesChosen(site(choice()), true)(NO_REPOSITORY_DRAFT);
+    const before = repositoriesChosen(site(choice(ticked)), false)(ticked);
+    const after = repositoriesChosen(site(choice(ticked, added)), false)(ticked);
+
+    expect(choice(before, added).tokenRequest).toBeUndefined();
+    expect(choice(after, added).tokenRequest).toBeUndefined();
+  });
+
+  it("ticks a repository again in one go once its token let it go but the save failed", () => {
+    const notes = (held: ReturnType<typeof choice>) => [rowNamed(held.accounts, "acme/notes")];
+    const unticked = repositoriesChosen(notes(choice()), false)(NO_REPOSITORY_DRAFT);
+
+    const tokenSaved = {
       answer: {
         installed: true,
         repositories: [],
-        addable: [repository("Acme", "dotfiles"), repository("acme-labs", "ledger")],
+        addable: [repository("acme", "notes")],
         installationUrl: "https://github.com/apps/vespin/installations/new",
       },
-      tokenListed: [
-        { fullName: "Acme/scripts", addedBy: "Ada", addedAt: 1, removable: true },
-        { fullName: "Acme/notes", addedBy: "Grace", addedAt: 1, removable: false },
-      ],
-      appDraft: NO_REPOSITORY_DRAFT,
-      tokenDraft: NO_REPOSITORY_DRAFT,
+      tokenListed: [],
+    };
+
+    const again = repositoriesChosen(notes(choice(unticked, tokenSaved)), true)(unticked);
+
+    expect(choice(again, tokenSaved).tokenRequest).toEqual({
+      workspaceId: "workspace",
+      repositories: ["acme/notes"],
+      added: true,
     });
+  });
+});
 
-    const { rows, checked } = ownedBy(token, "acme");
+describe("shownRepositoryAccounts", () => {
+  const { accounts } = choice();
 
-    expect(rows.map(({ fullName, disabled }) => [fullName, disabled])).toEqual([
-      ["Acme/dotfiles", undefined],
-      ["Acme/scripts", undefined],
-      ["Acme/notes", REPOSITORY_CHOICE_WORDS.NOT_YOURS],
+  it("lists only what agents can use until editing, and keeps a connected account with none", () => {
+    expect(listed(shownRepositoryAccounts(accounts, { editing: false, query: "" }))).toEqual([
+      ["Acme", ["+acme/notes", "+Acme/relay"]],
+      ["empty", []],
     ]);
 
-    expect(checked).toEqual(["Acme/scripts", "Acme/notes"]);
+    expect(shownRepositoryAccounts(accounts, { editing: true, query: "" })).toEqual(accounts);
+  });
+
+  it("finds a repository by its name or its account's", () => {
+    expect(listed(shownRepositoryAccounts(accounts, { editing: true, query: " SITE" }))).toEqual([
+      ["birch", ["-birch/site"]],
+    ]);
+
+    expect(listed(shownRepositoryAccounts(accounts, { editing: false, query: "acme" }))).toEqual([
+      ["Acme", ["+acme/notes", "+Acme/relay"]],
+    ]);
   });
 });

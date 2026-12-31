@@ -2468,7 +2468,7 @@ function AgentFailedCard({
   );
 }
 
-function entryHolding(
+export function entryHolding(
   entries: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[],
   itemId: string,
 ): FeedEntry<InboxAnyHolder, InboxRow, ListedAgent> | undefined {

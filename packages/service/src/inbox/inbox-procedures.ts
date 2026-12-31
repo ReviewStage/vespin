@@ -101,6 +101,7 @@ import {
   threadSettled,
   undeliveredUndone,
   waiterRefreshedAround,
+  wordsAnswerOf,
 } from "./member-answer.js";
 import { confirmedSetupWrite } from "./setup-confirms.js";
 
@@ -467,30 +468,6 @@ const takeBackAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* slackAskRedrawn(itemId);
 
   return { item: reopened.value, outcome: INBOX_TAKE_BACK.TAKEN };
-});
-
-const wordsAnswerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  db: MemberDatabase,
-  itemId: string,
-  said: {
-    readonly text: string;
-    readonly clientKey: string;
-    readonly attachments: readonly AgentAttachment[];
-  },
-) {
-  const replayed = yield* hostedStoreOrUnavailable(readKeyedAnswers(itemId, said.clientKey));
-
-  if (Option.isSome(replayed)) return replayed.value;
-  const asking = yield* hostedStoreOrUnavailable(readOpenAsk(db, itemId));
-
-  if (Option.isNone(asking)) return undefined;
-  const stored = yield* hostedStoreOrUnavailable(readInboxItem(db, itemId));
-
-  if (Option.isNone(stored) || !readersItem(stored.value.item, db.userId)) return undefined;
-  const answers: InboxAnswers = { ask: asking.value.id, reply: INBOX_REPLY.ANSWERED };
-  const refusal = inboxAnswersRefusal(asking.value.ask, answers, said.text, said.attachments);
-
-  return refusal === undefined ? answers : undefined;
 });
 
 const answeredInWords = /* @__PURE__ */ Effect.fnUntraced(function* (

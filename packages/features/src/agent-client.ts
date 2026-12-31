@@ -302,10 +302,10 @@ import type { RepositoryUnreached } from "./repository-reach-wire.js";
 import { SENT_QUERY, sentRequestSchema } from "./sent-wire.js";
 import { imageAnswerOf, servedGitHubImage, servedRefusal, unansweredCall } from "./served-bytes.js";
 import {
+  agentBackgroundPath,
   agentGitHubImagePath,
   agentPicturePath,
   inboxAttachmentPath,
-  managerBackgroundPicturePath,
   managerPhotoPath,
   managerPhotoUploadPath,
 } from "./service-paths.js";
@@ -1854,7 +1854,7 @@ export class HostedAgentClient {
     return Effect.flatMap(
       this.#call.send({
         method: HTTP_METHOD.GET,
-        path: managerBackgroundPicturePath(agentId, pictureId),
+        path: agentBackgroundPath(agentId, pictureId),
       }),
       (answer): Effect.Effect<AgentInboxAttachmentView> => {
         if (!callAnswered(answer)) return Effect.succeed(unansweredCall(answer));

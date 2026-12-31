@@ -196,7 +196,7 @@ const DrawnInbox = memo(function DrawnInbox({
   const openedMarks = useRef(new Map<string, Map<string, NewLineMark>>());
 
   const mailThread = useInboxMailThread();
-  const viewChoice = useInboxView(chosen?.item.id, mailThread.thread, phone);
+  const viewChoice = useInboxView(chosen?.item.id, mailThread, phone);
   const { view, onTurn: setView } = viewChoice;
   const openPlace = useOpenPlace();
 

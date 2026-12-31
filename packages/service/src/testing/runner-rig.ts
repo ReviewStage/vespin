@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
+  type ContentBlock,
   INPUT_LINE,
   type InputLine,
   type RunnerConfig,
@@ -73,18 +74,43 @@ export interface Launched {
   readonly firstSequence: number;
   readonly ahead: readonly string[];
   readonly texts: readonly string[];
+  readonly whole: readonly string[];
+  readonly blocks: readonly (readonly string[])[];
   readonly resent: readonly boolean[];
 }
 
+const ENVELOPE_HEAD = /^(?:<turn [^\n]*>\n)? {2}<event [\s\S]*?<message>/u;
+
+const ENVELOPE_TAIL = /<\/message>\n {2}<\/event>(?:\n<\/turn>)?$/u;
+
+const textsIn = (blocks: readonly ContentBlock[]) =>
+  blocks.flatMap((block) => (block.type === "text" ? [block.text] : []));
+
+const wordsAt = (content: readonly ContentBlock[]) => {
+  const enveloped = content.findIndex(
+    (block) => block.type === "text" && ENVELOPE_HEAD.test(block.text),
+  );
+
+  return enveloped === -1 ? 1 : enveloped;
+};
+
+export const blocksOf = (line: InputLine): readonly (readonly string[])[] =>
+  line.type === INPUT_LINE.MESSAGE ? [textsIn(line.content)] : [];
+
+export const wholeOf = (line: InputLine): readonly string[] =>
+  line.type === INPUT_LINE.MESSAGE ? [textsIn(line.content).join("\n")] : [];
+
 export const wordsOf = (line: InputLine): readonly string[] =>
   line.type === INPUT_LINE.MESSAGE
-    ? line.content.slice(1).flatMap((block) => (block.type === "text" ? [block.text] : []))
+    ? textsIn(line.content.slice(wordsAt(line.content))).flatMap((text) => {
+        const words = text.replace(ENVELOPE_HEAD, "").replace(ENVELOPE_TAIL, "");
+
+        return words === "" ? [] : [words];
+      })
     : [];
 
 export const aheadOf = (line: InputLine): readonly string[] =>
-  line.type === INPUT_LINE.MESSAGE
-    ? line.content.slice(0, 1).flatMap((block) => (block.type === "text" ? [block.text] : []))
-    : [];
+  line.type === INPUT_LINE.MESSAGE ? textsIn(line.content.slice(0, wordsAt(line.content))) : [];
 
 export const resentOf = (line: InputLine): readonly boolean[] =>
   line.type === INPUT_LINE.MESSAGE ? [line.resent === true] : [];
@@ -119,6 +145,8 @@ export const sandboxLaunch = (userId: string, command: FakeCommand) =>
       firstSequence: config.firstSequence,
       ahead: lines.flatMap(aheadOf),
       texts: lines.flatMap(wordsOf),
+      whole: lines.flatMap(wholeOf),
+      blocks: lines.flatMap(blocksOf),
       resent: lines.flatMap(resentOf),
     };
 

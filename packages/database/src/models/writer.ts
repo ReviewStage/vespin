@@ -2368,6 +2368,52 @@ const LostLineSchema = Schema.Struct({
   metadata: Schema.NullOr(MessageMetadataColumnSchema),
 });
 
+const LineCauseSchema = Schema.Struct({
+  ...LostLineSchema.fields,
+  senderName: Schema.NullOr(Schema.String),
+  senderAgentId: Schema.NullOr(Schema.String),
+  senderAutomationId: Schema.NullOr(Schema.String),
+});
+
+export type LineCause = typeof LineCauseSchema.Type;
+
+const findLineCause = SqlSchema.findOneOption({
+  Request: Schema.Struct({ ...ConversationTargetSchema.fields, clientId: Schema.String }),
+  Result: LineCauseSchema,
+  execute: (key) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: messages.id,
+          clientId: messages.clientId,
+          parts: partsOf(messages),
+          sender: messages.sender,
+          senderUserId: messages.senderUserId,
+          metadata: messages.metadata,
+          senderName: messages.senderName,
+          senderAgentId: messages.senderAgentId,
+          senderAutomationId: messages.senderAutomationId,
+        })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.userId, key.userId),
+            eq(messages.conversationId, key.conversationId),
+            eq(messages.clientId, key.clientId),
+            eq(messages.role, MESSAGE_ROLE.USER),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
+export function readLineCause(
+  target: ConversationTarget,
+  clientId: string,
+): Effect.Effect<Option.Option<LineCause>, StoreFailure, DatabaseServices> {
+  return findLineCause({ ...target, clientId });
+}
+
 const findOpeningLine = SqlSchema.findOneOption({
   Request: Schema.Struct({ ...ConversationTargetSchema.fields, turnId: Schema.String }),
   Result: LostLineSchema,
