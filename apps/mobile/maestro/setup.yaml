@@ -22,7 +22,7 @@ tags: [account]
 - takeScreenshot: setup-survey
 - tapOn: "Skip"
 - waitForAnimationToEnd
-- assertVisible: "Connect an agent"
+- assertVisible: "Connect agents"
 - assertVisible: "Claude"
 - assertVisible: "Codex"
 - assertVisible: "Gemini"
@@ -36,4 +36,4 @@ tags: [account]
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
-- assertVisible: "Connect an agent"
+- assertVisible: "Connect agents"

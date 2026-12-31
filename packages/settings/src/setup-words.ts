@@ -16,5 +16,5 @@ export const SETUP_AUDIENCE_CHOICES = [
 export const SETUP_WORDS = {
   AUDIENCE: "Who you'll use it with",
   GITHUB: "Connect GitHub",
-  AGENT: "Connect an agent",
+  AGENT: "Connect agents",
 } as const;
