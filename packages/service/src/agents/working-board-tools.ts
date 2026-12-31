@@ -2,6 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { readWorkingBoard, writeWorkingBoard } from "@repo/database/models/agent-working-boards";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { PROVIDER_CREDENTIAL_PATTERNS } from "@repo/features/credential-shape";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
@@ -18,6 +19,9 @@ export const WORKING_BOARD_MAX_BYTES = 4096;
 const BOARD_REFUSAL = {
   NOT_MANAGER: "Not run: only a manager keeps a working board.",
   UNREADABLE_READ: `Not read: ${AGENT_TOOL.READ_WORKING_BOARD} takes no input.`,
+  CREDENTIAL:
+    "Not saved: it looks like it holds a credential. Send the board again without any key, token, or " +
+    "password; the board saved before still stands.",
   UNREADABLE_UPDATE: "Not saved: give body as the whole board in Markdown.",
 } as const;
 
@@ -111,6 +115,10 @@ export function runUpdateWorkingBoard(
           "Shorten it and send it again; the board saved before still stands.",
       ),
     );
+  }
+
+  if (PROVIDER_CREDENTIAL_PATTERNS.some((pattern) => pattern.test(body))) {
+    return Effect.succeed(agentToolRejected(BOARD_REFUSAL.CREDENTIAL));
   }
 
   return orStoreRefusal(

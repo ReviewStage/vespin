@@ -79,6 +79,24 @@ it.layer(getTestDB())("a manager's working board", (it) => {
       }),
   );
 
+  it.effect("refuses a credential without repeating it, with the saved board left standing", () =>
+    Effect.gen(function* () {
+      const { call } = yield* openManager;
+      const token = `ghp_${"a1B2".repeat(9)}`;
+
+      const board =
+        "- Token: waiting on [@Ada](https://vespin.dev/acme/person/aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF)";
+
+      yield* runUpdateWorkingBoard(call, { body: board });
+
+      const refused = yield* runUpdateWorkingBoard(call, { body: `- Deploy with ${token}` });
+
+      expect(refused.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+      expect(refused.reason).not.toContain(token);
+      expect((yield* runReadWorkingBoard(call, {})).body).toBe(board);
+    }),
+  );
+
   it.effect("goes with its manager when the manager is deleted", () =>
     Effect.gen(function* () {
       const { call, agentId } = yield* openManager;
