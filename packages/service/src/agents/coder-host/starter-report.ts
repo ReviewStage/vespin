@@ -64,7 +64,7 @@ const UNREAD_WORDS = "(it could not be read)";
 
 const REASON_CUT_MARK = "…";
 
-export function lastSaid(journal: StoredUIMessage): string | undefined {
+function lastSaid(journal: StoredUIMessage): string | undefined {
   return journal.parts
     .flatMap((part) =>
       isTextUIPart(part) && part.text.trim().length > 0 ? [part.text.trim()] : [],
