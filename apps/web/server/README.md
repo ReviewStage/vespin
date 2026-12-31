@@ -12,14 +12,16 @@ Run the web app against a throwaway database:
 1. Start Postgres: `node tools/demo-postgres/demo-postgres.ts --url-file <path>`.
    It migrates the database, seeds the OAuth clients, and writes its URL to
    `<path>`.
-2. Seed demo data: `DATABASE_URL=<url> pnpm --filter @repo/web demo:seed`.
-3. Start the server: `pnpm --filter @repo/web local-server --port <n>` with
+2. Set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` to an Upstash
+   Redis of your own. The seed and the server both read them.
+3. Seed demo data: `DATABASE_URL=<url> pnpm --filter @repo/web demo:seed`.
+4. Start the server: `pnpm --filter @repo/web local-server --port <n>` with
    - `DATABASE_URL` and `DATABASE_URL_UNPOOLED` set to the database URL
    - `BETTER_AUTH_SECRET` and `CRON_SECRET` set to random strings
    - `PROVIDER_KEY_ENCRYPTION_KEYS` set to `1:` followed by 32 random bytes in
      base64
    - `BETTER_AUTH_URL` and `APP_DEPLOYMENT_ORIGIN` set to the server's origin
-4. Open `/sign-in`, which signs in as a local dev user and lands on `/app`.
+5. Open `/sign-in`, which signs in as a local dev user and lands on `/app`.
 
 The local server listens on 127.0.0.1 only and refuses to start when any
 `VERCEL*` variable is set or the database is not on the loopback. Pass
@@ -42,7 +44,7 @@ deployment still serves, and Drizzle names every declared column in an insert:
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL`, `DATABASE_URL_UNPOOLED` | Postgres connection strings (set by the Neon integration) |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Redis address and token (set by the Upstash integration); `KV_REST_API_URL` and `KV_REST_API_TOKEN` are read where these are unset |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Redis address and token (set by the Upstash integration), without which the service does not start; `KV_REST_API_URL` and `KV_REST_API_TOKEN` are read where these are unset |
 | `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | Better Auth's signing secret and production base URL |
 | `BETTER_AUTH_PROXY_SECRET` | Shared secret for OAuth sign-in on Preview deployments |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in |

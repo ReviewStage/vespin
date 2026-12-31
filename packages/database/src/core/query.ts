@@ -8,6 +8,7 @@ import type { PgEffectDatabase } from "drizzle-orm/pg-core/effect";
 import { Context, Data, Effect, Layer, Option, type Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
+import type { Redis, RedisFailure } from "./redis.js";
 
 export type DatabaseClient = PgEffectDatabase<EffectPgQueryEffectHKT, EffectPgQueryResultHKT>;
 
@@ -32,7 +33,7 @@ export const databaseOverPgClient: Layer.Layer<Database, never, PgClient.PgClien
 
 export const queryBuilder = new QueryBuilder({ codecs: PgDrizzle.effectPgCodecs });
 
-export type DatabaseServices = Database | SqlClient.SqlClient;
+export type DatabaseServices = Database | SqlClient.SqlClient | Redis;
 
 export type QueryError = SqlError | EffectDrizzleQueryError;
 
@@ -42,7 +43,7 @@ export class MessagesUnreadable extends Data.TaggedError("MessagesUnreadable")<{
   readonly refusal: SchemaRefusal;
 }> {}
 
-export type StoreFailure = QueryError | Schema.SchemaError | MessagesUnreadable;
+export type StoreFailure = QueryError | Schema.SchemaError | MessagesUnreadable | RedisFailure;
 
 export function inTransaction<A, E, R>(
   effect: Effect.Effect<A, E, R>,

@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { RUNNER_LINES } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { writeAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -28,6 +29,7 @@ const COALESCE = Duration.millis(100);
 const routeOn = Effect.fnUntraced(function* (clock: Clock.Clock, sync: SyncService) {
   const services = Layer.mergeAll(
     Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+    Layer.succeed(Redis, yield* Redis),
     Layer.succeed(Database, yield* Database),
     Layer.succeed(Clock.Clock, clock),
     Layer.succeed(Sync, sync),
