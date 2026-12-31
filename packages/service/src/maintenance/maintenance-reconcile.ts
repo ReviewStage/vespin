@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
+import { purgeExpiredIntents } from "@repo/database/models/oauth-intent-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry, VercelSnapshots } from "@repo/sandbox";
@@ -86,6 +87,7 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
   },
   { name: "releaseDeletedSandboxes", caught: releaseDeletedSandboxes },
   { name: "pruneMachineAsks", caught: pruneMachineAsks },
+  { name: "purgeOAuthIntents", caught: purgeExpiredIntents },
   { name: "pruneSandboxRecords", caught: pruneSandboxNamespaceRecords },
   { name: "sandboxPool", caught: reconcileSandboxPool },
   { name: "vercelRetention", budget: Duration.seconds(30), caught: reapVercelRetention },

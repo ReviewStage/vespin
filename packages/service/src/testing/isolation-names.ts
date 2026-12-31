@@ -124,13 +124,7 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
       ["sandbox_request", "id"],
     ],
   ],
-  [
-    "loginId",
-    [
-      ["account_chatgpt_device_login", "login_id"],
-      ["account_gemini_plan_login", "login_id"],
-    ],
-  ],
+  ["loginId", [["oauth_intent", "id"]]],
   ["replayRunId", [["automation_run", "id"]]],
   ["beforeId", [TASKS]],
   ["before", [["automation_run", "id"]]],

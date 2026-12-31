@@ -1,6 +1,5 @@
-import { createHash, randomBytes } from "node:crypto";
 import { TRIGGER_PROVIDER, type TriggerProvider } from "@repo/features/trigger-catalog";
-import { and, asc, eq, gt, lte, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
@@ -9,23 +8,17 @@ import { findRows, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import {
-  INSTALL_INTENT_PROVIDER,
   INTEGRATION_INSTALLATION_STATUS,
   type InstallIntentProvider,
 } from "../integration-vocabulary.js";
-import {
-  integrationInstallation,
-  integrationInstallIntent,
-} from "../schemas/integration-installation.js";
+import { OAUTH_INTENT_FLOW } from "../oauth-intent-vocabulary.js";
+import { integrationInstallation } from "../schemas/integration-installation.js";
+import { openStateIntent, spendStateIntent } from "./oauth-intent-store.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 const INTEGRATION_INSTALL_INTENT_LIFETIME = Duration.hours(1);
 
 const ProviderSchema = Schema.Literals(Object.values(TRIGGER_PROVIDER));
-
-const IntentProviderSchema = Schema.Literals(Object.values(INSTALL_INTENT_PROVIDER));
-
-const STATE_BYTES = 32;
 
 export const INSTALLATION_LINK = {
   LINKED: "linked",
@@ -44,10 +37,9 @@ export interface InstallationToLink {
 
 export type IntegrationInstallation = RowOf<typeof findWorkspaceInstallations>;
 
-export type IntegrationInstallIntent = typeof InstallIntentSchema.Type;
-
-function stateHashOf(state: string): string {
-  return createHash("sha256").update(state).digest("hex");
+export interface IntegrationInstallIntent {
+  readonly userId: string;
+  readonly organizationId: string;
 }
 
 const upsertInstallation = SqlSchema.findAll({
@@ -164,70 +156,6 @@ const findWorkspaceInstallations = findRows({
       .orderBy(asc(integrationInstallation.createdAt), asc(integrationInstallation.externalId)),
 });
 
-const insertIntent = SqlSchema.void({
-  Request: Schema.Struct({
-    stateHash: Schema.String,
-    provider: IntentProviderSchema,
-    userId: Schema.String,
-    organizationId: Schema.String,
-    expiresAt: Schema.Date,
-    now: Schema.Date,
-  }),
-  execute: (row) =>
-    Database.use((db) =>
-      db.insert(integrationInstallIntent).values({
-        stateHash: row.stateHash,
-        provider: row.provider,
-        userId: row.userId,
-        organizationId: row.organizationId,
-        expiresAt: row.expiresAt,
-        createdAt: row.now,
-      }),
-    ),
-});
-
-const deleteExpiredIntents = SqlSchema.void({
-  Request: Schema.Struct({ userId: Schema.String, now: Schema.Date }),
-  execute: ({ userId, now }) =>
-    Database.use((db) =>
-      db
-        .delete(integrationInstallIntent)
-        .where(
-          and(
-            eq(integrationInstallIntent.userId, userId),
-            lte(integrationInstallIntent.expiresAt, now),
-          ),
-        ),
-    ),
-});
-
-const InstallIntentSchema = Schema.Struct({ userId: Schema.String, organizationId: Schema.String });
-
-const deleteIntent = SqlSchema.findOneOption({
-  Request: Schema.Struct({
-    stateHash: Schema.String,
-    provider: IntentProviderSchema,
-    now: Schema.Date,
-  }),
-  Result: InstallIntentSchema,
-  execute: ({ stateHash, provider, now }) =>
-    Database.use((db) =>
-      db
-        .delete(integrationInstallIntent)
-        .where(
-          and(
-            eq(integrationInstallIntent.stateHash, stateHash),
-            eq(integrationInstallIntent.provider, provider),
-            gt(integrationInstallIntent.expiresAt, now),
-          ),
-        )
-        .returning({
-          userId: integrationInstallIntent.userId,
-          organizationId: integrationInstallIntent.organizationId,
-        }),
-    ),
-});
-
 export function linkIntegrationInstallation(
   link: InstallationToLink,
 ): TaskStoreEffect<InstallationLink> {
@@ -280,20 +208,12 @@ export function openIntegrationInstallIntent(
   provider: InstallIntentProvider,
   workspaceId: string,
 ): TaskStoreEffect<string> {
-  return Effect.gen(function* () {
-    const state = randomBytes(STATE_BYTES).toString("base64url");
-    const now = yield* DateTime.now;
-    yield* deleteExpiredIntents({ userId: db.userId, now: DateTime.toDateUtc(now) });
-    yield* insertIntent({
-      stateHash: stateHashOf(state),
-      provider,
-      userId: db.userId,
-      organizationId: workspaceId,
-      expiresAt: DateTime.toDateUtc(DateTime.addDuration(now, INTEGRATION_INSTALL_INTENT_LIFETIME)),
-      now: DateTime.toDateUtc(now),
-    });
-
-    return state;
+  return openStateIntent({
+    flow: OAUTH_INTENT_FLOW.INTEGRATION_INSTALL,
+    userId: db.userId,
+    organizationId: workspaceId,
+    provider,
+    lifetime: INTEGRATION_INSTALL_INTENT_LIFETIME,
   });
 }
 
@@ -301,7 +221,10 @@ export function spendIntegrationInstallIntent(
   provider: InstallIntentProvider,
   state: string,
 ): TaskStoreEffect<Option.Option<IntegrationInstallIntent>> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    deleteIntent({ stateHash: stateHashOf(state), provider, now }),
+  return Effect.map(
+    spendStateIntent({ flow: OAUTH_INTENT_FLOW.INTEGRATION_INSTALL, provider, state }),
+    Option.flatMap(({ userId, organizationId }) =>
+      organizationId === null ? Option.none() : Option.some({ userId, organizationId }),
+    ),
   );
 }

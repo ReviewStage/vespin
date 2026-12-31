@@ -1,4 +1,4 @@
-import { createPrivateKey } from "node:crypto";
+import { createHmac, createPrivateKey } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   GITHUB_ACCOUNT_TYPE,
@@ -108,6 +108,8 @@ const USER_TOKEN_REFRESH_MARGIN_MS = 60_000;
 const ACCOUNT_ID_LENGTH = 32;
 
 const PKCE_METHOD = "S256";
+
+const PKCE_PURPOSE = "github-install-pkce";
 
 const CI_READ_PERMISSIONS = { checks: "read", statuses: "read", actions: "read" } as const;
 
@@ -316,12 +318,11 @@ type HeldToken = Omit<GitHubRepositoryToken, "repository">;
 interface GitHubAuthorizeRequest {
   readonly redirectUri: string;
   readonly state: string;
-  readonly codeVerifier: string;
 }
 
 export interface GitHubAuthorizeReturn {
   readonly code: string;
-  readonly codeVerifier: string;
+  readonly state: string;
   readonly redirectUri: string;
 }
 
@@ -675,6 +676,12 @@ function oauthAnswer<A>(
       ),
     ),
   );
+}
+
+function installVerifierOf(settings: GitHubAppSettings, state: string): string {
+  return createHmac("sha256", Redacted.value(settings.clientSecret))
+    .update(`${PKCE_PURPOSE}.${state}`)
+    .digest("base64url");
 }
 
 function oauthOf(settings: GitHubAppSettings, module: GitHub["Service"]) {
@@ -1324,7 +1331,7 @@ function githubAppServiceOver(
         oauthOf(app, module).exchangeCode({
           code: returned.code,
           redirectUrl: returned.redirectUri,
-          codeVerifier: returned.codeVerifier,
+          codeVerifier: installVerifierOf(app, returned.state),
         }),
         ExchangeAnswerSchema,
       );
@@ -1511,7 +1518,7 @@ function githubAppServiceOver(
           const app = yield* ready;
 
           const challenge = yield* Effect.promise(() =>
-            generateCodeChallenge(request.codeVerifier),
+            generateCodeChallenge(installVerifierOf(app, request.state)),
           );
 
           const url = new URL(GITHUB_AUTHORIZE_ENDPOINT);

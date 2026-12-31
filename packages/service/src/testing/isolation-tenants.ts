@@ -248,14 +248,14 @@ const seedLogins = ({ mark, userId, workspaceId, now }: TestTenant) =>
   Effect.gen(function* () {
     const expiresAt = DateTime.toDateUtc(DateTime.add(DateTime.fromDateUnsafe(now), { hours: 1 }));
     yield* beginChatGptDeviceLogin(
-      { userId, loginId: `${mark}-chatgpt` },
+      { userId, loginId: randomUUID() },
       workspaceId,
       mark,
       expiresAt,
       now,
     );
     yield* beginGeminiPlanLogin(
-      { userId, loginId: `${mark}-gemini` },
+      { userId, loginId: randomUUID() },
       workspaceId,
       `${mark}-login`,
       {},

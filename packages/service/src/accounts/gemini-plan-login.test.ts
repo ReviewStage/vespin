@@ -10,11 +10,12 @@ import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { recordGeminiPlanLoginSandbox } from "@repo/database/models/gemini-plan-login-store";
 import { openProviderKey } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
-import { sandboxPoolTable, sandboxReleaseTombstoneTable } from "@repo/database/schemas";
 import {
-  accountGeminiPlanLogin,
-  accountProviderKey,
-} from "@repo/database/schemas/account-provider-key";
+  oauthIntent,
+  sandboxPoolTable,
+  sandboxReleaseTombstoneTable,
+} from "@repo/database/schemas";
+import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { member, organization } from "@repo/database/schemas/auth";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import {
@@ -369,9 +370,9 @@ const pooledAccounts = Effect.gen(function* () {
   const heldBy = (userId: string) =>
     Effect.map(
       db
-        .select({ sandboxName: accountGeminiPlanLogin.sandboxName })
-        .from(accountGeminiPlanLogin)
-        .where(eq(accountGeminiPlanLogin.userId, userId)),
+        .select({ sandboxName: oauthIntent.sandboxName })
+        .from(oauthIntent)
+        .where(eq(oauthIntent.userId, userId)),
       (rows) => rows.map(({ sandboxName }) => sandboxName),
     );
 
