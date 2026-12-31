@@ -885,7 +885,7 @@ const MEMBER_DELETE_SECTION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.DELETE_SECTION,
   description:
     "Delete one of the member's sidebar sections, by its id as " +
-    `${MEMBER_MCP_TOOL.LIST_TASKS} answered it, as their Delete section would: the tasks in it ` +
+    `${MEMBER_MCP_TOOL.LIST_TASKS} with include sections answered it, as their Delete section would: the tasks in it ` +
     "go back under Tasks, and none of them is deleted.",
   input: DELETE_SECTION_TOOL.inputSchema,
   annotations: DESTRUCTIVE,

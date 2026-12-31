@@ -1363,6 +1363,46 @@ const findOpenAsksInThread = SqlSchema.findAll({
     ),
 });
 
+const findAskRepliedTo = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    ...AgentKeySchema.fields,
+    threadRoot: Schema.String,
+    clientKey: Schema.String,
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, agentId, threadRoot, clientKey }) => {
+    const answeredByIt = sql`${inboxItem.answerKey} is not distinct from ${clientKey}`;
+
+    const sentBefore = queryBuilder
+      .select({ id: CHAT_SIBLING.id })
+      .from(CHAT_SIBLING_TABLE)
+      .where(and(eq(CHAT_SIBLING.agentId, agentId), eq(CHAT_SIBLING_TABLE.clientKey, clientKey)));
+
+    return Database.use((db) =>
+      db
+        .select({ id: inboxItem.id })
+        .from(inboxItem)
+        .where(
+          and(
+            eq(inboxItem.userId, userId),
+            eq(inboxItem.agentId, agentId),
+            inArray(inboxItem.key, chatThreadIds(agentId, threadRoot)),
+            or(
+              answeredByIt,
+              and(
+                eq(inboxItem.status, INBOX_STATUS.OPEN),
+                isNotNull(inboxItem.openAskMessageId),
+                notExists(sentBefore),
+              ),
+            ),
+          ),
+        )
+        .orderBy(desc(answeredByIt), desc(inboxItem.postedAt))
+        .limit(1),
+    );
+  },
+});
+
 const closeThreadAsks = SqlSchema.findAll({
   Request: Schema.Struct({ ...AgentKeySchema.fields, messageId: Schema.String, now: Schema.Date }),
   Result: Schema.Struct({ id: Schema.String, key: Schema.String }),
@@ -3742,6 +3782,16 @@ export interface OpenAskInThread {
   readonly key: string;
   readonly title: string;
   readonly text: string;
+}
+
+export function askRepliedTo(
+  agent: Pick<InboxAgent, "userId" | "agentId">,
+  reply: { readonly threadRoot: string; readonly clientKey: string },
+): InboxStoreEffect<Option.Option<string>> {
+  return Effect.map(
+    findAskRepliedTo({ ...agent, ...reply }),
+    Option.map(({ id }) => id),
+  );
 }
 
 export function openAsksInThread(

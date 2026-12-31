@@ -115,6 +115,7 @@ import { registerDevice } from "../device-store.js";
 import { recordRepositoryReads, unaskedTokenRepositories } from "../github-repository-reads.js";
 import { openToEveryone } from "../manager-everyone-store.js";
 import { stampMessaged } from "../presence-store.js";
+import { readTaskCounts } from "../task-counts.js";
 import { releaseConversationWaitedTurns } from "../turn-state.js";
 import { endVoiceCall, insertVoiceCall, listStandingVoiceCalls } from "../voice-calls.js";
 import { addWorkspaceTokenRepositories } from "../workspace-token-repository-store.js";
@@ -1602,6 +1603,11 @@ it.layer(getTestDB())(
           assert.ok(taskId !== null);
           assert.equal((yield* readTaskPullRequests(yield* memberDb(dean), taskId)).length, 1);
           assert.deepEqual(yield* readTaskPullRequests(yield* memberDb(outsider), taskId), []);
+          assert.deepEqual((yield* readTaskCounts(yield* memberDb(dean), [taskId])).get(taskId), {
+            openPrCount: 1,
+            activeAgentCount: 0,
+          });
+          assert.equal((yield* readTaskCounts(yield* memberDb(outsider), [taskId])).size, 0);
           assert.deepEqual(yield* statesOf(dean, agentId), [[41, PULL_REQUEST_STATE.OPEN]]);
         }),
       );
