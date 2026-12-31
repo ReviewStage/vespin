@@ -30,7 +30,7 @@ import { countWords, TERM } from "@repo/features/words";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { heldChatThreads, selectAccountId, selectReaderThreads } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
-import { heldTaskQuery, pagesQuery, useRead } from "@repo/host/react";
+import { heldTaskQuery, pagesQuery, transcriptQuery, useRead } from "@repo/host/react";
 import {
   DocumentIcon,
   HOVER_CARD_ROW_LOOK,
@@ -60,7 +60,6 @@ import {
   useAutomationsLanded,
 } from "../automation-directory.js";
 import { WorkspaceRef } from "../desktop/workspace-ref.js";
-import { transcriptQuery, useHeld } from "../live-reads.js";
 import {
   chatPersonSender,
   type Directory,
@@ -500,7 +499,7 @@ function useFoundMessage(agentId: string, messageId: string, seat: MessageSeat |
 
   const chat = useChatRead(seat !== undefined && manager ? agentId : undefined);
 
-  const transcript = useHeld(
+  const transcript = useRead(
     transcriptQuery(
       seat !== undefined && !manager ? { kind: TRANSCRIPT_KIND.AGENT, agentId } : undefined,
     ),

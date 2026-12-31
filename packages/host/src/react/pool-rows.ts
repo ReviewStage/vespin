@@ -11,14 +11,14 @@ import {
   poolRowsFollowSchema,
 } from "../pool-rows.js";
 import { type ReadWindow, readWindow } from "../read-window.js";
+import { useRead } from "./host-read.js";
 import { useLastRows } from "./last-rows.js";
 import { liveReadQuery } from "./live-read-query.js";
-import { useHeld } from "./live-reads.js";
 import { useAccountKey } from "./use-app-state.js";
 
 const readPoolRowsFollow = Schema.decodeUnknownSync(poolRowsFollowSchema);
 
-function shownOf(shows: number | undefined): { readonly shows: number } | undefined {
+export function shownOf(shows: number | undefined): { readonly shows: number } | undefined {
   return shows !== undefined && shows >= POOL_ROWS_SHOWN.FEWEST
     ? { shows: Math.min(Math.ceil(shows), POOL_ROWS_SHOWN.MOST) }
     : undefined;
@@ -56,7 +56,7 @@ export function usePoolRows<Kind extends PoolKind>(
     [kind, index, value, shows],
   );
 
-  const held = useHeld(query);
+  const held = useRead(query);
   // SAFETY: the host lays a kind's rows at that kind's place in the pool's slice, which the query names.
   const rows = heldValue(held) as readonly PoolKindRows[Kind][] | undefined;
   const accountKey = useAccountKey();

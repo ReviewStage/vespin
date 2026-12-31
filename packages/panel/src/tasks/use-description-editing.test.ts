@@ -5,10 +5,9 @@ import { DOCUMENT_EDITOR_STATE } from "@repo/features/description-edit-model";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
-import { act, createElement, Fragment } from "react";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
-import { LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, fakeAppBridge, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
 import {
@@ -88,16 +87,7 @@ async function openedOverDraft(
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(root);
   await act(async () => {
-    root.render(
-      withQueryClient(
-        createElement(
-          Fragment,
-          null,
-          createElement(LiveReadSubscription),
-          createElement(Description),
-        ),
-      ),
-    );
+    root.render(withQueryClient(createElement(Description)));
   });
   await settle();
 
