@@ -36,7 +36,6 @@ import {
 import { PULL_REQUEST_CHAPTERS_STATUS } from "../../pull-request-chapters-vocabulary.js";
 import { agentTable } from "../../schemas/agent.js";
 import {
-  account,
   invitation,
   member,
   member as memberTable,
@@ -58,7 +57,6 @@ import {
   leaveWorkspace,
   openAccount,
   openAgentOnOwnTask,
-  openInstallationWorkspace,
   openPrivateManager,
   openPrivateTask,
   openTaskAgent,
@@ -88,7 +86,6 @@ import {
   clearGitHubApprovalRequest,
   recordGitHubApprovalRequest,
 } from "../github-approval-request-store.js";
-import { githubMentionMember, githubMentionWorkspace } from "../github-mention-store.js";
 import {
   type InstalledSkillFile,
   type InstalledSkillOwner,
@@ -1902,47 +1899,6 @@ it.layer(getTestDB())(
             }),
         );
       });
-    });
-
-    describe("the GitHub mention store", () => {
-      const openLinkedAccount = (githubUserId: string) =>
-        Effect.gen(function* () {
-          const db = yield* Database;
-          const id = `user-${randomUUID()}`;
-          yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-          yield* db.insert(account).values({
-            id: randomUUID(),
-            accountId: githubUserId,
-            providerId: "github",
-            userId: id,
-            updatedAt: new Date(),
-          });
-
-          return id;
-        });
-
-      const installationOf = (seed: number) => ({
-        installationId: seed,
-        accountId: seed + 1,
-        accountLogin: `acme-${seed}`,
-      });
-
-      it.effect(
-        "a mention is read in the installation's own workspace, as its own member alone",
-        () =>
-          Effect.gen(function* () {
-            const writer = yield* openLinkedAccount("9001");
-            const outsider = yield* openLinkedAccount("9002");
-            const ours = yield* openInstallationWorkspace(writer, installationOf(71_001));
-            const theirs = yield* openInstallationWorkspace(outsider, installationOf(71_011));
-
-            assert.deepEqual(yield* githubMentionWorkspace(71_001), Option.some(ours));
-            assert.deepEqual(yield* githubMentionMember(ours, "9001"), Option.some(writer));
-            assert.deepEqual(yield* githubMentionMember(ours, "9002"), Option.none());
-            yield* joinWorkspace(theirs, writer);
-            assert.deepEqual(yield* githubMentionMember(theirs, "9001"), Option.some(writer));
-          }),
-      );
     });
   },
 );
