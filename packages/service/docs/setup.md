@@ -114,6 +114,7 @@ vercel connect create mcp.notion.com --name notion
 vercel connect create mcp.sentry.dev --name sentry
 vercel connect create mcp.stripe.com --name stripe
 vercel connect create granola --name granola
+vercel connect create mcp.luma.com --name luma
 vercel connect create mcp.mercury.com --name vespin-mercury   # a name may not begin with "Mercury"
 vercel connect create posthog --name posthog
 vercel connect create mcp.resend.com --name vespin-resend
