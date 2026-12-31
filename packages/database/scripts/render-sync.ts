@@ -10,7 +10,7 @@ const CUSTOM_PLACEHOLDER = "-- Custom SQL migration file, put your code below! -
 const FUNCTIONS_ONLY = "--functions";
 
 function declared(name: string): SyncTable {
-  const table = SYNC_TABLES.find((candidate) => candidate.name === name);
+  const table = SYNC_TABLES.find((candidate) => candidate.relation === name);
 
   if (table === undefined) throw new Error(`${name} is not declared in src/sync/tables.ts`);
 

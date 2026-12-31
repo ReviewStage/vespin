@@ -165,7 +165,7 @@ it("finds every live read the contract serves", () => {
 it.each(READS.map((read) => [read.name, read] as const))(
   "%s lists in its reads every table its statements read",
   (name, read) => {
-    const watched = new Set(read.reads.map((table) => table.name));
+    const watched = new Set(read.reads.map((table) => table.relation));
 
     const exempt = new Set(
       UNWATCHED.flatMap(({ tables, reads }) =>

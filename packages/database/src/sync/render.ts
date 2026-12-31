@@ -239,7 +239,7 @@ function updateCondition(table: SyncTable): string {
 }
 
 export function renderSyncTable(table: SyncTable): SyncStatements {
-  const on = quoteIdentifier(table.name);
+  const on = quoteIdentifier(table.relation);
   const execute = `EXECUTE FUNCTION ${quoteIdentifier(syncFunctionName(table))}()`;
 
   return {

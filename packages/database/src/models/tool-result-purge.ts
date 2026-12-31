@@ -125,7 +125,7 @@ const replaceParts = SqlSchema.void({
       SqlClient.SqlClient,
       (client) => client`
         with bumped as (
-          update conversations set journal_revision = journal_revision + 1
+          update conversation set journal_revision = journal_revision + 1
             where id = ${conversationId} and user_id = ${userId}
             returning journal_revision
         )

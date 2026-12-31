@@ -109,13 +109,13 @@ function declaredDrift(
       },
       ...Object.values(SYNC_TRIGGER).map((trigger) => ({
         object: trigger,
-        installed: installed.triggers.get(table.name)?.get(trigger),
-        rendered: rendered.triggers.get(table.name)?.get(trigger),
+        installed: installed.triggers.get(table.relation)?.get(trigger),
+        rendered: rendered.triggers.get(table.relation)?.get(trigger),
       })),
     ];
 
     return objects.flatMap((object) =>
-      object.installed === object.rendered ? [] : [{ table: table.name, ...object }],
+      object.installed === object.rendered ? [] : [{ table: table.relation, ...object }],
     );
   });
 }
@@ -124,7 +124,7 @@ function undeclaredDrift(
   tables: readonly SyncTable[],
   installed: SyncObjects,
 ): readonly SyncDrift[] {
-  const declared = new Set(tables.map((table) => table.name));
+  const declared = new Set(tables.map((table) => table.relation));
   const rendered = new Set<string>(Object.values(SYNC_TRIGGER));
 
   return [...installed.triggers].flatMap(([table, triggers]) =>

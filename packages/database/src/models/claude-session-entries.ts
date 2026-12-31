@@ -201,10 +201,10 @@ const resolveCompaction = SqlSchema.void({
     Effect.flatMap(
       SqlClient.SqlClient,
       (client) => client`
-        update claude_session_entries compaction set resume_from = (
+        update claude_session_entry compaction set resume_from = (
           select case when count(distinct kept.entry_uuid) = ${preserved.length}
             then least(compaction.id, min(kept.id)) end
-          from claude_session_entries kept
+          from claude_session_entry kept
           where kept.conversation_id = compaction.conversation_id
             and (kept.project_key = compaction.project_key
               or (compaction.project_key = ${CLOUD_PROJECT_KEY.CANONICAL}
@@ -234,7 +234,7 @@ const findResumeStart = SqlSchema.findOneOption({
           projectKey,
           (key) => client`(
             select stored.id, stored.resume_from::text as "resumeFrom"
-              from claude_session_entries stored
+              from claude_session_entry stored
               where stored.conversation_id = ${conversationId}
                 and stored.project_key = ${key} and stored.session_id = ${sessionId}
                 and stored.subpath is null
@@ -312,7 +312,7 @@ const findPage = SqlSchema.findAll({
           client,
           projectKey,
           (key) => client`(
-            select stored.id, stored.entry, stored.blob_bytes from claude_session_entries stored
+            select stored.id, stored.entry, stored.blob_bytes from claude_session_entry stored
               where stored.conversation_id = ${conversationId}
                 and stored.project_key = ${key} and stored.session_id = ${sessionId}
                 and ${ofSubpath}
@@ -326,8 +326,8 @@ const findPage = SqlSchema.findAll({
         with recursive walk(id, n, running) as (
           (select step.id, 1, octet_length(step.entry::text)::bigint + coalesce(step.blob_bytes, 0)
             from ${nextAfter(client`${after ?? 0}`)} step
-            join conversations on conversations.id = ${conversationId}
-            where conversations.user_id = ${userId})
+            join conversation on conversation.id = ${conversationId}
+            where conversation.user_id = ${userId})
           union all
           (select step.id, walk.n + 1,
               walk.running + octet_length(step.entry::text) + coalesce(step.blob_bytes, 0)
@@ -338,7 +338,7 @@ const findPage = SqlSchema.findAll({
           case when walk.n <= ${PAGE_ENTRIES} and (walk.n = 1 or walk.running <= ${PAGE_BYTES})
             then stored.entry::text end as entry,
           stored.blob_keys as "blobKeys"
-          from walk join claude_session_entries stored on stored.id = walk.id
+          from walk join claude_session_entry stored on stored.id = walk.id
           order by walk.id`;
     }),
 });
@@ -470,10 +470,10 @@ const findCopyEnd = SqlSchema.findOne({
       SqlClient.SqlClient,
       (client) => client`
         select max(batch.id)::text as "upTo"
-          from (select entries.id from claude_session_entries entries
-            inner join conversations on conversations.id = entries.conversation_id
-            where conversations.id = ${sourceConversationId}
-              and conversations.user_id = ${sourceUserId}
+          from (select entries.id from claude_session_entry entries
+            inner join conversation on conversation.id = entries.conversation_id
+            where conversation.id = ${sourceConversationId}
+              and conversation.user_id = ${sourceUserId}
               and entries.id > ${after}
             order by entries.id limit ${rows}) batch`,
     ),
@@ -486,8 +486,8 @@ const deleteCopiedBatch = SqlSchema.findAll({
     Effect.flatMap(
       SqlClient.SqlClient,
       (client) => client`
-        delete from claude_session_entries
-          where id in (select id from claude_session_entries
+        delete from claude_session_entry
+          where id in (select id from claude_session_entry
             where conversation_id = ${conversationId} limit ${rows})
           returning 1 as deleted`,
     ),

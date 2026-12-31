@@ -24,7 +24,7 @@ export const RESUME_ROLE = {
 export type ResumeRole = (typeof RESUME_ROLE)[keyof typeof RESUME_ROLE];
 
 export const claudeSessionEntries = pgTable(
-  "claude_session_entries",
+  "claude_session_entry",
   {
     id: bigserial("id", { mode: "number" }).primaryKey(),
     conversationId: uuid("conversation_id")
@@ -57,7 +57,7 @@ export const claudeSessionEntries = pgTable(
 );
 
 export const claudeBrokenSessions = pgTable(
-  "claude_broken_sessions",
+  "claude_broken_session",
   {
     conversationId: uuid("conversation_id")
       .notNull()

@@ -32,7 +32,7 @@ The hosted store's schema, queries, and migrations.
   `CASCADE`, as are the Slack mappings, which mean nothing once Slack is
   disconnected. `memory.manager_id` is `CASCADE` because a memory without one is
   read by the whole workspace.
-- `user_id` on `agent`, `conversations`, `messages`, `turns`, `automation`, and
+- `user_id` on `agent`, `conversation`, `messages`, `turn`, `automation`, and
   `automation_run` is null once its account is deleted. An agent with no owner is
   read-only: finders that lead to a write skip it. Account deletion deletes what
   was the member's alone (`deletePersonalAgents`), which no key does.
