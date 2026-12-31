@@ -50,6 +50,7 @@ import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_FAILURE,
   AGENT_KIND,
+  AGENT_PAYER,
   AGENT_RUNTIME,
   AGENT_STATUS,
   type AgentCredentialSource,
@@ -3895,6 +3896,22 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
 
 const UNTOUCHED_MANAGER_CHAT: AppManagerChat = { messages: [] };
 
+const ALERTS_MANAGER_TRANSCRIPT: AppTranscript = {
+  messages: [],
+  cursor: "1:0",
+  word: {
+    status: AGENT_STATUS.COMPLETED,
+    runStartedAt: LANDED - 3 * DAY,
+    title: "Alerts manager",
+    caughtUp: true,
+    payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+    switchReach: {
+      paidProviders: [MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.OPENAI, MODEL_PROVIDER.GOOGLE],
+    },
+  },
+  pages: 1,
+};
+
 const DOCS_MANAGER_NAME = "Docs manager";
 
 const DOCS_PLAN_MESSAGE = "d0c5a1b2";
@@ -4828,6 +4845,10 @@ function stagedTranscripts(
     [FIXTURE_USAGE_LIMIT_AGENT_ID]: {
       ...held[FIXTURE_USAGE_LIMIT_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: USAGE_LIMIT_TRANSCRIPT },
+    },
+    [AGENT.ALERTS_MANAGER]: {
+      ...held[AGENT.ALERTS_MANAGER],
+      [OWN_TRANSCRIPT]: { rows: ALERTS_MANAGER_TRANSCRIPT },
     },
     [FIXTURE_LIMITED_MANAGER_ID]: {
       ...held[FIXTURE_LIMITED_MANAGER_ID],
