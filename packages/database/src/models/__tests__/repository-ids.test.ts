@@ -254,10 +254,12 @@ it.layer(getTestDB())("repository ids", (it) => {
 
       yield* setRepositoryPin(yield* memberDb(owner), "acme/newer", true);
       yield* setRepositoryPin(yield* memberDb(owner), "acme/nowhere", true);
+      yield* setRepositoryPin(yield* memberDb(owner), "ReviewStage/relay", true);
 
       yield* db.insert(githubRepository).values([
         { id: 31, fullName: "acme/older", githubUpdatedAt: new Date(2) },
         { id: 33, fullName: "acme/newer", githubUpdatedAt: new Date(1) },
+        { id: 34, fullName: "stageinc/relay", githubUpdatedAt: new Date(1) },
       ]);
 
       const statements = yield* migrationStatements(BACKFILL);
@@ -270,6 +272,7 @@ it.layer(getTestDB())("repository ids", (it) => {
         expect.arrayContaining([
           { repository: "acme/newer", repositoryId: 33 },
           { repository: "acme/nowhere", repositoryId: null },
+          { repository: "ReviewStage/relay", repositoryId: 34 },
         ]),
       );
     }),
