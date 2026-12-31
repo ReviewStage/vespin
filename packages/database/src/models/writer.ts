@@ -1116,11 +1116,6 @@ function holdJournal(context: WriterContext, turnId: string, row: MessageRow, di
   context.journals.set(turnId, { row, dirty });
 }
 
-const TRANSCRIPT_KINDS: ReadonlySet<string> = new Set([
-  CONVERSATION_KIND.AGENT,
-  CONVERSATION_KIND.CHILD,
-]);
-
 const JOURNAL_METRIC = {
   REWRITE_BYTES: Metric.histogram("app.transcript.journal_rewrite_bytes", {
     description: "Bytes of parts a landed journal amendment wrote, as the row's whole parts",
@@ -1140,12 +1135,10 @@ function landJournals(context: WriterContext): Write<void> {
               parts: held.row.parts,
             }),
             Effect.andThen(
-              TRANSCRIPT_KINDS.has(context.kind)
-                ? Metric.update(
-                    JOURNAL_METRIC.REWRITE_BYTES,
-                    Buffer.byteLength(JSON.stringify(held.row.parts)),
-                  )
-                : Effect.void,
+              Metric.update(
+                JOURNAL_METRIC.REWRITE_BYTES,
+                Buffer.byteLength(JSON.stringify(held.row.parts)),
+              ),
               Effect.sync(() => holdJournal(context, turnId, held.row, false)),
             ),
           )

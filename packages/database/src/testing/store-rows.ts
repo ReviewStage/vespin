@@ -28,7 +28,7 @@ export function insertConversation(
       Database.use((db) =>
         db
           .insert(conversations)
-          .values({ kind: CONVERSATION_KIND.MAIN, ...row })
+          .values({ kind: CONVERSATION_KIND.AGENT, ...row })
           .returning({ id: conversations.id }),
       ),
       (rows) => Schema.decodeUnknownSync(IdRowSchema)(rows[0]).id,

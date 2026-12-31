@@ -9,7 +9,6 @@ import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { managerMember } from "../schemas/manager-member.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
-import { CONVERSATION_KIND } from "../storage-vocabulary.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { PRIVATE_MANAGER } from "./manager-member-store.js";
@@ -79,27 +78,17 @@ const findPrivateTasks = SqlSchema.findAll({
 
 const findConversations = SqlSchema.findAll({
   Request: Schema.Struct({
-    userId: Schema.String,
     managerIds: Schema.Array(Schema.String),
     taskIds: Schema.Array(Schema.String),
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, managerIds, taskIds }) =>
+  execute: ({ managerIds, taskIds }) =>
     Database.use((db) =>
       db
         .select({ id: conversations.id })
         .from(conversations)
         .leftJoin(agentTable, eq(agentTable.conversationId, conversations.id))
-        .where(
-          or(
-            inArray(agentTable.id, managerIds),
-            inArray(agentTable.taskId, taskIds),
-            and(
-              eq(conversations.userId, userId),
-              inArray(conversations.kind, [CONVERSATION_KIND.MAIN, CONVERSATION_KIND.OBSERVED]),
-            ),
-          ),
-        ),
+        .where(or(inArray(agentTable.id, managerIds), inArray(agentTable.taskId, taskIds))),
     ),
 });
 
@@ -115,7 +104,7 @@ export function deletePersonalAgents({ userId }: AccountDatabase): LeavingEffect
     Effect.gen(function* () {
       const managerIds = idsOf(yield* findPersonalManagers(userId));
       const taskIds = idsOf(yield* findPrivateTasks(managerIds));
-      const conversationIds = idsOf(yield* findConversations({ userId, managerIds, taskIds }));
+      const conversationIds = idsOf(yield* findConversations({ managerIds, taskIds }));
       yield* deleteTasks(taskIds);
       yield* deleteConversations(conversationIds);
     }),

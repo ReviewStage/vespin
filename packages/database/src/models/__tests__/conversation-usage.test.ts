@@ -131,7 +131,7 @@ const spending = Effect.gen(function* () {
     [worker, unended].map((id) => ({
       id,
       userId: ada,
-      kind: CONVERSATION_KIND.AGENT,
+      kind: CONVERSATION_KIND.CHILD,
       parentConversationId: adas,
     })),
   );
@@ -241,7 +241,7 @@ it.layer(getTestDB())("a conversation's kept usage", (it) => {
       yield* db.insert(conversations).values({
         id: worker,
         userId: ada,
-        kind: CONVERSATION_KIND.AGENT,
+        kind: CONVERSATION_KIND.CHILD,
         parentConversationId: adas,
       });
 

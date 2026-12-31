@@ -1,8 +1,6 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 
 export const CONVERSATION_KIND = {
-  MAIN: "main",
-  OBSERVED: "observed",
   CHILD: "child",
   AGENT: "agent",
 } as const;
