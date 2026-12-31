@@ -60,6 +60,21 @@ it.layer(testRedis)("a conversation's running recording", (it) => {
     }),
   );
 
+  it.effect("gives its marks to only one of the stops that come at once", () =>
+    Effect.gen(function* () {
+      const conversationId = randomUUID();
+      yield* startRecordingSession(conversationId, "mac-1", STARTED);
+      yield* appendRecordingMark(conversationId, STEP, STARTED);
+
+      const stops = yield* Effect.all(
+        Array.from({ length: 10 }, () => takeRecordingSessionMarks(conversationId, "mac-1")),
+        { concurrency: "unbounded" },
+      );
+
+      expect(stops.flat()).toEqual([{ ...STEP, timeMs: 0 }]);
+    }),
+  );
+
   it.effect("starts without the marks of the one before it, and ends when cleared", () =>
     Effect.gen(function* () {
       const conversationId = randomUUID();

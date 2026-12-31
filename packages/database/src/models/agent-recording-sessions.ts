@@ -20,6 +20,14 @@ const readStart = Schema.decodeUnknownEffect(startSchema);
 
 const readMarks = Schema.decodeUnknownEffect(recordingMarksReadSchema);
 
+const TAKE_SESSION = `
+local entries = redis.call("LRANGE", KEYS[1], 0, -1)
+if #entries == 0 then return entries end
+if ARGV[1] ~= "" and cjson.decode(entries[1]).machineId ~= ARGV[1] then return {} end
+redis.call("DEL", KEYS[1])
+return entries
+`;
+
 const sessionKey = (conversationId: string) => `recording-session:${conversationId}`;
 
 export function startRecordingSession(
@@ -74,20 +82,15 @@ export function takeRecordingSessionMarks(
   conversationId: string,
   machineId?: string,
 ): RecordingSessionEffect<readonly RecordingMark[]> {
-  return Effect.gen(function* () {
-    const { use } = yield* Redis;
-
-    const [start, ...marks] = yield* use((client) =>
-      client.lrange(sessionKey(conversationId), 0, -1),
-    );
-
-    if (start === undefined) return [];
-
-    if (machineId !== undefined && (yield* readStart(start)).machineId !== machineId) return [];
-    yield* clearRecordingSession(conversationId);
-
-    return yield* readMarks(marks);
-  });
+  return Redis.use(({ use }) =>
+    use((client) =>
+      client.eval<[string], unknown[]>(
+        TAKE_SESSION,
+        [sessionKey(conversationId)],
+        [machineId ?? ""],
+      ),
+    ),
+  ).pipe(Effect.flatMap(([, ...marks]) => readMarks(marks)));
 }
 
 export function clearRecordingSession(conversationId: string): RecordingSessionEffect<void> {
