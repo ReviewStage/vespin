@@ -333,7 +333,7 @@ import {
 } from "./scope-inbox-follow.js";
 import { heldToAccount } from "./settings-writes.js";
 import { heldAgentSuggestions } from "./suggestion-follow.js";
-import { AGENT } from "./task-list-collections.js";
+import { AGENT, PLAN } from "./task-list-collections.js";
 import type { AgentRow } from "./task-list-rows.js";
 import { threadMarked, threadReminded } from "./thread-marks.js";
 import {
@@ -2168,6 +2168,9 @@ function composed(
   ): DeclaredHandler<(input: Input) => Effect.Effect<Output, Refusal>> =>
     declaredAfter(dependencies.inboxKeepingKnown, declaredEither(keptLean, lean, whole));
 
+  const inboxRowAt = (itemId: string) =>
+    dependencies.pool.row(INBOX_THREAD, itemId) ?? dependencies.pool.row(INBOX_ITEM, itemId);
+
   const messageWritten = messageWrites({
     pool: dependencies.pool,
     sendOnce: declaredWrite(dependencies.pool, chatSentOnce),
@@ -2181,10 +2184,21 @@ function composed(
     now: kernel.now,
     stood: dependencies.messagesStood,
     tell: (told) => kernel.emit(GATEWAY_EVENT.MESSAGE_SENDS_CHANGED, told),
-    taskIdOf: (itemId) =>
-      dependencies.pool.row(INBOX_THREAD, itemId)?.taskId ??
-      dependencies.pool.row(INBOX_ITEM, itemId)?.taskId ??
-      null,
+    taskIdOf: (itemId) => inboxRowAt(itemId)?.taskId ?? null,
+    workspaceIdOf: (sentTo) => {
+      const agentWorkspace = (agentId: string) =>
+        dependencies.pool.row(AGENT, agentId)?.workspaceId;
+
+      if ("agentId" in sentTo) return agentWorkspace(sentTo.agentId);
+      const row = inboxRowAt(sentTo.itemId);
+
+      if (row === undefined) return undefined;
+
+      const taskWorkspace =
+        row.taskId === null ? undefined : dependencies.pool.row(PLAN, row.taskId)?.workspaceId;
+
+      return taskWorkspace ?? agentWorkspace(row.agentId);
+    },
   });
 
   const chatSentUnpooled = declaredWrite(dependencies.pool, chatSent);

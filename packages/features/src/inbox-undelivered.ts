@@ -53,6 +53,7 @@ export type UndeliveredFailure = typeof undeliveredFailureSchema.Type;
 export interface UndeliveredReply {
   readonly key: string;
   readonly taskId: string | null;
+  readonly workspaceId?: string | undefined;
   readonly itemId: string;
   readonly text: string;
   readonly attachments: readonly AgentAttachment[];
@@ -68,6 +69,7 @@ export interface UndeliveredReply {
 export const keptUndeliveredSchema = Schema.Struct({
   key: Schema.String,
   taskId: Schema.NullOr(Schema.String),
+  workspaceId: Schema.optionalKey(Schema.String),
   itemId: Schema.String,
   text: Schema.String,
   files: Schema.optionalKey(Schema.Number),
@@ -83,6 +85,7 @@ export type KeptUndelivered = typeof keptUndeliveredSchema.Type;
 
 export function keptUndelivered({
   attachments: _attached,
+  workspaceId,
   files,
   answers,
   revision,
@@ -92,6 +95,7 @@ export function keptUndelivered({
 }: UndeliveredReply): KeptUndelivered {
   return {
     ...rest,
+    ...(workspaceId === undefined ? undefined : { workspaceId }),
     ...(files === 0 ? undefined : { files }),
     ...(answers === undefined ? undefined : { answers }),
     ...(revision === undefined ? undefined : { revision }),
