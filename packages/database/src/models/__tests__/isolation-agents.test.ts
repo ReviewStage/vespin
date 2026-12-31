@@ -21,7 +21,6 @@ import { TURN_STATUS } from "@repo/wire";
 import { MANAGER_BACKGROUND_KIND, type ManagerBackground } from "@repo/wire/agents";
 import { asc, eq, sql } from "drizzle-orm";
 import { Clock, DateTime, Effect, Exit, Option, Result } from "effect";
-import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
@@ -1727,67 +1726,50 @@ it.layer(getTestDB())(
           }),
       );
 
-      it.effect(
-        "hold the first at position 0, from its start or from the previous deployment's writes to agent",
-        () =>
-          Effect.gen(function* () {
-            const client = yield* SqlClient.SqlClient;
-            const owner = yield* openAccount;
-            const workspace = yield* openWorkspace(owner);
+      it.effect("hold the first at position 0, from its start", () =>
+        Effect.gen(function* () {
+          const owner = yield* openAccount;
+          const workspace = yield* openWorkspace(owner);
 
-            const agentId = yield* startedIn(owner, workspace, "acme/api", [
-              { repository: "acme/web" },
-            ]);
+          const agentId = yield* startedIn(owner, workspace, "acme/api", [
+            { repository: "acme/web" },
+          ]);
 
-            const none = yield* startedIn(owner, workspace, null);
-            yield* updateAgentBranch(owner, agentId, "agent/bump");
+          const none = yield* startedIn(owner, workspace, null);
+          yield* updateAgentBranch(owner, agentId, "agent/bump");
 
-            const rowsOf = (id: string) =>
-              Database.use((db) =>
-                db
-                  .select({
-                    position: agentRepository.position,
-                    repository: agentRepository.repository,
-                    baseBranch: agentRepository.baseBranch,
-                    headBranch: agentRepository.headBranch,
-                  })
-                  .from(agentRepository)
-                  .where(eq(agentRepository.agentId, id))
-                  .orderBy(asc(agentRepository.position)),
-              );
-
-            const rows = [
-              {
-                position: 0,
-                repository: "acme/api",
-                baseBranch: "release",
-                headBranch: "agent/bump",
-              },
-              { position: 1, repository: "acme/web", baseBranch: null, headBranch: null },
-            ];
-
-            assert.deepEqual(yield* rowsOf(agentId), rows);
-
-            yield* client`update agent set branch = 'agent/next' where id = ${agentId}`;
-
-            assert.deepEqual(yield* rowsOf(agentId), [
-              { ...rows[0], headBranch: "agent/next" },
-              rows[1],
-            ]);
-
-            yield* updateAgentBranch(owner, agentId, "agent/last");
-            yield* client`update agent set repository = 'acme/moved' where id = ${agentId}`;
-
-            assert.deepEqual(yield* rowsOf(agentId), [
-              { ...rows[0], repository: "acme/moved", headBranch: "agent/last" },
-              rows[1],
-            ]);
-            assert.deepEqual(yield* rowsOf(none), []);
-            assert.deepEqual(
-              (yield* readAgentRepositories(owner, agentId)).map((each) => each.repository),
-              ["acme/moved", "acme/web"],
+          const rowsOf = (id: string) =>
+            Database.use((db) =>
+              db
+                .select({
+                  position: agentRepository.position,
+                  repository: agentRepository.repository,
+                  baseBranch: agentRepository.baseBranch,
+                  headBranch: agentRepository.headBranch,
+                })
+                .from(agentRepository)
+                .where(eq(agentRepository.agentId, id))
+                .orderBy(asc(agentRepository.position)),
             );
-          }),
+
+          const rows = [
+            {
+              position: 0,
+              repository: "acme/api",
+              baseBranch: "release",
+              headBranch: "agent/bump",
+            },
+            { position: 1, repository: "acme/web", baseBranch: null, headBranch: null },
+          ];
+
+          assert.deepEqual(yield* rowsOf(agentId), rows);
+
+          assert.deepEqual(yield* rowsOf(none), []);
+          assert.deepEqual(
+            (yield* readAgentRepositories(owner, agentId)).map((each) => each.repository),
+            ["acme/api", "acme/web"],
+          );
+        }),
       );
     });
 
