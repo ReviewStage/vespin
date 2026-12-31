@@ -376,7 +376,7 @@ it.layer(getTestDB())("the messages read", (it) => {
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
-        const { agentId } = yield* openChat(dana);
+        const { workspaceId, agentId } = yield* openChat(dana);
         const { chatId, item } = yield* askInChat(dana, agentId);
 
         const [first] = askRowsOf(
@@ -405,6 +405,7 @@ it.layer(getTestDB())("the messages read", (it) => {
         const [file] = yield* db
           .insert(attachment)
           .values({
+            organizationId: workspaceId,
             inboxItemId: item.id,
             inboxMessageId: first.id,
             kind: INBOX_ATTACHMENT_KIND.MESSAGE,
@@ -1238,7 +1239,7 @@ it.layer(getTestDB())("the messages read", (it) => {
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
-        const { agentId } = yield* openChat(dana);
+        const { workspaceId, agentId } = yield* openChat(dana);
         const root = yield* sayInChat(dana, agentId, "Draw the icon.", null);
         const elsewhere = yield* sayInChat(dana, agentId, "And the banner.", null);
         const query = `kind=${THREAD_KEY.CHAT}&id=${agentId}&root=${root}`;
@@ -1268,6 +1269,7 @@ it.layer(getTestDB())("the messages read", (it) => {
             const [file] = yield* db
               .insert(attachment)
               .values({
+                organizationId: workspaceId,
                 inboxItemId: itemId,
                 inboxMessageId: messageId,
                 kind: INBOX_ATTACHMENT_KIND.MESSAGE,

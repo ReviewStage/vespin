@@ -14,14 +14,18 @@ import {
 } from "../../testing/index.js";
 import { discardAgent } from "../agent-store.js";
 
-const keepBackground = (managerId: string, alsoOf: { readonly conversationId?: string } = {}) =>
+const keepBackground = (
+  manager: { readonly id: string; readonly organizationId: string },
+  alsoOf: { readonly conversationId?: string } = {},
+) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const { id, blobKey, byteCount } = storedAttachmentOf(1_000);
     yield* db.insert(attachment).values({
       ...alsoOf,
       id,
-      backgroundManagerId: managerId,
+      organizationId: manager.organizationId,
+      backgroundManagerId: manager.id,
       contentType: CONVERSATION_MEDIA_TYPE.WEBP,
       sha256: id,
       width: 2048,
@@ -53,9 +57,9 @@ it.layer(getTestDB())("a manager's background files", (it) => {
       const owner = yield* openAccount;
       const manager = yield* openManagerAgent(owner);
       const other = yield* openManagerAgent(owner);
-      const dark = yield* keepBackground(manager.id);
-      const light = yield* keepBackground(manager.id);
-      const kept = yield* keepBackground(other.id);
+      const dark = yield* keepBackground(manager);
+      const light = yield* keepBackground(manager);
+      const kept = yield* keepBackground(other);
       const keys = [dark.blobKey, light.blobKey, kept.blobKey];
 
       assert.deepEqual(yield* queuedOf(keys), []);
@@ -75,8 +79,8 @@ it.layer(getTestDB())("a manager's background files", (it) => {
     Effect.gen(function* () {
       const db = yield* Database;
       const manager = yield* openManagerAgent(yield* openAccount);
-      const replaced = yield* keepBackground(manager.id);
-      const current = yield* keepBackground(manager.id);
+      const replaced = yield* keepBackground(manager);
+      const current = yield* keepBackground(manager);
       yield* db.delete(attachment).where(eq(attachment.id, replaced.id));
 
       assert.deepEqual(yield* queuedOf([replaced.blobKey, current.blobKey]), [replaced.blobKey]);
@@ -88,7 +92,7 @@ it.layer(getTestDB())("a manager's background files", (it) => {
       const manager = yield* openManagerAgent(yield* openAccount);
 
       const shared = yield* Effect.exit(
-        keepBackground(manager.id, { conversationId: manager.conversationId }),
+        keepBackground(manager, { conversationId: manager.conversationId }),
       );
 
       assert.equal(Exit.isFailure(shared), true);

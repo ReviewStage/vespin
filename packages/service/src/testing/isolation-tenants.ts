@@ -321,6 +321,7 @@ const seedReached = ({ mark, userId, teammateId, workspaceId, deviceId, now }: T
     const [picture] = yield* db
       .insert(attachment)
       .values({
+        organizationId: workspaceId,
         conversationId: turn.conversationId,
         contentType: "image/png",
         sha256: mark,
