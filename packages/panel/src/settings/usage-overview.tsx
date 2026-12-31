@@ -282,7 +282,7 @@ const SANDBOX_STAT: StatSpec<Overview> = {
   title: () => WORDS.SANDBOX_HOURS_HINT,
 };
 
-const MANAGER_STATS: readonly StatSpec<Overview>[] = [
+const TOKEN_STATS: readonly StatSpec<Overview>[] = [
   {
     key: "tokens",
     label: () => WORDS.TOKENS,
@@ -308,6 +308,10 @@ const MANAGER_STATS: readonly StatSpec<Overview>[] = [
         ? WORDS.NO_INPUT
         : WORDS.cached(shown.cachedInputTokens, shown.inputTokens),
   },
+];
+
+const MANAGER_STATS: readonly StatSpec<Overview>[] = [
+  ...TOKEN_STATS,
   {
     key: "agents",
     label: () => WORDS.AGENTS_STARTED,
@@ -327,6 +331,15 @@ const MANAGER_STATS: readonly StatSpec<Overview>[] = [
 ];
 
 const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [...MANAGER_STATS, SANDBOX_STAT];
+
+function overviewStats(
+  manager: string | undefined,
+  includeAgents: boolean,
+): readonly StatSpec<Overview>[] {
+  if (manager === undefined) return OVERVIEW_STATS;
+
+  return includeAgents ? MANAGER_STATS : TOKEN_STATS;
+}
 
 function useLastSettled(overview: Overview | undefined): Overview | undefined {
   const last = useRef(overview);
@@ -366,6 +379,7 @@ function usePriorFigures(
   member: string | undefined,
   provider: ModelProvider | undefined,
   manager: string | undefined,
+  includeAgents: boolean,
 ): PriorFigures {
   const range = answer === undefined ? undefined : steppedRange(answerRange(answer), -1);
 
@@ -377,13 +391,21 @@ function usePriorFigures(
   const queryRange = range ?? { from: "1970-01-01", to: "1970-01-01" };
 
   const tokens = useQuery({
-    ...billingTokensQuery(workspaceId, queryRange, manages, member, provider, manager),
+    ...billingTokensQuery(
+      workspaceId,
+      queryRange,
+      manages,
+      member,
+      provider,
+      manager,
+      includeAgents,
+    ),
     enabled: offered,
   });
 
   const activity = useQuery({
     ...billingActivityQuery(workspaceId, queryRange, manages, member, manager),
-    enabled: offered,
+    enabled: offered && includeAgents,
   });
 
   const tokensRead =
@@ -404,7 +426,7 @@ function usePriorFigures(
 
   const settled =
     (tokensRead !== undefined || tokens.isError) &&
-    (activityRead !== undefined || activity.isError);
+    (!includeAgents || activityRead !== undefined || activity.isError);
 
   return {
     range,
@@ -625,17 +647,31 @@ function useOverview(
   member: string | undefined,
   provider: ModelProvider | undefined,
   manager: string | undefined,
+  includeAgents: boolean,
 ): Overview | undefined {
   const read = answer === undefined ? undefined : answerRange(answer);
-  const activity = useQuery(billingActivityQuery(workspaceId, range, manages, member, manager));
-  const prior = usePriorFigures(workspaceId, answer, manages, member, provider, manager);
+
+  const activity = useQuery({
+    ...billingActivityQuery(workspaceId, range, manages, member, manager),
+    enabled: includeAgents,
+  });
+
+  const prior = usePriorFigures(
+    workspaceId,
+    answer,
+    manages,
+    member,
+    provider,
+    manager,
+    includeAgents,
+  );
 
   const activityRead =
     read !== undefined && activity.data !== undefined && sameRange(answerRange(activity.data), read)
       ? activity.data
       : undefined;
 
-  const activitySettled = activityRead !== undefined || activity.isError;
+  const activitySettled = !includeAgents || activityRead !== undefined || activity.isError;
 
   return answer !== undefined && activitySettled && prior.settled
     ? {
@@ -660,7 +696,16 @@ function MemberTiles({
   manages: boolean;
   userId: string;
 }): React.JSX.Element {
-  const overview = useOverview(workspaceId, range, answer, manages, userId, undefined, undefined);
+  const overview = useOverview(
+    workspaceId,
+    range,
+    answer,
+    manages,
+    userId,
+    undefined,
+    undefined,
+    true,
+  );
 
   return (
     <ReplayPrivate>
@@ -680,6 +725,7 @@ export function UsageOverview({
   providerName,
   manager,
   managerName,
+  includeAgents,
   onResetFilters,
 }: {
   workspaceId: string;
@@ -692,16 +738,23 @@ export function UsageOverview({
   providerName?: string | undefined;
   manager?: string | undefined;
   managerName?: string | undefined;
+  includeAgents: boolean;
   onResetFilters?: (() => void) | undefined;
 }): React.JSX.Element {
-  const overview = useOverview(workspaceId, range, answer, manages, member, provider, manager);
+  const overview = useOverview(
+    workspaceId,
+    range,
+    answer,
+    manages,
+    member,
+    provider,
+    manager,
+    includeAgents,
+  );
 
   return (
     <>
-      <OverviewTiles
-        overview={overview}
-        stats={manager === undefined ? OVERVIEW_STATS : MANAGER_STATS}
-      />
+      <OverviewTiles overview={overview} stats={overviewStats(manager, includeAgents)} />
       <TokensByDay
         answer={answer}
         member={member}
@@ -757,13 +810,22 @@ interface ManagerUsageOf {
   readonly workspaceId: string;
   readonly managerAgentId: string;
   readonly manages: boolean;
+  readonly includeAgents: boolean;
 }
 
-function useManagerTokens({ workspaceId, managerAgentId, manages }: ManagerUsageOf) {
+function useManagerTokens({ workspaceId, managerAgentId, manages, includeAgents }: ManagerUsageOf) {
   const [range] = useState(() => defaultUsageRange(usageToday()));
 
   return useQuery(
-    billingTokensQuery(workspaceId, range, manages, undefined, undefined, managerAgentId),
+    billingTokensQuery(
+      workspaceId,
+      range,
+      manages,
+      undefined,
+      undefined,
+      managerAgentId,
+      includeAgents,
+    ),
   );
 }
 

@@ -1077,24 +1077,31 @@ const STAGED_MANAGERS = STAGED_TOKEN_MANAGERS.flatMap(({ key, ...usage }) =>
   ),
 );
 
-function managerShare(managerAgentId: string | undefined): number {
-  if (managerAgentId === undefined) return 1;
+const STAGED_CHAT_SHARE = 0.22;
 
-  return STAGED_MANAGERS.find((manager) => manager.agentId === managerAgentId)?.share ?? 0;
+function managerShare(managerAgentId: string | undefined, includeAgents: boolean): number {
+  if (managerAgentId === undefined) return 1;
+  const share = STAGED_MANAGERS.find((manager) => manager.agentId === managerAgentId)?.share ?? 0;
+
+  return includeAgents ? share : share * STAGED_CHAT_SHARE;
 }
 
 function stagedManagers(
   total: ManagerCounts,
   member: string | undefined,
   managerAgentId: string | undefined,
+  includeAgents: boolean,
 ): readonly StagedManager[] {
+  const counted = includeAgents ? 1 : STAGED_CHAT_SHARE;
+
   const listed = STAGED_MANAGERS.flatMap(({ share, unpriced, ...manager }) =>
     managerAgentId !== undefined && manager.agentId !== managerAgentId
       ? []
       : [
           {
             ...manager,
-            ...managerUsage(total, managerAgentId === undefined ? share : 1, unpriced),
+            ...(includeAgents ? undefined : { agents: 1 }),
+            ...managerUsage(total, managerAgentId === undefined ? share * counted : 1, unpriced),
           },
         ],
   );
@@ -1110,8 +1117,8 @@ function stagedManagers(
       title: PRIVATE_WORK,
       privateWork: true,
       userId,
-      agents: 2,
-      ...managerUsage(total, STAGED_PRIVATE_MANAGER_SHARE, 0),
+      agents: includeAgents ? 2 : 1,
+      ...managerUsage(total, STAGED_PRIVATE_MANAGER_SHARE * counted, 0),
     },
   ];
 }
@@ -1198,9 +1205,10 @@ function stagedTokensAnswer(
   member: string | undefined,
   provider: ModelProvider | undefined,
   managerAgentId: string | undefined,
+  includeAgents = true,
 ): BillingTokensAnswer {
   const days = rangeDays(range);
-  const scale = rangeScale(days) * managerShare(managerAgentId);
+  const scale = rangeScale(days) * managerShare(managerAgentId, includeAgents);
 
   const allRows = STAGED_TOKEN_ROWS.map((row) => ({
     ...row,
@@ -1289,7 +1297,7 @@ function stagedTokensAnswer(
             : []),
         ],
     managers: hasTokens
-      ? stagedManagers({ ...total, listPriceMicroUsd }, member, managerAgentId)
+      ? stagedManagers({ ...total, listPriceMicroUsd }, member, managerAgentId, includeAgents)
       : [],
     rows,
   };
@@ -1321,8 +1329,11 @@ function stagedActivityAnswer(
   range: DayRange,
   member: string | undefined,
   managerAgentId: string | undefined,
+  includeAgents = true,
 ): BillingActivityAnswer {
-  const share = managerShare(managerAgentId);
+  const share =
+    managerAgentId !== undefined && !includeAgents ? 0 : managerShare(managerAgentId, true);
+
   const scale = rangeScale(rangeDays(range)) * share;
   const scaled = (count: number) => Math.round(count * scale);
 
@@ -1610,9 +1621,20 @@ const ANSWERS: StagedAnswers = {
   }),
   [ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]: () => acmeSandboxSetup,
   [ACT_KIND.WORKSPACE_BILLING_TOKENS]: (asked) =>
-    stagedTokensAnswer(stagedRange(asked), asked.userId, asked.provider, asked.managerAgentId),
+    stagedTokensAnswer(
+      stagedRange(asked),
+      asked.userId,
+      asked.provider,
+      asked.managerAgentId,
+      asked.includeAgents,
+    ),
   [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) =>
-    stagedActivityAnswer(stagedRange(asked), asked.userId, asked.managerAgentId),
+    stagedActivityAnswer(
+      stagedRange(asked),
+      asked.userId,
+      asked.managerAgentId,
+      asked.includeAgents,
+    ),
   [ACT_KIND.AUTOMATIONS_RUNS_DAILY]: (asked) => stagedAutomationRunsDaily(asked),
   [ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL]: () => undefined,
   [ACT_KIND.WORKSPACE_SLACK_CHANNELS_READ]: () => acmeSlackChannels,

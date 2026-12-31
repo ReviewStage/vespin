@@ -27,7 +27,7 @@ import { workspaceTokenTotals } from "../workspace-token-usage.js";
 
 const NOVEMBER = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
 
-const EVERYONE = { member: null, managerId: null };
+const EVERYONE = { member: null, managerId: null, includeAgents: true };
 
 const OPUS = "anthropic/claude-opus-5.5";
 
@@ -327,7 +327,7 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
   );
 
   it.effect(
-    "names the manager each agent's tokens count under, and narrows to one manager and the workers it started",
+    "names the manager each agent's tokens count under, and narrows to one manager with or without the agents it started",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -373,13 +373,18 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
           );
         }
 
-        const read = (userId: string, workspaceId: string, managerId: string | null) =>
+        const read = (
+          userId: string,
+          workspaceId: string,
+          managerId: string | null,
+          includeAgents = true,
+        ) =>
           Effect.gen(function* () {
             const totals = yield* workspaceTokenTotals(
               yield* workspaceDb(userId, workspaceId, WORKSPACE_ROLE.OWNER),
               NOVEMBER.from,
               NOVEMBER.to,
-              { member: null, managerId },
+              { member: null, managerId, includeAgents },
               "UTC",
             );
 
@@ -401,7 +406,11 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
             [20, manager.id],
           ]),
         );
-        expect(yield* read(outsider, elsewhere, manager.id)).toEqual(new Map());
+        expect(yield* read(ada, acme, manager.id, false)).toEqual(new Map([[1, manager.id]]));
+
+        for (const includeAgents of [true, false]) {
+          expect(yield* read(outsider, elsewhere, manager.id, includeAgents)).toEqual(new Map());
+        }
       }),
   );
 });

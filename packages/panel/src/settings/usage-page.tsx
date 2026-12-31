@@ -32,6 +32,7 @@ import { HarnessMark } from "../harness-mark.js";
 import { useSettingsUsageLanding } from "../places/routed-exits.js";
 import { ManagerMark } from "../tasks/task-standing.js";
 import { useManagerChoices } from "../tasks/workspace-managers.js";
+import { IncludeAgentsRow, USAGE_OF } from "./include-agents-row.js";
 import { ReadFailed } from "./marks.js";
 import { Picker, PickerRow } from "./picker-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -255,6 +256,7 @@ function TokenSections({
   const [member, setMember] = useState<string | undefined>(undefined);
   const [manager, setManager] = useState(linkedManager);
   const [provider, setProvider] = useState<ModelProvider | undefined>(undefined);
+  const [includeAgents, setIncludeAgents] = useState(true);
 
   const selected =
     manages && member !== undefined ? members?.find((each) => each.userId === member) : undefined;
@@ -264,8 +266,18 @@ function TokenSections({
   const managerId = manager?.agentId;
   const managerName = manager === undefined ? undefined : managerNameOf(manager);
 
+  const agentsCounted = manager === undefined || includeAgents;
+
   const tokens = useQuery(
-    billingTokensQuery(workspaceId, range, manages, activeMember, provider, managerId),
+    billingTokensQuery(
+      workspaceId,
+      range,
+      manages,
+      activeMember,
+      provider,
+      managerId,
+      agentsCounted,
+    ),
   );
 
   const everyManager = useQuery(
@@ -313,10 +325,36 @@ function TokenSections({
     </Inline>
   );
 
+  const filters = (
+    <>
+      {filterRows}
+      {manager === undefined ? null : (
+        <SettingsSection>
+          <IncludeAgentsRow
+            of={USAGE_OF.MANAGER}
+            included={includeAgents}
+            onChange={setIncludeAgents}
+          />
+        </SettingsSection>
+      )}
+    </>
+  );
+
+  const activity = agentsCounted ? (
+    <UsageActivitySection
+      workspaceId={workspaceId}
+      manages={manages}
+      member={activeMember}
+      memberName={selected?.name}
+      manager={managerId}
+      managerName={managerName}
+    />
+  ) : null;
+
   if (tokens.data === undefined && tokens.isError) {
     return (
       <>
-        {filterRows}
+        {filters}
         <SettingsSection {...settingsSectionHead(SECTION.USAGE_OVERVIEW)}>
           <ReadFailed
             line={WORDS.TOKENS_READ_FAILED}
@@ -325,21 +363,14 @@ function TokenSections({
             onRetry={() => void tokens.refetch()}
           />
         </SettingsSection>
-        <UsageActivitySection
-          workspaceId={workspaceId}
-          manages={manages}
-          member={activeMember}
-          memberName={selected?.name}
-          manager={managerId}
-          managerName={managerName}
-        />
+        {activity}
       </>
     );
   }
 
   return (
     <>
-      {filterRows}
+      {filters}
       <UsageOverview
         workspaceId={workspaceId}
         range={range}
@@ -351,6 +382,7 @@ function TokenSections({
         providerName={providerName}
         manager={managerId}
         managerName={managerName}
+        includeAgents={agentsCounted}
         onResetFilters={resetFilters}
       />
       <UsageTokenBreakdown
@@ -364,18 +396,13 @@ function TokenSections({
         providerName={providerName}
         manager={managerId}
         managerName={managerName}
+        includeAgents={includeAgents}
+        onIncludeAgents={setIncludeAgents}
         answer={tokens.data}
         nameOf={nameOf}
         onResetFilters={resetFilters}
       />
-      <UsageActivitySection
-        workspaceId={workspaceId}
-        manages={manages}
-        member={activeMember}
-        memberName={selected?.name}
-        manager={managerId}
-        managerName={managerName}
-      />
+      {activity}
     </>
   );
 }
