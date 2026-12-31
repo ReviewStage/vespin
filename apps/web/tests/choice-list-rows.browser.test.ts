@@ -42,7 +42,7 @@ function drawnRows(props: Pick<ChoiceListOpen<string>, "nested" | "onChange">) {
   return [...box.querySelectorAll<HTMLElement>(".ui-choice-card")];
 }
 
-test("a locked row is greyed out and keeps its tick, where a disabled one only stops", () => {
+test("a locked row is grayed out and keeps its tick, where a disabled one only stops", () => {
   const onChange = vi.fn();
   const rows = drawnRows({ onChange });
 
