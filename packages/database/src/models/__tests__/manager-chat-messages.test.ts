@@ -9,6 +9,7 @@ import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
+import { inboxMessageAlias } from "../../schemas/inbox-message-alias.js";
 import { voiceCallTable } from "../../schemas/voice-call.js";
 import {
   getTestDB,
@@ -83,6 +84,15 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
         .set({ itemId: askId })
         .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.chatId, "0f0f0f0f")));
 
+      const [first] = yield* db
+        .select({ id: inboxMessage.id })
+        .from(inboxMessage)
+        .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.chatId, "a1b2c3d4")));
+
+      assert.ok(first !== undefined);
+      const twinId = randomUUID();
+      yield* db.insert(inboxMessageAlias).values({ twinId, messageId: first.id });
+
       const byTeammate = yield* deleteOwnManagerChatThread(
         yield* memberDb(teammate),
         manager.id,
@@ -99,13 +109,19 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
 
       const left = yield* readManagerChatThread(yield* memberDb(owner), manager.id, "a1b2c3d4");
 
+      const aliases = yield* db
+        .select()
+        .from(inboxMessageAlias)
+        .where(eq(inboxMessageAlias.twinId, twinId));
+
       assert.deepEqual(
-        { byTeammate, kept: kept.length, byOwner, left: left.length },
+        { byTeammate, kept: kept.length, byOwner, left: left.length, aliases },
         {
           byTeammate: Option.none(),
           kept: 2,
           byOwner: Option.some({ itemKeys: ["0f0f0f0f"] }),
           left: 0,
+          aliases: [],
         },
       );
     }),
