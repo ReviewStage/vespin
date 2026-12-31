@@ -249,7 +249,10 @@ export function useChatAskDrawing({
     const laidIds = new Set(laid.map(({ itemId }) => itemId));
 
     const carded = new Map(
-      [...mergedByMessage.values(), ...asking.values()].map((item) => [item.id, item]),
+      (thread === undefined
+        ? [...mergedByMessage.values(), ...asking.values()]
+        : mergedThreadAsks.map(({ row }) => row)
+      ).map((item) => [item.id, item]),
     );
 
     const drawn = new Set(
