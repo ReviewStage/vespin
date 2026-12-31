@@ -111,7 +111,7 @@ import {
 } from "./interactions.js";
 import { ListOpeningProvider } from "./island.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
-import { keyboardInset } from "./keyboard-inset-model.js";
+import { emptyRowHeight, keyboardInset } from "./keyboard-inset-model.js";
 import { useRowInset } from "./layout-margin.js";
 import { type ListFilters, ListScopeRows } from "./list-scopes.js";
 import { SectionItemView, useSectionItems } from "./list-section.js";
@@ -189,8 +189,6 @@ const NO_NARROWING: ListNarrowing = [];
 const FNV = { OFFSET: 0x811c9dc5, PRIME: 0x01000193, SEPARATOR: 0x1f } as const;
 
 const ADD_TARGET = { WIDTH: PRESS_SIZE, HEIGHT: PRESS_SIZE } as const;
-
-const EMPTY_SHARE = 3 / 4;
 
 const NO_GROUND = "transparent";
 
@@ -1512,13 +1510,18 @@ function FabricTopEdge({
   );
 }
 
-function FabricEmptyRow({ children }: { readonly children: ReactNode }) {
+function FabricEmptyRow({
+  height,
+  children,
+}: {
+  readonly height: number;
+  readonly children: ReactNode;
+}) {
   const colors = useColors();
-  const { height } = useWindowDimensions();
 
   return (
-    <InlineHost style={{ height: height * EMPTY_SHARE }}>
-      <Group modifiers={[tint(colors.TEXT)]}>
+    <InlineHost matchContents={{ vertical: true }}>
+      <Group modifiers={[tint(colors.TEXT), frame({ minHeight: height })]}>
         <InsidePageScroll>{children}</InsidePageScroll>
       </Group>
     </InlineHost>
@@ -1583,9 +1586,10 @@ export function FabricRowList({
   const dock = useDockRoom();
   const inset = useRowInset();
   const { height: viewport } = useWindowDimensions();
-  const [insetAlready, setInsetAlready] = useState(insets.bottom);
-  const keyboard = keyboardInset(useKeyboardTop(), viewport, insetAlready);
+  const [inside, setInside] = useState(insets);
+  const keyboard = keyboardInset(useKeyboardTop(), viewport, inside.bottom);
   const [width, setWidth] = useState(0);
+  const [height, setHeight] = useState(0);
   const list = useRef<FlashListRef<Item>>(null);
   const refresher = useRefresh(onRefresh);
   const openSwipe = useRef<(() => void) | undefined>(undefined);
@@ -1691,9 +1695,10 @@ export function FabricRowList({
   return (
     <SafeAreaListener
       style={{ backgroundColor: seenThrough ? NO_GROUND : ground }}
-      onChange={({ insets: { bottom } }) => setInsetAlready(bottom)}
+      onChange={(moved) => setInside(moved.insets)}
       onLayout={({ nativeEvent }) => {
         setWidth(nativeEvent.layout.width);
+        setHeight(nativeEvent.layout.height);
         listHeight.current = nativeEvent.layout.height;
         lookAround();
       }}
@@ -1732,7 +1737,9 @@ export function FabricRowList({
                       }
                       ListFooterComponent={
                         empty === undefined || empty === null ? undefined : (
-                          <FabricEmptyRow>{empty}</FabricEmptyRow>
+                          <FabricEmptyRow height={emptyRowHeight(height, inside, keyboard)}>
+                            {empty}
+                          </FabricEmptyRow>
                         )
                       }
                       contentContainerStyle={{ paddingBottom: dock + (grouped ? SPACE.S5 : 0) }}
