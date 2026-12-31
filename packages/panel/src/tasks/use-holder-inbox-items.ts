@@ -4,7 +4,7 @@ import type { InboxItem } from "@repo/features/inbox-wire";
 import type { AppInboxItems, AppInboxTaskHolding } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { useMemo } from "react";
-import { INBOX_ITEMS_REACH, retryInboxItems, useInboxItems } from "./use-inbox-items.js";
+import { INBOX_ITEMS_REACH, useInboxItems, useRetryInboxItems } from "./use-inbox-items.js";
 
 export interface InboxHolding {
   readonly id: string;
@@ -86,6 +86,6 @@ export function useHolderInboxItems(holdings: readonly InboxHolding[]): HolderIn
     ...read,
     failed,
     pending: !failed && holdings.some((holding) => !read.current.has(holding.id)),
-    onRetry: retryInboxItems,
+    onRetry: useRetryInboxItems(),
   };
 }

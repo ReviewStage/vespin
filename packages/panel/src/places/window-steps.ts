@@ -3,7 +3,12 @@ import { linkOf, type ReadLink } from "@repo/features/link-grammar";
 import { storedTitle } from "@repo/features/plain-words";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { heldValue } from "@repo/host/held-read";
-import { useRead, workspaceMembersQuery } from "@repo/host/react";
+import {
+  inboxItemsQuery,
+  useLiveReadSource,
+  useRead,
+  workspaceMembersQuery,
+} from "@repo/host/react";
 import { type StripTab, tabKey, taggedStripTab } from "@repo/ui/tab-strip-model";
 import { useQueryClient } from "@tanstack/react-query";
 import { type HistoryLocation, useRouter } from "@tanstack/react-router";
@@ -12,7 +17,6 @@ import { useRef, useSyncExternalStore } from "react";
 import type { AutomationsRoute } from "../automations-route.js";
 import { liveStepTitle, type NamedStep } from "../history-titles.js";
 import type { InboxRoute } from "../inbox-route.js";
-import { inboxItemsQuery } from "../live-reads.js";
 import { type RouteAccess, useRouteAccess } from "../route-gates.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { keptInboxItemIn } from "../tasks/use-inbox-items.js";
@@ -636,10 +640,11 @@ export function useStepNames(input: {
   )?.members;
 
   const queryClient = useQueryClient();
+  const sourceOf = useLiveReadSource();
   const links = usePlainLinkNames();
 
   const itemTitle = (itemId: string) => {
-    const fed = queryClient.getQueryData(inboxItemsQuery().queryKey);
+    const fed = sourceOf(inboxItemsQuery()).snapshot()?.rows;
     const tasksItems = fed === undefined ? [] : Object.values(fed[INBOX_SCOPE_KIND.TASK]);
 
     const item =
