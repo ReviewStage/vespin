@@ -20,51 +20,13 @@ import { sqliteBackend } from "@repo/host/local-sqlite";
 import { previousStoreLaid } from "@repo/host/testing/previous-store";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { replicaStorageContract } from "@repo/sync/testing/replica-storage-contract";
-import { Array as Arr, Effect, Layer, Predicate } from "effect";
-import type { SQLiteBindParams, SQLiteBindValue } from "expo-sqlite";
+import { Effect, Layer } from "effect";
 import { expect } from "vitest";
 import { expoFileSystem } from "./expo-file-system.js";
 import { expoSqliteDriver } from "./expo-sqlite-driver.js";
-import { nodeOpenDatabase, nodeValues } from "./node-sqlite-stand-in.js";
+import { nodeOpenDatabase, nodeOpenDatabaseAsync } from "./node-sqlite-stand-in.js";
 
 const ACCOUNT = "account-1";
-
-function listed(params: SQLiteBindParams): readonly SQLiteBindValue[] {
-  const values = Arr.isArray(params) ? params : Object.values(params);
-
-  return values.map((value) => (Predicate.isBoolean(value) ? Number(value) : value));
-}
-
-function nodeAsyncConnection(file: string) {
-  const database = new DatabaseSync(file);
-
-  return {
-    execAsync: async (source: string) => {
-      database.exec(source);
-    },
-    getAllAsync: async <T>(source: string, params: SQLiteBindParams = []) =>
-      // SAFETY: each statement TanStack's persistence reads names the columns of the row type it asks for.
-      database.prepare(source).all(...nodeValues(listed(params))) as T[],
-    runAsync: async (source: string, params: SQLiteBindParams = []) => {
-      const ran = database.prepare(source).run(...nodeValues(listed(params)));
-
-      return { lastInsertRowId: Number(ran.lastInsertRowid), changes: Number(ran.changes) };
-    },
-    getAllSync: (source: string, params: SQLiteBindParams) =>
-      database.prepare(source).all(...nodeValues(listed(params))),
-    closeAsync: async () => database.close(),
-  };
-}
-
-const nodeOpenDatabaseAsync: Parameters<typeof expoSqliteDriver>[1] = async (
-  name,
-  _options,
-  directory,
-) => {
-  const file = `${directory}/${name}`;
-
-  return nodeAsyncConnection(file);
-};
 
 class NodeDirectory {
   private readonly path: string;
