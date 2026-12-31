@@ -10,6 +10,7 @@ export const BILLING_QUERY = {
   FROM: "from",
   TO: "to",
   USER_ID: "userId",
+  MANAGER_AGENT_ID: "managerAgentId",
   PROVIDER: "provider",
   TIME_ZONE: "timeZone",
 } as const;
@@ -64,6 +65,7 @@ export const billingActivityRequestSchema = EffectSchema.Struct({
   [BILLING_QUERY.FROM]: EffectSchema.optionalKey(billingDaySchema),
   [BILLING_QUERY.TO]: EffectSchema.optionalKey(billingDaySchema),
   [BILLING_QUERY.USER_ID]: EffectSchema.optionalKey(EffectSchema.String),
+  [BILLING_QUERY.MANAGER_AGENT_ID]: EffectSchema.optionalKey(EffectSchema.String),
   [BILLING_QUERY.TIME_ZONE]: EffectSchema.optionalKey(EffectSchema.String),
 });
 
@@ -197,6 +199,21 @@ export const billingTokensAnswerSchema = EffectSchema.Struct({
       userId: EffectSchema.String,
       ...tokenCountsFields,
     }),
+  ),
+  managers: EffectSchema.optionalKey(
+    EffectSchema.Array(
+      EffectSchema.Struct({
+        agentId: EffectSchema.String,
+        title: EffectSchema.NullOr(EffectSchema.String),
+        ...privateWorkField,
+        userId: EffectSchema.String,
+        agents: EffectSchema.Number,
+        turns: EffectSchema.Number,
+        ...tokenCountsFields,
+        unpricedTokens: EffectSchema.Number,
+        listPriceMicroUsd: EffectSchema.NullOr(EffectSchema.Number),
+      }),
+    ),
   ),
   rows: EffectSchema.Array(
     EffectSchema.Struct({

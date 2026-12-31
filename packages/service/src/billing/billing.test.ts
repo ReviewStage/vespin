@@ -13,6 +13,7 @@ import {
   openAgentConversation,
   openAgentOnOwnTask,
   openedPullRequest,
+  openManagerAgent,
   openPrivateManager,
   openPrivateTask,
   openTaskAgent,
@@ -805,6 +806,164 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         );
 
         expect([own.agents, own.repositories]).toEqual([[], []]);
+      }),
+  );
+
+  it.effect(
+    "rolls a manager's own and its workers' usage up under it, narrows to one manager, and gives away none the reader cannot open",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
+        const db = yield* Database;
+        const at = new Date("2026-11-10T00:00:00Z");
+
+        const [admin, owner, stranger] = [
+          yield* openAccount,
+          yield* openAccount,
+          yield* openAccount,
+        ];
+
+        const acme = yield* openWorkspace(admin);
+        const elsewhere = yield* openWorkspace(stranger);
+        yield* joinWorkspace(acme, owner, WORKSPACE_ROLE.MEMBER);
+
+        const open = yield* openManagerAgent(admin, acme);
+        const secret = yield* openPrivateManager(owner, acme);
+        const secretTask = yield* openPrivateTask(owner, acme, secret.id, "Acquire Globex");
+        const priced = yield* openAgentOnOwnTask(admin, acme);
+        const unpriced = yield* openAgentOnOwnTask(owner, acme);
+        const hiddenWorker = yield* openTaskAgent(owner, acme, secretTask.id);
+        const secretsWorker = yield* openAgentOnOwnTask(owner, acme);
+        const alone = yield* openAgentOnOwnTask(admin, acme);
+
+        const ran = Effect.fnUntraced(function* (
+          agentId: string,
+          userId: string,
+          model: string,
+          inputTokens: number,
+          startedByAgentId: string | null = null,
+        ) {
+          const [agent] = yield* db
+            .update(agentTable)
+            .set({ title: `Agent ${inputTokens}`, createdAt: at, startedByAgentId })
+            .where(eq(agentTable.id, agentId))
+            .returning({ conversationId: agentTable.conversationId });
+
+          assert.ok(agent);
+          yield* db.insert(turns).values({
+            userId,
+            conversationId: agent.conversationId,
+            origin: TURN_ORIGIN.TYPED,
+            status: TURN_STATUS.SETTLED,
+            model,
+            usage: { inputTokens, outputTokens: 0, cachedInputTokens: 0, reasoningTokens: 0 },
+            queuedAt: at,
+            startedAt: at,
+            settledAt: at,
+          });
+        });
+
+        yield* ran(open.id, admin, "anthropic/priced", 1);
+        yield* ran(priced, admin, "anthropic/priced", 20, open.id);
+        yield* ran(unpriced, owner, "anthropic/unpriced", 300, open.id);
+        yield* ran(hiddenWorker, owner, "anthropic/priced", 4_000, open.id);
+        yield* ran(secret.id, owner, "anthropic/priced", 50_000);
+        yield* ran(secretsWorker, owner, "anthropic/priced", 600_000, secret.id);
+        yield* ran(alone, admin, "anthropic/priced", 7_000_000);
+
+        const catalog = modelCatalogOf([
+          {
+            id: "anthropic/priced",
+            name: "Priced",
+            provider: "anthropic",
+            efforts: ["high"],
+            pricing: { inputUsd: 0.001, outputUsd: 0.01 },
+          },
+        ]);
+
+        const tokensFor = Effect.fnUntraced(function* (
+          userId: string,
+          workspaceId: string,
+          managerAgentId?: string,
+        ) {
+          return yield* billingTokens(yield* memberDb(userId), workspaceId, {
+            ...(managerAgentId === undefined ? undefined : { managerAgentId }),
+          }).pipe(Effect.provide(catalog));
+        });
+
+        const counts = { outputTokens: 0, cachedInputTokens: 0 };
+
+        const opens = {
+          agentId: open.id,
+          title: "Agent 1",
+          userId: admin,
+          agents: 3,
+          turns: 3,
+          inputTokens: 321,
+          ...counts,
+          unpricedTokens: 300,
+          listPriceMicroUsd: 21_000,
+        };
+
+        const adminSees = yield* tokensFor(admin, acme);
+
+        expect(adminSees.managers).toEqual([
+          {
+            agentId: `private-work:${owner}`,
+            title: PRIVATE_WORK,
+            privateWork: true,
+            userId: owner,
+            agents: 3,
+            turns: 3,
+            inputTokens: 654_000,
+            ...counts,
+            unpricedTokens: 0,
+            listPriceMicroUsd: 654_000_000,
+          },
+          opens,
+        ]);
+        expect(JSON.stringify(adminSees)).not.toContain(secret.id);
+        expect(JSON.stringify(adminSees)).not.toContain(hiddenWorker);
+
+        const narrowed = yield* tokensFor(admin, acme, open.id);
+        expect(narrowed.managers).toEqual([opens]);
+        expect(new Set(narrowed.agents.map((row) => row.agentId))).toEqual(
+          new Set([open.id, priced, unpriced]),
+        );
+        expect(narrowed.rows.reduce((sum, row) => sum + row.inputTokens, 0)).toBe(321);
+
+        expect(
+          (yield* tokensFor(owner, acme)).managers?.map((row) => [row.agentId, row.inputTokens]),
+        ).toEqual([
+          [secret.id, 650_000],
+          [open.id, 4_300],
+        ]);
+
+        const activity = yield* billingActivity(yield* memberDb(admin), acme, {
+          managerAgentId: open.id,
+        });
+
+        expect([
+          activity.agentsStarted,
+          activity.calendar.reduce((sum, row) => sum + row.agentsStarted, 0),
+        ]).toEqual([2, 2]);
+
+        for (const [reader, workspaceId, managerAgentId] of [
+          [admin, acme, secret.id],
+          [stranger, acme, open.id],
+          [stranger, elsewhere, open.id],
+        ] as const) {
+          expect(yield* Effect.flip(tokensFor(reader, workspaceId, managerAgentId))).toEqual(
+            HOSTED_REFUSAL.NOT_FOUND,
+          );
+          expect(
+            yield* Effect.flip(
+              billingActivity(yield* memberDb(reader), workspaceId, { managerAgentId }),
+            ),
+          ).toEqual(HOSTED_REFUSAL.NOT_FOUND);
+        }
+
+        expect((yield* tokensFor(stranger, elsewhere)).managers).toEqual([]);
       }),
   );
 });
