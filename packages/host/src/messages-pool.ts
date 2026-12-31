@@ -735,7 +735,7 @@ function replacedIn(landed: ReadonlyMap<string, MessageRow>, message: MessageRow
     local(message) &&
     over !== undefined &&
     over.agentId === message.agentId &&
-    over.itemId === message.itemId
+    (message.itemId === null || over.itemId === message.itemId)
   );
 }
 
