@@ -2115,8 +2115,10 @@ function MenuSheet({
 }
 
 export function Menu(props: MenuProps): React.ReactPortal {
-  const { placement } = props.menu;
-  const sheet = useMemo(() => inNarrowRoom(), [placement]);
+  const { placement, opener } = props.menu;
+  const home = homeOf(opener);
+  const narrow = useMemo(() => inNarrowRoom(), [placement]);
+  const sheet = narrow && home === document.body;
 
   return createPortal(
     sheet ? (
@@ -2124,6 +2126,6 @@ export function Menu(props: MenuProps): React.ReactPortal {
     ) : (
       <FloatingMenu {...props} groups={inlinePages(props.groups)} />
     ),
-    homeOf(props.menu.opener),
+    home,
   );
 }

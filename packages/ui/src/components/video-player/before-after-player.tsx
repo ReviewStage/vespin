@@ -8,6 +8,7 @@ import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
 import { EDGE_CLIP_ELEMENT, EDGE_CLIP_LAYOUT, EdgeClip } from "../edge-clip/edge-clip.js";
 import { NORMAL_SPEED, SpeedMenu, toggleOf } from "../media-controls/media-controls.js";
 import { playheadText } from "../media-controls/playhead-text.js";
+import { useMenu } from "../menu/menu.js";
 import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import { SLIDER_LENGTH, SLIDER_LOOK, Slider } from "../slider/slider.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
@@ -137,6 +138,7 @@ export function BeforeAfterPlayer({
   const [playing, setPlaying] = useState(false);
   const [at, setAt] = useState(0);
   const [duration, setDuration] = useState(0);
+  const speedMenu = useMenu(true);
   const [speed, setSpeedState] = useState<number>(NORMAL_SPEED);
 
   const viewer = place === VIDEO_PLAYER_PLACE.VIEWER;
@@ -369,7 +371,12 @@ export function BeforeAfterPlayer({
           segments={segments.length > 0 ? segments : undefined}
           onChange={seekBoth}
         />
-        <SpeedMenu speed={speed} variant={BUTTON_VARIANT.QUIET} onChoose={chooseSpeed} />
+        <SpeedMenu
+          menu={speedMenu}
+          speed={speed}
+          variant={BUTTON_VARIANT.QUIET}
+          onChoose={chooseSpeed}
+        />
         {expand === undefined ? null : (
           <Tooltip label={BEFORE_AFTER_LABEL.EXPAND} fixedCopy>
             <IconButton

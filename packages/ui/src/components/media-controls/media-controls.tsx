@@ -1,7 +1,7 @@
 import type { KeyPress } from "../../shortcut-keys.js";
 import { isTypingKey } from "../../typing-target.js";
 import { BUTTON_SIZE, Button, type ButtonVariant } from "../button/button.js";
-import { Menu, riseAboveEnd, useMenu } from "../menu/menu.js";
+import { Menu, riseAboveEnd, type useMenu } from "../menu/menu.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 const SPEED_LABEL = {
@@ -117,16 +117,16 @@ export function mediaKey(
 }
 
 export function SpeedMenu({
+  menu,
   speed,
   variant,
   onChoose,
 }: {
+  menu: ReturnType<typeof useMenu>;
   speed: number;
   variant: ButtonVariant;
   onChoose: (speed: number) => void;
 }): React.JSX.Element {
-  const menu = useMenu(true);
-
   return (
     <>
       <Tooltip label={SPEED_LABEL.SPEED_HINT} fixedCopy>

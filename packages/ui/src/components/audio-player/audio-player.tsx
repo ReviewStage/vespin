@@ -16,6 +16,7 @@ import {
   toggleOf,
 } from "../media-controls/media-controls.js";
 import { playheadText } from "../media-controls/playhead-text.js";
+import { useMenu } from "../menu/menu.js";
 import { SLIDER_LENGTH, SLIDER_LOOK, Slider } from "../slider/slider.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { dataUrlBytes, useBlobUrl } from "../video-player/video-player.js";
@@ -242,6 +243,7 @@ export function AudioPlayer({
     speed: NORMAL_SPEED,
   });
 
+  const speedMenu = useMenu(true);
   const [hover, setHover] = useState<number>();
   const viewer = place === AUDIO_PLAYER_PLACE.VIEWER;
   const [starts] = useState(() => viewer && !motionHeld());
@@ -297,6 +299,7 @@ export function AudioPlayer({
 
   const speed = (
     <SpeedMenu
+      menu={speedMenu}
       speed={playback.speed}
       variant={BUTTON_VARIANT.SUBTLE}
       onChoose={(next) => setSpeed(audio.current, next)}
