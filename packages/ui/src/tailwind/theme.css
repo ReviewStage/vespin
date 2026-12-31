@@ -46,6 +46,7 @@
   --spacing-column-inset: var(--ui-space-12);
   --spacing-attention-mark: 14px;
   --spacing-find-field: 240px;
+  --spacing-message-search-field: 400px;
   --spacing-call-window-card: 248px;
   --radius-disc: 50%;
   --radius-held: inherit;
