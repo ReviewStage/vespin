@@ -578,6 +578,13 @@ export const threadReadSync = defineSyncTable(threadRead, {
     { kind: TOPIC.ACCOUNT_INBOX, column: threadRead.userId },
   ],
   log: LOG.EVERY,
+  logKey: [
+    threadRead.userId,
+    threadRead.agentId,
+    threadRead.threadKind,
+    threadRead.threadId,
+    threadRead.inboxMessageId,
+  ],
 });
 
 export const laterItemSync = defineSyncTable(laterItem, {

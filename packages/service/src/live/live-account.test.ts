@@ -919,22 +919,25 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
         const manager = yield* openChiefOfStaff(dana, workspaceId);
         const now = yield* Clock.currentTimeMillis;
         const key = randomUUID();
+        const other = randomUUID();
 
-        yield* writeManagerChatMessage(yield* memberDb(dana), {
-          agentId: manager.id,
-          id: key,
-          clientKey: randomUUID(),
-          authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-          authorUserId: null,
-          authorName: "Chief of Staff",
-          text: "Approve the merge?",
-          attachments: [],
-          inReplyTo: null,
-          broadcast: false,
-          turnId: null,
-          lineId: null,
-          now: new Date(now),
-        });
+        for (const chatId of [key, other]) {
+          yield* writeManagerChatMessage(yield* memberDb(dana), {
+            agentId: manager.id,
+            id: chatId,
+            clientKey: randomUUID(),
+            authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+            authorUserId: null,
+            authorName: "Chief of Staff",
+            text: "Approve the merge?",
+            attachments: [],
+            inReplyTo: null,
+            broadcast: false,
+            turnId: null,
+            lineId: null,
+            now: new Date(now),
+          });
+        }
 
         const { id } = Result.getOrThrow(
           yield* postInboxThread(
@@ -977,7 +980,7 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
 
         const thread = { agentId: manager.id, kind: THREAD_KIND.MANAGER_CHAT, threadId: key };
         yield* markThreadRead(eli, thread, new Date(now));
-        yield* markThreadRead(dana, { ...thread, threadId: randomUUID() }, new Date(now));
+        yield* markThreadRead(dana, { ...thread, threadId: other }, new Date(now));
         assert.deepEqual(unreadIn(yield* asked("")), [[id, true]]);
         yield* markThreadRead(dana, thread, new Date(now));
         assert.deepEqual(unreadIn(yield* asked(past)), [[id, false]]);

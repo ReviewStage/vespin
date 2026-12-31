@@ -15,6 +15,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import {
@@ -33,6 +34,7 @@ import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { attachment, descriptionCommentThread } from "../../schemas/attachment.js";
 import { user } from "../../schemas/auth.js";
+import { inboxMessage } from "../../schemas/inbox-message.js";
 import { memory } from "../../schemas/memory.js";
 import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
@@ -1776,6 +1778,16 @@ it.layer(getTestDB())(
           const reader = yield* openAccount;
           const teammate = yield* openAccount;
           const agentId = yield* openAgent(reader);
+          const db = yield* Database;
+
+          yield* db.insert(inboxMessage).values({
+            agentId,
+            chatId: "d4",
+            author: INBOX_MESSAGE_AUTHOR.AGENT,
+            authorName: "Release manager",
+            text: "Ship the new icon?",
+            createdAt: CHAT_READ,
+          });
 
           yield* markAgentRead(teammate, agentId, CHAT_READ);
           yield* markThreadUnread(teammate, thread(agentId, "d4"), REPLY);

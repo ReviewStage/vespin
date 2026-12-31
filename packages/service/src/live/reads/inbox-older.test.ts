@@ -604,7 +604,7 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
 
         assert.ok(lookups.length > 0);
 
-        for (const lookup of lookups) assert.match(lookup, /Index Cond: .*thread_id = /u);
+        for (const lookup of lookups) assert.match(lookup, /Index Cond: .*inbox_message_id = /u);
       }),
   );
 });

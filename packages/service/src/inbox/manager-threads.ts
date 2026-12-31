@@ -213,12 +213,7 @@ function threadsReadBy(userId: string, selection: SelectedFields, narrowed: SQL 
     .innerJoin(agentTable, eq(agentTable.id, THREAD_ROOT.agentId))
     .leftJoin(
       threadRead,
-      and(
-        eq(threadRead.userId, userId),
-        eq(threadRead.agentId, THREAD_ROOT.agentId),
-        eq(threadRead.threadKind, THREAD_KIND.MANAGER_CHAT),
-        eq(threadRead.threadId, THREAD_ROOT.id),
-      ),
+      and(eq(threadRead.userId, userId), eq(threadRead.inboxMessageId, THREAD_ROOT_TABLE.id)),
     )
     .leftJoinLateral(repliesOf(userId), sql`true`)
     .where(

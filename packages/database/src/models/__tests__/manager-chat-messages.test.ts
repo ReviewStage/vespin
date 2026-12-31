@@ -9,6 +9,7 @@ import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
+import { threadRead } from "../../schemas/thread-read.js";
 import { voiceCallTable } from "../../schemas/voice-call.js";
 import {
   getTestDB,
@@ -18,7 +19,9 @@ import {
   openManagerAgent,
   openWorkspace,
 } from "../../testing/index.js";
+import { THREAD_KIND } from "../../thread-read-vocabulary.js";
 import {
+  deleteDroppedManagerChat,
   deleteOwnManagerChatThread,
   editManagerChatMessage,
   editManagerSaid,
@@ -32,6 +35,7 @@ import {
   settleManagerChatLines,
   writeManagerChatMessage,
 } from "../manager-chat-messages.js";
+import { markThreadRead } from "../thread-reads.js";
 
 const NOW = new Date("2026-12-06T12:00:00Z");
 
@@ -109,6 +113,52 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
         },
       );
     }),
+  );
+
+  it.effect(
+    "a thread rewound away takes its read marks, its first message kept by the Inbox or not, as does one whose first message is deleted",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const db = yield* Database;
+        const person = { authorKind: MANAGER_CHAT_AUTHOR.PERSON, authorUserId: owner };
+        const askId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
+
+        for (const id of ["aaaa0001", "aaaa0002", "aaaa0003"]) {
+          yield* writeManagerChatMessage(
+            yield* memberDb(owner),
+            said(manager.id, { ...person, id, clientKey: id }),
+          );
+          const thread = { agentId: manager.id, kind: THREAD_KIND.MANAGER_CHAT, threadId: id };
+          yield* markThreadRead(owner, thread, NOW);
+        }
+
+        yield* db
+          .update(inboxMessage)
+          .set({ itemId: askId })
+          .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.chatId, "aaaa0001")));
+
+        yield* deleteDroppedManagerChat(yield* memberDb(owner), manager.id, {
+          turnIds: [],
+          lineIds: [],
+          lineKeys: ["aaaa0001", "aaaa0002"],
+        });
+
+        const marks = db
+          .select({ threadId: threadRead.threadId })
+          .from(threadRead)
+          .where(eq(threadRead.agentId, manager.id));
+
+        assert.deepEqual(yield* marks, [{ threadId: "aaaa0003" }]);
+
+        yield* db
+          .delete(inboxMessage)
+          .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.chatId, "aaaa0003")));
+
+        assert.deepEqual(yield* marks, []);
+      }),
   );
 
   it.effect("an edit keeps a message's pictures but lets go of where its words placed them", () =>
