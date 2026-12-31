@@ -215,8 +215,16 @@ function ViewMenu({
   );
 }
 
-function LaterButton({ on, onPress }: { on: boolean; onPress: () => void }): React.JSX.Element {
-  const overdue = useLaterOverdue();
+function LaterButton({
+  workspaceId,
+  on,
+  onPress,
+}: {
+  workspaceId: string | undefined;
+  on: boolean;
+  onPress: () => void;
+}): React.JSX.Element {
+  const overdue = useLaterOverdue(workspaceId);
 
   return (
     <Button
@@ -235,11 +243,11 @@ function LaterButton({ on, onPress }: { on: boolean; onPress: () => void }): Rea
 export function InboxViews({
   choice,
   open,
-  later = false,
+  later,
 }: {
   choice: InboxViewChoice;
   open: boolean;
-  later?: boolean | undefined;
+  later?: { readonly workspaceId: string | undefined } | undefined;
 }): React.JSX.Element {
   const { shown, view, last, onView, onTurn } = choice;
   const laterOn = view === INBOX_HEAD_VIEW.LATER;
@@ -263,9 +271,13 @@ export function InboxViews({
           onChange={onView}
         />
       )}
-      {later ? (
-        <LaterButton on={laterOn} onPress={() => onTurn(laterOn ? last : INBOX_HEAD_VIEW.LATER)} />
-      ) : null}
+      {later === undefined ? null : (
+        <LaterButton
+          workspaceId={later.workspaceId}
+          on={laterOn}
+          onPress={() => onTurn(laterOn ? last : INBOX_HEAD_VIEW.LATER)}
+        />
+      )}
     </>
   );
 }

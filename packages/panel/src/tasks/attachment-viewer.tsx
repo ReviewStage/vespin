@@ -949,8 +949,6 @@ export function AttachmentViewer({
       ? 0
       : unreadComments(mediaComments.control.threads, mediaComments.doors.me);
 
-  const hug = !phone && video && file.comparison === undefined && !commentsOpen;
-
   const walkKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented) return;
 
@@ -1102,7 +1100,6 @@ export function AttachmentViewer({
         className={`attachment-viewer ${REPLAY_PRIVATE} relative flex size-full min-h-0 flex-col gap-ui-16`}
         data-view={view}
         data-opening={opening}
-        data-hug={hug}
         {...DIALOG_VEIL}
       >
         <div
@@ -1121,7 +1118,7 @@ export function AttachmentViewer({
             className="attachment-viewer-room grid min-h-0 min-w-0 flex-auto self-stretch place-items-center"
             {...DIALOG_VEIL}
           >
-            <DialogCard hug={hug}>
+            <DialogCard>
               {phone ? (
                 <PhoneHead
                   place="attachment-viewer"

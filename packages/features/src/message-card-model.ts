@@ -1,4 +1,5 @@
-import { LINK_DESTINATION, type LinkDestination } from "./link-grammar.js";
+import { isUuid } from "@repo/wire";
+import { LINK_DESTINATION, type LinkDestination, linkOf, readLink } from "./link-grammar.js";
 import {
   type LinkedMessageKey,
   MESSAGE_PREVIEW_SOURCE,
@@ -40,4 +41,16 @@ export function messageCardSource(
           label: sourceName,
         },
       };
+}
+
+export function messageCardLink(
+  target: string,
+  linked: LinkedMessageKey,
+  { itemId }: Pick<MessagePreview, "itemId">,
+): string {
+  const workspace = readLink(target)?.workspace;
+
+  if (workspace === undefined || itemId === undefined || !isUuid(linked.messageId)) return target;
+
+  return linkOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId, ...linked }, workspace);
 }

@@ -1,8 +1,11 @@
 import { Array as Arr, Predicate } from "effect";
 import type { NativeStackNavigatorProps, NavigationAction, NavigationState } from "expo-router";
+import { pickOf } from "./split-picks.js";
 
 const PUSH_ACTION = "PUSH";
 const INTERNAL_PARAM_PREFIX = "__internal_";
+const AGENTS_ROOT = "agents/index";
+const AGENT_ROUTE = "agents/[id]/index";
 const THREAD_ROUTE = "agents/[id]/thread/[root]";
 export const LANDING_PARAM = "landing";
 
@@ -120,6 +123,10 @@ export function isDuplicatePush(state: NavigationState, action: NavigationAction
   return push !== undefined && sameRouteTarget(push.current, push.target);
 }
 
+function nextLanding(current: ShallowRoute): string {
+  return `${Number(current.params?.[LANDING_PARAM] ?? 0) + 1}`;
+}
+
 function openThreadParams(state: NavigationState, action: NavigationAction): ParamMap | undefined {
   const push = standingPushOf(state, action);
 
@@ -130,7 +137,26 @@ function openThreadParams(state: NavigationState, action: NavigationAction): Par
     target.name === THREAD_ROUTE &&
     current.params?.["id"] === target.params?.["id"] &&
     current.params?.["root"] === target.params?.["root"]
-    ? { ...target.params, [LANDING_PARAM]: `${Number(current.params?.[LANDING_PARAM] ?? 0) + 1}` }
+    ? { ...target.params, [LANDING_PARAM]: nextLanding(current) }
+    : undefined;
+}
+
+function shownAgentOf(route: ShallowRoute): ParamValue {
+  if (route.name === AGENTS_ROOT) return pickOf("/agents");
+
+  return route.name === AGENT_ROUTE ? route.params?.["id"] : undefined;
+}
+
+function openAgentParams(state: NavigationState, action: NavigationAction): ParamMap | undefined {
+  const push = standingPushOf(state, action);
+
+  if (push === undefined) return undefined;
+  const { current, target } = push;
+
+  return target.name === AGENT_ROUTE &&
+    shownAgentOf(current) === target.params?.["id"] &&
+    target.params?.["message"] !== undefined
+    ? { ...current.params, ...target.params, [LANDING_PARAM]: nextLanding(current) }
     : undefined;
 }
 
@@ -138,7 +164,7 @@ export const deduplicatePushRouter: StackRouterOverride = (original) => ({
   getStateForAction(state, action, options) {
     const top = state.routes[state.index];
 
-    const params = openThreadParams(state, action);
+    const params = openThreadParams(state, action) ?? openAgentParams(state, action);
 
     if (top !== undefined && params !== undefined) {
       const routes = state.routes.map((route) => (route === top ? { ...top, params } : route));

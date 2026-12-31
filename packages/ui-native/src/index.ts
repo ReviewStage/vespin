@@ -97,6 +97,12 @@ export {
 export { ChangedFileRow } from "./changed-file-row.js";
 
 export {
+  ChatBackground,
+  OverChatBackground,
+  useShownChatBackground,
+} from "./chat-background.js";
+
+export {
   type ChatMessageMenu,
   type ChatMessageMenuDoors,
   type ChatMessageOwnDoors,
