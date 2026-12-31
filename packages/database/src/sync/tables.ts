@@ -608,7 +608,7 @@ const inboxRankSync = defineSyncTable(inboxRank, {
 
 export const machineCommandSync = defineSyncTable(machineCommand, {
   topics: [{ kind: TOPIC.ACCOUNT, column: machineCommand.userId }],
-  ignore: [machineCommand.recording, machineCommand.agentId],
+  ignore: [machineCommand.recordingBlobKey, machineCommand.recordingBytes, machineCommand.agentId],
   log: LOG.EVERY,
 });
 
