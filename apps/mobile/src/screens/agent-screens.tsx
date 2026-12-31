@@ -89,6 +89,7 @@ import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-
 import { usageHoldWords } from "@repo/features/usage-limit-words";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS } from "@repo/features/words";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { selectInboxReader, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -1128,9 +1129,9 @@ const AgentConversation = memo(function AgentConversation({
             threadReasons,
             asks: askDrawing.asks,
             readerThreads,
-            greeting:
+            intro:
               shown !== undefined && chatPage.before === undefined
-                ? managerNames.greetingOf(shown)
+                ? { name: managerNames.nameOf(shown), chief: isChiefOfStaff(shown) }
                 : undefined,
           })
         : undefined,
@@ -1790,6 +1791,9 @@ const AgentConversation = memo(function AgentConversation({
               onOpenWorker={chat ? undefined : openWorker}
               onOpenThread={openThread}
               onEndPress={endLine.onPress}
+              onEditInstructions={
+                chat && agent !== undefined ? () => openSettings(agent) : undefined
+              }
               undelivered={undelivered}
               waiting={chat ? chatWaiting : lineWaiting}
               onOpenPullRequest={(item) => openPullRequest(item.url)}
