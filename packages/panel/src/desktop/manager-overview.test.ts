@@ -295,7 +295,14 @@ test("a member's overview shows their own usage under the manager, masked, and o
     to: "2026-12-07",
     months: ["2026-12"],
     generatedAt: NOW,
-    days: [],
+    days: [
+      {
+        day: "2026-12-07",
+        userId: "user-reader",
+        model: "anthropic/claude-opus-5.5",
+        tokens: 2_400_000,
+      },
+    ],
     repositories: [],
     agents: [],
     rows: [],
@@ -327,17 +334,18 @@ test("a member's overview shows their own usage under the manager, masked, and o
   };
 
   const page = await drawOverview({ ...LISTED, taskAgents: [faced, ...CODERS] }, usage);
-  const card = sectionOf(page, "Your usage in the last 30 days");
+  const card = sectionOf(page, "Your usage · last 30 days");
 
-  await vi.waitFor(() => expect(card.textContent).toContain("2.4M"));
+  await vi.waitFor(() => expect(card.textContent).toContain("Opus 5.5"));
   expect(page.querySelector("section")).toBe(card);
 
-  for (const words of ["~$7.83", "300K unpriced", "2M", "1M", "50% of input", "400K", "8"]) {
-    expect(wordsIn(card, words).map(masked)).not.toContain(false);
-  }
+  const totals = "2.4M tokens · ~$7.83 · 300K unpriced";
+  expect(wordsIn(card, totals).map(masked)).toEqual([true]);
 
-  expect(card.textContent).not.toContain("With the manager");
-  expect(wordsIn(card, "2.4M").map(masked)).toEqual([true]);
+  const legend = [...card.querySelectorAll("*")].filter((each) => each.textContent === "Opus 5.5");
+
+  expect(legend.length).toBeGreaterThan(0);
+  expect(masked(legend.at(-1) ?? null)).toBe(true);
 
   const open = [...card.querySelectorAll("button")].find(
     (each) => each.textContent === "Open in Settings",

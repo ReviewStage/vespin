@@ -50,7 +50,7 @@ import { actorName, personActor } from "../actor-model.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useOpenSettings } from "../open-settings.js";
-import { ManagerUsage } from "../settings/usage-overview.js";
+import { ManagerUsage, ManagerUsageTotals } from "../settings/usage-overview.js";
 import { useTaskListCollections, useTaskListRow, useTasksAbout } from "../task-list-collections.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import { CheckGlyph } from "../tasks/check-glyph.js";
@@ -89,8 +89,8 @@ const OVERVIEW_WORDS = {
 } as const;
 
 const USAGE_WORDS = {
-  EVERYONE: "Usage in the last 30 days",
-  YOURS: "Your usage in the last 30 days",
+  EVERYONE: "Usage · last 30 days",
+  YOURS: "Your usage · last 30 days",
 } as const;
 
 const WAITING_ROWS = MANAGER_OVERVIEW_ROWS[MANAGER_OVERVIEW_SECTION.WAITING];
@@ -406,6 +406,7 @@ function ManagerUsageCard({
 }): React.JSX.Element {
   const openSettings = useOpenSettings();
   const manages = managesWorkspace(workspace);
+  const usage = { workspaceId: workspace.id, managerAgentId: manager.id, manages };
   const title = manages ? USAGE_WORDS.EVERYONE : USAGE_WORDS.YOURS;
 
   return (
@@ -413,23 +414,28 @@ function ManagerUsageCard({
       label={title}
       title={title}
       actions={
-        <Button
-          variant={BUTTON_VARIANT.QUIET}
-          size={BUTTON_SIZE.COMPACT}
-          icon={<ChartColumnIcon />}
-          onClick={() =>
-            openSettings({
-              page: SETTINGS_VIEW.USAGE,
-              workspaceId: workspace.id,
-              usageManager: { agentId: manager.id, title: manager.title },
-            })
-          }
-        >
-          {PERSON_PAGE_WORDS.OPEN_USAGE}
-        </Button>
+        <>
+          <ManagerUsageTotals {...usage} />
+          <Button
+            variant={BUTTON_VARIANT.QUIET}
+            size={BUTTON_SIZE.COMPACT}
+            icon={<ChartColumnIcon />}
+            onClick={() =>
+              openSettings({
+                page: SETTINGS_VIEW.USAGE,
+                workspaceId: workspace.id,
+                usageManager: { agentId: manager.id, title: manager.title },
+              })
+            }
+          >
+            {PERSON_PAGE_WORDS.OPEN_USAGE}
+          </Button>
+        </>
       }
     >
-      <ManagerUsage workspaceId={workspace.id} managerAgentId={manager.id} manages={manages} />
+      <div className="px-(--ui-space-8) pt-(--ui-space-8)">
+        <ManagerUsage {...usage} />
+      </div>
     </OverviewSection>
   );
 }
