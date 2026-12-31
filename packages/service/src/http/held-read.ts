@@ -7,6 +7,19 @@ import { type AnyWake, Sync } from "../sync/watch.js";
 
 const CURSOR_CHARS = 32;
 
+const HELD_READ_ATTRIBUTE = {
+  HOLD_MS: "held_read.hold_ms",
+  WAKEUPS: "held_read.wakeups",
+  UNMOVED_SKIPS: "held_read.unmoved_skips",
+  OUTCOME: "held_read.outcome",
+} as const;
+
+const HOLD_OUTCOME = {
+  MOVED: "moved",
+  TIMEOUT: "timeout",
+  IMMEDIATE: "immediate",
+} as const;
+
 export interface CursorStamp {
   readonly id: string;
   readonly revision: number;
@@ -63,7 +76,13 @@ const NEVER_HELD_BACK: HeldBack<unknown> = {
 
 const UNGATED: Effect.Effect<Option.Option<LookGate>> = Effect.succeedNone;
 
-function heldWhile<A, E, R>(
+function tracedWhenSampled<A, E, R>(read: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> {
+  return Effect.flatMap(Effect.option(Effect.currentSpan), (span) =>
+    Option.exists(span, ({ sampled }) => sampled) ? read : Effect.withTracerEnabled(read, false),
+  );
+}
+
+const heldWhile = /* @__PURE__ */ Effect.fnUntraced(function* <A, E, R>(
   read: Effect.Effect<A, E, R>,
   moved: (read: A) => boolean,
   topics: readonly SyncTopic[],
@@ -73,10 +92,14 @@ function heldWhile<A, E, R>(
   stood: (standing: A) => void,
   gated: Effect.Effect<Option.Option<LookGate>> = UNGATED,
   heldBack: HeldBack<A> = NEVER_HELD_BACK,
-): Effect.Effect<Option.Option<Held<A>>, E, R> {
-  const again = Effect.withTracerEnabled(read, false);
+): Effect.fn.Return<Option.Option<Held<A>>, E, R> {
+  const again = tracedWhenSampled(read);
+  const began = yield* Clock.currentTimeMillis;
+  let looks = 0;
+  let wakeups = 0;
+  let unmovedSkips = 0;
 
-  return Effect.scoped(
+  const held = yield* Effect.scoped(
     Effect.gen(function* () {
       const watch = yield* (yield* Sync).watch(topics, poll);
       const gate = yield* gated;
@@ -87,6 +110,7 @@ function heldWhile<A, E, R>(
       let heardAt = Option.none<number>();
       let anyNext = yield* watch.nextOfAny;
       let standing = yield* read;
+      looks += 1;
       stood(standing);
 
       while (!moved(standing)) {
@@ -105,24 +129,48 @@ function heldWhile<A, E, R>(
               );
 
         const wake = yield* wait;
+
+        if (Option.isSome(wake)) wakeups += 1;
         const heard = Option.map(wake, ({ txids }) => txids);
         anyNext = yield* watch.nextOfAny;
 
         for (const txid of Option.getOrElse(heard, () => NO_TXIDS)) woken.add(txid);
         heardAt = Option.isSome(heard) ? yield* watch.heardAt : Option.none();
 
-        if (Option.isSome(heard) && Option.isSome(gate) && (yield* gate.value.unmoved(heard.value)))
+        if (
+          Option.isSome(heard) &&
+          Option.isSome(gate) &&
+          (yield* gate.value.unmoved(heard.value))
+        ) {
+          unmovedSkips += 1;
           continue;
+        }
 
-        if (holds && !(yield* heldBack.released(Option.exists(wake, ({ own }) => own)))) continue;
+        if (holds && !(yield* heldBack.released(Option.exists(wake, ({ own }) => own)))) {
+          unmovedSkips += 1;
+          continue;
+        }
+
         standing = yield* lane.woken(again, [...woken], viewer);
+        looks += 1;
         stood(standing);
       }
 
       return { read: standing, txids: [...woken], heardAt };
     }),
   ).pipe(Effect.timeoutOption(hold));
-}
+
+  const answered = looks === 1 ? HOLD_OUTCOME.IMMEDIATE : HOLD_OUTCOME.MOVED;
+
+  yield* Effect.annotateCurrentSpan({
+    [HELD_READ_ATTRIBUTE.HOLD_MS]: (yield* Clock.currentTimeMillis) - began,
+    [HELD_READ_ATTRIBUTE.WAKEUPS]: wakeups,
+    [HELD_READ_ATTRIBUTE.UNMOVED_SKIPS]: unmovedSkips,
+    [HELD_READ_ATTRIBUTE.OUTCOME]: Option.isSome(held) ? answered : HOLD_OUTCOME.TIMEOUT,
+  });
+
+  return held;
+});
 
 export function heldUntil<A, E, R>(
   read: Effect.Effect<A, E, R>,
@@ -173,7 +221,7 @@ export function heldOrStanding<A, E, R>(
 
       return Option.match(last, {
         onSome: (standing) => Effect.succeed(standingOf(standing)),
-        onNone: () => Effect.map(Effect.withTracerEnabled(read, false), standingOf),
+        onNone: () => Effect.map(tracedWhenSampled(read), standingOf),
       });
     });
   });
