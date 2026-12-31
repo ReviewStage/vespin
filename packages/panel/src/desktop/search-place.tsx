@@ -415,7 +415,7 @@ function anyChipSet(chips: MessageSearchChips): boolean {
   );
 }
 
-function SearchFilters({
+export function SearchFilters({
   typed,
   sort,
   room,
@@ -427,7 +427,7 @@ function SearchFilters({
   typed: string;
   sort: MessageSearchSort;
   room: ShellRoom;
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "signedIn" | "workspace">;
   places: readonly MessageHitPlace[];
   onTyped: (typed: string) => void;
   onSort: (sort: MessageSearchSort) => void;
@@ -462,7 +462,13 @@ function SearchFilters({
 
   return (
     <>
-      {phone ? <div className="min-w-0 basis-full">{field}</div> : field}
+      <div
+        className={
+          phone ? "min-w-0 basis-full" : "min-w-0 max-w-message-search-field grow basis-find-field"
+        }
+      >
+        {field}
+      </div>
       {chipsShown ? (
         <>
           <FromChip typed={typed} chips={chips} tasks={tasks} onTyped={onTyped} />

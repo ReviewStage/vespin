@@ -43,6 +43,14 @@ tags: [agents, managers, account]
 - assertNotVisible: "Composer 2.5"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-options
+- tapOn: "Medium"
+- assertVisible: "Low"
+- waitForAnimationToEnd
+- assertNotVisible: "space|[Dd]elete"
+- takeScreenshot: model-picker-effort-menu
+- tapOn: "High"
+- assertNotVisible: "Low"
+- assertVisible: "High"
 - runFlow:
     file: subflows/model-sheet.yaml
     env:
@@ -95,9 +103,9 @@ tags: [agents, managers, account]
 - runFlow:
     file: subflows/tree-row.yaml
     env:
-      ROW: "New Manager"
+      ROW: "New manager"
       ROW_ID: "none"
-- tapOn: "New Manager"
+- tapOn: "New manager"
 - extendedWaitUntil:
     visible: "Access"
     timeout: 10000

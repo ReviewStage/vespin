@@ -647,8 +647,8 @@ export function SearchableMenu(
   useEffect(() => {
     if (leaving) return;
 
-    if (sheet) list.current?.focus({ preventScroll: true });
-    else (field.current ?? list.current)?.focus();
+    const holder = sheet ? list.current : (field.current ?? list.current);
+    holder?.focus({ preventScroll: true });
   }, [leaving, sheet, sheetPage, trailKey]);
 
   const openAt = sheet || open === undefined ? undefined : at;

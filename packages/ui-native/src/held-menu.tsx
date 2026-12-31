@@ -14,6 +14,7 @@ import {
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useBoldText, useScaledSize } from "./accessibility.js";
 import type { TitleMark } from "./bar-title-model.js";
+import { useOverChatBackground } from "./chat-background.js";
 import { ContextMenu } from "./context-menu.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { glyphBox } from "./glyph-box-model.js";
@@ -617,8 +618,10 @@ export function MessageWashProvider({
 export function useMessageGround(): readonly string[] {
   const ground = useColors().GROUND;
   const washes = useContext(WashDoor);
+  const over = useOverChatBackground();
+  const painted = [ground, ...washes];
 
-  return [ground, ...washes];
+  return over ? painted.map(() => "transparent") : painted;
 }
 
 export function heldItem(act: HeldAct): RowAction {
@@ -671,6 +674,8 @@ export function HeldMenu({
   readonly children: ReactElement;
 }) {
   const groups = [...own, ...useContext(LeadGroupsDoor)];
+  const { GROUND } = useColors();
+  const over = useOverChatBackground();
   const allGroups: readonly LongPressGroup[] = [acts.map(heldItem), ...groups];
 
   if (filledGroups(allGroups).length === 0)
@@ -715,7 +720,13 @@ export function HeldMenu({
         { marginHorizontal: -across, marginVertical: -down },
       ]}
     >
-      <ContextMenu groups={allGroups} title={title} corner={corner} style={styles.host}>
+      <ContextMenu
+        groups={allGroups}
+        title={title}
+        corner={corner}
+        liftGround={over && ground !== undefined ? GROUND : undefined}
+        style={styles.host}
+      >
         {content}
       </ContextMenu>
     </View>

@@ -132,6 +132,59 @@ describe("PromptEditor", () => {
     handle.destroy();
   });
 
+  test.each([
+    { editor: "prompt", mount: mountPromptEditor },
+    { editor: "description", mount: descriptionEditor.mount },
+  ])("the $editor editor pastes without formatting as the literal words", ({ mount }) => {
+    const mention: MentionNode = { name: "Launch", target: "https://vespin.dev/stage/task/7" };
+
+    const pasteInto = (text: string, html: string, shiftKey: boolean) => {
+      const host = document.body.appendChild(document.createElement("div"));
+
+      const handle = mount(host, {
+        markdown: "",
+        label: "Words",
+        className: "test-words",
+        editable: true,
+        focus: false,
+        onDraft: () => undefined,
+        onFinish: () => undefined,
+        mentions: {
+          onTrigger: () => undefined,
+          onKey: () => false,
+          retarget: () => undefined,
+          drawMention: () => () => undefined,
+          pasted: (words: string) => (words === mention.target ? mention : undefined),
+          namesChip: () => false,
+          keyTargets: new Map(),
+        },
+      });
+
+      const field = host.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR);
+      field?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "v", metaKey: true, shiftKey, bubbles: true }),
+      );
+      pastePlain(field, text, html);
+
+      const drawn = {
+        text: field?.textContent,
+        formatted: field?.querySelector("strong, h2, li, [data-chip]") !== null,
+      };
+
+      handle.destroy();
+
+      return drawn;
+    };
+
+    const html = "<p>Ship <strong>now</strong></p>";
+    expect(pasteInto("Ship now", html, false)).toEqual({ text: "Ship now", formatted: true });
+    expect(pasteInto("Ship now", html, true)).toEqual({ text: "Ship now", formatted: false });
+    expect(pasteInto("**Ship** now", "", false).formatted).toBe(true);
+    expect(pasteInto("**Ship** now", "", true)).toEqual({ text: "**Ship** now", formatted: false });
+    expect(pasteInto(mention.target, "", false).formatted).toBe(true);
+    expect(pasteInto(mention.target, "", true)).toEqual({ text: mention.target, formatted: false });
+  });
+
   test("mounts masked and syncs external value, readOnly, and room", async () => {
     const container = document.body.appendChild(document.createElement("div"));
     root = createRoot(container);

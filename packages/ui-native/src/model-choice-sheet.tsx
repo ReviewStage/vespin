@@ -56,9 +56,11 @@ import {
   type SearchableModel,
 } from "@repo/features/model-search";
 import { MODEL_SPEED, type ModelProvider, type ModelSpeed } from "@repo/features/models-wire";
+import { loadingWords } from "@repo/features/words";
 import { type ReactNode, useState } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { useComposerHold } from "./composer-hold.js";
+import { EmptyState } from "./empty-state.js";
 import { MenuPickRow } from "./form-rows.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { softTopEdge } from "./interactions.js";
@@ -78,6 +80,7 @@ const USAGE_BAR = LAYOUT_SIZE.USAGE_BAR;
 const MORE_PAGE = "more-models";
 
 const CHOICE_WORDS = {
+  LOADING: loadingWords("the models"),
   MODEL: "Model",
   EFFORT: "Effort",
   OPTIONS: "Options",
@@ -136,6 +139,7 @@ export type ProviderStanding = {
 };
 
 export type ModelChoices = {
+  readonly loading?: boolean | undefined;
   readonly models: readonly ModelOption[];
   readonly model: string | undefined;
   readonly onModel: (model: string) => void;
@@ -446,10 +450,12 @@ type ModelSearch = ReturnType<typeof useModelSearch>;
 function ModelPage({
   title,
   search,
+  loading = false,
   children,
 }: {
   readonly title: string;
   readonly search: ModelSearch;
+  readonly loading?: boolean | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
@@ -463,16 +469,20 @@ function ModelPage({
         search.field,
       ]}
     >
-      <Form
-        key={search.query.trim() === "" ? "all" : "found"}
-        modifiers={[
-          scrollContentBackground("hidden"),
-          scrollDismissesKeyboard("interactively"),
-          softTopEdge(),
-        ]}
-      >
-        {children}
-      </Form>
+      {loading ? (
+        <EmptyState title={CHOICE_WORDS.LOADING} symbol={GLYPH.MODELS} loading />
+      ) : (
+        <Form
+          key={search.query.trim() === "" ? "all" : "found"}
+          modifiers={[
+            scrollContentBackground("hidden"),
+            scrollDismissesKeyboard("interactively"),
+            softTopEdge(),
+          ]}
+        >
+          {children}
+        </Form>
+      )}
     </ZStack>
   );
 }
@@ -510,7 +520,7 @@ function ModelSections({
 }
 
 function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) | undefined }) {
-  const { models, model, onModel, efforts, effort, onEffort, onDone } = props;
+  const { loading = false, models, model, onModel, efforts, effort, onEffort, onDone } = props;
   const colors = useColors();
   const search = useModelSearch();
   const moreSearch = useModelSearch();
@@ -537,7 +547,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
   return (
     <NavigationStack path={path} onPathChange={turnTo} modifiers={[tint(colors.TEXT)]}>
       <Toolbar>
-        <ModelPage title={CHOICE_WORDS.MODEL} search={search}>
+        <ModelPage title={CHOICE_WORDS.MODEL} search={search} loading={loading}>
           {props.note === undefined ? null : (
             <Section footer={<SectionFooter words={props.note} tone={FOOTER_TONE.FAILURE} />}>
               {null}
@@ -588,7 +598,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
         )}
       </Toolbar>
       <NavigationDestination value={MORE_PAGE}>
-        <ModelPage title={MORE_MODELS_LABEL} search={moreSearch}>
+        <ModelPage title={MORE_MODELS_LABEL} search={moreSearch} loading={loading}>
           <ModelSections
             groups={moreSearch.query.trim() === "" ? more : found(moreSearch.query)}
             model={model}

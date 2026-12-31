@@ -487,6 +487,19 @@ it.layer(getTestDB())("message search", (it) => {
     }),
   );
 
+  it.effect("keeps the short words around a match", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      yield* said(manager.id, "Fix the vexillum bug so I can go to it");
+
+      const [hit] = yield* searched(owner, "vexillum");
+
+      expect(hit?.snippet).toBe("Fix the vexillum bug so I can go to it");
+    }),
+  );
+
   it.effect("credits a Slack teammate's message to them, not to the member it ran as", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;

@@ -46,6 +46,7 @@ const LAUNCH_ARGUMENT = {
   SENTRY_TEST: "sentryTest",
   MEDIA_ORIGIN: "mediaOrigin",
   FLAG: "flag",
+  MANAGER_PHOTO: "managerPhoto",
 } as const;
 
 type LaunchArgument = (typeof LAUNCH_ARGUMENT)[keyof typeof LAUNCH_ARGUMENT];
@@ -109,6 +110,7 @@ export interface FixtureScenario {
   readonly offline: boolean;
   readonly mediaOrigin: string | undefined;
   readonly streamTurn: number | undefined;
+  readonly managerPhoto: boolean;
 }
 
 const STUB_AUTH_SERVER = "stub";
@@ -309,6 +311,7 @@ export function launchFixtureScenario(): FixtureScenario {
     offline: launchSaysTrue(LAUNCH_ARGUMENT.OFFLINE),
     mediaOrigin: launchLoopbackOrigin(LAUNCH_ARGUMENT.MEDIA_ORIGIN),
     streamTurn: launchStreamTurn(),
+    managerPhoto: launchSaysTrue(LAUNCH_ARGUMENT.MANAGER_PHOTO),
   };
 }
 
