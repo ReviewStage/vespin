@@ -3545,7 +3545,9 @@ export function runUpdateAgent(
       const { agent } = written.value;
       const { deploymentOrigin: origin } = yield* HostedEnvironment;
 
-      if (title !== undefined && agent.kind === AGENT_KIND.MANAGER && origin !== undefined) {
+      const shown = title !== undefined || face !== undefined;
+
+      if (shown && agent.kind === AGENT_KIND.MANAGER && origin !== undefined) {
         const previousTitle = found.success.agent.title;
 
         yield* afterResponse(
