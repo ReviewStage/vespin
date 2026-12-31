@@ -196,7 +196,7 @@ it.layer(getTestDB())("workspace_member_preference's move into member.preference
     }),
   );
 
-  it.effect("carries over only what the release before it changes", () =>
+  it.effect("carries over a row the release before it inserts, then only what it changes", () =>
     Effect.gen(function* () {
       const client = yield* SqlClient.SqlClient;
       const member = yield* openAccount;
@@ -204,6 +204,12 @@ it.layer(getTestDB())("workspace_member_preference's move into member.preference
       const db = yield* memberDb(member);
       yield* client`insert into workspace_member_preference (organization_id, user_id, voice, agent_permission_mode)
         values (${team}, ${member}, ${LIVE_VOICE.MARIN}, ${AGENT_PERMISSION_MODE.FULL_ACCESS})`;
+
+      expect(yield* storedPreferences(team, member)).toEqual({
+        voice: LIVE_VOICE.MARIN,
+        agentPermissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
+      });
+
       yield* writeMemberPreferences(db, team, {
         agent: OPUS,
         workingStyle: WORKING_STYLE.BALANCED,
