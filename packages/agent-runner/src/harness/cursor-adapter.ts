@@ -816,8 +816,8 @@ const runCursor = Effect.fn("agent-runner/runCursor")(function* (
   const onHost = runsOnHost(context.env);
 
   const apiKey =
-    handedValue(context.env, RUNNER_ENV.GROK_BUILD_API_KEY) ??
-    handedValue(context.env, RUNNER_ENV.CURSOR_API_KEY);
+    handedValue(context.env, RUNNER_ENV.CURSOR_API_KEY) ??
+    handedValue(context.env, RUNNER_ENV.GROK_BUILD_API_KEY);
 
   if (!onHost && apiKey === undefined) {
     return refused(NO_KEY);
