@@ -260,7 +260,7 @@ index 034920b1fad30e165fe8db688cf1bc195d99bd91..1b4b8d67629f1312724b8895851cb2e1
              pendingAutoscrollToBottom.current = false;
              requestAnimationFrame(() => {
 diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recyclerview/hooks/useRecyclerViewController.js
-index 08724d1f33824ef563948cff17904d7f497739d4..f2115ab007d9b9a2fa67af8f94dab1eef73d89b9 100644
+index 08724d1f33824ef563948cff17904d7f497739d4..1eca8c96eb1e2fb7560e60fd6f998d45ce2b3d48 100644
 --- a/dist/recyclerview/hooks/useRecyclerViewController.js
 +++ b/dist/recyclerview/hooks/useRecyclerViewController.js
 @@ -62,7 +62,16 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
@@ -296,8 +296,14 @@ index 08724d1f33824ef563948cff17904d7f497739d4..f2115ab007d9b9a2fa67af8f94dab1ee
                  if (currentIndexOfFirstVisibleItem !== undefined &&
                      currentIndexOfFirstVisibleItem >= 0) {
                      // Calculate the difference in position and apply the offset
-@@ -145,7 +154,7 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
-                             updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + diff, () => { });
+@@ -141,11 +150,12 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+                                 };
+                             (_c = scrollViewRef.current) === null || _c === void 0 ? void 0 : _c.scrollTo(scrollToParams);
+                         }
++                        // Note that every correction moves the last known offset, not only one made as the data changed, since the item held next is picked at that offset before the corrected scroll is reported: left where it was, it fell on an item above the reader's, and as that item grew again the reader was pushed down by its growth.
++                        updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + diff, () => { });
+                         if (hasDataChanged) {
+-                            updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + diff, () => { });
                              recyclerViewManager.ignoreScrollEvents = true;
                              setTimeout(() => {
 -                                recyclerViewManager.ignoreScrollEvents = false;
