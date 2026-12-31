@@ -704,7 +704,7 @@ it.effect(
 );
 
 it.effect(
-  "a GitHub token save answered after another account signed in leaves that account's token as it is",
+  "a GitHub token save answered after another account signed in leaves that account's token as it is, and its stream never reads the first account's",
   () =>
     Effect.gen(function* () {
       let signedIn = "user-dana";
@@ -723,9 +723,24 @@ it.effect(
         }),
       );
 
+      vi.spyOn(client, "readGitHubToken").mockImplementation(() =>
+        Effect.sync(() => ({ token: signedIn === "user-dana" ? SAVED_TOKEN : null })),
+      );
+
+      const live = () => acts.GITHUB_TOKEN_FOLLOW.live?.(undefined);
+      yield* Effect.scoped(
+        Effect.andThen(acts.GITHUB_TOKEN_FOLLOW.hold(undefined), Effect.andThen(settled, settled)),
+      );
+      expect(live()?.read).toEqual({ rows: { token: SAVED_TOKEN } });
+
       const pending = yield* Effect.forkChild(acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN }));
       yield* Deferred.await(started);
       signedIn = "user-eve";
+      const eve = live();
+      assert.ok(eve);
+      expect(eve.read).toBeUndefined();
+      const streamed: unknown[] = [];
+      eve.subscribe(() => streamed.push(eve.read));
       yield* acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
       yield* settled;
       yield* Deferred.succeed(release, undefined);
@@ -733,7 +748,9 @@ it.effect(
       yield* settled;
 
       expect(reply).toMatchObject({ failure: AGENT_CALL_FAILURE.UNANSWERED });
-      expect(githubToken().at(-1)).toEqual({ "user-eve": { rows: { token: null } } });
+      expect(githubToken().at(-1)).toMatchObject({ "user-eve": { rows: { token: null } } });
+      expect(eve.read).toEqual({ rows: { token: null } });
+      expect(JSON.stringify(streamed)).not.toContain(SAVED_TOKEN.hint);
     }),
 );
 
