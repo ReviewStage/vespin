@@ -1,3 +1,10 @@
+import { type CustomMcpServer, serverState } from "./custom-mcp-form.js";
+import {
+  CUSTOM_MCP_STATUS,
+  type CustomMcpSetupProposal,
+  customMcpSetupProposalOf,
+  sameCustomMcpOrigin,
+} from "./custom-mcp-wire.js";
 import { inboxRowOf } from "./inbox-digest.js";
 import { answerOf } from "./inbox-draft.js";
 import { knownAsk } from "./inbox-list-model.js";
@@ -60,6 +67,8 @@ export const SETUP_ACT = {
   INVITE: "invite",
   CANCEL: "cancel",
   CREATE: "create",
+  SET_UP: "set-up",
+  SIGN_IN: "sign-in",
 } as const;
 
 export type SetupAct = (typeof SETUP_ACT)[keyof typeof SETUP_ACT];
@@ -77,6 +86,8 @@ const SETUP_ACT_WORDS = {
   [SETUP_ACT.INVITE]: "Invite",
   [SETUP_ACT.CANCEL]: "Cancel",
   [SETUP_ACT.CREATE]: "Create",
+  [SETUP_ACT.SET_UP]: "Set up",
+  [SETUP_ACT.SIGN_IN]: "Sign in",
 } as const satisfies Record<SetupAct, string>;
 
 export const SETUP_CARD_WORDS = {
@@ -344,6 +355,8 @@ const PRIMARY_ACTS: ReadonlySet<SetupAct> = new Set([
   SETUP_ACT.INSTALL,
   SETUP_ACT.INVITE,
   SETUP_ACT.CREATE,
+  SETUP_ACT.SET_UP,
+  SETUP_ACT.SIGN_IN,
 ]);
 
 export function setupActPrimary(card: Pick<SetupCardView, "act" | "quiet">): boolean {
@@ -575,9 +588,9 @@ export function setupResultCard(result: SetupResult, words: SetupCardWords = {})
   });
 }
 
-function setupFailedWords(ask: Pick<InboxSetupReadAsk, "card" | "key">, why: string): string {
-  const verb = verbOf(ask);
-  const act = verb ?? OPEN_ACT[ask.card];
+function setupFailedWords(ask: InboxSetupReadAsk, why: string): string {
+  const proposed = customMcpSetupOf(ask) === undefined ? undefined : SETUP_ACT.SET_UP;
+  const act = verbOf(ask) ?? proposed ?? OPEN_ACT[ask.card];
 
   return `${SETUP_PRESS_WORDS.COULD_NOT} ${SETUP_ACT_WORDS[act].toLowerCase()}: ${why}`;
 }
@@ -634,4 +647,75 @@ export function setupPressedCard(
   if (asked.reply !== undefined) return setupAskCard(asked.ask, asked.reply, words);
 
   return { ...open, detail: setupFailedWords(asked.ask, press.why ?? SETUP_PRESS_WORDS.UNHEARD) };
+}
+
+const CUSTOM_MCP_CARD_WORDS = {
+  ADDED: "added",
+  SIGN_IN_TO: "Sign in to",
+  DISMISSED: "You dismissed this. Set it up anytime.",
+} as const;
+
+export function customMcpSetupOf(ask: InboxSetupReadAsk): CustomMcpSetupProposal | undefined {
+  return ask.card === SETUP_CARD.HAND_OFF ? customMcpSetupProposalOf(ask) : undefined;
+}
+
+export function customMcpSetupCard(
+  asked: SetupAsked,
+  proposal: CustomMcpSetupProposal,
+  ownServers: readonly CustomMcpServer[] | undefined,
+  press: SetupPress | undefined,
+): SetupCardView {
+  const { ask } = asked;
+  const stood = setupPressedCard(asked, press);
+
+  if (stood.standing === SETUP_STANDING.CLOSED) return { ...stood, detail: proposal.url };
+
+  const server = ownServers?.find(
+    (each) =>
+      each.name === proposal.name &&
+      sameCustomMcpOrigin(each.url, proposal.url) &&
+      each.status !== CUSTOM_MCP_STATUS.DRAFT,
+  );
+
+  if (server?.status === CUSTOM_MCP_STATUS.CONNECTED) {
+    return cardOf(ask, SETUP_STANDING.CONNECTED, {
+      title: `${server.name} ${SETUP_PRESS_WORDS.CONNECTED}`,
+      detail: serverState(server),
+      act: undefined,
+      quiet: false,
+      dismissable: false,
+    });
+  }
+
+  if (server !== undefined) {
+    return cardOf(ask, SETUP_STANDING.OPEN, {
+      title: `${CUSTOM_MCP_CARD_WORDS.SIGN_IN_TO} ${server.name}`,
+      detail: serverState(server),
+      act: SETUP_ACT.SIGN_IN,
+      quiet: false,
+      dismissable: stood.dismissable,
+    });
+  }
+
+  if (stood.standing === SETUP_STANDING.DECLINED) {
+    return cardOf(ask, SETUP_STANDING.DECLINED, {
+      title: `${SETUP_CARD_WORDS.NOT_NOW}: ${proposal.name}`,
+      detail: CUSTOM_MCP_CARD_WORDS.DISMISSED,
+      act: SETUP_ACT.SET_UP,
+      quiet: true,
+      dismissable: false,
+    });
+  }
+
+  if (stood.standing !== SETUP_STANDING.OPEN && ownServers === undefined) {
+    return { ...stood, title: `${proposal.name} ${CUSTOM_MCP_CARD_WORDS.ADDED}` };
+  }
+
+  return cardOf(ask, SETUP_STANDING.OPEN, {
+    title: ask.title,
+    detail: stood.detail ?? proposal.url,
+    act: SETUP_ACT.SET_UP,
+    quiet: false,
+    dismissable: stood.dismissable,
+  });
 }
