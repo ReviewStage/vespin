@@ -1,10 +1,11 @@
 import { portTransport } from "@repo/host/client";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { HostReadProvider } from "@repo/host/react";
+import type { HostReadTransport } from "@repo/host/read-transport";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import type { QueryClient } from "@tanstack/react-query";
-import { Effect, Exit, Scope } from "effect";
-import { type ReactNode, useEffect, useState } from "react";
+import { Effect, Scope } from "effect";
+import { type ReactNode, useState } from "react";
 import { PANEL_ACTS } from "./host-data.js";
 import { appStateIn, onDocumentWritten } from "./use-app-state.js";
 
@@ -18,10 +19,10 @@ const NO_INBOX_ROWS: InboxRowsSource = {
   wordsMoved: () => () => undefined,
 };
 
-function openTransport(client: QueryClient, taskList: TaskListCollections) {
-  const scope = Scope.makeUnsafe();
+function openTransport(client: QueryClient, taskList: TaskListCollections): HostReadTransport {
+  const heldByReadsAlone = Scope.makeUnsafe();
 
-  const transport = Effect.runSync(
+  return Effect.runSync(
     portTransport({
       acts: PANEL_ACTS,
       state: {
@@ -37,10 +38,8 @@ function openTransport(client: QueryClient, taskList: TaskListCollections) {
       },
       inboxRows: NO_INBOX_ROWS,
       report: (message) => console.error(message),
-    }).pipe(Scope.provide(scope)),
+    }).pipe(Scope.provide(heldByReadsAlone)),
   );
-
-  return { transport, close: () => Effect.runFork(Scope.close(scope, Exit.void)) };
 }
 
 export function PanelHostRead({
@@ -52,9 +51,7 @@ export function PanelHostRead({
   taskList: TaskListCollections;
   children?: ReactNode;
 }): React.JSX.Element {
-  const [{ transport, close }] = useState(() => openTransport(client, taskList));
-
-  useEffect(() => () => void close(), [close]);
+  const [transport] = useState(() => openTransport(client, taskList));
 
   return <HostReadProvider transport={transport}>{children}</HostReadProvider>;
 }

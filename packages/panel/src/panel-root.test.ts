@@ -8,7 +8,7 @@ import type { LiveReadEvent, PortActResult } from "@repo/host/contract";
 import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
 import { liveReadQuery, useRead, useShellState } from "@repo/host/react";
 import type { ShellState } from "@repo/host/read-transport";
-import { act, createElement } from "react";
+import { act, createElement, Fragment, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { PanelRoot } from "./panel-root.js";
@@ -46,108 +46,126 @@ afterEach(() => {
   queryClient.clear();
 });
 
-function suggestionStream() {
-  const events = new TransformStream<LiveReadEvent, LiveReadEvent>();
-  const writer = events.writable.getWriter();
-  const reader = events.readable.getReader();
-  const closed = vi.fn<() => void>();
+function suggestionStreams() {
+  const open = new Set<(event: LiveReadEvent) => Promise<void>>();
 
-  const stream: AsyncIteratorObject<LiveReadEvent, undefined, unknown> = {
-    next: async () => {
-      const read = await reader.read();
+  const follow = () => {
+    const events = new TransformStream<LiveReadEvent, LiveReadEvent>();
+    const writer = events.writable.getWriter();
+    const reader = events.readable.getReader();
+    const tell = (event: LiveReadEvent) => writer.write(event);
+    open.add(tell);
 
-      return read.done ? { done: true, value: undefined } : { done: false, value: read.value };
-    },
-    return: async () => {
-      closed();
+    const stream: AsyncIteratorObject<LiveReadEvent, undefined, unknown> = {
+      next: async () => {
+        const read = await reader.read();
 
-      return { done: true, value: undefined };
-    },
-    [Symbol.asyncIterator]: () => stream,
-    [Symbol.asyncDispose]: async () => undefined,
-  };
+        return read.done ? { done: true, value: undefined } : { done: false, value: read.value };
+      },
+      return: async () => {
+        open.delete(tell);
 
-  return {
+        return { done: true, value: undefined };
+      },
+      [Symbol.asyncIterator]: () => stream,
+      [Symbol.asyncDispose]: async () => undefined,
+    };
+
     // SAFETY: the window reads oRPC's stream as an async iterator alone, which this is.
-    stream: stream as PortActResult<typeof ACT_KIND.AGENTS_SUGGESTION_FOLLOW>,
-    closed,
-    tell: (event: LiveReadEvent) => writer.write(event),
+    return stream as PortActResult<typeof ACT_KIND.AGENTS_SUGGESTION_FOLLOW>;
   };
+
+  return { open, follow };
 }
 
-test("a mounted panel reads the shell and a live read through its transport, and lets the follow go when it unmounts", async () => {
-  const listeners = new Set<(delivery: AppStateDelivery) => void>();
-  fakeAppBridge({
-    requestAppState: () => Promise.resolve(FIRST),
-    onAppState: (listener) => {
-      listeners.add(listener);
+test.each([
+  ["a mounted panel", Fragment],
+  ["a panel whose effects StrictMode runs twice", StrictMode],
+])(
+  "%s reads the shell and a live read through its transport, and lets the follow go when it unmounts",
+  async (_, mode) => {
+    const listeners = new Set<(delivery: AppStateDelivery) => void>();
+    fakeAppBridge({
+      requestAppState: () => Promise.resolve(FIRST),
+      onAppState: (listener) => {
+        listeners.add(listener);
 
-      return () => listeners.delete(listener);
-    },
-  });
-  const { stream, closed, tell } = suggestionStream();
-  const asked = vi.fn<(key: { readonly agentId: string }) => void>();
-  fakeActPort({
-    [ACT_KIND.AGENTS_SUGGESTION_FOLLOW]: (key) => {
-      asked(key);
-
-      return Promise.resolve(stream);
-    },
-  });
-
-  const following = followAppState(queryClient);
-  stopFollowing = following.stop;
-  await following.written;
-
-  let online: boolean | undefined;
-  let suggestion: HeldRead<readonly AgentSuggestion[]> | undefined;
-
-  function Reader(): null {
-    online = useShellState(selectOnline);
-    suggestion = useRead(suggestionQuery);
-
-    return null;
-  }
-
-  root = createRoot(document.createElement("div"));
-  act(() =>
-    root?.render(
-      createElement(PanelRoot, {
-        failure: "The panel failed.",
-        onReload: () => undefined,
-        taskList: following.taskList,
-        children: createElement(Reader),
-      }),
-    ),
-  );
-  expect(online).toBe(true);
-  expect(suggestion).toEqual({ standing: HELD_STANDING.NEVER });
-
-  const deliver = (delivery: AppStateDelivery) => {
-    for (const listener of listeners) listener(delivery);
-  };
-
-  act(() =>
-    deliver({
-      version: 2,
-      entries: {
-        network: { online: false, reachable: false },
-        [LIVE_READ.AGENT_SUGGESTION]: { [AGENT_ID]: { rows: STORED } },
+        return () => listeners.delete(listener);
       },
-    }),
-  );
-  await vi.waitFor(() => expect(online).toBe(false));
-  expect(suggestion).toEqual({ standing: HELD_STANDING.LIVE, value: STORED });
+    });
+    const { open, follow } = suggestionStreams();
+    const asked = vi.fn<(key: { readonly agentId: string }) => void>();
+    fakeActPort({
+      [ACT_KIND.AGENTS_SUGGESTION_FOLLOW]: (key) => {
+        asked(key);
 
-  await act(() => tell({ slice: LIVE_READ.AGENT_SUGGESTION, read: { rows: STREAMED } }));
-  await vi.waitFor(() =>
-    expect(suggestion).toEqual({ standing: HELD_STANDING.LIVE, value: STREAMED }),
-  );
-  expect(asked.mock.calls).toEqual([[{ agentId: AGENT_ID }]]);
+        return Promise.resolve(follow());
+      },
+    });
 
-  act(() => root?.unmount());
-  await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
-});
+    const following = followAppState(queryClient);
+    stopFollowing = following.stop;
+    await following.written;
+
+    let online: boolean | undefined;
+    let suggestion: HeldRead<readonly AgentSuggestion[]> | undefined;
+
+    function Reader(): null {
+      online = useShellState(selectOnline);
+      suggestion = useRead(suggestionQuery);
+
+      return null;
+    }
+
+    root = createRoot(document.createElement("div"));
+    act(() =>
+      root?.render(
+        createElement(
+          mode,
+          null,
+          createElement(PanelRoot, {
+            failure: "The panel failed.",
+            onReload: () => undefined,
+            taskList: following.taskList,
+            children: createElement(Reader),
+          }),
+        ),
+      ),
+    );
+    expect(online).toBe(true);
+    expect(suggestion).toEqual({ standing: HELD_STANDING.NEVER });
+
+    const deliver = (delivery: AppStateDelivery) => {
+      for (const listener of listeners) listener(delivery);
+    };
+
+    act(() =>
+      deliver({
+        version: 2,
+        entries: {
+          network: { online: false, reachable: false },
+          [LIVE_READ.AGENT_SUGGESTION]: { [AGENT_ID]: { rows: STORED } },
+        },
+      }),
+    );
+    await vi.waitFor(() => expect(online).toBe(false));
+    expect(suggestion).toEqual({ standing: HELD_STANDING.LIVE, value: STORED });
+
+    await vi.waitFor(() => expect(open.size).toBe(1));
+    await act(async () => {
+      for (const tell of open) {
+        await tell({ slice: LIVE_READ.AGENT_SUGGESTION, read: { rows: STREAMED } });
+      }
+    });
+    await vi.waitFor(() =>
+      expect(suggestion).toEqual({ standing: HELD_STANDING.LIVE, value: STREAMED }),
+    );
+    expect(asked).toHaveBeenLastCalledWith({ agentId: AGENT_ID });
+
+    act(() => root?.unmount());
+    await vi.waitFor(() => expect(open.size).toBe(0));
+  },
+);
 
 test("a panel whose first document never arrived still draws", () => {
   fakeAppBridge({});
