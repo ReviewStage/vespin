@@ -1,8 +1,9 @@
 import type { DeviceArch } from "@repo/features/device-agent-wire";
-import { index, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 import { device } from "./device.js";
+import { sandboxTable } from "./sandbox.js";
 
 export const HOST_SANDBOX_KIND = {
   AGENT: "agent",
@@ -24,6 +25,7 @@ export const hostSandboxTable = pgTable(
   "host_sandbox",
   {
     name: text("name").primaryKey(),
+    sandboxId: uuid("sandbox_id").references(() => sandboxTable.id, { onDelete: "cascade" }),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -44,6 +46,7 @@ export const hostSandboxTable = pgTable(
     createdAt: createdAt(),
   },
   (table) => [
+    uniqueIndex("host_sandbox_sandbox").on(table.sandboxId),
     index("host_sandbox_user").on(table.userId),
     index("host_sandbox_device").on(table.deviceId),
     index("host_sandbox_organization").on(table.organizationId),

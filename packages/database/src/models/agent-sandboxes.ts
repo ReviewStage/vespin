@@ -87,7 +87,7 @@ const savedAndDeleted = exists(
     .where(
       and(
         eq(agentSessionSandboxTable.agentId, agentSandboxTable.agentId),
-        eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName),
+        eq(agentSessionSandboxTable.sandboxId, agentSandboxTable.sandboxId),
         isNotNull(agentSessionSandboxTable.instanceDeletedAt),
         isNotNull(agentSessionSandboxTable.snapshotId),
       ),
@@ -203,7 +203,7 @@ const sessionsNaming = (db: DatabaseClient, placed?: SQL) =>
   db
     .select({ sessionId: agentSessionSandboxTable.sessionId })
     .from(agentSessionSandboxTable)
-    .where(and(eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName), placed));
+    .where(and(eq(agentSessionSandboxTable.sandboxId, agentSandboxTable.sandboxId), placed));
 
 function namespaceHolds(db: DatabaseClient, namespace: string, providers: readonly string[]) {
   return or(
@@ -253,7 +253,7 @@ const findReleasable = SqlSchema.findAll({
       db
         .select({ sandboxName: agentSandboxTable.sandboxName, state: agentSandboxTable.state })
         .from(agentSandboxTable)
-        .leftJoin(hostSandboxTable, eq(hostSandboxTable.name, agentSandboxTable.sandboxName))
+        .leftJoin(hostSandboxTable, eq(hostSandboxTable.sandboxId, agentSandboxTable.sandboxId))
         .leftJoin(device, eq(device.id, hostSandboxTable.deviceId))
         .where(
           and(
@@ -286,7 +286,7 @@ function deletedHostDue(bounds: AgentSandboxReleaseBounds) {
         .from(hostSandboxTable)
         .where(
           and(
-            eq(hostSandboxTable.name, agentSandboxTable.sandboxName),
+            eq(hostSandboxTable.sandboxId, agentSandboxTable.sandboxId),
             eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.DELETED),
           ),
         ),
@@ -403,7 +403,7 @@ const findRunningOfWorkspace = SqlSchema.findAll({
         .innerJoin(
           agentSandboxTable,
           and(
-            eq(agentSandboxTable.sandboxName, sandboxRecordedFor(conversations.runtimeSessionId)),
+            eq(agentSandboxTable.sandboxId, sandboxRecordedFor(conversations.runtimeSessionId)),
             eq(agentSandboxTable.agentId, agentTable.id),
           ),
         )
@@ -563,7 +563,7 @@ const markIdleUnused = SqlSchema.findAll({
                 .innerJoin(
                   agentSessionSandboxTable,
                   and(
-                    eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName),
+                    eq(agentSessionSandboxTable.sandboxId, agentSandboxTable.sandboxId),
                     eq(agentSessionSandboxTable.agentId, agentSandboxTable.agentId),
                   ),
                 )
@@ -627,7 +627,7 @@ const findIdle = SqlSchema.findAll({
           agentSessionSandboxTable,
           and(
             eq(agentSessionSandboxTable.agentId, agentSandboxTable.agentId),
-            eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName),
+            eq(agentSessionSandboxTable.sandboxId, agentSandboxTable.sandboxId),
             eq(agentSessionSandboxTable.provider, provider),
             eq(agentSessionSandboxTable.namespace, namespace),
           ),
@@ -680,7 +680,7 @@ const findPausedUnused = SqlSchema.findAll({
           agentSessionSandboxTable,
           and(
             eq(agentSessionSandboxTable.agentId, agentSandboxTable.agentId),
-            eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName),
+            eq(agentSessionSandboxTable.sandboxId, agentSandboxTable.sandboxId),
             eq(agentSessionSandboxTable.provider, provider),
             eq(agentSessionSandboxTable.namespace, namespace),
           ),
@@ -804,7 +804,7 @@ const findStillDeletePending = SqlSchema.findAll({
 export function sandboxRecordedFor(session: SQLWrapper): SQL<string | null> {
   return sql<
     string | null
-  >`(select ${agentSessionSandboxTable.instanceId} from ${agentSessionSandboxTable} where ${agentSessionSandboxTable.sessionId} = ${session})`;
+  >`(select ${agentSessionSandboxTable.sandboxId} from ${agentSessionSandboxTable} where ${agentSessionSandboxTable.sessionId} = ${session})`;
 }
 
 export function recordAgentSandboxBooting(

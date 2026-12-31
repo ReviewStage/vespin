@@ -403,7 +403,7 @@ export function agentsStatement(
         .leftJoin(
           agentSandboxTable,
           and(
-            eq(agentSandboxTable.sandboxName, sandboxRecordedFor(conversations.runtimeSessionId)),
+            eq(agentSandboxTable.sandboxId, sandboxRecordedFor(conversations.runtimeSessionId)),
             eq(agentSandboxTable.agentId, agentTable.id),
           ),
         )

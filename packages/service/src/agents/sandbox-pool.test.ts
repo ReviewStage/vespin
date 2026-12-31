@@ -548,6 +548,7 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
             sessionId: record?.sessionId === launch.sessionId,
             agentId: record?.agentId === launch.agentId,
             instanceId: record?.instanceId === launch.name,
+            sandboxId: record?.sandboxId !== null,
           },
           from: box?.from,
           vcpus: box?.vcpus,
@@ -560,6 +561,7 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
       const own = yield* seen(made);
       expect(own.owners).toEqual([{ workspace: true, agent: true }]);
       expect(own.record.instanceId).toBe(true);
+      expect(own.record.sandboxId).toBe(true);
       expect(own.env).toEqual(SANDBOX_ENV);
       expect(yield* seen(claimed)).toEqual(own);
     }),
