@@ -15,7 +15,6 @@ import {
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { accountPreference } from "@repo/database/schemas/preferences";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import {
@@ -667,36 +666,6 @@ it.layer(getTestDB())("send_slack_message's chat line", (it) => {
       expect(stranger.status, "another member's Manager can't reach that DM").toBe(
         ACTION_RESULT_STATUS.REJECTED,
       );
-    }),
-  );
-
-  it.effect("DMs a member who once turned Slack notifications off", () =>
-    Effect.gen(function* () {
-      const manager = yield* openAgent(AGENT_KIND.MANAGER);
-      yield* Effect.flatMap(Database, (db) =>
-        db.insert(accountPreference).values({ userId: manager.userId, slackNotifications: false }),
-      );
-
-      const slack: SlackWebApi = (method, args) => {
-        switch (method) {
-          case "users.lookupByEmail":
-            return Effect.succeed({ ok: true, user: { id: "U0OWNER" } });
-          case "conversations.open":
-            return Effect.succeed({ ok: true, channel: { id: "D0001" } });
-          case "chat.postMessage":
-            return Effect.succeed({ ok: true, channel: "D0001", ts: "1700000000.000100" });
-          default:
-            return slackWithChannel(method, args);
-        }
-      };
-
-      const answer = yield* runSendSlackMessage(
-        { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: randomUUID() },
-        unparsedWire({ member: manager.userId, thread: "new", text: "Pricing ships Friday." }),
-        () => Promise.reject(new Error("the sandbox was opened")),
-      ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)));
-
-      expect(answer.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
     }),
   );
 

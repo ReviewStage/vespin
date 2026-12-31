@@ -7,12 +7,7 @@ import { CLIENT_PLATFORM, presentedClient } from "@repo/features/client-identity
 import { type HostedContract, hostedOperations } from "@repo/features/contract";
 import type { PresenceDoneAnswer } from "@repo/features/presence-wire";
 import type { TimeZoneDoneAnswer } from "@repo/features/time-zone-wire";
-import {
-  isNewAgentServersOffJson,
-  newAgentServersOffFrom,
-  newAgentServersOffJsonOf,
-} from "@repo/settings";
-import { Clock, Effect, Predicate } from "effect";
+import { Clock, Effect } from "effect";
 import { isAdminRole } from "../admin/admin-access.js";
 import { idleCheckInsResumed } from "../agents/idle-check-ins.js";
 import { standingSupportAccess } from "../auth/auth-policy.js";
@@ -85,15 +80,7 @@ export function accountProcedures(
     writePreferences: handle(
       hostedOperations["account.writePreferences"],
       function* ({ input, db }) {
-        const asked = input.newAgentServersOff;
-
-        if (!Predicate.isString(asked) || !isNewAgentServersOffJson(asked))
-          return yield* writeOwnPreferences(seams, db, input);
-
-        return yield* writeOwnPreferences(seams, db, {
-          ...input,
-          newAgentServersOff: newAgentServersOffJsonOf(newAgentServersOffFrom(asked)),
-        });
+        return yield* writeOwnPreferences(seams, db, input);
       },
     ),
 

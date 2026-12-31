@@ -62,11 +62,7 @@ import { mcpClientsRead } from "../member-mcp/mcp-client-operations.js";
 import { memberMcpResourceUrl } from "../member-mcp/resource.js";
 import type { SlackApp } from "../slack/slack-app.js";
 import type { SlackBot } from "../slack/slack-bot.js";
-import {
-  readSlackBot,
-  SlackBotUpdateUnconfirmed,
-  updateSlackBot,
-} from "../slack/slack-bot-operations.js";
+import { readSlackBot } from "../slack/slack-bot-operations.js";
 import type { LinearApp } from "../triggers/linear/linear-app-config.js";
 import type { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 import { readWorkspaceSentry } from "../triggers/sentry/sentry-installations.js";
@@ -93,9 +89,7 @@ type SetupServices =
   | LinearApp
   | SentryApp;
 
-type SetupFailure = HostedRefusal | SlackBotUpdateUnconfirmed;
-
-type SetupWork<A> = Effect.Effect<A, SetupFailure, SetupServices>;
+type SetupWork<A> = Effect.Effect<A, HostedRefusal, SetupServices>;
 
 const S = WORKSPACE_SETUP_SUBJECT;
 
@@ -187,7 +181,6 @@ const SETUP_REFUSAL = {
   ALREADY: "Not run: that address is already a member's or already invited.",
   INVALID: "Not run: the value is not one it takes.",
   UNAVAILABLE: "Not run: it could not be reached just now. The call may be made again.",
-  UNCONFIRMED: "The change was sent, but could not be read back; list it before trying again.",
 } as const;
 
 const isInvitedEmail = Schema.is(workspaceInviteRequestSchema.fields.email);
@@ -588,7 +581,7 @@ function slackChange(
   if (action !== A.CHANGE || input.id !== undefined || input.checked === undefined)
     return undefined;
 
-  return updateSlackBot(reach.db, reach.workspaceId, { notifications: input.checked });
+  return readSlackBot(reach.db, reach.workspaceId);
 }
 
 function doneAtOnce(
@@ -818,11 +811,9 @@ export function runWorkspaceSetup(
   ).pipe(
     Effect.catch((refusal) =>
       Effect.succeed(
-        refusal instanceof SlackBotUpdateUnconfirmed
-          ? agentToolRejected(SETUP_REFUSAL.UNCONFIRMED)
-          : refusal.error === HOSTED_API_ERROR.METHOD_NOT_ALLOWED
-            ? agentToolRejected(SETUP_REFUSAL.NOT_TAKEN)
-            : agentToolRejected(refusalWords(refusal)),
+        refusal.error === HOSTED_API_ERROR.METHOD_NOT_ALLOWED
+          ? agentToolRejected(SETUP_REFUSAL.NOT_TAKEN)
+          : agentToolRejected(refusalWords(refusal)),
       ),
     ),
   );
