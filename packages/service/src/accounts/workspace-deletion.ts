@@ -1,3 +1,4 @@
+import { deleteWorkspaceViewChoices } from "@repo/database/models/account-view-choices";
 import { sessionSandboxesOf } from "@repo/database/models/agent-session-sandboxes";
 import { attachmentBlobPurgeNudged } from "@repo/database/models/attachment-blob-tombstones";
 import { workspaceScheduledAutomations } from "@repo/database/models/automation-store";
@@ -31,6 +32,7 @@ import {
 import { schedulesForgotten } from "../automations/automation-cadence.js";
 
 export interface WorkspaceDeletionPending {
+  readonly organizationId: string;
   readonly conversationIds: readonly string[];
   readonly followed: readonly FollowedTarget[];
   readonly taskIds: readonly string[];
@@ -88,6 +90,7 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
     ];
 
     return {
+      organizationId,
       conversationIds: agents.map((agent) => agent.conversationId),
       followed,
       taskIds,
@@ -109,6 +112,11 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
 
 export const afterWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/afterWorkspaceDeletion")(
   function* (pending: WorkspaceDeletionPending) {
+    yield* deleteWorkspaceViewChoices(pending.organizationId).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The workspace's deletion left its view choices standing", failure),
+      ),
+    );
     yield* deleteConversations(pending.conversationIds).pipe(
       Effect.catch((failure) =>
         Effect.logError(

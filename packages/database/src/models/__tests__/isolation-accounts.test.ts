@@ -23,7 +23,6 @@ import { TestClock } from "effect/testing";
 import { Database, type DatabaseServices, type StoreFailure } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { LATER_SUBJECT } from "../../later-vocabulary.js";
-import { accountViewChoice } from "../../schemas/account-view-choice.js";
 import {
   account,
   oauthAccessToken,
@@ -341,15 +340,18 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       Effect.gen(function* () {
         const db = yield* Database;
 
-        const rows = yield* db
-          .select({
-            organizationId: accountViewChoice.organizationId,
-            value: accountViewChoice.value,
-          })
-          .from(accountViewChoice)
-          .where(eq(accountViewChoice.userId, userId));
+        const [row] = yield* db
+          .select({ preferences: user.preferences })
+          .from(user)
+          .where(eq(user.id, userId));
 
-        return Object.fromEntries(rows.map((row) => [row.organizationId ?? "account", row.value]));
+        const { account = {}, workspaces = {} } = row?.preferences.viewChoices ?? {};
+
+        return Object.fromEntries(
+          Object.entries({ ...workspaces, account }).flatMap(([place, kept]) =>
+            Object.values(kept).map(({ value }) => [place, value]),
+          ),
+        );
       });
 
     it.effect("one account cannot keep a choice in another's workspace, or touch another's", () =>
