@@ -97,6 +97,7 @@ import {
 import { afterResponse } from "../http/after-response.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import { logStoreFailureAmong } from "../http/store-failure.js";
+import { steerChatWords } from "../inbox/member-answer.js";
 import { listWorkspaces } from "../live/reads/workspaces.js";
 import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { settledTaskRefusal } from "../tasks/task-finish.js";
@@ -746,7 +747,9 @@ const memberMessage = (
       const line = { text, clientKey: call.clientKey };
 
       const sent = yield* Effect.result(
-        steerMemberWords(call.writer, userId, agent, chat === undefined ? line : { ...line, chat }),
+        chat === undefined
+          ? steerMemberWords(call.writer, userId, agent, line)
+          : steerChatWords(call.writer, yield* memberDb(userId), agent, { ...line, chat }),
       );
 
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));

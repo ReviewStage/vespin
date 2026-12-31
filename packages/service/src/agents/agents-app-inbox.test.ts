@@ -73,6 +73,7 @@ import {
   AGENT_MACHINE,
   AGENT_PAYER,
   agentAnswerSchema,
+  agentChatSendAnswerSchema,
   agentMessagesAnswerSchema,
 } from "@repo/features/agent-wire";
 import { SCHEDULE_PRESET } from "@repo/features/automation-schedule";
@@ -188,6 +189,7 @@ import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import { agentPaidBy } from "../testing/agent-payer.js";
 import {
   ACCOUNT_INBOX,
+  AGENT_CHAT_MESSAGES,
   AGENT_MESSAGES,
   chatMessagePath,
   fakeAgentSessions,
@@ -1682,6 +1684,67 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         );
         assert.ok(heard.includes(`message ${said.id} in thread a1b2c3d4:`), heard);
         assert.ok(heard.includes('Answering your ask \\"App icon: sign off?\\": Chose'), heard);
+      }),
+  );
+
+  it.effect(
+    "a plain chat reply in an ask's thread from the member it waits on answers the ask once however often it is sent, while a teammate's leaves it open",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const asked = yield* askedOnManagerChat(agentSessions);
+        const { owner, other, task, agent, ask, askId, item, read } = asked;
+        yield* joinWorkspace(task.workspaceId, other);
+
+        const reply = (userId: string, text: string, clientKey: string = randomUUID()) =>
+          Effect.map(
+            ask(
+              request(AGENT_CHAT_MESSAGES, userId, {
+                method: "POST",
+                id: agent.id,
+                body: { id: clientKey, text, clientKey, threadRoot: "a1b2c3d4" },
+              }),
+            ),
+            (answered) =>
+              readAnswer(agentChatSendAnswerSchema, HOSTED_HTTP_STATUS.ACCEPTED, answered)
+                .messageId,
+          );
+
+        const standing = Effect.map(read(), ({ items }) => items.find(({ id }) => id === item.id));
+
+        yield* TestClock.adjust("1 second");
+        yield* reply(other, "I like it.");
+        assert.equal((yield* standing)?.status, INBOX_STATUS.OPEN, "a teammate's words");
+
+        yield* TestClock.adjust("1 second");
+        const clientKey = randomUUID();
+        const landed = yield* reply(owner, "Make it bluer first.", clientKey);
+        const sends = agentSessions.sent.length;
+        const again = yield* reply(owner, "Make it bluer first.", clientKey);
+
+        assert.deepEqual([landed, again], [clientKey, clientKey]);
+        assert.equal(agentSessions.sent.length, sends, "the retry is not heard twice");
+
+        const answered = yield* standing;
+        assert.equal(answered?.status, INBOX_STATUS.ANSWERED);
+        assert.deepEqual(
+          answered?.thread?.slice(1).map(({ text, answers }) => ({ text, answers })),
+          [
+            {
+              text: "Make it bluer first.",
+              answers: { ask: askId, reply: INBOX_REPLY.ANSWERED },
+            },
+          ],
+        );
+
+        const chat = yield* readManagerChatThread(yield* memberDb(owner), agent.id, "a1b2c3d4");
+        assert.deepEqual(
+          chat.map(({ id, text }) => (id === clientKey ? [id, text] : text)),
+          ["Here's the icon for sign-off.", "I like it.", [clientKey, "Make it bluer first."]],
+        );
+
+        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
+        assert.ok(heard.includes('Answering your ask \\"App icon: sign off?\\"'), heard);
       }),
   );
 

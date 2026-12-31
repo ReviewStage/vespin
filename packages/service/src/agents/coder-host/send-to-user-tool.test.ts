@@ -87,7 +87,11 @@ import { and, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option } from "effect";
 import { expect } from "vitest";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
-import { agentInboxItemOfKey, memberAgentInboxItems } from "../../inbox/inbox-store.js";
+import {
+  agentInboxItemOfKey,
+  memberAgentInboxItems,
+  openAsksInThread,
+} from "../../inbox/inbox-store.js";
 import { AGENT_WAIT_OUTCOME, runWaitForAgent } from "../../member-mcp/wait.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
@@ -1454,11 +1458,13 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
   );
 
   it.effect(
-    "an ask beside an open one in its thread is refused with that ask's words, and taken once it names that ask as the one it replaces",
+    "a second ask in a thread is refused in the turn that asked the first unless it names that ask, and replaces the open one in a later turn",
     () =>
       Effect.gen(function* () {
         const manager = yield* openManager;
         const poster = { userId: manager.userId, agentId: manager.id };
+        const target = { userId: manager.userId, conversationId: manager.conversationId };
+        yield* openRunningTurn(target, []);
 
         const first = yield* asked(manager, {
           text: "Which queue sends the invitation emails?",
@@ -1520,15 +1526,23 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         assert.equal(replaced.status, INBOX_STATUS.CLOSED);
         const foldedKey = String(folded.message_id);
 
+        yield* openRunningTurn(target, []);
+
         const again = yield* asked(manager, {
           text: "Which queue, which region, and who owns the sender domain?",
           thread: queueKey,
           ask: { type: INBOX_ASK.ANSWER },
-          replaces: foldedKey,
         });
 
         assert.equal(again.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(again));
         const againKey = String(again.message_id);
+
+        const opens = yield* openAsksInThread(poster, queueKey);
+        assert.deepEqual(
+          opens.map(({ key }) => key),
+          [againKey],
+          "one ask stands open in the thread",
+        );
 
         const itemOf = (key: string) =>
           Effect.map(agentInboxItemOfKey(poster, key), Option.getOrThrow);
