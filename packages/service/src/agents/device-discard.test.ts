@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
@@ -13,8 +14,13 @@ import {
   sessionBroken,
 } from "@repo/database/models/claude-session-entries";
 import { registerDevice } from "@repo/database/models/device-store";
-import { markHostSandboxWanted, recordHostSandbox } from "@repo/database/models/host-sandboxes";
+import {
+  hostSandboxNamed,
+  markHostSandboxWanted,
+  recordHostSandbox,
+} from "@repo/database/models/host-sandboxes";
 import { agentTable } from "@repo/database/schemas/agent";
+import { organization } from "@repo/database/schemas/auth";
 import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { task } from "@repo/database/schemas/task";
 import {
@@ -42,11 +48,13 @@ import { eq } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { beforeAccountDeletion } from "../accounts/account-deletion.js";
+import { beforeWorkspaceDeletion } from "../accounts/workspace-deletion.js";
 import { keptAfterResponse } from "../http/after-response.js";
 import { accountDeletionTestServices } from "../testing/account-deletion-services.js";
 import { hostSandboxOver } from "../testing/host-sandbox-fake.js";
 import { archivedWithDoneTask } from "./agent-change.js";
 import { deletedStoppedAgent } from "./agent-lifecycle.js";
+import { agentSandboxTags } from "./agent-sandbox-open.js";
 import { CODER } from "./coder-host/bounds.js";
 import { holdingRunner } from "./coder-host/runner-lease.js";
 import {
@@ -75,7 +83,7 @@ const hostVmAgent = (host: { userId: string; deviceId: string; organizationId: s
     const names: string[] = [];
 
     for (let made = 0; made < vms; made++) {
-      const vm = hostSandboxOn(host, { agentId });
+      const vm = hostSandboxOn(host, agentSandboxTags(randomUUID(), { ...host, id: agentId }));
       yield* recordHostSandbox(vm);
       names.push(vm.name);
     }
@@ -208,6 +216,35 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
       assert.deepEqual(cloud.state.deleted, []);
     }),
   );
+
+  it.effect(
+    "are deleted with their workspace before its rows go, and another workspace's stay",
+    () =>
+      Effect.gen(function* () {
+        const onHost = memorySandbox();
+        const { cloud, sandbox } = yield* hostAndCloud(onHost.service);
+        const owner = yield* openAccount;
+        const host = yield* openHost(owner);
+        const left = yield* hostVmAgent(host, 2);
+        const kept = yield* hostVmAgent(yield* openHost(owner));
+
+        standingOn(onHost, [...left.vms, ...kept.vms]);
+
+        yield* beforeWorkspaceDeletion(host.organizationId).pipe(
+          Effect.provideService(SandboxRegistry, sandbox),
+        );
+        yield* Database.use((db) =>
+          db.delete(organization).where(eq(organization.id, host.organizationId)),
+        );
+
+        const rows = yield* Effect.forEach([...left.vms, ...kept.vms], hostSandboxNamed);
+
+        assert.deepEqual([...onHost.state.deleted].sort(), [...left.vms].sort());
+        assert.deepEqual(cloud.state.deleted, []);
+        assert.deepEqual(rows.map(Option.isSome), [false, false, true]);
+      }),
+  );
+
   it.effect(
     "are read under each agent's lease, so one an archive tombstoned meanwhile never reaches the cloud",
     () =>

@@ -1,3 +1,4 @@
+import type { StoreFailure } from "@repo/database/core/query";
 import { type Agent, readAgent, readAgentRouting } from "@repo/database/models/agent-store";
 import { holdsSession, markSessionBroken } from "@repo/database/models/claude-session-entries";
 import {
@@ -13,12 +14,12 @@ import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { DEVICE_AGENT_LINE_KIND } from "@repo/features/device-agent-wire";
 import { Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
-import { AGENT_TAG } from "./agent-sandbox-open.js";
+import { AGENT_TAG, ORGANIZATION_TAG } from "./agent-sandbox-open.js";
 import { holdingRunner } from "./coder-host/runner-lease.js";
 import { hostVmSandbox } from "./machine/host-sandbox.js";
 import { runsInSandbox, runsOnHostVm } from "./machine/in-sandbox.js";
 
-const ACCOUNT_HOST_VMS = {
+const STANDING_HOST_VMS = {
   CONCURRENCY: 4,
   BUDGET: Duration.seconds(15),
 } as const;
@@ -58,19 +59,18 @@ const byAgent = (rows: readonly HostSandbox[]) => {
   return [...grouped];
 };
 
-const accountVmsDeleted = ([agentId, rows]: readonly [string | undefined, HostSandbox[]]) => {
-  const whose = "a deleted account's";
-
-  return (
-    agentId === undefined
-      ? vmsDeleted(rows, whose)
-      : holdingRunner(agentId, hostVmsDeleted(agentId, whose))
+const agentVmsDeleted = (
+  [agentId, rows]: readonly [string | undefined, HostSandbox[]],
+  whose: string,
+) =>
+  (agentId === undefined
+    ? vmsDeleted(rows, whose)
+    : holdingRunner(agentId, hostVmsDeleted(agentId, whose))
   ).pipe(
     Effect.catch((failure) =>
-      Effect.logWarning(`a deleted account's host VM was not deleted: ${failure._tag}`),
+      Effect.logWarning(`${whose} host VM was not deleted: ${failure._tag}`),
     ),
   );
-};
 
 const hostVmsDeletedWhileArchived = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Pick<Agent, "id" | "userId">,
@@ -149,23 +149,35 @@ export const hostVmsDeletedAfterResponse = (agents: ReadonlyArray<Pick<Agent, "i
     Effect.forEach(agents, hostVmsDeletedOrLogged, { discard: true }),
   );
 
-export const accountHostVmsDeleted = (userId: string) =>
-  standingHostSandboxesOf(userId).pipe(
+const standingVmsDeleted = <R>(
+  standing: Effect.Effect<readonly HostSandbox[], StoreFailure, R>,
+  whose: string,
+) =>
+  standing.pipe(
     Effect.flatMap((rows) =>
-      Effect.forEach(byAgent(rows), accountVmsDeleted, {
-        concurrency: ACCOUNT_HOST_VMS.CONCURRENCY,
+      Effect.forEach(byAgent(rows), (each) => agentVmsDeleted(each, whose), {
+        concurrency: STANDING_HOST_VMS.CONCURRENCY,
         discard: true,
       }),
     ),
-    Effect.timeoutOption(ACCOUNT_HOST_VMS.BUDGET),
+    Effect.timeoutOption(STANDING_HOST_VMS.BUDGET),
     Effect.flatMap((finished) =>
       Option.isSome(finished)
         ? Effect.void
-        : Effect.logWarning("a deleted account's host VMs were not all deleted within its budget"),
+        : Effect.logWarning(`${whose} host VMs were not all deleted within their budget`),
     ),
     Effect.catch((failure) =>
-      Effect.logWarning(`a deleted account's host VMs could not be read: ${failure._tag}`),
+      Effect.logWarning(`${whose} host VMs could not be read: ${failure._tag}`),
     ),
+  );
+
+export const accountHostVmsDeleted = (userId: string) =>
+  standingVmsDeleted(standingHostSandboxesOf(userId), "a deleted account's");
+
+export const workspaceHostVmsDeleted = (organizationId: string) =>
+  standingVmsDeleted(
+    hostSandboxesTagged(ORGANIZATION_TAG, organizationId),
+    "a deleted workspace's",
   );
 
 export const hostVmsDeletedWithAgents = (

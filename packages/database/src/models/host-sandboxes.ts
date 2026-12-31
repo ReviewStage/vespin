@@ -26,7 +26,7 @@ const HostSandboxSchema = Schema.Struct({
   name: Schema.String,
   userId: Schema.String,
   deviceId: Schema.String,
-  organizationId: Schema.NullOr(Schema.String),
+  organizationId: Schema.String,
   kind: Schema.Literals(Object.values(HOST_SANDBOX_KIND)),
   tags: Schema.Record(Schema.String, Schema.String),
   imageDigest: Schema.String,
@@ -407,7 +407,7 @@ const setRunBegun = SqlSchema.void({
 const HostAgentSchema = Schema.Struct({
   userId: Schema.String,
   deviceId: Schema.String,
-  organizationId: Schema.NullOr(Schema.String),
+  organizationId: Schema.String,
 });
 
 type HostAgent = typeof HostAgentSchema.Type;

@@ -845,12 +845,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
 
       if (Option.isNone(agent)) return yield* Effect.fail(unavailable(call, SAID.NO_AGENT));
 
-      const { userId, deviceId, organizationId } = agent.value;
-
-      const ready =
-        organizationId === null
-          ? Option.none()
-          : yield* stored(call)(hostWorkspaceSeed({ userId, deviceId, organizationId }));
+      const ready = yield* stored(call)(hostWorkspaceSeed(agent.value));
 
       return yield* madeFor(
         call,

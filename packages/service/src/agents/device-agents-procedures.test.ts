@@ -332,12 +332,13 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
         yield* statusOf(macRegister(secret, mine));
         yield* statusOf(macRegister(theirSecret, theirs));
         const at = new Date("2026-12-07T12:00:00Z");
+        const organizationId = yield* openWorkspace(owner);
 
         const vmOf = (userId: string, deviceId: string, name: string, deleted = false) => ({
           name,
           userId,
           deviceId,
-          organizationId: null,
+          organizationId,
           kind: HOST_SANDBOX_KIND.AGENT,
           tags: {},
           imageDigest: "sha256:fixture",
