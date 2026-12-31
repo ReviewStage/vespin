@@ -1,10 +1,4 @@
 import {
-  BROWSER_TABS_PLACE,
-  type BrowserTabsPlace,
-  browserTabsPlaceId,
-  browserTabsPlaceKind,
-} from "@repo/features/agent-browser-tab-wire";
-import {
   type AgentInboxScope,
   type AgentTranscriptKey,
   agentInboxScopeSchema,
@@ -13,13 +7,6 @@ import {
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { PAGE_OWNER, type PagePlace } from "@repo/features/page-wire";
-import {
-  COMMENT_SUBJECT,
-  type TasksCommentsFollow,
-  type TasksLinkStandingParams,
-  tasksCommentsFollowSchema,
-} from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppHostRead,
@@ -82,8 +69,6 @@ class LiveReadFailed extends Error {
 
 type InboxHolderKey = AgentInboxScope;
 
-type LinkStandingKey = TasksLinkStandingParams;
-
 const readHolder = Schema.decodeUnknownSync(agentInboxScopeSchema);
 
 const readPoolRowsFollow = Schema.decodeUnknownSync(poolRowsFollowSchema);
@@ -138,50 +123,13 @@ function followAndRetry<Follow extends LiveFollowKind, Retry extends LiveRetryKi
   } satisfies LiveActs;
 }
 
-const noInput = (): void => undefined;
-
-const agentIn = ([agentId = ""]: readonly LiveReadId[]) => ({ agentId: String(agentId) });
-
-const taskIn = ([taskId = ""]: readonly LiveReadId[]) => ({ taskId: String(taskId) });
-
 const workspaceIn = ([workspaceId = ""]: readonly LiveReadId[]) => ({
   workspaceId: String(workspaceId),
 });
 
-export type CommentSubject = TasksCommentsFollow;
-
-const readCommentSubject = Schema.decodeUnknownSync(tasksCommentsFollowSchema);
-
 const LIVE_ACTS = {
-  [LIVE_READ.ACCOUNT_PREFERENCES]: { retry: () => askAct(ACT_KIND.AGENTS_PREFERENCES_RETRY) },
   [LIVE_READ.INBOX_ITEMS]: { retry: () => askAct(ACT_KIND.AGENTS_INBOX_ITEMS_RETRY) },
-  [LIVE_READ.MODELS]: followAndRetry(
-    ACT_KIND.AGENTS_MODELS_FOLLOW,
-    ACT_KIND.AGENTS_MODELS_RETRY,
-    noInput,
-  ),
-  [LIVE_READ.PERSON_PAGE]: followAndRetry(
-    ACT_KIND.TASKS_PERSON_PAGE_FOLLOW,
-    ACT_KIND.TASKS_PERSON_PAGE_RETRY,
-    ([workspaceId = "", personId = ""]) => ({
-      workspaceId: String(workspaceId),
-      personId: String(personId),
-    }),
-  ),
   [LIVE_READ.TASK_PAGE]: followOnly(ACT_KIND.TASKS_SETTLED_FOLLOW, workspaceIn),
-  [LIVE_READ.COMPUTER_USE_STATUS]: followAndRetry(
-    ACT_KIND.COMPUTER_USE_STATUS_FOLLOW,
-    ACT_KIND.COMPUTER_USE_STATUS_RETRY,
-    ([userId = ""]) => ({ userId: String(userId) }),
-  ),
-  [LIVE_READ.AGENT_FOLLOWERS]: followAndRetry(
-    ACT_KIND.AGENTS_FOLLOWERS_FOLLOW,
-    ACT_KIND.AGENTS_FOLLOWERS_RETRY,
-    ([workspaceId = "", agentId = ""]) => ({
-      workspaceId: String(workspaceId),
-      agentId: String(agentId),
-    }),
-  ),
   [LIVE_READ.INBOX_THREAD_OLDER]: followOnly(
     ACT_KIND.AGENTS_INBOX_THREAD_OLDER_FOLLOW,
     ([workspaceId = "", itemId = ""]) => ({
@@ -226,49 +174,11 @@ const LIVE_ACTS = {
       };
     },
   ),
-  [LIVE_READ.LINK_STANDINGS]: followOnly(
-    ACT_KIND.TASKS_LINK_STANDING_FOLLOW,
-    ([workspaceId = "", address = ""]) => ({
-      workspaceId: String(workspaceId),
-      address: String(address),
-    }),
-  ),
-  [LIVE_READ.PAGES]: followOnly(ACT_KIND.TASKS_PAGES_FOLLOW, ([owner, id = ""]) =>
-    owner === PAGE_OWNER.AGENT ? { agentId: String(id) } : { taskId: String(id) },
-  ),
-  [LIVE_READ.BROWSER_TABS]: followOnly(ACT_KIND.TASKS_BROWSER_TABS_FOLLOW, ([kind, id = ""]) =>
-    kind === BROWSER_TABS_PLACE.TASK ? { taskId: String(id) } : { agentId: String(id) },
-  ),
-  [LIVE_READ.HELD_TASK]: followAndRetry(
-    ACT_KIND.TASKS_HELD_FOLLOW,
-    ACT_KIND.TASKS_HELD_RETRY,
-    taskIn,
-  ),
-  [LIVE_READ.DESCRIPTION_COMMENTS]: followAndRetry(
-    ACT_KIND.TASKS_COMMENTS_FOLLOW,
-    ACT_KIND.TASKS_COMMENTS_RETRY,
-    (_ids, meta) => readCommentSubject(meta?.follow),
-  ),
   [LIVE_READ.TRANSCRIPT]: followAndRetry(
     ACT_KIND.AGENTS_TRANSCRIPT,
     ACT_KIND.AGENTS_TRANSCRIPT_RETRY,
     ([agentId = "", callId]) =>
       transcriptOf(String(agentId), callId === undefined ? undefined : String(callId)),
-  ),
-  [LIVE_READ.HISTORY]: followAndRetry(
-    ACT_KIND.TASKS_HISTORY_FOLLOW,
-    ACT_KIND.TASKS_HISTORY_RETRY,
-    taskIn,
-  ),
-  [LIVE_READ.WORKSPACE_TOOLS]: followAndRetry(
-    ACT_KIND.AGENTS_WORKSPACE_TOOLS_FOLLOW,
-    ACT_KIND.AGENTS_WORKSPACE_TOOLS_RETRY,
-    agentIn,
-  ),
-  [LIVE_READ.SHOWN_AGENTS]: followAndRetry(
-    ACT_KIND.AGENTS_SHOWN_FOLLOW,
-    ACT_KIND.AGENTS_SHOWN_RETRY,
-    agentIn,
   ),
 } satisfies Readonly<Partial<Record<LiveReadName, LiveActs>>>;
 
@@ -472,40 +382,6 @@ export function useLiveRead<Read extends FollowedReadName>(
   return useHostLiveRead<Read>(hostQueryOf(query) as Parameters<typeof useHostLiveRead<Read>>[0]);
 }
 
-function accountIds(accountId: string | undefined): readonly string[] | undefined {
-  return accountId === undefined ? undefined : [accountId];
-}
-
-export const accountPreferencesQuery = (
-  accountId: string | undefined,
-  workspaceId: string | undefined,
-) =>
-  liveReadQuery(
-    LIVE_READ.ACCOUNT_PREFERENCES,
-    accountId === undefined || workspaceId === undefined ? undefined : [accountId, workspaceId],
-  );
-
-function inWorkspace(
-  accountId: string | undefined,
-  workspaceId: string | undefined,
-): readonly string[] | undefined {
-  return accountId === undefined || workspaceId === undefined
-    ? undefined
-    : [accountId, workspaceId];
-}
-
-export const modelsQuery = (accountId: string | undefined, workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.MODELS, inWorkspace(accountId, workspaceId));
-
-export const thisMacHostQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.THIS_MAC_HOST, accountIds(accountId));
-
-export const agentFollowersQuery = (workspaceId: string | undefined, agentId: string | undefined) =>
-  liveReadQuery(
-    LIVE_READ.AGENT_FOLLOWERS,
-    workspaceId === undefined || agentId === undefined ? undefined : [workspaceId, agentId],
-  );
-
 export const inboxThreadOlderQuery = (
   workspaceId: string | undefined,
   itemId: string | undefined,
@@ -515,17 +391,8 @@ export const inboxThreadOlderQuery = (
     workspaceId === undefined || itemId === undefined ? undefined : [workspaceId, itemId],
   );
 
-export const personPageQuery = (workspaceId: string | undefined, personId: string | undefined) =>
-  liveReadQuery(
-    LIVE_READ.PERSON_PAGE,
-    workspaceId === undefined || personId === undefined ? undefined : [workspaceId, personId],
-  );
-
 export const settledRunQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.TASK_PAGE, workspaceId === undefined ? undefined : [workspaceId]);
-
-export const computerUseStatusQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.COMPUTER_USE_STATUS, accountIds(accountId));
 
 export const inboxItemsQuery = (followed = true) =>
   liveReadQuery(LIVE_READ.INBOX_ITEMS, followed ? [] : undefined);
@@ -562,12 +429,6 @@ export const poolTurnsQuery = (transcript: AgentTranscriptKey | undefined) =>
       : [transcript.agentId, transcript.callId ?? OWN_TRANSCRIPT],
   );
 
-export const linkStandingQuery = (link: LinkStandingKey | undefined) =>
-  liveReadQuery(
-    LIVE_READ.LINK_STANDINGS,
-    link === undefined ? undefined : [link.workspaceId, link.address],
-  );
-
 export const transcriptQuery = (transcript: AgentTranscriptKey | undefined) =>
   liveReadQuery(
     LIVE_READ.TRANSCRIPT,
@@ -575,62 +436,6 @@ export const transcriptQuery = (transcript: AgentTranscriptKey | undefined) =>
       ? undefined
       : [transcript.agentId, transcript.callId ?? OWN_TRANSCRIPT],
   );
-
-export const historyQuery = (taskId: string | undefined) =>
-  liveReadQuery(LIVE_READ.HISTORY, taskId === undefined ? undefined : [taskId]);
-
-export const pagesQuery = (place: PagePlace | undefined) =>
-  liveReadQuery(
-    LIVE_READ.PAGES,
-    place === undefined
-      ? undefined
-      : "taskId" in place
-        ? [PAGE_OWNER.TASK, place.taskId]
-        : [PAGE_OWNER.AGENT, place.agentId],
-  );
-
-export const browserTabsQuery = (place: BrowserTabsPlace | undefined) =>
-  liveReadQuery(
-    LIVE_READ.BROWSER_TABS,
-    place === undefined ? undefined : [browserTabsPlaceKind(place), browserTabsPlaceId(place)],
-  );
-
-export const heldTaskQuery = (taskId: string | undefined) =>
-  liveReadQuery(LIVE_READ.HELD_TASK, taskId === undefined ? undefined : [taskId]);
-
-function commentsFollowOf({ taskId, pageId, mediaId }: CommentSubject): CommentSubject {
-  return {
-    ...(taskId === undefined ? undefined : { taskId }),
-    ...(pageId === undefined ? undefined : { pageId }),
-    ...(mediaId === undefined ? undefined : { mediaId }),
-  };
-}
-
-export const descriptionCommentsQuery = (subject: CommentSubject | undefined) =>
-  liveReadQuery(
-    LIVE_READ.DESCRIPTION_COMMENTS,
-    subject === undefined
-      ? undefined
-      : subject.pageId !== undefined
-        ? [COMMENT_SUBJECT.PAGE, subject.pageId]
-        : subject.mediaId !== undefined
-          ? [COMMENT_SUBJECT.MEDIA, subject.mediaId]
-          : [COMMENT_SUBJECT.DESCRIPTION, subject.taskId ?? ""],
-    subject === undefined ? undefined : { follow: commentsFollowOf(subject) },
-  );
-
-function oneId(id: string | undefined): readonly string[] | undefined {
-  return id === undefined ? undefined : [id];
-}
-
-export const workspaceToolsQuery = (agentId: string | undefined) =>
-  liveReadQuery(LIVE_READ.WORKSPACE_TOOLS, oneId(agentId));
-
-export const shownAgentQuery = (agentId: string | undefined) =>
-  liveReadQuery(LIVE_READ.SHOWN_AGENTS, oneId(agentId));
-
-export const workspacePhotoQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.WORKSPACE_PHOTOS, oneId(workspaceId));
 
 function writeLiveReads(client: QueryClient): void {
   const document = client.getQueryData(appStateQuery.queryKey);

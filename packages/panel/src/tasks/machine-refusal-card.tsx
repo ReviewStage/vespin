@@ -15,7 +15,7 @@ import {
 } from "@repo/features/tool-call-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { heldValue } from "@repo/host/held-read";
-import { machinesQuery, useRead } from "@repo/host/react";
+import { agentWorkspaceToolsQuery, machinesQuery, useRead } from "@repo/host/react";
 import {
   BANNER_GLYPH,
   BUTTON_SIZE,
@@ -29,7 +29,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import type { UnparsedWireValue } from "@repo/wire";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useContext, useRef, useState } from "react";
 import { type ActResult, askAct, toastActFailure, toastFailure } from "../act.js";
 import { sendMutation } from "../act-mutations.js";
@@ -37,7 +37,6 @@ import { personActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { browserOnMac } from "../app-platform.js";
 import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
-import { workspaceToolsQuery } from "../live-reads.js";
 import { MacDownloadLink } from "../mac-download-link.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
@@ -174,7 +173,7 @@ function useDefaultOffers(others: readonly CallMachine[], size?: ButtonSize) {
   const taken = useRef(false);
   const [pressed, setPressed] = useState<{ id: string; moved: boolean } | undefined>(undefined);
   const press = useAsyncAction(rejectionWords);
-  const listing = useQuery(workspaceToolsQuery(agentId)).data?.machines;
+  const listing = heldValue(useRead(agentWorkspaceToolsQuery(agentId)))?.machines;
 
   const { mutateAsync: sendMessage } = useMutation(
     sendMutation(ACT_KIND.AGENTS_MESSAGE, () => SENTRY_SEND_SPAN.AGENT_SEND),

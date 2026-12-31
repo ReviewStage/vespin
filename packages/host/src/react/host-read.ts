@@ -5,6 +5,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -120,6 +121,12 @@ export function useRead<Read extends LiveReadName>(
   const query = useSameQuery(asked);
 
   return useSourceRead(query, useSource(query));
+}
+
+export function useReadHold<Read extends LiveReadName>(asked: LiveReadQuery<Read>): void {
+  const source = useSource(useSameQuery(asked));
+
+  useEffect(() => source.subscribe(() => undefined), [source]);
 }
 
 function sourcesTogether<Rows>(

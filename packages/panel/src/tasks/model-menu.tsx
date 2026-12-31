@@ -40,6 +40,7 @@ import { ROW_SEARCH } from "@repo/features/search-score";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { HELD_STANDING } from "@repo/host/held-read";
+import { useRead } from "@repo/host/react";
 import { PERMISSION_MODE_LABEL } from "@repo/settings";
 import {
   ErrorState,
@@ -56,7 +57,6 @@ import { useId, useRef, useState } from "react";
 import { useOfferedModelsQuery } from "../account-choices.js";
 import { readFailedShown } from "../failure-report.js";
 import { HarnessMark } from "../harness-mark.js";
-import { useLiveRead } from "../live-reads.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import {
   type AgentModeControl,
@@ -152,7 +152,7 @@ export function ModelsUnread({
   children: React.ReactNode;
   onRetry: (() => void) | undefined;
 }): React.JSX.Element {
-  const { held } = useLiveRead(useOfferedModelsQuery());
+  const held = useRead(useOfferedModelsQuery());
   const cause = held.standing === HELD_STANDING.NEVER_FAILED ? held.cause : undefined;
 
   return (
