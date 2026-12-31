@@ -105,7 +105,6 @@ import {
   agentLead,
   BAR_TITLE,
   type BarMenu,
-  BUTTON_LOOK,
   CHIP_MARK,
   ChipPullRequestsProvider,
   chatMessageActs,
@@ -223,6 +222,7 @@ import { useAgentRow } from "../tasks/task-windows.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { PicturesProvider } from "../use-pictures.js";
+import { FeedNotRead } from "./feed-not-read.js";
 import {
   type AskSeen,
   answeredParts,
@@ -1222,14 +1222,7 @@ function ThreadNotDrawn({
     return <EmptyState title={READING_INBOX} symbol={GLYPH.INBOX} loading />;
 
   if (feed === INBOX_FEED.FAILED) {
-    return (
-      <EmptyState
-        title={INBOX_NOT_READ}
-        symbol={GLYPH.FAILED}
-        readFailed
-        action={{ label: TRY_AGAIN_WORDS, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
-      />
-    );
+    return <FeedNotRead title={INBOX_NOT_READ} onRetry={onRetry} />;
   }
 
   return <EmptyState title={THREAD_NOT_FOUND} symbol={GLYPH.NOT_FOUND} />;
@@ -1260,26 +1253,12 @@ function useInboxFeedScreen(agentId: string) {
 
 export function inboxNotRead({ standing, retry, retryThreads }: InboxFeedRead): ReactNode {
   if (standing === HELD_STANDING.NEVER_FAILED) {
-    return (
-      <EmptyState
-        title={FEED_WORDS.notRead}
-        symbol={GLYPH.FAILED}
-        readFailed
-        action={{ label: TRY_AGAIN_WORDS, onPress: retry, look: BUTTON_LOOK.BORDERED }}
-      />
-    );
+    return <FeedNotRead title={FEED_WORDS.notRead} onRetry={retry} />;
   }
 
   if (retryThreads === undefined) return undefined;
 
-  return (
-    <EmptyState
-      title={THREADS_NOT_READ}
-      symbol={GLYPH.FAILED}
-      readFailed
-      action={{ label: TRY_AGAIN_WORDS, onPress: retryThreads, look: BUTTON_LOOK.BORDERED }}
-    />
-  );
+  return <FeedNotRead title={THREADS_NOT_READ} onRetry={retryThreads} />;
 }
 
 function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeedScreen> }) {
@@ -1294,18 +1273,7 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
   if (notRead !== undefined) return notRead;
 
   if (screen.shown.retryOlder !== undefined) {
-    return (
-      <EmptyState
-        title={words.notRead}
-        symbol={GLYPH.FAILED}
-        readFailed
-        action={{
-          label: TRY_AGAIN_WORDS,
-          onPress: screen.shown.retryOlder,
-          look: BUTTON_LOOK.BORDERED,
-        }}
-      />
-    );
+    return <FeedNotRead title={words.notRead} onRetry={screen.shown.retryOlder} />;
   }
 
   return (
