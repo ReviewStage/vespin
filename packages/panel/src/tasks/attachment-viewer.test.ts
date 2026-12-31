@@ -23,14 +23,19 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("an arrow key a control in the viewer handled leaves the file where it is", () => {
+test("an arrow key a control in the viewer handled, or one pressed in a menu, leaves the file where it is", () => {
   const walked: number[] = [];
   const root = createRoot(document.body.appendChild(document.createElement("div")));
 
-  const note = createElement("span", {
-    id: "handles-arrows",
-    onKeyDown: (event: React.KeyboardEvent) => event.preventDefault(),
-  });
+  const note = createElement(
+    "span",
+    null,
+    createElement("span", {
+      id: "handles-arrows",
+      onKeyDown: (event: React.KeyboardEvent) => event.preventDefault(),
+    }),
+    createElement("span", { id: "menu", role: "menu" }),
+  );
 
   act(() =>
     root.render(
@@ -59,6 +64,7 @@ test("an arrow key a control in the viewer handled leaves the file where it is",
     });
 
   press("#handles-arrows");
+  press("#menu");
   expect(walked).toEqual([]);
 
   press(".attachment-viewer");
