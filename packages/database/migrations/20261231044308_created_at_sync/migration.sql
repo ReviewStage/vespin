@@ -6,14 +6,6 @@ DROP TRIGGER IF EXISTS "app_sync_update" ON "task_page_version";
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS "app_sync_write" ON "task_page_version";
 --> statement-breakpoint
--- The validated checks let SET NOT NULL skip its scan.
-ALTER TABLE "description_revision" ALTER COLUMN "created_at" SET NOT NULL;--> statement-breakpoint
-ALTER TABLE "description_revision" DROP CONSTRAINT "description_revision_created_at_set";--> statement-breakpoint
-ALTER TABLE "task_page_version" ALTER COLUMN "created_at" SET NOT NULL;--> statement-breakpoint
-ALTER TABLE "task_page_version" DROP CONSTRAINT "task_page_version_created_at_set";--> statement-breakpoint
-ALTER TABLE "sync_log" ALTER COLUMN "created_at" SET NOT NULL;--> statement-breakpoint
-ALTER TABLE "sync_log" DROP CONSTRAINT "sync_log_created_at_set";
---> statement-breakpoint
 CREATE OR REPLACE FUNCTION "app_sync_description_revision"() RETURNS trigger LANGUAGE plpgsql AS $app_sync$
 DECLARE
 	sync_topics jsonb := '[]';
