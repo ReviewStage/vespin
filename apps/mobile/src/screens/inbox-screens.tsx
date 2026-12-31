@@ -31,7 +31,6 @@ import {
   INBOX_FEED_EMPTY,
   INBOX_MEDIA,
   INBOX_NOT_READ,
-  INBOX_READ_MARK,
   INBOX_SETTLED_STANDING,
   type InboxAnyHolder,
   type InboxDecideAsk,
@@ -99,7 +98,6 @@ import { loadingWords, PATH_OPENS, readFailedWords } from "@repo/features/words"
 import { INBOX_FEED, type InboxFeed, selectHeldChat } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { useFollowHold, workspaceMembersQuery } from "@repo/host/react";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ActivityRow,
   agentLead,
@@ -162,6 +160,7 @@ import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made
 import { useInboxRawText } from "../agents/use-raw-text.js";
 import { AppReadyCount } from "../app-ready.js";
 import { useAppState, useWorkspaces } from "../host/use-app-state.js";
+import { inboxItemMenu } from "../inbox/inbox-item-menu.js";
 import { useInboxPinnedFirst, useInboxScope, useInboxWhose } from "../inbox/inbox-view-choices.js";
 import {
   carriedSize,
@@ -387,12 +386,13 @@ function InboxRowView({
         ]
       : [];
 
-  const mark = {
-    label: unread ? INBOX_READ_MARK.READ : INBOX_READ_MARK.UNREAD,
-    symbol: unread ? GLYPH.MARK_READ : GLYPH.MARK_UNREAD,
-    tone: ROW_ACTION_TONE.READ,
-    onPress: () => onMark(item, !unread),
-  } as const;
+  const itemMenu = inboxItemMenu({
+    unread,
+    onCopyLink: () => keeping.copyWords(link),
+    onMark: (next) => onMark(item, next),
+  });
+
+  const mark = { ...itemMenu.mark, tone: ROW_ACTION_TONE.READ };
 
   const { by } = activity;
   const member = by.agent ? undefined : by.member;
@@ -434,14 +434,7 @@ function InboxRowView({
     leadingActions: [mark],
     link,
     menu: [
-      [
-        {
-          label: APP_SHORTCUTS[APP_COMMAND.COPY_LINK].label,
-          symbol: GLYPH.LINK,
-          tone: ROW_ACTION_TONE.NEUTRAL,
-          onPress: () => keeping.copyWords(link),
-        },
-      ],
+      [{ ...itemMenu.copyLink, tone: ROW_ACTION_TONE.NEUTRAL }],
       [mark, laterMenu(item), ...resolve],
     ],
     preview: threadPreview({
