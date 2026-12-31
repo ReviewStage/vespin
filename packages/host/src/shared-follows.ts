@@ -1,4 +1,4 @@
-import type { OpenedStream } from "../follow-stream.js";
+import type { OpenedStream } from "./follow-stream.js";
 
 export type HostFollow = <View>(
   open: () => Promise<OpenedStream<View>>,

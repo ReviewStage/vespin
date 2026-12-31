@@ -1,5 +1,7 @@
 export type { LiveReadFollow } from "../read-transport.js";
 
+export type { HostFollow } from "../shared-follows.js";
+
 export { type ActVariables, actMutation, useActMutation } from "./act-mutations.js";
 
 export { agentOriginQuery } from "./agent-origin.js";
@@ -108,8 +110,6 @@ export { readerThreadsQuery } from "./reader-threads.js";
 export { sandboxSetupQuery } from "./sandbox-setup.js";
 
 export { sandboxSizeQuery } from "./sandbox-size.js";
-
-export type { HostFollow } from "./shared-follows.js";
 
 export { shownAgentQuery } from "./shown-agent.js";
 
