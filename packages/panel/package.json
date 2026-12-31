@@ -25,6 +25,7 @@
     "./bundle-loader": "./src/bundle-loader.js",
     "./call/call-card-of": "./src/call/call-card-of.js",
     "./call/call-share-of": "./src/call/call-share-of.js",
+    "./settings/git-page": "./src/settings/git-page.js",
     "./settings/memory-page": "./src/settings/memory-page.js",
     "./settings/permission-coach-overlay": "./src/settings/permission-coach-overlay.js",
     "./settings/permission-guide-card": "./src/settings/permission-guide-card.js",
