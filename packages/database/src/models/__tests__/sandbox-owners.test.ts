@@ -38,7 +38,7 @@ it.layer(getTestDB())("a sandbox's owner", (it) => {
     }),
   );
 
-  it.effect("outlives the agent it was opened for", () =>
+  it.effect("outlives the agent it was opened for, and is not then a seed builder", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;
       const acme = yield* openWorkspace(owner);
@@ -58,7 +58,11 @@ it.layer(getTestDB())("a sandbox's owner", (it) => {
         db.delete(agentTable).where(eq(agentTable.id, agentId)),
       );
 
-      assert.deepEqual(yield* sandboxOwnersNamed([sandboxName]), new Map([[sandboxName, record]]));
+      assert.deepEqual(
+        yield* sandboxOwnersNamed([sandboxName]),
+        new Map([[sandboxName, { ...record, agentId: null }]]),
+      );
+      assert.deepEqual(yield* seedBuildersSince(acme, FIRST), []);
     }),
   );
 
