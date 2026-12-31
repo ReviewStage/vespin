@@ -41,7 +41,7 @@ import {
   UNKNOWN_AGENT_LABEL,
   UNTITLED_TASK_NAME,
 } from "@repo/features/task-wire";
-import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
@@ -1185,13 +1185,20 @@ export function managerAdmitted(
 
 const findParentStanding = SqlSchema.findOneOption({
   Request: Schema.String,
-  Result: Schema.Struct({ privateManagerId: Schema.NullOr(Schema.String) }),
+  Result: Schema.Struct({
+    organizationId: Schema.String,
+    privateManagerId: Schema.NullOr(Schema.String),
+  }),
   execute: (taskId) =>
     Database.use((db) =>
       db
-        .select({ privateManagerId: TASK_PRIVATE_MANAGER_ID })
+        .select({
+          organizationId: task.organizationId,
+          privateManagerId: TASK_PRIVATE_MANAGER_ID,
+        })
         .from(task)
-        .where(eq(task.id, taskId)),
+        .where(eq(task.id, taskId))
+        .for("key share", { of: task }),
     ),
 });
 
@@ -1213,7 +1220,7 @@ function startAdmitted<T extends NewTask>(
   started: T,
 ): Effect.Effect<
   T,
-  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused,
+  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused | TaskParentUnreached,
   DatabaseServices
 > {
   return Effect.gen(function* () {
@@ -1236,6 +1243,10 @@ function startAdmitted<T extends NewTask>(
       started.parentTaskId === undefined
         ? Option.none()
         : yield* findParentStanding(started.parentTaskId);
+
+    if (Option.isSome(parent) && parent.value.organizationId !== organizationId) {
+      return yield* new TaskParentUnreached();
+    }
 
     if (Option.isSome(parent) && parent.value.privateManagerId !== privateManagerId) {
       return yield* new TaskManagerRefused();
@@ -1288,7 +1299,7 @@ export function createTaskCommitted(
   holding: readonly string[] = [],
 ): Effect.Effect<
   TaskCommitted<StoredTask>,
-  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused,
+  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused | TaskParentUnreached,
   DatabaseServices
 > {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
@@ -1333,7 +1344,7 @@ export function createTaskCommittedOnce(
   holding: readonly string[] = [],
 ): Effect.Effect<
   TaskStartCommitted,
-  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused | TaskIdTaken,
+  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused | TaskParentUnreached | TaskIdTaken,
   DatabaseServices
 > {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
@@ -1373,7 +1384,7 @@ export function createTaskOnce(
   started: NewTask & { readonly id: string; readonly text: string },
 ): Effect.Effect<
   Option.Option<Task>,
-  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused,
+  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused | TaskParentUnreached,
   DatabaseServices
 > {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
@@ -1647,6 +1658,19 @@ const leaveSections = SqlSchema.void({
     Database.use((db) => db.delete(taskSectionEntry).where(eq(taskSectionEntry.taskId, taskId))),
 });
 
+const leaveTaskTree = SqlSchema.void({
+  Request: Schema.String,
+  execute: (taskId) =>
+    Database.use((db) =>
+      db
+        .update(task)
+        .set({ parentTaskId: null })
+        .where(
+          and(isNotNull(task.parentTaskId), or(eq(task.id, taskId), eq(task.parentTaskId, taskId))),
+        ),
+    ),
+});
+
 const followingAgentsAndInbox = Effect.fnUntraced(function* (
   taskId: string,
   organizationId: string,
@@ -1901,6 +1925,7 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
             number: locked.value.number,
             taskId,
           });
+          yield* leaveTaskTree(taskId);
         }
 
         const landsIn = moved ? changes.organizationId : locked.value.organizationId;
