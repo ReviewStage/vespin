@@ -1,3 +1,4 @@
+import { DESKTOP_DOWNLOAD_URL } from "@repo/features/desktop-download";
 import { LANDING_TONE, type LandingTone } from "@repo/features/landing-outcome";
 import { APP_HOME_LINK, IOS_APP_HOME_LINK } from "@repo/features/link-home";
 import { LINK_PLATFORM, type LinkPlatform, OPEN_IN_APP } from "@repo/features/link-open";
@@ -331,7 +332,7 @@ function WaysIn({ platform }: { platform: LinkPlatform }): React.JSX.Element {
       >
         {OPEN_APP}
       </ButtonLink>
-      <SiteDownload variant={BUTTON_VARIANT.OUTLINE} />
+      <SiteDownload variant={BUTTON_VARIANT.OUTLINE} href={DESKTOP_DOWNLOAD_URL} />
       {browser}
     </>
   );

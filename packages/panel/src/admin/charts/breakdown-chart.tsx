@@ -68,7 +68,14 @@ export function BreakdownChart({
       >
         <BarChart data={data} layout="vertical" margin={{ right: 48 }}>
           <XAxis type="number" hide />
-          <YAxis dataKey="label" type="category" tickLine={false} axisLine={false} width={168} />
+          <YAxis
+            dataKey="label"
+            type="category"
+            tick={{ fill: "var(--ui-color-text-muted)" }}
+            tickLine={false}
+            axisLine={false}
+            width={168}
+          />
           <ChartTooltip content={<ChartTooltipContent />} />
           {series.map((key) => (
             <Bar

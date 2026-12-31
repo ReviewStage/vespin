@@ -118,7 +118,7 @@ test("the composer uses the agent workspace for provider offers, copying and set
   await vi.waitFor(() => expect(host.textContent).toContain("Your connections from Stage"));
 
   const buttons = [...host.querySelectorAll("button")];
-  const manual = buttons.find((button) => button.textContent === "Connect another provider");
+  const manual = buttons.find((button) => button.textContent === "Connect another agent");
   expect.assert(manual);
   act(() => manual.click());
   expect(openSettings).toHaveBeenCalledWith({

@@ -95,9 +95,7 @@ test("says who saved a memory, where it came from, and how often it is recalled"
   );
 
   expect(memoryUseLine(memory("a"), NOW)).toBe("Never recalled");
-  expect(memoryUseLine(memory("a", { lastRecalledAt: NOW - HOUR }), NOW)).toBe(
-    "No recalls · Last 1h ago",
-  );
+  expect(memoryUseLine(memory("a", { lastRecalledAt: NOW - HOUR }), NOW)).toBe("Last 1h ago");
   expect(memoryUseLine(memory("a", { recalls30d: 1, lastRecalledAt: NOW - HOUR }), NOW)).toBe(
     "1 recall · Last 1h ago",
   );

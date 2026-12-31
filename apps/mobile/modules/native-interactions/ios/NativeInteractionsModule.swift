@@ -164,6 +164,10 @@ public final class NativeInteractionsModule: Module {
       Prop("corner") { (view: ContextMenuView, corner: Double) in
         view.corner = CGFloat(corner)
       }
+
+      Prop("liftGround") { (view: ContextMenuView, color: UIColor?) in
+        view.liftGround = color ?? .clear
+      }
     }
 
     View(MenuButtonView.self) {

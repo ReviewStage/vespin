@@ -235,6 +235,7 @@ function AutomationGroupRows({
           workspace={shown.workspace}
           managers={shown.managers}
           now={shown.now}
+          headed
           narrow={shown.narrow}
           onOpen={() => shown.onOpen(automation)}
           onDeleted={shown.onDeleted}

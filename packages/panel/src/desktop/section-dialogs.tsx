@@ -338,7 +338,7 @@ export function useSectionDialogs(
   };
 }
 
-function newSectionAction(onSelect: () => void): MenuAction {
+export function newSectionAction(onSelect: () => void): MenuAction {
   return { label: NEW_SECTION, icon: <FolderPlusIcon />, onSelect };
 }
 

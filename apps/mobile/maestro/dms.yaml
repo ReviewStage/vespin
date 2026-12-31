@@ -31,7 +31,15 @@ env:
           text: "Managers(, [0-9]+)?"
           below:
             text: "Chief of Staff"
-      - assertNotVisible: "Agents of Chief of Staff"
+      - assertVisible:
+          text: ".*Agents hidden"
+          below:
+            text: "Managers(, [0-9]+)?"
+      - assertNotVisible:
+          text: ".*Agents (hidden|shown)"
+          above:
+            text: "Managers(, [0-9]+)?"
+      - assertVisible: "Managers, [0-9]+"
       - assertVisible: "View options"
       - assertVisible: "Add"
       - assertVisible:
@@ -39,7 +47,7 @@ env:
           below:
             text: "Managers(, [0-9]+)?"
       - assertVisible:
-          text: "New Manager"
+          text: "New manager"
           below:
             text: "Release manager"
       - assertVisible: "Settings"
@@ -47,7 +55,10 @@ env:
       - waitForAnimationToEnd
       - assertNotVisible: "Cache workspace logos at the edge"
       - takeScreenshot: dms-list
-      - tapOn: "Agents of Release manager"
+      - tapOn:
+          text: "Release manager"
+          id: "task-row"
+          point: "94%, 50%"
       - extendedWaitUntil:
           visible: "Cache workspace logos at the edge"
           timeout: 10000
@@ -65,7 +76,10 @@ env:
       - scrollUntilVisible:
           element: "Release manager"
           direction: UP
-      - tapOn: "Agents of Release manager"
+      - tapOn:
+          text: "Release manager"
+          id: "task-row"
+          point: "94%, 50%"
       - extendedWaitUntil:
           notVisible: "Cache workspace logos at the edge"
           timeout: 10000

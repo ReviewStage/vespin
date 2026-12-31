@@ -15,15 +15,17 @@ import { PhoneBack, PhoneHead, PlaceMore, type TaskHeadBack } from "./phone-head
 const DONE = "Done";
 
 function CatchUpMenu({
+  workspaceId,
   choice,
   shown,
   onDone,
 }: {
+  workspaceId: string | undefined;
   choice: InboxViewChoice;
   shown: boolean;
   onDone: (() => void) | undefined;
 }): React.JSX.Element {
-  const overdue = useLaterOverdue();
+  const overdue = useLaterOverdue(workspaceId);
 
   const viewItem = (view: InboxHeadView, detail?: string) => ({
     label: INBOX_VIEW_WORDS[view],
@@ -53,11 +55,13 @@ function CatchUpMenu({
 }
 
 export function CatchUpHead({
+  workspaceId,
   choice,
   shown,
   away,
   standing,
 }: {
+  workspaceId: string | undefined;
   choice: InboxViewChoice;
   shown: boolean;
   away: TaskHeadBack | undefined;
@@ -90,7 +94,12 @@ export function CatchUpHead({
               />
             </Tooltip>
           )}
-          <CatchUpMenu choice={choice} shown={shown} onDone={standing?.finish} />
+          <CatchUpMenu
+            workspaceId={workspaceId}
+            choice={choice}
+            shown={shown}
+            onDone={standing?.finish}
+          />
         </>
       }
     />

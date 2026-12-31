@@ -1,25 +1,14 @@
-import { Fragment, useRef, useState } from "react";
-import { ICON_SIZE } from "../../icons/icon-size.js";
+import { Fragment, useState } from "react";
 import { FolderXIcon, GLYPH } from "../../icons/icons.js";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar, type AvatarSize } from "../avatar/avatar.js";
 import { Badge } from "../badge/badge.js";
-import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
-import { OneLine } from "../one-line/one-line.js";
-import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import type { MenuRow } from "../searchable-menu/searchable-menu.js";
 import { SettingsRowMark } from "../settings-row/settings-row.js";
-import {
-  VIRTUAL_ROWS_ANCHOR,
-  type VirtualRowPlace,
-  VirtualRows,
-} from "../virtual-rows/virtual-rows.js";
 
 export type RepositoryPictures = ((repository: string) => string) | undefined;
 
 const TOKEN_LABEL = "Token";
-
-const LINE_PX = 24;
 
 export interface RepositoryRowMarks {
   readonly token?: boolean | undefined;
@@ -73,23 +62,6 @@ export function RepositoryRowMark({
         <RepositoryPicture repository={repository} pictures={pictures} size={AVATAR_SIZE.ROW} />
       )}
     </SettingsRowMark>
-  );
-}
-
-function RepositoryName({
-  repository,
-  pictures,
-}: {
-  repository: string;
-  pictures: RepositoryPictures;
-}): React.JSX.Element {
-  return (
-    <span className="ui-repository-name inline-flex min-w-0 items-center gap-icon-gap">
-      <GlyphSlot ink={GLYPH_INK.INHERIT} size={ICON_SIZE.MEDIUM}>
-        <RepositoryPicture repository={repository} pictures={pictures} />
-      </GlyphSlot>
-      <OneLine>{repository}</OneLine>
-    </span>
   );
 }
 
@@ -151,67 +123,4 @@ export function repositoryMenuRow(
     terms: [repository],
     icon: <RepositoryPicture repository={repository} pictures={pictures} />,
   };
-}
-
-export interface RepositoryLineEntry {
-  readonly repository: string;
-  readonly token?: boolean | undefined;
-}
-
-function RepositoryLine({
-  entry,
-  pictures,
-  place,
-}: {
-  entry: RepositoryLineEntry;
-  pictures: RepositoryPictures;
-  place: VirtualRowPlace;
-}): React.JSX.Element {
-  return (
-    <li
-      {...place}
-      className="ui-repository-line flex h-ui-24 min-w-0 items-center gap-icon-gap text-body"
-    >
-      <RepositoryName repository={entry.repository} pictures={pictures} />
-      {entry.token === true ? <Badge>{TOKEN_LABEL}</Badge> : null}
-    </li>
-  );
-}
-
-export function RepositoryLines({
-  repositories,
-  label,
-  pictures,
-}: {
-  repositories: readonly RepositoryLineEntry[];
-  label: string;
-  pictures: RepositoryPictures;
-}): React.JSX.Element {
-  const scroller = useRef<HTMLDivElement | null>(null);
-  const keys = repositories.map(({ repository }) => repository);
-
-  return (
-    <div className="ui-repository-lines flex min-w-0 max-h-repository-lines flex-col">
-      <ScrollArea ref={scroller} size={SCROLL_SIZE.CONTENT}>
-        <div className="min-w-0">
-          <VirtualRows
-            scroller={scroller}
-            keys={keys}
-            estimate={LINE_PX}
-            anchor={VIRTUAL_ROWS_ANCHOR.START}
-            listItems
-            aria-label={label}
-          >
-            {(index, place) => {
-              const entry = repositories[index];
-
-              return entry === undefined ? null : (
-                <RepositoryLine entry={entry} pictures={pictures} place={place} />
-              );
-            }}
-          </VirtualRows>
-        </div>
-      </ScrollArea>
-    </div>
-  );
 }

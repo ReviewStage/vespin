@@ -258,6 +258,21 @@ export function agentPicturePath(agentId: string, pictureId: string, callId?: st
   return `${owner}/pictures/${encodeURIComponent(pictureId)}`;
 }
 
+const agentBackgroundsPath = (agentId: string): string =>
+  `/api/agents/${encodeURIComponent(agentId)}/background`;
+
+export function managerPhotoUploadPath(agentId: string): string {
+  return `${agentBackgroundsPath(agentId)}/upload`;
+}
+
+export function managerPhotoPath(agentId: string): string {
+  return `${agentBackgroundsPath(agentId)}/photo`;
+}
+
+export function agentBackgroundPath(agentId: string, pictureId: string): string {
+  return `${agentBackgroundsPath(agentId)}/${encodeURIComponent(pictureId)}`;
+}
+
 export function agentGitHubImagePath(agentId: string, src: string): string {
   return `/api/agents/${encodeURIComponent(agentId)}/github-image?${new URLSearchParams({ src })}`;
 }

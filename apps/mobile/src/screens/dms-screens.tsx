@@ -22,12 +22,15 @@ import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import {
   AgentTree,
   type AgentTreeGroup,
+  type AgentTreeNest,
   type AgentTreeTop,
+  agentTreeSections,
   askForName,
   askForWords,
   type BarMenu,
   BUTTON_LOOK,
   EmptyState,
+  FabricRowList,
   GLYPH,
   glyphIcon,
   HomeTiles,
@@ -36,9 +39,8 @@ import {
   NoSelection,
   ROW_ACTION_TONE,
   type RowAction,
-  RowList,
   type RowSubmenu,
-  Screen,
+  type SectionOptions,
   sectionEmoji,
   sectionGlyph,
   sectionGlyphColor,
@@ -46,7 +48,7 @@ import {
   WORDS_KIND,
 } from "@repo/ui-native";
 
-import { Stack, usePathname, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import {
   memo,
   type ReactElement,
@@ -81,6 +83,7 @@ import {
   useSplitSelection,
 } from "../split-route.js";
 import { StackBarLead } from "../stack-column-bar.js";
+import { LANDING_PARAM } from "../stack-router.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { type SectionIconAsk, useSectionIconAsk } from "../tasks/section-icon-ask.js";
@@ -96,7 +99,7 @@ import { type AgentAsking, AgentListRow, useAgentRowAsk } from "./task-screens.j
 const AGENTS_WORDS = {
   TITLE: IOS_PLACE_WORDS.HOME,
   ADD: "Add",
-  NEW_MANAGER: "New Manager",
+  NEW_MANAGER: "New manager",
   VIEW_OPTIONS: "View options",
   SORT_BY: "Sort by",
   EXPAND_ALL: "Expand all",
@@ -274,7 +277,14 @@ function foldAllActs(
   ];
 }
 
-function managerViewOptions(
+type ViewOptionsOf<Options> = (
+  dms: DmsShown,
+  list: SidebarAgentList,
+  acts: HeadActs,
+  reveal: RevealHold,
+) => Options;
+
+function sidebarViewOptions(
   dms: DmsShown,
   list: SidebarAgentList,
   acts: HeadActs,
@@ -289,6 +299,19 @@ function managerViewOptions(
     actions: [],
     submenus: [{ label, symbol, choices, actions: [] }],
     groups: [{ items: foldAllActs(dms, list, reveal) }],
+  };
+}
+
+function listViewOptions(
+  dms: DmsShown,
+  list: SidebarAgentList,
+  acts: HeadActs,
+  reveal: RevealHold,
+): SectionOptions {
+  return {
+    label: AGENTS_WORDS.VIEW_OPTIONS,
+    symbol: GLYPH.OPTIONS,
+    groups: [[acts.sortBy], foldAllActs(dms, list, reveal)],
   };
 }
 
@@ -317,14 +340,15 @@ function headActs({ newManager, newSection }: HeadActs): readonly RowAction[] {
   return [newManager, ...(newSection === undefined ? [] : [newSection])];
 }
 
-function agentGroups(
+function agentGroups<Options>(
   dms: DmsShown,
   list: SidebarAgentList,
   placing: TaskPlacing,
   askIcon: SectionIconAsk | undefined,
   acts: HeadActs,
   reveal: RevealHold,
-): readonly AgentTreeGroup<ListedAgent>[] {
+  viewOptions: ViewOptionsOf<Options>,
+): readonly AgentTreeGroup<ListedAgent, Options>[] {
   const { folds } = dms;
   const { label, onPress } = acts.newManager;
   const act = { label, symbol: GLYPH.ADD, onPress };
@@ -332,7 +356,7 @@ function agentGroups(
   const tops = (agents: readonly ListedAgent[]) =>
     agents.map((agent) => topOf(agent, list, dms, reveal));
 
-  const pinned: readonly AgentTreeGroup<ListedAgent>[] =
+  const pinned: readonly AgentTreeGroup<ListedAgent, Options>[] =
     list.pinned.length === 0
       ? []
       : [
@@ -346,7 +370,7 @@ function agentGroups(
           },
         ];
 
-  const chief: readonly AgentTreeGroup<ListedAgent>[] =
+  const chief: readonly AgentTreeGroup<ListedAgent, Options>[] =
     list.chief === undefined
       ? []
       : [
@@ -359,7 +383,7 @@ function agentGroups(
         ];
 
   const sections = list.sections.map(
-    ({ section, agents }): AgentTreeGroup<ListedAgent> => ({
+    ({ section, agents }): AgentTreeGroup<ListedAgent, Options> => ({
       key: section.id,
       title: section.title,
       glyph: sectionGlyph(section.icon),
@@ -372,13 +396,13 @@ function agentGroups(
     }),
   );
 
-  const managers: AgentTreeGroup<ListedAgent> = {
+  const managers: AgentTreeGroup<ListedAgent, Options> = {
     key: GROUP_KEY.MANAGERS,
     title: SIDEBAR_AGENT_HEAD.MANAGERS,
     glyph: GLYPH.MANAGER,
     folded: folds.managers,
     onFold: folds.onManagers,
-    options: managerViewOptions(dms, list, acts, reveal),
+    options: viewOptions(dms, list, acts, reveal),
     add: {
       label: AGENTS_WORDS.ADD,
       acts: headActs(acts).map(({ label, symbol, onPress }) => ({
@@ -402,7 +426,7 @@ function agentGroups(
     act,
   };
 
-  const other: readonly AgentTreeGroup<ListedAgent>[] =
+  const other: readonly AgentTreeGroup<ListedAgent, Options>[] =
     list.other.length === 0
       ? []
       : [
@@ -419,7 +443,7 @@ function agentGroups(
   return [...pinned, ...chief, managers, ...sections, ...other];
 }
 
-export const AgentListSections = memo(function AgentListSections() {
+function useAgentTree<Options>(viewOptions: ViewOptionsOf<Options>) {
   const dms = useDms();
   const placing = useTaskPlacing(dms.workspaceId);
   const acts = useAgentListActs(dms, placing);
@@ -440,23 +464,25 @@ export const AgentListSections = memo(function AgentListSections() {
     onHold: (managerIds) => setHeld((was) => withRevealsHeld(was, shown, managerIds)),
   };
 
-  return (
-    <AgentTree
-      groups={agentGroups(dms, list, placing, askIcon, acts, reveal)}
-      keyOf={(agent) => agent.id}
-      row={(agent, nest) => (
-        <AgentListRow
-          nest={nest}
-          line={{
-            agent,
-            unread: unread(agent),
-            needsYou: dms.needsYou(agent.id),
-          }}
-          asking={asking}
-        />
-      )}
-    />
-  );
+  return {
+    groups: agentGroups(dms, list, placing, askIcon, acts, reveal, viewOptions),
+    keyOf: (agent: ListedAgent) => agent.id,
+    row: (agent: ListedAgent, nest: AgentTreeNest) => (
+      <AgentListRow
+        nest={nest}
+        line={{
+          agent,
+          unread: unread(agent),
+          needsYou: dms.needsYou(agent.id),
+        }}
+        asking={asking}
+      />
+    ),
+  };
+}
+
+export const AgentListSections = memo(function AgentListSections() {
+  return <AgentTree {...useAgentTree(sidebarViewOptions)} />;
 });
 
 function agentsEmpty(
@@ -528,15 +554,15 @@ function DmsRows() {
   const dmsNow = useDmsNow();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
+  const sections = agentTreeSections(useAgentTree(listViewOptions));
   const { refreshTasks } = useInboxActs();
   useTabDrawnCount(PRODUCT_SURFACE.HOME, shows === LIST_SHOWS.ROWS);
 
   return (
     <>
       <AgentsListReady shows={shows} />
-      <RowList
+      <FabricRowList
         look={LIST_LOOK.PLAIN}
-        barStands
         lead={<HomeLead />}
         onSelect={(id) => {
           if (dmsNow().drawn.some((agent) => agent.id === id && isPendingManager(agent))) return;
@@ -545,8 +571,8 @@ function DmsRows() {
         onRefresh={refreshTasks}
         empty={agentsEmpty(shows, newManager, refreshTasks)}
       >
-        {shows === LIST_SHOWS.ROWS ? <AgentListSections /> : null}
-      </RowList>
+        {shows === LIST_SHOWS.ROWS ? sections : null}
+      </FabricRowList>
     </>
   );
 }
@@ -589,9 +615,7 @@ function DmsStackScreen() {
   return (
     <>
       <HomeBar />
-      <Screen>
-        <DmsRows />
-      </Screen>
+      <DmsRows />
     </>
   );
 }
@@ -599,10 +623,22 @@ function DmsStackScreen() {
 function DmsPageScreen({ selection }: { readonly selection: UseSplitSelectionResult }) {
   const { selected, unselect } = selection;
 
+  const {
+    id,
+    message,
+    [LANDING_PARAM]: landing,
+  } = useLocalSearchParams<{ id?: string; message?: string; [LANDING_PARAM]?: string }>();
+
   return selected === undefined ? (
     <NoAgentPage />
   ) : (
-    <PickedAgentPage key={selected} id={selected} onLeaveRoot={() => unselect(selected)} />
+    <PickedAgentPage
+      key={selected}
+      id={selected}
+      message={id === selected ? message : undefined}
+      landing={landing}
+      onLeaveRoot={() => unselect(selected)}
+    />
   );
 }
 
@@ -620,9 +656,13 @@ function useLeaveOnArchive(id: string, onLeave: () => void): void {
 
 function PickedAgentPage({
   id,
+  message,
+  landing,
   onLeaveRoot,
 }: {
   readonly id: string;
+  readonly message: string | undefined;
+  readonly landing: string | undefined;
   readonly onLeaveRoot: () => void;
 }) {
   const lead = useDetailColumnBar(undefined).lead ?? [];
@@ -631,7 +671,12 @@ function PickedAgentPage({
   return (
     <>
       <StackBarLead lead={lead} />
-      <AgentConversationPage id={id} onLeaveRoot={onLeaveRoot} />
+      <AgentConversationPage
+        id={id}
+        message={message}
+        landing={landing}
+        onLeaveRoot={onLeaveRoot}
+      />
     </>
   );
 }

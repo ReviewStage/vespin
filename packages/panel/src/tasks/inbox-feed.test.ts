@@ -22,6 +22,7 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "@repo/features/inbox-wire";
+import type { LaterLiveRow } from "@repo/features/later-live";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -2357,74 +2358,183 @@ test("a card answering a reader's ask pick in a thread labels the pill with the 
   }
 });
 
-test("a message hit on a folded Inbox reply opens its card unfolded and lands on that reply", async () => {
-  const thread: InboxItem = {
-    ...note("a1b2c3d4-0000-4000-8000-000000000007", "Rollout plan", [1_000, 2_000, 3_000, 4_000]),
-    unread: false,
+test.each([
+  { view: "Feed", from: "inbox", later: false },
+  { view: "Mail", from: "inbox", later: false },
+  { view: "Mail", from: "inbox", later: true },
+  { view: "Mail", from: "drafts", later: false },
+])(
+  "a message hit on a folded Inbox reply, picked from $from with $view chosen (in Later: $later), stays in $view, opens its card unfolded, and lands on that reply",
+  async ({ view, from, later }) => {
+    const thread: InboxItem = {
+      ...note("a1b2c3d4-0000-4000-8000-000000000007", "Rollout plan", [1_000, 2_000, 3_000, 4_000]),
+      unread: false,
+      ...(later ? { remindAt: Date.now() + 86_400_000 } : undefined),
+    };
+
+    const reply = thread.thread?.[1];
+    assert.ok(reply, "the thread holds a reply before its latest");
+
+    const hit: MessageSearchHit = {
+      rank: 0,
+      kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
+      field: MESSAGE_SEARCH_FIELD.MESSAGE,
+      id: reply.id,
+      placeId: thread.id,
+      placeName: thread.title,
+      workspaceId: ACME.id,
+      agentId: AGENT.id,
+      chatId: null,
+      threadRoot: null,
+      itemId: thread.id,
+      taskId: TASK_ID,
+      taskNumber: null,
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: AGENT.title,
+      at: reply.createdAt,
+      snippet: reply.text,
+      marks: [[0, 7]],
+    };
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+        Promise.resolve({ id: itemId, unread }),
+      [ACT_KIND.AGENTS_MESSAGE_SEARCH]: () => Promise.resolve({ hits: [hit] }),
+    });
+    handInbox([thread, BUTTON], [], true, TASKS);
+    showMail();
+    window.localStorage.setItem(
+      "app.inboxView",
+      JSON.stringify(view === "Mail" ? INBOX_VIEW.MAIL : INBOX_VIEW.FEED),
+    );
+    const visit = await drawAppWindow();
+    await visit(`/${ACME.slug}/${from}`);
+    await settleWindow();
+
+    const shownReply = () =>
+      [...document.querySelectorAll<HTMLElement>(`[data-message-id="${reply.id}"]`)].find(
+        (each) => each.closest("[hidden]") === null,
+      );
+
+    const folded = shownReply();
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    act(() => runAppCommand(APP_COMMAND.COMMAND_PALETTE));
+    const field = document.querySelector<HTMLInputElement>('[role="dialog"] input');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    assert.ok(field && setter, "the palette's field is drawn");
+    act(() => {
+      setter.call(field, "Rollout");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await advanceFakeTimers(TASK_SEARCH_PAUSE_MILLIS);
+    vi.useRealTimers();
+    await settleWindow();
+
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((each) =>
+      each.textContent?.includes(reply.text),
+    );
+
+    assert.ok(option, "the palette draws the reply's hit");
+    act(() => option.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await settleWindow();
+
+    const mail = document.querySelector('section[aria-label="Mail"]');
+
+    expect({
+      folded,
+      landed: shownReply()?.getAttribute(LANDED_ATTRIBUTE),
+      inMail: mail?.contains(shownReply() ?? null) ?? false,
+    }).toEqual({ folded: undefined, landed: LANDED.AROUND, inMail: view === "Mail" });
+
+    if (mail === null) return;
+
+    const other = [...mail.querySelectorAll<HTMLElement>("[data-place-key]")].find((row) =>
+      row.textContent?.includes(BUTTON.title),
+    );
+
+    act(() => other?.querySelector("button")?.click());
+    await settleWindow();
+    expect(shownReply()).toBeUndefined();
+    expect(mail.textContent).toContain(`${BUTTON.title} at 4000.`);
+  },
+);
+
+test("Later and its overdue count hold the shown workspace's items alone, for a member of two", async () => {
+  const personal = { ...ACME, id: "workspace-personal", name: "Personal", slug: "personal" };
+
+  const laterIn = (workspaceId: string, title: string, remindAt: number | null): LaterLiveRow => ({
+    id: `${workspaceId} ${title}`,
+    workspaceId,
+    subject: {
+      kind: LATER_SUBJECT.MESSAGE,
+      messageId: `${title} message`,
+      agentId: AGENT.id,
+      chatId: null,
+      threadRoot: null,
+      itemId: `${title} item`,
+      taskId: null,
+      title,
+      authorUserId: null,
+      authorName: null,
+      preview: "",
+      sentAt: 1_000,
+    },
+    savedAt: 1_000,
+    remindAt,
+    completedAt: null,
+  });
+
+  handInbox([SUBJECT], [], true, { ...TASKS, workspaces: [ACME, personal] });
+
+  const laterOf = async ({ id, slug }: typeof ACME) => {
+    window.localStorage.setItem("app.chosenWorkspace", JSON.stringify(id));
+    const visit = await drawAppWindow();
+
+    await layAppState(() => ({
+      [LIVE_READ.LATER]: {
+        [READER]: {
+          rows: [
+            laterIn(ACME.id, "Acme overdue", 1_000),
+            laterIn(ACME.id, "Acme aside", null),
+            laterIn(personal.id, "Personal overdue", 1_000),
+            laterIn(personal.id, "Personal aside", null),
+            laterIn(personal.id, "Personal second aside", null),
+          ],
+        },
+      },
+    }));
+
+    await visit(`/${slug}/inbox`);
+    await settleWindow();
+
+    const button = [...document.querySelectorAll<HTMLElement>("button")].find((each) =>
+      /^Later\d*$/.test(each.textContent?.trim() ?? ""),
+    );
+
+    assert.ok(button, "the Inbox head offers Later");
+    const count = button.textContent?.trim();
+    act(() => button.click());
+    await settleWindow();
+
+    const listed = [
+      ...document.querySelectorAll<HTMLElement>('section[aria-label="Later"] li'),
+    ].flatMap(
+      (row) => /(Acme|Personal)( second)? (overdue|aside)/.exec(row.textContent ?? "")?.[0] ?? [],
+    );
+
+    letAppWindowGo();
+
+    return { count, listed };
   };
 
-  const reply = thread.thread?.[1];
-  assert.ok(reply, "the thread holds a reply before its latest");
-
-  const hit: MessageSearchHit = {
-    rank: 0,
-    kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
-    field: MESSAGE_SEARCH_FIELD.MESSAGE,
-    id: reply.id,
-    placeId: thread.id,
-    placeName: thread.title,
-    workspaceId: ACME.id,
-    agentId: AGENT.id,
-    chatId: null,
-    threadRoot: null,
-    itemId: thread.id,
-    taskId: TASK_ID,
-    taskNumber: null,
-    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-    authorUserId: null,
-    authorName: AGENT.title,
-    at: reply.createdAt,
-    snippet: reply.text,
-    marks: [[0, 7]],
-  };
-
-  fakeActPort({
-    [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
-      Promise.resolve({ id: itemId, unread }),
-    [ACT_KIND.AGENTS_MESSAGE_SEARCH]: () => Promise.resolve({ hits: [hit] }),
+  assert.deepEqual(await laterOf(ACME), {
+    count: "Later1",
+    listed: ["Acme overdue", "Acme aside"],
   });
-  handInbox([thread]);
-  const visit = await drawAppWindow();
-  await visit(`/${ACME.slug}/inbox`);
-  await openFeed();
-
-  const folded = cardTitled(thread.title).querySelector(`[data-message-id="${reply.id}"]`);
-
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  act(() => runAppCommand(APP_COMMAND.COMMAND_PALETTE));
-  const field = document.querySelector<HTMLInputElement>('[role="dialog"] input');
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-  assert.ok(field && setter, "the palette's field is drawn");
-  act(() => {
-    setter.call(field, "Rollout");
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await advanceFakeTimers(TASK_SEARCH_PAUSE_MILLIS);
-  vi.useRealTimers();
-  await settleWindow();
-
-  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((each) =>
-    each.textContent?.includes(reply.text),
-  );
-
-  assert.ok(option, "the palette draws the reply's hit");
-  act(() => option.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-  await settleWindow();
-
-  const landed = cardTitled(thread.title).querySelector(`[data-message-id="${reply.id}"]`);
-
-  expect({ folded, landed: landed?.getAttribute(LANDED_ATTRIBUTE) }).toEqual({
-    folded: null,
-    landed: LANDED.AROUND,
+  assert.deepEqual(await laterOf(personal), {
+    count: "Later1",
+    listed: ["Personal overdue", "Personal aside", "Personal second aside"],
   });
 });

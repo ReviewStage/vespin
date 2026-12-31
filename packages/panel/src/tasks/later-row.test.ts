@@ -21,6 +21,7 @@ afterEach(() => {
 function laterRow(id: string, remindAt: number | null): LaterKnownRow {
   return {
     id,
+    workspaceId: "workspace",
     savedAt: NOW - 2 * HOUR,
     remindAt,
     completedAt: null,

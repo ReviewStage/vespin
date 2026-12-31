@@ -17,6 +17,7 @@ export {
   type AgentTreeGroup,
   type AgentTreeNest,
   type AgentTreeTop,
+  agentTreeSections,
 } from "./agent-tree.js";
 
 export { ANSWER_FIELD, typedValue } from "./answer-field-model.js";
@@ -94,6 +95,12 @@ export {
 } from "./catch-up-deck.js";
 
 export { ChangedFileRow } from "./changed-file-row.js";
+
+export {
+  ChatBackground,
+  OverChatBackground,
+  useShownChatBackground,
+} from "./chat-background.js";
 
 export {
   type ChatMessageMenu,
@@ -686,6 +693,7 @@ export {
   footerToneOf,
   SECTION_LOOK,
   type SectionLook,
+  type SectionOptions,
 } from "./section-look.js";
 
 export { type SentPictures, sentPictures } from "./sent-pictures-model.js";

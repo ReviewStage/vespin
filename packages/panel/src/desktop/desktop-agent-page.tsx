@@ -603,7 +603,7 @@ function OwnAgentPage({
   const messageAsked = useMessageAsked(agent.id);
 
   const chosenThread = useSelector(held.inboxThread);
-  const inboxView = useInboxView(chosenThread, mailThread.thread);
+  const inboxView = useInboxView(chosenThread, mailThread);
 
   const setChosenThread = (next: string | undefined) => held.inboxThread.setState(() => next);
 
@@ -1013,6 +1013,7 @@ function OwnAgentPage({
               >
                 {background === undefined ? null : (
                   <ManagerChatBackground
+                    agentId={agent.id}
                     background={background}
                     color={agent.face?.color ?? MANAGER_FACE_COLOR.GRAY}
                   />

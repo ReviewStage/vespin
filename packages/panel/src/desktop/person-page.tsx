@@ -632,6 +632,7 @@ function ListedAutomationRows({
           workspace={tasks.workspace}
           managers={managers}
           now={now}
+          headed={false}
           narrow={phone}
           onOpen={() => onOpen(automation)}
         />
