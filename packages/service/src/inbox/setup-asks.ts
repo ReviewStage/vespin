@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import type { CustomMcpOwner } from "@repo/database/models/custom-mcp-server-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { INBOX_REPLY, setupSettleRefusal } from "@repo/features/inbox-wire";
 import type { MachineCommandMode } from "@repo/features/machine-command-wire";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { ProposalSetupKey } from "@repo/features/setup-proposal-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
+import { SETTINGS_PAGE } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { agentKeyLink } from "@repo/settings/settings-views";
 import { Effect } from "effect";
@@ -14,23 +16,13 @@ import type * as HttpClient from "effect/http/HttpClient";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { afterResponse } from "../http/after-response.js";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
-import { readOpenSetupAsks } from "./inbox-store.js";
+import { type OpenSetupAsk, readOpenSetupAsks } from "./inbox-store.js";
 import { answeredAsMember } from "./member-answer.js";
 
-const settledAsks = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-  key: string,
-  workspaceId: string | null,
-  subject: string | null = null,
-  to: string | null = null,
-) {
+const answeredDone = (userId: string, open: readonly OpenSetupAsk[]) => {
   const writer = storeWriter({ tools: CODER_TOOL_SET });
 
-  const open = yield* hostedStoreOrUnavailable(
-    readOpenSetupAsks(userId, key, workspaceId, null, subject, to),
-  );
-
-  yield* Effect.forEach(
+  return Effect.forEach(
     open,
     ({ itemId, askId }) =>
       Effect.flatMap(memberDb(userId), (db) =>
@@ -47,6 +39,34 @@ const settledAsks = /* @__PURE__ */ Effect.fnUntraced(function* (
         ),
       ),
     { discard: true },
+  );
+};
+
+const settledAsks = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  key: string,
+  workspaceId: string | null,
+  subject: string | null = null,
+  to: string | null = null,
+) {
+  const open = yield* hostedStoreOrUnavailable(
+    readOpenSetupAsks(userId, key, workspaceId, null, subject, to),
+  );
+
+  yield* answeredDone(userId, open);
+});
+
+const settledCustomMcpAsks = /* @__PURE__ */ Effect.fnUntraced(function* (
+  { userId, organizationId }: CustomMcpOwner,
+  name: string,
+) {
+  const open = yield* hostedStoreOrUnavailable(
+    readOpenSetupAsks(userId, SETTINGS_PAGE.CONNECTED_ACCOUNTS, organizationId),
+  );
+
+  yield* answeredDone(
+    userId,
+    open.filter(({ subject }) => subject === null || subject === name),
   );
 });
 
@@ -80,6 +100,13 @@ export function settleWorkspaceSetupAsks(
   key: string,
 ): Effect.Effect<void, never, SetupSettleServices> {
   return afterResponse("a workspace setup card's settling", settledAsks(userId, key, workspaceId));
+}
+
+export function settleCustomMcpAsks(
+  owner: CustomMcpOwner,
+  name: string,
+): Effect.Effect<void, never, SetupSettleServices> {
+  return afterResponse("a custom MCP setup card's settling", settledCustomMcpAsks(owner, name));
 }
 
 export function settleProposalAsk(
