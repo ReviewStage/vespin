@@ -1482,7 +1482,7 @@ function useManagerChatBox({
           line.work === undefined ? null : (
             <>
               <SetupResultCards parts={view.work.get(line.work) ?? []} />
-              <McpDraftCards parts={view.work.get(line.work) ?? []} />
+              <McpDraftCards parts={view.work.get(line.work) ?? []} agentId={agent.id} />
             </>
           )
         }
