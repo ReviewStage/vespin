@@ -923,8 +923,13 @@ it.layer(getTestDB())("the developer's inbox: settings and setup tools", (it) =>
       reason: "must be https",
     },
     {
-      why: "a key in its address",
-      input: { name: "wiki", url: `${PUBLIC_SERVER_URL}?api_key=fixture` },
+      why: "a query in its address",
+      input: { name: "wiki", url: `${PUBLIC_SERVER_URL}?password=fixture` },
+      reason: "Call add without name and url",
+    },
+    {
+      why: "a token in its address's path",
+      input: { name: "wiki", url: `${PUBLIC_SERVER_URL}/${"Ab1".repeat(12)}` },
       reason: "Call add without name and url",
     },
     {
