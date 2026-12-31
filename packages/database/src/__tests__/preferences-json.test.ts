@@ -80,6 +80,27 @@ describe.each([
   });
 });
 
+test("an unreadable view choice or experiment is dropped without its siblings, and never written", () => {
+  const unreadable = { value: true, updatedAt: "from-a-newer-build" };
+  const { account, workspaces } = USER.viewChoices;
+
+  const stored = {
+    ...USER,
+    experiments: { ...USER.experiments, unreadable: "on" },
+    viewChoices: {
+      account: { ...account, unreadable },
+      workspaces: { acme: { ...workspaces.acme, unreadable }, globex: [] },
+    },
+  };
+
+  const read = Schema.decodeUnknownSync(UserPreferencesSchema)(stored);
+
+  assert.deepEqual(Schema.encodeSync(UserPreferencesSchema)(read), USER);
+  assert.throws(() =>
+    Schema.encodeUnknownSync(UserPreferencesSchema)({ viewChoices: { account: { unreadable } } }),
+  );
+});
+
 it.layer(getTestDB())("the stored columns", (it) => {
   it.effect("start empty, and a merge keeps every key it does not name", () =>
     Effect.gen(function* () {

@@ -16,8 +16,16 @@ import { type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 
+function unsetWhenUnreadable<S extends Schema.Constraint>(value: S) {
+  return Schema.catchDecoding<S>(() => Effect.succeed(Option.none()))(value);
+}
+
 function strictOnWrite<S extends Schema.Constraint>(value: S) {
-  return Schema.optionalKey(Schema.catchDecoding<S>(() => Effect.succeed(Option.none()))(value));
+  return Schema.optionalKey(unsetWhenUnreadable(value));
+}
+
+function entriesOf<S extends Schema.Constraint>(value: S) {
+  return Schema.Record(Schema.String, unsetWhenUnreadable(value));
 }
 
 const agentChoiceFields = {
@@ -30,8 +38,7 @@ const agentChoiceFields = {
   updatedAt: strictOnWrite(Schema.DateFromString),
 };
 
-const viewChoicesByKey = Schema.Record(
-  Schema.String,
+const viewChoicesByKey = entriesOf(
   Schema.Struct({ value: WireValueSchema, updatedAt: Schema.DateFromString }),
 );
 
@@ -68,14 +75,14 @@ export const UserPreferencesSchema = Schema.Struct({
   diffLigatures: strictOnWrite(Schema.Boolean),
   diffMinimizeComments: strictOnWrite(Schema.Boolean),
   chaptersModel: strictOnWrite(Schema.Literals(CHAPTERS_PICK_LIST)),
-  experiments: strictOnWrite(Schema.Record(Schema.String, Schema.Boolean)),
+  experiments: strictOnWrite(entriesOf(Schema.Boolean)),
   slackNotifications: strictOnWrite(Schema.Boolean),
   runsOnMachine: strictOnWrite(Schema.Literals(Object.values(AGENT_MACHINE))),
   runsOnDeviceId: strictOnWrite(Schema.NullOr(Schema.String)),
   viewChoices: strictOnWrite(
     Schema.Struct({
       account: strictOnWrite(viewChoicesByKey),
-      workspaces: strictOnWrite(Schema.Record(Schema.String, viewChoicesByKey)),
+      workspaces: strictOnWrite(entriesOf(viewChoicesByKey)),
     }),
   ),
 });
