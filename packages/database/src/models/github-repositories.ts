@@ -11,7 +11,6 @@ import { githubPullRequestMove } from "../schemas/github-pull-request-move.js";
 import { githubRepository } from "../schemas/github-repository.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
-import { repositoryPin } from "../schemas/repository-pin.js";
 import { task } from "../schemas/task.js";
 import { workspaceRepository } from "../schemas/workspace-repository.js";
 import {
@@ -277,37 +276,6 @@ const relabelAutomations = SqlSchema.void({
     ),
 });
 
-const copyPins = SqlSchema.void({
-  Request: RelabelSchema,
-  execute: ({ from, to }) =>
-    Database.use((db) =>
-      db
-        .insert(repositoryPin)
-        .select((qb) =>
-          qb
-            .select({
-              userId: repositoryPin.userId,
-              repository: sql<string>`${to}::text`.as("repository"),
-              pinnedAt: sql<Date>`min(${repositoryPin.pinnedAt})`.as("pinned_at"),
-            })
-            .from(repositoryPin)
-            .where(and(namedAs(repositoryPin.repository, from), ne(repositoryPin.repository, to)))
-            .groupBy(repositoryPin.userId),
-        )
-        .onConflictDoNothing(),
-    ),
-});
-
-const deleteRelabeledPins = SqlSchema.void({
-  Request: RelabelSchema,
-  execute: ({ from, to }) =>
-    Database.use((db) =>
-      db
-        .delete(repositoryPin)
-        .where(and(namedAs(repositoryPin.repository, from), ne(repositoryPin.repository, to))),
-    ),
-});
-
 const copyReads = SqlSchema.void({
   Request: RelabelSchema,
   execute: ({ from, to }) =>
@@ -540,8 +508,6 @@ function relabel(move: typeof RelabelSchema.Type): TaskStoreEffect<void> {
     yield* relabelAgentRepositories(move);
     yield* relabelAgentPullRequests(move);
     yield* relabelAutomations(move);
-    yield* copyPins(move);
-    yield* deleteRelabeledPins(move);
 
     if (move.from.toLowerCase() !== move.to.toLowerCase()) {
       yield* copyReads(move);

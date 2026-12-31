@@ -199,8 +199,6 @@ export const MEMBER_MCP_COVERAGE = {
     workspaceSlackBot: ["read", "notifications", "repository", "channel"],
   },
   [MEMBER_MCP_TOOL.DISCONNECT_SLACK_BOT]: { workspaceSlackBot: ["disconnect"] },
-  [MEMBER_MCP_TOOL.LIST_REPOSITORY_PINS]: { repositoryPins: ["list"] },
-  [MEMBER_MCP_TOOL.PIN_REPOSITORY]: { repositoryPins: ["set"] },
 } as const satisfies Record<MemberMcpToolName, HostedProcedureNames>;
 
 type Coverage = typeof MEMBER_MCP_COVERAGE;

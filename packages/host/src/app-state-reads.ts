@@ -199,13 +199,7 @@ export const selectAudio = (state: AppStateSnapshot) => state.audio;
 
 export type TasksStanding = Omit<
   TasksView,
-  | "coldReads"
-  | "github"
-  | "live"
-  | "pendingTasks"
-  | "repositoryPins"
-  | "taskSections"
-  | "workspacesStatus"
+  "coldReads" | "github" | "live" | "pendingTasks" | "taskSections" | "workspacesStatus"
 >;
 
 export const selectTasksStanding = (state: AppStateSnapshot): TasksStanding => {
@@ -214,7 +208,6 @@ export const selectTasksStanding = (state: AppStateSnapshot): TasksStanding => {
     github: _github,
     live: _live,
     pendingTasks: _pending,
-    repositoryPins: _repositories,
     taskSections: _sections,
     workspacesStatus: _workspaces,
     ...standing

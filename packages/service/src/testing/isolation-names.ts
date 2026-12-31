@@ -24,7 +24,7 @@ const SECTIONS: Source = ["task_section", "id"];
 const SUBSCRIPTIONS: Source = ["account_provider_key", "id"];
 const RUN_ACTIONS: Source = ["workspace_repository_run_action", "id"];
 const MCP_SERVERS: Source = ["custom_mcp_server", "id"];
-const REPOSITORIES: Source = ["repository_pin", "repository"];
+const REPOSITORIES: Source = ["workspace_repository_setup", "repository"];
 const TOKEN_REPOSITORIES: Source = ["workspace_token_repository", "repository"];
 
 export const PATH_IDS = new Map<string, readonly Source[]>([

@@ -50,7 +50,6 @@ import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { readState } from "../schemas/read-state.js";
-import { repositoryPin } from "../schemas/repository-pin.js";
 import { runnerLine } from "../schemas/runner-line.js";
 import {
   slackAgentThread,
@@ -552,11 +551,6 @@ export const taskSectionSync = defineSyncTable(taskSection, {
 
 export const sectionEntrySync = defineSyncTable(sectionEntry, {
   topics: [{ kind: TOPIC.ACCOUNT, column: sectionEntry.userId }],
-  log: LOG.EVERY,
-});
-
-export const repositoryPinSync = defineSyncTable(repositoryPin, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: repositoryPin.userId }],
   log: LOG.EVERY,
 });
 
@@ -1105,7 +1099,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   githubRepositoryReadSync,
   taskSectionSync,
   sectionEntrySync,
-  repositoryPinSync,
   taskPinSync,
   agentPinSync,
   taskReadSync,

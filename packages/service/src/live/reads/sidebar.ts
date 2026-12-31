@@ -1,22 +1,13 @@
 import { liveKeysIn } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { selfScope } from "@repo/database/core/scope";
 import { entryReadableBy, sectionReadableBy } from "@repo/database/models/task-section-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { repositoryPin } from "@repo/database/schemas/repository-pin";
 import { task } from "@repo/database/schemas/task";
 import { sectionEntry, taskSection } from "@repo/database/schemas/task-section";
 import { SECTION_ENTRY_TARGET } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
-import {
-  agentSync,
-  repositoryPinSync,
-  sectionEntrySync,
-  taskSectionSync,
-  taskSync,
-} from "@repo/database/sync/tables";
+import { agentSync, sectionEntrySync, taskSectionSync, taskSync } from "@repo/database/sync/tables";
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
-import type { Viewer } from "@repo/wire";
 import { and, eq, or, type SQL, sql } from "drizzle-orm";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
@@ -27,10 +18,9 @@ interface SidebarNarrowed {
   readonly sections?: SQL;
   readonly entries?: SQL;
   readonly agentEntries?: SQL;
-  readonly pins?: SQL;
 }
 
-function sidebarStatements(userId: string, viewer: Viewer, narrowed: SidebarNarrowed = {}) {
+function sidebarStatements(userId: string, narrowed: SidebarNarrowed = {}) {
   return {
     sections: liveRowsStatement(
       SIDEBAR_READ.parts.sections,
@@ -93,14 +83,9 @@ function sidebarStatements(userId: string, viewer: Viewer, narrowed: SidebarNarr
       SIDEBAR_READ.parts.pins,
       {
         ordered: false,
-        columns: { repository: repositoryPin.repository },
-        instants: { pinnedAt: repositoryPin.pinnedAt },
+        columns: { repository: sql<string>`''`, pinnedAt: sql<number>`0` },
       },
-      (selection) =>
-        queryBuilder
-          .select(selection)
-          .from(repositoryPin)
-          .where(and(selfScope(viewer, repositoryPin.userId), narrowed.pins)),
+      (selection) => queryBuilder.select(selection).from(taskSection).where(sql`false`),
     ),
   };
 }
@@ -118,18 +103,14 @@ function movedSidebar(moved: SyncMoved): SidebarNarrowed {
     sections: liveKeysIn(taskSection.id, sections),
     entries,
     agentEntries: entries,
-    pins: liveKeysIn(
-      repositoryPin.repository,
-      moved.keys(repositoryPinSync, repositoryPin.repository),
-    ),
   };
 }
 
 export const sidebarRead = bindLiveRead(SIDEBAR_READ, {
   scope: { of: LIVE_SCOPE.SELF },
-  reads: [taskSectionSync, sectionEntrySync, repositoryPinSync, taskSync, agentSync],
+  reads: [taskSectionSync, sectionEntrySync, taskSync, agentSync],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
-  statements: ({ userId }, viewer) => sidebarStatements(userId, viewer),
+  statements: ({ userId }) => sidebarStatements(userId),
   delta: {
     whole: TASK_ADMISSION_TABLES,
     anyTopic: [],
@@ -137,9 +118,7 @@ export const sidebarRead = bindLiveRead(SIDEBAR_READ, {
       sections: taskSectionSync,
       entries: { table: sectionEntrySync, column: sectionEntry.targetId },
       agentEntries: { table: sectionEntrySync, column: sectionEntry.targetId },
-      pins: { table: repositoryPinSync, column: repositoryPin.repository },
     },
-    statements: ({ userId }, moved, viewer) =>
-      sidebarStatements(userId, viewer, movedSidebar(moved)),
+    statements: ({ userId }, moved) => sidebarStatements(userId, movedSidebar(moved)),
   },
 });

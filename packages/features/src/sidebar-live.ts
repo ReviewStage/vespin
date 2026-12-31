@@ -13,7 +13,6 @@ import {
   taskSectionIconReadSchema,
   taskSectionSchema,
 } from "./task-section-wire.js";
-import { type RepositoryPin, repositoryPinSchema } from "./task-wire.js";
 
 export const SIDEBAR_READ = liveRead({
   name: "sidebar",
@@ -56,26 +55,25 @@ export const SIDEBAR_READ = liveRead({
       ],
     }),
     pins: liveRows({
-      row: repositoryPinSchema,
+      row: Schema.Struct({ repository: Schema.String, pinnedAt: Schema.Number }),
       key: "repository",
       order: [
         ["pinnedAt", ORDER.DESC],
         ["repository", ORDER.ASC],
       ],
+      optional: true,
     }),
   },
 });
 
 export interface SidebarRead {
   readonly taskSections: TaskSections;
-  readonly repositoryPins: readonly RepositoryPin[];
 }
 
 export interface SidebarRows {
   readonly sections: readonly TaskSection[];
   readonly entries: readonly TaskSectionEntry[];
   readonly agentEntries: readonly AgentSectionEntry[];
-  readonly pins: readonly RepositoryPin[];
 }
 
 export function sidebarRowsOfLive(rows: typeof SIDEBAR_READ.rows.Type): SidebarRows {
@@ -93,6 +91,5 @@ export function sidebarRowsOfLive(rows: typeof SIDEBAR_READ.rows.Type): SidebarR
       ...entry,
       ...(position === null ? undefined : { position }),
     })),
-    pins: rows.pins,
   };
 }

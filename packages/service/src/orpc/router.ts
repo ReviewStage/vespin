@@ -78,10 +78,6 @@ import {
   githubTokenProcedures,
 } from "../github/github-token-procedures.js";
 import {
-  type RepositoryPinsProcedureSeams,
-  repositoryPinsProcedures,
-} from "../github/repository-pins-procedures.js";
-import {
   type RepositoryPullRequestProcedureSeams,
   repositoryPullRequestProcedures,
 } from "../github/repository-pull-request-procedures.js";
@@ -205,7 +201,6 @@ export type HostedRouterSeams = AccountProcedureSeams &
   PullRequestChaptersProcedureSeams &
   PushDevicesProcedureSeams &
   LiveActivitiesProcedureSeams &
-  RepositoryPinsProcedureSeams &
   RepositoryPullRequestProcedureSeams &
   SupportAccessProcedureSeams &
   TaskFilesProcedureSeams &
@@ -269,7 +264,6 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     pullRequestChapters: pullRequestChaptersProcedures(seams),
     pullRequests: repositoryPullRequestProcedures(seams),
     pushDevices: pushDevicesProcedures(seams),
-    repositoryPins: repositoryPinsProcedures(seams),
     slackConfigToken: slackConfigTokenProcedures(seams),
     slackManagerApp: slackManagerAppProcedures(seams),
     slackMemberToken: slackMemberTokenProcedures(seams),
