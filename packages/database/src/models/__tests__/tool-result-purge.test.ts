@@ -10,7 +10,7 @@ import { attachment } from "../../schemas/attachment.js";
 import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
 import { conversations, messages } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
-import { getTestDB, openAccounts } from "../../testing/index.js";
+import { getTestDB, openAccounts, openWorkspace } from "../../testing/index.js";
 import { purgeToolResults } from "../tool-result-purge.js";
 
 const MAIL_PART = {
@@ -52,6 +52,7 @@ const conversationWithMail = (userId: string, sharedWithIssue = false) =>
     const [picture] = yield* db
       .insert(attachment)
       .values({
+        organizationId: yield* openWorkspace(userId),
         conversationId,
         contentType: CONVERSATION_MEDIA_TYPE.PNG,
         sha256: randomUUID(),

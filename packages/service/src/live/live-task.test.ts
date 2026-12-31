@@ -1519,6 +1519,7 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
         const dana = yield* openUser;
 
         const {
+          workspaceId,
           taskId,
           pages: [shown, other],
         } = yield* taskWithPages(dana, ["Invite funnel", "Expiry"]);
@@ -1559,6 +1560,7 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
         const [picture] = yield* db
           .insert(attachment)
           .values({
+            organizationId: workspaceId,
             taskId,
             contentType: "image/png",
             blobKey: "attachments/live-procedures-test",

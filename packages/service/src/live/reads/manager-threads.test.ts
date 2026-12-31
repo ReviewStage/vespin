@@ -661,6 +661,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         const [file] = yield* db
           .insert(attachment)
           .values({
+            organizationId: workspace,
             inboxItemId: item,
             inboxMessageId: filed.replyRow,
             kind: INBOX_ATTACHMENT_KIND.MESSAGE,
