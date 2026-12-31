@@ -7,7 +7,7 @@ import type {
   LaterWrittenView,
 } from "@repo/features/later-view";
 import { LATER_BOUNDS, LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type EntityPool,
   type FieldChange,
@@ -88,6 +88,7 @@ export function heldLater(
   dependencies: LaterFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.LATER, string>({
+    slice: LIVE_READ.LATER,
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],
     gate: dependencies.gate,
