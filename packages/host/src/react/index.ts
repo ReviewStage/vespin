@@ -6,6 +6,8 @@ export { type ActVariables, actMutation, useActMutation } from "./act-mutations.
 
 export { agentOriginQuery } from "./agent-origin.js";
 
+export { agentPullRequestQuery } from "./agent-pull-request.js";
+
 export { agentSuggestionQuery } from "./agent-suggestion.js";
 
 export { agentWorkspaceToolsQuery } from "./agent-tools.js";
@@ -30,6 +32,7 @@ export {
 export {
   HostReadProvider,
   useGroupRows,
+  useLiveReadSource,
   useRead,
   useReads,
   useRow,
@@ -102,6 +105,7 @@ export { providerKeysQuery } from "./provider-keys.js";
 export {
   pullRequestChecksQuery,
   pullRequestConversationQuery,
+  pullRequestPublishedQuery,
   pullRequestQuery,
   reviewOptionsQuery,
 } from "./pull-request.js";
@@ -113,6 +117,12 @@ export { pullRequestChaptersQuery } from "./pull-request-chapters.js";
 export { pullRequestViewedQuery } from "./pull-request-viewed.js";
 
 export { readerThreadsQuery } from "./reader-threads.js";
+
+export {
+  repositoryFileQuery,
+  repositoryFolderQuery,
+  repositoryPathsQuery,
+} from "./repository-files.js";
 
 export { sandboxSetupQuery } from "./sandbox-setup.js";
 

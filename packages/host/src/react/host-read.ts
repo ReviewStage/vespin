@@ -85,6 +85,14 @@ function sourceOf<Read extends LiveReadName>(
     : transport.liveRead(liveReadNameOf(query), query.asked);
 }
 
+export function useLiveReadSource(): <Read extends LiveReadName>(
+  query: LiveReadQuery<Read>,
+) => LiveReadSource<AppHostReads[Read]> {
+  const transport = useHostRead();
+
+  return useCallback((query) => sourceOf(transport, query), [transport]);
+}
+
 function useSource<Read extends LiveReadName>(
   query: LiveReadQuery<Read>,
 ): LiveReadSource<AppHostReads[Read]> {

@@ -1,18 +1,16 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import { heldValue } from "@repo/host/held-read";
-import { githubTokenQuery, useRead } from "@repo/host/react";
-import { useQuery } from "@tanstack/react-query";
+import { githubTokenQuery, repositoryListQuery, useRead } from "@repo/host/react";
 import { useEffect } from "react";
-import { repositoryListsQuery } from "../live-reads.js";
 import { GitHubTokenPaste, useGitHubTokenSave } from "../settings/github-dialog.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { AppInstall, type GitHubReached, GitHubSetup } from "./setup-github.js";
 
 function useInstalled(workspaceId: string): boolean | undefined {
-  const listing = useQuery(repositoryListsQuery(workspaceId));
+  const listed = heldValue(useRead(repositoryListQuery(workspaceId)));
 
-  return listing.data === undefined ? undefined : listing.data.installed === true;
+  return listed === undefined ? undefined : listed.installed === true;
 }
 
 function useVerifiedToken(): boolean {

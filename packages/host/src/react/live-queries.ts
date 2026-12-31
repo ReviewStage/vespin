@@ -1,6 +1,7 @@
 import { AUTOMATION_FOLLOW } from "@repo/features/automation-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "../acts.js";
+import { EVERY_WORKSPACE } from "../app-state.js";
 import { liveReadQuery } from "./live-read-query.js";
 
 function automationsFollow<Kind extends (typeof AUTOMATION_FOLLOW)[keyof typeof AUTOMATION_FOLLOW]>(
@@ -71,7 +72,10 @@ export function workspaceIntegrationsQuery(
   );
 }
 
-export function repositoryListQuery(workspaceId: string | undefined) {
+export function repositoryListQuery(
+  workspaceId: string | undefined,
+  { rests }: { readonly rests?: true } = {},
+) {
   return liveReadQuery(
     LIVE_READ.REPOSITORY_LISTS,
     workspaceId === undefined
@@ -81,8 +85,9 @@ export function repositoryListQuery(workspaceId: string | undefined) {
           follow: {
             kind: ACT_KIND.TASKS_REPOSITORIES_FOLLOW,
             retry: ACT_KIND.TASKS_REPOSITORIES_RETRY,
-            key: { workspaceId },
+            key: workspaceId === EVERY_WORKSPACE ? {} : { workspaceId },
           },
+          ...(rests && { rests }),
         },
   );
 }

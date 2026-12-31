@@ -6,17 +6,17 @@ import {
 } from "@repo/features/mention-offer";
 import { TASK_TREE_ENTRY, type TaskTreeAnswer } from "@repo/features/task-wire";
 import type { RepositoryReadPlace } from "@repo/host/app-state";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { useQueries } from "@tanstack/react-query";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
+import {
+  repositoryListQuery,
+  repositoryPathsQuery,
+  useReadAgain,
+  useReads,
+  useTransportLiveRead,
+} from "@repo/host/react";
 import { Array as Arr } from "effect";
 import { useMemo } from "react";
-import {
-  repositoryListsQuery,
-  repositoryPathsQuery,
-  repositoryReadPlace,
-  retryLiveRead,
-  useLiveRead,
-} from "../live-reads.js";
+import { repositoryReadPlace } from "./repository-read-place.js";
 
 export interface MentionPathsPlace {
   readonly taskId: string | undefined;
@@ -46,6 +46,8 @@ const PATHS_READ = {
 
 type PathsAnswer = readonly RepositoryPath[] | (typeof PATHS_READ)[keyof typeof PATHS_READ];
 
+const AT_REST = { rests: true } as const;
+
 const NO_REPOSITORIES: readonly string[] = [];
 
 function pathsOfAnswer(
@@ -60,15 +62,14 @@ function pathsOfAnswer(
 }
 
 function answersOf(
-  results: readonly {
-    readonly data: TaskTreeAnswer | { readonly failure: unknown } | undefined;
-    readonly isError: boolean;
-  }[],
+  helds: readonly HeldRead<TaskTreeAnswer | { readonly failure: unknown }>[],
 ): readonly PathsAnswer[] {
-  return results.map((result) => {
-    if (result.data !== undefined) return pathsOfAnswer(result.data) ?? PATHS_READ.FAILED;
+  return helds.map((held) => {
+    const answer = heldValue(held);
 
-    return result.isError ? PATHS_READ.FAILED : PATHS_READ.READING;
+    if (answer !== undefined) return pathsOfAnswer(answer) ?? PATHS_READ.FAILED;
+
+    return held.standing === HELD_STANDING.NEVER_FAILED ? PATHS_READ.FAILED : PATHS_READ.READING;
   });
 }
 
@@ -133,12 +134,13 @@ function rowsOf(
 
 export function useMentionPathsRead(place: MentionPathsPlace, open: boolean): MentionPathsRead {
   const { taskId, workspace, workspaceId, repository } = place;
+  const readAgain = useReadAgain();
+  const asking = open ? {} : AT_REST;
   const every = taskId === undefined && place.everyRepository && workspaceId !== undefined;
 
-  const { held: listing, retry: retryListing } = useLiveRead({
-    ...repositoryListsQuery(every ? workspaceId : undefined),
-    enabled: open && every,
-  });
+  const { held: listing, retry: retryListing } = useTransportLiveRead(
+    repositoryListQuery(every ? workspaceId : undefined, asking),
+  );
 
   const listedRepositories = heldValue(listing)?.repositories;
 
@@ -151,10 +153,8 @@ export function useMentionPathsRead(place: MentionPathsPlace, open: boolean): Me
     [taskId, workspaceId, repository, every, listedRepositories],
   );
 
-  const answers = useQueries({
-    queries: reads.map((read) => ({ ...repositoryPathsQuery(read.place), enabled: open })),
-    combine: answersOf,
-  });
+  const helds = useReads(reads.map((read) => repositoryPathsQuery(read.place, asking)));
+  const answers = useMemo(() => answersOf(helds), [helds]);
 
   const rows = useMemo(
     () => rowsOf({ workspace, repository }, every, reads, answers),
@@ -169,7 +169,7 @@ export function useMentionPathsRead(place: MentionPathsPlace, open: boolean): Me
 
     reads.forEach((read, at) => {
       if (answers[at] === PATHS_READ.FAILED) {
-        void retryLiveRead(repositoryPathsQuery(read.place)).catch(() => undefined);
+        void readAgain(repositoryPathsQuery(read.place)).catch(() => undefined);
       }
     });
   };
