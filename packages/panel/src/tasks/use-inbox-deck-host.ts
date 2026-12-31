@@ -23,6 +23,7 @@ import {
   type DeckDoneDoors,
   type DeckDoneWords,
   finishDeckCard,
+  readDeckCard,
   sendDeckCard,
 } from "./inbox-deck-done.js";
 import { type CardDoors, type FeedTasks, useFeedActs, type ViewedThread } from "./inbox-feed.js";
@@ -53,6 +54,7 @@ export interface InboxDeckHost {
   readonly deck: InboxDeck;
   readonly setDeck: Dispatch<SetStateAction<InboxDeck>>;
   readonly finishCard: (card: InboxDeckCard, words?: DeckDoneWords) => void;
+  readonly readCard: (card: InboxDeckCard) => void;
   readonly sendCard: (card: InboxDeckCard, answered: string | undefined) => DeckSettled | undefined;
   readonly holds: () => boolean;
   readonly keyed: (run: (() => void) | undefined) => (() => void) | undefined;
@@ -124,6 +126,7 @@ export function useInboxDeckHost({
     deck,
     setDeck,
     finishCard: (card, words) => finishDeckCard(card, deckDoors, words),
+    readCard: (card) => readDeckCard(card, deckDoors),
     sendCard: (card, answered) => sendDeckCard(card, deckDoors, answered),
     holds,
     keyed: (run) => (shown && run !== undefined ? () => (holds() ? run() : undefined) : undefined),
