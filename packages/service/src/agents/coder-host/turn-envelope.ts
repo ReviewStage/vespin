@@ -51,6 +51,14 @@ export function withoutEnvelopeTags(text: string): string {
   return text.replace(ENVELOPE_TAG, "&lt;");
 }
 
+export function blocksWithoutEnvelopeTags(
+  content: readonly ContentBlock[],
+): readonly ContentBlock[] {
+  return content.map((block) =>
+    block.type === "text" ? { ...block, text: withoutEnvelopeTags(block.text) } : block,
+  );
+}
+
 type Attributes = readonly (readonly [name: string, value: string | undefined])[];
 
 function openTag(name: string, attributes: Attributes): string {
@@ -130,10 +138,7 @@ function eventBlocks({ event, content }: TurnEventSaid): readonly ContentBlock[]
   const head = `${opened}\n    <message>`;
   const tail = "</message>\n  </event>";
 
-  const said = content.map(
-    (block): ContentBlock =>
-      block.type === "text" ? { ...block, text: withoutEnvelopeTags(block.text) } : block,
-  );
+  const said = blocksWithoutEnvelopeTags(content);
 
   const [only] = said;
 

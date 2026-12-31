@@ -21,6 +21,7 @@ import { workspaceNamingOf, workspaceStepOf, writtenMention } from "../written-m
 import { COMMAND_ROUTE, type CommandRoute } from "./harness-commands.js";
 import {
   type AskAnswerShown,
+  blocksWithoutEnvelopeTags,
   TURN_EVENT,
   type TurnEvent,
   turnEnvelope,
@@ -186,6 +187,8 @@ export const envelopedLine = (
     const notes: readonly ContentBlock[] =
       mentioned === undefined ? [] : [{ type: "text", text: withoutEnvelopeTags(mentioned) }];
 
+    const command = blocksWithoutEnvelopeTags(content);
+
     const enveloped = [
       ...turnEnvelope(clock, [{ event, content: saidBeside(event, content) }]),
       ...notes,
@@ -200,10 +203,10 @@ export const envelopedLine = (
           case COMMAND_ROUTE.ESCAPED:
             return enveloped;
           case COMMAND_ROUTE.BARE:
-            return [...turnEnvelope(clock, [{ event, content: [] }]), ...notes, ...content];
+            return [...turnEnvelope(clock, [{ event, content: [] }]), ...notes, ...command];
           case COMMAND_ROUTE.COMPACT:
           case COMMAND_ROUTE.GOAL:
-            return [...content, ...notes];
+            return [...command, ...notes];
         }
       },
     };
