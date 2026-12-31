@@ -30,8 +30,11 @@ tags: [agents]
 - runFlow:
     file: subflows/model-sheet.yaml
     env:
-      ELEMENT: ".*Grok 4\\.7"
+      ELEMENT: "More models"
 - tapOn: ".*Grok 4\\.7"
+- assertVisible:
+    text: ".*Grok 4\\.7.*"
+    selected: true
 - runFlow:
     file: subflows/model-sheet.yaml
     env:
