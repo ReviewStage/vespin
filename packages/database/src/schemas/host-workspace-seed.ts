@@ -28,22 +28,3 @@ export const hostWorkspaceSeedTable = pgTable(
     index("host_workspace_seed_device").on(table.deviceId),
   ],
 );
-
-export const hostWorkspaceSeedFailureTable = pgTable(
-  "host_workspace_seed_failure",
-  {
-    organizationId: text("organization_id")
-      .notNull()
-      .references(() => organization.id, { onDelete: "cascade" }),
-    deviceId: uuid("device_id")
-      .notNull()
-      .references(() => device.id, { onDelete: "cascade" }),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
-    repository: text("repository").notNull(),
-    failure: text("failure").notNull(),
-    failedAt: timestamptz("failed_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.organizationId, table.deviceId, table.repository] })],
-);
