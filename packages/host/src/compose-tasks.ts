@@ -2515,7 +2515,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           return;
         }
 
-        const { listFailure: _earlier, ...held } = view;
+        const { listFailure: _earlier, listWhole: _stale, ...held } = view;
         view = {
           ...held,
           listStatus: TASKS_READ.FAILED,

@@ -26,13 +26,14 @@ export function runningAgentsOf(
 ): readonly RunningAgent[] {
   return agents
     .flatMap((agent): RunningAgent[] => {
-      const { turn, runStartedAt: startedAt } = agent;
+      const { turn, turnStartedAt } = agent;
 
-      if (turn === undefined || startedAt === undefined) return [];
+      if (turn === undefined) return [];
+      const startedAt = turnStartedAt ?? turn.queuedAt;
 
       const started =
         turn.status === TURN_STATUS.RUNNING ||
-        (turn.status === TURN_STATUS.PAUSED && startedAt !== turn.queuedAt);
+        (turn.status === TURN_STATUS.PAUSED && turnStartedAt !== undefined);
 
       return started && now - startedAt < LIVE_ACTIVITY_LONGEST_TURN_MS
         ? [{ agent, startedAt }]

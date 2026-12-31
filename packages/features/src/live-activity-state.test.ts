@@ -16,7 +16,11 @@ function agentOn(
   id: string,
   startedAgo: number,
   more: Partial<ListedAgent> = {},
-  turn: { readonly status?: TurnStatus; readonly queuedAgo?: number } = {},
+  turn: {
+    readonly status?: TurnStatus;
+    readonly queuedAgo?: number;
+    readonly unstarted?: true;
+  } = {},
 ): ListedAgent {
   return {
     id,
@@ -32,7 +36,7 @@ function agentOn(
       queuedAt: NOW - (turn.queuedAgo ?? startedAgo + 1),
       status: turn.status ?? TURN_STATUS.RUNNING,
     },
-    runStartedAt: NOW - startedAgo,
+    ...(turn.unstarted === true ? undefined : { turnStartedAt: NOW - startedAgo }),
     workspaceId: "workspace",
     repository: null,
     ...more,
@@ -62,8 +66,8 @@ describe("runningAgentsOf", () => {
       [
         agentOn("old", 50),
         agentOn("new", 10),
-        agentOn("paused", 30, {}, { status: PAUSED }),
-        agentOn("paused-unstarted", 20, {}, { status: PAUSED, queuedAgo: 20 }),
+        agentOn("paused", 30, {}, { status: PAUSED, queuedAgo: 30 }),
+        agentOn("paused-unstarted", 20, {}, { status: PAUSED, unstarted: true }),
         agentOn("queued", 5, {}, { status: QUEUED, queuedAgo: 5 }),
         agentOn("settled", 5, {}, { status: SETTLED }),
         agentOn("stuck", LIVE_ACTIVITY_LONGEST_TURN_MS),

@@ -14,6 +14,9 @@ import { useAppState } from "../host/use-app-state.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useAgentRowsOf, useAgentWindowRead, useTaskRowsOf } from "../tasks/task-windows.js";
 import { liveActivityModule } from "./live-activity-module.js";
+import { syncsInOrder } from "./syncs-in-order.js";
+
+const syncInOrder = syncsInOrder((content) => liveActivityModule.syncAgents(content));
 
 const encodeState = Schema.encodeSync(liveActivityContentStateSchema);
 
@@ -67,13 +70,10 @@ export function useLiveActivitySync(syncing: boolean): void {
   const working = running.length > 0;
   const mayEnd = !agents.some(waitsToStart);
   const ended = useRef(false);
-  const sent = useRef(Promise.resolve());
 
   useEffect(() => {
     if (!ready || (!working && (!mayEnd || ended.current))) return;
     ended.current = !working;
-    sent.current = sent.current
-      .then(() => liveActivityModule.syncAgents(content))
-      .catch((cause: unknown) => console.error("The Live Activity was not synced.", cause));
+    syncInOrder(content);
   }, [ready, working, mayEnd, content]);
 }
