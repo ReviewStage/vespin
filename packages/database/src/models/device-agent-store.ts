@@ -1102,8 +1102,8 @@ export function claimDeviceAgentRequest(
 ): DeviceAgentEffect<Option.Option<DeviceAgentWaitingRequest>> {
   return Effect.gen(function* () {
     const claimed = yield* db
-      .updateDeviceRequests(
-        { claimedAt: yield* DateTime.nowAsDate },
+      .claimDeviceRequests(
+        yield* DateTime.nowAsDate,
         and(eq(deviceAgentRequest.id, id), REQUEST_WAITING),
       )
       .returning({

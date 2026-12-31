@@ -66,6 +66,7 @@ const DECLARED_TABLES = [
   "claude_broken_sessions",
   "claude_session_blob",
   "claude_session_entries",
+  "command",
   "comment_thread_read",
   "conversation_usage",
   "conversation_usage_models",
