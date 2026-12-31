@@ -218,8 +218,8 @@ catalogs:
       specifier: 11.17.2
       version: 11.17.2
     openai:
-      specifier: 7.82.1
-      version: 7.82.1
+      specifier: 7.83.0
+      version: 7.83.0
     pg:
       specifier: 8.23.1
       version: 8.23.1
@@ -370,7 +370,7 @@ patchedDependencies:
     hash: af32b6645b074a081cae42956870b6c779240a52fac319191531b3724c5be619
     path: patches/@sentry__browser@11.8.0.patch
   '@shopify/flash-list@2.3.2':
-    hash: f7a5caf112c9aed3e5d3cba62d9b132f1b80576138c048c5c56a53db548f285f
+    hash: 130a4dabca0ca08b58ed65a88c3d8043a4fb6bdbaeb568b86af890d039223a4c
     path: patches/@shopify__flash-list@2.3.2.patch
   '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.10':
     hash: fdcbbed72dd810ba9d890c2b2c5771e6959e7b5758ecf6952164b2448fa1e625
@@ -429,8 +429,8 @@ importers:
         specifier: 'catalog:'
         version: 2.9.0
       '@withturnstile/select':
-        specifier: 0.1.17
-        version: 0.1.17(vitest@5.1.2)
+        specifier: 0.1.18
+        version: 0.1.18(vitest@5.1.2)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -1557,8 +1557,8 @@ importers:
         specifier: 'catalog:'
         version: 4.0.4
       lru-cache:
-        specifier: 11.5.4
-        version: 11.5.4
+        specifier: 11.6.8
+        version: 11.6.8
       shiki:
         specifier: 4.8.3
         version: 4.8.3
@@ -1720,11 +1720,11 @@ importers:
         specifier: 'catalog:'
         version: 11.17.2
       motion:
-        specifier: 15.0.3
-        version: 15.0.3(react-dom@19.2.8)(react@19.2.8)
+        specifier: 15.0.4
+        version: 15.0.4(react-dom@19.2.8)(react@19.2.8)
       openai:
         specifier: 'catalog:'
-        version: 7.82.1(undici@6.29.2)(ws@8.23.4)(zod@4.6.7)
+        version: 7.83.0(undici@6.29.2)(ws@8.23.4)(zod@4.6.7)
       posthog-js:
         specifier: 'catalog:'
         version: 1.418.17(preact-render-to-string@6.8.4)
@@ -1973,7 +1973,7 @@ importers:
         version: 7.3.0
       openai:
         specifier: 'catalog:'
-        version: 7.82.1(undici@8.14.1)(ws@8.23.4)(zod@4.6.7)
+        version: 7.83.0(undici@8.14.1)(ws@8.23.4)(zod@4.6.7)
       parse5:
         specifier: 8.1.1
         version: 8.1.1
@@ -1981,8 +1981,8 @@ importers:
         specifier: 'catalog:'
         version: 8.23.1
       posthog-node:
-        specifier: 6.14.0
-        version: 6.14.0(@opentelemetry/api@1.9.1)
+        specifier: 6.15.0
+        version: 6.15.0(@opentelemetry/api@1.9.1)
       request-filtering-agent:
         specifier: 3.3.2
         version: 3.3.2
@@ -2137,8 +2137,8 @@ importers:
         specifier: 2.0.0
         version: 2.0.0
       motion:
-        specifier: 15.0.3
-        version: 15.0.3(react-dom@19.2.8)(react@19.2.8)
+        specifier: 15.0.4
+        version: 15.0.4(react-dom@19.2.8)(react@19.2.8)
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438
@@ -2220,7 +2220,7 @@ importers:
         version: link:../wire
       '@shopify/flash-list':
         specifier: 2.3.2
-        version: 2.3.2(patch_hash=f7a5caf112c9aed3e5d3cba62d9b132f1b80576138c048c5c56a53db548f285f)(@babel/runtime@7.29.10)(react-native@0.88.1)(react@19.3.0)
+        version: 2.3.2(patch_hash=130a4dabca0ca08b58ed65a88c3d8043a4fb6bdbaeb568b86af890d039223a4c)(@babel/runtime@7.29.10)(react-native@0.88.1)(react@19.3.0)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -5311,6 +5311,9 @@ packages:
   '@posthog/core@1.74.8':
     resolution: {integrity: sha512-jbuIo2dB7tFPSuk2Ba0+nQgRmJE7lYuBaCKkML+wtS30sCmKnCYB2omH/vi9LTXglH69kRRA9PpQZfrYD4I0ow==}
 
+  '@posthog/core@1.75.0':
+    resolution: {integrity: sha512-bzw4kgaUHmWqNvnJ01YD/mhxh+O75+D0uau+qV/0VoDFDD/RzUNDra2sHOqePqwuf/d/i5n1JEoaYZ6VtIBN3w==}
+
   '@posthog/electron@0.2.1':
     resolution: {integrity: sha512-EzCEOo1sUjEwY4FQRMqzHI9AsWH7PZUsQfpiGFbXBXE8DuFujFfgw+GAWHbTCBfKLmoa8jo9fjM7LMpnUjJPHQ==}
     engines: {node: '>=22.22.0'}
@@ -7419,8 +7422,8 @@ packages:
   '@vscode/tree-sitter-wasm@0.3.1':
     resolution: {integrity: sha512-RJFoomET6FajjG511fmQxeBQfU6M24a0aFZPqpid+ttIxanWf1VGytBG0UmsGjt07qmIPJS8U31D+aecuCucsQ==}
 
-  '@withturnstile/select@0.1.17':
-    resolution: {integrity: sha512-MaS58VIoesP0dWC0itNHzfb/2PYhkn8fD+oGXA1Db3uwCwGjekDJ7SqOZpszmXZxzck/yBk0Fn3+ZosbskEMug==}
+  '@withturnstile/select@0.1.18':
+    resolution: {integrity: sha512-i9QluMmXkTT/Mda90sm2H77NfC+B0EnCYlfDliZX5YRKDlav/vbzHOJh2uyd3boRCj0puqEA7U4xyvH9OnJcXA==}
     engines: {node: '>=18.17'}
     hasBin: true
     peerDependencies:
@@ -9432,8 +9435,8 @@ packages:
     resolution: {integrity: sha512-8J3glhz2rrpKG6KmI7wmJo3zH1VjeOpN+vTJSw1fOyO+Viqq3zX6/5NGh6oaZB2qIAYdOYuu5Dz9xp4faOO0Pg==}
     engines: {node: ^14.13.1 || >=16.0.0}
 
-  framer-motion@15.0.3:
-    resolution: {integrity: sha512-JTZdDOaGU8bSoBSuZfgd6ChDjS69q3ikNblzl0BCzYAT54thl14AO3/l8vzJDZljazP1/Kf7AviquG89TkpJVA==}
+  framer-motion@15.0.4:
+    resolution: {integrity: sha512-jWAu43qqeiIbLh0YRaDYcxr7mLtMb5qRiSOO6ugS4glDviqewonuEekWcvcGNPgp4kJcO9we28LA2aTsrETSFA==}
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
       react-dom: ^18.0.0 || ^19.0.0
@@ -10229,6 +10232,10 @@ packages:
     resolution: {integrity: sha512-B8nJCTi8JuSaDBg0tBdnImV6j5O2CXaqKfdj24ZTCFbyivN8KZ2Z+RL3aHjwJAfLutD9cNnObG4SIgW4gMufiw==}
     engines: {node: 20 || >=22}
 
+  lru-cache@11.6.8:
+    resolution: {integrity: sha512-i5hM0ZXY5JtjWdztpdosleuUR+K6aeGoSVFH/Z7lDjIqUnnBtE/2HtDUvlunLvWM1o/iGRUmjzV6mN1iDgtCyA==}
+    engines: {node: 20 || >=22}
+
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
 
@@ -10637,14 +10644,14 @@ packages:
     resolution: {integrity: sha512-FP+p8RB8OWpF3YZBCrP5gtADmtXApB5AMLn+vdyA+PyxCjrCs00mjyUozssO33cwDeT3wNGdLxJ5M//YqtHAJw==}
     hasBin: true
 
-  motion-dom@15.0.3:
-    resolution: {integrity: sha512-eqM+FHP/Xs49ZkeDbb6FTUeq/XETWiUgKESk5eMRhPYU2F0rg9plGEjMDw9q6+5GNSHjtl8VeOVJdCfHF5qsRQ==}
+  motion-dom@15.0.4:
+    resolution: {integrity: sha512-X4ujvtQveCD7lxEyiYFHubbv1WNZ+2Pwx6Hw9f5ldkd4rCE73Leute/BpryruTXjYJJRWlBYhDD9If+jziFlZg==}
 
-  motion-utils@15.0.0:
-    resolution: {integrity: sha512-n1UOgSR8ec3XouH9/QG9JCPYgnzzETEAYtbb1CzMHgm2n2hz+udAY30PzyecDOsSBd8Mh7ZdOq3VwyqQieAnFg==}
+  motion-utils@15.0.4:
+    resolution: {integrity: sha512-7yOerg8Y64CwhdN1Fke7QwLL2FUPDVWrLZuUKzMIqXet/+5fkV7fBi4w7mwpV1F9AwsMgc3cOfjrGncTV9D6vA==}
 
-  motion@15.0.3:
-    resolution: {integrity: sha512-TNEN/ALprlMM/uhPSZyTnf3volbuE383YZ2U54Vs46KMahPt6nUu6uE5/d/S3IkGgkFiF4Eo/x4bbgjP/8JBgQ==}
+  motion@15.0.4:
+    resolution: {integrity: sha512-Kj0yA6tfkgPfTYcufHU3w+O5a1YYlvtVZkhCsMH2wIs/5Pe1xh8gKbmNFbqEPmWGOscX/btk1edrjbYAUbsr8w==}
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
       react-dom: ^18.0.0 || ^19.0.0
@@ -10886,8 +10893,8 @@ packages:
     resolution: {integrity: sha512-7x81NCL719oNbsq/3mh+hVrAWmFuEYUqrq/Iw3kUzH8ReypT9QQ0BLoJS7/G9k6N81XjW4qHWtjWwe/9eLy1EQ==}
     engines: {node: '>=12'}
 
-  openai@7.82.1:
-    resolution: {integrity: sha512-wp8iUrN4FgrT591fiB1LRBJ8DA30R3cO2CfCpBoARePYtbtVz4u3jTTqY7q5FRdC2w/ZK8fpRPDBn2ZhjfOEtA==}
+  openai@7.83.0:
+    resolution: {integrity: sha512-yNhcwKrcV/il95Giotq+eXZVy9UmHw/eocfa3RiGXY1Zopzjyf3O4ZZAdhxi5G8ROBI7JORXC9hmXCUtC8kDDA==}
     engines: {node: '>=22.0.0'}
     peerDependencies:
       '@aws-sdk/credential-provider-node': '>=3.972.0 <4'
@@ -11143,8 +11150,8 @@ packages:
   posthog-js@1.418.17:
     resolution: {integrity: sha512-CP5CxuMcEcJtX4RkBfcwMvrt3jsvyu1UWm2nKCqnlhQp/ejrlz6JADT9vCwq+IZjhC9n4WPiPvmyj//ZrBYZHA==}
 
-  posthog-node@6.14.0:
-    resolution: {integrity: sha512-Uobz8ZmCF9kzMv+SckujioUuquYyc+MJveGB7XFq6vfqUthX4+mDwLbrli7yTgwduGE4xTKL7eMQTIBT/5j/8g==}
+  posthog-node@6.15.0:
+    resolution: {integrity: sha512-l2yM3ZWUfTvmh1ElgDYzIpiHqsyPSuy/LJJd9u2K/dIMNJ1+hzdfOkFtUFNSP1IclQItan34TFe1juiaxUPWbA==}
     engines: {node: '>=22.22.0'}
     peerDependencies:
       '@opentelemetry/api': ^1.2.0
@@ -12891,14 +12898,14 @@ snapshots:
       '@csstools/css-color-parser': 4.2.8(@csstools/css-parser-algorithms@4.0.3)(@csstools/css-tokenizer@4.0.3)
       '@csstools/css-parser-algorithms': 4.0.3(@csstools/css-tokenizer@4.0.3)
       '@csstools/css-tokenizer': 4.0.3
-      lru-cache: 11.5.4
+      lru-cache: 11.6.8
 
   '@asamuzakjp/dom-selector@10.0.8':
     dependencies:
       bidi-js: 1.1.0
       css-tree: 3.2.1
       is-potential-custom-element-name: 1.0.1
-      lru-cache: 11.5.4
+      lru-cache: 11.6.8
 
   '@babel/code-frame@7.29.7':
     dependencies:
@@ -15474,6 +15481,10 @@ snapshots:
     dependencies:
       '@posthog/types': 1.430.2
 
+  '@posthog/core@1.75.0':
+    dependencies:
+      '@posthog/types': 1.430.2
+
   '@posthog/electron@0.2.1(@types/react@19.2.18)(electron@43.8.9)(preact-render-to-string@6.8.4)(react@19.2.8)':
     dependencies:
       '@posthog/browser-common': 0.16.19(preact-render-to-string@6.8.4)
@@ -16528,7 +16539,7 @@ snapshots:
 
   '@shikijs/vscode-textmate@10.1.0': {}
 
-  '@shopify/flash-list@2.3.2(patch_hash=f7a5caf112c9aed3e5d3cba62d9b132f1b80576138c048c5c56a53db548f285f)(@babel/runtime@7.29.10)(react-native@0.88.1)(react@19.3.0)':
+  '@shopify/flash-list@2.3.2(patch_hash=130a4dabca0ca08b58ed65a88c3d8043a4fb6bdbaeb568b86af890d039223a4c)(@babel/runtime@7.29.10)(react-native@0.88.1)(react@19.3.0)':
     dependencies:
       '@babel/runtime': 7.29.10
       react: 19.3.0
@@ -17506,7 +17517,7 @@ snapshots:
 
   '@vscode/tree-sitter-wasm@0.3.1': {}
 
-  '@withturnstile/select@0.1.17(vitest@5.1.2)':
+  '@withturnstile/select@0.1.18(vitest@5.1.2)':
     dependencies:
       picomatch: 4.0.7
       typescript: 5.9.3
@@ -19757,10 +19768,10 @@ snapshots:
 
   fractional-indexing@3.4.0: {}
 
-  framer-motion@15.0.3(react-dom@19.2.8)(react@19.2.8):
+  framer-motion@15.0.4(react-dom@19.2.8)(react@19.2.8):
     dependencies:
-      motion-dom: 15.0.3
-      motion-utils: 15.0.0
+      motion-dom: 15.0.4
+      motion-utils: 15.0.4
     optionalDependencies:
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
@@ -20543,6 +20554,8 @@ snapshots:
   lru-cache@10.4.3: {}
 
   lru-cache@11.5.4: {}
+
+  lru-cache@11.6.8: {}
 
   lru-cache@5.1.1:
     dependencies:
@@ -21372,15 +21385,15 @@ snapshots:
     dependencies:
       minimist: 1.2.8
 
-  motion-dom@15.0.3:
+  motion-dom@15.0.4:
     dependencies:
-      motion-utils: 15.0.0
+      motion-utils: 15.0.4
 
-  motion-utils@15.0.0: {}
+  motion-utils@15.0.4: {}
 
-  motion@15.0.3(react-dom@19.2.8)(react@19.2.8):
+  motion@15.0.4(react-dom@19.2.8)(react@19.2.8):
     dependencies:
-      framer-motion: 15.0.3(react-dom@19.2.8)(react@19.2.8)
+      framer-motion: 15.0.4(react-dom@19.2.8)(react@19.2.8)
     optionalDependencies:
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
@@ -21615,13 +21628,13 @@ snapshots:
       is-docker: 2.2.1
       is-wsl: 2.2.0
 
-  openai@7.82.1(undici@6.29.2)(ws@8.23.4)(zod@4.6.7):
+  openai@7.83.0(undici@6.29.2)(ws@8.23.4)(zod@4.6.7):
     optionalDependencies:
       undici: 6.29.2
       ws: 8.23.4
       zod: 4.6.7
 
-  openai@7.82.1(undici@8.14.1)(ws@8.23.4)(zod@4.6.7):
+  openai@7.83.0(undici@8.14.1)(ws@8.23.4)(zod@4.6.7):
     optionalDependencies:
       undici: 8.14.1
       ws: 8.23.4
@@ -21791,7 +21804,7 @@ snapshots:
 
   path-scurry@2.0.2:
     dependencies:
-      lru-cache: 11.5.4
+      lru-cache: 11.6.8
       minipass: 7.1.3
 
   path-to-regexp@8.4.2: {}
@@ -21920,9 +21933,9 @@ snapshots:
     transitivePeerDependencies:
       - preact-render-to-string
 
-  posthog-node@6.14.0(@opentelemetry/api@1.9.1):
+  posthog-node@6.15.0(@opentelemetry/api@1.9.1):
     dependencies:
-      '@posthog/core': 1.74.8
+      '@posthog/core': 1.75.0
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
 

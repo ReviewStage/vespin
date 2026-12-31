@@ -18,6 +18,10 @@
     },
     "packages/ui-native/src/list-scopes.tsx": {
       "ListScopeRows": "The segmented control and the filter menus over a list, which are the system's. A list holds one set, in its header."
+    },
+    "packages/ui-native/src/pull-request-page.tsx": {
+      "PullRequestHead": "The pull request's title, people, and chips, which are SwiftUI menus. A pull request page holds one, over its rows.",
+      "MergeActRow": "The merge button and its method menu, which use the system's glass. A pull request page holds one, over its rows."
     }
   },
   "notListRows": {

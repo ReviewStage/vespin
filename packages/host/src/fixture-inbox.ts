@@ -4292,12 +4292,6 @@ const TOP_CHIEF_OF_STAFF_CHAT = fixtureTopChiefOfStaff(
   CHARLES,
 );
 
-const FIXTURE_SENT_TIME = [
-  "The time as this turn opens, handed to you as data:",
-  "[task] 2026-12-14T15:02:00.000Z",
-  "[the developer's time] Monday, December 14, 2026, 10:02 AM America/New_York (UTC 15:02), offset -05:00. Today is [@Dec 14, 2026](mention://date/2026-12-14).",
-].join("\n");
-
 const FIXTURE_SENT_INSTRUCTIONS = [
   `You are Release manager, a Manager in ${PRODUCT_NAME} for Dean Stratakos.`,
   "Hand each piece of work to a coding agent, follow it through review, and tell Dean in this chat what is left.",
@@ -4323,11 +4317,23 @@ function fixtureSentBlocks(message: ManagerChatLiveMessage): readonly SentBlock[
     ];
   });
 
+  const head = [
+    '<turn now="2026-12-14T10:02:00-05:00" tz="America/New_York">',
+    `  <event kind="member" from="${message.id}" sender="${message.authorName}">`,
+    "    <message>",
+  ].join("\n");
+
+  const tail = "</message>\n  </event>\n</turn>";
+
+  if (pictures.length === 0) {
+    return [{ type: SENT_BLOCK.TEXT, text: `${head}${message.text}${tail}` }];
+  }
+
   return [
-    { type: SENT_BLOCK.TEXT, text: FIXTURE_SENT_TIME },
-    { type: SENT_BLOCK.TEXT, text: `${message.authorName}, message ${message.id}:` },
+    { type: SENT_BLOCK.TEXT, text: head },
     ...(message.text === "" ? [] : [{ type: SENT_BLOCK.TEXT, text: message.text }]),
     ...pictures,
+    { type: SENT_BLOCK.TEXT, text: tail },
   ];
 }
 

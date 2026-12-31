@@ -31,7 +31,6 @@
   "src/agents/agent-sandbox-open.test.ts": 13483,
   "src/agents/agent-setup-record.test.ts": 1898,
   "src/agents/agents-app-approvals.test.ts": 2957,
-  "src/agents/agents-app-inbox.test.ts": 54663,
   "src/agents/agents-app-messages.test.ts": 20106,
   "src/agents/agents-app-pull-request.test.ts": 20768,
   "src/agents/agents-app-routes.test.ts": 17261,

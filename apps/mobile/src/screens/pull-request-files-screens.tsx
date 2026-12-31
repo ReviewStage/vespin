@@ -28,14 +28,15 @@ import {
   DiffView,
   diffLineText,
   EmptyState,
+  FabricListSection,
+  FabricRowForEach,
+  FabricRowList,
   footerToneOf,
   GLYPH,
   GlassDock,
   glyphSymbol,
   LIST_LOOK,
-  ListSection,
   MenuChip,
-  RowList,
   Screen,
   ScriptRow,
   StackSubtitle,
@@ -188,27 +189,24 @@ export function PullRequestFilesScreen() {
   return (
     <>
       {bar}
-      <Screen>
-        <RowList
-          look={LIST_LOOK.PLAIN}
-          barStands
-          searched={search}
-          empty={empty}
-          onRefresh={async () => {
-            viewed.refresh();
-            await changes.refresh();
-          }}
-          onSelect={(path) => {
-            if (byPath.has(path)) router.push(onOwnTab(iosPullRequestFileRoute(key, path)));
-          }}
-        >
-          <ListSection footer={footer} footerTone={footerToneOf(refused)}>
-            {kept.map((file) => (
-              <ChangedFileRow key={file.path} file={file} viewed={viewed.viewed(file.path)} />
-            ))}
-          </ListSection>
-        </RowList>
-      </Screen>
+      <FabricRowList
+        look={LIST_LOOK.PLAIN}
+        searched={search}
+        empty={empty}
+        onRefresh={async () => {
+          viewed.refresh();
+          await changes.refresh();
+        }}
+        onSelect={(path) => {
+          if (byPath.has(path)) router.push(onOwnTab(iosPullRequestFileRoute(key, path)));
+        }}
+      >
+        <FabricListSection footer={footer} footerTone={footerToneOf(refused)}>
+          <FabricRowForEach data={kept} keyOf={(file) => file.path}>
+            {(file) => <ChangedFileRow file={file} viewed={viewed.viewed(file.path)} />}
+          </FabricRowForEach>
+        </FabricListSection>
+      </FabricRowList>
     </>
   );
 }
@@ -401,11 +399,14 @@ export function PullRequestLineCommentScreen() {
     />
   );
 
-  const quote = moved ? (
+  const quote =
+    moved || quoted === undefined ? null : (
+      <ScriptRow name={COMMENT_WORDS.where(name, lineNumber)} script={quoted} />
+    );
+
+  const empty = moved ? (
     <EmptyState title={COMMENT_WORDS.MOVED} symbol={GLYPH.CHANGES} />
-  ) : quoted !== undefined ? (
-    <ScriptRow name={COMMENT_WORDS.where(name, lineNumber)} script={quoted} />
-  ) : changes.files === undefined ? (
+  ) : quoted !== undefined ? undefined : changes.files === undefined ? (
     <EmptyState title={CHANGES_WORDS.READING} symbol={GLYPH.CHANGES} loading />
   ) : (
     <EmptyState title={COMMENT_WORDS.NO_LINE} symbol={GLYPH.CHANGES} />
@@ -435,16 +436,14 @@ export function PullRequestLineCommentScreen() {
           />
         }
       >
-        <Screen>
-          <RowList look={LIST_LOOK.PLAIN}>
-            <ListSection>
-              {writes.note === undefined ? null : (
-                <WriteNoteRow words={writes.note.words} said={writes.note.said} />
-              )}
-              {quote}
-            </ListSection>
-          </RowList>
-        </Screen>
+        <FabricRowList look={LIST_LOOK.PLAIN} empty={empty}>
+          <FabricListSection>
+            {writes.note === undefined ? null : (
+              <WriteNoteRow words={writes.note.words} said={writes.note.said} />
+            )}
+            {quote}
+          </FabricListSection>
+        </FabricRowList>
       </GlassDock>
     </>
   );

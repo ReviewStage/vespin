@@ -29,7 +29,7 @@ const UNDELIVERED_ID = "undelivered-mark";
 
 const styles = StyleSheet.create({
   label: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.COMPACT },
-  words: { fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "500" },
+  words: { flexShrink: 1, fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "500" },
   reply: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S2_5 },
   stackedReply: { alignItems: "flex-start", gap: SPACE_OFF_GRID.S2_5 },
   replyWords: { flexGrow: 1, flexShrink: 1, fontSize: ROLE_SIZE.ROW_LINE },
@@ -48,7 +48,7 @@ function undeliveredHeard(line: UndeliveredLine): string {
   return line.why === "" ? words : `${words}. ${line.why}`;
 }
 
-export function UndeliveredStatusLabel({
+function UndeliveredStatusLabel({
   newThread,
   status,
 }: {
@@ -77,12 +77,16 @@ export function UndeliveredStatusLabel({
   );
 }
 
-export function NativeUndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
+export function NativeUndeliveredStatus({
+  newThread,
+  status,
+}: {
+  readonly newThread: boolean;
+  readonly status?: string | undefined;
+}) {
   const colors = useColors();
-  const heard = undeliveredHeard(line);
-  const groups = undeliveredMenu(line, useMessageActsHere());
 
-  const label = (
+  return (
     <View style={styles.label}>
       <SymbolView
         name={glyphSymbol(GLYPH.FAILED)}
@@ -91,10 +95,16 @@ export function NativeUndeliveredMark({ line }: { readonly line: UndeliveredLine
         accessibilityElementsHidden
       />
       <NativeText style={[styles.words, { color: colors.DANGER_TEXT }]}>
-        {undeliveredWords(line.newThread)}
+        {undeliveredWords(newThread, status)}
       </NativeText>
     </View>
   );
+}
+
+export function NativeUndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
+  const heard = undeliveredHeard(line);
+  const groups = undeliveredMenu(line, useMessageActsHere());
+  const label = <NativeUndeliveredStatus newThread={line.newThread} />;
 
   if (groups.length === 0)
     return (

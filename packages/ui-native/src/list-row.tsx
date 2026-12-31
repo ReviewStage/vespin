@@ -697,7 +697,7 @@ function useRowSwipes(
   return swipes === undefined ? undefined : rowSwipes(swipes, (path) => pressAt(edges, path)?.());
 }
 
-export function TitleWords({
+function TitleWords({
   title,
   modifiers,
 }: {

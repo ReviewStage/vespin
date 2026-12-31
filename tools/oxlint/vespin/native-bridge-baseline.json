@@ -1,7 +1,6 @@
 {
   "apps/mobile/src/screens/inbox-ask.tsx": 1,
   "packages/ui-native/src/composer.tsx": 1,
-  "packages/ui-native/src/conversation-rows.tsx": 1,
   "packages/ui-native/src/docked-tray.tsx": 1,
   "packages/ui-native/src/hosted-views.tsx": 1,
   "packages/ui-native/src/index.ts": 1,

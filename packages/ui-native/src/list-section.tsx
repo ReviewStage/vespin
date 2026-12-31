@@ -10,7 +10,14 @@ import {
   useMemo,
   useState,
 } from "react";
-import { Linking, StyleSheet, type TextStyle, useColorScheme, View } from "react-native";
+import {
+  Linking,
+  Text as RawText,
+  StyleSheet,
+  type TextStyle,
+  useColorScheme,
+  View,
+} from "react-native";
 import { useAccessibilitySize, useAnnounced, useScaledSize } from "./accessibility.js";
 import { ContextMenu } from "./context-menu.js";
 import { useRowSight } from "./feed-rows.js";
@@ -22,7 +29,7 @@ import { NativeAvatar } from "./message-row.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeProblemLine } from "./native-row-marks.js";
 import { NativeFoldCaret, RowWords } from "./native-row-parts.js";
-import { NativeText } from "./native-text.js";
+import { NativeText, useTextRamp } from "./native-text.js";
 import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
 import { Press, RowPress } from "./press.js";
 import { useReadingSides } from "./reading-width.js";
@@ -114,6 +121,7 @@ function HeadMark({
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
+  const ramp = useTextRamp();
 
   const size = useScaledSize(
     look === SECTION_LOOK.CAPTION
@@ -138,9 +146,13 @@ function HeadMark({
 
   if (emoji !== undefined) {
     return (
-      <NativeText accessible={false} style={{ fontSize: HEAD_TYPE[look].fontSize }}>
+      <RawText
+        accessible={false}
+        dynamicTypeRamp={ramp}
+        style={{ fontSize: HEAD_TYPE[look].fontSize }}
+      >
         {emoji}
-      </NativeText>
+      </RawText>
     );
   }
 
@@ -273,14 +285,12 @@ function HeadWords({ act }: { readonly act: SectionWordsAct }) {
 
 function HeadPress({
   heard,
-  value,
   folded,
   onFold,
   menu,
   children,
 }: {
   readonly heard: string;
-  readonly value: string | undefined;
   readonly folded: boolean;
   readonly onFold: (() => void) | undefined;
   readonly menu: readonly LongPressGroup[];
@@ -290,7 +300,7 @@ function HeadPress({
 
   const spoken =
     onFold === undefined
-      ? { accessibilityValue: value === undefined ? undefined : { text: value } }
+      ? undefined
       : {
           accessibilityValue: { text: folded ? FOLD_HEARD.SHUT : FOLD_HEARD.OPEN },
           accessibilityHint: FOLD_HINT,
@@ -389,8 +399,7 @@ function SectionHead({
 
   const pressed = (
     <HeadPress
-      heard={counted === undefined || home ? title : `${title}, ${counted}`}
-      value={home ? counted : undefined}
+      heard={counted === undefined ? title : `${title}, ${counted}`}
       folded={folded}
       onFold={foldable ? () => onFold(!folded) : undefined}
       menu={menu}

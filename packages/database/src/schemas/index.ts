@@ -220,11 +220,7 @@ export * from "./thread-read.js";
 
 export * from "./usage.js";
 
-export * from "./usage-charge.js";
-
 export * from "./voice-call.js";
-
-export * from "./workspace-billing.js";
 
 export * from "./workspace-drive-repository.js";
 

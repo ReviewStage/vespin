@@ -38,6 +38,8 @@ import { inboxItem } from "../schemas/inbox.js";
 import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
+import { origin } from "../schemas/origin.js";
+import { slackChatMessage } from "../schemas/slack-installation.js";
 import { messages, turns } from "../schemas/storage.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { findUserName } from "./account-store.js";
@@ -761,6 +763,31 @@ const unchainKeptPins = SqlSchema.void({
     ),
 });
 
+const deleteKeptOrigins = SqlSchema.void({
+  Request: ThreadsSchema,
+  execute: ({ agentId, ids }) =>
+    Database.use((db) =>
+      db
+        .delete(origin)
+        .where(and(eq(origin.agentId, agentId), inArray(origin.chatId, keptChatIds(agentId, ids)))),
+    ),
+});
+
+const deleteKeptSlackCopies = SqlSchema.void({
+  Request: ThreadsSchema,
+  execute: ({ agentId, ids }) =>
+    Database.use((db) =>
+      db
+        .delete(slackChatMessage)
+        .where(
+          and(
+            eq(slackChatMessage.agentId, agentId),
+            inArray(slackChatMessage.chatId, keptChatIds(agentId, ids)),
+          ),
+        ),
+    ),
+});
+
 const detachKept = SqlSchema.void({
   Request: ThreadsSchema,
   execute: ({ agentId, ids }) =>
@@ -795,6 +822,8 @@ const deleteThreads = Effect.fnUntraced(function* (threads: typeof ThreadsSchema
   yield* deleteKeptPins(threads);
   yield* unchainKeptReactions(threads);
   yield* unchainKeptPins(threads);
+  yield* deleteKeptOrigins(threads);
+  yield* deleteKeptSlackCopies(threads);
   yield* detachKept(threads);
   yield* deleteChatRows(threads);
 });

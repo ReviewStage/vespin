@@ -263,7 +263,7 @@ function StateRows(): React.JSX.Element {
         label={NOTE}
         description="Saved 2 days ago by Ada Lovelace"
         align={SETTINGS_ROW_ALIGN.FIRST_LINE}
-        controls={SETTINGS_ROW_CONTROLS.BESIDE}
+        controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
         end={() => <MoreButton thing="Memory" />}
       >
         {() => <SettingsRowValue>12 recalls</SettingsRowValue>}

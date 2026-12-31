@@ -90,19 +90,28 @@ interface InboxViewTurn {
 
 export function useInboxView(
   chosenId: string | undefined,
-  mailThread: string | undefined,
+  mail: Pick<InboxMailThread, "thread" | "itemId">,
   phone = false,
 ): InboxViewChoice {
+  const mailThread = mail.thread;
   const mailAllowed = useFeatureFlag(FEATURE_FLAG.INBOX_VIEWS);
   const [chosenView, keepView] = useKept(KEPT_VIEW, INBOX_VIEW.FOCUS);
   const keptView = phone ? INBOX_VIEW.FOCUS : chosenView;
   const wantsMail = keptView === INBOX_VIEW.MAIL || mailThread !== undefined;
   const shown = shownInboxViews(mailAllowed ?? wantsMail);
 
+  const restingView = shown.includes(keptView) ? keptView : INBOX_VIEW.FOCUS;
+  const [last, setLast] = useState<InboxView>(restingView);
+
   const mailOn = mailThread === undefined ? undefined : INBOX_HEAD_VIEW.MAIL;
 
+  const itemView =
+    last === INBOX_VIEW.MAIL && mail.itemId === chosenId
+      ? INBOX_HEAD_VIEW.MAIL
+      : INBOX_HEAD_VIEW.FEED;
+
   const [turned, setTurned] = useState<InboxHeadView | undefined>(
-    chosenId === undefined ? mailOn : INBOX_HEAD_VIEW.FEED,
+    chosenId === undefined ? mailOn : itemView,
   );
 
   const [mailChose, setMailChose] = useState(mailThread);
@@ -121,7 +130,7 @@ export function useInboxView(
   if (chosenId !== viewChose) {
     setViewChose(chosenId);
 
-    if (chosenId !== undefined) setTurned(INBOX_HEAD_VIEW.FEED);
+    if (chosenId !== undefined) setTurned(itemView);
   }
 
   if (mailThread !== mailChose) {
@@ -130,14 +139,13 @@ export function useInboxView(
     if (mailOn !== undefined) setTurned(mailOn);
   }
 
-  const restingView = shown.includes(keptView) ? keptView : INBOX_VIEW.FOCUS;
+  const mailGone = turned === INBOX_HEAD_VIEW.MAIL && !shown.includes(turned);
+  const asked = mailGone && mail.itemId !== undefined ? INBOX_HEAD_VIEW.FEED : turned;
 
   const view =
-    turned === INBOX_HEAD_VIEW.LATER || (turned !== undefined && shown.includes(turned))
-      ? turned
+    asked === INBOX_HEAD_VIEW.LATER || (asked !== undefined && shown.includes(asked))
+      ? asked
       : restingView;
-
-  const [last, setLast] = useState<InboxView>(restingView);
 
   if (view !== INBOX_HEAD_VIEW.LATER && view !== last) setLast(view);
 

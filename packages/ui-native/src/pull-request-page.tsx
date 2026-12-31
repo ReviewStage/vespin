@@ -51,12 +51,14 @@ import { BOT_TAG_WORDS, githubLoginName } from "@repo/features/github-login";
 import { pullRequestMarkState, REVIEW_WORDS } from "@repo/features/pull-request-model";
 import { agoText } from "@repo/features/time-format";
 import { type ReactElement, useContext, useEffect, useMemo, useState } from "react";
+import { View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { FieldChip, type FieldMenu, LabelChip } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { menuActContent } from "./glyph-label.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
+import { Island } from "./island.js";
 import { useRowInset } from "./layout-margin.js";
 import { LineCounts } from "./line-counts.js";
 import { RowFrame, RowHead } from "./list-row.js";
@@ -403,124 +405,129 @@ export function PullRequestHead({
   const hasLabelsRow = labels.length > 0 || labelChip !== null;
 
   return (
-    <VStack
-      alignment="leading"
-      spacing={SPACE_OFF_GRID.S2_5}
-      modifiers={[
-        listRowBackground("clear"),
-        listRowSeparator("hidden"),
-        listRowInsets({
-          leading: inset.lead,
-          trailing: inset.margin,
-          top: SPACE.S1,
-          bottom: SPACE.S1,
-        }),
-        ...(placeholder === undefined
-          ? []
-          : [redacted(), accessibilityElement("ignore"), accessibilityLabel(placeholder)]),
-      ]}
+    <View
+      style={{
+        paddingLeft: inset.lead,
+        paddingRight: inset.margin,
+        paddingVertical: SPACE.S1,
+      }}
     >
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.PAGE_HEADING, weight: "semibold" }),
-          foregroundStyle(colors.TEXT),
-          accessibilityAddTraits(titleEdit === undefined ? ["isHeader"] : ["isHeader", "isButton"]),
-          ...(titleEdit === undefined
-            ? []
-            : [onTapGesture(titleEdit.onPress), accessibilityHint(titleEdit.heard)]),
-        ]}
-      >
-        {title}
-      </Text>
-      {placeholder !== undefined ? null : large ? (
-        <VStack alignment="leading" spacing={SPACE.S2}>
-          {chips}
-        </VStack>
-      ) : (
-        <HStack spacing={SPACE.S2}>{chips}</HStack>
-      )}
-      {!hasPeopleRight ? (
-        opened === undefined ? null : (
-          <OpenedLine opened={opened} wraps={large} />
-        )
-      ) : large || opened === undefined ? (
-        <>
-          {opened === undefined ? null : <OpenedLine opened={opened} wraps />}
-          {large ? (
+      <Island>
+        <VStack
+          alignment="leading"
+          spacing={SPACE_OFF_GRID.S2_5}
+          modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            ...(placeholder === undefined
+              ? []
+              : [redacted(), accessibilityElement("ignore"), accessibilityLabel(placeholder)]),
+          ]}
+        >
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.PAGE_HEADING, weight: "semibold" }),
+              foregroundStyle(colors.TEXT),
+              accessibilityAddTraits(
+                titleEdit === undefined ? ["isHeader"] : ["isHeader", "isButton"],
+              ),
+              ...(titleEdit === undefined
+                ? []
+                : [onTapGesture(titleEdit.onPress), accessibilityHint(titleEdit.heard)]),
+            ]}
+          >
+            {title}
+          </Text>
+          {placeholder !== undefined ? null : large ? (
             <VStack alignment="leading" spacing={SPACE.S2}>
-              {reviewers.length === 0 ? null : <HeadReviewers reviewers={reviewers} />}
-              {reviewerChip}
+              {chips}
             </VStack>
           ) : (
+            <HStack spacing={SPACE.S2}>{chips}</HStack>
+          )}
+          {!hasPeopleRight ? (
+            opened === undefined ? null : (
+              <OpenedLine opened={opened} wraps={large} />
+            )
+          ) : large || opened === undefined ? (
+            <>
+              {opened === undefined ? null : <OpenedLine opened={opened} wraps />}
+              {large ? (
+                <VStack alignment="leading" spacing={SPACE.S2}>
+                  {reviewers.length === 0 ? null : <HeadReviewers reviewers={reviewers} />}
+                  {reviewerChip}
+                </VStack>
+              ) : (
+                <HStack spacing={SPACE.S2}>
+                  {reviewers.length === 0 ? null : <HeadReviewers reviewers={reviewers} />}
+                  {reviewerChip}
+                </HStack>
+              )}
+            </>
+          ) : (
             <HStack spacing={SPACE.S2}>
+              <HStack modifiers={[layoutPriority(-1)]}>
+                <OpenedLine opened={opened} wraps={false} />
+              </HStack>
               {reviewers.length === 0 ? null : <HeadReviewers reviewers={reviewers} />}
               {reviewerChip}
             </HStack>
           )}
-        </>
-      ) : (
-        <HStack spacing={SPACE.S2}>
-          <HStack modifiers={[layoutPriority(-1)]}>
-            <OpenedLine opened={opened} wraps={false} />
-          </HStack>
-          {reviewers.length === 0 ? null : <HeadReviewers reviewers={reviewers} />}
-          {reviewerChip}
-        </HStack>
-      )}
-      {!hasLabelsRow ? null : large ? (
-        <VStack alignment="leading" spacing={SPACE_OFF_GRID.S1_5}>
-          {labelChips}
-          {labelChip}
-        </VStack>
-      ) : labels.length === 0 ? (
-        labelChip
-      ) : (
-        <HStack spacing={SPACE_OFF_GRID.S1_5}>
-          <ScrollView axes="horizontal" showsIndicators={false}>
-            <HStack spacing={SPACE_OFF_GRID.S1_5}>{labelChips}</HStack>
-          </ScrollView>
-          {labelChip}
-        </HStack>
-      )}
-      {branches === undefined ? null : large ? (
-        <VStack alignment="leading" spacing={SPACE.S1}>
-          <HStack spacing={GLYPH_GAP.COMPACT}>
-            {branchGlyph}
-            <BranchName name={branches.base} wraps />
-          </HStack>
-          <HStack spacing={GLYPH_GAP.COMPACT}>
-            {arrow}
-            <BranchName name={branches.head} wraps />
-          </HStack>
-          {lines === undefined ? null : (
-            <LineCounts {...lines} textStyle={TYPE_ROLE.ROW_LINE} heard />
+          {!hasLabelsRow ? null : large ? (
+            <VStack alignment="leading" spacing={SPACE_OFF_GRID.S1_5}>
+              {labelChips}
+              {labelChip}
+            </VStack>
+          ) : labels.length === 0 ? (
+            labelChip
+          ) : (
+            <HStack spacing={SPACE_OFF_GRID.S1_5}>
+              <ScrollView axes="horizontal" showsIndicators={false}>
+                <HStack spacing={SPACE_OFF_GRID.S1_5}>{labelChips}</HStack>
+              </ScrollView>
+              {labelChip}
+            </HStack>
+          )}
+          {branches === undefined ? null : large ? (
+            <VStack alignment="leading" spacing={SPACE.S1}>
+              <HStack spacing={GLYPH_GAP.COMPACT}>
+                {branchGlyph}
+                <BranchName name={branches.base} wraps />
+              </HStack>
+              <HStack spacing={GLYPH_GAP.COMPACT}>
+                {arrow}
+                <BranchName name={branches.head} wraps />
+              </HStack>
+              {lines === undefined ? null : (
+                <LineCounts {...lines} textStyle={TYPE_ROLE.ROW_LINE} heard />
+              )}
+            </VStack>
+          ) : (
+            <HStack spacing={SPACE.S2}>
+              <HStack spacing={GLYPH_GAP.COMPACT}>
+                {branchGlyph}
+                <BranchName name={branches.base} wraps={false} />
+                {arrow}
+                <BranchName name={branches.head} wraps={false} />
+              </HStack>
+              {lines === undefined ? null : (
+                <LineCounts {...lines} textStyle={TYPE_ROLE.ROW_LINE} heard />
+              )}
+            </HStack>
+          )}
+          {sentence === undefined && !reading ? null : (
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.ROW_LINE }),
+                foregroundStyle(colors.TEXT_MUTED),
+                ...(sentence === undefined ? [redacted(), accessibilityHidden()] : []),
+              ]}
+            >
+              {sentence ?? PULL_REQUEST_SKELETON.SENTENCE}
+            </Text>
           )}
         </VStack>
-      ) : (
-        <HStack spacing={SPACE.S2}>
-          <HStack spacing={GLYPH_GAP.COMPACT}>
-            {branchGlyph}
-            <BranchName name={branches.base} wraps={false} />
-            {arrow}
-            <BranchName name={branches.head} wraps={false} />
-          </HStack>
-          {lines === undefined ? null : (
-            <LineCounts {...lines} textStyle={TYPE_ROLE.ROW_LINE} heard />
-          )}
-        </HStack>
-      )}
-      {sentence === undefined && !reading ? null : (
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_LINE }),
-            foregroundStyle(colors.TEXT_MUTED),
-            ...(sentence === undefined ? [redacted(), accessibilityHidden()] : []),
-          ]}
-        >
-          {sentence ?? PULL_REQUEST_SKELETON.SENTENCE}
-        </Text>
-      )}
-    </VStack>
+      </Island>
+    </View>
   );
 }
 
@@ -714,32 +721,35 @@ export function MergeActRow({
     controlSize("regular"),
     tint(prominent ? colors.ACCENT : colors.TEXT),
     disabled(dimmed),
-    listRowBackground("clear"),
-    listRowSeparator("hidden"),
-    listRowInsets({
-      leading: inset.lead,
-      trailing: inset.margin,
-      top: SPACE.S1,
-      bottom: SPACE.S2,
-    }),
   ];
 
   const chooses = methods.length > 1;
 
   return (
-    <Menu
-      label={words}
-      onPrimaryAction={onPress}
-      modifiers={[...look, menuIndicator(chooses ? "visible" : "hidden")]}
+    <View
+      style={{
+        paddingLeft: inset.lead,
+        paddingRight: inset.margin,
+        paddingTop: SPACE.S1,
+        paddingBottom: SPACE.S2,
+      }}
     >
-      {(chooses ? methods : []).map((method) => (
-        <Toggle
-          key={method.label}
-          label={method.label}
-          isOn={method.on}
-          onIsOnChange={() => method.onPress()}
-        />
-      ))}
-    </Menu>
+      <Island>
+        <Menu
+          label={words}
+          onPrimaryAction={onPress}
+          modifiers={[...look, menuIndicator(chooses ? "visible" : "hidden")]}
+        >
+          {(chooses ? methods : []).map((method) => (
+            <Toggle
+              key={method.label}
+              label={method.label}
+              isOn={method.on}
+              onIsOnChange={() => method.onPress()}
+            />
+          ))}
+        </Menu>
+      </Island>
+    </View>
   );
 }

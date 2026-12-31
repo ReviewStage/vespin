@@ -2,7 +2,7 @@
 
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { DailyBars } from "./daily-bars.js";
 
 const DAYS = [{ day: "2026-12-01", runs: 3 }];
@@ -13,9 +13,13 @@ afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   document.body.replaceChildren();
+  vi.restoreAllMocks();
 });
 
-test("daily bars hold their height with a skeleton until the chart's code lands", async () => {
+test("daily bars hold their height with a skeleton until the chart's code lands, then label both axes in muted text", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 320, 128),
+  );
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -43,4 +47,13 @@ test("daily bars hold their height with a skeleton until the chart's code lands"
 
   expect(container.querySelector<HTMLElement>(".ui-daily-bars")?.style.height).toBe("8rem");
   expect(container.querySelector(".ui-skeleton")).toBeNull();
+
+  for (const axis of ["xAxis", "yAxis"]) {
+    const labels = [...container.querySelectorAll(`.recharts-${axis}-tick-labels text`)];
+    expect(labels.length).toBeGreaterThan(0);
+
+    for (const label of labels) {
+      expect(label.getAttribute("fill")).toBe("var(--ui-color-text-muted)");
+    }
+  }
 });

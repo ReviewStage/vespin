@@ -87,7 +87,11 @@ import { and, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option } from "effect";
 import { expect } from "vitest";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
-import { agentInboxItemOfKey, memberAgentInboxItems } from "../../inbox/inbox-store.js";
+import {
+  agentInboxItemOfKey,
+  memberAgentInboxItems,
+  openAsksInThread,
+} from "../../inbox/inbox-store.js";
 import { AGENT_WAIT_OUTCOME, runWaitForAgent } from "../../member-mcp/wait.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
@@ -1453,107 +1457,99 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
       }),
   );
 
-  it.effect(
-    "an ask beside an open one in its thread is refused with that ask's words, and taken once it names that ask as the one it replaces",
-    () =>
-      Effect.gen(function* () {
-        const manager = yield* openManager;
-        const poster = { userId: manager.userId, agentId: manager.id };
+  it.effect("a new ask in a thread replaces the open one, in the same turn or a later one", () =>
+    Effect.gen(function* () {
+      const manager = yield* openManager;
+      const poster = { userId: manager.userId, agentId: manager.id };
+      const target = { userId: manager.userId, conversationId: manager.conversationId };
+      yield* openRunningTurn(target, []);
 
-        const first = yield* asked(manager, {
-          text: "Which queue sends the invitation emails?",
-          ask: QUEUE_ASK,
-        });
+      const first = yield* asked(manager, {
+        text: "Which queue sends the invitation emails?",
+        ask: QUEUE_ASK,
+      });
 
-        assert.equal(first.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(first));
-        const queueKey = String(first.message_id);
+      assert.equal(first.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(first));
+      const queueKey = String(first.message_id);
+      const standing = yield* agentInboxItemOfKey(poster, queueKey);
+      assert.equal(Option.getOrThrow(standing).status, INBOX_STATUS.OPEN);
 
-        const beside = yield* asked(manager, {
-          text: "Which region hosts it?",
-          thread: queueKey,
-          ask: REGION_ASK,
-        });
-
-        assert.equal(beside.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(beside));
-        assert.match(String(beside.reason), /Which queue sends the invitation emails\?/u);
-        assert.match(String(beside.reason), new RegExp(queueKey, "u"));
-
-        const chat = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
-          limit: 10,
-        });
-
-        assert.equal(chat.length, 1, "the refused ask wrote no chat line");
-        const standing = yield* agentInboxItemOfKey(poster, queueKey);
-        assert.equal(Option.getOrThrow(standing).status, INBOX_STATUS.OPEN);
-
-        const waited = yield* runWaitForAgent(
-          {
-            caller: {
-              kind: AGENT_CALLER.MEMBER,
-              userId: manager.userId,
-              workspaceId: manager.organizationId,
-              clientId: randomUUID(),
-            },
+      const waited = yield* runWaitForAgent(
+        {
+          caller: {
+            kind: AGENT_CALLER.MEMBER,
+            userId: manager.userId,
+            workspaceId: manager.organizationId,
+            clientId: randomUUID(),
           },
-          { agentId: manager.id },
-        ).pipe(Effect.provide(modelCatalogOf([])));
+        },
+        { agentId: manager.id },
+      ).pipe(Effect.provide(modelCatalogOf([])));
 
-        expect(waited).toMatchObject({
-          outcome: AGENT_WAIT_OUTCOME.ASKED,
-          asks: [
-            {
-              threadId: Option.getOrThrow(standing).id,
-              askId: openAskOf(Option.getOrThrow(standing).thread ?? [])?.message.id,
-            },
-          ],
-        });
+      expect(waited).toMatchObject({
+        outcome: AGENT_WAIT_OUTCOME.ASKED,
+        asks: [
+          {
+            threadId: Option.getOrThrow(standing).id,
+            askId: openAskOf(Option.getOrThrow(standing).thread ?? [])?.message.id,
+          },
+        ],
+      });
 
-        const folded = yield* asked(manager, {
-          text: "Which queue sends the invitation emails, and which region hosts it?",
-          thread: queueKey,
-          ask: { type: INBOX_ASK.ANSWER },
-          replaces: queueKey,
-        });
+      const folded = yield* asked(manager, {
+        text: "Which queue sends the invitation emails, and which region hosts it?",
+        thread: queueKey,
+        ask: { type: INBOX_ASK.ANSWER },
+      });
 
-        assert.equal(folded.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(folded));
-        const replaced = Option.getOrThrow(yield* agentInboxItemOfKey(poster, queueKey));
-        assert.equal(replaced.status, INBOX_STATUS.CLOSED);
-        const foldedKey = String(folded.message_id);
+      assert.equal(folded.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(folded));
+      assert.match(String(folded.note), new RegExp(queueKey, "u"), "the manager hears which");
+      const replaced = Option.getOrThrow(yield* agentInboxItemOfKey(poster, queueKey));
+      assert.equal(replaced.status, INBOX_STATUS.CLOSED);
+      const foldedKey = String(folded.message_id);
 
-        const again = yield* asked(manager, {
-          text: "Which queue, which region, and who owns the sender domain?",
-          thread: queueKey,
-          ask: { type: INBOX_ASK.ANSWER },
-          replaces: foldedKey,
-        });
+      yield* openRunningTurn(target, []);
 
-        assert.equal(again.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(again));
-        const againKey = String(again.message_id);
+      const again = yield* asked(manager, {
+        text: "Which queue, which region, and who owns the sender domain?",
+        thread: queueKey,
+        ask: { type: INBOX_ASK.ANSWER },
+      });
 
-        const itemOf = (key: string) =>
-          Effect.map(agentInboxItemOfKey(poster, key), Option.getOrThrow);
+      assert.equal(again.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(again));
+      const againKey = String(again.message_id);
 
-        const replacing = yield* itemOf(foldedKey);
-        const last = yield* itemOf(againKey);
-        const byFolded = { id: replacing.id, key: foldedKey, title: replacing.title };
-        const byAgain = { id: last.id, key: againKey, title: last.title };
-        expect(replaced.replacedBy).toEqual(byFolded);
-        expect(replacing.replacedBy).toEqual(byAgain);
-        expect(last.replacedBy).toBeUndefined();
+      const opens = yield* openAsksInThread(poster, queueKey);
+      assert.deepEqual(
+        opens.map(({ key }) => key),
+        [againKey],
+        "one ask stands open in the thread",
+      );
 
-        const listedFor = (readerId: string) =>
-          Effect.flatMap(memberDb(readerId), (db) => memberAgentInboxItems(db, manager.id));
+      const itemOf = (key: string) =>
+        Effect.map(agentInboxItemOfKey(poster, key), Option.getOrThrow);
 
-        const listed = yield* listedFor(manager.userId);
-        expect(listed.find((item) => item.id === replaced.id)?.replacedBy).toEqual(byFolded);
-        expect(listed.find((item) => item.id === replacing.id)?.replacedBy).toEqual(byAgain);
+      const replacing = yield* itemOf(foldedKey);
+      const last = yield* itemOf(againKey);
+      const byFolded = { id: replacing.id, key: foldedKey, title: replacing.title };
+      const byAgain = { id: last.id, key: againKey, title: last.title };
+      expect(replaced.replacedBy).toEqual(byFolded);
+      expect(replacing.replacedBy).toEqual(byAgain);
+      expect(last.replacedBy).toBeUndefined();
 
-        const outsider = yield* openManager;
-        const theirs = yield* listedFor(outsider.userId);
-        expect(
-          theirs.flatMap((item) => (item.replacedBy === undefined ? [] : [item.replacedBy])),
-        ).toEqual([]);
-      }),
+      const listedFor = (readerId: string) =>
+        Effect.flatMap(memberDb(readerId), (db) => memberAgentInboxItems(db, manager.id));
+
+      const listed = yield* listedFor(manager.userId);
+      expect(listed.find((item) => item.id === replaced.id)?.replacedBy).toEqual(byFolded);
+      expect(listed.find((item) => item.id === replacing.id)?.replacedBy).toEqual(byAgain);
+
+      const outsider = yield* openManager;
+      const theirs = yield* listedFor(outsider.userId);
+      expect(
+        theirs.flatMap((item) => (item.replacedBy === undefined ? [] : [item.replacedBy])),
+      ).toEqual([]);
+    }),
   );
 
   it.effect(

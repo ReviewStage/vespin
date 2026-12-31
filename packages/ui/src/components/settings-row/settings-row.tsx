@@ -254,6 +254,7 @@ export function SettingsRow({
       data-indent={indent}
       data-labels-control={labelsControl}
       data-controls={controls}
+      data-align={align}
       data-reach={reaching}
       data-led={led}
       data-pressed-whole={press === undefined ? undefined : "true"}
@@ -376,7 +377,7 @@ export function SettingsRowValue({ children }: { children: ReactNode }): React.J
   return (
     <span
       className={cn(
-        "ui-settings-row-value min-w-ui-64 flex-none text-right text-muted-foreground",
+        "ui-settings-row-value min-w-ui-64 flex-none text-muted-foreground",
         phone ? "text-label" : "text-body",
       )}
     >

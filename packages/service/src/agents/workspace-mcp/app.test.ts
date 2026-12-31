@@ -769,7 +769,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
   );
 
   it.effect(
-    "chat_send reads a lone thread_ts as thread, and refuses it beside thread or another unknown key",
+    "chat_send reads a lone thread_ts as thread and ignores an old replaces, and refuses thread_ts beside thread or another unknown key",
     () =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -795,7 +795,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         assert.equal(topLevel.isError, false, JSON.stringify(topLevel));
         const [root] = yield* chat;
         assert.ok(root);
-        const reply = yield* send("Done.", { thread_ts: root.id });
+        const reply = yield* send("Done.", { thread_ts: root.id, replaces: root.id });
         assert.equal(reply.isError, false, JSON.stringify(reply));
 
         const both = yield* send("Twice.", { thread: "new", thread_ts: root.id });
@@ -819,6 +819,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         const schema = tools.find((tool) => tool.name === AGENT_TOOL.SEND_TO_USER)?.inputSchema;
         assert.ok(schema?.properties?.thread);
         assert.equal(schema.properties.thread_ts, undefined);
+        assert.equal(schema.properties.replaces, undefined);
       }),
   );
 
