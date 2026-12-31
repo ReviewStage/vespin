@@ -28,7 +28,7 @@ export type TurnEvent =
   | {
       readonly kind: typeof TURN_EVENT.AGENT;
       readonly from: string;
-      readonly agentId: string;
+      readonly agentId?: string | undefined;
       readonly sender: string;
     }
   | {

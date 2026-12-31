@@ -471,6 +471,16 @@ export function agentMessageWords(text: string): string | undefined {
   return words.join("\n\n").trim();
 }
 
+export function agentMessageOneWay(text: string): boolean {
+  const [head, ...rest] = text.split("\n\n");
+
+  return (
+    head !== undefined &&
+    AGENT_MESSAGE_HEAD.test(head) &&
+    !AGENT_MESSAGE_REPLY.test(rest.at(-1) ?? "")
+  );
+}
+
 export const AGENT_TODOS_TOOL = "write_todos";
 
 export const AGENT_TODO_STATUS = {

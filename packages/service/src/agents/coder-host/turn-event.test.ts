@@ -16,6 +16,7 @@ import {
   takeChatLine,
   takeRelayedLine,
 } from "@repo/database/testing";
+import { agentMessageReplyLine } from "@repo/features/agent-wire";
 import { desc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { expect } from "vitest";
@@ -114,6 +115,26 @@ it.layer(getTestDB())("what a Manager's turn says started it", (it) => {
       expect(yield* idsReadBy(owner)).toEqual(["b2b2b2b2"]);
       expect(yield* idsReadBy(strangers.userId)).toEqual([]);
       expect(yield* fromOf([])).toContain(' from="none" ');
+    }),
+  );
+
+  it.effect("names the agent to answer only where its message can be answered", () =>
+    Effect.gen(function* () {
+      const { owner, workspaceId, manager, turnId } = yield* opened;
+      const sender = (yield* openManagerAgent(owner, workspaceId)).id;
+
+      const heard = (...paragraphs: readonly string[]) =>
+        Effect.gen(function* () {
+          const words = ["Message · Chief to you:", ...paragraphs].join("\n\n");
+          yield* takeRelayedLine(targetOf(manager), { sender, turnId, origins: [], words });
+
+          return yield* eventOfLine(manager, yield* newestLine(manager));
+        });
+
+      expect(yield* heard("Done.", agentMessageReplyLine(sender))).toContain(
+        ` agent-id="${sender}" `,
+      );
+      expect(yield* heard("Done.")).not.toContain("agent-id=");
     }),
   );
 

@@ -9,6 +9,7 @@ import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
 import { readAccountName } from "@repo/database/models/workspace-store";
 import { type LineCause, readLineCause } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { agentMessageOneWay } from "@repo/features/agent-wire";
 import { answeredAsk, answerWords, chatAnswerSaid } from "@repo/features/inbox-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -110,7 +111,7 @@ const agentEvent = (agent: Agent, line: LineCause, agentId: string) =>
     ([from, step]): TurnEvent => ({
       kind: TURN_EVENT.AGENT,
       from,
-      agentId,
+      agentId: agentMessageOneWay(lineRead(line.parts).text) ? undefined : agentId,
       sender: writtenMention(
         { kind: MENTION_KIND.AGENT, agentId },
         line.senderName ?? "An agent",
