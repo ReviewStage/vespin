@@ -44,6 +44,17 @@ const STATUS_SCAN_ROWS = 200;
 
 const STATUS_SCAN_BATCHES = 10;
 
+export const AGENT_LIST_INCLUDE = {
+  ACTIVITY: "activity",
+  FACE: "face",
+} as const;
+
+const AGENT_LIST_INCLUDES = Object.values(AGENT_LIST_INCLUDE);
+
+export const AGENT_LIST_INCLUDE_WORDS =
+  "include adds what is left out by default: activity, one line of what each agent last did; " +
+  "face, a manager's picture.";
+
 const AGENT_STATUSES = Object.values(LISTED_AGENT_STATUS);
 
 const NEWEST_TURN_OF_STATUS = {
@@ -64,7 +75,8 @@ export const AGENT_LIST_FILTER_REFUSAL = {
     `task's name, or its repository of at most ${AGENT_BOUNDS.MAX_SEARCH_CHARS} characters, by archived, ` +
     `startedBy, manager, automation, automationId, a status of ${AGENT_STATUSES.join(", ")} or a list of ` +
     "them, a task status, or a pullRequest (its repository as " +
-    "owner/name and its number), and page it by an offset of 0 or more.",
+    "owner/name and its number), page it by an offset of 0 or more, and add to it by an include " +
+    `list of ${AGENT_LIST_INCLUDES.join(" or ")}.`,
   THIS_TASK_KEY:
     "Not run: list_agents takes no thisTask; pass your own task's id, the taskId your " +
     "instructions name, as taskId.",
@@ -146,6 +158,16 @@ export const AGENT_LIST_INPUT = Schema.Struct({
     describeWire(
       Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
       "The nextOffset an earlier list answered, for its next page.",
+    ),
+  ),
+  include: Schema.optionalKey(
+    describeWire(
+      Schema.Array(Schema.Literals(AGENT_LIST_INCLUDES)).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(AGENT_LIST_INCLUDES.length),
+      ),
+      "What to add to each agent: activity for one line of what it last did, face for a " +
+        "manager's picture; leave it out for neither.",
     ),
   ),
 });
@@ -255,7 +277,7 @@ const listedOf = (
   caller: Agent | undefined,
   filter: AgentListFilter,
 ): Effect.Effect<readonly Agent[], StoreFailure | StatusScanSpent, DatabaseServices> => {
-  const { taskId, archived, status, offset, ...narrowed } = filter;
+  const { taskId, archived, status, offset, include: _include, ...narrowed } = filter;
 
   const asked = {
     ...narrowed,

@@ -256,7 +256,10 @@ import {
 import { TASK_REF_INPUT, TASK_REF_WORDS, taskIdOfInput } from "./task-ref.js";
 import {
   AGENT_LIST_FILTER_REFUSAL,
+  AGENT_LIST_INCLUDE,
+  AGENT_LIST_INCLUDE_WORDS,
   AGENT_LIST_INPUT,
+  type AgentListFilter,
   type AgentTask,
   type AgentTaskReading,
   agentTaskOf,
@@ -293,7 +296,8 @@ export const AGENT_TOOL_REFUSAL = {
     "Not run: narrow the tasks by words of their name, by a repository as owner/name, by a " +
     "manager as a Manager's id or mention link or null, by a status " +
     `(${Object.values(TASK_STATUS).join(", ")}), and by an assignee as a member's mention link ` +
-    "or null, and page them by an offset of 0 or more.",
+    "or null, page them by an offset of 0 or more, and add to them by an include list of " +
+    "followers or sections.",
   STORE_TASKS: "Not listed: the tasks could not be read just now. The call may be made again.",
   NO_AGENT: `Not run: no agent of your workspace has that id; ${AGENT_TOOL.LIST_AGENTS} names them.`,
   NO_WORKSPACE:
@@ -336,7 +340,7 @@ export const UPDATE_TASK_REFUSAL = {
     "none.",
   NO_SECTION:
     "Not run: the developer you work for keeps no section of this workspace under that id; " +
-    `${AGENT_TOOL.LIST_TASKS} names the sections.`,
+    `${AGENT_TOOL.LIST_TASKS} with include sections names them.`,
   NO_PARENT:
     "Not run: no task of your workspace has that id to be its parent; " +
     `${AGENT_TOOL.LIST_TASKS} names them, or null takes it out from under its parent.`,
@@ -941,14 +945,15 @@ export const LIST_AGENTS_TOOL = {
   name: AGENT_TOOL.LIST_AGENTS,
   description:
     "List your workspace's agents, whoever started them, but you: each with its id, title, model, " +
-    "effort, status and why where it failed, branch, what it last did, its task, and whether it is " +
+    "effort, status and why where it failed, branch, when it was last active, its task, and whether it is " +
     "archived or has limited access (isPrivate: not everyone in the workspace can open it). The " +
     "agent that started you and those you started come first, then those on your task, then the rest, newest first, " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page. ` +
     `${PAUSED_STATUS_WORDS}. ` +
     "failed covers a session that ended for good, which no message reaches: start a new agent from it, " +
     "or tell the developer. One still running long after its last activity may have lost its session; " +
-    "a message refused as ended for good settles it as failed.",
+    "a message refused as ended for good settles it as failed. " +
+    AGENT_LIST_INCLUDE_WORDS,
   inputSchema: AGENT_LIST_INPUT,
 } as const;
 
@@ -1314,7 +1319,24 @@ export const UNARCHIVE_AGENT_TOOL = {
 
 const TASK_OPEN_STATUSES = [TASK_STATUS.BACKLOG, TASK_STATUS.TODO, TASK_STATUS.IN_PROGRESS];
 
+const TASK_LIST_INCLUDE = {
+  FOLLOWERS: "followers",
+  SECTIONS: "sections",
+} as const;
+
+const TASK_LIST_INCLUDES = Object.values(TASK_LIST_INCLUDE);
+
 const LIST_TASKS_INPUT = Schema.Struct({
+  include: Schema.optionalKey(
+    describeWire(
+      Schema.Array(Schema.Literals(TASK_LIST_INCLUDES)).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(TASK_LIST_INCLUDES.length),
+      ),
+      "What to add to the answer: followers for each task's followers, sections for the sidebar " +
+        "sections and each task's sectionId; leave it out for neither.",
+    ),
+  ),
   nameContains: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
@@ -1366,12 +1388,12 @@ export const LIST_TASKS_TOOL = {
     "List the tasks of your workspace, started by any member, the Done and Canceled ones " +
     "among them: each with its id, its key (such as ACME-42), its name, status, priority, " +
     "assignee's mention link, the mention link of the Manager it is under (null for none), " +
-    "repository, who started it, whether it is the task you work on, " +
-    "its followers (each with their name and id, and whether its agents may use their machines), " +
-    "and the sectionId of the sidebar section the developer you work for keeps it in, the newest " +
+    "repository, who started it, and whether it is the task you work on, the newest " +
     `first and at most ${TASKS_LIST_LIMIT} a page, with nextOffset where more stand and total, ` +
-    "how many match in all; and beside " +
-    "them every section that developer keeps in this workspace's sidebar, by its id and title.",
+    "how many match in all. include adds what is left out by default: followers, each task's " +
+    "followers (each with their name and id, and whether its agents may use their machines); " +
+    "sections, every section the developer you work for keeps in this workspace's sidebar, by " +
+    "its id and title, and the sectionId of the one each task is in.",
   inputSchema: LIST_TASKS_INPUT,
 } as const;
 
@@ -1897,7 +1919,7 @@ const startedBefore = (call: AgentCall, userId: string) =>
     });
   });
 
-function readingRecord(reading: AgentReading): WireRecord {
+function readingRecord(reading: Omit<AgentReading, "activity">): WireRecord {
   const { face, ...rest } = reading;
 
   return {
@@ -1911,6 +1933,7 @@ const listedReadings = (
   caller: AgentCaller,
   listed: readonly Agent[],
   taskOf: (agent: Agent) => AgentTask | null,
+  include: AgentListFilter["include"] = [],
 ) =>
   Effect.gen(function* () {
     const viewer = viewerOf(callerAgent(caller));
@@ -1919,17 +1942,23 @@ const listedReadings = (
     const newest = yield* newestJournalsOf(agents);
     const offered = yield* offeredModels;
 
-    return agents.map((agent) =>
-      readingRecord(
-        readAgentReading(
-          agent,
-          taskReadingOf(caller, taskOf(agent)),
-          standing(agent),
-          newest.get(agent.conversationId),
-          offered,
-        ),
-      ),
-    );
+    return agents.map((agent) => {
+      const { activity, face, ...reading } = readAgentReading(
+        agent,
+        taskReadingOf(caller, taskOf(agent)),
+        standing(agent),
+        newest.get(agent.conversationId),
+        offered,
+      );
+
+      return {
+        ...readingRecord(reading),
+        ...(include.includes(AGENT_LIST_INCLUDE.ACTIVITY) ? { activity } : undefined),
+        ...(include.includes(AGENT_LIST_INCLUDE.FACE) && face !== undefined
+          ? { face: { ...face } }
+          : undefined),
+      };
+    });
   });
 
 export function runListAgents(
@@ -1978,7 +2007,7 @@ export function runListAgents(
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        agents: yield* listedReadings(caller, listed.agents, taskOf),
+        agents: yield* listedReadings(caller, listed.agents, taskOf, narrowed.success.include),
         nextOffset,
       };
     }),
@@ -3531,6 +3560,24 @@ export function runUpdateAgent(
   );
 }
 
+const sidebarShelvingOf = (userId: string, workspaceId: string) =>
+  Effect.gen(function* () {
+    const kept = yield* listTaskSections(yield* memberDb(userId));
+    const sections = kept.sections.filter((section) => section.workspaceId === workspaceId);
+    const shelved = new Set(sections.map((section) => section.id));
+
+    const sectionOf = new Map(
+      kept.entries
+        .filter((entry) => shelved.has(entry.sectionId))
+        .map((entry) => [entry.taskId, entry.sectionId]),
+    );
+
+    return {
+      sections: sections.map((section) => ({ id: section.id, title: section.title })),
+      sectionOf,
+    };
+  });
+
 export function runListTasks(
   call: AgentReadCall,
   input: UnparsedWireValue,
@@ -3556,6 +3603,7 @@ export function runListTasks(
   }
 
   const offset = asked.success.offset ?? 0;
+  const include = new Set(asked.success.include);
   const assigned = asked.success.assignee;
   const statusAsked = asked.success.status;
   const statuses = statusAsked === undefined ? undefined : new Set([statusAsked].flat());
@@ -3595,21 +3643,18 @@ export function runListTasks(
             (assigned === undefined || task.assigneeId === assigneeId),
         );
 
-        const kept = yield* listTaskSections(yield* memberDb(userId));
-        const sections = kept.sections.filter((section) => section.workspaceId === workspace.value);
-        const shelved = new Set(sections.map((section) => section.id));
-
-        const sectionOf = new Map(
-          kept.entries
-            .filter((entry) => shelved.has(entry.sectionId))
-            .map((entry) => [entry.taskId, entry.sectionId]),
-        );
+        const shelving = include.has(TASK_LIST_INCLUDE.SECTIONS)
+          ? yield* sidebarShelvingOf(userId, workspace.value)
+          : undefined;
 
         const { step, name } = yield* workspaceNamingOf(userId, workspace.value);
 
         const pageIds = matching.slice(offset, offset + TASKS_LIST_LIMIT).map((task) => task.id);
         const page = yield* listTasks(yield* memberDb(userId), workspace.value, pageIds);
-        const followers = yield* followerReadingsOf(userId, pageIds);
+
+        const followers = include.has(TASK_LIST_INCLUDE.FOLLOWERS)
+          ? yield* followerReadingsOf(userId, pageIds)
+          : undefined;
 
         const managers = yield* answerableManagersOf(caller, page);
 
@@ -3620,8 +3665,14 @@ export function runListTasks(
           repository: task.repository ?? null,
           startedBy: task.createdBy?.name ?? null,
           ...isYourTaskOf(caller, task.id),
-          sectionId: sectionOf.get(task.id) ?? null,
-          followers: (followers.get(task.id) ?? []).map((follower) => ({ ...follower })),
+          ...(shelving === undefined
+            ? undefined
+            : { sectionId: shelving.sectionOf.get(task.id) ?? null }),
+          ...(followers === undefined
+            ? undefined
+            : {
+                followers: (followers.get(task.id) ?? []).map((follower) => ({ ...follower })),
+              }),
         }));
 
         const next = offset + TASKS_LIST_LIMIT;
@@ -3631,7 +3682,7 @@ export function runListTasks(
           tasks,
           nextOffset: next < matching.length ? next : null,
           total: matching.length,
-          sections: sections.map((section) => ({ id: section.id, title: section.title })),
+          ...(shelving === undefined ? undefined : { sections: shelving.sections }),
         };
       }),
     ),

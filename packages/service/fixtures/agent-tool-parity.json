@@ -191,6 +191,7 @@
       "operation": "tasks.list",
       "byteEqual": false,
       "handWrittenInputs": [
+        "include",
         "nameContains",
         "repository",
         "manager",

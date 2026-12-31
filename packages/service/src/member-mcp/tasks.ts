@@ -69,13 +69,12 @@ export const MEMBER_LIST_TASKS_TOOL = memberMcpTool({
     `stands (its status: ${Object.values(TASK_STATUS).join(", ")}) and how much it matters (its ` +
     "priority), who it is assigned to (its assignee's mention link, null for no one), the " +
     "Manager it is under (its agent mention link, null for none), the " +
-    "repository its agents work in (null for none yet), who started it, its followers (each " +
-    "with their name and id, whether they are its assignee, and whether its " +
-    "agents may use their machines; absent where the workspace keeps none), the sectionId of the " +
-    "sidebar section the member keeps it in (null for none), the newest first and at most " +
+    "repository its agents work in (null for none yet), and who started it, the newest first and at most " +
     `${TASKS_LIST_LIMIT} a page, with nextOffset where more stand and total, how many match ` +
-    "in all; and beside them every " +
-    "section the member keeps in that workspace's sidebar, each with its id and title. Narrow " +
+    "in all. include adds what is left out by default: followers, each task's followers (each " +
+    "with their name and id, whether they are its assignee, and whether its agents may use " +
+    "their machines); sections, every section the member keeps in that workspace's sidebar, " +
+    "each with its id and title, and the sectionId of the one each task is in (null for none). Narrow " +
     "it by words of a task's name or repository with nameContains, by its repository, by the " +
     "Manager it is under with manager, by where it stands with status, and by " +
     `who it is assigned to with assignee. ${acrossWorkspacesWords("tasks")} Call it to find a ` +

@@ -780,7 +780,6 @@ test("list_agents names every other agent of the caller's workspace, on any task
     modelName: "Opus 5.5",
     effort: "high",
     isPrivate: false,
-    activity: null,
     lastActivityAt: null,
   };
 
@@ -809,6 +808,10 @@ test("list_agents names every other agent of the caller's workspace, on any task
   const listed = await call(AGENT_TOOL.LIST_AGENTS, {});
   assert.equal(listed.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(listed));
   assert.deepEqual(listed.agents, [archived, teammates]);
+  assert.deepEqual((await call(AGENT_TOOL.LIST_AGENTS, { include: ["activity", "face"] })).agents, [
+    { ...archived, activity: null },
+    { ...teammates, activity: null },
+  ]);
   assert.deepEqual((await call(AGENT_TOOL.LIST_AGENTS, { taskId: tasks.billing })).agents, [
     teammates,
   ]);
@@ -983,7 +986,6 @@ test("list_agents and read_agent say an agent whose turn its usage limit holds i
   assert.ok(isRecord(reading), JSON.stringify(listed));
   assert.equal(reading.status, LISTED_AGENT_STATUS.PAUSED);
   assert.equal(reading.waiting, held);
-  assert.equal(reading.activity, held);
 
   const byStatus = (status: readonly string[]) => call(AGENT_TOOL.LIST_AGENTS, { status });
   assert.deepEqual(listedIds(await byStatus([LISTED_AGENT_STATUS.PAUSED]), "agents"), [
@@ -1031,7 +1033,7 @@ test("list_agents and read_agent redact a credential in the activity line a comm
   const redacted =
     'Ran: curl -H "Authorization: [redacted] -H "X-Api [redacted]" https://api.test/user';
 
-  const listed = await call(AGENT_TOOL.LIST_AGENTS, {});
+  const listed = await call(AGENT_TOOL.LIST_AGENTS, { include: ["activity"] });
   assert.ok(isWireArray(listed.agents), JSON.stringify(listed));
 
   const reading = listed.agents.find(
@@ -3950,7 +3952,15 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
     ["Billing", { id: growth, title: "Growth" }, false],
   );
   assert.equal((await move(taskIds.billing, growth, "call-again")).already, true);
-  const listed = await call(AGENT_TOOL.LIST_TASKS, {});
+  const bare = await call(AGENT_TOOL.LIST_TASKS, {});
+  assert.ok(isWireArray(bare.tasks) && bare.sections === undefined, JSON.stringify(bare));
+
+  for (const task of bare.tasks) {
+    expect(task).not.toHaveProperty("sectionId");
+    expect(task).not.toHaveProperty("followers");
+  }
+
+  const listed = await call(AGENT_TOOL.LIST_TASKS, { include: ["followers", "sections"] });
   assert.deepEqual(listed.sections, [{ id: growth, title: "Growth" }]);
   assert.ok(isWireArray(listed.tasks));
   assert.deepEqual(
@@ -3959,6 +3969,7 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
     ),
     { [taskIds.billing]: growth, [taskIds.invitations]: null },
   );
+  assert.ok(listed.tasks.every((task) => isRecord(task) && isWireArray(task.followers)));
   assert.deepEqual((await sectionsOf(teammates.userId, workspaceId)).sections, []);
 
   const theirs = randomUUID();
@@ -3986,7 +3997,7 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
   assert.deepEqual(await call(AGENT_TOOL.DELETE_SECTION, { sectionId: theirs }), {
     ...NO_SECTION_DELETED,
   });
-  assert.deepEqual((await call(AGENT_TOOL.LIST_TASKS, {})).sections, [
+  assert.deepEqual((await call(AGENT_TOOL.LIST_TASKS, { include: ["sections"] })).sections, [
     { id: growth, title: "Growth" },
   ]);
   assert.equal((await sectionsOf(caller.userId, elsewhere)).sections.length, 1);
@@ -4404,7 +4415,11 @@ test("list_tasks, update_task, change_task_relation, create_section, and delete_
       ),
     );
 
-  expect(await withoutTable("task_follower", () => call(AGENT_TOOL.LIST_TASKS, {}))).toEqual(
+  expect(
+    await withoutTable("task_follower", () =>
+      call(AGENT_TOOL.LIST_TASKS, { include: ["followers"] }),
+    ),
+  ).toEqual(
     refused("Not listed: the tasks could not be read just now. The call may be made again."),
   );
   expect(
