@@ -1,11 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { NodeRuntime } from "@effect/platform-node";
 import { PgClient } from "@effect/sql-pg";
-import {
-  MIGRATIONS_FOLDER,
-  ONLINE_MIGRATIONS,
-  runWebMigrations,
-} from "@repo/database/core/migrator";
+import { runWebMigrations } from "@repo/database/core/migrator";
 import { waitingOutNeonComputeLimit } from "@repo/database/core/neon-compute-limit";
 import {
   PREVIEW_FORK_ENVIRONMENT,
@@ -14,20 +10,16 @@ import {
 } from "@repo/database/core/preview-fork-scrub";
 import { Config, Effect, Redacted } from "effect";
 
-export const migrationConnectionString = Config.Redacted("DATABASE_URL_UNPOOLED");
+const migrationConnectionString = Config.Redacted("DATABASE_URL_UNPOOLED");
 
-const DEPLOYMENT = { PREVIEW: "preview", PRODUCTION: "production" } as const;
+const PREVIEW_DEPLOYMENT = "preview";
 
 const migrateConfiguredDatabase = Effect.gen(function* () {
-  const deployment = process.env[PREVIEW_FORK_ENVIRONMENT.DEPLOYMENT];
   const url = yield* migrationConnectionString;
   const client = PgClient.layerFrom(PgClient.makeClient({ url }));
 
   const applied = yield* waitingOutNeonComputeLimit(
-    runWebMigrations(
-      MIGRATIONS_FOLDER,
-      deployment === DEPLOYMENT.PRODUCTION ? ONLINE_MIGRATIONS.LEAVE : ONLINE_MIGRATIONS.RUN,
-    ).pipe(Effect.provide(client)),
+    runWebMigrations().pipe(Effect.provide(client)),
   );
 
   yield* Effect.logInfo(`Applied ${applied.length} migrations`, applied);
@@ -38,7 +30,7 @@ const migrateConfiguredDatabase = Effect.gen(function* () {
 
   if (production !== undefined) yield* Effect.logInfo("Recorded the production database host");
 
-  if (deployment !== DEPLOYMENT.PREVIEW) return;
+  if (process.env[PREVIEW_FORK_ENVIRONMENT.DEPLOYMENT] !== PREVIEW_DEPLOYMENT) return;
 
   const scrubbed = yield* waitingOutNeonComputeLimit(
     scrubForkedPreviewDatabase(process.env, Redacted.value(url)).pipe(Effect.provide(client)),
