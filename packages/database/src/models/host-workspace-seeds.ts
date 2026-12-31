@@ -1,6 +1,6 @@
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { SANDBOX_SEED } from "@repo/features/sandbox-request-wire";
-import { and, eq, gte, inArray, isNull, lt, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Duration, Effect, type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -10,6 +10,7 @@ import { agentTable } from "../schemas/agent.js";
 import { member } from "../schemas/auth.js";
 import { device } from "../schemas/device.js";
 import { hostWorkspaceSeedTable } from "../schemas/host-workspace-seed.js";
+import { seenSince } from "./device-presence.js";
 
 type HostWorkspaceSeedEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -169,6 +170,7 @@ const seedKeysWhere = (where: SQL | undefined) =>
         userId: device.userId,
         deviceId: device.id,
         organizationId: member.organizationId,
+        lastSeenAt: device.lastSeenAt,
       })
       .from(device)
       .innerJoin(
@@ -188,12 +190,10 @@ const findSeedKeyOfMac = SqlSchema.findOneOption({
 });
 
 const findSeedKeysOfWorkspace = SqlSchema.findAll({
-  Request: Schema.Struct({ organizationId: Schema.String, seenSince: Schema.Date }),
-  Result: SeedKeySchema,
-  execute: ({ organizationId, seenSince }) =>
-    seedKeysWhere(
-      and(eq(member.organizationId, organizationId), gte(device.lastSeenAt, seenSince)),
-    ),
+  Request: Schema.Struct({ organizationId: Schema.String }),
+  Result: Schema.Struct({ ...SeedKeySchema.fields, lastSeenAt: Schema.Date }),
+  execute: ({ organizationId }) =>
+    seedKeysWhere(and(eq(member.organizationId, organizationId), isNull(device.awayAt))),
 });
 
 function seedNames(repositories: readonly string[]): readonly string[] {
@@ -215,9 +215,18 @@ export function hostWorkspaceSeedKeyOfMac(
 
 export function hostWorkspaceSeedKeysOfWorkspace(
   organizationId: string,
-  seenSince: Date,
+  since: Date,
 ): HostWorkspaceSeedEffect<readonly HostWorkspaceSeedKey[]> {
-  return findSeedKeysOfWorkspace({ organizationId, seenSince });
+  return Effect.gen(function* () {
+    const macs = yield* findSeedKeysOfWorkspace({ organizationId });
+
+    const online = yield* seenSince(
+      macs.map((mac) => ({ ...mac, id: mac.deviceId })),
+      since,
+    );
+
+    return online.map(({ userId, deviceId }) => ({ userId, deviceId, organizationId }));
+  });
 }
 
 export interface HostWorkspaceSeedPublished extends HostWorkspaceSeedKey {

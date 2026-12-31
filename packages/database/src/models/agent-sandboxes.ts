@@ -56,6 +56,7 @@ import {
   type SessionSnapshotTake,
   type SessionSnapshotTaken,
 } from "./agent-session-sandboxes.js";
+import { seenSince } from "./device-presence.js";
 import { deviceTakesVmRequests } from "./host-sandboxes.js";
 import { agentAtWork } from "./turn-standing.js";
 
@@ -246,13 +247,22 @@ const findReleasable = SqlSchema.findAll({
     providers: Schema.Array(Schema.String),
     limit: Schema.Int,
     releasing: Schema.Boolean,
-    seenSince: Schema.Date,
   }),
-  Result: Schema.Struct({ sandboxName: Schema.String, state: StateSchema }),
-  execute: ({ namespace, providers, limit, releasing, seenSince, ...bounds }) =>
+  Result: Schema.Struct({
+    sandboxName: Schema.String,
+    state: StateSchema,
+    host: Schema.NullOr(
+      Schema.Struct({ id: Schema.String, userId: Schema.String, lastSeenAt: Schema.Date }),
+    ),
+  }),
+  execute: ({ namespace, providers, limit, releasing, ...bounds }) =>
     Database.use((db) =>
       db
-        .select({ sandboxName: agentSandboxTable.sandboxName, state: agentSandboxTable.state })
+        .select({
+          sandboxName: agentSandboxTable.sandboxName,
+          state: agentSandboxTable.state,
+          host: { id: device.id, userId: device.userId, lastSeenAt: device.lastSeenAt },
+        })
         .from(agentSandboxTable)
         .leftJoin(hostSandboxTable, eq(hostSandboxTable.name, agentSandboxTable.sandboxName))
         .leftJoin(device, eq(device.id, hostSandboxTable.deviceId))
@@ -264,7 +274,7 @@ const findReleasable = SqlSchema.findAll({
               and(
                 isNotNull(hostSandboxTable.name),
                 isNull(device.removedAt),
-                gte(device.lastSeenAt, seenSince),
+                isNull(device.awayAt),
                 deviceTakesVmRequests,
               ),
             ),
@@ -900,17 +910,29 @@ export function releasableAgentSandboxes(
   scope: SandboxReleaseScope,
   bounds: AgentSandboxReleaseBounds,
   limit: number,
-  seenSince: Date,
+  since: Date,
 ): SandboxUseEffect<
   ReadonlyArray<{ readonly sandboxName: string; readonly state: AgentSandboxState }>
 > {
-  return Effect.map(
-    Effect.all([
-      findReleasable({ ...scope, ...bounds, limit, releasing: false, seenSince }),
-      findReleasable({ ...scope, ...bounds, limit, releasing: true, seenSince }),
-    ]),
-    ([due, releasing]) => [...due, ...releasing],
-  );
+  return Effect.gen(function* () {
+    const [due, releasing] = yield* Effect.all([
+      findReleasable({ ...scope, ...bounds, limit, releasing: false }),
+      findReleasable({ ...scope, ...bounds, limit, releasing: true }),
+    ]);
+
+    const rows = [...due, ...releasing];
+
+    const hosts = yield* seenSince(
+      rows.flatMap(({ host }) => (host === null ? [] : [host])),
+      since,
+    );
+
+    const online = new Set(hosts.map((host) => host.id));
+
+    return rows.flatMap(({ sandboxName, state, host }) =>
+      host === null || online.has(host.id) ? [{ sandboxName, state }] : [],
+    );
+  });
 }
 
 export function settleDeletedHostSandboxReleases(

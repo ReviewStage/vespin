@@ -19,6 +19,7 @@ import { user } from "../schemas/auth.js";
 import { device } from "../schemas/device.js";
 import { runningTurnIds } from "./abandoned-turns.js";
 import { settleGoneDeviceAgentLaunches } from "./device-agent-store.js";
+import { withLatestBeat } from "./device-presence.js";
 import {
   awayOnceReturned,
   type DeviceRegistration,
@@ -392,7 +393,11 @@ export function recordHostVersion(id: string, version: string): HostEffect<void>
 }
 
 export function hostsOf(db: MemberDatabase): HostEffect<readonly HostRow[]> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) => findHosts({ db, now }));
+  return Effect.gen(function* () {
+    const hosts = yield* findHosts({ db, now: yield* DateTime.nowAsDate });
+
+    return yield* withLatestBeat(hosts.map((host) => ({ ...host, userId: db.userId })));
+  });
 }
 
 export function removeHost(db: AccountDatabase, id: string): HostEffect<string | undefined> {

@@ -31,7 +31,6 @@ import {
   desc,
   eq,
   exists,
-  gte,
   inArray,
   isNotNull,
   isNull,
@@ -43,7 +42,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { Array as Arr, DateTime, Effect, Option, Schema, Struct } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import {
   AccountDatabaseSchema,
@@ -55,6 +54,7 @@ import type { AccountDatabase, DeviceDatabase, MemberDatabase } from "../core/sc
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { member } from "../schemas/auth.js";
 import { device } from "../schemas/device.js";
+import { recordDeviceBeat, seenSince, withLatestBeat } from "./device-presence.js";
 import { armDueCheck, DUE_CHECK_KIND, transactionArmingDueChecks } from "./due-checks.js";
 import { deviceTakesVmRequests, markHostSandboxesOnDeviceDeleted } from "./host-sandboxes.js";
 import { devicesHeard, MACHINE_LISTENER_FRESH_MS } from "./machine-listeners.js";
@@ -114,14 +114,12 @@ const DEVICE_COLUMNS = {
   agentsPausedAt: device.agentsPausedAt,
 };
 
-const seenAsHost = (since: Date) =>
-  and(
-    gte(device.lastSeenAt, since),
-    isNotNull(device.home),
-    isNotNull(device.tempFolder),
-    isNotNull(device.attachmentsFolder),
-    isNull(device.removedAt),
-  );
+const laidOutHost = and(
+  isNotNull(device.home),
+  isNotNull(device.tempFolder),
+  isNotNull(device.attachmentsFolder),
+  isNull(device.removedAt),
+);
 
 const DeviceLayoutSchema = Schema.Struct({
   home: Schema.String,
@@ -291,6 +289,25 @@ const upsertDevice = SqlSchema.findAll({
     ),
 });
 
+const takesVmAgents = sql<boolean>`${and(deviceTakesVmRequests, isNull(device.agentsPausedAt))}`;
+
+const findBeating = SqlSchema.findOneOption({
+  Request: Schema.Struct({ db: DeviceDatabaseSchema }),
+  Result: Schema.Struct({
+    away: Schema.Boolean,
+    phase: Schema.NullOr(Schema.String),
+    failure: Schema.NullOr(Schema.String),
+    takesVmAgents: Schema.Boolean,
+  }),
+  execute: ({ db }) =>
+    db.selectOwnDevices({
+      away: sql<boolean>`${device.awayAt} is not null`,
+      phase: device.updatePhase,
+      failure: device.updateFailure,
+      takesVmAgents,
+    }),
+});
+
 const touchDevice = SqlSchema.findAll({
   Request: Schema.Struct({
     db: DeviceDatabaseSchema,
@@ -331,55 +348,69 @@ const touchDevice = SqlSchema.findAll({
         .where(eq(device.id, prior.id))
         .returning({
           wasAway: prior.wasAway,
-          takesVmAgents: sql<boolean>`${and(deviceTakesVmRequests, isNull(device.agentsPausedAt))}`,
+          takesVmAgents,
         });
     }),
 });
 
+const SeenDeviceSchema = Schema.Struct({
+  id: Schema.String,
+  userId: Schema.String,
+  lastSeenAt: Schema.Date,
+});
+
+const SEEN_DEVICE_COLUMNS = {
+  id: device.id,
+  userId: device.userId,
+  lastSeenAt: device.lastSeenAt,
+};
+
 const findAwayDue = SqlSchema.findOneOption({
   Request: Schema.Struct({ id: Schema.String }),
-  Result: Schema.Struct({ lastSeenAt: Schema.Date }),
+  Result: SeenDeviceSchema,
   execute: ({ id }) =>
     Database.use((db) =>
       db
-        .select({ lastSeenAt: device.lastSeenAt })
+        .select(SEEN_DEVICE_COLUMNS)
         .from(device)
         .where(and(eq(device.id, id), hostStandsOnline)),
     ),
 });
 
 const markOneAway = SqlSchema.findAll({
-  Request: Schema.Struct({ id: Schema.String, now: Schema.Date, staleBy: Schema.Date }),
+  Request: Schema.Struct({
+    id: Schema.String,
+    now: Schema.Date,
+    lastSeenAt: Schema.Date,
+    staleBy: Schema.Date,
+  }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ id, now, staleBy }) =>
+  execute: ({ id, now, lastSeenAt, staleBy }) =>
     Database.use((db) =>
       db
         .update(device)
-        .set({ awayAt: now })
+        .set({ awayAt: now, lastSeenAt })
         .where(and(eq(device.id, id), hostStandsOnline, lte(device.lastSeenAt, staleBy)))
         .returning({ id: device.id }),
     ),
 });
 
 const findOverdueAway = SqlSchema.findAll({
-  Request: Schema.Struct({ staleBefore: Schema.Date, limit: Schema.Int }),
-  Result: Schema.Struct({ id: Schema.String, lastSeenAt: Schema.Date }),
-  execute: ({ staleBefore, limit }) =>
+  Request: Schema.Struct({ staleBefore: Schema.Date }),
+  Result: SeenDeviceSchema,
+  execute: ({ staleBefore }) =>
     Database.use((db) =>
       db
-        .select({ id: device.id, lastSeenAt: device.lastSeenAt })
+        .select(SEEN_DEVICE_COLUMNS)
         .from(device)
-        .where(and(hostStandsOnline, lt(device.lastSeenAt, staleBefore)))
-        .orderBy(asc(device.lastSeenAt), asc(device.id))
-        .limit(limit),
+        .where(and(hostStandsOnline, lt(device.lastSeenAt, staleBefore))),
     ),
 });
 
 const findSeen = SqlSchema.findAll({
-  Request: Schema.Struct({ db: MemberDatabaseSchema, since: Schema.Date }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema }),
   Result: DeviceSchema,
-  execute: ({ db, since }) =>
-    db.selectOwnDevices(DEVICE_COLUMNS, seenAsHost(since)).orderBy(desc(device.lastSeenAt)),
+  execute: ({ db }) => db.selectOwnDevices(DEVICE_COLUMNS, laidOutHost),
 });
 
 const findNamed = SqlSchema.findAll({
@@ -774,51 +805,76 @@ export function beatDevice(
           failure: update === HOST_UPDATE.FAILED ? (updating.updateFailure ?? null) : null,
         };
 
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.flatMap(touchDevice({ db, now, updating: said }), ([touched]) =>
-      touched === undefined
-        ? Effect.succeedNone
-        : Effect.as(
-            touched.wasAway ? armHostAway(db.deviceId, now) : Effect.void,
-            Option.some({ takesVmAgents: touched.takesVmAgents }),
-          ),
-    ),
-  );
+  return Effect.gen(function* () {
+    const now = yield* DateTime.nowAsDate;
+    const beating = yield* findBeating({ db });
+
+    if (Option.isNone(beating)) return Option.none();
+    yield* recordDeviceBeat({ userId: db.userId, id: db.deviceId }, now);
+    const { away, phase, failure } = beating.value;
+
+    if (!away && (said === undefined || (said.phase === phase && said.failure === failure))) {
+      return Option.some({ takesVmAgents: beating.value.takesVmAgents });
+    }
+
+    const [touched] = yield* touchDevice({ db, now, updating: said });
+
+    if (touched === undefined) return Option.none();
+
+    if (touched.wasAway) yield* armHostAway(db.deviceId, now);
+
+    return Option.some({ takesVmAgents: touched.takesVmAgents });
+  });
 }
 
-export function hostAwayDue(id: string): DeviceEffect<Option.Option<Date>> {
-  return Effect.map(
-    findAwayDue({ id }),
-    Option.map((row) => row.lastSeenAt),
+const standingHost = (id: string) =>
+  Effect.flatMap(findAwayDue({ id }), (row) =>
+    Effect.map(withLatestBeat(Option.toArray(row)), Arr.head),
   );
+
+export function hostAwayDue(id: string): DeviceEffect<Option.Option<Date>> {
+  return Effect.map(standingHost(id), (host) => Option.map(host, (row) => row.lastSeenAt));
 }
 
 export function markHostAway(id: string, now: number, freshMs: number): DeviceEffect<boolean> {
-  return Effect.map(
-    markOneAway({ id, now: new Date(now), staleBy: new Date(now - freshMs) }),
-    (rows) => rows.length > 0,
-  );
+  return Effect.gen(function* () {
+    const staleBy = new Date(now - freshMs);
+    const host = yield* standingHost(id);
+
+    if (Option.isNone(host) || host.value.lastSeenAt > staleBy) return false;
+    const { lastSeenAt } = host.value;
+    const rows = yield* markOneAway({ id, now: new Date(now), lastSeenAt, staleBy });
+
+    return rows.length > 0;
+  });
 }
 
 export function hostsOverdueAway(
   staleBefore: number,
   limit: number,
 ): DeviceEffect<readonly { readonly id: string; readonly seenAt: Date }[]> {
-  return Effect.map(findOverdueAway({ staleBefore: new Date(staleBefore), limit }), (rows) =>
-    rows.map((row) => ({ id: row.id, seenAt: row.lastSeenAt })),
-  );
+  return Effect.gen(function* () {
+    const before = new Date(staleBefore);
+    const hosts = yield* withLatestBeat(yield* findOverdueAway({ staleBefore: before }));
+
+    return hosts
+      .filter((host) => host.lastSeenAt < before)
+      .toSorted((one, other) => one.lastSeenAt.getTime() - other.lastSeenAt.getTime())
+      .slice(0, limit)
+      .map((host) => ({ id: host.id, seenAt: host.lastSeenAt }));
+  });
 }
 
 const sharer = alias(member, "sharer");
 
 const findTeammatesSeen = SqlSchema.findAll({
-  Request: Schema.Struct({ db: MemberDatabaseSchema, since: Schema.Date }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema }),
   Result: Schema.Struct({ ...DeviceSchema.fields, workspaceId: Schema.String }),
-  execute: ({ db, since }) =>
+  execute: ({ db }) =>
     db
       .selectDevices(
         { ...DEVICE_COLUMNS, workspaceId: member.organizationId },
-        and(ne(device.userId, db.userId), seenAsHost(since)),
+        and(ne(device.userId, db.userId), laidOutHost, isNull(device.awayAt)),
       )
       .innerJoin(member, eq(member.userId, device.userId))
       .innerJoin(
@@ -832,29 +888,80 @@ export function teammateDevicesSeenSince(
   db: MemberDatabase,
   since: Date,
 ): DeviceEffect<readonly (Device & { readonly workspaceId: string })[]> {
-  return findTeammatesSeen({ db, since });
+  return Effect.flatMap(findTeammatesSeen({ db }), (devices) => seenSince(devices, since));
 }
 
 export function devicesSeenSince(db: MemberDatabase, since: Date): DeviceEffect<readonly Device[]> {
-  return findSeen({ db, since });
+  return Effect.map(
+    Effect.flatMap(findSeen({ db }), (devices) => seenSince(devices, since)),
+    (devices) =>
+      devices.toSorted((one, other) => other.lastSeenAt.getTime() - one.lastSeenAt.getTime()),
+  );
 }
 
 export function devicesNamed(ids: readonly string[]): DeviceEffect<ReadonlyMap<string, Device>> {
   if (ids.length === 0) return Effect.succeed(new Map());
 
   return Effect.map(
-    findNamed({ ids: [...new Set(ids)] }),
+    Effect.flatMap(findNamed({ ids: [...new Set(ids)] }), withLatestBeat),
     (devices) => new Map(devices.map((device) => [device.id, device])),
   );
 }
 
+const PlacedDeviceSchema = Schema.Struct({
+  id: Schema.String,
+  userId: Schema.String,
+  name: Schema.String,
+  platform: Schema.Literals(Object.values(DEVICE_PLATFORM)),
+  seenAt: Schema.Date,
+});
+
+export type PlacedDevice = typeof PlacedDeviceSchema.Type;
+
+const findPlaced = SqlSchema.findAll({
+  Request: Schema.Struct({ ids: Schema.Array(Schema.String), now: Schema.Date }),
+  Result: PlacedDeviceSchema,
+  execute: ({ ids, now }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: device.id,
+          userId: device.userId,
+          name: device.name,
+          platform: device.platform,
+          seenAt: sql<Date>`case when ${hostStandsOnline} then ${now}::timestamptz else ${device.lastSeenAt} end`,
+        })
+        .from(device)
+        .where(inArray(device.id, [...ids])),
+    ),
+});
+
+export function placedDevices(
+  ids: readonly string[],
+): DeviceEffect<ReadonlyMap<string, PlacedDevice>> {
+  if (ids.length === 0) return Effect.succeed(new Map());
+
+  return Effect.gen(function* () {
+    const now = yield* DateTime.nowAsDate;
+    const devices = yield* findPlaced({ ids: [...new Set(ids)], now });
+
+    return new Map(devices.map((placed) => [placed.id, placed]));
+  });
+}
+
+const { lastSeenAt: _beatless, ...REACHED_COLUMNS } = DEVICE_COLUMNS;
+
+const ReachedDeviceSchema = DeviceSchema.mapFields(Struct.omit(["lastSeenAt"]));
+
+export type ReachedDevice = typeof ReachedDeviceSchema.Type;
+
 const findReachable = SqlSchema.findOneOption({
   Request: Schema.Struct({ readerId: Schema.String, id: Schema.String }),
-  Result: DeviceSchema,
+  Result: ReachedDeviceSchema,
   execute: ({ readerId, id }) =>
     Database.use((db) =>
       db
-        .select(DEVICE_COLUMNS)
+        .select(REACHED_COLUMNS)
         .from(device)
         .where(
           and(
@@ -874,7 +981,10 @@ const findReachable = SqlSchema.findOneOption({
     ),
 });
 
-export function deviceReachedBy(readerId: string, id: string): DeviceEffect<Option.Option<Device>> {
+export function deviceReachedBy(
+  readerId: string,
+  id: string,
+): DeviceEffect<Option.Option<ReachedDevice>> {
   return findReachable({ readerId, id });
 }
 
