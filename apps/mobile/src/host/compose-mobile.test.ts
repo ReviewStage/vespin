@@ -190,6 +190,12 @@ it.effect.each([RUN_PROFILE.INBOX, RUN_PROFILE.INBOX_MANAGER_LIMIT])(
         expect(clean.list.byManager.size).toBeGreaterThan(0);
         expect(clean.unopened).toEqual([]);
 
+        const billing = clean.list.managers.find(({ title }) => title === "Billing manager");
+
+        expect(clean.list.byManager.get(billing?.id ?? "")?.length ?? 0).toBe(
+          profile === RUN_PROFILE.INBOX_MANAGER_LIMIT ? 1 : 0,
+        );
+
         const arranged = stagedSidebar(snapshot, { arrangedSidebar: true });
 
         expect(arranged.list.pinned).toHaveLength(2);

@@ -3254,24 +3254,18 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
   };
 }
 
-const CLEAN_TASK_MANAGERS: ReadonlyMap<string, string> = new Map([
-  [TASK.ROUNDING, AGENT.TRIAGE_MANAGER],
-  [LISTED.ALERTS, AGENT.ALERTS_MANAGER],
+const CLEAN_AGENT_STARTERS: ReadonlyMap<string, string> = new Map([
+  [AGENT.ROUNDING, AGENT.TRIAGE_MANAGER],
+  [AGENT.ALERTS, AGENT.ALERTS_MANAGER],
 ]);
 
 export function cleanSidebarTasksView(list: ListedTasksView): ListedTasksView {
   return {
     ...list,
-    tasks: list.tasks.map((task) => {
-      const managerId = CLEAN_TASK_MANAGERS.get(task.id);
-      const manager = PLACED_MANAGERS.find(({ id }) => id === managerId);
+    taskAgents: (list.taskAgents ?? []).map((agent) => {
+      const startedByAgentId = CLEAN_AGENT_STARTERS.get(agent.id);
 
-      if (manager?.title == null || manager.face === undefined) return task;
-
-      return {
-        ...task,
-        manager: { agentId: manager.id, name: manager.title, face: manager.face },
-      };
+      return startedByAgentId === undefined ? agent : { ...agent, startedByAgentId };
     }),
     taskAgentPins: [],
     taskSections: NO_TASK_SECTIONS,
