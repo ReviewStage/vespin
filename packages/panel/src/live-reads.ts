@@ -12,10 +12,8 @@ import {
   type PullRequestPart,
   TRANSCRIPT_KIND,
 } from "@repo/features/agent-view";
-import { AUTOMATION_FOLLOW, type AutomationFollow } from "@repo/features/automation-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
-import { integrationServerOf } from "@repo/features/integration-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, type PagePlace } from "@repo/features/page-wire";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
@@ -37,12 +35,10 @@ import {
   EVERY_WORKSPACE,
   HOST_READ_SLICE,
   KEYS_ON,
-  memoriesHolder,
   OWN_TRANSCRIPT,
   READ_KEY_DEPTH,
   type RepositoryReadPlace,
   repositoryPlaceIds,
-  WORKSPACE_OWN_MEMORIES,
 } from "@repo/host/app-state";
 import { shareAppState } from "@repo/host/app-state-reads";
 import type { LiveFollowKind, LiveRetryKind, PortActKind } from "@repo/host/contract";
@@ -213,47 +209,12 @@ function repositoryFolderOf(
   return { ...repositoryPlaceIn(meta), path: String(path) };
 }
 
-function automationsActs(kind: AutomationFollow["kind"]) {
-  return followAndRetry(ACT_KIND.AUTOMATIONS_FOLLOW, ACT_KIND.AUTOMATIONS_RETRY, ([id = ""]) => ({
-    kind,
-    id: String(id),
-  }));
-}
-
-function integrationToolsOf([workspaceId = "", name = ""]: readonly LiveReadId[]) {
-  const server = integrationServerOf(String(name));
-
-  if (server === undefined) throw new Error(`No integration server is named ${name}.`);
-
-  return { ...server, workspaceId: String(workspaceId) };
-}
-
 const LIVE_ACTS = {
   [LIVE_READ.ACCOUNT_PREFERENCES]: { retry: () => askAct(ACT_KIND.AGENTS_PREFERENCES_RETRY) },
   [LIVE_READ.INBOX_ITEMS]: { retry: () => askAct(ACT_KIND.AGENTS_INBOX_ITEMS_RETRY) },
   [LIVE_READ.MODELS]: followAndRetry(
     ACT_KIND.AGENTS_MODELS_FOLLOW,
     ACT_KIND.AGENTS_MODELS_RETRY,
-    noInput,
-  ),
-  [LIVE_READ.PROVIDER_KEYS]: followAndRetry(
-    ACT_KIND.PROVIDER_KEYS_FOLLOW,
-    ACT_KIND.PROVIDER_KEYS_RETRY,
-    noInput,
-  ),
-  [LIVE_READ.GITHUB_TOKEN]: followAndRetry(
-    ACT_KIND.GITHUB_TOKEN_FOLLOW,
-    ACT_KIND.GITHUB_TOKEN_RETRY,
-    noInput,
-  ),
-  [LIVE_READ.ALLOWED_COMMANDS]: followAndRetry(
-    ACT_KIND.ALLOWED_COMMANDS_FOLLOW,
-    ACT_KIND.ALLOWED_COMMANDS_RETRY,
-    noInput,
-  ),
-  [LIVE_READ.DEVICE_PRESENCE]: followAndRetry(
-    ACT_KIND.HOSTS_PRESENCE_FOLLOW,
-    ACT_KIND.HOSTS_PRESENCE_REFRESH,
     noInput,
   ),
   [LIVE_READ.PERSON_PAGE]: followAndRetry(
@@ -269,14 +230,6 @@ const LIVE_ACTS = {
     ACT_KIND.COMPUTER_USE_STATUS_FOLLOW,
     ACT_KIND.COMPUTER_USE_STATUS_RETRY,
     ([userId = ""]) => ({ userId: String(userId) }),
-  ),
-  [LIVE_READ.INSTALLED_SKILL_CONTENT]: followAndRetry(
-    ACT_KIND.INSTALLED_SKILL_CONTENT_FOLLOW,
-    ACT_KIND.INSTALLED_SKILL_CONTENT_RETRY,
-    ([workspaceId = "", skillId = ""]) => ({
-      workspaceId: String(workspaceId),
-      skillId: String(skillId),
-    }),
   ),
   [LIVE_READ.AGENT_FOLLOWERS]: followAndRetry(
     ACT_KIND.AGENTS_FOLLOWERS_FOLLOW,
@@ -381,21 +334,6 @@ const LIVE_ACTS = {
     ACT_KIND.TASKS_HISTORY_RETRY,
     taskIn,
   ),
-  [LIVE_READ.INSTALLED_SKILLS]: followAndRetry(
-    ACT_KIND.INSTALLED_SKILLS_FOLLOW,
-    ACT_KIND.INSTALLED_SKILLS_RETRY,
-    workspaceIn,
-  ),
-  [LIVE_READ.INTEGRATIONS]: followAndRetry(
-    ACT_KIND.INTEGRATIONS_FOLLOW,
-    ACT_KIND.INTEGRATIONS_RETRY,
-    workspaceIn,
-  ),
-  [LIVE_READ.INTEGRATION_TOOLS]: followAndRetry(
-    ACT_KIND.INTEGRATIONS_TOOLS_FOLLOW,
-    ACT_KIND.INTEGRATIONS_TOOLS_RETRY,
-    integrationToolsOf,
-  ),
   [LIVE_READ.WORKSPACE_TOOLS]: followAndRetry(
     ACT_KIND.AGENTS_WORKSPACE_TOOLS_FOLLOW,
     ACT_KIND.AGENTS_WORKSPACE_TOOLS_RETRY,
@@ -405,19 +343,6 @@ const LIVE_ACTS = {
     ACT_KIND.AGENTS_SHOWN_FOLLOW,
     ACT_KIND.AGENTS_SHOWN_RETRY,
     agentIn,
-  ),
-  [LIVE_READ.MCP_CLIENTS]: followAndRetry(
-    ACT_KIND.MCP_CLIENTS_FOLLOW,
-    ACT_KIND.MCP_CLIENTS_RETRY,
-    noInput,
-  ),
-  [LIVE_READ.MEMORIES]: followAndRetry(
-    ACT_KIND.MEMORIES_FOLLOW,
-    ACT_KIND.MEMORIES_RETRY,
-    ([workspaceId = "", holder = WORKSPACE_OWN_MEMORIES]) => ({
-      workspaceId: String(workspaceId),
-      ...(holder !== WORKSPACE_OWN_MEMORIES && { managerId: String(holder) }),
-    }),
   ),
   [LIVE_READ.REPOSITORY_LISTS]: followAndRetry(
     ACT_KIND.TASKS_REPOSITORIES_FOLLOW,
@@ -439,9 +364,6 @@ const LIVE_ACTS = {
     ACT_KIND.TASKS_PATHS_RETRY,
     (_ids, meta) => repositoryPlaceIn(meta),
   ),
-  [LIVE_READ.AUTOMATIONS]: automationsActs(AUTOMATION_FOLLOW.WORKSPACE),
-  [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: automationsActs(AUTOMATION_FOLLOW.WORKSPACE_RUNS),
-  [LIVE_READ.AUTOMATION_RUNS]: automationsActs(AUTOMATION_FOLLOW.RUNS),
 } satisfies Readonly<Partial<Record<LiveReadName, LiveActs>>>;
 
 type RetriedReadName = {
@@ -816,12 +738,6 @@ function inWorkspace(
 export const modelsQuery = (accountId: string | undefined, workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.MODELS, inWorkspace(accountId, workspaceId));
 
-export const providerKeysQuery = (accountId: string | undefined, workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.PROVIDER_KEYS, inWorkspace(accountId, workspaceId));
-
-export const githubTokenQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.GITHUB_TOKEN, accountIds(accountId));
-
 export const thisMacHostQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.THIS_MAC_HOST, accountIds(accountId));
 
@@ -851,15 +767,6 @@ export const settledRunQuery = (workspaceId: string | undefined) =>
 
 export const computerUseStatusQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.COMPUTER_USE_STATUS, accountIds(accountId));
-
-export const installedSkillContentQuery = (
-  workspaceId: string | undefined,
-  skillId: string | undefined,
-) =>
-  liveReadQuery(
-    LIVE_READ.INSTALLED_SKILL_CONTENT,
-    workspaceId === undefined || skillId === undefined ? undefined : [workspaceId, skillId],
-  );
 
 export const inboxItemsQuery = (followed = true) =>
   liveReadQuery(LIVE_READ.INBOX_ITEMS, followed ? [] : undefined);
@@ -992,29 +899,8 @@ function oneId(id: string | undefined): readonly string[] | undefined {
   return id === undefined ? undefined : [id];
 }
 
-export const installedSkillsQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.INSTALLED_SKILLS, oneId(workspaceId));
-
-export const integrationsQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.INTEGRATIONS, oneId(workspaceId));
-
-export const integrationToolsQuery = (workspaceId: string | undefined, name: string) =>
-  liveReadQuery(
-    LIVE_READ.INTEGRATION_TOOLS,
-    workspaceId === undefined ? undefined : [workspaceId, name],
-  );
-
 export const workspaceToolsQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_TOOLS, oneId(agentId));
-
-export const mcpClientsQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.MCP_CLIENTS, accountIds(accountId));
-
-export const memoriesQuery = (workspaceId: string | undefined, managerId: string | undefined) =>
-  liveReadQuery(
-    LIVE_READ.MEMORIES,
-    workspaceId === undefined ? undefined : [workspaceId, memoriesHolder(managerId)],
-  );
 
 export const repositoryListsQuery = (workspace: string | undefined) =>
   liveReadQuery(LIVE_READ.REPOSITORY_LISTS, oneId(workspace));
@@ -1060,15 +946,6 @@ export const shownAgentQuery = (agentId: string | undefined) =>
 
 export const workspacePhotoQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_PHOTOS, oneId(workspaceId));
-
-export const automationsQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.AUTOMATIONS, oneId(workspaceId));
-
-export const automationWorkspaceRunsQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.AUTOMATION_WORKSPACE_RUNS, oneId(workspaceId));
-
-export const automationRunsQuery = (automationId: string | undefined) =>
-  liveReadQuery(LIVE_READ.AUTOMATION_RUNS, oneId(automationId));
 
 function writeLiveReads(client: QueryClient): void {
   const document = client.getQueryData(appStateQuery.queryKey);

@@ -29,7 +29,9 @@ import {
 import { ACT_KIND, WORKSPACE_SLUG_REFUSAL } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
+  useRead,
   useTransportLiveRead,
+  workspaceAutomationsQuery,
   workspaceInvitationsQuery,
   workspaceMembersQuery,
 } from "@repo/host/react";
@@ -84,7 +86,7 @@ import { inputProblem } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { VIRTUAL_ROWS_ANCHOR, VirtualRows } from "@repo/ui/virtual-rows";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import type { ActResult, ActVariables } from "../act.js";
 import { actMutation, pressMutation } from "../act-mutations.js";
@@ -96,7 +98,6 @@ import { ActionMenu } from "../desktop/action-menu.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { TILE_SIZE, useWorkspaceTileUrl, WorkspaceTile } from "../desktop/workspace-tile.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
-import { automationsQuery } from "../live-reads.js";
 import { memberRows } from "../member-rows.js";
 import { useOpenPerson } from "../person-door.js";
 import { type RenameTerms, renameWrite } from "../rename-write.js";
@@ -327,7 +328,7 @@ function MemberRow({
 }
 
 function useOwnAutomations(workspaceId: string, asked: boolean): readonly string[] | undefined {
-  const rows = useQuery(automationsQuery(asked ? workspaceId : undefined)).data;
+  const rows = heldValue(useRead(workspaceAutomationsQuery(asked ? workspaceId : undefined)));
 
   if (rows === undefined || rows.some((each) => each.mine === undefined)) return undefined;
 

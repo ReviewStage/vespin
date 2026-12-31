@@ -9,6 +9,7 @@ import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { CLI_INSTALL_OUTCOME, type CliInstallAnswer } from "@repo/host/contract";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { mcpClientsQuery, useTransportLiveRead } from "@repo/host/react";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
@@ -46,7 +47,6 @@ import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { refusedShown } from "../failure-report.js";
-import { mcpClientsQuery, useLiveRead } from "../live-reads.js";
 import { selectAccount, selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { ReadFailed } from "./marks.js";
 import { useMcpClientRevoke } from "./mcp-clients-section.js";
@@ -289,7 +289,7 @@ export function CliSection(): React.JSX.Element {
 
   const account = useAppStateSlice(selectAccount);
   const accountId = signedInAccountId(account);
-  const { held, retry } = useLiveRead(mcpClientsQuery(accountId));
+  const { held, retry } = useTransportLiveRead(mcpClientsQuery(accountId));
   const rows = heldValue(held);
   const [signedOutAt, setSignedOutAt] = useState<number | null | undefined>(undefined);
 

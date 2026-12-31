@@ -43,6 +43,8 @@ import {
 import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { SETUP_RESULT, setupResultOf } from "@repo/features/tool-call-model";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
+import { heldValue } from "@repo/host/held-read";
+import { installedSkillsQuery, useRead } from "@repo/host/react";
 import {
   APP_SETTING_SCHEMA,
   isPermissionMode,
@@ -72,13 +74,12 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useState } from "react";
 import { type SettingWrite, settingMutation } from "../act-mutations.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { GRANT_OUTCOME, type GrantOutcome, useIntegrationGrant } from "../integration-grant.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
-import { installedSkillsQuery } from "../live-reads.js";
 import { MacDownloadLink } from "../mac-download-link.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useProposalEdit } from "../proposal-edit.js";
@@ -394,7 +395,7 @@ interface InstalledSkills {
 
 function InstalledNames({ installed }: { installed: InstalledSkills }): ReactNode {
   const { install, workspaceId } = installed;
-  const listed = useQuery(installedSkillsQuery(workspaceId)).data;
+  const listed = heldValue(useRead(installedSkillsQuery(workspaceId)));
   const chips = installedSkillChips(install, listed);
 
   if (!chips.some((chip) => chip.installed !== undefined))

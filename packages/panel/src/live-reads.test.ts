@@ -15,9 +15,9 @@ import { afterEach, expect, test, vi } from "vitest";
 import {
   descriptionCommentsQuery,
   heldTaskQuery,
-  installedSkillsQuery,
   poolRowsQuery,
   readHeld,
+  repositoryListsQuery,
   repositoryPathsQuery,
   useHeld,
   useLiveRead,
@@ -149,14 +149,14 @@ test("a task read again after another was opened hands back the rows it drew bef
   assert.equal(drawn.at(-1), first);
 });
 
-function SkillsRetry({
+function ListsRetry({
   workspaceId,
   enabled = workspaceId !== undefined,
 }: {
   workspaceId: string | undefined;
   enabled?: boolean;
 }) {
-  const { retry } = useLiveRead({ ...installedSkillsQuery(workspaceId), enabled });
+  const { retry } = useLiveRead({ ...repositoryListsQuery(workspaceId), enabled });
 
   return createElement("button", { type: "button", onClick: retry });
 }
@@ -165,12 +165,12 @@ test("a live read's retry reads again what the component shows, following its ke
   const retried: unknown[] = [];
   const followed: unknown[] = [];
   fakeActPort({
-    [ACT_KIND.INSTALLED_SKILLS_FOLLOW]: (key) => {
+    [ACT_KIND.TASKS_REPOSITORIES_FOLLOW]: (key) => {
       followed.push(key);
 
       return new Promise<never>(() => undefined);
     },
-    [ACT_KIND.INSTALLED_SKILLS_RETRY]: (key) => {
+    [ACT_KIND.TASKS_REPOSITORIES_RETRY]: (key) => {
       retried.push(key);
 
       return Promise.resolve();
@@ -184,7 +184,7 @@ test("a live read's retry reads again what the component shows, following its ke
     act(() =>
       root?.render(
         withQueryClient(
-          createElement(SkillsRetry, { workspaceId, ...(enabled !== undefined && { enabled }) }),
+          createElement(ListsRetry, { workspaceId, ...(enabled !== undefined && { enabled }) }),
         ),
       ),
     );

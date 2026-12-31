@@ -10,6 +10,10 @@ export { agentSuggestionQuery } from "./agent-suggestion.js";
 
 export { agentWorkspaceToolsQuery } from "./agent-tools.js";
 
+export { allowedCommandsQuery } from "./allowed-commands.js";
+
+export { devicePresenceQuery } from "./device-presence.js";
+
 export { heldTaskQuery } from "./held-task.js";
 
 export { holderInboxQuery } from "./holder-inbox.js";
@@ -27,6 +31,7 @@ export {
   HostReadProvider,
   useGroupRows,
   useRead,
+  useReads,
   useRow,
   useRowsOf,
   useShellState,
@@ -39,7 +44,7 @@ export { useInboxItemsRetry } from "./inbox-items.js";
 
 export { inboxThreadOlderQuery } from "./inbox-thread-older.js";
 
-export { installedSkillsQuery } from "./installed-skills.js";
+export { installedSkillContentQuery, installedSkillsQuery } from "./installed-skills.js";
 
 export { integrationToolsQuery } from "./integration-tools.js";
 
