@@ -7,12 +7,14 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { invalidationBus } from "@repo/sync";
 import {
   AGENT_VIEWPORT,
+  COMMENT_THREAD_VIEWPORT,
   ENTITY_KIND,
   INBOX_MESSAGE_VIEWPORT,
   INBOX_THREAD_VIEWPORT,
   MANAGER_THREAD_VIEWPORT,
   MESSAGE_VIEWPORT,
   type MessageColumns,
+  PAGE_VIEWPORT,
   PLAN_VIEWPORT,
   TURN_VIEWPORT,
   type ViewportKind,
@@ -313,21 +315,13 @@ const QUERIES = {
   tasks: {
     updated:
       "SELECT payload FROM tasks WHERE workspace_id = ? AND (updated_at, id) < (?, ?) ORDER BY updated_at DESC, id DESC LIMIT 50",
-    number: "SELECT payload FROM tasks WHERE number = ?",
-    originAgent: "SELECT payload FROM tasks WHERE workspace_id = ? AND origin_agent_id = ?",
-    managerAgent: "SELECT payload FROM tasks WHERE workspace_id = ? AND manager_agent_id = ?",
-    fromManager: "SELECT payload FROM tasks WHERE from_message_agent_id = ?",
   },
   agents: {
-    kind: "SELECT payload FROM agents WHERE workspace_id = ? AND kind = ? AND archived_at IS NULL ORDER BY created_at, id",
     pinned:
       "SELECT payload FROM agents WHERE pinned_at IS NOT NULL AND archived_at IS NULL ORDER BY pinned_at, id",
-    startedBy: "SELECT payload FROM agents WHERE started_by_agent_id = ? AND archived_at IS NULL",
     startedFrom:
       "SELECT payload FROM agents WHERE started_from_agent_id = ? ORDER BY created_at, id",
-    fromManager: "SELECT payload FROM agents WHERE from_message_agent_id = ?",
-    worksFor:
-      "SELECT agents.payload FROM agent_works_for JOIN agents ON agents.id = agent_works_for.agent_id WHERE agent_works_for.user_id = ?",
+    workedForDropped: "DELETE FROM agent_works_for WHERE agent_id = ?",
   },
   messages: {
     chatId:
@@ -335,17 +329,7 @@ const QUERIES = {
     itemAgent: "SELECT payload FROM messages WHERE item_agent_id = ? ORDER BY item_id",
     unsequenced: `SELECT payload FROM messages WHERE seq = ${UNSEQUENCED} ORDER BY item_id`,
   },
-  comments: {
-    task: "SELECT payload FROM comment_threads WHERE task_id = ? AND page_id IS NULL",
-    page: "SELECT payload FROM comment_threads WHERE page_id = ?",
-  },
-  pages: {
-    task: "SELECT payload FROM pages WHERE task_id = ?",
-    agent: "SELECT payload FROM pages WHERE agent_id = ?",
-    record: "SELECT payload FROM task_records WHERE id = ?",
-    revisions: "SELECT payload FROM revisions WHERE task_id = ?",
-    draft: "SELECT payload FROM drafts WHERE task_id = ?",
-  },
+  drafts: { task: "SELECT payload FROM drafts WHERE task_id = ?" },
   heldRead: {
     leastRecent: "SELECT read, key, size FROM held_read WHERE at <= ? ORDER BY at LIMIT 50",
     byKey: "SELECT json FROM held_read WHERE read = ? AND key = ? AND version = ?",
@@ -361,6 +345,8 @@ type EveryViewport = {
   };
 };
 
+const ANY_WORKSPACE = { workspaceId: undefined };
+
 const VIEWPORTS: EveryViewport = {
   turn: { transcript: { by: TURN_VIEWPORT.TRANSCRIPT, agentId: "a1", call: "own" } },
   message: {
@@ -373,10 +359,22 @@ const VIEWPORTS: EveryViewport = {
     open: { by: PLAN_VIEWPORT.OPEN, workspaceId: "w1" },
     pinned: { by: PLAN_VIEWPORT.PINNED, workspaceId: "w1" },
     children: { by: PLAN_VIEWPORT.CHILDREN, parentTaskId: "p1" },
+    open_or_pinned: { by: PLAN_VIEWPORT.OPEN_OR_PINNED, workspaceId: "w1" },
+    workspace: { by: PLAN_VIEWPORT.WORKSPACE, workspaceId: "w1" },
+    recent: { by: PLAN_VIEWPORT.RECENT, since: 1 },
+    number: { by: PLAN_VIEWPORT.NUMBER, number: 1 },
+    person: { by: PLAN_VIEWPORT.PERSON, userId: "u1", workspaceId: "w1" },
+    about_agent: { by: PLAN_VIEWPORT.ABOUT_AGENT, agentId: "a1", workspaceId: "w1" },
+    asked_in: { by: PLAN_VIEWPORT.ASKED_IN, agentId: "a1" },
   },
   agent: {
     workspace: { by: AGENT_VIEWPORT.WORKSPACE, workspaceId: "w1" },
     task: { by: AGENT_VIEWPORT.TASK, taskId: "p1" },
+    with_archived: { by: AGENT_VIEWPORT.WITH_ARCHIVED, workspaceId: "w1" },
+    managers: { by: AGENT_VIEWPORT.MANAGERS, workspaceId: "w1" },
+    working_for: { by: AGENT_VIEWPORT.WORKING_FOR, userId: "u1", workspaceId: "w1" },
+    started_by: { by: AGENT_VIEWPORT.STARTED_BY, agentId: "a1" },
+    asked_in: { by: AGENT_VIEWPORT.ASKED_IN, agentId: "a1" },
   },
   manager_thread: {
     whole: { by: MANAGER_THREAD_VIEWPORT.WHOLE },
@@ -389,7 +387,31 @@ const VIEWPORTS: EveryViewport = {
     task: { by: INBOX_THREAD_VIEWPORT.TASK, taskId: "p1" },
   },
   inbox_message: { thread: { by: INBOX_MESSAGE_VIEWPORT.THREAD, threadId: "i1" } },
+  comment_thread: {
+    task: { by: COMMENT_THREAD_VIEWPORT.TASK, taskId: "p1" },
+    page: { by: COMMENT_THREAD_VIEWPORT.PAGE, pageId: "g1" },
+  },
+  page: {
+    task: { by: PAGE_VIEWPORT.TASK, taskId: "p1" },
+    agent: { by: PAGE_VIEWPORT.AGENT, agentId: "a1" },
+  },
 };
+
+const ACROSS_WORKSPACES: readonly ViewportScope[] = [
+  ...[
+    VIEWPORTS.plan.open_or_pinned,
+    VIEWPORTS.plan.workspace,
+    VIEWPORTS.plan.person,
+    VIEWPORTS.plan.about_agent,
+  ].map((where) => ({ kind: ENTITY_KIND.PLAN, where: { ...where, ...ANY_WORKSPACE } })),
+  ...[VIEWPORTS.agent.workspace, VIEWPORTS.agent.with_archived, VIEWPORTS.agent.working_for].map(
+    (where) => ({ kind: ENTITY_KIND.AGENT, where: { ...where, ...ANY_WORKSPACE } }),
+  ),
+];
+
+const VIEWPORT_KINDS = Object.values(ENTITY_KIND).filter(
+  (kind): kind is ViewportKind => kind in VIEWPORTS,
+);
 
 const SENT: MessageColumns = {
   id: "m1",
@@ -439,30 +461,44 @@ const storeQueries = Effect.gen(function* () {
       transcript_head: {},
       inbox_thread: {},
       inbox_message: {},
+      task_record: {},
+      comment_thread: {},
+      page: {},
+      revision: {},
     },
     hostColumns: {
       turn: () => ({}),
       message: () => ({}),
-      plan: ({ createdAt }) => ({ updated_at: createdAt }),
-      agent: () => ({ kind: "coder" }),
+      plan: () => ({}),
+      agent: () => ({}),
       manager_thread: () => ({}),
       transcript_head: () => ({}),
       inbox_thread: () => ({}),
       inbox_message: () => ({ words: "" }),
+      task_record: () => ({}),
+      comment_thread: () => ({}),
+      page: () => ({}),
+      revision: () => ({}),
     },
   });
 
   const kinds = Object.values(ENTITY_KIND);
 
-  for (const kind of kinds) {
-    if (kind === ENTITY_KIND.TRANSCRIPT_HEAD) continue;
+  const read = Effect.fnUntraced(function* (scope: ViewportScope, named: string) {
+    name = named;
+    yield* engine.viewport({ ...scope, limit: 50 });
+    yield* engine.viewport({ ...scope, limit: 50, after: { at: 1, id: "a" } });
+    yield* engine.count(scope);
+  });
 
+  for (const kind of VIEWPORT_KINDS) {
     for (const [by, where] of Object.entries(VIEWPORTS[kind])) {
-      name = `${kind}.${by}`;
-      yield* engine.viewport({ kind, where, limit: 50 });
-      yield* engine.viewport({ kind, where, limit: 50, after: { at: 1, id: "a" } });
-      yield* engine.count({ kind, where });
+      yield* read({ kind, where }, `${kind}.${by}`);
     }
+  }
+
+  for (const scope of ACROSS_WORKSPACES) {
+    yield* read(scope, `${scope.kind}.${scope.where.by}.across`);
   }
 
   const { turn, message: said } = VIEWPORTS;
@@ -536,6 +572,21 @@ describe("query plans", () => {
           steps: ["SCAN inbox_messages USING INDEX idx_inbox_messages_thread"],
         },
       ]);
+    }),
+  );
+
+  it.effect("a workspace's pinned tasks are read without walking its settled ones", () =>
+    Effect.gen(function* () {
+      const { account } = yield* opened;
+
+      const read = (yield* plansOf(account.read)).filter(
+        ({ name }) => name === "plan.open_or_pinned",
+      );
+
+      expect(read.length).toBeGreaterThan(0);
+      expect(read.filter(({ steps }) => !steps.join("\n").includes("idx_tasks_ws_pinned"))).toEqual(
+        [],
+      );
     }),
   );
 

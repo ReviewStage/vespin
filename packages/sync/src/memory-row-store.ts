@@ -51,6 +51,10 @@ export function memoryRowStore<Rows extends EntityRows>(): MemoryRowStore<Rows> 
     transcript_head: new Map(),
     inbox_thread: new Map(),
     inbox_message: new Map(),
+    task_record: new Map(),
+    comment_thread: new Map(),
+    page: new Map(),
+    revision: new Map(),
   };
 
   const cursors = new Map<string, string>();
