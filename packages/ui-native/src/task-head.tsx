@@ -1,7 +1,6 @@
 import { TASK_PRIORITY_WORDS, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
-import { useContext, useEffect, useRef } from "react";
-import { type LayoutChangeEvent, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
 import type { Face } from "./marks.js";
 import { NativeAvatar } from "./message-row.js";
@@ -11,10 +10,10 @@ import { NativeUnassignedMark } from "./native-row-parts.js";
 import { NativeText } from "./native-text.js";
 import type { PageFollowing, StandingMenus } from "./page-header.js";
 import { ReplayPrivate } from "./replay-private.js";
-import { RowListScrollContext } from "./row-open.js";
 import { useColors } from "./tokens/colors.js";
 import { LAYOUT_SIZE, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TEXT_SIZE } from "./tokens/type.js";
+import { useUnderBar } from "./use-under-bar.js";
 
 type TaskHeadProps = {
   readonly name: string;
@@ -39,23 +38,6 @@ const styles = StyleSheet.create({
   stacked: { flexDirection: "column", alignItems: "flex-start" },
   shrinks: { flexShrink: 1, maxWidth: "100%" },
 });
-
-function useUnderBar(onUnderBar: ((under: boolean) => void) | undefined) {
-  const scroll = useContext(RowListScrollContext);
-  const height = useRef<number | undefined>(undefined);
-
-  useEffect(() => {
-    if (scroll === undefined || onUnderBar === undefined) return undefined;
-
-    return scroll.watch((scrolled) => {
-      if (height.current !== undefined) onUnderBar(scrolled >= height.current);
-    });
-  }, [scroll, onUnderBar]);
-
-  return ({ nativeEvent }: LayoutChangeEvent) => {
-    height.current = nativeEvent.layout.height;
-  };
-}
 
 export function TaskHead({
   name,
