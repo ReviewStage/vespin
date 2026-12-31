@@ -95,9 +95,13 @@ const entriesOf = (key: SessionEntryKey, segments: readonly SessionSegment[]) =>
     Effect.forEach(
       segments,
       (segment) =>
-        Effect.map(segmentEntries(segment), (entries) =>
-          segment.whole ? entries : entries.filter((entry) => isAsideEntry(key, entry)),
-        ),
+        Effect.map(segmentEntries(segment), (entries) => {
+          const from = segment.whole
+            ? entries.findIndex((entry) => entry.uuid === segment.startsAt)
+            : entries.length;
+
+          return entries.filter((entry, at) => at >= from || isAsideEntry(key, entry));
+        }),
       { concurrency: SESSION_SEGMENT.READS_AT_ONCE },
     ),
     (read) => read.flat(),

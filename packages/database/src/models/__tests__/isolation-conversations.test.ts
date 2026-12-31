@@ -498,7 +498,8 @@ it.layer(getTestDB())(
             written(`session-segments/${randomUUID()}`, "x"),
           );
           yield* deleteSession(theirs, MAIN);
-          yield* copySessions(theirs, other.conversationId);
+          yield* copySessions(theirs, other);
+          yield* copySessions(other, theirs);
           yield* markSessionBroken(theirs, SESSION);
 
           assert.deepEqual(yield* blobKeys(theirs, MAIN), []);

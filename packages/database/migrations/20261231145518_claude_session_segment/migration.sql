@@ -44,7 +44,8 @@ CREATE TABLE "claude_session_segment" (
 	"opens" boolean NOT NULL,
 	"entry_uuids" text[] NOT NULL,
 	"mcp_prefixes" text[] NOT NULL,
-	"resume_from" bigint,
+	"compacts" boolean NOT NULL,
+	"resume_uuid" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint

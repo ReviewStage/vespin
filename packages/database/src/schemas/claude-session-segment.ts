@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm";
 import {
-  bigint,
   bigserial,
   boolean,
   check,
@@ -29,7 +28,8 @@ export const claudeSessionSegment = pgTable(
     opens: boolean("opens").notNull(),
     entryUuids: text("entry_uuids").array().notNull(),
     mcpPrefixes: text("mcp_prefixes").array().notNull(),
-    resumeFrom: bigint("resume_from", { mode: "number" }),
+    compacts: boolean("compacts").notNull(),
+    resumeUuid: text("resume_uuid"),
     createdAt: createdAt(),
   },
   (table) => [

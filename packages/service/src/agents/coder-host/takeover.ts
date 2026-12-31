@@ -810,7 +810,7 @@ export const openedTakingOver = <E, R>(
       yield* hostedStoreOrUnavailable(
         copySessions(
           { userId: from.source.userId, conversationId: from.source.conversationId },
-          agent.conversationId,
+          { userId: agent.userId, conversationId: agent.conversationId },
           Option.getOrUndefined(rekey),
         ),
       );

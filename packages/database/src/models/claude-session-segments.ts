@@ -40,8 +40,6 @@ const PAGE = {
   READ_BYTES: 32 * 1024 * 1024,
 } as const;
 
-const WHOLE_SESSION = 0;
-
 const { CODEX_PROJECT, CURSOR_PROJECT } = RUNNER_TRANSCRIPTS;
 
 const CLOUD_PROJECT_KEY = {
@@ -99,6 +97,7 @@ export interface SessionSegment {
   readonly id: number;
   readonly blobKey: string;
   readonly whole: boolean;
+  readonly startsAt: string | null;
 }
 
 export interface SessionSegmentPage {
@@ -187,37 +186,41 @@ function latestCompaction(
   );
 }
 
-function resumeFromFound(
+const resumeUuidOf = (
   target: ConversationTarget,
   key: SessionEntryKey,
-  id: number,
-  preserved: readonly string[],
-): SegmentEffect<number> {
-  if (preserved.length === 0) return Effect.succeed(id);
+  compaction: SessionEntry,
+  ownUuids: readonly string[],
+): SegmentEffect<string | null> =>
+  Effect.gen(function* () {
+    const uuid = uuidOf(compaction);
+    const preserved = Option.getOrUndefined(preservedOf(compaction));
 
-  return Effect.map(
-    Database.use((db) =>
-      db
-        .select({ id: claudeSessionSegment.id, entryUuids: claudeSessionSegment.entryUuids })
-        .from(claudeSessionSegment)
-        .where(
-          ownSegments(
-            target,
-            ofTranscript(key),
-            arrayOverlaps(claudeSessionSegment.entryUuids, [...preserved]),
-          ),
-        )
-        .orderBy(asc(claudeSessionSegment.id)),
-    ),
-    (holding) => {
-      const held = new Set(holding.flatMap((row) => row.entryUuids));
+    if (uuid === undefined || preserved === undefined) return null;
 
-      return preserved.every((uuid) => held.has(uuid))
-        ? (holding[0]?.id ?? WHOLE_SESSION)
-        : WHOLE_SESSION;
-    },
-  );
-}
+    const earlier =
+      preserved.length === 0
+        ? []
+        : yield* Database.use((db) =>
+            db
+              .select({ entryUuids: claudeSessionSegment.entryUuids })
+              .from(claudeSessionSegment)
+              .where(
+                ownSegments(
+                  target,
+                  ofTranscript(key),
+                  arrayOverlaps(claudeSessionSegment.entryUuids, [...preserved]),
+                ),
+              )
+              .orderBy(asc(claudeSessionSegment.id)),
+          );
+
+    const held = [...earlier.flatMap((row) => row.entryUuids), ...ownUuids];
+
+    if (!preserved.every((each) => held.includes(each))) return null;
+
+    return held.find((each) => each === uuid || preserved.includes(each)) ?? null;
+  });
 
 const ownsConversation = (target: ConversationTarget) =>
   Effect.map(
@@ -238,40 +241,30 @@ export function appendSessionSegment(
     Effect.gen(function* () {
       if (!(yield* ownsConversation(target))) return;
 
-      const [inserted] = yield* Database.use((db) =>
-        db
-          .insert(claudeSessionSegment)
-          .values({
-            conversationId: target.conversationId,
-            projectKey: canonicalProjectKey(key.projectKey),
-            sessionId: key.sessionId,
-            subpath: key.subpath,
-            blobKey,
-            byteCount,
-            asideByteCount,
-            opens: entries.some((entry) => opensTranscript(key, entry)),
-            entryUuids: entries.flatMap((entry) =>
-              isAsideEntry(key, entry) ? [] : (uuidOf(entry) ?? []),
-            ),
-            mcpPrefixes: [...mcpPrefixes],
-          })
-          .returning({ id: claudeSessionSegment.id }),
+      const entryUuids = entries.flatMap((entry) =>
+        isAsideEntry(key, entry) ? [] : (uuidOf(entry) ?? []),
       );
 
       const compaction = latestCompaction(key, entries);
 
-      if (inserted === undefined || compaction === undefined) return;
-
-      const resumeFrom = yield* Option.match(preservedOf(compaction), {
-        onNone: () => Effect.succeed(WHOLE_SESSION),
-        onSome: (preserved) => resumeFromFound(target, key, inserted.id, preserved),
-      });
+      const resumeUuid =
+        compaction === undefined ? null : yield* resumeUuidOf(target, key, compaction, entryUuids);
 
       yield* Database.use((db) =>
-        db
-          .update(claudeSessionSegment)
-          .set({ resumeFrom })
-          .where(eq(claudeSessionSegment.id, inserted.id)),
+        db.insert(claudeSessionSegment).values({
+          conversationId: target.conversationId,
+          projectKey: canonicalProjectKey(key.projectKey),
+          sessionId: key.sessionId,
+          subpath: key.subpath,
+          blobKey,
+          byteCount,
+          asideByteCount,
+          opens: entries.some((entry) => opensTranscript(key, entry)),
+          compacts: compaction !== undefined,
+          resumeUuid,
+          entryUuids,
+          mcpPrefixes: [...mcpPrefixes],
+        }),
       );
     }),
   );
@@ -287,6 +280,7 @@ export function listSessionSegments(
         id: claudeSessionSegment.id,
         blobKey: claudeSessionSegment.blobKey,
         whole: sql<boolean>`true`,
+        startsAt: sql<null>`null`,
       })
       .from(claudeSessionSegment)
       .where(ownSegments(target, ofTranscript(key)))
@@ -294,25 +288,55 @@ export function listSessionSegments(
   );
 }
 
-const resumeStart = (target: ConversationTarget, key: SessionEntryKey) =>
-  Effect.map(
-    Database.use((db) =>
+interface ResumeStart {
+  readonly id: number;
+  readonly uuid: string | null;
+}
+
+const WHOLE_SESSION: ResumeStart = { id: 0, uuid: null };
+
+const resumeStart = (
+  target: ConversationTarget,
+  key: SessionEntryKey,
+): SegmentEffect<ResumeStart> =>
+  Effect.gen(function* () {
+    const [latest] = yield* Database.use((db) =>
       db
-        .select({ resumeFrom: claudeSessionSegment.resumeFrom })
+        .select({ uuid: claudeSessionSegment.resumeUuid })
         .from(claudeSessionSegment)
-        .where(ownSegments(target, ofTranscript(key), isNotNull(claudeSessionSegment.resumeFrom)))
+        .where(ownSegments(target, ofTranscript(key), eq(claudeSessionSegment.compacts, true)))
         .orderBy(desc(claudeSessionSegment.id))
         .limit(1),
-    ),
-    ([latest]) => latest?.resumeFrom ?? WHOLE_SESSION,
-  );
+    );
 
-interface SizedSegment extends SessionSegment {
+    const uuid = latest?.uuid ?? null;
+
+    if (uuid === null) return WHOLE_SESSION;
+
+    const [first] = yield* Database.use((db) =>
+      db
+        .select({ id: claudeSessionSegment.id })
+        .from(claudeSessionSegment)
+        .where(
+          ownSegments(
+            target,
+            ofTranscript(key),
+            arrayContains(claudeSessionSegment.entryUuids, [uuid]),
+          ),
+        )
+        .orderBy(asc(claudeSessionSegment.id))
+        .limit(1),
+    );
+
+    return first === undefined ? WHOLE_SESSION : { id: first.id, uuid };
+  });
+
+interface SizedSegment extends Omit<SessionSegment, "startsAt"> {
   readonly byteCount: number;
   readonly asideByteCount: number;
 }
 
-function pageOf(sized: readonly SizedSegment[]): SessionSegmentPage {
+function pageOf(sized: readonly SizedSegment[], start: ResumeStart): SessionSegmentPage {
   const segments: SessionSegment[] = [];
   let answered = 0;
   let read = 0;
@@ -325,7 +349,7 @@ function pageOf(sized: readonly SizedSegment[]): SessionSegmentPage {
       segments.length === PAGE.SEGMENTS || answered > PAGE.ANSWERED_BYTES || read > PAGE.READ_BYTES;
 
     if (full && segments.length > 0) return { segments, next: segments.at(-1)?.id ?? null };
-    segments.push({ id, blobKey, whole });
+    segments.push({ id, blobKey, whole, startsAt: id === start.id ? start.uuid : null });
   }
 
   return { segments, next: null };
@@ -341,7 +365,7 @@ export function readSessionSegmentPage(
     const start =
       options.fromLatestCompaction === true ? yield* resumeStart(target, key) : WHOLE_SESSION;
 
-    const whole = gte(claudeSessionSegment.id, start);
+    const whole = gte(claudeSessionSegment.id, start.id);
 
     const sized = yield* Database.use((db) =>
       db
@@ -365,7 +389,7 @@ export function readSessionSegmentPage(
         .limit(PAGE.SEGMENTS + 1),
     );
 
-    return pageOf(sized);
+    return pageOf(sized, start);
   });
 }
 
@@ -380,6 +404,7 @@ export function sessionSegmentOfUuid(
           id: claudeSessionSegment.id,
           blobKey: claudeSessionSegment.blobKey,
           whole: sql<boolean>`true`,
+          startsAt: sql<null>`null`,
         })
         .from(claudeSessionSegment)
         .where(
@@ -517,7 +542,7 @@ interface SessionRekey {
 
 export function copySessions(
   source: ConversationTarget,
-  conversationId: string,
+  target: ConversationTarget,
   rekey?: SessionRekey,
 ): SegmentEffect<void> {
   const kept = rekey?.keptProjects ?? [];
@@ -529,7 +554,10 @@ export function copySessions(
           "project_key",
         );
 
+  const { conversationId } = target;
+
   const copied = Effect.gen(function* () {
+    if (!(yield* ownsConversation(target))) return;
     const db = yield* Database;
 
     yield* db
@@ -547,6 +575,8 @@ export function copySessions(
           byteCount: claudeSessionSegment.byteCount,
           asideByteCount: claudeSessionSegment.asideByteCount,
           opens: claudeSessionSegment.opens,
+          compacts: claudeSessionSegment.compacts,
+          resumeUuid: claudeSessionSegment.resumeUuid,
           entryUuids: claudeSessionSegment.entryUuids,
           mcpPrefixes: claudeSessionSegment.mcpPrefixes,
           createdAt: claudeSessionSegment.createdAt,

@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "4792c5d3-3ec1-498f-8857-288805dcfcbc",
+  "id": "163f1b7d-3801-4d9e-ad49-4c17fc2fac7d",
   "prevIds": ["72b85e3b-b454-401f-93cb-f4e0c2a77605"],
   "ddl": [
     {
@@ -8910,14 +8910,27 @@
       "table": "claude_session_segment"
     },
     {
-      "type": "bigint",
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "compacts",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "claude_session_segment"
+    },
+    {
+      "type": "text",
       "typeSchema": null,
       "notNull": false,
       "dimensions": 0,
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "resume_from",
+      "name": "resume_uuid",
       "entityType": "columns",
       "schema": "public",
       "table": "claude_session_segment"

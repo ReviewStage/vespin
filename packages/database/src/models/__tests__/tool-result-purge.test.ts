@@ -101,6 +101,7 @@ const conversationWithMail = (userId: string, sharedWithIssue = false) =>
       byteCount: 100,
       asideByteCount: 0,
       opens: true,
+      compacts: false,
       entryUuids: [],
       mcpPrefixes: ["mcp__gmail__"],
     });

@@ -128,15 +128,20 @@ it.layer(Layer.mergeAll(getTestDB(), blobs.layer))("a harness transcript kept in
         const target = yield* openTarget;
         yield* appendSessionEntries(target, KEY, [said("a"), { type: "custom-title" }]);
         yield* appendSessionEntries(target, KEY, [said("b")]);
-        yield* appendSessionEntries(target, KEY, [said("c")]);
+        yield* appendSessionEntries(target, KEY, [said("unpreserved"), said("c")]);
         yield* appendSessionEntries(target, KEY, [compaction("boundary", ["c"]), said("d")]);
 
         const resumed = yield* pagesOf(target, KEY, { fromLatestCompaction: true });
         assert.deepEqual(uuidsOf(resumed), ["custom-title", "c", "boundary", "d"]);
+
+        const copy = yield* openTarget;
+        yield* copySessions(target, copy);
+        assert.deepEqual(yield* pagesOf(copy, KEY, { fromLatestCompaction: true }), resumed);
         assert.deepEqual(uuidsOf(yield* pagesOf(target, KEY)), [
           "a",
           "custom-title",
           "b",
+          "unpreserved",
           "c",
           "boundary",
           "d",
@@ -158,8 +163,8 @@ it.layer(Layer.mergeAll(getTestDB(), blobs.layer))("a harness transcript kept in
       const copy = yield* openTarget;
       const before = new Set(blobs.objects.keys());
       yield* appendSessionEntries(source, KEY, [said("a")]);
-      yield* copySessions(source, copy.conversationId);
-      yield* copySessions(source, copy.conversationId, {
+      yield* copySessions(source, copy);
+      yield* copySessions(source, copy, {
         projectKey: "-data-workspace-repository",
         keptProjects: [],
       });
