@@ -15,6 +15,7 @@ test("the star row opens the repository on GitHub from its one link", () => {
   const link = container.querySelector("a");
 
   expect(container.textContent).toContain("Star on GitHub");
+  expect(link?.querySelector(".lucide-star")).not.toBeNull();
   expect(link?.href).toBe(REPOSITORY_URL);
 
   act(() => link?.click());
