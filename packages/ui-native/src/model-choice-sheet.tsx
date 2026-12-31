@@ -44,7 +44,7 @@ import {
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
-import { FAST_WORD, SPEED_LABEL, SPEED_WORD } from "@repo/features/model-effort";
+import { CONTEXT_WORD, FAST_WORD, SPEED_LABEL, SPEED_WORD } from "@repo/features/model-effort";
 import {
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
@@ -125,6 +125,13 @@ type FastResting = {
 
 export type SpeedRowChoice = SpeedChoice | FastResting;
 
+export type ContextChoice = {
+  readonly options: readonly PickOption[];
+  readonly picked: string;
+  readonly onPick: (window: string) => void;
+  readonly note: string;
+};
+
 export const STANDING_TONE = {
   NOTE: "note",
   ATTENTION: "attention",
@@ -147,6 +154,7 @@ export type ModelChoices = {
   readonly effort: string | undefined;
   readonly onEffort: (effort: string) => void;
   readonly speed?: SpeedRowChoice | undefined;
+  readonly context?: ContextChoice | undefined;
   readonly standingOf?: ((provider: ModelProvider) => ProviderStanding | undefined) | undefined;
   readonly mode?: ModeChoice | undefined;
   readonly note?: string | undefined;
@@ -520,7 +528,18 @@ function ModelSections({
 }
 
 function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) | undefined }) {
-  const { loading = false, models, model, onModel, efforts, effort, onEffort, onDone } = props;
+  const {
+    loading = false,
+    models,
+    model,
+    onModel,
+    efforts,
+    effort,
+    onEffort,
+    context,
+    onDone,
+  } = props;
+
   const colors = useColors();
   const search = useModelSearch();
   const moreSearch = useModelSearch();
@@ -566,8 +585,15 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
               <MoreLink />
             </Section>
           )}
-          {!choosesEffort && props.speed === undefined ? null : (
-            <Section title={CHOICE_WORDS.OPTIONS}>
+          {!choosesEffort && props.speed === undefined && context === undefined ? null : (
+            <Section
+              title={CHOICE_WORDS.OPTIONS}
+              footer={
+                context === undefined ? undefined : (
+                  <SectionFooter words={context.note} tone={FOOTER_TONE.NOTE} />
+                )
+              }
+            >
               {choosesEffort ? (
                 <MenuPickRow
                   label={CHOICE_WORDS.EFFORT}
@@ -577,6 +603,14 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
                 />
               ) : null}
               {props.speed === undefined ? null : <SpeedRow speed={props.speed} />}
+              {context === undefined ? null : (
+                <MenuPickRow
+                  label={CONTEXT_WORD}
+                  options={context.options}
+                  picked={context.picked}
+                  onPick={context.onPick}
+                />
+              )}
             </Section>
           )}
           {props.mode === undefined ? null : (

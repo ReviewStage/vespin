@@ -5175,6 +5175,8 @@ const CODEX_WINDOWS: ContextWindows = {
   longOutputPriceFactor: 1.5,
 };
 
+const GROK_WINDOWS: ContextWindows = { standardTokens: 256_000, longTokens: 1_000_000 };
+
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -5237,7 +5239,7 @@ const MODELS: ModelsAnswer = {
     listedModel("google/gemini-4-carbon", "Gemini 4 Carbon"),
     listedModel("cursor/composer-2.5", "Composer 2.5", { featured: true, efforts: [NO_EFFORT] }),
     listedModel("cursor/auto", "Auto", { featured: true, efforts: [NO_EFFORT] }),
-    listedModel("cursor/grok-4.7", "Grok 4.7", { featured: true }),
+    listedModel("cursor/grok-4.7", "Grok 4.7", { featured: true, contextWindows: GROK_WINDOWS }),
     listedModel("cursor/muse-spark-1.3", "Muse Spark 1.3"),
     listedModel("cursor/muse-ember-1.1", "Muse Ember 1.1"),
     listedModel("cursor/muse-wonder", "Muse Wonder"),

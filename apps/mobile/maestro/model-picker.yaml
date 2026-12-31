@@ -61,6 +61,7 @@ tags: [agents, managers, account]
     file: subflows/model-sheet.yaml
     env:
       ELEMENT: "Speed"
+- assertNotVisible: "Context"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-codex
 - runFlow:
