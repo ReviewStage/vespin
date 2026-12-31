@@ -28,7 +28,14 @@ import { endVoiceCall, insertVoiceCall } from "../voice-calls.js";
 const MIGRATION = "20261231180014_agent_read_undeclare";
 
 const EARLIER = new Date("2026-12-30T12:00:00Z");
+const BETWEEN = new Date("2026-12-30T12:15:00Z");
 const LATER = new Date("2026-12-30T12:30:00Z");
+
+const loggedMarks = Effect.gen(function* () {
+  const client = yield* SqlClient.SqlClient;
+
+  return yield* client`select txid from sync_log where table_name = 'read_state'`;
+});
 
 const marksOn = (agentIds: readonly string[]) =>
   Effect.gen(function* () {
@@ -214,6 +221,7 @@ it.layer(getTestDB())("the agent_read backfill of read_state", (it) => {
       const moved = yield* openAgentOnOwnTask(owner, workspaceId);
       const client = yield* SqlClient.SqlClient;
 
+      yield* client`drop trigger agent_read_mirror on agent_read`;
       yield* client`insert into agent_read ${client.insert([
         { user_id: owner, agent_id: agentId, read_through: EARLIER, marked_unread: true },
         { user_id: teammate, agent_id: agentId, read_through: LATER, marked_unread: false },
@@ -227,8 +235,10 @@ it.layer(getTestDB())("the agent_read backfill of read_state", (it) => {
         Effect.forEach(statements, (statement) => client.unsafe(statement)),
       );
 
+      const logged = yield* loggedMarks;
       yield* run;
       const once = yield* marksOn([agentId, moved]);
+      expect(yield* loggedMarks).toEqual(logged);
       yield* run;
 
       expect(once).toEqual(
@@ -239,6 +249,33 @@ it.layer(getTestDB())("the agent_read backfill of read_state", (it) => {
         ]),
       );
       expect(yield* marksOn([agentId, moved])).toEqual(once);
+    }),
+  );
+});
+
+it.layer(getTestDB())("the previous release's write to agent_read", (it) => {
+  it.effect("is carried over and synced, and leaves alone what it did not change", () =>
+    Effect.gen(function* () {
+      const { owner, workspaceId } = yield* openTeam;
+      const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+      const reader = yield* memberDb(owner);
+      const client = yield* SqlClient.SqlClient;
+      const mark = Effect.map(marksOn([agentId]), (marks) => marks.get(`${owner} ${agentId}`));
+
+      yield* client`insert into agent_read (user_id, agent_id, read_through) values (${owner}, ${agentId}, ${LATER})`;
+      expect(yield* mark).toEqual([LATER, false]);
+      expect(yield* loggedMarks).toHaveLength(1);
+
+      yield* client`update agent_read set read_through = ${EARLIER}, marked_unread = true where agent_id = ${agentId}`;
+      expect(yield* mark).toEqual([EARLIER, true]);
+      expect(yield* loggedMarks).toHaveLength(2);
+
+      yield* markAgentRead(reader, agentId, LATER);
+      yield* client`update agent_read set read_through = ${BETWEEN} where agent_id = ${agentId}`;
+      expect(yield* mark).toEqual([LATER, false]);
+
+      yield* client`delete from agent where id = ${agentId}`;
+      expect(yield* mark).toBeUndefined();
     }),
   );
 });
