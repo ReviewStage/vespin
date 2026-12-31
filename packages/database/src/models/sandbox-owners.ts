@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database } from "../core/query.js";
+import { Database, inTransaction } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { sandboxTable } from "../schemas/sandbox.js";
 import { sandboxOwnerTable } from "../schemas/sandbox-owner.js";
@@ -45,7 +45,7 @@ const setProvider = (sandboxName: string, provider: string) =>
   );
 
 const insertOwner = (owner: SandboxOwner, provider: string) =>
-  Effect.andThen(insertOwnerRow(owner), setProvider(owner.sandboxName, provider));
+  inTransaction(Effect.andThen(insertOwnerRow(owner), setProvider(owner.sandboxName, provider)));
 
 const findOwners = SqlSchema.findAll({
   Request: Schema.Array(Schema.String),

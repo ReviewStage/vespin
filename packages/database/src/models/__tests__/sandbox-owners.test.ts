@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
@@ -39,6 +39,32 @@ it.layer(getTestDB())("a sandbox's owner", (it) => {
         yield* sandboxOwnersNamed([sandboxName]),
         new Map([[sandboxName, { ...first, createdAt: FIRST }]]),
       );
+    }),
+  );
+
+  it.effect("is not recorded when its provider cannot be", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const owner = yield* openAccount;
+      const organizationId = yield* openWorkspace(owner);
+      const sandboxName = `agent-workspace-seed-${randomUUID()}`;
+      yield* db.execute(
+        sql`alter table sandbox add constraint provider_unrecordable check (provider <> 'sail') not valid`,
+      );
+
+      const recorded = yield* Effect.exit(
+        recordSandboxOwner(
+          { sandboxName, organizationId, agentId: null, userId: null, createdAt: FIRST },
+          SANDBOX_PROVIDER.SAIL,
+        ),
+      ).pipe(
+        Effect.ensuring(
+          Effect.orDie(db.execute(sql`alter table sandbox drop constraint provider_unrecordable`)),
+        ),
+      );
+
+      assert.equal(recorded._tag, "Failure");
+      assert.equal((yield* sandboxOwnersNamed([sandboxName])).size, 0);
     }),
   );
 

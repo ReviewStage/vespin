@@ -62,7 +62,11 @@ BEGIN
 	ELSIF TG_TABLE_NAME = 'host_sandbox' THEN
 		INSERT INTO "sandbox" ("provider_ref", "provider", "organization_id", "user_id", "device_id", "created_at")
 		VALUES (NEW."name", 'host', NEW."organization_id", NEW."user_id", NEW."device_id", NEW."created_at")
-		ON CONFLICT ("provider_ref") DO UPDATE SET "provider" = 'host', "device_id" = EXCLUDED."device_id";
+		ON CONFLICT ("provider_ref") DO UPDATE SET
+			"provider" = 'host',
+			"organization_id" = EXCLUDED."organization_id",
+			"user_id" = EXCLUDED."user_id",
+			"device_id" = EXCLUDED."device_id";
 	ELSIF TG_TABLE_NAME = 'agent_session_sandbox' THEN
 		INSERT INTO "sandbox" ("provider_ref", "provider", "organization_id", "user_id", "agent_id", "created_at")
 		SELECT NEW."instance_id", NEW."provider", "organization_id", "user_id", "id", NEW."recorded_at"

@@ -33,7 +33,15 @@ LEFT JOIN (
 LEFT JOIN "agent" ON "agent"."id" = coalesce("used"."agent_id", "placed"."agent_id")
 ON CONFLICT ("provider_ref") DO UPDATE SET
 	"provider" = coalesce("sandbox"."provider", EXCLUDED."provider"),
-	"organization_id" = EXCLUDED."organization_id",
-	"user_id" = EXCLUDED."user_id",
-	"device_id" = coalesce("sandbox"."device_id", EXCLUDED."device_id"),
-	"created_at" = EXCLUDED."created_at";
+	"device_id" = coalesce("sandbox"."device_id", EXCLUDED."device_id");
+--> statement-breakpoint
+-- A row a trigger wrote from "agent_sandbox" alone takes its owner here, in a statement of its own, so an owner
+-- recorded while the copy above ran is read rather than overwritten.
+UPDATE "sandbox" SET
+	"organization_id" = "owner"."organization_id",
+	"user_id" = "owner"."user_id",
+	"created_at" = "owner"."created_at"
+FROM "sandbox_owner" AS "owner"
+WHERE "owner"."sandbox_name" = "sandbox"."provider_ref"
+	AND ("sandbox"."organization_id", "sandbox"."user_id", "sandbox"."created_at")
+		IS DISTINCT FROM ("owner"."organization_id", "owner"."user_id", "owner"."created_at");

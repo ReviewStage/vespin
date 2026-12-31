@@ -7,6 +7,7 @@ import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { organization } from "../../schemas/auth.js";
+import { HOST_SANDBOX_STATE } from "../../schemas/host-sandbox.js";
 import { sandboxTable } from "../../schemas/sandbox.js";
 import {
   getTestDB,
@@ -114,6 +115,47 @@ it.layer(getTestDB())("a sandbox's identity", (it) => {
 
       const withoutId = (rows: typeof mirrored) => rows.map(({ id: _id, ...row }) => row);
       expect(withoutId(yield* identitiesOf(names))).toEqual(withoutId(mirrored));
+    }),
+  );
+
+  it.effect("follows a deleted host VM's name to the host that takes it", () =>
+    Effect.gen(function* () {
+      const [first, second] = [
+        yield* openHost(yield* openAccount),
+        yield* openHost(yield* openAccount),
+      ];
+
+      const vm = hostSandboxOn(first, {});
+
+      yield* recordHostSandbox({ ...vm, desiredState: HOST_SANDBOX_STATE.DELETED });
+      const [before] = yield* identitiesOf([vm.name]);
+      yield* recordHostSandbox({ ...vm, ...second });
+
+      expect(yield* identitiesOf([vm.name])).toEqual([{ ...before, ...second }]);
+    }),
+  );
+
+  it.effect("backfilled over a row that lacks its owner, takes the owner's", () =>
+    Effect.gen(function* () {
+      const { names } = yield* everyPath;
+      const other = yield* openHost(yield* openAccount);
+      const mirrored = yield* identitiesOf(names);
+      const [vercel = ""] = names;
+
+      yield* Effect.flatMap(Database, (db) =>
+        db
+          .update(sandboxTable)
+          .set({
+            organizationId: other.organizationId,
+            userId: other.userId,
+            provider: null,
+            createdAt: USED,
+          })
+          .where(eq(sandboxTable.providerRef, vercel)),
+      );
+      yield* backfilled;
+
+      expect(yield* identitiesOf(names)).toEqual(mirrored);
     }),
   );
 
