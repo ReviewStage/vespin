@@ -101,17 +101,31 @@ function lookupChanged(lookup: SyncTableLookup, topic: SyncColumnTopic): string 
   return ["TG_OP <> 'UPDATE'", ...[lookup.by, ...topic.changes].map(distinct)].join(" OR ");
 }
 
+function nestedWhen(condition: string, statement: string): string {
+  return `IF ${condition} THEN\n\t\t\t${statement.replaceAll("\n", "\n\t")}\n\t\tEND IF;`;
+}
+
 function lookupTopics(lookup: SyncTableLookup, record: Record): readonly string[] {
   const written = lookup.topics.filter((topic) => topic.on === TOPIC_ON.WRITE);
   const changed = lookup.topics.filter((topic) => topic.on === TOPIC_ON.CHANGE);
 
-  return [
+  const statements = [
     ...(written.length === 0 ? [] : [lookedUp(lookup, written, record)]),
-    ...changed.map(
-      (topic) =>
-        `IF ${lookupChanged(lookup, topic)} THEN\n\t\t\t${lookedUp(lookup, [topic], record).replaceAll("\n", "\n\t")}\n\t\tEND IF;`,
+    ...changed.map((topic) =>
+      nestedWhen(lookupChanged(lookup, topic), lookedUp(lookup, [topic], record)),
     ),
   ];
+
+  const when = lookup.when;
+
+  if (when === undefined) return statements;
+
+  return statements.map((statement) =>
+    nestedWhen(
+      `${record}.${quoteIdentifier(when.column)} = ${quoteLiteral(when.equals)}`,
+      statement,
+    ),
+  );
 }
 
 function recordBlock(table: SyncTable, record: Record): string {

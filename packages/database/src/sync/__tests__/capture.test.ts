@@ -449,6 +449,38 @@ it.layer(getTestDB())("a read mark's capture", (it) => {
       ]);
     }),
   );
+
+  it.effect("looks up only an Inbox item's mark, so another kind's id need not be a uuid", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+
+      const ofReader = [
+        [TOPIC.ACCOUNT, owner],
+        [TOPIC.ACCOUNT_INBOX, owner],
+      ] as const;
+
+      const others = Object.values(READ_STATE_TARGET).filter(
+        (kind) => kind !== READ_STATE_TARGET.INBOX_ITEM,
+      );
+
+      for (const kind of others) {
+        const mark = sql`user_id = ${owner} and target_kind = ${kind} and target_id = 'not-a-uuid'`;
+
+        yield* expectTopicsFire(
+          sql`insert into read_state (user_id, target_kind, target_id) values (${owner}, ${kind}, 'not-a-uuid')`,
+          ofReader,
+        );
+
+        yield* expectTopicsFire(
+          sql`update read_state set marked_unread = true where ${mark}`,
+          ofReader,
+        );
+
+        yield* expectTopicsFire(sql`delete from read_state where ${mark}`, ofReader);
+      }
+    }),
+  );
 });
 
 const openChildConversation = Effect.gen(function* () {

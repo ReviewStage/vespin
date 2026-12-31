@@ -41,6 +41,7 @@ interface SyncLookup<T extends PgTable> {
   readonly through: PgTable;
   readonly key: PgColumn;
   readonly by: ColumnOf<T>;
+  readonly when?: { readonly column: ColumnOf<T>; readonly equals: string };
   readonly topics: readonly SyncLookupTopic<T>[];
 }
 
@@ -66,6 +67,7 @@ export interface SyncTableLookup {
   readonly key: string;
   readonly by: string;
   readonly byCast: string | undefined;
+  readonly when: { readonly column: string; readonly equals: string } | undefined;
   readonly topics: readonly SyncColumnTopic[];
 }
 
@@ -96,6 +98,8 @@ function lookupOf<T extends PgTable>(table: T, lookup: SyncLookup<T>): SyncTable
   assertColumnOf(table, lookup.by, "the lookup's key");
   assertColumnOf(lookup.through, lookup.key, "the lookup's parent key");
 
+  if (lookup.when !== undefined) assertColumnOf(table, lookup.when.column, "a lookup's condition");
+
   for (const topic of lookup.topics) {
     assertColumnOf(lookup.through, topic.column, "a looked-up topic");
 
@@ -114,6 +118,10 @@ function lookupOf<T extends PgTable>(table: T, lookup: SyncLookup<T>): SyncTable
     by: lookup.by.name,
     byCast:
       lookup.by.getSQLType() === lookup.key.getSQLType() ? undefined : lookup.key.getSQLType(),
+    when:
+      lookup.when === undefined
+        ? undefined
+        : { column: lookup.when.column.name, equals: lookup.when.equals },
     topics: lookup.topics.map((topic) => ({
       kind: topic.kind,
       column: topic.column.name,
@@ -173,7 +181,11 @@ export function defineSyncTable<T extends PgTable>(
       topic.column.name,
       ...(topic.changes ?? []).map(({ name }) => name),
     ]),
-    ...lookups.flatMap((lookup) => [lookup.by, ...lookup.topics.flatMap((topic) => topic.changes)]),
+    ...lookups.flatMap((lookup) => [
+      lookup.by,
+      ...(lookup.when === undefined ? [] : [lookup.when.column]),
+      ...lookup.topics.flatMap((topic) => topic.changes),
+    ]),
   ];
 
   for (const column of read) {

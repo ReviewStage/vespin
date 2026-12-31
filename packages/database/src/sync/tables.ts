@@ -1,5 +1,6 @@
 import { getTableColumns } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
+import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { accountSound, accountSoundChoice } from "../schemas/account-sound.js";
 import { accountViewChoice } from "../schemas/account-view-choice.js";
 import { agentDelegationTable, agentTable } from "../schemas/agent.js";
@@ -841,6 +842,7 @@ const readStateSync = defineSyncTable(readState, {
       through: inboxItem,
       key: inboxItem.id,
       by: readState.targetId,
+      when: { column: readState.targetKind, equals: READ_STATE_TARGET.INBOX_ITEM },
       topics: [
         { kind: TOPIC.TASK, column: inboxItem.taskId },
         { kind: TOPIC.AGENT, column: inboxItem.agentId },
