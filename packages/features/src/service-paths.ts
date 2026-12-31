@@ -36,6 +36,7 @@ export const HOSTED_SERVICE_PATH = {
   ACCOUNT_INTEGRATIONS_CONNECTED: "/api/account/integrations/connected",
   ACCOUNT_CUSTOM_MCP_SERVERS_BEGIN: "/api/account/custom-mcp-servers/begin",
   ACCOUNT_CUSTOM_MCP_SERVERS_CONNECTED: "/api/account/custom-mcp-servers/connected",
+  ACCOUNT_CUSTOM_MCP_SERVERS_CLIENT_METADATA: "/api/account/custom-mcp-servers/client-metadata",
   INBOX: INBOX_PATH,
   LATER: LATER_PATH,
   INBOX_READ: "/api/inbox/read",

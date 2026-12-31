@@ -20,9 +20,10 @@ import {
   customMcpServersAnswerSchema,
 } from "@repo/features/custom-mcp-wire";
 import { INTEGRATION_LANDING_STATUS } from "@repo/features/integration-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { fakeHttpClientLayer, noNetwork } from "@repo/wire/testing";
 import { Effect, Layer, Logger, Option, Result, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
 import { HostedEnvironment } from "../environment.js";
@@ -30,6 +31,8 @@ import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
+import { customMcpClientMetadataApp } from "./custom-mcp-app.js";
+import { ClientMetadataOrigins } from "./custom-mcp-oauth.js";
 import { customMcpProcedures } from "./custom-mcp-procedures.js";
 import {
   addCustomMcpServer,
@@ -58,6 +61,8 @@ const KEY = "fixture-key";
 const ORIGIN = "https://vespin.example.test";
 
 const SERVICE = `${ORIGIN}/api/account/custom-mcp-servers`;
+
+const CLIENT_METADATA_URL = `${SERVICE}/client-metadata`;
 
 const openAccount = Effect.gen(function* () {
   const userId = yield* openTestAccount;
@@ -94,8 +99,20 @@ const ISSUER = "https://93.184.215.15";
 
 const GRANTED = "granted-access-token";
 
+interface ClientRegistration {
+  readonly registration_endpoint?: string;
+  readonly client_id_metadata_document_supported?: boolean;
+}
+
+const DYNAMIC_REGISTRATION: ClientRegistration = { registration_endpoint: `${ISSUER}/register` };
+
+const METADATA_DOCUMENT: ClientRegistration = { client_id_metadata_document_supported: true };
+
 const oauthFetchWith =
-  (authorizationEndpoint: string): typeof globalThis.fetch =>
+  (
+    authorizationEndpoint: string,
+    registration: ClientRegistration = DYNAMIC_REGISTRATION,
+  ): typeof globalThis.fetch =>
   async (input, init = {}) => {
     const url = new URL(input instanceof Request ? input.url : input);
 
@@ -108,20 +125,23 @@ const oauthFetchWith =
         issuer: ISSUER,
         authorization_endpoint: authorizationEndpoint,
         token_endpoint: `${ISSUER}/token`,
-        registration_endpoint: `${ISSUER}/register`,
+        ...registration,
         response_types_supported: ["code"],
         code_challenge_methods_supported: ["S256"],
       });
     }
 
-    if (url.href === `${ISSUER}/register`) {
+    if (url.href === `${ISSUER}/register` && registration === DYNAMIC_REGISTRATION) {
       return Response.json({ client_id: "registered-client", redirect_uris: [] }, { status: 201 });
     }
 
     if (url.href === `${ISSUER}/token`) {
       const form = new URLSearchParams(String(init.body));
 
-      return form.get("code") === "fixture-code"
+      const known =
+        registration === DYNAMIC_REGISTRATION || form.get("client_id") === CLIENT_METADATA_URL;
+
+      return known && form.get("code") === "fixture-code"
         ? Response.json({ access_token: GRANTED, token_type: "Bearer", refresh_token: "refresh" })
         : Response.json({ error: "invalid_grant" }, { status: 400 });
     }
@@ -141,6 +161,16 @@ const oauthFetchWith =
 const oauthServer = Layer.mergeAll(
   FetchHttpClient.layer,
   Layer.succeed(FetchHttpClient.Fetch, oauthFetchWith(`${ISSUER}/authorize`)),
+);
+
+const LOCAL_ORIGINS = ["http://localhost:5173", "https://localhost:5173"];
+
+const ownOrigins = Layer.succeed(ClientMetadataOrigins, new Set([ORIGIN, ...LOCAL_ORIGINS]));
+
+const metadataDocumentServer = Layer.mergeAll(
+  ownOrigins,
+  FetchHttpClient.layer,
+  Layer.succeed(FetchHttpClient.Fetch, oauthFetchWith(`${ISSUER}/authorize`, METADATA_DOCUMENT)),
 );
 
 const keyedServerListing = (tools: readonly object[]) =>
@@ -348,6 +378,73 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
         );
       }).pipe(Effect.provide(oauthServer)),
   );
+
+  it.effect("signs in under its hosted metadata document where no client can be registered", () =>
+    Effect.gen(function* () {
+      const member = yield* openAccount;
+      const oauth = { name: "events", url: SERVER_URL, auth: CUSTOM_MCP_AUTH.OAUTH } as const;
+      const added = yield* addCustomMcpServer(ring, member, oauth, SERVICE);
+      const state = new URL(added.added ? (added.signInUrl ?? "") : "").searchParams.get("state");
+      const target = yield* customMcpBeginTarget(ring, state, member.userId);
+
+      const signIn = new URL(target.to === CUSTOM_MCP_BEGIN_TO.AUTHORIZATION ? target.url : "");
+
+      expect(signIn.searchParams.get("client_id")).toBe(CLIENT_METADATA_URL);
+      expect(signIn.searchParams.get("redirect_uri")).toBe(`${SERVICE}/connected`);
+
+      expect(
+        yield* settleCustomMcpSignIn(ring, {
+          browserAccount: member.userId,
+          state,
+          code: "fixture-code",
+          issuer: ISSUER,
+          error: null,
+        }),
+      ).toBe(INTEGRATION_LANDING_STATUS.CONNECTED);
+    }).pipe(Effect.provide(metadataDocumentServer)),
+  );
+
+  it.effect("a member's own client id stands where a metadata document is taken", () =>
+    Effect.gen(function* () {
+      const member = yield* openAccount;
+
+      const added = yield* addCustomMcpServer(
+        ring,
+        member,
+        {
+          name: "events",
+          url: SERVER_URL,
+          auth: CUSTOM_MCP_AUTH.OAUTH,
+          client: { id: "own-client" },
+        },
+        SERVICE,
+      );
+
+      const state = new URL(added.added ? (added.signInUrl ?? "") : "").searchParams.get("state");
+      const target = yield* customMcpBeginTarget(ring, state, member.userId);
+      const signIn = new URL(target.to === CUSTOM_MCP_BEGIN_TO.AUTHORIZATION ? target.url : "");
+
+      expect(signIn.searchParams.get("client_id")).toBe("own-client");
+    }).pipe(Effect.provide(metadataDocumentServer)),
+  );
+
+  it.effect("names no metadata document an authorization server could not fetch", () =>
+    Effect.gen(function* () {
+      const member = yield* openAccount;
+
+      for (const service of [...LOCAL_ORIGINS, "https://elsewhere.example.test"]) {
+        expect(
+          yield* addCustomMcpServer(
+            ring,
+            member,
+            { name: "events", url: SERVER_URL, auth: CUSTOM_MCP_AUTH.OAUTH },
+            service,
+          ),
+        ).toEqual({ added: false, reason: CUSTOM_MCP_ADD_FAILURE.NO_SIGN_IN });
+      }
+    }).pipe(Effect.provide(metadataDocumentServer)),
+  );
+
   it.effect(
     "logs why a refused code did not connect, naming neither the code nor the state",
     () => {
@@ -786,4 +883,34 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
       }
     }).pipe(Effect.provide(keyedServer)),
   );
+});
+
+it("serves its client metadata document at its own origins alone", async () => {
+  const { handler, dispose } = HttpRouter.toWebHandler(
+    customMcpClientMetadataApp().pipe(HttpRouter.provideRequest(ownOrigins)),
+    { disableLogger: true },
+  );
+
+  try {
+    const served = await handler(new Request(CLIENT_METADATA_URL));
+
+    expect(served.status).toBe(HOSTED_HTTP_STATUS.OK);
+    expect(served.headers.get("content-type")).toContain("application/json");
+    expect(served.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(await served.json()).toEqual({
+      client_id: CLIENT_METADATA_URL,
+      client_name: PRODUCT_NAME,
+      redirect_uris: [`${SERVICE}/connected`],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    });
+
+    const { pathname } = new URL(CLIENT_METADATA_URL);
+    const foreign = await handler(new Request(new URL(pathname, "https://evil.example")));
+
+    expect(foreign.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+  } finally {
+    await dispose();
+  }
 });
