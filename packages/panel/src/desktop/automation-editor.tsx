@@ -100,13 +100,7 @@ import {
   TRIGGER_PROVIDER,
   triggerEventFilters,
 } from "@repo/features/trigger-catalog";
-import {
-  andList,
-  IRREVERSIBLE_WORDS,
-  loadingWords,
-  MCP_SERVER_LABEL,
-  readFailedWords,
-} from "@repo/features/words";
+import { andList, loadingWords, MCP_SERVER_LABEL, readFailedWords } from "@repo/features/words";
 import { linearReachable } from "@repo/features/workspace-integrations-live";
 import { isChiefOfStaff, isManager, managersFirst } from "@repo/features/workspace-managers-model";
 import { managesWorkspace } from "@repo/features/workspace-role";
@@ -182,7 +176,6 @@ import {
   useMenu,
   useMinute,
 } from "@repo/ui";
-import { confirmAsked, neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
 import { inputProblem, UNREPORTED } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -211,7 +204,8 @@ import { useLinkItems } from "../copy-link-item.js";
 import { confirmFailure, failureShown, refusedShown, unreadShown } from "../failure-report.js";
 import { FiringGlyph } from "../firing-glyph.js";
 import { useCreator } from "../member-directory.js";
-import type { LeaveAsk, PlaceLeave } from "../places/place-leave.js";
+import { leaveQuestion, useLeaveQuestion } from "../places/leave-question.js";
+import type { PlaceLeave } from "../places/place-leave.js";
 import type { ProposedAutomation } from "../proposal-edit.js";
 import { FIELD_WIDTH, PickerRow } from "../settings/picker-row.js";
 import { SelectRow } from "../settings/select-row.js";
@@ -2738,38 +2732,13 @@ export function AutomationEditor({
         }
       : undefined;
 
-  const leavingBy = useRef<{ readonly leave: () => void; readonly stay: () => void } | undefined>(
-    undefined,
-  );
-
-  const leaving = useConfirmDialog(
-    neverBusyAct(() => leavingBy.current?.leave()),
-    confirmFailure(FAILURE_SURFACE.AUTOMATION_LEAVE),
-  );
-
-  const askLeave = useRef<LeaveAsk>(() => undefined);
-  askLeave.current = (leave, stay) => {
-    leavingBy.current = { leave, stay };
-    leaving.ask();
-  };
-
-  useEffect(
-    () => (written ? placeLeave.stand((leave, stay) => askLeave.current(leave, stay)) : undefined),
-    [written, placeLeave],
-  );
+  const leaving = useLeaveQuestion(written, placeLeave, FAILURE_SURFACE.AUTOMATION_LEAVE);
   useEffect(() => {
     if (!finishing.current || written || shownSecret !== undefined) return;
     finishing.current = false;
 
     if (onFinished !== undefined) placeLeave.pass(onFinished);
   }, [written, shownSecret, onFinished, placeLeave]);
-  const leaveAsked = confirmAsked(leaving.stage);
-  useEffect(() => {
-    if (leaveAsked) return;
-    const by = leavingBy.current;
-    leavingBy.current = undefined;
-    by?.stay();
-  }, [leaveAsked]);
 
   const toggle = (enabled: boolean) =>
     automation === undefined
@@ -2895,13 +2864,7 @@ export function AutomationEditor({
       <ConfirmDialog
         open
         confirm={leaving}
-        question={{
-          title: "Leave with unsaved changes?",
-          body: `Your changes to this automation are lost. ${IRREVERSIBLE_WORDS}`,
-          verb: "Leave",
-          running: "Leaving",
-          loss: CONFIRM_LOSS.IRREVERSIBLE,
-        }}
+        question={leaveQuestion("Your changes to this automation are lost.")}
       />
       <ConfirmDialog
         open
