@@ -2113,6 +2113,13 @@ function useRelationSections(overview: AskingTaskOverview): ReactElement {
     overview.placing.placeStarted,
   );
 
+  const draft = useRef("");
+
+  const closeQuickAdd = () => {
+    draft.current = "";
+    quick.close();
+  };
+
   const addSubTask = () => {
     setSubTasksFolded(false);
     quick.open();
@@ -2143,7 +2150,7 @@ function useRelationSections(overview: AskingTaskOverview): ReactElement {
         foldable={subTasks.length > 0}
         folded={subTasksFolded}
         onFold={(shut) => {
-          if (shut && quick.words.trim() === "") quick.close();
+          if (shut && draft.current.trim() === "") closeQuickAdd();
           setSubTasksFolded(shut);
         }}
         progress={
@@ -2179,10 +2186,9 @@ function useRelationSections(overview: AskingTaskOverview): ReactElement {
         </FabricRowForEach>
         {fabricQuickAddRows({
           drafting: quick.drafting,
-          words: quick.words,
-          onWords: quick.setWords,
+          draft,
           onAdd: quick.add,
-          onClose: quick.close,
+          onClose: closeQuickAdd,
           pending: quick.pending,
           note: quick.note,
           maxLength: TASK_BOUNDS.MAX_NAME_CHARS,
@@ -2989,8 +2995,16 @@ function useArchivedSection(overview: TaskOverview, asking: AgentAsking): ReactE
   );
 }
 
+function PageRow({
+  at,
+  ...row
+}: Pick<ComponentProps<typeof LinkRow>, "label" | "menu" | "onPress"> & {
+  readonly at: TaskOverview["pages"][number]["at"];
+}) {
+  return <LinkRow {...row} symbol={GLYPH.PAGE} detail={provenanceText(at, useMinute())} />;
+}
+
 function usePagesSection(overview: TaskOverview): ReactElement | null {
-  const now = useMinute();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const keeping = useKeeping();
@@ -3030,10 +3044,9 @@ function usePagesSection(overview: TaskOverview): ReactElement | null {
     <FabricListSection title={WORDS.PAGES} count={pages.length}>
       <FabricRowForEach data={pages} keyOf={(page) => page.id}>
         {(page) => (
-          <LinkRow
-            symbol={GLYPH.PAGE}
+          <PageRow
+            at={page.at}
             label={page.title}
-            detail={provenanceText(page.at, now)}
             menu={pageMenu(page.id)}
             onPress={() =>
               router.push({

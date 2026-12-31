@@ -1,5 +1,5 @@
 import { TASK_STATUS } from "@repo/features/task-wire";
-import { Fragment, type ReactElement, type ReactNode } from "react";
+import { Fragment, type ReactElement, type ReactNode, type RefObject, useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 import { useAnnounced, useScaledSize } from "./accessibility.js";
 import { RowGround } from "./native-row-frame.js";
@@ -33,14 +33,23 @@ const styles = StyleSheet.create({
   field: { padding: 0, fontFamily: TEXT_FONT, fontSize: ROLE_SIZE.ROW_TITLE },
 });
 
+type FabricQuickAddRowsProps = Omit<QuickAddRowsProps, "words" | "onWords"> & {
+  readonly draft: RefObject<string>;
+};
+
 function TitleField({
-  words,
-  onWords,
+  draft,
   onAdd,
   onClose,
   maxLength,
-}: Pick<QuickAddRowsProps, "words" | "onWords" | "onAdd" | "onClose" | "maxLength">) {
+}: Pick<FabricQuickAddRowsProps, "draft" | "onAdd" | "onClose" | "maxLength">) {
   const colors = useColors();
+  const [words, setWords] = useState(() => draft.current);
+
+  const write = (next: string) => {
+    draft.current = next;
+    setWords(next);
+  };
 
   const submit = () => {
     const name = words.trim();
@@ -52,14 +61,14 @@ function TitleField({
     }
 
     onAdd(name);
-    onWords("");
+    write("");
   };
 
   return (
     <View style={styles.title}>
       <TextInput
         value={words}
-        onChangeText={onWords}
+        onChangeText={write}
         placeholder={QUICK_ADD_WORDS.PLACEHOLDER}
         placeholderTextColor={colors.TEXT_MUTED}
         maxLength={maxLength}
@@ -131,15 +140,14 @@ function QuickAddNote({ note }: { readonly note: string }) {
 
 export function fabricQuickAddRows({
   drafting,
-  words,
-  onWords,
+  draft,
   onAdd,
   onClose,
   pending,
   note,
   maxLength,
   look = LINK_ROW_LOOK.HOME,
-}: QuickAddRowsProps): ReactElement {
+}: FabricQuickAddRowsProps): ReactElement {
   return (
     <Fragment key="quick-add">
       {drafting ? (
@@ -147,15 +155,7 @@ export function fabricQuickAddRows({
           key="draft"
           look={look}
           faded={false}
-          field={
-            <TitleField
-              words={words}
-              onWords={onWords}
-              onAdd={onAdd}
-              onClose={onClose}
-              maxLength={maxLength}
-            />
-          }
+          field={<TitleField draft={draft} onAdd={onAdd} onClose={onClose} maxLength={maxLength} />}
         />
       ) : null}
       {pending.map((each) => (
