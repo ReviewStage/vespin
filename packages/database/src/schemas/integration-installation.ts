@@ -1,9 +1,6 @@
 import type { TriggerProvider } from "@repo/features/trigger-catalog";
 import { index, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
-import type {
-  InstallIntentProvider,
-  IntegrationInstallationStatus,
-} from "../integration-vocabulary.js";
+import type { IntegrationInstallationStatus } from "../integration-vocabulary.js";
 import { timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 
@@ -28,16 +25,3 @@ export const integrationInstallation = pgTable(
     index("integration_installation_organization_id_idx").on(t.organizationId),
   ],
 );
-
-export const integrationInstallIntent = pgTable("integration_install_intent", {
-  stateHash: text("state_hash").primaryKey(),
-  provider: text("provider").$type<InstallIntentProvider>().notNull(),
-  userId: text("user_id")
-    .notNull()
-    .references(() => user.id, { onDelete: "cascade" }),
-  organizationId: text("organization_id")
-    .notNull()
-    .references(() => organization.id, { onDelete: "cascade" }),
-  expiresAt: timestamptz("expires_at").notNull(),
-  createdAt: timestamptz("created_at").notNull(),
-});

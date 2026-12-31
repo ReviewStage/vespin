@@ -7,7 +7,6 @@ import { findRowOption, type RowOf } from "../core/rows.js";
 import { OAUTH_INTENT_FLOW } from "../oauth-intent-vocabulary.js";
 import { accountProviderKey } from "../schemas/account-provider-key.js";
 import { oauthIntent } from "../schemas/oauth-intent.js";
-import { adoptGeminiPlanLogins } from "./oauth-intent-adoption.js";
 import { ownerStillMember } from "./oauth-intent-store.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 
@@ -257,7 +256,6 @@ export function beginGeminiPlanLogin(
     client.withTransaction(
       Effect.gen(function* () {
         yield* client`select pg_advisory_xact_lock(hashtextextended(${owner.userId}, ${LOGIN_LOCK}))`;
-        yield* adoptGeminiPlanLogins({ userId: owner.userId, workspaceId });
         yield* insertLogin({
           ...owner,
           workspaceId,
@@ -278,7 +276,7 @@ export function beginGeminiPlanLogin(
 export function readGeminiPlanLogin(
   owner: GeminiPlanLoginOwner,
 ): TaskStoreEffect<Option.Option<GeminiPlanLoginRow>> {
-  return Effect.andThen(adoptGeminiPlanLogins(owner), readLogin(owner));
+  return readLogin(owner);
 }
 
 export function withGeminiPlanLoginLocked<A, E>(
@@ -286,9 +284,7 @@ export function withGeminiPlanLoginLocked<A, E>(
   body: (row: Option.Option<GeminiPlanLoginRow>) => Effect.Effect<A, E, DatabaseServices>,
 ): Effect.Effect<A, E | TaskStoreFailure, DatabaseServices> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.flatMap(Effect.andThen(adoptGeminiPlanLogins(owner), lockLogin(owner)), body),
-    ),
+    client.withTransaction(Effect.flatMap(lockLogin(owner), body)),
   );
 }
 
@@ -324,7 +320,7 @@ export function settleGeminiPlanLogin(
 export function dropGeminiPlanLogin(
   owner: GeminiPlanLoginOwner,
 ): TaskStoreEffect<Option.Option<string>> {
-  return Effect.map(Effect.andThen(adoptGeminiPlanLogins(owner), deleteLogin(owner)), (rows) =>
+  return Effect.map(deleteLogin(owner), (rows) =>
     Option.fromUndefinedOr(rows[0]).pipe(Option.map((row) => row.sandboxName)),
   );
 }
@@ -339,7 +335,5 @@ export function dropGeminiPlanLogins(
       ? deleteAll({ userId, workspaceId })
       : deleteLandingOn({ userId, workspaceId, subscriptionId });
 
-  const dropped = Effect.andThen(adoptGeminiPlanLogins({ userId, workspaceId }), deleted);
-
-  return Effect.map(dropped, (rows) => rows.map((row) => row.sandboxName));
+  return Effect.map(deleted, (rows) => rows.map((row) => row.sandboxName));
 }
