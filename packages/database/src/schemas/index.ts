@@ -154,6 +154,8 @@ export * from "./message-quote.js";
 
 export * from "./native-call-key.js";
 
+export * from "./oauth-intent.js";
+
 export * from "./origin.js";
 
 export * from "./personal-workspace.js";

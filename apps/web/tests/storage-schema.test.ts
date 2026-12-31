@@ -132,6 +132,7 @@ const DECLARED_TABLES = [
   "oauth_client_assertion",
   "oauth_client_resource",
   "oauth_consent",
+  "oauth_intent",
   "oauth_refresh_token",
   "oauth_resource",
   "organization",

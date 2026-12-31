@@ -1,10 +1,14 @@
 import { GEMINI_PLAN_LOGIN, type GeminiPlanLoginSettled } from "@repo/features/provider-key-wire";
-import { and, eq, isNull, ne, or } from "drizzle-orm";
+import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices } from "../core/query.js";
 import { findRowOption, type RowOf } from "../core/rows.js";
-import { accountGeminiPlanLogin } from "../schemas/account-provider-key.js";
+import { OAUTH_INTENT_FLOW } from "../oauth-intent-vocabulary.js";
+import { accountProviderKey } from "../schemas/account-provider-key.js";
+import { oauthIntent } from "../schemas/oauth-intent.js";
+import { adoptGeminiPlanLogins } from "./oauth-intent-adoption.js";
+import { ownerStillMember } from "./oauth-intent-store.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 
 export interface GeminiPlanLoginOwner {
@@ -26,9 +30,19 @@ export type GeminiPlanLoginRow = RowOf<typeof readLogin>;
 
 const ownLogin = (owner: GeminiPlanLoginOwner) =>
   and(
-    eq(accountGeminiPlanLogin.userId, owner.userId),
-    eq(accountGeminiPlanLogin.loginId, owner.loginId),
+    eq(oauthIntent.flow, OAUTH_INTENT_FLOW.GEMINI_PLAN),
+    eq(oauthIntent.userId, owner.userId),
+    sql`${oauthIntent.id}::text = ${owner.loginId}`,
   );
+
+const inWorkspace = (userId: string, workspaceId: string) =>
+  and(
+    eq(oauthIntent.flow, OAUTH_INTENT_FLOW.GEMINI_PLAN),
+    eq(oauthIntent.userId, userId),
+    eq(oauthIntent.organizationId, workspaceId),
+  );
+
+const SandboxRowSchema = Schema.Struct({ sandboxName: Schema.String });
 
 const insertLogin = SqlSchema.void({
   Request: Schema.Struct({
@@ -42,16 +56,23 @@ const insertLogin = SqlSchema.void({
   }),
   execute: (write) =>
     Database.use((db) =>
-      db.insert(accountGeminiPlanLogin).values({
-        loginId: write.loginId,
+      db.insert(oauthIntent).values({
+        id: write.loginId,
+        flow: OAUTH_INTENT_FLOW.GEMINI_PLAN,
         organizationId: write.workspaceId,
         userId: write.userId,
         sandboxName: write.sandboxName,
-        adds: write.adds,
-        replaces: write.replaces,
-        commandId: null,
-        codeSentAt: null,
-        outcome: null,
+        adds: write.adds || write.replaces !== null,
+        replacesKeyId: sql`(${db
+          .select({ id: accountProviderKey.id })
+          .from(accountProviderKey)
+          .where(
+            and(
+              sql`${accountProviderKey.id} = ${write.replaces}`,
+              eq(accountProviderKey.userId, write.userId),
+              eq(accountProviderKey.organizationId, write.workspaceId),
+            ),
+          )})`,
         expiresAt: write.expiresAt,
         createdAt: write.now,
       }),
@@ -60,46 +81,51 @@ const insertLogin = SqlSchema.void({
 
 const deleteOthers = SqlSchema.findAll({
   Request: Schema.Struct({ ...OwnerSchema.fields, workspaceId: Schema.String }),
-  Result: Schema.Struct({ sandboxName: Schema.String }),
+  Result: SandboxRowSchema,
   execute: (owner) =>
     Database.use((db) =>
       db
-        .delete(accountGeminiPlanLogin)
-        .where(
-          and(
-            eq(accountGeminiPlanLogin.userId, owner.userId),
-            eq(accountGeminiPlanLogin.organizationId, owner.workspaceId),
-            ne(accountGeminiPlanLogin.loginId, owner.loginId),
-          ),
-        )
-        .returning({ sandboxName: accountGeminiPlanLogin.sandboxName }),
+        .delete(oauthIntent)
+        .where(and(inWorkspace(owner.userId, owner.workspaceId), ne(oauthIntent.id, owner.loginId)))
+        .returning({ sandboxName: oauthIntent.sandboxName }),
     ),
 });
 
 const loginColumns = {
-  organizationId: accountGeminiPlanLogin.organizationId,
-  sandboxName: accountGeminiPlanLogin.sandboxName,
-  adds: accountGeminiPlanLogin.adds,
-  replaces: accountGeminiPlanLogin.replaces,
-  commandId: accountGeminiPlanLogin.commandId,
-  codeSentAt: accountGeminiPlanLogin.codeSentAt,
-  outcome: accountGeminiPlanLogin.outcome,
-  expiresAt: accountGeminiPlanLogin.expiresAt,
+  organizationId: oauthIntent.organizationId,
+  sandboxName: oauthIntent.sandboxName,
+  adds: oauthIntent.adds,
+  replaces: oauthIntent.replacesKeyId,
+  commandId: oauthIntent.commandId,
+  codeSentAt: oauthIntent.codeSentAt,
+  outcome: oauthIntent.outcome,
+  expiresAt: oauthIntent.expiresAt,
 };
+
+const LOGIN_DECODE = { organizationId: Schema.String, sandboxName: Schema.String };
 
 const readLogin = findRowOption({
   Request: OwnerSchema,
+  decode: LOGIN_DECODE,
   execute: (owner) =>
     Database.use((db) =>
-      db.select(loginColumns).from(accountGeminiPlanLogin).where(ownLogin(owner)),
+      db
+        .select(loginColumns)
+        .from(oauthIntent)
+        .where(and(ownLogin(owner), ownerStillMember(db))),
     ),
 });
 
 const lockLogin = findRowOption({
   Request: OwnerSchema,
+  decode: LOGIN_DECODE,
   execute: (owner) =>
     Database.use((db) =>
-      db.select(loginColumns).from(accountGeminiPlanLogin).where(ownLogin(owner)).for("update"),
+      db
+        .select(loginColumns)
+        .from(oauthIntent)
+        .where(and(ownLogin(owner), ownerStillMember(db)))
+        .for("update"),
     ),
 });
 
@@ -109,10 +135,10 @@ const writeSandbox = SqlSchema.findAll({
   execute: ({ sandboxName, ...owner }) =>
     Database.use((db) =>
       db
-        .update(accountGeminiPlanLogin)
+        .update(oauthIntent)
         .set({ sandboxName })
-        .where(and(ownLogin(owner), isNull(accountGeminiPlanLogin.outcome)))
-        .returning({ loginId: accountGeminiPlanLogin.loginId }),
+        .where(and(ownLogin(owner), isNull(oauthIntent.outcome), ownerStillMember(db)))
+        .returning({ loginId: oauthIntent.id }),
     ),
 });
 
@@ -126,10 +152,10 @@ const writeCommand = SqlSchema.findAll({
   execute: ({ commandId, sandboxName, ...owner }) =>
     Database.use((db) =>
       db
-        .update(accountGeminiPlanLogin)
+        .update(oauthIntent)
         .set({ commandId, sandboxName })
-        .where(and(ownLogin(owner), isNull(accountGeminiPlanLogin.outcome)))
-        .returning({ loginId: accountGeminiPlanLogin.loginId }),
+        .where(and(ownLogin(owner), isNull(oauthIntent.outcome), ownerStillMember(db)))
+        .returning({ loginId: oauthIntent.id }),
     ),
 });
 
@@ -139,16 +165,17 @@ const claimCode = SqlSchema.findAll({
   execute: ({ now, ...owner }) =>
     Database.use((db) =>
       db
-        .update(accountGeminiPlanLogin)
+        .update(oauthIntent)
         .set({ codeSentAt: now })
         .where(
           and(
             ownLogin(owner),
-            isNull(accountGeminiPlanLogin.codeSentAt),
-            isNull(accountGeminiPlanLogin.outcome),
+            isNull(oauthIntent.codeSentAt),
+            isNull(oauthIntent.outcome),
+            ownerStillMember(db),
           ),
         )
-        .returning({ loginId: accountGeminiPlanLogin.loginId }),
+        .returning({ loginId: oauthIntent.id }),
     ),
 });
 
@@ -158,27 +185,22 @@ const settleLogin = SqlSchema.findAll({
   execute: ({ outcome, ...owner }) =>
     Database.use((db) =>
       db
-        .update(accountGeminiPlanLogin)
+        .update(oauthIntent)
         .set({ outcome })
-        .where(and(ownLogin(owner), isNull(accountGeminiPlanLogin.outcome)))
-        .returning({ loginId: accountGeminiPlanLogin.loginId }),
+        .where(and(ownLogin(owner), isNull(oauthIntent.outcome)))
+        .returning({ loginId: oauthIntent.id }),
     ),
 });
 
 const deleteAll = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.String }),
-  Result: Schema.Struct({ sandboxName: Schema.String }),
+  Result: SandboxRowSchema,
   execute: ({ userId, workspaceId }) =>
     Database.use((db) =>
       db
-        .delete(accountGeminiPlanLogin)
-        .where(
-          and(
-            eq(accountGeminiPlanLogin.userId, userId),
-            eq(accountGeminiPlanLogin.organizationId, workspaceId),
-          ),
-        )
-        .returning({ sandboxName: accountGeminiPlanLogin.sandboxName }),
+        .delete(oauthIntent)
+        .where(inWorkspace(userId, workspaceId))
+        .returning({ sandboxName: oauthIntent.sandboxName }),
     ),
 });
 
@@ -188,34 +210,33 @@ const deleteLandingOn = SqlSchema.findAll({
     workspaceId: Schema.String,
     subscriptionId: Schema.String,
   }),
-  Result: Schema.Struct({ sandboxName: Schema.String }),
+  Result: SandboxRowSchema,
   execute: ({ userId, workspaceId, subscriptionId }) =>
     Database.use((db) =>
       db
-        .delete(accountGeminiPlanLogin)
+        .delete(oauthIntent)
         .where(
           and(
-            eq(accountGeminiPlanLogin.userId, userId),
-            eq(accountGeminiPlanLogin.organizationId, workspaceId),
+            inWorkspace(userId, workspaceId),
             or(
-              eq(accountGeminiPlanLogin.replaces, subscriptionId),
-              and(eq(accountGeminiPlanLogin.adds, false), isNull(accountGeminiPlanLogin.replaces)),
+              eq(oauthIntent.replacesKeyId, subscriptionId),
+              and(eq(oauthIntent.adds, false), isNull(oauthIntent.replacesKeyId)),
             ),
           ),
         )
-        .returning({ sandboxName: accountGeminiPlanLogin.sandboxName }),
+        .returning({ sandboxName: oauthIntent.sandboxName }),
     ),
 });
 
 const deleteLogin = SqlSchema.findAll({
   Request: OwnerSchema,
-  Result: Schema.Struct({ sandboxName: Schema.String }),
+  Result: SandboxRowSchema,
   execute: (owner) =>
     Database.use((db) =>
       db
-        .delete(accountGeminiPlanLogin)
+        .delete(oauthIntent)
         .where(ownLogin(owner))
-        .returning({ sandboxName: accountGeminiPlanLogin.sandboxName }),
+        .returning({ sandboxName: oauthIntent.sandboxName }),
     ),
 });
 
@@ -236,6 +257,7 @@ export function beginGeminiPlanLogin(
     client.withTransaction(
       Effect.gen(function* () {
         yield* client`select pg_advisory_xact_lock(hashtextextended(${owner.userId}, ${LOGIN_LOCK}))`;
+        yield* adoptGeminiPlanLogins({ userId: owner.userId, workspaceId });
         yield* insertLogin({
           ...owner,
           workspaceId,
@@ -256,7 +278,7 @@ export function beginGeminiPlanLogin(
 export function readGeminiPlanLogin(
   owner: GeminiPlanLoginOwner,
 ): TaskStoreEffect<Option.Option<GeminiPlanLoginRow>> {
-  return readLogin(owner);
+  return Effect.andThen(adoptGeminiPlanLogins(owner), readLogin(owner));
 }
 
 export function withGeminiPlanLoginLocked<A, E>(
@@ -264,7 +286,9 @@ export function withGeminiPlanLoginLocked<A, E>(
   body: (row: Option.Option<GeminiPlanLoginRow>) => Effect.Effect<A, E, DatabaseServices>,
 ): Effect.Effect<A, E | TaskStoreFailure, DatabaseServices> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(Effect.flatMap(lockLogin(owner), body)),
+    client.withTransaction(
+      Effect.flatMap(Effect.andThen(adoptGeminiPlanLogins(owner), lockLogin(owner)), body),
+    ),
   );
 }
 
@@ -300,7 +324,7 @@ export function settleGeminiPlanLogin(
 export function dropGeminiPlanLogin(
   owner: GeminiPlanLoginOwner,
 ): TaskStoreEffect<Option.Option<string>> {
-  return Effect.map(deleteLogin(owner), (rows) =>
+  return Effect.map(Effect.andThen(adoptGeminiPlanLogins(owner), deleteLogin(owner)), (rows) =>
     Option.fromUndefinedOr(rows[0]).pipe(Option.map((row) => row.sandboxName)),
   );
 }
@@ -315,5 +339,7 @@ export function dropGeminiPlanLogins(
       ? deleteAll({ userId, workspaceId })
       : deleteLandingOn({ userId, workspaceId, subscriptionId });
 
-  return Effect.map(deleted, (rows) => rows.map((row) => row.sandboxName));
+  const dropped = Effect.andThen(adoptGeminiPlanLogins({ userId, workspaceId }), deleted);
+
+  return Effect.map(dropped, (rows) => rows.map((row) => row.sandboxName));
 }

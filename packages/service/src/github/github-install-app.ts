@@ -9,7 +9,6 @@ import {
   HOSTED_SERVICE_PATH,
 } from "@repo/features";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import { generateRandomString } from "better-auth/crypto";
 import { DateTime, Effect, Layer, Option } from "effect";
 import { type HttpClient, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { workspaceMacSeedsWarmed } from "../agents/host-workspace-seed.js";
@@ -63,8 +62,6 @@ const REFUSED_LANDING = {
 const HTTP_STATUS = { SEE_OTHER: 303 } as const;
 
 const INSTALLATION_ID = /^\d{1,15}$/u;
-
-const CODE_VERIFIER_LENGTH = 128;
 
 function landing(status: GitHubInstallStatus): HttpServerResponse.HttpServerResponse {
   return HttpServerResponse.redirect(githubInstallLandingPath(status), {
@@ -133,12 +130,11 @@ const authorizeConnect = /* @__PURE__ */ Effect.fn("web/authorizeConnect")(funct
     return landing(GITHUB_INSTALL_STATUS.NOT_FOUND);
   }
 
-  const codeVerifier = generateRandomString(CODE_VERIFIER_LENGTH);
-  const recorded = yield* recordConnectAuthorization(state, Number(installationId), codeVerifier);
+  const recorded = yield* recordConnectAuthorization(state, Number(installationId));
 
   if (!recorded) return landing(GITHUB_INSTALL_STATUS.EXPIRED);
   const app = yield* GitHubApp;
-  const url = yield* app.authorizeUrl({ redirectUri: callback, state, codeVerifier });
+  const url = yield* app.authorizeUrl({ redirectUri: callback, state });
 
   return HttpServerResponse.redirect(url, { status: HTTP_STATUS.SEE_OTHER });
 });
@@ -184,9 +180,9 @@ const connectInstallation = /* @__PURE__ */ Effect.fn("web/connectInstallation")
   const intent = yield* spendConnectIntent(state);
 
   if (Option.isNone(intent)) return GITHUB_INSTALL_STATUS.EXPIRED;
-  const { userId, organizationId, installationId, codeVerifier } = intent.value;
+  const { userId, organizationId, installationId } = intent.value;
 
-  if (installationId === null || codeVerifier === null) return GITHUB_INSTALL_STATUS.EXPIRED;
+  if (installationId === null) return GITHUB_INSTALL_STATUS.EXPIRED;
 
   if (code === null) return GITHUB_INSTALL_STATUS.NOT_FOUND;
   const workspace = yield* workspaceOf(userId, organizationId);
@@ -199,7 +195,7 @@ const connectInstallation = /* @__PURE__ */ Effect.fn("web/connectInstallation")
 
   const installation = yield* authorizedInstallation(
     installationId,
-    { code, codeVerifier, redirectUri: callback },
+    { code, state, redirectUri: callback },
     installer,
   );
 
