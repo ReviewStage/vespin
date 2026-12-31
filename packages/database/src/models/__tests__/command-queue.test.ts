@@ -207,14 +207,37 @@ it.layer(getTestDB())("the command queue", (it) => {
     }),
   );
 
-  it.effect("hands each command to one claim", () =>
+  it.effect("hands each command to one claim, and none to another account's", () =>
     Effect.gen(function* () {
       const queued = yield* oneOfEach;
+      const { onDevice, own } = yield* oneOfEach;
+
+      expect(yield* claimEach({ ...queued, onDevice, own })).toEqual([false, false, false]);
+      expect(
+        (yield* claimMachineCommands(own, SINCE, SHELL_ONLY, queued.deviceId)).map(({ id }) => id),
+      ).not.toContain(queued.ids.shell);
+      expect((yield* commandsOf(queued.userId)).map(({ claimedAt }) => claimedAt)).toEqual([
+        null,
+        null,
+        null,
+      ]);
 
       expect(yield* claimEach(queued)).toEqual([true, true, true]);
       expect(yield* claimEach(queued)).toEqual([false, false, false]);
       expect(yield* claimMachineCommands(queued.own, SINCE, SHELL_ONLY, queued.deviceId)).toEqual(
         [],
+      );
+    }),
+  );
+
+  it.effect("hands every waiting machine command to a claim that names none", () =>
+    Effect.gen(function* () {
+      const { own, deviceId, ids, userId } = yield* oneOfEach;
+      const claimed = yield* claimMachineCommands(own, SINCE, SHELL_ONLY, deviceId);
+
+      expect(claimed.map(({ id }) => id)).toEqual([ids.shell]);
+      expect(yield* commandsOf(userId)).toContainEqual(
+        expect.objectContaining({ id: ids.shell, claimedAt: expect.any(Date) }),
       );
     }),
   );

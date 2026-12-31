@@ -25,7 +25,7 @@ import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { agentFollower } from "../schemas/agent-follower.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
-import { COMMAND_FAMILY, type CommandFamily, commandTable } from "../schemas/command.js";
+import { COMMAND_FAMILY, commandTable } from "../schemas/command.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
@@ -261,58 +261,6 @@ function scopedCollectionReads(db: DatabaseClient, viewer: Viewer) {
   };
 }
 
-function claimable(
-  family: CommandFamily,
-  queue: typeof deviceAgentRequest | typeof sandboxRequest | typeof machineCommand,
-  where: SQL | undefined,
-): SQL {
-  return inArray(
-    queue.id,
-    queryBuilder
-      .select({ id: queue.id })
-      .from(queue)
-      .innerJoin(commandTable, eq(commandTable.id, queue.id))
-      .where(
-        and(
-          where,
-          isNull(queue.claimedAt),
-          eq(commandTable.family, family),
-          isNull(commandTable.claimedAt),
-        ),
-      )
-      .for("update", { of: queue, skipLocked: true }),
-  );
-}
-
-function scopedClaims(db: DatabaseClient, viewer: Viewer) {
-  return {
-    claimDeviceRequests: (claimedAt: Date, where?: SQL) => {
-      const scoped = and(deviceWorkScope(viewer, deviceAgentRequest), where);
-
-      return db
-        .update(deviceAgentRequest)
-        .set({ claimedAt })
-        .where(and(scoped, claimable(COMMAND_FAMILY.AGENT_REQUEST, deviceAgentRequest, scoped)));
-    },
-    claimSandboxRequests: (claimedAt: Date, where?: SQL) => {
-      const scoped = and(deviceWorkScope(viewer, sandboxRequest), where);
-
-      return db
-        .update(sandboxRequest)
-        .set({ claimedAt })
-        .where(and(scoped, claimable(COMMAND_FAMILY.SANDBOX_REQUEST, sandboxRequest, scoped)));
-    },
-    claimMachineCommands: (claimedAt: Date, where?: SQL) => {
-      const scoped = and(selfScope(viewer, machineCommand.userId), where);
-
-      return db
-        .update(machineCommand)
-        .set({ claimedAt })
-        .where(and(scoped, claimable(COMMAND_FAMILY.MACHINE_COMMAND, machineCommand, scoped)));
-    },
-  };
-}
-
 function scopedWrites(db: DatabaseClient, viewer: Viewer) {
   return {
     updateOwnDevices: (set: PgUpdateSetSource<typeof device>, where?: SQL) =>
@@ -340,6 +288,31 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
         .update(machineCommand)
         .set(set)
         .where(and(selfScope(viewer, machineCommand.userId), where)),
+    claimWaitingMachineCommands: (claimedAt: Date, where?: SQL) => {
+      const waiting = and(
+        selfScope(viewer, machineCommand.userId),
+        isNull(machineCommand.claimedAt),
+        where,
+      );
+
+      const unheld = queryBuilder
+        .select({ id: machineCommand.id })
+        .from(machineCommand)
+        .innerJoin(commandTable, eq(commandTable.id, machineCommand.id))
+        .where(
+          and(
+            waiting,
+            eq(commandTable.family, COMMAND_FAMILY.MACHINE_COMMAND),
+            isNull(commandTable.claimedAt),
+          ),
+        )
+        .for("update", { of: machineCommand, skipLocked: true });
+
+      return db
+        .update(machineCommand)
+        .set({ claimedAt })
+        .where(and(waiting, inArray(machineCommand.id, unheld)));
+    },
     updateMachineAsks: (set: PgUpdateSetSource<typeof machineCommandAsk>, where?: SQL) =>
       db
         .update(machineCommandAsk)
@@ -462,7 +435,6 @@ export type ScopedDatabase = ReturnType<typeof scopedReads> &
   ReturnType<typeof scopedParentReads> &
   ReturnType<typeof scopedDeviceReads> &
   ReturnType<typeof scopedCollectionReads> &
-  ReturnType<typeof scopedClaims> &
   ReturnType<typeof scopedWrites> &
   ReturnType<typeof scopedRepositories> &
   ReturnType<typeof scopedInstallations> &
@@ -577,7 +549,6 @@ export function scopedDb(db: DatabaseClient) {
     ...scopedParentReads(db, viewer),
     ...scopedDeviceReads(db, viewer),
     ...scopedCollectionReads(db, viewer),
-    ...scopedClaims(db, viewer),
     ...scopedWrites(db, viewer),
     ...scopedRepositories(db, viewer),
     ...scopedInstallations(db, viewer),

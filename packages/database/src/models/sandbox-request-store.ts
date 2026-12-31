@@ -121,13 +121,18 @@ const findWaiting = SqlSchema.findAll({
 const claimRequest = findRowOption({
   Request: Schema.Struct({ ...DeviceWorkKeySchema.fields, now: Schema.Date }),
   execute: ({ db, id, now }) =>
-    db.claimSandboxRequests(now, eq(sandboxRequest.id, id)).returning({
-      id: sandboxRequest.id,
-      sandboxName: sandboxRequest.sandboxName,
-      kind: sandboxRequest.kind,
-      deviceId: sandboxRequest.deviceId,
-      sealed: sandboxRequest.sealedArgs,
-    }),
+    db
+      .updateSandboxRequests(
+        { claimedAt: now },
+        and(eq(sandboxRequest.id, id), isNull(sandboxRequest.claimedAt)),
+      )
+      .returning({
+        id: sandboxRequest.id,
+        sandboxName: sandboxRequest.sandboxName,
+        kind: sandboxRequest.kind,
+        deviceId: sandboxRequest.deviceId,
+        sealed: sandboxRequest.sealedArgs,
+      }),
 });
 
 const writeOutcome = SqlSchema.findAll({

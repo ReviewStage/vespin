@@ -227,7 +227,7 @@ const claimWaiting = SqlSchema.findAll({
   }),
   Result: ClaimedSchema,
   execute: ({ db, deviceId, queuedSince, kinds, now }) =>
-    db.claimMachineCommands(now, waiting(deviceId, queuedSince, kinds)).returning({
+    db.claimWaitingMachineCommands(now, waiting(deviceId, queuedSince, kinds)).returning({
       id: machineCommand.id,
       kind: machineCommand.kind,
       command: machineCommand.command,
@@ -246,8 +246,8 @@ const claimOne = SqlSchema.findOneOption({
   Result: ClaimedSchema,
   execute: ({ db, id, deviceId, queuedSince, kinds, now }) =>
     db
-      .claimMachineCommands(
-        now,
+      .updateMachineCommands(
+        { claimedAt: now },
         and(eq(machineCommand.id, id), waiting(deviceId, queuedSince, kinds)),
       )
       .returning({
