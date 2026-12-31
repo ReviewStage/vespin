@@ -12,6 +12,9 @@ tags: [integrations]
 - assertNotVisible: "Connected"
 - assertVisible: "Relay and Personal, Personal: Couldn't load the tools."
 - assertNotVisible: "Your Slack"
+- assertVisible:
+    text: "Stage"
+    below: "Workspace"
 - takeScreenshot: settings-integrations
 - tapOn: "Sentry"
 - waitForAnimationToEnd
