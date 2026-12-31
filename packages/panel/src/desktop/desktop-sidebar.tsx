@@ -723,7 +723,6 @@ function SidebarColumn({
   useEffect(() => {
     settled.current = { folds, inSight: overlay.inSight, workspaceId };
   });
-  const newSectionButton = useRef<HTMLButtonElement | null>(null);
   const edge = useSidebarEdge(sidebar, sidebar.onToggle);
   const marking = onTasks && !standingIn && placeStands;
   useSidebarMarking(marking);
@@ -819,7 +818,7 @@ function SidebarColumn({
     [sectionsShown, dropOut],
   );
 
-  const askNewSection = useSteadyDoor(() => {
+  const askNewSection = useSteadyDoor((from: HTMLElement | null) => {
     const { workspace } = tasks;
 
     if (demo) {
@@ -828,13 +827,8 @@ function SidebarColumn({
       return;
     }
 
-    if (workspace !== undefined) sectionEdits.beginCreate(workspace.id, newSectionButton.current);
+    if (workspace !== undefined) sectionEdits.beginCreate(workspace.id, from);
   });
-
-  const newSection = useMemo(
-    () => (sectionsShown ? { ref: newSectionButton, onAsk: askNewSection } : undefined),
-    [sectionsShown, askNewSection],
-  );
 
   const onOpenManager = useSteadyDoor(chosen(openManager));
 
@@ -1006,7 +1000,7 @@ function SidebarColumn({
                       folds={folds}
                       inSight={overlay.inSight}
                       runs={runsPlace}
-                      newSection={newSection}
+                      onNewSection={sectionsShown ? askNewSection : undefined}
                       foldered={lists.sections.length > 0}
                       onOpen={onOpenManager}
                     />
