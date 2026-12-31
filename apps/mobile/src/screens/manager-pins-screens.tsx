@@ -8,7 +8,6 @@ import { selectAccountId } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
 import {
-  BUTTON_LOOK,
   EmptyState,
   FacesAtRest,
   FEED_CARD_LOOK,
@@ -27,6 +26,7 @@ import { useInboxStanding } from "../inbox/inbox-standing.js";
 import { useEntriesKept, useInboxItemsRetry } from "../inbox/use-inbox-feed.js";
 import { useSendsDrawnOnRows } from "../inbox/use-thread-answer.js";
 import { useAgentRow } from "../tasks/task-windows.js";
+import { FeedNotRead } from "./feed-not-read.js";
 import { InboxFeedList } from "./inbox-feed.js";
 import { AgentFeedBar } from "./inbox-screens.js";
 
@@ -52,14 +52,7 @@ function PinsEmpty({
     return <EmptyState title={PINS_WORDS.READING} symbol={GLYPH.PIN} loading />;
 
   if (standing === HELD_STANDING.NEVER_FAILED) {
-    return (
-      <EmptyState
-        title={PINS_WORDS.FAILED}
-        symbol={GLYPH.FAILED}
-        readFailed
-        action={{ label: TRY_AGAIN_WORDS, onPress: retry, look: BUTTON_LOOK.BORDERED }}
-      />
-    );
+    return <FeedNotRead title={PINS_WORDS.FAILED} onRetry={retry} />;
   }
 
   return <EmptyState title={CHAT_PINS_TAB_WORDS.EMPTY_TITLE} symbol={GLYPH.PIN} />;
