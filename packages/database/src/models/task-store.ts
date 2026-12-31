@@ -70,6 +70,7 @@ import { agentAutomationNameSql } from "./agent-name.js";
 import { AGENT_PLACE, agentPlaceOf } from "./agent-place.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } from "./columns.js";
+import { deletingCommentThreads, threadsOnTasks } from "./comment-thread-delete.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { readDescriptionFileTypes } from "./description-attachments.js";
 import { descriptionEditsSeenBy } from "./description-edit-labels.js";
@@ -2157,7 +2158,9 @@ export function deleteTaskCommitted<R = never>(
         yield* guard.standing.beforeDelete(conversationIds);
       }
 
-      const removed = yield* deletingAttachments(removeTask({ db, taskId }));
+      const removed = yield* deletingAttachments(
+        deletingCommentThreads(threadsOnTasks([taskId]), removeTask({ db, taskId })),
+      );
 
       if (Option.isNone(removed)) return Option.none();
       const agentIds = agents.map(({ id }) => id);

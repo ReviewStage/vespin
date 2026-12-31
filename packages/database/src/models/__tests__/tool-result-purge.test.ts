@@ -6,11 +6,14 @@ import { MESSAGE_ROLE } from "@repo/wire";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
-import { attachment } from "../../schemas/attachment.js";
+import { memberDb } from "../../core/scoped-db.js";
+import { READ_STATE_TARGET } from "../../read-state-vocabulary.js";
+import { attachment, descriptionCommentThread } from "../../schemas/attachment.js";
 import { claudeSessionSegment } from "../../schemas/claude-session-segment.js";
 import { conversations, messages } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
-import { getTestDB, openAccounts } from "../../testing/index.js";
+import { getTestDB, openAccounts, openWorkspace } from "../../testing/index.js";
+import { markTargetUnread, readReadStates } from "../read-state.js";
 import { purgeToolResults } from "../tool-result-purge.js";
 
 const MAIL_PART = {
@@ -163,6 +166,52 @@ it.layer(getTestDB())("purging an integration's tool results", (it) => {
           entries: 2,
           pictures: 1,
         });
+      }),
+  );
+
+  it.effect(
+    "a comment thread's read marks go with the picture a purge drops, and stay with one it keeps",
+    () =>
+      Effect.gen(function* () {
+        const { owner } = yield* openAccounts;
+        const db = yield* Database;
+        const workspaceId = yield* openWorkspace(owner);
+
+        const markedOn = (conversationId: string) =>
+          Effect.gen(function* () {
+            const threadId = randomUUID();
+            yield* db.insert(descriptionCommentThread).select(
+              db
+                .select({
+                  id: sql<string>`${threadId}::uuid`.as("id"),
+                  workspaceId: sql<string>`${workspaceId}::text`.as("workspace_id"),
+                  attachmentId: attachment.id,
+                  scope: sql<"media">`'media'`.as("scope"),
+                  quote: sql<string>`''`.as("quote"),
+                  section: sql<string>`''`.as("section"),
+                  status: sql<"open">`'open'`.as("status"),
+                  revision: sql<number>`1`.as("revision"),
+                  createdAt: sql<Date>`now()`.as("created_at"),
+                  updatedAt: sql<Date>`now()`.as("updated_at"),
+                })
+                .from(attachment)
+                .where(eq(attachment.conversationId, conversationId)),
+            );
+            const on = { kind: READ_STATE_TARGET.COMMENT_THREAD, id: threadId } as const;
+            yield* markTargetUnread(yield* memberDb(owner), on);
+
+            return on;
+          });
+
+        const dropped = yield* markedOn(yield* conversationWithMail(owner));
+        const kept = yield* markedOn(yield* conversationWithMail(owner, true));
+        yield* purgeToolResults(owner, PURGE);
+
+        const marks = yield* readReadStates(yield* memberDb(owner), [dropped, kept]);
+        assert.deepEqual(
+          marks.map(({ markedUnread }) => markedUnread),
+          [false, true],
+        );
       }),
   );
 

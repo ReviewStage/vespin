@@ -48,8 +48,6 @@ export * from "./chief-of-staff-round.js";
 
 export * from "./claude-session-segment.js";
 
-export * from "./comment-thread-read.js";
-
 export * from "./conversation-usage.js";
 
 export * from "./custom-mcp-server.js";

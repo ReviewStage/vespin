@@ -9,6 +9,7 @@ import { attachment } from "../schemas/attachment.js";
 import { claudeSessionSegment } from "../schemas/claude-session-segment.js";
 import { conversations, messages } from "../schemas/storage.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
+import { deletingCommentThreads, threadsOnPictures } from "./comment-thread-delete.js";
 import { holdsPart, partsOf } from "./message-parts.js";
 
 export interface ToolResultPurge {
@@ -325,7 +326,10 @@ function purgeConversation(userId: string, purge: ToolResultPurge, conversationI
     const deleted =
       pictureIds.size === 0
         ? []
-        : yield* deletePictures({ userId, conversationId, ids: [...pictureIds] });
+        : yield* deletingCommentThreads(
+            threadsOnPictures([...pictureIds]),
+            deletePictures({ userId, conversationId, ids: [...pictureIds] }),
+          );
 
     return { parts, pictures: deleted.length };
   });

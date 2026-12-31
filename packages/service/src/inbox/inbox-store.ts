@@ -27,6 +27,10 @@ import {
 } from "@repo/database/models/attachment-body";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import {
+  deletingCommentThreads,
+  threadsOnInboxMessage,
+} from "@repo/database/models/comment-thread-delete";
+import {
   armDueCheck,
   DUE_CHECK_KIND,
   transactionArmingDueChecks,
@@ -1186,7 +1190,9 @@ function deleteMessage(target: {
   return Effect.andThen(
     Effect.andThen(
       deleteThreadMessageQuotes(target),
-      deletingAttachments(deleteMessageRow(target)),
+      deletingAttachments(
+        deletingCommentThreads(threadsOnInboxMessage(target), deleteMessageRow(target)),
+      ),
     ),
     rereadLastWriter({ itemId: target.itemId }),
   );
@@ -5967,7 +5973,12 @@ export function withdrawInboxThread(
       ? Effect.void
       : Effect.andThen(
           deleteThreadMessageQuotes({ itemId, clientKey }),
-          deletingAttachments(deleteStartedItem({ itemId, clientKey })),
+          deletingAttachments(
+            deletingCommentThreads(
+              threadsOnInboxMessage({ itemId, clientKey }),
+              deleteStartedItem({ itemId, clientKey }),
+            ),
+          ),
         ),
   );
 }

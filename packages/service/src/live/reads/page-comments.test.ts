@@ -103,7 +103,7 @@ it.layer(getTestDB())("a page's comments followed live", (it) => {
 
         const { value: threadId } = yield* expectTopicsFire(
           startedOn(teammate, page, "Why three steps?"),
-          [onPage, [TOPIC.ACCOUNT, teammate]],
+          [onPage, [TOPIC.ACCOUNT, teammate], [TOPIC.ACCOUNT_INBOX, teammate]],
         );
 
         yield* expectTopicsFire(
@@ -112,7 +112,7 @@ it.layer(getTestDB())("a page's comments followed live", (it) => {
             clientKey: randomUUID(),
             words: "One per region.",
           }),
-          [onPage, [TOPIC.ACCOUNT, owner]],
+          [onPage, [TOPIC.ACCOUNT, owner], [TOPIC.ACCOUNT_INBOX, owner]],
         );
         yield* startedOn(owner, other, "Another page.");
 
@@ -154,7 +154,12 @@ it.layer(getTestDB())("a page's comments followed live", (it) => {
         ]);
 
         expect(yield* pageCommentsRead.topics({ userId: teammate, id: page })).toEqual(
-          expect.arrayContaining([onPage, [TOPIC.ACCOUNT, teammate], [TOPIC.AGENT, manager.id]]),
+          expect.arrayContaining([
+            onPage,
+            [TOPIC.ACCOUNT, teammate],
+            [TOPIC.ACCOUNT_INBOX, teammate],
+            [TOPIC.AGENT, manager.id],
+          ]),
         );
         expect(yield* liveThreadsOf(teammate, page)).toEqual(
           Option.getOrThrow(yield* readPageCommentThreads(yield* memberDb(teammate), page)),
