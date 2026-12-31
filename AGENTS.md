@@ -25,7 +25,7 @@ and `pnpm turbo run typecheck --filter=<package>`. CI runs the rest.
   there leaves a 1.4 GB pnpm store behind. Put it beside the checkout.
 - Let `drizzle-kit` change a database (`push`, `pull --init`) or confirm data
   loss the developer has not approved, whatever a Drizzle skill says. Schema
-  changes ship as committed migrations (`packages/database/README.md`).
+  changes ship as `pnpm db:generate` migrations (`packages/database/README.md`).
 
 ## Always
 
