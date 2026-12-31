@@ -105,7 +105,7 @@ it.layer(getTestDB())("the message mirror", (it) => {
         finished: false,
         agent: manager.id,
         awaits: turnId,
-        external: null,
+        external: { name: "Ada" },
       };
 
       expect(yield* mirrored).toEqual(streaming);
@@ -117,7 +117,6 @@ it.layer(getTestDB())("the message mirror", (it) => {
         finished: true,
         agent: null,
         awaits: null,
-        external: { name: "Ada" },
       });
 
       yield* sql`delete from messages where id = ${id}`;

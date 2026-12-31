@@ -50,7 +50,7 @@ BEGIN
 		ag."id",
 		au."id",
 		m."sender_model",
-		CASE WHEN m."sender" <> 'member' AND m."sender_name" IS NOT NULL AND num_nonnulls(ag."id", au."id") = 0 THEN jsonb_build_object('name', m."sender_name") END,
+		CASE WHEN m."sender" <> 'member' AND m."sender_name" IS NOT NULL THEN jsonb_build_object('name', m."sender_name") END,
 		m."via_client_id",
 		m."metadata",
 		m."revision",
