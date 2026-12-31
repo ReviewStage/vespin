@@ -232,9 +232,6 @@ export interface AdminFixture {
 }
 
 export const ADMIN_FIXTURE: AdminFixture = {
-  reads: adminReadsAnswering(
-    async (params) => fixtureAdminRead(params),
-    async () => true,
-  ),
+  reads: adminReadsAnswering(async (params) => fixtureAdminRead(params)),
   viewer: { name: "Dean Stratakos", email: "dean@example.com", image: undefined },
 };

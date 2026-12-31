@@ -15,7 +15,6 @@ export const FAILURE_SURFACE = {
   ADMIN_GATE: "admin.gate",
   ADMIN_READ: "admin.read",
   ADMIN_REFRESH: "admin.refresh",
-  ADMIN_WRITE: "admin.write",
   AGENTS_READ: "agents.read",
   AGENT_ADD_REPOSITORY: "agent_repository.add",
   AGENT_APPROVAL: "agent.approval",

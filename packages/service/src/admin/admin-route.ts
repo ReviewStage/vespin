@@ -24,7 +24,6 @@ import { buildAdminCatalog } from "./admin-catalog.js";
 import { readAdminCost } from "./admin-cost-queries.js";
 import { buildAdminDayDetail } from "./admin-day.js";
 import { readAdminDaySource } from "./admin-day-queries.js";
-import { writeAdminFavorite } from "./admin-favorite-queries.js";
 import { adminIntegrations } from "./admin-health.js";
 import { buildAdminMetrics } from "./admin-metrics.js";
 import { buildAdminOverview } from "./admin-overview.js";
@@ -123,8 +122,8 @@ export function hostedAdminSeams(api: AdminSessionApi): AdminProcedureSeams {
         overview: buildAdminOverview(sources.overview, now, windowDays),
       })),
     readCost: (now, scope, windowDays) => readAdminCost({ now, scope, windowDays }),
-    readUsers: (now, scope, viewerId, windowDays, search) =>
-      Effect.map(readAdminUsersSource({ now, scope, search, viewerId, windowDays }), (source) =>
+    readUsers: (now, scope, windowDays, search) =>
+      Effect.map(readAdminUsersSource({ now, scope, search, windowDays }), (source) =>
         buildAdminUserList(source, now, windowDays, search),
       ),
     readUser: (userId, now, windowDays) =>
@@ -171,6 +170,5 @@ export function hostedAdminSeams(api: AdminSessionApi): AdminProcedureSeams {
             },
           },
       ),
-    writeFavorite: (adminId, userId, favorite) => writeAdminFavorite({ adminId, userId, favorite }),
   };
 }

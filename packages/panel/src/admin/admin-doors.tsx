@@ -49,7 +49,6 @@ export interface AdminReads {
     query: AdminWorkspaceQuery,
     signal: AbortSignal,
   ) => Promise<AdminWorkspaceDetail>;
-  readonly favorite: (id: string, favorite: boolean) => Promise<boolean>;
 }
 
 async function readAnswered<T, Query extends object>(
@@ -71,7 +70,6 @@ async function readAnswered<T, Query extends object>(
 
 export function adminReadsAnswering(
   ask: (params: AdminReadParams) => Promise<AdminReadAnswer>,
-  favorite: AdminReads["favorite"],
 ): AdminReads {
   return {
     catalog: () => readAnswered(ask, "catalog", {}),
@@ -83,7 +81,6 @@ export function adminReadsAnswering(
     day: (query) => readAnswered(ask, "day", query),
     workspaces: (query) => readAnswered(ask, "workspaces", query),
     workspace: (query) => readAnswered(ask, "workspace", query),
-    favorite,
   };
 }
 

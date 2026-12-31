@@ -1,6 +1,5 @@
 import {
   ADMIN_UNANSWERED,
-  adminFavoriteParamsSchema,
   adminReadAnswerSchema,
   adminReadParamsSchema,
 } from "@repo/features/admin-wire";
@@ -329,14 +328,6 @@ export const TASKS_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.READ,
     unanswered: ADMIN_READ_UNANSWERED,
-  }),
-  ADMIN_FAVORITE: hostAct({
-    input: adminFavoriteParamsSchema,
-    output: EffectSchema.Boolean,
-    refusal: "Could not star that account on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-    unanswered: false,
   }),
   GITHUB_DISCONNECT: hostAct({
     input: EffectSchema.Undefined,

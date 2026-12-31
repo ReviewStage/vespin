@@ -176,7 +176,6 @@ const WORKSPACES_TASKS_ACT = {
   GITHUB_CONNECT: "GITHUB_CONNECT",
   GITHUB_DISCONNECT: "GITHUB_DISCONNECT",
   ADMIN_READ: "ADMIN_READ",
-  ADMIN_FAVORITE: "ADMIN_FAVORITE",
 } as const satisfies Readonly<Record<string, keyof typeof TASKS_ACTS>>;
 
 export type WorkspacesTasksAct = (typeof WORKSPACES_TASKS_ACT)[keyof typeof WORKSPACES_TASKS_ACT];
@@ -234,7 +233,7 @@ export interface WorkspacesClient {
     | "cancelInvitation"
   >;
   github: Pick<HostedGitHubConnectionClient, "status" | "connect" | "disconnect">;
-  admin: Pick<HostedAdminClient, "read" | "favorite">;
+  admin: Pick<HostedAdminClient, "read">;
 }
 
 export interface OpenTaskLeaving {
@@ -866,14 +865,12 @@ function adminActs({
   dependencies,
   served,
   gate,
-}: WorkspacesReach): Pick<HostActTable<typeof TASKS_ACTS>, "ADMIN_READ" | "ADMIN_FAVORITE"> {
+}: WorkspacesReach): Pick<HostActTable<typeof TASKS_ACTS>, "ADMIN_READ"> {
   const { client } = dependencies;
 
   return {
     ADMIN_READ: (read) =>
       gate() ? served(client.admin.read(read)) : Effect.succeed({ refused: ADMIN_UNANSWERED }),
-    ADMIN_FAVORITE: (read) =>
-      gate() ? served(client.admin.favorite(read.id, read.favorite)) : Effect.succeed(false),
   };
 }
 
