@@ -838,7 +838,7 @@ function DevicesScene(): React.JSX.Element {
       <div className="ui-landing-devices-phone">
         <LandingPhone
           src="/assets/iphone-home.webp"
-          alt="Home in the iPhone app: your Chief of Staff, your managers, and your other agents"
+          alt="Home in the iPhone app: your Chief of Staff, and your managers with their agents under them"
         />
       </div>
     </div>
