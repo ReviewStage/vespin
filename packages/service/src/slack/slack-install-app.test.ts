@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
   linkSlackInstallation,
@@ -145,6 +146,7 @@ const standing = (settings: SlackAppSettings | undefined) =>
 
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(SlackApp, slackAppService(settings, ["SLACK_APP_CLIENT_ID"])),

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { claimQueueHead, queueSentLine } from "@repo/database/models/agent-queue-store";
 import {
@@ -370,6 +371,7 @@ const routeServices = (
       memorySandbox().layer,
       blobs,
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(HostedEnvironment, ENVIRONMENT),
@@ -3963,7 +3965,7 @@ it.layer(SUITE)("our Slack route", (it) => {
             }).pipe(Effect.provide(bot));
           });
 
-        const outside = yield* Effect.context<Database | SqlClient.SqlClient>();
+        const outside = yield* Effect.context<DatabaseServices>();
 
         const macrotask = Effect.promise(() => new Promise((done) => setImmediate(done)));
 

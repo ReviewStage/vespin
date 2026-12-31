@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { writePage } from "@repo/database/models/task-pages";
 import {
   deleteTask,
@@ -67,6 +68,7 @@ const standing = (sandbox: PageSandbox | undefined) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(PageLinks, { sandbox }),

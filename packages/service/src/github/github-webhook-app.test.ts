@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
 import { agentQueueNow } from "@repo/database/models/agent-queue-store";
@@ -308,6 +309,7 @@ const openWebhook = (
     const services = Layer.mergeAll(
       memorySandbox().layer,
       Layer.succeed(SqlClient.SqlClient, client),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(HostedEnvironment, { ...environment(secret), ...held }),
@@ -2186,6 +2188,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             const services = Layer.mergeAll(
               memorySandbox().layer,
               Layer.succeed(SqlClient.SqlClient, client),
+              Layer.succeed(Redis, yield* Redis),
               Layer.succeed(Database, yield* Database),
               Layer.succeed(Clock.Clock, yield* Clock.Clock),
               Layer.succeed(HostedEnvironment, environment(SECRET)),

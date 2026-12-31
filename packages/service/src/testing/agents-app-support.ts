@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -432,6 +433,7 @@ export const standing = (
       afterResponse,
       blobs.layer,
       Layer.succeed(SqlClient.SqlClient, client),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       clock,
       Layer.succeed(HostedEnvironment, NO_KEYS),

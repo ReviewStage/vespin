@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
   GITHUB_ACCOUNT_TYPE,
@@ -31,6 +32,7 @@ import {
   openTaskAgent,
   sqlClientOverPglite,
 } from "@repo/database/testing";
+import { testRedis } from "@repo/database/testing/redis";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
@@ -92,6 +94,7 @@ const openAuthRoute = (client: Awaited<ReturnType<typeof openMigratedPglite>>) =
 
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       accountDeletionTestServices,
       sandboxes.layer,
@@ -282,7 +285,7 @@ it.effect(
             .where(eq(organizationTable.id, solo))).length,
           1,
         );
-      }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
+      }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),
 );
 
@@ -325,7 +328,7 @@ it.effect(
         assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
         assert.deepEqual(route.sandboxes.state.deletedVolumes.toSorted(), left.toSorted());
         assert.deepEqual([...route.sandboxes.state.volumes], [sharedDrive]);
-      }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
+      }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),
 );
 
@@ -363,7 +366,7 @@ it.effect(
             "ada left, so grace now owns this Manager, and it runs on their subscriptions and API keys.",
           ],
         );
-      }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
+      }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),
 );
 
@@ -492,6 +495,6 @@ it.effect(
             .where(eq(agentTable.id, theirs.id)),
           [{ owner: grace.id }],
         );
-      }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
+      }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),
 );

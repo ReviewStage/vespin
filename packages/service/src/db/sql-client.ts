@@ -1,5 +1,6 @@
 import { PgClient } from "@effect/sql-pg";
 import { databaseOverPgClient } from "@repo/database/core/query";
+import { redisFromEnvironment } from "@repo/database/core/redis";
 import { Duration, Effect, Layer } from "effect";
 import { Statement } from "effect/sql";
 import { databaseUrl, POOL_LIMITS } from "./index.js";
@@ -20,8 +21,9 @@ export const webPgClient = (connection: Pick<PgClient.PgPoolConfig, "url" | "str
 
 export const webSqlClient = Layer.unwrap(
   Effect.map(databaseUrl, (url) =>
-    Layer.merge(
+    Layer.mergeAll(
       Layer.provideMerge(databaseOverPgClient, PgClient.layerFrom(webPgClient({ url }))),
+      redisFromEnvironment,
       Layer.succeed(Statement.SpanPropagationEnabled, true),
     ),
   ),
