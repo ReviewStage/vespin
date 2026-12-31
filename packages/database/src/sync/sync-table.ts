@@ -68,7 +68,7 @@ export interface SyncColumnTopic {
   readonly changes: readonly string[];
 }
 
-export interface SyncTableLookupVia {
+interface SyncTableLookupVia {
   readonly table: string;
   readonly key: string;
   readonly to: string;
