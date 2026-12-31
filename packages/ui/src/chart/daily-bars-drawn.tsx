@@ -40,13 +40,19 @@ export function DailyBarsDrawn<Day extends { readonly day: string }>({
         <CartesianGrid vertical={false} />
         <XAxis
           dataKey="day"
+          tick={{ fill: "var(--ui-color-text-muted)" }}
           tickLine={false}
           axisLine={false}
           tickMargin={8}
           minTickGap={32}
           tickFormatter={(day: string) => dayText(day, undefined)}
         />
-        <YAxis tickLine={false} axisLine={false} {...axis} />
+        <YAxis
+          tick={{ fill: "var(--ui-color-text-muted)" }}
+          tickLine={false}
+          axisLine={false}
+          {...axis}
+        />
         <ChartTooltip
           content={
             <ChartTooltipContent
