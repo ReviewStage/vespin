@@ -620,16 +620,46 @@ describe("unsent sends helpers", () => {
       },
     ];
 
-    const workspaces = new Map([
-      ["ws-1", WORKSPACE_1],
-      ["ws-2", "workspace-2"],
-    ]);
+    const rows = {
+      agentIdOf: (send: UnsentSend) => unsentAgentId(send),
+      agentWorkspaces: new Map([
+        [AGENT_1, WORKSPACE_1],
+        [AGENT_2, "workspace-2"],
+      ]),
+      taskWorkspaces: new Map<string, string>(),
+    };
 
-    expect(
-      workspaceUnsentSends(sends, WORKSPACE_1, (send) => workspaces.get(send.key)).map(
-        (send) => send.key,
-      ),
-    ).toEqual(["ws-1", "ws-unknown"]);
+    expect(workspaceUnsentSends(sends, WORKSPACE_1, rows).map((send) => send.key)).toEqual([
+      "ws-1",
+      "ws-unknown",
+    ]);
+  });
+
+  it("places an Inbox send kept with no workspace by its task, then by its agent", () => {
+    const send: UnsentSend = {
+      kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
+      key: "kept",
+      state: UNSENT_SEND_STATE.FAILED,
+      itemId: "item-1",
+      taskId: "task-1",
+      text: "Kept by an older build",
+      files: 0,
+      filesLost: false,
+      at: 1000,
+    };
+
+    const byAgent = {
+      agentIdOf: () => AGENT_1,
+      agentWorkspaces: new Map([[AGENT_1, "workspace-2"]]),
+      taskWorkspaces: new Map<string, string>(),
+    };
+
+    const byTask = { ...byAgent, taskWorkspaces: new Map([["task-1", WORKSPACE_1]]) };
+
+    expect(workspaceUnsentSends([send], WORKSPACE_1, byTask)).toEqual([send]);
+    expect(workspaceUnsentSends([send], "workspace-2", byTask)).toEqual([]);
+    expect(workspaceUnsentSends([send], WORKSPACE_1, byAgent)).toEqual([]);
+    expect(workspaceUnsentSends([send], "workspace-2", byAgent)).toEqual([send]);
   });
 
   it("shows a queued, refused, or undelivered send only in the workspace it was sent in, with none of its rows held", () => {
@@ -675,7 +705,11 @@ describe("unsent sends helpers", () => {
     });
 
     const shownIn = (workspaceId: string) =>
-      workspaceUnsentSends(all, workspaceId, () => undefined).map((send) => send.key);
+      workspaceUnsentSends(all, workspaceId, {
+        agentIdOf: () => undefined,
+        agentWorkspaces: new Map(),
+        taskWorkspaces: new Map(),
+      }).map((send) => send.key);
 
     expect(shownIn(WORKSPACE_1)).toEqual(["undelivered", "refused", "queued"]);
     expect(shownIn("workspace-2")).toEqual([]);

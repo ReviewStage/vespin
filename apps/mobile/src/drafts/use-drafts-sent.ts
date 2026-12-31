@@ -10,6 +10,7 @@ import {
   inboxOpening,
   type ListedComposerDraft,
   sentDestination,
+  type UnsentWorkspaceRows,
   unsentAgentId,
   unsentCanRetry,
   workspaceDrafts,
@@ -135,21 +136,14 @@ export function useWorkspaceUnsentSends(
   );
 
   return useMemo(() => {
-    const agentWorkspace = new Map(agents.map((agent) => [agent.id, agent.workspaceId]));
-    const taskWorkspace = new Map(tasks.map((task) => [task.id, task.workspaceId]));
-
-    const workspaceOf = (send: UnsentSend): string | undefined => {
-      const agentId = inboxItemAgentId(send, inboxItems);
-
-      const byAgent = agentId === undefined ? undefined : agentWorkspace.get(agentId);
-
-      if (byAgent !== undefined || send.kind === UNSENT_SEND_KIND.CHAT_SEND) return byAgent;
-
-      return send.taskId === null ? undefined : taskWorkspace.get(send.taskId);
+    const rows: UnsentWorkspaceRows = {
+      agentIdOf: (send) => inboxItemAgentId(send, inboxItems),
+      agentWorkspaces: new Map(agents.map((agent) => [agent.id, agent.workspaceId])),
+      taskWorkspaces: new Map(tasks.map((task) => [task.id, task.workspaceId])),
     };
 
-    const failed = workspaceUnsentSends(unsent.failed, workspaceId, workspaceOf);
-    const queued = workspaceUnsentSends(unsent.queued, workspaceId, workspaceOf);
+    const failed = workspaceUnsentSends(unsent.failed, workspaceId, rows);
+    const queued = workspaceUnsentSends(unsent.queued, workspaceId, rows);
     const all = [...failed, ...queued];
 
     return {

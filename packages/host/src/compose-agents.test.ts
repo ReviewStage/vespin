@@ -4426,42 +4426,53 @@ it.effect(
     }),
 );
 
-it.effect("an Inbox reply queued with no agent held names its task's workspace", () =>
-  Effect.gen(function* () {
-    const pool = yield* entityPool({
-      mintKey: () => "task-workspace-write",
-      replayedForMs: Number.POSITIVE_INFINITY,
-      replayRefused: Effect.void,
-    });
+it.effect(
+  "an Inbox reply names its task's workspace over its agent's, which lags a task's move",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool({
+        mintKey: () => "task-workspace-write",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
 
-    const harness = yield* subject({ pool });
+      const harness = yield* subject({ pool });
 
-    const plans = yield* pool.stand(PLAN, {
-      redraw: () => Effect.void,
-      confirmation: () => undefined,
-      kept: ephemeral(NOT_KEPT.PENDING),
-    });
+      const plans = yield* pool.stand(PLAN, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.PENDING),
+      });
 
-    yield* plans.answer([{ ...planListRow(TASK_ID, "Invite flow"), workspaceId: WORKSPACE_ID }]);
-    yield* Effect.forkChild(Effect.scoped(Effect.andThen(harness.lifetime, Effect.never)));
-    harness.sealItems(LIVE_ANSWERED);
-    yield* harness.open;
-    yield* settled;
-    deliverCatchUpItem(harness.live);
-    yield* toldTimes(harness.accountItems, 1);
+      const agents = yield* pool.stand(AGENT_KIND, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.PENDING),
+      });
 
-    harness.leaveWritesUnanswered(true);
-    yield* Effect.forkChild(
-      harness.acts.AGENTS_INBOX_MESSAGE({
-        itemId: CATCH_UP_ITEM.id,
-        text: "Ship it",
-        clientKey: SENT_KEY,
-      }),
-    );
-    yield* settled;
+      yield* plans.answer([{ ...planListRow(TASK_ID, "Invite flow"), workspaceId: WORKSPACE_ID }]);
+      yield* agents.answer([
+        { ...agentListRow(TASK_ID, 1_000), id: AGENT_ID, workspaceId: "workspace-moved-from" },
+      ]);
+      yield* Effect.forkChild(Effect.scoped(Effect.andThen(harness.lifetime, Effect.never)));
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      deliverCatchUpItem(harness.live);
+      yield* toldTimes(harness.accountItems, 1);
 
-    expect(pool.queued()).toMatchObject([{ input: { workspaceId: WORKSPACE_ID } }]);
-  }),
+      harness.leaveWritesUnanswered(true);
+      yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_MESSAGE({
+          itemId: CATCH_UP_ITEM.id,
+          text: "Ship it",
+          clientKey: SENT_KEY,
+        }),
+      );
+      yield* settled;
+
+      expect(pool.queued()).toMatchObject([{ input: { workspaceId: WORKSPACE_ID } }]);
+    }),
 );
 
 const DELIVERED_KEY = "b4a2d3e5-6f70-4b8c-9d0e-1f2a3b4c5d6e";

@@ -2190,10 +2190,10 @@ function composed(
 
       if (row === undefined) return undefined;
 
-      return (
-        agentWorkspace(row.agentId) ??
-        (row.taskId === null ? undefined : dependencies.pool.row(PLAN, row.taskId)?.workspaceId)
-      );
+      const taskWorkspace =
+        row.taskId === null ? undefined : dependencies.pool.row(PLAN, row.taskId)?.workspaceId;
+
+      return taskWorkspace ?? agentWorkspace(row.agentId);
     },
   });
 
