@@ -15,7 +15,6 @@ import {
   CHAT_ASK_SURFACE,
   type ChatThreadAsk,
   chatAskOf,
-  chatSetAsideAsk,
   chatThreadAsk,
   mergedChatThreadAsks,
 } from "@repo/features/manager-chat-ask";
@@ -23,7 +22,6 @@ import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { setupItemAsked } from "@repo/features/setup-card-model";
 import { holderAgentOf } from "@repo/host/app-state-reads";
 import {
-  type AgentTranscript,
   type ChatAskMedia,
   type ChatInboxReply,
   type MessageParts,
@@ -31,7 +29,7 @@ import {
   optionMedia,
 } from "@repo/ui-native";
 import { useRouter } from "expo-router";
-import { type ComponentProps, type ReactNode, useCallback, useMemo } from "react";
+import { type ReactNode, useCallback, useMemo } from "react";
 import { useThreadsMessages } from "../inbox/inbox-rows.js";
 import { messagesMedia, useOpenOptionPage, useOpenThreadOnWeb } from "../inbox/message-files.js";
 import { SetupItemCard } from "../inbox/setup-cards.js";
@@ -40,6 +38,7 @@ import { type InboxThreadHeld, useInboxThread, useThreadsMedia } from "../inbox/
 import { pendingThreadFile, useSendsDrawn } from "../inbox/use-thread-answer.js";
 import {
   askCardMedia,
+  heldAskShown,
   heldChatAsk,
   InPlaceAsk,
   openAskMedia,
@@ -135,9 +134,9 @@ function InPlaceThreadAsk({
 
 const AS_IT_STANDS = (card: ReactNode) => card;
 
-type AskOptions = NonNullable<ComponentProps<typeof AgentTranscript>["chatAskOptions"]>;
+type AskOptions = ReturnType<typeof optionMedia>;
 
-const NO_OPTIONS: ReturnType<AskOptions> = [];
+const NO_OPTIONS: AskOptions = [];
 
 export interface ChatAskDrawing {
   readonly asks: readonly ChatThreadAsk<Parameters<typeof rowMessageParts>[0]>[];
@@ -145,8 +144,8 @@ export interface ChatAskDrawing {
   readonly chatAsk: (messageId: string, composed?: boolean) => ReactNode;
   readonly chatAskMedia: (itemId: string) => ChatAskMedia;
   readonly chatAskWaiting: (messageId: string) => string | undefined;
-  readonly chatAskOptions: AskOptions;
-  readonly threadAskOptions: AskOptions;
+  readonly chatAskOptions: (messageId: string, composed?: boolean) => AskOptions;
+  readonly threadAskOptions: (threadId: string) => AskOptions;
   readonly threadAsk: (
     threadId: string,
     row: ReactNode,
@@ -451,23 +450,30 @@ export function useChatAskDrawing({
     [mergedByMessage, readerId],
   );
 
-  const chatAskOptions = useCallback<AskOptions>(
-    (messageId) => {
+  const chatAskOptions = useCallback(
+    (messageId: string, composed = false) => {
       const row = mergedByMessage.get(messageId);
 
       if (row === undefined) return NO_OPTIONS;
+      const kept = messagesOf(row.id);
+
+      if (setupItemAsked(rowItem(row, kept)) !== undefined) return NO_OPTIONS;
+      const open = chatAskOf(rowItem(row), readerId);
+      const answerable = thread === undefined || composed;
       const surface = thread === undefined ? CHAT_ASK_SURFACE.CHAT : CHAT_ASK_SURFACE.THREAD;
 
       const ask =
-        chatAskOf(rowItem(row), readerId)?.ask ?? chatSetAsideAsk(row, messagesOf(row.id), surface);
+        answerable && open?.kind === CHAT_ASK.READER
+          ? open.ask
+          : heldAskShown(row, kept, readerId, surface);
 
       return ask === undefined ? NO_OPTIONS : optionMedia(ask, chatAskMedia(row.id).doors);
     },
     [mergedByMessage, thread, readerId, messagesOf, chatAskMedia],
   );
 
-  const threadAskOptions = useCallback<AskOptions>(
-    (threadId) => {
+  const threadAskOptions = useCallback(
+    (threadId: string) => {
       const row = asking.get(threadId);
       const ask = row === undefined ? undefined : chatAskOf(rowItem(row), readerId);
 

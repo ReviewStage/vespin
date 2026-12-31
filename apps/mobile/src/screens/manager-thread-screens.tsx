@@ -824,6 +824,13 @@ export function ManagerThread({
     [drawnChatAsk, composedAskId],
   );
 
+  const drawnAskOptions = askDrawing.chatAskOptions;
+
+  const chatAskOptions = useCallback(
+    (messageId: string) => drawnAskOptions(messageId, messageId === composedAskId),
+    [drawnAskOptions, composedAskId],
+  );
+
   const managerFace = chatFaces?.faces.manager;
 
   const pictureOrigin = useMemo(
@@ -926,7 +933,7 @@ export function ManagerThread({
                 setupResult={drawSetupResult}
                 asking={transcriptAsking}
                 chatAskWaiting={askDrawing.chatAskWaiting}
-                chatAskOptions={askDrawing.chatAskOptions}
+                chatAskOptions={chatAskOptions}
               />
             </PictureOriginProvider>
           </ChipPullRequestsProvider>
