@@ -79,13 +79,15 @@ function agentLineWords({ text }: LinkedAgentLine): string {
   return agentMessageWords(text) ?? text;
 }
 
+export const DELETED_AGENT_ID = "00000000-0000-0000-0000-000000000000";
+
 export function agentLinePreviewOf(agent: Agent, line: LinkedAgentLine): MessagePreview {
   const words = agentLineWords(line);
   const text = cutText(words, MESSAGE_PREVIEW_BOUNDS.MAX_TEXT_CHARS);
 
   return {
     authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-    authorAgentId: line.senderAgentId,
+    authorAgentId: line.senderAgentId ?? DELETED_AGENT_ID,
     authorName: line.senderName ?? "",
     at: line.placedAt.getTime(),
     sourceKind: MESSAGE_PREVIEW_SOURCE.CHAT,

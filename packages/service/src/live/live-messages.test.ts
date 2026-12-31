@@ -1925,7 +1925,7 @@ it.layer(getTestDB())("the copies kept with a message", (it) => {
         parts: [{ type: "text", text: "See this" }],
         metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
         sender: MESSAGE_SENDER.AGENT,
-        senderAgentId: randomUUID(),
+        senderAgentId: agentId,
         placedAt: new Date("2026-12-20T10:00:00Z"),
       });
       const linked = { agentId: randomUUID(), messageId: "e5f6a7b8" };

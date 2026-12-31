@@ -7,6 +7,7 @@ import { Effect, Option } from "effect";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
+import { agentTable } from "../../schemas/agent.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import { messages } from "../../schemas/storage.js";
 import { MESSAGE_SENDER } from "../../storage-vocabulary.js";
@@ -238,6 +239,17 @@ it.layer(getTestDB())("a linked message", (it) => {
           elsewhere: Option.none(),
           typed: Option.none(),
         });
+
+        yield* Database.use((db) => db.delete(agentTable).where(eq(agentTable.id, sender)));
+
+        expect(yield* readLinkedAgentLine(owner, told)).toEqual(
+          Option.some({
+            senderAgentId: null,
+            senderName: "Worker",
+            text: "Opened the pull request.",
+            placedAt: SENT,
+          }),
+        );
       }),
   );
 });
