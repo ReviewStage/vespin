@@ -215,7 +215,6 @@ export const agentSync = defineSyncTable(agentTable, {
       on: TOPIC_ON.DELETE,
       changes: [
         agentTable.githubAccess,
-        agentTable.repository,
         agentTable.userId,
         agentTable.organizationId,
         agentTable.taskId,

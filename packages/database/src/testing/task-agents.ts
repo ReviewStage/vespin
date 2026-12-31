@@ -7,7 +7,7 @@ import {
   INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
 } from "@repo/features/inbox-wire";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Clock, Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -17,7 +17,9 @@ import {
 } from "../models/agent-session-sandboxes.js";
 import { createAgent } from "../models/agent-store.js";
 import { closeToEveryone, openToEveryone } from "../models/manager-everyone-store.js";
+import { PRIMARY_POSITION } from "../models/primary-repository.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentRepository } from "../schemas/agent-repository.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { managerMember } from "../schemas/manager-member.js";
 import { conversations } from "../schemas/storage.js";
@@ -29,6 +31,33 @@ import {
 } from "../storage-vocabulary.js";
 import { createTask } from "./tasks.js";
 import { openWorkspace } from "./workspaces.js";
+
+export const setPrimaryRepository = (
+  agentId: string,
+  repository: string | null,
+  branches: Partial<Pick<typeof agentRepository.$inferInsert, "baseBranch" | "headBranch">> = {},
+) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    if (repository === null) {
+      yield* db
+        .delete(agentRepository)
+        .where(
+          and(eq(agentRepository.agentId, agentId), eq(agentRepository.position, PRIMARY_POSITION)),
+        );
+
+      return;
+    }
+
+    yield* db
+      .insert(agentRepository)
+      .values({ agentId, position: PRIMARY_POSITION, repository, ...branches })
+      .onConflictDoUpdate({
+        target: [agentRepository.agentId, agentRepository.position],
+        set: { repository, ...branches },
+      });
+  });
 
 export const openTaskAgent = (userId: string, organizationId: string, taskId: string) =>
   Effect.gen(function* () {
@@ -46,9 +75,9 @@ export const openTaskAgent = (userId: string, organizationId: string, taskId: st
       conversationId,
       model: "anthropic/claude-opus-5.5",
       effort: "high",
-      repository: "acme/api",
       idempotencyKey: randomUUID(),
     });
+    yield* setPrimaryRepository(id, "acme/api");
 
     return id;
   });
@@ -145,7 +174,7 @@ export const madeManagerInPlace = (
   agentId: string,
   values: Pick<
     Partial<typeof agentTable.$inferInsert>,
-    "permissionMode" | "repository" | "sandboxProvider" | "taskId"
+    "permissionMode" | "sandboxProvider" | "taskId"
   > = {},
 ) =>
   Effect.gen(function* () {

@@ -70,6 +70,7 @@ import {
   openAccount,
   openPrivateManager,
   openWorkspace,
+  setPrimaryRepository,
   startTask,
   updateTask,
   WORKSPACE_ROLE,
@@ -923,16 +924,15 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         yield* Database.use((db) =>
-          db
-            .update(agentTable)
-            .set({ repository, cwd: "/workspace" })
-            .where(eq(agentTable.id, agent.id)),
+          db.update(agentTable).set({ cwd: "/workspace" }).where(eq(agentTable.id, agent.id)),
         );
 
         if (repository === null) {
           yield* Database.use((db) =>
             db.execute(sql`delete from agent_repository where agent_id = ${agent.id}`),
           );
+        } else {
+          yield* setPrimaryRepository(agent.id, repository);
         }
 
         const managed = yield* workspaceDb(
@@ -1722,7 +1722,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           github,
         );
 
-        yield* madeManagerInPlace(agent.id, { repository: null });
+        yield* madeManagerInPlace(agent.id);
+        yield* setPrimaryRepository(agent.id, null);
 
         yield* Effect.exit(deliveredOpen(sessions, yield* writtenLine(agent, "Triage the inbox.")));
 

@@ -76,6 +76,7 @@ import {
   openPrivateTask,
   openRunningTurn,
   openWorkspace,
+  setPrimaryRepository,
   startTask,
   takeChatLine,
   WORKSPACE_ROLE,
@@ -4820,8 +4821,9 @@ test("update_task puts a task under a Manager by its agent link or bare id, whic
     Effect.gen(function* () {
       yield* (yield* Database)
         .update(agentTable)
-        .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: RELAY_FULL_NAME })
+        .set({ githubAccess: GITHUB_ACCESS.TOKEN })
         .where(eq(agentTable.id, own.id));
+      yield* setPrimaryRepository(own.id, RELAY_FULL_NAME);
     }),
   );
 
@@ -5485,8 +5487,9 @@ async function openTokenTask(userId: string, workspaceId: string, repository: st
     Effect.gen(function* () {
       yield* (yield* Database)
         .update(agentTable)
-        .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository })
+        .set({ githubAccess: GITHUB_ACCESS.TOKEN })
         .where(eq(agentTable.id, agent.id));
+      yield* setPrimaryRepository(agent.id, repository);
     }),
   );
 
@@ -5533,7 +5536,7 @@ test("list_agents, read_agent, and read_agent_changes never name an agent its st
     Effect.flatMap(Database, (db) =>
       db
         .update(task)
-        .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+        .set({ githubAccess: GITHUB_ACCESS.TOKEN })
         .where(eq(task.id, agents.caller.taskId)),
     ),
   );
@@ -6348,8 +6351,9 @@ test("list_tasks counts each task's open pull requests once and its agents at wo
         .where(eq(turns.id, pausedTurn));
       yield* db
         .update(agentTable)
-        .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+        .set({ githubAccess: GITHUB_ACCESS.TOKEN })
         .where(eq(agentTable.id, hidden.id));
+      yield* setPrimaryRepository(hidden.id, "acme/private");
     }),
   );
 

@@ -38,7 +38,13 @@ import { sandboxPoolTable } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+  setPrimaryRepository,
+} from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { temporaryDirectory } from "@repo/runtime/testing";
 import { type CommandRun, SANDBOX_IDS, SandboxRegistry } from "@repo/sandbox";
@@ -560,9 +566,10 @@ it.effect(
       yield* Database.use((db) =>
         db
           .update(agentTable)
-          .set({ sandboxProvider: MEMORY_PROVIDER, repository: null })
+          .set({ sandboxProvider: MEMORY_PROVIDER })
           .where(eq(agentTable.id, agentId)),
       );
+      yield* setPrimaryRepository(agentId, null);
       yield* settledSessionSandbox(
         { sessionId: session, agentId, recordedAt: RECORDED_AT },
         SANDBOX_HOME,
@@ -873,11 +880,9 @@ it.effect(
       const { agentId, session, context } = yield* forkStanding(undefined);
 
       yield* Database.use((db) =>
-        db
-          .update(agentTable)
-          .set({ cwd: "/workspace", repository: "Acme/Relay" })
-          .where(eq(agentTable.id, agentId)),
+        db.update(agentTable).set({ cwd: "/workspace" }).where(eq(agentTable.id, agentId)),
       );
+      yield* setPrimaryRepository(agentId, "Acme/Relay");
 
       const machine = yield* sandboxLifecycle(context).onSession(session);
 

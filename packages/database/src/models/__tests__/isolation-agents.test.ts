@@ -19,7 +19,7 @@ import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-ru
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { TURN_STATUS } from "@repo/wire";
 import { MANAGER_BACKGROUND_KIND, type ManagerBackground } from "@repo/wire/agents";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { Clock, DateTime, Effect, Exit, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -45,13 +45,13 @@ import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
-  migrationStatements,
   openAccount,
   openChiefOfStaff,
   openManagerAgent,
   openTaskAgent,
   openWorkspace,
   pendingApprovalsOf,
+  setPrimaryRepository,
   startTask,
 } from "../../testing/index.js";
 import { answerApproval, readApproval, recordApprovalAsked } from "../agent-approvals.js";
@@ -192,10 +192,10 @@ it.layer(getTestDB())(
             ...(patch.kind === undefined ? undefined : { kind: patch.kind }),
             effort: "high",
             prompt: "Sweep the flaky tests.",
-            repository: patch.repository ?? "acme/api",
             idempotencyKey: randomUUID(),
             ...(patch.createdAt === undefined ? undefined : { createdAt: patch.createdAt }),
           });
+          yield* setPrimaryRepository(id, patch.repository ?? "acme/api");
 
           if (patch.kind === AGENT_KIND.MANAGER) yield* openToEveryone(id);
 
@@ -1727,62 +1727,67 @@ it.layer(getTestDB())(
           }),
       );
 
-      it.effect("hold the first at position 0, from its start or from the backfill", () =>
-        Effect.gen(function* () {
-          const client = yield* SqlClient.SqlClient;
-          const owner = yield* openAccount;
-          const workspace = yield* openWorkspace(owner);
+      it.effect(
+        "hold the first at position 0, from its start or from the previous deployment's writes to agent",
+        () =>
+          Effect.gen(function* () {
+            const client = yield* SqlClient.SqlClient;
+            const owner = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
 
-          const agentId = yield* startedIn(owner, workspace, "acme/api", [
-            { repository: "acme/web" },
-          ]);
+            const agentId = yield* startedIn(owner, workspace, "acme/api", [
+              { repository: "acme/web" },
+            ]);
 
-          const none = yield* startedIn(owner, workspace, null);
-          yield* updateAgentBranch(owner, agentId, "agent/bump");
+            const none = yield* startedIn(owner, workspace, null);
+            yield* updateAgentBranch(owner, agentId, "agent/bump");
 
-          const rowsOf = (id: string) =>
-            Database.use((db) =>
-              db
-                .select({
-                  position: agentRepository.position,
-                  repository: agentRepository.repository,
-                  baseBranch: agentRepository.baseBranch,
-                  headBranch: agentRepository.headBranch,
-                })
-                .from(agentRepository)
-                .where(eq(agentRepository.agentId, id))
-                .orderBy(asc(agentRepository.position)),
+            const rowsOf = (id: string) =>
+              Database.use((db) =>
+                db
+                  .select({
+                    position: agentRepository.position,
+                    repository: agentRepository.repository,
+                    baseBranch: agentRepository.baseBranch,
+                    headBranch: agentRepository.headBranch,
+                  })
+                  .from(agentRepository)
+                  .where(eq(agentRepository.agentId, id))
+                  .orderBy(asc(agentRepository.position)),
+              );
+
+            const rows = [
+              {
+                position: 0,
+                repository: "acme/api",
+                baseBranch: "release",
+                headBranch: "agent/bump",
+              },
+              { position: 1, repository: "acme/web", baseBranch: null, headBranch: null },
+            ];
+
+            assert.deepEqual(yield* rowsOf(agentId), rows);
+
+            yield* client`update agent set branch = 'agent/next' where id = ${agentId}`;
+
+            assert.deepEqual(yield* rowsOf(agentId), [
+              { ...rows[0], headBranch: "agent/next" },
+              rows[1],
+            ]);
+
+            yield* updateAgentBranch(owner, agentId, "agent/last");
+            yield* client`update agent set repository = 'acme/moved' where id = ${agentId}`;
+
+            assert.deepEqual(yield* rowsOf(agentId), [
+              { ...rows[0], repository: "acme/moved", headBranch: "agent/last" },
+              rows[1],
+            ]);
+            assert.deepEqual(yield* rowsOf(none), []);
+            assert.deepEqual(
+              (yield* readAgentRepositories(owner, agentId)).map((each) => each.repository),
+              ["acme/moved", "acme/web"],
             );
-
-          const rows = [
-            {
-              position: 0,
-              repository: "acme/api",
-              baseBranch: "release",
-              headBranch: "agent/bump",
-            },
-            { position: 1, repository: "acme/web", baseBranch: null, headBranch: null },
-          ];
-
-          assert.deepEqual(yield* rowsOf(agentId), rows);
-
-          yield* Database.use((db) =>
-            db
-              .delete(agentRepository)
-              .where(and(eq(agentRepository.agentId, agentId), eq(agentRepository.position, 0))),
-          );
-
-          const statements = yield* migrationStatements("20261225220804_agent_repository_primary");
-
-          yield* Effect.forEach(statements, (statement) => client.unsafe(statement));
-
-          assert.deepEqual(yield* rowsOf(agentId), rows);
-          assert.deepEqual(yield* rowsOf(none), []);
-          assert.deepEqual(
-            (yield* readAgentRepositories(owner, agentId)).map((each) => each.repository),
-            ["acme/api", "acme/web"],
-          );
-        }),
+          }),
       );
     });
 

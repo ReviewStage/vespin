@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { PRIMARY_BASE_BRANCH, PRIMARY_REPOSITORY } from "@repo/database/models/primary-repository";
 import { listTasks } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -240,8 +241,8 @@ const agentsOf = (userId: string) =>
         permissionMode: agentTable.permissionMode,
         payer: agentTable.payer,
         kind: agentTable.kind,
-        repository: agentTable.repository,
-        startBranch: agentTable.startBranch,
+        repository: PRIMARY_REPOSITORY,
+        startBranch: PRIMARY_BASE_BRANCH,
       })
       .from(agentTable)
       .where(eq(agentTable.userId, userId)),

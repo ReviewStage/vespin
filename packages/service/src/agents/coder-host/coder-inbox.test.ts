@@ -17,6 +17,7 @@ import {
   leaveWorkspace,
   openManagerAgent,
   openWorkspace,
+  setPrimaryRepository,
   startTask,
 } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -735,8 +736,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         const { workspaceId: _same, ...hidden } = yield* agentOn(agent.userId, tokenTask);
         yield* db
           .update(agentTable)
-          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
           .where(eq(agentTable.id, hidden.agentId));
+        yield* setPrimaryRepository(hidden.agentId, "acme/private");
         yield* post(hidden, QUEUE);
         const [item] = yield* taskInboxItems(yield* memberDb(agent.userId), hidden.taskId);
         assert.ok(item);
@@ -762,8 +764,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         const { workspaceId: _sibling, ...sibling } = yield* agentOn(agent.userId, tokenTask);
         yield* db
           .update(agentTable)
-          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
           .where(eq(agentTable.id, sibling.agentId));
+        yield* setPrimaryRepository(sibling.agentId, "acme/private");
 
         const fromSibling = yield* listThreads(sibling, input({ of: { agentId: hidden.agentId } }));
         assert.deepEqual(

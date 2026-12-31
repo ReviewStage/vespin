@@ -27,6 +27,7 @@ import {
   joinWorkspace,
   openChiefOfStaff,
   openWorkspace,
+  setPrimaryRepository,
 } from "@repo/database/testing";
 import { BOOT_FAILURE, BOOT_PHASE, BOOT_STEP } from "@repo/features/agent-boot";
 import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
@@ -302,8 +303,9 @@ it.layer(SUITE)("a started agent's final message handed to its starter", (it) =>
       const db = yield* Database;
       yield* db
         .update(agentTable)
-        .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+        .set({ githubAccess: GITHUB_ACCESS.TOKEN })
         .where(eq(agentTable.id, agent.id));
+      yield* setPrimaryRepository(agent.id, "acme/private");
 
       yield* endedAt(agent, RUN_STATUS.FAILED, T0, REPORT).pipe(
         Effect.provide(reporting(agentSessions)),
