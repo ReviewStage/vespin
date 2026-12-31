@@ -120,8 +120,6 @@ export * from "./inbox-message-alias.js";
 
 export * from "./inbox-message-version.js";
 
-export * from "./inbox-ranking.js";
-
 export * from "./installed-skill.js";
 
 export * from "./integration.js";
