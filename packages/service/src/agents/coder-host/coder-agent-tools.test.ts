@@ -4433,9 +4433,7 @@ test("create_task and read_task refuse in the task's own words when the store fa
   };
 
   expect(
-    await withoutTable("task_number_counter", () =>
-      call(AGENT_TOOL.CREATE_TASK, asked, "call-unsaved"),
-    ),
+    await withoutTable("organization", () => call(AGENT_TOOL.CREATE_TASK, asked, "call-unsaved")),
   ).toEqual(notSaved);
   expect(
     await withoutTable("follower", () => call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations })),
