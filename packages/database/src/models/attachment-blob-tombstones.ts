@@ -122,6 +122,16 @@ export function dropAttachmentBlobTombstones(
   );
 }
 
+export function tombstoneBlobAfter(key: string, seconds: number): TombstoneEffect<void> {
+  return Effect.asVoid(
+    Database.use((db) =>
+      db
+        .insert(attachmentBlobTombstone)
+        .values({ key, createdAt: sql`clock_timestamp() + make_interval(secs => ${seconds})` }),
+    ),
+  );
+}
+
 export interface AttachmentUpload {
   readonly id: string;
   readonly keys: readonly string[];

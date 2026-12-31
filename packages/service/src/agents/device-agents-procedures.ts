@@ -3,7 +3,6 @@ import type { DeviceDatabase } from "@repo/database/core/scoped-db";
 import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
-  answerDeviceAgentRequest,
   claimDeviceAgentRequest,
   openDeviceAgentLaunches,
   stepDeviceAgentLaunch,
@@ -81,6 +80,7 @@ import {
   deviceSandboxRequestsFor,
   settledDeviceAgentLine,
 } from "./device-agent.js";
+import { keptDeviceAnswer } from "./device-answer-blob.js";
 import { macSeedWarmed, pinnedImage } from "./host-workspace-seed.js";
 import { removeAccountHost } from "./hosts-procedures.js";
 import { settleLostHostTurns } from "./lost-host-turns.js";
@@ -453,9 +453,7 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       yield* followed(context.db, input.deviceId);
 
       return yield* keptOrNotFound(
-        yield* hostedStoreOrUnavailable(
-          answerDeviceAgentRequest(context.db, input.id, input.answer),
-        ),
+        yield* hostedStoreOrUnavailable(keptDeviceAnswer(context.db, input.id, input.answer)),
       );
     }),
     sandboxRequests: deviceAgents.sandboxRequests.effect(function* ({ context, input }) {
