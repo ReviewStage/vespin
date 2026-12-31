@@ -81,6 +81,7 @@ export function modifiedKey(event: Pick<KeyPress, "altKey" | "ctrlKey" | "metaKe
 export function keyElsewhere(event: React.KeyboardEvent<HTMLElement>): boolean {
   return (
     isTypingKey(event) ||
+    (event.target instanceof Node && !event.currentTarget.contains(event.target)) ||
     (event.target instanceof Element && event.target.closest('[role="menu"]') !== null)
   );
 }

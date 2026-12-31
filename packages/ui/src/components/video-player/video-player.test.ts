@@ -10,6 +10,7 @@ const roots: Root[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
+  document.documentElement.removeAttribute("data-ui-room");
   vi.restoreAllMocks();
 });
 
@@ -161,4 +162,19 @@ test("keys pressed in the speed menu move through it and leave the video alone",
   press("Escape");
   expect(speedButton().getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(speedButton());
+});
+
+test("a key pressed on the speed sheet around its rows leaves the video alone", () => {
+  document.documentElement.setAttribute("data-ui-room", "narrow");
+  drawWithComposer();
+  const video = document.querySelector("video");
+  act(() => speedButton().click());
+  const sheet = document.querySelector<HTMLElement>(".ui-dialog");
+
+  if (video === null || sheet === null) throw new Error("the video or its sheet was not drawn");
+  expect(sheet.querySelector('[role="menu"]')).not.toBeNull();
+  claimedOn(sheet, ["k", ">"]);
+
+  expect(video.play).not.toHaveBeenCalled();
+  expect(video.playbackRate).toBe(1);
 });
