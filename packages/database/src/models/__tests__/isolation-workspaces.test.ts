@@ -491,6 +491,81 @@ it.layer(getTestDB())(
         }),
       );
 
+      it.effect("a run naming another workspace's agent is not read", () =>
+        Effect.gen(function* () {
+          const { userId, workspace } = yield* openOwnedWorkspace;
+          const elsewhere = yield* openWorkspace(userId);
+          yield* recordScriptRun({
+            organizationId: workspace,
+            agentId: yield* openAgentOnOwnTask(userId, elsewhere),
+            script: INSTALL,
+            repository: null,
+            exitCode: 0,
+            ranAt: AT,
+          });
+
+          assert.deepEqual(
+            yield* listScriptRuns(yield* workspaceDb(userId, workspace, WORKSPACE_ROLE.OWNER)),
+            [],
+          );
+        }),
+      );
+
+      it.effect(
+        "each script keeps its latest run, whatever order runs land in and however the repository is cased, until its agent is deleted",
+        () =>
+          Effect.gen(function* () {
+            const { userId, workspace, agentId } = yield* openOwnedWorkspace;
+            const later = yield* openAgentOnOwnTask(userId, workspace);
+            const owned = yield* workspaceDb(userId, workspace, WORKSPACE_ROLE.OWNER);
+            const { SETUP } = CLOUD_SETUP_SCRIPT;
+
+            const ran = (
+              agent: string,
+              repository: string | null,
+              exitCode: number,
+              seconds: number,
+            ) =>
+              recordScriptRun({
+                organizationId: workspace,
+                agentId: agent,
+                script: repository === null ? INSTALL : SETUP,
+                repository,
+                exitCode,
+                ranAt: new Date(AT.getTime() + seconds * 1000),
+              });
+
+            const listed = Effect.map(listScriptRuns(owned), (runs) =>
+              runs
+                .map(({ repository, exitCode, ranAt, agent }) => ({
+                  repository,
+                  exitCode,
+                  seconds: (ranAt.getTime() - AT.getTime()) / 1000,
+                  agentId: agent.id,
+                }))
+                .toSorted((a, b) => (a.repository ?? "").localeCompare(b.repository ?? "")),
+            );
+
+            yield* ran(agentId, null, 1, 0);
+            yield* ran(agentId, null, 2, 0);
+            yield* ran(agentId, "Acme/Relay", 3, 0);
+            yield* ran(later, "acme/relay", 4, 10);
+            yield* ran(agentId, "acme/relay", 5, 5);
+            yield* ran(agentId, "acme/web", 6, 0);
+
+            const install = { repository: null, exitCode: 2, seconds: 0, agentId };
+            const web = { repository: "acme/web", exitCode: 6, seconds: 0, agentId };
+            assert.deepEqual(yield* listed, [
+              install,
+              { repository: "acme/relay", exitCode: 4, seconds: 10, agentId: later },
+              web,
+            ]);
+
+            yield* Database.use((db) => db.delete(agentTable).where(eq(agentTable.id, later)));
+            assert.deepEqual(yield* listed, [install, web]);
+          }),
+      );
+
       it.effect("a member reads no run of an agent on a task they do not see", () =>
         Effect.gen(function* () {
           const starter = yield* openAccount;

@@ -22,6 +22,7 @@ import {
   deleteReadStateForTargets,
 } from "@repo/database/models/read-state";
 import { workspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
+import { deleteScriptRuns } from "@repo/database/models/workspace-sandbox-script-run-store";
 import { workspaceSeedsIn } from "@repo/database/models/workspace-seeds";
 import {
   workspaceAgentConversations,
@@ -168,6 +169,11 @@ export const afterWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/afterWorksp
     yield* forgetDeletedCommentThreads(pending.commentThreadIds).pipe(
       Effect.catch((failure) =>
         Effect.logError("The workspace's deletion left its comments' read marks standing", failure),
+      ),
+    );
+    yield* deleteScriptRuns(pending).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The workspace's deletion left its script runs standing", failure),
       ),
     );
     yield* attachmentBlobPurgeNudged;
