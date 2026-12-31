@@ -685,7 +685,7 @@ const deviceAgentRequestSync = defineSyncTable(deviceAgentRequest, {
     { kind: TOPIC.ACCOUNT, column: deviceAgentRequest.userId },
     { kind: TOPIC.DEVICE, column: deviceAgentRequest.deviceId },
   ],
-  ignore: [deviceAgentRequest.bytes],
+  ignore: [deviceAgentRequest.bytesBlobKey, deviceAgentRequest.byteCount],
 });
 
 const sandboxRequestSync = defineSyncTable(sandboxRequest, {
