@@ -14,7 +14,7 @@ import {
   readAgentContext,
   readAgentRouting,
 } from "@repo/database/models/agent-store";
-import { copySessionEntries, holdsSession } from "@repo/database/models/claude-session-entries";
+import { copySessions, holdsSession } from "@repo/database/models/claude-session-segments";
 import { readForkCut, readNativeRewind } from "@repo/database/models/conversation-rewind";
 import { standsBeforeSwitch } from "@repo/database/models/message-reads";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
@@ -656,9 +656,7 @@ const carriedSessionOf = Effect.fnUntraced(function* (
 
   if ((yield* runtime) !== read.runtime) return undefined;
 
-  const held = yield* hostedStoreOrUnavailable(
-    holdsSession(source.userId, source.conversationId, read.nativeSession),
-  );
+  const held = yield* hostedStoreOrUnavailable(holdsSession(source, read.nativeSession));
 
   if (!held) return undefined;
   const cut = yield* sessionCutOf(from);
@@ -810,7 +808,7 @@ export const openedTakingOver = <E, R>(
       }));
 
       yield* hostedStoreOrUnavailable(
-        copySessionEntries(
+        copySessions(
           { userId: from.source.userId, conversationId: from.source.conversationId },
           agent.conversationId,
           Option.getOrUndefined(rekey),

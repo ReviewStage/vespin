@@ -62,6 +62,7 @@ export const conversations = pgTable(
     dispatchClaimedAt: timestamptz("dispatch_claimed_at"),
     dispatchLine: uuid("dispatch_line"),
     delegation: jsonb("delegation").$type<ConversationDelegation>(),
+    brokenSessions: text("broken_sessions").array().notNull().default([]),
   },
   (table) => [
     uniqueIndex("conversations_standing_main")

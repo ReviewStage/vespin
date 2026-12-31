@@ -8,7 +8,7 @@ import {
   holdsSession,
   markSessionBroken,
   sessionBroken,
-} from "@repo/database/models/claude-session-entries";
+} from "@repo/database/models/claude-session-segments";
 import { readNativeRewind } from "@repo/database/models/conversation-rewind";
 import { holdsSessionClearedMark } from "@repo/database/models/message-reads";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
@@ -37,7 +37,8 @@ export const lostSessionMarked = (ctx: RunnerContext, agent: Agent) =>
       Option.flatMapNullishOr(routing, (read) => read.nativeSession),
     );
 
-    if (own !== undefined) yield* markSessionBroken(ctx.userId, agent.conversationId, own);
+    if (own !== undefined)
+      yield* markSessionBroken({ userId: ctx.userId, conversationId: agent.conversationId }, own);
   });
 
 export const movedSinceSession = (ctx: RunnerContext, agent: Agent) =>
@@ -57,12 +58,13 @@ export const resumedSessionWhen = <CE, CR>(
 ) =>
   Effect.gen(function* () {
     const { conversationId } = agent;
+    const target = { userId: ctx.userId, conversationId };
     const { sessions } = HARNESS_SPEC[ctx.harness.harness];
 
     if (yield* movedSinceSession(ctx, agent)) return { replay: true } satisfies ResumedSession;
 
     if (!sessions.cut) {
-      const rewind = yield* readNativeRewind({ userId: ctx.userId, conversationId });
+      const rewind = yield* readNativeRewind(target);
 
       if (Option.isSome(rewind)) return { replay: true } satisfies ResumedSession;
     }
@@ -74,7 +76,7 @@ export const resumedSessionWhen = <CE, CR>(
     );
 
     if (own !== undefined) {
-      if (yield* holdsSession(ctx.userId, conversationId, own)) {
+      if (yield* holdsSession(target, own)) {
         return { resume: own } satisfies ResumedSession;
       }
 
@@ -91,8 +93,8 @@ export const resumedSessionWhen = <CE, CR>(
 
     if (source === undefined || !(yield* created)) return {};
 
-    if (yield* holdsSessionClearedMark({ userId: ctx.userId, conversationId })) return {};
-    const held = yield* holdsSession(ctx.userId, conversationId, source);
+    if (yield* holdsSessionClearedMark(target)) return {};
+    const held = yield* holdsSession(target, source);
 
     if (!held) return {} satisfies ResumedSession;
     const cut = agent.startedFrom?.cutBefore;

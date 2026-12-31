@@ -192,17 +192,6 @@
     "hasChiefOfStaff",
     "workspacesWithoutChiefOfStaff"
   ],
-  "packages/database/src/models/claude-session-entries.ts": [
-    "appendSessionEntries",
-    "deleteSessionEntries",
-    "holdsSession",
-    "listSessionEntrySessions",
-    "listSessionEntrySubkeys",
-    "loadSessionEntries",
-    "loadSessionEntryPage",
-    "markSessionBroken",
-    "readSessionEntryOfUuid"
-  ],
   "packages/database/src/models/comment-thread-reads.ts": [
     "commentThreadMarked",
     "commentThreadWritten"

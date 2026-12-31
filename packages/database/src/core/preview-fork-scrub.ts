@@ -263,6 +263,8 @@ const scrub = (environment: Environment) =>
       `,
     );
 
+    yield* sql`truncate claude_session_segment, claude_session_blob, attachment_blob_tombstone`;
+
     return {
       outcome: PREVIEW_FORK_SCRUB_OUTCOME.SCRUBBED,
       neonBranch,

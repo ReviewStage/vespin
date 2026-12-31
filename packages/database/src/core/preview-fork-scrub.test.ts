@@ -14,11 +14,14 @@ import { Effect, Option, Result } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { expect } from "vitest";
 import { createAutomation, recordAutomationRun } from "../models/automation-store.js";
+import { appendSessionSegment } from "../models/claude-session-segments.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentQueue, queuedMessage } from "../schemas/agent-queue.js";
 import { agentRunnerLeaseTable } from "../schemas/agent-runner-lease.js";
 import { agentWakeupTable } from "../schemas/agent-wakeup.js";
+import { attachmentBlobTombstone } from "../schemas/attachment-blob-tombstone.js";
 import { automation, automationRun } from "../schemas/automation.js";
+import { claudeSessionBlob, claudeSessionSegment } from "../schemas/claude-session-segment.js";
 import { sessionClaimTable } from "../schemas/session-claim.js";
 import { turns } from "../schemas/storage.js";
 import {
@@ -81,6 +84,18 @@ const openClonedState = Effect.gen(function* () {
   yield* db
     .insert(agentQueue)
     .values({ agentId, revision: 1, pausedBecause: QUEUE_PAUSE.TURN_FAILED });
+  yield* appendSessionSegment(
+    { userId, conversationId: agent.conversationId },
+    { projectKey: "-workspace-repository", sessionId },
+    {
+      blobKey: `session-segments/${randomUUID()}`,
+      byteCount: 1,
+      asideByteCount: 0,
+      mcpPrefixes: [],
+      entries: [],
+    },
+  );
+  yield* db.insert(attachmentBlobTombstone).values({ key: `attachments/${agentId}` });
   yield* db.insert(agentWakeupTable).values({ agentId, prompt: "Check CI", dueAt: HELD_UNTIL });
 
   const made = Option.getOrThrow(
@@ -146,6 +161,17 @@ const standingOf = (state: ClonedState) =>
       .from(agentWakeupTable)
       .where(eq(agentWakeupTable.agentId, state.agentId));
 
+    const segments = yield* db
+      .select({ blobKey: claudeSessionSegment.blobKey })
+      .from(claudeSessionSegment)
+      .innerJoin(claudeSessionBlob, eq(claudeSessionBlob.key, claudeSessionSegment.blobKey))
+      .where(eq(claudeSessionSegment.conversationId, state.conversationId));
+
+    const tombstones = yield* db
+      .select()
+      .from(attachmentBlobTombstone)
+      .where(eq(attachmentBlobTombstone.key, `attachments/${state.agentId}`));
+
     const [queue] = yield* db
       .select({ pausedBecause: agentQueue.pausedBecause })
       .from(agentQueue)
@@ -167,6 +193,8 @@ const standingOf = (state: ClonedState) =>
       claims: claims.length,
       queued: queued.length,
       wakeups: wakeups.length,
+      segments: segments.length,
+      tombstones: tombstones.length,
       paused: queue?.pausedBecause ?? null,
       enabled: made?.enabled,
       run: run?.status,
@@ -179,6 +207,8 @@ const UNTOUCHED = {
   claims: 1,
   queued: 1,
   wakeups: 1,
+  segments: 1,
+  tombstones: 1,
   paused: QUEUE_PAUSE.TURN_FAILED,
   enabled: true,
   run: AUTOMATION_RUN_STATUS.QUEUED,
@@ -190,6 +220,8 @@ const SCRUBBED = {
   claims: 0,
   queued: 0,
   wakeups: 0,
+  segments: 0,
+  tombstones: 0,
   paused: null,
   enabled: false,
   run: AUTOMATION_RUN_STATUS.SKIPPED,

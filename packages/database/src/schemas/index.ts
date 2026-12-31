@@ -60,7 +60,7 @@ export * from "./base-snapshot.js";
 
 export * from "./chief-of-staff-round.js";
 
-export * from "./claude-session-entry.js";
+export * from "./claude-session-segment.js";
 
 export * from "./comment-thread-read.js";
 
