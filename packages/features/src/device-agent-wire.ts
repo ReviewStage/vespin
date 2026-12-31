@@ -191,7 +191,7 @@ const deviceAgentProbeFields = {
   size: EffectSchema.NullOr(EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0))),
 };
 
-export const deviceAgentAnswerSchema = EffectSchema.Union([
+const deviceAgentAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({
     kind: EffectSchema.Literal(DEVICE_AGENT_REQUEST_KIND.READ_FILE),
     bytes: EffectSchema.NullOr(
