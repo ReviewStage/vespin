@@ -17,6 +17,7 @@ import {
   MAC_APP_ICON_STANDING,
   readMacAppIcon,
 } from "@repo/database/models/mac-app-icon-store";
+import { holdPush, takeAbsentHoldsOf } from "@repo/database/models/held-push-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { readLastActive, stampPresence } from "@repo/database/models/presence-store";
 import {
@@ -668,6 +669,10 @@ it.effect(
 
         yield* stampPresence(ada.id);
         yield* stampPresence(grace.id);
+        const adaDb = yield* memberDb(ada.id);
+        const graceDb = yield* memberDb(grace.id);
+        yield* holdPush(adaDb, { agentId, turnId: "turn-of-ada" });
+        yield* holdPush(graceDb, { agentId: theirAgent, turnId: "turn-of-grace" });
 
         for (const { id } of [ada, grace])
           yield* keepMacAppIcon(id, "com.apple.Safari", {
@@ -746,6 +751,8 @@ it.effect(
         assert.ok(Option.isSome(yield* readLastActive(grace.id)));
         assert.ok(Option.isNone(yield* readMacAppIcon(ada.id, "com.apple.Safari")));
         assert.ok(Option.isSome(yield* readMacAppIcon(grace.id, "com.apple.Safari")));
+        assert.deepEqual(yield* takeAbsentHoldsOf(adaDb, new Date()), []);
+        assert.equal((yield* takeAbsentHoldsOf(graceDb, new Date())).length, 1);
       }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),
 );
