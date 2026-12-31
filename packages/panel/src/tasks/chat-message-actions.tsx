@@ -254,9 +254,11 @@ export function useMessageActions({
 
   const moreGroups = () => sections(more.open?.placement, present(forwarding), []);
 
-  const offered = sections(undefined, contextLeading, present(workItem)).length > 0;
+  const offered =
+    later !== undefined || sections(undefined, contextLeading, present(workItem)).length > 0;
 
-  const moreOffered = sections(undefined, present(forwarding), []).length > 0;
+  const moreOffered =
+    later !== undefined || sections(undefined, present(forwarding), []).length > 0;
 
   const barItems = (
     [
