@@ -199,13 +199,17 @@ const builderCreated = (
 
 const builderOwned = (workspaceId: string, name: string) =>
   Effect.gen(function* () {
-    yield* recordSandboxOwner({
-      sandboxName: name,
-      organizationId: workspaceId,
-      agentId: null,
-      userId: null,
-      createdAt: yield* DateTime.nowAsDate,
-    });
+    const { provider } = yield* Sandbox;
+    yield* recordSandboxOwner(
+      {
+        sandboxName: name,
+        organizationId: workspaceId,
+        agentId: null,
+        userId: null,
+        createdAt: yield* DateTime.nowAsDate,
+      },
+      provider,
+    );
   });
 
 const builderMade = (workspaceId: string, standing: SeedStanding) =>

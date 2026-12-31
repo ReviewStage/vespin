@@ -737,7 +737,7 @@ const createdRecorded = (
     const recordedAt = yield* DateTime.nowAsDate;
 
     const agentDeleted = yield* Effect.gen(function* () {
-      const owned = yield* recordAgentSandboxOwner(sandboxName, agentId, recordedAt);
+      const owned = yield* recordAgentSandboxOwner(sandboxName, agentId, api.provider, recordedAt);
 
       if (!owned && Option.isNone(yield* agentSandboxSiteOf(agentId))) return true;
 

@@ -45,7 +45,7 @@ import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { ImageNotReady, Sandbox, SandboxUnavailable } from "@repo/sandbox";
 import { WORKING_STYLE_DEFAULT } from "@repo/settings";
-import { MESSAGE_CHANNEL } from "@repo/wire";
+import { MESSAGE_CHANNEL, SANDBOX_PROVIDER } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import {
@@ -1674,13 +1674,16 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
           (yield* Clock.currentTimeMillis) - Duration.toMillis(inSecondRound),
         );
 
-        yield* recordSandboxOwner({
-          sandboxName: builder.name,
-          organizationId: agent.organizationId,
-          agentId: null,
-          userId: null,
-          createdAt: startedAt,
-        });
+        yield* recordSandboxOwner(
+          {
+            sandboxName: builder.name,
+            organizationId: agent.organizationId,
+            agentId: null,
+            userId: null,
+            createdAt: startedAt,
+          },
+          SANDBOX_PROVIDER.VERCEL,
+        );
 
         const opened = yield* sessions.open(yield* writtenLine(agent, "Push a branch."));
         assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
