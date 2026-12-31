@@ -11,7 +11,7 @@ BEGIN
 		INTO roots FROM (
 			SELECT "agent_id", "chat_id" FROM "inbox_message"
 			WHERE ("agent_id", "chat_id") > (after_agent, after_chat)
-				AND jsonb_path_exists("thread_summary", '$.repliers[*] ? (@.kind == "person" && @.userId != null && @.name != null)')
+				AND jsonb_path_exists("thread_summary", '$.repliers[*] ? (@.kind == "person" && @.name != null)')
 			ORDER BY "agent_id", "chat_id" LIMIT 100
 		) "due";
 		EXIT WHEN roots."agents" IS NULL;
