@@ -96,8 +96,6 @@ export * from "./later-item.js";
 
 export * from "./live-activity.js";
 
-export * from "./mac-app-icon.js";
-
 export * from "./machine-command.js";
 
 export * from "./machine-command-ask.js";
