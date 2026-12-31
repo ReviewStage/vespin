@@ -41,7 +41,7 @@ env:
             text: "Managers(, [0-9]+)?"
       - assertVisible: "Managers, [0-9]+"
       - assertVisible: "View options"
-      - assertVisible: "Add"
+      - assertNotVisible: "New section"
       - assertVisible:
           text: "Release manager"
           below:
@@ -88,6 +88,7 @@ env:
       - tapOn: "View options"
       - assertVisible: "Sort by"
       - assertVisible: "Collapse all"
+      - assertVisible: "New section"
       - waitForAnimationToEnd
       - takeScreenshot: dms-view-options
       - tapOn: "Expand all"
@@ -95,6 +96,13 @@ env:
           visible: "Cache workspace logos at the edge"
           timeout: 10000
       - waitForAnimationToEnd
+      - tapOn: "View options"
+      - tapOn: "New section"
+      - assertVisible: "Create section"
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          notVisible: "Create section"
+          timeout: 5000
       - tapOn: "View options"
       - tapOn: "Collapse all"
       - extendedWaitUntil:
