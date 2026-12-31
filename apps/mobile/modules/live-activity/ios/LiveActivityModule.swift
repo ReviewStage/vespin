@@ -33,6 +33,8 @@ private func keptPhoneRequest(path: String, body: (KeptPhone) -> [String: String
   return request
 }
 
+private let endedActivityStays: TimeInterval = 10 * 60
+
 enum CallRelevance {
   static let score: Double = 100
 }
@@ -186,6 +188,21 @@ public final class LiveActivityModule: Module {
       guard AgentsWidgetSnapshot.keep(state) else { throw AgentsWidgetNotKept() }
     }.runOnQueue(.main)
 
+    AsyncFunction("syncAgents") { (contentState: String) async throws -> Void in
+      let state = try JSONDecoder().decode(
+        AgentsActivityAttributes.ContentState.self, from: Data(contentState.utf8))
+      for activity in Activity<AgentsActivityAttributes>.activities where Self.stands(activity) {
+        var content = activity.content
+        content.state = state
+        if state.running > 0 {
+          await activity.update(content)
+        } else {
+          await activity.end(
+            content, dismissalPolicy: .after(Date(timeIntervalSinceNow: endedActivityStays)))
+        }
+      }
+    }
+
     AsyncFunction("endAll") { () async -> Void in
       for activity in Activity<AgentsActivityAttributes>.activities {
         await activity.end(nil, dismissalPolicy: .immediate)
@@ -277,11 +294,14 @@ public final class LiveActivityModule: Module {
 
   @MainActor private func keepAgentsWidget() {
     let shown = Activity<AgentsActivityAttributes>.activities.first { activity in
-      !superseded.contains(activity.id) && activity.activityState != .ended
-        && activity.activityState != .dismissed
+      !superseded.contains(activity.id) && Self.stands(activity)
     }
     guard let shown else { return }
     AgentsWidgetSnapshot.keep(shown.content.state)
+  }
+
+  private static func stands(_ activity: Activity<AgentsActivityAttributes>) -> Bool {
+    activity.activityState != .ended && activity.activityState != .dismissed
   }
 
   private static func standing(_ id: String) -> Activity<AgentsActivityAttributes>? {
