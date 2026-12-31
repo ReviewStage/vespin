@@ -26,7 +26,8 @@ These rules are easy to miss, and nothing in CI holds them:
   live deployment meets the new schema. Dropping or renaming what it still
   reads breaks production: drop it in a later pull request, once no deployed
   code reads it. They also run in a transaction
-  (`packages/database/README.md`), so never suggest `CONCURRENTLY`.
+  (`packages/database/README.md`), so suggest `CONCURRENTLY` only in one whose
+  first line is `-- no-transaction`.
 - Session replay: a person's words (a member's, Manager's, or device's name, a
   message) always stand inside `ReplayPrivate`, or `ReplayWords` with `masked`
   set (`AGENTS.md`, "Never").

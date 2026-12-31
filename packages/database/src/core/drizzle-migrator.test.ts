@@ -128,3 +128,38 @@ it.effect(
       ),
     ),
 );
+
+it.effect("a migration marked no-transaction runs outside one, and again after a failure", () =>
+  onFreshDatabase(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const { folder, write } = yield* syntheticMigrationsFolder;
+
+        const index = sql<{ readonly valid: boolean }>`
+          select indisvalid as valid from pg_index where indexrelid = to_regclass('public.label')
+        `;
+
+        yield* write(
+          FIRST,
+          `create table "first" (label text);\n--> statement-breakpoint\ninsert into "first" values ('same'), ('same')`,
+        );
+        yield* write(
+          SECOND,
+          `-- no-transaction\ndrop index concurrently if exists "label";\n--> statement-breakpoint\ncreate unique index concurrently "label" on "first" (label)`,
+        );
+        yield* write(THIRD);
+
+        yield* Effect.flip(runWebMigrations(folder));
+        expect(yield* recordedNames).toEqual([FIRST]);
+        expect(yield* index).toEqual([{ valid: false }]);
+
+        yield* sql`delete from "first"`;
+        expect(yield* runWebMigrations(folder)).toEqual([SECOND, THIRD]);
+        expect(yield* index).toEqual([{ valid: true }]);
+        expect(yield* recordedNames).toEqual([FIRST, SECOND, THIRD]);
+        expect(yield* runWebMigrations(folder)).toEqual([]);
+      }),
+    ),
+  ),
+);

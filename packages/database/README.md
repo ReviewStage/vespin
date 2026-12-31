@@ -17,8 +17,14 @@ The hosted store's schema, queries, and migrations.
 - A migration that syncs a table, or changes a synced table's columns, needs
   `sync:render`. Never write those triggers by hand.
 - Each migration runs in a transaction with a 5 s lock timeout, and the live
-  deployment keeps serving meanwhile. Write backfills and online indexes as
-  SQL that can run twice.
+  deployment keeps serving meanwhile.
+- A migration whose first line is `-- no-transaction` runs outside one, with no
+  lock timeout, for `CREATE INDEX CONCURRENTLY`, `VALIDATE CONSTRAINT`, or a
+  backfill that commits per batch. A failure leaves it pending, and the next
+  deploy runs it again from the top, so write SQL that can run twice: put
+  `DROP INDEX CONCURRENTLY IF EXISTS` before the `CREATE`, with a
+  `--> statement-breakpoint` between statements. Its `SET` lasts for the rest of
+  the run, so `RESET` it.
 - Dropping a column takes two deployments
   ([how](../../apps/web/server/README.md#dropping-a-column)).
 - Every foreign key names its `ON DELETE`. A column naming who did something on
