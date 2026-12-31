@@ -328,7 +328,7 @@ export function WorkspaceRepositories({
   useAnnounceShown(ANNOUNCE.POLITE, listing.reading ? WORDS.READING : "");
 
   const leaving = useLeaveQuestion(
-    changed && !saving.running,
+    changed,
     useStandingPlaceLeave(),
     FAILURE_SURFACE.WORKSPACE_GITHUB,
   );

@@ -522,8 +522,11 @@ test("a save refused after the token's part keeps the App's change, and Save sen
   ]);
 });
 
-test("leaving Settings with unsaved repository changes asks first, and only then", async () => {
-  recordSaves();
+test("leaving Settings with unsaved repository changes asks first, even while they save", async () => {
+  fakeActPort({
+    [ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET]: () => new Promise(() => undefined),
+    [ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET]: () => new Promise(() => undefined),
+  });
   let standing: LeaveAsk | undefined;
 
   const placeLeave = {
@@ -550,6 +553,7 @@ test("leaving Settings with unsaved repository changes asks first, and only then
   await pressButton("Edit");
   expect(standing).toBeUndefined();
   await press("checkbox", "relay");
+  await pressButton("Save");
   const leave = vi.fn();
   await act(async () => standing?.(leave, () => undefined));
   expect(document.body.textContent).toContain("Leave with unsaved changes?");
