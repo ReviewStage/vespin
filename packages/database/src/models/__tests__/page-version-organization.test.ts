@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
@@ -60,7 +61,10 @@ it.layer(getTestDB())("the migrations that rename a page version's workspace", (
       yield* client`update "task_page_version" set "workspace_id" = ${elsewhere} where "page_id" = ${pageId}`;
       expect(yield* stored).toEqual(everyRowIn(elsewhere, [1, 2, 3]));
 
-      yield* db.update(taskPageVersion).set({ organizationId: workspace });
+      yield* db
+        .update(taskPageVersion)
+        .set({ organizationId: workspace })
+        .where(eq(taskPageVersion.pageId, pageId));
       expect(yield* stored).toEqual(everyRowIn(workspace, [1, 2, 3]));
     }),
   );
