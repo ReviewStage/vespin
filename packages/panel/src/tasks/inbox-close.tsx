@@ -50,7 +50,7 @@ function refusalWords(answer: InboxAnswer): string | undefined {
 export type InboxResolver = (
   items: readonly InboxFields[],
   words?: string,
-  onRefused?: () => void,
+  onReopened?: () => void,
 ) => void;
 
 export type Send<Kind extends PortActKind> = (
@@ -170,18 +170,27 @@ export function useInboxResolver(): InboxResolver {
   const out = useRef(new Map<string, Set<() => void>>());
 
   return useCallback(
-    (items: readonly InboxFields[], words?: string, onRefused?: () => void) => {
+    (items: readonly InboxFields[], words?: string, onReopened?: () => void) => {
       const open = items.filter((item) => item.status === INBOX_STATUS.OPEN);
-      const refusals = onRefused === undefined ? [] : [onRefused];
+      const reopening = onReopened === undefined ? [] : [onReopened];
 
-      for (const item of open) for (const each of refusals) out.current.get(item.id)?.add(each);
+      for (const item of open) for (const each of reopening) out.current.get(item.id)?.add(each);
       const fresh = open.filter((item) => !out.current.has(item.id));
 
       if (fresh.length === 0) return;
 
-      for (const item of fresh) out.current.set(item.id, new Set(refusals));
+      for (const item of fresh) out.current.set(item.id, new Set(reopening));
       const resolving = { items: fresh, keys: fresh.map(() => crypto.randomUUID()), words };
-      void pressTakeBack(RESOLVE_WRITE, { close, takeBack }, resolving).then((refused) => {
+
+      const reopen: TakeBackDoor = async (asked) => {
+        const answer = await takeBack(asked);
+
+        if (!("failure" in answer) && answer.outcome === TOOK_BACK.TAKEN) onReopened?.();
+
+        return answer;
+      };
+
+      void pressTakeBack(RESOLVE_WRITE, { close, takeBack: reopen }, resolving).then((refused) => {
         const waiting = new Set(fresh.flatMap((item) => [...(out.current.get(item.id) ?? [])]));
 
         for (const item of fresh) out.current.delete(item.id);

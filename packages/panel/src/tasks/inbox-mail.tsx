@@ -2,7 +2,7 @@ import type { AgentSummary, ListedAgent } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { isVideoType } from "@repo/features/conversation-picture-wire";
 import { filesMarked } from "@repo/features/file-marker";
-import { cardPutOff, DECK_START, deckView } from "@repo/features/inbox-deck-model";
+import { cardPutOff, DECK_START, deckCardAsk, deckView } from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { FEED_ENTRY, type FeedManagerThread } from "@repo/features/inbox-feed-model";
 import {
@@ -12,6 +12,7 @@ import {
   inboxPreviewMarkdown,
 } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { dismissedWords } from "@repo/features/inbox-write-words";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
 import type { MessageFileChip } from "@repo/features/message-files";
@@ -52,7 +53,7 @@ import {
   useNearView,
   useSideSplit,
 } from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
+import { GLYPH, MailIcon, MailOpenIcon } from "@repo/ui/icons";
 import { PICTURE_STATE, pictureStateOf } from "@repo/ui/picture-read";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQueries } from "@tanstack/react-query";
@@ -79,7 +80,7 @@ import { chatFileChips } from "./chat-file-chips.js";
 import { AgentFace } from "./feed-message.js";
 import { DROPPED_KINDS, handDrop, handedOf } from "./handed-drops.js";
 import { deckCardLater, laterDeckCard } from "./inbox-deck-done.js";
-import { entryHolding, InboxFocusCard, useReadWhileShown } from "./inbox-feed.js";
+import { entryHolding, InboxFocusCard, toggleEntryRead, useReadWhileShown } from "./inbox-feed.js";
 import { useInboxStanding } from "./inbox-item-parts.js";
 import {
   MAIL_LATEST,
@@ -116,7 +117,9 @@ const MAIL_WORDS = {
   RESIZE: "Resize the thread list",
   BACK: "Threads",
   BACK_PLACE: "the thread list",
-  DONE: "Done",
+  DISMISS_ASK: "Dismiss ask",
+  MARK_READ: "Mark read",
+  MARK_UNREAD: "Mark unread",
   LATER: "Later",
   PREVIOUS: "Previous thread",
   NEXT: "Next thread",
@@ -135,7 +138,9 @@ function hintKeyed(label: string, command: KeyedCommand): FoldingButtonHint {
   };
 }
 
-const DoneHint = hintKeyed(MAIL_WORDS.DONE, APP_COMMAND.RESOLVE);
+const DismissHint = hintKeyed(MAIL_WORDS.DISMISS_ASK, APP_COMMAND.RESOLVE);
+const MarkReadHint = hintKeyed(MAIL_WORDS.MARK_READ, APP_COMMAND.TOGGLE_READ);
+const MarkUnreadHint = hintKeyed(MAIL_WORDS.MARK_UNREAD, APP_COMMAND.TOGGLE_READ);
 const LaterHint = hintKeyed(MAIL_WORDS.LATER, APP_COMMAND.REMIND_ME);
 
 const LIST_BOUNDS = { MIN: 240, MAX: 520, DEFAULT: 340 } as const;
@@ -642,13 +647,18 @@ function MailPanes({
       true,
     );
 
-  const finish =
-    current === undefined
+  const asking = current !== undefined && deckCardAsk(current) !== undefined;
+
+  const dismissAsk =
+    current === undefined || !asking
       ? undefined
       : () => {
           moveOff();
-          finishCard(current);
+          finishCard(current, dismissedWords);
         };
+
+  const toggleRead =
+    current === undefined || asking ? undefined : () => toggleEntryRead(current, doors.acts);
 
   const laterDoors = { itemLaters: useItemLaters(), messageLaters: useMessageLaters() };
   const currentLater = current === undefined ? undefined : deckCardLater(current, laterDoors);
@@ -671,7 +681,8 @@ function MailPanes({
 
   useAppCommand(APP_COMMAND.PREVIOUS_INBOX_ITEM, keyed(previous), holds);
 
-  useAppCommand(APP_COMMAND.RESOLVE, keyed(finish), holds);
+  useAppCommand(APP_COMMAND.RESOLVE, keyed(dismissAsk), holds);
+  useAppCommand(APP_COMMAND.TOGGLE_READ, keyed(toggleRead), holds);
   useAppCommand(APP_COMMAND.REMIND_ME, keyed(putLater), holds);
 
   if (remaining.length === 0) {
@@ -752,13 +763,23 @@ function MailPanes({
                   keys={commandKeys(APP_COMMAND.BACK)}
                 />
               ) : null}
-              <FoldingButton
-                label={MAIL_WORDS.DONE}
-                icon={<GLYPH.DONE />}
-                size={BUTTON_SIZE.COMPACT}
-                hint={DoneHint}
-                onClick={finish}
-              />
+              {asking ? (
+                <FoldingButton
+                  label={MAIL_WORDS.DISMISS_ASK}
+                  icon={<GLYPH.CLOSE />}
+                  size={BUTTON_SIZE.COMPACT}
+                  hint={DismissHint}
+                  onClick={dismissAsk}
+                />
+              ) : (
+                <FoldingButton
+                  label={current.unread ? MAIL_WORDS.MARK_READ : MAIL_WORDS.MARK_UNREAD}
+                  icon={current.unread ? <MailOpenIcon /> : <MailIcon />}
+                  size={BUTTON_SIZE.COMPACT}
+                  hint={current.unread ? MarkReadHint : MarkUnreadHint}
+                  onClick={toggleRead}
+                />
+              )}
               <FoldingButton
                 label={MAIL_WORDS.LATER}
                 icon={<GLYPH.TIME />}
