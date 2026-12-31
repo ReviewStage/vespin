@@ -16,10 +16,6 @@
     cursor: var(--ui-cursor-press);
   }
 
-  .ui-chart .recharts-cartesian-axis-tick text {
-    fill: var(--ui-color-text-muted);
-  }
-
   .ui-chart .recharts-cartesian-grid line[stroke="#ccc"] {
     stroke: color-mix(in srgb, var(--ui-color-border) 50%, transparent);
   }

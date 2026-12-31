@@ -48,6 +48,7 @@ export interface InboxRoute {
 
 export interface InboxMailThread {
   readonly thread: string | undefined;
+  readonly itemId: string | undefined;
   readonly onThread: (key: string | undefined, replace: boolean) => void;
 }
 
@@ -82,7 +83,9 @@ interface MailAt {
 }
 
 function mailStandsAt(here: WindowPlace, managerId: string | undefined): boolean {
-  if (managerId === undefined) return inboxOpenAt(here) && here.leaf === INBOX_LEAF.LIST;
+  if (managerId === undefined) {
+    return inboxOpenAt(here) && (here.leaf === INBOX_LEAF.LIST || here.leaf === INBOX_LEAF.ITEM);
+  }
 
   return (
     here.place === ROUTED_PLACE.AGENT &&
@@ -269,14 +272,17 @@ export function useInboxMailThread(managerId?: string): InboxMailThread {
   const navigate = useNavigate();
   const placeNow = useWindowPlaceNow();
   const thread = useWindowPlaceOf((here) => mailAt(here, managerId)?.thread);
+  const routedItem = useWindowPlaceOf(inboxItemAt);
+  const itemId = managerId === undefined ? routedItem : undefined;
 
   return useMemo(
     () => ({
       thread,
+      itemId,
       onThread: (key, replace) => {
         const workspace = mailAt(placeNow(), managerId)?.workspace;
 
-        if (workspace === undefined || key === thread) return;
+        if (workspace === undefined || (key === thread && itemId === undefined)) return;
         void navigate({
           ...mailListAt(workspace, managerId),
           search: key === undefined ? {} : { [MAIL_SEARCH.THREAD]: key },
@@ -284,7 +290,7 @@ export function useInboxMailThread(managerId?: string): InboxMailThread {
         });
       },
     }),
-    [navigate, placeNow, thread, managerId],
+    [navigate, placeNow, thread, itemId, managerId],
   );
 }
 

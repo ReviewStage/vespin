@@ -99,6 +99,14 @@ export function messageElement(root: ParentNode, messageId: string): HTMLElement
   return drawnMessages(root).get(messageId);
 }
 
+function shownMessageElement(messageId: string): HTMLElement | undefined {
+  const drawn = document.querySelectorAll<HTMLElement>(
+    `[${MESSAGE_ID_ATTRIBUTE}="${CSS.escape(messageId)}"]`,
+  );
+
+  return [...drawn].find((each) => each.closest("[hidden]") === null);
+}
+
 export function useMessageReveal(input: {
   agentId?: string | undefined;
   itemId?: string | undefined;
@@ -172,7 +180,7 @@ export function useMessageReveal(input: {
       }
     }
 
-    const element = held ? messageElement(document, messageId) : undefined;
+    const element = held ? shownMessageElement(messageId) : undefined;
 
     if (element !== undefined) {
       lit(element, false);

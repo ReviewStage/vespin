@@ -17,6 +17,7 @@ export {
   type AgentTreeGroup,
   type AgentTreeNest,
   type AgentTreeTop,
+  agentTreeSections,
 } from "./agent-tree.js";
 
 export { ANSWER_FIELD, typedValue } from "./answer-field-model.js";
@@ -686,6 +687,7 @@ export {
   footerToneOf,
   SECTION_LOOK,
   type SectionLook,
+  type SectionOptions,
 } from "./section-look.js";
 
 export { type SentPictures, sentPictures } from "./sent-pictures-model.js";

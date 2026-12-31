@@ -1194,6 +1194,70 @@ describe("the account's local database", () => {
         assert.deepEqual(drawn, [{ rows: [] }]);
       }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
+
+  it.effect.each([
+    [
+      "a chat",
+      HOSTED_SERVICE_PATH.LIVE_MESSAGES,
+      { kind: POOL_KIND.MESSAGE, index: POOL_INDEX.CHAT, value: "manager-acme" },
+    ],
+    [
+      "the manager threads list",
+      HOSTED_SERVICE_PATH.LIVE_MANAGER_THREAD_ROWS,
+      { kind: POOL_KIND.MANAGER_THREAD, index: POOL_INDEX.WHOLE, value: SIGNED_IN.id },
+    ],
+  ] as const)(
+    "reopens %s from its kept cursor with a read the service answers at once, and holds only the polls after it",
+    ([, pathname, follow]) =>
+      Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+        const sync = { next: "5" };
+
+        const service = recordingHttpClient((request) => {
+          if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
+            return polled(WORKSPACES.queries);
+          }
+
+          return request.pathname === pathname
+            ? polled({ threads: { sync }, messages: { sync }, files: { sync } })
+            : new Response(null, { status: 503 });
+        });
+
+        const asked = () =>
+          service.requests
+            .filter((request) => request.pathname === pathname)
+            .map(({ searchParams }) => ({
+              poll: searchParams.has("poll"),
+              sync: searchParams.get("sync"),
+              hold: searchParams.get("hold"),
+            }));
+
+        const openedOnce = ({ acts }: Pick<Effect.Success<ReturnType<typeof tab>>, "acts">) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const before = asked().length;
+              yield* acts.POOL_ROWS_FOLLOW.hold(follow);
+              yield* settled(() => asked().length > before);
+              yield* TestClock.adjust("1 second");
+              yield* settled(() => asked().length > before + 1);
+
+              return asked().slice(before, before + 2);
+            }),
+          );
+
+        const [first, reopened] = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const host = yield* tab(stateRoot, hostStandingLayer, service);
+
+            return [yield* openedOnce(host), yield* openedOnce(host)] as const;
+          }),
+        );
+
+        const held = { poll: true, sync: "5", hold: null };
+        assert.deepEqual(first, [{ poll: false, sync: "", hold: null }, held]);
+        assert.deepEqual(reopened, [{ poll: false, sync: "5", hold: "false" }, held]);
+      }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
 });
 
 it.effect("a browser that cannot open fails a sign-in and leaves an integration not opened", () =>

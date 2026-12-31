@@ -300,7 +300,7 @@ function MemoryUse({ memory }: { memory: MemorySummary }): React.JSX.Element {
 
   return (
     <SettingsRowValue>
-      {recalls30d === 0 ? MEMORY_UNRECALLED_WORDS.NONE : recallsText(recalls30d)}
+      {recalls30d === 0 ? null : recallsText(recalls30d)}
       <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
         {MEMORY_UNRECALLED_WORDS.LAST}{" "}
         <Time at={lastRecalledAt} look={TIME_LOOK.AGO} hint={false} />
@@ -368,7 +368,7 @@ function MemoryRow({
         ),
         description: <SavedLine shown={shown} workspaceStep={workspaceStep} />,
         control: <MemoryUse memory={memory} />,
-        controls: SETTINGS_ROW_CONTROLS.BESIDE,
+        controls: SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW,
         align: SETTINGS_ROW_ALIGN.FIRST_LINE,
       }}
     />
