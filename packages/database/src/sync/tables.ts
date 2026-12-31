@@ -75,6 +75,7 @@ import {
   workspaceRepositoryRunAction,
   workspaceRepositorySetup,
 } from "../schemas/workspace-sandbox-script.js";
+import { workspaceSandboxSetting } from "../schemas/workspace-sandbox-setting.js";
 import { workspaceSandboxSize } from "../schemas/workspace-sandbox-size.js";
 import { TOPIC } from "./notification.js";
 import { defineSyncTable, LOG, type SyncTable, TOPIC_ON } from "./sync-table.js";
@@ -1056,6 +1057,11 @@ const workspacePreferenceSync = defineSyncTable(workspacePreference, {
   log: LOG.EVERY,
 });
 
+export const workspaceSandboxSettingSync = defineSyncTable(workspaceSandboxSetting, {
+  topics: [{ kind: TOPIC.WORKSPACE, column: workspaceSandboxSetting.organizationId }],
+  log: LOG.EVERY,
+});
+
 export const workspaceSandboxSizeSync = defineSyncTable(workspaceSandboxSize, {
   topics: [{ kind: TOPIC.WORKSPACE, column: workspaceSandboxSize.organizationId }],
   log: LOG.EVERY,
@@ -1092,6 +1098,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   workspaceFormerSlugSync,
   workspaceExperimentSync,
   workspacePreferenceSync,
+  workspaceSandboxSettingSync,
   workspaceSandboxSizeSync,
   workspaceInstallScriptSync,
   workspaceRepositorySetupSync,
