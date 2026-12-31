@@ -1881,34 +1881,36 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-it.effect("a scoped listener reads the rows an answer brought, drawn under a standing write", () =>
-  Effect.gen(function* () {
-    const pool = yield* entityPool();
-    const list = yield* pool.stand(SCOPED, HOLDS);
-    yield* list.answer([{ id: "1", name: "Triage", runs: 0 }]);
+it.effect(
+  "an answer under a standing write wakes the scope the write shows its row in, which reads the row as drawn",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const list = yield* pool.stand(SCOPED, HOLDS);
+      yield* list.answer([{ id: "1", name: "Triage", runs: 0 }]);
 
-    yield* Effect.forkChild(
-      pool.write(
-        { ...RENAMES, kind: SCOPED, send: () => Effect.never },
-        {
-          id: "1",
-          name: "Shipped",
-          runs: 0,
-        },
-      ),
-    );
-    yield* settled;
-    const read: unknown[] = [];
+      yield* Effect.forkChild(
+        pool.write(
+          { ...RENAMES, kind: SCOPED, send: () => Effect.never },
+          {
+            id: "1",
+            name: "Shipped",
+            runs: 0,
+          },
+        ),
+      );
+      yield* settled;
+      const read: unknown[] = [];
 
-    pool.invalidations.subscribe([{ kind: SCOPED, scopeId: "Triage" }], () => {
-      read.push(pool.row(SCOPED, "1"), pool.standing(SCOPED)?.drawn.base.get("1"));
-    });
+      pool.invalidations.subscribe([{ kind: SCOPED, scopeId: "Shipped" }], () => {
+        read.push(pool.row(SCOPED, "1"), pool.standing(SCOPED)?.drawn.base.get("1"));
+      });
 
-    yield* list.answer([{ id: "1", name: "Triage", runs: 3 }]);
+      yield* list.answer([{ id: "1", name: "Triage", runs: 3 }]);
 
-    const drawn = { id: "1", name: "Shipped", runs: 3 };
-    assert.deepEqual(read, [drawn, drawn]);
-  }).pipe(Effect.scoped),
+      const drawn = { id: "1", name: "Shipped", runs: 3 };
+      assert.deepEqual(read, [drawn, drawn]);
+    }).pipe(Effect.scoped),
 );
 
 it.effect(

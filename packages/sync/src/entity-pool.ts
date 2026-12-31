@@ -676,6 +676,7 @@ function loadsHeard<Row extends object, Change>(
               was: previousValue,
               now: value,
             })),
+            (key, base) => drawnOver(rows, key, base),
           );
         }
 
@@ -1745,12 +1746,16 @@ function invalidated<Row extends object, Change>(
   kind: RowKind<Row, Change>,
   source: InvalidationSource,
   moved: readonly MovedRow<Row>[],
+  drawn?: (key: string, base: Row | undefined) => Row | undefined,
 ): void {
   const { scopesOf } = kind;
 
   if (scopesOf === undefined || moved.length === 0) return;
   const unplaced = moved.some(({ was, now }) => was === undefined && now === undefined);
-  const rows = moved.flatMap(({ was, now }) => [was, now]).filter(Predicate.isNotUndefined);
+
+  const rows = moved
+    .flatMap(({ key, was, now }) => [was, now, drawn?.(key, was), drawn?.(key, now)])
+    .filter(Predicate.isNotUndefined);
 
   bus.emit({
     kind,
@@ -1773,19 +1778,20 @@ function invalidating<Row extends object, Change>(
   bus: InvalidationBus,
   kind: RowKind<Row, Change>,
   synced: SyncedCollection<Row, string>,
-  laid: () => void,
+  rowsOver: () => KindRows<Row, Change>,
 ): SyncedCollection<Row, string> {
   if (kind.scopesOf === undefined) return synced;
 
   const compared = (keys: Iterable<string>, write: () => readonly string[]) => {
     const was = new Map([...keys].map((key) => [key, synced.row(key)]));
     const written = write();
-    laid();
+    laidUnder(rowsOver());
     invalidated(
       bus,
       kind,
       INVALIDATION_SOURCE.SYNC,
       written.map((key) => ({ key, was: was.get(key), now: synced.row(key) })),
+      (key, base) => drawnOver(rowsOver(), key, base),
     );
 
     return written;
@@ -1799,7 +1805,7 @@ function invalidating<Row extends object, Change>(
       compared([...upserted.keys(), ...deleted], () => synced.patch(upserted, deleted, marks)),
     replace: (rows, marks) => {
       const written = synced.replace(rows, marks);
-      laid();
+      laidUnder(rowsOver());
       invalidatedWhole(bus, kind, written);
 
       return written;
@@ -2017,7 +2023,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
             const fresh: KindRows<Row, Change> = {
               kind,
-              synced: invalidating(invalidations, kind, synced, () => laidUnder(fresh)),
+              synced: invalidating(invalidations, kind, synced, () => fresh),
               drawn,
               reads: new Set(),
               standing: [],
@@ -2176,7 +2182,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         if (kinds !== memoryKinds || rows.reads.size === 0) return yield* dropped(kinds, rows);
         const closed = rows.scope;
         const { kindScope, synced, drawn } = yield* collectionsMade(rows.kind, { kinds, scope });
-        rows.synced = invalidating(invalidations, rows.kind, synced, () => laidUnder(rows));
+        rows.synced = invalidating(invalidations, rows.kind, synced, () => rows);
         rows.drawn = drawn;
         rows.scope = kindScope;
         heardWhole(rows.kind);
