@@ -120,6 +120,7 @@ import {
   acrossWorkspacesWords,
   DESTRUCTIVE,
   IDEMPOTENT_CHANGE,
+  LIST_TASK_WORDS,
   listAsMember,
   listWriteAsMember,
   memberCaller,
@@ -163,11 +164,6 @@ const ListAgentsInputSchema = Schema.Struct({
   include: LIST_AGENTS_TOOL.inputSchema.fields.include,
 });
 
-const LIST_AGENTS_TASK_WORDS = {
-  opening: "Not run",
-  noTask: `Not run: the member can open no task with that id or key; ${MEMBER_MCP_TOOL.LIST_TASKS} names them.`,
-} as const;
-
 export const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_AGENTS,
   description:
@@ -200,7 +196,7 @@ export const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     if (asked.taskId !== undefined) {
       const { taskId } = asked;
 
-      return onMemberTask({ taskId }, LIST_AGENTS_TASK_WORDS, (call, held) =>
+      return onMemberTask({ taskId }, LIST_TASK_WORDS, (call, held) =>
         runListAgents(call, { ...asked, taskId: held }),
       );
     }

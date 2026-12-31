@@ -91,6 +91,7 @@
         "manager",
         "status",
         "assignee",
+        "parentTaskId",
         "offset"
       ],
       "generatedInputs": [
