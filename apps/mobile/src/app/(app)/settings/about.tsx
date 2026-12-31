@@ -1,4 +1,5 @@
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LINK_PAGE, REPOSITORY_PAGE } from "@repo/features/link-home";
 import { CONTACT_MAILTO } from "@repo/host/contract";
 import { SETTING_SECTION, SETTINGS_PAGE } from "@repo/settings";
@@ -80,9 +81,9 @@ export default function AboutScreen() {
               onPress={() => openInSafari(CONTACT_MAILTO)}
             />
             <PushRow
-              symbol={GLYPH.STAR}
+              provider={INTEGRATION_PROVIDER.GITHUB}
               label={ABOUT_WORDS.STAR}
-              goes={PUSH_ROW_GOES.OUT}
+              goes={PUSH_ROW_GOES.STAR}
               onPress={() => openInSafari(REPOSITORY_PAGE)}
             />
           </ListSection>
