@@ -51,6 +51,7 @@ export const PATH_IDS = new Map<string, readonly Source[]>([
 ]);
 
 export const INPUT_IDS = new Map<string, readonly Source[]>([
+  ["hosts.changeMachine.id", [DEVICES]],
   ["workspaceId", [WORKSPACES]],
   ["sourceWorkspaceId", [WORKSPACES]],
   ["agentId", [AGENTS]],
