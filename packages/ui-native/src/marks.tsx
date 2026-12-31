@@ -358,10 +358,19 @@ export function AgentTile({
   readonly face?: ManagerFaceValue | undefined;
   readonly working?: boolean | undefined;
 }) {
+  const showsWork = useFacesShowWork();
   const colors = useColors();
   const glyph = size * TILE_GLYPH_SCALE;
 
   if (face !== undefined) return <ManagerFace face={face} size={size} working={working} />;
+
+  if (working && showsWork) {
+    return (
+      <ZStack modifiers={[frame({ width: size, height: size })]}>
+        <WorkingMark />
+      </ZStack>
+    );
+  }
 
   return (
     <ZStack modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}>
