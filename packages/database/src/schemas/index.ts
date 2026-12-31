@@ -66,6 +66,8 @@ export * from "./comment-thread-read.js";
 
 export * from "./conversation-usage.js";
 
+export * from "./conversations.js";
+
 export * from "./custom-mcp-server.js";
 
 export * from "./description-comment-reaction.js";
