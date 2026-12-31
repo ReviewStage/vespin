@@ -329,7 +329,7 @@ export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-va
 
 export { type HomeTileShown, HomeTiles } from "./home-tiles.js";
 
-export { HostedCard } from "./hosted-views.js";
+export { HostedCard, HostedPage } from "./hosted-views.js";
 
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
