@@ -1428,6 +1428,12 @@ const DIGEST_SENDER = { ROOT: "5f1c8a3d", ASK: "5f1c8a44" } as const;
 
 const DIGEST_REVIEWS = { ROOT: "6a2d9b10", REPLACED: "6a2d9b11", ASK: "6a2d9b12" } as const;
 
+const DIGEST_LAYOUT = {
+  ITEM: fixtureId(76),
+  NEW: "a9fa2cad-e516-4230-9af7-8192a3b4c5d6",
+  TODAY: "ba0b3dbe-f627-4341-8b08-92a3b4c5d6e7",
+} as const;
+
 const DIGEST_REVIEWS_WORDS = {
   REPLACED: "The digest's layout is ready. Merge it?",
   ASK: "The digest's schedule is ready too, so here are both. Which go out?",
@@ -1572,7 +1578,13 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
     [
       agentSaid(760, DIGEST_REVIEWS_AGO.REPLACED, DIGEST_REVIEWS_WORDS.REPLACED, {
         type: INBOX_ASK.DECIDE,
-        options: [{ label: "Merge it" }, { label: "Request changes" }],
+        options: [
+          { label: "Merge it", media: [turnEndMedia(DIGEST_LAYOUT.NEW, "The new layout")] },
+          {
+            label: "Request changes",
+            media: [turnEndMedia(DIGEST_LAYOUT.TODAY, "The layout today")],
+          },
+        ],
         status: INBOX_ASK_STATUS.REPLACED,
       }),
     ],
@@ -7634,6 +7646,13 @@ const ANSWERS: StagedAnswers = {
 
     if (itemId === fixtureId(13) && attachmentId === DIGEST_PICTURE) {
       return { contentType: AGENT_ATTACHMENT_TYPE.PNG, base64: FIXTURE_PICTURE_PNG };
+    }
+
+    if (itemId === DIGEST_LAYOUT.ITEM) {
+      return {
+        contentType: AGENT_ATTACHMENT_TYPE.PNG,
+        base64: attachmentId === DIGEST_LAYOUT.NEW ? FIXTURE_PICTURE_PNG : FIXTURE_SCREENSHOT_PNG,
+      };
     }
 
     if (itemId !== RECORDED.ITEM) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
