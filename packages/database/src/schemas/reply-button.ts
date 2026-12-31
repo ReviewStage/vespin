@@ -1,4 +1,5 @@
 import type { ReplyButtonAction } from "@repo/features/reply-button-wire";
+import { sql } from "drizzle-orm";
 import { index, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
@@ -22,5 +23,11 @@ export const replyButtonTable = pgTable(
       onDelete: "set null",
     }),
   },
-  (table) => [index("reply_button_agent").on(table.agentId)],
+  (table) => [
+    index("reply_button_agent").on(table.agentId),
+    index("reply_button_pressed_by").on(table.pressedBy).where(sql`${table.pressedBy} is not null`),
+    index("reply_button_reached_agent_id")
+      .on(table.reachedAgentId)
+      .where(sql`${table.reachedAgentId} is not null`),
+  ],
 );

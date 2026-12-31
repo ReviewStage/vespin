@@ -202,3 +202,36 @@ test("every foreign key says what deleting the row it references does", async ()
 
   expect(unsaid).toEqual([]);
 });
+
+test("every foreign key has an index its parent's delete can look its rows up by", async () => {
+  const unindexed = await database.run(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      return yield* sql`
+        select key.conrelid::regclass::text as table_name, key.conname
+        from pg_constraint as key
+        where key.contype = 'f'
+          and key.connamespace = 'public'::regnamespace
+          and not exists (
+            select 1
+            from pg_index as index
+            where index.indrelid = key.conrelid
+              and index.indisvalid
+              and (index.indkey::int2[])[0:cardinality(key.conkey) - 1] = key.conkey
+              and (
+                index.indpred is null
+                or pg_get_expr(index.indpred, index.indrelid) in (
+                  select format('(%I IS NOT NULL)', attribute.attname)
+                  from pg_attribute as attribute
+                  where attribute.attrelid = key.conrelid and attribute.attnum = any(key.conkey)
+                )
+              )
+          )
+        order by 1, 2
+      `;
+    }),
+  );
+
+  expect(unindexed).toEqual([]);
+});
