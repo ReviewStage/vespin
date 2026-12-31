@@ -207,6 +207,12 @@ const DECLARED_TABLES = [
   "write_receipt",
 ].sort();
 
+const UNDECLARED_TABLES: ReadonlySet<string> = new Set([
+  DRIZZLE_MIGRATIONS.TABLE,
+  EFFECT_MIGRATIONS_TABLE,
+  "_cleanup_stag_19483",
+]);
+
 async function publicTableNames(): Promise<readonly string[]> {
   const rows = await database.run(
     Effect.gen(function* () {
@@ -223,7 +229,7 @@ async function publicTableNames(): Promise<readonly string[]> {
 
   return rows
     .map((row) => Schema.decodeUnknownSync(NameRowSchema)(row).name)
-    .filter((name) => name !== DRIZZLE_MIGRATIONS.TABLE && name !== EFFECT_MIGRATIONS_TABLE)
+    .filter((name) => !UNDECLARED_TABLES.has(name))
     .sort();
 }
 

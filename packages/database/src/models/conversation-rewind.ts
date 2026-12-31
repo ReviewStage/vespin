@@ -200,6 +200,24 @@ const deleteCutChat = (target: ConversationTarget, cut: typeof CutRowsSchema.Typ
     });
   });
 
+const withdrawAwaiting = SqlSchema.void({
+  Request: Schema.Struct({ conversationId: Schema.String, turnIds: Schema.Array(Schema.String) }),
+  execute: ({ conversationId, turnIds }) =>
+    Database.use((db) =>
+      db
+        .update(messages)
+        .set({ withdrawnAt: sql`now()` })
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            inArray(messages.awaitsTurnId, [...turnIds]),
+            isNull(messages.turnId),
+            isNull(messages.withdrawnAt),
+          ),
+        ),
+    ),
+});
+
 const deleteTurns = SqlSchema.void({
   Request: Schema.Struct({ conversationId: Schema.String, turnIds: Schema.Array(Schema.String) }),
   execute: ({ conversationId, turnIds }) =>
@@ -450,7 +468,10 @@ const cut = (target: ConversationTarget, messageId: string, place: number) =>
       yield* expireTurnApprovals(conversationId, first, new Date(yield* Clock.currentTimeMillis));
     }
 
-    if (dropped.length > 0) yield* deleteTurns({ conversationId, turnIds: dropped });
+    if (dropped.length > 0) {
+      yield* withdrawAwaiting({ conversationId, turnIds: dropped });
+      yield* deleteTurns({ conversationId, turnIds: dropped });
+    }
 
     if (turnIds.length > 0) {
       yield* quietTaskChecksArmed(QUIET_TASK_SUBJECT.CONVERSATION, conversationId);

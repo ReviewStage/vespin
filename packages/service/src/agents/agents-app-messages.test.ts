@@ -145,6 +145,7 @@ import { STORED_FILE_OPTION } from "./attached-files.js";
 import { runnerContent } from "./coder-host/runner-message.js";
 import { HOST_VM_AWAY_DETAIL, hostAwayDetail } from "./coder-host/status.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
+import { DELETED_AGENT_ID } from "./message-quotes.js";
 import { REPOSITORY_REFUSAL } from "./repository-shell.js";
 import { PLAN_REFUSAL, type PlanRefusal } from "./sessions/agent-sessions.js";
 
@@ -2479,6 +2480,21 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
       const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
 
       expect(yield* previewed(other)).toEqual(notFound);
+
+      yield* Database.use((db) =>
+        db.update(messages).set({ senderAgentId: null }).where(eq(messages.clientId, messageId)),
+      );
+
+      const orphaned = readAnswer(
+        messagePreviewAnswerSchema,
+        HOSTED_HTTP_STATUS.OK,
+        yield* previewed(owner),
+      );
+
+      expect(orphaned.preview).toMatchObject({
+        authorAgentId: DELETED_AGENT_ID,
+        authorName: "Worker",
+      });
     }),
   );
 });
