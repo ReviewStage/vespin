@@ -19,6 +19,7 @@ import {
   type TurnColumns,
   type ViewportCursor,
   type ViewportQuery,
+  type ViewportResult,
   viewportPredicate,
   viewportSort,
 } from "../store-contract.js";
@@ -104,17 +105,10 @@ const pagesOf = <Kind extends EntityKind>(
   });
 
 const overlaid = (
-  rows: readonly ContractTurn[],
+  page: ViewportResult<ContractTurn>,
   writes: readonly StandingWrite<ContractTurn>[],
   query: ViewportQuery<typeof ENTITY_KIND.TURN> = PAGE,
-) =>
-  mergeViewportOverlay(
-    rows,
-    writes,
-    viewportPredicate(query),
-    viewportSort(query.kind),
-    query.limit,
-  );
+) => mergeViewportOverlay(page, writes, viewportPredicate(query), viewportSort(query.kind));
 
 const made = (row: ContractTurn): StandingWrite<ContractTurn> => ({
   key: row.id,
@@ -387,41 +381,41 @@ export function storeContract<SubjectFailure>(
       Effect.gen(function* () {
         yield* store.commit([upserted(seqs.map((seq) => turn(seq)))]);
 
-        return (yield* engine.viewport(PAGE)).rows;
+        return yield* engine.viewport(PAGE);
       });
 
     verify("lays inserts, updates, and deletes in order, and rolls back to the rows read", (kept) =>
       Effect.gen(function* () {
-        const rows = yield* paged(kept, [1, 2, 3]);
+        const page = yield* paged(kept, [1, 2, 3]);
 
         expect(
-          overlaid(rows, [
+          overlaid(page, [
             made(turn(4)),
             changed("t4", { text: "edited" }),
             changed("t2", { text: "moved" }),
             removed("t3"),
           ]),
         ).toEqual([turn(4, { text: "edited" }), turn(2, { text: "moved" }), turn(1)]);
-        expect(overlaid(rows, [])).toBe(rows);
+        expect(overlaid(page, [])).toBe(page.rows);
       }),
     );
 
     verify("draws a landed insert once, and hands back the rows read when nothing moved", (kept) =>
       Effect.gen(function* () {
-        const rows = yield* paged(kept, [1, 2]);
+        const page = yield* paged(kept, [1, 2]);
 
-        expect(overlaid(rows, [made(turn(2, { text: "sent" })), removed("t9")])).toBe(rows);
+        expect(overlaid(page, [made(turn(2, { text: "sent" })), removed("t9")])).toBe(page.rows);
       }),
     );
 
     verify("moves a row in or out of the viewport as a write changes what it matches", (kept) =>
       Effect.gen(function* () {
-        const rows = yield* paged(kept, [1, 2]);
+        const page = yield* paged(kept, [1, 2]);
         const elsewhere = turn(3, { agentId: "a2" });
 
         expect(
           idsOf(
-            overlaid(rows, [
+            overlaid(page, [
               changed("t1", { agentId: "a2" }),
               changed("t3", { agentId: "a1" }, elsewhere),
               made(turn(5, { agentId: "a2" })),
@@ -431,30 +425,42 @@ export function storeContract<SubjectFailure>(
       }),
     );
 
-    verify("holds a full page to its limit and draws no row past its last one", (kept) =>
+    verify("draws no row past the last one read while more are left to read", (kept) =>
       Effect.gen(function* () {
-        const rows = yield* paged(kept, [2, 3, 4, 5]);
-        expect(idsOf(rows)).toEqual(["t5", "t4", "t3"]);
-        expect(idsOf(overlaid(rows, [made(turn(6))]))).toEqual(["t6", "t5", "t4"]);
+        const page = yield* paged(kept, [2, 3, 4, 5]);
+        expect(idsOf(page.rows)).toEqual(["t5", "t4", "t3"]);
 
         expect(
-          idsOf(overlaid(rows, [removed("t5"), made(turn(1)), changed("t4", { seq: 0 })])),
+          idsOf(overlaid(page, [removed("t5"), made(turn(1)), changed("t4", { seq: 0 })])),
         ).toEqual(["t3"]);
       }),
     );
 
-    verify("leaves a row placed on an earlier page out of a later one", (kept) =>
+    verify("draws a row past the last one of a full page that ends the viewport", (kept) =>
       Effect.gen(function* () {
-        yield* paged(kept, [1, 2, 3, 4, 5]);
-        const { nextCursor } = yield* kept.engine.viewport(PAGE);
-        const later = { ...PAGE, after: nextCursor };
-        const { rows } = yield* kept.engine.viewport(later);
+        const page = yield* paged(kept, [3, 4, 5]);
 
-        expect(idsOf(overlaid(rows, [made(turn(6)), made(turn(0))], later))).toEqual([
-          "t2",
-          "t1",
-          "t0",
-        ]);
+        expect(idsOf(overlaid(page, [made(turn(1))]))).toEqual(["t5", "t4", "t3", "t1"]);
+      }),
+    );
+
+    verify("draws every row once across pages with rows laid on each", (kept) =>
+      Effect.gen(function* () {
+        const first = yield* paged(kept, [1, 2, 3, 4, 5]);
+        const later = { ...PAGE, after: first.nextCursor };
+        const second = yield* kept.engine.viewport(later);
+
+        const moved = yield* kept.store.getByKeys(ENTITY_KIND.TURN, ["t4"]);
+
+        const writes = [
+          made(turn(6)),
+          made(turn(0)),
+          removed("t3"),
+          changed("t4", { seq: 1.5 }, moved.get("t4")),
+        ];
+
+        expect(idsOf(overlaid(first, writes))).toEqual(["t6", "t5"]);
+        expect(idsOf(overlaid(second, writes, later))).toEqual(["t2", "t4", "t1", "t0"]);
       }),
     );
   });
