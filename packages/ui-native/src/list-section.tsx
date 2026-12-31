@@ -10,7 +10,14 @@ import {
   useMemo,
   useState,
 } from "react";
-import { Linking, StyleSheet, type TextStyle, useColorScheme, View } from "react-native";
+import {
+  Linking,
+  Text as RawText,
+  StyleSheet,
+  type TextStyle,
+  useColorScheme,
+  View,
+} from "react-native";
 import { useAccessibilitySize, useAnnounced, useScaledSize } from "./accessibility.js";
 import { ContextMenu } from "./context-menu.js";
 import { useRowSight } from "./feed-rows.js";
@@ -22,7 +29,7 @@ import { NativeAvatar } from "./message-row.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeProblemLine } from "./native-row-marks.js";
 import { NativeFoldCaret, RowWords } from "./native-row-parts.js";
-import { NativeText } from "./native-text.js";
+import { NativeText, useTextRamp } from "./native-text.js";
 import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
 import { Press, RowPress } from "./press.js";
 import { useReadingSides } from "./reading-width.js";
@@ -114,6 +121,7 @@ function HeadMark({
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
+  const ramp = useTextRamp();
 
   const size = useScaledSize(
     look === SECTION_LOOK.CAPTION
@@ -138,9 +146,13 @@ function HeadMark({
 
   if (emoji !== undefined) {
     return (
-      <NativeText accessible={false} style={{ fontSize: HEAD_TYPE[look].fontSize }}>
+      <RawText
+        accessible={false}
+        dynamicTypeRamp={ramp}
+        style={{ fontSize: HEAD_TYPE[look].fontSize }}
+      >
         {emoji}
-      </NativeText>
+      </RawText>
     );
   }
 
