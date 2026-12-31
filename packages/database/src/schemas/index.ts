@@ -8,8 +8,6 @@ export * from "./agent-approval.js";
 
 export * from "./agent-browser-tab.js";
 
-export * from "./agent-desktop-driver.js";
-
 export * from "./agent-message-reaction.js";
 
 export * from "./agent-milestone.js";
