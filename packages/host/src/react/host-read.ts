@@ -9,7 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { AppHostRead, AppHostReads } from "../app-state.js";
-import { type HeldRead, heldRead } from "../held-read.js";
+import type { HeldRead } from "../held-read.js";
 import type {
   HostReadTransport,
   LiveReadName,
@@ -22,7 +22,7 @@ import type {
 import type { ReadWindow } from "../read-window.js";
 import type { RowGroupOf } from "../task-list-row-readers.js";
 import { type LiveReadQuery, liveReadNameOf } from "./live-read-query.js";
-import { type LiveReadHeld, useSameQuery } from "./live-reads.js";
+import { type LiveReadHeld, useHeldOver, useSameQuery } from "./live-reads.js";
 import { useTaskListGroupsRead, useTaskListRow, useTaskListRowsOf } from "./task-list.js";
 
 const HostReadContext = createContext<HostReadTransport | undefined>(undefined);
@@ -70,10 +70,9 @@ const NOTHING_ASKED: LiveReadSource<never> = {
 };
 
 function useSource<Read extends LiveReadName>(
-  asked: LiveReadQuery<Read>,
+  query: LiveReadQuery<Read>,
 ): LiveReadSource<AppHostReads[Read]> {
   const transport = useHostRead();
-  const query = useSameQuery(asked);
 
   return useMemo(
     () =>
@@ -84,27 +83,33 @@ function useSource<Read extends LiveReadName>(
   );
 }
 
-function useSourceRead<Rows>(source: LiveReadSource<Rows>): HeldRead<Rows> {
-  const read: AppHostRead<Rows> | undefined = useSyncExternalStore(
+function useSourceRead<Read extends LiveReadName>(
+  query: LiveReadQuery<Read>,
+  source: LiveReadSource<AppHostReads[Read]>,
+): HeldRead<AppHostReads[Read]> {
+  const live: AppHostRead<AppHostReads[Read]> | undefined = useSyncExternalStore(
     source.subscribe,
     source.snapshot,
     source.snapshot,
   );
 
-  return useMemo(() => heldRead(read), [read]);
+  return useHeldOver(query, live);
 }
 
 export function useRead<Read extends LiveReadName>(
   asked: LiveReadQuery<Read>,
 ): HeldRead<AppHostReads[Read]> {
-  return useSourceRead(useSource(asked));
+  const query = useSameQuery(asked);
+
+  return useSourceRead(query, useSource(query));
 }
 
 export function useTransportLiveRead<Read extends LiveReadName>(
   asked: LiveReadQuery<Read, RetriedFollow<Read>>,
 ): LiveReadHeld<AppHostReads[Read]> {
-  const source = useSource<Read>(asked);
-  const held = useSourceRead(source);
+  const query = useSameQuery(asked);
+  const source = useSource<Read>(query);
+  const held = useSourceRead<Read>(query, source);
   const [latest, setLatest] = useState<{ readonly source: typeof source }>();
 
   const retry = useCallback(async () => {
