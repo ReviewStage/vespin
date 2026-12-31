@@ -11,6 +11,7 @@
     "./core/neon-compute-limit": "./src/core/neon-compute-limit.js",
     "./core/preview-fork-scrub": "./src/core/preview-fork-scrub.js",
     "./core/query": "./src/core/query.js",
+    "./core/redis": "./src/core/redis.js",
     "./core/scope": "./src/core/scope.js",
     "./core/scoped-db": "./src/core/scoped-db.js",
     "./core/sql-client": "./src/core/sql-client.js",
@@ -268,7 +269,8 @@
     "./sync/sync-table": "./src/sync/sync-table.js",
     "./sync/tables": "./src/sync/tables.js",
     "./testing": "./src/testing/index.js",
-    "./testing/no-database": "./src/testing/no-database.js"
+    "./testing/no-database": "./src/testing/no-database.js",
+    "./testing/redis": "./src/testing/redis.js"
   },
   "types": "./src/schemas/index.ts",
   "scripts": {
@@ -285,6 +287,9 @@
     "@repo/runtime": "workspace:*",
     "@repo/settings": "workspace:*",
     "@repo/wire": "workspace:*",
+    "@upstash/lock": "catalog:",
+    "@upstash/ratelimit": "catalog:",
+    "@upstash/redis": "catalog:",
     "ai": "catalog:",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
@@ -294,12 +299,14 @@
     "@effect/sql-pglite": "catalog:",
     "@effect/vitest": "catalog:",
     "@electric-sql/pglite": "catalog:",
+    "@redis/client": "6.4.0",
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
     "drizzle-kit": "catalog:",
     "pg": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:",
+    "valkey-wasm": "0.1.1",
     "vitest": "catalog:",
     "zod": "catalog:"
   }
