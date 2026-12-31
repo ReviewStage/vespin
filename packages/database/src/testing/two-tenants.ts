@@ -356,7 +356,7 @@ const seedTask = ({ mark, userId, workspaceId, repository, now }: TenantPlace) =
       description: `# ${mark}`,
       changes: 1,
       startedAt: now,
-      at: now,
+      createdAt: now,
     });
 
     const page = Option.getOrThrow(

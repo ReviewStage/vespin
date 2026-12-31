@@ -94,7 +94,7 @@ function agentsSince(since: Date): SQL<number> {
 }
 
 function revisionsSince(since: Date): SQL<number> {
-  return sql<number>`(select count(*)::int from ${descriptionRevision} inner join ${task} on ${task.id} = ${descriptionRevision.taskId} where ${and(eq(task.organizationId, organization.id), DEVELOPER_REVISION, gte(descriptionRevision.at, since))})`;
+  return sql<number>`(select count(*)::int from ${descriptionRevision} inner join ${task} on ${task.id} = ${descriptionRevision.taskId} where ${and(eq(task.organizationId, organization.id), DEVELOPER_REVISION, gte(descriptionRevision.createdAt, since))})`;
 }
 
 function prsMergedSince(sinceMs: number): SQL<number> {

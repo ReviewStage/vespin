@@ -115,7 +115,7 @@ it.layer(getTestDB())("a task's history followed live", (it) => {
             description: `# Teammate invitations\n\nSave ${index}.`,
             changes: 1,
             startedAt: new Date(10_000_000 + index),
-            at: new Date(10_000_000 + index),
+            createdAt: new Date(10_000_000 + index),
           })),
         );
         const paged = yield* agrees;

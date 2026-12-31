@@ -16,7 +16,7 @@ const NEWEST_COLUMNS = {
   pageId: taskPageVersion.pageId,
   title: taskPageVersion.title,
   version: taskPageVersion.version,
-  at: taskPageVersion.at,
+  at: taskPageVersion.createdAt,
   shownBy: taskPageVersion.shownBy,
 };
 

@@ -68,7 +68,7 @@ it.layer(getTestDB())("admin workspaces", (it) => {
           description: `Edit ${seq}`,
           changes: 1,
           startedAt: EDITED_AT,
-          at: EDITED_AT,
+          createdAt: EDITED_AT,
         });
 
       yield* edit(101, DESCRIPTION_ACTOR.AGENT);
