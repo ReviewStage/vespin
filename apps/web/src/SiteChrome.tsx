@@ -27,6 +27,8 @@ const DEMO_URL = "/demo";
 
 export const DISCORD_URL = "/discord";
 
+export const MAC_REQUIREMENT = "macOS 14+";
+
 export const DOWNLOAD_THANKS_PATH = "/download/thanks";
 
 export const WEB_APP_URL = PANEL_PATH;
@@ -150,7 +152,7 @@ export function SiteBarDownload(): React.JSX.Element {
 export function SiteFooterLinks({ current }: ChromeProps): React.JSX.Element {
   return (
     <SiteFootLinks
-      facts={["Apache-2.0", "macOS 14+"]}
+      facts={["Apache-2.0", MAC_REQUIREMENT]}
       links={[
         { label: "About", href: SITE_PAGE.ABOUT, current: currentOf(SITE_PAGE.ABOUT, current) },
         { label: "Docs", href: DOCS_URL },

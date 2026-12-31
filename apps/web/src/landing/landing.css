@@ -605,6 +605,29 @@
     letter-spacing: var(--ui-display-landing-feature-tracking);
   }
 
+  .ui-landing-thanks {
+    grid-template-columns: minmax(360px, 440px) minmax(0, 530px);
+    flex-grow: 1;
+    justify-content: space-between;
+  }
+
+  .ui-landing-thanks-art {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+  }
+
+  .ui-landing-thanks-steps {
+    margin: 40px 0;
+  }
+
+  .ui-landing-thanks-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    margin-top: 24px;
+  }
+
   .ui-landing-rule + .ui-landing-foot > .ui-landing-foot-links {
     padding-top: 40px;
   }

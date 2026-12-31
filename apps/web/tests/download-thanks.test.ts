@@ -39,6 +39,6 @@ test("the thank-you page starts the Mac download once, links it again, and stays
   await vi.waitFor(() => expect(assign).toHaveBeenCalled());
 
   expect(assign.mock.calls).toEqual([[DESKTOP_DOWNLOAD_URL]]);
-  expect(linkNamed(document, "Try again")).toBe(DESKTOP_DOWNLOAD_URL);
+  expect(linkNamed(document, "Download again")).toBe(DESKTOP_DOWNLOAD_URL);
   expect(renderSitemap().xml).not.toContain(THANKS_PATH);
 });

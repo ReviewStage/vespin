@@ -3,111 +3,100 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { EntityGlyph } from "@repo/panel/entities/entity-glyph";
 import {
-  CARD_ELEMENT,
-  CARD_HOVER,
-  CARD_PADDING,
-  CARD_SHADOW,
-  Card,
+  BUTTON_VARIANT,
+  ButtonLink,
   GLYPH_INK,
   GlyphSlot,
   MARK_PROVIDER,
   ProviderMark,
-  TEXT_ELEMENT,
-  TEXT_LINK_LOOK,
+  STEP_STATE,
+  Step,
+  Steps,
+  TEXT_FONT,
+  TEXT_LINK_HEIGHT,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
   TextLink,
 } from "@repo/ui";
 import { ICON_SIZE } from "@repo/ui/icons";
-import { PUBLIC_PAGE_WIDTH, PublicPage, PublicSection } from "./landing/public-page";
+import { ThanksPage } from "./landing/thanks-page";
 import {
   DISCORD_URL,
   DOCS_URL,
+  MAC_REQUIREMENT,
   SiteBarDownload,
   SiteFooterLinks,
   SiteNavigation,
 } from "./SiteChrome";
 
-interface NextPlace {
-  readonly name: string;
-  readonly words: string;
-  readonly href: string;
-  readonly icon: React.JSX.Element;
-}
+const INSTALL_STEPS = [
+  `Open ${PRODUCT_NAME}.dmg in Downloads.`,
+  `Drag ${PRODUCT_NAME} to Applications.`,
+  `Open ${PRODUCT_NAME} and sign in.`,
+] as const;
 
-const NEXT_PLACES: readonly NextPlace[] = [
+const NEXT_PLACES = [
   {
     name: "Docs",
-    words: "Connect models and GitHub.",
     href: `${DOCS_URL}/install`,
     icon: <EntityGlyph kind={ENTITY_KIND.FILE} />,
   },
   {
     name: "Discord",
-    words: "Get help and share feedback.",
     href: DISCORD_URL,
     icon: <ProviderMark provider={MARK_PROVIDER.DISCORD} />,
   },
   {
     name: "GitHub",
-    words: "Read code and file issues.",
     href: REPOSITORY_URL,
     icon: <ProviderMark provider={MARK_PROVIDER.GITHUB} />,
   },
-];
+] as const;
 
 export function DownloadThanksPage(): React.JSX.Element {
   return (
-    <PublicPage
-      banner={<SiteNavigation />}
-      bannerCall={<SiteBarDownload />}
+    <ThanksPage
+      bar={<SiteNavigation />}
+      barCall={<SiteBarDownload />}
       footer={<SiteFooterLinks />}
-      width={PUBLIC_PAGE_WIDTH.WIDE}
-      title={`Thanks for downloading ${PRODUCT_NAME}`}
-      lead={`Open the DMG and drag ${PRODUCT_NAME} to your Applications folder.`}
-    >
-      <PublicSection>
-        <Text as={TEXT_ELEMENT.P} tone={TEXT_TONE.MUTED}>
-          Download didn't start?{" "}
-          <TextLink href={DESKTOP_DOWNLOAD_URL} look={TEXT_LINK_LOOK.UNDERLINED}>
-            Try again
-          </TextLink>
-        </Text>
-      </PublicSection>
-      <PublicSection>
-        <ul className="m-0 grid list-none gap-4 p-0 min-[760px]:grid-cols-3">
-          {NEXT_PLACES.map((place) => (
-            <NextPlaceCard place={place} key={place.name} />
-          ))}
-        </ul>
-      </PublicSection>
-    </PublicPage>
-  );
-}
-
-function NextPlaceCard({ place }: { readonly place: NextPlace }): React.JSX.Element {
-  return (
-    <Card
-      as={CARD_ELEMENT.LI}
-      padding={CARD_PADDING.FLUSH}
-      shadow={CARD_SHADOW.NONE}
-      hover={CARD_HOVER.WASH}
-    >
-      <a
-        href={place.href}
-        className="flex h-full items-start gap-3 rounded-card p-card text-inherit no-underline"
-      >
-        <GlyphSlot size={ICON_SIZE.LARGE} ink={GLYPH_INK.INHERIT}>
-          {place.icon}
-        </GlyphSlot>
-        <span className="flex min-w-0 flex-col gap-1">
-          <Text variant={TEXT_VARIANT.LABEL}>{place.name}</Text>
-          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {place.words}
+      title={`Thanks for downloading ${PRODUCT_NAME}.`}
+      actions={
+        <>
+          <ButtonLink
+            variant={BUTTON_VARIANT.OUTLINE}
+            href={DESKTOP_DOWNLOAD_URL}
+            icon={<ProviderMark provider={MARK_PROVIDER.APPLE} />}
+          >
+            Download again
+          </ButtonLink>
+          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} font={TEXT_FONT.MONO}>
+            {MAC_REQUIREMENT}
           </Text>
-        </span>
-      </a>
-    </Card>
+        </>
+      }
+      steps={
+        <Steps>
+          {INSTALL_STEPS.map((words, index) => (
+            <Step key={words} number={index + 1} title={words} state={STEP_STATE.TO_DO} />
+          ))}
+        </Steps>
+      }
+      links={NEXT_PLACES.map((place) => (
+        <TextLink
+          key={place.name}
+          href={place.href}
+          variant={TEXT_VARIANT.LABEL}
+          height={TEXT_LINK_HEIGHT.CONTROL}
+          lead={
+            <GlyphSlot size={ICON_SIZE.MEDIUM} ink={GLYPH_INK.INHERIT}>
+              {place.icon}
+            </GlyphSlot>
+          }
+        >
+          {place.name}
+        </TextLink>
+      ))}
+    />
   );
 }
