@@ -88,6 +88,8 @@ export const DISABLED_AUTH_PATHS = [
   "/organization/set-active",
   "/organization/add-member",
   "/organization/remove-member",
+  "/organization/list-members",
+  "/organization/get-active-member",
   "/organization/update-member-role",
   "/organization/leave",
   "/organization/invite-member",
@@ -136,9 +138,17 @@ export const ADMIN_OPTIONS = {
 
 export const DESKTOP_SESSION = { clientID: DESKTOP_SESSION_CLIENT_ID } as const;
 
+const SERVER_ONLY_JSON = { type: "json", required: false, input: false, returned: false } as const;
+
+export const USER_FIELDS = { preferences: SERVER_ONLY_JSON } as const;
+
 export const ORGANIZATION_OPTIONS = {
   allowUserToCreateOrganization: false,
   requireEmailVerificationOnInvitation: true,
+  schema: {
+    member: { additionalFields: { preferences: SERVER_ONLY_JSON } },
+    organization: { additionalFields: { settings: SERVER_ONLY_JSON } },
+  },
 } as const;
 
 export interface OrganizationDeletionApi {
