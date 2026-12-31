@@ -93,7 +93,7 @@ function chosenSpeeds(): (string | null)[] {
     .map((item) => item.textContent);
 }
 
-test("the speed button opens a menu of every speed, and choosing one sets the video's rate and the button's label", () => {
+test("the speed button opens a menu of every speed, fastest first, and choosing one sets the video's rate and the button's label", () => {
   drawWithComposer();
   const video = document.querySelector("video");
   expect(speedButton().getAttribute("aria-haspopup")).toBe("menu");
@@ -102,13 +102,13 @@ test("the speed button opens a menu of every speed, and choosing one sets the vi
 
   expect(speedButton().getAttribute("aria-expanded")).toBe("true");
   expect(speedItems().map((item) => item.textContent)).toEqual([
-    "0.5×",
-    "0.75×",
-    "1×",
-    "1.25×",
-    "1.5×",
-    "1.75×",
     "2×",
+    "1.75×",
+    "1.5×",
+    "1.25×",
+    "1×",
+    "0.75×",
+    "0.5×",
   ]);
   expect(chosenSpeeds()).toEqual(["1×"]);
   expect(document.activeElement?.textContent).toBe("1×");
@@ -148,11 +148,11 @@ test("keys pressed in the speed menu move through it and leave the video alone",
   };
 
   press("End");
-  expect(document.activeElement?.textContent).toBe("2×");
-  press("Home");
   expect(document.activeElement?.textContent).toBe("0.5×");
+  press("Home");
+  expect(document.activeElement?.textContent).toBe("2×");
   press("ArrowDown");
-  expect(document.activeElement?.textContent).toBe("0.75×");
+  expect(document.activeElement?.textContent).toBe("1.75×");
 
   for (const key of [".", ">", "k"]) press(key);
   expect(video.currentTime).toBe(3);

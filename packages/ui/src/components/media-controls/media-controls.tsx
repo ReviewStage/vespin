@@ -146,7 +146,7 @@ export function SpeedMenu({
           menu={menu.drawn}
           openOnChecked
           groups={[
-            MEDIA_SPEEDS.map((each) => ({
+            MEDIA_SPEEDS.toReversed().map((each) => ({
               label: speedText(each),
               checked: each === speed,
               onSelect: () => onChoose(each),
