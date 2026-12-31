@@ -5,7 +5,7 @@ import {
   soundClipSlotSchema,
   soundClipTypeSchema,
 } from "@repo/features/sound-clip-wire";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import {
@@ -148,7 +148,7 @@ const findClip = SqlSchema.findOneOption({
           blobKey: accountSound.blobKey,
         })
         .from(accountSound)
-        .where(and(owned(key), isNotNull(accountSound.blobKey))),
+        .where(owned(key)),
     ),
 });
 

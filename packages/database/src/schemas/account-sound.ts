@@ -30,7 +30,7 @@ export const accountSound = pgTable(
     contentType: text("content_type").$type<SoundClipType>().notNull(),
     sha256: text("sha256").notNull(),
     byteCount: integer("byte_count").notNull(),
-    blobKey: text("blob_key"),
+    blobKey: text("blob_key").notNull(),
     createdAt: timestamptz("created_at").notNull(),
   },
   (table) => [
