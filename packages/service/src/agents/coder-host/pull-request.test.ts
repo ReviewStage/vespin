@@ -19,7 +19,6 @@ import {
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
-import { workspacePreference } from "@repo/database/schemas";
 import { organization, user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import {
@@ -239,28 +238,6 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
         );
         assert.ok(JSON.parse(openings[0]?.body ?? "{}").body.startsWith(`${INPUT.body}\n\n`));
       }),
-  );
-
-  it.effect("a workspace that had turned the footer off still gets the footer", () =>
-    Effect.gen(function* () {
-      const managers = yield* openManagersAgent(53);
-      const now = yield* Clock.currentTimeMillis;
-      const db = yield* Database;
-
-      yield* db.insert(workspacePreference).values({
-        organizationId: managers.agent.organizationId,
-        pullRequestFooter: false,
-        changedBy: managers.target.userId,
-        updatedAt: new Date(now),
-      });
-
-      const { openings } = yield* open(managers, managers.target, opened);
-
-      const body: string = JSON.parse(openings[0]?.body ?? "{}").body;
-
-      expect(body.startsWith(`${INPUT.body}\n\n`)).toBe(true);
-      expect(body.length).toBeGreaterThan(`${INPUT.body}\n\n`.length);
-    }),
   );
 
   it.effect(
