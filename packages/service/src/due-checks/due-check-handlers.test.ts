@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { runAsSystem } from "@repo/database/core/scoped-db";
+import { bookAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { ATTACHMENT_BLOB_PURGE_NUDGE } from "@repo/database/models/attachment-blob-tombstones";
 import { DUE_CHECK_KIND, type DueCheckKind } from "@repo/database/models/due-checks";
 import {
   agentSandboxTable,
   agentSessionSandboxTable,
   agentTable,
-  agentWakeupTable,
   attachmentBlobTombstone,
   chiefOfStaffRound,
   device,
@@ -145,12 +145,8 @@ const OVERDUE_ROW = {
   }),
   [DUE_CHECK_KIND.AGENT_WAKEUP]: Effect.gen(function* () {
     const { agentId } = yield* openAgent;
-    const id = randomUUID();
-    yield* Database.use((db) =>
-      db.insert(agentWakeupTable).values({ id, agentId, prompt: "Read the checks", dueAt: PAST }),
-    );
 
-    return id;
+    return yield* bookAgentWakeup(agentId, { at: PAST, prompt: "Read the checks" });
   }),
   [DUE_CHECK_KIND.HOST_AWAY]: Effect.map(openSeenHost, ({ deviceId }) => deviceId),
   [DUE_CHECK_KIND.COMMANDS_AWAY]: Effect.map(openSeenHost, ({ deviceId }) => deviceId),

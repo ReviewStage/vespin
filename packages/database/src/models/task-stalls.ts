@@ -23,7 +23,6 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentWakeupTable } from "../schemas/agent-wakeup.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { messages, turns } from "../schemas/storage.js";
@@ -182,10 +181,9 @@ const MANAGER_ANSWERED_NUDGE = managerAnsweredNudge(false);
 const MANAGER_ANSWERED_NUDGE_SETTLED = managerAnsweredNudge(true);
 
 const BOOKED_WAKEUP = queryBuilder
-  .select({ id: agentWakeupTable.id })
-  .from(agentWakeupTable)
-  .innerJoin(taskAgent, eq(taskAgent.id, agentWakeupTable.agentId))
-  .where(eq(taskAgent.taskId, task.id));
+  .select({ id: taskAgent.id })
+  .from(taskAgent)
+  .where(and(eq(taskAgent.taskId, task.id), isNotNull(taskAgent.wakeupDueAt)));
 
 const NOTHING_WAITED_ON = and(
   eq(task.status, TASK_STATUS.IN_PROGRESS),

@@ -21,7 +21,6 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
-import { agentWakeupTable } from "../schemas/agent-wakeup.js";
 import { redPullRequestNotice } from "../schemas/red-pull-request-notice.js";
 import { turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
@@ -59,12 +58,7 @@ const SIBLING_AT_WORK = or(
         ),
       ),
   ),
-  exists(
-    queryBuilder
-      .select({ id: agentWakeupTable.id })
-      .from(agentWakeupTable)
-      .where(eq(agentWakeupTable.agentId, siblingAgent.id)),
-  ),
+  isNotNull(siblingAgent.wakeupDueAt),
 );
 
 const AGENT_AT_WORK_ON_IT = queryBuilder

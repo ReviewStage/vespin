@@ -233,8 +233,12 @@ const scrub = (environment: Environment) =>
 
     const wakeups = counted(
       yield* sql<CountRow>`
-        with gone as (delete from agent_wakeup returning 1)
-        select count(*) as count from gone
+        with canceled as (
+          update agent set wakeup_due_at = null, wakeup_state = null
+          where wakeup_due_at is not null
+          returning 1
+        )
+        select count(*) as count from canceled
       `,
     );
 

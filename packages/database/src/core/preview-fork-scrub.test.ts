@@ -9,16 +9,16 @@ import {
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { TURN_STATUS, TURN_UNFINISHED } from "@repo/wire";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { Effect, Option, Result } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { expect } from "vitest";
+import { bookAgentWakeup } from "../models/agent-wakeups.js";
 import { createAutomation, recordAutomationRun } from "../models/automation-store.js";
 import { appendSessionSegment } from "../models/claude-session-segments.js";
 import { agentTable } from "../schemas/agent.js";
 import { queuedMessage } from "../schemas/agent-queue.js";
 import { agentRunnerLeaseTable } from "../schemas/agent-runner-lease.js";
-import { agentWakeupTable } from "../schemas/agent-wakeup.js";
 import { attachmentBlobTombstone } from "../schemas/attachment-blob-tombstone.js";
 import { automation, automationRun } from "../schemas/automation.js";
 import { claudeSessionBlob, claudeSessionSegment } from "../schemas/claude-session-segment.js";
@@ -97,7 +97,7 @@ const openClonedState = Effect.gen(function* () {
     },
   );
   yield* db.insert(attachmentBlobTombstone).values({ key: `attachments/${agentId}` });
-  yield* db.insert(agentWakeupTable).values({ agentId, prompt: "Check CI", dueAt: HELD_UNTIL });
+  yield* bookAgentWakeup(agentId, { at: HELD_UNTIL, prompt: "Check CI" });
 
   const made = Option.getOrThrow(
     yield* createAutomation(yield* memberDb(userId), {
@@ -158,9 +158,9 @@ const standingOf = (state: ClonedState) =>
       .where(eq(queuedMessage.id, state.queuedMessageId));
 
     const wakeups = yield* db
-      .select()
-      .from(agentWakeupTable)
-      .where(eq(agentWakeupTable.agentId, state.agentId));
+      .select({ id: agentTable.id })
+      .from(agentTable)
+      .where(and(eq(agentTable.id, state.agentId), isNotNull(agentTable.wakeupState)));
 
     const segments = yield* db
       .select({ blobKey: claudeSessionSegment.blobKey })
