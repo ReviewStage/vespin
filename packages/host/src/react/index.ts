@@ -52,6 +52,7 @@ export {
   useFollowHold,
   useHeld,
   useHeldList,
+  useKeptFirst,
   useLiveRead,
   useLiveReads,
   useReadAgain,
@@ -72,6 +73,8 @@ export { pagesQuery } from "./pages.js";
 export { personMachinesQuery } from "./person-machines.js";
 
 export { poolRowsQuery, usePoolRows } from "./pool-rows.js";
+
+export { poolThreadQuery } from "./pool-thread.js";
 
 export { providerKeysQuery } from "./provider-keys.js";
 
@@ -96,6 +99,8 @@ export { sandboxSizeQuery } from "./sandbox-size.js";
 
 export type { HostFollow } from "./shared-follows.js";
 
+export { shownAgentQuery } from "./shown-agent.js";
+
 export { taskCommentsQuery } from "./task-comments.js";
 
 export { taskHistoryQuery } from "./task-history.js";
@@ -114,8 +119,6 @@ export { useAppState, useAppStateSlice } from "./use-app-state.js";
 export { useWindow } from "./use-window.js";
 
 export { viewChoicesQuery } from "./view-choices.js";
-
-export { workspaceBillingQuery } from "./workspace-billing.js";
 
 export { workspaceInvitationsQuery } from "./workspace-invitations.js";
 

@@ -12,7 +12,16 @@ import type { RepositoryUnreached } from "@repo/features/repository-reach-wire";
 import { PLAYABLE_VIDEO_TYPE, type PlayableVideoType } from "@repo/features/video-signature";
 import { MANAGER_PHOTO_REFUSAL_WORDS, type ManagerPhotoRefusal } from "@repo/wire/agents";
 import { readEither } from "@repo/wire/effect";
-import { type Cause, Effect, type Layer, Option, Result, type Scope, Stream } from "effect";
+import {
+  type Cause,
+  Effect,
+  type Layer,
+  Option,
+  Result,
+  type Schema,
+  type Scope,
+  Stream,
+} from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { type UnparsedWireValue, unparsedWire, wireUuidSchema } from "../core.js";
 import { ANY_METHOD, ANY_PATH } from "../route.js";
@@ -196,13 +205,6 @@ export function localAgentRefused(
     localAgentRefusal,
     ...(refusedDevice === undefined ? undefined : { refusedDevice }),
   };
-}
-
-export function billingRequired(
-  billingRefusal: BillingRefusal,
-  billingManager: boolean,
-): HostedRefusal {
-  return { ...HOSTED_REFUSAL.BILLING_REQUIRED, billingRefusal, billingManager };
 }
 
 export function approvalSettled(approvalStatus: ApprovalStatus): HostedRefusal {
@@ -429,3 +431,15 @@ export function parseJsonBytes(bytes: Uint8Array): Effect.Effect<UnparsedWireVal
     catch: () => HOSTED_REFUSAL.INVALID_REQUEST,
   });
 }
+
+export const readJsonBody = /* @__PURE__ */ Effect.fnUntraced(function* <S extends Schema.Top>(
+  schema: S & Schema.ConstraintDecoder<unknown>,
+  maximumBytes: number,
+): Effect.fn.Return<S["Type"], HostedRefusal, HttpServerRequest.HttpServerRequest> {
+  const bytes = yield* readBodyBytesEffect(maximumBytes);
+  const read = readEither(schema)(yield* parseJsonBytes(bytes));
+
+  if (Result.isFailure(read)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
+  return read.success;
+});

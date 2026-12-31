@@ -85,11 +85,13 @@
       "byteEqual": false,
       "handWrittenInputs": [
         "workspace",
+        "include",
         "nameContains",
         "repository",
         "manager",
         "status",
         "assignee",
+        "parentTaskId",
         "offset"
       ],
       "generatedInputs": [

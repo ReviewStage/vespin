@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
@@ -552,10 +553,15 @@ it.effect(
         yield* createTask(member.userId, { organizationId: acme, name: "Seat billing" });
         const task = yield* createTask(member.userId, { organizationId: zephyr, name: "Ledger" });
 
-        yield* createTask(stranger.userId, {
-          organizationId: elsewhere,
-          name: "A stranger's task",
+        const child = yield* createTask(member.userId, {
+          organizationId: zephyr,
+          name: "Ledger export",
+          parentTaskId: task.id,
         });
+
+        for (const name of ["A stranger's task", "A stranger's second task"]) {
+          yield* createTask(stranger.userId, { organizationId: elsewhere, name });
+        }
 
         const strangerTask = yield* createTask(stranger.userId, {
           organizationId: elsewhere,
@@ -565,7 +571,9 @@ it.effect(
         return {
           task: task.id,
           number: task.number,
+          child: child.id,
           agent: yield* openTaskAgent(member.userId, zephyr, task.id),
+          strangerTask: strangerTask.id,
           strangerNumber: strangerTask.number,
         };
       }).pipe(Effect.provide(services));
@@ -597,6 +605,15 @@ it.effect(
         taskId: `ZEPH-${rows.strangerNumber}`,
       });
 
+      const subTasks = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, {
+        parentTaskId: `ZEPH-${rows.number}`,
+      });
+
+      const strangerParents = yield* Effect.forEach(
+        [rows.strangerTask, `ZEPH-${rows.strangerNumber}`, randomUUID()],
+        (parentTaskId) => call(MEMBER_MCP_TOOL.LIST_TASKS, { parentTaskId }),
+      );
+
       yield* Effect.promise(() => client.close());
 
       expect(
@@ -616,6 +633,12 @@ it.effect(
       expect(unknown.text).toContain("ZEPH-");
       expect(rows.strangerNumber).not.toBe(rows.number);
       expect(unheld.refused).toBe(true);
+      expect(subTasks.refused, subTasks.text).toBe(false);
+      expect(decodeTasks(JSON.parse(subTasks.text)).tasks.map(({ id }) => id)).toEqual([
+        rows.child,
+      ]);
+      expect(strangerParents[0]?.refused).toBe(true);
+      expect(new Set(strangerParents.map(({ text }) => text)).size).toBe(1);
     }),
 );
 

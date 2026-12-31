@@ -100,7 +100,6 @@
     "./member-mcp/resource": "./src/member-mcp/resource.js",
     "./maintenance/maintenance-bounds": "./src/maintenance/maintenance-bounds.js",
     "./maintenance/maintenance-reconcile": "./src/maintenance/maintenance-reconcile.js",
-    "./billing/stripe-webhook-app": "./src/billing/stripe-webhook-app.js",
     "./maintenance/orphaned-drive-sweep-app": "./src/maintenance/orphaned-drive-sweep-app.js",
     "./maintenance/orphaned-snapshot-sweep-app": "./src/maintenance/orphaned-snapshot-sweep-app.js",
     "./maintenance/red-pull-request-sweep-app": "./src/maintenance/red-pull-request-sweep-app.js",

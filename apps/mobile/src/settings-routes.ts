@@ -30,7 +30,6 @@ export const SETTINGS_SCREEN = {
   WORKSPACE_URL: screen("workspace-url", WORKSPACE_URL_WORDS.LABEL),
   MEMBER: screen("member"),
   INVITATION: screen("invitation"),
-  GITHUB_ACCOUNT: screen("github-account"),
   GITHUB_REPOSITORIES: screen("github-repositories", GITHUB_WORDS.REPOSITORIES),
   NOTIFICATIONS: screen("notifications", PUSH_NOTIFICATIONS_TITLE),
   AGENTS: screen("agents", SETTINGS_PAGE_TITLE[SETTINGS_VIEW.AGENTS]),

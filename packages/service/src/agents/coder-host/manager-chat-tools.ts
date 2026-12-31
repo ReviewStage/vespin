@@ -142,6 +142,13 @@ const FORMAT = Schema.optionalKey(
   ),
 );
 
+const THREAD_FORMAT = Schema.optionalKey(
+  describeWire(
+    Schema.Literals(Object.values(RESPONSE_FORMAT)),
+    "`concise` (the default) for ids, senders, words, media, and reactions, or `detailed` to add times and thread info.",
+  ),
+);
+
 const READ_CHAT_INPUT = Schema.Struct({
   limit: LIMIT,
   cursor: CURSOR,
@@ -151,7 +158,7 @@ const READ_CHAT_INPUT = Schema.Struct({
 });
 
 const READ_THREAD_INPUT = Schema.Struct({
-  message_id: describeWire(
+  thread: describeWire(
     Schema.Trim.check(Schema.isNonEmpty()),
     "The id of any message of the thread in your own chat, or its message link in another chat you can open.",
   ),
@@ -159,7 +166,7 @@ const READ_THREAD_INPUT = Schema.Struct({
   cursor: CURSOR,
   oldest: OLDEST,
   latest: LATEST,
-  response_format: FORMAT,
+  response_format: THREAD_FORMAT,
 });
 
 const SEARCH_CHAT_INPUT = Schema.Struct({
@@ -226,7 +233,7 @@ export const READ_CHAT_MESSAGES_TOOL = {
   name: AGENT_TOOL.READ_CHAT_MESSAGES,
   description:
     "Read your chat's messages, newest first. Detailed format includes thread info (reply count, " +
-    "latest reply). Use chat_read_thread with message_id to read thread replies. Use chat_search " +
+    "latest reply). Use chat_read_thread with thread to read thread replies. Use chat_search " +
     "to search.",
   inputSchema: READ_CHAT_INPUT,
 } as const;
@@ -235,7 +242,7 @@ export const READ_CHAT_THREAD_TOOL = {
   name: AGENT_TOOL.READ_CHAT_THREAD,
   description:
     "Read a thread of your chat, or of another chat you can open by a message's link: its parent " +
-    "message and all replies, oldest first. Use chat_read_messages or chat_search to find " +
+    "message and all replies, oldest first, without times unless response_format is detailed. Use chat_read_messages or chat_search to find " +
     "messages. Use chat_send with thread to reply to a thread of your own chat.",
   inputSchema: READ_THREAD_INPUT,
 } as const;
@@ -246,7 +253,7 @@ export const SEARCH_CHAT_TOOL = {
     "Search your chat's messages, thread replies included, by keywords and filters. Pass " +
     "filters.in to search other Managers' chats you can open: each result then names its Manager " +
     `and its link, which ${AGENT_TOOL.SEND_TO_USER} and ${AGENT_TOOL.MESSAGE_AGENT} take in forward. Use ` +
-    "chat_read_thread with a result's message_id, or its link where it has one, to read its thread.",
+    "chat_read_thread with a result's message_id, or its link where it has one, as thread to read its thread.",
   inputSchema: SEARCH_CHAT_INPUT,
 } as const;
 
@@ -567,12 +574,12 @@ export function runReadChatThread(
     const { from, window } = asked.success;
 
     return Effect.gen(function* () {
-      const { agentId, messageId } = messageNamed(owner.manager, read.message_id);
+      const { agentId, messageId } = messageNamed(owner.manager, read.thread);
 
       const unknown = agentToolRejected(
-        messageId === read.message_id
-          ? CHAT_REFUSAL.UNKNOWN(read.message_id)
-          : CHAT_REFUSAL.UNKNOWN_LINK(read.message_id),
+        messageId === read.thread
+          ? CHAT_REFUSAL.UNKNOWN(read.thread)
+          : CHAT_REFUSAL.UNKNOWN_LINK(read.thread),
       );
 
       const opened = yield* openedChat(owner, agentId);
@@ -601,7 +608,7 @@ export function runReadChatThread(
         owner,
         chat,
         [...(parent === undefined || from > 0 ? [] : [parent]), ...page],
-        read.response_format,
+        read.response_format ?? RESPONSE_FORMAT.CONCISE,
         more ? String(from + limit) : undefined,
       );
     });

@@ -2,7 +2,9 @@ import "@orpc/experimental-effect/extensions/effect";
 import type { InferSchemaOutput } from "@orpc/contract";
 import { implement } from "@orpc/server";
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { AdminBilling } from "@repo/features/admin-billing-wire";
 import type { AdminCatalog } from "@repo/features/admin-catalog-wire";
+import { utcMonthKey } from "@repo/features/admin-wire";
 import { declaredProcedure, HOSTED_ERRORS, hostedOperations } from "@repo/features/contract";
 import { type AnsweredOnce, type OperationInput, toProcedure } from "@repo/wire/operation";
 import { Clock, Effect } from "effect";
@@ -10,7 +12,6 @@ import { type HostedContext, hosted } from "../orpc/base.js";
 import type { ModelCatalog } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
 import type { AdminViewer } from "./admin-access.js";
-import { type AdminBillingOptions, handleAdminBilling } from "./admin-billing.js";
 import { type AdminCostOptions, handleAdminCost } from "./admin-cost.js";
 import { type AdminDayOptions, handleAdminDay } from "./admin-day.js";
 import { type AdminFavoriteOptions, handleAdminFavorite } from "./admin-favorite.js";
@@ -27,7 +28,6 @@ export interface AdminProcedureSeams {
   readCatalog: (now: number) => Effect.Effect<AdminCatalog>;
   readMetrics: AdminMetricsOptions["readMetrics"];
   readCost: AdminCostOptions<DatabaseServices | ModelCatalog>["readCost"];
-  readBilling: AdminBillingOptions["readBilling"];
   readUsers: AdminUsersOptions["readUsers"];
   readUser: AdminUserOptions["readUser"];
   readDay: AdminDayOptions["readDay"];
@@ -54,12 +54,26 @@ function handleAdmin<Entry extends AnsweredOnce>(operation: Entry, fn: AdminHand
     });
 }
 
+function withdrawnBilling(now: number): AdminBilling {
+  const month = utcMonthKey(now);
+
+  return {
+    generatedAt: now,
+    month,
+    currentMonth: month,
+    months: [month],
+    includedUsd: 0,
+    totals: { usageUsd: 0, billableUsd: 0, workspacesOver: 0 },
+    workspaces: [],
+  };
+}
+
 export function adminProcedures(seams: AdminProcedureSeams) {
   const gated = hosted.admin.use(adminGateMiddleware(seams.resolveViewer));
 
   return gated.router({
-    billing: handleAdmin(hostedOperations["admin.billing"], function* ({ input }) {
-      return yield* handleAdminBilling({ query: input, readBilling: seams.readBilling });
+    billing: handleAdmin(hostedOperations["admin.billing"], function* () {
+      return yield* Effect.map(Clock.currentTimeMillis, withdrawnBilling);
     }),
     catalog: handleAdmin(hostedOperations["admin.catalog"], function* () {
       return yield* Effect.flatMap(Clock.currentTimeMillis, seams.readCatalog);

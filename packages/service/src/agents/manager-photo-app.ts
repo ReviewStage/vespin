@@ -16,8 +16,7 @@ import {
   managerPhotoTypeSchema,
   managerPhotoUploadRequestSchema,
 } from "@repo/wire/agents";
-import { readEither } from "@repo/wire/effect";
-import { Data, Effect, Layer, Option, Result, Schema, type Scope } from "effect";
+import { Data, Effect, Layer, Option, Schema, type Scope } from "effect";
 import { HttpRouter, HttpServerRequest, type HttpServerResponse } from "effect/http";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -27,9 +26,8 @@ import {
   hostedNotFoundRoute,
   hostedRefusing,
   hostedStoreOrUnavailable,
-  parseJsonBytes,
   photoRefused,
-  readBodyBytesEffect,
+  readJsonBody,
   resolvedUserId,
   uuidOf,
 } from "../http/http-effect.js";
@@ -64,18 +62,6 @@ class UploadNotKept extends Data.TaggedError("UploadNotKept") {}
 
 type PhotoServices = DatabaseServices | HttpServerRequest.HttpServerRequest | Scope.Scope;
 
-const posted = /* @__PURE__ */ Effect.fnUntraced(function* <S extends Schema.Top>(
-  schema: S & Schema.ConstraintDecoder<unknown>,
-): Effect.fn.Return<S["Type"], HostedRefusal, HttpServerRequest.HttpServerRequest> {
-  const read = readEither(schema)(
-    yield* parseJsonBytes(yield* readBodyBytesEffect(MAX_BODY_BYTES)),
-  );
-
-  if (Result.isFailure(read)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-
-  return read.success;
-});
-
 const reachedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: AccountResolving,
 ): Effect.fn.Return<
@@ -107,18 +93,18 @@ const answered = <A, R>(
   >,
 ): Effect.Effect<A, HostedRefusal, R> =>
   effect.pipe(
-    Effect.map((value): Result.Result<A, HostedRefusal> => Result.succeed(value)),
-    Effect.catchTags({
-      ClientUploadUnkeyed: () =>
-        Effect.as(
-          Effect.logError("A photo upload needs the session secret to sign its owner."),
-          Result.fail(HOSTED_REFUSAL.UNAVAILABLE),
-        ),
-      ManagerPhotoRefused: ({ refusal }) => Effect.succeed(Result.fail(photoRefused(refusal))),
-      UploadNotKept: () => Effect.succeed(Result.fail(HOSTED_REFUSAL.UPLOAD_NOT_KEPT)),
-    }),
-    hostedStoreOrUnavailable,
-    Effect.flatMap(Effect.fromResult),
+    Effect.catchTags(
+      {
+        ClientUploadUnkeyed: () =>
+          Effect.andThen(
+            Effect.logError("A photo upload needs the session secret to sign its owner."),
+            Effect.fail(HOSTED_REFUSAL.UNAVAILABLE),
+          ),
+        ManagerPhotoRefused: ({ refusal }) => Effect.fail(photoRefused(refusal)),
+        UploadNotKept: () => Effect.fail(HOSTED_REFUSAL.UPLOAD_NOT_KEPT),
+      },
+      (failure) => hostedStoreOrUnavailable(Effect.fail(failure)),
+    ),
   );
 
 function declaredRefusal(mediaType: string, byteCount: number): ManagerPhotoRefusal | undefined {
@@ -133,7 +119,7 @@ const uploadEndpoint = /* @__PURE__ */ Effect.fn("web/managerPhotoUpload")(funct
   seams: AccountResolving,
 ): Effect.fn.Return<HttpServerResponse.HttpServerResponse, HostedRefusal, PhotoServices> {
   const { db } = yield* reachedManager(seams);
-  const asked = yield* posted(managerPhotoUploadRequestSchema);
+  const asked = yield* readJsonBody(managerPhotoUploadRequestSchema, MAX_BODY_BYTES);
   const refusal = declaredRefusal(asked.mediaType, asked.byteCount);
 
   if (refusal !== undefined) return yield* Effect.fail(photoRefused(refusal));
@@ -198,7 +184,7 @@ const photoEndpoint = /* @__PURE__ */ Effect.fn("web/managerPhoto")(function* (
   seams: AccountResolving,
 ): Effect.fn.Return<HttpServerResponse.HttpServerResponse, HostedRefusal, PhotoServices> {
   const { db, agentId } = yield* reachedManager(seams);
-  const asked = yield* posted(managerPhotoRequestSchema);
+  const asked = yield* readJsonBody(managerPhotoRequestSchema, MAX_BODY_BYTES);
   const kept = yield* answered(keptPhoto(db, agentId, asked));
 
   if (Option.isNone(kept)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
