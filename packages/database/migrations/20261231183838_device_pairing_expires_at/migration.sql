@@ -41,12 +41,24 @@ DROP FUNCTION IF EXISTS "app_sync_host_pairing"();
 --> statement-breakpoint
 ALTER TABLE "device" ADD COLUMN IF NOT EXISTS "pairing_expires_at" timestamp with time zone;
 --> statement-breakpoint
--- A box approved but never collected stands until the next pairing starts, hidden by its pairing's end. It keeps that end here,
--- so it stays hidden and is cleared. One still in its time is left alone: the release before may yet hand it its secret, and
--- would not clear the column.
 UPDATE "device" SET "pairing_expires_at" = "host_pairing"."expires_at"
 FROM "host_pairing"
-WHERE "host_pairing"."device_id" = "device"."id" AND "host_pairing"."expires_at" <= now() AND "device"."secret_hash" IS NULL;
+WHERE "host_pairing"."device_id" = "device"."id" AND "device"."secret_hash" IS NULL;
+--> statement-breakpoint
+-- Until the release before is replaced, a box it approves or hands its secret moves the column too. Without this, a box it
+-- approved and never handed its secret would be listed for good, and none could remove it. Dropped with the table.
+CREATE OR REPLACE FUNCTION "host_pairing_mirror"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+	IF TG_OP = 'UPDATE' THEN
+		UPDATE "device" SET "pairing_expires_at" = NEW."expires_at" WHERE "id" = NEW."device_id";
+	ELSE
+		UPDATE "device" SET "pairing_expires_at" = NULL WHERE "id" = OLD."device_id";
+	END IF;
+	RETURN NULL;
+END
+$$;
+--> statement-breakpoint
+CREATE OR REPLACE TRIGGER "host_pairing_mirror" AFTER UPDATE OF "device_id" OR DELETE ON "host_pairing" FOR EACH ROW EXECUTE FUNCTION "host_pairing_mirror"();
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION "app_sync_device"() RETURNS trigger LANGUAGE plpgsql AS $app_sync$
 DECLARE

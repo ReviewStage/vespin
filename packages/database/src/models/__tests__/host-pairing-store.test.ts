@@ -6,6 +6,7 @@ import { HOST_PAIRING_POLL_STATUS } from "@repo/features/host-wire";
 import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 import { Database } from "../../core/query.js";
 import { Redis } from "../../core/redis.js";
 import { memberDb } from "../../core/scoped-db.js";
@@ -191,21 +192,26 @@ it.layer(getTestDB())("a box's pairing", (it) => {
     }),
   );
 
-  it.effect("tells its host when it was denied, or its box removed before it collected", () =>
-    Effect.gen(function* () {
-      const owner = yield* openAccount;
-      const denied = yield* opened;
-      const removed = yield* opened;
-      yield* denyHostPairing(yield* memberDb(owner), denied.userCode);
-      const deviceId = yield* approvedBy(owner, removed.userCode);
-      yield* removeHost(yield* memberDb(owner), deviceId);
+  it.effect(
+    "tells its host when it was denied, or its owner removed its box before it collected",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other } = yield* openAccounts;
+        const denied = yield* opened;
+        const removed = yield* opened;
+        yield* denyHostPairing(yield* memberDb(owner), denied.userCode);
+        const deviceId = yield* approvedBy(owner, removed.userCode);
+        const joining = yield* deviceRow(deviceId);
+        assert.equal(yield* removeHost(yield* memberDb(other), deviceId), undefined);
+        assert.deepEqual(yield* deviceRow(deviceId), joining, "no other account removes it");
+        yield* removeHost(yield* memberDb(owner), deviceId);
 
-      for (const { pollSecretHash } of [denied, removed]) {
-        assert.deepEqual(yield* pollHostPairing(pollSecretHash, `secret-${randomUUID()}`), {
-          status: HOST_PAIRING_POLL_STATUS.DENIED,
-        });
-      }
-    }),
+        for (const { pollSecretHash } of [denied, removed]) {
+          assert.deepEqual(yield* pollHostPairing(pollSecretHash, `secret-${randomUUID()}`), {
+            status: HOST_PAIRING_POLL_STATUS.DENIED,
+          });
+        }
+      }),
   );
 
   it.effect("goes to one of two members who approve it at once, and leaves the other no box", () =>
@@ -253,11 +259,11 @@ it.layer(getTestDB())("a box's pairing", (it) => {
 
   it.effect("lets a member miss ten codes in a window, guessed at once or not", () =>
     Effect.gen(function* () {
+      const windowMs = Duration.toMillis(HOST_PAIRING.MISS_WINDOW);
+      const windowStart = Math.floor(Date.now() / windowMs) * windowMs;
+      vi.useFakeTimers({ toFake: ["Date"], now: windowStart });
       const owner = yield* memberDb(yield* openAccount);
       const { userCode } = yield* opened;
-
-      const heldUntil =
-        (yield* Clock.currentTimeMillis) + Duration.toMillis(HOST_PAIRING.MISS_WINDOW);
 
       for (let read = 0; read <= HOST_PAIRING.MISS_LIMIT; read++) {
         assert.equal(
@@ -273,13 +279,13 @@ it.layer(getTestDB())("a box's pairing", (it) => {
         { concurrency: "unbounded" },
       );
 
-      const held = { guess: HOST_PAIRING_GUESS.HELD, heldUntil: new Date(heldUntil) };
+      const held = { guess: HOST_PAIRING_GUESS.HELD, heldUntil: new Date(windowStart + windowMs) };
       assert.equal(guesses.filter(({ guess }) => guess === MISSED.guess).length, 10);
       assert.deepEqual(
         guesses.filter(({ guess }) => guess !== MISSED.guess),
         Array.from({ length: 10 }, () => held),
       );
       assert.deepEqual(yield* approveHostPairing(owner, userCode, randomUUID()), held);
-    }),
+    }).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers()))),
   );
 });
