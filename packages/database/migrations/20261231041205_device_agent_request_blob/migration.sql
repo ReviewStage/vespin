@@ -6,10 +6,11 @@ ALTER TABLE "device_agent_request" ADD COLUMN "bytes_blob_key" text;
 --> statement-breakpoint
 ALTER TABLE "device_agent_request" ADD COLUMN "byte_count" integer;
 --> statement-breakpoint
+-- An answer's key is tombstoned for later before its upload; deleting the request makes it due now.
 CREATE OR REPLACE FUNCTION "device_agent_request_blob_tombstone"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
 	INSERT INTO "attachment_blob_tombstone" ("key") VALUES (OLD."bytes_blob_key")
-	ON CONFLICT ("key") DO NOTHING;
+	ON CONFLICT ("key") DO UPDATE SET "created_at" = least("attachment_blob_tombstone"."created_at", excluded."created_at");
 	RETURN OLD;
 END
 $$;

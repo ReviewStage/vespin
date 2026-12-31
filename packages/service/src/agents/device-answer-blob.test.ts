@@ -9,12 +9,14 @@ import {
   queueDeviceAgentRequest,
   withdrawDeviceAgentRequest,
 } from "@repo/database/models/device-agent-store";
+import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { deviceDb, getTestDB } from "@repo/database/testing";
 import {
   DEVICE_AGENT_REQUEST_KIND,
   type DeviceAgentAnswer,
 } from "@repo/features/device-agent-wire";
 import { Viewer } from "@repo/wire";
+import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { purgeAttachmentBlobs } from "../storage/attachment-blob-purge.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
@@ -65,6 +67,7 @@ it.layer(getTestDB())("a Mac's answer kept in the Blob store", (it) => {
         assert.equal(yield* keptDeviceAnswer(request.db, request.id, answer), true);
 
         const row = Option.getOrThrow(yield* deviceAgentRequestAnswer(request.userId, request.id));
+        yield* purgeAttachmentBlobs();
         assert.deepEqual(yield* readDeviceAnswer(row), answer);
         assert.equal(store.objects.size, row.blobKey === null ? 0 : 1);
 
@@ -75,14 +78,24 @@ it.layer(getTestDB())("a Mac's answer kept in the Blob store", (it) => {
     }).pipe(Effect.provide(store.layer));
   });
 
-  it.effect("an answer no claimed request takes leaves no object behind", () => {
+  it.effect("an answer no claimed request takes leaves its object tombstoned for later", () => {
     const store = memoryBlobStore();
 
     return Effect.gen(function* () {
       const request = yield* queued(KIND.UPLOAD_FILE);
       const answer = { kind: KIND.UPLOAD_FILE, uploaded: true } as const;
       assert.equal(yield* keptDeviceAnswer(request.db, request.id, answer), false);
-      assert.equal(store.objects.size, 0);
+
+      const [key] = store.objects.keys();
+      assert.ok(key !== undefined, "the answer was uploaded before its request refused it");
+      const db = yield* Database;
+
+      const [tombstone] = yield* db
+        .select({ createdAt: attachmentBlobTombstone.createdAt })
+        .from(attachmentBlobTombstone)
+        .where(eq(attachmentBlobTombstone.key, key));
+
+      assert.ok(tombstone !== undefined && tombstone.createdAt > new Date());
     }).pipe(Effect.provide(store.layer));
   });
 });

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DeviceDatabase } from "@repo/database/core/scoped-db";
+import { tombstoneBlobAfter } from "@repo/database/models/attachment-blob-tombstones";
 import {
   type AnsweredDeviceAgentRequest,
   answerDeviceAgentRequest,
@@ -9,18 +10,18 @@ import {
   type DeviceAgentAnswer,
   type DeviceAgentRequestKind,
 } from "@repo/features/device-agent-wire";
-import { Effect, Exit, Option } from "effect";
+import { Effect, Option } from "effect";
 import {
   BLOB_STORE_FAILURE,
   BLOB_STORE_OPERATION,
   BlobStore,
   BlobStoreFailure,
-  logBlobStoreFailure,
 } from "../storage/blob-store.js";
 
 const DEVICE_ANSWER_BLOB = {
   PATH_PREFIX: "device-answers/",
   CONTENT_TYPE: "application/octet-stream",
+  PURGE_AFTER_SECONDS: 60 * 60,
 } as const;
 
 const ANSWER_LINE_END = 0x0a;
@@ -107,14 +108,10 @@ export const keptDeviceAnswer = /* @__PURE__ */ Effect.fn("agents/keptDeviceAnsw
   const store = yield* BlobStore;
   const blobKey = `${DEVICE_ANSWER_BLOB.PATH_PREFIX}${randomUUID()}`;
 
-  return yield* store.put(blobKey, bytes, DEVICE_ANSWER_BLOB.CONTENT_TYPE).pipe(
-    Effect.andThen(answerDeviceAgentRequest(db, id, { blobKey, byteCount: bytes.byteLength })),
-    Effect.onExit((exit) =>
-      Exit.isSuccess(exit) && exit.value
-        ? Effect.void
-        : store.delete([blobKey]).pipe(Effect.tapError(logBlobStoreFailure), Effect.ignore),
-    ),
-  );
+  yield* tombstoneBlobAfter(blobKey, DEVICE_ANSWER_BLOB.PURGE_AFTER_SECONDS);
+  yield* store.put(blobKey, bytes, DEVICE_ANSWER_BLOB.CONTENT_TYPE);
+
+  return yield* answerDeviceAgentRequest(db, id, { blobKey, byteCount: bytes.byteLength });
 });
 
 export const readDeviceAnswer = /* @__PURE__ */ Effect.fn("agents/readDeviceAnswer")(function* ({
