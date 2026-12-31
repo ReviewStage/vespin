@@ -20,10 +20,11 @@ import {
   REPOSITORY_SCRIPT_KIND,
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { eq, sql } from "drizzle-orm";
-import { DateTime, Effect, Logger, Option, Redacted, Result } from "effect";
+import { DateTime, Duration, Effect, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
+import { Redis } from "../../core/redis.js";
 import { memberDb, type OwnedWorkspaceDatabase } from "../../core/scoped-db.js";
 import {
   INTEGRATION_INSTALLATION_STATUS,
@@ -563,6 +564,50 @@ it.layer(getTestDB())(
 
             yield* Database.use((db) => db.delete(agentTable).where(eq(agentTable.id, later)));
             assert.deepEqual(yield* listed, [install, web]);
+          }),
+      );
+
+      it.effect(
+        "a script's run is forgotten 90 days after its last one, apart from the others",
+        () =>
+          Effect.gen(function* () {
+            const { userId, workspace, agentId } = yield* openOwnedWorkspace;
+            const owned = yield* workspaceDb(userId, workspace, WORKSPACE_ROLE.OWNER);
+            const { use } = yield* Redis;
+            const key = `workspace-script-runs:${workspace}`;
+            const stale = `${CLOUD_SETUP_SCRIPT.SETUP}:acme/relay`;
+            const kept = Duration.toSeconds(Duration.days(90));
+
+            const ran = (repository: string | null) =>
+              recordScriptRun({
+                organizationId: workspace,
+                agentId,
+                script: repository === null ? INSTALL : CLOUD_SETUP_SCRIPT.SETUP,
+                repository,
+                exitCode: 0,
+                ranAt: AT,
+              });
+
+            yield* ran(null);
+            yield* ran("acme/relay");
+            yield* use((client) => client.hexpire(key, [INSTALL, stale], 60));
+            yield* ran(null);
+
+            const [renewed = 0, left = 0] = yield* use((client) =>
+              client.httl(key, [INSTALL, stale]),
+            );
+
+            assert.ok(renewed > kept - 60 && renewed <= kept);
+            assert.ok(left <= 60);
+
+            yield* use((client) => client.hpexpireat(key, stale, 1));
+            assert.deepEqual(
+              (yield* listScriptRuns(owned)).map(({ repository }) => repository),
+              [null],
+            );
+
+            yield* use((client) => client.hpexpireat(key, INSTALL, 1));
+            assert.equal(yield* use((client) => client.exists(key)), 0);
           }),
       );
 

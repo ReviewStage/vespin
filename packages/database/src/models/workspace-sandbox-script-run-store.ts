@@ -1,6 +1,6 @@
 import { CLOUD_SETUP_SCRIPT } from "@repo/features/workspace-sandbox-setup-wire";
 import { and, eq, inArray } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { Duration, Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { Redis, type RedisFailure } from "../core/redis.js";
@@ -42,6 +42,8 @@ export interface WorkspaceScriptRun extends Omit<StoredRun, "agentId" | "ranAt">
   readonly agent: RunAgent;
 }
 
+const RUN_KEPT = Duration.days(90);
+
 const runsKey = (organizationId: string) => `workspace-script-runs:${organizationId}`;
 
 const runField = ({ script, repository }: StoredRun) =>
@@ -50,7 +52,7 @@ const runField = ({ script, repository }: StoredRun) =>
 const RECORD_UNLESS_NEWER_STANDS = `
 local standing = redis.call("HGET", KEYS[1], ARGV[1])
 if standing and cjson.decode(standing).ranAt > cjson.decode(ARGV[2]).ranAt then return 0 end
-redis.call("HSET", KEYS[1], ARGV[1], ARGV[2])
+redis.call("HSETEX", KEYS[1], "EX", ARGV[3], "FIELDS", 1, ARGV[1], ARGV[2])
 return 1
 `;
 
@@ -99,7 +101,7 @@ export function recordScriptRun({
         client.eval(
           RECORD_UNLESS_NEWER_STANDS,
           [runsKey(organizationId)],
-          [runField(run), JSON.stringify(run)],
+          [runField(run), JSON.stringify(run), Duration.toSeconds(RUN_KEPT)],
         ),
       ),
     ),
