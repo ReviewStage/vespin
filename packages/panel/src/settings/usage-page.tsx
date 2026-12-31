@@ -5,6 +5,7 @@ import { loadingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useTransportLiveRead, workspaceMembersQuery } from "@repo/host/react";
 import type { UsageManager } from "@repo/settings/settings-views";
 import {
   CHIP_WIDTH,
@@ -28,7 +29,6 @@ import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { billingActivityQuery, billingTokensQuery } from "../billing.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { HarnessMark } from "../harness-mark.js";
-import { useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { useSettingsUsageLanding } from "../places/routed-exits.js";
 import { ManagerMark } from "../tasks/task-standing.js";
 import { useManagerChoices } from "../tasks/workspace-managers.js";
@@ -384,7 +384,7 @@ function UsageSections({ workspace }: { workspace: Workspace }): React.JSX.Eleme
   const manages = managesWorkspace(workspace);
   const landing = useSettingsUsageLanding(workspace.id);
 
-  const { held: members, retry } = useLiveRead(
+  const { held: members, retry } = useTransportLiveRead(
     workspaceMembersQuery(manages ? workspace.id : undefined),
   );
 

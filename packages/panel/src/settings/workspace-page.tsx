@@ -28,6 +28,11 @@ import {
 } from "@repo/features/workspace-wire";
 import { ACT_KIND, WORKSPACE_SLUG_REFUSAL } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import {
+  useTransportLiveRead,
+  workspaceInvitationsQuery,
+  workspaceMembersQuery,
+} from "@repo/host/react";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import {
@@ -91,12 +96,7 @@ import { ActionMenu } from "../desktop/action-menu.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { TILE_SIZE, useWorkspaceTileUrl, WorkspaceTile } from "../desktop/workspace-tile.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
-import {
-  automationsQuery,
-  useLiveRead,
-  workspaceInvitationsQuery,
-  workspaceMembersQuery,
-} from "../live-reads.js";
+import { automationsQuery } from "../live-reads.js";
 import { memberRows } from "../member-rows.js";
 import { useOpenPerson } from "../person-door.js";
 import { type RenameTerms, renameWrite } from "../rename-write.js";
@@ -169,7 +169,7 @@ type ListRead<Item> =
   | undefined;
 
 function useMembersRead(workspace: Workspace) {
-  const { held, retry } = useLiveRead(workspaceMembersQuery(workspace.id));
+  const { held, retry } = useTransportLiveRead(workspaceMembersQuery(workspace.id));
   const members = heldValue(held);
 
   const read: ListRead<WorkspaceMember> =
@@ -754,7 +754,7 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
 
   const copy = useCopyToast();
   const phone = usePhoneSettingsRows();
-  const { held, retry } = useLiveRead(workspaceInvitationsQuery(workspaceId));
+  const { held, retry } = useTransportLiveRead(workspaceInvitationsQuery(workspaceId));
   const pending = heldValue(held);
 
   const copyLink = (one: WorkspaceInvitation) => copy(one.acceptUrl, INVITE_LINK_COPIED);

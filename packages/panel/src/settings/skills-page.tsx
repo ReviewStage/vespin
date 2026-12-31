@@ -20,6 +20,7 @@ import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useRead, workspaceMembersQuery } from "@repo/host/react";
 import {
   BUTTON_VARIANT,
   Button,
@@ -44,11 +45,11 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, useConfirmAtOnce } from "../confirm-act.js";
-import { installedSkillsQuery, useLiveRead, workspaceMembersQuery } from "../live-reads.js";
+import { installedSkillsQuery, useLiveRead } from "../live-reads.js";
 import { SkillCard, SkillMark } from "../tasks/skill-ref.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
 import { ReadFailed } from "./marks.js";
@@ -258,7 +259,7 @@ function ShownSkills({
 
   const added = useDrawnThroughExit(adding);
   const [landed, setLanded] = useState<ReadonlySet<string>>(new Set());
-  const members = useQuery(workspaceMembersQuery(workspace.id)).data?.members;
+  const members = heldValue(useRead(workspaceMembersQuery(workspace.id)))?.members;
 
   const skills = heldValue(held);
 

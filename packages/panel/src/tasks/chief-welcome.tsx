@@ -5,6 +5,7 @@ import { TASKS_READ } from "@repo/features/tasks-view";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { sandboxSetupQuery, useRead } from "@repo/host/react";
 import {
   BANNER_LOOK,
   CircleCheckIcon,
@@ -24,7 +25,7 @@ import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useMemo } from "react";
 import { useDraftWriter } from "../composer-drafts.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { repositoryListsQuery, sandboxSetupHeldQuery, useHeld } from "../live-reads.js";
+import { repositoryListsQuery, useHeld } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { usePhoneRoom } from "../stage-room.js";
 import {
@@ -116,7 +117,7 @@ export function useChiefStart(
     agentsListed === AGENTS_LISTED.CARRIED,
   );
 
-  const environmentRead = useHeld(sandboxSetupHeldQuery(hears ? chooser.scope : undefined));
+  const environmentRead = useRead(sandboxSetupQuery(hears ? chooser.scope : undefined));
   const environment = heldValue(environmentRead);
 
   const unpaid = agentLeftOf(agent, models);

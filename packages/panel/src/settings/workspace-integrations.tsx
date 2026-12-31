@@ -26,6 +26,7 @@ import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useTransportLiveRead, workspaceIntegrationsQuery } from "@repo/host/react";
 import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
 import {
   AccountWords,
@@ -50,7 +51,6 @@ import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct, useConfirmAtOnce } from "../confirm-act.js";
 import { ActionMenu } from "../desktop/action-menu.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
-import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { useHeldElsewhere } from "../onboarding/setup-github.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useConnectSize } from "./integration-provider-page.js";
@@ -396,7 +396,7 @@ function ServiceGroup({
   workspace: Workspace;
   service: ConnectedService;
 }): React.JSX.Element | null {
-  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspace.id));
+  const { held, retry } = useTransportLiveRead(workspaceIntegrationsQuery(workspace.id));
   const integrations = heldValue(held);
 
   if (integrations === undefined) {

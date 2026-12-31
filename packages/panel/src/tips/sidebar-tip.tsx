@@ -9,6 +9,8 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { FIXTURE_STAGE, fixtureStageApplies, fixtureStageNamed } from "@repo/host/fixture-stage";
+import { heldValue } from "@repo/host/held-read";
+import { useRead, workspaceIntegrationsQuery } from "@repo/host/react";
 import {
   APP_SETTING_SCHEMA,
   seenIdsFrom,
@@ -71,16 +73,12 @@ function selectTipsStaged(state: AppStateSnapshot): boolean {
   return stage === FIXTURE_STAGE.TIPS && fixtureStageApplies(stage, state.run.profile);
 }
 
-function selectWorkspaceSignals(workspaceId: string | undefined) {
-  return (state: AppStateSnapshot) => {
-    if (workspaceId === undefined) return { automations: false, slack: false };
+function selectAutomated(workspaceId: string | undefined) {
+  return (state: AppStateSnapshot): boolean => {
+    if (workspaceId === undefined) return false;
     const automations = state[LIVE_READ.AUTOMATIONS][workspaceId]?.rows;
-    const integrations = state[LIVE_READ.WORKSPACE_INTEGRATIONS][workspaceId]?.rows;
 
-    return {
-      automations: automations !== undefined && automations.length > 0,
-      slack: integrations?.slack.team !== undefined,
-    };
+    return automations !== undefined && automations.length > 0;
   };
 }
 
@@ -97,10 +95,10 @@ function ranAny(run: ReadonlySet<AppCommand>, commands: readonly AppCommand[] | 
 
 function useTipsUsed(workspaceId: string | undefined, styled: boolean): ReadonlySet<Tip> {
   const run = useCommandsRun();
-  const select = useMemo(() => selectWorkspaceSignals(workspaceId), [workspaceId]);
-  const signals = useAppStateSlice(select);
-  const automations = signals?.automations === true;
-  const slack = signals?.slack === true;
+  const select = useMemo(() => selectAutomated(workspaceId), [workspaceId]);
+  const automations = useAppStateSlice(select) === true;
+  const integrations = useRead(workspaceIntegrationsQuery(workspaceId, { rests: true }));
+  const slack = heldValue(integrations)?.slack.team !== undefined;
 
   return useMemo(() => {
     const used = new Set(TIP_ORDER.filter((tip) => ranAny(run, TIP_COMMANDS[tip])));
