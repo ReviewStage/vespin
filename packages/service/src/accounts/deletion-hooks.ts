@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { claimSoleWorkspace } from "@repo/database/models/workspace-store";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Cause, type Context, Effect, Exit } from "effect";
 import {
   type AccountDeletionPending,
@@ -8,11 +10,17 @@ import {
   beforeAccountDeletion,
   sharedWorkspaceLeft,
 } from "./account-deletion.js";
-import {
-  afterWorkspaceDeletion,
-  beforeWorkspaceDeletion,
-  type WorkspaceDeletionPending,
-} from "./workspace-deletion.js";
+import { workspaceAs } from "./workspace-access.js";
+import { deletedWorkspace } from "./workspace-deletion.js";
+
+const soleWorkspaceDeleted = Effect.fn("web/soleWorkspaceDeleted")(function* (
+  userId: string,
+  organizationId: string,
+) {
+  yield* claimSoleWorkspace(userId, organizationId);
+  const db = yield* memberDb(userId);
+  yield* deletedWorkspace(yield* workspaceAs(db, organizationId, WORKSPACE_ROLE.OWNER));
+});
 
 type ServicesOf<T> = T extends Effect.Effect<infer _A, infer _E, infer R> ? R : never;
 
@@ -21,8 +29,7 @@ export type DeletionServices =
   | ServicesOf<ReturnType<typeof afterAccountDeletion>>
   | ServicesOf<ReturnType<typeof sharedWorkspaceLeft>>
   | ServicesOf<ReturnType<typeof accountAgentsLeft>>
-  | ServicesOf<ReturnType<typeof beforeWorkspaceDeletion>>
-  | ServicesOf<ReturnType<typeof afterWorkspaceDeletion>>;
+  | ServicesOf<ReturnType<typeof soleWorkspaceDeleted>>;
 
 const handed = new AsyncLocalStorage<Context.Context<DeletionServices>>();
 
@@ -54,16 +61,11 @@ function settled(effect: Effect.Effect<void, unknown, DeletionServices>): Promis
 
 export const accountDeletionSteps = {
   before: (userId: string) => run(beforeAccountDeletion(userId)),
-  claim: (userId: string, organizationId: string) =>
-    run(claimSoleWorkspace(userId, organizationId)),
+  deleteWorkspace: (userId: string, organizationId: string) =>
+    run(soleWorkspaceDeleted(userId, organizationId)),
   leaveShared: (userId: string, organizationId: string) =>
     run(sharedWorkspaceLeft(userId, organizationId)),
   leaveAgents: (userId: string) => run(accountAgentsLeft(userId)),
   after: (userId: string, pending: AccountDeletionPending) =>
     settled(afterAccountDeletion(userId, pending)),
-};
-
-export const workspaceDeletionSteps = {
-  before: (organizationId: string) => run(beforeWorkspaceDeletion(organizationId)),
-  after: (pending: WorkspaceDeletionPending) => settled(afterWorkspaceDeletion(pending)),
 };

@@ -1,7 +1,8 @@
+import type { OwnedWorkspaceDatabase } from "@repo/database/core/scoped-db";
 import { sessionSandboxesOf } from "@repo/database/models/agent-session-sandboxes";
 import { attachmentBlobPurgeNudged } from "@repo/database/models/attachment-blob-tombstones";
 import { workspaceScheduledAutomations } from "@repo/database/models/automation-store";
-import { deleteConversations } from "@repo/database/models/conversation-delete";
+import { deleteWorkspaceRows } from "@repo/database/models/organization-store";
 import { workspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
 import { workspaceSeedsIn } from "@repo/database/models/workspace-seeds";
 import { workspaceAgentConversations } from "@repo/database/models/workspace-store";
@@ -20,8 +21,7 @@ import {
 } from "../agents/session-sandboxes.js";
 import { schedulesForgotten } from "../automations/automation-cadence.js";
 
-export interface WorkspaceDeletionPending {
-  readonly conversationIds: readonly string[];
+interface WorkspaceDeletionPending {
   readonly sessions: readonly SessionSandbox[];
   readonly seeds: readonly WorkspaceSeedLeft[];
   readonly drives: WorkspaceDrivesLeft;
@@ -74,7 +74,6 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
     ];
 
     return {
-      conversationIds: agents.map((agent) => agent.conversationId),
       sessions,
       seeds: seeds.map(({ provider, snapshotId }) => ({ provider, snapshotId })),
       drives: {
@@ -91,24 +90,32 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
   },
 );
 
-export const afterWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/afterWorkspaceDeletion")(
-  function* (pending: WorkspaceDeletionPending) {
-    yield* deleteConversations(pending.conversationIds).pipe(
-      Effect.catch((failure) =>
-        Effect.logError(
-          "The workspace's deletion left its agents' conversations standing",
-          failure,
-        ),
-      ),
-    );
-    yield* attachmentBlobPurgeNudged;
-    yield* deletedWithWorkspace(
-      deploymentSandboxDeletes,
-      pending.sessions,
-      pending.seeds,
-      pending.drives,
-    );
-    yield* discardedWithWorkspace(pending.devices);
-    yield* schedulesForgotten(pending.schedules);
-  },
-);
+const afterWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/afterWorkspaceDeletion")(function* (
+  pending: WorkspaceDeletionPending,
+) {
+  yield* attachmentBlobPurgeNudged;
+  yield* deletedWithWorkspace(
+    deploymentSandboxDeletes,
+    pending.sessions,
+    pending.seeds,
+    pending.drives,
+  );
+  yield* discardedWithWorkspace(pending.devices);
+  yield* schedulesForgotten(pending.schedules);
+});
+
+export const deletedWorkspace = /* @__PURE__ */ Effect.fn("web/deletedWorkspace")(function* (
+  db: OwnedWorkspaceDatabase,
+  keepRemembered = false,
+) {
+  const pending = yield* beforeWorkspaceDeletion(db.workspace.id);
+
+  if (!(yield* deleteWorkspaceRows(db, keepRemembered))) return false;
+  yield* afterWorkspaceDeletion(pending).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logError("A deletion's settling failed after its row was deleted", cause),
+    ),
+  );
+
+  return true;
+});

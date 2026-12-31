@@ -19,7 +19,8 @@ import {
   CLOUD_SETUP_SCRIPT,
   REPOSITORY_SCRIPT_KIND,
 } from "@repo/features/workspace-sandbox-setup-wire";
-import { eq, sql } from "drizzle-orm";
+import { MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { eq, inArray, sql } from "drizzle-orm";
 import { DateTime, Effect, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -44,10 +45,12 @@ import {
   user,
 } from "../../schemas/auth.js";
 import { automation } from "../../schemas/automation.js";
+import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
 import { integrationConnection } from "../../schemas/integration.js";
 import { slackInstallation } from "../../schemas/slack-installation.js";
+import { conversations, messages, turns } from "../../schemas/storage.js";
 import { workspaceTokenRepository } from "../../schemas/workspace-token-repository.js";
-import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
+import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
   acceptInvitation,
   asMember,
@@ -57,6 +60,7 @@ import {
   joinWorkspace,
   leaveWorkspace,
   openAccount,
+  openAgentConversation,
   openAgentOnOwnTask,
   openInstallationWorkspace,
   openPrivateManager,
@@ -896,6 +900,99 @@ it.layer(getTestDB())(
             assert.deepEqual(organizations, []);
             assert.deepEqual(yield* rowsOf(acme), { members: 0, invitations: 0 });
             assert.deepEqual(yield* rowsOf(kept), { members: 1, invitations: 1 });
+          }),
+      );
+
+      it.effect(
+        "a delete takes every member's agent conversations with all they hold, keeps them all where it fails, and leaves another workspace's",
+        () =>
+          Effect.gen(function* () {
+            const db = yield* Database;
+            const [ada, grace] = [yield* openAccount, yield* openAccount];
+            const acme = yield* openWorkspace(ada);
+            yield* joinWorkspace(acme, grace);
+            const beta = yield* openWorkspace(grace);
+
+            const holding = (userId: string, workspace: string) =>
+              Effect.gen(function* () {
+                const root = yield* openAgentConversation(userId, workspace);
+                const child = randomUUID();
+                yield* db.insert(conversations).values({
+                  id: child,
+                  userId,
+                  kind: CONVERSATION_KIND.CHILD,
+                  parentConversationId: root,
+                });
+
+                for (const conversationId of [root, child]) {
+                  const [turn] = yield* db
+                    .insert(turns)
+                    .values({
+                      userId,
+                      conversationId,
+                      origin: TURN_ORIGIN.TYPED,
+                      status: TURN_STATUS.SETTLED,
+                    })
+                    .returning({ id: turns.id });
+
+                  yield* db.insert(messages).values({
+                    userId,
+                    conversationId,
+                    seq: 1,
+                    turnId: turn?.id,
+                    clientId: "line-1",
+                    role: MESSAGE_ROLE.USER,
+                    parts: [{ type: "text", text: "Fix the flaky test" }],
+                    placedAt: yield* DateTime.nowAsDate,
+                  });
+                  yield* db.insert(claudeSessionEntries).values({
+                    conversationId,
+                    projectKey: "acme",
+                    sessionId: "session-1",
+                    entry: {},
+                  });
+                }
+
+                return [root, child];
+              });
+
+            const gone = [...(yield* holding(ada, acme)), ...(yield* holding(grace, acme))];
+            const kept = yield* holding(grace, beta);
+
+            const standing = (ids: readonly string[]) =>
+              Effect.gen(function* () {
+                const counted = yield* Effect.all([
+                  db.$count(conversations, inArray(conversations.id, ids)),
+                  db.$count(messages, inArray(messages.conversationId, ids)),
+                  db.$count(turns, inArray(turns.conversationId, ids)),
+                  db.$count(
+                    claudeSessionEntries,
+                    inArray(claudeSessionEntries.conversationId, ids),
+                  ),
+                ]);
+
+                return counted.map(Number);
+              });
+
+            const deletion = deleteWorkspaceRows(
+              yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
+            );
+
+            yield* db.execute(
+              sql`create function refuse_delete() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`,
+            );
+            yield* db.execute(
+              sql`create trigger refuse_delete before delete on organization for each row execute function refuse_delete()`,
+            );
+            assert.ok(Result.isFailure(yield* Effect.result(deletion)));
+            assert.deepEqual(yield* standing(gone), [4, 4, 4, 4]);
+            assert.deepEqual(yield* rowsOf(acme), { members: 2, invitations: 0 });
+
+            yield* db.execute(sql`drop trigger refuse_delete on organization`);
+            yield* deletion;
+
+            assert.deepEqual(yield* standing(gone), [0, 0, 0, 0]);
+            assert.deepEqual(yield* standing(kept), [2, 2, 2, 2]);
           }),
       );
     });
