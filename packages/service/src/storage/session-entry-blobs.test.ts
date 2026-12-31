@@ -6,7 +6,9 @@ import {
   appendSessionEntries,
   copySessionEntries,
   deleteSessionEntries,
+  holdsSession,
   loadSessionEntryPage,
+  pruneSessionEntries,
   type SessionEntry,
 } from "@repo/database/models/claude-session-entries";
 import { claudeSessionEntries } from "@repo/database/schemas";
@@ -165,6 +167,49 @@ it.layer(Layer.mergeAll(getTestDB(), blobs.layer))("a transcript's base64 kept i
 
         assert.deepEqual([keptForCopy, blobs.objects.has(key)], [true, false]);
       }),
+  );
+
+  it.effect("is purged with its entry after 35 days, and the cut session is not resumed", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const conversationId = yield* conversationOf(userId);
+      const now = new Date();
+
+      const daysAgo = (days: number) =>
+        new Date(now.getTime() - Duration.toMillis(Duration.days(days)));
+
+      const key = yield* storedBlob("iVBORw0KGgo");
+      const stored = { conversationId, projectKey: KEY.projectKey };
+      const young = imageEntry("young");
+      const db = yield* Database;
+      yield* db.insert(claudeSessionEntries).values([
+        {
+          ...stored,
+          sessionId: "cut",
+          entry: imageEntry(sessionEntryBlobMarker(key)),
+          opens: true,
+          blobKeys: [key],
+          blobBytes: 11,
+          createdAt: daysAgo(36),
+        },
+        { ...stored, sessionId: "cut", entry: young, createdAt: daysAgo(34) },
+        { ...stored, sessionId: "whole", entry: young, opens: true, createdAt: daysAgo(34) },
+      ]);
+
+      const pruned = yield* pruneSessionEntries(now);
+      yield* purgeAttachmentBlobs();
+
+      assert.deepEqual(
+        {
+          pruned,
+          object: blobs.objects.has(key),
+          cut: yield* holdsSession(userId, conversationId, "cut"),
+          whole: yield* holdsSession(userId, conversationId, "whole"),
+          again: yield* pruneSessionEntries(now),
+        },
+        { pruned: 1, object: false, cut: false, whole: true, again: 0 },
+      );
+    }),
   );
 
   it.effect("fails as a store failure where its object is not UTF-8", () =>
