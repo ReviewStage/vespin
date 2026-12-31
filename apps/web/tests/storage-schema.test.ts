@@ -31,7 +31,6 @@ const DECLARED_TABLES = [
   "account_sound",
   "account_sound_choice",
   "account_view_choice",
-  "admin_favorite",
   "agent",
   "agent_approval",
   "agent_boot",
