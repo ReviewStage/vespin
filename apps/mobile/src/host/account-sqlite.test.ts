@@ -139,6 +139,34 @@ it.effect("holds no file open in the background, where a write lands and a read 
   }),
 );
 
+it.effect("still reads after a park whose writer would not close", () =>
+  Effect.gen(function* () {
+    const { file } = yield* device;
+    let refusals = 1;
+
+    const stuck: OpenDatabaseAsync = async (name, options, directory) => {
+      const database = await nodeOpenDatabaseAsync(name, options, directory);
+
+      return {
+        ...database,
+        closeAsync: async () => {
+          if (options?.useNewConnection !== true && refusals-- > 0) throw new Error("busy");
+          await database.closeAsync();
+        },
+      };
+    };
+
+    const account = yield* syncedAccountOpened(stuck, file);
+    yield* Effect.promise(() => account.write([task("a", 1, "kept")]));
+    yield* Effect.promise(account.park);
+
+    expect(account.readNow?.("SELECT payload FROM tasks", [])).toBeUndefined();
+    expect(yield* Effect.promise(() => account.read("SELECT payload FROM tasks"))).toEqual([
+      { payload: "kept" },
+    ]);
+  }),
+);
+
 it.effect("a write that fails keeps none of its statements", () =>
   Effect.gen(function* () {
     const { account } = yield* opened;

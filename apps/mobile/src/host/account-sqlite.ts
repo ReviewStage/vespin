@@ -42,7 +42,6 @@ export interface AccountSqlite extends AccountDatabase {
 }
 
 interface Connections extends KeptConnections {
-  readonly reader: NonNullable<KeptConnections["reader"]>;
   readonly inTurn: Holding;
 }
 
@@ -81,7 +80,7 @@ export async function openAccountSqlite(
   const evenAway: Holding = (step) => database.usedAway(({ inTurn }) => inTurn(step));
 
   const readNow: KeptReadNow = (sql, parameters) =>
-    database.now()?.reader.getAllSync(sql, bindValues(parameters));
+    database.now()?.reader?.getAllSync(sql, bindValues(parameters));
 
   const account = await accountStoreOver(
     asyncPrimitives(database, inFront),
@@ -105,7 +104,11 @@ export async function openAccountSqlite(
 
       return {
         read: (sql, params = []) =>
-          database.use(({ reader }) => primitivesOver(reader).all(sql, params)),
+          database.use(({ reader, inTurn }) =>
+            reader === undefined
+              ? inTurn((writer) => writer.all(sql, params))
+              : primitivesOver(reader).all(sql, params),
+          ),
         write: account.sql.batch,
         writeOver: (held, statements) =>
           evenAway(async (writer) => {

@@ -27,9 +27,14 @@ export const syncedAccountOpened = Effect.fnUntraced(function* (
   });
 
   if (database === undefined) return yield* Effect.die("the account opened no database");
-  const { synced, parking } = database;
+  const { sql, synced, parking } = database;
 
   if (parking === undefined) return yield* Effect.die("the account does not park");
 
-  return { ...(yield* Effect.promise(synced)), park: parking.park, resume: parking.resume };
+  return {
+    ...(yield* Effect.promise(synced)),
+    readNow: sql.readNow,
+    park: parking.park,
+    resume: parking.resume,
+  };
 });
