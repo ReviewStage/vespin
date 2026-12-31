@@ -256,24 +256,6 @@ const LIVE_ACTS = {
     ACT_KIND.HOSTS_PRESENCE_REFRESH,
     noInput,
   ),
-  [LIVE_READ.HOSTS]: followAndRetry(ACT_KIND.HOSTS_FOLLOW, ACT_KIND.HOSTS_RETRY, noInput),
-  [LIVE_READ.MACHINES]: followAndRetry(ACT_KIND.MACHINES_FOLLOW, ACT_KIND.MACHINES_RETRY, noInput),
-  [LIVE_READ.MACHINE_ASKS]: followAndRetry(
-    ACT_KIND.MACHINE_ASKS_FOLLOW,
-    ACT_KIND.MACHINE_ASKS_RETRY,
-    noInput,
-  ),
-  [LIVE_READ.VIEW_CHOICES]: followAndRetry(
-    ACT_KIND.VIEW_CHOICES_FOLLOW,
-    ACT_KIND.VIEW_CHOICES_RETRY,
-    noInput,
-  ),
-  [LIVE_READ.LATER]: followAndRetry(ACT_KIND.LATER_FOLLOW, ACT_KIND.LATER_RETRY, noInput),
-  [LIVE_READ.AGENT_ORIGINS]: followAndRetry(
-    ACT_KIND.AGENTS_ORIGIN_FOLLOW,
-    ACT_KIND.AGENTS_ORIGIN_RETRY,
-    agentIn,
-  ),
   [LIVE_READ.PERSON_MACHINES]: followAndRetry(
     ACT_KIND.WORKSPACE_PERSON_MACHINES_FOLLOW,
     ACT_KIND.WORKSPACE_PERSON_MACHINES_RETRY,
@@ -893,26 +875,8 @@ export const providerKeysQuery = (accountId: string | undefined, workspaceId: st
 export const githubTokenQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.GITHUB_TOKEN, accountIds(accountId));
 
-export const hostsQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.HOSTS, accountIds(accountId));
-
-export const machinesQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.MACHINES, accountIds(accountId));
-
-export const machineAsksQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.MACHINE_ASKS, accountIds(accountId));
-
-export const viewChoicesQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.VIEW_CHOICES, accountIds(accountId));
-
-export const laterQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.LATER, accountIds(accountId));
-
 export const thisMacHostQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.THIS_MAC_HOST, accountIds(accountId));
-
-export const agentOriginQuery = (agentId: string | undefined) =>
-  liveReadQuery(LIVE_READ.AGENT_ORIGINS, agentId === undefined ? undefined : [agentId]);
 
 export const agentFollowersQuery = (workspaceId: string | undefined, agentId: string | undefined) =>
   liveReadQuery(

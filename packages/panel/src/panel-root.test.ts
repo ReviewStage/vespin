@@ -14,7 +14,7 @@ import { PanelRoot } from "./panel-root.js";
 import { queryClient } from "./query-client.js";
 import { fakeActPort, fakeAppBridge } from "./testing/app-bridge.js";
 import { signedInAs } from "./testing/app-state.js";
-import { suggestionStreams } from "./testing/suggestion-streams.js";
+import { liveStreams } from "./testing/live-streams.js";
 import { followAppState } from "./use-app-state.js";
 
 const AGENT_ID = "agent-1";
@@ -54,7 +54,7 @@ test.each([
         return () => listeners.delete(listener);
       },
     });
-    const { open, follow } = suggestionStreams();
+    const { open, follow } = liveStreams<typeof ACT_KIND.AGENTS_SUGGESTION_FOLLOW>();
     const asked = vi.fn<(key: { readonly agentId: string }) => void>();
     fakeActPort({
       [ACT_KIND.AGENTS_SUGGESTION_FOLLOW]: (key) => {

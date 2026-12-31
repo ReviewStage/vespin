@@ -75,10 +75,10 @@ import { handState, writeExperiments } from "../testing/app-state.js";
 import { settleWindow } from "../testing/app-window.js";
 import { installEditorLayout, pressInComposer } from "../testing/composer.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
+import { liveStreams } from "../testing/live-streams.js";
 import { threadRow } from "../testing/manager-threads.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { stagedChatReads } from "../testing/staged-chats.js";
-import { suggestionStreams } from "../testing/suggestion-streams.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { agentName } from "./agent-model.js";
 import { ThreadReplies } from "./channel-message.js";
@@ -607,7 +607,7 @@ test("a device's thread whose older replies met no network is logged with that c
 });
 
 test("a thread's reply box shows the reply the host streams for that thread, and follows it as it changes", async () => {
-  const { open, follow } = suggestionStreams();
+  const { open, follow } = liveStreams<typeof ACT_KIND.AGENTS_SUGGESTION_FOLLOW>();
   const asked = vi.fn<(key: { readonly agentId: string }) => void>();
 
   const { container } = await threadOnDevice(

@@ -4,12 +4,12 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { hostsQuery, useRead } from "@repo/host/react";
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useRef } from "react";
 import { useKeptChoice } from "./desktop/chosen-workspace.js";
 import {
   accountPreferencesQuery,
-  hostsQuery,
   modelsQuery,
   providerKeysQuery,
   retryLiveRead,
@@ -73,7 +73,7 @@ function useModelsFollowHosts(
   accountId: string | undefined,
   readModels: () => Promise<void>,
 ): void {
-  const hosts = useQuery(hostsQuery(accountId)).data?.hosts;
+  const hosts = heldValue(useRead(hostsQuery(accountId)))?.hosts;
   const seen = useRef<readonly string[] | undefined>(undefined);
   useEffect(() => {
     if (hosts === undefined) return;

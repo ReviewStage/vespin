@@ -1,6 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { type ViewChoiceWriteParams, viewChoiceWriteParamsSchema } from "@repo/features/agent-view";
-import { LIVE_READ } from "@repo/features/live-wire";
 import {
   VIEW_CHOICE_MOVE_UP,
   type ViewChoiceLiveRow,
@@ -15,14 +14,15 @@ import type {
   ViewChoiceWrite,
 } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useRead, viewChoicesQuery } from "@repo/host/react";
+import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import { createStore, type Store, useSelector } from "@tanstack/react-store";
 import { Option, Schema } from "effect";
 import { useEffect, useMemo, useState } from "react";
 import { actMutation, pressMutation } from "./act-mutations.js";
-import { viewChoicesQuery } from "./live-reads.js";
-import { appStateIn, selectAccount, useAppStateSlice } from "./use-app-state.js";
+import { useSteadyDoor } from "./steady-door.js";
+import { selectAccount, useAppStateSlice } from "./use-app-state.js";
 import { isKept, type KeptKey, useKeptFollowed } from "./use-kept.js";
 
 export interface ViewChoiceControl<Key extends ViewChoiceKey> {
@@ -45,15 +45,21 @@ const quietChoice = (accountId: string | undefined) => ({
 
 const NO_CHOICES: readonly ViewChoiceLiveRow[] = [];
 
-const selectViewChoices = (state: AppStateSnapshot) => state[LIVE_READ.VIEW_CHOICES];
+interface ChoiceRows {
+  readonly rows: readonly ViewChoiceLiveRow[];
+  readonly answered: boolean;
+  readonly rowsNow: () => readonly ViewChoiceLiveRow[];
+}
 
-const selectAnyKept = (state: AppStateSnapshot): boolean =>
-  Object.values(selectViewChoices(state)).some((read) => read?.kept === true);
+function useChoiceRows(accountId: string | undefined): ChoiceRows {
+  const read = useRead(viewChoicesQuery(accountId));
+  const rows = heldValue(read) ?? NO_CHOICES;
 
-function keptIn(client: QueryClient, accountId: string): boolean {
-  const held = appStateIn(client);
-
-  return held !== undefined && selectViewChoices(held)[accountId]?.kept === true;
+  return {
+    rows,
+    answered: read.standing === HELD_STANDING.LIVE,
+    rowsNow: useSteadyDoor(() => rows),
+  };
 }
 
 function windowStore<S>(
@@ -88,11 +94,11 @@ function lastSent(
 
 function rowsStanding(
   client: QueryClient,
+  rows: readonly ViewChoiceLiveRow[],
   accountId: string,
   key: ViewChoiceKey,
   place: string | null,
 ): readonly ViewChoiceLiveRow[] {
-  const rows = client.getQueryData(viewChoicesQuery(accountId).queryKey) ?? NO_CHOICES;
   const sent = lastSent(client, accountId, key, place);
 
   if (sent === undefined) return rows;
@@ -103,23 +109,25 @@ function rowsStanding(
 
 function drawnNow<Key extends ViewChoiceKey>(
   client: QueryClient,
+  rows: readonly ViewChoiceLiveRow[],
   accountId: string,
   key: Key,
   place: string | null,
 ): Option.Option<ViewChoiceValue<Key>> {
-  return viewChoiceOf(rowsStanding(client, accountId, key, place), key, place);
+  return viewChoiceOf(rowsStanding(client, rows, accountId, key, place), key, place);
 }
 
 async function keepChoice<Key extends ViewChoiceKey>(
   client: QueryClient,
+  rows: readonly ViewChoiceLiveRow[],
   accountId: string,
   key: Key,
   place: string | null,
   chosen: ViewChoiceValue<Key> | null,
   send: (write: ViewChoiceWrite) => Promise<boolean>,
 ): Promise<boolean> {
-  const rows = rowsStanding(client, accountId, key, place);
-  const write = viewChoiceChosen(rows, key, place, chosen, crypto.randomUUID());
+  const standing = rowsStanding(client, rows, accountId, key, place);
+  const write = viewChoiceChosen(standing, key, place, chosen, crypto.randomUUID());
 
   return write === undefined || send(write);
 }
@@ -129,17 +137,14 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   workspaceId: string | null | undefined,
 ): ViewChoiceControl<Key> {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const read = useQuery(viewChoicesQuery(workspaceId === undefined ? undefined : accountId));
+
+  const { rows, answered, rowsNow } = useChoiceRows(
+    workspaceId === undefined ? undefined : accountId,
+  );
+
   const writing = useMutation(choicePress(accountId));
   const writingQuietly = useMutation(quietChoice(accountId));
-  const rows = read.data ?? NO_CHOICES;
-
   const client = useQueryClient();
-
-  const kept =
-    useAppStateSlice(selectAnyKept) === true &&
-    accountId !== undefined &&
-    keptIn(client, accountId);
 
   const value = useMemo(
     () => (workspaceId === undefined ? Option.none() : viewChoiceOf(rows, key, workspaceId)),
@@ -148,12 +153,12 @@ export function useViewChoice<Key extends ViewChoiceKey>(
 
   return {
     value,
-    answered: workspaceId !== undefined && read.data !== undefined && !kept,
+    answered,
     choose: async (chosen, quietly = false) => {
       if (workspaceId === undefined || accountId === undefined) return false;
       const sending = quietly ? writingQuietly : writing;
 
-      return keepChoice(client, accountId, key, workspaceId, chosen, (write) =>
+      return keepChoice(client, rowsNow(), accountId, key, workspaceId, chosen, (write) =>
         sending.mutateAsync(write).then(
           (answer) => !("failure" in answer),
           () => false,
@@ -279,6 +284,11 @@ export function useAccountChoice<Key extends ViewChoiceKey>(
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const onAccount = staged || accountId === undefined ? undefined : place;
   const choice = useViewChoice(key, onAccount);
+
+  const { rows, answered, rowsNow } = useChoiceRows(
+    onAccount === undefined ? undefined : accountId,
+  );
+
   const held = windowStore<HeldChoices>(HELD, client, () => new Map());
   const where = place ?? null;
   const heldNow = useSelector(held, (all) => heldIn(all, key, where));
@@ -322,17 +332,16 @@ export function useAccountChoice<Key extends ViewChoiceKey>(
       return heldIn(held.state, key, where) ?? own ?? fallback;
     }
 
-    return Option.getOrElse(drawnNow(client, accountId, key, onAccount), () => own ?? fallback);
+    return Option.getOrElse(
+      drawnNow(client, rowsNow(), accountId, key, onAccount),
+      () => own ?? fallback,
+    );
   };
 
-  const { answered } = choice;
   const unread = onAccount !== undefined && !answered;
 
   useEffect(() => {
-    if (staged || accountId === undefined) return;
-    const rows = client.getQueryData(viewChoicesQuery(accountId).queryKey);
-
-    if (rows === undefined || keptIn(client, accountId)) return;
+    if (accountId === undefined || !answered) return;
     const all = waiting.state;
 
     if (all.size === 0) return;
@@ -341,14 +350,14 @@ export function useAccountChoice<Key extends ViewChoiceKey>(
 
     for (const [waitingKey, places] of mine ?? []) {
       for (const [waitingPlace, { base, changes }] of places) {
-        const stood = drawnNow(client, accountId, waitingKey, waitingPlace);
+        const stood = drawnNow(client, rows, accountId, waitingKey, waitingPlace);
 
         const made = changes.reduce(
           (was, changed) => changed(was),
           Option.getOrElse(stood, () => base),
         );
 
-        void keepChoice(client, accountId, waitingKey, waitingPlace, made, (write) =>
+        void keepChoice(client, rows, accountId, waitingKey, waitingPlace, made, (write) =>
           writing.mutateAsync(write).then(
             (answer) => !("failure" in answer),
             () => false,

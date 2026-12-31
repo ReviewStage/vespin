@@ -10,11 +10,12 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { machinesQuery, useRead } from "@repo/host/react";
 import { type MenuRow as PickedRow, SettingsSection } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { pressMutation } from "../act-mutations.js";
 import { actorName, personActor } from "../actor-model.js";
-import { agentFollowersQuery, machinesQuery, useLiveRead } from "../live-reads.js";
+import { agentFollowersQuery, useLiveRead } from "../live-reads.js";
 import { type Directory, useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { ReadFailed } from "../settings/marks.js";
@@ -129,8 +130,8 @@ function OwnMachines({
   writes: FollowerWrites;
 }): React.JSX.Element {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const machines = useQuery(machinesQuery(accountId));
-  const noneSetUp = machines.data !== undefined && !machines.data.some(machineLetsAgents);
+  const machines = heldValue(useRead(machinesQuery(accountId)));
+  const noneSetUp = machines !== undefined && !machines.some(machineLetsAgents);
 
   const turn = (on: boolean) => {
     if (reader === undefined) {
