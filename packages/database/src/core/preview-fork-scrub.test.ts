@@ -22,7 +22,6 @@ import { agentRunnerLeaseTable } from "../schemas/agent-runner-lease.js";
 import { attachmentBlobTombstone } from "../schemas/attachment-blob-tombstone.js";
 import { automation, automationRun } from "../schemas/automation.js";
 import { claudeSessionBlob, claudeSessionSegment } from "../schemas/claude-session-segment.js";
-import { sessionClaimTable } from "../schemas/session-claim.js";
 import { turns } from "../schemas/storage.js";
 import {
   getTestDB,
@@ -76,9 +75,6 @@ const openClonedState = Effect.gen(function* () {
     .insert(agentRunnerLeaseTable)
     .values({ agentId, holder: randomUUID(), heldUntil: HELD_UNTIL });
   yield* db
-    .insert(sessionClaimTable)
-    .values({ sessionId, holder: randomUUID(), heldUntil: HELD_UNTIL });
-  yield* db
     .insert(queuedMessage)
     .values({ id: queuedMessageId, agentId, userId, position: 0, text: "Next step" });
   yield* db
@@ -124,7 +120,6 @@ const openClonedState = Effect.gen(function* () {
     agentId,
     conversationId: agent.conversationId,
     turnId,
-    sessionId,
     queuedMessageId,
     automationId: made.id,
     automationRunId: run.id,
@@ -146,11 +141,6 @@ const standingOf = (state: ClonedState) =>
       .select()
       .from(agentRunnerLeaseTable)
       .where(eq(agentRunnerLeaseTable.agentId, state.agentId));
-
-    const claims = yield* db
-      .select()
-      .from(sessionClaimTable)
-      .where(eq(sessionClaimTable.sessionId, state.sessionId));
 
     const queued = yield* db
       .select()
@@ -191,7 +181,6 @@ const standingOf = (state: ClonedState) =>
     return {
       turn: turn?.status,
       leases: leases.length,
-      claims: claims.length,
       queued: queued.length,
       wakeups: wakeups.length,
       segments: segments.length,
@@ -205,7 +194,6 @@ const standingOf = (state: ClonedState) =>
 const UNTOUCHED = {
   turn: TURN_STATUS.RUNNING,
   leases: 1,
-  claims: 1,
   queued: 1,
   wakeups: 1,
   segments: 1,
@@ -218,7 +206,6 @@ const UNTOUCHED = {
 const SCRUBBED = {
   turn: TURN_STATUS.CANCELED,
   leases: 0,
-  claims: 0,
   queued: 0,
   wakeups: 0,
   segments: 0,

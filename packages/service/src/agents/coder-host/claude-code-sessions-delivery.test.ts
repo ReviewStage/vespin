@@ -186,7 +186,7 @@ const turnQueuedFor = (
 
     for (let second = 0; second < 120; second += 1) {
       yield* TestClock.adjust(Duration.seconds(1));
-      yield* newestTurn(agent);
+      yield* TestClock.withLive(Effect.sleep(Duration.millis(10)));
     }
   }).pipe(Effect.provide(Layer.merge(queuedTurnListener, reached)));
 };
@@ -620,7 +620,7 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
             Effect.die("killed"),
           ),
         );
-        yield* takeDispatchClaim(agent.conversationId, 0);
+        yield* takeDispatchClaim(agent.conversationId);
 
         const early = yield* Effect.forkChild(
           sessions.deliverTurn(booted.sessionId, agent.conversationId),
@@ -628,7 +628,7 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
 
         while (early.pollUnsafe() === undefined) {
           yield* TestClock.adjust(Duration.millis(400));
-          yield* newestTurn(agent);
+          yield* TestClock.withLive(Effect.sleep(Duration.millis(10)));
         }
 
         const first = api.commands[0];

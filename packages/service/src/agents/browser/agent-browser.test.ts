@@ -160,7 +160,12 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a browser connect", (it
         );
 
         const connecting = yield* Effect.forkChild(Effect.scoped(browser.connect(RETRIED_SESSION)));
-        yield* TestClock.adjust(Duration.seconds(5));
+
+        while (connecting.pollUnsafe() === undefined) {
+          yield* TestClock.adjust(Duration.seconds(1));
+          yield* TestClock.withLive(Effect.sleep(Duration.millis(10)));
+        }
+
         yield* Fiber.join(connecting);
 
         const browserStart = startBrowser().args.join(" ");

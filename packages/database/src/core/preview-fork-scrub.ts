@@ -48,7 +48,6 @@ interface PreviewForkScrubbed {
   readonly neonBranch: string;
   readonly turns: number;
   readonly runnerLeases: number;
-  readonly sessionClaims: number;
   readonly queuedMessages: number;
   readonly pausedQueues: number;
   readonly wakeups: number;
@@ -206,13 +205,6 @@ const scrub = (environment: Environment) =>
       `,
     );
 
-    const sessionClaims = counted(
-      yield* sql<CountRow>`
-        with gone as (delete from session_claim returning 1)
-        select count(*) as count from gone
-      `,
-    );
-
     const queuedMessages = counted(
       yield* sql<CountRow>`
         with gone as (delete from queued_message returning 1)
@@ -274,7 +266,6 @@ const scrub = (environment: Environment) =>
       neonBranch,
       turns,
       runnerLeases,
-      sessionClaims,
       queuedMessages,
       pausedQueues,
       wakeups,
