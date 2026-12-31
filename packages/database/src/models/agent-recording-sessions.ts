@@ -3,99 +3,49 @@ import {
   type RecordingMark,
   type RecordingMarkInput,
   recordingMarksReadSchema,
-  recordingMarksSchema,
 } from "@repo/features/recording-wire";
-import { and, eq } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { findRowOption } from "../core/rows.js";
-import { agentRecordingSession } from "../schemas/agent-recording-session.js";
+import { Duration, Effect, Option, Schema } from "effect";
+import { Redis, type RedisFailure } from "../core/redis.js";
 
-type RecordingSessionEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
+type RecordingSessionEffect<A> = Effect.Effect<A, RedisFailure | Schema.SchemaError, Redis>;
 
-const SESSION_ROW_DECODERS = {
-  marks: recordingMarksReadSchema,
-};
+const SESSION_KEPT = Duration.hours(1);
 
-const upsertSession = SqlSchema.void({
-  Request: Schema.Struct({
-    conversationId: Schema.String,
-    machineId: Schema.NullOr(Schema.String),
-    startedAt: Schema.Date,
-  }),
-  execute: ({ conversationId, machineId, startedAt }) =>
-    Database.use((db) =>
-      db
-        .insert(agentRecordingSession)
-        .values({ conversationId, machineId, startedAt, marks: [] })
-        .onConflictDoUpdate({
-          target: agentRecordingSession.conversationId,
-          set: { machineId, startedAt, marks: [] },
-        }),
-    ),
+const startSchema = Schema.Struct({
+  machineId: Schema.NullOr(Schema.String),
+  startedAtMs: Schema.Number,
 });
 
-const findSession = findRowOption({
-  Request: Schema.Struct({ conversationId: Schema.String }),
-  decode: SESSION_ROW_DECODERS,
-  execute: ({ conversationId }) =>
-    Database.use((db) =>
-      db
-        .select({
-          machineId: agentRecordingSession.machineId,
-          startedAt: agentRecordingSession.startedAt,
-          marks: agentRecordingSession.marks,
-        })
-        .from(agentRecordingSession)
-        .where(eq(agentRecordingSession.conversationId, conversationId)),
-    ),
-});
+const readStart = Schema.decodeUnknownEffect(startSchema);
 
-const saveSessionMarks = SqlSchema.void({
-  Request: Schema.Struct({
-    conversationId: Schema.String,
-    marks: recordingMarksSchema,
-  }),
-  execute: ({ conversationId, marks }) =>
-    Database.use((db) =>
-      db
-        .update(agentRecordingSession)
-        .set({ marks })
-        .where(eq(agentRecordingSession.conversationId, conversationId)),
-    ),
-});
+const readMarks = Schema.decodeUnknownEffect(recordingMarksReadSchema);
 
-const deleteSession = findRowOption({
-  Request: Schema.Struct({
-    conversationId: Schema.String,
-    machineId: Schema.UndefinedOr(Schema.String),
-  }),
-  decode: SESSION_ROW_DECODERS,
-  execute: ({ conversationId, machineId }) =>
-    Database.use((db) =>
-      db
-        .delete(agentRecordingSession)
-        .where(
-          and(
-            eq(agentRecordingSession.conversationId, conversationId),
-            machineId === undefined ? undefined : eq(agentRecordingSession.machineId, machineId),
-          ),
-        )
-        .returning({
-          machineId: agentRecordingSession.machineId,
-          startedAt: agentRecordingSession.startedAt,
-          marks: agentRecordingSession.marks,
-        }),
-    ),
-});
+const sessionKey = (conversationId: string) => `recording-session:${conversationId}`;
 
 export function startRecordingSession(
   conversationId: string,
   machineId: string | undefined,
   startedAt: Date,
 ): RecordingSessionEffect<void> {
-  return upsertSession({ conversationId, machineId: machineId ?? null, startedAt });
+  const key = sessionKey(conversationId);
+
+  const start: typeof startSchema.Type = {
+    machineId: machineId ?? null,
+    startedAtMs: startedAt.getTime(),
+  };
+
+  return Redis.use(({ use }) =>
+    Effect.asVoid(
+      use((client) =>
+        client
+          .multi()
+          .del(key)
+          .rpush(key, start)
+          .pexpire(key, Duration.toMillis(SESSION_KEPT))
+          .exec(),
+      ),
+    ),
+  );
 }
 
 export function appendRecordingMark(
@@ -104,18 +54,19 @@ export function appendRecordingMark(
   now: Date,
 ): RecordingSessionEffect<Option.Option<RecordingMark>> {
   return Effect.gen(function* () {
-    const found = yield* findSession({ conversationId });
+    const { use } = yield* Redis;
+    const key = sessionKey(conversationId);
+    const start = yield* use((client) => client.lindex(key, 0));
 
-    if (Option.isNone(found)) return Option.none();
-    const { startedAt, marks } = found.value;
-    const timeMs = Math.max(0, now.getTime() - startedAt.getTime());
-    const mark: RecordingMark = { ...input, timeMs };
+    if (start === null) return Option.none();
+    const { startedAtMs } = yield* readStart(start);
+    const mark: RecordingMark = { ...input, timeMs: Math.max(0, now.getTime() - startedAtMs) };
 
-    if (marks.length < RECORDING_LIMITS.MAX_MARKS) {
-      yield* saveSessionMarks({ conversationId, marks: [...marks, mark] });
-    }
+    const [length] = yield* use((client) =>
+      client.multi().rpushx(key, mark).ltrim(key, 0, RECORDING_LIMITS.MAX_MARKS).exec(),
+    );
 
-    return Option.some(mark);
+    return length === 0 ? Option.none() : Option.some(mark);
   });
 }
 
@@ -123,11 +74,24 @@ export function takeRecordingSessionMarks(
   conversationId: string,
   machineId?: string,
 ): RecordingSessionEffect<readonly RecordingMark[]> {
-  return Effect.map(deleteSession({ conversationId, machineId }), (row) =>
-    Option.isSome(row) ? row.value.marks : [],
-  );
+  return Effect.gen(function* () {
+    const { use } = yield* Redis;
+
+    const [start, ...marks] = yield* use((client) =>
+      client.lrange(sessionKey(conversationId), 0, -1),
+    );
+
+    if (start === undefined) return [];
+
+    if (machineId !== undefined && (yield* readStart(start)).machineId !== machineId) return [];
+    yield* clearRecordingSession(conversationId);
+
+    return yield* readMarks(marks);
+  });
 }
 
 export function clearRecordingSession(conversationId: string): RecordingSessionEffect<void> {
-  return Effect.asVoid(deleteSession({ conversationId, machineId: undefined }));
+  return Redis.use(({ use }) =>
+    Effect.asVoid(use((client) => client.del(sessionKey(conversationId)))),
+  );
 }
