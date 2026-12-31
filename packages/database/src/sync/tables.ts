@@ -231,6 +231,8 @@ export const agentSync = defineSyncTable(agentTable, {
     agentTable.managerTemplate,
     agentTable.sandboxProvider,
     agentTable.allowedServers,
+    agentTable.runnerTokenHash,
+    agentTable.runnerLaunch,
     agentTable.runnerLaunchedAt,
     agentTable.cwd,
   ],
@@ -515,6 +517,7 @@ export const githubPersonalTokenSync = defineSyncTable(githubPersonalToken, {
     { kind: TOPIC.ACCOUNT, column: githubPersonalToken.userId },
     { kind: TOPIC.ACCOUNT_INBOX, column: githubPersonalToken.userId },
   ],
+  ignore: [githubPersonalToken.sealedDataKey, githubPersonalToken.sealedToken],
   log: LOG.EVERY,
 });
 
@@ -677,7 +680,7 @@ export const deviceAgentLineSync = defineSyncTable(deviceAgentLine, {
     { kind: TOPIC.DEVICE, column: deviceAgentLine.deviceId },
     { kind: TOPIC.AGENT, column: deviceAgentLine.agentId },
   ],
-  ignore: [deviceAgentLine.payload],
+  ignore: [deviceAgentLine.payload, deviceAgentLine.sealedSecrets, deviceAgentLine.claimToken],
 });
 
 const deviceAgentRequestSync = defineSyncTable(deviceAgentRequest, {
@@ -693,7 +696,7 @@ const sandboxRequestSync = defineSyncTable(sandboxRequest, {
     { kind: TOPIC.ACCOUNT, column: sandboxRequest.userId },
     { kind: TOPIC.DEVICE, column: sandboxRequest.deviceId },
   ],
-  ignore: [sandboxRequest.sealedArgs],
+  ignore: [sandboxRequest.sealedArgs, sandboxRequest.sealedOutcome],
 });
 
 export const descriptionCommentThreadSync = defineSyncTable(descriptionCommentThread, {
@@ -853,6 +856,7 @@ export const automationSync = defineSyncTable(automation, {
     { kind: TOPIC.ACCOUNT, column: automation.userId },
     { kind: TOPIC.ACCOUNT_INBOX, column: automation.userId },
   ],
+  ignore: [automation.webhookSecretHash],
   log: LOG.ROWS,
 });
 
@@ -924,6 +928,7 @@ export const integrationInstallationSync = defineSyncTable(integrationInstallati
 
 export const slackInstallationSync = defineSyncTable(slackInstallation, {
   topics: [{ kind: TOPIC.WORKSPACE_INTEGRATIONS, column: slackInstallation.organizationId }],
+  ignore: [slackInstallation.botSealedDataKey, slackInstallation.botSealedToken],
 });
 
 export const slackAgentThreadSync = defineSyncTable(slackAgentThread, {
@@ -969,6 +974,7 @@ export const workspaceEnvironmentVariableSync = defineSyncTable(workspaceEnviron
   topics: [
     { kind: TOPIC.WORKSPACE_ENVIRONMENT, column: workspaceEnvironmentVariable.organizationId },
   ],
+  ignore: [workspaceEnvironmentVariable.sealedDataKey, workspaceEnvironmentVariable.sealedValue],
 });
 
 export const messagesSync = defineSyncTable(messages, {
@@ -1036,7 +1042,7 @@ export const turnsSync = defineSyncTable(turns, {
       ],
     },
   ],
-  ignore: [turns.descriptionNotesTaken],
+  ignore: [turns.descriptionNotesTaken, turns.promptHash, turns.toolSetHash],
   log: LOG.EVERY,
 });
 
