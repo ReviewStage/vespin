@@ -456,6 +456,7 @@ export interface ServerEventProperties {
     client: ClientIdentity["platform"];
     api_version: number;
     minimum_api_version: number;
+    minimum_version?: string;
   };
 }
 
