@@ -594,7 +594,6 @@ const NONE_SHOWN: readonly TranscriptItem[] = [];
 
 function AgentComposerArea({
   id,
-  manager,
   agent,
   transcript,
   status,
@@ -607,7 +606,7 @@ function AgentComposerArea({
   onTalk,
   trailing,
   openModels,
-  onOpenInbox,
+  threads,
   pullRequest,
   onOpenPullRequest,
   apps,
@@ -616,7 +615,6 @@ function AgentComposerArea({
   firstAsk,
 }: {
   readonly id: string;
-  readonly manager: boolean;
   readonly agent: Parameters<typeof useAgentComposer>[1];
   readonly transcript: Parameters<typeof useAgentComposer>[2];
   readonly status: Parameters<typeof useAgentComposer>[3];
@@ -629,7 +627,7 @@ function AgentComposerArea({
   readonly onTalk: (() => void) | undefined;
   readonly trailing: ReactNode;
   readonly openModels: (() => void) | undefined;
-  readonly onOpenInbox: () => void;
+  readonly threads: AgentThreadsDock | undefined;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
@@ -638,7 +636,6 @@ function AgentComposerArea({
   readonly firstAsk: string | undefined;
 }) {
   rigAgentDrawn("composer");
-  const threadsLine = useAgentThreadsLine(id, manager);
 
   const composer = useAgentComposer(
     id,
@@ -679,9 +676,7 @@ function AgentComposerArea({
         pullRequest={pullRequest}
         onOpenPullRequest={onOpenPullRequest}
         apps={apps}
-        threads={
-          manager || threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }
-        }
+        threads={threads}
         archived={archived}
         onUnarchive={onUnarchive}
         firstAsk={firstAsk}
@@ -1681,13 +1676,23 @@ const AgentConversation = memo(function AgentConversation({
     [shown?.face, agentHarness],
   );
 
+  const threadsLine = useAgentThreadsLine(id, chat);
+
+  const openAgentInbox = () => {
+    notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
+    router.push(
+      chat
+        ? { pathname: onOwnTab(IOS_CATCH_UP_ROUTE), params: { agent: id } }
+        : { pathname: onOwnTab("/agents/[id]/inbox"), params: { id } },
+    );
+  };
+
   const composerBar = !composerStands ? (
     <LatestFoot />
   ) : (
     <LinkWorkspace id={shown?.workspaceId}>
       <AgentComposerArea
         id={id}
-        manager={chat}
         apps={
           inUse === undefined
             ? undefined
@@ -1703,10 +1708,11 @@ const AgentConversation = memo(function AgentConversation({
         undeliveredActs={undeliveredActs}
         approvals={approvals}
         onShowWaiting={showWaiting}
-        onOpenInbox={() => {
-          notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
-          router.push({ pathname: onOwnTab("/agents/[id]/inbox"), params: { id } });
-        }}
+        threads={
+          chat || threadsLine === undefined
+            ? undefined
+            : { line: threadsLine, onOpenInbox: openAgentInbox }
+        }
         note={note}
         onTalk={talk.onTalk}
         trailing={box.trailing}
@@ -1846,17 +1852,6 @@ const AgentConversation = memo(function AgentConversation({
       ) : null}
     </>
   );
-
-  const threadsLine = useAgentThreadsLine(id, chat);
-
-  const openAgentInbox = () => {
-    notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
-    router.push(
-      chat
-        ? { pathname: onOwnTab(IOS_CATCH_UP_ROUTE), params: { agent: id } }
-        : { pathname: onOwnTab("/agents/[id]/inbox"), params: { id } },
-    );
-  };
 
   const openPins = () => {
     if (views !== undefined) {
