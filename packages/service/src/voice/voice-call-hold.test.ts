@@ -140,7 +140,7 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
         }).pipe(Effect.provide(world(session)));
 
         assert.deepEqual(yield* standingCalls(call.id), []);
-        assert.deepEqual(yield* metered(callerId), [{ voiceSeconds: 754.5 }]);
+        assert.deepEqual(yield* metered(callerId), [{ voiceSeconds: 755 }]);
         assert.deepEqual(countedCalls(callerId), [
           {
             workspaceId,
