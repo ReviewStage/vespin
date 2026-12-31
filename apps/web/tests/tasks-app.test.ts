@@ -103,8 +103,6 @@ interface Answer {
   readonly body: WireBoundaryInput;
 }
 
-const LINEAR_CONNECTORS = { LINEAR_CONNECTOR_UID: "oauth/linear" } as const;
-
 const UNREACHED_GITHUB: FakeGitHub = {
   layer: NO_GITHUB,
   sent: [],
@@ -169,7 +167,7 @@ const answer = (signedIn: SignedIn, github: FakeGitHub, request: Request) =>
       github.layer,
       ANALYTICS.layer,
       modelCatalogOf([]),
-      integrationConnectOver(LINEAR_CONNECTORS),
+      integrationConnectOver({}),
     );
 
     const seams = {
