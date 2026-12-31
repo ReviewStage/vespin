@@ -174,8 +174,6 @@ export * from "./read-state.js";
 
 export * from "./red-pull-request-notice.js";
 
-export * from "./reply-button.js";
-
 export * from "./repository-pin.js";
 
 export * from "./runner-line.js";
