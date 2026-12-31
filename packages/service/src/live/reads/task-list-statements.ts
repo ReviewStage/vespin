@@ -19,6 +19,7 @@ import { agentWorksForSeenBy, originRunReachedBy } from "@repo/database/models/o
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
 import { pinIsOn } from "@repo/database/models/user-pin-store";
+import { CHOSEN_SANDBOX_VCPUS } from "@repo/database/models/workspace-sandbox-size-store";
 import { MANAGER_IS_PRIVATE, taskReadableBy } from "@repo/database/models/workspace-store";
 import {
   agentRead,
@@ -32,11 +33,10 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { agentApproval } from "@repo/database/schemas/agent-approval";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { AGENT_SANDBOX_STATE, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
-import { member, user } from "@repo/database/schemas/auth";
+import { member, organization, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { originLink } from "@repo/database/schemas/origin";
 import { task } from "@repo/database/schemas/task";
-import { workspaceSandboxSize } from "@repo/database/schemas/workspace-sandbox-size";
 import { FOLLOWER_TARGET } from "@repo/database/storage-vocabulary";
 import {
   agentApprovalSync,
@@ -52,6 +52,7 @@ import {
   deviceSync,
   followerSync,
   messagesSync,
+  organizationSync,
   originLinkSync,
   taskBlockSync,
   taskReadSync,
@@ -59,7 +60,6 @@ import {
   turnsSync,
   userPinSync,
   userSync,
-  workspaceSandboxSizeSync,
 } from "@repo/database/sync/tables";
 import { USER_PIN_TARGET } from "@repo/database/user-pin-vocabulary";
 import { BOOT_PHASE, type WireBootPhase } from "@repo/features/agent-boot";
@@ -451,7 +451,7 @@ export function inboxOutsideStatements(userId: string, named: SQL, since: Date, 
   };
 }
 
-const SANDBOX_VCPUS_OF_AGENT = sql<number>`coalesce((select ${workspaceSandboxSize.vcpus} from ${workspaceSandboxSize} where ${workspaceSandboxSize.organizationId} = ${agentTable.organizationId}), ${UNCHOSEN_SANDBOX_VCPUS})`;
+const SANDBOX_VCPUS_OF_AGENT = sql<number>`coalesce((select ${CHOSEN_SANDBOX_VCPUS} from ${organization} where ${organization.id} = ${agentTable.organizationId}), ${UNCHOSEN_SANDBOX_VCPUS})`;
 
 const SANDBOX_STATE_OF_AGENT = sql<SandboxState | null>`case
   when ${agentSandboxTable.sandboxName} is null then null
@@ -488,7 +488,7 @@ export const TASK_LIST_READS = [
   messagesSync,
   conversationsSync,
   deviceSync,
-  workspaceSandboxSizeSync,
+  organizationSync,
 ];
 
 export const TASK_LIST_TABLES = [taskSync, agentSync, ...TASK_LIST_READS, ...TASK_ADMISSION_TABLES];

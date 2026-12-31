@@ -15,11 +15,10 @@ import {
   userPin,
 } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
-import { user } from "@repo/database/schemas/auth";
+import { organization, user } from "@repo/database/schemas/auth";
 import { automationRun } from "@repo/database/schemas/automation";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
-import { workspaceSandboxSize } from "@repo/database/schemas/workspace-sandbox-size";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentApprovalSync,
@@ -34,6 +33,7 @@ import {
   deviceSync,
   followerSync,
   messagesSync,
+  organizationSync,
   originLinkSync,
   taskBlockSync,
   taskReadSync,
@@ -41,7 +41,6 @@ import {
   turnsSync,
   userPinSync,
   userSync,
-  workspaceSandboxSizeSync,
 } from "@repo/database/sync/tables";
 import { USER_PIN_TARGET, type UserPinTargetKind } from "@repo/database/user-pin-vocabulary";
 import { and, or, type SQL, sql } from "drizzle-orm";
@@ -128,10 +127,7 @@ function waysAgentsMoved(moved: SyncMoved): readonly SQL[] {
     liveKeysIn(sql`${agentTable.archivedBy} ->> 'userId'`, members),
     liveKeysIn(agentTable.deviceId, moved.keys(deviceSync, device.id)),
     liveKeysIn(agentTable.automationRunId, moved.keys(automationRunSync, automationRun.id)),
-    liveKeysIn(
-      agentTable.organizationId,
-      moved.keys(workspaceSandboxSizeSync, workspaceSandboxSize.organizationId),
-    ),
+    liveKeysIn(agentTable.organizationId, moved.keys(organizationSync, organization.id)),
   ];
 }
 
