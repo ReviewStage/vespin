@@ -264,12 +264,19 @@ env:
 - assertVisible: "Estimated API cost.*"
 - assertVisible: "Opus 5\\.6.*"
 - assertVisible: "GPT 6\\.1 Sol.*"
-- assertNotVisible: "5-hour"
 - tapOn: "Context 42% full.*"
 - assertVisible: "System prompt.*"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-usage
+- scrollUntilVisible:
+    element: "Weekly"
+    direction: DOWN
+- assertVisible: "Your Claude plan \\(Team\\)"
+- assertVisible: "5-hour"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-usage-plan
 - tapOn: "Cancel"
 - extendedWaitUntil:
     visible:
