@@ -14,7 +14,6 @@ import { republishOverdueDueChecks } from "../due-checks/due-checks.js";
 import type { HostedEnvironment } from "../environment.js";
 import { type CronMonitor, sentryCronCheckIns } from "../observability/sentry.js";
 import type { WebRoutes } from "../route.js";
-import { copySkillFilesToBlob } from "../storage/skill-file-blobs.js";
 import {
   CRON_JOB,
   MAINTENANCE_RECONCILE,
@@ -88,7 +87,6 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
   { name: "releaseDeletedSandboxes", caught: releaseDeletedSandboxes },
   { name: "pruneMachineAsks", caught: pruneMachineAsks },
   { name: "pruneSandboxRecords", caught: pruneSandboxNamespaceRecords },
-  { name: "copySkillFilesToBlob", caught: () => copySkillFilesToBlob },
   { name: "sandboxPool", caught: reconcileSandboxPool },
   { name: "vercelRetention", budget: Duration.seconds(30), caught: reapVercelRetention },
 ];

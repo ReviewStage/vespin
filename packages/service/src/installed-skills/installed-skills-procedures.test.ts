@@ -393,7 +393,7 @@ const storedText = (userId: string, id: string, path: string) =>
 
       return file === undefined
         ? Effect.succeed(undefined)
-        : Effect.map(skillFileBytes(file.body), (bytes) => new TextDecoder().decode(bytes));
+        : Effect.map(skillFileBytes(file.blobKey), (bytes) => new TextDecoder().decode(bytes));
     },
   );
 

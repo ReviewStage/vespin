@@ -76,8 +76,8 @@ export const installedSkills = /* @__PURE__ */ Effect.fn("web/installedSkills")(
   const read = yield* Effect.forEach(
     installed,
     (skill) =>
-      Effect.forEach(skill.files, ({ path, body }) =>
-        Effect.map(skillFileBytes(body), (bytes) => ({ path, bytes })),
+      Effect.forEach(skill.files, ({ path, blobKey }) =>
+        Effect.map(skillFileBytes(blobKey), (bytes) => ({ path, bytes })),
       ).pipe(
         Effect.tapError(logBlobStoreFailure),
         Effect.option,

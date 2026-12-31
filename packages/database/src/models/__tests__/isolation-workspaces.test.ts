@@ -1172,11 +1172,9 @@ it.layer(getTestDB())(
         organizationId,
       });
 
-      const text = (value: string) => new TextEncoder().encode(value);
-
       const skillFile = (name: string): StoredSkillFile => ({
         path: "SKILL.md",
-        bytes: text(`---\nname: ${name}\ndescription: Does ${name}.\n---\n# ${name}\n`),
+        byteCount: 1,
         blobKey: `skill-files/${name}`,
       });
 
