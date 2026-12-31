@@ -11,11 +11,17 @@ import {
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import {
+  DESCRIPTION_COMMENT_ENTRY,
+  DESCRIPTION_COMMENT_SCOPE,
+  DESCRIPTION_COMMENT_STATUS,
+} from "@repo/features/description-comment-wire";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_OPTION_MEDIA,
   INBOX_REPLY,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
@@ -27,6 +33,7 @@ import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import {
   MESSAGE_SEARCH_FIELD,
@@ -42,6 +49,7 @@ import {
 } from "@repo/features/surface-open";
 import { TASK_SKILL_SOURCE } from "@repo/features/task-wire";
 import {
+  COMMENT_SUBJECT,
   IDLE_TASKS_VIEW,
   type ListedTasksView,
   TASK_SEARCH_PAUSE_MILLIS,
@@ -291,6 +299,7 @@ function handInbox(
   landed = true,
   tasks: ListedTasksView = TASKS,
   chat: readonly ManagerChatLiveMessage[] = [],
+  reads: Parameters<typeof handState>[1] = {},
 ): void {
   const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
 
@@ -316,6 +325,7 @@ function handInbox(
         readerThreads: { [READER]: { rows: { threads } } },
         items,
       }),
+      ...reads,
     },
   );
 }
@@ -1770,6 +1780,282 @@ test("a Manager's thread card says Slack, linking the Slack thread, only where t
     [SLACK_THREAD],
   );
   assert.deepEqual(slackLinks("Hold the digest a day?"), []);
+});
+
+test.each(["a Manager's thread", "a task's thread"])(
+  "a picture pressed in %s opens the viewer on it among the whole thread's pictures, and the arrows cross messages",
+  async (held) => {
+    const inChat = held === "a Manager's thread";
+    const png = { contentType: "image/png", base64: "iVBORw0KGgo=" } as const;
+    const read = () => Promise.resolve(png);
+    fakeActPort({
+      [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+        Promise.resolve({ id: itemId, unread }),
+      [ACT_KIND.AGENTS_PICTURE]: read,
+      [ACT_KIND.AGENTS_INBOX_ATTACHMENT]: read,
+    });
+
+    const thread = managerThread(3, "Which header ships?", APART);
+    const sent = [["Before"], ["Shared"], ["Shared", "After"]];
+
+    const messages = sent.map((names, at) => ({
+      ...thread.root,
+      id: at === 0 ? thread.root.id : `chat-3-reply-${String(at)}`,
+      seq: 3 + at,
+      clientKey: `chat-3-${String(at)}`,
+      threadRoot: at === 0 ? null : thread.rootId,
+      createdAt: thread.root.createdAt + at,
+      attachments: names.map((name) => ({
+        id: `picture-${name}`,
+        mediaType: png.contentType,
+        width: 40,
+        height: 30,
+        byteCount: 8,
+        name,
+        caption: name,
+      })),
+    }));
+
+    const [root = thread.root, ...replies] = messages;
+
+    const item: InboxItem = {
+      ...SUBJECT,
+      thread: sent.map((names, at) => ({
+        id: `f1b2c3d4-0000-4000-8000-00000000010${String(at)}`,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: `Round ${String(at)}`,
+        files: names.map((name) => ({
+          attachmentId: `picture-${name}`,
+          name: `${name}.png`,
+          mediaType: png.contentType,
+          width: 40,
+          height: 30,
+        })),
+        createdAt: 4_000 + at,
+      })),
+    };
+
+    handInbox(
+      [inChat ? SUBJECT : item],
+      inChat ? [{ ...thread, latestSeq: 5, replyCount: 2, root, replies }] : [],
+    );
+
+    const visit = await drawAppWindow();
+    await visit(`/${ACME.slug}/inbox`);
+    await settleWindow();
+    await openFeed();
+
+    const card = cardTitled(inChat ? thread.root.text : SUBJECT.title);
+
+    const pictures = [...card.querySelectorAll("button")].filter((button) =>
+      (button.getAttribute("aria-label") ?? "").includes("Shared"),
+    );
+
+    expect(pictures).toHaveLength(2);
+    act(() => pictures.at(-1)?.click());
+    await settleWindow();
+
+    const viewer = () => document.querySelector(".attachment-viewer");
+    const shown = () => viewer()?.querySelector("h2")?.textContent;
+
+    const step = async (key: string) => {
+      act(() => {
+        viewer()?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      });
+      await settleWindow();
+
+      return shown();
+    };
+
+    expect(document.querySelectorAll(".attachment-viewer")).toHaveLength(1);
+    expect(shown()).toBe("Shared.png");
+    expect(await step("ArrowRight")).toBe("After.png");
+    expect(await step("ArrowRight")).toBe("Before.png");
+    expect(await step("ArrowRight")).toBe("Shared.png");
+    expect(await step("ArrowRight")).toBe("Shared.png");
+    expect(await step("ArrowRight")).toBe("After.png");
+  },
+);
+
+test("a comment on a picture opened from a Manager's thread card is to its task's Manager", async () => {
+  const pictureId = "f1b2c3d4-0000-4000-8000-000000000301";
+  const threadId = "f1b2c3d4-0000-4000-8000-000000000302";
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+      Promise.resolve({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_PICTURE]: () =>
+      Promise.resolve({ contentType: "image/png", base64: "iVBORw0KGgo=" }),
+    [ACT_KIND.TASKS_COMMENT_MARK_READ]: () => Promise.resolve(false),
+  });
+  const thread = managerThread(3, "Which header ships?", APART);
+
+  const attachments = [
+    {
+      id: pictureId,
+      mediaType: "image/png",
+      width: 40,
+      height: 30,
+      byteCount: 8,
+      name: "Header",
+      caption: "Header",
+    },
+  ];
+
+  handInbox(
+    [],
+    [{ ...thread, root: { ...thread.root, attachments } }],
+    true,
+    {
+      ...TASKS,
+      tasks: TASKS.tasks.map((task) => ({
+        ...task,
+        manager: {
+          agentId: MANAGER.id,
+          name: "Release manager",
+          face: { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.BLUE },
+        },
+      })),
+    },
+    [],
+    {
+      [LIVE_READ.DESCRIPTION_COMMENTS]: {
+        [COMMENT_SUBJECT.DESCRIPTION]: {},
+        [COMMENT_SUBJECT.PAGE]: {},
+        [COMMENT_SUBJECT.MEDIA]: {
+          [pictureId]: {
+            rows: [
+              {
+                id: threadId,
+                scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
+                quote: "Header.png",
+                media: { id: pictureId, region: { x: 0.2, y: 0.2, width: 0.3, height: 0.3 } },
+                section: "",
+                status: DESCRIPTION_COMMENT_STATUS.OPEN,
+                entries: [
+                  {
+                    id: "entry-1",
+                    kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
+                    writer: { actor: "member", by: { userId: READER, name: "Dana Reyes" } },
+                    at: 1,
+                    words: "Tighten this gap",
+                  },
+                ],
+                createdAt: 1,
+                updatedAt: 1,
+                revision: 1,
+              },
+            ],
+          },
+        },
+      },
+    },
+  );
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  await openFeed();
+
+  const press = async (within: ParentNode, name: string) => {
+    const button = [...within.querySelectorAll("button")].find((each) =>
+      (each.getAttribute("aria-label") ?? "").includes(name),
+    );
+
+    assert.ok(button, `${name} is drawn`);
+    act(() => button.click());
+    await settleWindow();
+  };
+
+  await press(cardTitled(thread.root.text), "Header");
+  const viewer = document.querySelector(".attachment-viewer");
+  assert.ok(viewer);
+  await press(viewer, "Show comments");
+  act(() => viewer.querySelector<HTMLElement>(`[data-thread="${threadId}"]`)?.click());
+  await settleWindow();
+
+  expect(viewer.querySelector("[data-comment-to]")?.textContent).toContain("Release manager");
+});
+
+test("a picture two questions share opens on the question it was pressed in", async () => {
+  const png = { contentType: "image/png", base64: "iVBORw0KGgo=" } as const;
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+      Promise.resolve({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_INBOX_ATTACHMENT]: () => Promise.resolve(png),
+  });
+
+  const asked = (
+    id: string,
+    status: (typeof INBOX_ASK_STATUS)["REPLACED" | "OPEN"],
+    createdAt: number,
+  ): InboxMessage => ({
+    id,
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    text: "Which header?",
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      options: [
+        {
+          label: "Tall",
+          media: [
+            {
+              type: INBOX_OPTION_MEDIA.FILE,
+              attachmentId: "f1b2c3d4-0000-4000-8000-000000000204",
+              mediaType: "image/png",
+            },
+          ],
+        },
+        { label: "Short" },
+      ],
+      status,
+    },
+    createdAt,
+  });
+
+  handInbox([
+    {
+      ...SUBJECT,
+      thread: [
+        asked("f1b2c3d4-0000-4000-8000-000000000201", INBOX_ASK_STATUS.REPLACED, 4_000),
+        {
+          id: "f1b2c3d4-0000-4000-8000-000000000202",
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          text: "The page behind it.",
+          files: [{ attachmentId: "picture-page", name: "Page.png", mediaType: "image/png" }],
+          createdAt: 4_001,
+        },
+        asked("f1b2c3d4-0000-4000-8000-000000000203", INBOX_ASK_STATUS.OPEN, 4_002),
+      ],
+    },
+  ]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  await openFeed();
+
+  const pressed = async (at: number) => {
+    const thumbs = [...cardTitled(SUBJECT.title).querySelectorAll("button")].filter((button) =>
+      (button.getAttribute("aria-label") ?? "").startsWith("Picture: "),
+    );
+
+    expect(thumbs).toHaveLength(2);
+    act(() => thumbs[at]?.click());
+    await settleWindow();
+    const viewer = document.querySelector(".attachment-viewer");
+
+    const places = [...(viewer?.querySelectorAll(".attachment-viewer-strip button") ?? [])];
+    const place = places.findIndex((each) => each.getAttribute("aria-current") === "true");
+    act(() => {
+      viewer?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    await settleWindow();
+
+    return [place, places.length];
+  };
+
+  expect(await pressed(0)).toEqual([0, 3]);
+  expect(await pressed(1)).toEqual([2, 3]);
 });
 
 test("the reader's own reply on a Manager's thread card offers Edit, which opens it in place", async () => {

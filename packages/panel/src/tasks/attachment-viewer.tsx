@@ -725,7 +725,7 @@ export function AttachmentViewer({
 
   const picture = view === ATTACHMENT_VIEW.IMAGE ? file?.url : diagram.picture;
   const words = picture === undefined ? text : undefined;
-  const [opened] = useState({ at, url: file?.url });
+  const [openedUrl] = useState(file?.url);
   const [railOpen, setRailOpen] = useState(true);
   const [commenting, setCommenting] = useState(false);
   const [commentsOpen, changeCommentsOpen] = useCommentsColumn(COMMENTS_COLUMN.MEDIA, withComments);
@@ -773,10 +773,11 @@ export function AttachmentViewer({
   }, [openComments, unreadOpen, recountComments]);
 
   const [selecting, setSelecting] = useState(withComments);
-  const [commentsFor, setCommentsFor] = useState({ at, mediaId });
+  const commentsOn = mediaId ?? at;
+  const [commentsFor, setCommentsFor] = useState(commentsOn);
 
-  if (commentsFor.at !== at || commentsFor.mediaId !== mediaId) {
-    setCommentsFor({ at, mediaId });
+  if (commentsFor !== commentsOn) {
+    setCommentsFor(commentsOn);
     setCommenting(false);
     setPending(undefined);
     setOpenThreadId(undefined);
@@ -835,7 +836,7 @@ export function AttachmentViewer({
     setFloatRoom(node);
   }, []);
 
-  const expand = usePictureExpand(at === opened.at && file?.url === opened.url);
+  const expand = usePictureExpand(file?.url === openedUrl);
   const close = () => expand.close(onClose);
   const walk = (step: number) => onAt((at + step + files.length) % files.length);
 

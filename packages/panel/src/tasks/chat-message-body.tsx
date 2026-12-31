@@ -1,8 +1,13 @@
 import type { ShownPicture } from "@repo/features/agent-pictures-model";
-import { type MarkedPicture, wordsWithPictures } from "@repo/features/chat-picture-places";
-import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
+import {
+  type MarkedPicture,
+  type PlacedWords,
+  wordsWithPictures,
+} from "@repo/features/chat-picture-places";
+import { type KeptPicture, keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import { readMarkdownLink } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { MessageFileChip } from "@repo/features/message-files";
 import { mediaCommentReplyOf } from "@repo/features/transcript-lines";
 import { Option, Schema } from "effect";
 import type { ReactNode } from "react";
@@ -26,7 +31,9 @@ function managerWords(text: string, pictureRows: boolean): ReactNode {
 
 const keptPictureOf = Schema.decodeUnknownOption(keptPictureSchema);
 
-interface PlacedShown extends ShownPicture, MarkedPicture {}
+interface PlacedShown extends ShownPicture, MarkedPicture {
+  readonly picture: KeptPicture;
+}
 
 function shownOf(message: ManagerChatLiveMessage): readonly PlacedShown[] {
   const kept = message.attachments.flatMap((file): PlacedShown[] => {
@@ -56,6 +63,29 @@ function lonePageLink(text: string): boolean {
   const link = readMarkdownLink(text);
 
   return link !== undefined && loneLinkOf(link.target)?.kind === LONE_LINK.PAGE;
+}
+
+interface AgentMessageParts {
+  readonly commentReply: ReturnType<typeof mediaCommentReplyOf>;
+  readonly replyText: string;
+  readonly shown: readonly PlacedShown[];
+  readonly files: readonly MessageFileChip[];
+  readonly placed: PlacedWords<PlacedShown> | undefined;
+}
+
+export function agentMessageParts(message: ManagerChatLiveMessage): AgentMessageParts {
+  const commentReply = mediaCommentReplyOf(message.text);
+  const replyText = commentReply === undefined ? message.text : commentReply.words;
+  const shown = shownOf(message);
+  const beside = replyText === "" || shown.length === 0 || lonePageLink(replyText);
+
+  return {
+    commentReply,
+    replyText,
+    shown,
+    files: chatFileChips(message, shown),
+    placed: beside ? undefined : wordsWithPictures(replyText, shown),
+  };
 }
 
 export function ChatMessageBody({
@@ -93,17 +123,14 @@ function ChatMessageBodyOf({
     );
   }
 
-  const commentReply = mediaCommentReplyOf(message.text);
-  const replyText = commentReply === undefined ? message.text : commentReply.words;
-  const shown = shownOf(message);
-  const files = chatFileChips(message, shown);
+  const { commentReply, replyText, shown, files, placed } = agentMessageParts(message);
 
   const replyHead =
     commentReply === undefined ? null : (
       <MediaCommentReplyHead reply={commentReply} agentId={agentId} />
     );
 
-  if (replyText === "" || shown.length === 0 || lonePageLink(replyText)) {
+  if (placed === undefined) {
     const prose = replyText === "" ? null : managerWords(replyText, false);
 
     return children({
@@ -125,8 +152,6 @@ function ChatMessageBodyOf({
         ),
     });
   }
-
-  const placed = wordsWithPictures(replyText, shown);
 
   const prose = (
     <ChatPictures shown={placed.ordered}>{managerWords(placed.markdown, true)}</ChatPictures>
