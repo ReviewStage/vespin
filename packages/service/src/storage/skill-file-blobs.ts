@@ -21,7 +21,7 @@ const SKILL_FILE_BLOB = {
   PATH_PREFIX: "skill-files/",
   CONTENT_TYPE: "application/octet-stream",
   AT_ONCE: 8,
-  BACKFILL_BATCH: 50,
+  COPIED_PER_RUN: 200,
 } as const;
 
 const putSkillFile = (id: string, bytes: Uint8Array) =>
@@ -69,21 +69,16 @@ export const copySkillFilesToBlob: Effect.Effect<
   TaskStoreFailure | BlobStoreFailure,
   DatabaseServices
 > = Effect.gen(function* () {
-  let copied = 0;
+  const batch = yield* readUncopiedSkillFiles(SKILL_FILE_BLOB.COPIED_PER_RUN);
 
-  while (true) {
-    const batch = yield* readUncopiedSkillFiles(SKILL_FILE_BLOB.BACKFILL_BATCH);
+  yield* withAttachmentUploads(
+    Effect.forEach(
+      batch,
+      ({ id, bytes }) =>
+        Effect.flatMap(putSkillFile(id, bytes), (blobKey) => nameSkillFileBlob(id, blobKey)),
+      { concurrency: SKILL_FILE_BLOB.AT_ONCE, discard: true },
+    ),
+  );
 
-    if (batch.length === 0) return copied;
-
-    yield* withAttachmentUploads(
-      Effect.forEach(
-        batch,
-        ({ id, bytes }) =>
-          Effect.flatMap(putSkillFile(id, bytes), (blobKey) => nameSkillFileBlob(id, blobKey)),
-        { concurrency: SKILL_FILE_BLOB.AT_ONCE, discard: true },
-      ),
-    );
-    copied += batch.length;
-  }
+  return batch.length;
 });

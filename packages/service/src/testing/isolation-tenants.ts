@@ -426,12 +426,18 @@ export const isolationServicesOf = (held: { readonly now: boolean }) =>
     const sandbox = memorySandbox();
     const blobs = memoryBlobStore();
 
-    for (const { mark } of [one, two])
+    for (const { mark } of [one, two]) {
       blobs.objects.set(shownPictureKey(mark), {
         bytes: PICTURE_BYTES,
         contentType: "image/png",
         etag: mark,
       });
+      blobs.objects.set(`skill-files/${mark}`, {
+        bytes: new TextEncoder().encode(`# ${mark}\n`),
+        contentType: "application/octet-stream",
+        etag: `${mark}-skill`,
+      });
+    }
 
     const sessions = fakeAgentSessions();
 
