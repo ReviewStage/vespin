@@ -72,9 +72,29 @@ function RowFill({ across, corner }: { readonly across: number; readonly corner:
   );
 }
 
+function RowRule({ indent = 0 }: Pick<RowPlace, "indent">) {
+  const colors = useColors();
+  const inset = useRowInset();
+  const grouped = useContext(RowGroupedContext);
+
+  return (
+    <View
+      pointerEvents="none"
+      style={[
+        styles.rule,
+        {
+          left: (grouped ? inset.cardText : inset.text) + indent,
+          right: grouped ? SPACE.S5 : inset.margin,
+          backgroundColor: colors.CHIP_EDGE,
+        },
+      ]}
+    />
+  );
+}
+
 export function RowGround({
   vertical = ROW_INSET.VERTICAL,
-  indent = 0,
+  indent,
   dot = true,
   column = LEAD_COLUMN.ROW,
   rule = true,
@@ -126,18 +146,7 @@ export function RowGround({
         {filled && !grouped ? <RowFill across={ROW_INSET.FILL} corner={RADIUS.M} /> : null}
         {children}
       </View>
-      {ruled ? (
-        <View
-          style={[
-            styles.rule,
-            {
-              left: (grouped ? inset.cardText : inset.text) + indent,
-              right: grouped ? SPACE.S5 : inset.margin,
-              backgroundColor: colors.CHIP_EDGE,
-            },
-          ]}
-        />
-      ) : null}
+      {ruled ? <RowRule indent={indent} /> : null}
     </View>
   );
 }
@@ -164,6 +173,7 @@ export function NativeRowFrame({
   testId,
   menuOpens = true,
   heardActs: heardFirst = NO_ACTS,
+  rule = true,
   ...place
 }: RowActs &
   RowPlace & {
@@ -183,6 +193,7 @@ export function NativeRowFrame({
   const open = useContext(RowOpenContext);
   const picked = useContext(RowPickContext);
   const system = useContext(RowSystemLookContext);
+  const grouped = useContext(RowGroupedContext);
   const chosen = useContext(RowSelectedContext);
   const sidebarChosen = useContext(RowSidebarPickedContext);
   const selected = id !== undefined && (chosen === id || (system && sidebarChosen === id));
@@ -269,10 +280,15 @@ export function NativeRowFrame({
     <RowDragDrop link={link} onDrop={dropped}>
       {(targeted) => (
         <SwipeRow swipes={swipes} width={width}>
-          <ContextMenu groups={drawn} preview={peek}>
+          <ContextMenu
+            groups={drawn}
+            preview={peek}
+            corner={system ? 0 : RADIUS.L}
+            style={system || grouped ? undefined : { backgroundColor: colors.GROUND }}
+          >
             <RowPress onPress={opens}>
               <View {...(headed ? undefined : hears)}>
-                <RowGround {...place} filled={selected || targeted}>
+                <RowGround {...place} rule={false} filled={selected || targeted}>
                   <ReplayPrivate>
                     <View {...(headed ? hears : undefined)}>{row}</View>
                     {opened}
@@ -281,6 +297,7 @@ export function NativeRowFrame({
               </View>
             </RowPress>
           </ContextMenu>
+          {rule && !system && !selected && !targeted ? <RowRule indent={place.indent} /> : null}
           <RowAsk question={question} />
         </SwipeRow>
       )}
