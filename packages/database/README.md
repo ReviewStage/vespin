@@ -38,3 +38,8 @@ The hosted store's schema, queries, and migrations.
   was the member's alone (`deletePersonalAgents`), which no key does.
 - Keep the history table in `public`: an old migration drops the `drizzle`
   schema.
+- `thread` and `message` hold a copy of `messages`, `inbox_message`, and
+  `description_comment*` under the source row's id, written by the
+  `message_mirror_*` triggers. A migration that adds, drops, or renames a column
+  of a source updates that source's mirror function. A message's parts stay in
+  `message_part` under the same id. Nothing reads the two tables yet.
