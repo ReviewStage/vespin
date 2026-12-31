@@ -2031,23 +2031,39 @@ test("an agent is neither told of nor started by name on the Mac of someone who 
     [undefined, studio, garage],
   );
 
-  const refused = await call(
+  const runsOn = { machine: AGENT_MACHINE.DEVICE, device: "Test's Attic" };
+
+  const refusal = {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason:
+      `Not started: no device of the member's or their teammates' is named "Test's Attic". Their devices: "Studio" (deviceId ${studio}, online). ` +
+      `Teammates' Macs: "Test's Garage" (deviceId ${garage}). Name one by its name or its deviceId, or start it in the cloud with runsOn {"machine":"vercel"}.`,
+  };
+
+  const started = await call(
     AGENT_TOOL.START_AGENT,
     {
       ...CHOSEN,
       taskId: tasks.invitations,
       prompt: "Bill by seat.",
-      runsOn: { machine: AGENT_MACHINE.DEVICE, device: "Test's Attic" },
+      runsOn,
     },
     "call-attic",
   );
 
-  assert.deepEqual(refused, {
-    status: ACTION_RESULT_STATUS.REJECTED,
-    reason:
-      `Not started: no device of the member's or their teammates' is named "Test's Attic". Their devices: "Studio" (deviceId ${studio}, online). ` +
-      `Teammates' Macs: "Test's Garage" (deviceId ${garage}). Name one by its name or its deviceId, or start it in the cloud with runsOn {"machine":"vercel"}.`,
-  });
+  assert.deepEqual(started, refusal);
+
+  const manager = await managerOn(agents.caller.userId, workspaceId);
+  const managerCall = await peerCaller(hostOf(), manager, agentSessions.services);
+
+  assert.deepEqual(
+    await managerCall(
+      AGENT_TOOL.CREATE_MANAGER,
+      { name: "Release manager", model: OPUS, effort: "low", runsOn },
+      "make-manager-attic",
+    ),
+    refusal,
+  );
   assert.equal(agentSessions.sent.length, 0, "nothing was started");
 });
 
