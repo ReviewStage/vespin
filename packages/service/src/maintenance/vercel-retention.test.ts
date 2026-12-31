@@ -22,11 +22,12 @@ import {
 import { setWorkspaceSandboxProvider } from "@repo/database/models/workspace-sandbox-provider-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { agentTable } from "@repo/database/schemas/agent";
-import { AGENT_SANDBOX_STATE, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
-import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
+import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
 import {
   getTestDB,
+  insertAgentSandbox,
+  insertSessionSandbox,
   madeManagerInPlace,
   openAccount,
   openAgentOnOwnTask,
@@ -177,16 +178,14 @@ it.layer(getTestDB())("Vercel drive and snapshot retention", (it) => {
         const activeSessionAgent = yield* openAgentOnOwnTask(userId, workspaceId);
         const activeSession = `wrun_${randomUUID()}`;
         yield* setAgentSession(activeSessionAgent, activeSession);
-        yield* Database.use((db) =>
-          db.insert(agentSessionSandboxTable).values({
-            sessionId: activeSession,
-            agentId: activeSessionAgent,
-            provider: SANDBOX_PROVIDER.VERCEL,
-            namespace: "",
-            instanceId: "agent-sandbox-active-session",
-            recordedAt: new Date(NOW - 14 * DAY_MS),
-          }),
-        );
+        yield* insertSessionSandbox({
+          sessionId: activeSession,
+          agentId: activeSessionAgent,
+          provider: SANDBOX_PROVIDER.VERCEL,
+          namespace: "",
+          instanceId: "agent-sandbox-active-session",
+          recordedAt: new Date(NOW - 14 * DAY_MS),
+        });
 
         const liveSandboxAgent = yield* openAgentOnOwnTask(userId, workspaceId);
         yield* recordAgentSandboxBooting(
@@ -203,26 +202,22 @@ it.layer(getTestDB())("Vercel drive and snapshot retention", (it) => {
         const archivedSession = `wrun_${randomUUID()}`;
         yield* setAgentSession(archivedAgent, archivedSession);
         yield* archiveAgentRow(archivedAgent);
-        yield* Database.use((db) =>
-          db.insert(agentSessionSandboxTable).values({
-            sessionId: archivedSession,
-            agentId: archivedAgent,
-            provider: SANDBOX_PROVIDER.VERCEL,
-            namespace: "",
-            instanceId: "agent-sandbox-archived-old",
-            recordedAt: new Date(NOW - 14 * DAY_MS),
-          }),
-        );
+        yield* insertSessionSandbox({
+          sessionId: archivedSession,
+          agentId: archivedAgent,
+          provider: SANDBOX_PROVIDER.VERCEL,
+          namespace: "",
+          instanceId: "agent-sandbox-archived-old",
+          recordedAt: new Date(NOW - 14 * DAY_MS),
+        });
 
         const deletePendingAgent = yield* openAgentOnOwnTask(userId, workspaceId);
-        yield* Database.use((db) =>
-          db.insert(agentSandboxTable).values({
-            sandboxName: "agent-sandbox-delete-pending-old",
-            agentId: deletePendingAgent,
-            usedAt: new Date(NOW - 14 * DAY_MS),
-            deletePendingSince: new Date(NOW - 10 * DAY_MS),
-          }),
-        );
+        yield* insertAgentSandbox({
+          sandboxName: "agent-sandbox-delete-pending-old",
+          agentId: deletePendingAgent,
+          usedAt: new Date(NOW - 14 * DAY_MS),
+          deletePendingSince: new Date(NOW - 10 * DAY_MS),
+        });
 
         const movedAgent = yield* openAgentOnOwnTask(userId, workspaceId);
         yield* Database.use((db) =>
@@ -231,23 +226,19 @@ it.layer(getTestDB())("Vercel drive and snapshot retention", (it) => {
             .set({ sandboxProvider: SANDBOX_PROVIDER.INSTABOX })
             .where(eq(agentTable.id, movedAgent)),
         );
-        yield* Database.use((db) =>
-          db.insert(agentSandboxTable).values({
-            sandboxName: "agent-sandbox-moved-to-instabox",
-            agentId: movedAgent,
-            usedAt: new Date(NOW - 3 * DAY_MS),
-          }),
-        );
+        yield* insertAgentSandbox({
+          sandboxName: "agent-sandbox-moved-to-instabox",
+          agentId: movedAgent,
+          usedAt: new Date(NOW - 3 * DAY_MS),
+        });
 
         const releasedAgent = yield* openAgentOnOwnTask(userId, workspaceId);
-        yield* Database.use((db) =>
-          db.insert(agentSandboxTable).values({
-            sandboxName: "agent-sandbox-released-old",
-            agentId: releasedAgent,
-            usedAt: new Date(NOW - 3 * DAY_MS),
-            state: AGENT_SANDBOX_STATE.RELEASED,
-          }),
-        );
+        yield* insertAgentSandbox({
+          sandboxName: "agent-sandbox-released-old",
+          agentId: releasedAgent,
+          usedAt: new Date(NOW - 3 * DAY_MS),
+          state: AGENT_SANDBOX_STATE.RELEASED,
+        });
 
         const longPreviewSandbox = `pv1a2b3c-agent-sandbox-${"a".repeat(50)}`;
         const truncatedPreviewDrive = ownDriveOf(longPreviewSandbox);
@@ -714,17 +705,15 @@ it.layer(getTestDB())("Vercel drive and snapshot retention", (it) => {
         const legacy = `agent-sandbox-legacy-${randomUUID()}`;
         const recorded = `snap_recorded_${randomUUID()}`;
 
-        yield* Database.use((db) =>
-          db.insert(agentSessionSandboxTable).values({
-            sessionId: `wrun_${randomUUID()}`,
-            agentId,
-            provider: SANDBOX_PROVIDER.VERCEL,
-            namespace: "",
-            instanceId: legacy,
-            snapshotId: recorded,
-            recordedAt: new Date(NOW - DAY_MS),
-          }),
-        );
+        yield* insertSessionSandbox({
+          sessionId: `wrun_${randomUUID()}`,
+          agentId,
+          provider: SANDBOX_PROVIDER.VERCEL,
+          namespace: "",
+          instanceId: legacy,
+          snapshotId: recorded,
+          recordedAt: new Date(NOW - DAY_MS),
+        });
 
         snapshots.sandboxes.push(
           { name: legacy, persistent: true, currentSnapshotId: "snap_current" },
@@ -803,16 +792,14 @@ it.layer(getTestDB())("Vercel drive and snapshot retention", (it) => {
                 .set({ sandboxProvider: SANDBOX_PROVIDER.VERCEL })
                 .where(eq(agentTable.id, agentId)),
             );
-            yield* Database.use((db) =>
-              db.insert(agentSessionSandboxTable).values({
-                sessionId,
-                agentId,
-                provider: SANDBOX_PROVIDER.VERCEL,
-                namespace: "",
-                instanceId: sandboxName,
-                recordedAt: new Date(NOW - 3 * DAY_MS),
-              }),
-            );
+            yield* insertSessionSandbox({
+              sessionId,
+              agentId,
+              provider: SANDBOX_PROVIDER.VERCEL,
+              namespace: "",
+              instanceId: sandboxName,
+              recordedAt: new Date(NOW - 3 * DAY_MS),
+            });
             yield* recordAgentSandboxOpen(agentId, {
               at: new Date(usedAt),
               writtenBefore: new Date(usedAt),

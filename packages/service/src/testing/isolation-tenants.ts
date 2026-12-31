@@ -19,7 +19,7 @@ import {
   claimSandboxRequest,
   queueSandboxRequest,
 } from "@repo/database/models/sandbox-request-store";
-import { agentSandboxTable, agentSandboxTerminalTable } from "@repo/database/schemas/agent-sandbox";
+import { agentSandboxTerminalTable } from "@repo/database/schemas/agent-sandbox";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
@@ -28,6 +28,7 @@ import { messages, turns } from "@repo/database/schemas/storage";
 import {
   DEVICE_LAYOUT,
   deviceDb,
+  insertAgentSandbox,
   joinManager,
   openChiefOfStaff,
   openPrivateManager,
@@ -238,7 +239,7 @@ const seedMachine = ({ mark, userId, agentId, deviceId, now }: TestTenant) =>
       deviceId,
     );
     const sandboxName = `${mark}-sandbox`;
-    yield* db.insert(agentSandboxTable).values({ sandboxName, agentId, usedAt: now });
+    yield* insertAgentSandbox({ sandboxName, agentId, usedAt: now });
     yield* db
       .insert(agentSandboxTerminalTable)
       .values({ sandboxName, terminalId: randomUUID(), openedAt: now });

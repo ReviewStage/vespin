@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { asc, eq, inArray } from "drizzle-orm";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
+import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentSandboxTable } from "../../schemas/agent-sandbox.js";
@@ -14,17 +13,16 @@ import { sandboxTable } from "../../schemas/sandbox.js";
 import {
   getTestDB,
   hostSandboxOn,
-  migrationStatements,
   openAccount,
   openAgentOnOwnTask,
   openHost,
 } from "../../testing/index.js";
-import { recordAgentSandboxBooting } from "../agent-sandboxes.js";
-import { adoptedSessionSandbox } from "../agent-session-sandboxes.js";
+import { recordAgentSandboxBooting, recordAgentSandboxOpen } from "../agent-sandboxes.js";
+import { adoptedSessionSandbox, openedSessionSandbox } from "../agent-session-sandboxes.js";
 import { recordHostSandbox } from "../host-sandboxes.js";
 import { recordAgentSandboxOwner, recordSandboxOwner } from "../sandbox-owners.js";
 
-const LINK_BACKFILL_MIGRATION = "20261231040539_sandbox_satellite_ids_backfill";
+const HOME = { provider: SANDBOX_PROVIDER.VERCEL, namespace: "" };
 
 const MADE = new Date("2026-12-31T12:00:00Z");
 const USED = new Date("2026-12-31T12:05:00Z");
@@ -37,12 +35,6 @@ const identitiesOf = (names: readonly string[]) =>
       .where(inArray(sandboxTable.providerRef, [...names]))
       .orderBy(asc(sandboxTable.providerRef)),
   );
-
-const ranAgain = Effect.fnUntraced(function* (migration: string) {
-  const client = yield* SqlClient.SqlClient;
-  const statements = yield* migrationStatements(migration);
-  yield* Effect.forEach(statements, (statement) => client.unsafe(statement));
-});
 
 const SATELLITES = [
   { table: hostSandboxTable, ref: hostSandboxTable.name },
@@ -61,16 +53,6 @@ const linksOf = (names: readonly string[]) =>
     ),
   );
 
-const unlinked = (names: readonly string[]) =>
-  Effect.flatMap(Database, (db) =>
-    Effect.forEach(SATELLITES, ({ table, ref }) =>
-      db
-        .update(table)
-        .set({ sandboxId: null })
-        .where(inArray(ref, [...names])),
-    ),
-  );
-
 const everyPath = Effect.gen(function* () {
   const userId = yield* openAccount;
   const host = yield* openHost(userId);
@@ -80,13 +62,11 @@ const everyPath = Effect.gen(function* () {
   const instabox = `m_${randomUUID()}`;
   const builder = `m_${randomUUID()}`;
   const vm = hostSandboxOn(host, { agentId });
+  const session = { sessionId: randomUUID(), agentId, recordedAt: USED };
 
   yield* recordAgentSandboxOwner(vercel, agentId, SANDBOX_PROVIDER.VERCEL, MADE);
   yield* recordAgentSandboxBooting(agentId, vercel, USED);
-  yield* adoptedSessionSandbox(
-    { sessionId: randomUUID(), agentId, recordedAt: USED },
-    { provider: SANDBOX_PROVIDER.VERCEL, namespace: "", instanceId: vercel },
-  );
+  yield* adoptedSessionSandbox(session, { ...HOME, instanceId: vercel });
   yield* recordAgentSandboxBooting(agentId, instabox, USED);
   yield* recordAgentSandboxOwner(instabox, agentId, SANDBOX_PROVIDER.INSTABOX, MADE);
   yield* recordSandboxOwner(
@@ -101,6 +81,7 @@ const everyPath = Effect.gen(function* () {
   return {
     organizationId,
     agentId,
+    session,
     names: [vercel, instabox, builder, vm.name],
     expected: [
       { ...agents, providerRef: vercel, provider: SANDBOX_PROVIDER.VERCEL },
@@ -153,10 +134,9 @@ it.layer(getTestDB())("a sandbox's identity", (it) => {
     }),
   );
 
-  it.effect("is named by id in every table that names it, once written or backfilled", () =>
+  it.effect("is named by id in every table that names it", () =>
     Effect.gen(function* () {
-      const db = yield* Database;
-      const { agentId, names } = yield* everyPath;
+      const { agentId, session, names } = yield* everyPath;
       const [vercel, instabox, , vm] = names;
       const ids = new Map((yield* identitiesOf(names)).map((row) => [row.providerRef, row.id]));
       const linked = yield* linksOf(names);
@@ -168,20 +148,34 @@ it.layer(getTestDB())("a sandbox's identity", (it) => {
         linked.flat().map(({ ref }) => ({ ref, sandboxId: ids.get(ref) })),
       );
 
-      yield* unlinked(names);
-      yield* ranAgain(LINK_BACKFILL_MIGRATION);
-      expect(yield* linksOf(names)).toEqual(linked);
-
       const moved = `m_${randomUUID()}`;
-      yield* db
-        .update(agentSessionSandboxTable)
-        .set({ instanceId: moved })
-        .where(eq(agentSessionSandboxTable.agentId, agentId));
+      yield* openedSessionSandbox(session, HOME, () => Effect.succeed({ instanceId: moved }));
       const [identity] = yield* identitiesOf([moved]);
       const links = yield* linksOf([moved]);
 
       expect(identity).toMatchObject({ agentId, provider: SANDBOX_PROVIDER.VERCEL });
       expect(links.flat()).toEqual([{ ref: moved, sandboxId: identity?.id }]);
+    }),
+  );
+
+  it.effect("keeps its agent when another's write is refused", () =>
+    Effect.gen(function* () {
+      const { session, names } = yield* everyPath;
+      const userId = yield* openAccount;
+      const agentId = yield* openAgentOnOwnTask(userId, (yield* openHost(userId)).organizationId);
+      const [vercel = ""] = names;
+      const before = yield* identitiesOf(names);
+
+      const refused = yield* recordAgentSandboxOpen(agentId, {
+        sandboxName: vercel,
+        at: USED,
+        writtenBefore: MADE,
+      });
+
+      yield* adoptedSessionSandbox({ ...session, agentId }, { ...HOME, instanceId: vercel });
+
+      expect(refused).toEqual(Option.none());
+      expect(yield* identitiesOf(names)).toEqual(before);
     }),
   );
 

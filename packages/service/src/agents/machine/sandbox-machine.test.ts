@@ -36,9 +36,14 @@ import { hasRepository, readAgent } from "@repo/database/models/agent-store";
 import { recordWorkspaceSeed } from "@repo/database/models/workspace-seeds";
 import { sandboxPoolTable } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  insertSessionSandbox,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { temporaryDirectory } from "@repo/runtime/testing";
 import { type CommandRun, SANDBOX_IDS, SandboxRegistry } from "@repo/sandbox";
@@ -278,15 +283,13 @@ const homeWriting = (t: Parameters<typeof temporaryDirectory>[0], refused = fals
     const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
     const session = `wrun_${randomUUID()}`;
 
-    yield* Database.use((db) =>
-      db.insert(agentSessionSandboxTable).values({
-        sessionId: session,
-        agentId,
-        provider: api.provider,
-        instanceId: standing.name,
-        recordedAt: new Date(0),
-      }),
-    );
+    yield* insertSessionSandbox({
+      sessionId: session,
+      agentId,
+      provider: api.provider,
+      instanceId: standing.name,
+      recordedAt: new Date(0),
+    });
 
     const place = {
       machine: AGENT_MACHINE.VERCEL,

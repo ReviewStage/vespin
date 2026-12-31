@@ -12,7 +12,6 @@ import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
 import { workspaceSeams } from "@repo/database/models/workspace-seams";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { organization as organizationTable } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
@@ -21,6 +20,7 @@ import { task } from "@repo/database/schemas/task";
 import {
   createTask,
   DEVICE_LAYOUT,
+  insertSessionSandbox,
   joinManager,
   openAgentOnOwnTask,
   openChiefOfStaff,
@@ -295,12 +295,12 @@ it.effect(
       );
 
       yield* Effect.gen(function* () {
-        const db = yield* Database;
+        const _db = yield* Database;
         const route = yield* openAuthRoute(client);
         const ada = yield* route.signUp("ada");
         const grace = yield* route.signUp("grace");
         const { solo, shared, agentId } = yield* openWorkspaces(route, ada.id, grace.id);
-        yield* db.insert(agentSessionSandboxTable).values({
+        yield* insertSessionSandbox({
           sessionId: "session-of-grace",
           agentId,
           provider: SANDBOX_PROVIDER.VERCEL,
@@ -402,7 +402,7 @@ it.effect(
           .update(conversations)
           .set({ runtimeSessionId: "session-of-ada" })
           .where(eq(conversations.id, conversationId));
-        yield* db.insert(agentSessionSandboxTable).values({
+        yield* insertSessionSandbox({
           sessionId: "session-of-ada",
           agentId,
           provider: SANDBOX_PROVIDER.VERCEL,

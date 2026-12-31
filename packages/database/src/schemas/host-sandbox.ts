@@ -25,7 +25,9 @@ export const hostSandboxTable = pgTable(
   "host_sandbox",
   {
     name: text("name").primaryKey(),
-    sandboxId: uuid("sandbox_id").references(() => sandboxTable.id, { onDelete: "cascade" }),
+    sandboxId: uuid("sandbox_id")
+      .notNull()
+      .references(() => sandboxTable.id, { onDelete: "cascade" }),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
