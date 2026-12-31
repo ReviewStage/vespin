@@ -1,5 +1,8 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { NewInstalledSkill } from "@repo/database/models/installed-skill-store";
+import type {
+  InstalledSkillFile,
+  NewInstalledSkill,
+} from "@repo/database/models/installed-skill-store";
 import {
   fileText,
   type SkillHead,
@@ -35,7 +38,9 @@ import {
   skillFolders,
 } from "./skill-source.js";
 
-export type MadeSkill = Omit<NewInstalledSkill, "owner">;
+export interface MadeSkill extends Omit<NewInstalledSkill, "owner" | "files"> {
+  readonly files: readonly InstalledSkillFile[];
+}
 
 interface FoundSkill extends SkillHead {
   readonly folder: SkillFolder;

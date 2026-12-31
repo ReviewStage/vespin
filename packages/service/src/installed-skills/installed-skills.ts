@@ -44,6 +44,9 @@ import {
   pathUuid,
 } from "../http/http-effect.js";
 import { installedSkillsServed } from "../live/reads/installed-skills.js";
+import { withAttachmentUploads } from "../storage/attachment-uploads.js";
+import type { BlobStoreFailure } from "../storage/blob-store.js";
+import { putSkillFiles, skillFileBytes } from "../storage/skill-file-blobs.js";
 import { madeFromMac } from "./skill-import.js";
 import {
   draftOfPaste,
@@ -95,10 +98,10 @@ function summaryOf(skill: InstalledSkill, manageable: boolean): InstalledSkillSu
   };
 }
 
-function contentOf(skill: InstalledSkillRead): InstalledSkillContent {
+function contentOf(skill: InstalledSkillRead, skillFile: Uint8Array): InstalledSkillContent {
   return {
     id: skill.id,
-    skillFile: new TextDecoder().decode(skill.skillFile),
+    skillFile: new TextDecoder().decode(skillFile),
     files: skill.files,
   };
 }
@@ -118,7 +121,11 @@ function refusedAs<A>(refusal: HostedRefusal): Effect.Effect<Settled<A>> {
 function storeWrite<A, R>(
   effect: Effect.Effect<
     A,
-    TaskStoreFailure | InstalledSkillNameTaken | InstalledSkillFilesRefused | InstallNotPermitted,
+    | TaskStoreFailure
+    | BlobStoreFailure
+    | InstalledSkillNameTaken
+    | InstalledSkillFilesRefused
+    | InstallNotPermitted,
     R
   >,
   name: string | undefined,
@@ -195,7 +202,14 @@ export const readSkill = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  return contentOf(read.value);
+  const skillFile = yield* hostedStoreOrUnavailable(
+    Option.match(read.value.skillFile, {
+      onNone: () => Effect.succeed(new Uint8Array()),
+      onSome: skillFileBytes,
+    }),
+  );
+
+  return contentOf(read.value, skillFile);
 });
 
 export const previewSkillPaste = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -219,16 +233,24 @@ const installMade = /* @__PURE__ */ Effect.fnUntraced(function* (
       : { scope: INSTALLED_SKILL_SCOPE.WORKSPACE, organizationId: workspace.id };
 
   const installed = yield* storeWrite(
-    Effect.flatMap(SqlClient.SqlClient, (client) =>
-      client.withTransaction(
-        Effect.forEach(made, (skill) =>
-          Effect.flatMap(installSkill(db, { ...skill, owner }), (written) =>
-            Option.isSome(written)
-              ? Effect.succeed(written.value)
-              : Effect.fail(new InstallNotPermitted()),
+    withAttachmentUploads(
+      Effect.gen(function* () {
+        const client = yield* SqlClient.SqlClient;
+
+        const stored = yield* Effect.forEach(made, (skill) =>
+          Effect.map(putSkillFiles(skill.files), (files) => ({ ...skill, files })),
+        );
+
+        return yield* client.withTransaction(
+          Effect.forEach(stored, (skill) =>
+            Effect.flatMap(installSkill(db, { ...skill, owner }), (written) =>
+              Option.isSome(written)
+                ? Effect.succeed(written.value)
+                : Effect.fail(new InstallNotPermitted()),
+            ),
           ),
-        ),
-      ),
+        );
+      }),
     ),
     made.length === 1 ? made[0]?.name : undefined,
   );
@@ -294,7 +316,15 @@ export const updateSkill = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   const uuid = yield* pathUuid(id);
   const made = yield* madeFromForm(form);
-  const written = yield* storeWrite(updateInstalledSkill(db, uuid, made), made.name);
+
+  const written = yield* storeWrite(
+    withAttachmentUploads(
+      Effect.flatMap(putSkillFiles(made.files), (files) =>
+        updateInstalledSkill(db, uuid, { ...made, files }),
+      ),
+    ),
+    made.name,
+  );
 
   if (Option.isNone(written)) return yield* refusedWrite(db, uuid);
   yield* skillChanged(db.userId, SERVER_SKILL_ACTION.UPDATE);

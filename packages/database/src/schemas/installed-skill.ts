@@ -6,7 +6,16 @@ import {
   type InstalledSkillSource,
 } from "@repo/features/installed-skill-wire";
 import { sql } from "drizzle-orm";
-import { boolean, check, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  check,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { bound, bytea, createdAt, literal, updatedAt } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 
@@ -57,7 +66,9 @@ export const installedSkillFile = pgTable(
       .notNull()
       .references(() => installedSkill.id, { onDelete: "cascade" }),
     path: text("path").notNull(),
-    bytes: bytea("bytes").notNull(),
+    bytes: bytea("bytes"),
+    blobKey: text("blob_key"),
+    byteCount: integer("byte_count"),
   },
   (table) => [
     uniqueIndex("installed_skill_file_path").on(table.skillId, table.path),
@@ -68,6 +79,14 @@ export const installedSkillFile = pgTable(
     check(
       "installed_skill_file_bytes_bound",
       sql`octet_length(${table.bytes}) <= ${bound(INSTALLED_SKILL_BOUNDS.MAX_FILE_BYTES)} and (${table.path} <> ${literal(INSTALLED_SKILL_MAIN_FILE)} or octet_length(${table.bytes}) <= ${bound(MAX_MAIN_FILE_BYTES)})`,
+    ),
+    check(
+      "installed_skill_file_byte_count_bound",
+      sql`${table.byteCount} <= ${bound(INSTALLED_SKILL_BOUNDS.MAX_FILE_BYTES)} and (${table.path} <> ${literal(INSTALLED_SKILL_MAIN_FILE)} or ${table.byteCount} <= ${bound(MAX_MAIN_FILE_BYTES)})`,
+    ),
+    check(
+      "installed_skill_file_storage",
+      sql`num_nonnulls(${table.bytes}, ${table.blobKey}) > 0 and (${table.blobKey} is null) = (${table.byteCount} is null)`,
     ),
   ],
 );

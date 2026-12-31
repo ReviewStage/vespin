@@ -90,13 +90,13 @@ import {
 } from "../github-approval-request-store.js";
 import { githubMentionMember, githubMentionWorkspace } from "../github-mention-store.js";
 import {
-  type InstalledSkillFile,
   type InstalledSkillOwner,
   installSkill,
   listInstalledSkills,
   type NewInstalledSkill,
   readInstalledSkill,
   removeInstalledSkill,
+  type StoredSkillFile,
 } from "../installed-skill-store.js";
 import {
   activeInstallationWorkspace,
@@ -1174,15 +1174,16 @@ it.layer(getTestDB())(
 
       const text = (value: string) => new TextEncoder().encode(value);
 
-      const skillFile = (name: string): InstalledSkillFile => ({
+      const skillFile = (name: string): StoredSkillFile => ({
         path: "SKILL.md",
         bytes: text(`---\nname: ${name}\ndescription: Does ${name}.\n---\n# ${name}\n`),
+        blobKey: `skill-files/${name}`,
       });
 
       const skill = (
         owner: InstalledSkillOwner,
         name: string,
-        files: readonly InstalledSkillFile[] = [skillFile(name)],
+        files: readonly StoredSkillFile[] = [skillFile(name)],
       ): NewInstalledSkill => ({
         owner,
         name,

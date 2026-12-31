@@ -8,7 +8,7 @@ import {
   installedSkillScopeSchema,
   installedSkillSourceSchema,
 } from "@repo/features/installed-skill-wire";
-import { and, asc, eq, exists, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, exists, isNull, or, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, inTransaction, queryBuilder } from "../core/query.js";
@@ -17,6 +17,7 @@ import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { member } from "../schemas/auth.js";
 import { installedSkill, installedSkillFile } from "../schemas/installed-skill.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 import { managingRole } from "./workspace-store.js";
 
@@ -52,14 +53,23 @@ const INSTALLED_SKILL_COLUMNS = {
 
 const WRITTEN_SKILL_COLUMNS = { ...INSTALLED_SKILL_COLUMNS, ...TXID_RETURNING };
 
-export type InstalledSkillFile = typeof InstalledSkillFileSchema.Type;
+export interface InstalledSkillFile {
+  readonly path: string;
+  readonly bytes: Uint8Array;
+}
+
+export type StoredSkillFile = typeof StoredSkillFileSchema.Type;
+
+export type SkillFileBody =
+  | { readonly blobKey: string }
+  | { readonly blobKey: null; readonly bytes: Uint8Array };
 
 export interface InstalledSkillWithFiles extends InstalledSkill {
-  readonly files: readonly InstalledSkillFile[];
+  readonly files: readonly { readonly path: string; readonly body: SkillFileBody }[];
 }
 
 export interface InstalledSkillRead extends InstalledSkill {
-  readonly skillFile: Uint8Array;
+  readonly skillFile: Option.Option<SkillFileBody>;
   readonly files: readonly { readonly path: string; readonly bytes: number }[];
 }
 
@@ -73,7 +83,7 @@ export interface NewInstalledSkill {
   readonly description: string;
   readonly userInvocable: boolean;
   readonly source: InstalledSkillSource;
-  readonly files: readonly InstalledSkillFile[];
+  readonly files: readonly StoredSkillFile[];
 }
 
 const INSTALLED_SKILL_ACCESS = {
@@ -200,30 +210,42 @@ const insertSkill = findRows({
     ),
 });
 
-const InstalledSkillFileSchema = Schema.Struct({ path: Schema.String, bytes: Schema.Uint8Array });
+const StoredSkillFileSchema = Schema.Struct({
+  path: Schema.String,
+  bytes: Schema.Uint8Array,
+  blobKey: Schema.String,
+});
 
 const insertFiles = SqlSchema.void({
   Request: Schema.Struct({
     skillId: Schema.String,
-    files: Schema.Array(InstalledSkillFileSchema),
+    files: Schema.Array(StoredSkillFileSchema),
   }),
   execute: ({ skillId, files }) =>
     Database.use((db) =>
-      db.insert(installedSkillFile).values(files.map((file) => ({ ...file, skillId }))),
+      db
+        .insert(installedSkillFile)
+        .values(files.map((file) => ({ ...file, byteCount: file.bytes.byteLength, skillId }))),
     ),
 });
+
+const uncopiedBytes = sql<Uint8Array | null>`case when ${installedSkillFile.blobKey} is null then ${installedSkillFile.bytes} end`;
 
 const SKILL_FILE_COLUMNS = {
   ...INSTALLED_SKILL_COLUMNS,
   filePath: installedSkillFile.path,
-  fileBytes: installedSkillFile.bytes,
+  fileBlobKey: installedSkillFile.blobKey,
+  fileBytes: uncopiedBytes,
 };
 
 const SKILL_FILE_SIZE_COLUMNS = {
   ...INSTALLED_SKILL_COLUMNS,
   filePath: installedSkillFile.path,
-  fileSize: sql<number | null>`octet_length(${installedSkillFile.bytes})`,
-  mainBytes: sql<Uint8Array | null>`case when ${installedSkillFile.path} = ${INSTALLED_SKILL_MAIN_FILE} then ${installedSkillFile.bytes} end`,
+  fileSize: sql<
+    number | null
+  >`coalesce(${installedSkillFile.byteCount}, octet_length(${installedSkillFile.bytes}))`,
+  fileBlobKey: installedSkillFile.blobKey,
+  mainBytes: sql<Uint8Array | null>`case when ${installedSkillFile.path} = ${INSTALLED_SKILL_MAIN_FILE} then ${uncopiedBytes} end`,
 };
 
 const findSkillWithFiles = findRows({
@@ -347,16 +369,25 @@ const removeFiles = SqlSchema.void({
     ),
 });
 
+function bodyOf(blobKey: string | null, bytes: Uint8Array | null): SkillFileBody | undefined {
+  if (blobKey !== null) return { blobKey };
+
+  return bytes === null ? undefined : { blobKey, bytes };
+}
+
 function groupedFiles(
   rows: readonly RowOf<typeof findOfferedWithFiles>[],
 ): readonly InstalledSkillWithFiles[] {
-  const skills = new Map<string, { skill: InstalledSkill; files: InstalledSkillFile[] }>();
+  const skills = new Map<
+    string,
+    { skill: InstalledSkill; files: { path: string; body: SkillFileBody }[] }
+  >();
 
-  for (const { filePath, fileBytes, ...skill } of rows) {
+  for (const { filePath, fileBlobKey, fileBytes, ...skill } of rows) {
     const held = skills.get(skill.id) ?? { skill, files: [] };
+    const body = bodyOf(fileBlobKey, fileBytes);
 
-    if (filePath !== null && fileBytes !== null)
-      held.files.push({ path: filePath, bytes: fileBytes });
+    if (filePath !== null && body !== undefined) held.files.push({ path: filePath, body });
     skills.set(skill.id, held);
   }
 
@@ -378,7 +409,14 @@ export function readInstalledSkill(
     const [first] = rows;
 
     if (first === undefined) return Option.none();
-    const { filePath: _path, fileSize: _size, mainBytes: _main, ...skill } = first;
+
+    const {
+      filePath: _path,
+      fileSize: _size,
+      fileBlobKey: _key,
+      mainBytes: _main,
+      ...skill
+    } = first;
 
     const files = rows.flatMap((row) =>
       row.filePath === null || row.fileSize === null
@@ -386,9 +424,13 @@ export function readInstalledSkill(
         : [{ path: row.filePath, bytes: row.fileSize }],
     );
 
-    const main = rows.find((row) => row.mainBytes !== null)?.mainBytes ?? new Uint8Array();
+    const main = rows.find((row) => row.filePath === INSTALLED_SKILL_MAIN_FILE);
 
-    return Option.some({ ...skill, skillFile: main, files });
+    const skillFile = Option.fromUndefinedOr(
+      main === undefined ? undefined : bodyOf(main.fileBlobKey, main.mainBytes),
+    );
+
+    return Option.some({ ...skill, skillFile, files });
   });
 }
 
@@ -453,7 +495,7 @@ export function updateInstalledSkill(
   return Effect.gen(function* () {
     yield* checkedFiles(change.files);
 
-    return yield* inTransaction(
+    return yield* deletingAttachments(
       Effect.gen(function* () {
         const [held] = yield* findManaged({ userId: db.userId, id });
 
@@ -486,7 +528,7 @@ export function removeInstalledSkill(
   db: MemberDatabase,
   id: string,
 ): TaskStoreEffect<Option.Option<string>> {
-  return Effect.map(removeSkill({ userId: db.userId, id }), (rows) =>
+  return Effect.map(deletingAttachments(removeSkill({ userId: db.userId, id })), (rows) =>
     Option.map(Option.fromUndefinedOr(rows[0]), (removed) => removed.txid),
   );
 }
@@ -503,4 +545,36 @@ export function sessionInstalledSkills(
 
 export function manageableBy(userId: string): SQL<boolean> {
   return sql<boolean>`coalesce(${allowedTo(userId, INSTALLED_SKILL_ACCESS.MANAGE)}, false)`;
+}
+
+export interface UncopiedSkillFile {
+  readonly id: string;
+  readonly bytes: Uint8Array;
+}
+
+export function readUncopiedSkillFiles(
+  limit: number,
+): TaskStoreEffect<readonly UncopiedSkillFile[]> {
+  return Effect.map(
+    Database.use((db) =>
+      db
+        .select({ id: installedSkillFile.id, bytes: installedSkillFile.bytes })
+        .from(installedSkillFile)
+        .where(isNull(installedSkillFile.blobKey))
+        .orderBy(asc(installedSkillFile.id))
+        .limit(limit),
+    ),
+    (rows) => rows.flatMap(({ id, bytes }) => (bytes === null ? [] : [{ id, bytes }])),
+  );
+}
+
+export function nameSkillFileBlob(id: string, blobKey: string): TaskStoreEffect<void> {
+  return Effect.asVoid(
+    Database.use((db) =>
+      db
+        .update(installedSkillFile)
+        .set({ blobKey, byteCount: sql`octet_length(${installedSkillFile.bytes})` })
+        .where(and(eq(installedSkillFile.id, id), isNull(installedSkillFile.blobKey))),
+    ),
+  );
 }
