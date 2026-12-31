@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Clock, Duration, Effect } from "effect";
+import { Array as Arr, Clock, Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { Redis } from "../../core/redis.js";
 import { memberDb } from "../../core/scoped-db.js";
@@ -127,6 +127,43 @@ it.layer(getTestDB())("held pushes", (it) => {
       assert.deepEqual(yield* overdueOf([owner], dueAt + 1), [[owner, dueAt]]);
       yield* takenOf(owner, dueAt);
       assert.deepEqual(yield* overdueOf([owner], dueAt + 1), []);
+    }),
+  );
+
+  it.effect("are read a page at a time, past present members to the overdue ones behind them", () =>
+    Effect.gen(function* () {
+      const redis = yield* Redis;
+      yield* redis.use((client) => client.del("held-push-holders"));
+      const present: string[] = [];
+
+      for (let nth = 0; nth < 3; nth += 1) present.push(yield* heldFor(false));
+      yield* TestClock.adjust("1 second");
+      const overdue = [yield* heldFor(false), yield* heldFor(false), yield* heldFor(false)];
+      yield* TestClock.adjust("1 minute");
+
+      for (const userId of present) yield* stampPresence(userId);
+      const replies: number[] = [];
+
+      const read = yield* readOverdueHolders(
+        new Date(yield* Clock.currentTimeMillis),
+        WINDOW_MS,
+        2,
+      ).pipe(
+        Effect.provideService(Redis, {
+          ...redis,
+          use: (call) =>
+            Effect.tap(redis.use(call), (reply) =>
+              Effect.sync(() => replies.push(Arr.isArray(reply) ? reply.length / 2 : 0)),
+            ),
+        }),
+      );
+
+      assert.equal(read.length, 2);
+      assert.ok(read.every(({ userId }) => overdue.includes(userId)));
+      assert.deepEqual(
+        Arr.chunksOf(replies, 2).map(([holders, presences]) => ({ holders, presences })),
+        Array.from({ length: 3 }, () => ({ holders: 2, presences: 2 })),
+      );
     }),
   );
 

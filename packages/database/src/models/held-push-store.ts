@@ -82,31 +82,40 @@ export function readOverdueHolders(
     const { use } = yield* Redis;
     const keptSince = (yield* Clock.currentTimeMillis) - Duration.toMillis(HELD_PUSH_KEPT);
 
-    const held = yield* use((client) =>
-      client.zrange<(string | number)[]>(HOLDERS_KEY, `(${keptSince}`, `(${dueBefore.getTime()}`, {
-        byScore: true,
-        withScores: true,
-      }),
-    );
+    const overdue: OverdueHolder[] = [];
 
-    const holders = Arr.chunksOf(held, 2).map(([userId, heldAt]) => ({
-      userId: String(userId),
-      heldAt: Number(heldAt),
-    }));
+    for (let offset = 0, more = true; more && overdue.length < limit; offset += limit) {
+      const page = yield* use((client) =>
+        client.zrange<(string | number)[]>(
+          HOLDERS_KEY,
+          `(${keptSince}`,
+          `(${dueBefore.getTime()}`,
+          { byScore: true, withScores: true, offset, count: limit },
+        ),
+      );
 
-    const presences = yield* readPresences(holders.map(({ userId }) => userId));
+      const holders = Arr.chunksOf(page, 2).map(([userId, heldAt]) => ({
+        userId: String(userId),
+        heldAt: Number(heldAt),
+      }));
 
-    return holders
-      .map(({ userId, heldAt }) => {
+      const presences = yield* readPresences(holders.map(({ userId }) => userId));
+
+      for (const { userId, heldAt } of holders) {
         const presentUntil = Option.match(presences.get(userId)?.activeAt ?? Option.none(), {
           onNone: () => 0,
           onSome: (at) => at.getTime() + windowMs,
         });
 
-        return { userId, dueAt: new Date(Math.max(heldAt, presentUntil)) };
-      })
-      .filter(({ dueAt }) => dueAt < dueBefore)
-      .slice(0, limit);
+        const dueAt = new Date(Math.max(heldAt, presentUntil));
+
+        if (dueAt < dueBefore) overdue.push({ userId, dueAt });
+      }
+
+      more = holders.length === limit;
+    }
+
+    return overdue.slice(0, limit);
   });
 }
 

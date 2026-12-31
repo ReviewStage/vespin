@@ -166,7 +166,11 @@ export const afterAccountDeletion = /* @__PURE__ */ Effect.fn("web/afterAccountD
     yield* schedulesForgotten(pending.schedules);
 
     if (pending.email !== undefined) yield* onboardingForgotten(pending.email);
-    yield* forgetHeldPushes(yield* memberDb(userId));
+    yield* forgetHeldPushes(yield* memberDb(userId)).pipe(
+      Effect.catch((failure) =>
+        Effect.logWarning(`a deleted account's held pushes were left to expire: ${failure._tag}`),
+      ),
+    );
     yield* forgetPresence(yield* memberDb(userId));
   },
 );
