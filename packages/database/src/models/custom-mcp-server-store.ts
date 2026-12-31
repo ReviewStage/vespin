@@ -59,9 +59,8 @@ export interface NewCustomMcpServer {
 
 const IdRowSchema = Schema.Struct({ id: Schema.String });
 
-export interface HeldCustomMcpServer {
+export interface HeldCustomMcpServer extends CustomMcpOwner {
   readonly id: string;
-  readonly userId: string;
   readonly sealedServerId: string;
   readonly name: string;
   readonly url: string;
@@ -97,6 +96,7 @@ function heldOf(row: RowOf<typeof findHeld>): HeldCustomMcpServer {
 
 const HELD_COLUMNS = {
   id: server.id,
+  organizationId: server.organizationId,
   userId: server.userId,
   sealedServerId: server.sealedServerId,
   name: server.name,
