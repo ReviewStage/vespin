@@ -677,9 +677,14 @@ it.effect(
 
       yield* acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
       yield* settled;
+      const live = acts.GITHUB_TOKEN_FOLLOW.live?.(undefined);
+      assert.ok(live);
+      const streamed: unknown[] = [];
+      live.subscribe(() => streamed.push(live.read));
       const saving = yield* Effect.forkChild(acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN }));
       yield* settled;
       const drawn = githubToken().at(-1);
+      const drawnLive = live.read;
       yield* Deferred.succeed(answered, undefined);
       const heard = yield* Fiber.join(saving);
       yield* settled;
@@ -687,6 +692,9 @@ it.effect(
       assert.ok(isRecord(drawn));
       const drawnRead = drawn["user-dana"];
       assert.ok(isRecord(drawnRead) && isRecord(drawnRead.rows) && isRecord(drawnRead.rows.token));
+      assert.deepEqual(drawnLive, drawnRead);
+      assert.deepEqual(streamed[0], drawnRead);
+      assert.deepEqual(live.read, { rows: { token: null } });
       const { hint, login, sending } = drawnRead.rows.token;
       assert.deepEqual({ hint, login, sending }, { hint: "…wxyz", login: "", sending: true });
       assert.deepEqual(heard, { token: null, rejected: GITHUB_TOKEN_REJECTION.NO_REPO_SCOPE });

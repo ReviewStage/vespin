@@ -301,6 +301,9 @@ it.effect(
       const shown = (): WireValue | undefined =>
         pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_SANDBOX_SETUP).at(-1)?.[1];
 
+      const live = () =>
+        workspaces.acts.WORKSPACE_SANDBOX_SETUP_FOLLOW.live?.({ workspaceId: ACME.id });
+
       yield* call("TASKS_REFRESH", undefined);
       yield* settled;
       yield* workspaces.acts.WORKSPACE_SANDBOX_SETUP_FOLLOW.hold({ workspaceId: ACME.id });
@@ -319,12 +322,14 @@ it.effect(
       assert.deepEqual(shown(), {
         [ACME.id]: { rows: { ...before, install: { script: "echo after", updatedAt: 0 } } },
       });
+      assert.deepEqual({ [ACME.id]: live()?.read }, shown());
       yield* Deferred.succeed(answered, undefined);
 
       assert.deepEqual(yield* Fiber.join(saving), {
         refused: WORKSPACE_NOT_PERMITTED_REFUSAL,
       });
       assert.deepEqual(shown(), { [ACME.id]: { rows: before } });
+      assert.deepEqual({ [ACME.id]: live()?.read }, shown());
     }),
 );
 
