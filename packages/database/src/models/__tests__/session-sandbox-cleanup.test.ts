@@ -4,14 +4,14 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { conversations } from "../../schemas/storage.js";
-import { CONVERSATION_KIND, type ConversationKind } from "../../storage-vocabulary.js";
+import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
 import { getTestDB, openAccount } from "../../testing/index.js";
 import { standingSessionsOf } from "../recorded-session.js";
 
 const openConversation = (
   userId: string,
   options: {
-    readonly kind: ConversationKind;
+    readonly parentConversationId?: string;
     readonly sessionId?: string;
   },
 ) =>
@@ -22,7 +22,11 @@ const openConversation = (
       .insert(conversations)
       .values({
         userId,
-        kind: options.kind,
+        kind:
+          options.parentConversationId === undefined
+            ? CONVERSATION_KIND.AGENT
+            : CONVERSATION_KIND.CHILD,
+        parentConversationId: options.parentConversationId ?? null,
         runtimeSessionId: options.sessionId ?? null,
       })
       .returning({ id: conversations.id });
@@ -41,30 +45,27 @@ it.layer(getTestDB())("the standing sessions read", (it) => {
       Effect.gen(function* () {
         const userId = yield* openAccount;
         const other = yield* openAccount;
-        const main = mintSession();
-        const agent = mintSession();
+        const first = mintSession();
+        const second = mintSession();
 
-        const mainConversation = yield* openConversation(userId, {
-          kind: CONVERSATION_KIND.MAIN,
-          sessionId: main,
-        });
+        const firstConversation = yield* openConversation(userId, { sessionId: first });
 
-        yield* openConversation(userId, { kind: CONVERSATION_KIND.AGENT, sessionId: agent });
-        yield* openConversation(userId, { kind: CONVERSATION_KIND.CHILD });
-        yield* openConversation(other, { kind: CONVERSATION_KIND.MAIN, sessionId: mintSession() });
+        yield* openConversation(userId, { sessionId: second });
+        yield* openConversation(userId, { parentConversationId: firstConversation });
+        yield* openConversation(other, { sessionId: mintSession() });
 
         const all = yield* standingSessionsOf(userId);
         assert.deepEqual(
           [...all].sort((a, b) => a.sessionId.localeCompare(b.sessionId)),
           [
-            { sessionId: main, kind: CONVERSATION_KIND.MAIN },
-            { sessionId: agent, kind: CONVERSATION_KIND.AGENT },
+            { sessionId: first, kind: CONVERSATION_KIND.AGENT },
+            { sessionId: second, kind: CONVERSATION_KIND.AGENT },
           ].sort((a, b) => a.sessionId.localeCompare(b.sessionId)),
         );
-        assert.deepEqual(yield* standingSessionsOf(userId, [mainConversation]), [
-          { sessionId: main, kind: CONVERSATION_KIND.MAIN },
+        assert.deepEqual(yield* standingSessionsOf(userId, [firstConversation]), [
+          { sessionId: first, kind: CONVERSATION_KIND.AGENT },
         ]);
-        assert.deepEqual(yield* standingSessionsOf(other, [mainConversation]), []);
+        assert.deepEqual(yield* standingSessionsOf(other, [firstConversation]), []);
       }),
   );
 });

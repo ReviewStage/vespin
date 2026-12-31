@@ -81,7 +81,7 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
         yield* db.insert(conversations).values({
           id: worker,
           userId: ada,
-          kind: CONVERSATION_KIND.AGENT,
+          kind: CONVERSATION_KIND.CHILD,
           parentConversationId: adas,
         });
 
@@ -259,7 +259,7 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
       yield* db.insert(conversations).values({
         id: worker,
         userId: ada,
-        kind: CONVERSATION_KIND.AGENT,
+        kind: CONVERSATION_KIND.CHILD,
         parentConversationId: adas,
       });
 

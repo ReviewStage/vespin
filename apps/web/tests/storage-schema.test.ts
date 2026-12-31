@@ -303,3 +303,21 @@ test("every conversation row cascades with its account and no other account's", 
     );
   }
 });
+
+test("a conversation is a child exactly when it has a parent, and of no kind but the declared ones", async () => {
+  const userId = await database.createUser();
+  const parentConversationId = await insertTestConversation(userId);
+
+  await insertTestConversation(userId, { kind: CONVERSATION_KIND.CHILD, parentConversationId });
+
+  await assert.rejects(insertTestConversation(userId, { kind: CONVERSATION_KIND.CHILD }));
+  await assert.rejects(insertTestConversation(userId, { parentConversationId }));
+  await assert.rejects(
+    database.run(
+      Effect.flatMap(
+        SqlClient.SqlClient,
+        (sql) => sql`insert into conversations (user_id, kind) values (${userId}, 'main')`,
+      ),
+    ),
+  );
+});
