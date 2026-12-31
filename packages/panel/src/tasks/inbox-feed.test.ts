@@ -24,6 +24,7 @@ import {
   INBOX_OPTION_MEDIA,
   INBOX_REPLY,
   INBOX_STATUS,
+  INBOX_TAKE_BACK,
   INBOX_WIRE_VERSION,
   type InboxItem,
   type InboxMessage,
@@ -85,6 +86,7 @@ import { advanceFakeTimers, testQueryClientNow } from "../testing/copy-feedback.
 import { openedSpans } from "../testing/recorded-spans.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { stagedChatReads } from "../testing/staged-chats.js";
+import { newestToastAction, newestToastSays } from "../testing/toast.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -1056,6 +1058,190 @@ test("Mail heads a thread with its subject, draws no place strip, and its toolba
 
   expect(rows()).toHaveLength(2);
 });
+
+async function openMail(): Promise<void> {
+  const visit = await drawAppWindow();
+  lookAway(true);
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  pressNamed("button", "Focus");
+  pressNamed("menuitemcheckbox", "Mail");
+  await settleWindow();
+  lookAway(false);
+  await settleWindow();
+}
+
+function mailRows(): readonly HTMLElement[] {
+  return [
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key]:not([inert])',
+    ),
+  ];
+}
+
+async function openMailThread(title: string): Promise<void> {
+  const row = mailRows().find((each) => each.textContent?.includes(title));
+
+  act(() => row?.querySelector("button")?.click());
+  await settleWindow();
+}
+
+function mailToolbar(): readonly string[] {
+  return [...document.querySelectorAll<HTMLElement>('section[aria-label="Mail"] button')].flatMap(
+    (button) =>
+      button.closest('[class*="mail-bar"]') !== null && button.textContent
+        ? [button.textContent]
+        : [],
+  );
+}
+
+function mailDismiss(): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>(".mail-thread button")].find(
+    (button) => button.textContent === "Dismiss",
+  );
+}
+
+async function pressKey(key: string): Promise<void> {
+  act(() => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+    );
+  });
+  await settleWindow();
+}
+
+test("Mail on a thread with no open ask offers Mark unread and Later, turns U between unread and read, and leaves E without an act", async () => {
+  handInbox([SUBJECT, BUTTON], [], true, TASKS);
+  showMail();
+  const marked: boolean[] = [];
+  const closed: string[] = [];
+  const nodded: string[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => {
+      marked.push(unread);
+      await layAppState(() => ({
+        [LIVE_READ.INBOX_ITEMS]: itemsRead([SUBJECT, { ...BUTTON, unread }]),
+      }));
+
+      return { id: itemId, unread };
+    },
+    [ACT_KIND.AGENTS_INBOX_CLOSE]: async ({ itemId }) => {
+      closed.push(itemId);
+
+      return { item: settled(BUTTON), taken: true };
+    },
+    [ACT_KIND.AGENTS_INBOX_ANSWER]: async ({ itemId }) => {
+      nodded.push(itemId);
+
+      return { item: BUTTON, taken: true };
+    },
+  });
+
+  await openMail();
+  await openMailThread(BUTTON.title);
+
+  expect(mailToolbar()).toEqual(["Mark unread", "Later"]);
+  expect(mailDismiss()).toBeUndefined();
+  expect(marked, "opening the thread reads it").toEqual([false]);
+
+  await pressKey("e");
+
+  expect({ closed, nodded, marked }).toEqual({ closed: [], nodded: [], marked: [false] });
+  expect(mailRows()).toHaveLength(2);
+  expect(mailToolbar(), "E leaves the thread open").toEqual(["Mark unread", "Later"]);
+
+  await pressKey("u");
+
+  expect(marked).toEqual([false, true]);
+  expect(mailToolbar(), "the thread stays open, unread").toEqual(["Mark read", "Later"]);
+
+  await pressKey("u");
+
+  expect(marked.at(-1)).toBe(false);
+  expect(mailToolbar()).toEqual(["Mark unread", "Later"]);
+});
+
+test("Mail on an open ask offers the same toolbar as any thread, and U turns it between unread and read", async () => {
+  handInbox([SENDER, BUTTON], [], true, TASKS);
+  showMail();
+  const marked: boolean[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => {
+      marked.push(unread);
+      await layAppState(() => ({
+        [LIVE_READ.INBOX_ITEMS]: itemsRead([{ ...SENDER, unread }, BUTTON]),
+      }));
+
+      return { id: itemId, unread };
+    },
+  });
+
+  await openMail();
+  await openMailThread(SENDER.title);
+
+  expect(mailToolbar()).toEqual(["Mark unread", "Later"]);
+  expect(mailDismiss()).toBeDefined();
+
+  await pressKey("u");
+
+  expect(marked.at(-1)).toBe(true);
+  expect(mailToolbar(), "the ask stays open, unread").toEqual(["Mark read", "Later"]);
+  expect(mailDismiss()).toBeDefined();
+
+  await pressKey("u");
+
+  expect(marked.at(-1)).toBe(false);
+  expect(mailToolbar()).toEqual(["Mark unread", "Later"]);
+});
+
+test.each(["E", "Dismiss"])(
+  "%s on an open ask in Mail closes it unanswered, and Undo puts its thread back",
+  async (way) => {
+    handInbox([SENDER, BUTTON], [], true, TASKS);
+    showMail();
+    const closed: { readonly itemId: string; readonly clientKey: string }[] = [];
+    const takenBack: { readonly itemId: string; readonly clientKey: string }[] = [];
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+      [ACT_KIND.AGENTS_INBOX_CLOSE]: async ({ itemId, clientKey }) => {
+        closed.push({ itemId, clientKey });
+
+        return { item: settled(SENDER), taken: true };
+      },
+      [ACT_KIND.AGENTS_INBOX_TAKE_BACK]: async ({ itemId, clientKey }) => {
+        takenBack.push({ itemId, clientKey });
+
+        return { item: SENDER, outcome: INBOX_TAKE_BACK.TAKEN };
+      },
+    });
+
+    await openMail();
+    await openMailThread(SENDER.title);
+
+    if (way === "E") await pressKey("e");
+    else act(() => mailDismiss()?.click());
+
+    await settleWindow();
+
+    expect(closed.map(({ itemId }) => itemId)).toEqual([SENDER.id]);
+    expect(mailRows().map((row) => row.textContent?.includes(BUTTON.title))).toEqual([true]);
+    expect(mailDismiss(), "the thread below opens").toBeUndefined();
+    expect(newestToastSays()).toContain("Dismissed");
+    expect(newestToastSays()).toContain(SENDER.title);
+
+    const undo = newestToastAction();
+
+    expect(undo?.textContent).toBe("Undo");
+    act(() => undo?.click());
+    await settleWindow();
+
+    expect(takenBack).toEqual(closed);
+    expect(mailRows().some((row) => row.textContent?.includes(SENDER.title))).toBe(true);
+  },
+);
 
 test("Mail on a Manager's Inbox tab opens one of its threads and steps to the next, on the Manager's page", async () => {
   const manager = {

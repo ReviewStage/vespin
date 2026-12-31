@@ -31,23 +31,27 @@ export interface DeckDoneDoors {
   readonly onDeck: (change: (held: InboxDeck) => InboxDeck) => void;
 }
 
+export type DeckDoneWords = (items: readonly InboxRow[]) => string;
+
 export function finishDeckCard(
   card: DeckCard<InboxAnyHolder, InboxRow>,
   doors: DeckDoneDoors,
+  words?: DeckDoneWords,
 ): void {
   doors.onDeck((held) => deckHandled(held, card));
-  settleDeckCard(card, doors);
+  settleDeckCard(card, doors, words);
 }
 
 function settleDeckCard(
   card: DeckCard<InboxAnyHolder, InboxRow>,
   { resolve, marks, acts, onDeck }: DeckDoneDoors,
+  words?: DeckDoneWords,
 ): void {
   const act = deckDone(card);
   const unhandled = () => onDeck((held) => deckUnhandled(held, card));
 
   if (act.kind === DECK_DONE.RESOLVE) {
-    resolve(act.items, undefined, unhandled);
+    resolve(act.items, words?.(act.items), unhandled);
 
     return;
   }
