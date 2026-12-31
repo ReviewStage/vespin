@@ -906,7 +906,7 @@ const UPDATE_TASK_INPUT = Schema.Struct({
     describeWire(
       Schema.NullOr(wireUuidSchema),
       "The section of the developer's sidebar it goes to the top of, by its id from " +
-        `${AGENT_TOOL.LIST_TASKS} or ${AGENT_TOOL.CREATE_SECTION}; null for none.`,
+        `${AGENT_TOOL.LIST_TASKS} with include sections or ${AGENT_TOOL.CREATE_SECTION}; null for none.`,
     ),
   ),
   parentTaskId: Schema.optionalKey(

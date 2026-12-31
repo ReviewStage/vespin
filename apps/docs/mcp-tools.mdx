@@ -167,7 +167,7 @@ Changes a task's name, status, priority, assignee, Manager, pin, section, parent
 | `priority` | `none` \| `urgent` \| `high` \| `medium` \| `low` | How much the task matters; none for a task no one has weighed yet. |
 | `assignee` | string or null | The member on it now, by their mention link, `[@Name](https://vespin.dev/<workspace>/person/<id>)`, or its address alone; null for no one. (1 to 2000 characters) |
 | `manager` | string or null | The unarchived Manager it is under, apart from its assignee, by its id from list_agents or its mention link; null for none. (1 to 2000 characters) |
-| `sectionId` | string or null | The sidebar section the member keeps it in, by the id list_tasks or create_section answered; it leaves the section it stood in and lands at the top of this one. null takes it out of its section, back under Tasks. (1 to 36 characters) |
+| `sectionId` | string or null | The sidebar section the member keeps it in, by the id list_tasks with include sections or create_section answered; it leaves the section it stood in and lands at the top of this one. null takes it out of its section, back under Tasks. (1 to 36 characters) |
 | `parentTaskId` | string or null | The task it becomes a sub-task of, by id or key, never itself or one of its own sub-tasks; null for none. (1 to 64 characters) |
 | `blockedBy` | object | The tasks it waits on, to add and to take away, each by id or key; a block is advice, never a lock. |
 | `blocks` | object | The tasks that wait on it, to add and to take away, each by id or key; a block is advice, never a lock. |
@@ -250,7 +250,7 @@ Deletes a sidebar section. Its tasks go back under Tasks.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `sectionId` | string, required | The section's id, as list_tasks or create_section answered it. (1 to 36 characters) |
+| `sectionId` | string, required | The section's id, as list_tasks with include sections or create_section answered it. (1 to 36 characters) |
 
 ### read_page
 

@@ -209,7 +209,7 @@ const MEMBER_UPDATE_SECTION = Schema.optionalKey(
   describeWire(
     Schema.NullOr(wireUuidSchema),
     "The sidebar section the member keeps it in, by the id " +
-      `${MEMBER_MCP_TOOL.LIST_TASKS} or ${MEMBER_MCP_TOOL.CREATE_SECTION} answered; it leaves ` +
+      `${MEMBER_MCP_TOOL.LIST_TASKS} with include sections or ${MEMBER_MCP_TOOL.CREATE_SECTION} answered; it leaves ` +
       "the section it stood in and lands at the top of this one. null takes it out of its " +
       "section, back under Tasks.",
   ),
