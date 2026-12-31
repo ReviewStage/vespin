@@ -1,5 +1,5 @@
 import { Effect, type Scope, Struct } from "effect";
-import type { AppHostRead, AppHostReads } from "../app-state.js";
+import type { AppHostRead, AppHostReads, AppState } from "../app-state.js";
 import { readAt } from "../live-collection.js";
 import {
   type HostReadTransport,
@@ -10,17 +10,23 @@ import {
   type ShellState,
 } from "../read-transport.js";
 import { taskListFollowing } from "../task-list-following.js";
-import { type AppStateStore, publishAppStateChanges } from "./app-state-store.js";
+import { AppStateStore, publishAppStateChanges } from "./app-state-store.js";
+
+export interface WindowState extends ReadSource<AppState> {
+  readonly taskList: HostReadTransport["taskList"];
+}
 
 interface StateReads extends Pick<HostReadTransport, "shell" | "taskList"> {
   readonly guarded: (listener: () => void) => () => void;
+  readonly whenMoved: <Value>(snapshot: () => Value, listener: () => void) => () => void;
+  readonly window: WindowState;
   readonly rows: <Read extends LiveReadName>(
     read: Read,
     ids: LiveReadAsked<Read>["ids"],
   ) => ReadSource<AppHostRead<AppHostReads[Read]> | undefined>;
 }
 
-function shellReader(state: AppStateStore): () => ShellState {
+function shellReader(state: WindowState): () => ShellState {
   let from = state.snapshot();
 
   let shell: ShellState = Struct.pick(from, SHELL_FIELDS);
@@ -38,10 +44,10 @@ function shellReader(state: AppStateStore): () => ShellState {
   };
 }
 
-export function stateReads(
+function storeWindow(
   state: AppStateStore,
   report: (message: string) => void,
-): Effect.Effect<StateReads, never, Scope.Scope> {
+): Effect.Effect<WindowState, never, Scope.Scope> {
   return Effect.gen(function* () {
     const hearing = new Set<() => void>();
     const following = taskListFollowing();
@@ -70,6 +76,25 @@ export function stateReads(
       report,
     );
 
+    return {
+      snapshot: () => state.snapshot(),
+      subscribe: (hear) => {
+        hearing.add(hear);
+
+        return () => void hearing.delete(hear);
+      },
+      taskList: following.collections,
+    };
+  });
+}
+
+export function stateReads(
+  state: AppStateStore | WindowState,
+  report: (message: string) => void,
+): Effect.Effect<StateReads, never, Scope.Scope> {
+  return Effect.gen(function* () {
+    const window = state instanceof AppStateStore ? yield* storeWindow(state, report) : state;
+
     const guarded = (listener: () => void) => () => {
       try {
         listener();
@@ -80,36 +105,36 @@ export function stateReads(
       }
     };
 
+    const whenMoved = <Value>(snapshot: () => Value, listener: () => void) => {
+      const tell = guarded(listener);
+      let told = snapshot();
+
+      return () => {
+        const next = snapshot();
+
+        if (next === told) return;
+        told = next;
+        tell();
+      };
+    };
+
     const readFromState = <Value>(snapshot: () => Value): ReadSource<Value> => ({
       snapshot,
-      subscribe: (listener) => {
-        const tell = guarded(listener);
-        let told = snapshot();
-
-        const hear = () => {
-          const next = snapshot();
-
-          if (next === told) return;
-          told = next;
-          tell();
-        };
-
-        hearing.add(hear);
-
-        return () => void hearing.delete(hear);
-      },
+      subscribe: (listener) => window.subscribe(whenMoved(snapshot, listener)),
     });
 
     return {
       guarded,
+      whenMoved,
+      window,
       rows: <Read extends LiveReadName>(read: Read, ids: LiveReadAsked<Read>["ids"]) =>
         readFromState(
           () =>
             // SAFETY: what a read's slice holds at its whole path of ids is that read (`HOST_READ_SLICE`).
-            readAt(state.snapshot()[read], ids) as AppHostRead<AppHostReads[Read]> | undefined,
+            readAt(window.snapshot()[read], ids) as AppHostRead<AppHostReads[Read]> | undefined,
         ),
-      shell: readFromState(shellReader(state)),
-      taskList: following.collections,
+      shell: readFromState(shellReader(window)),
+      taskList: window.taskList,
     };
   });
 }
