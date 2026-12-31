@@ -14,6 +14,10 @@ import {
   findFollowedInWorkspace,
 } from "@repo/database/models/follower-rows";
 import {
+  deleteReadStateOfGoneInboxItems,
+  inboxItemIdsWhere,
+} from "@repo/database/models/inbox-item-delete";
+import {
   deleteReadStateForAgents,
   deleteReadStateForTargets,
 } from "@repo/database/models/read-state";
@@ -24,8 +28,10 @@ import {
   workspaceTaskIds,
 } from "@repo/database/models/workspace-store";
 import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
+import { inboxItem } from "@repo/database/schemas/inbox";
 import { SandboxRegistry } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { nameBeforeRecorded } from "../agents/agent-sandbox-open.js";
 import { discardedWithWorkspace } from "../agents/device-discard.js";
@@ -46,6 +52,7 @@ export interface WorkspaceDeletionPending {
   readonly followed: readonly FollowedTarget[];
   readonly taskIds: readonly string[];
   readonly commentThreadIds: readonly string[];
+  readonly inboxItemIds: readonly string[];
   readonly sessions: readonly SessionSandbox[];
   readonly seeds: readonly WorkspaceSeedLeft[];
   readonly drives: WorkspaceDrivesLeft;
@@ -106,6 +113,7 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
       followed,
       taskIds,
       commentThreadIds: yield* commentThreadIdsWhere(threadsInWorkspace({ id: organizationId })),
+      inboxItemIds: yield* inboxItemIdsWhere(eq(inboxItem.organizationId, organizationId)),
       sessions,
       seeds: seeds.map(({ provider, snapshotId }) => ({ provider, snapshotId })),
       drives: {
@@ -150,6 +158,11 @@ export const afterWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/afterWorksp
     yield* deleteReadStateForAgents(pending.agentIds).pipe(
       Effect.catch((failure) =>
         Effect.logError("The workspace's deletion left its agents' read marks standing", failure),
+      ),
+    );
+    yield* deleteReadStateOfGoneInboxItems(pending.inboxItemIds).pipe(
+      Effect.catch((failure) =>
+        Effect.logError("The workspace's deletion left its Inbox items' read marks", failure),
       ),
     );
     yield* forgetDeletedCommentThreads(pending.commentThreadIds).pipe(

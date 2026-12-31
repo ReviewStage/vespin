@@ -13,7 +13,12 @@ import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { recordGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
-import { markTargetUnread, readReadState, readReadStates } from "@repo/database/models/read-state";
+import {
+  markTargetRead,
+  markTargetUnread,
+  readReadState,
+  readReadStates,
+} from "@repo/database/models/read-state";
 import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
 import { workspaceSeams } from "@repo/database/models/workspace-seams";
 import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
@@ -281,9 +286,28 @@ const openWorkspaces = (
     });
 
     const sharedTask = yield* createTask(ada, { organizationId: shared.id, name: "Invitations" });
-    yield* openTaskAgent(grace, shared.id, sharedTask.id);
+    const sharedAgent = yield* openTaskAgent(grace, shared.id, sharedTask.id);
 
-    return { solo: solo.id, shared: shared.id, agentId };
+    const markedItem = (userId: string, organizationId: string, onAgent: string) =>
+      Effect.gen(function* () {
+        const id = yield* openInboxItem(userId, organizationId, null, onAgent, false);
+
+        yield* markTargetRead(
+          yield* memberDb(grace),
+          { kind: READ_STATE_TARGET.INBOX_ITEM, id },
+          now,
+        );
+
+        return id;
+      });
+
+    const items = {
+      inSolo: yield* markedItem(grace, solo.id, agentId),
+      ofAda: yield* markedItem(ada, shared.id, sharedAgent),
+      ofGrace: yield* markedItem(grace, shared.id, sharedAgent),
+    };
+
+    return { solo: solo.id, shared: shared.id, agentId, items };
   });
 
 it.effect(
@@ -367,7 +391,7 @@ it.effect(
         const route = yield* openAuthRoute(client);
         const ada = yield* route.signUp("ada");
         const grace = yield* route.signUp("grace");
-        const { solo, shared, agentId } = yield* openWorkspaces(route, ada.id, grace.id);
+        const { solo, shared, agentId, items } = yield* openWorkspaces(route, ada.id, grace.id);
 
         const kept = {
           sort: { id: "choice", value: "name", updatedAt: "2099-01-01T00:00:00.000Z" },
@@ -447,6 +471,14 @@ it.effect(
             .from(readState)
             .where(eq(readState.targetKind, READ_STATE_TARGET.AGENT)),
           [{ id: keptAgent }],
+        );
+        assert.deepEqual(
+          yield* db
+            .select({ id: readState.targetId })
+            .from(readState)
+            .where(inArray(readState.targetId, Object.values(items))),
+          [{ id: items.ofGrace }],
+          "the marks on every item deleted with the account or its workspace are gone",
         );
       }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),

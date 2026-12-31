@@ -24,7 +24,6 @@ import { githubPullRequestMove } from "../schemas/github-pull-request-move.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { hostPairing } from "../schemas/host-pairing.js";
 import { inboxItem } from "../schemas/inbox.js";
-import { inboxItemRead } from "../schemas/inbox-item-read.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { installedSkill } from "../schemas/installed-skill.js";
 import { integrationConnection } from "../schemas/integration.js";
@@ -741,24 +740,6 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
   logKey: [inboxMessage.id, inboxMessage.threadRoot, inboxMessage.chatId],
 });
 
-export const inboxItemReadSync = defineSyncTable(inboxItemRead, {
-  topics: [
-    { kind: TOPIC.ACCOUNT, column: inboxItemRead.userId },
-    { kind: TOPIC.ACCOUNT_INBOX, column: inboxItemRead.userId },
-    {
-      through: inboxItem,
-      key: inboxItem.id,
-      by: inboxItemRead.itemId,
-      topics: [
-        { kind: TOPIC.TASK, column: inboxItem.taskId },
-        { kind: TOPIC.AGENT, column: inboxItem.agentId },
-      ],
-    },
-  ],
-  log: LOG.EVERY,
-  logKey: [inboxItemRead.id, inboxItemRead.itemId],
-});
-
 export const readStateSync = defineSyncTable(readState, {
   topics: [
     { kind: TOPIC.ACCOUNT, column: readState.userId },
@@ -1049,7 +1030,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   descriptionCommentReactionSync,
   inboxItemSync,
   inboxMessageSync,
-  inboxItemReadSync,
   readStateSync,
   attachmentSync,
   automationSync,

@@ -79,6 +79,7 @@ import { type Device, devicesNamed } from "./device-store.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { deleteFollowers } from "./follower-rows.js";
 import { TASK_HOME_REPOSITORY } from "./home-repository.js";
+import { deletingInboxItems, inboxItemsOfTasks } from "./inbox-item-delete.js";
 import { settleAgentInboxItems, settleTaskInboxItems } from "./inbox-settle.js";
 import {
   deleteReadStateForAgents,
@@ -2159,7 +2160,10 @@ export function deleteTaskCommitted<R = never>(
       }
 
       const removed = yield* deletingAttachments(
-        deletingCommentThreads(threadsOnTasks([taskId]), removeTask({ db, taskId })),
+        deletingCommentThreads(
+          threadsOnTasks([taskId]),
+          deletingInboxItems(inboxItemsOfTasks([taskId]), removeTask({ db, taskId })),
+        ),
       );
 
       if (Option.isNone(removed)) return Option.none();

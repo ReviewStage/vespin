@@ -90,8 +90,6 @@ export * from "./host-workspace-seed.js";
 
 export * from "./inbox.js";
 
-export * from "./inbox-item-read.js";
-
 export * from "./inbox-message.js";
 
 export * from "./inbox-message-alias.js";
