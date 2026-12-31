@@ -1531,11 +1531,13 @@ function FloatingMenu({
     document.addEventListener("pointerdown", pressed, true);
     window.addEventListener("blur", away);
     window.addEventListener("resize", leave);
+    document.addEventListener("fullscreenchange", leave);
 
     return () => {
       document.removeEventListener("pointerdown", pressed, true);
       window.removeEventListener("blur", away);
       window.removeEventListener("resize", leave);
+      document.removeEventListener("fullscreenchange", leave);
     };
   }, [onClose, opener, leaving]);
 
