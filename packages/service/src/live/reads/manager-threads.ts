@@ -19,7 +19,6 @@ import {
   inboxItemSync,
   inboxMessageSync,
   laterItemSync,
-  managerChatPinSync,
   managerChatReactionSync,
   messagePinSync,
   slackAgentThreadSync,
@@ -267,7 +266,6 @@ export const managerThreadsRead = bindLiveRead(MANAGER_THREADS_READ, {
   reads: [
     inboxMessageSync,
     managerChatReactionSync,
-    managerChatPinSync,
     messagePinSync,
     slackAgentThreadSync,
     attachmentSync,
@@ -289,7 +287,6 @@ export const managerChatPinsRead = bindLiveRead(MANAGER_CHAT_PINS_READ, {
   reads: [
     inboxMessageSync,
     managerChatReactionSync,
-    managerChatPinSync,
     messagePinSync,
     slackAgentThreadSync,
     attachmentSync,
@@ -474,7 +471,6 @@ export const managerThreadRowsRead = bindLiveRead(MANAGER_THREAD_ROWS_READ, {
   reads: [
     inboxMessageSync,
     managerChatReactionSync,
-    managerChatPinSync,
     messagePinSync,
     slackAgentThreadSync,
     attachmentSync,
@@ -684,7 +680,6 @@ export const managerChatPinRowsRead = bindLiveRead(MANAGER_CHAT_PIN_ROWS_READ, {
   reads: [
     inboxMessageSync,
     managerChatReactionSync,
-    managerChatPinSync,
     messagePinSync,
     slackAgentThreadSync,
     attachmentSync,

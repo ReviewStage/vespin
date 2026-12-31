@@ -23,8 +23,8 @@ import { attachment } from "@repo/database/schemas/attachment";
 import { member, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerMember } from "@repo/database/schemas/manager-member";
+import { message } from "@repo/database/schemas/message";
 import { messageQuote } from "@repo/database/schemas/message-quote";
 import { messages } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
@@ -744,15 +744,12 @@ it.layer(getTestDB())("the messages read", (it) => {
           },
         ]);
 
-        yield* db.insert(managerChatPin).values(
-          [...roots, twicePinned].map((messageId, at) => ({
-            agentId,
-            messageId,
-            pinnedByKind: MANAGER_CHAT_AUTHOR.PERSON,
-            pinnedByUserId: dana,
-            pinnedAt: pinnedAt(at),
-          })),
-        );
+        for (const [at, chatId] of [...roots, twicePinned].entries()) {
+          yield* db
+            .update(message)
+            .set({ pinnedAt: pinnedAt(at), pinnedByUserId: dana })
+            .where(eq(message.chatId, chatId));
+        }
 
         yield* (yield* SqlClient.SqlClient).unsafe("analyze");
         const past = (yield* askPinRows(eli, agentId, "")).threads.sync?.next;
