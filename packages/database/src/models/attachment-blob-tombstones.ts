@@ -10,6 +10,7 @@ import {
 import { attachment } from "../schemas/attachment.js";
 import { attachmentBlobTombstone } from "../schemas/attachment-blob-tombstone.js";
 import { claudeSessionBlob } from "../schemas/claude-session-entry.js";
+import { installedSkillFile } from "../schemas/installed-skill.js";
 import { armDueCheck, DUE_CHECK_KIND, transactionArmingDueChecks } from "./due-checks.js";
 
 export const ATTACHMENT_BLOB_PURGE_NUDGE = {
@@ -51,6 +52,12 @@ function purgeableBefore(db: DatabaseClient, before: SQL | Date): SQL | undefine
         .select({ key: claudeSessionBlob.key })
         .from(claudeSessionBlob)
         .where(eq(claudeSessionBlob.key, attachmentBlobTombstone.key)),
+    ),
+    notExists(
+      db
+        .select({ id: installedSkillFile.id })
+        .from(installedSkillFile)
+        .where(eq(installedSkillFile.blobKey, attachmentBlobTombstone.key)),
     ),
   );
 }
@@ -143,8 +150,23 @@ export function tombstoneUnwrittenUploads(
         .where(inArray(attachment.id, ids)),
     );
 
+    const skillFiles = yield* Database.use((db) =>
+      db
+        .select({ blobKey: installedSkillFile.blobKey })
+        .from(installedSkillFile)
+        .where(
+          inArray(
+            installedSkillFile.blobKey,
+            uploads.flatMap((upload) => upload.keys),
+          ),
+        ),
+    );
+
     const named = new Set(
-      written.flatMap((row) => [row.blobKey, row.phoneBlobKey].filter((key) => key !== null)),
+      [
+        ...written.flatMap((row) => [row.blobKey, row.phoneBlobKey]),
+        ...skillFiles.map((row) => row.blobKey),
+      ].filter((key) => key !== null),
     );
 
     const keys = uploads.flatMap((upload) => upload.keys.filter((key) => !named.has(key)));

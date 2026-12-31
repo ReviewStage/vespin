@@ -44,7 +44,9 @@ import {
 import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
+import { skillFileBytes } from "../storage/skill-file-blobs.js";
 import { sessionOfBearer } from "../testing/bearer-session.js";
+import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
   type FakeGitHub,
@@ -60,6 +62,7 @@ import type { Answer } from "../testing/hosted-route.js";
 import { installedSkillsProcedures } from "./installed-skills-procedures.js";
 
 const ANALYTICS = recordingProductAnalytics();
+const BLOBS = memoryBlobStore().layer;
 
 const skillChangesCounted = (userId: string) =>
   ANALYTICS.recorded
@@ -302,6 +305,7 @@ const routes = (github: FakeGitHub) =>
           Layer.succeed(Clock.Clock, yield* Clock.Clock),
           ANALYTICS.layer,
           github.layer,
+          BLOBS,
         ),
       ),
     );
@@ -382,16 +386,18 @@ function sourcePreview(answer: Answer) {
 const FAKE_GITHUB_TOKEN = ["gh", "p_", "x".repeat(36)].join("");
 
 const storedText = (userId: string, id: string, path: string) =>
-  Effect.map(
+  Effect.flatMap(
     asMember(userId, (db) => sessionInstalledSkills(db, null)),
     (skills) => {
       const file = skills.find((one) => one.id === id)?.files.find((one) => one.path === path);
 
-      return file === undefined ? undefined : new TextDecoder().decode(file.bytes);
+      return file === undefined
+        ? Effect.succeed(undefined)
+        : Effect.map(skillFileBytes(file.body), (bytes) => new TextDecoder().decode(bytes));
     },
   );
 
-it.layer(getTestDB())("the installed skills routes", (it) => {
+it.layer(Layer.merge(getTestDB(), BLOBS))("the installed skills routes", (it) => {
   it.effect(
     "a private repository is read on the workspace's installation, and is out of reach of a workspace without one",
     () =>

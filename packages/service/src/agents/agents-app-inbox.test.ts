@@ -2173,6 +2173,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           {
             path: "SKILL.md",
             bytes: new TextEncoder().encode("---\nname: release-notes\n---\n# Notes\n"),
+            blobKey: "skill-files/release-notes",
           },
         ],
       });
@@ -2725,7 +2726,13 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
               description: "Does it.",
               userInvocable: true,
               source: { type: INSTALLED_SKILL_SOURCE.TEXT },
-              files: [{ path: "SKILL.md", bytes: new TextEncoder().encode(`# ${name}\n`) }],
+              files: [
+                {
+                  path: "SKILL.md",
+                  bytes: new TextEncoder().encode(`# ${name}\n`),
+                  blobKey: `skill-files/${name}`,
+                },
+              ],
             });
 
             return Option.getOrThrow(installed).id;

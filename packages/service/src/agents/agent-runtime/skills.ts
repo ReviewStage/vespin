@@ -1,6 +1,7 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
+  type InstalledSkillFile,
   type InstalledSkillWithFiles,
   sessionInstalledSkills,
 } from "@repo/database/models/installed-skill-store";
@@ -8,6 +9,8 @@ import type { ConversationTarget } from "@repo/database/models/writer";
 import { INSTALLED_SKILL_MAIN_FILE } from "@repo/features/installed-skill-wire";
 import { readSkillFile } from "@repo/features/skill-file";
 import { Effect, Option } from "effect";
+import { logBlobStoreFailure } from "../../storage/blob-store.js";
+import { skillFileBytes } from "../../storage/skill-file-blobs.js";
 
 export interface AgentSkill {
   readonly name: string;
@@ -19,11 +22,16 @@ export interface AgentSkill {
 
 type WorkspaceOf = Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices>;
 
-function installedAgentSkill(skill: InstalledSkillWithFiles): AgentSkill | undefined {
-  const main = skill.files.find((file) => file.path === INSTALLED_SKILL_MAIN_FILE);
+const SKILLS_READ_AT_ONCE = 8;
+
+function installedAgentSkill(
+  skill: InstalledSkillWithFiles,
+  files: readonly InstalledSkillFile[],
+): AgentSkill | undefined {
+  const main = files.find((file) => file.path === INSTALLED_SKILL_MAIN_FILE);
 
   if (main === undefined) return undefined;
-  const siblings = skill.files.filter((file) => file.path !== INSTALLED_SKILL_MAIN_FILE);
+  const siblings = files.filter((file) => file.path !== INSTALLED_SKILL_MAIN_FILE);
   const text = new TextDecoder("utf-8", { fatal: false }).decode(main.bytes);
   const body = readSkillFile(text)?.body ?? text.replace(/^\uFEFF/u, "").trim();
 
@@ -43,7 +51,7 @@ export const installedSkills = /* @__PURE__ */ Effect.fn("web/installedSkills")(
   target: ConversationTarget,
   workspaceOf: WorkspaceOf,
 ): Effect.fn.Return<readonly AgentSkill[], never, DatabaseServices> {
-  const read = Effect.gen(function* () {
+  const offeredSkills = Effect.gen(function* () {
     const workspace = yield* workspaceOf;
 
     return yield* sessionInstalledSkills(
@@ -52,7 +60,7 @@ export const installedSkills = /* @__PURE__ */ Effect.fn("web/installedSkills")(
     );
   });
 
-  const installed = yield* read.pipe(
+  const installed = yield* offeredSkills.pipe(
     Effect.catch((failure) =>
       Effect.as(
         Effect.logWarning(
@@ -65,8 +73,28 @@ export const installedSkills = /* @__PURE__ */ Effect.fn("web/installedSkills")(
 
   const skills: AgentSkill[] = [];
 
-  for (const skill of installed) {
-    const offered = installedAgentSkill(skill);
+  const read = yield* Effect.forEach(
+    installed,
+    (skill) =>
+      Effect.forEach(skill.files, ({ path, body }) =>
+        Effect.map(skillFileBytes(body), (bytes) => ({ path, bytes })),
+      ).pipe(
+        Effect.tapError(logBlobStoreFailure),
+        Effect.option,
+        Effect.map((files) => ({ skill, files })),
+      ),
+    { concurrency: SKILLS_READ_AT_ONCE },
+  );
+
+  for (const { skill, files } of read) {
+    if (Option.isNone(files)) {
+      yield* Effect.logWarning(
+        `The installed skill ${skill.id} of conversation ${target.conversationId} was left out: its files were not read`,
+      );
+      continue;
+    }
+
+    const offered = installedAgentSkill(skill, files.value);
 
     if (offered === undefined) {
       yield* Effect.logWarning(
