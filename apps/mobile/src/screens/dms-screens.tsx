@@ -99,7 +99,7 @@ import { type AgentAsking, AgentListRow, useAgentRowAsk } from "./task-screens.j
 const AGENTS_WORDS = {
   TITLE: IOS_PLACE_WORDS.HOME,
   ADD: "Add",
-  NEW_MANAGER: "New Manager",
+  NEW_MANAGER: "New manager",
   VIEW_OPTIONS: "View options",
   SORT_BY: "Sort by",
   EXPAND_ALL: "Expand all",
