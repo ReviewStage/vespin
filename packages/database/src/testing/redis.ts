@@ -1,5 +1,3 @@
-import { once } from "node:events";
-import { type AddressInfo, createServer } from "node:net";
 import { createClient, ErrorReply } from "@redis/client";
 import {
   errors,
@@ -21,17 +19,6 @@ type Command = readonly (string | number | boolean)[];
 type Reply = string | number | null | ErrorReply | Reply[];
 
 type Send = (command: Command) => Promise<Reply>;
-
-async function freePort(): Promise<number> {
-  const probe = createServer().listen(0, LOOPBACK);
-  await once(probe, "listening");
-  // SAFETY: a server listening on a TCP port answers its address as an object.
-  const { port } = probe.address() as AddressInfo;
-  probe.close();
-  await once(probe, "close");
-
-  return port;
-}
 
 const answerOf = (reply: Reply): UpstashResponse<Reply> =>
   reply instanceof ErrorReply ? { error: reply.message } : { result: reply };
@@ -82,9 +69,8 @@ function requesterOver(send: Send): Requester {
 }
 
 async function openTestRedis() {
-  const port = await freePort();
-  const server = await new ValkeyServer({ host: LOOPBACK, port }).start();
-  const client = createClient({ url: `redis://${LOOPBACK}:${port}`, RESP: 2 });
+  const server = await new ValkeyServer({ host: LOOPBACK, port: 0 }).start();
+  const client = createClient({ url: `redis://${LOOPBACK}:${server.port}`, RESP: 2 });
   await client.connect();
 
   const send: Send = (command) =>

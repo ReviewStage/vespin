@@ -424,7 +424,7 @@ patchedDependencies:
     hash: 984cd3ce3040732a7e8334feb352d40a93f9995592ceb0cf4641352c86199bf7
     path: patches/react-native-webview@14.0.1.patch
   valkey-wasm@0.1.1:
-    hash: 56dffe5a783766ad648d2acf198d467c06b3f09e3a54a20a1fd79ed01fe702cc
+    hash: 87bb2fa2246694e5172669d6a342e9a217cfbf9fc917ba0b5802e6c494e12570
     path: patches/valkey-wasm@0.1.1.patch
 
 importers:
@@ -1307,7 +1307,7 @@ importers:
         version: 7.0.2
       valkey-wasm:
         specifier: 0.1.1
-        version: 0.1.1(patch_hash=56dffe5a783766ad648d2acf198d467c06b3f09e3a54a20a1fd79ed01fe702cc)
+        version: 0.1.1(patch_hash=87bb2fa2246694e5172669d6a342e9a217cfbf9fc917ba0b5802e6c494e12570)
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
@@ -23471,7 +23471,7 @@ snapshots:
 
   validate-npm-package-name@5.0.1: {}
 
-  valkey-wasm@0.1.1(patch_hash=56dffe5a783766ad648d2acf198d467c06b3f09e3a54a20a1fd79ed01fe702cc): {}
+  valkey-wasm@0.1.1(patch_hash=87bb2fa2246694e5172669d6a342e9a217cfbf9fc917ba0b5802e6c494e12570): {}
 
   vary@1.1.2: {}
 

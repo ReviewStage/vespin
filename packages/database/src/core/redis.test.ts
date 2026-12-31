@@ -1,6 +1,7 @@
 import { expect, it, layer } from "@effect/vitest";
 import { Ratelimit } from "@upstash/ratelimit";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { ConfigProvider, Context, Effect, Layer } from "effect";
+import { ValkeyServer } from "valkey-wasm";
 import { vi } from "vitest";
 import { testRedis } from "../testing/redis.js";
 import { REDIS_ENVIRONMENT, Redis, redisFromEnvironment } from "./redis.js";
@@ -87,6 +88,34 @@ layer(testRedis)("over an in-memory server", (it) => {
     }),
   );
 });
+
+it.live("keeps servers open at once apart, and refuses a port already taken", () =>
+  Effect.gen(function* () {
+    const open = Effect.map(Layer.build(testRedis), Context.get(Redis));
+
+    const servers = yield* Effect.all(
+      Array.from({ length: 4 }, () => open),
+      {
+        concurrency: "unbounded",
+      },
+    );
+
+    yield* Effect.forEach(servers, ({ use }, index) => use((client) => client.set("own", index)));
+
+    expect(yield* Effect.forEach(servers, ({ use }) => use((client) => client.get("own")))).toEqual(
+      [0, 1, 2, 3],
+    );
+
+    const taken = yield* Effect.acquireRelease(
+      Effect.promise(() => new ValkeyServer({ port: 0 }).start()),
+      (server) => Effect.promise(() => server.stop()),
+    );
+
+    yield* Effect.promise(() =>
+      expect(new ValkeyServer({ port: taken.port }).start()).rejects.toThrow("EADDRINUSE"),
+    );
+  }).pipe(Effect.scoped),
+);
 
 it.effect.each([
   { url: REDIS_ENVIRONMENT.URL, token: REDIS_ENVIRONMENT.TOKEN },
