@@ -39,6 +39,14 @@ enum VoiceAudio {
     session.isAudioEnabled = false
   }
 
+  static func ended(_ audioSession: AVAudioSession) {
+    do {
+      try audioSession.setCategory(.ambient)
+    } catch {
+      NSLog("The audio session did not return to ambient after a call: %@", error.localizedDescription)
+    }
+  }
+
   static func resumed() {
     let session = RTCAudioSession.sharedInstance()
     session.isAudioEnabled = session.isActive

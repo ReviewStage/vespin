@@ -2,6 +2,7 @@ import AVFoundation
 import CoreImage
 import ExpoModulesCore
 import UIKit
+import VespinPlaybackAudio
 import VisionKit
 
 private let mostZoom: CGFloat = 4
@@ -1021,6 +1022,7 @@ private final class PlaybackBar: UIVisualEffectView {
   private var seeking = false
   private var latestSeek = 0
   private var resumes = false
+  private var audio: PlaybackAudio?
 
   init(onActivity: @escaping () -> Void) {
     self.onActivity = onActivity
@@ -1101,6 +1103,7 @@ private final class PlaybackBar: UIVisualEffectView {
     seeking = false
     resumes = false
     next?.isMuted = muted
+    audio = next.map { PlaybackAudio($0) }
     status = next?.observe(\.timeControlStatus) { [weak self] _, _ in
       Task { @MainActor in
         self?.refresh()
@@ -1160,6 +1163,7 @@ private final class PlaybackBar: UIVisualEffectView {
   private func beginScrub() {
     scrubbing = true
     resumes = resumes || player?.timeControlStatus != .paused
+    audio?.held = resumes
     player?.pause()
     onActivity()
   }
@@ -1173,6 +1177,7 @@ private final class PlaybackBar: UIVisualEffectView {
     guard !scrubbing, !seeking else { return }
     if resumes, !ended { player?.play() }
     resumes = false
+    audio?.held = false
     refresh()
   }
 

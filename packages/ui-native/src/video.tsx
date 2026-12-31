@@ -34,6 +34,7 @@ import {
   usePictureEvents,
   usePictureRef,
 } from "./picture-source.js";
+import { usePlaybackAudio } from "./playback-audio.js";
 import { Press } from "./press.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
@@ -358,6 +359,8 @@ function PlayingVideo({
   const player = useVideoPlayer(playerSource(source), (made) => {
     if (hasMarks) made.timeUpdateEventInterval = TIME_UPDATE_INTERVAL_S;
   });
+
+  usePlaybackAudio(player);
 
   const view = useRef<VideoView>(null);
   const drawn = useRef<ComponentRef<typeof View>>(null);
