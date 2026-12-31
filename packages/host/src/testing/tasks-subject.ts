@@ -138,6 +138,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
     userId: string | undefined,
     sync: string | undefined,
     hold?: string,
+    page?: string,
   ) => Effect.Effect<unknown>;
   tasks: Task[];
   commentCalls: string[];
@@ -871,7 +872,7 @@ export function fakeService(tasks: Task[]): FakeService {
     ) =>
       Effect.suspend((): Effect.Effect<unknown> => {
         if (read.name === TASK_LIST_READ.name) {
-          return service.listLive(params.userId, params.sync, params.hold);
+          return service.listLive(params.userId, params.sync, params.hold, params.page);
         }
 
         if (read.name === TASK_ROWS_READ.name) {

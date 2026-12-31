@@ -1,3 +1,4 @@
+import { cutText } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { managerFaceSchema } from "./manager-face.js";
 import { modelProviderSchema } from "./models-wire.js";
@@ -17,6 +18,16 @@ export const LIVE_ACTIVITY_BOUNDS = {
   MAX_ROWS: 4,
   MAX_MANAGER_AGENTS: 2,
 } as const;
+
+export const LIVE_ACTIVITY_LONGEST_TURN_MS = 8 * 60 * 60 * 1000;
+
+const ESCAPED_IN_JSON = /[\p{Cc}\p{Cs}]/gu;
+
+export function liveActivityTitle(words: string): string {
+  return cutText(words.replace(ESCAPED_IN_JSON, " "), LIVE_ACTIVITY_BOUNDS.MAX_TITLE_CHARS, {
+    trimEnd: true,
+  });
+}
 
 const liveActivityAgentSchema = EffectSchema.Struct({
   id: EffectSchema.NonEmptyString.check(
