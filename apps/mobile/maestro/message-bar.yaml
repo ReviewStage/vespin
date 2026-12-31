@@ -58,7 +58,11 @@ env:
 - tapOn: "Reply in thread"
 - runFlow:
     file: subflows/thread-stands.yaml
-- tapOn: "Which pull request is it?"
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn:
+    text: "Merge it, the dialog looks right."
+    index: 0
 - assertVisible:
     id: "message-bar-more"
 - waitForAnimationToEnd:
