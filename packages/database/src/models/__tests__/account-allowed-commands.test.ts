@@ -171,6 +171,19 @@ it.layer(getTestDB())("a member's always-allowed commands", (it) => {
   );
 });
 
+const migrateTellingNoReader = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const logged = sql`select count(*)::int as count from sync_log`;
+  const before = yield* logged;
+
+  yield* sql.withTransaction(
+    Effect.forEach(yield* migrationStatements(MIGRATION), (statement) => sql.unsafe(statement), {
+      discard: true,
+    }),
+  );
+  assert.deepEqual(yield* logged, before);
+});
+
 it.layer(getTestDB())("the move of account_allowed_command into preferences", (it) => {
   const insertRow = (
     userId: string,
@@ -188,7 +201,6 @@ it.layer(getTestDB())("the move of account_allowed_command into preferences", (i
     "keeps each account's commands in order and every other preference, and a second run changes nothing",
     () =>
       Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
         const [ada, grace, alan] = [yield* openAccount, yield* openAccount, yield* openAccount];
         const agentId = yield* openAgentOnOwnTask(ada, yield* openWorkspace(ada));
 
@@ -207,10 +219,7 @@ it.layer(getTestDB())("the move of account_allowed_command into preferences", (i
         yield* setPreferences(ada, { inbox: false });
         yield* setPreferences(grace, {});
 
-        const backfill =
-          (yield* migrationStatements(MIGRATION)).at(-1) ?? assert.fail("no backfill");
-
-        yield* sql.unsafe(backfill);
+        yield* migrateTellingNoReader;
         assert.deepEqual(yield* preferencesOf(ada), {
           inbox: false,
           allowedCommands: [push, test],
@@ -221,7 +230,7 @@ it.layer(getTestDB())("the move of account_allowed_command into preferences", (i
 
         yield* remove(ada, push.id);
         yield* remove(grace, list.id);
-        yield* sql.unsafe(backfill);
+        yield* migrateTellingNoReader;
         assert.deepEqual(yield* prefixesOf(ada), ["pnpm test"]);
         assert.deepEqual(yield* prefixesOf(grace), []);
       }),
