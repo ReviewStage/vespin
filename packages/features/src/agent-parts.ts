@@ -61,11 +61,20 @@ import {
   computerAppBundleId,
   computerAppIcon,
   computerAppName,
+  type DraftedMcpServer,
   remoteCallOf,
   TOOL_TARGET,
+  toolCallView,
   toolTarget,
 } from "./tool-call-model.js";
-import { ROW_PART, type RowReading, TURN_ROW, type TurnRow, turnRows } from "./turn-rows.js";
+import {
+  CALL_KIND,
+  ROW_PART,
+  type RowReading,
+  TURN_ROW,
+  type TurnRow,
+  turnRows,
+} from "./turn-rows.js";
 import { isAgentTurn, spokenLineOf } from "./voice-call-lines.js";
 import { loadingWords } from "./words.js";
 
@@ -648,7 +657,10 @@ const AGENT_READING: RowReading<AgentPart> = {
 
     if (startedAgentOf(part) !== undefined) return ROW_PART.AGENT;
 
-    return isShownSet(part) || isShownPage(part) || keptRecording(part)
+    return isShownSet(part) ||
+      isShownPage(part) ||
+      keptRecording(part) ||
+      draftedMcpServer(part) !== undefined
       ? ROW_PART.LONE_CALL
       : ROW_PART.CALL;
   },
@@ -692,6 +704,13 @@ export function isShownSet(part: AgentPart): part is ToolPart {
 
 function isShownPage(part: AgentPart): boolean {
   return part.kind === AGENT_PART.TOOL && part.tool === AGENT_TOOL.SHOW_PAGE;
+}
+
+export function draftedMcpServer(part: AgentPart): DraftedMcpServer | undefined {
+  if (part.kind !== AGENT_PART.TOOL || part.tool !== AGENT_TOOL.DRAFT_MCP_SERVER) return undefined;
+  const view = toolCallView(part);
+
+  return view.kind === CALL_KIND.MCP_SERVER_DRAFT ? view.draft : undefined;
 }
 
 function keptRecording(part: AgentPart): boolean {

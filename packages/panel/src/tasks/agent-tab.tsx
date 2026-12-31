@@ -367,6 +367,7 @@ import {
 } from "./line-cards.js";
 import { useMachineAskHeld } from "./machine-ask-waiting.js";
 import { MachineCallCard } from "./machine-refusal-card.js";
+import { McpDraftCallCard, McpDraftUnderMessage } from "./mcp-draft-card.js";
 import { CHIP_OR_LINK_FRAME, ChipOrLink, linkChip } from "./mention-chip.js";
 import {
   agentMessagePlace,
@@ -792,6 +793,7 @@ export function ToolCallView({
       <ComputerPermissionNote tool={part.tool} output={part.output} />
       <MachineCallCard tool={part.tool} output={part.output} />
       <SetupCallCard tool={part.tool} input={part.input} output={part.output} />
+      <McpDraftCallCard part={part} />
       <SentReactions part={part} />
       {part.outOfMemory === undefined ? null : <OutOfMemoryOffer outOfMemory={part.outOfMemory} />}
       {limit === undefined ? null : <WorkerUsageLimit notice={limit} />}
@@ -2071,7 +2073,9 @@ export function TurnWorkRows({
   return (
     <MessageReactionsOn value={reactions}>
       <MessageContent>
-        <TranscriptRows rows={rows}>{drawPart}</TranscriptRows>
+        <McpDraftUnderMessage>
+          <TranscriptRows rows={rows}>{drawPart}</TranscriptRows>
+        </McpDraftUnderMessage>
       </MessageContent>
     </MessageReactionsOn>
   );

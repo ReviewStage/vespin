@@ -1,4 +1,5 @@
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_MACHINE, AGENT_STATUS } from "@repo/features/agent-wire";
 import { SCHEDULE_PRESET } from "@repo/features/automation-schedule";
 import { AUTOMATION_ACTION, AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
@@ -541,6 +542,16 @@ function settingsPart(result: SetupResult, at: number): WireRecord {
   };
 }
 
+const MCP_DRAFT = { name: "release-notes", url: "https://notes.example.dev/mcp" } as const;
+
+const MCP_DRAFT_PART: WireRecord = {
+  type: `tool-${AGENT_TOOL.DRAFT_MCP_SERVER}`,
+  toolCallId: "fixture-chief-of-staff-mcp-draft",
+  state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
+  input: MCP_DRAFT,
+  output: { status: "accepted", draft: MCP_DRAFT },
+};
+
 export function fixtureSetupTranscript(reader: InboxPerson, started: number): AppTranscript {
   return {
     messages: [
@@ -552,6 +563,7 @@ export function fixtureSetupTranscript(reader: InboxPerson, started: number): Ap
           { type: "step-start" },
           ...RESULTS.map(settingsPart),
           ...WORKSPACE_RESULTS.map(workspaceSetupPart),
+          MCP_DRAFT_PART,
         ],
         startedAt: started + MINUTE,
         finishedAt: started + 20 * MINUTE,

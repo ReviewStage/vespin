@@ -226,6 +226,7 @@ import {
   useThreadDoors,
 } from "./manager-chat-threads.js";
 import { useManagerNameOf } from "./manager-name.js";
+import { McpDraftCards } from "./mcp-draft-card.js";
 import { chatLaterSubject, type MessageLaters, useMessageLaters } from "./message-later.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { type ChatMade, useMessagesMade } from "./message-made.js";
@@ -1479,7 +1480,10 @@ function useManagerChatBox({
         work={workOf(line)}
         setups={
           line.work === undefined ? null : (
-            <SetupResultCards parts={view.work.get(line.work) ?? []} />
+            <>
+              <SetupResultCards parts={view.work.get(line.work) ?? []} />
+              <McpDraftCards parts={view.work.get(line.work) ?? []} />
+            </>
           )
         }
       />

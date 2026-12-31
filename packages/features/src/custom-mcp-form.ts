@@ -45,6 +45,7 @@ export const CUSTOM_MCP_WORDS = {
   WAITING_SIGN_IN: "Waiting for you to sign in",
   EXPIRED: "Sign-in expired",
   DRAFTED: "Drafted by an agent",
+  ABSENT: "Not in your MCP servers",
   SET_UP: "Set up",
   NOT_OPENED: "Your browser could not be opened to sign in. Choose Sign in on the server's row.",
   SIGN_IN_UNANSWERED: "The sign-in could not be started. Try again.",

@@ -79,7 +79,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { inputProblem, type ShownError } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type UseQueryResult, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
@@ -451,7 +451,10 @@ interface SignIn {
   readonly error: ShownError | undefined;
 }
 
-function useSignIn(server: CustomMcpServer, workspaceId: string | undefined): SignIn {
+export function useCustomMcpSignIn(
+  server: CustomMcpServer,
+  workspaceId: string | undefined,
+): SignIn {
   const signing = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN));
   const [error, setError] = useState<ShownError | undefined>(undefined);
 
@@ -502,7 +505,7 @@ function useSignIn(server: CustomMcpServer, workspaceId: string | undefined): Si
   };
 }
 
-function rowControl(
+export function customMcpControl(
   server: CustomMcpServer,
   signIn: SignIn,
   onSetUp: () => void,
@@ -539,8 +542,8 @@ function ServerRow({
   onRemoved: (servers: CustomMcpServersAnswer) => void;
 }): React.JSX.Element {
   const removal = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE));
-  const signIn = useSignIn(server, workspaceId);
-  const control = rowControl(server, signIn, () => onSetUp(server));
+  const signIn = useCustomMcpSignIn(server, workspaceId);
+  const control = customMcpControl(server, signIn, () => onSetUp(server));
 
   const refused: ActionResult = {
     status: ACTION_RESULT_STATUS.REJECTED,
@@ -619,11 +622,15 @@ interface Opening {
   readonly edited?: CustomMcpServer;
 }
 
-export function CustomMcpServersSection({
-  workspaceId,
-}: {
-  workspaceId: string | undefined;
-}): React.JSX.Element {
+export interface CustomMcpSetup {
+  readonly read: UseQueryResult<CustomMcpServersView>;
+  readonly servers: CustomMcpServersAnswer["servers"] | undefined;
+  readonly stand: (servers: CustomMcpServersAnswer) => void;
+  readonly open: (next: Opening) => void;
+  readonly dialog: React.ReactNode;
+}
+
+export function useCustomMcpSetup(workspaceId: string | undefined): CustomMcpSetup {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const query = customMcpServersQuery(accountId, workspaceId);
   const read = useQuery(query);
@@ -631,6 +638,8 @@ export function CustomMcpServersSection({
   const [shown, setShown] = useState(false);
   const [drawn, setDrawn] = useState(false);
   const [opening, setOpening] = useState<Opening>({});
+  const toast = useToast();
+  const answer = read.data;
 
   const open = (next: Opening) => {
     setOpening(next);
@@ -638,13 +647,63 @@ export function CustomMcpServersSection({
     setDrawn(true);
   };
 
-  const toast = useToast();
-
   const stand = (servers: CustomMcpServersAnswer) => {
     void client
       .cancelQueries({ queryKey: query.queryKey })
       .then(() => client.setQueryData(query.queryKey, servers));
   };
+
+  return {
+    read,
+    servers: answer === undefined || "failure" in answer ? undefined : answer.servers,
+    stand,
+    open,
+    dialog: drawn ? (
+      <McpServerDialog
+        workspaceId={workspaceId}
+        key={(opening.edited ?? opening.drafted)?.name ?? ""}
+        open={shown}
+        drafted={opening.drafted}
+        edited={opening.edited}
+        onSaved={stand}
+        onUnopened={() => {
+          void read.refetch();
+          toast({
+            words: CUSTOM_MCP_WORDS.NOT_OPENED,
+            tone: STATUS_TONE.DANGER,
+            failure: {
+              surface:
+                opening.edited === undefined
+                  ? FAILURE_SURFACE.CUSTOM_MCP_SERVER_ADD
+                  : FAILURE_SURFACE.CUSTOM_MCP_SERVER_EDIT,
+              cause: { failure: CUSTOM_MCP_CALL_FAILURE.NOT_OPENED },
+            },
+          });
+        }}
+        onClose={() => setShown(false)}
+        onExited={() => setDrawn(false)}
+      />
+    ) : null,
+  };
+}
+
+export function CustomMcpReadFailed({ read }: { read: CustomMcpSetup["read"] }): React.JSX.Element {
+  return (
+    <ReadFailed
+      line={CUSTOM_MCP_WORDS.READ_FAILED}
+      surface={FAILURE_SURFACE.CUSTOM_MCP_SERVERS_READ}
+      error={read.error ?? read.data ?? { failure: CUSTOM_MCP_CALL_FAILURE.UNANSWERED }}
+      onRetry={() => void read.refetch()}
+    />
+  );
+}
+
+export function CustomMcpServersSection({
+  workspaceId,
+}: {
+  workspaceId: string | undefined;
+}): React.JSX.Element {
+  const { read, servers, stand, open, dialog } = useCustomMcpSetup(workspaceId);
 
   if (read.isPending && read.fetchStatus !== "idle") {
     return (
@@ -654,9 +713,6 @@ export function CustomMcpServersSection({
       />
     );
   }
-
-  const answer = read.data;
-  const servers = answer === undefined || "failure" in answer ? undefined : answer.servers;
 
   return (
     <SettingsSection
@@ -669,12 +725,7 @@ export function CustomMcpServersSection({
       }
     >
       {servers === undefined ? (
-        <ReadFailed
-          line={CUSTOM_MCP_WORDS.READ_FAILED}
-          surface={FAILURE_SURFACE.CUSTOM_MCP_SERVERS_READ}
-          error={read.error ?? answer ?? { failure: CUSTOM_MCP_CALL_FAILURE.UNANSWERED }}
-          onRetry={() => void read.refetch()}
-        />
+        <CustomMcpReadFailed read={read} />
       ) : (
         servers.map((server) => (
           <ServerRow
@@ -687,32 +738,7 @@ export function CustomMcpServersSection({
           />
         ))
       )}
-      {drawn ? (
-        <McpServerDialog
-          workspaceId={workspaceId}
-          key={(opening.edited ?? opening.drafted)?.name ?? ""}
-          open={shown}
-          drafted={opening.drafted}
-          edited={opening.edited}
-          onSaved={stand}
-          onUnopened={() => {
-            void read.refetch();
-            toast({
-              words: CUSTOM_MCP_WORDS.NOT_OPENED,
-              tone: STATUS_TONE.DANGER,
-              failure: {
-                surface:
-                  opening.edited === undefined
-                    ? FAILURE_SURFACE.CUSTOM_MCP_SERVER_ADD
-                    : FAILURE_SURFACE.CUSTOM_MCP_SERVER_EDIT,
-                cause: { failure: CUSTOM_MCP_CALL_FAILURE.NOT_OPENED },
-              },
-            });
-          }}
-          onClose={() => setShown(false)}
-          onExited={() => setDrawn(false)}
-        />
-      ) : null}
+      {dialog}
     </SettingsSection>
   );
 }

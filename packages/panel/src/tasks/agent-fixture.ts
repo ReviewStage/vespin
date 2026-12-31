@@ -411,6 +411,8 @@ const BOX_DOCS = {
     "Returns a DOMRect object with the size of an element and its position relative to the viewport.",
 } as const;
 
+const STAGED_MCP_DRAFT = { name: "release-notes", url: "https://notes.example.dev/mcp" } as const;
+
 const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
   ASK,
   WORK,
@@ -571,6 +573,18 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
     ],
     sentAt: STARTED_AT + 50 * MINUTE,
   },
+  ...followUp({
+    id: "fixture-agent-mcp-draft",
+    at: STARTED_AT + 56 * MINUTE,
+    ask: "Add our release notes MCP server, it's at https://notes.example.dev/mcp.",
+    parts: [
+      toolPart("draft_mcp_server", "fixture-mcp-draft", STAGED_MCP_DRAFT, {
+        status: "accepted",
+        draft: STAGED_MCP_DRAFT,
+      }),
+      { type: "text", text: "It's drafted. Set it up and I'll have its tools in a new session." },
+    ],
+  }),
 ];
 
 const TRANSCRIPT: AppTranscript = {

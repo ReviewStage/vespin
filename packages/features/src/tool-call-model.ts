@@ -138,7 +138,6 @@ interface ReactionCallView extends CallBase {
   readonly reaction: string | undefined;
 }
 
-/** @public */
 export interface DraftedMcpServer {
   readonly id: string | undefined;
   readonly name: string;
