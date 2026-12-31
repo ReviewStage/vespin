@@ -5,12 +5,11 @@ import {
 } from "@repo/features/analytics";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { IOS_TESTFLIGHT_URL } from "@repo/features/ios-testflight";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { FIXTURE_STAGE, fixtureStageApplies, fixtureStageNamed } from "@repo/host/fixture-stage";
 import { heldValue } from "@repo/host/held-read";
-import { useRead, workspaceIntegrationsQuery } from "@repo/host/react";
+import { useRead, workspaceAutomationsQuery, workspaceIntegrationsQuery } from "@repo/host/react";
 import {
   APP_SETTING_SCHEMA,
   seenIdsFrom,
@@ -73,15 +72,6 @@ function selectTipsStaged(state: AppStateSnapshot): boolean {
   return stage === FIXTURE_STAGE.TIPS && fixtureStageApplies(stage, state.run.profile);
 }
 
-function selectAutomated(workspaceId: string | undefined) {
-  return (state: AppStateSnapshot): boolean => {
-    if (workspaceId === undefined) return false;
-    const automations = state[LIVE_READ.AUTOMATIONS][workspaceId]?.rows;
-
-    return automations !== undefined && automations.length > 0;
-  };
-}
-
 function countTip(tip: Tip, outcome: ProductTipOutcome): void {
   appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.TIP_STEP, {
     tip: PRODUCT_TIP_OF[tip],
@@ -95,8 +85,8 @@ function ranAny(run: ReadonlySet<AppCommand>, commands: readonly AppCommand[] | 
 
 function useTipsUsed(workspaceId: string | undefined, styled: boolean): ReadonlySet<Tip> {
   const run = useCommandsRun();
-  const select = useMemo(() => selectAutomated(workspaceId), [workspaceId]);
-  const automations = useAppStateSlice(select) === true;
+  const listed = heldValue(useRead(workspaceAutomationsQuery(workspaceId, { rests: true })));
+  const automations = listed !== undefined && listed.length > 0;
   const integrations = useRead(workspaceIntegrationsQuery(workspaceId, { rests: true }));
   const slack = heldValue(integrations)?.slack.team !== undefined;
 

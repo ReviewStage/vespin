@@ -8,7 +8,7 @@ import {
 } from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { useRead, workspaceMembersQuery } from "@repo/host/react";
+import { providerKeysQuery, useRead, workspaceMembersQuery } from "@repo/host/react";
 import {
   APP_SETTING_SCHEMA,
   joinedTeamOf,
@@ -36,7 +36,7 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import { usePreferencesWorkspace } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
@@ -45,7 +45,6 @@ import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
 import { useHoldExpiredServerToasts } from "../expired-server-toasts.js";
 import { confirmFailure } from "../failure-report.js";
-import { providerKeysQuery } from "../live-reads.js";
 import { MacDownloadLink } from "../mac-download-link.js";
 import { signOutSayingFailure } from "../settings/account-section.js";
 import { AgentConnectSection } from "../settings/agent-auth-section.js";
@@ -132,7 +131,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const github = useGitHubReached();
   const [tokenOpen, setTokenOpen] = useState(false);
   const onConnected = useCallback((connected: boolean) => setAgent(connected), []);
-  const keys = useQuery(providerKeysQuery(accountId, usePreferencesWorkspace()));
+  const keys = heldValue(useRead(providerKeysQuery(accountId, usePreferencesWorkspace())));
   const survey = useSurvey();
 
   const surface = browserOnMac() ? SETUP_SURFACE.MAC_BROWSER : SETUP_SURFACE.ELSEWHERE;
@@ -174,7 +173,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const finishing = useRef(false);
 
   const leave = (skipped: boolean) =>
-    countSetupStepLeft({ step, audience }, { skipped, keys: keys.data, github: github.reached });
+    countSetupStepLeft({ step, audience }, { skipped, keys, github: github.reached });
 
   const finish = () => {
     if (leftTeam === undefined) return finishNow();
@@ -275,7 +274,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           if (team !== undefined && listed !== undefined) tasks.onChooseWorkspace(listed);
           countSetupStepLeft(
             { step, audience: chosen },
-            { skipped: false, keys: keys.data, github: github.reached },
+            { skipped: false, keys, github: github.reached },
           );
           move({ audience: chosen, at: at + 1 });
         }}

@@ -14,7 +14,10 @@ function automationsFollow<Kind extends (typeof AUTOMATION_FOLLOW)[keyof typeof 
   } as const;
 }
 
-export function workspaceAutomationsQuery(workspaceId: string | undefined) {
+export function workspaceAutomationsQuery(
+  workspaceId: string | undefined,
+  { rests }: { readonly rests?: true } = {},
+) {
   return liveReadQuery(
     LIVE_READ.AUTOMATIONS,
     workspaceId === undefined
@@ -22,6 +25,7 @@ export function workspaceAutomationsQuery(workspaceId: string | undefined) {
       : {
           ids: [workspaceId],
           follow: automationsFollow(AUTOMATION_FOLLOW.WORKSPACE, workspaceId),
+          ...(rests && { rests }),
         },
   );
 }

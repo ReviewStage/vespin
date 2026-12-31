@@ -20,7 +20,12 @@ import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { useRead, workspaceMembersQuery } from "@repo/host/react";
+import {
+  installedSkillsQuery,
+  useRead,
+  useTransportLiveRead,
+  workspaceMembersQuery,
+} from "@repo/host/react";
 import {
   BUTTON_VARIANT,
   Button,
@@ -49,7 +54,6 @@ import { useMutation } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, useConfirmAtOnce } from "../confirm-act.js";
-import { installedSkillsQuery, useLiveRead } from "../live-reads.js";
 import { SkillCard, SkillMark } from "../tasks/skill-ref.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
 import { ReadFailed } from "./marks.js";
@@ -249,7 +253,7 @@ function ShownSkills({
   workspace: Workspace;
   readerId: string | undefined;
 }): React.JSX.Element {
-  const { held, retry } = useLiveRead(installedSkillsQuery(workspace.id));
+  const { held, retry } = useTransportLiveRead(installedSkillsQuery(workspace.id));
   const [adding, setAdding] = useState(false);
   const [opening, setOpening] = useState(0);
 

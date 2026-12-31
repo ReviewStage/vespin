@@ -4,14 +4,13 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { hostsQuery, useRead } from "@repo/host/react";
+import { hostsQuery, providerKeysQuery, useRead, useTransportLiveRead } from "@repo/host/react";
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useRef } from "react";
 import { useKeptChoice } from "./desktop/chosen-workspace.js";
 import {
   accountPreferencesQuery,
   modelsQuery,
-  providerKeysQuery,
   retryLiveRead,
   useHeld,
   useLiveRead,
@@ -95,7 +94,7 @@ export function useOfferedModelsQuery() {
 }
 
 export function useProviderKeys(workspaceId: string | undefined) {
-  return useLiveRead(providerKeysQuery(useAccountKey(), workspaceId));
+  return useTransportLiveRead(providerKeysQuery(useAccountKey(), workspaceId));
 }
 
 export function useOfferedModels(drawing = true) {

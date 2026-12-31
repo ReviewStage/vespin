@@ -16,6 +16,8 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SELECTION_WORDS } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { githubTokenQuery, useRead } from "@repo/host/react";
 import {
   Badge,
   CHECKBOX_SIZE,
@@ -42,7 +44,7 @@ import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-quer
 import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
-import { githubTokenQuery, repositoryListsQuery } from "../live-reads.js";
+import { repositoryListsQuery } from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { replayMaskedError } from "./marks.js";
@@ -138,13 +140,12 @@ function countOf(checked: number): string | undefined {
 
 export function useHeldToken(): boolean | undefined {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const held = useQuery(githubTokenQuery(accountId));
+  const held = useRead(githubTokenQuery(accountId));
 
-  const token = held.data?.token;
+  if (held.standing === HELD_STANDING.NEVER) return undefined;
+  const token = heldValue(held)?.token;
 
-  if (held.data === undefined && !held.isError) return undefined;
-
-  return !held.isError && token != null && token.sending !== true;
+  return token != null && token.sending !== true;
 }
 
 function useManages(workspaceId: string): boolean {

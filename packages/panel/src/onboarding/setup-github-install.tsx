@@ -1,8 +1,10 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
+import { heldValue } from "@repo/host/held-read";
+import { githubTokenQuery, useRead } from "@repo/host/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { githubTokenQuery, repositoryListsQuery } from "../live-reads.js";
+import { repositoryListsQuery } from "../live-reads.js";
 import { GitHubTokenPaste, useGitHubTokenSave } from "../settings/github-dialog.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { AppInstall, type GitHubReached, GitHubSetup } from "./setup-github.js";
@@ -15,15 +17,9 @@ function useInstalled(workspaceId: string): boolean | undefined {
 
 function useVerifiedToken(): boolean {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const held = useQuery(githubTokenQuery(accountId));
-  const token = held.data?.token;
+  const token = heldValue(useRead(githubTokenQuery(accountId)))?.token;
 
-  return (
-    !held.isError &&
-    token != null &&
-    token.sending !== true &&
-    token.status === GITHUB_TOKEN_STATUS.VERIFIED
-  );
+  return token != null && token.sending !== true && token.status === GITHUB_TOKEN_STATUS.VERIFIED;
 }
 
 function InstallChoice({

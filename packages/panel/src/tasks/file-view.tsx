@@ -3,6 +3,8 @@ import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TASK_CALL_FAILURE, type TasksTreeAnswer } from "@repo/features/tasks-view";
 import { loadingWords } from "@repo/features/words";
+import { heldValue } from "@repo/host/held-read";
+import { installedSkillsQuery, useRead } from "@repo/host/react";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -32,7 +34,7 @@ import { isComposingKey } from "@repo/ui/composing-key";
 import { KEY_LAYERS } from "@repo/ui/escape-dismisses";
 import { FolderTreeIcon } from "@repo/ui/icons";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   type ComponentProps,
   Fragment,
@@ -51,7 +53,6 @@ import { useTabActions } from "../desktop/strip-tabs.js";
 import { unreadShown } from "../failure-report.js";
 import type { ReadFolder } from "../file-tree/contract.js";
 import {
-  installedSkillsQuery,
   readHeld,
   repositoryFileQuery,
   repositoryFolderQuery,
@@ -767,7 +768,7 @@ export function SkillFileView({
   history: FileHistory;
 }): React.JSX.Element {
   const { read, retry } = useSkillContent(place.workspaceId, place.skillId);
-  const listed = useQuery(installedSkillsQuery(place.workspaceId)).data;
+  const listed = heldValue(useRead(installedSkillsQuery(place.workspaceId)));
   const removed = listed !== undefined && !listed.some((each) => each.id === place.skillId);
   const ready = !removed && read.kind === SKILL_CONTENT_READ.READ;
 

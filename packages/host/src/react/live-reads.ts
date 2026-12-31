@@ -213,8 +213,7 @@ export function useLiveRead<Read extends LiveReadName>(
   return { held, retry, retrying };
 }
 
-function useFollowsHeld(queries: readonly LiveReadQuery<LiveReadName>[]): void {
-  const hold = useFollowHold();
+export function useHeldBeforeReleased(holdAll: () => readonly (() => void)[]): void {
   const releases = useRef<readonly (() => void)[]>([]);
 
   const holdThenRelease = useCallback((next: readonly (() => void)[]) => {
@@ -222,11 +221,14 @@ function useFollowsHeld(queries: readonly LiveReadQuery<LiveReadName>[]): void {
     releases.current = next;
   }, []);
 
-  useEffect(
-    () => holdThenRelease(queries.map((query) => hold(query))),
-    [hold, holdThenRelease, queries],
-  );
+  useEffect(() => holdThenRelease(holdAll()), [holdAll, holdThenRelease]);
   useEffect(() => () => holdThenRelease([]), [holdThenRelease]);
+}
+
+function useFollowsHeld(queries: readonly LiveReadQuery<LiveReadName>[]): void {
+  const hold = useFollowHold();
+
+  useHeldBeforeReleased(useCallback(() => queries.map((query) => hold(query)), [hold, queries]));
 }
 
 export function useHeldList<Read extends LiveReadName>(
