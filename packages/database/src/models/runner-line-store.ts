@@ -26,12 +26,18 @@ import { agentTable } from "../schemas/agent.js";
 import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { type RunnerLineFile, runnerLine } from "../schemas/runner-line.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { agentAtWork, startedTurn } from "./turn-standing.js";
 import { agentReachableBy } from "./workspace-store.js";
 
 type RunnerLineEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const RUNNER_LINE_EXPIRY = Duration.days(1);
+
+const RUNNER_LINE_RETENTION = {
+  KEEP: Duration.days(30),
+  ROWS_PER_BATCH: 5_000,
+} as const;
 
 export const ANY_LAUNCH = 0;
 
@@ -121,6 +127,26 @@ const deleteExpired = SqlSchema.void({
 function awaitsOpenTurn() {
   return awaitsTurnIn(inArray(turns.status, [...TURN_UNFINISHED]));
 }
+
+const deleteRetired = SqlSchema.findAll({
+  Request: Schema.Struct({ before: Schema.Date, rows: Schema.Int }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ before, rows }) =>
+    Database.use((db) => {
+      const retired = db
+        .select({ id: runnerLine.id })
+        .from(runnerLine)
+        .where(and(lt(runnerLine.createdAt, before), not(awaitsOpenTurn())))
+        .orderBy(asc(runnerLine.createdAt))
+        .limit(rows)
+        .for("update", { skipLocked: true });
+
+      return db
+        .delete(runnerLine)
+        .where(sql`${runnerLine.id} = any(array(${retired}))`)
+        .returning({ id: runnerLine.id });
+    }),
+});
 
 function messageOfLine() {
   return sql`${messages.clientId} = ${runnerLine.lineId}::text`;
@@ -683,6 +709,18 @@ export function queueRunnerLine(
 
       return Option.map(Option.fromNullishOr(rows[0]), (row) => row.seq);
     }),
+  );
+}
+
+export function pruneRunnerLines(now: Date): RunnerLineEffect<number> {
+  return Effect.map(
+    deletingAttachments(
+      deleteRetired({
+        before: new Date(now.getTime() - Duration.toMillis(RUNNER_LINE_RETENTION.KEEP)),
+        rows: RUNNER_LINE_RETENTION.ROWS_PER_BATCH,
+      }),
+    ),
+    (deleted) => deleted.length,
   );
 }
 
