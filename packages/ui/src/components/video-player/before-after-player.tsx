@@ -6,13 +6,7 @@ import { ReplayPrivate } from "../../session-replay-marks.js";
 import { BUTTON_VARIANT, IconButton } from "../button/button.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
 import { EDGE_CLIP_ELEMENT, EDGE_CLIP_LAYOUT, EdgeClip } from "../edge-clip/edge-clip.js";
-import {
-  MEDIA_SPEEDS,
-  NORMAL_SPEED,
-  nextSpeed,
-  SpeedButton,
-  toggleOf,
-} from "../media-controls/media-controls.js";
+import { NORMAL_SPEED, SpeedMenu, toggleOf } from "../media-controls/media-controls.js";
 import { playheadText } from "../media-controls/playhead-text.js";
 import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import { SLIDER_LENGTH, SLIDER_LOOK, Slider } from "../slider/slider.js";
@@ -278,8 +272,7 @@ export function BeforeAfterPlayer({
     setAt(step.timeMs / MS_PER_SECOND);
   };
 
-  const cycleSpeed = () => {
-    const next = nextSpeed(MEDIA_SPEEDS.VIDEO, speed);
+  const chooseSpeed = (next: number) => {
     setSpeedState(next);
 
     if (beforeRef.current !== null) beforeRef.current.playbackRate = next;
@@ -376,7 +369,7 @@ export function BeforeAfterPlayer({
           segments={segments.length > 0 ? segments : undefined}
           onChange={seekBoth}
         />
-        <SpeedButton speed={speed} variant={BUTTON_VARIANT.QUIET} onPress={cycleSpeed} />
+        <SpeedMenu speed={speed} variant={BUTTON_VARIANT.QUIET} onChoose={chooseSpeed} />
         {expand === undefined ? null : (
           <Tooltip label={BEFORE_AFTER_LABEL.EXPAND} fixedCopy>
             <IconButton

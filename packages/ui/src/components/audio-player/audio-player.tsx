@@ -9,11 +9,9 @@ import { BUTTON_CORNERS, BUTTON_VARIANT, ICON_BUTTON_SIZE, IconButton } from "..
 import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
 import {
   MEDIA_PILL,
-  MEDIA_SPEEDS,
   mediaKey,
   NORMAL_SPEED,
-  nextSpeed,
-  SpeedButton,
+  SpeedMenu,
   setSpeed,
   toggleOf,
 } from "../media-controls/media-controls.js";
@@ -298,10 +296,10 @@ export function AudioPlayer({
   const play = <PlayButton playing={playback.playing} onPress={() => toggleOf(audio.current)} />;
 
   const speed = (
-    <SpeedButton
+    <SpeedMenu
       speed={playback.speed}
       variant={BUTTON_VARIANT.SUBTLE}
-      onPress={() => setSpeed(audio.current, nextSpeed(MEDIA_SPEEDS.CLIP, playback.speed))}
+      onChoose={(next) => setSpeed(audio.current, next)}
     />
   );
 
@@ -345,7 +343,7 @@ export function AudioPlayer({
       tabIndex={-1}
       role="group"
       aria-label={label === "" ? AUDIO_LABEL.PLAYER : `${AUDIO_LABEL.CLIP}: ${label}`}
-      onKeyDownCapture={(event) => mediaKey(event, audio.current, MEDIA_SPEEDS.CLIP)}
+      onKeyDownCapture={(event) => mediaKey(event, audio.current)}
     >
       {/* biome-ignore lint/a11y/useMediaCaption: an agent's sound clip has no captions to carry. */}
       <audio

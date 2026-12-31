@@ -259,6 +259,12 @@ function layerOf(opener: HTMLElement): MenuLayer {
   return opener.closest('[aria-modal="true"]') === null ? MENU_LAYER.WINDOW : MENU_LAYER.DIALOG;
 }
 
+function homeOf(opener: HTMLElement): HTMLElement {
+  const full = document.fullscreenElement;
+
+  return full instanceof HTMLElement && full.contains(opener) ? full : document.body;
+}
+
 interface ButtonBox {
   left: number;
   right: number;
@@ -1651,6 +1657,7 @@ function FloatingMenu({
         className="ui-menu"
         aria-label={label}
         layer={layer}
+        container={homeOf(opener)}
         anchor={anchor}
         side={hung.grow === MENU_GROW.UP ? "top" : "bottom"}
         align={placement.align === MENU_ALIGN.END ? "end" : "start"}
@@ -2117,6 +2124,6 @@ export function Menu(props: MenuProps): React.ReactPortal {
     ) : (
       <FloatingMenu {...props} groups={inlinePages(props.groups)} />
     ),
-    document.body,
+    homeOf(props.menu.opener),
   );
 }
