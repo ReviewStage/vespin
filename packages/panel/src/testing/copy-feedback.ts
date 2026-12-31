@@ -19,6 +19,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
 import { useDraftsOwner } from "../composer-drafts.js";
 import { PanelHostData } from "../host-data.js";
+import { PanelHostRead } from "../host-read.js";
 import { IntegrationStatusesProvider } from "../integration-statuses.js";
 import { LiveReadSubscription } from "../live-reads.js";
 import { appStateQuery, followAppState } from "../use-app-state.js";
@@ -103,8 +104,12 @@ function TestAppStateSubscription({ children }: { children: ReactNode }): ReactE
   return createElement(
     PanelHostData,
     { client, taskList: following.taskList },
-    createElement(LiveReadSubscription),
-    children,
+    createElement(
+      PanelHostRead,
+      { client, taskList: following.taskList },
+      createElement(LiveReadSubscription),
+      children,
+    ),
   );
 }
 

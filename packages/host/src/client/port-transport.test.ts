@@ -460,3 +460,42 @@ it.effect("a window's own state and task list serve every read", () =>
     expect(hearing.size).toBe(0);
   }).pipe(Effect.scoped),
 );
+
+it.effect("a window whose app state has not arrived reads and opens nothing until it does", () =>
+  Effect.gen(function* () {
+    let held: AppState | undefined;
+    const hearing = new Set<() => void>();
+
+    const { calls, reported, transport } = yield* standingOver({
+      snapshot: () => held,
+      subscribe: (hear) => {
+        hearing.add(hear);
+
+        return () => void hearing.delete(hear);
+      },
+      taskList: taskListFollowing().collections,
+    });
+
+    const read = transport.liveRead(LIVE_READ.AGENT_SUGGESTION, suggestionOf("a"));
+    const { heard, hear } = counted();
+    const stop = read.subscribe(hear);
+    yield* settled;
+    expect(read.snapshot()).toBeUndefined();
+    expect(calls).toEqual([]);
+
+    held = {
+      ...initialAppState(TEST_RUN, false, []),
+      ...signedIn("ada"),
+      [LIVE_READ.AGENT_SUGGESTION]: { a: { rows: SUGGESTED } },
+      version: 1,
+    };
+
+    for (const tell of hearing) tell();
+    expect(read.snapshot()).toEqual({ rows: SUGGESTED });
+    expect(heard.times).toBe(1);
+    yield* settled;
+    expect(calls).toEqual(["open a"]);
+    expect(reported).toEqual([]);
+    stop();
+  }).pipe(Effect.scoped),
+);

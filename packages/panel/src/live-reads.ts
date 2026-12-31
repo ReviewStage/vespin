@@ -274,11 +274,6 @@ const LIVE_ACTS = {
     ACT_KIND.AGENTS_ORIGIN_RETRY,
     agentIn,
   ),
-  [LIVE_READ.AGENT_SUGGESTION]: followAndRetry(
-    ACT_KIND.AGENTS_SUGGESTION_FOLLOW,
-    ACT_KIND.AGENTS_SUGGESTION_RETRY,
-    agentIn,
-  ),
   [LIVE_READ.PERSON_MACHINES]: followAndRetry(
     ACT_KIND.WORKSPACE_PERSON_MACHINES_FOLLOW,
     ACT_KIND.WORKSPACE_PERSON_MACHINES_RETRY,
@@ -918,9 +913,6 @@ export const thisMacHostQuery = (accountId: string | undefined) =>
 
 export const agentOriginQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.AGENT_ORIGINS, agentId === undefined ? undefined : [agentId]);
-
-export const agentSuggestionQuery = (agentId: string | undefined) =>
-  liveReadQuery(LIVE_READ.AGENT_SUGGESTION, agentId === undefined ? undefined : [agentId]);
 
 export const agentFollowersQuery = (workspaceId: string | undefined, agentId: string | undefined) =>
   liveReadQuery(

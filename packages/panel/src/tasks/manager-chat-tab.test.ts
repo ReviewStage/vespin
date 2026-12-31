@@ -78,6 +78,7 @@ import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/c
 import { threadRow } from "../testing/manager-threads.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { stagedChatReads } from "../testing/staged-chats.js";
+import { suggestionStreams } from "../testing/suggestion-streams.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { agentName } from "./agent-model.js";
 import { ThreadReplies } from "./channel-message.js";
@@ -308,7 +309,11 @@ function kept(id: string, chatId: string, seq: number, fields: Partial<Message>)
 
 type DeviceThreads = Readonly<Record<string, AppHostRead<readonly Message[]>>>;
 
-async function threadOnDevice(chat: readonly Message[], thread: DeviceThreads) {
+async function threadOnDevice(
+  chat: readonly Message[],
+  thread: DeviceThreads,
+  acts: Partial<FakeActPort> = {},
+) {
   installScrollIntoView();
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
   const gone = vi.fn();
@@ -327,7 +332,7 @@ async function threadOnDevice(chat: readonly Message[], thread: DeviceThreads) {
     { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
   ]);
   const marked = vi.fn(() => Promise.resolve({}));
-  Object.assign(fakeActPortCalls(), { [ACT_KIND.AGENTS_MARK_READ]: marked });
+  Object.assign(fakeActPortCalls(), { [ACT_KIND.AGENTS_MARK_READ]: marked, ...acts });
 
   const container = document.body.appendChild(document.createElement("div"));
   const rendered = createRoot(container);
@@ -599,6 +604,57 @@ test("a device's thread whose older replies met no network is logged with that c
     }),
   ]);
   expect(issues).toEqual([]);
+});
+
+test("a thread's reply box shows the reply the host streams for that thread, and follows it as it changes", async () => {
+  const { open, follow } = suggestionStreams();
+  const asked = vi.fn<(key: { readonly agentId: string }) => void>();
+
+  const { container } = await threadOnDevice(
+    [],
+    {
+      a1b2c3d4: {
+        rows: [
+          kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+            text: "Cut the release tonight?",
+          }),
+        ],
+      },
+    },
+    {
+      [ACT_KIND.AGENTS_SUGGESTION_FOLLOW]: (key) => {
+        asked(key);
+
+        return Promise.resolve(follow());
+      },
+    },
+  );
+
+  const ghost = () => container.querySelector(".agent-composer-suggestion")?.textContent;
+
+  const stream = async (threadRoot: string, text: string) => {
+    await act(async () => {
+      for (const tell of open) {
+        await tell({
+          slice: LIVE_READ.AGENT_SUGGESTION,
+          read: { rows: [{ threadRoot, text }] },
+        });
+      }
+    });
+    await settle();
+  };
+
+  expect(asked).toHaveBeenCalledExactlyOnceWith({ agentId: MANAGER });
+  expect(ghost()).toBeUndefined();
+
+  await stream("a1b2c3d4", "Merge it.");
+  await vi.waitFor(() => expect(ghost()).toBe("Merge it."));
+
+  await stream("a1b2c3d4", "Ship it.");
+  await vi.waitFor(() => expect(ghost()).toBe("Ship it."));
+
+  await stream("e5f6a7b8", "Another thread's reply.");
+  await vi.waitFor(() => expect(ghost()).toBeUndefined());
 });
 
 test("a thread is gone only once the service confirmed the device's empty read of it", async () => {

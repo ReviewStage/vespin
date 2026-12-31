@@ -4,9 +4,8 @@ import type { AgentSuggestion } from "@repo/features/agent-suggestion-live";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateDelivery } from "@repo/host/app-state";
-import type { LiveReadEvent, PortActResult } from "@repo/host/contract";
 import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
-import { liveReadQuery, useRead, useShellState } from "@repo/host/react";
+import { agentSuggestionQuery, useRead, useShellState } from "@repo/host/react";
 import type { ShellState } from "@repo/host/read-transport";
 import { act, createElement, Fragment, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -15,6 +14,7 @@ import { PanelRoot } from "./panel-root.js";
 import { queryClient } from "./query-client.js";
 import { fakeActPort, fakeAppBridge } from "./testing/app-bridge.js";
 import { signedInAs } from "./testing/app-state.js";
+import { suggestionStreams } from "./testing/suggestion-streams.js";
 import { followAppState } from "./use-app-state.js";
 
 const AGENT_ID = "agent-1";
@@ -27,14 +27,7 @@ const STREAMED: readonly AgentSuggestion[] = [{ threadRoot: "root", text: "Ship 
 
 const selectOnline = (shell: ShellState) => shell.network.online;
 
-const suggestionQuery = liveReadQuery(LIVE_READ.AGENT_SUGGESTION, {
-  ids: [AGENT_ID],
-  follow: {
-    kind: ACT_KIND.AGENTS_SUGGESTION_FOLLOW,
-    retry: ACT_KIND.AGENTS_SUGGESTION_RETRY,
-    key: { agentId: AGENT_ID },
-  },
-});
+const suggestionQuery = agentSuggestionQuery(AGENT_ID);
 
 let root: Root | undefined;
 let stopFollowing: (() => void) | undefined;
@@ -45,38 +38,6 @@ afterEach(() => {
   stopFollowing?.();
   queryClient.clear();
 });
-
-function suggestionStreams() {
-  const open = new Set<(event: LiveReadEvent) => Promise<void>>();
-
-  const follow = () => {
-    const events = new TransformStream<LiveReadEvent, LiveReadEvent>();
-    const writer = events.writable.getWriter();
-    const reader = events.readable.getReader();
-    const tell = (event: LiveReadEvent) => writer.write(event);
-    open.add(tell);
-
-    const stream: AsyncIteratorObject<LiveReadEvent, undefined, unknown> = {
-      next: async () => {
-        const read = await reader.read();
-
-        return read.done ? { done: true, value: undefined } : { done: false, value: read.value };
-      },
-      return: async () => {
-        open.delete(tell);
-
-        return { done: true, value: undefined };
-      },
-      [Symbol.asyncIterator]: () => stream,
-      [Symbol.asyncDispose]: async () => undefined,
-    };
-
-    // SAFETY: the window reads oRPC's stream as an async iterator alone, which this is.
-    return stream as PortActResult<typeof ACT_KIND.AGENTS_SUGGESTION_FOLLOW>;
-  };
-
-  return { open, follow };
-}
 
 test.each([
   ["a mounted panel", Fragment],
