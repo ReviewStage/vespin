@@ -83,6 +83,7 @@ export interface ViewedPicture {
   readonly subtitle: string | undefined;
   readonly caption: string | undefined;
   readonly mark?: TitleMark | undefined;
+  readonly startSeconds?: number | undefined;
   readonly place: PicturePlace;
 }
 
@@ -222,6 +223,7 @@ async function viewAmong(
   keeping: Keeping,
   members: readonly SetMember[],
   pressed: SetMember,
+  startSeconds: number | undefined,
 ): Promise<void> {
   const placed = await Promise.all(
     members.map(async (member) => ({ member, place: await placeOf(member.drawn) })),
@@ -233,7 +235,11 @@ async function viewAmong(
     .sort((a, b) => a.place.y - b.place.y || a.place.x - b.place.x);
 
   keeping.view(
-    inOrder.map(({ member, place }) => ({ ...member.picture, place })),
+    inOrder.map(({ member, place }) => ({
+      ...member.picture,
+      startSeconds: member === pressed ? startSeconds : undefined,
+      place,
+    })),
     inOrder.findIndex((each) => each.member === pressed),
   );
 }
@@ -255,7 +261,9 @@ export function usePictureView(
     [source],
   );
 
-  return useMediaView(viewed, name, drawn, caption);
+  const view = useMediaView(viewed, name, drawn, caption);
+
+  return view === undefined ? undefined : () => view();
 }
 
 export function useMediaView(
@@ -263,7 +271,7 @@ export function useMediaView(
   name: string,
   drawn: ThumbnailRef,
   caption?: string | undefined,
-): (() => void) | undefined {
+): ((startSeconds?: number) => void) | undefined {
   const keeping = useContext(KeepingDoor);
   const origin = useContext(OriginDoor);
   const set = useContext(SetDoor);
@@ -300,7 +308,7 @@ export function useMediaView(
 
   if (keeping === undefined || viewed === undefined) return undefined;
 
-  return () => {
+  return (startSeconds) => {
     const members = set === undefined ? [] : [...set];
 
     const pressed = members.find((each) => each.drawn === drawn) ?? {
@@ -308,7 +316,7 @@ export function useMediaView(
       drawn,
     };
 
-    void viewAmong(keeping, members.includes(pressed) ? members : [pressed], pressed);
+    void viewAmong(keeping, members.includes(pressed) ? members : [pressed], pressed, startSeconds);
   };
 }
 

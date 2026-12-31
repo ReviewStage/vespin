@@ -271,6 +271,7 @@ struct PictureEntry {
   let title: String
   let subtitle: String?
   let caption: String?
+  let startSeconds: Double?
   let mark: TitleMark?
   let first: UIImage?
 }
@@ -321,6 +322,9 @@ final class VideoPage: UIViewController, ViewerPage {
     self.onTap = onTap
     player = AVPlayer(playerItem: AVPlayerItem(asset: videoAsset(entry)))
     player.audiovisualBackgroundPlaybackPolicy = .pauses
+    if let start = entry.startSeconds {
+      player.seek(to: CMTime(seconds: start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -1785,6 +1789,7 @@ struct ShownPicture: Record {
   @Field var title: String = ""
   @Field var subtitle: String?
   @Field var caption: String?
+  @Field var startSeconds: Double?
   @Field var markAsset: String?
   @Field var markInkLight: String?
   @Field var markInkDark: String?
@@ -1903,7 +1908,7 @@ public final class PictureViewerModule: Module {
         case .picture: thumbnail(at: place, under: presenter.view, in: window)?.image
         case .video: at == index ? videoThumbnail(of: source, at: place, under: presenter.view)?.image : nil
         }
-        return PictureEntry(kind: kind, headers: shown.headers ?? [:], source: source, place: place, title: shown.title, subtitle: shown.subtitle, caption: caption, mark: mark, first: first)
+        return PictureEntry(kind: kind, headers: shown.headers ?? [:], source: source, place: place, title: shown.title, subtitle: shown.subtitle, caption: caption, startSeconds: shown.startSeconds, mark: mark, first: first)
       }
       guard entries.count == pictures.count else { return false }
 
