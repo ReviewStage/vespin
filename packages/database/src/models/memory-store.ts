@@ -15,7 +15,7 @@ import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
-import { memory, memoryRecall } from "../schemas/memory.js";
+import { memory } from "../schemas/memory.js";
 import { task } from "../schemas/task.js";
 import { lockOrganizationRow } from "./organization-store.js";
 import { agentVisibleTo, reachesWorkspace } from "./workspace-store.js";
@@ -265,14 +265,15 @@ const countPoolMemories = SqlSchema.findAll({
 
 const findLeastRecentlyUsed = findRows({
   Request: Schema.Struct({ ...PoolSchema.fields, limit: Schema.Number }),
-  execute: (key) => {
-    const lastRecalled = sql`(select max(${memoryRecall.recalledAt}) from ${memoryRecall} where ${memoryRecall.memoryId} = ${memory.id})`;
-
-    return key.db
+  execute: (key) =>
+    key.db
       .selectMemories(ROW_COLUMNS, and(inPool(key), isNull(memory.pinnedAt)))
-      .orderBy(sql`greatest(${memory.updatedAt}, ${lastRecalled})`, memory.createdAt, memory.id)
-      .limit(key.limit);
-  },
+      .orderBy(
+        sql`greatest(${memory.updatedAt}, ${memory.lastRecalledAt})`,
+        memory.createdAt,
+        memory.id,
+      )
+      .limit(key.limit),
 });
 
 const deleteMemories = findRows({

@@ -2207,12 +2207,12 @@ it.layer(getTestDB())(
 
       it.effect("no workspace logs a recall of another's memory, nor reads another's recalls", () =>
         Effect.gen(function* () {
-          const { owner, workspaceId, source, deploys } = yield* openRecalling;
+          const { owner, workspaceId, deploys } = yield* openRecalling;
           const elsewhere = yield* openWorkspace(owner);
 
-          yield* logMemoryRecalls(elsewhere, [deploys], source);
+          yield* logMemoryRecalls(elsewhere, [deploys]);
           const beforeOwn = yield* tallyMemoryRecalls(workspaceId, [deploys]);
-          yield* logMemoryRecalls(workspaceId, [deploys], source);
+          yield* logMemoryRecalls(workspaceId, [deploys]);
           const recalledAt = yield* Clock.currentTimeMillis;
           const fromElsewhere = yield* tallyMemoryRecalls(elsewhere, [deploys]);
 

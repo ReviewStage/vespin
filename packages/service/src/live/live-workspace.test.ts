@@ -12,6 +12,7 @@ import {
   linkIntegrationInstallation,
   markIntegrationInstallationDeleted,
 } from "@repo/database/models/integration-installation-store";
+import { logMemoryRecalls } from "@repo/database/models/memory-recall-store";
 import { rememberMemory } from "@repo/database/models/memory-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
@@ -28,6 +29,7 @@ import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  openAccount,
   openPrivateManager,
   openWorkspace,
   workspaceDb,
@@ -57,6 +59,7 @@ import type { WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { HostedEnvironment } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
@@ -479,6 +482,71 @@ it.layer(getTestDB())("a workspace's sandbox moved read", (it) => {
 });
 
 it.layer(getTestDB())("a workspace's memories' live read", (it) => {
+  it.effect(
+    "counts a memory's recalls over the last 30 UTC days and dates the last, to its own workspace's members alone",
+    () =>
+      Effect.gen(function* () {
+        const [owner, outsider] = [yield* openAccount, yield* openAccount];
+        const workspaceId = yield* openWorkspace(owner);
+        const elsewhere = yield* openWorkspace(outsider);
+
+        const keep = (userId: string, workspace: string, text: string) =>
+          Effect.map(
+            Effect.flatMap(memberDb(userId), (db) =>
+              rememberMemory(db, workspace, text, undefined),
+            ),
+            (kept) => ("memory" in kept ? kept.memory.id : assert.fail(kept.kind)),
+          );
+
+        const deploys = yield* keep(owner, workspaceId, "Deployments go out from main.");
+        yield* keep(owner, workspaceId, "Store tests run on PGlite.");
+        yield* keep(outsider, elsewhere, "Pricing lives in billing.");
+
+        for (const instant of [
+          "2026-11-10T23:59:59Z",
+          "2026-11-11T00:00:00Z",
+          "2026-12-10T09:00:00Z",
+        ]) {
+          yield* TestClock.setTime(Date.parse(instant));
+          yield* logMemoryRecalls(workspaceId, [deploys]);
+          yield* logMemoryRecalls(elsewhere, [deploys]);
+        }
+
+        const recallsRead = (bearer: string, workspace: string) =>
+          Effect.gen(function* () {
+            const polled = yield* ask({
+              bearer,
+              path: `/api/live/workspace-memories?workspaceId=${workspace}`,
+            });
+
+            assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
+            const answer = Schema.decodeUnknownSync(WORKSPACE_MEMORIES_READ.answer)(polled.body);
+
+            const { memories } = Schema.decodeUnknownSync(WORKSPACE_MEMORIES_READ.rows)({
+              memories: answer.queries.memories.rows,
+            });
+
+            return memories.map((row) => [row.text, row.recalls30d, row.lastRecalledAt]).sort();
+          });
+
+        assert.deepEqual(yield* recallsRead(owner, workspaceId), [
+          ["Deployments go out from main.", 2, Date.parse("2026-12-10T09:00:00Z")],
+          ["Store tests run on PGlite.", 0, null],
+        ]);
+        assert.deepEqual(yield* recallsRead(outsider, elsewhere), [
+          ["Pricing lives in billing.", 0, null],
+        ]);
+
+        yield* TestClock.setTime(Date.parse("2026-12-11T00:00:00Z"));
+
+        assert.deepEqual((yield* recallsRead(owner, workspaceId))[0], [
+          "Deployments go out from main.",
+          1,
+          Date.parse("2026-12-10T09:00:00Z"),
+        ]);
+      }),
+  );
+
   it.effect(
     "a member is answered every memory of their workspace polled, named by its keeper and forgettable by its keeper and an owner but no other member; a member of another workspace reads only their own, and is not found asking for this one",
     () =>
