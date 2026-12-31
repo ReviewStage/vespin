@@ -679,6 +679,7 @@ export function agentPullRequests(
     const urls = new Map<string, string>();
 
     const published = yield* heldFetch<typeof LIVE_READ.PULL_REQUEST_PUBLISHED, string>({
+      slice: LIVE_READ.PULL_REQUEST_PUBLISHED,
       kept:
         dependencies.kept === undefined
           ? NOT_STORED
@@ -870,6 +871,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -905,6 +907,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_PULL_REQUEST,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -924,6 +927,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -941,6 +945,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -968,6 +973,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -982,6 +988,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_REVIEW_OPTIONS,
       RepositoryPullRequestKey
     >({
+      slice: LIVE_READ.REPOSITORY_REVIEW_OPTIONS,
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -994,6 +1001,7 @@ export function repositoryPullRequestParts(
 
     const viewed: HeldFetch<RepositoryPullRequestKey, RepositoryPullRequestViewedAnswerView> =
       yield* heldFetch<typeof LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED, RepositoryPullRequestKey>({
+        slice: LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED,
         empty: NO_KEYS_HELD,
         path: repositoryPathOf,
         gate,

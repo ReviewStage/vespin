@@ -1,5 +1,5 @@
 import type { MachineAskAnsweredView } from "@repo/features/agent-view";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   MACHINE_ASKS_READ,
   type MachineAskLiveRow,
@@ -39,6 +39,7 @@ export function heldMachineAsks(
   dependencies: MachineAsksFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.MACHINE_ASKS, string>({
+    slice: LIVE_READ.MACHINE_ASKS,
     kept: ephemeral(NOT_KEPT.MOMENT),
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],

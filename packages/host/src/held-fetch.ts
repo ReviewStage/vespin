@@ -57,6 +57,7 @@ export function unfetched(
 }
 
 export function heldFetch<Slice extends SliceKeyed, Key>(options: {
+  readonly slice: Slice;
   readonly empty: AppState[Slice];
   readonly path: (key: Key) => HostReadKeyPath<Slice>;
   readonly gate: () => boolean;
@@ -152,6 +153,7 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
       );
 
     const slice: HeldSlice<Key> & HeldRows<Key, Rows> = yield* heldSlice<Slice, Key>({
+      slice: options.slice,
       empty: options.empty,
       path: options.path,
       gate: options.gate,

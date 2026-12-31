@@ -20,7 +20,7 @@ import {
   integrationConnectionOf,
   integrationToolsAnswerSchema,
 } from "@repo/features/integration-wire";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { MCP_CLIENTS_CALL_FAILURE, type McpClientsView } from "@repo/features/mcp-client-view";
 import { type McpClientsAnswer, mcpClientsAnswerSchema } from "@repo/features/mcp-client-wire";
 import { declaredWrite, type EntityPool } from "@repo/sync";
@@ -188,6 +188,7 @@ export function composeIntegrations(
     });
 
     const tools = yield* heldFetch<typeof LIVE_READ.INTEGRATION_TOOLS, ToolsKey>({
+      slice: LIVE_READ.INTEGRATION_TOOLS,
       kept: keptIntegrationTools(dependencies.held),
       empty: NO_KEYS_HELD,
       path: ({ workspaceId, server }) => [workspaceId, server],
@@ -211,6 +212,7 @@ export function composeIntegrations(
     });
 
     const clients = yield* heldFetch<typeof LIVE_READ.MCP_CLIENTS, string>({
+      slice: LIVE_READ.MCP_CLIENTS,
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
