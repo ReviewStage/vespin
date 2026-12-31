@@ -27,18 +27,20 @@ interface StateReads extends Pick<HostReadTransport, "shell" | "taskList"> {
 }
 
 function shellReader(state: WindowState): () => ShellState {
-  let from = state.snapshot();
-
-  let shell: ShellState = Struct.pick(from, SHELL_FIELDS);
+  let read: { readonly from: AppState; readonly shell: ShellState } | undefined;
 
   return () => {
     const now = state.snapshot();
 
-    if (now === from) return shell;
-    from = now;
+    if (read?.from === now) return read.shell;
+    const held = read?.shell;
 
-    if (SHELL_FIELDS.some((field) => shell[field] !== now[field]))
-      shell = Struct.pick(now, SHELL_FIELDS);
+    const shell =
+      held !== undefined && SHELL_FIELDS.every((field) => held[field] === now[field])
+        ? held
+        : Struct.pick(now, SHELL_FIELDS);
+
+    read = { from: now, shell };
 
     return shell;
   };
