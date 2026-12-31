@@ -63,6 +63,7 @@ const FEEDBACK_DISPLAY = {
     "chip-compact-inset",
     "chip-field",
     "chip-field-half",
+    "chip-field-wide",
     "chip-inset",
     "chip-inset-wide",
     "chip-min-field",
