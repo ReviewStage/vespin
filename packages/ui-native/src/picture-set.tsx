@@ -4,7 +4,7 @@ import { tileHeard } from "./media-run-model.js";
 import { Picture } from "./picture.js";
 import type { PictureRef } from "./picture-source.js";
 import { useRecycledRow } from "./recycled-row.js";
-import { LAYOUT_SIZE, SPACE } from "./tokens/space.js";
+import { LAYOUT_MARGIN, LAYOUT_SIZE, SPACE } from "./tokens/space.js";
 import { Video } from "./video.js";
 
 const UNNAMED = "Picture";
@@ -15,6 +15,15 @@ const styles = StyleSheet.create({
   atEnd: { justifyContent: "flex-end" },
   tile: { width: LAYOUT_SIZE.MEDIA_TILE },
 });
+
+export type StripBleed = { readonly start: number; readonly end: number };
+
+export const MESSAGE_BLEED: StripBleed = {
+  start: LAYOUT_SIZE.MESSAGE.WORDS_INSET,
+  end: LAYOUT_MARGIN.NARROW,
+};
+
+const NO_BLEED: StripBleed = { start: 0, end: 0 };
 
 export type SetPicture = {
   readonly key: string;
@@ -74,9 +83,11 @@ function SetMedia({
 export function PictureSet({
   pictures,
   atEnd = false,
+  bleed = NO_BLEED,
 }: {
   readonly pictures: readonly SetPicture[];
   readonly atEnd?: boolean | undefined;
+  readonly bleed?: StripBleed | undefined;
 }) {
   const row = useRecycledRow();
   const [first] = pictures;
@@ -91,8 +102,12 @@ export function PictureSet({
       horizontal
       alwaysBounceHorizontal={false}
       showsHorizontalScrollIndicator={false}
-      style={styles.strip}
-      contentContainerStyle={[styles.tiles, atEnd ? styles.atEnd : null]}
+      style={[styles.strip, { marginStart: -bleed.start, marginEnd: -bleed.end }]}
+      contentContainerStyle={[
+        styles.tiles,
+        { paddingStart: bleed.start, paddingEnd: bleed.end },
+        atEnd ? styles.atEnd : null,
+      ]}
       testID="media-strip"
     >
       {pictures.map((picture) => (
