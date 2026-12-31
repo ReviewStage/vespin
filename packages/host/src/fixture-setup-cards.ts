@@ -35,7 +35,7 @@ import {
 } from "@repo/features/setup-proposal-wire";
 import { SETUP_RESULT, type SetupResult } from "@repo/features/tool-call-model";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
-import { SOUND_WHEN } from "@repo/settings";
+import { SETTINGS_PAGE, SOUND_WHEN } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
@@ -142,6 +142,17 @@ function machineCommandsAsk(machine: string, subject: string): Omit<SetupAsk, "t
     title: `Terminal commands on ${machine}`,
     subject,
     change: { from: MACHINE_COMMAND_MODE.ASK, to: MACHINE_COMMAND_MODE.ALWAYS },
+  };
+}
+
+function customMcpAsk(name: string, url: string): Omit<SetupAsk, "type"> {
+  return {
+    card: SETUP_CARD.HAND_OFF,
+    key: SETTINGS_PAGE.CONNECTED_ACCOUNTS,
+    title: `Add ${name}`,
+    subject: name,
+    facts: [{ label: "Server", words: url }],
+    proposal: { name, url },
   };
 }
 
@@ -361,6 +372,33 @@ const SETUP_CASES: readonly SetupCase[] = [
     said: "Let agents run commands on MacBook Pro without asking you?",
     ask: machineCommandsAsk("MacBook Pro", "5e7c0a12-0000-4ab7-92df-00000000d1a6"),
     reply: INBOX_REPLY.APPROVED,
+  },
+  {
+    chatId: "c0a1e21b",
+    n: 21,
+    said: "Your release tracker has an MCP server. Add it and I can file the release's issues there.",
+    ask: customMcpAsk("release-tracker", "https://tracker.example.com/mcp"),
+  },
+  {
+    chatId: "c0a1e21c",
+    n: 22,
+    said: "staging-tools would let me check the staging build before each release.",
+    ask: customMcpAsk("staging-tools", "https://tools.example.net/mcp"),
+    reply: INBOX_REPLY.DONE,
+  },
+  {
+    chatId: "c0a1e21d",
+    n: 23,
+    said: "team-wiki would let me read the release checklist.",
+    ask: customMcpAsk("team-wiki", "https://mcp.example.org/mcp"),
+    reply: INBOX_REPLY.DONE,
+  },
+  {
+    chatId: "c0a1e21e",
+    n: 24,
+    said: "status-page would let me post an incident when a release goes wrong.",
+    ask: customMcpAsk("status-page", "https://status.example.com/mcp"),
+    reply: INBOX_REPLY.DECLINED,
   },
 ];
 
