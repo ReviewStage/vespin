@@ -16,8 +16,7 @@ import { usageDay } from "./usage-range.js";
 const WORDS = {
   WORKSPACE_WHOSE: "The workspace's",
   OWN_WHOSE: "Your",
-  MEMBER_WHOSE: "This member's",
-  memberWhose: (name: string) => (name.endsWith("s") ? `${name}'` : `${name}'s`),
+  nameWhose: (name: string) => (name.endsWith("s") ? `${name}'` : `${name}'s`),
   READ_FAILED: "Couldn't load activity.",
 } as const;
 
@@ -70,18 +69,22 @@ function ActivitySkeleton(): React.JSX.Element {
   );
 }
 
-export function MemberActivity({
+export function FilteredActivity({
   workspaceId,
   manages,
   userId,
+  managerAgentId,
   whose,
 }: {
   workspaceId: string;
   manages: boolean;
-  userId: string;
+  userId?: string | undefined;
+  managerAgentId?: string | undefined;
   whose: string;
 }): React.JSX.Element {
-  const activity = useQuery(billingActivityQuery(workspaceId, undefined, manages, userId));
+  const activity = useQuery(
+    billingActivityQuery(workspaceId, undefined, manages, userId, managerAgentId),
+  );
 
   if (activity.data === undefined && activity.isError) {
     return (
@@ -101,33 +104,46 @@ export function MemberActivity({
   return <AgentsCalendar answer={activity.data} whose={whose} />;
 }
 
+function filteredWhose(memberName: string | undefined, managerName: string | undefined): string {
+  const name = memberName ?? managerName;
+
+  return name === undefined ? WORDS.WORKSPACE_WHOSE : WORDS.nameWhose(name);
+}
+
 export function UsageActivitySection({
   workspaceId,
   manages,
   member,
   memberName,
+  manager,
+  managerName,
 }: {
   workspaceId: string;
   manages: boolean;
   member?: string | undefined;
   memberName?: string | undefined;
+  manager?: string | undefined;
+  managerName?: string | undefined;
 }): React.JSX.Element {
+  const filtered = member !== undefined || manager !== undefined;
+
   const activity = useQuery({
     ...billingActivityQuery(workspaceId, undefined, manages),
-    enabled: member === undefined,
+    enabled: !filtered,
   });
 
-  if (member !== undefined) {
+  if (filtered) {
     return (
       <SettingsSection
         {...settingsSectionHead(SECTION.USAGE_ACTIVITY)}
         frame={SETTINGS_SECTION_FRAME.NONE}
       >
-        <MemberActivity
+        <FilteredActivity
           workspaceId={workspaceId}
           manages={manages}
           userId={member}
-          whose={memberName === undefined ? WORDS.MEMBER_WHOSE : WORDS.memberWhose(memberName)}
+          managerAgentId={manager}
+          whose={filteredWhose(memberName, managerName)}
         />
       </SettingsSection>
     );

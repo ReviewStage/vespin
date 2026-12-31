@@ -104,7 +104,7 @@ import { PlaceholderScope } from "../placeholder-scope.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
 import type { PersonLanding } from "../places/routed-exits.js";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
-import { MemberActivity } from "../settings/usage-activity.js";
+import { FilteredActivity } from "../settings/usage-activity.js";
 import { MemberUsage } from "../settings/usage-overview.js";
 import { useShortcutTargetsOf } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
@@ -566,7 +566,7 @@ function PersonUsage({
     >
       <Stack key={workspace.id} gap={GAP.BLOCK}>
         <MemberUsage workspaceId={workspace.id} userId={userId} manages={manages} />
-        <MemberActivity
+        <FilteredActivity
           workspaceId={workspace.id}
           userId={userId}
           manages={manages}
