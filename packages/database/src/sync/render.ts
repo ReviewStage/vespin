@@ -79,6 +79,15 @@ function ownTopics(table: SyncTable, record: Record): readonly string[] {
   ];
 }
 
+function lookupKey({ by, via }: SyncTableLookup, record: Record): string {
+  const own = `${record}.${quoteIdentifier(by)}`;
+
+  if (via === undefined) return own;
+  const table = quoteIdentifier(via.table);
+
+  return `(SELECT ${table}.${quoteIdentifier(via.to)} FROM ${table} WHERE ${table}.${quoteIdentifier(via.key)} = ${own})`;
+}
+
 function lookedUp(
   lookup: SyncTableLookup,
   topics: readonly SyncColumnTopic[],
@@ -91,7 +100,7 @@ function lookedUp(
     "sync_topics := sync_topics || coalesce((",
     `\t\t\tSELECT jsonb_agg("sync_lookup"."topic") FROM ${parent}`,
     `\t\t\tCROSS JOIN LATERAL (VALUES ${pairs}) AS "sync_lookup"("topic")`,
-    `\t\t\tWHERE ${parent}.${quoteIdentifier(lookup.key)} = ${record}.${quoteIdentifier(lookup.by)}`,
+    `\t\t\tWHERE ${parent}.${quoteIdentifier(lookup.key)} = ${lookupKey(lookup, record)}`,
     "\t\t), '[]');",
   ].join("\n");
 }
@@ -248,7 +257,11 @@ export function renderSyncTable(table: SyncTable): SyncStatements {
     ),
     create: [
       functionStatement(table),
-      `CREATE TRIGGER ${quoteIdentifier(SYNC_TRIGGER.WRITE)} AFTER INSERT OR DELETE ON ${on} FOR EACH ROW ${execute};`,
+      ...(table.updatesOnly
+        ? []
+        : [
+            `CREATE TRIGGER ${quoteIdentifier(SYNC_TRIGGER.WRITE)} AFTER INSERT OR DELETE ON ${on} FOR EACH ROW ${execute};`,
+          ]),
       `CREATE TRIGGER ${quoteIdentifier(SYNC_TRIGGER.UPDATE)} AFTER UPDATE ON ${on} FOR EACH ROW WHEN (${updateCondition(table)}) ${execute};`,
     ],
   };

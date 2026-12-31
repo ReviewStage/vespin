@@ -259,6 +259,42 @@ it.layer(getTestDB())("the message mirror", (it) => {
     }),
   );
 
+  it.effect("follows a pin the last release writes, and copies the pins from before it", () =>
+    Effect.gen(function* () {
+      const { sql, owner, manager } = yield* openWorld;
+      const drift = Effect.map(readMessageMirrorDrift, ({ pins }) => pins);
+
+      const pinned = sql`
+        select chat_id as "chatId", pinned_at as "at", pinned_by_user_id as "user", pinned_by_agent_id as "agent"
+        from message where pinned_at is not null order by chat_id`;
+
+      yield* sql`insert into manager_chat_pin (agent_id, message_id, pinned_by_kind, pinned_by_user_id, pinned_at)
+        values (${manager.id}, ${ROOT}, 'person', ${owner}, ${AT}), (${manager.id}, ${REPLY}, 'agent', null, ${AT})`;
+
+      const both = [
+        { chatId: ROOT, at: AT, user: owner, agent: null },
+        { chatId: REPLY, at: AT, user: null, agent: manager.id },
+      ];
+
+      expect(yield* pinned).toEqual(both);
+
+      yield* sql`update message set pinned_at = null, pinned_by_user_id = null, pinned_by_agent_id = null`;
+      expect(yield* drift).toEqual({ rows: 2, missing: 2, differing: 0, unsourced: 0 });
+
+      const copy = (yield* migrationStatements("20261231044250_message_pin_mirror")).find(
+        (statement) => statement.startsWith('UPDATE "message"'),
+      );
+
+      yield* sql.unsafe(copy ?? "");
+      expect(yield* pinned).toEqual(both);
+      expect(yield* drift).toEqual({ rows: 2, missing: 0, differing: 0, unsourced: 0 });
+
+      yield* sql`delete from manager_chat_pin where message_id = ${ROOT}`;
+      expect(yield* pinned).toEqual(both.slice(1));
+      yield* sql`delete from manager_chat_pin where message_id = ${REPLY}`;
+    }),
+  );
+
   it.effect(
     "copies every row from before the triggers, and only what a second run finds missing",
     () =>
@@ -280,12 +316,15 @@ it.layer(getTestDB())("the message mirror", (it) => {
           discard: true,
         });
 
-        const drift = Effect.map(readMessageMirrorDrift, ({ unsourced, ...sources }) => ({
-          rows: Object.values(sources).every((source) => source.rows > 0),
-          missing: Object.values(sources).map((source) => source.missing > 0),
-          differing: Object.values(sources).reduce((sum, source) => sum + source.differing, 0),
-          unsourced,
-        }));
+        const drift = Effect.map(
+          readMessageMirrorDrift,
+          ({ unsourced, pins: _pins, ...sources }) => ({
+            rows: Object.values(sources).every((source) => source.rows > 0),
+            missing: Object.values(sources).map((source) => source.missing > 0),
+            differing: Object.values(sources).reduce((sum, source) => sum + source.differing, 0),
+            unsourced,
+          }),
+        );
 
         const none = {
           rows: true,

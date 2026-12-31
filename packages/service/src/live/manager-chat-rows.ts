@@ -8,8 +8,8 @@ import {
   SHOWN_AUTHOR_USER_ID,
   SLACK_AUTHOR_NAME,
 } from "@repo/database/schemas/inbox-message";
-import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
+import { message } from "@repo/database/schemas/message";
 import {
   slackAgentThread,
   slackChatMessage,
@@ -97,26 +97,20 @@ function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof
   )`;
 }
 
-const PIN_OF_ROW = sql`(${managerChatPin.inboxMessageId} = ${inboxMessage.id}
-  or (${managerChatPin.agentId} = ${chatColumns.agentId}
-    and ${managerChatPin.messageId} = ${chatColumns.id}))`;
-
 const PINNED_AT = sql<Date | null>`(
-  select ${managerChatPin.pinnedAt} from ${managerChatPin} where ${PIN_OF_ROW}
+  select ${message.pinnedAt} from ${message} where ${message.id} = ${inboxMessage.id}
 )`;
 
 const PINNED_BY_ID = sql<string | null>`(
-  select ${managerChatPin.pinnedByUserId} from ${managerChatPin} where ${PIN_OF_ROW}
+  select ${message.pinnedByUserId} from ${message} where ${message.id} = ${inboxMessage.id}
 )`;
 
 const PINNED_BY_NAME = sql<string | null>`(
   select coalesce(${user.name}, ${agentTable.title})
-  from ${managerChatPin}
-  left join ${user} on ${user.id} = ${managerChatPin.pinnedByUserId}
-  left join ${agentTable} on ${agentTable.id} = ${managerChatPin.agentId}
-    and ${managerChatPin.pinnedByUserId} is null
-    and ${managerChatPin.pinnedByKind} = ${MANAGER_CHAT_AUTHOR.AGENT}
-  where ${PIN_OF_ROW}
+  from ${message}
+  left join ${user} on ${user.id} = ${message.pinnedByUserId}
+  left join ${agentTable} on ${agentTable.id} = ${message.pinnedByAgentId}
+  where ${message.id} = ${inboxMessage.id}
 )`;
 
 interface SaidRow {

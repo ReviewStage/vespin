@@ -18,6 +18,7 @@ import {
 } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
+import { message } from "@repo/database/schemas/message";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
@@ -27,6 +28,7 @@ import {
   inboxMessageSync,
   managerChatPinSync,
   managerChatReactionSync,
+  messagePinSync,
   slackAgentThreadSync,
   userSync,
 } from "@repo/database/sync/tables";
@@ -121,18 +123,12 @@ const THREAD_OF_PINNED = sql`coalesce(${PINNED_MESSAGE.threadRoot}, ${PINNED_MES
 
 function pinnedRootsOf(agentId: string, narrowed?: SQL) {
   return queryBuilder
-    .select({ agentId: managerChatPin.agentId, root: THREAD_OF_PINNED })
-    .from(managerChatPin)
-    .innerJoin(
-      PINNED_MESSAGE,
-      and(
-        eq(PINNED_MESSAGE.agentId, managerChatPin.agentId),
-        eq(PINNED_MESSAGE.chatId, managerChatPin.messageId),
-      ),
-    )
-    .where(and(eq(managerChatPin.agentId, agentId), narrowed))
-    .groupBy(managerChatPin.agentId, THREAD_OF_PINNED)
-    .orderBy(desc(sql`max(${managerChatPin.pinnedAt})`))
+    .select({ agentId: PINNED_MESSAGE.agentId, root: THREAD_OF_PINNED })
+    .from(message)
+    .innerJoin(PINNED_MESSAGE, eq(PINNED_MESSAGE.id, message.id))
+    .where(and(isNotNull(message.pinnedAt), eq(PINNED_MESSAGE.agentId, agentId), narrowed))
+    .groupBy(PINNED_MESSAGE.agentId, THREAD_OF_PINNED)
+    .orderBy(desc(sql`max(${message.pinnedAt})`))
     .limit(MESSAGES_PINNED);
 }
 
@@ -413,17 +409,9 @@ function markedByManagerOf(renamed: readonly string[]): SQL | undefined {
     );
 
   const pinned = queryBuilder
-    .select({ one: managerChatPin.messageId })
-    .from(managerChatPin)
-    .where(
-      and(
-        eq(managerChatPin.agentId, inboxMessage.agentId),
-        eq(managerChatPin.messageId, inboxMessage.chatId),
-        isNull(managerChatPin.pinnedByUserId),
-        eq(managerChatPin.pinnedByKind, MANAGER_CHAT_AUTHOR.AGENT),
-        liveKeysIn(managerChatPin.agentId, renamed),
-      ),
-    );
+    .select({ one: message.id })
+    .from(message)
+    .where(and(eq(message.id, inboxMessage.id), liveKeysIn(message.pinnedByAgentId, renamed)));
 
   const replied = and(
     liveKeysIn(inboxMessage.agentId, renamed),
@@ -442,8 +430,6 @@ function repliedByOf(renamed: readonly string[]): SQL {
 
 const REACTION_ON_MESSAGE = sql`(${eq(managerChatReaction.inboxMessageId, inboxMessage.id)} or (${eq(managerChatReaction.agentId, inboxMessage.agentId)} and ${eq(managerChatReaction.messageId, inboxMessage.chatId)}))`;
 
-const PIN_ON_MESSAGE = sql`(${eq(managerChatPin.inboxMessageId, inboxMessage.id)} or (${eq(managerChatPin.agentId, inboxMessage.agentId)} and ${eq(managerChatPin.messageId, inboxMessage.chatId)}))`;
-
 function namedMemberOf(renamed: readonly string[]): SQL | undefined {
   if (renamed.length === 0) return undefined;
 
@@ -453,9 +439,9 @@ function namedMemberOf(renamed: readonly string[]): SQL | undefined {
     .where(and(REACTION_ON_MESSAGE, liveKeysIn(managerChatReaction.reactorUserId, renamed)));
 
   const pinned = queryBuilder
-    .select({ one: managerChatPin.messageId })
-    .from(managerChatPin)
-    .where(and(PIN_ON_MESSAGE, liveKeysIn(managerChatPin.pinnedByUserId, renamed)));
+    .select({ one: message.id })
+    .from(message)
+    .where(and(eq(message.id, inboxMessage.id), liveKeysIn(message.pinnedByUserId, renamed)));
 
   return or(
     and(isNull(inboxMessage.authorName), liveKeysIn(inboxMessage.userId, renamed)),
@@ -466,9 +452,17 @@ function namedMemberOf(renamed: readonly string[]): SQL | undefined {
   );
 }
 
+export function movedPinChatIds(moved: SyncMoved): readonly string[] {
+  return [
+    ...moved.keys(messagePinSync, message.chatId),
+    ...moved.keys(managerChatPinSync, managerChatPin.messageId),
+  ];
+}
+
 function markedByIdOf(moved: SyncMoved): SQL {
   return liveKeysIn(inboxMessage.id, [
     ...moved.keys(managerChatReactionSync, managerChatReaction.inboxMessageId),
+    ...moved.keys(messagePinSync, message.id),
     ...moved.keys(managerChatPinSync, managerChatPin.inboxMessageId),
   ]);
 }
@@ -476,7 +470,7 @@ function markedByIdOf(moved: SyncMoved): SQL {
 export function movedMessageWays(moved: SyncMoved): readonly SQL[] {
   const marked = [
     ...moved.keys(managerChatReactionSync, managerChatReaction.messageId),
-    ...moved.keys(managerChatPinSync, managerChatPin.messageId),
+    ...movedPinChatIds(moved),
     ...moved.keys(slackAgentThreadSync, slackAgentThread.chatRoot),
   ];
 
@@ -523,10 +517,10 @@ function closedByRenamedOf(renamed: readonly string[]) {
 }
 
 function pinMovedOf({ kind, id }: ThreadKey, moved: SyncMoved): SQL | undefined {
-  const pins = moved.keys(managerChatPinSync, managerChatPin.messageId);
+  const pins = movedPinChatIds(moved);
 
   return kind === THREAD_KEY.PINNED && pins.length > 0
-    ? shownPinned(id, liveKeysIn(managerChatPin.messageId, pins))
+    ? shownPinned(id, liveKeysIn(PINNED_MESSAGE.chatId, pins))
     : undefined;
 }
 
@@ -612,6 +606,7 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
     inboxMessageSync,
     managerChatReactionSync,
     managerChatPinSync,
+    messagePinSync,
     slackAgentThreadSync,
     attachmentSync,
     inboxItemSync,

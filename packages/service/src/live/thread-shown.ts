@@ -1,10 +1,10 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
-import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
+import { message } from "@repo/database/schemas/message";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { MANAGER_THREAD_REPLIES_SHOWN } from "@repo/features/manager-threads-live";
-import { and, eq, exists, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { settlesAsk } from "./manager-chat-rows.js";
 
@@ -99,13 +99,8 @@ export function shownInThread(managers: SQL): SQL | undefined {
 export const PINNED = exists(
   queryBuilder
     .select({ one: sql`1` })
-    .from(managerChatPin)
-    .where(
-      and(
-        eq(managerChatPin.agentId, chatColumns.agentId),
-        eq(managerChatPin.messageId, chatColumns.id),
-      ),
-    ),
+    .from(message)
+    .where(and(eq(message.id, inboxMessage.id), isNotNull(message.pinnedAt))),
 );
 
 function pinnedPlace(agentId: string): SQL {

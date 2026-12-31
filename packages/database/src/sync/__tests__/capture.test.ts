@@ -294,6 +294,12 @@ it.layer(getTestDB())("a Manager chat's capture", (it) => {
         ] as const) {
           assert.deepEqual(yield* loggedRows(table, write.txids), [{ key: [messageKey] }]);
         }
+
+        for (const write of [pinned, unpinned]) {
+          assert.deepEqual(yield* loggedRows("message", write.txids), [
+            { key: [{ id: root?.id, chat_id: "a1a1a1a1" }] },
+          ]);
+        }
       }),
   );
 });
