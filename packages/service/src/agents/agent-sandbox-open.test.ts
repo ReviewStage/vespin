@@ -96,7 +96,7 @@ const whileOwnerUnrecordable = <A, E, R>(agentId: string, open: Effect.Effect<A,
     Database.use((db) =>
       db.execute(
         sql.raw(
-          `alter table sandbox_owner add constraint owner_unrecordable check (agent_id <> '${agentId}') not valid`,
+          `alter table sandbox add constraint owner_unrecordable check (agent_id <> '${agentId}') not valid`,
         ),
       ),
     ),
@@ -104,7 +104,7 @@ const whileOwnerUnrecordable = <A, E, R>(agentId: string, open: Effect.Effect<A,
     () =>
       Effect.orDie(
         Database.use((db) =>
-          db.execute(sql`alter table sandbox_owner drop constraint owner_unrecordable`),
+          db.execute(sql`alter table sandbox drop constraint owner_unrecordable`),
         ),
       ),
   );
