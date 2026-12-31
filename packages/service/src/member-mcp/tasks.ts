@@ -73,7 +73,9 @@ export const MEMBER_LIST_TASKS_TOOL = memberMcpTool({
     "Manager it is under (its agent mention link, null for none), the " +
     "repository its agents work in (null for none yet), who started it, its followers (each " +
     "with their name and id, whether they are its assignee, and whether its " +
-    "agents may use their machines; absent where the workspace keeps none), the sectionId of the " +
+    "agents may use their machines; absent where the workspace keeps none), how many of its " +
+    "agents' pull requests are open, drafts among them (openPrCount), how many of its agents " +
+    "are at work now (activeAgentCount), the sectionId of the " +
     "sidebar section the member keeps it in (null for none), the newest first and at most " +
     `${TASKS_LIST_LIMIT} a page, with nextOffset where more stand and total, how many match ` +
     "in all; and beside them every " +
