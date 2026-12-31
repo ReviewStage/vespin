@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, test } from "vitest";
+import { afterEach, beforeEach, test, vi } from "vitest";
 import { TimePicker } from "../../index.js";
 
 const roots: Root[] = [];
@@ -13,6 +13,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
+
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
   document.body.onkeydown = null;
@@ -167,4 +169,28 @@ test("a press outside closes the list and leaves what was typed in the field", (
   });
   assert.equal(isOpen(), false);
   assert.equal(field.value, "930");
+});
+
+test.each([
+  { name: "below its field", field: [100, 100, 200, 32], list: [100, 136, 200, 264], up: false },
+  { name: "above by the bottom", field: [100, 700, 200, 32], list: [100, 432, 200, 264], up: true },
+  { name: "below in 160px of room", field: [100, 564, 200, 32], list: [100, 600, 200, 160] },
+  { name: "above in less", field: [100, 565, 200, 32], list: [100, 297, 200, 264], up: true },
+  { name: "inside the right edge", field: [930, 100, 80, 32], list: [896, 136, 120, 264] },
+  { name: "inside the left edge", field: [-20, 100, 200, 32], list: [8, 136, 200, 264] },
+  { name: "no wider than the window", field: [0, 100, 1024, 32], list: [8, 136, 1008, 264] },
+])("the list opens $name", ({ field: [x, y, width, height], list, up = false }) => {
+  vi.stubGlobal("innerWidth", 1024);
+  vi.stubGlobal("innerHeight", 768);
+  const { host, press } = drawn("09:00");
+  const box = host.querySelector(".ui-tpk__box");
+  assert.ok(box);
+  vi.spyOn(box, "getBoundingClientRect").mockReturnValue(new DOMRect(x, y, width, height));
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(3080);
+  press("ArrowDown");
+  const drawnList = host.querySelector<HTMLElement>('[role="listbox"]');
+  assert.ok(drawnList);
+  const { left, top, width: wide, maxHeight } = drawnList.style;
+  assert.deepEqual([left, top, wide, maxHeight].map(Number.parseFloat), list);
+  assert.equal(drawnList.hasAttribute("data-up"), up);
 });
