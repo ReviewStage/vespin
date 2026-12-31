@@ -25,21 +25,11 @@ import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { installSkill } from "@repo/database/models/installed-skill-store";
 import { commandMachinesOf } from "@repo/database/models/machine-command-store";
-import {
-  readManagerChatThread,
-  writeManagerChatMessage,
-} from "@repo/database/models/manager-chat-messages";
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { removeProviderKey, saveProviderKey } from "@repo/database/models/provider-key-store";
-import { claimRuntimeSession } from "@repo/database/models/recorded-session";
-import {
-  claimSlackThreadChatRoot,
-  linkSlackInstallation,
-  recordSlackAgentThread,
-  recordSlackChatMessage,
-} from "@repo/database/models/slack-installation-store";
+import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { saveDescriptionText } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
@@ -51,7 +41,6 @@ import { device } from "@repo/database/schemas/device";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { turns } from "@repo/database/schemas/storage";
-import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import {
   DEVICE_LAYOUT,
   getTestDB,
@@ -66,15 +55,9 @@ import {
   updateTask,
 } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
-import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
-import {
-  AGENT_MACHINE,
-  AGENT_PAYER,
-  agentAnswerSchema,
-  agentMessagesAnswerSchema,
-} from "@repo/features/agent-wire";
+import { AGENT_MACHINE, AGENT_PAYER, agentAnswerSchema } from "@repo/features/agent-wire";
 import { SCHEDULE_PRESET } from "@repo/features/automation-schedule";
 import {
   AUTOMATION_ACTION,
@@ -93,21 +76,17 @@ import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_IMAGE_TYPE,
-  INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
   INBOX_STATUS,
   INBOX_TAKE_BACK,
   type InboxAnswers,
-  inboxAnswerSchema,
   inboxItemHomeSchema,
   inboxMessagedSchema,
   inboxRankNowSchema,
   inboxReadAllSchema,
   inboxReadStateSchema,
-  inboxTakenBackSchema,
   SETUP_CARD,
   setupSettleRefusal,
-  threadLineWords,
 } from "@repo/features/inbox-wire";
 import {
   INSTALLED_SKILL_SCOPE,
@@ -116,7 +95,7 @@ import {
 } from "@repo/features/installed-skill-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
-import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
+import { managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
@@ -136,7 +115,7 @@ import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { APP_SETTING_SCHEMA, SETTING_TIER, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
-import { THREAD_LINE_EVENT, TURN_STATUS, type WireBoundaryInput, type WireValue } from "@repo/wire";
+import { TURN_STATUS, type WireBoundaryInput, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, noNetwork, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
 import {
@@ -161,22 +140,17 @@ import { authApp } from "../auth/auth-app.js";
 import { authDatabaseHooks } from "../auth/auth-counts.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { DUE_CHECK_ACTED, DUE_CHECK_SETTLED } from "../due-checks/due-check-handler.js";
-import { DUE_CHECK_HANDLERS } from "../due-checks/due-check-handlers.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { closeAsMember } from "../inbox/inbox-procedures.js";
 import {
   answerInboxAsk,
-  editInboxMessage,
-  INBOX_MESSAGE_EDIT,
   postInboxThread,
   readOpenAsk,
   readOpenSetupAsks,
-  undoInboxMessageEdit,
 } from "../inbox/inbox-store.js";
 import { answeredAsMember } from "../inbox/member-answer.js";
 import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import { confirmedSetupWrite } from "../inbox/setup-confirms.js";
-import { INBOX_UNDO_WINDOW } from "../inbox/undo-window.js";
 import {
   beginIntegrationSignIn,
   completeIntegrationSignIn,
@@ -188,19 +162,15 @@ import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import { agentPaidBy } from "../testing/agent-payer.js";
 import {
   ACCOUNT_INBOX,
-  AGENT_MESSAGES,
   chatMessagePath,
   fakeAgentSessions,
   INBOX_ATTACHMENT,
-  INBOX_CLOSE,
   INBOX_ITEM,
   INBOX_ITEM_READ,
   INBOX_ITEM_READ_MARK,
-  INBOX_ITEM_TAKE_BACK,
-  INBOX_MESSAGES,
   INBOX_READ,
   openAskOf,
-  openTask,
+  openInbox,
   PNG,
   RELAY_FULL_NAME,
   readAnswer,
@@ -210,10 +180,16 @@ import {
   startedAgent,
   TASK_INBOX,
   type ThreadPost,
-  userTexts,
 } from "../testing/agents-app-support.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
 import { githubReaching, openGithubUser, type SentToGitHub } from "../testing/github-app-fake.js";
+import {
+  APP_ICON_ASK,
+  CONNECT_GMAIL,
+  closeNotices,
+  dueCloseNotice,
+  managerCall,
+} from "../testing/inbox-asks.js";
 import {
   CONNECTOR_ASKED_NOTHING,
   firstIntegrationAccount,
@@ -224,10 +200,7 @@ import {
   linearServer,
   linearTokenOf,
 } from "../testing/integration-mcp-fake.js";
-import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
 import { AUTOMATION_TOOL_REFUSAL, runSaveOrProposeAutomation } from "./automation-tools.js";
-import { withdrawAsk } from "./coder-host/inbox.js";
-import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
 import { CREATE_MANAGER_REFUSAL, runCreateOrProposeManager } from "./coder-host/manager-create.js";
 import { NativeAgentSessions } from "./coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
@@ -320,115 +293,7 @@ const readSetup = Schema.decodeUnknownSync(
   }),
 );
 
-const readThreadSchema = Schema.decodeUnknownSync(
-  Schema.Struct({
-    messages: Schema.Array(
-      Schema.Struct({ message_id: Schema.String, answer: Schema.optionalKey(Schema.String) }),
-    ),
-  }),
-);
-
-function managerCall(manager: Agent): AgentCall {
-  const agentSessions = fakeAgentSessions().agentSessions("deployment");
-
-  return {
-    caller: { kind: AGENT_CALLER.AGENT, agent: manager },
-    agentSessions,
-    agentSessionsAs: () => agentSessions,
-    writer: storeWriter({ tools: CODER_TOOL_SET }),
-    clientKey: randomUUID(),
-  };
-}
-
 it.layer(getTestDB())("the developer's inbox", (it) => {
-  const openInbox = (agentSessions = fakeAgentSessions(), slack?: SlackWebApi) =>
-    Effect.gen(function* () {
-      const opened = yield* openTask({
-        agentSessions,
-        ...(slack === undefined ? undefined : { slack }),
-      });
-
-      const { agent, target } = yield* startedAgent(opened.owner, opened.task.id, opened.ask);
-      const sessionId = agentSessions.opened[0]?.sessionId ?? "";
-      assert.equal(yield* claimRuntimeSession(target, sessionId, yield* DateTime.nowAsDate), true);
-      const owned = { userId: opened.owner, taskId: opened.task.id, agentId: agent.id };
-
-      const post = (value: ThreadPost, pictures?: Parameters<typeof postInboxThread>[2]) =>
-        postInboxThread(owned, value, pictures).pipe(Effect.provide(opened.blobs.layer));
-
-      const read = () =>
-        Effect.map(
-          opened.ask(request(TASK_INBOX, opened.owner, { id: opened.task.id })),
-          (answered) => readAnswer(inboxAnswerSchema, HOSTED_HTTP_STATUS.OK, answered),
-        );
-
-      const close = (itemId: string, body: WireBoundaryInput, bearer = opened.owner) =>
-        opened.ask(request(INBOX_CLOSE, bearer, { method: "POST", id: itemId, body }));
-
-      const takeBack = (itemId: string, clientKey: string, bearer = opened.owner) =>
-        Effect.map(
-          opened.ask(
-            request(INBOX_ITEM_TAKE_BACK, bearer, {
-              method: "POST",
-              id: itemId,
-              body: { clientKey },
-            }),
-          ),
-          (answered) => readAnswer(inboxTakenBackSchema, HOSTED_HTTP_STATUS.OK, answered),
-        );
-
-      const waiting = (after?: string, bearer = opened.owner) =>
-        Effect.map(
-          opened.ask(request(ACCOUNT_INBOX, bearer, after === undefined ? undefined : { after })),
-          (answered) => readAnswer(accountInboxAnswerSchema, HOSTED_HTTP_STATUS.OK, answered),
-        );
-
-      const message = (itemId: string, body: WireBoundaryInput, bearer = opened.owner) =>
-        opened.ask(request(INBOX_MESSAGES, bearer, { method: "POST", id: itemId, body }));
-
-      const transcript = () =>
-        Effect.map(
-          opened.ask(request(AGENT_MESSAGES, opened.owner, { id: agent.id })),
-          (answered) => {
-            const page = readAnswer(agentMessagesAnswerSchema, HOSTED_HTTP_STATUS.OK, answered);
-
-            return { lines: userTexts(page), status: page.status };
-          },
-        );
-
-      return {
-        ...opened,
-        agent,
-        post,
-        read,
-        close,
-        takeBack,
-        waiting,
-        message,
-        transcript,
-      };
-    });
-
-  const closeNotices = DUE_CHECK_HANDLERS[DUE_CHECK_KIND.INBOX_CLOSE_NOTICE];
-
-  const dueCloseNotice = (itemId: string) =>
-    Effect.gen(function* () {
-      const at = (yield* Clock.currentTimeMillis) + Duration.toMillis(INBOX_UNDO_WINDOW);
-
-      return (yield* closeNotices.overdue(at, 0, 1_000)).find(({ id }) => id === itemId);
-    });
-
-  const undoWindowPassed = (
-    { run }: Pick<Effect.Success<ReturnType<typeof openTask>>, "run">,
-    itemId: string,
-  ) =>
-    Effect.gen(function* () {
-      const due = yield* run(dueCloseNotice(itemId));
-      assert.ok(due, "the resolved item holds no notice for its agent");
-
-      return yield* run(closeNotices.handle(due.id, due.dueAt));
-    });
-
   const QUESTION = {
     key: "invite-copy",
     title: "What should the invitation email say?",
@@ -922,71 +787,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       }),
   );
 
-  const APP_ICON_ASK = {
-    key: "a1b2c3d4",
-    title: "App icon: sign off?",
-    body: "Here's the icon for sign-off.",
-    ask: {
-      type: INBOX_ASK.DECIDE,
-      options: [{ label: "Approve the icon" }, { label: "Request changes" }],
-    },
-  } as const;
-
-  const askedOnManagerChat = (
-    agentSessions: ReturnType<typeof fakeAgentSessions>,
-    slack?: SlackWebApi,
-  ) =>
-    Effect.gen(function* () {
-      const inbox = yield* openInbox(agentSessions, slack);
-      const { owner, agent, post } = inbox;
-      const db = yield* Database;
-
-      yield* madeManagerInPlace(agent.id);
-
-      yield* writeManagerChatMessage(yield* memberDb(owner), {
-        agentId: agent.id,
-        id: "a1b2c3d4",
-        clientKey: randomUUID(),
-        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-        authorUserId: null,
-        authorName: "Chief of Staff",
-        text: "Here's the icon for sign-off.",
-        attachments: [],
-        inReplyTo: null,
-        broadcast: false,
-        turnId: null,
-        lineId: null,
-        now: new Date(yield* Clock.currentTimeMillis),
-      });
-
-      const posted = yield* post(APP_ICON_ASK);
-
-      assert.ok(Result.isSuccess(posted));
-      const askId = posted.success.thread?.[0]?.id ?? assert.fail("the ask was not written");
-
-      return { ...inbox, db, item: posted.success, askId };
-    });
-
-  const managerChatAnswered = (agentSessions = fakeAgentSessions()) =>
-    Effect.gen(function* () {
-      const asked = yield* askedOnManagerChat(agentSessions);
-      const { owner, agent, message, item, askId } = asked;
-
-      const answered = yield* message(item.id, {
-        text: "Ship it.",
-        clientKey: randomUUID(),
-        attachments: [],
-        answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] },
-      });
-
-      assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
-      const thread = yield* readManagerChatThread(yield* memberDb(owner), agent.id, "a1b2c3d4");
-      const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
-      assert.ok(said !== undefined, JSON.stringify(thread));
-
-      return { ...asked, said };
-    });
-
   it.effect(
     "a plain reply from the member an ask waits on answers it in their own words, though the client sent no answer",
     () =>
@@ -1083,14 +883,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         );
       }),
   );
-
-  const CONNECT_GMAIL = {
-    key: "connect-gmail",
-    title: "Connect Gmail",
-    body: "Connect Gmail so I can watch your inbox.",
-    ask: { type: INBOX_ASK.SETUP, card: SETUP_CARD.CONNECT, key: "gmail", title: "Connect Gmail" },
-    needsReply: false,
-  } as const;
 
   it.effect(
     "a setup card's X declines it through the answer path and its agent hears it, though it takes no other answer from the member",
@@ -1632,429 +1424,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       }),
   );
 
-  it.effect("a Manager's chat ask reads back the chat thread it was asked in", () =>
-    Effect.gen(function* () {
-      const asked = yield* askedOnManagerChat(fakeAgentSessions());
-      const { owner, agent, post, read } = asked;
-
-      yield* writeManagerChatMessage(yield* memberDb(owner), {
-        agentId: agent.id,
-        id: "b2c3d4e5",
-        clientKey: randomUUID(),
-        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-        authorUserId: null,
-        authorName: "Chief of Staff",
-        text: "One more thing on the icon.",
-        attachments: [],
-        inReplyTo: "a1b2c3d4",
-        broadcast: false,
-        turnId: null,
-        lineId: null,
-        now: new Date(yield* Clock.currentTimeMillis),
-      });
-
-      const inThread = yield* post({ ...APP_ICON_ASK, key: "b2c3d4e5", title: "Dark mode too?" });
-
-      assert.ok(Result.isSuccess(inThread));
-      const items = (yield* read()).items;
-
-      assert.deepEqual(
-        [asked.item.id, inThread.success.id].map(
-          (id) => items.find((each) => each.id === id)?.chatThread,
-        ),
-        ["a1b2c3d4", "a1b2c3d4"],
-      );
-    }),
-  );
-
-  it.effect(
-    "a member's answer on a Manager's chat ask is their message in the ask's thread, with an id of its own the Manager hears it by",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-        const { said } = yield* managerChatAnswered(agentSessions);
-
-        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
-
-        assert.deepEqual(
-          { text: said.text, inThread: said.threadRoot, fromInbox: said.inboxMessageId !== null },
-          { text: "Ship it.", inThread: "a1b2c3d4", fromInbox: true },
-        );
-        assert.ok(heard.includes(`message ${said.id} in thread a1b2c3d4:`), heard);
-        assert.ok(heard.includes('Answering your ask \\"App icon: sign off?\\": Chose'), heard);
-      }),
-  );
-
-  it.effect(
-    "a Manager hears which chat message an ask stands on in the header of its answer and of a reply, never among the member's words",
-    () =>
-      Effect.gen(function* () {
-        const { post, message, transcript } = yield* askedOnManagerChat(fakeAgentSessions());
-        const { key } = APP_ICON_ASK;
-        const asked = yield* post({ ...CONNECT_GMAIL, key });
-        assert.ok(Result.isSuccess(asked));
-        const { id } = asked.success;
-
-        yield* message(id, {
-          text: "",
-          clientKey: randomUUID(),
-          answers: { ask: openAskOf(asked.success), reply: INBOX_REPLY.DECLINED },
-        });
-        yield* message(id, { text: "Maybe later.", clientKey: randomUUID() });
-
-        const { lines } = yield* transcript();
-        const answer = lines.find((line) => line?.includes("Thread answer on")) ?? "";
-        const reply = lines.find((line) => line?.includes("Thread message on")) ?? "";
-        const noted = `(key ${key}; this ask stands on your chat message ${key}: reply with chat_send in thread ${key}):`;
-
-        assert.ok(answer.includes(noted), answer);
-        assert.ok(reply.includes(noted), reply);
-        assert.match(
-          threadLineWords(answer, THREAD_LINE_EVENT.ANSWER),
-          /^[^:]+ chose Not now, so nothing changed\.$/u,
-        );
-        assert.equal(threadLineWords(reply, THREAD_LINE_EVENT.MESSAGE), "Maybe later.");
-      }),
-  );
-
-  it.effect(
-    "a member's edit of their own chat answer changes its picks in place, keeps the answer it replaced, and tells the Manager both; a pick the ask never offered is refused",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-        const { owner, agent, ask, db, askId, said } = yield* managerChatAnswered(agentSessions);
-
-        const edit = (choices: readonly string[]) =>
-          ask(
-            request(chatMessagePath(said.id), owner, {
-              method: "PATCH",
-              id: agent.id,
-              body: {
-                text: "Ship it.",
-                clientKey: randomUUID(),
-                answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices },
-              },
-            }),
-          );
-
-        const changed = (choices: readonly string[]) =>
-          Effect.map(
-            edit(choices),
-            (answered) =>
-              readAnswer(managerChatEditAnswerSchema, HOSTED_HTTP_STATUS.OK, answered).changed,
-          );
-
-        assert.equal(yield* changed(["Request changes"]), true);
-        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
-        const told = agentSessions.sent.length;
-
-        assert.equal(yield* changed(["Request changes"]), false);
-        assert.equal(agentSessions.sent.length, told, "the answer as it stands tells nothing");
-        assert.ok(heard.includes('edited their answer to \\"App icon: sign off?\\"'), heard);
-        assert.ok(heard.includes(`(message ${said.id} in thread a1b2c3d4)`), heard);
-        assert.ok(heard.includes('Before:\\nChose \\"Approve the icon\\".'), heard);
-        assert.ok(heard.includes('After:\\nChose \\"Request changes\\".'), heard);
-
-        const [row] = yield* db
-          .select({ answers: inboxMessage.answers })
-          .from(inboxMessage)
-          .where(eq(inboxMessage.id, said.inboxMessageId ?? ""));
-
-        assert.deepEqual(row?.answers?.choices, ["Request changes"]);
-        assert.deepEqual(
-          yield* edit(["Ship it anyway"]),
-          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
-        );
-
-        const manager = Option.getOrThrow(yield* readAgent(owner, agent.id));
-
-        const history = yield* runReadChatThread(
-          managerCall(manager),
-          unparsedWire({ thread: "a1b2c3d4" }),
-        );
-
-        assert.deepEqual(
-          readThreadSchema(history).messages.find((shown) => shown.message_id === said.id)?.answer,
-          'Chose "Request changes".',
-        );
-      }),
-  );
-
-  it.effect(
-    "a member's words-only edit of their chat answer names the ask and restates the pick that still stands",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-        const { owner, agent, ask, said } = yield* managerChatAnswered(agentSessions);
-
-        const edited = yield* ask(
-          request(chatMessagePath(said.id), owner, {
-            method: "PATCH",
-            id: agent.id,
-            body: { text: "Hold off, I'll look again tomorrow.", clientKey: randomUUID() },
-          }),
-        );
-
-        assert.equal(
-          readAnswer(managerChatEditAnswerSchema, HOSTED_HTTP_STATUS.OK, edited).changed,
-          true,
-        );
-        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
-
-        assert.ok(heard.includes('edited their answer to \\"App icon: sign off?\\"'), heard);
-        assert.ok(
-          heard.includes(
-            'Before:\\nChose \\"Approve the icon\\".\\n\\nShip it.\\n\\nAfter:\\nChose \\"Approve the icon\\".\\n\\nHold off',
-          ),
-          heard,
-        );
-      }),
-  );
-
-  it.effect(
-    "a member's resolve without a word on a Manager's chat ask from the app is their message in the ask's thread the Manager hears by its id, gone once the ask is asked again",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-        const { owner, agent, ask, item, post, run } = yield* askedOnManagerChat(agentSessions);
-
-        const closing = request(INBOX_CLOSE, owner, {
-          method: "POST",
-          id: item.id,
-          body: { revision: item.revision, clientKey: randomUUID() },
-        });
-
-        const headers = new Headers(closing.headers);
-        headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.IOS}/0.1.9`);
-        headers.set(CLIENT_HEADER.API_VERSION, String(HOSTED_API_VERSION));
-
-        const closed = yield* ask(new Request(closing, { headers }));
-
-        assert.equal(closed.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(closed.body));
-        yield* undoWindowPassed({ run }, item.id);
-        const thread = yield* readManagerChatThread(yield* memberDb(owner), agent.id, "a1b2c3d4");
-        const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
-        assert.ok(said !== undefined, JSON.stringify(thread));
-
-        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
-
-        assert.deepEqual(
-          { text: said.text, inThread: said.threadRoot, fromInbox: said.inboxMessageId !== null },
-          { text: "", inThread: "a1b2c3d4", fromInbox: true },
-        );
-        assert.ok(heard.includes(`message ${said.id} in thread a1b2c3d4:`), heard);
-        assert.ok(
-          heard.includes('Resolved your ask \\"App icon: sign off?\\" without an answer.'),
-          heard,
-        );
-
-        yield* post(APP_ICON_ASK);
-        const asked = yield* readManagerChatThread(yield* memberDb(owner), agent.id, "a1b2c3d4");
-        assert.deepEqual(
-          asked.filter((message) => message.id === said.id),
-          [],
-          "a resolve the ask was asked again after leaves no empty row behind",
-        );
-      }),
-  );
-
-  it.effect(
-    "a member's edit of their resolve without an answer to a pick answers the ask, and tells the Manager; an edit undone leaves the resolve as it stood",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-
-        const { owner, agent, ask, item, askId, db, read, run } =
-          yield* askedOnManagerChat(agentSessions);
-
-        const closing = request(INBOX_CLOSE, owner, {
-          method: "POST",
-          id: item.id,
-          body: { revision: item.revision, clientKey: randomUUID() },
-        });
-
-        const headers = new Headers(closing.headers);
-        headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.IOS}/0.1.9`);
-        headers.set(CLIENT_HEADER.API_VERSION, String(HOSTED_API_VERSION));
-        yield* ask(new Request(closing, { headers }));
-        yield* undoWindowPassed({ run }, item.id);
-
-        const thread = yield* readManagerChatThread(yield* memberDb(owner), agent.id, "a1b2c3d4");
-        const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
-        assert.ok(said !== undefined, JSON.stringify(thread));
-
-        const standing = Effect.gen(function* () {
-          const [row] = yield* db
-            .select({ answers: inboxMessage.answers })
-            .from(inboxMessage)
-            .where(eq(inboxMessage.id, said.inboxMessageId ?? ""));
-
-          const found = (yield* read()).items.find((each) => each.id === item.id);
-
-          return {
-            item: found?.status,
-            settledAt: found?.settledAt,
-            ask: found?.thread?.find((each) => each.id === askId)?.ask,
-            choices: row?.answers?.choices,
-          };
-        });
-
-        const answers = { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] };
-        const resolved = yield* standing;
-
-        const undone = yield* editInboxMessage(yield* memberDb(owner), {
-          agentId: agent.id,
-          messageId: said.inboxMessageId ?? "",
-          text: "",
-          answers,
-        });
-
-        assert.ok(Option.isSome(undone) && undone.value.outcome === INBOX_MESSAGE_EDIT.CHANGED);
-        yield* undoInboxMessageEdit(undone.value);
-        assert.deepEqual(yield* standing, resolved);
-
-        const edited = yield* ask(
-          request(chatMessagePath(said.id), owner, {
-            method: "PATCH",
-            id: agent.id,
-            body: {
-              text: "",
-              clientKey: randomUUID(),
-              answers,
-            },
-          }),
-        );
-
-        assert.equal(
-          readAnswer(managerChatEditAnswerSchema, HOSTED_HTTP_STATUS.OK, edited).changed,
-          true,
-        );
-
-        const answered = yield* standing;
-
-        assert.deepEqual(
-          [answered.item, answered.ask?.status, answered.choices],
-          [INBOX_STATUS.ANSWERED, INBOX_ASK_STATUS.ANSWERED, ["Approve the icon"]],
-        );
-
-        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
-        assert.ok(heard.includes('edited their answer to \\"App icon: sign off?\\"'), heard);
-        assert.ok(heard.includes("Before:\\nResolved without an answer."), heard);
-        assert.ok(heard.includes('After:\\nChose \\"Approve the icon\\".'), heard);
-      }),
-  );
-
-  it.effect(
-    "a resolve edited to a pick posts the answer, as the member who connected Slack, to the ask's Slack thread",
-    () =>
-      Effect.gen(function* () {
-        const posted: Readonly<Record<string, string>>[] = [];
-
-        const slack: SlackWebApi = (method, args) => {
-          if (method === "chat.postMessage") posted.push(args);
-
-          return Effect.succeed({
-            ok: true,
-            team_id: "T0001",
-            user_id: "U0OWNER",
-            channel: "C0001",
-            ts: "1700000000.000300",
-          });
-        };
-
-        const { owner, agent, ask, close, item, askId, db } = yield* askedOnManagerChat(
-          fakeAgentSessions(),
-          slack,
-        );
-
-        const { organizationId } = Option.getOrThrow(yield* readAgent(owner, agent.id));
-        const thread = { organizationId, channelId: "C0001", threadTs: "1700000000.000100" };
-        yield* writeManagerChatMessage(yield* memberDb(owner), {
-          agentId: agent.id,
-          id: "f0f0f0f0",
-          clientKey: randomUUID(),
-          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-          authorUserId: owner,
-          authorName: "Ada Lovelace",
-          text: "Draw the icon.",
-          attachments: [],
-          inReplyTo: null,
-          broadcast: false,
-          turnId: null,
-          lineId: null,
-          now: new Date(yield* Clock.currentTimeMillis),
-        });
-        yield* linkSlackInstallation({
-          organizationId,
-          teamId: "T0001",
-          teamName: "Team",
-          teamUrl: "https://team.slack.com/",
-          userId: owner,
-        });
-
-        const slackSignIn = { organizationId, userId: owner };
-        yield* beginIntegrationSignIn(
-          slackSignIn,
-          firstIntegrationAccount(owner, INTEGRATION_PROVIDER.SLACK),
-          `s-${owner}`,
-        );
-        yield* completeIntegrationSignIn(slackSignIn, INTEGRATION_PROVIDER.SLACK, `s-${owner}`);
-        yield* recordSlackAgentThread({
-          ...thread,
-          agentId: agent.id,
-          userId: owner,
-          origin: SLACK_THREAD_ORIGIN.START,
-        });
-        yield* claimSlackThreadChatRoot({ ...thread, agentId: agent.id, root: "f0f0f0f0" });
-        yield* recordSlackChatMessage({
-          organizationId,
-          agentId: agent.id,
-          chatId: "a1b2c3d4",
-          channelId: thread.channelId,
-          ts: "1700000000.000200",
-          direct: false,
-        });
-        yield* db
-          .update(inboxMessage)
-          .set({ threadRoot: "f0f0f0f0" })
-          .where(and(eq(inboxMessage.agentId, agent.id), eq(inboxMessage.chatId, "a1b2c3d4")));
-
-        yield* close(item.id, {
-          revision: item.revision,
-          clientKey: randomUUID(),
-          text: "Handled it myself.",
-        });
-
-        const [note] = yield* db
-          .select({ id: inboxMessage.id })
-          .from(inboxMessage)
-          .where(
-            and(
-              eq(inboxMessage.itemId, item.id),
-              eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
-            ),
-          );
-
-        expect(posted).toEqual([]);
-
-        yield* ask(
-          request(chatMessagePath(note?.id ?? ""), owner, {
-            method: "PATCH",
-            id: agent.id,
-            body: {
-              text: "Handled it myself.",
-              clientKey: randomUUID(),
-              answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] },
-            },
-          }),
-        );
-
-        expect(posted).toHaveLength(1);
-        expect(posted[0]).toMatchObject({ channel: "C0001", thread_ts: thread.threadTs });
-        expect(posted[0]?.blocks).toContain("✓ *Approve the icon*");
-      }),
-  );
-
   it.effect(
     "a member edits their own answer and reply on a coding agent's Inbox item by the message's row id, and the agent hears each before and after; another account's edit of it is not found",
     () =>
@@ -2166,69 +1535,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           .where(eq(inboxMessage.id, answerId));
 
         assert.deepEqual(answer?.answers?.steps, [1]);
-      }),
-  );
-
-  it.effect(
-    "a Manager's withdraw of its chat ask is its own message, its reason, in the ask's thread",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, agent } = yield* askedOnManagerChat(fakeAgentSessions());
-        const reason = "Went with the current icon.";
-
-        const withdrawn = yield* withdrawAsk(
-          { userId: owner, taskId: task.id, agentId: agent.id },
-          { key: APP_ICON_ASK.key, reason },
-        );
-
-        assert.equal(withdrawn.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(withdrawn));
-
-        const thread = yield* readManagerChatThread(
-          yield* memberDb(owner),
-          agent.id,
-          APP_ICON_ASK.key,
-        );
-
-        assert.deepEqual(
-          thread.map((message) => ({
-            author: message.authorKind,
-            name: message.authorName,
-            text: message.text,
-            inThread: message.threadRoot,
-          })),
-          [
-            {
-              author: MANAGER_CHAT_AUTHOR.AGENT,
-              name: "Chief of Staff",
-              text: APP_ICON_ASK.body,
-              inThread: null,
-            },
-            {
-              author: MANAGER_CHAT_AUTHOR.AGENT,
-              name: "Chief of Staff",
-              text: reason,
-              inThread: APP_ICON_ASK.key,
-            },
-          ],
-        );
-
-        const said = thread[1];
-        assert.ok(said);
-        const db = yield* Database;
-
-        const [note] = yield* db
-          .select({ id: inboxMessage.id, itemId: inboxMessage.itemId })
-          .from(inboxMessage)
-          .where(and(eq(inboxMessage.agentId, agent.id), eq(inboxMessage.chatId, said.id)));
-
-        assert.ok(note?.itemId);
-
-        const asked = (yield* db
-          .select({ ask: inboxMessage.ask })
-          .from(inboxMessage)
-          .where(eq(inboxMessage.itemId, note.itemId))).find((row) => row.ask !== null);
-
-        assert.deepEqual(asked?.ask?.withdrawnNote, { id: note.id, chatId: said.id });
       }),
   );
 
