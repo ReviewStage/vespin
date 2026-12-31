@@ -90,7 +90,6 @@ import {
   threadReadSync,
   userSync,
 } from "@repo/database/sync/tables";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import type { AccountInboxEntry, AccountInboxTask } from "@repo/features/account-inbox-wire";
 import {
   AGENT_KIND,
@@ -423,9 +422,7 @@ const READ = {
 
 const THREAD_MARK = {
   userId: qualified(threadRead, threadRead.userId),
-  agentId: qualified(threadRead, threadRead.agentId),
-  threadKind: qualified(threadRead, threadRead.threadKind),
-  threadId: qualified(threadRead, threadRead.threadId),
+  inboxMessageId: qualified(threadRead, threadRead.inboxMessageId),
   readThrough: qualified(threadRead, threadRead.readThrough),
   markedUnread: qualified(threadRead, threadRead.markedUnread),
 };
@@ -435,6 +432,8 @@ const ASKED_TABLE = alias(inboxMessage, "asked_message");
 const FROM_ASKED = sql`${inboxMessage} as ${ASKED_TABLE}`;
 
 const ASKED = chatColumnsOf(ASKED_TABLE);
+
+const ASKED_ROOT = alias(inboxMessage, "asked_root");
 
 const IS_ASKED = sql`${ASKED.agentId} = ${qualified(inboxItem, inboxItem.agentId)} and ${ASKED.id} = ${qualified(inboxItem, inboxItem.key)} and ${ASKED_TABLE.itemId} = ${ITEM_ID}`;
 
@@ -456,13 +455,13 @@ function ownMark(readerId: string): SQL {
       coalesce(${THREAD_MARK.markedUnread}, ${READ.markedUnread}, false) as marked_unread
     from (select 1) as item
     left join ${FROM_ASKED} on ${IS_ASKED}
+    left join ${inboxMessage} as ${ASKED_ROOT} on ${ASKED_ROOT.agentId} = ${ASKED.agentId}
+      and ${ASKED_ROOT.chatId} = coalesce(${ASKED.threadRoot}, ${ASKED.id})
     left join lateral (
       select ${THREAD_MARK.readThrough}, ${THREAD_MARK.markedUnread}
       from ${threadRead}
       where ${THREAD_MARK.userId} = ${readerId}
-        and ${THREAD_MARK.agentId} = ${ASKED.agentId}
-        and ${THREAD_MARK.threadKind} = ${THREAD_KIND.MANAGER_CHAT}
-        and ${THREAD_MARK.threadId} = coalesce(${ASKED.threadRoot}, ${ASKED.id})
+        and ${THREAD_MARK.inboxMessageId} = ${ASKED_ROOT.id}
       ${KEPT_FROM_FLATTENING_TO_A_JOIN}
     ) as ${threadRead} on true
     left join ${inboxItemRead} on ${ASKED.id} is null

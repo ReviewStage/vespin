@@ -1,5 +1,6 @@
 import { type ManagerNotice, managerNoticeSchema } from "@repo/features/agent-wire";
 import { and, eq, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -8,8 +9,9 @@ import { agentTable } from "../schemas/agent.js";
 import { agentRead } from "../schemas/agent-read.js";
 import { chatColumns, inboxMessage } from "../schemas/inbox-message.js";
 import { threadRead } from "../schemas/thread-read.js";
-import { THREAD_KIND } from "../thread-read-vocabulary.js";
 import type { AgentStoreEffect } from "./agent-store.js";
+
+const THREAD_ROOT = alias(inboxMessage, "thread_root_message");
 
 const markLooked = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -81,14 +83,16 @@ const findUnreadMessage = SqlSchema.findOneOption({
         .select({ text: chatColumns.text })
         .from(inboxMessage)
         .leftJoin(agentRead, and(eq(agentRead.agentId, agentId), eq(agentRead.userId, userId)))
+        .innerJoin(
+          THREAD_ROOT,
+          and(
+            eq(THREAD_ROOT.agentId, agentId),
+            sql`${THREAD_ROOT.chatId} = coalesce(${chatColumns.threadRoot}, ${chatColumns.id})`,
+          ),
+        )
         .leftJoin(
           threadRead,
-          and(
-            eq(threadRead.agentId, agentId),
-            eq(threadRead.userId, userId),
-            eq(threadRead.threadKind, THREAD_KIND.MANAGER_CHAT),
-            sql`${threadRead.threadId} = coalesce(${chatColumns.threadRoot}, ${chatColumns.id})`,
-          ),
+          and(eq(threadRead.userId, userId), eq(threadRead.inboxMessageId, THREAD_ROOT.id)),
         )
         .where(
           and(
