@@ -35,7 +35,6 @@ import { taskPageVersion } from "../schemas/task-page.js";
 import { taskSection } from "../schemas/task-section.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { workspaceRepository } from "../schemas/workspace-repository.js";
-import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import {
   createTask,
   DEVICE_LAYOUT,
@@ -757,12 +756,10 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
       expect(yield* seenBy(agent)).toEqual({ chapters: [], repositories: [] });
 
       const db = scopedDb(all).for(member);
-      const everywhere = inArray(workspaceTokenRepository.organizationId, workspaces);
       yield* db.updateWorkspaceRepositories(
         checked,
         inArray(workspaceRepository.organizationId, workspaces),
       );
-      yield* db.deleteTokenRepositories(everywhere);
 
       expect(
         yield* all
@@ -775,12 +772,6 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
             ),
           ),
       ).toEqual([{ id: own.workspace }]);
-      expect(
-        yield* all
-          .select({ id: workspaceTokenRepository.organizationId })
-          .from(workspaceTokenRepository)
-          .where(everywhere),
-      ).toEqual([{ id: foreign.workspace }]);
     }),
   );
 

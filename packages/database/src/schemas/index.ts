@@ -244,8 +244,4 @@ export * from "./workspace-sandbox-size.js";
 
 export * from "./workspace-seed.js";
 
-export * from "./workspace-token-repository.js";
-
-export * from "./workspace-unchecked-app-repository.js";
-
 export * from "./write-receipt.js";

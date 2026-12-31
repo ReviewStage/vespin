@@ -1,7 +1,5 @@
 import type { LooseTaskSectionIcon } from "@repo/features/task-section-wire";
 import {
-  REPOSITORY_SCRIPT_KIND,
-  type RepositoryScriptKind,
   RUN_ACTION_AVAILABILITY,
   type RunActionAvailability,
 } from "@repo/features/workspace-sandbox-setup-wire";
@@ -28,31 +26,6 @@ export const workspaceInstallScript = pgTable("workspace_install_script", {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
-
-export const workspaceRepositorySetup = pgTable(
-  "workspace_repository_setup",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    organizationId: text("organization_id")
-      .notNull()
-      .references(() => organization.id, { onDelete: "cascade" }),
-    repository: text("repository").notNull(),
-    script: text("script").notNull(),
-    kind: text("kind")
-      .$type<RepositoryScriptKind>()
-      .notNull()
-      .default(REPOSITORY_SCRIPT_KIND.SETUP),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (table) => [
-    uniqueIndex("workspace_repository_setup_organization_repository_kind").on(
-      table.organizationId,
-      sql`lower(${table.repository})`,
-      table.kind,
-    ),
-  ],
-);
 
 export const workspaceRepositoryRunAction = pgTable(
   "workspace_repository_run_action",

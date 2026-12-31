@@ -256,7 +256,6 @@
     "./schemas/agent-message-reaction": "./src/schemas/agent-message-reaction.js",
     "./schemas/usage": "./src/schemas/usage.js",
     "./schemas/workspace-repository": "./src/schemas/workspace-repository.js",
-    "./schemas/workspace-unchecked-app-repository": "./src/schemas/workspace-unchecked-app-repository.js",
     "./pull-request-chapters-vocabulary": "./src/pull-request-chapters-vocabulary.js",
     "./storage-vocabulary": "./src/storage-vocabulary.js",
     "./thread-read-vocabulary": "./src/thread-read-vocabulary.js",

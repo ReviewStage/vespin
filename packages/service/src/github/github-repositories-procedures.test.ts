@@ -940,12 +940,13 @@ it.layer(getTestDB())("the token repositories route", (it) => {
 
       yield* sql.unsafe(`CREATE FUNCTION removal_lost() RETURNS trigger AS $$
         BEGIN
-          IF OLD.repository = 'octo-member/side' THEN RAISE EXCEPTION 'the removal was lost'; END IF;
-          RETURN OLD;
+          IF OLD.github_repository_id = (SELECT id FROM github_repository WHERE full_name = 'octo-member/side')
+          THEN RAISE EXCEPTION 'the removal was lost'; END IF;
+          RETURN NEW;
         END;
         $$ LANGUAGE plpgsql`);
       yield* sql.unsafe(
-        "CREATE TRIGGER removal_lost BEFORE DELETE ON workspace_token_repository FOR EACH ROW EXECUTE FUNCTION removal_lost()",
+        "CREATE TRIGGER removal_lost BEFORE UPDATE ON workspace_repository FOR EACH ROW EXECUTE FUNCTION removal_lost()",
       );
 
       const refused = yield* answer(
@@ -958,7 +959,7 @@ it.layer(getTestDB())("the token repositories route", (it) => {
         }),
       );
 
-      yield* sql.unsafe("DROP TRIGGER removal_lost ON workspace_token_repository");
+      yield* sql.unsafe("DROP TRIGGER removal_lost ON workspace_repository");
 
       const kept = yield* listWorkspaceTokenRepositories(yield* memberDb(member), workspace);
 

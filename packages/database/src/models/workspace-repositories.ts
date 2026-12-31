@@ -1,20 +1,16 @@
 import { and, eq, inArray, isNotNull, isNull, or, type SQLWrapper, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import {
   Database,
   type DatabaseServices,
   inTransaction,
-  queryBuilder,
   type StoreFailure,
 } from "../core/query.js";
 import type { ManagedWorkspaceDatabase, MemberDatabase } from "../core/scoped-db.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubRepository } from "../schemas/github-repository.js";
 import { workspaceRepository } from "../schemas/workspace-repository.js";
-import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
-import { workspaceUncheckedAppRepository } from "../schemas/workspace-unchecked-app-repository.js";
 import { noteGitHubRepositories, type RepositorySighting } from "./github-repositories.js";
 import { workspaceReachableBy } from "./workspace-store.js";
 
@@ -141,12 +137,6 @@ const checkRows = SqlSchema.findAll({
     ),
 });
 
-const namesOf = (repositoryIds: readonly number[]) =>
-  queryBuilder
-    .select({ name: loweredName })
-    .from(githubRepository)
-    .where(inArray(githubRepository.id, [...repositoryIds]));
-
 const RepositoriesKeySchema = Schema.Struct({
   organizationId: Schema.String,
   repositoryIds: RepositoryIdsSchema,
@@ -169,21 +159,6 @@ const clearTokens = SqlSchema.void({
     ),
 });
 
-const deleteTokenRows = SqlSchema.void({
-  Request: RepositoriesKeySchema,
-  execute: ({ organizationId, repositoryIds }) =>
-    Database.use((db) =>
-      db
-        .delete(workspaceTokenRepository)
-        .where(
-          and(
-            eq(workspaceTokenRepository.organizationId, organizationId),
-            inArray(sql`lower(${workspaceTokenRepository.repository})`, namesOf(repositoryIds)),
-          ),
-        ),
-    ),
-});
-
 const dropTakenOverTokens = /* @__PURE__ */ Effect.fnUntraced(function* (
   organizationId: string,
   repositoryIds: readonly number[],
@@ -191,7 +166,6 @@ const dropTakenOverTokens = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (repositoryIds.length === 0) return;
 
   yield* clearTokens({ organizationId, repositoryIds });
-  yield* deleteTokenRows({ organizationId, repositoryIds });
 });
 
 const MemberWriteSchema = Schema.Struct({
@@ -231,53 +205,6 @@ const uncheckRows = SqlSchema.void({
             updatedAt: sql`excluded.updated_at`,
           },
         }),
-    ),
-});
-
-const rememberUnchecked = SqlSchema.void({
-  Request: MemberWriteSchema,
-  execute: ({ userId, organizationId, repositoryIds, now }) =>
-    Database.use((db) =>
-      db
-        .insert(workspaceUncheckedAppRepository)
-        .select((qb) =>
-          qb
-            .select({
-              id: sql<string>`gen_random_uuid()`.as("id"),
-              organizationId: sql<string>`${organizationId}::text`.as("organization_id"),
-              repository: githubRepository.fullName,
-              uncheckedByUserId: sql<string>`${userId}::text`.as("unchecked_by_user_id"),
-              uncheckedAt: sql<Date>`${now.toISOString()}::timestamptz`.as("unchecked_at"),
-            })
-            .from(githubRepository)
-            .where(
-              and(
-                inArray(githubRepository.id, [...repositoryIds]),
-                workspaceReachableBy(userId, sql`${organizationId}`),
-              ),
-            )
-            .orderBy(githubRepository.id),
-        )
-        .onConflictDoNothing(),
-    ),
-});
-
-const forgetUnchecked = SqlSchema.void({
-  Request: MemberWriteSchema,
-  execute: ({ userId, organizationId, repositoryIds }) =>
-    Database.use((db) =>
-      db
-        .delete(workspaceUncheckedAppRepository)
-        .where(
-          and(
-            eq(workspaceUncheckedAppRepository.organizationId, organizationId),
-            inArray(
-              sql`lower(${workspaceUncheckedAppRepository.repository})`,
-              namesOf(repositoryIds),
-            ),
-            workspaceReachableBy(userId, workspaceUncheckedAppRepository.organizationId),
-          ),
-        ),
     ),
 });
 
@@ -376,9 +303,8 @@ export const setAppRepositoriesChecked = /* @__PURE__ */ Effect.fnUntraced(funct
             workspaceId,
             rows.map((row) => row.id),
           );
-          yield* forgetUnchecked(write);
         })
-      : Effect.andThen(uncheckRows(write), rememberUnchecked(write)),
+      : uncheckRows(write),
   );
 });
 
@@ -426,8 +352,6 @@ export const carryOverUnchecked = /* @__PURE__ */ Effect.fnUntraced(function* (
     }),
   );
 });
-
-const targetUnchecked = alias(workspaceUncheckedAppRepository, "target_unchecked");
 
 const OwnerMoveSchema = Schema.Struct({
   source: Schema.String,
@@ -514,44 +438,6 @@ const copyOwnerChecks = SqlSchema.findAll({
     ),
 });
 
-const deleteRepeatedUnchecked = SqlSchema.void({
-  Request: OwnerMoveSchema,
-  execute: ({ source, target, owners }) =>
-    Database.use((db) =>
-      db.delete(workspaceUncheckedAppRepository).where(
-        and(
-          eq(workspaceUncheckedAppRepository.organizationId, source),
-          inArray(ownerOf(workspaceUncheckedAppRepository.repository), [...owners]),
-          sql`exists ${queryBuilder
-            .select({ one: targetUnchecked.id })
-            .from(targetUnchecked)
-            .where(
-              and(
-                eq(targetUnchecked.organizationId, target),
-                sql`lower(${targetUnchecked.repository}) = lower(${workspaceUncheckedAppRepository.repository})`,
-              ),
-            )}`,
-        ),
-      ),
-    ),
-});
-
-const moveUnchecked = SqlSchema.void({
-  Request: OwnerMoveSchema,
-  execute: ({ source, target, owners }) =>
-    Database.use((db) =>
-      db
-        .update(workspaceUncheckedAppRepository)
-        .set({ organizationId: target })
-        .where(
-          and(
-            eq(workspaceUncheckedAppRepository.organizationId, source),
-            inArray(ownerOf(workspaceUncheckedAppRepository.repository), [...owners]),
-          ),
-        ),
-    ),
-});
-
 export const moveAppRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
   source: string,
   target: string,
@@ -569,6 +455,4 @@ export const moveAppRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
     copied.flatMap((row) => (row.checked ? [row.id] : [])),
   );
   yield* clearOwnerChecks({ organizationId: source, owners, unchecked: true });
-  yield* deleteRepeatedUnchecked(move);
-  yield* moveUnchecked(move);
 });
