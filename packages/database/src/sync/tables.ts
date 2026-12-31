@@ -1,5 +1,6 @@
 import { getTableColumns } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
+import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { accountSound, accountSoundChoice } from "../schemas/account-sound.js";
 import { accountViewChoice } from "../schemas/account-view-choice.js";
 import { agentDelegationTable, agentTable } from "../schemas/agent.js";
@@ -49,6 +50,7 @@ import { originLink } from "../schemas/origin.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
+import { readState } from "../schemas/read-state.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
 import { runnerLine } from "../schemas/runner-line.js";
 import {
@@ -832,6 +834,24 @@ export const inboxItemReadSync = defineSyncTable(inboxItemRead, {
   logKey: [inboxItemRead.id, inboxItemRead.itemId],
 });
 
+const readStateSync = defineSyncTable(readState, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: readState.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: readState.userId },
+    {
+      through: inboxItem,
+      key: inboxItem.id,
+      by: readState.targetId,
+      when: { column: readState.targetKind, equals: READ_STATE_TARGET.INBOX_ITEM },
+      topics: [
+        { kind: TOPIC.TASK, column: inboxItem.taskId },
+        { kind: TOPIC.AGENT, column: inboxItem.agentId },
+      ],
+    },
+  ],
+  log: LOG.EVERY,
+});
+
 export const attachmentSync = defineSyncTable(attachment, {
   topics: [
     { kind: TOPIC.TASK, column: attachment.taskId },
@@ -1143,6 +1163,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   inboxItemSync,
   inboxMessageSync,
   inboxItemReadSync,
+  readStateSync,
   attachmentSync,
   automationSync,
   automationRunSync,
