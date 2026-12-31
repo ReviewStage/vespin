@@ -4,7 +4,14 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TASK_CALL_FAILURE, type TasksTreeAnswer } from "@repo/features/tasks-view";
 import { loadingWords } from "@repo/features/words";
 import { heldValue } from "@repo/host/held-read";
-import { installedSkillsQuery, useRead } from "@repo/host/react";
+import {
+  installedSkillsQuery,
+  repositoryFileQuery,
+  repositoryFolderQuery,
+  repositoryPathsQuery,
+  useLiveReadSource,
+  useRead,
+} from "@repo/host/react";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -34,7 +41,6 @@ import { isComposingKey } from "@repo/ui/composing-key";
 import { KEY_LAYERS } from "@repo/ui/escape-dismisses";
 import { FolderTreeIcon } from "@repo/ui/icons";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   type ComponentProps,
   Fragment,
@@ -52,14 +58,8 @@ import { PANE_FLOAT, type PaneFloat } from "../desktop/hover-pane.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
 import { unreadShown } from "../failure-report.js";
 import type { ReadFolder } from "../file-tree/contract.js";
-import {
-  readHeld,
-  repositoryFileQuery,
-  repositoryFolderQuery,
-  repositoryPathsQuery,
-  repositoryReadPlace,
-} from "../live-reads.js";
 import { SKILL_CONTENT_READ, useSkillContent } from "../settings/skill-file-dialog.js";
+import { readServed } from "../source-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { drawnIn, useFloatsOver } from "./drawn-in.js";
 import { FileBreadcrumbs } from "./file-breadcrumbs.js";
@@ -77,6 +77,7 @@ import {
 import { FileTreePane } from "./file-tree-pane.js";
 import { type FollowFolders, followFolders } from "./folder-follow.js";
 import { listingOf } from "./folder-listings.js";
+import { repositoryReadPlace } from "./repository-read-place.js";
 import { linkPressOf } from "./use-open-link.js";
 import {
   FILE_HISTORY_STEP,
@@ -591,7 +592,7 @@ export function FileView({
   onBrowse: (path: string, newTab: boolean) => void;
   history: FileHistory;
 }): React.JSX.Element {
-  const queryClient = useQueryClient();
+  const sourceOf = useLiveReadSource();
   const readPlace = repositoryReadPlace(place, repository);
   const latestPlace = useRef(readPlace);
   latestPlace.current = readPlace;
@@ -600,29 +601,28 @@ export function FileView({
     (path: string): Promise<TasksTreeAnswer> => {
       const at = latestPlace.current;
 
-      return readHeld(queryClient, repositoryFolderQuery(at, path)).catch(
+      return readServed(sourceOf(repositoryFolderQuery(at, path))).catch(
         (): TasksTreeAnswer => UNLISTED,
       );
     },
-    [queryClient],
+    [sourceOf],
   );
 
   const follow: FollowFolders = useCallback(
     (onListing) =>
       followFolders(
-        queryClient,
-        (path) => repositoryFolderQuery(latestPlace.current, path),
+        (path) => sourceOf(repositoryFolderQuery(latestPlace.current, path)),
         UNLISTED,
         onListing,
       ),
-    [queryClient],
+    [sourceOf],
   );
 
   const listWhole = useCallback((): Promise<TasksTreeAnswer> => {
     const at = latestPlace.current;
 
-    return readHeld(queryClient, repositoryPathsQuery(at)).catch((): TasksTreeAnswer => UNLISTED);
-  }, [queryClient]);
+    return readServed(sourceOf(repositoryPathsQuery(at))).catch((): TasksTreeAnswer => UNLISTED);
+  }, [sourceOf]);
 
   const commit = file.commit;
 
@@ -639,7 +639,7 @@ export function FileView({
   const readText = (): Promise<WholeText> =>
     read.kind === FILE_READ.READY
       ? Promise.resolve({ kind: WHOLE_TEXT.READ, text: read.text })
-      : readHeld(queryClient, repositoryFileQuery(readPlace, file.path, commit)).then(
+      : readServed(sourceOf(repositoryFileQuery(readPlace, file.path, commit))).then(
           wholeTextOf,
           (cause: unknown) => ({ kind: WHOLE_TEXT.UNREAD, cause }),
         );

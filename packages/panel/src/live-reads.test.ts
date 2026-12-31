@@ -2,26 +2,16 @@
 
 import assert from "node:assert/strict";
 import { LIVE_READ } from "@repo/features/live-wire";
-import type { Task, TaskTreeAnswer } from "@repo/features/task-wire";
+import type { Task } from "@repo/features/task-wire";
 import { COMMENT_SUBJECT } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { NO_REPOSITORY } from "@repo/host/app-state";
 import { heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { usePoolRows } from "@repo/host/react";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import {
-  descriptionCommentsQuery,
-  heldTaskQuery,
-  poolRowsQuery,
-  readHeld,
-  repositoryListsQuery,
-  repositoryPathsQuery,
-  useHeld,
-  useLiveRead,
-} from "./live-reads.js";
+import { descriptionCommentsQuery, heldTaskQuery, poolRowsQuery, useHeld } from "./live-reads.js";
 import { fakeActPort } from "./testing/app-bridge.js";
 import { signedInAs } from "./testing/app-state.js";
 import { testQueryClientNow, withQueryClient, writeAppState } from "./testing/copy-feedback.js";
@@ -30,26 +20,6 @@ const TASK_ID = "task-invites";
 
 const document = signedInAs({ id: "user-dana", email: "dana@example.com", name: "Dana" });
 
-function listing(...names: string[]): TaskTreeAnswer {
-  return {
-    folder: {
-      path: "",
-      repository: "acme/relay",
-      branch: "main",
-      entries: names.map((name) => ({ name, kind: "file" as const })),
-      truncated: false,
-    },
-  };
-}
-
-function withPaths(held: {
-  readonly rows: TaskTreeAnswer;
-  readonly kept?: true;
-  readonly failed?: true;
-}) {
-  return { ...document, [LIVE_READ.REPOSITORY_PATHS]: { [TASK_ID]: { [NO_REPOSITORY]: held } } };
-}
-
 let root: Root | undefined;
 
 afterEach(() => {
@@ -57,42 +27,6 @@ afterEach(() => {
   root = undefined;
   testQueryClientNow().clear();
   vi.restoreAllMocks();
-});
-
-test("a callback's read of paths kept from an earlier launch answers the host's listing once it lands, with a file a teammate added since", async () => {
-  fakeActPort({});
-  writeAppState(withPaths({ rows: listing("README.md"), kept: true }));
-
-  let read: TaskTreeAnswer | undefined;
-
-  const reading = readHeld(testQueryClientNow(), repositoryPathsQuery({ taskId: TASK_ID })).then(
-    (answer) => {
-      read = answer;
-    },
-  );
-
-  for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
-  const beforeAnswer = read;
-  writeAppState(withPaths({ rows: listing("README.md", "src/seats.ts") }));
-  await reading;
-
-  assert.equal(beforeAnswer, undefined, "the kept listing alone answers nothing");
-  assert.deepEqual(read, listing("README.md", "src/seats.ts"));
-});
-
-test("a callback's read of a kept path list whose last read failed asks it again and answers the new listing, rather than the failure a launch left", async () => {
-  fakeActPort({
-    [ACT_KIND.TASKS_PATHS_RETRY]: () => {
-      writeAppState(withPaths({ rows: listing("README.md", "src/seats.ts") }));
-
-      return Promise.resolve();
-    },
-  });
-  writeAppState(withPaths({ rows: listing("README.md"), kept: true, failed: true }));
-
-  const read = await readHeld(testQueryClientNow(), repositoryPathsQuery({ taskId: TASK_ID }));
-
-  assert.deepEqual(read, listing("README.md", "src/seats.ts"));
 });
 
 function described(id: string, name: string, body: string): Task {
@@ -147,64 +81,6 @@ test("a task read again after another was opened hands back the rows it drew bef
 
   assert.notEqual(first, undefined);
   assert.equal(drawn.at(-1), first);
-});
-
-function ListsRetry({
-  workspaceId,
-  enabled = workspaceId !== undefined,
-}: {
-  workspaceId: string | undefined;
-  enabled?: boolean;
-}) {
-  const { retry } = useLiveRead({ ...repositoryListsQuery(workspaceId), enabled });
-
-  return createElement("button", { type: "button", onClick: retry });
-}
-
-test("a live read's retry reads again what the component shows, following its key, disabled or not, and resting while it has none", async () => {
-  const retried: unknown[] = [];
-  const followed: unknown[] = [];
-  fakeActPort({
-    [ACT_KIND.TASKS_REPOSITORIES_FOLLOW]: (key) => {
-      followed.push(key);
-
-      return new Promise<never>(() => undefined);
-    },
-    [ACT_KIND.TASKS_REPOSITORIES_RETRY]: (key) => {
-      retried.push(key);
-
-      return Promise.resolve();
-    },
-  });
-  writeAppState(document);
-  const place = window.document.createElement("div");
-  root = createRoot(place);
-
-  const pressFor = async (workspaceId: string | undefined, enabled?: boolean) => {
-    act(() =>
-      root?.render(
-        withQueryClient(
-          createElement(ListsRetry, { workspaceId, ...(enabled !== undefined && { enabled }) }),
-        ),
-      ),
-    );
-    await act(async () => place.querySelector("button")?.click());
-  };
-
-  await pressFor("workspace-relay");
-  await pressFor("workspace-personal");
-  await pressFor(undefined);
-  await pressFor("workspace-resting", false);
-
-  expect(retried).toEqual([
-    { workspaceId: "workspace-relay" },
-    { workspaceId: "workspace-personal" },
-    { workspaceId: "workspace-resting" },
-  ]);
-  expect(followed).toEqual([
-    { workspaceId: "workspace-relay" },
-    { workspaceId: "workspace-personal" },
-  ]);
 });
 
 test("a read drawn through the panel's query and the host's own opens one follow", async () => {

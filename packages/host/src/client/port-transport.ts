@@ -1,3 +1,4 @@
+import { keepIdentity } from "@repo/wire";
 import { Effect, FiberSet, type Scope } from "effect";
 import type { AppHostRead, AppHostReads } from "../app-state.js";
 import { accountKeyOf } from "../app-state-reads.js";
@@ -72,7 +73,7 @@ export function portTransport({
         return state === undefined ? undefined : `${accountKeyOf(state)} ${askedKey}`;
       };
 
-      const snapshot = (): AppHostRead<AppHostReads[Read]> | undefined => {
+      const readNow = (): AppHostRead<AppHostReads[Read]> | undefined => {
         const laidInDocumentAlone = window.snapshot()?.run.fixtureMode === true;
         const key = followKey();
 
@@ -87,6 +88,19 @@ export function portTransport({
 
         // SAFETY: an event names its slice, and carries that slice's read at the follow's own key.
         return event.read as AppHostRead<AppHostReads[Read]> | undefined;
+      };
+
+      let answered = readNow();
+      let drawn = answered;
+
+      const snapshot = (): AppHostRead<AppHostReads[Read]> | undefined => {
+        const now = readNow();
+
+        if (now === answered) return drawn;
+        answered = now;
+        drawn = keepIdentity(drawn, now);
+
+        return drawn;
       };
 
       return {

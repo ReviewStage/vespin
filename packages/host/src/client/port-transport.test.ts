@@ -297,6 +297,31 @@ it.effect("the shell wakes for its own fields alone, beside the task list and In
   }).pipe(Effect.scoped),
 );
 
+it.effect("a stream that says what the app state held redraws nothing, and keeps its rows", () =>
+  Effect.gen(function* () {
+    const { state, tells, transport } = yield* standing;
+    state.update({ [LIVE_READ.AGENT_SUGGESTION]: { a: { rows: SUGGESTED, kept: true } } });
+    yield* settled;
+    const read = transport.liveRead(LIVE_READ.AGENT_SUGGESTION, suggestionOf("a"));
+    const { heard, hear } = counted();
+    read.subscribe(hear);
+    const drawn = read.snapshot();
+    yield* settled;
+
+    const rows = structuredClone(SUGGESTED);
+    tells.get("a")?.({ slice: LIVE_READ.AGENT_SUGGESTION, read: { rows, kept: true } });
+    yield* settled;
+    expect(read.snapshot()).toBe(drawn);
+    expect(heard.times).toBe(0);
+
+    tells.get("a")?.(suggestedEvent(rows));
+    yield* settled;
+    expect(read.snapshot()).toEqual({ rows: SUGGESTED });
+    expect(read.snapshot()?.rows).toBe(drawn?.rows);
+    expect(heard.times).toBe(1);
+  }).pipe(Effect.scoped),
+);
+
 it.effect("a streamed read reaches its own key's readers alone, with no app state written", () =>
   Effect.gen(function* () {
     const { state, tells, transport } = yield* standing;

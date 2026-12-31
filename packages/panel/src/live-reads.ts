@@ -8,20 +8,14 @@ import {
   type AgentInboxScope,
   type AgentTranscriptKey,
   agentInboxScopeSchema,
-  PULL_REQUEST_PART,
-  type PullRequestPart,
   TRANSCRIPT_KIND,
 } from "@repo/features/agent-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, type PagePlace } from "@repo/features/page-wire";
-import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
 import {
   COMMENT_SUBJECT,
-  type RepositoryFileFollow,
-  type RepositoryFolderFollow,
-  repositoryPathsFollowSchema,
   type TasksCommentsFollow,
   type TasksLinkStandingParams,
   tasksCommentsFollowSchema,
@@ -31,14 +25,10 @@ import {
   type AppHostRead,
   type AppHostReads,
   type AppStateSnapshot,
-  AT_HEAD,
-  EVERY_WORKSPACE,
   HOST_READ_SLICE,
   KEYS_ON,
   OWN_TRANSCRIPT,
   READ_KEY_DEPTH,
-  type RepositoryReadPlace,
-  repositoryPlaceIds,
 } from "@repo/host/app-state";
 import { shareAppState } from "@repo/host/app-state-reads";
 import type { LiveFollowKind, LiveRetryKind, PortActKind } from "@repo/host/contract";
@@ -63,7 +53,6 @@ import {
   type QueryClient,
   type QueryKey,
   type QueryMeta,
-  QueryObserver,
   queryOptions,
   useQuery,
   useQueryClient,
@@ -163,52 +152,6 @@ export type CommentSubject = TasksCommentsFollow;
 
 const readCommentSubject = Schema.decodeUnknownSync(tasksCommentsFollowSchema);
 
-function repositoryPullRequestOf([
-  workspaceId = "",
-  repository = "",
-  number,
-]: readonly LiveReadId[]): RepositoryPullRequestParams {
-  return {
-    workspaceId: String(workspaceId),
-    repository: String(repository),
-    number: Number(number),
-  };
-}
-
-function pullRequestPart(part: PullRequestPart) {
-  return followAndRetry(
-    ACT_KIND.PULL_REQUESTS_PART_FOLLOW,
-    ACT_KIND.PULL_REQUESTS_PART_RETRY,
-    (ids) => ({ part, ...repositoryPullRequestOf(ids) }),
-  );
-}
-
-function repositoryScope(workspace: string): { readonly workspaceId?: string } {
-  return workspace === EVERY_WORKSPACE ? {} : { workspaceId: workspace };
-}
-
-const readRepositoryPlace = Schema.decodeUnknownSync(repositoryPathsFollowSchema);
-
-function repositoryPlaceIn(meta: QueryMeta | undefined): RepositoryReadPlace {
-  return readRepositoryPlace(meta?.follow);
-}
-
-function repositoryFileOf(
-  [, , ref = "", path = ""]: readonly LiveReadId[],
-  meta: QueryMeta | undefined,
-): RepositoryFileFollow {
-  const file = { ...repositoryPlaceIn(meta), path: String(path) };
-
-  return ref === AT_HEAD ? file : { ...file, ref: String(ref) };
-}
-
-function repositoryFolderOf(
-  [, , path = ""]: readonly LiveReadId[],
-  meta: QueryMeta | undefined,
-): RepositoryFolderFollow {
-  return { ...repositoryPlaceIn(meta), path: String(path) };
-}
-
 const LIVE_ACTS = {
   [LIVE_READ.ACCOUNT_PREFERENCES]: { retry: () => askAct(ACT_KIND.AGENTS_PREFERENCES_RETRY) },
   [LIVE_READ.INBOX_ITEMS]: { retry: () => askAct(ACT_KIND.AGENTS_INBOX_ITEMS_RETRY) },
@@ -306,23 +249,6 @@ const LIVE_ACTS = {
     ACT_KIND.TASKS_COMMENTS_RETRY,
     (_ids, meta) => readCommentSubject(meta?.follow),
   ),
-  [LIVE_READ.PULL_REQUEST_PUBLISHED]: followAndRetry(
-    ACT_KIND.AGENTS_PULL_REQUEST_FOLLOW,
-    ACT_KIND.AGENTS_PULL_REQUEST_RETRY,
-    agentIn,
-  ),
-  [LIVE_READ.REPOSITORY_PULL_REQUEST]: pullRequestPart(PULL_REQUEST_PART.PULL_REQUEST),
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: pullRequestPart(PULL_REQUEST_PART.CHECKS),
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: pullRequestPart(PULL_REQUEST_PART.CONVERSATION),
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED]: pullRequestPart(PULL_REQUEST_PART.PUBLISHED),
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: pullRequestPart(PULL_REQUEST_PART.VIEWED),
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: pullRequestPart(PULL_REQUEST_PART.CHANGES),
-  [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: pullRequestPart(PULL_REQUEST_PART.REVIEW_OPTIONS),
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: followAndRetry(
-    ACT_KIND.CHAPTERS_REPOSITORY_FOLLOW,
-    ACT_KIND.CHAPTERS_REPOSITORY_RETRY,
-    repositoryPullRequestOf,
-  ),
   [LIVE_READ.TRANSCRIPT]: followAndRetry(
     ACT_KIND.AGENTS_TRANSCRIPT,
     ACT_KIND.AGENTS_TRANSCRIPT_RETRY,
@@ -344,26 +270,6 @@ const LIVE_ACTS = {
     ACT_KIND.AGENTS_SHOWN_RETRY,
     agentIn,
   ),
-  [LIVE_READ.REPOSITORY_LISTS]: followAndRetry(
-    ACT_KIND.TASKS_REPOSITORIES_FOLLOW,
-    ACT_KIND.TASKS_REPOSITORIES_RETRY,
-    ([workspace = ""]) => repositoryScope(String(workspace)),
-  ),
-  [LIVE_READ.REPOSITORY_FILE]: followAndRetry(
-    ACT_KIND.TASKS_FILE_FOLLOW,
-    ACT_KIND.TASKS_FILE_RETRY,
-    repositoryFileOf,
-  ),
-  [LIVE_READ.REPOSITORY_FOLDER]: followAndRetry(
-    ACT_KIND.TASKS_FOLDER_FOLLOW,
-    ACT_KIND.TASKS_FOLDER_RETRY,
-    repositoryFolderOf,
-  ),
-  [LIVE_READ.REPOSITORY_PATHS]: followAndRetry(
-    ACT_KIND.TASKS_PATHS_FOLLOW,
-    ACT_KIND.TASKS_PATHS_RETRY,
-    (_ids, meta) => repositoryPlaceIn(meta),
-  ),
 } satisfies Readonly<Partial<Record<LiveReadName, LiveActs>>>;
 
 type RetriedReadName = {
@@ -381,27 +287,6 @@ type FollowedReadName = {
 }[RetriedReadName];
 
 const ACTS_OF_READ: Readonly<Partial<Record<LiveReadName, LiveActs>>> = LIVE_ACTS;
-
-function repositoryPullRequestIds([
-  workspaceId = "",
-  repository = "",
-  number = "",
-]: readonly string[]): readonly LiveReadId[] {
-  return [workspaceId, repository, Number(number)];
-}
-
-const LIVE_KEY_IDS: Readonly<
-  Partial<Record<LiveReadName, (path: readonly string[]) => readonly LiveReadId[]>>
-> = {
-  [LIVE_READ.REPOSITORY_PULL_REQUEST]: repositoryPullRequestIds,
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: repositoryPullRequestIds,
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: repositoryPullRequestIds,
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED]: repositoryPullRequestIds,
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: repositoryPullRequestIds,
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: repositoryPullRequestIds,
-  [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: repositoryPullRequestIds,
-  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: repositoryPullRequestIds,
-};
 
 function transcriptOf(agentId: string, callId: string | undefined): AgentTranscriptKey {
   const kind = TRANSCRIPT_KIND.AGENT;
@@ -421,10 +306,6 @@ function depthOf(read: LiveReadName): number {
   if (slice.on === KEYS_ON.ROWS) return 0;
 
   return READ_KEY_DEPTH[slice.keys];
-}
-
-function idsOf(read: LiveReadName, path: readonly string[]): readonly LiveReadId[] {
-  return LIVE_KEY_IDS[read]?.(path) ?? path;
 }
 
 function readsIn<Held>(
@@ -591,128 +472,6 @@ export function useLiveRead<Read extends FollowedReadName>(
   return useHostLiveRead<Read>(hostQueryOf(query) as Parameters<typeof useHostLiveRead<Read>>[0]);
 }
 
-function servedAnswer<Read extends LiveReadName>(
-  client: QueryClient,
-  read: Read,
-  ids: readonly LiveReadId[],
-): Promise<AppHostReads[Read]> {
-  return new Promise((resolve, reject) => {
-    let stop: (() => void) | undefined;
-    let answered = false;
-
-    const settle = (): void => {
-      const held = heldAt(client.getQueryData(appStateQuery.queryKey), read, ids);
-      const failed = held?.failed === true;
-
-      if (answered || held === undefined) return;
-
-      const served = held.kept === true ? undefined : held.rows;
-
-      if (served === undefined && !failed) return;
-      answered = true;
-      stop?.();
-
-      if (served === undefined) reject(new LiveReadFailed(read, held.cause));
-      else resolve(served);
-    };
-
-    settle();
-
-    if (!answered) stop = onDocumentWritten(client, settle);
-  });
-}
-
-export async function readHeld<Read extends LiveReadName>(
-  client: QueryClient,
-  query: LiveReadQuery<Read>,
-): Promise<AppHostReads[Read]> {
-  const observer = new QueryObserver(client, { ...query, notifyOnChangeProps: [] });
-  const release = observer.subscribe(() => undefined);
-
-  try {
-    const live = liveReadOf(query.queryKey);
-
-    const held =
-      live === undefined
-        ? undefined
-        : heldAt(client.getQueryData(appStateQuery.queryKey), live.read, live.ids);
-
-    if (
-      live !== undefined &&
-      held?.failed === true &&
-      (held.rows === undefined || held.kept === true)
-    ) {
-      await ACTS_OF_READ[live.read]?.retry?.(live.ids, query.meta);
-    }
-
-    const answer = await client.fetchQuery(query);
-
-    if (live === undefined) return answer;
-
-    // SAFETY: the read the query's key names is the query's own read.
-    const read = live.read as Read;
-
-    return heldAt(client.getQueryData(appStateQuery.queryKey), read, live.ids)?.kept === true
-      ? await servedAnswer<Read>(client, read, live.ids)
-      : answer;
-  } finally {
-    release();
-  }
-}
-
-type FolderListed = AppHostReads[typeof LIVE_READ.REPOSITORY_FOLDER];
-
-type FolderQuery = LiveReadQuery<typeof LIVE_READ.REPOSITORY_FOLDER>;
-
-function folderNow(client: QueryClient, query: FolderQuery): FolderListed | undefined {
-  const [, ...ids] = query.queryKey;
-
-  return heldAt(client.getQueryData(appStateQuery.queryKey), LIVE_READ.REPOSITORY_FOLDER, ids)
-    ?.rows;
-}
-
-export async function readFolderDrawn(
-  client: QueryClient,
-  query: FolderQuery,
-): Promise<FolderListed> {
-  const listed = folderNow(client, query);
-
-  if (listed !== undefined) return listed;
-  const [, ...ids] = query.queryKey;
-  const document = client.getQueryData(appStateQuery.queryKey);
-
-  if (heldAt(document, LIVE_READ.REPOSITORY_FOLDER, ids)?.failed === true) {
-    return readHeld(client, query);
-  }
-
-  const answer = await client.fetchQuery(query);
-
-  return folderNow(client, query) ?? answer;
-}
-
-export function followFolder(
-  client: QueryClient,
-  query: FolderQuery,
-  onListed: (listed: FolderListed) => void,
-): () => void {
-  const observer = new QueryObserver(client, { ...query, notifyOnChangeProps: [] });
-  const release = observer.subscribe(() => undefined);
-  let told = folderNow(client, query);
-
-  const stop = onDocumentWritten(client, () => {
-    const listed = folderNow(client, query);
-
-    if (listed === undefined || listed === told) return;
-    told = listed;
-    onListed(listed);
-  });
-
-  return () => {
-    stop();
-    release();
-  };
-}
-
 function accountIds(accountId: string | undefined): readonly string[] | undefined {
   return accountId === undefined ? undefined : [accountId];
 }
@@ -860,86 +619,12 @@ export const descriptionCommentsQuery = (subject: CommentSubject | undefined) =>
     subject === undefined ? undefined : { follow: commentsFollowOf(subject) },
   );
 
-export const pullRequestPublishedQuery = (agentId: string | undefined) =>
-  liveReadQuery(LIVE_READ.PULL_REQUEST_PUBLISHED, agentId === undefined ? undefined : [agentId]);
-
-function repositoryPullRequestKeyIds(
-  key: RepositoryPullRequestParams | undefined,
-): readonly LiveReadId[] | undefined {
-  return key === undefined ? undefined : [key.workspaceId, key.repository, key.number];
-}
-
-export const repositoryPullRequestQuery = (key: RepositoryPullRequestParams | undefined) =>
-  liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST, repositoryPullRequestKeyIds(key));
-
-export const repositoryPullRequestChecksQuery = (key: RepositoryPullRequestParams | undefined) =>
-  liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS, repositoryPullRequestKeyIds(key));
-
-export const repositoryPullRequestConversationQuery = (
-  key: RepositoryPullRequestParams | undefined,
-) =>
-  liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION, repositoryPullRequestKeyIds(key));
-
-export const repositoryPullRequestPublishedQuery = (key: RepositoryPullRequestParams | undefined) =>
-  liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED, repositoryPullRequestKeyIds(key));
-
-export const repositoryPullRequestViewedQuery = (key: RepositoryPullRequestParams | undefined) =>
-  liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED, repositoryPullRequestKeyIds(key));
-
-export const repositoryPullRequestChangesQuery = (key: RepositoryPullRequestParams | undefined) =>
-  liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES, repositoryPullRequestKeyIds(key));
-
-export const repositoryReviewOptionsQuery = (key: RepositoryPullRequestParams | undefined) =>
-  liveReadQuery(LIVE_READ.REPOSITORY_REVIEW_OPTIONS, repositoryPullRequestKeyIds(key));
-
-export const repositoryPullRequestChaptersQuery = (key: RepositoryPullRequestParams | undefined) =>
-  liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS, repositoryPullRequestKeyIds(key));
-
 function oneId(id: string | undefined): readonly string[] | undefined {
   return id === undefined ? undefined : [id];
 }
 
 export const workspaceToolsQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_TOOLS, oneId(agentId));
-
-export const repositoryListsQuery = (workspace: string | undefined) =>
-  liveReadQuery(LIVE_READ.REPOSITORY_LISTS, oneId(workspace));
-
-export function repositoryReadPlace(
-  place:
-    | { readonly taskId: string }
-    | { readonly workspaceId: string; readonly repository: string },
-  repository: string | null,
-): RepositoryReadPlace {
-  if (!("taskId" in place)) return { workspaceId: place.workspaceId, repository: place.repository };
-
-  return repository === null ? { taskId: place.taskId } : { taskId: place.taskId, repository };
-}
-
-export const repositoryFileQuery = (
-  place: RepositoryReadPlace | undefined,
-  path: string,
-  ref: string | undefined,
-) =>
-  liveReadQuery(
-    LIVE_READ.REPOSITORY_FILE,
-    place === undefined ? undefined : [...repositoryPlaceIds(place), ref ?? AT_HEAD, path],
-    { follow: place },
-  );
-
-export const repositoryFolderQuery = (place: RepositoryReadPlace | undefined, path: string) =>
-  liveReadQuery(
-    LIVE_READ.REPOSITORY_FOLDER,
-    place === undefined ? undefined : [...repositoryPlaceIds(place), path],
-    { follow: place },
-  );
-
-export const repositoryPathsQuery = (place: RepositoryReadPlace | undefined) =>
-  liveReadQuery(
-    LIVE_READ.REPOSITORY_PATHS,
-    place === undefined ? undefined : repositoryPlaceIds(place),
-    { follow: place },
-  );
 
 export const shownAgentQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.SHOWN_AGENTS, oneId(agentId));
@@ -956,7 +641,7 @@ function writeLiveReads(client: QueryClient): void {
     for (const { ids, held } of readsIn(document[read], depthOf(read))) {
       // SAFETY: what a read's slice holds at its whole path of ids is that read (`@repo/host`'s `HOST_READ_SLICE`).
       const rows = (held as AppHostRead<AppHostReads[typeof read]>).rows;
-      const queryKey = [read, ...idsOf(read, ids)];
+      const queryKey = [read, ...ids];
 
       if (rows !== undefined && rows !== client.getQueryData(queryKey)) {
         client.getQueryCache().build(client, { queryKey, structuralSharing: shareAppState });

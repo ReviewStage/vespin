@@ -25,6 +25,7 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { repositoryListQuery, useTransportLiveRead } from "@repo/host/react";
 import {
   ANNOUNCE,
   BUTTON_VARIANT,
@@ -57,7 +58,6 @@ import { useId, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { TILE_SIZE, type TileSize, WorkspaceTile } from "../desktop/workspace-tile.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
-import { repositoryListsQuery, useLiveRead } from "../live-reads.js";
 import { leaveQuestion, useLeaveQuestion } from "../places/leave-question.js";
 import { useStandingPlaceLeave } from "../places/place-leave.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
@@ -113,7 +113,7 @@ export function AccountMark({ login }: { login: string }): React.JSX.Element {
 }
 
 function useRepositoryEdit(workspace: Workspace, connections: readonly ShownGitHubAccount[]) {
-  const { held, retry } = useLiveRead(repositoryListsQuery(workspace.id));
+  const { held, retry } = useTransportLiveRead(repositoryListQuery(workspace.id));
   const tokens = useTokenRepositories(workspace.id);
   const holdsToken = useHeldToken() === true;
   const setApp = useMutation(actMutation(ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET));

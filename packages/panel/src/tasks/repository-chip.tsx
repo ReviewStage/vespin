@@ -12,7 +12,12 @@ import { managesAs } from "@repo/features/workspace-role";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { useRead, workspaceMembersQuery } from "@repo/host/react";
+import {
+  repositoryListQuery,
+  useRead,
+  useTransportLiveRead,
+  workspaceMembersQuery,
+} from "@repo/host/react";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import {
   AVATAR_SIZE,
@@ -43,7 +48,6 @@ import { useDisclosure } from "@repo/ui/use-disclosure";
 import type { ChangeMessage } from "@tanstack/react-db";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { failureShown } from "../failure-report.js";
-import { repositoryListsQuery, useLiveRead } from "../live-reads.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useTaskMovesWhile } from "../task-list-collections.js";
 
@@ -311,7 +315,7 @@ function useRepositoryListing(
   const { chooser, onUnreached, onListed, onClear, value } = props;
   const openSettings = useOpenSettings();
   const scope = chooser.scope ?? EVERY_WORKSPACE;
-  const { held, retry } = useLiveRead(repositoryListsQuery(scope));
+  const { held, retry } = useTransportLiveRead(repositoryListQuery(scope));
   const listed = heldValue(held);
   const live = held.standing === HELD_STANDING.LIVE ? held.value : undefined;
 

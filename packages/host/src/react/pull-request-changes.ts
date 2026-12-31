@@ -5,16 +5,26 @@ import { ACT_KIND } from "../acts.js";
 import { liveReadQuery } from "./live-read-query.js";
 
 export function pullRequestChangesQuery(
-  { workspaceId, repository, number }: RepositoryPullRequestParams,
+  pullRequest: RepositoryPullRequestParams | undefined,
   { rests }: { readonly rests?: true } = {},
 ) {
-  return liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES, {
-    ids: [workspaceId, repository, String(number)],
-    follow: {
-      kind: ACT_KIND.PULL_REQUESTS_PART_FOLLOW,
-      retry: ACT_KIND.PULL_REQUESTS_PART_RETRY,
-      key: { part: PULL_REQUEST_PART.CHANGES, workspaceId, repository, number },
-    },
-    ...(rests && { rests }),
-  });
+  return liveReadQuery(
+    LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
+    pullRequest === undefined
+      ? undefined
+      : {
+          ids: [pullRequest.workspaceId, pullRequest.repository, String(pullRequest.number)],
+          follow: {
+            kind: ACT_KIND.PULL_REQUESTS_PART_FOLLOW,
+            retry: ACT_KIND.PULL_REQUESTS_PART_RETRY,
+            key: {
+              part: PULL_REQUEST_PART.CHANGES,
+              workspaceId: pullRequest.workspaceId,
+              repository: pullRequest.repository,
+              number: pullRequest.number,
+            },
+          },
+          ...(rests && { rests }),
+        },
+  );
 }

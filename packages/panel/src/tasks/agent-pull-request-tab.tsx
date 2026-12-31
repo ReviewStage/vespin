@@ -57,6 +57,13 @@ import {
 import { TIME_LOOK } from "@repo/features/time-look";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import type { LiveReadHeld } from "@repo/host/react";
+import {
+  pullRequestChecksQuery,
+  pullRequestConversationQuery,
+  pullRequestPublishedQuery,
+  pullRequestQuery,
+  useTransportLiveRead,
+} from "@repo/host/react";
 import { INLINE_DIFF } from "@repo/settings/diff-view";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
@@ -175,13 +182,6 @@ import {
 import { failureShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { renderedAddresses, renderingText } from "../github-rendering.js";
-import {
-  repositoryPullRequestChecksQuery,
-  repositoryPullRequestConversationQuery,
-  repositoryPullRequestPublishedQuery,
-  repositoryPullRequestQuery,
-  useLiveRead,
-} from "../live-reads.js";
 import { ofRepository } from "../places/pull-request-beside.js";
 import { scrollerOf } from "../scroll-within.js";
 import {
@@ -2727,18 +2727,16 @@ function PullRequestTabBody({
 
   const asked = shown ? pullRequest : undefined;
 
-  const pullRequestRead = useLastAnswered(partRead(useLiveRead(repositoryPullRequestQuery(asked))));
+  const pullRequestRead = useLastAnswered(partRead(useTransportLiveRead(pullRequestQuery(asked))));
 
   const conversationRead = useLastAnswered(
-    partRead(useLiveRead(repositoryPullRequestConversationQuery(asked))),
+    partRead(useTransportLiveRead(pullRequestConversationQuery(asked))),
   );
 
-  const checksRead = useLastAnswered(
-    partRead(useLiveRead(repositoryPullRequestChecksQuery(asked))),
-  );
+  const checksRead = useLastAnswered(partRead(useTransportLiveRead(pullRequestChecksQuery(asked))));
 
   const publishedRead = useLastAnswered(
-    partRead(useLiveRead(repositoryPullRequestPublishedQuery(asked))),
+    partRead(useTransportLiveRead(pullRequestPublishedQuery(asked))),
   );
 
   const ask = {
