@@ -30,7 +30,7 @@ import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/ori
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { conversations, messages, turns } from "@repo/database/schemas/storage";
+import { conversations, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -38,6 +38,7 @@ import { agentSync, taskSync } from "@repo/database/sync/tables";
 import {
   DEVICE_LAYOUT,
   getTestDB,
+  insertMessageRows,
   joinWorkspace,
   openChiefOfStaff,
   openedPullRequest,
@@ -212,8 +213,7 @@ const lineOf = (
   ago = 1000,
 ) =>
   Effect.gen(function* () {
-    const db = yield* Database;
-    yield* db.insert(messages).values({
+    yield* insertMessageRows({
       userId: agent.userId,
       conversationId: agent.conversationId,
       seq,
@@ -1324,25 +1324,22 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         const manager = chief.id;
         const named = { agentId: manager, chatId: "a1a1a1a1", how: FROM_MESSAGE_HOW.NAMED };
 
-        const [slackLine] = yield* db
-          .insert(messages)
-          .values({
-            userId: owner,
-            conversationId: chief.conversationId,
-            seq: 1,
-            clientId: randomUUID(),
-            role: MESSAGE_ROLE.USER,
-            parts: [{ type: "text", text: "Please triage this." }],
-            metadata: {
-              channel: MESSAGE_CHANNEL.SLACK,
-              words: "Please triage this.",
-              by: "Hunter",
-              by_avatar: "https://slack.example/hunter.png",
-            },
-            placedAt: new Date(NOW),
-            finishedAt: new Date(NOW),
-          })
-          .returning({ id: messages.id });
+        const [slackLine] = yield* insertMessageRows({
+          userId: owner,
+          conversationId: chief.conversationId,
+          seq: 1,
+          clientId: randomUUID(),
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Please triage this." }],
+          metadata: {
+            channel: MESSAGE_CHANNEL.SLACK,
+            words: "Please triage this.",
+            by: "Hunter",
+            by_avatar: "https://slack.example/hunter.png",
+          },
+          placedAt: new Date(NOW),
+          finishedAt: new Date(NOW),
+        });
 
         const slackLineId = slackLine?.id ?? assert.fail("slack line was not inserted");
 
@@ -1715,7 +1712,6 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
     "stamp messagedAt on each agent from the reader's own non-withdrawn messages alone",
     () =>
       Effect.gen(function* () {
-        const db = yield* Database;
         const reader = yield* openUser;
         const teammate = yield* openUser;
         const { id: taskId, workspaceId } = yield* startTask(reader, { name: "DMs" });
@@ -1729,7 +1725,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         const teammateAt = new Date(NOW - 2_000);
         const withdrawnAt = new Date(NOW - 1_000);
 
-        yield* db.insert(messages).values([
+        yield* insertMessageRows([
           {
             userId: reader,
             conversationId: manager.conversationId,

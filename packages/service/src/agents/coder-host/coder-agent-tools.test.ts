@@ -67,6 +67,7 @@ import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-voc
 import {
   createTask,
   DEVICE_LAYOUT,
+  insertMessageRows,
   joinWorkspace,
   leaveWorkspace,
   openHostedStoreTestDatabase,
@@ -926,19 +927,17 @@ test("read_agent reads a teammate's agent on another task of the caller's worksp
   assert.ok(full.older !== undefined, "the entry that did not fit is the next page's");
 
   await database.run(
-    Database.use((db) =>
-      db.insert(messages).values({
-        userId: agents.teammates.userId,
-        conversationId: agents.teammates.conversationId,
-        seq: 1_000_000,
-        clientId: randomUUID(),
-        role: MESSAGE_ROLE.USER,
-        // SAFETY: a text part with no text is the row a read cannot decode, which is the point.
-        parts: [{ type: "text" }] as never,
-        createdAt: new Date(NOW),
-        placedAt: new Date(NOW),
-      }),
-    ),
+    insertMessageRows({
+      userId: agents.teammates.userId,
+      conversationId: agents.teammates.conversationId,
+      seq: 1_000_000,
+      clientId: randomUUID(),
+      role: MESSAGE_ROLE.USER,
+      // SAFETY: a text part with no text is the row a read cannot decode, which is the point.
+      parts: [{ type: "text" }] as never,
+      createdAt: new Date(NOW),
+      placedAt: new Date(NOW),
+    }),
   );
   assert.deepEqual(await call(AGENT_TOOL.READ_AGENT, { agentId }), {
     status: ACTION_RESULT_STATUS.REJECTED,
@@ -3431,27 +3430,25 @@ async function shownPicture(agent: StartedAgent): Promise<string> {
   const id = await keptPicture(agent);
 
   await database.run(
-    Database.use((db) =>
-      db.insert(messages).values({
-        userId: agent.userId,
-        conversationId: agent.conversationId,
-        seq: 1_000_001,
-        clientId: randomUUID(),
-        role: MESSAGE_ROLE.ASSISTANT,
-        // SAFETY: the part is the stored vocabulary's, spelled as the relay writes a tool's call.
-        parts: [
-          {
-            type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
-            toolCallId: "call-shown",
-            state: "output-available",
-            input: { images: [{ path: "shots/form.png", caption: "The form" }] },
-            output: { status: ACTION_RESULT_STATUS.ACCEPTED, pictures: [{ id }] },
-          },
-        ] as never,
-        createdAt: new Date(NOW),
-        placedAt: new Date(NOW),
-      }),
-    ),
+    insertMessageRows({
+      userId: agent.userId,
+      conversationId: agent.conversationId,
+      seq: 1_000_001,
+      clientId: randomUUID(),
+      role: MESSAGE_ROLE.ASSISTANT,
+      // SAFETY: the part is the stored vocabulary's, spelled as the relay writes a tool's call.
+      parts: [
+        {
+          type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
+          toolCallId: "call-shown",
+          state: "output-available",
+          input: { images: [{ path: "shots/form.png", caption: "The form" }] },
+          output: { status: ACTION_RESULT_STATUS.ACCEPTED, pictures: [{ id }] },
+        },
+      ] as never,
+      createdAt: new Date(NOW),
+      placedAt: new Date(NOW),
+    }),
   );
 
   return id;

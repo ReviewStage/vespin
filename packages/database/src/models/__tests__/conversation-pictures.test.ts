@@ -5,6 +5,7 @@ import { CONVERSATION_PICTURE_BOUNDS } from "@repo/features/conversation-picture
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES, WEBM_TYPE } from "@repo/features/video-signature";
+import type { StoredUIMessage } from "@repo/wire/ui-messages";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
@@ -12,10 +13,11 @@ import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
-import { conversations, messages } from "../../schemas/storage.js";
+import { conversations } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
 import {
   getTestDB,
+  insertMessageRows,
   openAccount,
   openAgentConversation,
   openAgentOnOwnTask,
@@ -123,7 +125,6 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
 
   it.effect("stores recording marks on the attachment and isolates reads across accounts", () =>
     Effect.gen(function* () {
-      const db = yield* Database;
       const owner = yield* openAccount;
       const other = yield* openAccount;
       const ownerOrg = yield* openWorkspace(owner);
@@ -158,7 +159,7 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
 
       if (Option.isSome(stored)) expect(stored.value.marks).toEqual(marks);
 
-      yield* db.insert(messages).values({
+      yield* insertMessageRows({
         id: randomUUID(),
         userId: owner,
         conversationId,
@@ -237,12 +238,12 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
           output: { pictures: [{ id: pictureId }] },
         });
 
-        const say = (parts: (typeof messages.$inferInsert)["parts"]) =>
+        const say = (parts: StoredUIMessage["parts"]) =>
           Effect.gen(function* () {
             const messageId = randomUUID();
             seq += 1;
 
-            yield* db.insert(messages).values({
+            yield* insertMessageRows({
               id: messageId,
               userId: owner,
               conversationId,
@@ -402,7 +403,7 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
         const staleComparison = { beforeId: image.value.id, beforeLabel: "stale" };
         const userComparison = { beforeId: before.value.id, beforeLabel: "user" };
 
-        yield* db.insert(messages).values([
+        yield* insertMessageRows([
           {
             id: randomUUID(),
             userId: owner,

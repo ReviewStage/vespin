@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readCreatingCall } from "@repo/database/models/creating-calls";
@@ -11,9 +10,9 @@ import {
   recordSlackChatMessage,
 } from "@repo/database/models/slack-installation-store";
 import { storeWriter } from "@repo/database/models/writer";
-import { messages } from "@repo/database/schemas/storage";
 import {
   getTestDB,
+  insertMessageRows,
   joinWorkspace,
   openManagerAgent,
   openPrivateManager,
@@ -67,19 +66,17 @@ const toolPart = (
 });
 
 const journaled = (agent: Agent, turnId: string, parts: readonly ReturnType<typeof toolPart>[]) =>
-  Database.use((db) =>
-    db.insert(messages).values({
-      userId: agent.userId,
-      conversationId: agent.conversationId,
-      seq: 1_000_000,
-      turnId,
-      clientId: turnId,
-      role: MESSAGE_ROLE.ASSISTANT,
-      // SAFETY: the parts are the stored vocabulary's, spelled as the relay writes a tool's call.
-      parts: parts as never,
-      placedAt: new Date(),
-    }),
-  );
+  insertMessageRows({
+    userId: agent.userId,
+    conversationId: agent.conversationId,
+    seq: 1_000_000,
+    turnId,
+    clientId: turnId,
+    role: MESSAGE_ROLE.ASSISTANT,
+    // SAFETY: the parts are the stored vocabulary's, spelled as the relay writes a tool's call.
+    parts: parts as never,
+    placedAt: new Date(),
+  });
 
 const sent = (manager: Agent, input: WireBoundaryInput) =>
   runSendToUser(callOf(manager), unparsedWire(input), noSandbox).pipe(

@@ -19,10 +19,10 @@ import { agentTable } from "../../schemas/agent.js";
 import { attachment } from "../../schemas/attachment.js";
 import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
-import { messages } from "../../schemas/storage.js";
 import { INBOX_ATTACHMENT_KIND, MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import {
   getTestDB,
+  insertMessageRows,
   joinWorkspace,
   openAccount,
   openAgentConversation,
@@ -67,8 +67,7 @@ const sayToManager = (
 
 const sayToAgent = (userId: string, conversationId: string, text: string, now: Date) =>
   Effect.gen(function* () {
-    const db = yield* Database;
-    yield* db.insert(messages).values({
+    yield* insertMessageRows({
       userId,
       conversationId,
       seq: 1,
@@ -196,7 +195,7 @@ it.layer(getTestDB())("a member's sent messages", (it) => {
         createdAt: SECOND,
       });
 
-      yield* db.insert(messages).values({
+      yield* insertMessageRows({
         userId: owner,
         conversationId,
         seq: 1,

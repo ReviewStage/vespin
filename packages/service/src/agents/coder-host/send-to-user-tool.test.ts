@@ -37,6 +37,7 @@ import {
 import {
   createTask,
   getTestDB,
+  insertMessageRows,
   joinWorkspace,
   openAgentOnOwnTask,
   openChiefOfStaff,
@@ -369,8 +370,7 @@ const keptRecording = (worker: Agent, bytes: Uint8Array, marks: readonly Recordi
 
 const shownBy = (worker: Agent, pictures: readonly WireRecord[]) =>
   Effect.gen(function* () {
-    const db = yield* Database;
-    yield* db.insert(messages).values({
+    yield* insertMessageRows({
       id: randomUUID(),
       userId: worker.userId,
       conversationId: worker.conversationId,
@@ -2033,21 +2033,19 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
         );
 
         const typedTurn = yield* openRunningTurn(target, []);
-        yield* Database.use((db) =>
-          db.insert(messages).values({
-            ...target,
-            seq: sql<number>`(select coalesce(max(${messages.seq}), 0) + 1 from ${messages} where ${messages.conversationId} = ${manager.conversationId})`,
-            turnId: typedTurn,
-            clientId: randomUUID(),
-            role: "user",
-            parts: [{ type: "text", text: "Post the release notes." }],
-            metadata: { channel: MESSAGE_CHANNEL.TYPED },
-            placedAt: new Date(),
-            finishedAt: new Date(),
-            sender: MESSAGE_SENDER.MEMBER,
-            senderUserId: manager.userId,
-          }),
-        );
+        yield* insertMessageRows({
+          ...target,
+          seq: sql<number>`(select coalesce(max(${messages.seq}), 0) + 1 from ${messages} where ${messages.conversationId} = ${manager.conversationId})`,
+          turnId: typedTurn,
+          clientId: randomUUID(),
+          role: "user",
+          parts: [{ type: "text", text: "Post the release notes." }],
+          metadata: { channel: MESSAGE_CHANNEL.TYPED },
+          placedAt: new Date(),
+          finishedAt: new Date(),
+          sender: MESSAGE_SENDER.MEMBER,
+          senderUserId: manager.userId,
+        });
         const joining = randomUUID();
         yield* write.recordVoiceLine(target, {
           key: joining,
@@ -2280,20 +2278,18 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a message link in chat_send's w
       const coder = Option.getOrThrow(yield* readVisibleAgent(userId, agentId));
       const messageId = randomUUID();
 
-      yield* Database.use((db) =>
-        db.insert(messages).values({
-          id: messageId,
-          userId: coder.userId,
-          conversationId: coder.conversationId,
-          seq: 1,
-          clientId: randomUUID(),
-          role: MESSAGE_ROLE.ASSISTANT,
-          parts: [{ type: "text", text: "I replaced the timer." }],
-          metadata: { author: MESSAGE_AUTHOR.MODEL },
-          placedAt: new Date("2026-12-20T10:00:00Z"),
-          finishedAt: new Date("2026-12-20T10:00:00Z"),
-        }),
-      );
+      yield* insertMessageRows({
+        id: messageId,
+        userId: coder.userId,
+        conversationId: coder.conversationId,
+        seq: 1,
+        clientId: randomUUID(),
+        role: MESSAGE_ROLE.ASSISTANT,
+        parts: [{ type: "text", text: "I replaced the timer." }],
+        metadata: { author: MESSAGE_AUTHOR.MODEL },
+        placedAt: new Date("2026-12-20T10:00:00Z"),
+        finishedAt: new Date("2026-12-20T10:00:00Z"),
+      });
 
       return linkTo(agentId, messageId);
     });

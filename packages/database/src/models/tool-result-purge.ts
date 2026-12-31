@@ -128,11 +128,15 @@ const replaceParts = SqlSchema.void({
           update conversations set journal_revision = journal_revision + 1
             where id = ${conversationId} and user_id = ${userId}
             returning journal_revision
+        ), revised as (
+          update messages set revision = (select journal_revision from bumped)
+            where id = ${id} and conversation_id = ${conversationId} and user_id = ${userId}
+              and exists (select 1 from bumped)
+            returning id
         )
-        update messages
-          set parts = ${parts}::jsonb, revision = (select journal_revision from bumped)
-          where id = ${id} and conversation_id = ${conversationId} and user_id = ${userId}
-            and exists (select 1 from bumped)`,
+        update message_part held set part = purged.part
+          from revised, jsonb_to_recordset(${parts}::jsonb) as purged(place integer, part jsonb)
+          where held.message_id = revised.id and held.place = purged.place`,
     ),
 });
 
@@ -210,9 +214,13 @@ const deletePictures = SqlSchema.findAll({
     ),
 });
 
+interface PurgedPart {
+  readonly place: number;
+  readonly part: WireValue;
+}
+
 interface RewrittenParts {
-  readonly parts: readonly WireValue[];
-  readonly purged: number;
+  readonly purged: readonly PurgedPart[];
   readonly pictureIds: readonly string[];
 }
 
@@ -226,20 +234,18 @@ function purgedParts(
   parts: readonly WireValue[],
   purgedPart: ToolResultPurge["purgedPart"],
 ): RewrittenParts {
-  let purged = 0;
+  const purged: PurgedPart[] = [];
   const pictureIds: string[] = [];
 
-  const kept = parts.map((part) => {
+  for (const [place, part] of parts.entries()) {
     const replaced = purgedPart(part);
 
-    if (replaced === undefined) return part;
-    purged += 1;
+    if (replaced === undefined) continue;
+    purged.push({ place, part: replaced });
     pictureIds.push(...pictureIdsOf(part));
+  }
 
-    return replaced;
-  });
-
-  return { parts: kept, purged, pictureIds };
+  return { purged, pictureIds };
 }
 
 function purgeConversation(userId: string, purge: ToolResultPurge, conversationId: string) {
@@ -247,7 +253,7 @@ function purgeConversation(userId: string, purge: ToolResultPurge, conversationI
     const asked = { userId, conversationId, partTypes: purge.partTypes };
     const unlocked = yield* findHoldingMessages(asked);
 
-    if (!unlocked.some((row) => purgedParts(row.parts, purge.purgedPart).purged > 0)) {
+    if (!unlocked.some((row) => purgedParts(row.parts, purge.purgedPart).purged.length > 0)) {
       return { parts: 0, pictures: 0 };
     }
 
@@ -262,14 +268,14 @@ function purgeConversation(userId: string, purge: ToolResultPurge, conversationI
     for (const row of holding) {
       const rewritten = purgedParts(row.parts, purge.purgedPart);
 
-      if (rewritten.purged === 0) continue;
+      if (rewritten.purged.length === 0) continue;
       yield* replaceParts({
         userId,
         id: row.id,
         conversationId,
-        parts: JSON.stringify(rewritten.parts),
+        parts: JSON.stringify(rewritten.purged),
       });
-      parts += rewritten.purged;
+      parts += rewritten.purged.length;
 
       for (const id of rewritten.pictureIds) pictureIds.add(id);
     }

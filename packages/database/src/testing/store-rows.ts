@@ -1,12 +1,13 @@
 import { MessageRoleSchema } from "@repo/wire";
 import type { StoredUIMessage } from "@repo/wire/ui-messages";
 import { count, eq, getColumnTable, getTableColumns } from "drizzle-orm";
-import type { PgColumn } from "drizzle-orm/pg-core";
+import type { PgColumn, PgInsertValue } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { Database } from "../core/query.js";
 import { EpochMillisColumnSchema, InstantColumnSchema } from "../models/columns.js";
 import { partsOf } from "../models/message-parts.js";
 import { user } from "../schemas/auth.js";
+import { messagePart } from "../schemas/message-part.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { CONVERSATION_KIND } from "../storage-vocabulary.js";
 import type { HostedStoreTestRun } from "./hosted-store-database.js";
@@ -15,7 +16,9 @@ const IdRowSchema = Schema.Struct({ id: Schema.String });
 
 type ConversationInsert = typeof conversations.$inferInsert;
 
-type MessageInsert = typeof messages.$inferInsert;
+type MessageInsert = PgInsertValue<typeof messages> & {
+  readonly parts: StoredUIMessage["parts"];
+};
 
 type TurnInsert = typeof turns.$inferInsert;
 
@@ -37,18 +40,35 @@ export function insertConversation(
   );
 }
 
+export const insertMessageRows = /* @__PURE__ */ Effect.fnUntraced(function* (
+  rows: MessageInsert | readonly MessageInsert[],
+) {
+  const db = yield* Database;
+  const written: { readonly id: string }[] = [];
+
+  for (const { parts, ...row } of [rows].flat()) {
+    const [message] = yield* db.insert(messages).values(row).returning({ id: messages.id });
+
+    if (message === undefined) return yield* Effect.die("the message was not written");
+    written.push(message);
+
+    if (parts.length > 0) {
+      yield* db
+        .insert(messagePart)
+        .values(parts.map((part, place) => ({ messageId: message.id, place, part })));
+    }
+  }
+
+  return written;
+});
+
 export function insertMessage(
   run: HostedStoreTestRun,
   row: Omit<MessageInsert, "placedAt">,
 ): Promise<string> {
   return run(
     Effect.map(
-      Database.use((db) =>
-        db
-          .insert(messages)
-          .values({ ...row, placedAt: new Date() })
-          .returning({ id: messages.id }),
-      ),
+      insertMessageRows({ ...row, placedAt: new Date() }),
       (rows) => Schema.decodeUnknownSync(IdRowSchema)(rows[0]).id,
     ),
   );

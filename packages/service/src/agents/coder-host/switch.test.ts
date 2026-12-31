@@ -25,7 +25,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { user } from "@repo/database/schemas/auth";
-import { messages, turns } from "@repo/database/schemas/storage";
+import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, openWorkspace, startTask } from "@repo/database/testing";
 import {
@@ -57,7 +57,7 @@ import {
 import { sentLineId } from "@repo/wire/host-ids";
 import { noNetwork } from "@repo/wire/testing";
 import { GOAL_PART } from "@repo/wire/ui-messages";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer, Option, Redacted, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
@@ -73,7 +73,7 @@ import {
 } from "../../providers/model-catalog.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
-import { text, transcriptRow } from "../../testing/agents-app-support.js";
+import { garbleStoredParts, text, transcriptRow } from "../../testing/agents-app-support.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
   eventsRoute,
@@ -436,11 +436,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       standing: (agent) =>
         Effect.gen(function* () {
           yield* transcriptRow(agent, 1_000, MESSAGE_ROLE.ASSISTANT, [text("Done.")]);
-          const db = yield* Database;
-          yield* db
-            .update(messages)
-            .set({ parts: sql`'[{"type":"text"}]'::jsonb` })
-            .where(eq(messages.conversationId, agent.conversationId));
+          yield* garbleStoredParts(agent.conversationId);
         }),
       error: HOSTED_API_ERROR.UNAVAILABLE,
     },

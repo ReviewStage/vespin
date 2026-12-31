@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import {
@@ -9,7 +8,6 @@ import {
   recordAutomationRun,
 } from "@repo/database/models/automation-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask, updateTask } from "@repo/database/testing";
 import {
@@ -25,14 +23,13 @@ import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire
 import { memorySandbox } from "@repo/sandbox/testing";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { MockLanguageModelV4 } from "ai/test";
-import { eq, sql } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Result } from "effect";
 import { expect } from "vitest";
 import { executeAutomationRun } from "../../automations/automation-runs.js";
 import { recordingProductAnalytics } from "../../events/server-events.js";
 import { modelCatalogOf, type OfferedModel } from "../../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
-import { text, transcriptRow } from "../../testing/agents-app-support.js";
+import { garbleStoredParts, text, transcriptRow } from "../../testing/agents-app-support.js";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -339,11 +336,7 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
       const agentId = yield* startWebhookRun(automation, WEBHOOK_PAYLOAD, firedAt);
       const agent = Option.getOrThrow(yield* readAgent(owner, agentId));
       yield* transcriptRow(agent, 1_000, MESSAGE_ROLE.ASSISTANT, [text("Done.")]);
-      const db = yield* Database;
-      yield* db
-        .update(messages)
-        .set({ parts: sql`'[{"type":"text"}]'::jsonb` })
-        .where(eq(messages.conversationId, agent.conversationId));
+      yield* garbleStoredParts(agent.conversationId);
 
       const { model } = scriptedTitleModel("Fix ENG-1492 save crash");
 

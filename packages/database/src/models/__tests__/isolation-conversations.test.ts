@@ -38,7 +38,7 @@ import {
   type ConversationKind,
   MESSAGE_SENDER,
 } from "../../storage-vocabulary.js";
-import { getTestDB, openAccount, startTask } from "../../testing/index.js";
+import { getTestDB, insertMessageRows, openAccount, startTask } from "../../testing/index.js";
 import { openRunningTurn } from "../../testing/turns.js";
 import { settleRunnerLostTurns } from "../abandoned-turns.js";
 import { carryOnsUnanswered } from "../agent-carry-ons.js";
@@ -173,7 +173,7 @@ it.layer(getTestDB())(
             });
           }
 
-          yield* db.insert(messages).values({
+          yield* insertMessageRows({
             userId,
             conversationId,
             seq,
@@ -409,7 +409,7 @@ it.layer(getTestDB())(
           const other = yield* openAgent;
           const turnId = randomUUID();
 
-          yield* (yield* Database).insert(messages).values({
+          yield* insertMessageRows({
             userId: owner.userId,
             conversationId: owner.conversationId,
             seq: 1,
@@ -467,18 +467,15 @@ it.layer(getTestDB())(
             const clientId = randomUUID();
             const turnId = randomUUID();
 
-            const [line] = yield* db
-              .insert(messages)
-              .values({
-                userId: owner.userId,
-                conversationId: owner.conversationId,
-                seq: 1,
-                clientId,
-                role: MESSAGE_ROLE.USER,
-                parts: [{ type: "text", text: "Ship it" }],
-                placedAt: new Date(0),
-              })
-              .returning({ id: messages.id });
+            const [line] = yield* insertMessageRows({
+              userId: owner.userId,
+              conversationId: owner.conversationId,
+              seq: 1,
+              clientId,
+              role: MESSAGE_ROLE.USER,
+              parts: [{ type: "text", text: "Ship it" }],
+              placedAt: new Date(0),
+            });
 
             const id = line?.id ?? "";
             const read = (target: ConversationTarget) => readSentLine(target, id);
@@ -829,9 +826,8 @@ it.layer(getTestDB())(
         at: number,
       ) =>
         Effect.gen(function* () {
-          const db = yield* Database;
           const id = randomUUID();
-          yield* db.insert(messages).values({
+          yield* insertMessageRows({
             id,
             ...target,
             seq,
@@ -899,19 +895,17 @@ it.layer(getTestDB())(
         });
 
       const writeLine = (userId: string, conversationId: string, seq: number, at = new Date()) =>
-        Database.use((db) =>
-          db.insert(messages).values({
-            userId,
-            conversationId,
-            seq,
-            clientId: randomUUID(),
-            role: MESSAGE_ROLE.USER,
-            parts: [{ type: "text", text: `Line ${seq}` }],
-            metadata: { channel: MESSAGE_CHANNEL.TYPED },
-            createdAt: at,
-            placedAt: at,
-          }),
-        );
+        insertMessageRows({
+          userId,
+          conversationId,
+          seq,
+          clientId: randomUUID(),
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: `Line ${seq}` }],
+          metadata: { channel: MESSAGE_CHANNEL.TYPED },
+          createdAt: at,
+          placedAt: at,
+        });
 
       it.effect(
         "a reader at the cursor now has every row, so a read past it answers only what lands after; another account's conversation is the start",

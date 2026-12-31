@@ -16,9 +16,14 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { accountPreference } from "@repo/database/schemas/preferences";
-import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
-import { createTask, getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  getTestDB,
+  insertMessageRows,
+  openAccount,
+  openWorkspace,
+} from "@repo/database/testing";
 import { calledPicturesOf } from "@repo/features/agent-pictures-model";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, AGENT_PAYER, type AgentKind } from "@repo/features/agent-wire";
@@ -835,8 +840,7 @@ interface ShownPicture {
 
 const shownBy = (worker: Agent, pictures: readonly ShownPicture[], seq = 1) =>
   Effect.gen(function* () {
-    const db = yield* Database;
-    yield* db.insert(messages).values({
+    yield* insertMessageRows({
       id: randomUUID(),
       userId: worker.userId,
       conversationId: worker.conversationId,

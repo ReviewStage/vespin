@@ -7,10 +7,10 @@ import { readMessageQuote } from "@repo/database/models/message-quotes";
 import { coderOpenToWorkspace } from "@repo/database/models/workspace-store";
 import { workspaceTokenRepository } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
-import { messages } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
+  insertMessageRows,
   joinWorkspace,
   openAccount,
   openAgentOnOwnTask,
@@ -89,7 +89,7 @@ const REPLY = "The flaky test waits on a timer. I replaced it.";
 const agentRow = (userId: string, agentId: string) =>
   Effect.map(readVisibleAgent(userId, agentId), Option.getOrThrow);
 
-type Line = Partial<typeof messages.$inferInsert>;
+type Line = Partial<Parameters<typeof insertMessageRows>[0]>;
 
 let written = 0;
 
@@ -101,21 +101,19 @@ const lineOf = (
     const id = randomUUID();
     written += 1;
 
-    yield* Database.use((db) =>
-      db.insert(messages).values({
-        id,
-        userId: agent.userId,
-        conversationId: agent.conversationId,
-        seq: written,
-        clientId: randomUUID(),
-        role: MESSAGE_ROLE.ASSISTANT,
-        parts: [{ type: "text", text: REPLY }],
-        metadata: { author: MESSAGE_AUTHOR.MODEL },
-        placedAt: SENT,
-        finishedAt: SENT,
-        ...line,
-      }),
-    );
+    yield* insertMessageRows({
+      id,
+      userId: agent.userId,
+      conversationId: agent.conversationId,
+      seq: written,
+      clientId: randomUUID(),
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [{ type: "text", text: REPLY }],
+      metadata: { author: MESSAGE_AUTHOR.MODEL },
+      placedAt: SENT,
+      finishedAt: SENT,
+      ...line,
+    });
 
     return id;
   });

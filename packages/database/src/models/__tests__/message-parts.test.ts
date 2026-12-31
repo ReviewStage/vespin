@@ -2,16 +2,17 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { RUN_EVENT, TOOL_CALL_SETTLEMENT } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
-import { MESSAGE_ROLE, UNKNOWN_ACTION_STATUS } from "@repo/wire";
+import { isRecord, MESSAGE_CHANNEL, MESSAGE_ROLE, UNKNOWN_ACTION_STATUS } from "@repo/wire";
 import { tool } from "ai";
 import { asc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { z } from "zod";
 import { Database } from "../../core/query.js";
 import { messagePart } from "../../schemas/message-part.js";
 import { conversations, messages } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
-import { getTestDB, openAccount, openRunningTurn } from "../../testing/index.js";
+import { getTestDB, insertMessageRows, openAccount, openRunningTurn } from "../../testing/index.js";
 import { readMessageByClientId } from "../message-reads.js";
 import { purgeToolResults } from "../tool-result-purge.js";
 import { type ConversationTarget, storeWriter } from "../writer.js";
@@ -72,7 +73,19 @@ const openReply = (userId: string) =>
         settlement: { state: TOOL_CALL_SETTLEMENT.OUTPUT_AVAILABLE, output },
       });
 
-    return { target, turnId, said, stepped, called, answered };
+    const typed = (id: string, text: string) =>
+      writer.consume(target, {
+        ...at,
+        kind: RUN_EVENT.MESSAGE_COMPLETED,
+        message: {
+          id,
+          role: MESSAGE_ROLE.USER,
+          metadata: { channel: MESSAGE_CHANNEL.TYPED },
+          parts: [{ type: "text", text }],
+        },
+      });
+
+    return { target, turnId, typed, said, stepped, called, answered };
   });
 
 const partRows = (turnId: string) =>
@@ -113,15 +126,6 @@ it.layer(getTestDB())("message part rows", (it) => {
       expect(after.filter((row, index) => row.writtenBy !== before[index]?.writtenBy)).toEqual([
         after[2],
       ]);
-
-      const [message] = yield* Database.use((db) =>
-        db
-          .select({ parts: messages.parts })
-          .from(messages)
-          .where(eq(messages.clientId, reply.turnId)),
-      );
-
-      expect(message?.parts).toEqual([]);
     }),
   );
 
@@ -226,67 +230,98 @@ it.layer(getTestDB())("message part rows", (it) => {
     }),
   );
 
-  it.effect("a write of the whole reply leaves its rows as written, over rows written alone", () =>
+  it.effect("a line, a reply and a purge write only rows, never the old column", () =>
     Effect.gen(function* () {
+      const client = yield* SqlClient.SqlClient;
       const owner = yield* openAccount;
-      const { target } = yield* openReply(owner);
-      const text = (words: string) => ({ type: "text" as const, text: words });
-      const opening = [text("One."), text("Two.")];
+      const reply = yield* openReply(owner);
+      const lineId = randomUUID();
+      yield* reply.typed(lineId, "Find it.");
+      yield* reply.stepped(1);
+      yield* reply.called("call");
+      yield* reply.answered("call", "private");
+      yield* purgeToolResults(owner, {
+        partTypes: [SEARCH_PART],
+        purgedPart: (part) =>
+          isRecord(part) && part.type === SEARCH_PART
+            ? { type: SEARCH_PART, toolCallId: "call", output: "Deleted." }
+            : undefined,
+        sessionMarks: [],
+        workspaceId: undefined,
+      });
 
-      const wholeWritten = (id: string, parts: (typeof messages.$inferInsert)["parts"]) =>
-        Database.use((db) => db.update(messages).set({ parts }).where(eq(messages.id, id)));
-
-      const partWritten = (messageId: string, place: number, words: string) =>
-        Database.use((db) =>
-          db
-            .insert(messagePart)
-            .values({ messageId, place, part: text(words) })
-            .onConflictDoUpdate({
-              target: [messagePart.messageId, messagePart.place],
-              set: { part: text(words) },
-            }),
-        );
-
-      const cases = [
-        {
-          place: 2,
-          words: "Three.",
-          whole: [...opening, text("Three."), text("Four.")],
-        },
-        { place: 2, words: "Three.", whole: opening },
-        { place: 1, words: "Changed.", whole: opening },
-        { place: 1, words: "Changed.", whole: [text("One.")] },
-      ] as const;
-
-      for (const [index, { place, words, whole }] of cases.entries()) {
-        const clientId = randomUUID();
-
-        const [message] = yield* Database.use((db) =>
-          db
-            .insert(messages)
-            .values({
-              ...target,
-              seq: 1000 + index,
-              clientId,
-              role: MESSAGE_ROLE.ASSISTANT,
-              parts: opening,
-              placedAt: new Date(0),
-            })
-            .returning({ id: messages.id }),
-        );
-
-        const id = message?.id ?? "";
-        yield* partWritten(id, place, words);
-        yield* wholeWritten(id, [...whole]);
-        expect((yield* partRows(clientId)).map(({ part }) => part)).toEqual(whole);
-
-        yield* partWritten(id, whole.length, "Last.");
-        expect((yield* partRows(clientId)).map(({ part }) => part)).toEqual([
-          ...whole,
-          text("Last."),
-        ]);
-      }
+      expect((yield* partRows(lineId)).map(({ part }) => part)).toMatchObject([
+        { type: "text", text: "Find it." },
+      ]);
+      expect((yield* partRows(reply.turnId)).map(({ part }) => part)).toMatchObject([
+        { type: "step-start" },
+        { type: SEARCH_PART, output: "Deleted." },
+      ]);
+      expect(
+        yield* client`select distinct parts from messages where conversation_id = ${reply.target.conversationId}`,
+      ).toEqual([{ parts: [] }]);
     }),
+  );
+
+  it.effect(
+    "a deployment that still writes the old column leaves its rows as written, over rows written alone",
+    () =>
+      Effect.gen(function* () {
+        const client = yield* SqlClient.SqlClient;
+        const owner = yield* openAccount;
+        const { target } = yield* openReply(owner);
+        const text = (words: string) => ({ type: "text" as const, text: words });
+        const opening = [text("One."), text("Two.")];
+
+        const wholeWritten = (id: string, parts: readonly ReturnType<typeof text>[]) =>
+          client`update messages set parts = ${JSON.stringify(parts)}::jsonb where id = ${id}`;
+
+        const partWritten = (messageId: string, place: number, words: string) =>
+          Database.use((db) =>
+            db
+              .insert(messagePart)
+              .values({ messageId, place, part: text(words) })
+              .onConflictDoUpdate({
+                target: [messagePart.messageId, messagePart.place],
+                set: { part: text(words) },
+              }),
+          );
+
+        const cases = [
+          {
+            place: 2,
+            words: "Three.",
+            whole: [...opening, text("Three."), text("Four.")],
+          },
+          { place: 2, words: "Three.", whole: opening },
+          { place: 1, words: "Changed.", whole: opening },
+          { place: 1, words: "Changed.", whole: [text("One.")] },
+        ] as const;
+
+        for (const [index, { place, words, whole }] of cases.entries()) {
+          const clientId = randomUUID();
+
+          const [message] = yield* insertMessageRows({
+            ...target,
+            seq: 1000 + index,
+            clientId,
+            role: MESSAGE_ROLE.ASSISTANT,
+            parts: opening,
+            placedAt: new Date(0),
+          });
+
+          const id = message?.id ?? "";
+          yield* partWritten(id, place, words);
+          yield* wholeWritten(id, [...whole]);
+          expect((yield* partRows(clientId)).map(({ part }) => part)).toEqual(whole);
+
+          yield* partWritten(id, whole.length, "Last.");
+          expect((yield* partRows(clientId)).map(({ part }) => part)).toEqual([
+            ...whole,
+            text("Last."),
+          ]);
+        }
+      }),
   );
 
   it.effect("a message reads from its rows, in the order its parts were written", () =>

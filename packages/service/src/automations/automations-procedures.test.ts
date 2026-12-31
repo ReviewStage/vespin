@@ -19,10 +19,11 @@ import {
   automation as automationTable,
 } from "@repo/database/schemas/automation";
 import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
-import { messages, turns } from "@repo/database/schemas/storage";
+import { turns } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
+  insertMessageRows,
   joinWorkspace,
   leaveWorkspace,
   openChiefOfStaff,
@@ -1117,21 +1118,19 @@ it.layer(getTestDB())("the automation routes", (it) => {
             .returning({ id: turns.id }),
         );
 
-        yield* Database.use((db) =>
-          db.insert(messages).values({
-            ...on,
-            seq: 100_000,
-            turnId: settled?.id ?? null,
-            clientId: sentLineId(run.id),
-            role: MESSAGE_ROLE.USER,
-            parts: [{ type: "text", text: PROMPT }],
-            metadata: { channel: MESSAGE_CHANNEL.AUTOMATION },
-            placedAt: new Date(0),
-            finishedAt: new Date(0),
-            sender: MESSAGE_SENDER.AUTOMATION,
-            senderName: "Second",
-          }),
-        );
+        yield* insertMessageRows({
+          ...on,
+          seq: 100_000,
+          turnId: settled?.id ?? null,
+          clientId: sentLineId(run.id),
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: PROMPT }],
+          metadata: { channel: MESSAGE_CHANNEL.AUTOMATION },
+          placedAt: new Date(0),
+          finishedAt: new Date(0),
+          sender: MESSAGE_SENDER.AUTOMATION,
+          senderName: "Second",
+        });
         yield* openRunningTurn(on, [{ member: owner }]);
 
         const [rested] = readAnswer(

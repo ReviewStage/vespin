@@ -22,7 +22,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
 import { agentBrowserTab } from "@repo/database/schemas/agent-browser-tab";
 import { user } from "@repo/database/schemas/auth";
-import { conversations, messages } from "@repo/database/schemas/storage";
+import { conversations } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import {
   CONVERSATION_KIND,
@@ -34,6 +34,7 @@ import {
   DEVICE_LAYOUT,
   fakeWorkspaceSeams,
   getTestDB,
+  insertMessageRows,
   joinWorkspace,
   leaveWorkspace,
   openChiefOfStaff,
@@ -650,7 +651,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         }),
       );
 
-      yield* (yield* Database).insert(messages).values({
+      yield* insertMessageRows({
         userId: owner,
         conversationId: agent.conversationId,
         seq: 1,
@@ -725,7 +726,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         canonical: { ...canonical, output: { stdout: output } },
       };
 
-      yield* (yield* Database).insert(messages).values({
+      yield* insertMessageRows({
         userId: owner,
         conversationId: agent.conversationId,
         seq: 1,

@@ -8,12 +8,13 @@ import { bookAgentWakeup, deleteAgentWakeup } from "@repo/database/models/agent-
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { inboxItem, taskStall } from "@repo/database/schemas";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { messages, turns } from "@repo/database/schemas/storage";
+import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   createTask,
   getTestDB,
+  insertMessageRows,
   openAccount,
   openManagerAgent,
   openTaskAgent,
@@ -101,7 +102,7 @@ const managerTurnFrom = (
       .returning({ id: turns.id });
 
     if (turn === undefined) return yield* Effect.die("the Manager's turn was not written");
-    yield* db.insert(messages).values({
+    yield* insertMessageRows({
       userId: manager.userId,
       conversationId: manager.conversationId,
       seq: 1,

@@ -21,14 +21,19 @@ import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackInstallation } from "@repo/database/schemas/slack-installation";
-import { messages } from "@repo/database/schemas/storage";
 import {
   CONVERSATION_RUNTIME,
   MESSAGE_SENDER,
   SLACK_THREAD_ORIGIN,
 } from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
-import { expectTopicsFire, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import {
+  expectTopicsFire,
+  getTestDB,
+  insertMessageRows,
+  joinWorkspace,
+  openWorkspace,
+} from "@repo/database/testing";
 import { AGENT_KIND, VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
@@ -100,23 +105,20 @@ const slackLineOf = (userId: string, agentId: string, seq: number) =>
     const db = yield* Database;
     const [agent] = yield* db.select().from(agentTable).where(eq(agentTable.id, agentId));
 
-    const [line] = yield* db
-      .insert(messages)
-      .values({
-        userId,
-        conversationId: agent?.conversationId ?? "",
-        seq,
-        clientId: randomUUID(),
-        role: MESSAGE_ROLE.USER,
-        parts: [],
-        metadata: {
-          channel: MESSAGE_CHANNEL.SLACK,
-          words: "Seen it, thanks",
-          url: SLACK_REPLY_LINK,
-        },
-        placedAt: SENT_AT,
-      })
-      .returning({ id: messages.id });
+    const [line] = yield* insertMessageRows({
+      userId,
+      conversationId: agent?.conversationId ?? "",
+      seq,
+      clientId: randomUUID(),
+      role: MESSAGE_ROLE.USER,
+      parts: [],
+      metadata: {
+        channel: MESSAGE_CHANNEL.SLACK,
+        words: "Seen it, thanks",
+        url: SLACK_REPLY_LINK,
+      },
+      placedAt: SENT_AT,
+    });
 
     return line?.id ?? "";
   });
@@ -471,24 +473,21 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const [agent] = yield* db.select().from(agentTable).where(eq(agentTable.id, agentId));
         const picture = "https://avatars.slack-edge.com/hunter_72.png";
 
-        const [line] = yield* db
-          .insert(messages)
-          .values({
-            userId: owner,
-            conversationId: agent?.conversationId ?? "",
-            seq: 1,
-            clientId: randomUUID(),
-            role: MESSAGE_ROLE.USER,
-            parts: [],
-            metadata: {
-              channel: MESSAGE_CHANNEL.SLACK,
-              words: "One more thing",
-              by: "Hunter",
-              by_avatar: picture,
-            },
-            placedAt: SENT_AT,
-          })
-          .returning({ id: messages.id });
+        const [line] = yield* insertMessageRows({
+          userId: owner,
+          conversationId: agent?.conversationId ?? "",
+          seq: 1,
+          clientId: randomUUID(),
+          role: MESSAGE_ROLE.USER,
+          parts: [],
+          metadata: {
+            channel: MESSAGE_CHANNEL.SLACK,
+            words: "One more thing",
+            by: "Hunter",
+            by_avatar: picture,
+          },
+          placedAt: SENT_AT,
+        });
 
         const outcome = yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId,
