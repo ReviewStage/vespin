@@ -272,6 +272,20 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
         .update(commandTable)
         .set(set)
         .where(and(commandScope(viewer, family), where)),
+    claimWaitingCommands: (family: CommandFamily, claimedAt: Date, where?: SQL) => {
+      const waiting = and(commandScope(viewer, family), isNull(commandTable.claimedAt), where);
+
+      const unheld = queryBuilder
+        .select({ id: commandTable.id })
+        .from(commandTable)
+        .where(waiting)
+        .for("update", { skipLocked: true });
+
+      return db
+        .update(commandTable)
+        .set({ claimedAt })
+        .where(and(waiting, inArray(commandTable.id, unheld)));
+    },
     updateMachineAsks: (set: PgUpdateSetSource<typeof machineCommandAsk>, where?: SQL) =>
       db
         .update(machineCommandAsk)

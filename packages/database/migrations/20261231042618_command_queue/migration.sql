@@ -64,7 +64,8 @@ ALTER TABLE "command" ADD CONSTRAINT "command_sandbox_id_sandbox_id_fkey" FOREIG
 --> statement-breakpoint
 -- A row is read as jsonb, where a column its table lacks is null. The blob keys are such columns until the migrations
 -- that add them to "device_agent_request" and "machine_command" have run. An update never inserts: a deleted member's
--- commands are updated on their way out, once the member they would name is gone.
+-- commands are updated on their way out, once the member they would name is gone. "machine_command" does not say when
+-- it settled, so that is when its result is first copied, here and in the backfill below.
 CREATE FUNCTION "command_mirror"() RETURNS trigger LANGUAGE plpgsql AS $command_mirror$
 DECLARE
 	queued jsonb;
@@ -121,7 +122,7 @@ FROM "sandbox_request" AS request
 LEFT JOIN "sandbox" ON "sandbox"."provider_ref" = request."sandbox_name";
 --> statement-breakpoint
 INSERT INTO "command" ("id", "family", "kind", "organization_id", "user_id", "device_id", "agent_id", "command", "timeout_seconds", "result", "created_at", "claimed_at", "settled_at")
-SELECT queued."id", 'machine_command', queued."kind", "agent"."organization_id", queued."user_id", queued."device_id", queued."agent_id", queued."command", queued."timeout_seconds", queued."result", queued."queued_at", queued."claimed_at", CASE WHEN queued."result" IS NOT NULL THEN queued."claimed_at" END
+SELECT queued."id", 'machine_command', queued."kind", "agent"."organization_id", queued."user_id", queued."device_id", queued."agent_id", queued."command", queued."timeout_seconds", queued."result", queued."queued_at", queued."claimed_at", CASE WHEN queued."result" IS NOT NULL THEN now() END
 FROM "machine_command" AS queued
 LEFT JOIN "agent" ON "agent"."id" = queued."agent_id";
 --> statement-breakpoint
