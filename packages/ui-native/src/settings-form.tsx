@@ -253,9 +253,7 @@ export function PressedRow({
   testId,
   selected = false,
   disabled: off = false,
-  ground = ROW_GROUND.RAISED,
 }: {
-  readonly ground?: RowGround | undefined;
   readonly label: string;
   readonly value?: readonly (string | undefined)[] | undefined;
   readonly onPress: () => void;
@@ -264,8 +262,6 @@ export function PressedRow({
   readonly selected?: boolean | undefined;
   readonly disabled?: boolean | undefined;
 }) {
-  const colors = useColors();
-
   return (
     <SwiftUIButton
       onPress={onPress}
@@ -273,7 +269,6 @@ export function PressedRow({
         accessibilityLabel(label),
         ...spokenValue(...(value ?? [])),
         ...(selected ? [accessibilityAddTraits(["isSelected"])] : []),
-        ...rowGround(ground, colors),
         disabled(off),
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
@@ -340,10 +335,7 @@ function HeadRow({ face, name, line, shownLine, detail, onPress, testId }: HeadR
   const drawn = (
     <HStack
       spacing={SPACE.S3}
-      modifiers={[
-        listRowBackground(colors.RAISED),
-        SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-      ]}
+      modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
     >
       {face}
       <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
@@ -418,7 +410,7 @@ export function AccountHead({ name, email, picture, detail }: Omit<AccountRowPro
       spacing={SPACE.S1}
       modifiers={[
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "center" }),
-        listRowBackground(colors.GROUPED),
+        listRowBackground("clear"),
         accessibilityElement("ignore"),
         accessibilityLabel(name),
         ...spokenValue(email, detail),
@@ -472,7 +464,6 @@ export function WorkspaceRow({
 }
 
 type PushRowProps = {
-  readonly ground?: RowGround | undefined;
   readonly label: string;
   readonly symbol?: Glyph | undefined;
   readonly provider?: IntegrationProvider | undefined;
@@ -482,21 +473,12 @@ type PushRowProps = {
   readonly testId?: string | undefined;
 };
 
-export function PushRow({
-  ground,
-  label,
-  symbol,
-  provider,
-  detail,
-  goes,
-  onPress,
-  testId,
-}: PushRowProps) {
+export function PushRow({ label, symbol, provider, detail, goes, onPress, testId }: PushRowProps) {
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
   return (
-    <PressedRow ground={ground} label={label} value={[detail]} onPress={onPress} testId={testId}>
+    <PressedRow label={label} value={[detail]} onPress={onPress} testId={testId}>
       <HStack
         spacing={SPACE_OFF_GRID.S2_5}
         modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
@@ -605,7 +587,6 @@ export function ToggleRow({
   link,
 }: ToggleRowProps) {
   const colors = useColors();
-  const ground = listRowBackground(colors.RAISED);
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
   const words = <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>;
 
@@ -633,7 +614,6 @@ export function ToggleRow({
       modifiers={[
         tint(colors.ACCENT),
         disabled(off),
-        ...(link === undefined ? [ground] : []),
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
     >
@@ -660,7 +640,7 @@ export function ToggleRow({
   if (link === undefined) return toggle;
 
   return (
-    <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5} modifiers={[ground]}>
+    <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5}>
       {toggle}
       <SwiftUIButton onPress={link.onPress} modifiers={[buttonStyle("plain")]}>
         <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT)]}>
@@ -698,12 +678,7 @@ export function StepperRow({
       min={min}
       max={max}
       onValueChange={onChange}
-      modifiers={[
-        listRowBackground(colors.RAISED),
-        foregroundStyle(colors.TEXT),
-        monospacedDigit(),
-        disabled(off),
-      ]}
+      modifiers={[foregroundStyle(colors.TEXT), monospacedDigit(), disabled(off)]}
     />
   );
 }
@@ -711,14 +686,14 @@ export function StepperRow({
 interface LoadingRowProps {
   readonly words: string;
   readonly look?: LoadingRowLook | undefined;
-  readonly ground?: RowGround | undefined;
+  readonly carded?: boolean | undefined;
 }
 
-function LoadingRowMark({ words, look = LOADING_ROW_LOOK.BARE, ground }: LoadingRowProps) {
+function LoadingRowMark({ words, look = LOADING_ROW_LOOK.BARE, carded = false }: LoadingRowProps) {
   const colors = useColors();
   const listed = useContext(InRowListContext);
 
-  if (listed) return <NativeLoadingRow words={words} look={look} carded={ground !== undefined} />;
+  if (listed) return <NativeLoadingRow words={words} look={look} carded={carded} />;
 
   if (look === LOADING_ROW_LOOK.BARE) {
     return (
@@ -727,16 +702,14 @@ function LoadingRowMark({ words, look = LOADING_ROW_LOOK.BARE, ground }: Loading
           frame({ maxWidth: Number.POSITIVE_INFINITY }),
           tint(colors.TEXT_MUTED),
           accessibilityLabel(words),
-          ...(ground === undefined
-            ? [listRowBackground("clear"), listRowSeparator("hidden")]
-            : rowGround(ground, colors)),
+          ...(carded ? [] : [listRowBackground("clear"), listRowSeparator("hidden")]),
         ]}
       />
     );
   }
 
   return (
-    <HStack spacing={SPACE_OFF_GRID.S2_5} modifiers={[listRowBackground(colors.RAISED)]}>
+    <HStack spacing={SPACE_OFF_GRID.S2_5}>
       <ProgressView modifiers={[tint(colors.TEXT_MUTED)]} />
       <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{words}</Text>
     </HStack>
@@ -751,19 +724,9 @@ export function LoadingRow(props: LoadingRowProps) {
   );
 }
 
-export function ValueRow({
-  ground = ROW_GROUND.RAISED,
-  label,
-  value,
-}: {
-  readonly ground?: RowGround | undefined;
-  readonly label: string;
-  readonly value: string;
-}) {
-  const colors = useColors();
-
+export function ValueRow({ label, value }: { readonly label: string; readonly value: string }) {
   return (
-    <LabeledContent label={label} modifiers={rowGround(ground, colors)}>
+    <LabeledContent label={label}>
       <Text modifiers={[foregroundStyle(VALUE_INK)]}>{value}</Text>
     </LabeledContent>
   );
@@ -787,7 +750,6 @@ function MeterMark({ share, room }: { readonly share: number; readonly room: num
 }
 
 export function MeterRow({
-  ground = ROW_GROUND.RAISED,
   label,
   value,
   share,
@@ -795,7 +757,6 @@ export function MeterRow({
   mark,
   line,
 }: {
-  readonly ground?: RowGround | undefined;
   readonly label: string;
   readonly value: string;
   readonly share: number;
@@ -811,7 +772,6 @@ export function MeterRow({
       alignment="leading"
       spacing={SPACE_OFF_GRID.S1_5}
       modifiers={[
-        ...rowGround(ground, colors),
         accessibilityElement("ignore"),
         accessibilityLabel(label),
         ...spokenValue(value, line, mark?.heard),
@@ -865,7 +825,6 @@ export function CodeRow({
       modifiers={[
         font({ textStyle: TYPE_ROLE.PAGE_HEADING, design: "monospaced", weight: "semibold" }),
         foregroundStyle(colors.TEXT),
-        listRowBackground(colors.RAISED),
         accessibilityLabel(spelled ? letters : code),
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
@@ -895,7 +854,6 @@ export function CopyRow({ step, label, code, line, onCopy, testId }: CopyRowProp
         accessibilityLabel(label),
         ...spokenValue(code, line),
         accessibilityHint(COPY_HINT),
-        listRowBackground(colors.RAISED),
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
     >
@@ -955,11 +913,7 @@ function SwiftScriptRow({ name, script, language }: ScriptRowProps) {
   const runs = useCodeRuns(script, language);
 
   return (
-    <VStack
-      alignment="leading"
-      spacing={SPACE.S1}
-      modifiers={[listRowBackground(colors.RAISED), accessibilityElement("combine")]}
-    >
+    <VStack alignment="leading" spacing={SPACE.S1} modifiers={[accessibilityElement("combine")]}>
       {name === undefined ? null : <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>}
       <Text
         modifiers={[
@@ -983,19 +937,7 @@ function SwiftScriptRow({ name, script, language }: ScriptRowProps) {
   );
 }
 
-export const ROW_GROUND = {
-  RAISED: "raised",
-  SYSTEM: "system",
-} as const;
-
-export type RowGround = (typeof ROW_GROUND)[keyof typeof ROW_GROUND];
-
-function rowGround(ground: RowGround, colors: BrandColors) {
-  return ground === ROW_GROUND.SYSTEM ? [] : [listRowBackground(colors.RAISED)];
-}
-
 type ActionRowProps = {
-  readonly ground?: RowGround | undefined;
   readonly label: string;
   readonly symbol?: Glyph | undefined;
   readonly destructive?: boolean | undefined;
@@ -1050,15 +992,12 @@ export function ActionRow({
   heard = label,
   detail,
   centered = false,
-  ground = ROW_GROUND.RAISED,
   onPress,
   testId,
 }: ActionRowProps) {
-  const colors = useColors();
   const role = destructive ? "destructive" : "default";
 
   const modifiers = [
-    ...rowGround(ground, colors),
     disabled(off),
     accessibilityLabel(heard),
     ...(detail === undefined ? [] : [accessibilityValue(detail)]),
@@ -1171,7 +1110,6 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
             ...spokenValue(option.lock, option.hint),
             ...(pickedIds.includes(option.id) ? [accessibilityAddTraits(["isSelected"])] : []),
             disabled(option.disabled === true),
-            listRowBackground(colors.RAISED),
           ]}
         >
           <HStack
@@ -1244,7 +1182,6 @@ export function WorkspacePickRows({ options, picked, onPick }: WorkspacePickRows
             ...(line === undefined ? [] : [accessibilityValue(line)]),
             ...(workspace.id === picked ? [accessibilityAddTraits(["isSelected"])] : []),
             disabled(off),
-            listRowBackground(colors.RAISED),
           ]}
         >
           <HStack
@@ -1307,7 +1244,6 @@ export function PersonPickRows({ options, onPick }: PersonPickRowsProps) {
             accessibilityLabel(name),
             ...(line === undefined ? [] : [accessibilityValue(line)]),
             disabled(off),
-            listRowBackground(colors.RAISED),
           ]}
         >
           <HStack
@@ -1460,7 +1396,6 @@ export function FollowerRow({ name, id, picture, role, machines, heard }: Follow
     <HStack
       spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[
-        listRowBackground(colors.RAISED),
         accessibilityElement("ignore"),
         accessibilityLabel(name),
         ...spokenValue(role, heard),
@@ -1573,11 +1508,11 @@ export function MenuRow({
   const heard = [accessibilityLabel(label), ...spokenValue(detail, value)];
 
   if (acts.length === 0) {
-    return <VStack modifiers={[listRowBackground(colors.RAISED), ...heard]}>{face}</VStack>;
+    return <VStack modifiers={heard}>{face}</VStack>;
   }
 
   return (
-    <Menu label={face} modifiers={[listRowBackground(colors.RAISED), ...heard]}>
+    <Menu label={face} modifiers={heard}>
       <RowActs acts={acts} />
     </Menu>
   );
@@ -1587,17 +1522,13 @@ export function ActionMenuRow({
   label,
   symbol,
   acts,
-  ground = ROW_GROUND.RAISED,
   testId,
 }: {
   readonly label: string;
   readonly symbol: Glyph;
   readonly acts: readonly MenuRowAct[];
-  readonly ground?: RowGround;
   readonly testId: string;
 }) {
-  const colors = useColors();
-
   return (
     <Menu
       label={
@@ -1610,27 +1541,17 @@ export function ActionMenuRow({
           <ActionFace label={label} symbol={symbol} />
         </HStack>
       }
-      modifiers={[
-        ...rowGround(ground, colors),
-        accessibilityLabel(label),
-        accessibilityIdentifier(testId),
-      ]}
+      modifiers={[accessibilityLabel(label), accessibilityIdentifier(testId)]}
     >
       <RowActs acts={acts} />
     </Menu>
   );
 }
 
-type SwiftNoteRowProps = NoteRowProps & { readonly ground?: RowGround | undefined };
-
 const NO_NOTE_ACTS: NonNullable<NoteRowProps["acts"]> = [];
 
-export function NoteRow({ ground, ...props }: SwiftNoteRowProps) {
-  return useContext(InRowListContext) ? (
-    <NativeNoteRow {...props} />
-  ) : (
-    <SwiftNoteRow {...props} ground={ground} />
-  );
+export function NoteRow(props: NoteRowProps) {
+  return useContext(InRowListContext) ? <NativeNoteRow {...props} /> : <SwiftNoteRow {...props} />;
 }
 
 function SwiftNoteRow({
@@ -1645,9 +1566,8 @@ function SwiftNoteRow({
   onPress,
   edit,
   remove,
-  ground = ROW_GROUND.RAISED,
   acts = NO_NOTE_ACTS,
-}: SwiftNoteRowProps) {
+}: NoteRowProps) {
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
@@ -1712,7 +1632,6 @@ function SwiftNoteRow({
     pressed === undefined ? content : <SwiftUIButton onPress={pressed}>{content}</SwiftUIButton>;
 
   const placed = [
-    ...rowGround(ground, colors),
     accessibilityElement("combine"),
     accessibilityLabel(words),
     accessibilityValue(
@@ -1787,7 +1706,6 @@ type ConnectionRowProps = {
   readonly harness?: ModelProvider | undefined;
   readonly face?: ManagerFaceValue | undefined;
   readonly step?: number | undefined;
-  readonly ground?: RowGround | undefined;
   readonly macApp?: { readonly icon: MenuPhotoFile | undefined } | undefined;
   readonly lines: readonly ConnectionLine[];
   readonly act?: ConnectionAct | undefined;
@@ -1894,10 +1812,8 @@ export function AppPurposeRow({
   readonly mark: IntegrationMarkAsset;
   readonly purpose: string;
 }) {
-  const colors = useColors();
-
   return (
-    <HStack modifiers={rowGround(ROW_GROUND.RAISED, colors)}>
+    <HStack>
       <ConnectionBody
         lead={<ConnectionMark mark={mark} />}
         lines={[{ text: purpose }]}
@@ -1954,7 +1870,6 @@ export function ConnectionRow({
   harness,
   face,
   step,
-  ground = ROW_GROUND.RAISED,
   macApp,
   lines,
   act,
@@ -2039,7 +1954,7 @@ export function ConnectionRow({
     );
   }
 
-  const placed = [...rowGround(ground, colors), ...spokenValue(said)];
+  const placed = spokenValue(said);
 
   if (menu.length === 0) return <HStack modifiers={placed}>{drawn}</HStack>;
 
@@ -2241,7 +2156,9 @@ function SwiftAutomationRow({
           column: ROW_HEAD_LOOK.AGENTS.column,
           rule: !home,
         })
-      : [listRowBackground(look === AUTOMATION_ROW_LOOK.LIST ? "clear" : colors.RAISED)]),
+      : look === AUTOMATION_ROW_LOOK.LIST
+        ? [listRowBackground("clear")]
+        : []),
     accessibilityElement("combine"),
     accessibilityLabel(title),
     ...selection.heard,

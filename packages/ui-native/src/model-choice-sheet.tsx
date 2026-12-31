@@ -30,7 +30,6 @@ import {
   foregroundStyle,
   frame,
   lineLimit,
-  listRowBackground,
   monospacedDigit,
   navigationBarTitleDisplayMode,
   navigationTitle,
@@ -434,10 +433,7 @@ function MoreLink() {
   const size = useScaledSize(MARK_SIZE.GLYPH);
 
   return (
-    <NavigationLink
-      value={MORE_PAGE}
-      modifiers={[accessibilityLabel(MORE_MODELS_LABEL), listRowBackground(colors.RAISED)]}
-    >
+    <NavigationLink value={MORE_PAGE} modifiers={[accessibilityLabel(MORE_MODELS_LABEL)]}>
       <HStack spacing={SPACE_OFF_GRID.S2_5}>
         <Image
           {...glyphImage(GLYPH.ADD)}
