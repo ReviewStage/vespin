@@ -192,8 +192,9 @@ public final class LiveActivityModule: Module {
       let state = try JSONDecoder().decode(
         AgentsActivityAttributes.ContentState.self, from: Data(contentState.utf8))
       for activity in Activity<AgentsActivityAttributes>.activities where Self.stands(activity) {
-        var content = activity.content
-        content.state = state
+        let content = ActivityContent(
+          state: state, staleDate: activity.content.staleDate,
+          relevanceScore: activity.content.relevanceScore)
         if state.running > 0 {
           await activity.update(content)
         } else {
