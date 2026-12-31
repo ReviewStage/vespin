@@ -35,7 +35,7 @@ import { PRIVATE_WORK } from "@repo/features/billing-wire";
 import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { SANDBOX_PROVIDER, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
@@ -388,7 +388,12 @@ it.layer(services)("a private Manager's members", (it) => {
 
         const sandboxPaidBy = Effect.fnUntraced(function* (openedAt: string) {
           const sandboxName = `agent-sandbox-${randomUUID()}`;
-          yield* recordAgentSandboxOwner(sandboxName, manager.id, new Date(openedAt));
+          yield* recordAgentSandboxOwner(
+            sandboxName,
+            manager.id,
+            SANDBOX_PROVIDER.VERCEL,
+            new Date(openedAt),
+          );
 
           return (yield* sandboxOwnersNamed([sandboxName])).get(sandboxName)?.userId;
         });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
@@ -28,8 +29,11 @@ it.layer(getTestDB())("a sandbox's owner", (it) => {
       const sandboxName = `workspace-drive-${randomUUID()}`;
       const first = { sandboxName, organizationId: acme, agentId: null, userId: owner };
 
-      yield* recordSandboxOwner({ ...first, createdAt: FIRST });
-      yield* recordSandboxOwner({ ...first, organizationId: globex, createdAt: LATER });
+      yield* recordSandboxOwner({ ...first, createdAt: FIRST }, SANDBOX_PROVIDER.INSTABOX);
+      yield* recordSandboxOwner(
+        { ...first, organizationId: globex, createdAt: LATER },
+        SANDBOX_PROVIDER.VERCEL,
+      );
 
       assert.deepEqual(
         yield* sandboxOwnersNamed([sandboxName]),
@@ -53,7 +57,7 @@ it.layer(getTestDB())("a sandbox's owner", (it) => {
         createdAt: FIRST,
       };
 
-      yield* recordSandboxOwner(record);
+      yield* recordSandboxOwner(record, SANDBOX_PROVIDER.VERCEL);
       yield* Effect.flatMap(Database, (db) =>
         db.delete(agentTable).where(eq(agentTable.id, agentId)),
       );
@@ -90,7 +94,7 @@ it.layer(getTestDB())("a sandbox's owner", (it) => {
           builder(globex, LATER),
           { ...builder(acme, LATER), agentId, userId: owner },
         ]) {
-          yield* recordSandboxOwner(each);
+          yield* recordSandboxOwner(each, SANDBOX_PROVIDER.INSTABOX);
         }
 
         assert.deepEqual(yield* seedBuildersSince(acme, LATER), [current]);
