@@ -230,8 +230,6 @@ export * from "./workspace-experiment.js";
 
 export * from "./workspace-former-slug.js";
 
-export * from "./workspace-preference.js";
-
 export * from "./workspace-repository.js";
 
 export * from "./workspace-sandbox-provider.js";
