@@ -613,12 +613,19 @@ export function callRefusalWords(
   refused: RefusedCall,
   starter: string | undefined,
 ): string | undefined {
-  if (refused.failure !== AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING) return undefined;
-
-  return (
-    (starter === undefined ? undefined : starterKeyWords(refused.failure, starter)) ??
-    credentialMissingWords(refused.provider, ACTION.CALL)
-  );
+  switch (refused.failure) {
+    case AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING:
+      return (
+        (starter === undefined ? undefined : starterKeyWords(refused.failure, starter)) ??
+        credentialMissingWords(refused.provider, ACTION.CALL)
+      );
+    case AGENT_CALL_FAILURE.NOT_FOUND:
+    case AGENT_CALL_FAILURE.NOT_PERMITTED:
+    case AGENT_CALL_FAILURE.AGENT_RETIRED:
+      return messageFailureWords(refused.failure);
+    default:
+      return undefined;
+  }
 }
 
 export function messageRefusalNote(

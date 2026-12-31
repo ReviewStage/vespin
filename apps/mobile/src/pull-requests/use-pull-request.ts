@@ -1,4 +1,4 @@
-import { PULL_REQUEST_PART, type PullRequestPart } from "@repo/features/agent-view";
+import { PULL_REQUEST_PART } from "@repo/features/agent-view";
 import type {
   AgentOverviewConversation,
   AgentOverviewPullRequest,
@@ -16,28 +16,42 @@ import type {
   RepositoryPullRequestParams,
   RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
-import type {
-  PullRequestAction,
-  PullRequestActionRequest,
+import {
+  isReactionRequest,
+  type PullRequestAction,
+  type PullRequestActionRequest,
 } from "@repo/features/pull-request-write-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type {
-  AppHostRead,
-  AppRepositoryPullRequestHeld,
-  AppStateSnapshot,
-} from "@repo/host/app-state";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { type HeldAnswer, heldAnswer } from "@repo/host/held-read";
+import {
+  pullRequestChecksQuery,
+  pullRequestConversationQuery,
+  pullRequestQuery,
+  reviewOptionsQuery,
+  useAppState,
+  useFollowHold,
+  useHeld,
+  useHostActs,
+  useLiveRead,
+  useReadAgain,
+} from "@repo/host/react";
 import { BUZZ, type OlderPages } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useHostFollow } from "../host/host-provider.js";
-import { useHeld } from "../host/use-held.js";
 import { logRefused } from "../log-refused.js";
+import { useStandingEffect } from "../standing-effect.js";
 import { useWrite } from "../use-write.js";
 
-const SHOWN_PARTS: readonly PullRequestPart[] = [
+const PART_QUERY = {
+  [PULL_REQUEST_PART.PULL_REQUEST]: pullRequestQuery,
+  [PULL_REQUEST_PART.CHECKS]: pullRequestChecksQuery,
+  [PULL_REQUEST_PART.CONVERSATION]: pullRequestConversationQuery,
+} as const;
+
+type ShownPart = keyof typeof PART_QUERY;
+
+const SHOWN_PARTS: readonly ShownPart[] = [
   PULL_REQUEST_PART.PULL_REQUEST,
   PULL_REQUEST_PART.CHECKS,
   PULL_REQUEST_PART.CONVERSATION,
@@ -51,66 +65,27 @@ export interface PullRequestParts {
   readonly conversation: HeldAnswer<RepositoryOverviewConversationAnswerView>;
 }
 
-export function partIn<Part>(
-  slice: AppRepositoryPullRequestHeld<Part>,
-  key: PullRequestKey,
-): AppHostRead<Part> | undefined {
-  return slice[key.workspaceId]?.[key.repository]?.[String(key.number)];
-}
-
 export function usePullRequestParts(
   key: PullRequestKey,
-  shown: readonly PullRequestPart[] = SHOWN_PARTS,
+  shown: readonly ShownPart[] = SHOWN_PARTS,
 ): PullRequestParts {
-  const acts = useHostActs();
-  const follow = useHostFollow();
+  const hold = useFollowHold();
   const { workspaceId, repository, number } = key;
-  useFocusEffect(
+  useStandingEffect(
     useCallback(() => {
       const stops = shown.map((part) =>
-        follow(
-          () => acts[ACT_KIND.PULL_REQUESTS_PART_FOLLOW]({ part, workspaceId, repository, number }),
-          () => undefined,
-        ),
+        hold(PART_QUERY[part]({ workspaceId, repository, number })),
       );
 
       return () => {
         for (const stop of stops) stop();
       };
-    }, [acts, follow, workspaceId, repository, number, shown]),
+    }, [hold, workspaceId, repository, number, shown]),
   );
 
-  const pullRequest = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        partIn(state[LIVE_READ.REPOSITORY_PULL_REQUEST], { workspaceId, repository, number }),
-      [workspaceId, repository, number],
-    ),
-  );
-
-  const checks = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        partIn(state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS], {
-          workspaceId,
-          repository,
-          number,
-        }),
-      [workspaceId, repository, number],
-    ),
-  );
-
-  const conversation = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        partIn(state[LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION], {
-          workspaceId,
-          repository,
-          number,
-        }),
-      [workspaceId, repository, number],
-    ),
-  );
+  const pullRequest = useHeld(pullRequestQuery(key, { rests: true }));
+  const checks = useHeld(pullRequestChecksQuery(key, { rests: true }));
+  const conversation = useHeld(pullRequestConversationQuery(key, { rests: true }));
 
   return useMemo(
     () => ({
@@ -128,60 +103,37 @@ export interface ReviewOptions {
 }
 
 export function useReviewOptions(key: PullRequestKey): ReviewOptions {
-  const acts = useHostActs();
-  const follow = useHostFollow();
+  const hold = useFollowHold();
   const { workspaceId, repository, number } = key;
-  const part = PULL_REQUEST_PART.REVIEW_OPTIONS;
-  useFocusEffect(
+  useStandingEffect(
     useCallback(
-      () =>
-        follow(
-          () => acts[ACT_KIND.PULL_REQUESTS_PART_FOLLOW]({ part, workspaceId, repository, number }),
-          () => undefined,
-        ),
-      [acts, follow, part, workspaceId, repository, number],
+      () => hold(reviewOptionsQuery({ workspaceId, repository, number })),
+      [hold, workspaceId, repository, number],
     ),
   );
 
-  const held = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        partIn(state[LIVE_READ.REPOSITORY_REVIEW_OPTIONS], { workspaceId, repository, number }),
-      [workspaceId, repository, number],
-    ),
-  );
-
+  const { held, retry: readAgain } = useLiveRead(reviewOptionsQuery(key, { rests: true }));
   const read = useMemo(() => heldAnswer(held), [held]);
-
-  const retry = useCallback(
-    () =>
-      void acts[ACT_KIND.PULL_REQUESTS_PART_RETRY]({ part, workspaceId, repository, number }).catch(
-        logRefused("The repository's reviewers and labels read"),
-      ),
-    [acts, part, workspaceId, repository, number],
-  );
+  const retry = useCallback(() => void readAgain(), [readAgain]);
 
   return { read, retry };
 }
 
 export function usePullRequestRetry(key: PullRequestKey): () => Promise<void> {
-  const acts = useHostActs();
+  const readAgain = useReadAgain();
   const { workspaceId, repository, number } = key;
 
-  return useCallback(
-    () =>
-      Promise.all(
-        SHOWN_PARTS.map((part) =>
-          acts[ACT_KIND.PULL_REQUESTS_PART_RETRY]({
-            part,
-            workspaceId,
-            repository,
-            number,
-          }).catch(logRefused("A pull request's read")),
-        ),
-      ).then(() => undefined),
-    [acts, workspaceId, repository, number],
-  );
+  return useCallback(async () => {
+    const asked = { workspaceId, repository, number };
+
+    await Promise.all(
+      [
+        readAgain(pullRequestQuery(asked)),
+        readAgain(pullRequestChecksQuery(asked)),
+        readAgain(pullRequestConversationQuery(asked)),
+      ].map((read) => read.catch(logRefused("A pull request's read"))),
+    );
+  }, [readAgain, workspaceId, repository, number]);
 }
 
 interface WriteNote {
@@ -206,9 +158,14 @@ export function usePullRequestWrites(key: PullRequestKey): PullRequestWrites {
 
   const change = useCallback(
     async (request: PullRequestActionRequest) => {
-      if (out.current) return false;
-      out.current = true;
-      setPending(request.action);
+      const waits = !isReactionRequest(request);
+
+      if (waits) {
+        if (out.current) return false;
+        out.current = true;
+        setPending(request.action);
+      }
+
       setNote(undefined);
 
       try {
@@ -236,8 +193,10 @@ export function usePullRequestWrites(key: PullRequestKey): PullRequestWrites {
           },
         );
       } finally {
-        out.current = false;
-        setPending(undefined);
+        if (waits) {
+          out.current = false;
+          setPending(undefined);
+        }
       }
     },
     [acts, write, retry, workspaceId, repository, number],
@@ -267,34 +226,25 @@ function useSameKeys(keys: readonly PullRequestKey[]): readonly PullRequestKey[]
 export function usePullRequestsRead(
   keys: readonly PullRequestKey[],
 ): (key: PullRequestKey) => AgentOverviewPullRequest | undefined {
-  const acts = useHostActs();
-  const follow = useHostFollow();
+  const hold = useFollowHold();
   const held = useSameKeys(keys);
-  useFocusEffect(
+  useStandingEffect(
     useCallback(() => {
-      const part = PULL_REQUEST_PART.PULL_REQUEST;
-
-      const stops = held.map((key) =>
-        follow(
-          () => acts[ACT_KIND.PULL_REQUESTS_PART_FOLLOW]({ part, ...key }),
-          () => undefined,
-        ),
-      );
+      const stops = held.map((key) => hold(pullRequestQuery(key)));
 
       return () => {
         for (const stop of stops) stop();
       };
-    }, [acts, follow, held]),
+    }, [hold, held]),
   );
 
-  const slice = useQuery({
-    ...appStateQuery,
-    select: useCallback((state: AppStateSnapshot) => state[LIVE_READ.REPOSITORY_PULL_REQUEST], []),
-  }).data;
+  const slice = useAppState(
+    useCallback((state: AppStateSnapshot) => state[LIVE_READ.REPOSITORY_PULL_REQUEST], []),
+  );
 
   return useCallback(
-    (key: PullRequestKey) => {
-      const rows = slice === undefined ? undefined : partIn(slice, key)?.rows;
+    ({ workspaceId, repository, number }: PullRequestKey) => {
+      const rows = slice?.[workspaceId]?.[repository]?.[String(number)]?.rows;
 
       return rows === undefined || "failure" in rows ? undefined : (rows.pullRequest ?? undefined);
     },

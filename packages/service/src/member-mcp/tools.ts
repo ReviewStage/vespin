@@ -124,6 +124,7 @@ import { accountProcedureSeams } from "../accounts/account-seams.js";
 import {
   AGENT_FEEDBACK,
   AGENT_FEEDBACK_DOOR,
+  FEEDBACK_UNREPLYABLE_NOTE,
   sendAgentFeedback,
 } from "../accounts/agent-feedback.js";
 import { createdWorkspace, WorkspacePlugin } from "../accounts/workspace-create.js";
@@ -291,11 +292,11 @@ import {
   CHANGE_AGENT_QUEUE_TOOL,
   DELETE_AGENT_TOOL,
   HAND_BACK_AGENT_BROWSER_TAB_TOOL,
+  LIMIT_MANAGER_ACCESS_TOOL,
   LIST_AGENT_BROWSER_TABS_TOOL,
   LIST_AGENT_PORTS_TOOL,
   LIST_MANAGER_MEMBERS_TOOL,
   LIST_MANAGER_SERVERS_TOOL,
-  MAKE_MANAGER_PRIVATE_TOOL,
   ManagerInputSchema,
   MEMBER_CREATE_MANAGER_TOOL,
   MEMBER_LIST_AGENTS_TOOL,
@@ -395,6 +396,8 @@ const MERGED_MEMBER_MCP_TOOL = {
   LIST_TASK_FOLDER: "list_task_folder",
 } as const;
 
+const MAKE_MANAGER_PRIVATE = "make_manager_private";
+
 export { MEMBER_MCP_TOOL, type MemberMcpToolName };
 
 export const RENAMED_MEMBER_MCP_TOOL: ReadonlyMap<string, MemberMcpToolName> = new Map([
@@ -417,6 +420,7 @@ export const ALIASED_MEMBER_MCP_TOOL: ReadonlyMap<string, AliasedMemberMcpTool> 
     AGENT_TOOL.UNARCHIVE_AGENT,
     { tool: MEMBER_MCP_TOOL.UPDATE_AGENT, arguments: { archived: false } },
   ],
+  [MAKE_MANAGER_PRIVATE, { tool: MEMBER_MCP_TOOL.LIMIT_MANAGER_ACCESS }],
 ]);
 
 const NoInputSchema = Schema.Struct({});
@@ -881,7 +885,7 @@ const MEMBER_DELETE_SECTION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.DELETE_SECTION,
   description:
     "Delete one of the member's sidebar sections, by its id as " +
-    `${MEMBER_MCP_TOOL.LIST_TASKS} answered it, as their Delete section would: the tasks in it ` +
+    `${MEMBER_MCP_TOOL.LIST_TASKS} with include sections answered it, as their Delete section would: the tasks in it ` +
     "go back under Tasks, and none of them is deleted.",
   input: DELETE_SECTION_TOOL.inputSchema,
   annotations: DESTRUCTIVE,
@@ -1339,8 +1343,8 @@ const SetTokenRepositoryInputSchema = Schema.Struct({
 const SET_TOKEN_REPOSITORY_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.SET_TOKEN_REPOSITORY,
   description:
-    "Add a GitHub repository to a workspace on the member's own GitHub token, as Settings › " +
-    "Workspace's Add repository does, so its tasks and agents may work in it where the " +
+    "Add a GitHub repository to a workspace on the member's own GitHub token, as Add " +
+    "repository in Settings › Integrations › GitHub does, so its tasks and agents may work in it where the " +
     "workspace's installation does not reach it; or remove one, which its adder or a " +
     "workspace owner or admin may. An add is refused where the member's token may not push " +
     "to the repository or they saved none; one the workspace's installation reaches is left " +
@@ -2810,7 +2814,7 @@ const LIST_SENTRY_INSTALLATIONS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_SENTRY_INSTALLATIONS,
   description:
     "List the Sentry organizations a workspace the member belongs to has linked through " +
-    `${PRODUCT_NAME}'s Sentry integration, as its Settings › Workspace shows them: whether ` +
+    `${PRODUCT_NAME}'s Sentry integration, as Settings › Integrations › Sentry shows them: whether ` +
     "this deployment offers the integration, and each installation by its id and the " +
     `organization it is on, where known. Linking one takes the member's ` +
     "browser, in the app.",
@@ -2831,7 +2835,7 @@ const DISCONNECT_SENTRY_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.DISCONNECT_SENTRY,
   description:
     "Disconnect one of a workspace's Sentry installations, by its id, as its Disconnect in " +
-    "Settings › Workspace does: its issues and alerts start no automation of the workspace " +
+    "Settings › Integrations › Sentry does: its issues and alerts start no automation of the workspace " +
     "from then on, though the integration stays installed on the Sentry organization until " +
     "it is uninstalled there. Only an owner or an admin of the workspace may.",
   input: DisconnectSentryInputSchema,
@@ -3259,8 +3263,8 @@ const LIST_INSTALLED_SKILLS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_INSTALLED_SKILLS,
   description:
     "List the skills installed into a workspace the member belongs to that the member's " +
-    "agents load, as Settings › Skills lists them: the workspace's, then the member's own " +
-    "personal ones.",
+    "agents load, as Settings › Skills lists them: the member's own " +
+    "and the workspace's.",
   input: ListInstalledSkillsInputSchema,
   annotations: READ_ONLY,
   run: ({ workspace }) =>
@@ -3729,6 +3733,13 @@ const SendFeedbackInputSchema = Schema.Struct({
     `What to tell the people who make ${PRODUCT_NAME}, in plain words: what you were doing, ` +
       "which tool it was about, what got in the way, and what would have worked better.",
   ),
+  replyTo: Schema.optionalKey(
+    describeWire(
+      agentFeedbackRequestSchema.fields.replyTo.schema,
+      "An address the member gave for replies, when their account's email cannot receive " +
+        "them, such as a self-hosted `.local` one. Never guess it.",
+    ),
+  ),
 });
 
 const SEND_FEEDBACK_REFUSAL = {
@@ -3746,10 +3757,10 @@ const SEND_FEEDBACK_TOOL = memberMcpTool({
     "include a credential or anything private of the member's.",
   input: SendFeedbackInputSchema,
   annotations: ADDITIVE,
-  run: ({ feedback }) =>
+  run: (note) =>
     Effect.gen(function* () {
       const member = yield* AdmittedMember;
-      const answer = yield* sendAgentFeedback(member.userId, feedback, AGENT_FEEDBACK_DOOR.MCP);
+      const answer = yield* sendAgentFeedback(member.userId, note, AGENT_FEEDBACK_DOOR.MCP);
 
       switch (answer.kind) {
         case AGENT_FEEDBACK.NO_ACCOUNT:
@@ -3757,7 +3768,10 @@ const SEND_FEEDBACK_TOOL = memberMcpTool({
         case AGENT_FEEDBACK.UNDELIVERED:
           return agentToolRejected(SEND_FEEDBACK_REFUSAL.UNDELIVERED(answer.reason));
         case AGENT_FEEDBACK.SENT:
-          return { status: ACTION_RESULT_STATUS.ACCEPTED };
+          return {
+            status: ACTION_RESULT_STATUS.ACCEPTED,
+            ...(answer.replyable ? undefined : { note: FEEDBACK_UNREPLYABLE_NOTE }),
+          };
       }
     }),
 });
@@ -3800,7 +3814,7 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   LIST_MANAGER_MEMBERS_TOOL,
   ADD_MANAGER_MEMBER_TOOL,
   REMOVE_MANAGER_MEMBER_TOOL,
-  MAKE_MANAGER_PRIVATE_TOOL,
+  LIMIT_MANAGER_ACCESS_TOOL,
   LIST_MANAGER_SERVERS_TOOL,
   SET_MANAGER_SERVERS_TOOL,
   MEMBER_MESSAGE_AGENT_TOOL,

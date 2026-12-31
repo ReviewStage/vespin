@@ -51,7 +51,7 @@ export const workspaceSentryOperations = [
       memberTool: {
         name: "list_sentry_installations",
         description:
-          "List the Sentry organizations a workspace the member belongs to has linked through Vespin's Sentry integration, as its Settings › Workspace shows them: whether this deployment offers the integration, and each installation by its id and the organization it is on, where known. Linking one takes the member's browser, in the app.",
+          "List the Sentry organizations a workspace the member belongs to has linked through Vespin's Sentry integration, as Settings › Integrations › Sentry shows them: whether this deployment offers the integration, and each installation by its id and the organization it is on, where known. Linking one takes the member's browser, in the app.",
       },
     },
   }),
@@ -79,7 +79,7 @@ export const workspaceSentryOperations = [
       memberTool: {
         name: "disconnect_sentry",
         description:
-          "Disconnect one of a workspace's Sentry installations, by its id, as its Disconnect in Settings › Workspace does: its issues and alerts start no automation of the workspace from then on, though the integration stays installed on the Sentry organization until it is uninstalled there. Only an owner or an admin of the workspace may.",
+          "Disconnect one of a workspace's Sentry installations, by its id, as its Disconnect in Settings › Integrations › Sentry does: its issues and alerts start no automation of the workspace from then on, though the integration stays installed on the Sentry organization until it is uninstalled there. Only an owner or an admin of the workspace may.",
       },
     },
   }),

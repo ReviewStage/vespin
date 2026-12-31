@@ -5,12 +5,12 @@ import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { runModeFor } from "@repo/host";
 import { AgentNoticeDoors } from "@repo/host/agent-notices";
-import { AppStateStore, initialAppState } from "@repo/host/client";
+import { AppStateStore, initialAppState, linkClientNotices } from "@repo/host/client";
 import { appSettingsWire, settingsView } from "@repo/settings/testing";
 import { Deferred, Duration, Effect, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { beforeAll, expect, vi } from "vitest";
-import { linkTabNotices, webNoticeDoors } from "../src/app/web-notices";
+import { onTabShownChanged, webNoticeDoors } from "../src/app/web-notices";
 
 const READER = "reader";
 const DUE_IN = Duration.minutes(1);
@@ -93,21 +93,28 @@ it.effect("a hidden tab posts a browser notification as a Later reminder comes d
       visibility.mockRestore();
     });
 
-    yield* linkTabNotices({
+    yield* linkClientNotices({
       state: yield* signedInTab,
       host: {
         on: () => () => undefined,
         workspacesRefresh: () => Effect.void,
       },
       acts: {
-        AGENTS_MANAGER_THREADS_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
+        POOL_ROWS_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
         LATER_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
       },
       accountInboxFollow: Effect.void,
       taskList: Effect.succeed(Stream.never),
       presenter: { openMachineCommandAsk: () => undefined, openPlace: () => undefined },
+      onPanelFocusChanged: onTabShownChanged,
+      remindsLater: true,
       report: () => undefined,
-    }).pipe(Effect.provideService(AgentNoticeDoors, webNoticeDoors()));
+    }).pipe(
+      Effect.provideService(AgentNoticeDoors, {
+        ...webNoticeDoors(),
+        waitingCount: () => undefined,
+      }),
+    );
 
     yield* Effect.repeat(Effect.yieldNow, { times: 50 });
     expect(posted).toEqual([]);

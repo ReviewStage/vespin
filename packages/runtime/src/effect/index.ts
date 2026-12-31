@@ -14,11 +14,12 @@ export {
   foregroundAfter,
   foregroundClockOver,
   foregroundPassed,
+  type StoppingForegroundClock,
 } from "./foreground-clock.js";
 
 export { onOwnFiber } from "./own-fiber.js";
 
-export { reportUnexpected } from "./reported-failure.js";
+export { reportUnexpected, severityOf } from "./reported-failure.js";
 
 export { singleFlightEffect } from "./single-flight.js";
 

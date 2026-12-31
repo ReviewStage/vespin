@@ -16,7 +16,7 @@ import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
 function managerWords(text: string, pictureRows: boolean): ReactNode {
-  const words = <TranscriptWords text={text} typed pictureRows={pictureRows} />;
+  const words = <TranscriptWords text={text} typed pictureRows={pictureRows} citations />;
   const link = readMarkdownLink(text);
 
   if (link === undefined || loneLinkOf(link.target)?.kind !== LONE_LINK.PAGE) return words;
@@ -100,7 +100,7 @@ function ChatMessageBodyOf({
 
   const replyHead =
     commentReply === undefined ? null : (
-      <MediaCommentReplyHead line={commentReply.line} agentId={agentId} />
+      <MediaCommentReplyHead reply={commentReply} agentId={agentId} />
     );
 
   if (replyText === "" || shown.length === 0 || lonePageLink(replyText)) {

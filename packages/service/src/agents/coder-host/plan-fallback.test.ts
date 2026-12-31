@@ -11,11 +11,15 @@ import {
   readAgentRouting,
 } from "@repo/database/models/agent-store";
 import { appendSessionEntries } from "@repo/database/models/claude-session-entries";
+import { conversationUsageOf } from "@repo/database/models/conversation-usage";
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
+import { recordHostVersion } from "@repo/database/models/host-store";
 import { sealProviderKey, sealWorkspaceProviderKey } from "@repo/database/models/provider-key-seal";
 import {
+  listAccountProviderKeyRows,
   listProviderKeyRows,
+  reorderSubscriptions,
   saveProviderKey,
   saveWorkspaceProviderKey,
   setPlanOfferedModels,
@@ -60,7 +64,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
+import { SANDBOX_PROVIDER, TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, noNetwork, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq, ne, type SQL } from "drizzle-orm";
 import {
@@ -100,6 +104,7 @@ import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
   aheadOf,
+  blocksOf,
   eventsRoute,
   instructionsHolding,
   type Launched,
@@ -110,6 +115,7 @@ import {
   resentOf,
   rigKeyRing,
   sandboxLaunch,
+  wholeOf,
   wordsOf,
   writtenLine,
 } from "../../testing/runner-rig.js";
@@ -128,7 +134,9 @@ import {
   AgentCredentialMissing,
   agentRuntimeChoice,
   launchPayerOf,
+  markedRunnable,
   nextTurnPayerOf,
+  planStandsAhead,
   roomAfterLimit,
   subscriptionStanding,
   unconnectedProviders,
@@ -431,6 +439,8 @@ const macLaunch = (userId: string, deviceId: string, lineId: string) =>
       firstSequence: config.firstSequence,
       ahead: lines.flatMap(aheadOf),
       texts: lines.flatMap(wordsOf),
+      whole: lines.flatMap(wholeOf),
+      blocks: lines.flatMap(blocksOf),
       resent: lines.flatMap(resentOf),
     };
 
@@ -752,6 +762,55 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
       }),
   );
 
+  it.effect("keeps the tokens its plan paid for apart from those of the key it goes on with", () =>
+    Effect.gen(function* () {
+      const harness = CONVERSATION_RUNTIME.CLAUDE_CODE;
+      const spec = HARNESS[harness];
+      const run = yield* accountWith(harness, false, FALLBACK.API_KEY);
+      const post = yield* eventsRoute(reaching(run.userId, run.sessions));
+      const sent = yield* writtenLine(run.agent, "Fix the invitations.");
+      const opened = yield* run.sessions.open(sent);
+      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+      yield* run.sessions.deliverTurn(opened.sessionId, run.agent.conversationId);
+      const [first] = yield* run.launches;
+      assert.ok(first !== undefined);
+      const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
+
+      const spending = (events: readonly unknown[], inputTokens: number) =>
+        events.map((event) =>
+          Predicate.hasProperty(event, "type") && event.type === "result"
+            ? { ...event, usage: { input_tokens: inputTokens, output_tokens: 1 } }
+            : event,
+        );
+
+      const limited = numbered(
+        first.firstSequence,
+        spending(spec.limited(sent.lineId, resetsAt), 1_000),
+      );
+
+      run.sequence.next = first.firstSequence + limited.length;
+      assert.equal(yield* post(first, limited), 200);
+      const [, second] = yield* run.launches;
+      assert.ok(second !== undefined);
+      const finished = numbered(second.firstSequence, spending(spec.finished(sent.lineId), 20));
+      assert.equal(yield* post(second, finished), 200);
+
+      const { whole, shares } = yield* conversationUsageOf(run.userId, run.agent.conversationId);
+
+      assert.deepEqual(
+        [whole.turns, whole.inputTokens, shares.map((share) => [share.payer, share.inputTokens])],
+        [
+          1,
+          1_020,
+          [
+            [spec.planPayer, 1_000],
+            [AGENT_PAYER.API_KEY, 20],
+          ],
+        ],
+      );
+    }),
+  );
+
   it.effect("fails at once where the reset it names has passed", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(REFUSED_AT);
@@ -872,7 +931,12 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         const own = yield* limitedTurn((agent) => writtenLine(agent, "Fix the invitations."));
         assert.equal(own.relaunched, true);
 
-        const next = nextTurnPayerOf(own.userId, own.workspaceId, MODEL_PROVIDER.GOOGLE).pipe(
+        const next = nextTurnPayerOf(
+          own.userId,
+          own.workspaceId,
+          MODEL_PROVIDER.GOOGLE,
+          KEY_REACH.CLOUD,
+        ).pipe(
           Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
           Effect.provide(
             recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.SERVER_ERROR)).layer,
@@ -1094,7 +1158,12 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
             }),
         );
 
-        const next = nextTurnPayerOf(userId, workspaceId, MODEL_PROVIDER.ANTHROPIC).pipe(
+        const next = nextTurnPayerOf(
+          userId,
+          workspaceId,
+          MODEL_PROVIDER.ANTHROPIC,
+          KEY_REACH.CLOUD,
+        ).pipe(
           Effect.map((turn) => turn.payer),
           Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
           Effect.provide(anthropic.layer),
@@ -1157,7 +1226,12 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
             }),
         );
 
-        const next = nextTurnPayerOf(userId, workspaceId, MODEL_PROVIDER.ANTHROPIC).pipe(
+        const next = nextTurnPayerOf(
+          userId,
+          workspaceId,
+          MODEL_PROVIDER.ANTHROPIC,
+          KEY_REACH.CLOUD,
+        ).pipe(
           Effect.map((turn) => turn.payer),
           Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
           Effect.provide(anthropic.layer),
@@ -1236,7 +1310,7 @@ it.layer(SUITE)("a plan's stop-at cap", (it) => {
         yield* used(own, 55, 10, inHours(1), inHours(72));
         yield* setSubscriptionStopAt(yield* memberDb(userId), workspaceId, shared, 70);
 
-        const next = nextTurnPayerOf(userId, workspaceId, spec.keyProvider).pipe(
+        const next = nextTurnPayerOf(userId, workspaceId, spec.keyProvider, KEY_REACH.CLOUD).pipe(
           Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
           Effect.provide(noNetwork),
         );
@@ -1710,6 +1784,26 @@ it.layer(SUITE)("a plan's limit reached while the next launch has chosen a key",
   );
 });
 
+const saveAnthropicGateway = (userId: string, workspaceId: string, baseUrl: string) => {
+  const owner = {
+    userId,
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    kind: PROVIDER_KEY_KIND.API_KEY,
+  };
+
+  return saveProviderKey({
+    userId,
+    workspaceId,
+    provider: owner.provider,
+    kind: owner.kind,
+    sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(`fixture-${randomUUID()}`)),
+    hint: "…ture",
+    fastAccess: null,
+    now: new Date(0),
+    placement: { baseUrl, add: true },
+  });
+};
+
 it.layer(SUITE)("a limit on an Anthropic account with a gateway key", (it) => {
   it.effect(
     "moves a cloud turn onto no gateway only the member's machine reaches, and off no gateway whose limit is never recorded",
@@ -1727,41 +1821,167 @@ it.layer(SUITE)("a limit on an Anthropic account with a gateway key", (it) => {
           false,
         );
 
-        const owner = {
-          userId,
-          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-          kind: PROVIDER_KEY_KIND.API_KEY,
-        };
-
-        const savedGateway = (baseUrl: string) =>
-          saveProviderKey({
-            userId,
-            workspaceId,
-            provider: owner.provider,
-            kind: owner.kind,
-            sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(`fixture-${randomUUID()}`)),
-            hint: "…ture",
-            fastAccess: null,
-            now: new Date(0),
-            placement: { baseUrl, add: true },
-          });
-
         const roomAfter = (limited: string) =>
           roomAfterLimit(
             userId,
             workspaceId,
             MODEL_PROVIDER.ANTHROPIC,
+            KEY_REACH.CLOUD,
             limited,
             API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
             HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE].model,
           ).pipe(Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT));
 
-        yield* savedGateway("http://192.168.1.20:8317");
+        yield* saveAnthropicGateway(userId, workspaceId, "http://192.168.1.20:8317");
         const offPlan = yield* roomAfter(plan);
-        const gateway = yield* savedGateway("https://gateway.example.test");
+
+        const gateway = yield* saveAnthropicGateway(
+          userId,
+          workspaceId,
+          "https://gateway.example.test",
+        );
+
         const offGateway = yield* roomAfter(gateway);
 
         assert.deepEqual([offPlan, offGateway], [undefined, undefined]);
+      }),
+  );
+
+  it.effect(
+    "lets a host VM agent go on past its spent plan with the gateway on its host's loopback, which a cloud agent cannot reach",
+    () =>
+      Effect.gen(function* () {
+        const { userId, workspaceId } = yield* accountWith(
+          CONVERSATION_RUNTIME.CLAUDE_CODE,
+          false,
+          FALLBACK.NONE,
+        );
+
+        const deviceId = randomUUID();
+        yield* registerDevice(userId, { id: deviceId, name: "Studio", ...DEVICE_LAYOUT });
+        yield* recordHostVersion(deviceId, "0.24.0");
+        yield* saveAnthropicGateway(userId, workspaceId, "http://127.0.0.1:8317");
+        const now = yield* Clock.currentTimeMillis;
+
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(accountProviderKey)
+            .set({
+              status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+              statusAt: new Date(now),
+              limitResetsAt: new Date(now + Duration.toMillis(LIMIT_FOR)),
+            })
+            .where(
+              and(
+                eq(accountProviderKey.userId, userId),
+                eq(accountProviderKey.kind, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
+              ),
+            ),
+        );
+
+        const goesOn = (
+          place: Pick<Agent, "deviceId"> &
+            Pick<Parameters<typeof planStandsAhead>[1], "machine" | "sandboxProvider">,
+        ) =>
+          planStandsAhead(
+            userId,
+            {
+              id: randomUUID(),
+              organizationId: workspaceId,
+              model: HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE].model,
+              ...place,
+            },
+            MODEL_PROVIDER.ANTHROPIC,
+            (subscriptionId) =>
+              subscriptionStanding(
+                userId,
+                workspaceId,
+                CONVERSATION_RUNTIME.CLAUDE_CODE,
+                subscriptionId,
+              ),
+          ).pipe(
+            Effect.result,
+            Effect.map(Result.isSuccess),
+            Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          );
+
+        const inCloud = yield* goesOn({ machine: AGENT_MACHINE.VERCEL, deviceId: null });
+
+        const onHostVm = yield* goesOn({
+          machine: AGENT_MACHINE.DEVICE,
+          sandboxProvider: SANDBOX_PROVIDER.HOST,
+          deviceId,
+        });
+
+        expect({ inCloud, onHostVm }).toEqual({ inCloud: false, onHostVm: true });
+      }),
+  );
+});
+
+it.layer(SUITE)("the models offered beside a plan and a key", (it) => {
+  it.effect(
+    "are those of whichever the member placed first, as a cloud launch pays, passing over a spent key and a gateway the cloud cannot reach",
+    () =>
+      Effect.gen(function* () {
+        const { userId, workspaceId, agent } = yield* accountWith(
+          CONVERSATION_RUNTIME.CLAUDE_CODE,
+          false,
+          FALLBACK.API_KEY,
+        );
+
+        const rows = yield* listAccountProviderKeyRows(userId, workspaceId);
+        const plan = rows.find((row) => row.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN);
+        const key = rows.find((row) => row.kind === PROVIDER_KEY_KIND.API_KEY);
+        assert.ok(plan !== undefined && key !== undefined);
+        const onLan = yield* saveAnthropicGateway(userId, workspaceId, "http://192.168.1.20:8317");
+
+        const models = [
+          {
+            id: "plan-only",
+            provider: MODEL_PROVIDER.ANTHROPIC,
+            credentials: [PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN],
+          },
+          {
+            id: "key-only",
+            provider: MODEL_PROVIDER.ANTHROPIC,
+            credentials: [PROVIDER_KEY_KIND.API_KEY],
+          },
+        ];
+
+        const placed = (ids: readonly string[]) =>
+          Effect.gen(function* () {
+            yield* reorderSubscriptions(
+              yield* memberDb(userId),
+              workspaceId,
+              PROVIDER_KEY_PROVIDER.ANTHROPIC,
+              ids,
+            );
+            const offered = yield* markedRunnable(userId, workspaceId, models);
+            const turn = yield* launchPayerOf(userId, agent, MODEL_PROVIDER.ANTHROPIC);
+
+            return { offered: offered.map((model) => model.id), payer: turn.payer };
+          }).pipe(
+            Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+            Effect.provide(
+              recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.SERVER_ERROR)).layer,
+            ),
+          );
+
+        const onPlan = { offered: ["plan-only"], payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION };
+        const onKey = { offered: ["key-only"], payer: AGENT_PAYER.API_KEY };
+
+        expect(yield* placed([plan.id, key.id, onLan])).toEqual(onPlan);
+        expect(yield* placed([key.id, plan.id, onLan])).toEqual(onKey);
+        expect(yield* placed([onLan, plan.id, key.id])).toEqual(onPlan);
+
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(accountProviderKey)
+            .set({ status: PROVIDER_KEY_STATUS.QUOTA_EXCEEDED })
+            .where(eq(accountProviderKey.id, key.id)),
+        );
+
+        expect(yield* placed([key.id, plan.id, onLan])).toEqual(onPlan);
       }),
   );
 });

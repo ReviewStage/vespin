@@ -8,11 +8,7 @@ import {
   type WorkspaceCallResult,
 } from "@repo/features";
 import { ADMIN_UNANSWERED } from "@repo/features/admin-wire";
-import {
-  PRODUCT_EVENT,
-  PRODUCT_SETTING_VALUE,
-  type RecordProductEvent,
-} from "@repo/features/analytics";
+import type { RecordProductEvent } from "@repo/features/analytics";
 import {
   type BillingDailyUsageAnswer,
   billingDailyUsageAnswerSchema,
@@ -33,7 +29,6 @@ import {
   type TasksView,
   type TasksWorkspaceAnswer,
   type TasksWorkspaceAppRepositoriesSetParams,
-  type TasksWorkspaceExperimentSetParams,
   type TasksWorkspaceInvitationsAnswer,
   type TasksWorkspaceInviteBatchParams,
   type TasksWorkspaceInviteParams,
@@ -78,12 +73,6 @@ import {
   type WorkspaceMember,
 } from "@repo/features/workspace-wire";
 import { GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
-import {
-  EXPERIMENT_COUNTED_AS,
-  EXPERIMENT_SCOPE_COUNTED_AS,
-  experimentScope,
-  isExperiment,
-} from "@repo/settings";
 import { declaredWrite, type EntityPool, keptOf } from "@repo/sync";
 import {
   Clock,
@@ -198,7 +187,6 @@ export interface WorkspacesClient {
     | "create"
     | "rename"
     | "setSlug"
-    | "setExperiment"
     | "setPullRequestFooter"
     | "setPhoto"
     | "githubConnect"
@@ -274,7 +262,6 @@ export interface WorkspacesDependencies {
   focus: WindowFocus;
   pool: EntityPool;
   githubMoved: Effect.Effect<void>;
-  modelsMoved: Effect.Effect<void>;
   recordProductEvent: RecordProductEvent;
   tasks: TasksForWorkspaces;
   held?: HeldKeptStore | undefined;
@@ -500,28 +487,9 @@ function workspacePhotos({ dependencies, served, gate }: WorkspacesReach) {
   });
 }
 
-interface ExperimentsAnswered {
-  last: string | undefined;
-}
-
-function experimentsOn(workspaces: readonly Workspace[]): string {
-  const on = workspaces
-    .map((each) => ({
-      id: each.id,
-      on: (each.experiments ?? [])
-        .filter((chosen) => chosen.on)
-        .map((chosen) => chosen.experiment)
-        .toSorted(),
-    }))
-    .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-
-  return JSON.stringify(on);
-}
-
 function workspacesAnswered(
   { dependencies }: WorkspacesReach,
   rows: WorkspaceRows,
-  experiments: ExperimentsAnswered,
   workspaces: readonly Workspace[],
 ) {
   return Effect.gen(function* () {
@@ -564,17 +532,12 @@ function workspacesAnswered(
     }
 
     if (reinstalled.size > 0) yield* tasks.repositoriesMovedIn(reinstalled);
-    const was = experiments.last;
-    experiments.last = experimentsOn(workspaces);
-
-    if (was !== undefined && was !== experiments.last) yield* dependencies.modelsMoved;
   });
 }
 
 function workspacesFollowed(
   reach: WorkspacesReach,
   rows: () => WorkspaceRows,
-  experiments: ExperimentsAnswered,
   workspacesFollow: FiberHandle.FiberHandle<void>,
 ) {
   const { dependencies, served, gate } = reach;
@@ -603,7 +566,7 @@ function workspacesFollowed(
       const moves = workspacesMoves({ poll: (after) => seal(true, after) }, sealed);
 
       const gone = yield* Stream.runForEach(moves, (workspaces) =>
-        workspacesAnswered(reach, rows(), experiments, workspaces),
+        workspacesAnswered(reach, rows(), workspaces),
       ).pipe(
         Effect.as(false),
         Effect.catch((broken) => Effect.succeed(broken.reason === LIVE_GONE)),
@@ -650,8 +613,7 @@ function workspaceList(reach: WorkspacesReach) {
     let list = yield* openWorkspaces;
     yield* Effect.addFinalizer(() => Scope.close(list.scope, Exit.void));
 
-    const experiments: ExperimentsAnswered = { last: undefined };
-    const followed = workspacesFollowed(reach, () => list.rows, experiments, workspacesFollow);
+    const followed = workspacesFollowed(reach, () => list.rows, workspacesFollow);
 
     const standOnLocal = Effect.gen(function* () {
       if (tasks.view().workspacesStatus === TASKS_READ.READY) return;
@@ -669,7 +631,6 @@ function workspaceList(reach: WorkspacesReach) {
       photosReset: photos.reset,
       reset: Effect.gen(function* () {
         yield* FiberHandle.clear(workspacesFollow);
-        experiments.last = undefined;
         yield* Scope.close(list.scope, Exit.void);
         list = yield* openWorkspaces;
       }),
@@ -971,7 +932,6 @@ function workspaceRowActs(
   | "WORKSPACE_CREATE"
   | "WORKSPACE_RENAME"
   | "WORKSPACE_SLUG_SET"
-  | "WORKSPACE_EXPERIMENT_SET"
   | "WORKSPACE_PULL_REQUEST_FOOTER_SET"
   | "WORKSPACE_PHOTO_SET"
   | "WORKSPACE_TRANSFER"
@@ -1007,42 +967,6 @@ function workspaceRowActs(
     unsent: WORKSPACE_UNANSWERED,
   });
 
-  const workspaceExperimentSet = workspaceWrite<
-    TasksWorkspaceExperimentSetParams & AskedOver,
-    TasksWorkspaceAnswer
-  >({
-    workspaceId: ({ workspaceId }) => workspaceId,
-    change:
-      ({ experiment, on }) =>
-      (row) => {
-        const member = dependencies.member();
-        const changedBy = member === undefined ? null : { id: member.userId, name: member.name };
-        const chosen = { experiment, on, changedBy, changedAt: dependencies.kernel.now() };
-        const others = (row.experiments ?? []).filter((each) => each.experiment !== experiment);
-
-        return {
-          ...row,
-          experiments: [...others, chosen].toSorted((a, b) =>
-            a.experiment < b.experiment ? -1 : a.experiment > b.experiment ? 1 : 0,
-          ),
-        };
-      },
-    send: ({ workspaceId, experiment, on }) =>
-      Effect.tap(
-        workspaceWritten(reach, client.workspaces.setExperiment(workspaceId, experiment, on)),
-        (written) =>
-          Effect.sync(() => {
-            if (!("workspace" in written) || !isExperiment(experiment)) return;
-            dependencies.recordProductEvent(PRODUCT_EVENT.EXPERIMENT_TOGGLE, {
-              experiment: EXPERIMENT_COUNTED_AS[experiment],
-              setting_value: on ? PRODUCT_SETTING_VALUE.ON : PRODUCT_SETTING_VALUE.OFF,
-              experiment_scope: EXPERIMENT_SCOPE_COUNTED_AS[experimentScope(experiment)],
-            });
-          }),
-      ),
-    unsent: WORKSPACE_UNANSWERED,
-  });
-
   const workspaceFooterSet = workspaceWrite<
     TasksWorkspacePullRequestFooterSetParams & AskedOver,
     TasksWorkspaceAnswer
@@ -1066,11 +990,6 @@ function workspaceRowActs(
     WORKSPACE_SLUG_SET: declaredWrite(dependencies.pool, workspaceSlugSet, {
       read: (slugSet: TasksWorkspaceSlugSetParams) =>
         Effect.succeed({ ...slugSet, rows: list.rows() }),
-      answered: workspaceAnswered("workspace"),
-    }),
-    WORKSPACE_EXPERIMENT_SET: declaredWrite(dependencies.pool, workspaceExperimentSet, {
-      read: (set: TasksWorkspaceExperimentSetParams) =>
-        Effect.succeed({ ...set, rows: list.rows() }),
       answered: workspaceAnswered("workspace"),
     }),
     WORKSPACE_PULL_REQUEST_FOOTER_SET: declaredWrite(dependencies.pool, workspaceFooterSet, {
@@ -1398,10 +1317,7 @@ function workspaceEnvironmentActs(
   { environment }: WorkspaceParts,
 ): Pick<
   HostActTable<typeof WORKSPACE_ACTS>,
-  | "WORKSPACE_ENVIRONMENT_LIST"
-  | "WORKSPACE_ENVIRONMENT_PUT"
-  | "WORKSPACE_ENVIRONMENT_SAVE"
-  | "WORKSPACE_ENVIRONMENT_DELETE"
+  "WORKSPACE_ENVIRONMENT_PUT" | "WORKSPACE_ENVIRONMENT_SAVE" | "WORKSPACE_ENVIRONMENT_DELETE"
 > {
   const { dependencies, served, gate } = reach;
   const { client } = dependencies;
@@ -1440,8 +1356,6 @@ function workspaceEnvironmentActs(
   );
 
   return {
-    WORKSPACE_ENVIRONMENT_LIST: ({ workspaceId }) =>
-      workspaceAsked(reach, client.workspaces.environment(workspaceId)),
     WORKSPACE_ENVIRONMENT_PUT: ({ workspaceId, name, value }) =>
       workspaceAsked(reach, client.workspaces.putVariable(workspaceId, name, value)),
     WORKSPACE_ENVIRONMENT_SAVE: savedAtOnce,

@@ -45,8 +45,8 @@ import {
   WORKSPACE_OWN_MEMORIES,
 } from "@repo/host/app-state";
 import { shareAppState } from "@repo/host/app-state-reads";
-import type { LiveFollowKind, LiveRetryKind } from "@repo/host/contract";
-import { type HeldRead, heldRead } from "@repo/host/held-read";
+import type { LiveFollowKind, LiveRetryKind, PortActKind } from "@repo/host/contract";
+import type { HeldRead } from "@repo/host/held-read";
 import {
   POOL_ROWS_SHOWN,
   type PoolKind,
@@ -54,24 +54,30 @@ import {
   poolRowsFollowSchema,
 } from "@repo/host/pool-rows";
 import {
-  hashKey,
+  type LiveReadQuery as HostReadQuery,
+  liveReadQuery as hostReadQuery,
+  type LiveReadFollow,
+  type LiveReadHeld,
+  useFollowHold,
+  useHeld as useHostHeld,
+  useLiveRead as useHostLiveRead,
+} from "@repo/host/react";
+import {
   type Query,
   type QueryClient,
   type QueryKey,
   type QueryMeta,
   QueryObserver,
   queryOptions,
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { Effect, Record as EffectRecord, Predicate, Schema } from "effect";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useEffect } from "react";
 import { type ActVariables, askAct, sendAct } from "./act.js";
-import { streamFrom } from "./act-stream.js";
 import { QUERY_ROOT } from "./query-keys.js";
 import { rendererPromise } from "./renderer-runtime.js";
-import { appStateQuery, onDocumentWritten, useAppStateSlice } from "./use-app-state.js";
+import { appStateQuery, onDocumentWritten } from "./use-app-state.js";
 
 type LiveReadName = keyof AppHostReads;
 
@@ -110,15 +116,16 @@ function shownIn(meta: QueryMeta | undefined): number | undefined {
     : undefined;
 }
 
-type LiveFollow = (
-  ids: readonly LiveReadId[],
-  meta: QueryMeta | undefined,
-) => Promise<AsyncIteratorObject<unknown, unknown, unknown>>;
-
 type LiveRetry = (ids: readonly LiveReadId[], meta: QueryMeta | undefined) => Promise<void>;
 
+interface AskedFollow {
+  readonly kind: LiveFollowKind;
+  readonly key: unknown;
+  readonly retry?: PortActKind;
+}
+
 interface LiveActs {
-  readonly follow?: LiveFollow;
+  readonly follow?: InputOf<AskedFollow>;
   readonly retry?: LiveRetry;
 }
 
@@ -129,7 +136,7 @@ function followOnly<Follow extends LiveFollowKind>(
   inputOf: InputOf<ActVariables<Follow>>,
 ) {
   return {
-    follow: (ids, meta) => sendAct(follow, inputOf(ids, meta)),
+    follow: (ids, meta) => ({ kind: follow, key: inputOf(ids, meta) }),
   } satisfies LiveActs;
 }
 
@@ -139,7 +146,7 @@ function followAndRetry<Follow extends LiveFollowKind, Retry extends LiveRetryKi
   inputOf: InputOf<ActVariables<Follow> & ActVariables<Retry>>,
 ) {
   return {
-    ...followOnly(follow, inputOf),
+    follow: (ids, meta) => ({ kind: follow, key: inputOf(ids, meta), retry }),
     retry: async (ids, meta) => {
       await sendAct(retry, inputOf(ids, meta));
     },
@@ -415,26 +422,6 @@ const LIVE_ACTS = {
     ACT_KIND.TASKS_HISTORY_RETRY,
     taskIn,
   ),
-  [LIVE_READ.MANAGER_CHAT]: followAndRetry(
-    ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW,
-    ACT_KIND.AGENTS_MANAGER_CHAT_RETRY,
-    agentIn,
-  ),
-  [LIVE_READ.MANAGER_CHAT_THREAD]: followAndRetry(
-    ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW,
-    ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY,
-    ([agentId = "", root = ""]) => ({ agentId: String(agentId), root: String(root) }),
-  ),
-  [LIVE_READ.MANAGER_CHAT_PINS]: followAndRetry(
-    ACT_KIND.AGENTS_MANAGER_CHAT_PINS_FOLLOW,
-    ACT_KIND.AGENTS_MANAGER_CHAT_PINS_RETRY,
-    agentIn,
-  ),
-  [LIVE_READ.MANAGER_THREADS]: followAndRetry(
-    ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW,
-    ACT_KIND.AGENTS_MANAGER_THREADS_RETRY,
-    noInput,
-  ),
   [LIVE_READ.INSTALLED_SKILLS]: followAndRetry(
     ACT_KIND.INSTALLED_SKILLS_FOLLOW,
     ACT_KIND.INSTALLED_SKILLS_RETRY,
@@ -539,6 +526,14 @@ type RetriedReadName = {
     : never;
 }[keyof typeof LIVE_ACTS];
 
+type FollowedReadName = {
+  [Read in RetriedReadName]: (typeof LIVE_ACTS)[Read] extends {
+    readonly follow: InputOf<AskedFollow>;
+  }
+    ? Read
+    : never;
+}[RetriedReadName];
+
 const ACTS_OF_READ: Readonly<Partial<Record<LiveReadName, LiveActs>>> = LIVE_ACTS;
 
 function repositoryPullRequestIds([
@@ -573,10 +568,6 @@ function transcriptOf(agentId: string, callId: string | undefined): AgentTranscr
 const LIVE_QUERY_READS = EffectRecord.keys(HOST_READ_SLICE);
 
 const MOVED: ReadonlySet<string> = new Set<LiveReadName>(LIVE_QUERY_READS);
-
-const DRAWN_ROWS = new WeakMap<Query, unknown>();
-
-const KEPT_ACROSS_RESET: ReadonlySet<LiveReadName> = new Set([LIVE_READ.HELD_TASK]);
 
 function depthOf(read: LiveReadName): number {
   const slice = HOST_READ_SLICE[read];
@@ -677,16 +668,10 @@ function firstAnswer<Read extends LiveReadName>(
   });
 }
 
-interface SharedRows<Rows> {
-  readonly source: Rows;
-  readonly rows: Rows;
-}
+const AT_REST = "at-rest";
 
-function rowsKeptFrom<Rows>(query: Query | undefined, rows: Rows): Rows {
-  const drawn = query === undefined ? undefined : DRAWN_ROWS.get(query);
-
-  // SAFETY: the rows drawn for a live read's query are that read's rows.
-  return drawn === undefined ? rows : shareAppState(drawn as Rows, rows);
+function restingKey<Read extends LiveReadName>(read: Read): LiveReadKey<Read> {
+  return depthOf(read) === 0 ? [read, AT_REST] : [read];
 }
 
 function liveReadQuery<Read extends LiveReadName>(
@@ -694,7 +679,7 @@ function liveReadQuery<Read extends LiveReadName>(
   ids: readonly LiveReadId[] | undefined,
   meta?: QueryMeta,
 ) {
-  const queryKey: LiveReadKey<Read> = ids === undefined ? [read] : [read, ...ids];
+  const queryKey: LiveReadKey<Read> = ids === undefined ? restingKey(read) : [read, ...ids];
 
   return queryOptions({
     queryKey,
@@ -714,48 +699,33 @@ function liveReadQuery<Read extends LiveReadName>(
 
 type LiveReadQuery<Read extends LiveReadName> = ReturnType<typeof liveReadQuery<Read>>;
 
+function hostQueryOf<Read extends LiveReadName>(query: {
+  readonly queryKey: LiveReadKey<Read>;
+  readonly enabled?: unknown;
+  readonly meta?: QueryMeta | undefined;
+}): HostReadQuery<Read> {
+  const live = liveReadOf(query.queryKey);
+
+  if (live === undefined) return hostReadQuery(query.queryKey[0], undefined);
+
+  const follow = ACTS_OF_READ[live.read]?.follow?.(live.ids, query.meta);
+
+  // SAFETY: `liveReadOf` holds the ids to the read's own depth, and `LIVE_ACTS` pairs the read with its own follow.
+  const asked = {
+    ids: live.ids.map(String) as readonly string[],
+    follow: follow as LiveReadFollow<Read> | undefined,
+    ...(query.enabled === false && { rests: true }),
+  } as HostReadQuery<Read>["asked"];
+
+  return hostReadQuery(query.queryKey[0], asked);
+}
+
 export function useHeld<Read extends LiveReadName>(
   query: LiveReadQuery<Read>,
 ): HeldRead<AppHostReads[Read]> {
-  const client = useQueryClient();
   useQuery({ ...query, notifyOnChangeProps: [] });
 
-  const key = hashKey(query.queryKey);
-  const live = liveReadOf(query.queryKey);
-  const keeps = live !== undefined && KEPT_ACROSS_RESET.has(live.read);
-  const shared = useRef<SharedRows<AppHostReads[Read]> | undefined>(undefined);
-
-  const select = useCallback(
-    (document: AppStateSnapshot) => {
-      if (live === undefined) return undefined;
-      // SAFETY: a key this module's factory built for `Read` names that read.
-      const held = heldAt(document, live.read as Read, live.ids);
-
-      if (held?.rows === undefined || !keeps) return held;
-      const last = shared.current;
-
-      const rows =
-        last !== undefined && last.source === held.rows
-          ? last.rows
-          : rowsKeptFrom(client.getQueryCache().get(key), held.rows);
-
-      shared.current = { source: held.rows, rows };
-
-      return rows === held.rows ? held : { ...held, rows };
-    },
-    [key, client],
-  );
-
-  const data = useAppStateSlice(select);
-  const rows = data?.rows;
-
-  useEffect(() => {
-    const kept = client.getQueryCache().get(key);
-
-    if (keeps && kept !== undefined && rows !== undefined) DRAWN_ROWS.set(kept, rows);
-  }, [client, key, keeps, rows]);
-
-  return useMemo(() => heldRead(data), [data]);
+  return useHostHeld(hostQueryOf(query));
 }
 
 export async function retryLiveRead<Read extends RetriedReadName>(
@@ -766,26 +736,13 @@ export async function retryLiveRead<Read extends RetriedReadName>(
   if (live !== undefined) await ACTS_OF_READ[live.read]?.retry?.(live.ids, query.meta);
 }
 
-export interface LiveReadHeld<Rows> {
-  readonly held: HeldRead<Rows>;
-  readonly retry: () => Promise<void>;
-  readonly retrying: boolean;
-}
-
-export function useLiveRead<Read extends RetriedReadName>(
+export function useLiveRead<Read extends FollowedReadName>(
   query: LiveReadQuery<Read>,
 ): LiveReadHeld<AppHostReads[Read]> {
-  const held = useHeld(query);
-  const key = hashKey(query.queryKey);
+  useQuery({ ...query, notifyOnChangeProps: [] });
 
-  const { mutateAsync, isPending: retrying } = useMutation({
-    mutationKey: [QUERY_ROOT.LIVE_READ_RETRY, ...query.queryKey],
-    mutationFn: (_key: string) => retryLiveRead(query),
-  });
-
-  const retry = useCallback(() => mutateAsync(key).catch(() => undefined), [mutateAsync, key]);
-
-  return { held, retry, retrying };
+  // SAFETY: every read of `FollowedReadName` has a retry beside its follow in `LIVE_ACTS`.
+  return useHostLiveRead<Read>(hostQueryOf(query) as Parameters<typeof useHostLiveRead<Read>>[0]);
 }
 
 function servedAnswer<Read extends LiveReadName>(
@@ -995,15 +952,6 @@ export const personPageQuery = (workspaceId: string | undefined, personId: strin
 export const settledRunQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.TASK_PAGE, workspaceId === undefined ? undefined : [workspaceId]);
 
-export const workspaceBillingQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.WORKSPACE_BILLING, workspaceId === undefined ? undefined : [workspaceId]);
-
-export const workspaceBillingUsageQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(
-    LIVE_READ.WORKSPACE_BILLING_USAGE,
-    workspaceId === undefined ? undefined : [workspaceId],
-  );
-
 export const computerUseStatusQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.COMPUTER_USE_STATUS, accountIds(accountId));
 
@@ -1016,7 +964,8 @@ export const installedSkillContentQuery = (
     workspaceId === undefined || skillId === undefined ? undefined : [workspaceId, skillId],
   );
 
-export const inboxItemsQuery = () => liveReadQuery(LIVE_READ.INBOX_ITEMS, []);
+export const inboxItemsQuery = (followed = true) =>
+  liveReadQuery(LIVE_READ.INBOX_ITEMS, followed ? [] : undefined);
 
 export const inboxFoundQuery = (place: InboxSearchPlace | undefined) =>
   liveReadQuery(LIVE_READ.INBOX_FOUND, place === undefined ? undefined : [place]);
@@ -1066,15 +1015,6 @@ export const transcriptQuery = (transcript: AgentTranscriptKey | undefined) =>
 
 export const historyQuery = (taskId: string | undefined) =>
   liveReadQuery(LIVE_READ.HISTORY, taskId === undefined ? undefined : [taskId]);
-
-export const managerChatQuery = (agentId: string | undefined) =>
-  liveReadQuery(LIVE_READ.MANAGER_CHAT, agentId === undefined ? undefined : [agentId]);
-
-export const managerChatThreadQuery = (agentId: string, root: string | undefined) =>
-  liveReadQuery(LIVE_READ.MANAGER_CHAT_THREAD, root === undefined ? undefined : [agentId, root]);
-
-export const managerChatPinsQuery = (agentId: string | undefined) =>
-  liveReadQuery(LIVE_READ.MANAGER_CHAT_PINS, oneId(agentId));
 
 export const pagesQuery = (place: PagePlace | undefined) =>
   liveReadQuery(
@@ -1175,9 +1115,6 @@ export const workspaceEnvironmentQuery = (workspaceId: string | undefined) =>
 
 export const workspaceToolsQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_TOOLS, oneId(agentId));
-
-export const managerThreadsQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.MANAGER_THREADS, accountIds(accountId));
 
 export const mcpClientsQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.MCP_CLIENTS, accountIds(accountId));
@@ -1291,6 +1228,7 @@ function writeLiveReads(client: QueryClient): void {
 
 function useLiveReadSubscription(): void {
   const client = useQueryClient();
+  const holdFollow = useFollowHold();
   useEffect(() => {
     const cache = client.getQueryCache();
     const follows = new Map<Query, () => void>();
@@ -1302,19 +1240,15 @@ function useLiveReadSubscription(): void {
 
     const hold = (query: Query): void => {
       const live = liveReadOf(query.queryKey);
-      const follow = live === undefined ? undefined : ACTS_OF_READ[live.read]?.follow;
 
-      if (live === undefined || follow === undefined) return;
+      if (live === undefined) return;
       const followed = follows.has(query);
 
       if (query.isActive() && !followed) {
-        follows.set(
-          query,
-          streamFrom(
-            () => follow(live.ids, query.meta),
-            () => undefined,
-          ),
-        );
+        const queryKey: LiveReadKey<LiveReadName> = [live.read, ...live.ids];
+        const newestReader = query.observers.at(-1);
+        const { meta } = newestReader?.options ?? query;
+        follows.set(query, holdFollow(hostQueryOf({ queryKey, meta })));
       }
 
       if (!query.isActive() && followed) letGo(query);
@@ -1347,7 +1281,7 @@ function useLiveReadSubscription(): void {
 
       for (const release of follows.values()) release();
     };
-  }, [client]);
+  }, [client, holdFollow]);
 }
 
 export function LiveReadSubscription(): null {

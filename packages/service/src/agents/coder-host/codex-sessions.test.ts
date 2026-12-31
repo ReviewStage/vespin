@@ -5,7 +5,6 @@ import {
   type CodexConfig,
   GATEWAY_ENV,
   INPUT_LINE,
-  type InputLine,
   PERMISSION_MODE,
   RUNNER_ENV,
   RUNNER_GATEWAY,
@@ -51,7 +50,12 @@ import { HostedEnvironment } from "../../environment.js";
 import { homeWorkspaceIdOf } from "../../testing/agent-credentials.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
-import { instructionsHolding, RIG_ENVIRONMENT, rigKeyRing } from "../../testing/runner-rig.js";
+import {
+  instructionsHolding,
+  RIG_ENVIRONMENT,
+  rigKeyRing,
+  wordsOf,
+} from "../../testing/runner-rig.js";
 import {
   launchBearer,
   launchConfig,
@@ -203,9 +207,6 @@ function sessionsFor(userId: string, sequence: { next: number } = { next: 0 }) {
 
   return runnerSessions(codexAdapter(options), options);
 }
-
-const developerContent = (line: InputLine | undefined) =>
-  line?.type === INPUT_LINE.MESSAGE ? line.content.slice(1) : [];
 
 const message = (agent: Agent, text: string, lineId?: string) => ({
   conversationId: agent.conversationId,
@@ -488,7 +489,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.equal(command.env[RUNNER_ENV.LINES_URL], `${LINES_URL}${FIRST_LAUNCH}&launch=0`);
         assert.ok(first?.type === INPUT_LINE.MESSAGE);
         assert.equal(first.uuid, lineId);
-        assert.deepEqual(developerContent(first), [{ type: "text", text: "Fix the invitations." }]);
+        assert.deepEqual(wordsOf(first), ["Fix the invitations."]);
         assert.equal(JSON.stringify(command).includes("access-0"), false);
 
         const visible = JSON.stringify([

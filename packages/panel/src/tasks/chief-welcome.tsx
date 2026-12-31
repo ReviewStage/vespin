@@ -1,7 +1,10 @@
 import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { EVERY_WORKSPACE } from "@repo/host/app-state";
+import { TASKS_READ } from "@repo/features/tasks-view";
+import { managesWorkspace } from "@repo/features/workspace-role";
+import type { AppStateSnapshot } from "@repo/host/app-state";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   BANNER_LOOK,
   CircleCheckIcon,
@@ -18,13 +21,18 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
 import { useDraftWriter } from "../composer-drafts.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { repositoryListsQuery } from "../live-reads.js";
+import { repositoryListsQuery, sandboxSetupHeldQuery, useHeld } from "../live-reads.js";
+import { useMemberDirectory } from "../member-directory.js";
 import { usePhoneRoom } from "../stage-room.js";
-import { useTaskListCollections, useTaskListRowAs } from "../task-list-collections.js";
+import {
+  AGENTS_LISTED,
+  selectAgentsListed,
+  selectListedTasks,
+  useAppStateSlice,
+} from "../use-app-state.js";
 import type { ConnectFailure } from "./agent-model.js";
 import { askChiefComposer } from "./chief-composer.js";
 import { agentLeftOf } from "./chief-setup.js";
@@ -36,7 +44,9 @@ import {
   type ChiefStartShown,
   chiefAsks,
   chiefStartShown,
+  environmentAsk,
   firstTaskAsk,
+  MANAGERS_ASK,
 } from "./chief-welcome-model.js";
 import { useConnectAgent } from "./connect-agent-banner.js";
 import {
@@ -46,10 +56,21 @@ import {
 } from "./no-repositories-banner.js";
 import { useRepositoryChooser } from "./task-repository-menus.js";
 import { agentDraftPlace } from "./use-agent-composer.js";
+import { useWorkspaceManagers } from "./workspace-managers.js";
 
 const NO_REPOSITORIES: readonly string[] = [];
 
+const selectWorkspaces = (state: AppStateSnapshot) => selectListedTasks(state).workspaces;
+
+const selectWorkspacesUnread = (state: AppStateSnapshot): boolean => {
+  const read = selectListedTasks(state).workspacesStatus;
+
+  return read !== TASKS_READ.READY && read !== TASKS_READ.FAILED;
+};
+
 const ASK_GLYPH = {
+  [CHIEF_ASK_KIND.MANAGERS]: <GLYPH.MANAGER />,
+  [CHIEF_ASK_KIND.ENVIRONMENT]: <GLYPH.CLOUD />,
   [CHIEF_ASK_KIND.ISSUES]: <EntityGlyph kind={ENTITY_KIND.ISSUE} />,
   [CHIEF_ASK_KIND.PULL_REQUESTS]: <EntityGlyph kind={ENTITY_KIND.PULL_REQUEST} />,
   [CHIEF_ASK_KIND.RED_MAIN]: <GLYPH.CHECKS />,
@@ -58,7 +79,10 @@ const ASK_GLYPH = {
 
 export interface ChiefStart {
   readonly shown: ChiefStartShown;
-  readonly written: boolean;
+  readonly reading: boolean;
+  readonly managersLeft: boolean | undefined;
+  readonly environmentLeft: boolean | undefined;
+  readonly manages: boolean | undefined;
   readonly unpaid: ConnectFailure | undefined;
   readonly models: readonly CatalogModel[] | undefined;
   readonly mend: RepositoryMend | undefined;
@@ -67,20 +91,33 @@ export interface ChiefStart {
 }
 
 export function useChiefStart(
-  agent: Pick<AgentSummary, "id" | "model" | "machine">,
+  agent: Pick<AgentSummary, "model" | "machine">,
   models: readonly CatalogModel[] | undefined,
+  modelsFailed: boolean,
   written: boolean,
   hears: boolean,
 ): ChiefStart {
-  const collections = useTaskListCollections();
-  const workspaceId = useTaskListRowAs(collections.agents, agent.id, (row) => row?.workspaceId);
+  const { workspaceId } = useMemberDirectory();
   const chooser = useRepositoryChooser(hears ? workspaceId : undefined);
   const mend = useRepositoryMend(chooser);
 
-  const listed = useQuery({
-    ...repositoryListsQuery(chooser.scope ?? EVERY_WORKSPACE),
-    enabled: hears && chooser.scope !== undefined,
-  }).data;
+  const workspace = useAppStateSlice(selectWorkspaces)?.find((each) => each.id === chooser.scope);
+  const workspacesUnread = useAppStateSlice(selectWorkspacesUnread) !== false;
+  const manages = workspace === undefined ? undefined : managesWorkspace(workspace);
+
+  const repositoryLists = useHeld(repositoryListsQuery(hears ? chooser.scope : undefined));
+  const listed = heldValue(repositoryLists);
+
+  const agentsListed = useAppStateSlice(selectAgentsListed);
+
+  const { managers } = useWorkspaceManagers(
+    chooser.scope,
+    hears,
+    agentsListed === AGENTS_LISTED.CARRIED,
+  );
+
+  const environmentRead = useHeld(sandboxSetupHeldQuery(hears ? chooser.scope : undefined));
+  const environment = heldValue(environmentRead);
 
   const unpaid = agentLeftOf(agent, models);
 
@@ -96,20 +133,40 @@ export function useChiefStart(
     [listed],
   );
 
-  const repositoryLeft = listed === undefined ? undefined : mend !== undefined;
+  const repositoryLeft = listed === undefined ? undefined : listed.repositories.length === 0;
+
+  const modelsUnread = models === undefined && agent.machine !== AGENT_MACHINE.DEVICE;
+
+  const managersLeft = managers === undefined ? undefined : managers.length === 0;
+
+  const environmentLeft =
+    manages === false
+      ? false
+      : manages === undefined || environment === undefined
+        ? undefined
+        : environment.install === null && environment.setups.length === 0;
 
   const state = {
-    agentLeft:
-      models === undefined && agent.machine !== AGENT_MACHINE.DEVICE
-        ? undefined
-        : unpaid !== undefined,
+    managersLeft,
+    environmentLeft,
+    agentLeft: modelsUnread ? undefined : unpaid !== undefined,
     repositoryLeft,
     written,
   };
 
   return {
     shown: hears ? chiefStartShown(state) : CHIEF_START_SHOWN.NONE,
-    written,
+    reading:
+      hears &&
+      ((modelsUnread && !modelsFailed) ||
+        (chooser.scope !== undefined &&
+          ((manages === undefined && workspacesUnread) ||
+            (managers === undefined && agentsListed !== AGENTS_LISTED.FAILED) ||
+            (environmentLeft === undefined && environmentRead.standing === HELD_STANDING.NEVER) ||
+            repositoryLists.standing === HELD_STANDING.NEVER))),
+    managersLeft,
+    environmentLeft,
+    manages,
     unpaid,
     models,
     mend,
@@ -199,6 +256,32 @@ function DoneStep({ title }: { title: string }): React.JSX.Element {
   );
 }
 
+function AskStep({
+  title,
+  ask,
+  left,
+  fill,
+}: {
+  title: string;
+  ask: ChiefAsk;
+  left: boolean | undefined;
+  fill: (words: string) => void;
+}): React.JSX.Element | null {
+  if (left === undefined) return null;
+
+  if (!left) return <DoneStep title={title} />;
+
+  return (
+    <ListRow
+      leading={ASK_GLYPH[ask.kind]}
+      title={title}
+      description={<AskTitle ask={ask} />}
+      chevron
+      onPress={() => fill(ask.words)}
+    />
+  );
+}
+
 function Checklist({
   start,
   fill,
@@ -206,7 +289,7 @@ function Checklist({
   start: ChiefStart;
   fill: (words: string) => void;
 }): React.JSX.Element {
-  const { unpaid, models, mend, repositoryLeft, written } = start;
+  const { unpaid, models, mend, repositoryLeft } = start;
   const first = firstTaskAsk(start.repositories);
 
   return (
@@ -228,24 +311,34 @@ function Checklist({
           onPress={mend.open}
         />
       )}
-      {written ? (
-        <DoneStep title={CHIEF_START.FIRST_TASK} />
-      ) : (
-        <ListRow
-          leading={<EntityGlyph kind={ENTITY_KIND.PLAN} />}
-          title={CHIEF_START.FIRST_TASK}
-          description={<AskTitle ask={first} />}
-          chevron
-          onPress={() => fill(first.words)}
+      <AskStep
+        title={CHIEF_START.MANAGERS}
+        ask={MANAGERS_ASK}
+        left={start.managersLeft}
+        fill={fill}
+      />
+      {start.manages ? (
+        <AskStep
+          title={CHIEF_START.ENVIRONMENT}
+          ask={environmentAsk(start.repositories)}
+          left={start.environmentLeft}
+          fill={fill}
         />
-      )}
+      ) : null}
+      <ListRow
+        leading={<EntityGlyph kind={ENTITY_KIND.PLAN} />}
+        title={CHIEF_START.FIRST_TASK}
+        description={<AskTitle ask={first} />}
+        chevron
+        onPress={() => fill(first.words)}
+      />
     </List>
   );
 }
 
 function StartCard({ title, children }: { title: string; children: ReactNode }): React.JSX.Element {
   return (
-    <div className="ms-channel-text max-w-channel-card">
+    <div className="max-w-channel-card">
       <NoticeCard look={BANNER_LOOK.CARD} tone={STATUS_TONE.WORKING} title={title}>
         <div className="flex min-w-0 flex-col pt-control-gap">{children}</div>
       </NoticeCard>

@@ -22,7 +22,7 @@ const FACE_QUERY = {
   VERSION: "v",
 } as const;
 
-const MANAGER_FACE_PICTURE_VERSION = "4";
+const MANAGER_FACE_PICTURE_VERSION = "5";
 
 const TWEMOJI_SVG_BASE = "https://cdn.jsdelivr.net/gh/jdecked/twemoji@17.0.3/assets/svg/";
 

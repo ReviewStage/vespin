@@ -1,15 +1,17 @@
-import { PULL_REQUEST_PART } from "@repo/features/agent-view";
 import type { AgentChangedFile } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { RepositoryChangesAnswerView } from "@repo/features/pull-request-view";
-import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldAnswer, heldValue } from "@repo/host/held-read";
-import { useFocusEffect } from "expo-router";
+import {
+  liveReadQuery,
+  pullRequestChangesQuery,
+  useFollowHold,
+  useHeld,
+  useLiveRead,
+} from "@repo/host/react";
 import { useCallback, useMemo } from "react";
-import { useHostActs, useHostFollow } from "../host/host-provider.js";
-import { useHeld } from "../host/use-held.js";
-import { type PullRequestKey, partIn } from "./use-pull-request.js";
+import { useStandingEffect } from "../standing-effect.js";
+import type { PullRequestKey } from "./use-pull-request.js";
 
 export interface PullRequestChanges {
   readonly files: readonly AgentChangedFile[] | undefined;
@@ -33,33 +35,23 @@ function landedOf(answer: Exclude<RepositoryChangesAnswerView, { readonly failur
       };
 }
 
-export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
-  const acts = useHostActs();
-  const follow = useHostFollow();
-  const { workspaceId, repository, number } = key;
-  const part = PULL_REQUEST_PART.CHANGES;
-  useFocusEffect(
+function useChangesFollowed(
+  { workspaceId, repository, number }: PullRequestKey,
+  followed: boolean,
+) {
+  const hold = useFollowHold();
+  useStandingEffect(
     useCallback(
       () =>
-        follow(
-          () => acts[ACT_KIND.PULL_REQUESTS_PART_FOLLOW]({ part, workspaceId, repository, number }),
-          () => undefined,
-        ),
-      [acts, follow, part, workspaceId, repository, number],
+        followed ? hold(pullRequestChangesQuery({ workspaceId, repository, number })) : undefined,
+      [followed, hold, workspaceId, repository, number],
     ),
   );
+}
 
-  const held = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        partIn(state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES], {
-          workspaceId,
-          repository,
-          number,
-        }),
-      [workspaceId, repository, number],
-    ),
-  );
+export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
+  useChangesFollowed(key, true);
+  const { held, retry } = useLiveRead(pullRequestChangesQuery(key, { rests: true }));
 
   return useMemo(() => {
     const read = heldAnswer(held);
@@ -72,12 +64,9 @@ export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
       url: landed?.url,
       headSha: landed?.headSha,
       failed: read.standing === HELD_STANDING.NEVER_FAILED,
-      refresh: () =>
-        acts[ACT_KIND.PULL_REQUESTS_PART_RETRY]({ part, workspaceId, repository, number }).catch(
-          (error) => console.error("The pull request's changed files read did not land.", error),
-        ),
+      refresh: retry,
     };
-  }, [held, acts, part, workspaceId, repository, number]);
+  }, [held, retry]);
 }
 
 export interface PullRequestChangesHeld {
@@ -87,41 +76,12 @@ export interface PullRequestChangesHeld {
 }
 
 export function usePullRequestChangesHeld(key: PullRequestKey): PullRequestChangesHeld | undefined {
-  const acts = useHostActs();
-  const follow = useHostFollow();
-  const { workspaceId, repository, number } = key;
+  const liveOnly = liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES, {
+    ids: [key.workspaceId, key.repository, String(key.number)],
+  });
 
-  const part = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) =>
-        partIn(state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES], {
-          workspaceId,
-          repository,
-          number,
-        }),
-      [workspaceId, repository, number],
-    ),
-  );
+  const answer = heldValue(heldAnswer(useHeld(liveOnly)));
+  useChangesFollowed(key, answer !== undefined);
 
-  const partAnswer = heldValue(heldAnswer(part));
-  const partHeld = partAnswer !== undefined;
-
-  useFocusEffect(
-    useCallback(() => {
-      if (!partHeld) return undefined;
-
-      return follow(
-        () =>
-          acts[ACT_KIND.PULL_REQUESTS_PART_FOLLOW]({
-            part: PULL_REQUEST_PART.CHANGES,
-            workspaceId,
-            repository,
-            number,
-          }),
-        () => undefined,
-      );
-    }, [partHeld, acts, follow, workspaceId, repository, number]),
-  );
-
-  return partAnswer === undefined ? undefined : landedOf(partAnswer);
+  return answer === undefined ? undefined : landedOf(answer);
 }

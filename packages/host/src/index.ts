@@ -6,6 +6,8 @@ export { LOOP_TICK_MS, LoopStalls } from "./loop-stalls.js";
 
 export { appProcesses, type ElectronProcessName, readProcessTable } from "./mac-resources.js";
 
+export { returnWatch } from "./return-watch.js";
+
 export { type RunMode, runModeFor, sentryReportingEnabled } from "./run-mode.js";
 
 export { ServiceCallWatch, type WatchServiceCalls } from "./service-call-watch.js";

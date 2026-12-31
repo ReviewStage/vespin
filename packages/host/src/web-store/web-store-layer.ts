@@ -1,9 +1,10 @@
 import { Effect, Layer } from "effect";
-import { LocalStoreBackend } from "../local-copy.js";
-import { DEVICE_KEPT_KINDS } from "../sync-switches.js";
+import { DEVICE_KEPT_KINDS } from "../device-stored.js";
+import { keepsInboxOf, LocalStoreBackend } from "../local-copy.js";
 import { FILES_KEY } from "./local-storage-file-system.js";
 import {
   type AccountMemory,
+  accountDatabaseChosen,
   forgetAccountFolders,
   KEPT_MEMORY_KEYS,
   type OpfsStorage,
@@ -23,20 +24,25 @@ export function webStoreLayer(
     (accountId) => storeFreeFor(locks, accountId),
   );
 
-  return Layer.effect(
-    LocalStoreBackend,
-    Effect.map(
-      Effect.promise(() => disk),
-      (usable) =>
-        webLocalStore({
-          databases: indexedDB,
-          keyRange: IDBKeyRange,
-          locks,
-          kept: DEVICE_KEPT_KINDS,
-          disk: usable,
-        }),
-    ),
+  const store = disk.then((usable) =>
+    webLocalStore({
+      databases: indexedDB,
+      keyRange: IDBKeyRange,
+      locks,
+      kept: DEVICE_KEPT_KINDS,
+      disk: usable,
+      accountDatabase: accountDatabaseChosen(memory),
+    }),
   );
+
+  const probed = Effect.promise(() => store);
+
+  return Layer.succeed(LocalStoreBackend, {
+    keepsInbox: keepsInboxOf(DEVICE_KEPT_KINDS),
+    keepsOnDisk: Effect.flatMap(probed, ({ keepsOnDisk }) => keepsOnDisk),
+    open: (accountId) => Effect.flatMap(probed, ({ open }) => open(accountId)),
+    forget: (accountId) => Effect.flatMap(probed, ({ forget }) => forget(accountId)),
+  });
 }
 
 export async function forgetWebStores(

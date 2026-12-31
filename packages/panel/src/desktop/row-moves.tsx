@@ -1,3 +1,4 @@
+import { MOVE_WORDS } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -75,14 +76,14 @@ function rowMoveActions(place: RowPlace | undefined, run: RowRun = ROW_RUN.DOWN)
   const along = run === ROW_RUN.ALONG;
 
   const back: MenuAction = {
-    label: along ? "Move left" : "Move up",
+    label: along ? "Move left" : MOVE_WORDS.UP,
     icon: along ? <ArrowLeftIcon /> : <ArrowUpIcon />,
     command: along ? APP_COMMAND.MOVE_TAB_LEFT : APP_COMMAND.MOVE_ROW_UP,
     onSelect: () => onMove(at, at - 1),
   };
 
   const on: MenuAction = {
-    label: along ? "Move right" : "Move down",
+    label: along ? "Move right" : MOVE_WORDS.DOWN,
     icon: along ? <ArrowRightIcon /> : <ArrowDownIcon />,
     command: along ? APP_COMMAND.MOVE_TAB_RIGHT : APP_COMMAND.MOVE_ROW_DOWN,
     onSelect: () => onMove(at, at + 1),

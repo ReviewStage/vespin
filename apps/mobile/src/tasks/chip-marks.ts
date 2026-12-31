@@ -5,42 +5,32 @@ import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { type ChipMarkOf, chipMarkOf } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { allowedAppsQuery, appIconAddress, type MachineAllowedApps } from "../allowed-apps.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useHeldMachineStandings } from "../member-machines.js";
 import { useChosenWorkspaceId, useMemberFaces } from "../member-pictures.js";
 import { selectPhotos, switcherWorkspace } from "../workspace-switcher.js";
 import { useTaskListMarks } from "./task-windows.js";
 
-const POSTED_ICONS_QUERY = "posted-app-icons";
-
-const POSTED_ICONS_FRESH_MS = 30_000;
-
 const NO_ICONS: ReadonlyMap<string, string> = new Map();
+
+function postedIcons(machines: readonly MachineAllowedApps[]): ReadonlyMap<string, string> {
+  const icons = new Map<string, string>();
+
+  for (const look of machines.flatMap((machine) => machine.looks ?? [])) {
+    if (look.iconPng === undefined || icons.has(look.app)) continue;
+    icons.set(look.app, appIconAddress(look.iconPng));
+  }
+
+  return icons;
+}
 
 function usePostedAppIcons(): ReadonlyMap<string, string> {
   const acts = useHostActs();
-  const accountId = signedInAccountId(useQuery({ ...appStateQuery, select: selectAccount }).data);
+  const accountId = signedInAccountId(useAppState(selectAccount));
 
-  const posted = useQuery({
-    queryKey: [POSTED_ICONS_QUERY, accountId],
-    queryFn: async () => {
-      const answer = await acts[ACT_KIND.HOSTS_ALLOWED_APPS]({});
-
-      if ("failure" in answer) throw new Error("The apps your machines allow could not be read.");
-      const icons = new Map<string, string>();
-
-      for (const look of answer.machines.flatMap((machine) => machine.looks ?? [])) {
-        if (look.iconPng === undefined || icons.has(look.app)) continue;
-        icons.set(look.app, `data:image/png;base64,${look.iconPng}`);
-      }
-
-      return icons;
-    },
-    enabled: accountId !== undefined,
-    staleTime: POSTED_ICONS_FRESH_MS,
-    retry: false,
-  }).data;
+  const posted = useQuery({ ...allowedAppsQuery(acts, accountId), select: postedIcons }).data;
 
   return posted ?? NO_ICONS;
 }
@@ -51,7 +41,7 @@ const ASKED_ICON_MISSING_MS = 5 * 60_000;
 
 export function useAskedAppIcon(app: string | undefined): string | undefined {
   const acts = useHostActs();
-  const accountId = signedInAccountId(useQuery({ ...appStateQuery, select: selectAccount }).data);
+  const accountId = signedInAccountId(useAppState(selectAccount));
 
   const reads = accountId !== undefined && app !== undefined;
 
@@ -70,14 +60,14 @@ export function useAskedAppIcon(app: string | undefined): string | undefined {
     retry: false,
   }).data;
 
-  return reads && icon !== undefined && icon !== null ? `data:image/png;base64,${icon}` : undefined;
+  return reads && icon !== undefined && icon !== null ? appIconAddress(icon) : undefined;
 }
 
 export function useChipMarks(): ChipMarkOf {
   const marks = useTaskListMarks();
 
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
+  const workspaces = useAppState(selectWorkspaces);
+  const photos = useAppState(selectPhotos);
   const member = useMemberFaces();
   const appIcons = usePostedAppIcons();
   const machines = useHeldMachineStandings(useChosenWorkspaceId());

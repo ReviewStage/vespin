@@ -10,7 +10,12 @@ import {
   BUTTON_VARIANT,
   Button,
   COPY_FIELD_WIDTH,
-  CodeCard,
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCode,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockTitle,
   CopyField,
   Dialog,
   DialogActions,
@@ -126,14 +131,17 @@ export function WebhookCurlRow({ url }: { url: string }): React.JSX.Element {
       label={WEBHOOK_WORDS.CURL_LABEL}
       description={WEBHOOK_WORDS.CURL_DETAIL}
       below={() => (
-        <CodeCard
-          glyph={<TerminalIcon />}
-          title="cURL"
-          code={snippet}
-          copied={snippet}
-          copy={copyThroughShell}
-          label={WEBHOOK_WORDS.CURL_LABEL}
-        />
+        <CodeBlock aria-label={WEBHOOK_WORDS.CURL_LABEL}>
+          <CodeBlockHeader>
+            <CodeBlockTitle icon={<TerminalIcon />} mono>
+              cURL
+            </CodeBlockTitle>
+            <CodeBlockActions>
+              <CodeBlockCopyButton value={snippet} copy={copyThroughShell} />
+            </CodeBlockActions>
+          </CodeBlockHeader>
+          <CodeBlockCode code={snippet} />
+        </CodeBlock>
       )}
     />
   );

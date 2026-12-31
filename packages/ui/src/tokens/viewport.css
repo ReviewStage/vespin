@@ -1,5 +1,10 @@
 :root {
   --ui-viewport-top: 0px;
+  --ui-stage-top: calc(
+    var(--ui-viewport-top) +
+    env(safe-area-inset-top, 0px) +
+    var(--ui-stage-bars, 0px)
+  );
   --ui-stage-width: 100vw;
   --ui-stage-height: 100vh;
   --ui-keyboard-inset: 0px;

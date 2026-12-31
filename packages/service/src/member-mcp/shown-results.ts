@@ -1,5 +1,4 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { listPublishedAgentsById } from "@repo/database/models/agent-store";
 import {
   listShownAgentPictures,
   type ShownPictureLine,
@@ -9,7 +8,6 @@ import { Base64 } from "effect/encoding";
 import { type AgentReadCall, callerUserId, callerWorkspaceId } from "../agents/agent-tools.js";
 import { ACTION_RESULT_STATUS, type WireRecord } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { taskPagesServed } from "../live/reads/pages.js";
 import { attachmentBytes } from "../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
 
@@ -53,13 +51,6 @@ const isAccepted = Schema.is(
   Schema.Struct({ status: Schema.Literal(ACTION_RESULT_STATUS.ACCEPTED) }),
 );
 
-const isTaskAnswer = Schema.is(
-  Schema.Struct({
-    status: Schema.Literal(ACTION_RESULT_STATUS.ACCEPTED),
-    task: Schema.Struct({ id: Schema.String }),
-  }),
-);
-
 const isTranscriptPage = Schema.is(
   Schema.Struct({
     transcript: Schema.Array(
@@ -80,37 +71,6 @@ function quietly<A>(
     Effect.catch(() => Effect.succeed(fallback)),
   );
 }
-
-export const withTaskPages = (
-  call: AgentReadCall,
-  answer: WireRecord,
-): Effect.Effect<WireRecord, never, DatabaseServices> => {
-  if (!isTaskAnswer(answer)) return Effect.succeed(answer);
-  const userId = callerUserId(call.caller);
-
-  return quietly(
-    Effect.gen(function* () {
-      const pages = yield* taskPagesServed.read({ userId, input: answer.task.id });
-      const agentIds = [...new Set(pages.flatMap((page) => page.shownBy?.agentId ?? []))];
-      const agents = yield* listPublishedAgentsById(userId, agentIds);
-      const names = new Map(agents.map(({ agent }) => [agent.id, agent.title ?? agent.model]));
-
-      return {
-        ...answer,
-        pages: pages.map((page) => ({
-          id: page.id,
-          title: page.title,
-          newestVersion: page.version,
-          shownBy:
-            page.shownBy === undefined
-              ? null
-              : { agentId: page.shownBy.agentId, name: names.get(page.shownBy.agentId) ?? null },
-        })),
-      };
-    }),
-    answer,
-  );
-};
 
 export function transcriptWithin(
   answer: WireRecord,

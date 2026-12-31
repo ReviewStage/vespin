@@ -8,31 +8,107 @@ tags: [settings]
 - tapOn:
     id: "settings-agents"
 - waitForAnimationToEnd
-- assertVisible: "Sign in with Claude"
-- assertVisible: "Sign in with ChatGPT"
+- scrollUntilVisible:
+    element:
+      id: "settings-plans-and-keys"
+    centerElement: true
 - takeScreenshot: settings-agent-keys
-- tapOn: "Sign in with Claude"
+- tapOn:
+    id: "settings-plans-and-keys"
+- waitForAnimationToEnd
+- assertVisible: "Plans & API keys"
+- assertVisible: "Claude"
+- assertVisible:
+    id: "add-credential-anthropic"
+- takeScreenshot: settings-provider-claude
+- tapOn:
+    id: "add-credential-anthropic"
+- waitForAnimationToEnd
+- assertVisible: "Add custom endpoint"
+- takeScreenshot: settings-provider-claude-add-menu
+- tapOn: "Add Claude plan"
 - waitForAnimationToEnd
 - assertVisible: "Claude plan"
-- takeScreenshot: settings-claude-sign-in
-- tapOn: "Or paste a setup token"
-- waitForAnimationToEnd
 - assertVisible: "claude setup-token"
 - takeScreenshot: settings-agent-key-token
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- tapOn: "Add an Anthropic API key"
+- scrollUntilVisible:
+    element:
+      id: "add-credential-anthropic"
+    centerElement: true
 - waitForAnimationToEnd
-- assertVisible: "Create an API key"
+- tapOn:
+    id: "add-credential-anthropic"
+- waitForAnimationToEnd
+- tapOn:
+    text: "Add API key"
+    index: 0
+- waitForAnimationToEnd
+- assertVisible: "Anthropic API key"
 - takeScreenshot: settings-agent-key-api
 - tapOn: "Cancel"
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "Sign in with ChatGPT"
-- tapOn: "Sign in with ChatGPT"
+    element:
+      id: "add-credential-openai"
+    centerElement: true
+- waitForAnimationToEnd
+- tapOn:
+    id: "add-credential-openai"
+- waitForAnimationToEnd
+- tapOn: "Add Codex plan"
 - waitForAnimationToEnd
 - assertVisible: "Codex plan"
 - takeScreenshot: settings-chatgpt-sign-in
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- assertVisible: "Sign in with Claude"
+- scrollUntilVisible:
+    element:
+      id: "add-credential-google"
+    centerElement: true
+- waitForAnimationToEnd
+- takeScreenshot: settings-provider-gemini
+- tapOn:
+    id: "add-credential-google"
+- waitForAnimationToEnd
+- tapOn: "Add Google AI plan"
+- waitForAnimationToEnd
+- assertVisible: "Google AI plan"
+- takeScreenshot: settings-gemini-sign-in
+- tapOn:
+    id: "gemini-code-field"
+- inputText: "4/code"
+- tapOn: "Connect"
+- waitForAnimationToEnd
+- assertNotVisible: "Google AI plan"
+- scrollUntilVisible:
+    element:
+      id: "add-credential-google"
+    centerElement: true
+- waitForAnimationToEnd
+- tapOn:
+    id: "add-credential-google"
+- waitForAnimationToEnd
+- tapOn:
+    text: "Add API key"
+    index: 0
+- waitForAnimationToEnd
+- assertVisible: "Gemini API key"
+- takeScreenshot: settings-agent-key-gemini
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "add-credential-cursor"
+    centerElement: true
+- waitForAnimationToEnd
+- tapOn:
+    id: "add-credential-cursor"
+- waitForAnimationToEnd
+- assertVisible: "Grok Build API key"
+- takeScreenshot: settings-agent-key-grok-build
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "add-credential-cursor"

@@ -1,8 +1,5 @@
-import {
-  TERMINAL_PORT_CHANNEL,
-  type TerminalPortTicket,
-  terminalPortTicketSchema,
-} from "@repo/features/terminal-acts";
+import { TERMINAL_PORT_CHANNEL } from "@repo/features/live-port-channels";
+import { type TerminalPortTicket, terminalPortTicketSchema } from "@repo/features/terminal-acts";
 import { isRecord, unparsedWire } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Result } from "effect";

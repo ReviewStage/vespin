@@ -4,8 +4,8 @@ import { managesWorkspace, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace
 import { INVITATION_WORDS, WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useHeld, workspaceInvitationsQuery } from "@repo/host/react";
 import {
   ActionRow,
   BUZZ,
@@ -19,17 +19,15 @@ import {
   SettingsForm,
   ValueRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
-import { useLiveFollow } from "../../../host/live-follow.js";
-import { useHeld } from "../../../host/use-held.js";
+import { useWorkspaces } from "../../../host/use-app-state.js";
 import { useWrite } from "../../../use-write.js";
-import { heldInvitations, ROLE_LABEL, useBackWhenGone } from "../../../workspace-people.js";
+import { ROLE_LABEL, useBackWhenGone } from "../../../workspace-people.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
@@ -42,7 +40,7 @@ const NO_BAR_TITLE = "";
 
 export default function InvitationScreen() {
   const { invitation = "" } = useLocalSearchParams<{ invitation: string }>();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
 
   if (chosen === undefined) return null;
@@ -60,11 +58,7 @@ function InvitationPage({
   const acts = useHostActs();
   const workspaceId = workspace.id;
   const manages = managesWorkspace(workspace);
-  useLiveFollow(manages ? workspaceId : undefined, (id) =>
-    acts[ACT_KIND.WORKSPACE_INVITATIONS_FOLLOW]({ workspaceId: id }),
-  );
-
-  const invitationsHeld = useHeld(useCallback(heldInvitations(workspaceId), [workspaceId]));
+  const invitationsHeld = useHeld(workspaceInvitationsQuery(manages ? workspaceId : undefined));
   const invitations = heldValue(invitationsHeld);
   const invitation = invitations?.find((each) => each.id === invitationId);
 

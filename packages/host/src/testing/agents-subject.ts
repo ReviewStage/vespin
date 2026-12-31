@@ -24,7 +24,7 @@ import {
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { GITHUB_TOKEN_STATUS, type GitHubTokenSummary } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
 import {
@@ -32,6 +32,7 @@ import {
   INBOX_ITEMS_READ,
   INBOX_OLDER_READ,
   INBOX_SEARCH_READ,
+  INBOX_THREAD_READ,
   TASK_INBOX_READ,
 } from "@repo/features/inbox-live";
 import {
@@ -54,8 +55,7 @@ import {
   type SealedLiveQueryWire,
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
-import { MANAGER_CHAT_READ, MANAGER_CHAT_THREAD_READ } from "@repo/features/manager-chat-live";
-import { MANAGER_CHAT_PINS_READ, MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
+import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import { MESSAGE_SEARCH_READ, type MessageSearchHit } from "@repo/features/message-search-live";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -72,14 +72,9 @@ import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
 import { type EntityPool, entityPool } from "@repo/sync";
 import { isRecord, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Duration, Effect, Option, Predicate, Schema, type Scope, Stream } from "effect";
+import { Deferred, Duration, Effect, Option, Predicate, Schema, type Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
-  type AppHeldById,
-  type AppManagerChatPins,
-  type AppManagerChats,
-  type AppManagerChatThreads,
-  type AppManagerThreads,
   type AppState,
   type AppTranscript,
   type AppTranscripts,
@@ -111,12 +106,6 @@ import { tellingsOf } from "./told-live.js";
 
 export const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 
-const CHAT_PARTS = ["messages", "askItems", "askMessages", "askFiles"] as const;
-
-type ChatPart = (typeof CHAT_PARTS)[number];
-
-const noAsks = () => ({ askItems: [], askMessages: [], askFiles: [] });
-
 export const AGENT_ID = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 export const WORKSPACE_ID = "2a9c4e6f-1b3d-4f5a-8c7e-9d0b1a2c3e4f";
 
@@ -131,7 +120,7 @@ export const AGENT: AgentSummary = {
   turnId: "9d2b7b5a-4e3f-4e9c-9c77-7a5d8b3f4c32",
 };
 
-const PAGE: AgentPage = {
+export const PAGE: AgentPage = {
   ...AGENT,
   automationId: "5a0c4d2e-8f1b-4c3a-9e7d-2b6f1a8c9d04",
   origin: { prompt: "Triage the overnight alerts.", body: '{"alert":"disk full"}' },
@@ -230,9 +219,9 @@ function fakeService() {
   let accountLive: typeof LIVE_ANSWERED | typeof LIVE_SIGNED_OUT | undefined;
   let itemsLive: typeof LIVE_ANSWERED | undefined;
 
-  let itemsPages:
-    | readonly Partial<Record<(typeof ITEMS_PARTS)[number], readonly unknown[]>>[]
-    | undefined;
+  let itemsPages: readonly ItemsPage[] | undefined;
+  let itemsMoved = Deferred.makeUnsafe<ItemsPage>();
+  let itemThread: Readonly<Record<(typeof SCOPE_PARTS)[number], readonly unknown[]>> | undefined;
 
   let itemsLastPageGate: Effect.Effect<void> = Effect.void;
   const itemsBySync: ItemsBySync = { rows: new Map(), at: new Map(), messages: new Map() };
@@ -253,23 +242,9 @@ function fakeService() {
       "owner",
       "followers",
     ]),
-    managerChat: polledLive<ChatPart, { readonly failure: string; readonly cause?: FailureFacts }>(
-      CHAT_PARTS,
-      noAsks,
-    ),
-    managerChatOlder: polledLive(CHAT_PARTS, noAsks),
-    managerChatThread: polledLive<
-      ChatPart | "root",
-      { readonly failure: string; readonly cause?: FailureFacts }
-    >([...CHAT_PARTS, "root"], noAsks),
-    managerChatPins: polledLive(["threads", "messages"]),
-    managerThreads: polledLive<"threads" | "messages", typeof LIVE_SIGNED_OUT>([
-      "threads",
-      "messages",
-    ]),
-    managerThreadsOlder: polledLive(["threads", "messages"]),
     hosts: polledLive(["hosts"]),
     later: polledLive<"items", { readonly failure: string }>(["items"]),
+    machineAsks: polledLive(["asks"]),
     preferences: polledLive(["preferences", "sounds", "soundChoices"], () => ({
       preferences: [],
       sounds: [],
@@ -357,9 +332,14 @@ function fakeService() {
       return poll === true ? live.account.poll(after) : Effect.succeed(live.account.first());
     });
 
-  const itemsPage = (pages: NonNullable<typeof itemsPages>, n: number) => {
+  const itemsPage = (pages: NonNullable<typeof itemsPages>, n: number, past?: string) => {
     const last = n === pages.length - 1;
-    const sync = { next: ITEMS_PAGED_AT, ...(last ? undefined : { page: String(n + 1) }) };
+
+    const sync = {
+      ...(past === undefined ? undefined : { past }),
+      next: ITEMS_PAGED_AT,
+      ...(last ? undefined : { page: String(n + 1) }),
+    };
 
     return {
       url: LIVE_POLL_URL,
@@ -392,7 +372,10 @@ function fakeService() {
 
     if (named !== undefined) asked.push(`account-items-page:${named}`);
 
-    if (sync === ITEMS_PAGED_AT && named === undefined) return Effect.never;
+    if (sync === ITEMS_PAGED_AT && named === undefined) {
+      return Effect.map(Deferred.await(itemsMoved), (moved) => itemsPage([moved], 0, sync));
+    }
+
     const n = named === undefined ? 0 : Number(named);
     const answered = Effect.succeed(itemsPage(pages, n));
 
@@ -483,32 +466,10 @@ function fakeService() {
             if (poll === undefined) asked.push(`agent-origin-live:${params.id}`);
 
             return answered(live.origin);
-          case MANAGER_CHAT_READ.name:
-            if (params.before !== undefined) {
-              asked.push(`manager-chat-older:${params.id}:${params.before}`);
-
-              return answered(live.managerChatOlder);
-            }
-
-            if (poll === undefined) asked.push(`manager-chat-live:${params.id}`);
-
-            return answered(live.managerChat);
-          case MANAGER_CHAT_THREAD_READ.name:
-            return answered(live.managerChatThread);
-          case MANAGER_CHAT_PINS_READ.name:
-            return answered(live.managerChatPins);
-          case MANAGER_THREADS_READ.name:
-            if (params.before !== undefined) {
-              asked.push(`manager-threads-older:${params.before}`);
-
-              return answered(live.managerThreadsOlder);
-            }
-
-            if (poll === undefined) asked.push(`manager-threads-live:${params.userId}`);
-
-            return answered(live.managerThreads);
           case LATER_READ.name:
             return answered(live.later);
+          case MACHINE_ASKS_READ.name:
+            return answered(live.machineAsks);
           case WORKSPACE_MEMORIES_READ.name:
             if (poll === undefined) asked.push(`memories-live:${params.workspaceId}`);
 
@@ -547,6 +508,14 @@ function fakeService() {
                   onNone: () => answer,
                   onSome: (fields) => ("failure" in fields ? fields : { ...fields, settledSince }),
                 }),
+            );
+          case INBOX_THREAD_READ.name:
+            asked.push(`inbox-thread:${params.id}`);
+
+            return Effect.succeed(
+              itemThread === undefined
+                ? { failure: AGENT_CALL_FAILURE.UNANSWERED }
+                : sealedAnswer(itemThread),
             );
           case INBOX_OLDER_READ.name: {
             asked.push(`inbox-older:${params.before ?? ""}`);
@@ -660,7 +629,18 @@ function fakeService() {
     chatReact: unasked,
     chatEdit: unasked,
     chatVersions: unasked,
-    chatSent: unasked,
+    chatSent: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`chatSent:${agentId}:${messageId}`);
+
+        return { unsent: true } as const;
+      }),
+    chatCreatingCall: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`chatCreatingCall:${agentId}:${messageId}`);
+
+        return { uncalled: true } as const;
+      }),
     chatSuggest: unasked,
     messagePreview: unasked,
     chatThreadDelete: unasked,
@@ -751,7 +731,6 @@ function fakeService() {
         return { agent: AGENT };
       }),
     remindThread: unasked,
-    doneThread: unasked,
     agent: (agentId) =>
       Effect.andThen(
         Effect.sync(() => void asked.push(`page:${agentId}`)),
@@ -793,8 +772,6 @@ function fakeService() {
     startChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     pollChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     cancelChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    startClaudeLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    finishClaudeLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     startGeminiPlanLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     pollGeminiPlanLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     sendGeminiPlanLoginCode: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
@@ -1107,13 +1084,18 @@ function fakeService() {
       itemsGate = gate;
     },
     pageItems: (
-      pages:
-        | readonly Partial<Record<(typeof ITEMS_PARTS)[number], readonly unknown[]>>[]
-        | undefined,
+      pages: readonly ItemsPage[] | undefined,
       lastPageGate: Effect.Effect<void> = Effect.void,
     ) => {
       itemsPages = pages;
       itemsLastPageGate = lastPageGate;
+    },
+    moveItems: (moved: ItemsPage) => {
+      Deferred.doneUnsafe(itemsMoved, Effect.succeed(moved));
+      itemsMoved = Deferred.makeUnsafe();
+    },
+    answerItemThread: (thread: typeof itemThread) => {
+      itemThread = thread;
     },
     leaveWritesUnanswered: (unanswered: boolean) => {
       writesUnanswered = unanswered;
@@ -1165,6 +1147,8 @@ const TRANSCRIPT_PARTS = [
 const SCOPE_PARTS = ["items", "messages", "files"] as const;
 const ACCOUNT_PARTS = ["items", "taskless", "tasks", "automations", "failedRuns"] as const;
 const ITEMS_PARTS = ["stamps", "items", "messages", "files"] as const;
+
+type ItemsPage = Partial<Record<(typeof ITEMS_PARTS)[number], readonly unknown[]>>;
 
 const ITEMS_PAGED_AT = "50";
 const MEMORIES_PARTS = ["memories"] as const;
@@ -1395,6 +1379,7 @@ export function subject(
     agentListed?: (
       agentId: string,
     ) => (AgentSummary & { readonly workspaceId?: string | undefined }) | undefined;
+    agentsListed?: AgentsDependencies["agentsListed"];
     tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
     reaches?: Reaches;
     itemHome?: (row: PlacedInboxItem) => string | undefined;
@@ -1402,7 +1387,6 @@ export function subject(
     pool?: EntityPool;
     inboxKeeping?: () => InboxKeeping;
     inboxKeepingKnown?: Effect.Effect<void>;
-    messagesOn?: () => boolean;
     turns?: AgentsDependencies["turns"];
     keptWords?: KeptWords;
     held?: HeldKeptStore;
@@ -1443,7 +1427,6 @@ export function subject(
       kernel,
       inboxKeeping: options.inboxKeeping ?? (() => INBOX_KEEPING.WHOLE),
       inboxKeepingKnown: options.inboxKeepingKnown ?? Effect.void,
-      messagesOn: options.messagesOn ?? (() => false),
       messagesStood: Effect.void,
       turns: options.turns ?? NO_TURNS,
       keptWords: options.keptWords ?? keptWordsInMemory(),
@@ -1476,6 +1459,7 @@ export function subject(
       },
       listed: options.listed ?? (() => Effect.void),
       agentListed: options.agentListed ?? (() => undefined),
+      agentsListed: options.agentsListed ?? (() => []),
       tasksListed: options.tasksListed ?? (() => []),
       reaches: options.reaches ?? REACHES_ALL,
       itemHome: options.itemHome ?? (() => undefined),
@@ -1564,29 +1548,17 @@ export function subject(
       providerKeys: () => toldLive(LIVE_READ.PROVIDER_KEYS),
       githubToken: () => toldLive(LIVE_READ.GITHUB_TOKEN),
       memories: () => toldLive(LIVE_READ.MEMORIES),
+      shownAgents: () => toldLive(LIVE_READ.SHOWN_AGENTS),
       later: () => toldLive(LIVE_READ.LATER),
+      machineAsks: () => toldLive(LIVE_READ.MACHINE_ASKS),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
       followers: () => toldLive(LIVE_READ.AGENT_FOLLOWERS),
-      managerChats: () =>
-        // SAFETY: the held chats are the host's own, told as built.
-        toldLive(LIVE_READ.MANAGER_CHAT).map((held) => held as AppManagerChats),
-      managerChatThreads: () =>
-        // SAFETY: the held threads are the host's own, told as built.
-        toldLive(LIVE_READ.MANAGER_CHAT_THREAD).map((held) => held as AppManagerChatThreads),
-      managerChatPins: () =>
-        // SAFETY: the held pins are the host's own, told as built.
-        toldLive(LIVE_READ.MANAGER_CHAT_PINS).map(
-          (held) => held as AppHeldById<AppManagerChatPins>,
-        ),
       transcriptReads: () =>
         // SAFETY: the held transcripts are the host's own, told as built.
         toldLive(LIVE_READ.TRANSCRIPT).map((held) => held as AppTranscripts),
       pullRequestParts: <Read extends PullRequestPartRead>(read: Read) =>
         // SAFETY: the held parts are the host's own, told as built.
         toldLive(read).map((held) => held as AppState[Read]),
-      managerThreads: () =>
-        // SAFETY: the held threads are the host's own, told as built.
-        toldLive(LIVE_READ.MANAGER_THREADS).map((held) => held as AppManagerThreads),
       open: Effect.andThen(composer.open, Effect.andThen(accountAsks.laid, accountAsks.open)),
       reset: Effect.andThen(composer.reset, accountAsks.reset),
     };

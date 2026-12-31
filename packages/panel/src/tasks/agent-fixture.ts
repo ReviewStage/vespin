@@ -50,6 +50,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import { LINK_PREVIEW_REFUSAL } from "@repo/features/link-preview-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, type PagePlace } from "@repo/features/page-wire";
 import type { PullRequestChaptersAnswer } from "@repo/features/pull-request-chapters-wire";
@@ -403,6 +404,13 @@ const TRIAGE_AGENT = {
 
 const TRIAGE_MESSAGE_ID = "fixture-triage-message-line";
 
+const BOX_DOCS = {
+  url: "https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect",
+  title: "Element: getBoundingClientRect() method - Web APIs | MDN",
+  description:
+    "Returns a DOMRect object with the size of an element and its position relative to the viewport.",
+} as const;
+
 const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
   ASK,
   WORK,
@@ -469,9 +477,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
       toolPart(
         "read_web_page",
         "fixture-race-docs",
-        {
-          url: "https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect",
-        },
+        { url: BOX_DOCS.url },
         {
           text: "The Element.getBoundingClientRect() method returns a DOMRect object providing information about the size of an element and its position relative to the viewport.",
         },
@@ -487,7 +493,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
       testsRun("fixture-race-test", 98),
       {
         type: "text",
-        text: "The new test draws one picture at two widths and finds the region over the same spot. The drag is measured against the picture's own box, as https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect describes.",
+        text: `The new test draws one picture at two widths and finds the region over the same spot. The drag is measured against the picture's own box, which already includes any scaling ([developer.mozilla.org](${BOX_DOCS.url})). The box is read again when the picture resizes, since a stored one goes stale ([ResizeObserver](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserver)).`,
       },
     ],
   }),
@@ -520,7 +526,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
         "bash",
         "fixture-label-push",
         { command: "git push", description: "Push the branch" },
-        { stdout: "", stderr: "To github.com:ReviewStage/vespin.git", exitCode: 0 },
+        { stdout: "", stderr: "To github.com:stageinc/vespin.git", exitCode: 0 },
       ),
       {
         type: "text",
@@ -869,6 +875,8 @@ const ANSWERS: StagedAnswers = {
       }),
     ),
   }),
+  [ACT_KIND.TASKS_LINK_PREVIEW]: ({ url }) =>
+    url === BOX_DOCS.url ? { preview: BOX_DOCS } : { refused: LINK_PREVIEW_REFUSAL.UNREAD },
   [ACT_KIND.PULL_REQUESTS_CHANGES]: () => CHANGES,
   [ACT_KIND.PULL_REQUESTS_EDIT_HISTORY]: ({ subject }) =>
     PICTURE_COMMENTS_EDITS.get(subject) ?? { edits: [] },
@@ -1274,7 +1282,7 @@ export function agentSidePanel(
       ...panel,
       tasks: { [TASK_ID]: { opened: [], closed: [], changes: [pullRequest] } },
       tab: pullRequest,
-      pullRequestViews: withPullRequest(NO_PULL_REQUESTS_KEPT, address, stage.view),
+      pullRequestViews: withPullRequest(NO_PULL_REQUESTS_KEPT, address, { view: stage.view }),
     };
   }
 

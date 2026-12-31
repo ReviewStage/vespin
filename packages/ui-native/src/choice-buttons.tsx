@@ -7,15 +7,15 @@ import { NativeRecommendedTag, RECOMMENDED_TAG_LOOK } from "./ask-recommended-ta
 import { NativeText as Text } from "./native-text.js";
 import type { ChipOption } from "./option-chips.js";
 import { Press } from "./press.js";
+import { useSteppedBack } from "./stepped-back.js";
 import { useColors } from "./tokens/colors.js";
 import { CARD_SIZE, GLYPH_GAP, LAYOUT_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
 const styles = StyleSheet.create({
   line: { flexDirection: "row", gap: SPACE.S2 },
-  rows: { alignItems: "flex-start", gap: SPACE.S2 },
+  rows: { gap: SPACE.S2 },
   inLine: { flexShrink: 0 },
-  inRows: { maxWidth: "100%" },
   press: { minHeight: PRESS_SIZE, justifyContent: "center" },
   face: {
     flexDirection: "row",
@@ -26,24 +26,42 @@ const styles = StyleSheet.create({
     borderWidth: CARD_SIZE.EDGE,
     borderRadius: LAYOUT_SIZE.OUTLINED_BUTTON.RADIUS,
   },
+  rowFace: {
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    alignContent: "center",
+    rowGap: SPACE.S1,
+    minHeight: PRESS_SIZE,
+    paddingVertical: SPACE.S3,
+  },
   label: { flexShrink: 1, fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "600" },
 });
 
-function ChoiceButton({ option }: { readonly option: ChipOption }) {
+function ChoiceButton({
+  option,
+  stacked,
+}: {
+  readonly option: ChipOption;
+  readonly stacked: boolean;
+}) {
   const colors = useColors();
+  const stepped = useSteppedBack();
   const picked = option.picked === true;
+  const ink = stepped ? colors.TEXT_MUTED : colors.TEXT;
+  const edge = stepped ? colors.CHIP_EDGE : colors.CHIP_EDGE_STRONG;
 
   const face = (
     <View
       style={[
         styles.face,
+        stacked ? styles.rowFace : undefined,
         {
           backgroundColor: picked ? colors.ACCENT_WASH : colors.SURFACE,
-          borderColor: picked ? colors.ACCENT : colors.CHIP_EDGE_STRONG,
+          borderColor: picked ? colors.ACCENT : edge,
         },
       ]}
     >
-      <Text style={[styles.label, { color: picked ? colors.ACCENT_TEXT : colors.TEXT }]}>
+      <Text style={[styles.label, { color: picked ? colors.ACCENT_TEXT : ink }]}>
         {option.label}
       </Text>
       {option.recommended ? <NativeRecommendedTag look={RECOMMENDED_TAG_LOOK.BUTTON} /> : null}
@@ -93,9 +111,9 @@ function ButtonsThatFit({ options }: { readonly options: readonly ChipOption[] }
         <View
           key={option.label}
           ref={index === options.length - 1 ? last : undefined}
-          style={stacked ? styles.inRows : styles.inLine}
+          style={stacked ? undefined : styles.inLine}
         >
-          <ChoiceButton option={option} />
+          <ChoiceButton option={option} stacked={stacked} />
         </View>
       ))}
     </View>

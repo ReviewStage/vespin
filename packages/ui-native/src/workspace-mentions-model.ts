@@ -19,7 +19,7 @@ import {
   taskCandidate,
   threadCandidate,
 } from "@repo/features/mention-offer";
-import { agentName } from "@repo/features/model-label";
+import { mentionedAgentNames } from "@repo/features/model-label";
 import type { CatalogModel } from "@repo/features/models-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { taskKey } from "@repo/features/workspace-key";
@@ -55,6 +55,7 @@ export interface WorkspaceMentionReads {
   readonly automations: readonly AutomationSummary[] | undefined;
   readonly machines: readonly WorkspaceMachine[] | undefined;
   readonly models: readonly CatalogModel[] | undefined;
+  readonly personalNames: boolean;
   readonly now: number;
 }
 
@@ -76,6 +77,7 @@ interface KeptTask {
 
 interface KeptAgent {
   readonly name: string;
+  readonly role: string | undefined;
   readonly detail: string | undefined;
   readonly row: SharedAgentMention;
 }
@@ -132,24 +134,30 @@ function mentionsOf(reads: WorkspaceMentionReads, earlier: KeptRows | undefined)
     (agent) => agent.workspaceId === workspaceId && agent.archivedAt === undefined,
   );
 
-  const agentNames = new Map(ownAgents.map((agent) => [agent.id, agentName(agent, reads.models)]));
+  const agentNames = new Map(
+    ownAgents.map((agent) => [
+      agent.id,
+      mentionedAgentNames(agent, reads.personalNames, reads.models).name,
+    ]),
+  );
+
   const keptAgents = reused?.agents ?? new WeakMap<ListedAgent, KeptAgent>();
 
   const agents = ownAgents.map((agent): SharedAgentMention => {
-    const name = agentNames.get(agent.id) ?? "";
+    const { name, role } = mentionedAgentNames(agent, reads.personalNames, reads.models);
     const detail = agent.taskId === null ? undefined : tasks.get(agent.taskId)?.name;
     const known = keptAgents.get(agent);
 
-    if (known !== undefined && known.name === name && known.detail === detail) return known.row;
+    if (known?.name === name && known.role === role && known.detail === detail) return known.row;
 
     const row: SharedAgentMention = {
-      ...agentCandidate({ id: agent.id, name, detail }, step),
+      ...agentCandidate({ id: agent.id, name, role, detail }, step),
       taskId: agent.taskId ?? undefined,
       archived: false,
       summary: agent,
     };
 
-    keptAgents.set(agent, { name, detail, row });
+    keptAgents.set(agent, { name, role, detail, row });
 
     return row;
   });

@@ -20,11 +20,15 @@ const DEPLOYMENT_ORIGIN_ENVIRONMENT = {
 } as const;
 
 const TITLE_MODEL_ENVIRONMENT = {
-  ANTHROPIC_API_KEY: "TITLE_ANTHROPIC_API_KEY",
+  OPENAI_API_KEY: "TITLE_OPENAI_API_KEY",
 } as const;
 
 const VOICE_ENVIRONMENT = {
   OPENAI_API_KEY: "VOICE_OPENAI_API_KEY",
+} as const;
+
+const DICTATION_ENVIRONMENT = {
+  OPENAI_API_KEY: "DICTATION_OPENAI_API_KEY",
 } as const;
 
 const SUGGESTIONS_ENVIRONMENT = {
@@ -49,8 +53,9 @@ export interface HostedEnvironmentValues {
   readonly cronSecret: Redacted.Redacted | undefined;
   readonly githubWebhookSecret: Redacted.Redacted | undefined;
   readonly providerKeyEncryptionKeys: Redacted.Redacted | undefined;
-  readonly titleAnthropicApiKey: Redacted.Redacted | undefined;
+  readonly titleOpenAiApiKey: Redacted.Redacted | undefined;
   readonly voiceOpenAiApiKey: Redacted.Redacted | undefined;
+  readonly dictationOpenAiApiKey: Redacted.Redacted | undefined;
   readonly suggestionsOpenAiApiKey: Redacted.Redacted | undefined;
   readonly previewApiKeys: PreviewApiKeys;
   readonly deployment: string | undefined;
@@ -121,9 +126,16 @@ const logUnreadableKeyRing = Effect.fnUntraced(function* (keys: Redacted.Redacte
   }
 });
 
-const secret = (name: string) => Config.map(Config.option(Config.Redacted(name)), presentSecret);
+export const secret = (name: string) =>
+  Config.map(Config.option(Config.Redacted(name)), presentSecret);
 
-const plain = (name: string) => Config.map(Config.option(Config.String(name)), present);
+const secretOr = (name: string, fallback: string) =>
+  Config.map(
+    Config.all({ own: secret(name), shared: secret(fallback) }),
+    ({ own, shared }) => own ?? shared,
+  );
+
+export const plain = (name: string) => Config.map(Config.option(Config.String(name)), present);
 
 export const hostedEnvironment = Layer.effect(
   HostedEnvironment,
@@ -138,8 +150,15 @@ export const hostedEnvironment = Layer.effect(
         cronSecret: secret(CRON_ENVIRONMENT.CRON_SECRET),
         githubWebhookSecret: secret(GITHUB_APP_ENVIRONMENT.WEBHOOK_SECRET),
         providerKeyEncryptionKeys: secret(PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS),
-        titleAnthropicApiKey: secret(TITLE_MODEL_ENVIRONMENT.ANTHROPIC_API_KEY),
+        titleOpenAiApiKey: secretOr(
+          TITLE_MODEL_ENVIRONMENT.OPENAI_API_KEY,
+          SUGGESTIONS_ENVIRONMENT.OPENAI_API_KEY,
+        ),
         voiceOpenAiApiKey: secret(VOICE_ENVIRONMENT.OPENAI_API_KEY),
+        dictationOpenAiApiKey: secretOr(
+          DICTATION_ENVIRONMENT.OPENAI_API_KEY,
+          VOICE_ENVIRONMENT.OPENAI_API_KEY,
+        ),
         suggestionsOpenAiApiKey: secret(SUGGESTIONS_ENVIRONMENT.OPENAI_API_KEY),
         deployment: plain(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT),
       }),

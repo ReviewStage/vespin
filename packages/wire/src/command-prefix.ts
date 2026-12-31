@@ -5,7 +5,7 @@ export const COMMAND_PREFIX = {
   MAX_TOKEN_CHARS: 128,
 } as const;
 
-const PLAIN_TOKEN = /^[^\s\p{Cc};&|<>$`(){}[\]*?"'\\#!]+$/u;
+const PLAIN_TOKEN = /^[^\s\p{Cc};&|<>$`(){}\[\]*?"'\\#!]+$/u;
 
 const CommandTokenSchema = Schema.String.check(
   Schema.isMaxLength(COMMAND_PREFIX.MAX_TOKEN_CHARS),

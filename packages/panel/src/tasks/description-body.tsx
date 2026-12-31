@@ -72,7 +72,11 @@ import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
 import { CommentsToggle, useCommentFocus, useEditorComment } from "./comment-focus.js";
-import { commentSpansIn, useDescriptionCommentsControl } from "./description-comments-control.js";
+import {
+  commentSpansIn,
+  openThread,
+  useDescriptionCommentsControl,
+} from "./description-comments-control.js";
 import {
   DescriptionDocumentEditor,
   DocumentBlock,
@@ -1090,6 +1094,7 @@ export const DescriptionBody = memo(function DescriptionBody({
     comments !== undefined && comments.taskId === task.id && sectionLinks !== undefined;
 
   const drawnSections = commentsHere ? textSections : undefined;
+  const commented = commentsHere && comments.threads.some(openThread);
   const commentOnWords = useEditorComment(editorHandle);
   const cut = editable && editing.editor === undefined ? textSections : [];
   const tickable = (section: number): boolean => cut[section] !== undefined;
@@ -1302,7 +1307,7 @@ export const DescriptionBody = memo(function DescriptionBody({
   );
 
   const column = (
-    <DocumentScroll ref={scroller} outlined={outlined}>
+    <DocumentScroll ref={scroller} outlined={outlined} commented={commented}>
       <DescriptionBodyColumn ref={bodyHost}>
         <WordsDatePickerRoom>
           {taskStanding === undefined ? null : <TaskPath task={task} door={taskStanding} />}

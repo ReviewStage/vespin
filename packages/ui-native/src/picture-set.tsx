@@ -1,26 +1,75 @@
-import { StyleSheet, View } from "react-native";
-import { Picture } from "./markdown.js";
-import { MEDIA_BOUNDS, type MediaSize } from "./media-frame.js";
+import { ScrollView, StyleSheet, View } from "react-native";
+import type { MediaSize } from "./media-frame.js";
+import { tileHeard } from "./media-run-model.js";
+import { Picture } from "./picture.js";
 import type { PictureRef } from "./picture-source.js";
-import { SPACE } from "./tokens/space.js";
+import { useRecycledRow } from "./recycled-row.js";
+import { LAYOUT_SIZE, SPACE } from "./tokens/space.js";
+import { Video } from "./video.js";
 
-const TILE_GAP = SPACE.S1;
-
-const TILE_SIDE = (MEDIA_BOUNDS.WIDTH - TILE_GAP) / 2;
+const UNNAMED = "Picture";
 
 const styles = StyleSheet.create({
-  set: { flexDirection: "row", flexWrap: "wrap", gap: TILE_GAP, maxWidth: MEDIA_BOUNDS.WIDTH },
-  tile: { width: TILE_SIDE },
+  strip: { alignSelf: "stretch", flexGrow: 0 },
+  tiles: { flexGrow: 1, gap: SPACE.S2 },
   atEnd: { justifyContent: "flex-end" },
+  tile: { width: LAYOUT_SIZE.MEDIA_TILE },
 });
 
 export type SetPicture = {
   readonly key: string;
   readonly source: PictureRef | null | undefined;
   readonly alt: string;
+  readonly caption?: string | undefined;
   readonly size?: MediaSize | undefined;
+  readonly video?: { readonly onOpenElsewhere?: (() => void) | undefined } | undefined;
   readonly onRetry?: (() => void) | undefined;
 };
+
+function nameOf(picture: SetPicture): string {
+  return picture.alt === "" ? UNNAMED : picture.alt;
+}
+
+function captionOf(picture: SetPicture): string | undefined {
+  return picture.caption === "" ? undefined : picture.caption;
+}
+
+function SetMedia({
+  picture,
+  heardAs,
+}: {
+  readonly picture: SetPicture;
+  readonly heardAs?: string | undefined;
+}) {
+  const tileAspect = heardAs === undefined ? undefined : 1;
+
+  if (picture.video !== undefined) {
+    return (
+      <Video
+        source={picture.source}
+        label={picture.alt}
+        caption={captionOf(picture)}
+        onOpenElsewhere={picture.video.onOpenElsewhere}
+        onRetry={picture.onRetry}
+        tileAspect={tileAspect}
+        heardAs={heardAs}
+      />
+    );
+  }
+
+  return (
+    <Picture
+      source={picture.source}
+      alt={picture.alt}
+      caption={picture.caption}
+      size={picture.size}
+      onRetry={picture.onRetry}
+      tileAspect={tileAspect}
+      fill={heardAs !== undefined}
+      heardAs={heardAs}
+    />
+  );
+}
 
 export function PictureSet({
   pictures,
@@ -29,35 +78,28 @@ export function PictureSet({
   readonly pictures: readonly SetPicture[];
   readonly atEnd?: boolean | undefined;
 }) {
-  const [only] = pictures;
+  const row = useRecycledRow();
+  const [first] = pictures;
 
-  if (only === undefined) return null;
+  if (first === undefined) return null;
 
-  if (pictures.length === 1) {
-    return (
-      <Picture
-        key={only.key}
-        source={only.source}
-        alt={only.alt}
-        size={only.size}
-        onRetry={only.onRetry}
-      />
-    );
-  }
+  if (pictures.length === 1) return <SetMedia key={first.key} picture={first} />;
 
   return (
-    <View style={[styles.set, atEnd ? styles.atEnd : null]}>
+    <ScrollView
+      key={`${row ?? ""} ${first.key}`}
+      horizontal
+      alwaysBounceHorizontal={false}
+      showsHorizontalScrollIndicator={false}
+      style={styles.strip}
+      contentContainerStyle={[styles.tiles, atEnd ? styles.atEnd : null]}
+      testID="media-strip"
+    >
       {pictures.map((picture) => (
         <View key={picture.key} style={styles.tile}>
-          <Picture
-            source={picture.source}
-            alt={picture.alt}
-            onRetry={picture.onRetry}
-            tileAspect={1}
-            fill
-          />
+          <SetMedia picture={picture} heardAs={tileHeard(nameOf(picture), captionOf(picture))} />
         </View>
       ))}
-    </View>
+    </ScrollView>
   );
 }

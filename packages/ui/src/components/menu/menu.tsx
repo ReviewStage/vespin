@@ -109,8 +109,6 @@ export interface MenuPlacement {
   button?: ButtonBox;
 }
 
-export const MENU_KEEPS_CLEAR = { "data-menu-keeps-clear": "" } as const;
-
 export type MenuKeyMatch = (event: React.KeyboardEvent) => boolean;
 
 export interface MenuAction {
@@ -450,17 +448,13 @@ interface SeenRect {
 
 function seenRect(): SeenRect {
   const seen = visibleViewport();
-  let bottom = seen.bottom;
 
-  for (const bar of document.querySelectorAll("[data-menu-keeps-clear]")) {
-    const box = bar.getBoundingClientRect();
-
-    if (box.height === 0 || bar.closest("[inert]") !== null) continue;
-
-    if (box.top > (seen.top + seen.bottom) / 2 && box.top < bottom) bottom = box.top;
-  }
-
-  return { x: seen.left, y: seen.top, width: seen.right - seen.left, height: bottom - seen.top };
+  return {
+    x: seen.left,
+    y: seen.top,
+    width: seen.right - seen.left,
+    height: seen.bottom - seen.top,
+  };
 }
 
 function itemsOf(menu: HTMLElement): HTMLElement[] {

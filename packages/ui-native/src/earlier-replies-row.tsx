@@ -1,20 +1,13 @@
-import { Button, HStack, Spacer } from "@expo/ui/swift-ui";
-import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
-import {
-  accessibilityLabel,
-  buttonStyle,
-  foregroundStyle,
-  frame,
-} from "@expo/ui/swift-ui/modifiers";
 import { moreRepliesWords } from "@repo/features/inbox-feed-model";
 import { INBOX_EARLIER_WORDS } from "@repo/features/inbox-list-model";
+import { StyleSheet, View } from "react-native";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
-import { font } from "./font.js";
-import { ProblemLine } from "./problem-line.js";
-import { Text } from "./text.js";
+import { NativeProblemLine } from "./native-row-marks.js";
+import { NativeText } from "./native-text.js";
+import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
 import { SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { ROLE_SIZE } from "./tokens/type.js";
 
 export interface FeedCardEarlier {
   readonly count: number;
@@ -24,6 +17,13 @@ export interface FeedCardEarlier {
   readonly onOpen: () => void;
 }
 
+const styles = StyleSheet.create({
+  row: { minHeight: SPACE.S8, justifyContent: "center" },
+  words: { fontSize: ROLE_SIZE.ROW_LINE },
+  act: { fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "600" },
+  problem: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S2_5 },
+});
+
 export function hasEarlierReplies(
   earlier: FeedCardEarlier | undefined,
 ): earlier is FeedCardEarlier {
@@ -32,42 +32,38 @@ export function hasEarlierReplies(
   );
 }
 
+export function RetryLine({
+  text,
+  onRetry,
+}: {
+  readonly text: string;
+  readonly onRetry: () => void;
+}) {
+  const colors = useColors();
+
+  return (
+    <View style={styles.problem}>
+      <NativeProblemLine text={text} />
+      <Press onPress={onRetry} accessibilityRole="button" accessibilityLabel={TRY_AGAIN_WORDS}>
+        <NativeText style={[styles.act, { color: colors.TEXT }]}>{TRY_AGAIN_WORDS}</NativeText>
+      </Press>
+    </View>
+  );
+}
+
 export function EarlierRepliesRow({ earlier }: { readonly earlier: FeedCardEarlier }) {
   const colors = useColors();
 
-  if (earlier.failed === true) {
-    return (
-      <HStack spacing={SPACE_OFF_GRID.S2_5}>
-        <ProblemLine text={INBOX_EARLIER_WORDS.EARLIER_NOT_READ} />
-        <Button onPress={earlier.onOpen} modifiers={[buttonStyle("plain")]}>
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
-              foregroundStyle(colors.TEXT),
-            ]}
-          >
-            {TRY_AGAIN_WORDS}
-          </Text>
-        </Button>
-        <Spacer />
-      </HStack>
-    );
-  }
+  if (earlier.failed === true)
+    return <RetryLine text={INBOX_EARLIER_WORDS.EARLIER_NOT_READ} onRetry={earlier.onOpen} />;
 
   if (earlier.busy === true) {
     return (
-      <HStack
-        modifiers={[
-          frame({ maxWidth: Number.POSITIVE_INFINITY, minHeight: SPACE.S8, alignment: "leading" }),
-        ]}
-      >
-        <Text
-          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
-        >
+      <View style={styles.row}>
+        <NativeText style={[styles.words, { color: colors.TEXT_MUTED }]}>
           {INBOX_EARLIER_WORDS.READING_EARLIER}
-        </Text>
-        <Spacer />
-      </HStack>
+        </NativeText>
+      </View>
     );
   }
 
@@ -75,30 +71,13 @@ export function EarlierRepliesRow({ earlier }: { readonly earlier: FeedCardEarli
   const words = earlier.words ?? moreRepliesWords(earlier.count);
 
   return (
-    <Button
+    <Press
       onPress={earlier.onOpen}
-      modifiers={[
-        buttonStyle("borderless"),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        accessibilityLabel(words),
-      ]}
+      accessibilityRole="button"
+      accessibilityLabel={words}
+      style={styles.row}
     >
-      <HStack
-        modifiers={[
-          frame({ maxWidth: Number.POSITIVE_INFINITY, minHeight: SPACE.S8, alignment: "leading" }),
-          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-        ]}
-      >
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
-            foregroundStyle(colors.ACCENT_TEXT),
-          ]}
-        >
-          {words}
-        </Text>
-        <Spacer />
-      </HStack>
-    </Button>
+      <NativeText style={[styles.act, { color: colors.ACCENT_TEXT }]}>{words}</NativeText>
+    </Press>
   );
 }

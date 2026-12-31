@@ -45,7 +45,11 @@ function fileTimes(runId) {
   const times = [];
 
   for (const job of jobs) {
-    const log = gh(["api", `repos/{owner}/{repo}/actions/jobs/${job.id}/logs`]);
+    const log = gh([
+      "api",
+      "--allow-escape-sequences",
+      `repos/{owner}/{repo}/actions/jobs/${job.id}/logs`,
+    ]);
 
     for (const line of stripVTControlCharacters(log).split("\n")) {
       const [, project, file, amount, unit] = FILE_LINE.exec(line) ?? [];

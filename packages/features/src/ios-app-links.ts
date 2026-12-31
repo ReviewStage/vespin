@@ -246,6 +246,14 @@ export function iosCatchUpRoute(itemId?: string): string {
     : `${IOS_ROUTE.CATCH_UP}?${new URLSearchParams({ [IOS_CATCH_UP_ITEM_PARAM]: itemId })}`;
 }
 
+export function iosCatchUpItemOf(route: string): string | undefined {
+  const [path, query] = route.split("?");
+
+  return path === IOS_ROUTE.CATCH_UP
+    ? (new URLSearchParams(query).get(IOS_CATCH_UP_ITEM_PARAM) ?? undefined)
+    : undefined;
+}
+
 const IOS_INBOX_MESSAGE_PARAM = "message";
 
 export function iosInboxMessageRoute(itemId: string, messageId: string): string {

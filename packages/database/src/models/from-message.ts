@@ -29,6 +29,7 @@ import {
 import { agentTable } from "../schemas/agent.js";
 import { user } from "../schemas/auth.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
+import { messagePart } from "../schemas/message-part.js";
 import { origin, originLink } from "../schemas/origin.js";
 import { messages } from "../schemas/storage.js";
 import { agentReachableBy } from "./workspace-store.js";
@@ -129,10 +130,10 @@ const carriedOrigins = sql`jsonb_array_elements_text(coalesce(${messages.metadat
 
 const takenBeforeCall = (request: typeof TurnRequestSchema.Type): SQL | undefined => {
   const stepsBegun = sql`(
-    select count(*)::int from ${messages} as journal, jsonb_array_elements(journal.parts) as part(value)
+    select count(*)::int from ${messages} as journal inner join ${messagePart} as held on held.message_id = journal.id
     where journal.conversation_id = ${request.conversationId}
       and journal.client_id = ${request.turnId}
-      and part.value->>'type' = ${UI_PART_TYPE.STEP_START}
+      and held.part ->> 'type' = ${UI_PART_TYPE.STEP_START}
   )`;
 
   return and(
@@ -235,6 +236,20 @@ const findTurnCarried = findRows({
     ),
 });
 
+const findLineCarried = findRows({
+  Request: Schema.Struct({ ...CallerSchema.fields, lineId: Schema.String }),
+  execute: (request) =>
+    Database.use((db) =>
+      db
+        .select(carriedColumns)
+        .from(messages)
+        .innerJoin(carriedOrigins, sql`true`)
+        .innerJoin(origin, sql`${origin.id}::text = ${carriedOrigin}`)
+        .leftJoin(user, eq(user.id, origin.requesterUserId))
+        .where(and(relayedLineOfCaller(request), eq(messages.id, request.lineId))),
+    ),
+});
+
 function requestersOf(
   lines: readonly RowOf<typeof findNamedLine>[],
   carried: readonly RowOf<typeof findNamedCarried>[],
@@ -274,6 +289,20 @@ function carriedOf(carried: readonly RowOf<typeof findNamedCarried>[]): readonly
 
   return [...byId.values()];
 }
+
+function fromMessageIdsOf(origins: readonly CarriedOrigin[]): readonly string[] {
+  return origins.flatMap(({ said, automationRunId }) => {
+    const id = said?.chatId ?? automationRunId;
+
+    return id === null ? [] : [id];
+  });
+}
+
+export const lineFromMessageIds = (
+  caller: FromMessageCaller,
+  lineId: string,
+): Effect.Effect<readonly string[], StoreFailure, DatabaseServices> =>
+  Effect.map(findLineCarried({ ...caller, lineId }), (rows) => fromMessageIdsOf(carriedOf(rows)));
 
 function hasMultipleCauses(
   lines: readonly RowOf<typeof findNamedLine>[],
@@ -414,13 +443,15 @@ export function fromMessageReachedBy(
   userId: string,
   fromMessage: AnyColumn | SQL,
 ): SQL<FromMessage | null> {
+  const managerId = sql`(${fromMessage} ->> 'agentId')::uuid`;
+
   const reached = exists(
     queryBuilder
       .select({ one: sql`1` })
       .from(fromManager)
       .where(
         and(
-          sql`${fromManager.id}::text = ${fromMessage} ->> 'agentId'`,
+          eq(fromManager.id, managerId),
           eq(fromManager.kind, AGENT_KIND.MANAGER),
           agentReachableBy(userId, fromManager),
         ),
@@ -452,7 +483,7 @@ export function fromMessageReachedBy(
     .from(inboxMessage)
     .where(
       and(
-        sql`${inboxMessage.agentId}::text = ${fromMessage} ->> 'agentId'`,
+        eq(inboxMessage.agentId, managerId),
         sql`${inboxMessage.chatId} = ${fromMessage} ->> 'chatId'`,
       ),
     );

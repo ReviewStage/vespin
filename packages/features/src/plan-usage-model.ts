@@ -1,4 +1,4 @@
-import type { PlanUsage, SubscriptionKeySummary } from "./provider-key-wire.js";
+import type { PlanUsage, ProviderKeysAnswer, SubscriptionKeySummary } from "./provider-key-wire.js";
 import { agoText } from "./time-format.js";
 
 export interface PlanUsageRow {
@@ -75,15 +75,23 @@ function planWindows(plan: SubscriptionKeySummary): readonly PlanUsage[] {
   return plan.usageWindows ?? (plan.usage === undefined ? [] : [plan.usage]);
 }
 
-export function fullestLimitWords(plan: SubscriptionKeySummary): string | undefined {
-  const [fullest] = planWindows(plan).toSorted((a, b) => b.usedPercent - a.usedPercent);
+export function fullestPercent(plan: SubscriptionKeySummary, now: number): number | undefined {
+  const used = planWindows(plan).flatMap(({ model, resetsAt, usedPercent }) => {
+    if (model !== undefined) return [];
 
-  if (fullest === undefined) return undefined;
-  const { windowMins, model, usedPercent } = fullest;
-  const length = windowMins === undefined ? "" : `${lengthLabel(windowMins).toLowerCase()} `;
-  const on = model === undefined ? "" : `${model} `;
+    return [resetsAt !== undefined && resetsAt <= now ? 0 : usedPercent];
+  });
 
-  return `${percentWords(usedPercent)} of ${length}${on}limit`;
+  return used.length === 0 ? undefined : Math.max(...used);
+}
+
+export function usageHeardSince(
+  answer: Pick<ProviderKeysAnswer, "subscriptions">,
+  plan: Pick<SubscriptionKeySummary, "id" | "usageHeardAt">,
+): boolean {
+  const heardAt = answer.subscriptions?.find((one) => one.id === plan.id)?.usageHeardAt;
+
+  return heardAt !== undefined && heardAt > (plan.usageHeardAt ?? Number.NEGATIVE_INFINITY);
 }
 
 export function planUsageMeters(

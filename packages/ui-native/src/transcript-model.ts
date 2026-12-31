@@ -48,6 +48,7 @@ import {
   recordedVideosOf,
   shownPicturesOf,
 } from "@repo/features/agent-pictures-model";
+import type { UsageHold } from "@repo/features/agent-status";
 import { newestTodos, taskTodos, todosOfPart } from "@repo/features/agent-todos";
 import { AGENT_TOOL, isShowMediaTool } from "@repo/features/agent-tools";
 import type { ManagerChatSending, SendingMessage } from "@repo/features/agent-view";
@@ -230,6 +231,7 @@ import {
   type TurnRow,
 } from "@repo/features/turn-rows";
 import {
+  usageHoldWords,
   usageLimitLine,
   usageLimitPauseStanding,
   usageLimitTitle,
@@ -252,7 +254,12 @@ import {
   UNKNOWN_ACTION_STATUS,
   type WireValue,
 } from "@repo/wire";
-import { GOAL_EVENT, TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
+import {
+  GOAL_EVENT,
+  TOOL_PART_STATE,
+  type ToolPartState,
+  type UsageLimitAgent,
+} from "@repo/wire/ui-messages";
 import { emojiIndex } from "./emoji-index.js";
 import type { MediaSize } from "./media-frame.js";
 
@@ -356,7 +363,7 @@ export const RULE_LOOK = {
 
 type RuleLook = (typeof RULE_LOOK)[keyof typeof RULE_LOOK];
 
-export interface TranscriptPlace {
+interface TranscriptPlace {
   readonly message: string;
   readonly row: string;
   readonly member: number | undefined;
@@ -504,6 +511,7 @@ export type TranscriptItem = {
       readonly sender: string | undefined;
       readonly senderAddress?: string | undefined;
       readonly received: boolean;
+      readonly agentLine?: string | undefined;
       readonly agent?: SaidAgent | undefined;
       readonly app?: boolean | undefined;
       readonly manager?: boolean | undefined;
@@ -704,8 +712,14 @@ export interface PersistentWorking {
   readonly sleeping: boolean;
 }
 
+export interface UsageHoldReading {
+  readonly hold: UsageHold;
+  readonly agent: UsageLimitAgent | undefined;
+}
+
 interface TranscriptReading {
   readonly writing: boolean;
+  readonly usageHold?: UsageHoldReading | undefined;
   readonly persistent?: { readonly startedAt: number | undefined } | undefined;
   readonly readerId: string | undefined;
   readonly toggles: TranscriptToggles;
@@ -865,6 +879,12 @@ function thoughtOpened(toggles: TranscriptToggles, place: TranscriptPlace): bool
 
 function pieceOf(place: TranscriptPlace, piece: TranscriptPiece): TranscriptPlace {
   return { ...place, piece };
+}
+
+export function itemKey({ place }: Pick<TranscriptItem, "place">): string {
+  const { message, row, member, piece, work } = place;
+
+  return `${piece}:${work ?? ""}:${member ?? ""}:${message.length}:${message}${row}`;
 }
 
 function callBody(
@@ -1273,6 +1293,7 @@ function saidItem(
         : senderAddressOf(line.sentBy, reading),
     received: !own,
     agent: started || own ? undefined : saidAgentOf(line.sentBy),
+    agentLine: agentMessageOf(line) === undefined ? undefined : (line.clientId ?? line.id),
     given: givenTo(line.clientId ?? line.id, reading),
     app: line.sentBy?.kind === AGENT_SENDER.APP,
     from,
@@ -2033,6 +2054,27 @@ export function standsUsagePause(items: readonly TranscriptItem[]): boolean {
   );
 }
 
+function usageHoldNotice(
+  { hold, agent }: UsageHoldReading,
+  now: number,
+): Extract<TranscriptNotice, { kind: typeof TRANSCRIPT_NOTICE.USAGE_LIMIT }> {
+  return {
+    kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
+    words: usageHoldWords(agent, hold, now),
+    stopped: true,
+    pause:
+      agent !== undefined &&
+      !hold.onCap &&
+      usageLimitPauseStanding({ agent, resetsAt: hold.resetsAt }, now),
+  };
+}
+
+function foldsAtRest(items: readonly TranscriptItem[]): readonly TranscriptItem[] {
+  return items.map((item) =>
+    item.kind === TRANSCRIPT_ITEM.FOLD ? { ...item, running: false } : item,
+  );
+}
+
 function partItems(
   part: AgentPart,
   base: ItemBase,
@@ -2508,6 +2550,7 @@ export function transcriptItems(
       workers: running,
       arrived,
       delegated: delegated.has(message.id),
+      holdDocked: reading.usageHold !== undefined && message.id === newest?.id,
     });
 
     const own = isAgentTurn(message);
@@ -2554,6 +2597,18 @@ export function transcriptItems(
   const runs = inRuns(items, reading.now, undefined);
 
   if (!reading.writing || last === undefined) return runs;
+
+  if (reading.usageHold !== undefined) {
+    return [
+      ...foldsAtRest(runs),
+      {
+        place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
+        depth: 0,
+        kind: TRANSCRIPT_ITEM.NOTICE,
+        notice: usageHoldNotice(reading.usageHold, reading.now),
+      },
+    ];
+  }
 
   const persistent =
     reading.persistent === undefined
@@ -3114,23 +3169,39 @@ export function managerChatItems(
     runs,
   );
 
-  if (!reading.writing) return drawn;
   const last = going.at(-1)?.clientKey ?? newest?.id ?? GREETING_PLACE.message;
+
+  return [...drawn, ...chatWorkingItems(view, last, reading, read)];
+}
+
+function chatWorkingItems(
+  view: ManagerChatView,
+  last: string,
+  reading: ChatReading,
+  read: ItemsReading,
+): readonly TranscriptItem[] {
+  if (!reading.writing) return NO_ITEMS;
   const liveShown = view.live.length > 0 && reading.toggles.liveWork;
+
+  const held =
+    reading.usageHold === undefined
+      ? undefined
+      : usageHoldWords(reading.usageHold.agent, reading.usageHold.hold, reading.now);
 
   const line = managerWorkingLine(view, {
     working: true,
     name: reading.managerName ?? "",
     waiting: 0,
+    phase: held,
   });
 
   return [
-    ...drawn,
     {
       place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
       depth: 0,
       kind: TRANSCRIPT_ITEM.WORKING,
       words: line?.words ?? WORKING_LINE,
+      ...(held === undefined ? undefined : { waiting: true }),
       chat: true,
       workShown: view.live.length === 0 ? undefined : liveShown,
     },
@@ -3359,11 +3430,15 @@ export function managerThreadItems(
           },
         ];
 
-  return inRuns(
+  const drawn = inRuns(
     [...head, ...rule, ...lines, ...gaps.after, ...sending.map(({ item }) => item)],
     reading.now,
     runs,
   );
+
+  const last = going.at(-1)?.clientKey ?? replies.at(-1)?.message.id ?? root;
+
+  return [...drawn, ...chatWorkingItems(view, last, reading, read)];
 }
 
 export function withWaitingLine(
@@ -3570,6 +3645,10 @@ export function shownRecordingIds(items: readonly TranscriptItem[]): readonly st
   });
 }
 
+export function addressedMediaIds(items: readonly TranscriptItem[]): ReadonlySet<string> {
+  return new Set([...shownPictureIds(items), ...shownRecordingIds(items)]);
+}
+
 export function sentByAgentIds(items: readonly TranscriptItem[]): readonly string[] {
   return [
     ...new Set(
@@ -3580,6 +3659,18 @@ export function sentByAgentIds(items: readonly TranscriptItem[]): readonly strin
       ),
     ),
   ];
+}
+
+export function saidByManager(
+  item: SaidItem,
+  managerName: ((agentId: string) => string | undefined) | undefined,
+): SaidItem {
+  const agentId = item.agent?.agentId;
+  const name = agentId === undefined ? undefined : managerName?.(agentId);
+
+  return name === undefined || item.sender === undefined || item.sender === name
+    ? item
+    : { ...item, sender: name };
 }
 
 export function shownMediaIds(items: readonly TranscriptItem[]): readonly string[] {

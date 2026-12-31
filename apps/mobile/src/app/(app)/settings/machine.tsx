@@ -7,22 +7,27 @@ import {
   removeCommandMachineQuestion,
   removeMachineQuestion,
 } from "@repo/features/machines-settings-words";
+import { readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
+import { HELD_STANDING } from "@repo/host/held-read";
+import { machinesQuery, useReadAgain } from "@repo/host/react";
 import {
   ActionRow,
   ConfirmAsk,
   ListSection,
+  ReadFailedSection,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
   ValueRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useAppState } from "../../../host/use-app-state.js";
+import { MachinePermissionsSection } from "../../../machine-permissions-section.js";
 import { useWrite } from "../../../use-write.js";
 import { useBackWhenGone } from "../../../workspace-people.js";
 import { useYourMachines, type YourMachine } from "../../../your-machines.js";
@@ -35,6 +40,8 @@ const FACT = {
 } as const;
 
 const NO_BAR_TITLE = "";
+
+const SETTINGS_FAILED = readFailedWords("this machine's settings");
 
 function removeQuestion(machine: YourMachine) {
   if (!machine.host) return removeCommandMachineQuestion(machine.label);
@@ -50,7 +57,7 @@ function removeQuestion(machine: YourMachine) {
 
 export default function MachineScreen() {
   const { machine: machineId = "" } = useLocalSearchParams<{ machine: string }>();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 
   if (accountId === undefined) return null;
@@ -66,15 +73,21 @@ function MachinePage({
   readonly machineId: string;
 }) {
   const acts = useHostActs();
+  const readAgain = useReadAgain();
   const write = useWrite();
   const [asking, setAsking] = useState(false);
-  const { listed, settled } = useYourMachines(accountId);
+  const { listed, settled, machinesStanding } = useYourMachines(accountId);
   const machine = listed?.find((each) => each.id === machineId);
   const leave = useBackWhenGone(settled && machine === undefined);
 
   if (machine === undefined) return <Stack.Screen options={{ title: NO_BAR_TITLE }} />;
 
   const question = removeQuestion(machine);
+
+  const retrySettings = () =>
+    void readAgain(machinesQuery(accountId)).catch((cause: unknown) =>
+      console.error("Failed to refetch machine settings.", cause),
+    );
 
   const remove = () => {
     const { id } = machine;
@@ -99,6 +112,11 @@ function MachinePage({
             <ValueRow label={FACT.TYPE} value={DEVICE_PLATFORM_NAME[machine.platform]} />
             <ValueRow label={FACT.STATUS} value={MACHINE_STANDING_WORDS[machine.standing]} />
           </ListSection>
+          {machinesStanding === HELD_STANDING.NEVER_FAILED ? (
+            <ReadFailedSection words={SETTINGS_FAILED} onRetry={retrySettings} />
+          ) : (
+            <MachinePermissionsSection machine={machine} />
+          )}
           <ListSection>
             <ActionRow
               label={MACHINES_WORDS.REMOVE_MACHINE}

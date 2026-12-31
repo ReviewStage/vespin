@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 import { Clock, Duration, Effect, Option, Queue } from "effect";
-import type { LaunchOutcome } from "./launch.js";
+import type { LaunchEnd, LaunchOutcome, QuietEnd } from "./launch.js";
 import {
   type ContentBlock,
+  type LaunchFailure,
   type ResolvedContentBlock,
   RUNNER_CONTROL,
   RUNNER_END,
+  RUNNER_FAILURE,
   RUNNER_WARM,
-  type RunnerEnd,
 } from "./protocol.js";
 
 export interface Heard {
@@ -88,8 +89,20 @@ export const monotonicMillis = Effect.map(Clock.monotonicTimeNanos, (nanos) =>
   Number(nanos / 1_000_000n),
 );
 
-export function ended(end: RunnerEnd, failure = ""): LaunchOutcome {
-  return { end, failure };
+export function ended(end: QuietEnd): LaunchEnd {
+  return { end };
+}
+
+export function failed({ failure, detail }: LaunchFailure): LaunchEnd {
+  return { end: RUNNER_END.FAILED, failure, detail };
+}
+
+export function refused(detail: string): LaunchEnd {
+  return failed({ failure: RUNNER_FAILURE.REFUSED, detail });
+}
+
+export function crashed(detail: string): LaunchEnd {
+  return failed({ failure: RUNNER_FAILURE.CRASHED, detail });
 }
 
 export const controlLoop = Effect.fnUntraced(function* <Signal, E, R>(
@@ -142,5 +155,5 @@ export function cancelUnanswered(turn: { current: boolean; stopping: boolean }) 
 }
 
 export function wentSilent(turn: { current: boolean; stopping: boolean }, detail: string) {
-  return turn.current && !turn.stopping ? ended(RUNNER_END.FAILED, detail) : undefined;
+  return turn.current && !turn.stopping ? crashed(detail) : undefined;
 }

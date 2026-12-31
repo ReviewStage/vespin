@@ -8,24 +8,18 @@ import {
   type LaterSubject,
 } from "@repo/features/later-wire";
 import { laterRowOn } from "@repo/features/later-words";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { type HeldStanding, heldValue, standingHolds } from "@repo/host/held-read";
+import { laterQuery, useAppState, useHostActs, useLiveRead } from "@repo/host/react";
 import {
   type LongPressGroup,
   MESSAGE_MARK_LOOK,
   type MessageReminded,
   useMinute,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { type ReactNode, useCallback, useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
-import { useHeld } from "../host/use-held.js";
-import { logRefused } from "../log-refused.js";
 import { type LaterMenu, useLaterPick } from "../screens/inbox-remind.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
@@ -43,10 +37,6 @@ type LaterShownRow = LaterLiveRow & { readonly subject: LaterKnownSubject };
 
 function knownRow(row: LaterLiveRow): row is LaterShownRow {
   return KNOWN_KINDS.has(row.subject.kind) && row.completedAt === null;
-}
-
-function accountLater(accountId: string) {
-  return (state: AppStateSnapshot) => state[LIVE_READ.LATER][accountId];
 }
 
 function laterWriteOn(subject: LaterSubject | LaterKnownSubject) {
@@ -89,13 +79,7 @@ export interface Later {
 }
 
 function useAccountLater() {
-  const acts = useHostActs();
-  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
-  const accountId = account === undefined ? undefined : signedInAccountId(account);
-
-  useLiveFollow(accountId, () => acts[ACT_KIND.LATER_FOLLOW]());
-
-  return useHeld(useCallback(accountLater(accountId ?? ""), [accountId]));
+  return useLiveRead(laterQuery(signedInAccountId(useAppState(selectAccount))));
 }
 
 export function useLater(): Later {
@@ -103,7 +87,7 @@ export function useLater(): Later {
   const write = useWrite();
   const now = useMinute();
   const { menuOf, pickOf, sheet } = useLaterPick();
-  const held = useAccountLater();
+  const { held, retry } = useAccountLater();
   const all = heldValue(held);
   const rows = useMemo(() => all?.filter(knownRow) ?? NO_ROWS, [all]);
 
@@ -180,11 +164,7 @@ export function useLater(): Later {
     return {
       rows,
       standing: held.standing,
-      retry: () =>
-        acts[ACT_KIND.LATER_RETRY]().then(
-          () => undefined,
-          logRefused("Reading the later list again"),
-        ),
+      retry,
       later: laterOn,
       remove: (subject) => {
         const row = on(subject);
@@ -234,5 +214,5 @@ export function useLater(): Later {
       },
       sheet,
     };
-  }, [rows, held.standing, acts, laterOn, pickOf, laterMenu, removeRow, now, sheet]);
+  }, [rows, held.standing, retry, laterOn, pickOf, laterMenu, removeRow, now, sheet]);
 }

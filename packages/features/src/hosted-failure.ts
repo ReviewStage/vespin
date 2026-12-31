@@ -10,7 +10,6 @@ import { ANY_PROCEDURE_REFUSALS } from "./contract/base.js";
 import { HOSTED_REFUSAL_DATA, refusalCarriesData } from "./contract/errors.js";
 import { procedureOutputWire } from "./contract/output-wire.js";
 import { type FailureFacts, failureFactsSchema } from "./failure-facts.js";
-import { LIVE_SIGNED_OUT } from "./live-wire.js";
 import type { HostedApiError } from "./service-wire.js";
 
 export const HOSTED_CALL_FAILURE = {
@@ -21,9 +20,8 @@ export type HostedRenames = Readonly<Partial<Record<HostedApiError, string>>>;
 
 export type NoRenames = Readonly<Record<never, never>>;
 
-export interface HostedReading<As extends HostedRenames = NoRenames, Live extends boolean = false> {
+export interface HostedReading<As extends HostedRenames = NoRenames> {
   readonly as?: As;
-  readonly live?: Live;
 }
 
 type AnyProcedureRefusal = (typeof ANY_PROCEDURE_REFUSALS)[number];
@@ -56,15 +54,13 @@ type Refused<Slug, As> = Slug extends string
   ? { readonly failure: Spelled<Slug, As> } & DataOf<Slug>
   : never;
 
-export type HostedFailed<Declared, As = NoRenames, Live = false> =
+export type HostedFailed<Declared, As = NoRenames> =
   | Refused<Named<Declared, As>, As>
-  | HostedUnansweredFailure
-  | (Live extends true ? typeof LIVE_SIGNED_OUT : never);
+  | HostedUnansweredFailure;
 
-type FailureOf<Declared, As, Live> =
+type FailureOf<Declared, As> =
   | Spelled<Named<Declared, As>, As>
-  | typeof HOSTED_CALL_FAILURE.UNANSWERED
-  | (Live extends true ? typeof LIVE_SIGNED_OUT.failure : never);
+  | typeof HOSTED_CALL_FAILURE.UNANSWERED;
 
 type DeclaredIn<Group> =
   Group extends ProcedureContract<infer _Input, infer _Output, infer Errors>
@@ -79,7 +75,7 @@ export type HostedFailureSet<Failure extends string> = {
   readonly [Spelling in Failure as ConstantName<Spelling>]: Spelling;
 };
 
-export type HostedAnswerView<Procedure, As, Live> =
+export type HostedAnswerView<Procedure, As> =
   Procedure extends ProcedureContract<infer _Input, infer Output, infer _Errors>
     ? Schema.Union<
         readonly [
@@ -87,7 +83,7 @@ export type HostedAnswerView<Procedure, As, Live> =
           Schema.Struct<
             {
               readonly failure: Schema.Literals<
-                ReadonlyArray<FailureOf<DeclaredIn<Procedure>, As, Live>>
+                ReadonlyArray<FailureOf<DeclaredIn<Procedure>, As>>
               >;
               readonly cause: Schema.optionalKey<Schema.Codec<FailureFacts>>;
             } & Merged<DataFieldsOf<Named<DeclaredIn<Procedure>, As>>>
@@ -98,7 +94,7 @@ export type HostedAnswerView<Procedure, As, Live> =
 
 export function spelledFailure(
   refusal: HostedApiError,
-  reading: HostedReading<HostedRenames, boolean>,
+  reading: HostedReading<HostedRenames>,
 ): string | undefined {
   const renamed = reading.as?.[refusal];
 
@@ -130,7 +126,7 @@ function declaredBy(procedures: readonly AnyProcedureContract[]): readonly Hoste
 
 function failuresOf(
   procedures: readonly AnyProcedureContract[],
-  reading: HostedReading<HostedRenames, boolean>,
+  reading: HostedReading<HostedRenames>,
 ): readonly string[] {
   const spelled = declaredBy(procedures).flatMap((refusal) => {
     const failure = spelledFailure(refusal, reading);
@@ -138,36 +134,32 @@ function failuresOf(
     return failure === undefined ? [] : [failure];
   });
 
-  const live = reading.live === true ? [LIVE_SIGNED_OUT.failure] : [];
-
-  return [...new Set([...spelled, ...live, HOSTED_CALL_FAILURE.UNANSWERED])];
+  return [...new Set([...spelled, HOSTED_CALL_FAILURE.UNANSWERED])];
 }
 
 export function failureSetOf<
   Group extends RouterContract,
   const As extends HostedRenames = NoRenames,
-  Live extends boolean = false,
 >(
   group: Group,
-  reading: HostedReading<As, Live> = {},
-): HostedFailureSet<FailureOf<DeclaredIn<Group>, As, Live>> {
+  reading: HostedReading<As> = {},
+): HostedFailureSet<FailureOf<DeclaredIn<Group>, As>> {
   const entries = failuresOf(proceduresIn(group), reading).map(
     (failure) => [failure.toUpperCase().replaceAll("-", "_"), failure] as const,
   );
 
   // SAFETY: each entry is a failure the group's refusals spell, under its constant's name, as the type spells them.
-  return Object.fromEntries(entries) as HostedFailureSet<FailureOf<DeclaredIn<Group>, As, Live>>;
+  return Object.fromEntries(entries) as HostedFailureSet<FailureOf<DeclaredIn<Group>, As>>;
 }
 
 export function answerView<
   Procedure extends AnyProcedureContract,
   const As extends HostedRenames = NoRenames,
-  Live extends boolean = false,
->(procedure: Procedure, reading?: HostedReading<As, Live>): HostedAnswerView<Procedure, As, Live>;
+>(procedure: Procedure, reading?: HostedReading<As>): HostedAnswerView<Procedure, As>;
 
 export function answerView(
   procedure: AnyProcedureContract,
-  reading: HostedReading<HostedRenames, boolean> = {},
+  reading: HostedReading<HostedRenames> = {},
 ): Schema.Top {
   const output = procedureOutputWire(procedure);
 

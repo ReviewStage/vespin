@@ -178,11 +178,11 @@ private let titlePillCompactMinHeight: CGFloat = 32
 
 private let topBarButtonSize: CGFloat = 44
 
-private let topBarHorizontalInset: CGFloat = 16
+@MainActor private let systemBarSideInset: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 10 : 16
 
-private let topBarTopInset: CGFloat = 8
+private let systemBarCompactSideInset: CGFloat = 38
 
-private let topBarCompactTopInset: CGFloat = 10
+private let systemBarCompactTopInset: CGFloat = 24
 
 private let topBarItemGap: CGFloat = 12
 
@@ -194,9 +194,7 @@ private let titleMarkGap: CGFloat = 8
 
 private let videoHeadersKey = "AVURLAssetHTTPHeaderFieldsKey"
 
-private let emojiMarkEdgeWidth: CGFloat = 0.5
-
-private let emojiMarkScale: CGFloat = 0.62
+private let emojiMarkScale: CGFloat = 0.84
 
 private func downloadedVideo(_ entry: PictureEntry) async throws -> URL {
   var request = URLRequest(url: entry.source)
@@ -236,35 +234,16 @@ struct TitleMarkInk {
   }
 }
 
-struct TitleMarkEmoji {
-  let emoji: String
-  let fill: String
-  let fillDark: String
-  let edge: String
-}
-
 struct TitleMark {
   let asset: String
   let ink: TitleMarkInk?
-  let emoji: TitleMarkEmoji?
+  let emoji: String?
 }
 
-private func emojiMarkImage(_ face: TitleMarkEmoji, side: CGFloat, traits: UITraitCollection) -> UIImage {
-  let dark = traits.userInterfaceStyle == .dark
-  let fill = hexColor(dark ? face.fillDark : face.fill)
-  let words = NSAttributedString(string: face.emoji, attributes: [.font: UIFont.systemFont(ofSize: side * emojiMarkScale)])
+private func emojiMarkImage(_ emoji: String, side: CGFloat) -> UIImage {
+  let words = NSAttributedString(string: emoji, attributes: [.font: UIFont.systemFont(ofSize: side * emojiMarkScale)])
   let drawn = words.size()
   let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
-    fill.setFill()
-    UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: side, height: side)).fill()
-    if !dark, !face.edge.isEmpty {
-      hexColor(face.edge).setStroke()
-      let ring = UIBezierPath(
-        ovalIn: CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: emojiMarkEdgeWidth / 2, dy: emojiMarkEdgeWidth / 2)
-      )
-      ring.lineWidth = emojiMarkEdgeWidth
-      ring.stroke()
-    }
     words.draw(at: CGPoint(x: (side - drawn.width) / 2, y: (side - drawn.height) / 2))
   }
   return image.withRenderingMode(.alwaysOriginal)
@@ -272,7 +251,7 @@ private func emojiMarkImage(_ face: TitleMarkEmoji, side: CGFloat, traits: UITra
 
 private func titleMarkImage(_ mark: TitleMark, side: CGFloat, traits: UITraitCollection) -> UIImage? {
   if let emoji = mark.emoji {
-    return emojiMarkImage(emoji, side: side, traits: traits)
+    return emojiMarkImage(emoji, side: side)
   }
   guard let found = UIImage(named: mark.asset, in: nil, compatibleWith: traits) else { return nil }
   guard let ink = mark.ink else { return found }
@@ -368,6 +347,7 @@ final class VideoPage: UIViewController, ViewerPage {
   override func viewDidLoad() {
     super.viewDidLoad()
     stage.frame = view.bounds
+    stage.accessibilityIdentifier = "ph-no-capture"
     stage.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     view.addSubview(stage)
 
@@ -956,6 +936,8 @@ private final class PictureTitlePill: UIVisualEffectView {
     topConstraint = top
     bottomConstraint = bottom
     minHeightConstraint = minHeight
+    let snug = heightAnchor.constraint(equalToConstant: 0)
+    snug.priority = .fittingSizeLevel
 
     NSLayoutConstraint.activate([
       top,
@@ -964,6 +946,7 @@ private final class PictureTitlePill: UIVisualEffectView {
       stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: titlePillHorizontalPadding),
       stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -titlePillHorizontalPadding),
       minHeight,
+      snug,
     ])
   }
 
@@ -1015,6 +998,7 @@ private final class PlaybackBar: UIVisualEffectView {
   private var muted = false
   private var scrubbing = false
   private var seeking = false
+  private var latestSeek = 0
   private var resumes = false
 
   init(onActivity: @escaping () -> Void) {
@@ -1161,7 +1145,7 @@ private final class PlaybackBar: UIVisualEffectView {
 
   private func endScrub() {
     scrubbing = false
-    resume()
+    seek()
   }
 
   private func resume() {
@@ -1172,18 +1156,20 @@ private final class PlaybackBar: UIVisualEffectView {
   }
 
   private func scrubbed() {
-    seek()
+    if !seeking { seek() }
     refresh()
   }
 
   private func seek() {
-    guard !seeking, let player else { return }
+    guard let player else { return }
     seeking = true
+    latestSeek += 1
+    let current = latestSeek
     let target = timeline.value
     let time = CMTime(seconds: Double(target), preferredTimescale: 600)
     player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
       Task { @MainActor in
-        guard let self, self.player === player else { return }
+        guard let self, self.player === player, self.latestSeek == current else { return }
         self.seeking = false
         if self.timeline.value != target { self.seek() } else { self.resume() }
       }
@@ -1297,6 +1283,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private var barsHidden = false
   private let topBar = PassThroughView()
   private var topBarTopConstraint: NSLayoutConstraint?
+  private var topBarSideConstraints: [NSLayoutConstraint] = []
   private let titlePill = PictureTitlePill()
   private var shareButton: UIButton?
   private let captionBox = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
@@ -1426,37 +1413,35 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
     topBar.addSubview(titlePill)
 
-    let top = topBar.topAnchor.constraint(
-      equalTo: view.safeAreaLayoutGuide.topAnchor,
-      constant: isCompactVertical ? topBarCompactTopInset : topBarTopInset
-    )
+    let top = topBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
     topBarTopConstraint = top
+    topBarSideConstraints = [
+      topBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      view.trailingAnchor.constraint(equalTo: topBar.trailingAnchor),
+    ]
     let centered = titlePill.centerXAnchor.constraint(equalTo: topBar.centerXAnchor)
     centered.priority = .defaultLow
+    let level = titlePill.centerYAnchor.constraint(equalTo: close.centerYAnchor)
+    level.priority = .defaultHigh
 
-    NSLayoutConstraint.activate([
+    NSLayoutConstraint.activate(topBarSideConstraints + [
       top,
-      topBar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-      topBar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
 
-      close.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: topBarHorizontalInset),
-      close.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
-      close.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
-      close.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
+      close.leadingAnchor.constraint(equalTo: topBar.leadingAnchor),
+      close.topAnchor.constraint(equalTo: topBar.topAnchor),
+      close.bottomAnchor.constraint(equalTo: topBar.bottomAnchor),
       close.widthAnchor.constraint(equalToConstant: topBarButtonSize),
       close.heightAnchor.constraint(equalToConstant: topBarButtonSize),
 
-      share.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -topBarHorizontalInset),
-      share.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
-      share.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
-      share.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
+      share.trailingAnchor.constraint(equalTo: topBar.trailingAnchor),
+      share.topAnchor.constraint(equalTo: topBar.topAnchor),
+      share.bottomAnchor.constraint(equalTo: topBar.bottomAnchor),
       share.widthAnchor.constraint(equalToConstant: topBarButtonSize),
       share.heightAnchor.constraint(equalToConstant: topBarButtonSize),
 
       centered,
-      titlePill.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
-      titlePill.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
-      titlePill.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
+      level,
+      titlePill.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor, constant: -titlePillVerticalPadding),
       titlePill.leadingAnchor.constraint(greaterThanOrEqualTo: close.trailingAnchor, constant: topBarItemGap),
       titlePill.trailingAnchor.constraint(lessThanOrEqualTo: share.leadingAnchor, constant: -topBarItemGap),
     ])
@@ -1465,7 +1450,8 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private func updateChromeLayout() {
     let compact = isCompactVertical
     titlePill.setCompact(compact)
-    topBarTopConstraint?.constant = compact ? topBarCompactTopInset : topBarTopInset
+    topBarTopConstraint?.constant = compact ? systemBarCompactTopInset : 0
+    for side in topBarSideConstraints { side.constant = compact ? systemBarCompactSideInset : systemBarSideInset }
     scrubberHeightConstraint?.constant = compact ? scrubberCompactHeight : scrubberHeight
     bottomBarBottomConstraint?.constant = bottomInset
     topBar.isHidden = barsHidden
@@ -1803,9 +1789,6 @@ struct ShownPicture: Record {
   @Field var markInkLight: String?
   @Field var markInkDark: String?
   @Field var markEmoji: String?
-  @Field var markEmojiFill: String?
-  @Field var markEmojiFillDark: String?
-  @Field var markEmojiEdge: String?
 }
 
 private final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate, UIViewControllerAnimatedTransitioning {
@@ -1912,12 +1895,7 @@ public final class PictureViewerModule: Module {
                   let dark = shown.markInkDark, !dark.isEmpty else { return nil }
             return TitleMarkInk(light: light, dark: dark)
           }()
-          let emoji: TitleMarkEmoji? = {
-            guard let text = shown.markEmoji, !text.isEmpty,
-                  let fill = shown.markEmojiFill, !fill.isEmpty,
-                  let fillDark = shown.markEmojiFillDark, !fillDark.isEmpty else { return nil }
-            return TitleMarkEmoji(emoji: text, fill: fill, fillDark: fillDark, edge: shown.markEmojiEdge ?? "")
-          }()
+          let emoji = shown.markEmoji.flatMap { $0.isEmpty ? nil : $0 }
           return TitleMark(asset: asset, ink: ink, emoji: emoji)
         }
         guard let kind = ViewedKind(rawValue: shown.kind) else { return nil }

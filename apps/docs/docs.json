@@ -46,7 +46,7 @@
       },
       {
         "label": "GitHub",
-        "href": "https://github.com/ReviewStage/vespin"
+        "href": "https://github.com/stageinc/vespin"
       },
       {
         "label": "Sign in",
@@ -56,7 +56,7 @@
     "primary": {
       "type": "button",
       "label": "Download",
-      "href": "https://github.com/ReviewStage/vespin/releases/latest/download/Vespin.dmg"
+      "href": "https://github.com/stageinc/vespin/releases/latest/download/Vespin.dmg"
     }
   },
   "navigation": {
@@ -75,7 +75,8 @@
           "memory",
           "skills",
           "pull-requests",
-          "permissions"
+          "permissions",
+          "usage"
         ]
       },
       {
@@ -122,7 +123,7 @@
   },
   "footer": {
     "socials": {
-      "github": "https://github.com/ReviewStage/vespin",
+      "github": "https://github.com/stageinc/vespin",
       "website": "https://vespin.dev"
     }
   },

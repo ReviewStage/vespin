@@ -8,13 +8,15 @@ import {
   type AgentSummary,
 } from "@repo/features/agent-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { act, createElement } from "react";
+import { act, createElement, Fragment, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test } from "vitest";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { stateWith } from "../testing/app-state.js";
 import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
-import { AgentPlace } from "./agent-place.js";
+import { AgentPlace, placeMenuPanel } from "./agent-place.js";
+import { AgentSandboxResetDialog, type SandboxResetDoor } from "./agent-sandbox-reset.js";
+import { AttachFilesButton } from "./attach-files-button.js";
 
 const CODER: AgentSummary = {
   id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
@@ -84,6 +86,55 @@ test("the machine menu of a Manager or a coder resets its cloud sandbox once con
     for (const root of roots.splice(0)) act(() => root.unmount());
     document.body.replaceChildren();
   }
+});
+
+function InPlus(): React.JSX.Element {
+  const door = useRef<SandboxResetDoor>(null);
+  const machine = placeMenuPanel(CODER, door);
+  assert.ok(machine);
+
+  return createElement(
+    Fragment,
+    null,
+    createElement(AttachFilesButton, { label: "Add", onFiles: () => undefined, more: [machine] }),
+    createElement(AgentSandboxResetDialog, { agentId: CODER.id, door }),
+  );
+}
+
+test("Reset sandbox in the + menu closes the menu and still resets once confirmed", async () => {
+  const reset: string[] = [];
+  fakeActPort({
+    [ACT_KIND.AGENTS_RESET_SANDBOX]: ({ agentId }) => {
+      reset.push(agentId);
+
+      return Promise.resolve({ agent: CODER });
+    },
+  });
+  writeAppState(stateWith({}, {}));
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  act(() => root.render(withQueryClient(createElement(InPlus))));
+
+  await act(async () =>
+    document.body.querySelector<HTMLElement>('button[aria-label="Add"]')?.click(),
+  );
+
+  const machine = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (each) => each.textContent?.includes("Machine"),
+  );
+
+  assert.ok(machine);
+  await act(async () => machine.click());
+  await press(RESET);
+  assert.equal(pressable("Agent runs in"), undefined);
+
+  const confirm = [
+    ...document.body.querySelectorAll<HTMLElement>('[role="alertdialog"] button'),
+  ].find((button) => button.textContent === RESET);
+
+  assert.ok(confirm);
+  await act(async () => confirm.click());
+  assert.deepEqual(reset, [CODER.id]);
 });
 
 test("an archived agent's machine menu offers no reset, nor does a device's", async () => {

@@ -13,11 +13,12 @@ import {
 } from "@repo/features/manager-members-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
+import { integrationsQuery, useReadAgain } from "@repo/host/react";
 import { BUZZ } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useIntegrationsRead } from "../integrations/signed-in-workspace.js";
 import { useWrite } from "../use-write.js";
 import { useManagerMembers } from "./use-manager-members.js";
@@ -44,10 +45,11 @@ export interface ManagerConnections {
 
 export function useManagerConnections(agentId: string): ManagerConnections {
   const acts = useHostActs();
+  const readAgain = useReadAgain();
   const write = useWrite();
   const client = useQueryClient();
   const [saving, setSaving] = useState<ManagerServerChange | undefined>(undefined);
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const account = useAppState(selectAccount);
   const accountId = signedInAccountId(account);
   const { workspaceId, held: integrations } = useIntegrationsRead();
   const read = useManagerMembers(agentId);
@@ -124,7 +126,7 @@ export function useManagerConnections(agentId: string): ManagerConnections {
       if (read.failed) read.retry();
 
       if (integrations?.failed === true && workspaceId !== undefined) {
-        acts[ACT_KIND.INTEGRATIONS_RETRY]({ workspaceId }).catch((cause: unknown) =>
+        readAgain(integrationsQuery(workspaceId)).catch((cause: unknown) =>
           console.error("Failed to refetch the integrations.", cause),
         );
       }

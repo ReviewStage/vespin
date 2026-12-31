@@ -1,5 +1,5 @@
 import { LIVE_COUNT, liveKeysBound, liveKeysIn } from "@repo/database/core/live-statement";
-import { MemberDatabaseSchema } from "@repo/database/core/member-database";
+import { MemberDatabaseSchema, ScopedDatabaseSchema } from "@repo/database/core/member-database";
 import {
   Database,
   type DatabaseClient,
@@ -8,7 +8,12 @@ import {
   queryBuilder,
   type StoreFailure,
 } from "@repo/database/core/query";
-import { type MemberDatabase, memberDb, scopedDb } from "@repo/database/core/scoped-db";
+import {
+  type MemberDatabase,
+  memberDb,
+  type ScopedDatabase,
+  scopedDb,
+} from "@repo/database/core/scoped-db";
 import { CURRENT_TXID } from "@repo/database/core/txid";
 import { AGENT_SHOWN_NAME, containing } from "@repo/database/models/agent-store";
 import { deletingAttachments } from "@repo/database/models/attachment-blob-tombstones";
@@ -21,7 +26,11 @@ import {
   storedAttachmentColumns,
 } from "@repo/database/models/attachment-body";
 import { InstantColumnSchema } from "@repo/database/models/columns";
-import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
+import {
+  armDueCheck,
+  DUE_CHECK_KIND,
+  transactionArmingDueChecks,
+} from "@repo/database/models/due-checks";
 import { fromMessageReachedBy, threadFromMessage } from "@repo/database/models/from-message";
 import { AGENT_HOME_REPOSITORY } from "@repo/database/models/home-repository";
 import {
@@ -40,7 +49,7 @@ import {
   quietTaskChecksTried,
   tasksHeldByManagerAsk,
 } from "@repo/database/models/task-stalls";
-import { markAskSettledInThread } from "@repo/database/models/thread-reads";
+import { ASK_MARK, markAsksInThreads } from "@repo/database/models/thread-reads";
 import {
   agentReachableBy,
   agentReadableBy,
@@ -62,7 +71,12 @@ import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
-import { INBOX_ATTACHMENT_KIND } from "@repo/database/storage-vocabulary";
+import { threadRead } from "@repo/database/schemas/thread-read";
+import {
+  CLOSE_NOTICE,
+  type CloseNotice,
+  INBOX_ATTACHMENT_KIND,
+} from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
@@ -73,8 +87,10 @@ import {
   laterItemSync,
   memberSync,
   taskSync,
+  threadReadSync,
   userSync,
 } from "@repo/database/sync/tables";
+import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import type { AccountInboxEntry, AccountInboxTask } from "@repo/features/account-inbox-wire";
 import {
   AGENT_KIND,
@@ -135,6 +151,7 @@ import { INBOX_RECENT } from "@repo/features/live-wire";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { insideCode } from "@repo/features/mention-link";
+import { NO_OWNER } from "@repo/features/owner-wire";
 import { unreadThroughOf } from "@repo/features/read-mark";
 import {
   type RecordingComparisonWire,
@@ -153,6 +170,7 @@ import {
 } from "@repo/features/video-signature";
 import { withVia, writeViaRowFields } from "@repo/features/write-via";
 import { isUuid, Viewer } from "@repo/wire";
+import { sentLineId } from "@repo/wire/host-ids";
 import {
   and,
   asc,
@@ -167,6 +185,7 @@ import {
   isNotNull,
   isNull,
   like,
+  lte,
   max,
   ne,
   not,
@@ -178,7 +197,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { type AnyPgColumn, type AnyPgTable, alias, type SelectedFields } from "drizzle-orm/pg-core";
-import { Data, DateTime, Effect, Option, Result, Schema } from "effect";
+import { Data, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import type { AgentViewer } from "../agents/answer-reach.js";
 import { causeOfThread, linkCause, type WorkCause } from "../agents/coder-host/from-message.js";
@@ -203,6 +222,7 @@ import {
 import type { BlobStoreFailure } from "../storage/blob-store.js";
 import type { SyncMoved } from "../sync/live-query.js";
 import { CHAT_THREAD, REPLACED_BY, REPLACED_IN_THREAD } from "./replaced-by.js";
+import { INBOX_UNDO_WINDOW } from "./undo-window.js";
 
 export type InboxStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -240,6 +260,7 @@ export interface InboxStamp {
 export interface StoredInboxItem {
   readonly item: InboxItem;
   readonly answerKey: string | null;
+  readonly closeNotice: CloseNotice | null;
 }
 
 interface HeldFile {
@@ -318,7 +339,7 @@ function pairedAfterColumn(column: AnyPgColumn): SQL {
   return sql`${PAIRED_AFTER}.${sql.identifier(column.name)}`;
 }
 
-export const NOT_A_PAIRED_BEFORE = sql`not exists (select 1 from ${attachment} as ${PAIRED_AFTER} where ${pairedAfterColumn(attachment.inboxMessageId)} = ${qualified(attachment, attachment.inboxMessageId)} and ${pairedAfterColumn(attachment.comparison)} ->> 'beforeId' = ${qualified(attachment, attachment.id)}::text)`;
+const NOT_A_PAIRED_BEFORE = sql`not exists (select 1 from ${attachment} as ${PAIRED_AFTER} where ${pairedAfterColumn(attachment.inboxMessageId)} = ${qualified(attachment, attachment.inboxMessageId)} and ${pairedAfterColumn(attachment.comparison)} ->> 'beforeId' = ${qualified(attachment, attachment.id)}::text)`;
 
 const MESSAGE_FILES = sql`(select coalesce(jsonb_agg(jsonb_build_object('attachmentId', ${attachment.id}, 'name', ${attachment.name}, 'mediaType', ${attachment.contentType}, 'width', ${attachment.width}, 'height', ${attachment.height}, 'marks', ${attachment.marks}, 'comparison', ${attachment.comparison}) order by ${attachment.position}), '[]'::jsonb) from ${attachment} where ${attachment.inboxMessageId} = ${MESSAGE.id} and ${NOT_A_PAIRED_BEFORE})`;
 
@@ -401,20 +422,66 @@ const READ = {
   markedUnread: qualified(inboxItemRead, inboxItemRead.markedUnread),
 };
 
-function unreadFor(readerId: string): SQL<boolean> {
-  const noMarker = sql`${ITEM_UPDATED_AT} > coalesce(${ITEM_READ_THROUGH}, '-infinity'::timestamptz)`;
+const THREAD_MARK = {
+  userId: qualified(threadRead, threadRead.userId),
+  agentId: qualified(threadRead, threadRead.agentId),
+  threadKind: qualified(threadRead, threadRead.threadKind),
+  threadId: qualified(threadRead, threadRead.threadId),
+  readThrough: qualified(threadRead, threadRead.readThrough),
+  markedUnread: qualified(threadRead, threadRead.markedUnread),
+};
 
-  return sql<boolean>`coalesce((select ${READ.markedUnread} or ${ITEM_UPDATED_AT} > coalesce(greatest(${READ.readThrough}, ${ITEM_READ_THROUGH}), '-infinity'::timestamptz) from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}), ${noMarker})`;
+const ASKED_TABLE = alias(inboxMessage, "asked_message");
+
+const FROM_ASKED = sql`${inboxMessage} as ${ASKED_TABLE}`;
+
+const ASKED = chatColumnsOf(ASKED_TABLE);
+
+const IS_ASKED = sql`${ASKED.agentId} = ${qualified(inboxItem, inboxItem.agentId)} and ${ASKED.id} = ${qualified(inboxItem, inboxItem.key)} and ${ASKED_TABLE.itemId} = ${ITEM_ID}`;
+
+const IN_THREAD = sql<boolean>`exists (select 1 from ${FROM_ASKED} where ${IS_ASKED})`;
+
+const OWN = {
+  newAt: sql`own_mark.new_at`,
+  readThrough: sql`own_mark.read_through`,
+  markedUnread: sql`own_mark.marked_unread`,
+};
+
+const KEPT_FROM_FLATTENING_TO_A_JOIN = sql`limit 1`;
+
+function ownMark(readerId: string): SQL {
+  return sql`(
+    select
+      coalesce(${ASKED.createdAt}, ${ITEM_UPDATED_AT}) as new_at,
+      coalesce(${THREAD_MARK.readThrough}, ${READ.readThrough}) as read_through,
+      coalesce(${THREAD_MARK.markedUnread}, ${READ.markedUnread}, false) as marked_unread
+    from (select 1) as item
+    left join ${FROM_ASKED} on ${IS_ASKED}
+    left join lateral (
+      select ${THREAD_MARK.readThrough}, ${THREAD_MARK.markedUnread}
+      from ${threadRead}
+      where ${THREAD_MARK.userId} = ${readerId}
+        and ${THREAD_MARK.agentId} = ${ASKED.agentId}
+        and ${THREAD_MARK.threadKind} = ${THREAD_KIND.MANAGER_CHAT}
+        and ${THREAD_MARK.threadId} = coalesce(${ASKED.threadRoot}, ${ASKED.id})
+      ${KEPT_FROM_FLATTENING_TO_A_JOIN}
+    ) as ${threadRead} on true
+    left join ${inboxItemRead} on ${ASKED.id} is null
+      and ${READ.itemId} = ${ITEM_ID}
+      and ${READ.userId} = ${readerId}
+  ) as own_mark`;
+}
+
+function unreadFor(readerId: string): SQL<boolean> {
+  return sql<boolean>`(select ${OWN.markedUnread} or ${OWN.newAt} > coalesce(greatest(${OWN.readThrough}, ${ITEM_READ_THROUGH}), '-infinity'::timestamptz) from ${ownMark(readerId)})`;
 }
 
 function markedUnreadFor(readerId: string): SQL<boolean> {
-  return sql<boolean>`coalesce((select ${READ.markedUnread} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}), false)`;
+  return sql<boolean>`(select ${OWN.markedUnread} from ${ownMark(readerId)})`;
 }
 
 function readThroughFor(readerId: string): SQL<Date | null> {
-  const own = sql`from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}`;
-
-  return sql<Date | null>`case when exists (select 1 ${own}) then (select case when ${READ.markedUnread} then ${READ.readThrough} else greatest(${READ.readThrough}, ${ITEM_READ_THROUGH}) end ${own}) else ${ITEM_READ_THROUGH} end`;
+  return sql<Date | null>`(select case when ${OWN.markedUnread} then ${OWN.readThrough} else greatest(${OWN.readThrough}, ${ITEM_READ_THROUGH}) end from ${ownMark(readerId)})`;
 }
 
 function readThroughMillisFor(readerId: string): SQL<number | null> {
@@ -516,6 +583,7 @@ const INBOX_ITEM_COLUMNS = {
     string | null
   >`(select "name" from ${user} where ${user.id} = ${inboxItem.answeredBy})`,
   closedReason: inboxItem.closedReason,
+  closeNotice: inboxItem.closeNotice,
   closedBy: inboxItem.closedBy,
   closedByName: sql<
     string | null
@@ -602,6 +670,7 @@ const InboxRowSchema = Schema.Struct({
   answeredBy: Schema.NullOr(Schema.String),
   answeredByName: Schema.NullOr(Schema.String),
   closedReason: Schema.NullOr(Schema.String),
+  closeNotice: Schema.NullOr(Schema.Literals(Object.values(CLOSE_NOTICE))),
   closedBy: Schema.NullOr(Schema.String),
   closedByName: Schema.NullOr(Schema.String),
   replacedBy: Schema.NullOr(inboxReplacementSchema),
@@ -668,6 +737,7 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
       ...(row.setAside ? { setAside: true } : undefined),
     },
     answerKey: row.answerKey,
+    closeNotice: row.closeNotice,
   };
 }
 
@@ -1294,6 +1364,46 @@ const findOpenAsksInThread = SqlSchema.findAll({
     ),
 });
 
+const findAskRepliedTo = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    ...AgentKeySchema.fields,
+    threadRoot: Schema.String,
+    clientKey: Schema.String,
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, agentId, threadRoot, clientKey }) => {
+    const answeredByIt = sql`${inboxItem.answerKey} is not distinct from ${clientKey}`;
+
+    const sentBefore = queryBuilder
+      .select({ id: CHAT_SIBLING.id })
+      .from(CHAT_SIBLING_TABLE)
+      .where(and(eq(CHAT_SIBLING.agentId, agentId), eq(CHAT_SIBLING_TABLE.clientKey, clientKey)));
+
+    return Database.use((db) =>
+      db
+        .select({ id: inboxItem.id })
+        .from(inboxItem)
+        .where(
+          and(
+            eq(inboxItem.userId, userId),
+            eq(inboxItem.agentId, agentId),
+            inArray(inboxItem.key, chatThreadIds(agentId, threadRoot)),
+            or(
+              answeredByIt,
+              and(
+                eq(inboxItem.status, INBOX_STATUS.OPEN),
+                isNotNull(inboxItem.openAskMessageId),
+                notExists(sentBefore),
+              ),
+            ),
+          ),
+        )
+        .orderBy(desc(answeredByIt), desc(inboxItem.postedAt))
+        .limit(1),
+    );
+  },
+});
+
 const closeThreadAsks = SqlSchema.findAll({
   Request: Schema.Struct({ ...AgentKeySchema.fields, messageId: Schema.String, now: Schema.Date }),
   Result: Schema.Struct({ id: Schema.String, key: Schema.String }),
@@ -1575,7 +1685,7 @@ const findWaitingItems = SqlSchema.findAll({
           agentId: inboxItem.agentId,
           agentTitle: agentTable.title,
           agentModel: agentTable.model,
-          startedBy: agentTable.userId,
+          startedBy: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`,
           waitsOn: WAITS_ON,
           title: inboxItem.title,
           revision: inboxItem.revision,
@@ -1764,7 +1874,7 @@ export function accountInboxLiveStatements(userId: string, reached: SQL) {
         agentId: inboxItem.agentId,
         agentTitle: agentTable.title,
         agentModel: agentTable.model,
-        startedBy: agentTable.userId,
+        startedBy: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`,
         waitsOn: WAITS_ON,
         title: inboxItem.title,
         revision: inboxItem.revision,
@@ -1795,7 +1905,7 @@ export function accountInboxLiveStatements(userId: string, reached: SQL) {
         agentId: inboxItem.agentId,
         agentTitle: agentTable.title,
         agentModel: agentTable.model,
-        startedBy: agentTable.userId,
+        startedBy: sql<string>`coalesce(${agentTable.userId}, ${NO_OWNER})`,
         waitsOn: WAITS_ON,
         automationId: outerJoined(automation.id),
         automationName: outerJoined(automation.name),
@@ -1890,15 +2000,49 @@ function openAskOf(read: SQL | undefined): SQL {
   );
 }
 
+function ofMessages(where: SQL): SQL {
+  return inArray(
+    attachment.inboxMessageId,
+    queryBuilder.select({ id: inboxMessage.id }).from(inboxMessage).where(where),
+  );
+}
+
+export function filesStatement(where: SQL) {
+  return filesWhere(ofMessages(where));
+}
+
+export function filesWhere(where: SQL) {
+  return liveRowsStatement(
+    SCOPE_INBOX_PARTS.files,
+    {
+      ordered: false,
+      columns: {
+        attachmentId: attachment.id,
+        messageId: attachment.inboxMessageId,
+        name: columnAs<string>(attachment.name),
+        mediaType: attachment.contentType,
+        width: attachment.width,
+        height: attachment.height,
+        marks: attachment.marks,
+        comparison: attachment.comparison,
+        position: attachment.position,
+      },
+    },
+    (selection) =>
+      queryBuilder.select(selection).from(attachment).where(and(where, NOT_A_PAIRED_BEFORE)),
+  );
+}
+
 function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?: SQL) {
   const readerId = reader.userId;
   const itemIds = queryBuilder.select({ id: inboxItem.id }).from(inboxItem).where(read);
 
-  const latestMessage = and(
-    inArray(inboxMessage.itemId, itemIds),
-    chosen ?? windowMessages(qualified(inboxMessage, inboxMessage.itemId)),
-    messageShown(inboxMessage),
-  );
+  const latestMessage =
+    and(
+      inArray(inboxMessage.itemId, itemIds),
+      chosen ?? windowMessages(qualified(inboxMessage, inboxMessage.itemId)),
+      messageShown(inboxMessage),
+    ) ?? sql`false`;
 
   const columns = {
     id: inboxItem.id,
@@ -1971,38 +2115,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
     (selection) => queryBuilder.select(selection).from(inboxMessage).where(latestMessage),
   );
 
-  const files = liveRowsStatement(
-    SCOPE_INBOX_PARTS.files,
-    {
-      ordered: false,
-      columns: {
-        attachmentId: attachment.id,
-        messageId: attachment.inboxMessageId,
-        name: columnAs<string>(attachment.name),
-        mediaType: attachment.contentType,
-        width: attachment.width,
-        height: attachment.height,
-        marks: attachment.marks,
-        comparison: attachment.comparison,
-        position: attachment.position,
-      },
-    },
-    (selection) =>
-      queryBuilder
-        .select(selection)
-        .from(attachment)
-        .where(
-          and(
-            inArray(
-              attachment.inboxMessageId,
-              queryBuilder.select({ id: MESSAGE.id }).from(inboxMessage).where(latestMessage),
-            ),
-            NOT_A_PAIRED_BEFORE,
-          ),
-        ),
-  );
-
-  return { items, messages, files };
+  return { items, messages, files: filesStatement(latestMessage) };
 }
 
 export function accountItemsLiveStatements(reader: AccountItemsReader, since: Date) {
@@ -2056,19 +2169,14 @@ function withinWindow(reader: AccountItemsReader): SQL {
 
 export function accountSettledFrom(db: MemberDatabase): InboxStoreEffect<number> {
   const activity = sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt})`;
-  const key = sql<number>`floor(extract(epoch from ${activity}) * 1000)::float8`;
   const carried = unreadCarriedFor(db.userId, UNREAD_CARRIED.WAITING_ON_READER);
 
   const read = db
-    .selectInboxItems(
-      { key },
-      and(
-        ne(inboxItem.status, INBOX_STATUS.OPEN),
-        isNull(remindAtFor(db.userId)),
-        sql`not coalesce(${carried}, false)`,
-      ),
+    .selectNewestInboxItems(
+      { at: activity, among: SETTLED },
+      (at) => sql<number>`floor(extract(epoch from ${at}) * 1000)::float8`,
+      and(isNull(remindAtFor(db.userId)), sql`not coalesce(${carried}, false)`),
     )
-    .orderBy(desc(key))
     .offset(INBOX_RECENT.SETTLED_COUNT - 1)
     .limit(1);
 
@@ -2199,6 +2307,28 @@ function stampsAndItemsOf(
   return { stamps, ...itemsLiveStatements(reader, whole) };
 }
 
+function threadMarkedItems(moved: SyncMoved): SQL | undefined {
+  const threads = moved.keys(threadReadSync, threadRead.threadId);
+
+  if (threads.length === 0) return undefined;
+
+  return inArray(
+    inboxItem.id,
+    queryBuilder
+      .select({ id: inboxMessage.itemId })
+      .from(inboxMessage)
+      .where(
+        and(
+          liveKeysIn(inboxMessage.agentId, moved.keys(threadReadSync, threadRead.agentId)),
+          or(
+            liveKeysIn(inboxMessage.chatId, threads),
+            liveKeysIn(inboxMessage.threadRoot, threads),
+          ),
+        ),
+      ),
+  );
+}
+
 function remindedItems(moved: SyncMoved): SQL | undefined {
   const messages = moved.keys(laterItemSync, laterItem.messageId);
 
@@ -2243,6 +2373,7 @@ function movedItems(moved: SyncMoved): SQL {
       members.length === 0 ? undefined : inArray(inboxItem.taskId, assigned),
       members.length === 0 ? undefined : inArray(inboxItem.id, authored),
       remindedItems(moved),
+      threadMarkedItems(moved),
     ) ?? sql`false`
   );
 }
@@ -2281,8 +2412,10 @@ export function accountItemsDeltaStatements(
 ) {
   const moves = movesReader(reader);
 
-  if (!paged) return accountItemsOf(moves, movedItems(moved), sql`true`);
-  const carried = and(accountItemsCarried(moves), movedItems(moved));
+  const heldPastWindow = threadMarkedItems(moved);
+  const carried = and(reader.reached, or(withinWindow(moves), heldPastWindow), movedItems(moved));
+
+  if (!paged) return stampsAndItemsOf(reader, carried);
 
   return {
     stamps: stampsAndItemsOf(reader, carried).stamps,
@@ -2489,6 +2622,7 @@ function movedTaskItems(taskId: string, moved: SyncMoved): SQL {
       itemsOf(attachment.inboxItemId, attachment, attachment.id, files),
       itemsOf(inboxItemRead.itemId, inboxItemRead, inboxItemRead.id, marks),
       remindedItems(moved),
+      threadMarkedItems(moved),
       liveKeysIn(inboxItem.addresseeId, members),
       assigned,
       whole,
@@ -2703,7 +2837,7 @@ const upsertRead = SqlSchema.findOneOption({
               readThrough: inboxItem.updatedAt,
               markedUnread: sql<boolean>`false`.as(inboxItemRead.markedUnread.name),
             },
-            eq(inboxItem.id, itemId),
+            and(eq(inboxItem.id, itemId), not(IN_THREAD)),
           ),
         )
         .onConflictDoUpdate({
@@ -2729,7 +2863,7 @@ const upsertUnread = SqlSchema.findOneOption({
               userId: sql<string>`${db.userId}::text`.as(inboxItemRead.userId.name),
               markedUnread: sql<boolean>`true`.as(inboxItemRead.markedUnread.name),
             },
-            eq(inboxItem.id, itemId),
+            and(eq(inboxItem.id, itemId), not(IN_THREAD)),
           ),
         )
         .onConflictDoUpdate({
@@ -2755,7 +2889,7 @@ const upsertSeen = SqlSchema.findOneOption({
               userId: sql<string>`${db.userId}::text`.as(inboxItemRead.userId.name),
               readThrough: inboxItem.updatedAt,
             },
-            eq(inboxItem.id, itemId),
+            and(eq(inboxItem.id, itemId), not(IN_THREAD)),
           ),
         )
         .onConflictDoUpdate({
@@ -2803,7 +2937,7 @@ const upsertUnreadThrough = SqlSchema.findOneOption({
               ),
               markedUnread: sql<boolean>`true`.as(inboxItemRead.markedUnread.name),
             },
-            eq(inboxItem.id, itemId),
+            and(eq(inboxItem.id, itemId), not(IN_THREAD)),
           ),
         )
         .onConflictDoUpdate({
@@ -2814,6 +2948,37 @@ const upsertUnreadThrough = SqlSchema.findOneOption({
         .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
     ),
 });
+
+type ReaderItem = typeof ReaderItemSchema.Type;
+
+function markedOn(
+  item: InboxStoreEffect<Option.Option<typeof MarkedSchema.Type>>,
+  { db, itemId }: ReaderItem,
+  mark: Parameters<typeof markAsksInThreads>[2],
+  unreadThrough?: Date,
+): InboxStoreEffect<Option.Option<{ readonly txid: string }>> {
+  return Effect.flatMap(item, (marked) =>
+    Option.isSome(marked)
+      ? Effect.succeed(marked)
+      : Effect.map(
+          markAsksInThreads(db, eq(inboxItem.id, itemId), mark, unreadThrough),
+          ([thread]) => Option.fromUndefinedOr(thread),
+        ),
+  );
+}
+
+const markItemRead = (request: ReaderItem) => markedOn(upsertRead(request), request, ASK_MARK.READ);
+
+const markItemSettled = (request: ReaderItem) =>
+  markedOn(upsertRead(request), request, ASK_MARK.SETTLED);
+
+const markItemSeen = (request: ReaderItem) => markedOn(upsertSeen(request), request, ASK_MARK.SEEN);
+
+const markItemUnread = (request: ReaderItem) =>
+  markedOn(upsertUnread(request), request, ASK_MARK.UNREAD);
+
+const markItemUnreadThrough = (request: ReaderItem, through: Date) =>
+  markedOn(upsertUnreadThrough({ ...request, through }), request, ASK_MARK.UNREAD, through);
 
 const findReaderUnread = SqlSchema.findOneOption({
   Request: ReaderItemSchema,
@@ -2846,6 +3011,7 @@ const upsertAllRead = SqlSchema.findAll({
             and(
               workspaceId === null ? undefined : eq(inboxItem.organizationId, workspaceId),
               unreadFor(db.userId),
+              not(IN_THREAD),
             ),
           ),
         )
@@ -2970,10 +3136,11 @@ const memberCloseItem = SqlSchema.findOneOption({
     itemId: Schema.String,
     revision: Schema.Number,
     closeKey: Schema.String,
+    closeNotice: Schema.NullOr(Schema.Literals(Object.values(CLOSE_NOTICE))),
     now: Schema.Date,
   }),
   Result: Schema.Struct({ id: Schema.String, txid: Schema.String }),
-  execute: ({ db, itemId, revision, closeKey, now }) =>
+  execute: ({ db, itemId, revision, closeKey, closeNotice, now }) =>
     db
       .updateInboxItems(
         {
@@ -2982,6 +3149,7 @@ const memberCloseItem = SqlSchema.findOneOption({
             answerKey: closeKey,
             closedBy: db.userId,
             closedReason: null,
+            closeNotice,
             settledAt: now,
           }),
           updatedAt: now,
@@ -3617,6 +3785,16 @@ export interface OpenAskInThread {
   readonly text: string;
 }
 
+export function askRepliedTo(
+  agent: Pick<InboxAgent, "userId" | "agentId">,
+  reply: { readonly threadRoot: string; readonly clientKey: string },
+): InboxStoreEffect<Option.Option<string>> {
+  return Effect.map(
+    findAskRepliedTo({ ...agent, ...reply }),
+    Option.map(({ id }) => id),
+  );
+}
+
 export function openAsksInThread(
   agent: Pick<InboxAgent, "userId" | "agentId">,
   key: string,
@@ -3828,7 +4006,7 @@ export function readInboxItemHome(
 }
 
 function markerFound(
-  marked: Option.Option<typeof MarkedSchema.Type>,
+  marked: Option.Option<{ readonly txid: string }>,
   request: typeof ReaderItemSchema.Type,
 ): InboxStoreEffect<InboxMarked | false> {
   if (Option.isSome(marked)) return Effect.succeed({ txid: marked.value.txid });
@@ -3842,7 +4020,7 @@ export function markInboxItemRead(
 ): InboxStoreEffect<InboxMarked | false> {
   const request = { db, itemId };
 
-  return Effect.flatMap(upsertRead(request), (marked) => markerFound(marked, request));
+  return Effect.flatMap(markItemRead(request), (marked) => markerFound(marked, request));
 }
 
 export function markInboxItemUnread(
@@ -3851,7 +4029,7 @@ export function markInboxItemUnread(
 ): InboxStoreEffect<InboxMarked | false> {
   const request = { db, itemId };
 
-  return Effect.flatMap(upsertUnread(request), (marked) => markerFound(marked, request));
+  return Effect.flatMap(markItemUnread(request), (marked) => markerFound(marked, request));
 }
 
 export function markInboxItemSeen(
@@ -3861,7 +4039,7 @@ export function markInboxItemSeen(
   const request = { db, itemId };
 
   return Effect.gen(function* () {
-    const marked = yield* markerFound(yield* upsertSeen(request), request);
+    const marked = yield* markerFound(yield* markItemSeen(request), request);
 
     if (marked === false) return false;
     const read = yield* findReaderUnread(request);
@@ -3880,7 +4058,7 @@ export function markInboxItemUnreadFrom(
 
     if (Option.isNone(sent)) return false;
     const through = new Date(unreadThroughOf(sent.value.createdAt.getTime()));
-    const marked = yield* upsertUnreadThrough({ db, itemId, through });
+    const marked = yield* markItemUnreadThrough({ db, itemId }, through);
 
     return yield* markerFound(marked, { db, itemId });
   });
@@ -3950,6 +4128,20 @@ export function markInboxRead(
   });
 }
 
+export function markUnreadAsksRead(
+  db: MemberDatabase,
+  workspaceId: string | undefined,
+): InboxStoreEffect<ReadonlyArray<{ readonly txid: string }>> {
+  return markAsksInThreads(
+    db,
+    and(
+      workspaceId === undefined ? undefined : eq(inboxItem.organizationId, workspaceId),
+      unreadFor(db.userId),
+    ),
+    ASK_MARK.READ,
+  );
+}
+
 function reopenAskOrNone(itemId: string, messageId: string): InboxStoreEffect<void> {
   return Effect.gen(function* () {
     const opened = yield* standAsk({
@@ -4012,7 +4204,7 @@ export function withdrawInboxAnswer(
         yield* deleteMessage({ itemId, clientKey: answerKey });
       }
 
-      yield* upsertRead({ db, itemId });
+      yield* markItemRead({ db, itemId });
       yield* receipt;
 
       return Option.map(yield* findItem({ db, itemId }), (row) => storedItem(row, db.userId).item);
@@ -4030,6 +4222,7 @@ export function closeInboxItemAsMember(
     readonly files: readonly AgentAttachment[];
     readonly id?: string | undefined;
     readonly kept?: boolean;
+    readonly noticeHeld?: boolean;
   } = {
     text: "",
     files: [],
@@ -4044,6 +4237,7 @@ export function closeInboxItemAsMember(
           files,
           id: note.id,
           kept: note.kept === true,
+          noticeHeld: note.noticeHeld === true,
         }),
         (closed) => Option.some(closed.agentId),
       ),
@@ -4052,6 +4246,16 @@ export function closeInboxItemAsMember(
 }
 
 class CloseNoteTaken extends Data.TaggedError("CloseNoteTaken") {}
+
+const CLOSE_UNTOLD = inArray(inboxItem.closeNotice, [CLOSE_NOTICE.HELD, CLOSE_NOTICE.TELLING]);
+
+function closeNoticeDueAt(settledAt: Date): number {
+  return settledAt.getTime() + Duration.toMillis(INBOX_UNDO_WINDOW);
+}
+
+function closeNoticeSettledAt(dueAt: number): Date {
+  return new Date(dueAt - Duration.toMillis(INBOX_UNDO_WINDOW));
+}
 
 function closeAsMember(
   db: MemberDatabase,
@@ -4063,59 +4267,126 @@ function closeAsMember(
     readonly files: readonly MessageFile[];
     readonly id?: string | undefined;
     readonly kept: boolean;
+    readonly noticeHeld: boolean;
   },
 ): InboxStoreEffect<Option.Option<InboxItemWritten>> {
   const noted = note.kept || note.text !== "" || note.files.length > 0;
   const { id } = note;
 
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client
-      .withTransaction(
-        Effect.gen(function* () {
-          const now = yield* DateTime.nowAsDate;
+  return transactionArmingDueChecks(
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
 
-          if (yield* keyTaken(itemId, closeKey)) return Option.none();
-          const closed = yield* memberCloseItem({ db, itemId, revision, closeKey, now });
+      if (yield* keyTaken(itemId, closeKey)) return Option.none();
 
-          if (Option.isNone(closed)) return Option.none();
+      const closed = yield* memberCloseItem({
+        db,
+        itemId,
+        revision,
+        closeKey,
+        closeNotice: note.noticeHeld ? CLOSE_NOTICE.HELD : null,
+        now,
+      });
 
-          const kept =
-            !noted ||
-            (yield* keptMemberMessage({
-              userId: db.userId,
-              itemId,
-              clientKey: closeKey,
-              words: note.text,
-              files: note.files,
-              answers: null,
-              now,
-              id,
-            }));
+      if (Option.isNone(closed)) return Option.none();
 
-          if (!kept) return yield* new CloseNoteTaken();
+      const kept =
+        !noted ||
+        (yield* keptMemberMessage({
+          userId: db.userId,
+          itemId,
+          clientKey: closeKey,
+          words: note.text,
+          files: note.files,
+          answers: null,
+          now,
+          id,
+        }));
 
-          const withdrawn = yield* settleOpenAsks({
-            itemId,
-            except: null,
-            status: INBOX_ASK_STATUS.WITHDRAWN,
-            withdrawnReason: null,
-            withdrawnAt: now.getTime(),
-            withdrawnBy: db.userId,
-          });
+      if (!kept) return yield* new CloseNoteTaken();
 
-          yield* finishSettledAsksLater(withdrawn);
-          yield* upsertRead({ db, itemId });
-          yield* markAskSettledInThread(db, itemId);
-          yield* writeReceiptKept;
-          const { txid } = closed.value;
+      const withdrawn = yield* settleOpenAsks({
+        itemId,
+        except: null,
+        status: INBOX_ASK_STATUS.WITHDRAWN,
+        withdrawnReason: null,
+        withdrawnAt: now.getTime(),
+        withdrawnBy: db.userId,
+      });
 
-          return Option.map(yield* findItem({ db, itemId }), (row) => ({
-            ...storedItem(row, db.userId).item,
-            txid,
-          }));
-        }),
-      )
-      .pipe(Effect.catchTag("CloseNoteTaken", () => Effect.succeedNone)),
+      yield* finishSettledAsksLater(withdrawn);
+
+      if (note.noticeHeld) {
+        yield* armDueCheck({
+          kind: DUE_CHECK_KIND.INBOX_CLOSE_NOTICE,
+          id: itemId,
+          dueAt: closeNoticeDueAt(now),
+        });
+      }
+
+      yield* markItemSettled({ db, itemId });
+      yield* writeReceiptKept;
+      const { txid } = closed.value;
+
+      return Option.map(yield* findItem({ db, itemId }), (row) => ({
+        ...storedItem(row, db.userId).item,
+        txid,
+      }));
+    }),
+  ).pipe(Effect.catchTag("CloseNoteTaken", () => Effect.succeedNone));
+}
+
+const claimCloseNotice = SqlSchema.findOneOption({
+  Request: Schema.Struct({ itemId: Schema.String, settledAt: Schema.Date }),
+  Result: Schema.Struct({
+    agentId: Schema.String,
+    closedBy: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ itemId, settledAt }) =>
+    Database.use((db) =>
+      db
+        .update(inboxItem)
+        .set({ closeNotice: CLOSE_NOTICE.TELLING })
+        .where(and(eq(inboxItem.id, itemId), eq(inboxItem.settledAt, settledAt), CLOSE_UNTOLD))
+        .returning({ agentId: inboxItem.agentId, closedBy: inboxItem.closedBy }),
+    ),
+});
+
+export function claimedCloseNotice(itemId: string, dueAt: number) {
+  return claimCloseNotice({ itemId, settledAt: closeNoticeSettledAt(dueAt) });
+}
+
+export function closeNoticeTold(itemId: string, dueAt: number): InboxStoreEffect<void> {
+  return Effect.asVoid(
+    Database.use((db) =>
+      db
+        .update(inboxItem)
+        .set({ closeNotice: CLOSE_NOTICE.TOLD })
+        .where(
+          and(
+            eq(inboxItem.id, itemId),
+            eq(inboxItem.settledAt, closeNoticeSettledAt(dueAt)),
+            eq(inboxItem.closeNotice, CLOSE_NOTICE.TELLING),
+          ),
+        ),
+    ),
+  );
+}
+
+export function overdueCloseNotices(dueBy: number, limit: number) {
+  return Effect.map(
+    Database.use((db) =>
+      db
+        .select({ id: inboxItem.id, settledAt: inboxItem.settledAt })
+        .from(inboxItem)
+        .where(and(CLOSE_UNTOLD, lte(inboxItem.settledAt, closeNoticeSettledAt(dueBy))))
+        .orderBy(inboxItem.settledAt)
+        .limit(limit),
+    ),
+    (rows) =>
+      rows.flatMap(({ id, settledAt }) =>
+        settledAt === null ? [] : [{ id, dueAt: closeNoticeDueAt(settledAt) }],
+      ),
   );
 }
 
@@ -4126,10 +4397,11 @@ const withdrawClose = SqlSchema.findOneOption({
     closeKey: Schema.String,
     closedReason: Schema.NullOr(Schema.String),
     openAsk: Schema.NullOr(Schema.String),
+    untold: Schema.Boolean,
     now: Schema.Date,
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ db, itemId, closeKey, closedReason, openAsk, now }) =>
+  execute: ({ db, itemId, closeKey, closedReason, openAsk, untold, now }) =>
     db
       .updateInboxItems(
         {
@@ -4143,6 +4415,9 @@ const withdrawClose = SqlSchema.findOneOption({
         and(
           eq(inboxItem.id, itemId),
           eq(inboxItem.answerKey, closeKey),
+          untold
+            ? or(isNull(inboxItem.closeNotice), eq(inboxItem.closeNotice, CLOSE_NOTICE.HELD))
+            : undefined,
           itemMovesTo(INBOX_STATUS.OPEN, [INBOX_STATUS.CLOSED]),
           closedReason === null
             ? isNull(inboxItem.closedReason)
@@ -4197,6 +4472,7 @@ export function withdrawInboxClose(
         closeKey,
         closedReason,
         openAsk,
+        untold: true,
         now,
       });
 
@@ -4204,7 +4480,7 @@ export function withdrawInboxClose(
       yield* deleteMessage({ itemId, clientKey: closeKey });
 
       if (openAsk !== null) yield* reopenAskOrNone(itemId, openAsk);
-      yield* upsertRead({ db, itemId });
+      yield* markItemRead({ db, itemId });
       yield* receipt;
 
       return Option.map(yield* findItem({ db, itemId }), (row) => storedItem(row, db.userId).item);
@@ -4269,7 +4545,7 @@ export function handOffInboxItem(
         });
 
         yield* finishSettledAsksLater(withdrawn);
-        yield* upsertRead({ db, itemId });
+        yield* markItemRead({ db, itemId });
         yield* writeReceiptKept;
         const { txid } = handed.value;
 
@@ -4404,7 +4680,7 @@ export function acknowledgeInboxItem(
         const nodded = yield* acknowledgeNotice({ db, itemId, revision, answerKey, now });
 
         if (Option.isNone(nodded)) return Option.none();
-        yield* upsertRead({ db, itemId });
+        yield* markItemRead({ db, itemId });
         yield* writeReceiptKept;
         const { txid } = nodded.value;
 
@@ -4590,8 +4866,7 @@ function answerAsk(
         });
 
         if (Option.isNone(answered)) return standing(INBOX_ASK_ANSWER.NOT_OPEN);
-        yield* upsertRead({ db, itemId });
-        yield* markAskSettledInThread(db, itemId);
+        yield* markItemSettled({ db, itemId });
         yield* keepAnswer({
           userId: db.userId,
           itemId,
@@ -4795,19 +5070,25 @@ const findOwnMessage = SqlSchema.findOneOption({
 
 const findChatAnswers = SqlSchema.findAll({
   Request: Schema.Struct({
-    db: MemberDatabaseSchema,
+    db: ScopedDatabaseSchema,
     agentId: Schema.String,
     messageIds: Schema.Array(Schema.String),
   }),
   Result: Schema.Struct({
     id: Schema.String,
+    key: Schema.String,
     answers: inboxAnswersSchema,
     ask: Schema.NullOr(inboxReadAskSchema),
   }),
   execute: ({ db, agentId, messageIds }) =>
     db
       .selectInboxItems(
-        { id: inboxMessage.id, answers: inboxMessage.answers, ask: ASK_MESSAGE.ask },
+        {
+          id: inboxMessage.id,
+          key: inboxItem.key,
+          answers: inboxMessage.answers,
+          ask: ASK_MESSAGE.ask,
+        },
         and(
           inArray(inboxMessage.id, messageIds),
           isNotNull(inboxMessage.answers),
@@ -4825,12 +5106,13 @@ const findChatAnswers = SqlSchema.findAll({
 });
 
 export interface ChatAnswer {
+  readonly key: string;
   readonly ask: InboxAsk | undefined;
   readonly answers: InboxAnswers;
 }
 
 export function readChatAnswers(
-  db: MemberDatabase,
+  db: ScopedDatabase,
   agentId: string,
   messageIds: readonly string[],
 ): InboxStoreEffect<ReadonlyMap<string, ChatAnswer>> {
@@ -4842,10 +5124,70 @@ export function readChatAnswers(
       new Map(
         rows.map((row) => [
           row.id,
-          { ask: row.ask === null ? undefined : knownAsk(row.ask), answers: row.answers },
+          {
+            key: row.key,
+            ask: row.ask === null ? undefined : knownAsk(row.ask),
+            answers: row.answers,
+          },
         ]),
       ),
   );
+}
+
+const findThreadLines = SqlSchema.findAll({
+  Request: Schema.Struct({
+    db: ScopedDatabaseSchema,
+    agentId: Schema.String,
+    itemId: Schema.String,
+  }),
+  Result: Schema.Struct({
+    key: Schema.String,
+    clientKey: Schema.NullOr(Schema.String),
+    answers: Schema.NullOr(inboxAnswersSchema),
+    ask: Schema.NullOr(inboxReadAskSchema),
+  }),
+  execute: ({ db, agentId, itemId }) =>
+    db
+      .selectInboxItems(
+        {
+          key: inboxItem.key,
+          clientKey: inboxMessage.clientKey,
+          answers: inboxMessage.answers,
+          ask: ASK_MESSAGE.ask,
+        },
+        and(eq(inboxItem.id, itemId), eq(inboxItem.agentId, agentId)),
+      )
+      .innerJoin(inboxMessage, eq(inboxItem.id, inboxMessage.itemId))
+      .leftJoin(
+        ASK_MESSAGE,
+        and(
+          eq(ASK_MESSAGE.itemId, inboxMessage.itemId),
+          eq(sql`${ASK_MESSAGE.id}::text`, sql`${inboxMessage.answers} ->> 'ask'`),
+        ),
+      ),
+});
+
+export interface ThreadLineRead {
+  readonly key: string;
+  readonly answer: ChatAnswer | undefined;
+}
+
+export function readThreadLine(
+  db: ScopedDatabase,
+  agentId: string,
+  line: { readonly itemId: string; readonly lineId: string },
+): InboxStoreEffect<Option.Option<ThreadLineRead>> {
+  return Effect.map(findThreadLines({ db, agentId, itemId: line.itemId }), (rows) => {
+    const row = rows.find(
+      ({ clientKey }) => clientKey !== null && sentLineId(clientKey) === line.lineId,
+    );
+
+    if (row === undefined) return Option.none();
+    const { key, answers } = row;
+    const ask = row.ask === null ? undefined : knownAsk(row.ask);
+
+    return Option.some({ key, answer: answers === null ? undefined : { key, ask, answers } });
+  });
 }
 
 const MessageEditSchema = Schema.Struct({
@@ -5003,6 +5345,7 @@ function answerResolved(resolve: ResolveEdited, now: Date): InboxStoreEffect<voi
       itemId,
       closeKey,
       closedReason: null,
+      untold: false,
       openAsk: askId,
       now,
     });
@@ -5042,7 +5385,14 @@ function resolveAgain(resolve: ResolveEdited, now: Date): InboxStoreEffect<void>
 
     if (Option.isNone(reopened)) return;
     const { revision } = yield* itemAsWritten(userId, itemId);
-    yield* memberCloseItem({ db, itemId, revision, closeKey, now: at });
+    yield* memberCloseItem({
+      db,
+      itemId,
+      revision,
+      closeKey,
+      closeNotice: null,
+      now: at,
+    });
   });
 }
 
@@ -5148,7 +5498,7 @@ function wroteMessage(
     if (member !== undefined) {
       const { userId, clientKey: answerKey, revision } = member;
       const db = yield* memberDb(userId);
-      yield* upsertRead({ db, itemId });
+      yield* markItemRead({ db, itemId });
 
       if (revision !== undefined) {
         yield* acknowledgeNotice({ db, itemId, revision, answerKey, now });
@@ -5518,7 +5868,7 @@ function startThread(
             now,
           })),
         );
-        yield* upsertRead({ db, itemId });
+        yield* markItemRead({ db, itemId });
         const item = yield* itemAsWritten(db.userId, itemId, db.userId);
 
         return Option.some({ item, outcome: INBOX_MESSAGE_OUTCOME.WRITTEN });

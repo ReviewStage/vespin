@@ -11,10 +11,13 @@ import {
   Inline,
   POPOVER_ALIGN,
   POPOVER_WIDTH,
+  SETTINGS_ROW_CONTROLS,
   SETTINGS_SKELETON_CONTROL,
+  SettingsRow,
   type SettingsRowSkeletonLayout,
   SettingsRowsSkeleton,
   SettingsSection,
+  usePhoneSettingsRows,
 } from "@repo/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -25,11 +28,16 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { HarnessMark } from "../harness-mark.js";
 import { useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { ReadFailed } from "./marks.js";
-import { Picker } from "./picker-row.js";
+import { Picker, PickerRow } from "./picker-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { UsageActivitySection } from "./usage-activity.js";
 import { UsageOverview } from "./usage-overview.js";
-import { defaultUsageRange, UsageRangePicker, usageToday } from "./usage-range.js";
+import {
+  defaultUsageRange,
+  USAGE_RANGE_LABEL,
+  UsageRangePicker,
+  usageToday,
+} from "./usage-range.js";
 import { UsageTokenBreakdown } from "./usage-token-breakdown.js";
 
 const ALL_MEMBERS = "";
@@ -72,11 +80,12 @@ function UsageMemberPicker({
   member: string | undefined;
   onMember: (member: string | undefined) => void;
 }): React.JSX.Element {
+  const Drawn = usePhoneSettingsRows() ? PickerRow : Picker;
   const sorted = [...members].toSorted((one, other) => one.name.localeCompare(other.name));
   const selected = member === undefined ? undefined : sorted.find((each) => each.userId === member);
 
   return (
-    <Picker
+    <Drawn
       label={WORDS.PERSON}
       value={selected?.userId ?? ALL_MEMBERS}
       valueLabel={selected?.name ?? WORDS.ALL_MEMBERS}
@@ -119,8 +128,10 @@ function UsageProviderPicker({
   provider: ModelProvider | undefined;
   onProvider: (provider: ModelProvider | undefined) => void;
 }): React.JSX.Element {
+  const Drawn = usePhoneSettingsRows() ? PickerRow : Picker;
+
   return (
-    <Picker
+    <Drawn
       label={WORDS.PROVIDER}
       value={provider ?? ALL_PROVIDERS}
       valueLabel={provider === undefined ? WORDS.ALL_PROVIDERS : PROVIDER_LABEL[provider]}
@@ -162,6 +173,7 @@ function TokenSections({
   members: readonly WorkspaceMember[] | undefined;
   nameOf: ((userId: string) => string) | undefined;
 }): React.JSX.Element {
+  const phone = usePhoneSettingsRows();
   const [today] = useState(usageToday);
   const [range, setRange] = useState(() => defaultUsageRange(today));
   const [member, setMember] = useState<string | undefined>(undefined);
@@ -188,18 +200,29 @@ function TokenSections({
     </>
   );
 
+  const dates = <UsageRangePicker range={range} today={today} onRange={setRange} />;
+
+  const filterRows = phone ? (
+    <SettingsSection>
+      {filter}
+      <SettingsRow label={USAGE_RANGE_LABEL} controls={SETTINGS_ROW_CONTROLS.BESIDE}>
+        {() => dates}
+      </SettingsRow>
+    </SettingsSection>
+  ) : null;
+
+  const action = phone ? undefined : (
+    <Inline gap={GAP.CONTROL}>
+      {filter}
+      {dates}
+    </Inline>
+  );
+
   if (tokens.data === undefined && tokens.isError) {
     return (
       <>
-        <SettingsSection
-          {...settingsSectionHead(SECTION.USAGE_OVERVIEW)}
-          action={
-            <Inline gap={GAP.CONTROL}>
-              {filter}
-              <UsageRangePicker range={range} today={today} onRange={setRange} />
-            </Inline>
-          }
-        >
+        {filterRows}
+        <SettingsSection {...settingsSectionHead(SECTION.USAGE_OVERVIEW)} action={action}>
           <ReadFailed
             line={WORDS.TOKENS_READ_FAILED}
             surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
@@ -219,18 +242,17 @@ function TokenSections({
 
   return (
     <>
+      {filterRows}
       <UsageOverview
         workspaceId={workspaceId}
         range={range}
-        today={today}
         answer={tokens.data}
         manages={manages}
         member={activeMember}
         memberName={selected?.name}
         provider={provider}
         providerName={providerName}
-        filter={filter}
-        onRange={setRange}
+        action={action}
         onResetFilters={resetFilters}
       />
       <UsageTokenBreakdown

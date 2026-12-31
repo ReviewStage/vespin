@@ -41,7 +41,6 @@ import {
   type AgentDefaultAnswer,
   type AgentDefaultMachineAnswerView,
   type AgentDeleteAnswerView,
-  type AgentDoneThreadView,
   type AgentGitHubImageView,
   type AgentInboxAnsweredView,
   type AgentInboxAttachmentView,
@@ -67,13 +66,12 @@ import {
   type AllowedCommandsAnswerView,
   type AttachmentUploadAnswerView,
   type ChaptersProviderAnswer,
+  type ChatCreatingCallAnswerView,
   type ChatGptDeviceLoginParams,
   type ChatGptDevicePollAnswerView,
   type ChatGptDeviceStartAnswerView,
   type ChatGptDeviceStartParams,
   type ChatSentAnswerView,
-  type ClaudeLoginFinishParams,
-  type ClaudeLoginStartAnswerView,
   type DevicePresenceAnswerView,
   type DictationTranscribeAnswerView,
   type DictationTranscribeParams,
@@ -271,7 +269,6 @@ import {
 } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
-  claudeLoginFinishRequestSchema,
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
   geminiPlanLoginStartRequestSchema,
@@ -731,20 +728,6 @@ export class HostedAgentClient {
   ): Effect.Effect<ChatGptDevicePollAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(chatGptDeviceLoginRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.cancelChatGptDeviceLogin, admitted),
-    );
-  }
-
-  startClaudeLogin(): Effect.Effect<ClaudeLoginStartAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.account.startClaudeLogin, undefined);
-  }
-
-  finishClaudeLogin(
-    params: ClaudeLoginFinishParams,
-  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(claudeLoginFinishRequestSchema, params, (admitted) =>
-      hostedCall(this.#hosted.account.finishClaudeLogin, admitted, {
-        deadline: HOSTED_DEADLINE.WHOLE,
-      }),
     );
   }
 
@@ -1265,6 +1248,13 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.messages.chatSent, { id: agentId, message: messageId });
   }
 
+  chatCreatingCall(
+    agentId: string,
+    messageId: string,
+  ): Effect.Effect<ChatCreatingCallAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.messages.chatCreatingCall, { id: agentId, message: messageId });
+  }
+
   chatSuggest(
     agentId: string,
     threadRoot: string,
@@ -1513,22 +1503,6 @@ export class HostedAgentClient {
       hostedCall(
         this.#hosted.agents.remindThread,
         { params: { id: agentId, thread }, body: reminder },
-        inboxWrite(HOSTED_DEADLINE.USUAL, key),
-      ),
-      writtenAlreadyKept,
-    );
-  }
-
-  doneThread(
-    agentId: string,
-    thread: string,
-    done: boolean,
-    key?: string,
-  ): Effect.Effect<AgentDoneThreadView, never, HttpClient.HttpClient> {
-    return Effect.map(
-      hostedCall(
-        this.#hosted.agents.doneThread,
-        { params: { id: agentId, thread }, body: { done } },
         inboxWrite(HOSTED_DEADLINE.USUAL, key),
       ),
       writtenAlreadyKept,

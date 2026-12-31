@@ -7,12 +7,12 @@ import {
 import { useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
 import {
   type NativeStackNavigationProp,
-  useFocusEffect,
   useLocalSearchParams,
   useNavigation,
   usePathname,
   useRouter,
 } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useState } from "react";
 import { lowerKeyboard } from "./native-interactions-module.js";
 import { useAppSidebar } from "./sidebar-shown.js";

@@ -156,13 +156,14 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
   }
 
   const followed: ReadonlySet<string> = new Set(following.parts);
+  const pastCursor = query.statements(params, cursor);
 
   const polled = (how: PartRead, reading: PartsRead) =>
     Effect.gen(function* () {
       const standing = yield* hostedStoreOrUnavailable(following.standing(params));
 
       const past = standing.stands(cursor) ? cursor : undefined;
-      const statements = query.statements(params, past);
+      const statements = past === undefined ? query.statements(params) : pastCursor;
 
       if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
       const { moving } = following;

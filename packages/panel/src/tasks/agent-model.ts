@@ -1,6 +1,13 @@
 import { slackAvatarUrl } from "@repo/features/account-picture";
 import { settledFailure } from "@repo/features/agent-continue-model";
-import { AGENT_PART, agentParts, endTurnSummary } from "@repo/features/agent-parts";
+import {
+  AGENT_PART,
+  agentParts,
+  delegates,
+  endTurnSummary,
+  nativeSubagent,
+  workerStatusOf,
+} from "@repo/features/agent-parts";
 import {
   agentAtWork,
   heldForDevice,
@@ -22,6 +29,7 @@ import {
   type AgentPullRequestAnswer,
   type AgentSender,
   type AgentStatus,
+  type AgentSubagentStanding,
   type AgentSummary,
   type AgentTranscriptMessage,
   type AgentTurn,
@@ -31,7 +39,7 @@ import {
   type MessageComment,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
+import type { Failure } from "@repo/features/failure-remedy";
 import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
 import type { ManagerFace } from "@repo/features/manager-face";
 import {
@@ -45,20 +53,20 @@ import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import { readModelChoice } from "@repo/features/model-search";
 import {
   type CatalogModel,
-  type MacOffer,
-  MODEL_PROVIDER,
   MODEL_SPEED,
   type ModelChoice,
-  type ModelProvider,
   type ModelSpeed,
   NO_EFFORT,
 } from "@repo/features/models-wire";
-import { plainWords } from "@repo/features/plain-words";
+import type { PlainLinkNames } from "@repo/features/place-chip-model";
+import { cardTitle, plainWords } from "@repo/features/plain-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { inPullRequestOrder } from "@repo/features/task-agents-model";
 import type { DescriptionEditor, TaskPullRequestLine } from "@repo/features/task-wire";
+import { type DelegationView, delegationView } from "@repo/features/tool-call-model";
 import { githubLineOf, slackLineOf } from "@repo/features/transcript-lines";
+import { CALL_KIND, CALL_WORDS } from "@repo/features/turn-rows";
 import { isAgentTurn, opensTurn } from "@repo/features/voice-call-lines";
 import { countWords, readFailedWords, TERM } from "@repo/features/words";
 import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
@@ -281,66 +289,6 @@ export function archivedManyWords(count: number, archived: boolean): string {
   return `${countWords(count, TERM.AGENT)} ${archived ? "archived" : "unarchived"}`;
 }
 
-export interface ConnectFailure {
-  readonly reason: typeof FAILURE_REASON.CONNECT_AGENTS;
-  readonly text: string;
-  readonly provider: ModelProvider;
-}
-
-const CONNECT_CREDENTIALS = {
-  [MODEL_PROVIDER.ANTHROPIC]: "a Claude plan or an Anthropic API key",
-  [MODEL_PROVIDER.OPENAI]: "a Codex plan or an OpenAI API key",
-  [MODEL_PROVIDER.CURSOR]: "a Grok Build API key",
-  [MODEL_PROVIDER.GOOGLE]: "a Gemini API key",
-} as const satisfies Record<ModelProvider, string>;
-
-export function modelConnectFailure(model: CatalogModel): ConnectFailure | undefined {
-  if (model.credentialMissing !== true) return undefined;
-
-  return {
-    reason: FAILURE_REASON.CONNECT_AGENTS,
-    text: `${modelLabel(model.id, [model])} cannot run until you connect ${CONNECT_CREDENTIALS[model.provider]}.`,
-    provider: model.provider,
-  };
-}
-
-export function modelConnectWords(model: CatalogModel): string | undefined {
-  const connect = modelConnectFailure(model);
-
-  return connect === undefined ? undefined : remedyLabel(connect);
-}
-
-export function modelsRunOn(
-  models: readonly CatalogModel[] | undefined,
-  device: Pick<MacOffer, "providers"> | undefined,
-): readonly CatalogModel[] | undefined {
-  if (models === undefined || device === undefined) return models;
-
-  const runsThere = (model: CatalogModel) =>
-    model.credentialMissing === true && device.providers.includes(model.provider);
-
-  if (!models.some(runsThere)) return models;
-
-  return models.map((model) => (runsThere(model) ? { ...model, credentialMissing: false } : model));
-}
-
-export function unrunnableChoice(
-  models: readonly CatalogModel[],
-  choice: ModelChoice,
-): ConnectFailure | undefined {
-  return unrunnableModel(models, choice.model);
-}
-
-export function unrunnableModel(
-  models: readonly CatalogModel[],
-  modelId: string,
-): ConnectFailure | undefined {
-  const { base } = readModelChoice(models, modelId);
-  const model = models.find((each) => each.id === base);
-
-  return model === undefined ? undefined : modelConnectFailure(model);
-}
-
 export function noteWhileOffline<Note extends Failure & { readonly cause?: unknown }>(
   note: Note | undefined,
   connected: boolean,
@@ -359,6 +307,15 @@ export function closesComposer(failure: AgentCallFailure): boolean {
     failure === AGENT_CALL_FAILURE.AGENT_RETIRED || failure === AGENT_CALL_FAILURE.DEVICE_REMOVED
   );
 }
+
+export {
+  type ConnectFailure,
+  modelConnectFailure,
+  modelConnectWords,
+  modelsRunOn,
+  unrunnableChoice,
+  unrunnableModel,
+} from "@repo/features/model-connect";
 
 export { agentName, modelLabel, providerOf };
 
@@ -627,6 +584,42 @@ export function dockedPullRequests(
   });
 
   return inPullRequestOrder([...own, ...others], (each) => each.pullRequest);
+}
+
+export function delegationJob(view: DelegationView, links?: PlainLinkNames): string {
+  return view.title ?? (cardTitle(view.task, links) || CALL_WORDS[CALL_KIND.WORKER].verb);
+}
+
+export interface OpenableWorker {
+  readonly callId: string;
+  readonly task: string;
+  readonly job: string;
+  readonly choice: ModelChoice | undefined;
+  readonly status: AgentStatus;
+}
+
+export function openableWorkers(
+  messages: readonly AgentTranscriptMessage[],
+  standings: ReadonlyMap<string, AgentSubagentStanding>,
+  own: ModelChoice,
+  links: PlainLinkNames,
+): readonly OpenableWorker[] {
+  return messages.flatMap(agentParts).flatMap((part): OpenableWorker[] => {
+    if (part.kind !== AGENT_PART.TOOL || !delegates(part) || nativeSubagent(part)) return [];
+    const view = delegationView(part, own);
+    const standing = standings.get(part.callId);
+
+    return [
+      {
+        callId: part.callId,
+        task: view.task,
+        job: delegationJob(view, links),
+        choice:
+          standing === undefined ? view.choice : { model: standing.model, effort: standing.effort },
+        status: standing?.status ?? workerStatusOf(part.state),
+      },
+    ];
+  });
 }
 
 export function pullRequestNumberLabel(pullRequest: Pick<AgentPullRequest, "number">): string {

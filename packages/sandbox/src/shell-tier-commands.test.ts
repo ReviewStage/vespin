@@ -50,6 +50,13 @@ const SUDO_LOGGING = [
   'exec "$@"',
 ].join("\n");
 
+const MKDIR_ON_FULL_DISK = [
+  "#!/bin/sh",
+  '[ "$1" = -p ] && exec /bin/mkdir "$@"',
+  'echo "mkdir: cannot create directory: No space left on device" >&2',
+  "exit 1",
+].join("\n");
+
 function filesUnder(folder: string): readonly string[] {
   return readdirSync(folder).flatMap((name) => {
     const path = join(folder, name);
@@ -122,6 +129,27 @@ it.effect(
     }),
 );
 
+it.effect("a command a full disk kept from starting says the disk is full", (context) =>
+  Effect.gen(function* () {
+    const root = yield* boxRoot(context);
+    writeFileSync(join(root, "mkdir"), MKDIR_ON_FULL_DISK, { mode: 0o755 });
+    const { service } = shellTierSandbox(root);
+    const opened = yield* service.create(CREATE_ASK);
+
+    const failure = yield* Effect.flip(
+      service.start(opened, {
+        command: "true",
+        args: [],
+        env: { PATH: `${root}:${process.env.PATH ?? ""}` },
+        sudo: false,
+      }),
+    );
+
+    expect(failure.message).toContain("No space left on device");
+    expect(failure.message).not.toContain("job-exists");
+  }),
+);
+
 it.effect(
   "a command run through sudo takes its env whole, and sudo logs no value of it",
   (context) =>
@@ -150,6 +178,34 @@ it.effect(
         taken: yield* service.commandStderrTail(opened, id),
         logged: readFileSync(join(root, "sudo.log"), "utf8").includes(SECRET),
       }).toEqual({ taken: `${SECRET}|production|() empty`, logged: false });
+    }),
+);
+
+it.effect(
+  "the shell outside sudo never takes the home or name of the user a command runs as",
+  (context) =>
+    Effect.gen(function* () {
+      const root = yield* boxRoot(context);
+      writeFileSync(join(root, "sudo"), SUDO_LOGGING, { mode: 0o755 });
+      const calls: RecordedExec[] = [];
+      const { service } = shellTierSandbox(root, calls);
+      const opened = yield* service.create(CREATE_ASK);
+      const kept = { PATH: `${root}:${process.env.PATH ?? ""}`, TOKEN: SECRET };
+
+      const id = yield* service.start(opened, {
+        command: "sh",
+        args: ["-c", 'printf "%s" "$TOKEN" >&2'],
+        cwd: root,
+        env: { ...kept, HOME: "/home/agent", USER: "agent", LOGNAME: "agent" },
+        user: "agent",
+      });
+
+      yield* service.commandExit(opened, id, EXIT_READ);
+
+      expect(yield* service.commandStderrTail(opened, id)).toBe(SECRET);
+      expect(
+        calls.flatMap(({ options }) => (options?.env === undefined ? [] : [options.env])),
+      ).toEqual([kept]);
     }),
 );
 

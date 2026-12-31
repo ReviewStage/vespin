@@ -23,6 +23,7 @@ const LAUNCH_ARGUMENT = {
   FLIP_MARKS: "flipMarks",
   HOLD_TASKS_READ: "holdTasksRead",
   RESET_CREDITS: "resetCredits",
+  PROVIDER_ACCOUNTS: "providerAccounts",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
   PULL_REQUEST_CHIPS: "pullRequestChips",
   MACHINE_CHIPS: "machineChips",
@@ -44,6 +45,7 @@ const LAUNCH_ARGUMENT = {
   SHARE_TO: "shareTo",
   SENTRY_TEST: "sentryTest",
   MEDIA_ORIGIN: "mediaOrigin",
+  FLAG: "flag",
 } as const;
 
 type LaunchArgument = (typeof LAUNCH_ARGUMENT)[keyof typeof LAUNCH_ARGUMENT];
@@ -101,8 +103,10 @@ export interface FixtureScenario {
   readonly unsentSends: boolean;
   readonly holdTasksRead: boolean;
   readonly resetCredits: boolean;
+  readonly providerAccounts: boolean;
   readonly descriptionDiagram: boolean;
   readonly refusesWrites: boolean;
+  readonly offline: boolean;
   readonly mediaOrigin: string | undefined;
   readonly streamTurn: number | undefined;
 }
@@ -189,6 +193,10 @@ function launchSaysTrue(name: LaunchArgument): boolean {
   const named: unknown = LAUNCH[name];
 
   return named === true || named === "true" || named === 1;
+}
+
+export function launchFlagOn(flag: string): boolean {
+  return launchFixtureProfile() !== undefined && LAUNCH[LAUNCH_ARGUMENT.FLAG] === flag;
 }
 
 export function launchLiveActivity(): LaunchLiveActivity | undefined {
@@ -295,8 +303,10 @@ export function launchFixtureScenario(): FixtureScenario {
     unsentSends: onFixture && launchSaysTrue(LAUNCH_ARGUMENT.UNSENT_SENDS),
     holdTasksRead: launchHoldsTasksRead(),
     resetCredits: launchSaysTrue(LAUNCH_ARGUMENT.RESET_CREDITS),
+    providerAccounts: launchSaysTrue(LAUNCH_ARGUMENT.PROVIDER_ACCOUNTS),
     descriptionDiagram: launchSaysTrue(LAUNCH_ARGUMENT.DESCRIPTION_DIAGRAM),
     refusesWrites: launchSaysTrue(LAUNCH_ARGUMENT.REFUSE_WRITES),
+    offline: launchSaysTrue(LAUNCH_ARGUMENT.OFFLINE),
     mediaOrigin: launchLoopbackOrigin(LAUNCH_ARGUMENT.MEDIA_ORIGIN),
     streamTurn: launchStreamTurn(),
   };

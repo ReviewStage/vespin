@@ -278,14 +278,6 @@ function followedAnswer<Failure extends Failed>(answer: AgentTranscriptLiveAnswe
   return "failure" in answer ? answer : followedRead(answer);
 }
 
-function polledAnswer(answer: AgentTranscriptLiveAnswer | Failed, stands: boolean) {
-  if (!stands || !("failure" in answer) || answer.failure !== LIVE_SIGNED_OUT.failure) {
-    return followedAnswer(answer);
-  }
-
-  return { failure: AGENT_CALL_FAILURE.UNANSWERED };
-}
-
 function sealedOf(
   seal: (
     poll: boolean,
@@ -369,10 +361,7 @@ export function transcriptFollows<Key = TranscriptKey>(
           Stream.runForEach(
             decodedLiveRows(
               {
-                poll: (after, cursor) =>
-                  Effect.map(seal(true, after, cursor), (answer) =>
-                    polledAnswer(answer, dependencies.accountId() === userId),
-                  ),
+                poll: (after, cursor) => Effect.map(seal(true, after, cursor), followedAnswer),
               },
               firstReadOf(followedRead(first.value)),
               AGENT_TRANSCRIPT_READ.rows,

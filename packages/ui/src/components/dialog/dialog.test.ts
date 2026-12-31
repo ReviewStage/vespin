@@ -209,6 +209,38 @@ test("a link or a select at either end of the card is one of its controls, and w
   expect(holds(link)).toBe(true);
 });
 
+test("Tab passes over a control that is not drawn at either end of the card", () => {
+  const undrawn = (key: string) =>
+    createElement(
+      "div",
+      { key, style: { display: "none" } },
+      createElement("button", { type: "button" }, key),
+    );
+
+  draw(
+    createElement(Dialog, {
+      open: true,
+      labelledBy: "title",
+      onDismiss: () => undefined,
+      children: [
+        undrawn("first"),
+        createElement("h2", { key: "title", id: "title" }, "Invite"),
+        createElement("button", { key: "send", type: "button", "aria-label": "Send" }),
+        createElement("button", { key: "skip", type: "button", "aria-label": "Skip" }),
+        undrawn("last"),
+      ],
+    }),
+  );
+  const send = document.querySelector('[aria-label="Send"]') ?? expect.fail("no Send");
+  const skip = document.querySelector('[aria-label="Skip"]') ?? expect.fail("no Skip");
+  key("Tab");
+  expect(holds(send)).toBe(true);
+  key("Tab", { shiftKey: true });
+  expect(holds(skip)).toBe(true);
+  key("Tab");
+  expect(holds(send)).toBe(true);
+});
+
 test("an input method's Escape and Return are its own, and the dialog hears its keys only once it is done", () => {
   const { heard } = opened();
   key("Escape", { isComposing: true });

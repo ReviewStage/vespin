@@ -10,6 +10,7 @@ import {
   type AutomationsOrder,
   automationFoldsWith,
   automationGroups,
+  automationsFound,
   DEFAULT_AUTOMATIONS_ORDER,
   finishedAutomations,
   RUNS_SHOWN,
@@ -38,6 +39,7 @@ import {
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
+import { searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { suggestedWords } from "@repo/features/suggestion-model";
 import { TRIGGER_PROVIDER, type TriggerProvider } from "@repo/features/trigger-catalog";
@@ -62,10 +64,13 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
+  IconButton,
   NOT_FOUND_THING,
   NotFound,
   PAGE_FRAME,
   ProviderMark,
+  SearchField,
+  SearchIcon,
   STATUS_TONE,
   SuggestionCard,
   SuggestionCards,
@@ -115,6 +120,7 @@ import { useAccountChoice, useDeviceFold } from "../view-choices.js";
 import { useWorkspacesRead } from "../workspaces-read.js";
 import type { MenuEntry } from "./action-menu.js";
 import { openRunAgent } from "./automation-agent-run.js";
+import { AutomationDetail, AutomationDetailSkeleton } from "./automation-detail.js";
 import {
   AutomationEditor,
   AutomationPageSkeleton,
@@ -373,39 +379,43 @@ function AutomationsHead({
         start={phoneStart}
         title={AUTOMATIONS}
         end={
-          <PlaceMore
-            thing="Automation list"
-            shown={tasks.shown}
-            groups={(opener) => [
-              [
-                {
-                  label: NEW_AUTOMATION,
-                  icon: <PlusIcon />,
-                  disabled: workspace === undefined,
-                  onSelect: openNew,
-                },
-                {
-                  label: CREATE_WITH_AGENT,
-                  icon: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
-                  disabled: askChief === undefined,
-                  onSelect: () => askChief?.(),
-                },
-              ],
-              ...(ordering === undefined
-                ? []
-                : [
-                    [
-                      {
-                        label: VIEW_OPTIONS,
-                        icon: <SlidersHorizontalIcon />,
-                        opens: true,
-                        onSelect: () => optionsAsk.onAsk(opener),
-                      },
-                    ],
-                  ]),
-              ...phoneFindGroups(),
-            ]}
-          />
+          <>
+            <Tooltip label={NEW_AUTOMATION} fixedCopy>
+              <IconButton
+                icon={<PlusIcon />}
+                label={NEW_AUTOMATION}
+                disabled={workspace === undefined}
+                onClick={openNew}
+              />
+            </Tooltip>
+            <PlaceMore
+              thing="Automation list"
+              shown={tasks.shown}
+              groups={(opener) => [
+                [
+                  {
+                    label: CREATE_WITH_AGENT,
+                    icon: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
+                    disabled: askChief === undefined,
+                    onSelect: () => askChief?.(),
+                  },
+                ],
+                ...(ordering === undefined
+                  ? []
+                  : [
+                      [
+                        {
+                          label: VIEW_OPTIONS,
+                          icon: <SlidersHorizontalIcon />,
+                          opens: true,
+                          onSelect: () => optionsAsk.onAsk(opener),
+                        },
+                      ],
+                    ]),
+                ...phoneFindGroups(),
+              ]}
+            />
+          </>
         }
       />
       {options}
@@ -584,6 +594,12 @@ function ListPage({
   const workspacesRead = useWorkspacesRead();
   const { read, reload } = automations;
   const listed = read !== undefined && "automations" in read ? read.automations : [];
+  const narrow = room === SHELL_ROOM.NARROW;
+  const now = useMinute();
+  const [typed, setTyped] = useState("");
+  const search = narrow ? typed : "";
+  const searching = searchTokens(search).length > 0;
+  const found = automationsFound(listed, search, now);
 
   const { value: order, choose: onOrder } = useAccountChoice(
     VIEW_CHOICE_KEY.AUTOMATIONS_ORDER,
@@ -610,11 +626,26 @@ function ListPage({
           ordering={{ order, onOrder }}
         />
       }
-      filters={<AutomationsTabs tasks={tasks} />}
+      filters={
+        <AutomationsTabs tasks={tasks}>
+          {narrow ? (
+            <div className="automations-search basis-full">
+              <SearchField
+                label={AUTOMATION_PHONE_WORDS.SEARCH}
+                placeholder={AUTOMATION_PHONE_WORDS.SEARCH}
+                value={typed}
+                onChange={setTyped}
+                onClear={() => setTyped("")}
+                onEscape={() => setTyped("")}
+              />
+            </div>
+          ) : null}
+        </AutomationsTabs>
+      }
       intro={<PageIntro intro={INTRO.AUTOMATIONS} />}
       state={listState(workspacesUnread, read)}
       loadingLabel={READING_AUTOMATIONS}
-      skeleton={<AutomationListSkeleton narrow={room === SHELL_ROOM.NARROW} />}
+      skeleton={<AutomationListSkeleton narrow={narrow} />}
       error={
         workspacesUnread ? (
           <ErrorState
@@ -635,7 +666,9 @@ function ListPage({
         )
       }
     >
-      {listed.length === 0 ? (
+      {searching && found.length === 0 ? (
+        <EmptyState icon={<SearchIcon />}>{AUTOMATION_PHONE_WORDS.NO_MATCH}</EmptyState>
+      ) : listed.length === 0 ? (
         <div className="automations-empty flex min-h-0 flex-1 flex-col before:flex-2 before:content-[''] after:flex-3 after:content-[''] [&>.ui-empty-state]:flex-none">
           <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
             {AUTOMATION_PHONE_WORDS.EMPTY}
@@ -644,11 +677,11 @@ function ListPage({
         </div>
       ) : null}
       <AutomationRows
-        listed={listed}
+        listed={found}
         order={order}
         workspace={workspace}
         managers={managers}
-        narrow={room === SHELL_ROOM.NARROW}
+        narrow={narrow}
         onOpen={(automation) =>
           door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId: automation.id })
         }
@@ -656,7 +689,9 @@ function ListPage({
           door.open({ kind: AUTOMATIONS_PAGE.LIST, deleted: automationId })
         }
       />
-      {listed.length === 0 ? null : <SuggestedAutomations tasks={tasks} listed={listed} />}
+      {listed.length === 0 || searching ? null : (
+        <SuggestedAutomations tasks={tasks} listed={listed} />
+      )}
     </CollectionPage>
   );
 }
@@ -972,9 +1007,42 @@ function AutomationsPages({
     standing.place.kind === AUTOMATIONS_PAGE.NEW ? standing.place.target : undefined,
   );
 
-  const back = door.back;
-  const crumbBack = room === SHELL_ROOM.NARROW ? door.back : () => door.open();
   const { place } = standing;
+  const narrow = room === SHELL_ROOM.NARROW;
+  const back = () => door.back();
+  const standingId = place.kind === AUTOMATIONS_PAGE.EDIT ? place.automationId : undefined;
+  const asksEditor = place.kind === AUTOMATIONS_PAGE.EDIT && place.editor === true;
+
+  const [editorHeld, setEditorHeld] = useState<string | undefined>(undefined);
+
+  const editorKept = asksEditor
+    ? undefined
+    : !narrow || editorHeld === standingId
+      ? standingId
+      : place.kind === AUTOMATIONS_PAGE.NEW
+        ? editorHeld
+        : undefined;
+
+  if (editorKept !== editorHeld) setEditorHeld(editorKept);
+
+  const drawsDetail =
+    narrow &&
+    standingId !== undefined &&
+    !asksEditor &&
+    !standing.runs &&
+    editorKept !== standingId;
+
+  const crumbBack = !narrow
+    ? () => door.open()
+    : asksEditor
+      ? () => door.back({ kind: AUTOMATIONS_PAGE.EDIT, automationId: place.automationId })
+      : back;
+
+  const finishEditing = () => {
+    setEditorHeld(undefined);
+
+    if (asksEditor) crumbBack();
+  };
 
   if (place.kind === AUTOMATIONS_PAGE.LIST) {
     return <ListPage tasks={tasks} automations={automations} room={room} phoneStart={phoneStart} />;
@@ -1026,10 +1094,32 @@ function AutomationsPages({
   const offersOwner = workspace !== undefined && tasks.workspaces[0]?.id !== workspace.id;
 
   if (place.kind === AUTOMATIONS_PAGE.EDIT && opened === undefined) {
-    return read === undefined ? (
+    return read === undefined && drawsDetail ? (
+      <AutomationDetailSkeleton onBack={back} />
+    ) : read === undefined ? (
       <AutomationPageSkeleton room={room} offersOwner={offersOwner} onBack={crumbBack} />
     ) : (
       <GonePage onBack={back} phone={room === SHELL_ROOM.NARROW} />
+    );
+  }
+
+  if (drawsDetail && opened !== undefined) {
+    return (
+      <AutomationDetail
+        key={opened.id}
+        automation={opened}
+        workspace={workspace}
+        shown={tasks.shown}
+        onBack={back}
+        onEdit={() =>
+          door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId: opened.id, editor: true })
+        }
+        onAllRuns={() => tasks.onAutomationRuns(true)}
+        onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
+        onDeleted={(automationId) =>
+          door.open({ kind: AUTOMATIONS_PAGE.LIST, deleted: automationId })
+        }
+      />
     );
   }
 
@@ -1065,6 +1155,7 @@ function AutomationsPages({
         offersOwner={offersOwner}
         repositories={tasks.newTask.repositoriesIn(workspace?.id)}
         writes={automations}
+        backName={asksEditor ? opened?.name : undefined}
         onBack={crumbBack}
         onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
         linked={place.kind === AUTOMATIONS_PAGE.EDIT ? place : undefined}
@@ -1080,8 +1171,10 @@ function AutomationsPages({
         }
         onCreated={(automationId) => {
           setMade({ automationId, editor: editorKey });
+          setEditorHeld(automationId);
           door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId, created: true });
         }}
+        onFinished={narrow ? finishEditing : undefined}
       />
     </Fragment>
   );

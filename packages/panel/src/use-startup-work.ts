@@ -1,13 +1,14 @@
 import type { AppState } from "@repo/host/app-state";
 import { sessionReplayBootstrap } from "@repo/host/app-state";
 import { loadMarkdown } from "@repo/ui/markdown-load";
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { appPlatform } from "./app-platform.js";
 import { usePrefetchEditorBundle } from "./bundle-loader.js";
 import {
   prefetchAgentPlaces,
   prefetchDescriptionComments,
   prefetchManagerSettings,
+  prefetchPanes,
   releasePullRequestTabPrefetch,
 } from "./desktop/pages-on-demand.js";
 import { usePrefetchMarkdownHtmlParser } from "./markdown-html-parser.js";
@@ -21,36 +22,25 @@ export function useSessionReplay(
   workspaceId: string | undefined,
 ): void {
   const applied = useRef<SessionReplayWord | undefined>(undefined);
-  const started = useRef(false);
-  const latest = useRef<SessionReplayWord | undefined>(undefined);
+  useEffect(() => {
+    if (!run || !sessionReplay || usageData === undefined) return;
 
-  const tell = useCallback((word: SessionReplayWord | undefined) => {
-    if (!word || sameWord(applied.current, word)) return;
+    const word = {
+      ...sessionReplayBootstrap({ run, sessionReplay }, usageData),
+      ...(workspaceId ? { workspaceId } : undefined),
+    };
+
+    if (sameWord(applied.current, word)) return;
     applied.current = word;
     appPlatform().applySessionReplay(word);
-  }, []);
-
-  useEffect(() => {
-    latest.current =
-      run && sessionReplay && usageData !== undefined
-        ? {
-            ...sessionReplayBootstrap({ run, sessionReplay }, usageData),
-            ...(workspaceId ? { workspaceId } : undefined),
-          }
-        : undefined;
-
-    if (started.current) tell(latest.current);
-  }, [run, sessionReplay, usageData, workspaceId, tell]);
-  useWhenIdle(() => {
-    started.current = true;
-    tell(latest.current);
-  }, IDLE_TIMEOUT_MS.SESSION_REPLAY);
+  }, [run, sessionReplay, usageData, workspaceId]);
 }
 
 function sameWord(before: SessionReplayWord | undefined, after: SessionReplayWord): boolean {
   return (
     before !== undefined &&
     before.permitted === after.permitted &&
+    before.flags === after.flags &&
     before.appVersion === after.appVersion &&
     before.packaged === after.packaged &&
     before.accountId === after.accountId &&
@@ -72,6 +62,7 @@ export function usePrefetchBundles(): void {
         releasePullRequestTabPrefetch();
         prefetchEditorBundle();
         prefetchMarkdownHtmlParser();
+        void prefetchPanes().catch(() => undefined);
       });
   }, IDLE_TIMEOUT_MS.PREFETCH);
 }

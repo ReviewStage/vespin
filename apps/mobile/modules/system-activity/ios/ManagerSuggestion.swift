@@ -7,8 +7,7 @@ enum ManagerSuggestion {
   private static let log = Logger(subsystem: "dev.vespin.ios", category: "share-suggestion")
   private static let avatarSide: CGFloat = 180
   private static let glyphScale: CGFloat = 0.7
-  private static let emojiScale: CGFloat = 0.62
-  private static let characterInsetRatio: CGFloat = 0.12
+  private static let faceInsetRatio: CGFloat = 0.12
   private static let defaultCharacter = "ManagerFaces/ghost-rest-yellow"
   private static let defaultFill = "ManagerFaces/fill-yellow"
 
@@ -113,14 +112,11 @@ enum ManagerSuggestion {
         let box = rect.insetBy(dx: inset, dy: inset)
         drawAspectFit(tinted, in: box)
       } else if let emoji, !emoji.isEmpty {
-        let fill = namedColor("ManagerFaces/fill-\(color)", traits: traits)
-          ?? namedColor(defaultFill, traits: traits)
-          ?? .systemYellow
-        fill.setFill()
+        UIColor.white.setFill()
         UIRectFill(rect)
 
         let attributes: [NSAttributedString.Key: Any] = [
-          .font: UIFont.systemFont(ofSize: side * emojiScale)
+          .font: UIFont.systemFont(ofSize: side * (1 - 2 * faceInsetRatio))
         ]
         let text = emoji as NSString
         let size = text.size(withAttributes: attributes)
@@ -134,7 +130,7 @@ enum ManagerSuggestion {
           named: "ManagerFaces/\(character)-rest-\(color)", in: .main, compatibleWith: traits
         ) ?? UIImage(named: defaultCharacter, in: .main, compatibleWith: traits)
         if let faceImage {
-          let box = rect.insetBy(dx: side * characterInsetRatio, dy: side * characterInsetRatio)
+          let box = rect.insetBy(dx: side * faceInsetRatio, dy: side * faceInsetRatio)
           drawAspectFit(faceImage, in: box)
         }
       }

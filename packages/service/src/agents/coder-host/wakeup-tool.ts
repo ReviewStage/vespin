@@ -79,7 +79,10 @@ export const SCHEDULE_WAKEUP_TOOL = {
     "Book a wakeup, then end your turn: when the delay has run, the prompt reaches you as a line of your " +
     "own and starts your next turn. Use it to wait on something slow, such as your pull request's checks, " +
     "rather than polling or sleeping in your shell. One wakeup stands at a time: booking again replaces " +
-    "it, and stop: true cancels it. A message that reaches you first starts a turn on its own, so cancel the wakeup then.",
+    "it, and stop: true cancels it. A message that reaches you first starts a turn on its own, so cancel the wakeup then. " +
+    "GitHub reporting that checks finished or failed, or that your pull request merged or closed, may cancel " +
+    "a wakeup whose prompt is about checks, even one that waits on more. A message it sends you then says so; " +
+    "none may come, as when every check passed with auto-merge armed.",
   inputSchema: SCHEDULE_WAKEUP_INPUT,
 } as const;
 

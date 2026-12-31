@@ -59,6 +59,21 @@ const SEGMENT_REWRITES: readonly SegmentRewrite[] = [
     route: "agents/picture",
     query: "id=$1&picture=$2",
   },
+  {
+    src: "/api/agents/([^/]+)/background/upload",
+    route: "agents/background-upload",
+    query: "id=$1",
+  },
+  {
+    src: "/api/agents/([^/]+)/background/photo",
+    route: "agents/background-photo",
+    query: "id=$1",
+  },
+  {
+    src: "/api/agents/([^/]+)/background/([^/]+)",
+    route: "agents/background",
+    query: "id=$1&picture=$2",
+  },
   { src: "/api/agents/([^/]+)/github-image", route: "agents/github-image", query: "id=$1" },
   {
     src: "/api/agents/([^/]+)/chapters",
@@ -69,6 +84,11 @@ const SEGMENT_REWRITES: readonly SegmentRewrite[] = [
     src: "/api/pull-requests/chapters",
     route: "pull-requests/chapters",
     query: `${DISPATCH_QUERY.PATH}=pull-requests/chapters`,
+  },
+  {
+    src: "/api/voice/session",
+    route: "voice/session",
+    query: `${DISPATCH_QUERY.PATH}=voice/session`,
   },
   {
     src: "/api/inbox/([^/]+)/attachments/([^/]+)",

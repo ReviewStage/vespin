@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { TRY_AGAIN } from "../../action-words.js";
-import { AlertIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
+import { AlertIcon } from "../../icons/lucide-glyphs.js";
 import type { ReportedFailure, Unreported } from "../../reported-failure.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
 import {
@@ -20,14 +20,12 @@ import {
   Spinner,
   SpinnerRing,
 } from "../spinner/spinner.js";
-import { UPLOAD_METER_PLACE, UploadMeter } from "./upload-meter.js";
+import { UploadMeter } from "./upload-meter.js";
 
 export const UPLOAD_COVER_STATE = {
   UPLOADING: "uploading",
   FAILED: "failed",
 } as const;
-
-export type UploadCoverState = (typeof UPLOAD_COVER_STATE)[keyof typeof UPLOAD_COVER_STATE];
 
 export const UPLOAD_COVER_SIZE = {
   BLOCK: "block",
@@ -117,7 +115,7 @@ export function UploadCover(
       }
     | {
         size: typeof UPLOAD_COVER_SIZE.CHIP;
-        state: UploadCoverState;
+        state: typeof UPLOAD_COVER_STATE.UPLOADING;
       },
 ): React.JSX.Element {
   if (props.size === UPLOAD_COVER_SIZE.BLOCK && props.state === UPLOAD_COVER_STATE.FAILED) {
@@ -141,7 +139,7 @@ export function UploadCover(
           size={SPINNER_SIZE.REGION}
           ink={SPINNER_INK.ON_VEIL}
         />
-        <UploadMeter name={props.name} progress={props.progress} place={UPLOAD_METER_PLACE.BLOCK} />
+        <UploadMeter name={props.name} progress={props.progress} />
       </span>
     );
   }
@@ -149,7 +147,7 @@ export function UploadCover(
   return (
     <span className={COVER} data-state={props.state} aria-hidden="true">
       <span className={CHIP_GLYPH}>
-        {props.state === UPLOAD_COVER_STATE.FAILED ? <RetryIcon /> : <SpinnerRing />}
+        <SpinnerRing />
       </span>
     </span>
   );

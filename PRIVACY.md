@@ -1,6 +1,6 @@
 # Privacy
 
-Effective date: December 26, 2026
+Effective date: December 28, 2026
 
 ## 1\. Introduction
 
@@ -86,15 +86,14 @@ act with everything that sign-in can reach.
 
 ### Usage data and session replays
 
-The apps send counts of the features you use, under your account, never
-including what you type, titles, file paths, or prompts. Session replays
-record app UI and navigation to help us diagnose bugs. Text you type, secrets,
-and your workspace content (tasks, messages, transcripts, code, terminal
-output, and connected tool data) are masked before a recording leaves your
-device. Replays go to PostHog, from Mac and web under your account's id, name,
-and email, and from iOS under your account's id. Turning off Settings ›
-Account › "Share usage data" stops that device's counts, replays, and error
-reports.
+The apps send counts of the features you use, under your account, never what
+you type, titles, file paths, or prompts. Session replays record app UI and
+navigation to diagnose bugs. Text you type, secrets, and your workspace content
+(tasks, messages, transcripts, code, terminal output, and connected tool data)
+are masked before a recording leaves your device. Replays go to PostHog under
+your account's id and, from Mac and web, your name and email. Turning off "Share
+usage data" stops that device's counts, replays, and error reports. Feature
+flags and beta opt-ins still sync with PostHog under your account.
 
 ### Error and performance data
 
@@ -157,14 +156,14 @@ We do not sell your personal information or use it for advertising. We share
 data with:
 
 - **AI providers:** Anthropic, OpenAI, Google, and Grok Build run your agents
-  on your saved keys or plans. Our own keys run titles (Anthropic) and
-  calls and dictation (OpenAI).
+  on your saved keys or plans. Our own OpenAI keys run titles,
+  suggested replies, calls, and dictation.
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.
 - **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Sail
   and Instabox (sandboxes), Neon (database), PostHog (usage data and session
-  replays), Sentry (error monitoring), Resend (email), Metronome and Stripe
-  (billing), and Slack.
+  replays), Sentry (error monitoring), Resend (email), Stripe (billing),
+  and Slack.
 - **Integrations you connect:** they receive what your agents send them.
 - **Legal requirements:** where required by law, regulation, or legal process.
 

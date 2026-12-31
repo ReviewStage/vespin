@@ -1,69 +1,38 @@
 import {
   INTEGRATION_CALL_FAILURE,
   type IntegrationToolsView,
-  integrationServerOf,
 } from "@repo/features/integration-view";
-import { LIVE_READ } from "@repo/features/live-wire";
-import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { useQuery } from "@tanstack/react-query";
-import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollows } from "../host/live-follow.js";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { integrationToolsQuery, useLiveReads } from "@repo/host/react";
 import { useSignedInWorkspaceId } from "./signed-in-workspace.js";
 
 const UNANSWERED: IntegrationToolsView = { failure: INTEGRATION_CALL_FAILURE.UNANSWERED };
-
-function selectTools(
-  state: AppStateSnapshot,
-): AppStateSnapshot[typeof LIVE_READ.INTEGRATION_TOOLS] {
-  return state[LIVE_READ.INTEGRATION_TOOLS];
-}
 
 export interface IntegrationToolReads {
   readonly readOf: (server: string) => IntegrationToolsView | undefined;
   readonly retry: (server: string) => void;
 }
 
-export function useIntegrationTools(connected: readonly string[]): IntegrationToolReads {
-  const acts = useHostActs();
+export function useIntegrationTools(
+  connected: readonly string[],
+  options?: { readonly rests?: true },
+): IntegrationToolReads {
   const workspaceId = useSignedInWorkspaceId();
 
-  const names =
-    workspaceId === undefined
-      ? []
-      : connected.filter((name) => integrationServerOf(name) !== undefined);
-
-  useLiveFollows(
-    names,
-    (name) => {
-      const server = integrationServerOf(name);
-
-      return server === undefined || workspaceId === undefined
-        ? Promise.reject(new Error(`No integration server is named ${name}.`))
-        : acts[ACT_KIND.INTEGRATIONS_TOOLS_FOLLOW]({ ...server, workspaceId });
-    },
-    workspaceId,
+  const reads = useLiveReads(
+    connected.map((name) => integrationToolsQuery(workspaceId, name, options)),
   );
-  const held = useQuery({ ...appStateQuery, select: selectTools }).data;
-  const inWorkspace = workspaceId === undefined ? undefined : held?.[workspaceId];
+
+  const at = (server: string) => reads[connected.indexOf(server)];
 
   return {
     readOf: (server) => {
-      const read = inWorkspace?.[server];
+      const held = at(server)?.held;
 
-      if (read?.rows !== undefined) return read.rows;
+      if (held === undefined) return undefined;
 
-      return read?.failed === true ? UNANSWERED : undefined;
+      return held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : heldValue(held);
     },
-    retry: (server) => {
-      const asked = integrationServerOf(server);
-
-      if (asked === undefined || workspaceId === undefined) return;
-
-      void acts[ACT_KIND.INTEGRATIONS_TOOLS_RETRY]({ ...asked, workspaceId }).catch(
-        (cause: unknown) => console.error("Failed to refetch the integration's tools.", cause),
-      );
-    },
+    retry: (server) => void at(server)?.retry(),
   };
 }

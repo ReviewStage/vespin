@@ -3,6 +3,13 @@ import { AGENT_PART, type AgentPart, agentParts, isShownSet, isUsageHold } from 
 import { isChatSendTool } from "./agent-tools.js";
 import type { AgentTranscriptMessage } from "./agent-wire.js";
 import { type WordChange, wordChanges } from "./description-diff.js";
+import {
+  EMOJI_SKIN_TONE,
+  type EmojiGroup,
+  type EmojiToneOf,
+  type EmojiTones,
+  emojiInKeptTone,
+} from "./emoji-model.js";
 import { INBOX_MESSAGE_AUTHOR, type InboxMessage } from "./inbox-wire.js";
 import type { ChatLineAnswer } from "./manager-chat-ask.js";
 import {
@@ -13,6 +20,7 @@ import {
   type ManagerChatReaction,
   type ManagerChatReactionCount,
 } from "./manager-chat-live.js";
+import { slackNameParts, slackTonedName } from "./slack-emoji.js";
 import { WORKING_LINE } from "./time-format.js";
 import { isAgentTurn } from "./voice-call-lines.js";
 import { andList, countWords, IRREVERSIBLE_WORDS, TERM } from "./words.js";
@@ -244,11 +252,38 @@ export function threadButtonWords(count: number, drafted: boolean, open = false)
 }
 
 export const MANAGER_CHAT_REACTION_FACES = {
-  [MANAGER_CHAT_REACTION.THUMBS_UP]: { emoji: "👍", name: "thumbs up", press: "Thumbs up" },
-  [MANAGER_CHAT_REACTION.THUMBS_DOWN]: { emoji: "👎", name: "thumbs down", press: "Thumbs down" },
+  [MANAGER_CHAT_REACTION.THUMBS_UP]: {
+    emoji: "👍",
+    name: "thumbs up",
+    press: "Thumbs up",
+    tones: {
+      [EMOJI_SKIN_TONE.LIGHT]: "👍🏻",
+      [EMOJI_SKIN_TONE.MEDIUM_LIGHT]: "👍🏼",
+      [EMOJI_SKIN_TONE.MEDIUM]: "👍🏽",
+      [EMOJI_SKIN_TONE.MEDIUM_DARK]: "👍🏾",
+      [EMOJI_SKIN_TONE.DARK]: "👍🏿",
+    },
+  },
+  [MANAGER_CHAT_REACTION.THUMBS_DOWN]: {
+    emoji: "👎",
+    name: "thumbs down",
+    press: "Thumbs down",
+    tones: {
+      [EMOJI_SKIN_TONE.LIGHT]: "👎🏻",
+      [EMOJI_SKIN_TONE.MEDIUM_LIGHT]: "👎🏼",
+      [EMOJI_SKIN_TONE.MEDIUM]: "👎🏽",
+      [EMOJI_SKIN_TONE.MEDIUM_DARK]: "👎🏾",
+      [EMOJI_SKIN_TONE.DARK]: "👎🏿",
+    },
+  },
 } as const satisfies Record<
   ManagerChatReaction,
-  { readonly emoji: string; readonly name: string; readonly press: string }
+  {
+    readonly emoji: string;
+    readonly name: string;
+    readonly press: string;
+    readonly tones: EmojiTones;
+  }
 >;
 
 export const CHAT_REACTION_REFUSED_WORDS = "Couldn't react to the message.";
@@ -261,6 +296,17 @@ export const CHAT_PIN_WORDS = {
   PIN_REFUSED: "Couldn't pin the message.",
   UNPIN_REFUSED: "Couldn't unpin the message.",
 } as const;
+
+export const CHAT_THREAD_RESOLVE_WORDS = {
+  RESOLVE: "Resolve thread",
+  REOPEN: "Reopen thread",
+  REOPEN_SHORT: "Reopen",
+  RESOLVED: "Resolved",
+} as const;
+
+export function resolvedThreadsWords(count: number): string {
+  return countWords(count, { one: "resolved thread", many: "resolved threads" });
+}
 
 export const CHAT_THREAD_DELETE_WORDS = {
   THREAD: "Delete thread",
@@ -318,6 +364,25 @@ export type EditHistoryRead =
   | { readonly state: typeof EDIT_HISTORY_READ.FAILED }
   | { readonly state: typeof EDIT_HISTORY_READ.READ; readonly versions: readonly EditVersion[] };
 
+export interface EditHistoryQuery {
+  readonly isFetching: boolean;
+  readonly isError: boolean;
+  readonly versions: readonly EditVersion[] | undefined;
+  readonly refused?: boolean | undefined;
+}
+
+export function editHistoryRead(query: EditHistoryQuery): EditHistoryRead {
+  const failed = query.isError || query.refused === true;
+
+  if (query.isFetching || (!failed && query.versions === undefined)) {
+    return { state: EDIT_HISTORY_READ.READING };
+  }
+
+  return query.versions === undefined
+    ? { state: EDIT_HISTORY_READ.FAILED }
+    : { state: EDIT_HISTORY_READ.READ, versions: query.versions };
+}
+
 export function editHistoryVersions(
   current: EditVersion,
   earlier: readonly EditVersion[],
@@ -371,6 +436,36 @@ export const CHAT_REACTION_PICKER_WORDS = {
   QUICK: "Quick reactions",
 } as const;
 
+export const CHAT_QUICK_REACTIONS: EmojiGroup = {
+  name: CHAT_REACTION_PICKER_WORDS.QUICK,
+  emojis: Object.values(MANAGER_CHAT_REACTION_FACES).map(({ emoji, name, tones }) => ({
+    emoji,
+    name,
+    tones,
+    terms: [],
+    words: [],
+  })),
+};
+
+export interface ChatQuickReaction {
+  readonly kind: string;
+  readonly emoji: string;
+  readonly press: string;
+}
+
+export function chatQuickReaction(
+  offered: ManagerChatReaction,
+  tones: EmojiToneOf,
+): ChatQuickReaction {
+  const face = MANAGER_CHAT_REACTION_FACES[offered];
+
+  return {
+    kind: slackTonedName(offered, tones.get(face.emoji) ?? EMOJI_SKIN_TONE.DEFAULT),
+    emoji: emojiInKeptTone(face, tones),
+    press: face.press,
+  };
+}
+
 export const CHAT_REACTION_UNNAMED_WORDS = "That emoji can't be a reaction.";
 
 const OTHER_NOUN = { one: "other", many: "others" } as const;
@@ -413,7 +508,9 @@ function chatReactionGivers({ count, reacted, by }: ManagerChatReactionCount): s
 }
 
 function chatReactionName(kind: string): string {
-  return isOfferedReaction(kind) ? MANAGER_CHAT_REACTION_FACES[kind].name : slackName(kind);
+  const { base } = slackNameParts(kind);
+
+  return isOfferedReaction(base) ? MANAGER_CHAT_REACTION_FACES[base].name : slackName(base);
 }
 
 export function chatReactionWords(reaction: ManagerChatReactionCount): string {
@@ -426,7 +523,9 @@ export interface ChatReactionCard {
 }
 
 export function chatReactionCard(reaction: ManagerChatReactionCount): ChatReactionCard {
-  return { who: chatReactionGivers(reaction), what: `reacted with ${slackName(reaction.kind)}` };
+  const { base } = slackNameParts(reaction.kind);
+
+  return { who: chatReactionGivers(reaction), what: `reacted with ${slackName(base)}` };
 }
 
 export function chatWorkWords(shown: boolean): string {

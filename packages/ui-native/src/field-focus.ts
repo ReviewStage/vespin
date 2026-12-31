@@ -57,6 +57,10 @@ function blurFocused(): readonly Promise<void>[] {
   return holding.map((field) => field.blur());
 }
 
+export function fieldsStand(): boolean {
+  return secrets.size > 0 || focused.size > 0;
+}
+
 export function releaseFields(): Promise<void> {
   return settle(blurFocused());
 }

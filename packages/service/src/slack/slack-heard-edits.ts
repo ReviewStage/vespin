@@ -6,6 +6,7 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import {
   type SlackHeard,
+  sharedBotThreadOf,
   slackHeardMessagesAt,
   slackTeamWorkspaces,
 } from "@repo/database/models/slack-installation-store";
@@ -36,7 +37,7 @@ export interface SlackEdited {
 export type SlackEditScope = { readonly team: true } | { readonly managerId: string };
 
 function slackEditWords(edited: SlackEdited): string {
-  const opening = `A member edited their message in the Slack thread you were started from, channel \`${edited.channel}\`, message \`${edited.ts}\`. Treat the new wording as what they meant.`;
+  const opening = `A member edited their message in your Slack thread, channel \`${edited.channel}\`, message \`${edited.ts}\`. Treat the new wording as what they meant.`;
 
   const before =
     edited.before === undefined ? [] : ["Before:", edited.before.slice(0, EDIT_WORDS_CHARS.BEFORE)];
@@ -101,11 +102,17 @@ const applyEdit = Effect.fnUntraced(function* (heard: SlackHeard, edited: SlackE
   }
 });
 
+const inSharedBotThread = (agentId: string, edited: SlackEdited) =>
+  Effect.map(
+    sharedBotThreadOf({ agentId, channelId: edited.channel, ts: edited.ts }),
+    Option.isSome,
+  );
+
 const heardIn = Effect.fnUntraced(function* (edited: SlackEdited, scope: SlackEditScope) {
   if ("managerId" in scope) {
     const manager = yield* readChosenIdHolder(scope.managerId);
 
-    if (Option.isNone(manager)) return [];
+    if (Option.isNone(manager) || (yield* inSharedBotThread(scope.managerId, edited))) return [];
 
     const heard = yield* slackHeardMessagesAt(
       manager.value.organizationId,
@@ -121,9 +128,10 @@ const heardIn = Effect.fnUntraced(function* (edited: SlackEdited, scope: SlackEd
   );
 
   return yield* Effect.filter(heard.flat(), ({ agentId }) =>
-    Effect.map(
-      readChosenIdHolder(agentId),
-      Option.exists((agent) => agent.kind !== AGENT_KIND.MANAGER),
+    Effect.flatMap(readChosenIdHolder(agentId), (agent) =>
+      Option.exists(agent, ({ kind }) => kind !== AGENT_KIND.MANAGER)
+        ? Effect.succeed(true)
+        : inSharedBotThread(agentId, edited),
     ),
   );
 });

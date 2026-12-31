@@ -39,7 +39,6 @@ export const LINK_DESTINATION = {
 
 export const ADMIN_LINK_SECTION = {
   COST: "cost",
-  BILLING: "billing",
   RELIABILITY: "reliability",
   AGENTS: "agents",
   TOOLS: "tools",

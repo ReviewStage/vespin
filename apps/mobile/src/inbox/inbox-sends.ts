@@ -14,23 +14,15 @@ import {
 import { selectQueuedMessageSends, selectRefusedMessageSends } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { BUZZ } from "@repo/ui-native";
-import type { QueryClient } from "@tanstack/react-query";
-import { appStateQuery } from "../host/app-state-query.js";
+import { appState } from "../host/use-app-state.js";
 import type { Write } from "../use-write.js";
+import { refusedWords } from "./refused-words.js";
 import {
   dropUndelivered,
   keepUndelivered,
   undeliveredLine,
   undeliveredOnItem,
 } from "./undelivered.js";
-
-export function refusedWords(failure: AgentCallFailure): string {
-  if (failure === AGENT_CALL_FAILURE.NOT_FOUND) return "This agent no longer exists.";
-
-  if (failure === AGENT_CALL_FAILURE.UNANSWERED) return "No answer came back. Try again.";
-
-  return "The message could not be sent. Try again.";
-}
 
 type RefusedInboxSend = Extract<
   AppRefusedMessageSend,
@@ -95,19 +87,14 @@ function dropAnswersTo(itemId: string, askId: string | undefined): void {
 }
 
 export function sendInboxReply(
-  {
-    acts,
-    write,
-    readerId,
-    queryClient,
-  }: InboxSendWith & { readonly queryClient: Pick<QueryClient, "getQueryData"> },
+  { acts, write, readerId }: InboxSendWith,
   line: SentLine,
   on: { readonly refused?: Refused; readonly done?: () => void } = {},
 ): Promise<boolean> {
   const { key, itemId, text, attachments, answers, revision } = line;
 
   const isQueued = () => {
-    const state = queryClient.getQueryData(appStateQuery.queryKey);
+    const state = appState.now();
 
     return state !== undefined && selectQueuedMessageSends(state).some((each) => each.key === key);
   };

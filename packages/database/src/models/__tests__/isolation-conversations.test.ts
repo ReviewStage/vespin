@@ -3,7 +3,13 @@ import { randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
-import { RUN_EVENT, RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
+import {
+  RUN_EVENT,
+  RUN_STATUS,
+  RUN_TURN_ORIGIN,
+  TURN_FAILURE,
+  TURN_TRIGGER,
+} from "@repo/features/turn-run";
 import { wireValidatedTool } from "@repo/features/turn-run/tool-set";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import {
@@ -47,7 +53,7 @@ import {
   resumeAgentQueue,
   takeQueuedMessage,
 } from "../agent-queue-store.js";
-import { writeAgentRunnerRecord } from "../agent-runner-record.js";
+import { readAgentRunnerRecord, writeAgentRunnerRecord } from "../agent-runner-record.js";
 import { createAgent, recordAgentRunnerToken } from "../agent-store.js";
 import { ATTACHMENT_BODY } from "../attachment-body.js";
 import {
@@ -81,6 +87,7 @@ import {
   readMessageById,
   turnPeopleOf,
   turnSendersOf,
+  turnSlackWritersOf,
 } from "../message-reads.js";
 import { nativeCallKeyOf } from "../native-call-keys.js";
 import {
@@ -89,7 +96,12 @@ import {
   withNativeProjection,
 } from "../native-projection-store.js";
 import { claimRuntimeSession } from "../recorded-session.js";
-import { acceptRunnerLine, queueRunnerLine, runnerLinesPast } from "../runner-line-store.js";
+import {
+  acceptRunnerLine,
+  queueRunnerLine,
+  runnerLaunchOfferedAt,
+  runnerLinesPast,
+} from "../runner-line-store.js";
 import { type ConversationTarget, readSentLine, storeWriter, unsentTurnLines } from "../writer.js";
 
 it.layer(getTestDB())(
@@ -432,6 +444,14 @@ it.layer(getTestDB())(
             ],
             [],
           );
+          assert.deepEqual(
+            yield* turnSlackWritersOf(
+              { userId: other.userId, conversationId: owner.conversationId },
+              turnId,
+            ),
+            [],
+          );
+          assert.deepEqual(yield* turnSlackWritersOf(owner, turnId), [{ linked: false }]);
           const open = yield* openRunningTurn(owner, []);
           assert.deepEqual(
             yield* openTurnIdsOf({ userId: other.userId, conversationId: owner.conversationId }),
@@ -1225,6 +1245,16 @@ it.layer(getTestDB())(
           return sentLineId(clientKey);
         });
 
+      const runnerRecord = (agentId: string, sandboxSessionId: string | null) => ({
+        agentId,
+        sandboxName: "agent-next",
+        firstSequence: LAUNCH.NEXT,
+        fingerprint: null,
+        permissionMode: null,
+        sandboxSessionId,
+        commandId: "cmd_next",
+      });
+
       const textsPast = (userId: string, agentId: string, launch: number, after = 0) =>
         Effect.map(runnerLinesPast(userId, agentId, { launch, after, limit: LIMIT }), (lines) =>
           lines.map((line) => line.text),
@@ -1264,17 +1294,67 @@ it.layer(getTestDB())(
           const sessionId = randomUUID();
           const target = { userId: owner.userId, conversationId: owner.conversationId };
           assert.equal(yield* claimRuntimeSession(target, sessionId, new Date(0)), true);
-          yield* writeAgentRunnerRecord(owner.userId, sessionId, {
-            agentId: owner.agentId,
-            sandboxName: "agent-next",
-            firstSequence: LAUNCH.NEXT,
-            fingerprint: null,
-            permissionMode: null,
-            sandboxSessionId: "sbs_next",
-            commandId: "cmd_next",
-          });
+          const running = runnerRecord(owner.agentId, "sbs_next");
+          const launched = runnerRecord(owner.agentId, null);
+          yield* writeAgentRunnerRecord(owner.userId, sessionId, running);
+          yield* writeAgentRunnerRecord(other.userId, sessionId, launched);
           assert.deepEqual(yield* textsPast(owner.userId, owner.agentId, LAUNCH.NEXT), ["theirs"]);
+          assert.deepEqual(yield* textsPast(other.userId, owner.agentId, LAUNCH.NEXT), []);
+          assert.deepEqual(
+            yield* readAgentRunnerRecord(owner.userId, sessionId),
+            Option.some(running),
+          );
+
+          yield* writeAgentRunnerRecord(owner.userId, sessionId, launched);
+          yield* writeAgentRunnerRecord(other.userId, sessionId, running);
+          assert.deepEqual(yield* textsPast(owner.userId, owner.agentId, LAUNCH.NEXT), []);
+          assert.deepEqual(yield* textsPast(other.userId, owner.agentId, LAUNCH.NEXT), []);
+
+          yield* queueRunnerLine(owner.userId, {
+            agentId: owner.agentId,
+            launch: LAUNCH.NEXT,
+            text: "config",
+          });
+
+          const offeredTo = (userId: string) =>
+            Effect.flatMap(memberDb(userId), (db) =>
+              runnerLaunchOfferedAt(db, owner.agentId, LAUNCH.NEXT),
+            );
+
+          assert.ok(Option.isSome(yield* offeredTo(owner.userId)));
+          assert.ok(Option.isNone(yield* offeredTo(other.userId)));
         }),
+      );
+
+      it.effect(
+        "a launch an earlier session never finished keeps no line from the runner of the session after it",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const target = { userId: owner.userId, conversationId: owner.conversationId };
+            const lineId = yield* lineSent(owner, "after the switch");
+            yield* queueRunnerLine(owner.userId, {
+              agentId: owner.agentId,
+              launch: LAUNCH.NEXT,
+              text: "after the switch",
+              lineId,
+            });
+
+            const [earlier, later] = [`session-1-${randomUUID()}`, `session-2-${randomUUID()}`];
+            assert.equal(yield* claimRuntimeSession(target, earlier, new Date(0)), true);
+            yield* writeAgentRunnerRecord(owner.userId, earlier, runnerRecord(owner.agentId, null));
+            assert.deepEqual(yield* textsPast(owner.userId, owner.agentId, LAUNCH.NEXT), []);
+
+            assert.equal(yield* claimRuntimeSession(target, later, new Date(0)), true);
+            yield* writeAgentRunnerRecord(
+              owner.userId,
+              later,
+              runnerRecord(owner.agentId, "sbs_next"),
+            );
+            assert.deepEqual(yield* textsPast(owner.userId, owner.agentId, LAUNCH.NEXT), [
+              "after the switch",
+            ]);
+          }),
       );
     });
 
@@ -1308,7 +1388,13 @@ it.layer(getTestDB())(
               Effect.succeed(true),
             );
             yield* TestClock.adjust(Duration.seconds(1));
-            yield* settleRunnerLostTurns(writer, target.conversationId, 1000, "the sandbox failed");
+            yield* settleRunnerLostTurns(
+              writer,
+              target.conversationId,
+              1000,
+              TURN_FAILURE.SANDBOX,
+              "the sandbox failed",
+            );
             const handed: string[] = [];
 
             const dispatch = (line: { readonly clientId: string }) =>
@@ -1333,19 +1419,22 @@ it.layer(getTestDB())(
       );
 
       it.effect(
-        "a settled turn that took every line, identical words included, queues no turn after it",
+        "a turn takes each line by its own id, identical words included, and never another member's",
         () =>
           Effect.gen(function* () {
             const target = yield* openConversation(CONVERSATION_KIND.AGENT);
+            const other = yield* openConversation(CONVERSATION_KIND.AGENT);
             const writer = yield* storeWriter({ tools: TOOLS });
             const keys = ["first", "second", "third"];
 
-            for (const clientKey of keys) {
-              yield* writer.writeAwaitingLine(
-                target,
-                { text: "Carry on.", clientKey, sender: { kind: MESSAGE_SENDER.APP } },
-                Effect.succeed(true),
-              );
+            for (const written of [target, other]) {
+              for (const clientKey of keys) {
+                yield* writer.writeAwaitingLine(
+                  written,
+                  { text: "Carry on.", clientKey, sender: { kind: MESSAGE_SENDER.APP } },
+                  Effect.succeed(true),
+                );
+              }
             }
 
             const db = yield* Database;
@@ -1390,6 +1479,22 @@ it.layer(getTestDB())(
               .where(eq(turns.conversationId, target.conversationId));
 
             assert.deepEqual(standing, [{ id: queued.id, status: TURN_STATUS.SETTLED }]);
+
+            const takenBy = (conversationId: string) =>
+              Effect.map(
+                db
+                  .select({ turnId: messages.turnId })
+                  .from(messages)
+                  .where(eq(messages.conversationId, conversationId)),
+                (rows) => rows.map((row) => row.turnId),
+              );
+
+            assert.deepEqual(yield* takenBy(target.conversationId), [
+              queued.id,
+              queued.id,
+              queued.id,
+            ]);
+            assert.deepEqual(yield* takenBy(other.conversationId), [null, null, null]);
           }),
       );
 

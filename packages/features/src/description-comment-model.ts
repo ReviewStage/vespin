@@ -3,10 +3,13 @@ import {
   DESCRIPTION_COMMENT_ENTRY,
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentEntry,
+  type DescriptionCommentReaction,
   type DescriptionCommentThread,
   type MediaRegion,
 } from "./description-comment-wire.js";
 import { markersAsNames } from "./file-marker.js";
+import { groupedBy } from "./grouped-by.js";
+import { MANAGER_CHAT_REACTION_NAMES, type ManagerChatReactionCount } from "./manager-chat-live.js";
 import { askedInWords } from "./mention-link.js";
 import { plainWords } from "./plain-words.js";
 import { READ_MARK, type ReadMark } from "./read-mark.js";
@@ -92,19 +95,35 @@ export function agentsInThread(
   return [...new Set(agentIds)];
 }
 
+export function agentsTold(
+  thread: Pick<DescriptionCommentThread, "entries"> | undefined,
+  to: string | undefined,
+): readonly string[] {
+  const joined = thread === undefined ? [] : agentsInThread(thread);
+
+  if (joined.length > 0) return joined;
+
+  return to === undefined ? [] : [to];
+}
+
 export interface AddressedComment {
   readonly thread?: Pick<DescriptionCommentThread, "entries"> | undefined;
   readonly words: string;
 }
 
+export interface CommentAddress {
+  readonly to?: string | undefined;
+  readonly shownBy?: string | undefined;
+}
+
 export function commentRecipients(
-  shownBy: string | undefined,
+  { to, shownBy }: CommentAddress,
   comments: readonly AddressedComment[],
 ): readonly string[] {
   return [
     ...new Set([
-      ...(shownBy === undefined ? [] : [shownBy]),
-      ...comments.flatMap(({ thread }) => (thread === undefined ? [] : agentsInThread(thread))),
+      ...(to === undefined && shownBy !== undefined ? [shownBy] : []),
+      ...comments.flatMap(({ thread }) => agentsTold(thread, to)),
       ...comments.flatMap(({ words }) => askedInWords(words)),
     ]),
   ];
@@ -267,4 +286,28 @@ export function commentThreadPlace(
           },
         }),
   };
+}
+
+export function commentReactionCounts(
+  reactions: readonly DescriptionCommentReaction[],
+  readerId: string | undefined,
+): readonly ManagerChatReactionCount[] {
+  return [...groupedBy(reactions, (reaction) => reaction.kind)].flatMap(([kind, given]) => {
+    const [first] = given;
+
+    if (first === undefined) return [];
+    const others = given.filter(({ by }) => by.userId !== readerId);
+    const named = others.slice(0, MANAGER_CHAT_REACTION_NAMES);
+
+    return [
+      {
+        kind,
+        count: given.length,
+        reacted: others.length < given.length,
+        emoji: first.emoji,
+        by: named.map(({ by }) => by.name),
+        byUserIds: named.map(({ by }) => by.userId),
+      },
+    ];
+  });
 }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { THREAD_LINE_EVENT } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { expect, test } from "vitest";
 import { AGENT_ATTACHMENT_TYPE } from "./agent-wire.js";
@@ -21,6 +22,8 @@ import {
 import { sentStamp } from "./inbox-list-model.js";
 import {
   answeredAsk,
+  chatAnswerMessage,
+  chatAnswerSaid,
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
@@ -37,6 +40,7 @@ import {
   inboxStartTitle,
   inboxStartTitlePieces,
   inboxThreadLetGo,
+  inboxThreadMessage,
   inboxThreadOlderDrawn,
   inboxThreadOlderOrReading,
   inboxThreadOlderSlidOn,
@@ -51,6 +55,7 @@ import {
   SETUP_CARD,
   START_TITLE_PIECE,
   standingAsk,
+  threadLineSaid,
 } from "./inbox-wire.js";
 
 const ASK_ID = "6f1c2a4e-1b9d-4c7e-9a52-3d8e0f4b7c11";
@@ -647,4 +652,36 @@ test("a new do ask names a step, while one posted before without any still reads
   assert.equal(EffectSchema.is(inboxThreadPostInputSchema)(post), false);
   assert.equal(EffectSchema.is(inboxThreadPostInputSchema)(named), true);
   assert.equal(EffectSchema.is(inboxThreadPostReadSchema)(post), true);
+});
+
+test("a chat answer's own words leave its header and keep the values, ticks, and note given", () => {
+  const item = { title: "Ship  it?" };
+
+  const said = (...answer: Parameters<typeof chatAnswerMessage>) =>
+    chatAnswerSaid(chatAnswerMessage(...answer));
+
+  expect(said(item, { reply: INBOX_REPLY.APPROVED })).toBe("");
+  expect(
+    said(item, {
+      reply: INBOX_REPLY.SUBMITTED,
+      values: [{ label: "Region", value: "us-east-1" }],
+      note: "One.\n\nTwo.",
+    }),
+  ).toMatch(/^[^\n]*Region[^\n]*us-east-1[^\n]*\n\nOne\.\n\nTwo\.$/u);
+  expect(
+    said(item, { reply: INBOX_REPLY.NOT_DONE }, { steps: ["Merge", "Deploy"], ticked: [1] }),
+  ).toBe("- [ ] Merge\n- [x] Deploy");
+  expect(chatAnswerSaid("Ship it.")).toBeUndefined();
+});
+
+test("a thread line's words are read apart from the header the app wrote over them", () => {
+  const item = { key: "ship", title: "Ship it?" };
+  const answer = inboxAnswerMessage(item, { reply: INBOX_REPLY.APPROVED, note: "Go.\n\nToday." });
+  const pressed = inboxAnswerMessage(item, { reply: INBOX_REPLY.APPROVED });
+
+  expect(threadLineSaid(answer, THREAD_LINE_EVENT.ANSWER)).toBe("Go.\n\nToday.");
+  expect(threadLineSaid(pressed, THREAD_LINE_EVENT.ANSWER)).toBe("");
+  expect(threadLineSaid(`From Slack.\n\n${pressed}`, THREAD_LINE_EVENT.ANSWER)).toBe("From Slack.");
+  expect(threadLineSaid(inboxThreadMessage(item, "Why?"), THREAD_LINE_EVENT.MESSAGE)).toBe("Why?");
+  expect(threadLineSaid("Why?", THREAD_LINE_EVENT.MESSAGE)).toBeUndefined();
 });

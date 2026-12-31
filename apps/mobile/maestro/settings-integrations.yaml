@@ -7,23 +7,32 @@ tags: [integrations]
 - tapOn: "Integrations"
 - waitForAnimationToEnd
 - assertVisible: "Connected"
-- assertVisible: "Not connected"
 - assertVisible: "Relay and Personal, Personal: Couldn't load the tools."
+- assertNotVisible: "Your Slack"
 - takeScreenshot: settings-integrations
 - tapOn: "Sentry"
 - waitForAnimationToEnd
+- assertVisible: "You"
+- assertVisible: "Sentry account"
 - assertVisible: "Sign-in expired"
 - assertVisible: "Reconnect"
+- assertVisible: "Workspace"
+- assertVisible: "Sentry organization"
+- assertVisible: "stage"
 - takeScreenshot: settings-integration-expired
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
 - tapOn: "Linear"
 - waitForAnimationToEnd
-- assertVisible: "Connected"
-- assertVisible: "Issues, projects, and cycles"
-- scrollUntilVisible:
-    element: "Disconnect"
+- assertVisible: "Agents can read and update issues, projects, and cycles."
+- assertVisible: "Add account"
+- assertVisible: "Linear account"
+- assertVisible: "Linear workspace"
+- takeScreenshot: settings-integration-linear
+- tapOn:
+    text: "More"
+    index: 0
 - tapOn: "Disconnect"
 - assertVisible: "Disconnect Linear?"
 - waitForAnimationToEnd
@@ -33,10 +42,53 @@ tags: [integrations]
     env:
       QUESTION: "Disconnect Linear?"
 - tapOn:
+    text: "More"
+    index: 1
+- assertVisible: "Manage in Linear"
+- waitForAnimationToEnd
+- takeScreenshot: settings-integration-linear-manage
+- tapOn: "Disconnect"
+- assertVisible: "Disconnect Linear from .*"
+- runFlow:
+    file: subflows/dismiss-ask.yaml
+    env:
+      QUESTION: "Disconnect Linear from .*"
+- tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Gmail"
 - tapOn: "Gmail"
 - waitForAnimationToEnd
-- assertVisible: "Read mail and write drafts"
+- assertVisible: "Agents can read your mail and write drafts."
+- assertVisible: "Accounts"
+- assertVisible: "No account connected"
 - assertVisible: "Connect"
 - takeScreenshot: settings-integration-connect
+- launchApp:
+    stopApp: true
+    arguments:
+      fixture: "inbox"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/switcher.yaml
+- tapOn: "Relay, 6 members"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Integrations"
+- tapOn: "Integrations"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Linear"
+- tapOn: "Linear"
+- waitForAnimationToEnd
+- assertVisible: "You"
+- assertVisible: "Linear account"
+- assertNotVisible: "Workspace"
+- assertNotVisible: "Linear isn't available here."
+- takeScreenshot: settings-integration-linear-not-configured

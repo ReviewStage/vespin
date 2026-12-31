@@ -50,7 +50,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { useVirtualRuns, VIRTUAL_ROW_KEY_ATTRIBUTE } from "@repo/ui/virtual-rows";
 import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
-import { domMax, LayoutGroup, LazyMotion, MotionConfig } from "motion/react";
+import { LayoutGroup, LazyMotion, MotionConfig } from "motion/react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
@@ -62,6 +62,7 @@ import { StepGlyph } from "../entities/step-glyph.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { DRAFTS_AND_SENT_WORDS } from "../history-titles.js";
+import { loadDomMax } from "../load-dom-max.js";
 import { MemberDirectory } from "../member-directory.js";
 import {
   endWindowSpan,
@@ -106,8 +107,9 @@ import { runningRuns } from "./automation-runs-tab.js";
 import { type FoldedGroups, useFoldedGroups } from "./folded-groups.js";
 import { type HoverPane, useHoverPane } from "./hover-pane.js";
 import { MacResourcesButton } from "./mac-resources.js";
-import { PhoneAccount } from "./phone-account.js";
-import { PhoneHead } from "./phone-head.js";
+import { PhoneAccount, PhoneWorkspace } from "./phone-account.js";
+import { PhoneHead, PhoneSearchButton } from "./phone-head.js";
+import { PhoneHomeTiles } from "./phone-home-tiles.js";
 import { usePlacePreload } from "./place-preload.js";
 import { useInboxViewCount } from "./places-waiting.js";
 import { ProductIdentity } from "./product-identity.js";
@@ -146,6 +148,7 @@ import {
   useSectionEdits,
 } from "./sidebar-sections.js";
 import { useWorkspaceRuns } from "./use-automation-runs.js";
+import type { DropWrite } from "./use-row-drag.js";
 import { useSidebarOpenSpan } from "./use-sidebar-open-span.js";
 import { useWorkspaceDrafts } from "./workspace-drafts.js";
 import { WorkspaceSwitcher, WorkspaceSwitcherSkeleton } from "./workspace-switcher.js";
@@ -692,7 +695,7 @@ function SidebarColumn({
   const chief = useChiefOfStaff(
     tasks.workspace?.id,
     tasks.me,
-    tasks.signedIn && !phone,
+    tasks.signedIn,
     tasks.agentsCarried,
   ).agent;
 
@@ -772,14 +775,14 @@ function SidebarColumn({
     return { order: target.managers.map(({ entry }) => entry), slot };
   };
 
-  const dropAgent = (agent: ListedAgent, zone: string, at: number) => {
+  const dropAgent = (agent: ListedAgent, zone: string, at: number): DropWrite => {
     const agentId = agent.id;
     const isPinned = pinned.some((each) => each.agent.id === agentId);
     const inSection = sectionOfAgent(tasks.taskSections, agentId) !== undefined;
     const leave = inSection ? [unplaceWrite({ agentId })] : [];
 
     if (zone === PINNED_DROP_ZONE) {
-      if (isPinned) return;
+      if (isPinned) return undefined;
       tasks.onWriteSections(leave);
 
       const drawn = withNested(
@@ -787,29 +790,26 @@ function SidebarColumn({
         lists.groups,
       );
 
-      pinAgentAt(
+      return pinAgentAt(
         pinned,
         agent,
         folds.pinnedFolded ? 0 : drawn.slice(0, at).filter((entry) => entry.depth === 0).length,
         tasks,
       );
-
-      return;
     }
 
     if (isPinned) tasks.onPinAgent(agentId, false);
 
     if (zone === MANAGERS_DROP_ZONE) {
-      tasks.onWriteSections(leave);
-
-      return;
+      return tasks.onWriteSections(leave);
     }
 
     const target = lists.sections.find((drawn) => drawn.section.id === zone);
 
-    if (target === undefined) return;
+    if (target === undefined) return undefined;
     const { order, slot } = sectionSlot(target, at);
-    tasks.onWriteSections(placeMemberWrites(order, { agentId }, zone, slot, Date.now()));
+
+    return tasks.onWriteSections(placeMemberWrites(order, { agentId }, zone, slot, Date.now()));
   };
 
   const dropOut = useSteadyDoor(dropAgent);
@@ -936,18 +936,21 @@ function SidebarColumn({
       {phone ? (
         <PhoneHead
           place="sidebar"
-          start={
+          start={tasks.signedIn ? <PhoneWorkspace tasks={tasks} /> : null}
+          end={
             tasks.signedIn ? (
-              <PhoneAccount
-                tasks={tasks}
-                account={account}
-                onSettings={demo ? undefined : chosen(() => onTabChange(APP_PANEL_TAB.SETTINGS))}
-                onSignOut={onSignOut}
-              />
+              <>
+                <PhoneSearchButton />
+                {demo ? null : (
+                  <PhoneAccount
+                    account={account}
+                    onSettings={chosen(() => onTabChange(APP_PANEL_TAB.SETTINGS))}
+                    onPreload={placeDoors.onSettingsPreload}
+                  />
+                )}
+              </>
             ) : null
           }
-          title="Agents"
-          end={null}
         />
       ) : tasks.signedIn && tasks.workspace !== undefined ? (
         <WorkspaceSwitcher
@@ -961,18 +964,21 @@ function SidebarColumn({
         <ProductIdentity />
       )}
 
-      <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset">
+      <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset shell-narrow:-ms-column-inset">
         <ScrollArea ref={scroller}>
           <SidebarAgentContexts groups={groups}>
-            <LazyMotion features={domMax}>
+            <LazyMotion features={loadDomMax}>
               <MotionConfig reducedMotion="user" transition={still ? STILL : GLIDE}>
                 <LayoutGroup>
                   <div
                     {...roving}
                     ref={bodyRef}
-                    className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
+                    className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset shell-narrow:ps-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
                   >
                     {places}
+                    {phone && !sidebar.collapsed && tasks.signedIn ? (
+                      <PhoneHomeTiles tasks={tasks} doors={placeDoors} />
+                    ) : null}
                     {tasks.signedIn && (pinned.length > 0 || (sectionsShown && carrying)) ? (
                       <HeldPinned
                         pinned={pinned}

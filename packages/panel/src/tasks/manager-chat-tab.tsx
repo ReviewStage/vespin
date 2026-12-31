@@ -3,6 +3,7 @@ import { endLineReason } from "@repo/features/agent-continue-model";
 import { continuedEndLine, endLineParts } from "@repo/features/agent-end-line";
 import { goalRuns } from "@repo/features/agent-goal-model";
 import { computerAppsOf } from "@repo/features/agent-parts";
+import { usagePayingHarness } from "@repo/features/agent-runtime-models";
 import { teammateStarter } from "@repo/features/agent-starter";
 import { turnUnderWay } from "@repo/features/agent-status";
 import {
@@ -35,6 +36,7 @@ import {
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import {
   rootOfThreadRead,
+  type ThreadReadGap,
   threadGapsOf,
   threadLineMessage,
   threadMessagesOf,
@@ -48,6 +50,7 @@ import {
 import {
   CHAT_LANDING,
   CHAT_RUN_ALONE,
+  CHAT_THREAD_RESOLVE_WORDS,
   type ChatRunMark,
   type ChatRunPlace,
   chatMessageLanding,
@@ -77,7 +80,6 @@ import { dayText, sameDay } from "@repo/features/time-format";
 import { TIME_LOOK } from "@repo/features/time-look";
 import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
-import type { ManagerChatGap } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { EmptyState, Spinner, STATUS_TONE } from "@repo/ui";
 import {
@@ -88,10 +90,11 @@ import {
   ConversationRows,
   ConversationScrollButton,
 } from "@repo/ui/conversation";
+import { GLYPH } from "@repo/ui/icons";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useUntilFound } from "@repo/ui/use-until-found";
 import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   type ComponentProps,
   type ReactNode,
@@ -108,9 +111,9 @@ import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { viaMarkOf } from "../app-marks.js";
 import { selectDemoRun } from "../demo-run.js";
+import type { MenuAction } from "../desktop/action-menu.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
-import { managerChatThreadQuery, managerThreadsQuery, useHeld } from "../live-reads.js";
 import { chatSlackAuthor, useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepHeldUpload, keepPictureRead } from "../picture-query.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
@@ -125,6 +128,7 @@ import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
   ApprovalsProvider,
   heldCallPart,
+  showWaitingCall,
   useAgentApprovals,
   useApprovingSend,
   useTurnAsks,
@@ -137,7 +141,6 @@ import { AgentEndRow } from "./agent-end-row.js";
 import { useCallRoute } from "./agent-machines.js";
 import {
   agentLines,
-  agentName,
   type ConnectFailure,
   macOwnerOf,
   providerOf,
@@ -151,6 +154,7 @@ import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js"
 import { type DelegationDoors, LOG_ROW_CLASS, ToolCallView, TurnWorkRows } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton.js";
+import { useCallableAgents } from "./agent-talk.js";
 import {
   ChannelMessage,
   NewMessagesRule,
@@ -160,6 +164,7 @@ import {
 import { useChatEditHistory } from "./chat-edit-history.js";
 import { useMessageActions } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
+import { useSoughtThread } from "./chat-reads.js";
 import { useChatRowActions } from "./chat-row-actions.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
@@ -190,8 +195,10 @@ import {
   ManagerAsksProvider,
   ThreadHeldReplies,
   useChatAsks,
+  useMessageAsks,
   useMessageResolve,
   useRevealedAskRead,
+  useThreadWaits,
   withThreadAsks,
 } from "./manager-chat-ask.js";
 import { type ChatEdit, useChatEdit } from "./manager-chat-edit.js";
@@ -218,11 +225,21 @@ import {
   useChatPlace,
   useThreadDoors,
 } from "./manager-chat-threads.js";
+import { useManagerNameOf } from "./manager-name.js";
 import { chatLaterSubject, type MessageLaters, useMessageLaters } from "./message-later.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { type ChatMade, useMessagesMade } from "./message-made.js";
 import { MessageMadeChips } from "./message-made-chips.js";
+import { PhoneDock } from "./phone-dock.js";
+import { threadIn, useReaderThreads } from "./reader-threads.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
+import { ResolvedThreadRow, ResolvedThreadsFold } from "./resolved-thread-row.js";
+import {
+  type ResolvedThreads,
+  resolvedSince,
+  threadStandingOf,
+  useResolvedThreads,
+} from "./resolved-threads.js";
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { SlackUnsentLine } from "./slack-unsent-line.js";
@@ -238,7 +255,7 @@ import {
   useLineRemedies,
   useSentLineMarks,
 } from "./undelivered-mark.js";
-import { UsageHoldDock, usagePayingHarness } from "./usage-hold.js";
+import { UsageHoldDock } from "./usage-hold.js";
 import {
   fileUrl,
   type MessageSender,
@@ -248,6 +265,7 @@ import {
 import { useAgentEndDoors } from "./use-agent-end-doors.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
+import { useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
 
 const THREAD_SURFACES = [SURFACE_KIND.THREAD] as const;
 
@@ -274,6 +292,7 @@ interface ChatDoors {
   readonly pin: ChatPin;
   readonly edit: ChatEdit;
   readonly deleteThread: ChatThreadDelete;
+  readonly resolved: ResolvedThreads | undefined;
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
   readonly later: MessageLaters;
   readonly made: ChatMade;
@@ -327,6 +346,31 @@ function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread 
       />
     ),
   };
+}
+
+function useThreadResolveItem(
+  message: ManagerChatLiveMessage,
+  doors: ChatDoors,
+): MenuAction | undefined {
+  const { resolved, thread } = doors;
+  const replies = thread?.replies.get(message.id);
+
+  const waiting = useThreadWaits(doors.agentId, message.id, [
+    ...(message.thread?.asked ?? []),
+    ...(replies ?? []).map((reply) => reply.message.id),
+  ]);
+
+  if (resolved === undefined || thread === undefined || message.threadRoot !== null || waiting)
+    return undefined;
+  const standing = threadStandingOf(message, replies);
+
+  return standing.count === 0
+    ? undefined
+    : {
+        label: CHAT_THREAD_RESOLVE_WORDS.RESOLVE,
+        icon: <GLYPH.RESOLVED aria-hidden="true" />,
+        onSelect: () => resolved.resolve(message.id, standing),
+      };
 }
 
 function madeUnder(
@@ -411,6 +455,7 @@ function ManagerMessage({
     onMarkUnread,
     work: workToggle,
     resolve,
+    resolveThread: useThreadResolveItem(message, doors),
     later,
   });
 
@@ -418,6 +463,7 @@ function ManagerMessage({
   const workDrawn = work !== null && (toggle.shown || finding);
 
   const workRest = useUntilFound<HTMLDivElement>(workDrawn && !toggle.shown, toggle.onShow);
+  const asks = useMessageAsks(message.id);
 
   return (
     <ChatMessageBody agentId={doors.agentId} message={message}>
@@ -435,6 +481,7 @@ function ManagerMessage({
             pinned={chatPinnedWords(message)}
             pinnedBy={chatPinnedBy(message)}
             open={thread.open}
+            asks={asks}
             later={later?.mark}
             contextMenu={actions.contextMenu}
             held={actions.held}
@@ -553,6 +600,7 @@ function PersonMessageRow({
     onThread: thread.onOpen,
     link: chatMessagePlace(doors, message.id),
     onMarkUnread: markUnread === undefined ? undefined : () => markUnread(message),
+    resolveThread: useThreadResolveItem(message, doors),
     later,
     deleteThread: own
       ? threadDeleteOffer(
@@ -704,7 +752,6 @@ function sendingLinesOf(
 const CHAT_ROW = {
   INTRO: "intro",
   DAY: "day",
-  SETUP: "setup",
   MESSAGE: "message",
   ANSWER: "answer",
   RESOLVED: "resolved",
@@ -713,12 +760,17 @@ const CHAT_ROW = {
   SENDING: "sending",
   HELD: "held",
   GAP: "gap",
+  FOLD: "fold",
 } as const;
 
 type ChatRow =
+  | {
+      readonly kind: typeof CHAT_ROW.FOLD;
+      readonly key: string;
+      readonly lines: readonly ManagerChatLine[];
+    }
   | { readonly kind: typeof CHAT_ROW.INTRO; readonly key: string }
   | { readonly kind: typeof CHAT_ROW.DAY; readonly key: string; readonly at: number }
-  | { readonly kind: typeof CHAT_ROW.SETUP; readonly key: string }
   | { readonly kind: typeof CHAT_ROW.MESSAGE; readonly key: string; readonly line: ManagerChatLine }
   | {
       readonly kind: typeof CHAT_ROW.ANSWER;
@@ -738,7 +790,7 @@ type ChatRow =
       readonly quiet: ChatAskQuiet;
     }
   | { readonly kind: typeof CHAT_ROW.RULE; readonly key: string; readonly count: number }
-  | { readonly kind: typeof CHAT_ROW.GAP; readonly key: string; readonly gap: ManagerChatGap }
+  | { readonly kind: typeof CHAT_ROW.GAP; readonly key: string; readonly gap: ThreadReadGap }
   | {
       readonly kind: typeof CHAT_ROW.SENDING;
       readonly key: string;
@@ -759,8 +811,6 @@ const RUN_BREAKING: ReadonlySet<ChatRow["kind"]> = new Set([
 ]);
 
 const NO_ROWS: readonly ChatRow[] = [];
-
-const SETUP_KEY = "setup";
 
 const INTRO_KEY = "intro";
 
@@ -786,31 +836,19 @@ function sendingRowsOf(
   }));
 }
 
-function messageRowsOf(
-  lines: readonly ManagerChatLine[],
-  gaps: readonly ManagerChatGap[],
-  headed: Set<string>,
-): readonly ChatRow[] {
-  const waiting = gaps.toSorted((one, other) => one.below - other.below);
-
-  const rows = lines.flatMap((line): readonly ChatRow[] => {
-    const over = waiting.filter((gap) => gap.below < line.message.seq);
-    waiting.splice(0, over.length);
-    const opens = line.place.opens || over.length > 0 || headed.has(line.message.id);
+function messageRowsOf(lines: readonly ManagerChatLine[], headed: Set<string>): readonly ChatRow[] {
+  return lines.map((line) => {
+    const opens = line.place.opens || headed.has(line.message.id);
 
     if (opens) headed.add(line.message.id);
 
-    const row = messageRowOf(
+    return messageRowOf(
       opens === line.place.opens ? line : { ...line, place: { ...line.place, opens } },
     );
-
-    return [...over.map(gapRowOf), row];
   });
-
-  return [...rows, ...waiting.map(gapRowOf)];
 }
 
-function gapRowOf(gap: ManagerChatGap): ChatRow {
+function gapRowOf(gap: ThreadReadGap): ChatRow {
   return { kind: CHAT_ROW.GAP, key: String(gap.below), gap };
 }
 
@@ -818,6 +856,8 @@ function rowAt(row: ChatRow): number | undefined {
   if (row.kind === CHAT_ROW.MESSAGE) return row.line.message.createdAt;
 
   if (row.kind === CHAT_ROW.HELD) return row.held.reply.at;
+
+  if (row.kind === CHAT_ROW.FOLD) return row.lines[0]?.message.createdAt;
 
   return row.kind === CHAT_ROW.SENDING ? row.line.sentAt : undefined;
 }
@@ -848,64 +888,45 @@ function withDayRows(rows: readonly ChatRow[]): readonly ChatRow[] {
 }
 
 function chatRowsOf(
-  start: boolean,
-  setup: boolean,
   lines: readonly ManagerChatLine[],
-  gaps: readonly ManagerChatGap[],
   headed: Set<string>,
   sent: readonly ChatRow[],
 ): readonly ChatRow[] {
-  const laid = messageRowsOf(lines, gaps, headed);
-  const intro = start ? [{ kind: CHAT_ROW.INTRO, key: INTRO_KEY } as const] : [];
-
-  if (!setup || !start) return [...intro, ...withDayRows([...laid, ...sent])];
-
-  const opening = laid.findIndex(
-    (row) =>
-      row.kind !== CHAT_ROW.MESSAGE || row.line.message.authorKind === MANAGER_CHAT_AUTHOR.PERSON,
-  );
-
-  const at = opening === -1 ? laid.length : opening;
-
-  return [
-    ...intro,
-    ...withDayRows([
-      ...laid.slice(0, at),
-      { kind: CHAT_ROW.SETUP, key: SETUP_KEY } as const,
-      ...laid.slice(at),
-      ...sent,
-    ]),
-  ];
+  return [...messageRowsOf(lines, headed), ...sent];
 }
 
-const NO_GAPS: readonly ManagerChatGap[] = [];
+function withResolvedFolds(
+  rows: readonly ChatRow[],
+  resolved: (line: ManagerChatLine) => boolean,
+): readonly ChatRow[] {
+  const laid: ChatRow[] = [];
 
-function ChatGap({ agentId, gap }: { agentId: string; gap: ManagerChatGap }): ReactNode {
-  const { mutate, isPending, isError, data } = useMutation(
-    actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER),
-  );
+  for (const row of rows) {
+    const last = laid.at(-1);
 
-  const unanswered = data !== undefined && "failure" in data;
+    if (row.kind === CHAT_ROW.MESSAGE && resolved(row.line)) {
+      if (last?.kind === CHAT_ROW.FOLD) {
+        laid[laid.length - 1] = { ...last, lines: [...last.lines, row.line] };
+      } else {
+        laid.push({ kind: CHAT_ROW.FOLD, key: row.key, lines: [row.line] });
+      }
 
-  return (
-    <LogGap
-      at={String(gap.above)}
-      onRead={() => mutate({ agentId, before: gap.above })}
-      reading={isPending}
-      failed={isError || unanswered}
-    />
-  );
+      continue;
+    }
+
+    laid.push(last?.kind === CHAT_ROW.FOLD ? opened(row) : row);
+  }
+
+  return laid;
 }
 
 function ThreadGap({
-  pooled,
+  older,
   ask,
 }: {
-  pooled: ThreadOlder<ThreadOlderAsk> | undefined;
+  older: ThreadOlder<ThreadOlderAsk>;
   ask: ThreadOlderAsk;
 }): ReactNode {
-  const live = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
-  const older: ThreadOlder<ThreadOlderAsk> = pooled ?? live;
   const standing = olderStanding(older, ask);
 
   return (
@@ -914,6 +935,8 @@ function ThreadGap({
       onRead={() => older.mutate(ask)}
       reading={standing === OLDER_READ.READING}
       failed={standing === OLDER_READ.FAILED}
+      failedWith={older.failedWith}
+      agentId={ask.agentId}
     />
   );
 }
@@ -921,9 +944,11 @@ function ThreadGap({
 function rowKeysById(rows: readonly ChatRow[], but?: string): ReadonlyMap<string, string> {
   return new Map(
     rows.flatMap((row) =>
-      row.kind === CHAT_ROW.MESSAGE && row.line.message.id !== but
-        ? [[row.line.message.id, row.key] as const]
-        : [],
+      row.kind === CHAT_ROW.FOLD
+        ? row.lines.map((line) => [line.message.id, row.key] as const)
+        : row.kind === CHAT_ROW.MESSAGE && row.line.message.id !== but
+          ? [[row.line.message.id, row.key] as const]
+          : [],
     ),
   );
 }
@@ -960,7 +985,7 @@ function threadRowsOf(
   replies: readonly ManagerChatLine[],
   asks: ManagerAsks | undefined,
   sent: readonly ChatRow[],
-  gaps: readonly ManagerChatGap[],
+  gaps: readonly ThreadReadGap[],
 ): readonly ChatRow[] {
   const lines = [root, ...replies];
   const byId = new Map(lines.map((line) => [line.message.id, line] as const));
@@ -1042,10 +1067,7 @@ function threadRowsOf(
   ];
 }
 
-function withGapRows(
-  rows: readonly ChatRow[],
-  gaps: readonly ManagerChatGap[],
-): readonly ChatRow[] {
+function withGapRows(rows: readonly ChatRow[], gaps: readonly ThreadReadGap[]): readonly ChatRow[] {
   if (gaps.length === 0) return rows;
   const waiting = gaps.toSorted((one, other) => one.below - other.below);
 
@@ -1084,8 +1106,8 @@ function findRowOf(row: ChatRow): FindRow {
     row.kind === CHAT_ROW.RULE ||
     row.kind === CHAT_ROW.INTRO ||
     row.kind === CHAT_ROW.DAY ||
-    row.kind === CHAT_ROW.SETUP ||
     row.kind === CHAT_ROW.GAP ||
+    row.kind === CHAT_ROW.FOLD ||
     row.kind === CHAT_ROW.QUIET
   )
     return { key: row.key, words: "" };
@@ -1151,7 +1173,7 @@ const NONE_SENDING: readonly ManagerChatSending[] = [];
 
 const NO_SCOPE: RefObject<HTMLElement | null> = { current: null };
 
-const NOTHING = (): void => {};
+const NONE_UNFOLDED: ReadonlySet<string> = new Set();
 
 const NO_LINES: readonly ManagerChatLine[] = [];
 
@@ -1181,26 +1203,15 @@ function useManagerChatBox({
   cards: DelegationDoors["cards"];
   thread: string | undefined;
 }) {
+  const nameOf = useManagerNameOf();
+
   const transcript = useAgentTranscript({
     transcript: useMemo(() => ({ kind: TRANSCRIPT_KIND.AGENT, agentId: agent.id }), [agent.id]),
     shown,
   });
 
-  const {
-    fromDevice,
-    pooled,
-    threadOnDevice,
-    pooledThread,
-    read,
-    retryChat,
-    threadRead,
-    retryThread,
-    chat,
-    threadPage,
-    older,
-    threadOlder,
-    threadOlderAsk,
-  } = useManagerChatReads(agent.id, true, thread);
+  const { pooled, pooledThread, chat, threadPage, older, threadOlder, threadOlderAsk } =
+    useManagerChatReads(agent.id, true, thread);
 
   useThreadSuggestAsk(
     agent.id,
@@ -1214,25 +1225,17 @@ function useManagerChatBox({
   const { mutateAsync: sendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
   const { mutateAsync: unsendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));
 
-  const threadFailure: ChatReadFailure | undefined = (() => {
-    if (threadOnDevice) {
-      return pooledThread.failed ? { cause: undefined, retry: pooledThread.retry } : undefined;
-    }
+  const threadFailure: ChatReadFailure | undefined = pooledThread.failed
+    ? { cause: undefined, retry: pooledThread.retry }
+    : undefined;
 
-    return thread !== undefined && threadRead.standing === HELD_STANDING.NEVER_FAILED
-      ? { cause: threadRead.cause, retry: retryThread }
-      : undefined;
-  })();
+  const failure: ChatReadFailure | undefined = pooled.failed
+    ? { cause: undefined, retry: pooled.retry }
+    : undefined;
 
-  const failure: ChatReadFailure | undefined = (() => {
-    if (fromDevice) return pooled.failed ? { cause: undefined, retry: pooled.retry } : undefined;
+  const sending =
+    (thread === undefined ? chat?.sending : pooledThread.chat?.sending) ?? NONE_SENDING;
 
-    return read.standing === HELD_STANDING.NEVER_FAILED
-      ? { cause: read.cause, retry: retryChat }
-      : undefined;
-  })();
-
-  const sending = (threadOnDevice ? pooledThread.chat?.sending : chat?.sending) ?? NONE_SENDING;
   const starter = teammateStarter(agent.startedBy, control.me);
   const approvals = useAgentApprovals({ agent, write: control.onAnswerApproval });
 
@@ -1344,6 +1347,7 @@ function useManagerChatBox({
   });
 
   const pictures = useAgentPictureDoor(agent.id);
+  const calls = useCallableAgents(control);
   const callRoute = useCallRoute(agent.id);
   const computerApps = useMemo(() => computerAppsOf(transcript.messages), [transcript.messages]);
 
@@ -1367,7 +1371,7 @@ function useManagerChatBox({
 
   const standing = tabTurnOf(agent, composer);
   const running = standing.working ? (standing.turnId ?? agent.turnId ?? undefined) : undefined;
-  const name = agentName(agent, control.models);
+  const name = nameOf(agent, control.models);
 
   const manager = useMemo(
     () => ({ agentId: agent.id, name, face: agent.face }),
@@ -1403,6 +1407,7 @@ function useManagerChatBox({
 
   const edit = useChatEdit(editBox);
   const deleteThread = useChatThreadDelete(agent.id);
+  const resolved = useResolvedThreads(agent.id, control.me);
   const later = useMessageLaters();
   const made = useMessagesMade(agent.id);
 
@@ -1416,6 +1421,7 @@ function useManagerChatBox({
       pin,
       edit,
       deleteThread,
+      resolved,
       later,
       made,
       rollsUp: thread === undefined,
@@ -1429,20 +1435,25 @@ function useManagerChatBox({
       pin,
       edit,
       deleteThread,
+      resolved,
       later,
       made,
       thread,
     ],
   );
 
+  const wholeParts = useWholePartDoor(agent.id);
+
   const workOf = (line: ManagerChatLine): ReactNode | null =>
     line.work === undefined ? null : (
-      <TurnWorkRows
-        parts={view.work.get(line.work) ?? []}
-        moving={false}
-        delegation={delegation}
-        reactions={transcript.reactions}
-      />
+      <WholePartsProvider value={wholeParts}>
+        <TurnWorkRows
+          parts={view.work.get(line.work) ?? []}
+          moving={false}
+          delegation={delegation}
+          reactions={transcript.reactions}
+        />
+      </WholePartsProvider>
     );
 
   const drawLine = (line: ManagerChatLine, drawn: ChatDoors): ReactNode =>
@@ -1475,6 +1486,7 @@ function useManagerChatBox({
     readonly takesDrops?: boolean | undefined;
     readonly suggestsIn?: string | undefined;
     readonly modelAsked?: number | undefined;
+    readonly callable?: boolean | undefined;
   }) => (
     <>
       <AgentComposerDock
@@ -1499,6 +1511,7 @@ function useManagerChatBox({
         takesDrops={wiring.takesDrops}
         suggestsIn={wiring.suggestsIn}
         modelAsked={wiring.modelAsked}
+        calls={wiring.callable === false ? undefined : calls}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
       {wiring.replyScope === undefined || ends.continuedNote !== undefined ? null : (
@@ -1510,10 +1523,7 @@ function useManagerChatBox({
 
   return {
     transcript,
-    read,
-    retryChat,
     sending,
-    threadRead,
     failure,
     threadPage,
     threadFailure,
@@ -1521,7 +1531,6 @@ function useManagerChatBox({
     threadOlderAsk,
     chat,
     older,
-    fromDevice,
     starter,
     approvals,
     composer,
@@ -1540,6 +1549,73 @@ function useManagerChatBox({
     drawLine,
     dock,
   };
+}
+
+function useManagerTurnLine(
+  agent: AgentSummary,
+  {
+    standing,
+    name,
+    view,
+    delegation,
+    transcript,
+    approvals,
+    starter,
+  }: Pick<
+    ReturnType<typeof useManagerChatBox>,
+    "standing" | "name" | "view" | "delegation" | "transcript" | "approvals" | "starter"
+  >,
+): ReactNode | undefined {
+  const toggle = useLiveWorkToggle(
+    standing.working ? (standing.turnId ?? agent.turnId ?? undefined) : undefined,
+  );
+
+  const wholeParts = useWholePartDoor(agent.id);
+  const bootLine = bootLineOf(transcript.boot, undefined);
+
+  if (bootLine !== undefined) {
+    return (
+      <AgentBootLine
+        line={bootLine}
+        machine={agent.machine ?? AGENT_MACHINE.VERCEL}
+        host={agent.mac}
+        retry={starter === undefined ? agent.id : undefined}
+      />
+    );
+  }
+
+  const phase =
+    standing.phase === WORKING_PHASE.STARTING || standing.phase === WORKING_PHASE.WORKING
+      ? undefined
+      : workingLineWords(standing.phase);
+
+  const paused = standing.heldForDevice || standing.usageHold !== undefined;
+
+  const line = managerWorkingLine(view, {
+    working: standing.working && (!paused || view.live.length > 0),
+    name,
+    waiting: approvals.waiting,
+    phase,
+  });
+
+  return line === undefined ? undefined : (
+    <ChatWorkingLine
+      line={line}
+      paused={paused}
+      face={agent.face}
+      toggle={toggle}
+      work={() => (
+        <WholePartsProvider value={wholeParts}>
+          <TurnWorkRows
+            parts={view.live}
+            moving={!paused}
+            delegation={delegation}
+            reactions={transcript.reactions}
+          />
+        </WholePartsProvider>
+      )}
+    />
+  );
 }
 
 export function ManagerChatTab(
@@ -1569,22 +1645,22 @@ function ManagerChatTabBody({
     thread: undefined,
   });
 
-  const { transcript, read, failure, chat, older, fromDevice, starter, approvals } = chatBox;
-  const { composer, box, pictures, retryChat } = chatBox;
+  const { transcript, failure, chat, older, starter, approvals } = chatBox;
+  const { composer, box, pictures } = chatBox;
 
   useMessagesOpenSpan({
     shown,
     subject: agent.id,
     kind: SURFACE_KIND.CHAT,
-    switched: fromDevice,
     heldSome: chat !== undefined,
-    heldNewest: fromDevice ? chat !== undefined : read.standing === HELD_STANDING.LIVE,
+    heldNewest: chat !== undefined,
     rows: chat?.messages.length ?? 0,
   });
-  const { ends, marks, standing, name, view, delegation, drawLine, callRoute } = chatBox;
+  const { ends, marks, standing, name, view, drawLine, callRoute } = chatBox;
   const { members, former } = useMemberDirectory();
   const macOwner = useKept(macOwnerOf(agent.startedBy, members, control.me, former), sameFields);
   const [appsRoom, setAppsRoom] = useState(0);
+  const [chipsRoom, setChipsRoom] = useState(0);
   const [modelAsked, setModelAsked] = useState(0);
 
   const dockLines = useMemo(
@@ -1598,9 +1674,7 @@ function ManagerChatTabBody({
 
   const appsDocked = useAppsDocked(dockLines, standing.working);
 
-  const liveWork = useLiveWorkToggle(
-    standing.working ? (standing.turnId ?? agent.turnId ?? undefined) : undefined,
-  );
+  const turnLine = useManagerTurnLine(agent, chatBox);
 
   const { mutate: readOlder, isPending: olderOut, variables: olderAsked } = older;
 
@@ -1709,20 +1783,31 @@ function ManagerChatTabBody({
   const phone = usePhoneRoom();
 
   const headed = useRef(new Set<string>());
-  const readerThreads = heldValue(useHeld(managerThreadsQuery(control.me)))?.threads;
+  const heldThreads = useReaderThreads(control.me);
+  const readerThreads = heldValue(heldThreads)?.threads;
+  const threadsUnread = heldThreads.standing === HELD_STANDING.NEVER;
 
-  const written =
-    (chat?.gaps ?? NO_GAPS).length > 0 ||
-    !chiefChatFresh(
+  const fresh = (threads: number | undefined): boolean =>
+    chiefChatFresh(
       view.messages,
       chatBox.sending.filter((message) => message.refused === undefined).length,
-      readerThreads?.filter((thread) => thread.agentId === agent.id).length,
+      threads,
     );
 
+  const threadCount = readerThreads?.filter((thread) => thread.agentId === agent.id).length;
+  const written = !fresh(threadCount);
+
   const demo = useAppStateSlice(selectDemoRun) === true;
-  const start = useChiefStart(agent, control.models, written, chief && !demo);
+  const start = useChiefStart(agent, control.models, control.modelsFailed, written, chief && !demo);
 
   const setup = !demo && start.shown !== CHIEF_START_SHOWN.NONE;
+
+  const readingStart =
+    chief &&
+    !demo &&
+    before === undefined &&
+    (threadsUnread || start.reading) &&
+    fresh(threadCount ?? 0);
 
   const seeksStart = chief && shown && !written && !olderFailed && !olderOut;
 
@@ -1730,23 +1815,34 @@ function ManagerChatTabBody({
     if (seeksStart) onNearTop?.();
   }, [seeksStart, onNearTop]);
 
-  const rows = useMemo(
-    () =>
-      chatRowsOf(
-        before === undefined,
-        setup,
-        view.top,
-        chat?.gaps ?? NO_GAPS,
-        headed.current,
-        sendingRowsOf(composer.sent, view.sending.channel),
-      ),
-    [before, setup, view.top, chat?.gaps, composer.sent, view.sending],
+  const laidRows = useMemo(
+    () => chatRowsOf(view.top, headed.current, sendingRowsOf(composer.sent, view.sending.channel)),
+    [view.top, composer.sent, view.sending],
   );
 
-  const keys = useMemo(() => rows.map((row) => row.key), [rows]);
-  const ownLast = ownLastOf(rows, control.me);
-  const newKey = newKeyOf(rows, newAfter, newOverOwn ? undefined : control.me);
   const finding = useFindOpen();
+  const { resolved } = chatBox.doors;
+
+  const standingOf = useCallback(
+    ({ message }: ManagerChatLine) => threadStandingOf(message, view.threads.get(message.id)),
+    [view.threads],
+  );
+
+  const rows = useMemo(() => {
+    const folded =
+      finding || opener === undefined || resolved === undefined
+        ? laidRows
+        : withResolvedFolds(laidRows, (line) => resolved.holds(line.message.id, standingOf(line)));
+
+    const intro =
+      before === undefined ? [{ kind: CHAT_ROW.INTRO, key: INTRO_KEY } as const] : NO_ROWS;
+
+    return [...intro, ...withDayRows(folded)];
+  }, [before, laidRows, finding, opener, resolved, standingOf]);
+
+  const keys = useMemo(() => rows.map((row) => row.key), [rows]);
+  const ownLast = ownLastOf(laidRows, control.me);
+  const newKey = newKeyOf(rows, newAfter, newOverOwn ? undefined : control.me);
   const findRows = useMemo(() => (finding ? rows.map(findRowOf) : NO_FIND_ROWS), [finding, rows]);
   useVirtualFind({ root: list, rows: findRows, handle: rowsHandle, findable: keys.length > 0 });
   const rowClassOf = useChatRowClass(rows, newKey);
@@ -1756,13 +1852,27 @@ function ManagerChatTabBody({
 
   const sought = asked?.messageId;
   useRevealedAskRead(sought, shown);
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(NONE_UNFOLDED);
+  const [unfoldedFor, setUnfoldedFor] = useState<number | undefined>(undefined);
+  const [foldedFor, setFoldedFor] = useState(resolved?.marks);
+
+  if (foldedFor !== resolved?.marks) {
+    setFoldedFor(resolved?.marks);
+
+    if (resolvedSince(foldedFor, resolved?.marks)) setUnfolded(NONE_UNFOLDED);
+  }
+
+  if (asked !== undefined && asked.ask !== unfoldedFor) {
+    setUnfoldedFor(asked.ask);
+    setUnfolded((was) => new Set([...was, asked.messageId]));
+  }
 
   const unplaced =
     sought !== undefined &&
     chatMessageLanding(view, sought, (id) => threadRootOf(readerThreads, agent.id, id)).kind ===
       CHAT_LANDING.UNREAD;
 
-  const soughtRead = useHeld(managerChatThreadQuery(agent.id, unplaced ? sought : undefined));
+  const soughtRead = useSoughtThread(agent.id, unplaced ? sought : undefined);
   const soughtRoot = unplaced ? rootOfThreadRead(heldValue(soughtRead)) : undefined;
 
   const rootOf = useCallback(
@@ -1772,12 +1882,11 @@ function ManagerChatTabBody({
     [readerThreads, agent.id, sought, soughtRoot],
   );
 
-  const soughtOut = unplaced && soughtRead.standing === HELD_STANDING.NEVER;
-
   const soughtGone = unplaced && heldValue(soughtRead) !== undefined && soughtRoot === undefined;
 
-  const seeksInChat =
-    !unplaced || soughtRoot === sought || soughtRead.standing === HELD_STANDING.NEVER_FAILED;
+  const soughtUnknown = unplaced && soughtRead.standing === HELD_STANDING.NEVER_FAILED;
+
+  const seeksInChat = !unplaced || soughtRoot === sought || soughtUnknown;
 
   const askedLanding =
     asked?.thread === true ? chatMessageLanding(view, asked.messageId, rootOf) : undefined;
@@ -1791,7 +1900,12 @@ function ManagerChatTabBody({
           ? soughtRoot
           : undefined;
 
-  const openAsked = useSteadyDoor((thread: string) => openRoot?.(thread));
+  const revealThread = (root: string) => {
+    setUnfolded((was) => new Set([...was, root]));
+    openRoot?.(root);
+  };
+
+  const openAsked = useSteadyDoor(revealThread);
   useEffect(() => {
     if (askedRoot !== undefined) openAsked(askedRoot);
   }, [asked?.ask, askedRoot, openAsked]);
@@ -1803,7 +1917,7 @@ function ManagerChatTabBody({
     agentId: agent.id,
     shown,
     caughtUp: chat !== undefined,
-    whole: (before === undefined && !soughtOut) || soughtGone,
+    whole: soughtGone || (before === undefined && (!unplaced || soughtUnknown)),
     olderFailed,
     loadOlder: () => (seeksInChat ? onNearTop?.() : undefined),
     pages: chat?.messages.length ?? 0,
@@ -1824,7 +1938,7 @@ function ManagerChatTabBody({
       }
 
       if (landing.kind !== CHAT_LANDING.THREAD || openRoot === undefined) return false;
-      openRoot(landing.root);
+      revealThread(landing.root);
 
       return true;
     },
@@ -1841,31 +1955,8 @@ function ManagerChatTabBody({
       }),
   });
 
-  const phase =
-    standing.phase === WORKING_PHASE.STARTING || standing.phase === WORKING_PHASE.WORKING
-      ? undefined
-      : workingLineWords(standing.phase);
-
-  const paused = standing.heldForDevice || standing.usageHold !== undefined;
-
-  const turnLine = managerWorkingLine(view, {
-    working: standing.working && (!paused || view.live.length > 0),
-    name,
-    waiting: approvals.waiting,
-    phase,
-  });
-
-  const bootLine = bootLineOf(transcript.boot, undefined);
-  const workingLine = bootLine === undefined ? turnLine : undefined;
-
-  const readFailed = chat?.failed;
-
   const trailing =
-    workingLine === undefined &&
-    bootLine === undefined &&
-    asks.length === 0 &&
-    ended === undefined &&
-    readFailed === undefined ? null : (
+    turnLine === undefined && asks.length === 0 && ended === undefined ? null : (
       <>
         {asks.length === 0 ? null : (
           <ApprovalsProvider asks={asks}>
@@ -1876,30 +1967,7 @@ function ManagerChatTabBody({
             </div>
           </ApprovalsProvider>
         )}
-        {bootLine === undefined ? null : (
-          <AgentBootLine
-            line={bootLine}
-            machine={agent.machine ?? AGENT_MACHINE.VERCEL}
-            host={agent.mac}
-            retry={starter === undefined ? agent.id : undefined}
-          />
-        )}
-        {workingLine === undefined ? null : (
-          <ChatWorkingLine
-            line={workingLine}
-            paused={paused}
-            face={agent.face}
-            toggle={liveWork}
-            work={() => (
-              <TurnWorkRows
-                parts={view.live}
-                moving={!paused}
-                delegation={delegation}
-                reactions={transcript.reactions}
-              />
-            )}
-          />
-        )}
+        {turnLine}
         {ended === undefined ? null : (
           <div className="agent-end flex flex-col items-start gap-control-gap">
             {ended === undefined ? null : (
@@ -1918,37 +1986,79 @@ function ManagerChatTabBody({
             )}
           </div>
         )}
-        {readFailed === undefined ? null : (
-          <TranscriptReadFailed
-            failedWith={readFailed.cause}
-            agentId={agent.id}
-            onRetry={retryChat}
-          />
-        )}
       </>
     );
 
+  const drawFold = (lines: readonly ManagerChatLine[]): ReactNode => {
+    const ids = lines.map((line) => line.message.id);
+    const unfoldedNow = ids.some((id) => unfolded.has(id));
+
+    return (
+      <>
+        {lines.length === 1 ? null : (
+          <ResolvedThreadsFold
+            count={lines.length}
+            open={unfoldedNow}
+            onToggle={() =>
+              setUnfolded((was) => {
+                const others = [...was].filter((id) => !ids.includes(id));
+
+                return new Set(unfoldedNow ? others : [...others, ...ids]);
+              })
+            }
+          />
+        )}
+        {lines.length > 1 && !unfoldedNow
+          ? null
+          : lines.map((line) => (
+              <ResolvedThreadRow
+                key={line.message.id}
+                line={line}
+                count={standingOf(line).count}
+                managerName={name}
+                asks={chat?.asks}
+                grouped={lines.length > 1}
+                open={opener?.open === line.message.id}
+                onOpen={() => openRoot?.(line.message.id)}
+                onReopen={() => resolved?.reopen(line.message.id)}
+              />
+            ))}
+      </>
+    );
+  };
+
   const drawRow = (row: ChatRow): ReactNode => {
-    if (row.kind === CHAT_ROW.INTRO) return <ManagerChatIntro name={name} face={agent.face} />;
+    if (row.kind === CHAT_ROW.INTRO) {
+      return (
+        <ManagerChatIntro
+          name={name}
+          face={agent.face}
+          chief={chief}
+          setup={
+            setup ? (
+              <ChiefStartCard agentId={agent.id} taskId={agent.taskId ?? null} start={start} />
+            ) : undefined
+          }
+        />
+      );
+    }
 
     if (row.kind === CHAT_ROW.DAY) return <ChatDayRule at={row.at} />;
-
-    if (row.kind === CHAT_ROW.SETUP)
-      return <ChiefStartCard agentId={agent.id} taskId={agent.taskId ?? null} start={start} />;
 
     if (row.kind === CHAT_ROW.SENDING) {
       return <SendingLine line={row.line} place={row.place} readerId={control.me} />;
     }
 
-    if (row.kind === CHAT_ROW.RULE) return <ThreadRule count={row.count} />;
+    if (row.kind === CHAT_ROW.FOLD) return drawFold(row.lines);
 
-    if (row.kind === CHAT_ROW.GAP) return <ChatGap agentId={agent.id} gap={row.gap} />;
+    if (row.kind === CHAT_ROW.RULE) return <ThreadRule count={row.count} />;
 
     if (
       row.kind === CHAT_ROW.ANSWER ||
       row.kind === CHAT_ROW.RESOLVED ||
       row.kind === CHAT_ROW.QUIET ||
-      row.kind === CHAT_ROW.HELD
+      row.kind === CHAT_ROW.HELD ||
+      row.kind === CHAT_ROW.GAP
     )
       return null;
 
@@ -1974,7 +2084,7 @@ function ManagerChatTabBody({
       );
     }
 
-    if (chat === undefined) return <ManagerChatSkeleton />;
+    if (chat === undefined || readingStart) return <ManagerChatSkeleton />;
 
     return (
       <Conversation
@@ -1982,9 +2092,11 @@ function ManagerChatTabBody({
         onNearTop={onNearTop}
         older={before !== undefined}
         place={place}
-        overEnd={appsRoom}
+        overEnd={appsRoom + chipsRoom}
       >
-        {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
+        {olderFailed && onOlder !== undefined ? (
+          <OlderReadFailed failedWith={older.failedWith} agentId={agent.id} onRetry={onOlder} />
+        ) : null}
         <ConversationContent align={CONVERSATION_ALIGN.END}>
           <ConversationRows
             keys={rows.length === 0 && trailing !== null ? TRAILING_ONLY_KEYS : keys}
@@ -2015,13 +2127,29 @@ function ManagerChatTabBody({
   })();
 
   return (
-    <AgentTabFrame label={name} drops>
+    <AgentTabFrame label={name} drops chips={chipsRoom > 0}>
       <AgentPicturesProvider value={pictures}>
         <TranscriptAgent value={agent.id}>
           <UndeliveredLines value={marks}>
             {log}
-            <AgentTabFoot>
-              <ThreadsDock threads={threads} />
+            <AgentTabFoot chipsRoom={chipsRoom}>
+              {phone ? (
+                <PhoneDock
+                  approvals={{
+                    waiting: approvals.waiting,
+                    onShow: () =>
+                      showWaitingCall({
+                        asks: approvals.asks,
+                        log: list.current,
+                        rows: rowsHandle.current,
+                      }),
+                  }}
+                  threads={threads}
+                  onRoom={setChipsRoom}
+                />
+              ) : (
+                <ThreadsDock threads={threads} />
+              )}
               <CallPlaceProvider owner={macOwner} route={callRoute}>
                 <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
               </CallPlaceProvider>
@@ -2097,19 +2225,18 @@ function useThreadNewLine({
   replies,
   opened,
 }: ThreadNewLooking): ThreadNewLine {
-  const { data: held } = useQuery({
-    ...managerThreadsQuery(readerId),
-    select: (page) => {
-      const thread = page.threads.find((each) => each.agentId === agentId && each.rootId === root);
+  const read = useReaderThreads(readerId);
+  const thread = threadIn(heldValue(read), agentId, root);
+  const whole = read.standing === HELD_STANDING.LIVE;
 
-      return thread === undefined
-        ? NOT_IN_THREADS
-        : {
-            mark: { unread: thread.unread, readThrough: thread.readThrough },
-            replies: [...thread.askedEarlier, ...thread.replies],
-          };
-    },
-  });
+  const held = useMemo(() => {
+    if (thread === undefined) return whole ? NOT_IN_THREADS : undefined;
+
+    return {
+      mark: { unread: thread.unread, readThrough: thread.readThrough },
+      replies: [...thread.askedEarlier, ...thread.replies],
+    };
+  }, [thread, whole]);
 
   const [stay, setStay] = useState(() => ({ shown, holds: newLineHolds(), opened: opened?.mark }));
 
@@ -2181,26 +2308,28 @@ function ManagerThreadTabBody({
   onGone,
   place,
   opened,
+  chatBeside,
   takesFocus = true,
 }: Omit<ManagerChatTabDoors, "threads"> & {
   root: string;
+  chatBeside: boolean;
   opened?: ThreadOpening | undefined;
   onGone?: (() => void) | undefined;
   place?: ConversationPlace | undefined;
   takesFocus?: boolean | undefined;
 }): ReactNode {
   const chatBox = useManagerChatBox({ agent, control, shown, onOpenTarget, cards, thread: root });
-  const { failure, threadRead, threadPage, threadFailure, chat } = chatBox;
+  const { failure, threadPage, threadFailure, chat } = chatBox;
   const { threadOlder, threadOlderAsk } = chatBox;
-  const { composer, box, pictures, marks, view, drawLine, doors, fromDevice } = chatBox;
+  const { composer, box, pictures, marks, view, drawLine, doors } = chatBox;
+  const turnLine = useManagerTurnLine(agent, chatBox);
 
   useMessagesOpenSpan({
     shown,
     subject: root,
     kind: SURFACE_KIND.THREAD,
-    switched: fromDevice,
     heldSome: threadPage !== undefined,
-    heldNewest: fromDevice ? threadPage !== undefined : threadRead.standing === HELD_STANDING.LIVE,
+    heldNewest: threadPage !== undefined,
     rows: threadPage?.messages.length ?? 0,
   });
 
@@ -2227,7 +2356,7 @@ function ManagerThreadTabBody({
     [agent.id, root],
   );
 
-  const syncing = useAppStateSlice(selectSlice)?.backfilling === true && fromDevice;
+  const syncing = useAppStateSlice(selectSlice)?.backfilling === true;
   const confirmed = thread !== undefined && !syncing;
   const holdsReplies = thread !== undefined && thread.messages.length > 0;
 
@@ -2326,7 +2455,6 @@ function ManagerThreadTabBody({
 
       return key !== undefined && (rowsHandle.current?.bringIn(key, then) ?? false);
     },
-    gone: NOTHING,
   });
 
   const reader = useReaderAuthor(control.me);
@@ -2347,15 +2475,12 @@ function ManagerThreadTabBody({
     if (row.kind === CHAT_ROW.RULE)
       return <ThreadAskRule agentId={agent.id} count={row.count} messages={threadIds} />;
 
-    if (row.kind === CHAT_ROW.SETUP || row.kind === CHAT_ROW.INTRO || row.kind === CHAT_ROW.DAY)
+    if (row.kind === CHAT_ROW.INTRO || row.kind === CHAT_ROW.DAY || row.kind === CHAT_ROW.FOLD)
       return null;
 
     if (row.kind === CHAT_ROW.GAP)
       return (
-        <ThreadGap
-          pooled={fromDevice ? threadOlder : undefined}
-          ask={{ agentId: agent.id, root, before: row.gap.above }}
-        />
+        <ThreadGap older={threadOlder} ask={{ agentId: agent.id, root, before: row.gap.above }} />
       );
 
     if (row.kind === CHAT_ROW.ANSWER) {
@@ -2409,6 +2534,17 @@ function ManagerThreadTabBody({
     threadFailure === undefined &&
     (rootLine?.message.thread?.count ?? 0) > 0;
 
+  const trailing = (
+    <>
+      {repliesLoading ? (
+        <div className="flex justify-center py-ui-8">
+          <Spinner label={THREAD_WORDS.READING} />
+        </div>
+      ) : null}
+      {chatBeside ? null : turnLine}
+    </>
+  );
+
   const askScope = logDrawn ? list : NO_SCOPE;
 
   const log =
@@ -2446,14 +2582,14 @@ function ManagerThreadTabBody({
             {(at) => {
               const row = rows[at];
 
-              return row === undefined ? null : drawRow(row);
+              return row === undefined ? null : (
+                <>
+                  {drawRow(row)}
+                  {at === rows.length - 1 ? trailing : null}
+                </>
+              );
             }}
           </ConversationRows>
-          {repliesLoading ? (
-            <div className="flex justify-center py-ui-8">
-              <Spinner label={THREAD_WORDS.READING} />
-            </div>
-          ) : null}
           <div ref={setAskAt} className="manager-thread-ask" />
         </ConversationContent>
         <ConversationScrollButton />
@@ -2506,6 +2642,7 @@ export function ManagerThreadBox({
   replyScope,
   landed,
   runBefore,
+  alone,
 }: {
   agent: AgentSummary;
   control: AgentsControl;
@@ -2515,6 +2652,7 @@ export function ManagerThreadBox({
   replyScope: RefObject<HTMLElement | null>;
   landed: ReadonlySet<string>;
   runBefore: ChatRunMark | undefined;
+  alone: boolean;
 }): ReactNode {
   const chatBox = useManagerChatBox({
     agent,
@@ -2524,6 +2662,8 @@ export function ManagerThreadBox({
     onOpenTarget: undefined,
     cards: undefined,
   });
+
+  const turnLine = useManagerTurnLine(agent, chatBox);
 
   const going = chatBox.composer.sent.filter((line) => !landed.has(line.clientKey));
   const goingKeys = new Set(going.map((line) => line.clientKey));
@@ -2545,6 +2685,7 @@ export function ManagerThreadBox({
           />
         ))}
         <ThreadHeldReplies messages={messages} />
+        {alone ? turnLine : null}
         <div data-place-part="box">
           <ChatThreadBox
             messages={messages}
@@ -2562,6 +2703,7 @@ export function ManagerThreadBox({
               replyScope,
               takesFocus: false,
               suggestsIn: root,
+              callable: false,
             })}
           />
         </div>

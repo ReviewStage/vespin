@@ -21,8 +21,8 @@ const nothing = () => undefined;
 const NO_PICTURE_EVENTS = { shown: nothing, failed: nothing };
 
 const WARM_ACTS = [
-  { label: "Merge", symbol: GLYPH.CHECK },
-  { label: "Not yet", symbol: GLYPH.CLOSE, quiet: true },
+  { label: "Merge", symbol: GLYPH.CHECK, onPress: nothing },
+  { label: "Not yet", symbol: GLYPH.CLOSE, onPress: nothing },
 ] as const;
 
 function warmAsk(messageId: string) {

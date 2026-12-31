@@ -7,13 +7,13 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import { FOLLOWER_CALL_FAILURE, type TasksFollowersAnswer } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectInboxReader } from "@repo/host/app-state-reads";
+import { useFollowHold, workspaceMembersQuery } from "@repo/host/react";
 import { BUZZ } from "@repo/ui-native";
 import type { TaskFollowerWire } from "@repo/wire";
-import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+
+import { useCallback, useEffect, useMemo } from "react";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useTaskLive } from "./task-live.js";
@@ -76,19 +76,19 @@ export function useTaskFollowing(
 ): TaskFollowing | undefined {
   const acts = useHostActs();
   const write = useWrite();
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const hold = useFollowHold();
+  const readerId = useAppState(selectInboxReader);
   const row = useTaskRow(taskId);
   const task = row ?? handed;
   const live = useTaskLive(taskId);
   const settled = row !== undefined && live;
   const listed = task?.followers;
   const assignee = task?.assignee;
+  const workspaceId = task?.workspaceId;
 
-  useLiveFollow(task?.workspaceId, (id) =>
-    acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }),
-  );
+  useEffect(() => hold(workspaceMembersQuery(workspaceId)), [hold, workspaceId]);
 
-  const facesOf = useMemberFaces(task?.workspaceId);
+  const facesOf = useMemberFaces(workspaceId);
 
   return useMemo(() => {
     if (task === undefined || listed === undefined) return undefined;

@@ -100,7 +100,7 @@ export const MANAGER_COVERAGE = {
   [AGENT_TOOL.DELETE_AUTOMATION]: { procedures: { automations: ["remove"] } },
   [AGENT_TOOL.SKILLS]: {
     procedures: { installedSkills: ["list", "read", "preview", "install", "remove"] },
-    rows: [SETTINGS_SEARCH_ROW.SKILLS_PERSONAL, SETTINGS_SEARCH_ROW.ADD_SKILL],
+    rows: [SETTINGS_SEARCH_ROW.ADD_SKILL, SETTINGS_SEARCH_ROW.SKILLS_WORKSPACE],
   },
   [AGENT_TOOL.WORKSPACE_SETUP]: {
     procedures: {
@@ -148,7 +148,6 @@ export const MANAGER_COVERAGE = {
       SETTINGS_SEARCH_ROW.AGENT_EFFORT,
       SETTINGS_SEARCH_ROW.AGENT_FAST,
       SETTINGS_SEARCH_ROW.PLAN_USAGE,
-      SETTINGS_SEARCH_ROW.EXPERIMENTS_WORKSPACE,
       SETTINGS_SEARCH_ROW.EXPERIMENTS_ACCOUNT,
       SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES,
       SETTINGS_SEARCH_ROW.MACHINE_DEFAULT,
@@ -220,8 +219,8 @@ export const MANAGER_EXCLUSIONS = {
     startChatGptDeviceLogin: NEEDS_BROWSER,
     pollChatGptDeviceLogin: NEEDS_BROWSER,
     cancelChatGptDeviceLogin: NEEDS_BROWSER,
-    startClaudeLogin: NEEDS_BROWSER,
-    finishClaudeLogin: NEEDS_BROWSER,
+    startClaudeLogin: RETIRED,
+    finishClaudeLogin: RETIRED,
     startGeminiPlanLogin: NEEDS_BROWSER,
     pollGeminiPlanLogin: NEEDS_BROWSER,
     sendGeminiPlanLoginCode: NEEDS_BROWSER,
@@ -416,6 +415,7 @@ export const MANAGER_EXCLUSIONS = {
     chatEdit: MEMBER_ONLY,
     chatVersions: SCREEN_ONLY,
     chatSent: SCREEN_ONLY,
+    chatCreatingCall: SCREEN_ONLY,
     chatThreadDelete: MEMBER_ONLY,
     preview: SCREEN_ONLY,
     recordVoiceLine: SCREEN_ONLY,

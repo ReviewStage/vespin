@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
 import { registerDevice } from "@repo/database/models/device-store";
 import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
 import { checkedAppRepositoryIds } from "@repo/database/models/workspace-repositories";
@@ -34,8 +33,6 @@ import {
   workspaceOfSlug,
   workspacesAnswerSchema,
 } from "@repo/features/workspace-wire";
-import { SandboxRegistry } from "@repo/sandbox";
-import { memorySandbox } from "@repo/sandbox/testing";
 import { EXPERIMENT, RETIRED_WORKSPACE_EXPERIMENT } from "@repo/settings";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
@@ -63,7 +60,6 @@ import { SESSION_RESET_OUTCOME } from "../agents/sessions/agent-sessions.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { GitHubApp } from "../github/github-app.js";
 import { githubInstallApp } from "../github/github-install-app.js";
-import { setWorkspaceAppRepositories } from "../github/workspace-repositories.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   beginIntegrationSignIn,
@@ -196,7 +192,7 @@ const openGoogleAccount = (name: string) =>
 
 const githubRows = Database.use((db) =>
   db
-    .select({ userId: account.userId, accountId: account.accountId })
+    .select({ userId: account.userId, accountId: account.accountId, login: account.login })
     .from(account)
     .where(eq(account.providerId, SOCIAL_PROVIDER.GITHUB)),
 );
@@ -538,11 +534,16 @@ it.effect(
 
         const elsewhere = yield* install(ada, yield* browserOf(grace));
         yield* install(ada, yield* browserOf(ada));
+        yield* Database.use((db) =>
+          db.update(account).set({ login: "renamed-since" }).where(eq(account.userId, ada)),
+        );
         yield* install(ada, yield* browserOf(ada));
         yield* install(grace, yield* browserOf(grace));
 
         assert.equal(elsewhere, GITHUB_INSTALL_STATUS.CONNECTED);
-        assert.deepEqual(yield* githubRows, [{ userId: ada, accountId: GITHUB_FIXTURE_MEMBER.ID }]);
+        assert.deepEqual(yield* githubRows, [
+          { userId: ada, accountId: GITHUB_FIXTURE_MEMBER.ID, login: GITHUB_FIXTURE_MEMBER.LOGIN },
+        ]);
 
         const kept = yield* Effect.gen(function* () {
           const app = yield* GitHubApp;
@@ -820,7 +821,7 @@ it.effect(
 );
 
 it.effect(
-  "a workspace's first installation checks none of the repositories it grants, and its Mac's seed is built once one is checked",
+  "a workspace's first installation checks every repository it grants and builds its Mac's seed",
   () =>
     Effect.gen(function* () {
       const { seams, database } = yield* openWorkspacePlugin;
@@ -856,22 +857,7 @@ it.effect(
         });
 
         assert.equal(linked, GITHUB_INSTALL_STATUS.CONNECTED);
-        assert.deepEqual([...(yield* checkedAppRepositoryIds(workspace.id))], []);
-        expect(SEEDS_ASKED).toEqual([]);
-
-        yield* setWorkspaceAppRepositories(yield* memberDb(ada), {
-          workspaceId: workspace.id,
-          repositories: ["acme/relay"],
-          checked: true,
-        }).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              github.layer,
-              RECORDED_SEED_BUILDS,
-              Layer.succeed(SandboxRegistry, memorySandbox().registry),
-            ),
-          ),
-        );
+        expect((yield* checkedAppRepositoryIds(workspace.id)).size).toBe(3);
         expect(SEEDS_ASKED).toEqual([{ userId: ada, deviceId, organizationId: workspace.id }]);
       }).pipe(Effect.provide(database));
     }),
@@ -1647,7 +1633,7 @@ it.effect(
           plugin,
           ada,
           acme,
-          EXPERIMENT.SUGGESTED_REPLIES,
+          EXPERIMENT.INBOX_VIEWS,
           true,
         );
 

@@ -46,10 +46,10 @@ import { modEnterSends } from "../enter-sends.js";
 import { failureShown } from "../failure-report.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { PANEL_SPAN } from "../panel-spans.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import type { AgentModeControl } from "./agent-approvals.js";
-import type { AgentSpender } from "./agent-box.js";
-import { AgentContextRing, ContextRingIcon } from "./agent-context.js";
+import { AgentContextRing, ContextRingIcon, usageMenuPanel } from "./agent-context.js";
 import { type ConnectFailure, noteWhileOffline, providerOf } from "./agent-model.js";
 import { AgentModelChip } from "./agent-model-chip.js";
 import { type AgentServersControl, serversMenuPanel } from "./agent-servers.js";
@@ -91,7 +91,6 @@ export interface ComposerWords {
 export const BUTTON = {
   SEND: "Send",
   STOP: "Stop",
-  STOPPING: "Stopping",
   SENDING: "Sending",
   QUEUE: "Queue",
   STEER: "Steer",
@@ -152,7 +151,6 @@ export function AgentComposer({
   stoppable = status === AGENT_STATUS.RUNNING,
   steers = stoppable,
   composer,
-  spender,
   model,
   models,
   modelsFailed,
@@ -182,8 +180,10 @@ export function AgentComposer({
   over,
   maxLength = AGENT_BOUNDS.MAX_MESSAGE_CHARS,
   tools,
+  toolRows,
   actions,
   beforeSend,
+  idle,
   sendable = true,
   unpaid,
   onKey,
@@ -207,7 +207,6 @@ export function AgentComposer({
   stoppable?: boolean;
   steers?: boolean;
   composer: AgentComposerControl;
-  spender?: AgentSpender | undefined;
   model: AgentModelControl | undefined;
   models: readonly CatalogModel[] | undefined;
   modelsFailed: boolean;
@@ -238,7 +237,9 @@ export function AgentComposer({
   maxLength?: number;
   tools?: ((narrow: boolean) => ReactNode) | undefined;
   actions?: ((narrow: boolean) => ReactNode) | undefined;
+  toolRows?: readonly MenuEntry[] | undefined;
   beforeSend?: ((narrow: boolean) => ReactNode) | undefined;
+  idle?: ReactNode;
   sendable?: boolean;
   unpaid?: ConnectFailure | undefined;
   onKey?: ((event: KeyboardEvent) => boolean) | undefined;
@@ -258,25 +259,23 @@ export function AgentComposer({
   modelAsked?: number | undefined;
 }): React.JSX.Element {
   const connected = useConnected();
+  const pill = usePhoneRoom() && !inPlace;
   const provider = model === undefined ? undefined : providerOf(model.choice.model);
 
   const runtime =
     model?.runtime ?? (provider === undefined ? undefined : harnessOfProvider(provider));
 
   const [contextOpen, setContextOpen] = useState(false);
-  const [stopping, setStopping] = useState(false);
   const [modelAsk, setModelAsk] = useState(0);
-  const [clearing, setClearing] = useState(false);
   const [unpaidAsked, setUnpaidAsked] = useState(false);
 
   if (unpaidAsked && unpaid === undefined) setUnpaidAsked(false);
 
-  if (stopping && !stoppable) setStopping(false);
   const latest = useRef(composer);
   latest.current = composer;
   const closed = composer.closed !== undefined;
-  const held = composer.sending || closed || clearing;
-  const boxHeld = closed || clearing || (composer.sending && !takesWhileSending);
+  const held = composer.sending || closed;
+  const boxHeld = closed || (composer.sending && !takesWhileSending);
   const editingQueued = queueing?.editing === true;
 
   const reach = {
@@ -344,14 +343,20 @@ export function AgentComposer({
     side: listSide,
     onSubmit: () => submit(),
     onKey: (event) => queueKey(event) || (!files.reading && onKey?.(event) === true),
-    takesFocus,
+    takesFocus: takesFocus && !pill,
     focusedByOwner,
+    pill,
     keystrokeSpan: answer === undefined ? undefined : PANEL_SPAN.KEYSTROKE_INBOX_ANSWER,
     pooledAs,
     takesDropsFor: takesDrops ? agentId : undefined,
   });
 
-  const { editor, room, frame, files } = box;
+  const { editor, room, frame, files, open } = box;
+  const asksModel = modelAsk + modelAsked;
+  useEffect(() => {
+    if (asksModel > 0) open();
+  }, [asksModel, open]);
+
   const takeDrop = useSteadyDoor(box.take);
   const inPane = useTakesPaneDrops(boxHeld || !box.takes ? undefined : takeDrop, !inPlace);
   const sendHeld = held || !sendable || unpaid !== undefined || files.reading;
@@ -468,13 +473,7 @@ export function AgentComposer({
     answer === undefined ? (mention) => editor.current?.insertMention(mention) : undefined,
   );
 
-  const stop = () => {
-    setStopping(true);
-    onStop().then(
-      (took) => setStopping(took),
-      () => setStopping(false),
-    );
-  };
+  const stop = () => void onStop();
 
   const sentBy = (go: () => void) => {
     if (suggested !== undefined) setSetAside(suggested.text);
@@ -506,12 +505,8 @@ export function AgentComposer({
 
         if (onClear === undefined) return;
         refocus.current = frame.current?.contains(document.activeElement) === true;
-        setClearing(true);
         setSends((count) => count + 1);
-        onClear().then(
-          () => setClearing(false),
-          () => setClearing(false),
-        );
+        void onClear();
 
         return;
       default:
@@ -525,6 +520,8 @@ export function AgentComposer({
     if (command !== undefined) return runCommand(command, false);
 
     if (unpaid !== undefined) return setUnpaidAsked(true);
+
+    if (answer === undefined && empty) return;
 
     if (editingQueued) return sentBy(queueing.onSave);
 
@@ -568,6 +565,7 @@ export function AgentComposer({
 
   const narrowTools = box.folds(FOLD_WIDTH.TOOLS);
   const toolsDrawn = useMemo(() => tools?.(narrowTools), [tools, narrowTools]);
+
   const narrowModel = box.folds(FOLD_WIDTH.MODEL);
 
   const modelChip = useMemo(
@@ -584,7 +582,7 @@ export function AgentComposer({
           owner={owner}
           narrow={narrowModel}
           permissions={mode}
-          asked={modelAsk + modelAsked}
+          asked={asksModel}
         />
       ),
     [
@@ -598,14 +596,18 @@ export function AgentComposer({
       owner,
       narrowModel,
       mode,
-      modelAsk,
-      modelAsked,
+      asksModel,
     ],
   );
 
   const plusRows: readonly MenuEntry[] = useMemo(
-    () => [...(servers === undefined ? [] : [serversMenuPanel(servers, statuses)]), ...plus],
-    [servers, statuses, plus],
+    () => [
+      ...(servers === undefined ? [] : [serversMenuPanel(servers, statuses)]),
+      ...plus,
+      ...(toolRows ?? []),
+      ...(pill && context !== undefined ? [usageMenuPanel(context, brief, usage)] : []),
+    ],
+    [servers, statuses, plus, pill, toolRows, context, brief, usage],
   );
 
   return (
@@ -633,13 +635,15 @@ export function AgentComposer({
           <>
             {actions?.(box.folds(FOLD_WIDTH.ACTIONS))}
             {modelChip}
-            <AgentContextRing
-              context={context}
-              brief={brief}
-              spending={{ usage, payer, payerSubscriptionId, spender, owner }}
-              open={contextOpen}
-              onOpenChange={box.handBack(setContextOpen)}
-            />
+            {pill ? null : (
+              <AgentContextRing
+                context={context}
+                brief={brief}
+                usage={usage}
+                open={contextOpen}
+                onOpenChange={box.handBack(setContextOpen)}
+              />
+            )}
           </>
         }
         more={[
@@ -678,11 +682,8 @@ export function AgentComposer({
           busy: composer.sending,
           busyLabel: BUTTON.SENDING,
         }}
-        stop={
-          showsStop
-            ? { label: BUTTON.STOP, onStop: stop, busy: stopping, busyLabel: BUTTON.STOPPING }
-            : undefined
-        }
+        stop={showsStop ? { label: BUTTON.STOP, onStop: stop } : undefined}
+        idle={idle}
         notes={[answer?.note, unpaidNote, boxNote]}
       />
     </ComposerCard>

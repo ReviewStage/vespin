@@ -331,10 +331,8 @@
     "readMessageQuote"
   ],
   "packages/database/src/models/message-reads.ts": [
-    "lastMessagedByReaderAt",
     "latestTurnOf",
     "latestTurnsOf",
-    "listCallLines",
     "listGitHubPullRequestWakes",
     "listMessagesBefore",
     "listMessagesFrom",
@@ -412,7 +410,6 @@
     "withdrawWaitingSandboxRequests"
   ],
   "packages/database/src/models/slack-installation-store.ts": [
-    "claimSlackThreadTurn",
     "currentSlackThread",
     "lockSlackMemberAs",
     "openSlackBot",
@@ -452,17 +449,7 @@
     "turnsWaitingOnDevice",
     "workspaceTurnQueued"
   ],
-  "packages/database/src/models/usage-charges.ts": [
-    "workspaceMonthMemberTotals",
-    "workspaceMonthTotals"
-  ],
   "packages/database/src/models/voice-calls.ts": ["listStandingVoiceCalls"],
-  "packages/database/src/models/workspace-billing.ts": [
-    "recordMetronomeContract",
-    "recordMetronomeCustomer",
-    "recordStripeCustomer",
-    "workspaceBilling"
-  ],
   "packages/database/src/models/workspace-drive-repositories.ts": [
     "forgetWorkspaceDriveRepositories",
     "recordWorkspaceDriveFailures",
@@ -475,10 +462,7 @@
     "listWorkspaceVariables",
     "openWorkspaceEnvironmentNamingSecrets"
   ],
-  "packages/database/src/models/workspace-experiment-store.ts": [
-    "graduatedOnSince",
-    "workspaceExperimentOn"
-  ],
+  "packages/database/src/models/workspace-experiment-store.ts": ["graduatedOnSince"],
   "packages/database/src/models/workspace-repositories.ts": [
     "carryOverUnchecked",
     "checkedAppRepositoryIds",

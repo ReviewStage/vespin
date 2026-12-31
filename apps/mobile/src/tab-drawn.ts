@@ -3,7 +3,8 @@ import {
   type ProductSurface,
   productOpenMilliseconds,
 } from "@repo/features/analytics";
-import { useFocusEffect, useNavigation } from "expo-router";
+import { useNavigation } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useHostCount } from "./host/host-provider.js";

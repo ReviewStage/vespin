@@ -6,6 +6,7 @@ import {
   CHIP_POPOVER_LOOK,
   ChipPopover,
   type ChipPopoverFact,
+  ChipPopoverMenuPanel,
   MENU_ROW_WHY,
   type MenuRow,
   STATUS_TONE,
@@ -195,6 +196,26 @@ function FilterChip(): React.JSX.Element {
   );
 }
 
+function InMenu(): React.JSX.Element {
+  const [place, setPlace] = useState("cloud");
+
+  return (
+    <ChipPopoverMenuPanel
+      title="Machine"
+      facts={sandboxFacts("Running", STATUS_TONE.COMPLETE)}
+      menu={{
+        rows: PLACES,
+        value: place,
+        search: ROW_SEARCH,
+        noMatch: "No places",
+        onPick: setPlace,
+      }}
+      onBack={() => undefined}
+      onClose={() => undefined}
+    />
+  );
+}
+
 function ChipPopovers(): React.JSX.Element {
   return (
     <>
@@ -230,6 +251,12 @@ function ChipPopovers(): React.JSX.Element {
         <div className="catalog-glyph-line catalog-chip-popover-stage">
           <FilterChip />
         </div>
+      </CatalogSection>
+      <CatalogSection
+        id="chip-popover-menu-panel"
+        title="Its facts and menu as another menu's panel"
+      >
+        <InMenu />
       </CatalogSection>
     </>
   );

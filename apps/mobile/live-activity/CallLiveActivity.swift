@@ -146,7 +146,7 @@ extension CallActivityAttributes.ContentState {
     line: "Working · pnpm test", microphoneMuted: false, speakerMuted: false)
   fileprivate static let muted = Self(
     agentName: "Fix the token refresh", stage: "live", startedAt: Date.now.addingTimeInterval(-312).timeIntervalSince1970 * 1000,
-    line: "On call", microphoneMuted: true, speakerMuted: false)
+    line: "Muted", microphoneMuted: true, speakerMuted: false)
 }
 
 #Preview("Call · Lock Screen", as: .content, using: CallActivityAttributes.preview) {

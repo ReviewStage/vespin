@@ -23,6 +23,7 @@ export {
 export {
   KEEPS_INBOX,
   type LocalQueues,
+  LocalStoreBackend,
   type LocalStoreBackendSeam,
 } from "../local-copy.js";
 
@@ -63,6 +64,7 @@ export {
   PlatformMemoryWarnings,
   PlatformRenewalWindow,
   PlatformScreensInProcess,
+  PlatformSuspends,
   PlatformTokenVault,
   type ReportAttributes,
   RunMode,
@@ -74,6 +76,7 @@ export {
   StateRoot,
   TerminalSocket,
   THIS_MAC_AGENT_STATUS,
+  type ThisMacAgentStatus,
   ThisMacHost,
   type ThisMacHostSeam,
 } from "./seams.js";

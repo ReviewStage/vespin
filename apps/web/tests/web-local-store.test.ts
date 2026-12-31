@@ -1,17 +1,28 @@
 import assert from "node:assert/strict";
-import { mkdir, readdir, rm } from "node:fs/promises";
+import { access, appendFile, mkdir, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
-import { KEEPS_INBOX, type LocalQueues, type LocalStoreBackendSeam } from "@repo/host/effect";
+import { accountDatabaseOf, accountStoreOver } from "@repo/host/account-store";
+import { DEVICE_KEPT_KINDS } from "@repo/host/device-stored";
+import {
+  KEEPS_INBOX,
+  type LocalQueues,
+  LocalStoreBackend,
+  type LocalStoreBackendSeam,
+} from "@repo/host/effect";
+import {
+  HELD_KEPT_CHARACTERS,
+  HELD_KEPT_CHARACTERS_A_SWEEP,
+  HELD_KEPT_CHARACTERS_EACH,
+} from "@repo/host/held-kept";
 import {
   keptCollectionsOver,
   keptSqliteStore,
   type SqlitePrimitives,
 } from "@repo/host/kept-sqlite";
-import { KEEPS_EVERY_KIND, KEPT_KINDS } from "@repo/host/local-database";
+import { KEPT_KINDS } from "@repo/host/local-database";
 import { nodeSqlitePrimitives } from "@repo/host/node";
-import { INBOX_SWITCHED } from "@repo/host/sync-switches";
 import {
   type AccountMemory,
   type CollectionsDisk,
@@ -23,12 +34,13 @@ import {
   type TabLocks,
   usableOpfsDisk,
   webLocalStore,
+  webStoreLayer,
 } from "@repo/host/web-store";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { KeptAnswer, KeptLoad, QueuedEntry } from "@repo/sync";
-import { Deferred, Effect, ErrorReporter, Exit, Fiber, Scope } from "effect";
+import { Context, Deferred, Effect, ErrorReporter, Exit, Fiber, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { IDBDatabase, IDBFactory, IDBIndex, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
 import { KEPT_TURN, keptTurnIds, type Turn } from "./support/kept-turns";
 
@@ -48,6 +60,7 @@ const RENAME: QueuedEntry = {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const answer = (change: Partial<KeptAnswer>): KeptAnswer => ({
@@ -100,9 +113,7 @@ const tabOpened = (on: Browser, account = ACCOUNT) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
 
-    const store = yield* webLocalStore(on)
-      .open(account, KEEPS_EVERY_KIND)
-      .pipe(Scope.provide(scope));
+    const store = yield* webLocalStore(on).open(account).pipe(Scope.provide(scope));
 
     if (store.held === undefined) return yield* Effect.die("the tab keeps no held reads");
 
@@ -201,7 +212,7 @@ it.effect("restores a key answered ahead of the held rows before them after a re
   }),
 );
 
-const KEPT_WITH_INBOX = new Set([KEPT_TURN.name, ...INBOX_SWITCHED.keys()]);
+const KEPT_WITH_INBOX = new Set([KEPT_TURN.name, ...DEVICE_KEPT_KINDS]);
 
 const folderIn = (folder: string) => ({
   keys: async function* () {
@@ -211,6 +222,17 @@ const folderIn = (folder: string) => ({
     rm(join(folder, entry), options).catch((failure: NodeJS.ErrnoException) => {
       throw failure.code === "ENOENT" ? new DOMException(entry, "NotFoundError") : failure;
     }),
+  getFileHandle: async (entry: string, { create }: { readonly create: boolean }) => {
+    const file = join(folder, entry);
+
+    if (create) await appendFile(file, "");
+    else
+      await access(file).catch(() => {
+        throw new DOMException(entry, "NotFoundError");
+      });
+
+    return { kind: "file" };
+  },
   getDirectoryHandle: (name: string) => directoryIn(join(folder, name)),
 });
 
@@ -273,6 +295,8 @@ const rawDiskIn = (directory: string, watch: RawWatch = {}): RawDisk<RawFile> =>
       await keptSqliteStore(primitives, { budgetBytes: Number.MAX_SAFE_INTEGER }),
     ),
   words: async ({ primitives }) => primitives,
+  account: async ({ primitives }) =>
+    accountDatabaseOf(await accountStoreOver(primitives, { budgetBytes: Number.MAX_SAFE_INTEGER })),
 });
 
 const FREE: EarlyTerms = { free: () => Promise.resolve(true), expire: () => undefined };
@@ -296,7 +320,7 @@ const SAID = { messageId: "message-1", threadId: "thread-1", words: "ship it" };
 const keptSaying = (store: LocalStoreBackendSeam, account: string, said: boolean) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const opened = yield* store.open(account, KEEPS_EVERY_KIND);
+      const opened = yield* store.open(account);
       const collections = yield* opened.collections;
 
       if (collections === undefined) return yield* Effect.die("the tab keeps no kind on disk");
@@ -312,7 +336,7 @@ const keptSaying = (store: LocalStoreBackendSeam, account: string, said: boolean
 const keptTurns = (store: LocalStoreBackendSeam, account: string, taken: readonly Turn[] = []) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const opened = yield* store.open(account, KEEPS_EVERY_KIND);
+      const opened = yield* store.open(account);
 
       return yield* keptTurnIds(yield* opened.collections, taken);
     }),
@@ -357,6 +381,42 @@ it.effect(
         },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("closes the words store with the account when nothing was searched", () =>
+  Effect.gen(function* () {
+    const onDisk = diskIn(yield* temporaryDirectoryScoped("web-kept-"));
+    let live = 0;
+
+    const disk: CollectionsDisk = {
+      ...onDisk,
+      words: async (path) => {
+        const words = await onDisk.words?.(path);
+        assert.ok(words !== undefined);
+        live += 1;
+
+        return {
+          ...words,
+          close: async () => {
+            live -= 1;
+            await words.close();
+          },
+        };
+      },
+    };
+
+    const store = webLocalStore({ ...browser(), kept: KEPT_WITH_INBOX, disk });
+
+    const whileOpen = yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* (yield* store.open(ACCOUNT)).collections;
+
+        return live;
+      }),
+    );
+
+    assert.deepEqual({ whileOpen, afterClose: live }, { whileOpen: 1, afterClose: 0 });
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
 it.effect(
@@ -405,7 +465,7 @@ it.effect("keeps another account's kept rows on disk while a tab of it still hol
     yield* keptTurns(webLocalStore(tab), ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
 
     const held = yield* Scope.make();
-    yield* webLocalStore(tab).open(ACCOUNT, KEEPS_EVERY_KIND).pipe(Scope.provide(held));
+    yield* webLocalStore(tab).open(ACCOUNT).pipe(Scope.provide(held));
     yield* keptTurns(webLocalStore(tab), "user-lee");
     yield* webLocalStore(tab).forget("user-lee");
     yield* Scope.close(held, Exit.void);
@@ -476,6 +536,40 @@ it.effect("deletes every other account's store as an account signs in, and keeps
     assert.deepEqual(yield* lee.loaded, keptLoad([SECOND], "2"));
     assert.equal(yield* (yield* tabOpened(on)).loaded, undefined);
   }),
+);
+
+it.effect(
+  "reopens an account's stores beside each other, writing nothing where nothing changed",
+  () =>
+    Effect.gen(function* () {
+      const on = browser();
+      const first = yield* tabOpened(on);
+      yield* (yield* queuesOf(first)).outbox.added(RENAME);
+      yield* first.close;
+
+      const heldName = `vespin.local:${ACCOUNT}:held`;
+      const holding = on.databases.open(heldName);
+      yield* Effect.promise(() => vi.waitFor(() => assert.equal(holding.readyState, "done")));
+      on.databases.deleteDatabase(heldName);
+
+      const opens = vi.spyOn(on.databases, "open");
+      const transactions = vi.spyOn(IDBDatabase.prototype, "transaction");
+      const opening = yield* Effect.forkChild(tabOpened(on), { startImmediately: true });
+
+      yield* Effect.promise(() =>
+        vi.waitFor(() =>
+          assert.deepEqual(opens.mock.calls.map(([name]) => name).toSorted(), [
+            `vespin.local:${ACCOUNT}`,
+            heldName,
+            `vespin.local:${ACCOUNT}:queues`,
+          ]),
+        ),
+      ).pipe(Effect.ensuring(Effect.sync(() => holding.result.close())));
+
+      const reopened = yield* Fiber.join(opening);
+      assert.deepEqual([...new Set(transactions.mock.calls.map(([, mode]) => mode))], ["readonly"]);
+      assert.deepEqual(yield* restored(reopened), [RENAME]);
+    }),
 );
 
 it.effect(
@@ -629,6 +723,53 @@ it.effect(
     }),
 );
 
+const heldRoom = (on: Browser) =>
+  Effect.promise(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const opening = on.databases.open(`vespin.local:${ACCOUNT}:held`);
+
+        opening.onerror = () => reject(opening.error);
+        opening.onsuccess = () => {
+          const database = opening.result;
+          const all = database.transaction(["heldRead"]).objectStore("heldRead").getAll();
+
+          all.onerror = () => reject(all.error);
+          all.onsuccess = () => {
+            database.close();
+            resolve(all.result.reduce((total, { size }) => total + size, 0));
+          };
+        };
+      }),
+  );
+
+it.effect("stays within the held reads' room without sizing every kept answer at each write", () =>
+  Effect.gen(function* () {
+    const cursors = vi.spyOn(IDBIndex.prototype, "openKeyCursor");
+    const on = browser();
+    const { held } = yield* tabOpened(on);
+    const json = "x".repeat(HELD_KEPT_CHARACTERS_EACH);
+    const writes = (HELD_KEPT_CHARACTERS / HELD_KEPT_CHARACTERS_EACH) * 1.5;
+    const nameOf = (key: number) => ({ read: "pages", version: 1, key: String(key) });
+
+    for (let key = 0; key < writes; key += 1) {
+      yield* held.kept(nameOf(key), json, { entries: writes, characters: json.length });
+      const room = yield* heldRoom(on);
+      assert.ok(room <= HELD_KEPT_CHARACTERS, `${room} held`);
+    }
+
+    assert.equal(yield* held.loaded(nameOf(0)), undefined, "the oldest goes");
+    assert.equal(yield* held.loaded(nameOf(writes - 1)), json, "the newest stands");
+
+    const scans = cursors.mock.calls.filter(
+      ([range, direction]) => range === null && direction !== "prev",
+    ).length;
+
+    const most = 1 + (writes * json.length) / HELD_KEPT_CHARACTERS_A_SWEEP;
+    assert.ok(scans > 0 && scans <= most, `${scans} scans over ${writes} writes`);
+  }),
+);
+
 it.effect(
   "keeps the rows an older build kept at older shapes, letting go of those that no longer read",
   () =>
@@ -679,7 +820,7 @@ it.effect(
       const store = webLocalStore({ ...browser(), kept: KEPT_WITH_INBOX, disk });
 
       const collections = yield* Effect.scoped(
-        Effect.flatMap(store.open(ACCOUNT, KEEPS_EVERY_KIND), (opened) => opened.collections),
+        Effect.flatMap(store.open(ACCOUNT), (opened) => opened.collections),
       ).pipe(
         Effect.provide(
           ErrorReporter.layer([
@@ -723,6 +864,33 @@ it.effect("keeps the inbox whole in memory at once where the browser refuses OPF
       { disk, keepsInbox: store.keepsInbox },
       { disk: undefined, keepsInbox: KEEPS_INBOX.NEVER },
     );
+  }),
+);
+
+it.effect("stands the store before OPFS answers, and learns of a refusal at the first open", () =>
+  Effect.gen(function* () {
+    const { databases, keyRange, locks } = browser();
+    const directory = Promise.withResolvers<never>();
+    let answered = false;
+
+    vi.stubGlobal("indexedDB", databases);
+    vi.stubGlobal("IDBKeyRange", keyRange);
+    vi.stubGlobal("navigator", { locks, storage: { getDirectory: () => directory.promise } });
+
+    const built = yield* Layer.build(webStoreLayer(memoryOf().memory));
+    const backend = Context.getUnsafe(built, LocalStoreBackend);
+
+    const onDisk = yield* Effect.forkChild(
+      Effect.tap(backend.keepsOnDisk, () => Effect.sync(() => assert.ok(answered))),
+      { startImmediately: true },
+    );
+
+    answered = true;
+    directory.reject(new DOMException("private window", "SecurityError"));
+
+    assert.equal(yield* Fiber.join(onDisk), false);
+    const opened = yield* backend.open(ACCOUNT);
+    assert.equal(yield* opened.collections, undefined);
   }),
 );
 
@@ -795,44 +963,6 @@ it.effect(
       assert.deepEqual(
         { rows, opened: opened.toSorted() },
         { rows: ["turn-1"], opened: DANA_PATHS },
-      );
-    }).pipe(Effect.provide(NodeFileSystem.layer)),
-);
-
-const KEEPS_NO_INBOX = (name: string) => !INBOX_SWITCHED.has(name);
-
-it.effect(
-  "deletes the words store once the Inbox kinds are no longer kept, and opens it no more early",
-  () =>
-    Effect.gen(function* () {
-      const directory = yield* temporaryDirectoryScoped("web-kept-");
-      const { memory } = memoryOf();
-
-      const store = (watch?: RawWatch) =>
-        webLocalStore({
-          ...browser(),
-          kept: KEPT_WITH_INBOX,
-          disk: earlyDisk(rawDiskIn(directory, watch), memory, FREE),
-        });
-
-      yield* keptSaying(store(), ACCOUNT, true);
-      yield* Effect.scoped(
-        Effect.flatMap(store().open(ACCOUNT, KEEPS_NO_INBOX), (opened) => opened.collections),
-      );
-
-      const afterSwitchOff = yield* Effect.promise(() => readdir(join(directory, "vc", ACCOUNT)));
-
-      const opened: string[] = [];
-      yield* Effect.scoped(
-        Effect.flatMap(
-          store({ opened: (path) => void opened.push(path) }).open(ACCOUNT, KEEPS_NO_INBOX),
-          (each) => each.collections,
-        ),
-      );
-
-      assert.deepEqual(
-        { afterSwitchOff: afterSwitchOff.filter((file) => file.startsWith("w.")), opened },
-        { afterSwitchOff: [], opened: [DANA_PATHS[0]] },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
@@ -939,4 +1069,152 @@ it.effect("waits on an early open its expiry is still closing before the store i
 
     assert.deepEqual(closedWhenForgotten, DANA_PATHS);
   }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+const queuesKept = ({ queues }: { readonly queues: LocalQueues | undefined }) =>
+  Effect.gen(function* () {
+    if (queues === undefined) return yield* Effect.die("the tab keeps no queues");
+
+    return {
+      outbox: (yield* queues.outbox.restored).map(({ key }) => key),
+      refused: yield* queues.refused.kept,
+      drafts: yield* queues.drafts.restored,
+    };
+  });
+
+it.effect("moves a tab's stores into one database and back, losing and repeating no write", () =>
+  Effect.gen(function* () {
+    const { memory } = memoryOf();
+    const directory = yield* temporaryDirectoryScoped("web-kept-");
+    const on = browser();
+
+    const launch = (accountDatabase: boolean) =>
+      webLocalStore({
+        ...on,
+        kept: KEPT_WITH_INBOX,
+        disk: earlyDisk(rawDiskIn(directory), memory, FREE),
+        accountDatabase,
+      });
+
+    const inTab = <A, Failure>(
+      accountDatabase: boolean,
+      step: (queues: LocalQueues) => Effect.Effect<A, Failure>,
+    ) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const opened = yield* launch(accountDatabase).open(ACCOUNT);
+          yield* step(yield* queuesOf(opened));
+
+          return yield* queuesKept(opened);
+        }),
+      );
+
+    yield* keptTurns(launch(false), ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
+    yield* keptSaying(launch(false), ACCOUNT, true);
+
+    yield* inTab(false, ({ outbox, refused, drafts }) =>
+      Effect.gen(function* () {
+        yield* outbox.added(RENAME);
+        yield* outbox.added({ ...RENAME, key: "key-2" });
+        yield* refused.keep([{ said: "no" }]);
+        yield* drafts.kept("task-1", JSON.stringify(DRAFT));
+      }),
+    );
+
+    const moved = {
+      turns: yield* keptTurns(launch(true), ACCOUNT),
+      said: yield* keptSaying(launch(true), ACCOUNT, false),
+      queues: yield* inTab(true, () => Effect.void),
+    };
+
+    assert.deepEqual(moved, {
+      turns: ["turn-1"],
+      said: [SAID.threadId],
+      queues: { outbox: ["key-1", "key-2"], refused: [{ said: "no" }], drafts: [DRAFT] },
+    });
+
+    yield* inTab(true, ({ outbox, refused, drafts }) =>
+      Effect.gen(function* () {
+        yield* outbox.removed(RENAME);
+        yield* outbox.added({ ...RENAME, key: "key-3" });
+        yield* refused.keep([]);
+        yield* drafts.settled("task-1");
+      }),
+    );
+
+    const back = { outbox: ["key-2", "key-3"], refused: [], drafts: [] };
+    assert.deepEqual(yield* inTab(false, () => Effect.void), back);
+    yield* inTab(false, ({ outbox }) => outbox.removed({ ...RENAME, key: "key-2" }));
+    assert.deepEqual(yield* inTab(true, () => Effect.void), { ...back, outbox: ["key-3"] });
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("opens the tab's own stores again only after a launch the one database failed", () =>
+  Effect.gen(function* () {
+    const { memory } = memoryOf();
+    const directory = yield* temporaryDirectoryScoped("web-kept-");
+    const on = browser();
+    const open = vi.spyOn(on.databases, "open");
+    const refused = () => Promise.reject(new Error("the file would not open"));
+
+    const launch = (watch: RawWatch, added?: string) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          open.mockClear();
+
+          const opened = yield* webLocalStore({
+            ...on,
+            kept: KEPT_WITH_INBOX,
+            disk: earlyDisk(rawDiskIn(directory, watch), memory, FREE),
+            accountDatabase: true,
+          }).open(ACCOUNT);
+
+          if (added !== undefined)
+            yield* (yield* queuesOf(opened)).outbox.added({ ...RENAME, key: added });
+
+          return { outbox: (yield* queuesKept(opened)).outbox, opens: open.mock.calls.length };
+        }),
+      );
+
+    yield* launch({}, "key-1");
+    assert.deepEqual(yield* launch({}), { outbox: ["key-1"], opens: 0 });
+
+    yield* launch({ held: refused }, "key-2");
+    const marker = join(directory, "vc", ACCOUNT, "a.tab-queues-used");
+    yield* Effect.promise(async () => {
+      await rm(marker);
+      await mkdir(join(marker, "undeletable"), { recursive: true });
+    });
+    assert.deepEqual((yield* launch({})).outbox, ["key-1", "key-2"]);
+
+    yield* Effect.promise(async () => {
+      await rm(marker, { recursive: true });
+      await appendFile(marker, "");
+    });
+    const after = yield* launch({});
+    assert.deepEqual(after.outbox, ["key-1", "key-2"]);
+    assert.ok(after.opens > 0);
+    assert.deepEqual(yield* launch({}), { ...after, opens: 0 });
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("reads the tab's own stores in a second tab, which cannot open the one database", () =>
+  Effect.gen(function* () {
+    const directory = yield* temporaryDirectoryScoped("web-kept-");
+    const { memory } = memoryOf();
+
+    const tab = {
+      ...browser(),
+      kept: KEPT_WITH_INBOX,
+      disk: earlyDisk(rawDiskIn(directory), memory, FREE),
+      accountDatabase: true,
+    };
+
+    yield* webLocalStore(tab).open(ACCOUNT);
+    const second = yield* webLocalStore(tab).open(ACCOUNT);
+
+    assert.equal(second.queues, undefined);
+    assert.equal(yield* second.collections, undefined);
+    assert.equal(yield* second.rows.loaded(TASK_LIST), undefined);
+  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );

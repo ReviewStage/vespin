@@ -77,7 +77,7 @@ const PAGES: readonly Page[] = [
     title: "Managers",
     description: "vespin manager",
     intro:
-      "Find and make Managers, and set who can open a private one, its MCP servers, and its variables. Message a Manager with `vespin agent send`, wait on it with `vespin agent wait`, read its chat with `vespin agent chat`, and reply in one of its threads with `vespin agent send --thread` ([Agents](/cli/agents)).",
+      "Find and make Managers, and set who can open one with limited access, its MCP servers, and its variables. Message a Manager with `vespin agent send`, wait on it with `vespin agent wait`, read its chat with `vespin agent chat`, and reply in one of its threads with `vespin agent send --thread` ([Agents](/cli/agents)).",
     commands: ["manager"],
   },
   {
@@ -142,9 +142,9 @@ const PAGES: readonly Page[] = [
 const NOTES = new Map([
   [
     "vespin agent list",
-    "Each Manager in the workspace's list shows what it owns, the first line of its instructions. A private Manager reads `Manager (private)`, and has `isPrivate` in the JSON. A task's agents come on one page, unfiltered.",
+    "Each Manager in the workspace's list shows what it owns, the first line of its instructions. A Manager with limited access reads `Manager (limited access)`, and has `isPrivate` in the JSON. A task's agents come on one page, unfiltered.",
   ],
-  ["vespin agent view", "For a Manager, it also says whether it is private."],
+  ["vespin agent view", "For a Manager, it also says whether its access is limited."],
   [
     "vespin description edit",
     "An agent may write the description while you edit it. Its change is kept where it touches other lines. Where it touches the same lines, nothing is saved: run `vespin description show` and write it again.",
@@ -158,7 +158,7 @@ const NOTES = new Map([
   ["vespin manager create", "It runs in the cloud unless you pass `--on`."],
   [
     "vespin manager list",
-    "Each Manager shows what it owns, the first line of its instructions, and whether it is private.",
+    "Each Manager shows what it owns, the first line of its instructions, and whether its access is limited.",
   ],
   [
     "vespin mcp install",

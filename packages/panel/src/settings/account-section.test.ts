@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import { SETTINGS_ROWS_LOOK, SettingsRowsLookProvider } from "@repo/ui";
 import { mountRoot } from "@repo/ui/testing/mount";
 import { act, type ComponentProps, createElement, Fragment } from "react";
 import { test } from "vitest";
@@ -56,6 +57,38 @@ test("Sign out signs the account out on the press, with no question first", asyn
 
   assert.equal(signOuts, 1);
   assert.equal(document.querySelector('[role="alertdialog"], [role="dialog"]'), null);
+});
+
+test("a phone's Sign out row says it is running and takes no second press", async () => {
+  let signOuts = 0;
+
+  const { container } = mountRoot(
+    withQueryClient(
+      createElement(
+        SettingsRowsLookProvider,
+        { value: SETTINGS_ROWS_LOOK.PHONE },
+        createElement(AccountSection, {
+          account: ADA,
+          onSignOut: () => {
+            signOuts += 1;
+
+            return new Promise<void>(() => {});
+          },
+        }),
+      ),
+    ),
+  );
+
+  const row = [...container.querySelectorAll(".ui-settings-row")].find(
+    (each) => each.textContent === "Sign out",
+  );
+
+  const press = row?.querySelector("button") ?? assert.fail("the Sign out row takes a press");
+  await act(async () => press.click());
+  assert.equal(press.getAttribute("aria-busy"), "true");
+  assert.equal(press.getAttribute("aria-label"), "Signing out");
+  await act(async () => press.click());
+  assert.equal(signOuts, 1);
 });
 
 const workspaceOf = (name: string, role: Workspace["role"], memberCount: number): Workspace => ({

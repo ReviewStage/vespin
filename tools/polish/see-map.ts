@@ -56,6 +56,14 @@ const PROFILE_FEATURE = {
     surface: "Inbox manager chat (apart)",
     entry: "packages/panel/src/tasks/manager-chat-tab.tsx",
   },
+  [RUN_PROFILE.INBOX_MANAGER_LIMIT]: {
+    surface: "Inbox manager chat (limit)",
+    entry: "packages/panel/src/tasks/manager-chat-tab.tsx",
+  },
+  [RUN_PROFILE.INBOX_MANAGER_WORKING]: {
+    surface: "Inbox manager chat (working)",
+    entry: "packages/panel/src/tasks/manager-chat-tab.tsx",
+  },
   [RUN_PROFILE.INBOX_MANAGER_TOP]: {
     surface: "Inbox manager chat (top)",
     entry: "packages/panel/src/tasks/manager-chat-tab.tsx",
@@ -167,10 +175,6 @@ const PROFILE_FEATURE = {
   [RUN_PROFILE.SETTINGS_USAGE]: {
     surface: "Settings: Usage",
     entry: "packages/panel/src/settings/usage-page.tsx",
-  },
-  [RUN_PROFILE.SETTINGS_BILLING]: {
-    surface: "Settings: Billing",
-    entry: "packages/panel/src/settings/billing-page.tsx",
   },
   [RUN_PROFILE.SETTINGS_MEMORY]: {
     surface: "Settings: Memory",

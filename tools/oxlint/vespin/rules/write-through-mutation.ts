@@ -50,7 +50,7 @@ export const writeThroughMutationRule = defineRule({
     type: "problem",
     docs: {
       description:
-        "Disallow sending a write act outside a TanStack mutation in the panel and the design system, from a baseline that only shrinks.",
+        "Disallow sending a write act outside a TanStack mutation on any UI surface, from a baseline that only shrinks.",
     },
     messages: {
       bareWrite:

@@ -6,6 +6,7 @@ import {
   INBOX_REPLY,
   type InboxItem,
   type InboxReplyKind,
+  inboxWaitsOn,
   type SetupDestination,
 } from "@repo/features/inbox-wire";
 import { SKILL_SETUP_KEY } from "@repo/features/installed-skill-wire";
@@ -35,7 +36,7 @@ import {
   setupActPrimary,
   setupManagerFace,
   setupManagerId,
-  setupManagerPrivate,
+  setupManagerLock,
   setupPressedCard,
   setupResultCard,
 } from "@repo/features/setup-card-model";
@@ -67,6 +68,7 @@ import {
   INLINE_REF_NAME,
   InlineRef,
   ProviderMark,
+  QuietWords,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -125,14 +127,21 @@ const SETUP_KEY_PAGE: ReadonlyMap<string, SettingsView> = new Map([
   [WORKSPACE_SETUP_KEY.INVITE, SETTINGS_VIEW.WORKSPACE],
   [WORKSPACE_SETUP_KEY.INVITATION_CANCEL, SETTINGS_VIEW.WORKSPACE],
   [WORKSPACE_SETUP_KEY.INTEGRATION_DISCONNECT, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
-  [WORKSPACE_SETUP_KEY.SENTRY_DISCONNECT, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.SENTRY_DISCONNECT, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
   [WORKSPACE_SETUP_KEY.VARIABLE_DELETE, SETTINGS_VIEW.ENVIRONMENT],
   [WORKSPACE_SETUP_KEY.MCP_SERVER_DELETE, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
   [WORKSPACE_SETUP_KEY.MCP_CLIENT_REVOKE, SETTINGS_VIEW.MCP],
-  [WORKSPACE_SETUP_KEY.REPOSITORY_PIN, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.REPOSITORY_PIN, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
   [WORKSPACE_SETUP_KEY.APP_REPOSITORY, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
-  [WORKSPACE_SETUP_KEY.TOKEN_REPOSITORY, SETTINGS_VIEW.WORKSPACE],
-  [WORKSPACE_SETUP_KEY.SLACK_CHANNEL, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.TOKEN_REPOSITORY, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
+  [WORKSPACE_SETUP_KEY.SLACK_CHANNEL, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
+]);
+
+const SETUP_KEY_APP: ReadonlyMap<string, IntegrationProvider> = new Map([
+  [WORKSPACE_SETUP_KEY.SENTRY_DISCONNECT, INTEGRATION_PROVIDER.SENTRY],
+  [WORKSPACE_SETUP_KEY.REPOSITORY_PIN, INTEGRATION_PROVIDER.GITHUB],
+  [WORKSPACE_SETUP_KEY.APP_REPOSITORY, INTEGRATION_PROVIDER.GITHUB],
+  [WORKSPACE_SETUP_KEY.TOKEN_REPOSITORY, INTEGRATION_PROVIDER.GITHUB],
 ]);
 
 interface SetupDestined {
@@ -205,7 +214,10 @@ function useGear(asked: SetupDestined): (() => void) | undefined {
     };
   }
 
-  return page === undefined ? undefined : () => openSettings({ page });
+  if (page === undefined) return undefined;
+  const sub = SETUP_KEY_APP.get(asked.key);
+
+  return () => openSettings({ page, ...(sub === undefined ? undefined : { sub }) });
 }
 
 function leadingOf(
@@ -413,10 +425,12 @@ function SetupCardDrawn({
   install: asked,
   workspaceId,
   managerFace,
+  waitsOn,
 }: {
   card: SetupCardView;
   destination?: SetupDestination | undefined;
   managerFace?: ManagerFace | undefined;
+  waitsOn?: string | undefined;
   doors: SetupDoors;
   install?: SkillInstallCard | undefined;
   workspaceId?: string | undefined;
@@ -424,6 +438,7 @@ function SetupCardDrawn({
   const onSettings = useGear({ key: card.key, destination });
   const install = card.act === SETUP_ACT.INSTALL ? asked : undefined;
   const installed = installedOf(card, asked, workspaceId);
+  const lock = setupManagerLock(card);
 
   return (
     <div className="min-w-0 pt-tight-gap" data-setup-card={card.standing}>
@@ -435,8 +450,8 @@ function SetupCardDrawn({
             <InstallTitle lead={install.lead} install={install} />
           ) : installed !== undefined ? (
             <InstallTitle lead={installed.install.installedLead} install={installed.install} />
-          ) : setupManagerPrivate(card) ? (
-            <PrivateName isPrivate>
+          ) : lock !== undefined ? (
+            <PrivateName lock={lock}>
               <ReplayPrivate>{card.title}</ReplayPrivate>
             </PrivateName>
           ) : card.account === undefined ? (
@@ -459,7 +474,15 @@ function SetupCardDrawn({
         descriptionWraps={install !== undefined || installed !== undefined}
         muted={card.standing === SETUP_STANDING.DECLINED || card.standing === SETUP_STANDING.CLOSED}
         done={SETTLED.has(card.standing)}
-        actions={<ActButton card={card} doors={doors} />}
+        actions={
+          waitsOn === undefined ? (
+            <ActButton card={card} doors={doors} />
+          ) : (
+            <QuietWords>
+              For <ReplayPrivate>{waitsOn}</ReplayPrivate>
+            </QuietWords>
+          )
+        }
         onSettings={card.gear ? onSettings : undefined}
         onDismiss={card.dismissable ? doors.onDismiss : undefined}
       />
@@ -559,10 +582,10 @@ export function SetupAskCard({
 
   if (card === undefined) return null;
 
+  const readers = readersItem(item, readerId);
+
   const answers =
-    inbox !== undefined &&
-    readersItem(item, readerId) &&
-    (pressed === undefined || press?.kind === SETUP_PRESS.FAILED);
+    inbox !== undefined && readers && (pressed === undefined || press?.kind === SETUP_PRESS.FAILED);
 
   const answer = (reply: InboxReplyKind) => {
     if (inbox === undefined) return;
@@ -610,6 +633,9 @@ export function SetupAskCard({
       card={connecting.rejection === undefined ? card : { ...card, detail: connecting.rejection }}
       destination={found?.ask.destination}
       managerFace={managerFace}
+      waitsOn={
+        readers || card.standing !== SETUP_STANDING.OPEN ? undefined : inboxWaitsOn(item)?.name
+      }
       workspaceId={workspaceId}
       install={
         found === undefined

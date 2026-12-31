@@ -28,12 +28,12 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: manager-visibility-public
 - assertVisible:
-    text: "Everyone at Stage"
+    text: "Everyone in Stage"
     selected: true
-- tapOn: "Everyone at Stage"
+- tapOn: "Everyone in Stage"
 - extendedWaitUntil:
     visible:
-      text: "Everyone at Stage"
+      text: "Everyone in Stage"
       selected: false
     timeout: 10000
 - waitForAnimationToEnd:
@@ -56,20 +56,31 @@ env:
     timeout: 10000
 - tapOn: "Settings…"
 - scrollUntilVisible:
-    element: "Make private"
+    element: "Sharing"
     direction: DOWN
     timeout: 15000
 - waitForAnimationToEnd
 - takeScreenshot: manager-visibility-settings
-- tapOn: "Make private"
+- tapOn: "Sharing"
 - extendedWaitUntil:
-    visible: "Make Release manager private\\?"
+    visible: "Everyone in .*"
     timeout: 10000
 - waitForAnimationToEnd
-- takeScreenshot: manager-visibility-confirm
-- tapOn:
-    text: "Make private"
-    index: 0
+- takeScreenshot: manager-visibility-sharing-public
+- tapOn: "Everyone in .*"
+- tapOn: "Remove access"
 - extendedWaitUntil:
-    notVisible: "Mak(e|ing) private"
+    notVisible: "Everyone in .*"
     timeout: 10000
+- assertVisible: "Charles Pan"
+- waitForAnimationToEnd
+- takeScreenshot: manager-visibility-sharing-private
+- tapOn: "Add people"
+- extendedWaitUntil:
+    visible: "Everyone in .*"
+    timeout: 10000
+- tapOn: "Everyone in .*"
+- extendedWaitUntil:
+    visible: "Charles Pan"
+    timeout: 10000
+- assertVisible: "Everyone in .*"

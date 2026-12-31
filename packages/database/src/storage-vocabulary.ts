@@ -42,7 +42,6 @@ export type ManagerMemberRole = (typeof MANAGER_MEMBER_ROLE)[keyof typeof MANAGE
 
 export const SLACK_THREAD_ORIGIN = {
   START: "start",
-  RUN_RESULT: "run_result",
   AGENT_POST: "agent_post",
   MANAGER_APP: "manager_app",
 } as const;
@@ -56,6 +55,14 @@ export const SLACK_MANAGER_APP_STATE = {
 
 export type SlackManagerAppState =
   (typeof SLACK_MANAGER_APP_STATE)[keyof typeof SLACK_MANAGER_APP_STATE];
+
+export const CLOSE_NOTICE = {
+  HELD: "held",
+  TELLING: "telling",
+  TOLD: "told",
+} as const;
+
+export type CloseNotice = (typeof CLOSE_NOTICE)[keyof typeof CLOSE_NOTICE];
 
 export const INBOX_ATTACHMENT_KIND = {
   IMAGE: "image",

@@ -36,8 +36,6 @@ const CURSOR_MODELS_REFRESH_GRACE = Duration.minutes(1);
 
 const CURSOR_KEY_REFUSED_STATUSES: readonly number[] = [401, 403];
 
-export const CURSOR_PLAN_REQUIRED = "plan_required";
-
 const CURSOR_MODELS_KEPT = 1_000;
 
 const CURSOR_MODELS_TIMEOUT = Duration.seconds(5);
@@ -125,6 +123,10 @@ const PINNED_CURSOR_MODELS: readonly CursorModel[] = [
     outsideMaxMode: [],
   },
 ];
+
+const FEATURED_CURSOR_IDS: ReadonlySet<string> = new Set(
+  PINNED_CURSOR_MODELS.map((model) => model.catalogId),
+);
 
 const ParameterValueSchema = Schema.Struct({ id: Schema.String, value: Schema.String });
 
@@ -472,7 +474,11 @@ function catalogEntriesOf(model: CursorModel): readonly OfferedModel[] {
     efforts: model.effort?.values ?? [NO_EFFORT],
   };
 
-  const standard = { ...own, ...offeredWindows(model, model.windows.standard) };
+  const standard: OfferedModel = {
+    ...own,
+    ...(FEATURED_CURSOR_IDS.has(model.catalogId) && { featured: true }),
+    ...offeredWindows(model, model.windows.standard),
+  };
 
   if (!model.fast) return [standard];
 

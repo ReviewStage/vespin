@@ -6,14 +6,14 @@ import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { setupPlaceOf } from "@repo/settings/setting-tiers";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { isRepositorySubPage, SETTINGS_VIEW } from "@repo/settings/settings-views";
-import { useQuery } from "@tanstack/react-query";
+
 import { useRouter } from "expo-router";
 import { useCallback } from "react";
 import { useChosenWorkspace } from "../chosen-workspace.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { openInSafari } from "../open-link.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
-import { phonePage } from "../settings-pages.js";
+import { phonePage, phoneRowOf } from "../settings-pages.js";
 
 const NO_WORKSPACES: readonly Workspace[] = [];
 
@@ -35,7 +35,7 @@ interface SetupDestined {
 
 export function useSetupSettings(): (asked: SetupDestined) => (() => void) | undefined {
   const router = useRouter();
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
+  const workspaces = useAppState(selectWorkspaces);
   const { chosen, choose } = useChosenWorkspace(workspaces ?? NO_WORKSPACES);
 
   return useCallback(
@@ -60,10 +60,15 @@ export function useSetupSettings(): (asked: SetupDestined) => (() => void) | und
           : integrationProviderFromWire(key);
 
       if (link.page === SETTINGS_VIEW.CONNECTED_ACCOUNTS && provider !== undefined) {
-        return () => router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { provider } });
+        return () => {
+          if (destined !== undefined) choose(destined.id);
+          router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { provider } });
+        };
       }
 
-      const page = drawnOnPhone(key, place.anchor) ? phonePage(link.page) : undefined;
+      const page = drawnOnPhone(key, place.anchor)
+        ? phonePage(phoneRowOf(link.page, place.anchor))
+        : undefined;
 
       if (page !== undefined) {
         return () => {

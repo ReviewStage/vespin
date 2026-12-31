@@ -3,6 +3,7 @@ import { atWordAround } from "./at-word.js";
 import { INTEGRATION_PROVIDER } from "./integration-wire.js";
 import { MENTION_FROM } from "./mention-kind.js";
 import {
+  agentCandidate,
   MENTION_OFFER_KIND,
   type MentionCandidate,
   type MentionSources,
@@ -12,6 +13,7 @@ import {
   placedPages,
   repositoriesPathCandidates,
 } from "./mention-offer.js";
+import { mentionedAgentNames } from "./model-label.js";
 
 const NONE: readonly MentionCandidate[] = [];
 
@@ -42,20 +44,20 @@ const README = { path: "README.md", folder: false };
 describe("repositoriesPathCandidates", () => {
   it("offers a lone repository's files as a task agent's picker does, with no repository folder", () => {
     const rows = repositoriesPathCandidates(
-      [{ repository: "ReviewStage/vespin", paths: [README] }],
+      [{ repository: "stageinc/vespin", paths: [README] }],
       "stage",
     );
 
     expect(offeredFiles(rows, "files:")).toEqual([
-      { name: "README.md", target: "https://github.com/ReviewStage/vespin/blob/HEAD/README.md" },
+      { name: "README.md", target: "https://github.com/stageinc/vespin/blob/HEAD/README.md" },
     ]);
   });
 
   it("browses each of several repositories under a folder named for it, and finds a path in each", () => {
     const rows = repositoriesPathCandidates(
       [
-        { repository: "ReviewStage/vespin", paths: [README] },
-        { repository: "ReviewStage/site", paths: [README] },
+        { repository: "stageinc/vespin", paths: [README] },
+        { repository: "stageinc/site", paths: [README] },
       ],
       "stage",
     );
@@ -63,13 +65,13 @@ describe("repositoriesPathCandidates", () => {
     expect(offeredFiles(rows, "files:").map((row) => row.name)).toEqual(["vespin/", "site/"]);
 
     expect(offeredFiles(rows, "files:site/")).toEqual([
-      { name: "site/", target: "https://github.com/ReviewStage/site" },
-      { name: "README.md", target: "https://github.com/ReviewStage/site/blob/HEAD/README.md" },
+      { name: "site/", target: "https://github.com/stageinc/site" },
+      { name: "README.md", target: "https://github.com/stageinc/site/blob/HEAD/README.md" },
     ]);
 
     expect(offeredFiles(rows, "files:readme").map((row) => row.target)).toEqual([
-      "https://github.com/ReviewStage/vespin/blob/HEAD/README.md",
-      "https://github.com/ReviewStage/site/blob/HEAD/README.md",
+      "https://github.com/stageinc/vespin/blob/HEAD/README.md",
+      "https://github.com/stageinc/site/blob/HEAD/README.md",
     ]);
   });
 
@@ -252,6 +254,37 @@ describe("mentionOffer category order", () => {
     expect(ids.slice(0, 4)).toEqual([["manager"], ["person"], ["agent"], ["task"]]);
   });
 
+  it("finds a Manager by its personal name or its role, and by its role alone while personal names are off", () => {
+    const alex = {
+      title: "Performance",
+      personalName: "Alex",
+      model: "anthropic/claude-opus-5.5",
+    };
+
+    const first = (query: string, personalNames = true) => {
+      const release = { ...alex, title: "Release", personalName: null };
+
+      const sources = {
+        ...allSources,
+        managers: [
+          agentCandidate({ id: "alex", ...mentionedAgentNames(alex, personalNames) }, "ada"),
+          agentCandidate({ id: "release", ...mentionedAgentNames(release, personalNames) }, "ada"),
+        ],
+        tasks: [{ ...row(MENTION_OFFER_KIND.TASK, "task"), name: "Performance" }],
+      };
+
+      const found = mentionOffer(sources, query).groups[0]?.rows[0];
+
+      return found !== undefined && "id" in found ? [found.name, found.detail] : undefined;
+    };
+
+    expect(first("alex")).toEqual(["Alex", "Performance"]);
+    expect(first("perf")).toEqual(["Alex", "Performance"]);
+    expect(first("release")).toEqual(["Release", undefined]);
+    expect(first("alex", false)).toBeUndefined();
+    expect(first("perf", false)).toEqual(["Performance", undefined]);
+  });
+
   it("offers a Manager above a coding agent of the same name, and keeps each to its own kind", () => {
     const named = (id: string): MentionCandidate => ({
       ...row(MENTION_OFFER_KIND.AGENT, id),
@@ -333,7 +366,7 @@ describe("mentionOffer category order", () => {
     const rows = repositoriesPathCandidates(
       [
         {
-          repository: "ReviewStage/vespin",
+          repository: "stageinc/vespin",
           paths: [
             { path: "src", folder: true },
             { path: "src/invites.ts", folder: false },

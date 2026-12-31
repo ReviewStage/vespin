@@ -204,7 +204,7 @@ export interface CommandDialogProps {
   head?: ReactNode;
   inputRef?: Ref<HTMLInputElement> | undefined;
   onKeyDown?: ((event: React.KeyboardEvent<HTMLDivElement>) => void) | undefined;
-  keepMounted?: boolean | undefined;
+  onExited?: (() => void) | undefined;
 }
 
 export function CommandDialog({
@@ -224,7 +224,7 @@ export function CommandDialog({
   head,
   inputRef,
   onKeyDown,
-  keepMounted = false,
+  onExited,
 }: CommandDialogProps): React.JSX.Element {
   const page = presentation === COMMAND_PRESENTATION.PAGE;
   const closesCard = useClosesCard();
@@ -252,10 +252,12 @@ export function CommandDialog({
       onOpenChange={(next) => {
         if (next !== open) onOpenChange(next);
       }}
+      onOpenChangeComplete={(done) => {
+        if (!done) onExited?.();
+      }}
     >
       <DialogContent
         ref={(node: HTMLDivElement | null) => setDrawn(node !== null)}
-        keepMounted={keepMounted}
         className={page ? PAGE_CARD : CARD}
         aria-label={label}
         initialFocus={field}

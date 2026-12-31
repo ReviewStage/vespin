@@ -6,8 +6,13 @@ import {
   GEMINI_SESSION_LOST_DETAIL,
   RUNNER_END,
   RUNNER_EVENT,
+  RUNNER_FAILURE,
 } from "@repo/agent-runner/protocol";
-import { GEMINI_TOOL, WORKSPACE_MCP_SERVER_NAMES } from "@repo/features/agent-tools";
+import {
+  GEMINI_TOOL,
+  isGeminiWebTool,
+  WORKSPACE_MCP_SERVER_NAMES,
+} from "@repo/features/agent-tools";
 import type { RunUsage } from "@repo/features/turn-run";
 import { isRecord, type WireValue, WireValueSchema } from "@repo/wire";
 import { DateTime, Duration, Option, Schema } from "effect";
@@ -53,6 +58,10 @@ const KEY_REFUSALS: ReadonlyArray<{ readonly said: RegExp; readonly refusal: Key
   },
   {
     said: /PERMISSION_DENIED|\b(?:Error|HTTP|code|status)\W{0,3}403\b/i,
+    refusal: { status: PLAN_STATUS.INVALID },
+  },
+  {
+    said: /verification required|verify your account to continue/i,
     refusal: { status: PLAN_STATUS.INVALID },
   },
   {
@@ -199,6 +208,7 @@ function lazyMcpCall(call: AcpToolCall): AcpStoredCall | undefined {
 
 const AGY_DIALECT: AcpDialect = {
   tools: GEMINI_TOOL,
+  keepsName: isGeminiWebTool,
   mcpCall: (call) =>
     lazyMcpCall(call) ??
     storedMcpCall(call.toolCallId, call.name ?? call.title ?? "", mcpArguments(call.rawInput)),
@@ -354,7 +364,7 @@ function withModelRefusal(moments: readonly NativeMoment[]): readonly NativeMome
 
   return moments.map((moment) =>
     moment.kind === NATIVE_MOMENT.ENDED && MODEL_REFUSED.test(moment.detail ?? "")
-      ? { ...moment, planExcludesModel: true }
+      ? { ...moment, launchFailure: RUNNER_FAILURE.REFUSED, planExcludesModel: true }
       : moment,
   );
 }

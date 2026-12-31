@@ -8,6 +8,7 @@ The hosted store's schema, queries, and migrations.
 | `pnpm db:generate --custom --name=<what_it_does>` | Write an empty one for SQL by hand |
 | `pnpm --filter @repo/database check:migrations` | Refuse two branches' migrations that do not commute |
 | `pnpm --filter @repo/web db:migrate` | Apply what a database has not recorded, on `DATABASE_URL_UNPOOLED` |
+| `pnpm --filter @repo/web message-parts:backfill --write` | Copy messages stored before `message_part` into it, then count what still differs; without `--write`, only count |
 | `pnpm --filter @repo/database sync:render <migration> <table>…` | Write synced tables' triggers into a migration |
 
 - Commit a generated folder with the code that needs it. Where
@@ -20,5 +21,14 @@ The hosted store's schema, queries, and migrations.
   SQL that can run twice.
 - Dropping a column takes two deployments
   ([how](../../apps/web/server/README.md#dropping-a-column)).
+- Every foreign key names its `ON DELETE`. A column naming who did something on
+  a row the workspace keeps is `SET NULL`; a row that is one member's own is
+  `CASCADE`, as are the Slack mappings, which mean nothing once Slack is
+  disconnected. `memory.manager_id` is `CASCADE` because a memory without one is
+  read by the whole workspace.
+- `user_id` on `agent`, `conversations`, `messages`, `turns`, `automation`, and
+  `automation_run` is null once its account is deleted. An agent with no owner is
+  read-only: finders that lead to a write skip it. Account deletion deletes what
+  was the member's alone (`deletePersonalAgents`), which no key does.
 - Keep the history table in `public`: an old migration drops the `drizzle`
   schema.

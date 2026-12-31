@@ -1,11 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { credentialsLine, keyLineWords, planLineWords } from "./agent-credentials-model.js";
 import {
+  anyHarnessReady,
+  CREDENTIAL_WORDS,
+  type CredentialProvider,
+  connectableOf,
+  connectionCopy,
+  connectionOrigin,
+  copyRefusalWords,
+  credentialMoved,
+  credentialRenamed,
+  credentialsLine,
+  credentialsOf,
+  HARNESSES_DRAWN,
+  keepsPlan,
+  keyLineWords,
+  PLAN_DISCONNECT_WORDS,
+  planLineWords,
+  providerSections,
+  providersWithoutKey,
+  workspaceKeyName,
+  workspaceKeysCaption,
+  workspaceKeysShown,
+} from "./agent-credentials-model.js";
+import {
+  PLAN_NAME,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
+  type ProviderKeyStatus,
 } from "./provider-key-wire.js";
 import { dueText } from "./time-format.js";
+import { WORKSPACE_ROLE } from "./workspace-wire.js";
 
 const plan = (id: string, addedAt: number, email?: string) => ({
   id,
@@ -56,6 +81,75 @@ describe("keyLineWords", () => {
         0,
       ),
     ).toBe("Paid Grok Build plan required");
+  });
+});
+
+describe("PLAN_DISCONNECT_WORDS", () => {
+  it("names the provider's own plan when its disconnect fails", () => {
+    for (const provider of HARNESSES_DRAWN.filter(keepsPlan)) {
+      expect(PLAN_DISCONNECT_WORDS[provider].failed).toContain(PLAN_NAME[provider]);
+    }
+  });
+});
+
+describe("anyHarnessReady", () => {
+  const only = (provider: CredentialProvider) => ({
+    keys: [
+      { provider, hint: "…7f2c", addedAt: 0, status: PROVIDER_KEY_STATUS.VERIFIED, statusAt: 0 },
+    ],
+  });
+
+  it("takes a key for any one provider, and nothing less", () => {
+    expect(anyHarnessReady({ keys: [] })).toBe(false);
+
+    for (const provider of Object.values(PROVIDER_KEY_PROVIDER)) {
+      expect(anyHarnessReady(only(provider))).toBe(true);
+    }
+  });
+});
+
+describe("providerSections", () => {
+  const held = (
+    status: ProviderKeyStatus,
+    hint: string,
+    provider: CredentialProvider = PROVIDER_KEY_PROVIDER.GOOGLE,
+  ) => ({
+    id: hint,
+    provider,
+    hint,
+    addedAt: 0,
+    status,
+    statusAt: 0,
+  });
+
+  const sections = (...keys: ReturnType<typeof held>[]) => providerSections({ keys }, 0);
+
+  const line = (...keys: ReturnType<typeof held>[]) => sections(...keys)[0]?.rows[0]?.line;
+
+  const works = held(PROVIDER_KEY_STATUS.VERIFIED, "…7f2c");
+  const refused = held(PROVIDER_KEY_STATUS.INVALID, "…91ab");
+
+  it("parts the connected providers from the rest, leaving out a section nothing is in", () => {
+    const parted = (...keys: ReturnType<typeof held>[]) =>
+      sections(...keys).map(({ heading, rows }) => [heading, rows.map((row) => row.provider)]);
+
+    const others = HARNESSES_DRAWN.filter((one) => one !== PROVIDER_KEY_PROVIDER.GOOGLE);
+
+    expect(parted()).toEqual([["Not connected", HARNESSES_DRAWN]]);
+    expect(parted(works)).toEqual([
+      ["Connected", [PROVIDER_KEY_PROVIDER.GOOGLE]],
+      ["Not connected", others],
+    ]);
+    expect(
+      parted(...HARNESSES_DRAWN.map((one) => held(PROVIDER_KEY_STATUS.VERIFIED, "…7f2c", one))),
+    ).toEqual([["Connected", HARNESSES_DRAWN]]);
+  });
+
+  it("says what is connected, and what is wrong only once nothing works", () => {
+    expect(line()).toBeUndefined();
+    expect(line(works)).toBe("API key · …7f2c");
+    expect(line(works, refused)).toBe("2 API keys");
+    expect(line(refused)).toBe("Gemini rejected this key.");
   });
 });
 
@@ -111,5 +205,140 @@ describe("planLineWords", () => {
         NOW,
       ),
     ).toBe(words);
+  });
+});
+
+describe("credentialsOf", () => {
+  const at = { status: PROVIDER_KEY_STATUS.VERIFIED, statusAt: 1, addedAt: 1, hint: "…7f2c" };
+  const provider = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+
+  const claude = (id: string, position: number) => ({
+    ...at,
+    provider,
+    kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    id,
+    position,
+    forAgents: true,
+  });
+
+  const credentials = credentialsOf(
+    [claude("first", 0), claude("last", 2)],
+    [{ ...at, provider, id: "key", position: 1 }],
+  );
+
+  it("orders plans and keys together, by place", () => {
+    expect(credentials.map(({ id }) => id)).toEqual(["first", "key", "last"]);
+  });
+
+  it("asks to move an account among all of them, and nothing where it stays", () => {
+    expect(credentialMoved(provider, credentials, 2, 0)).toEqual({
+      provider,
+      kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+      subscriptionIds: ["last", "first", "key"],
+    });
+    expect(credentialMoved(provider, credentials, 1, 1)).toBeUndefined();
+  });
+
+  it("renames a plan as its plan and a key as a key", () => {
+    expect(credentialRenamed(provider, credentials, "last", "Work").kind).toBe(
+      PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    );
+    expect(credentialRenamed(provider, credentials, "key", "Work").kind).toBe(
+      PROVIDER_KEY_KIND.API_KEY,
+    );
+  });
+});
+
+describe("workspace API keys", () => {
+  const provider = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+  const workspace = { id: "acme", name: "Acme", role: WORKSPACE_ROLE.ADMIN, github: null };
+
+  const shared = {
+    provider,
+    id: "shared",
+    hint: "…5c1e",
+    addedAt: 1,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    statusAt: 1,
+  };
+
+  it("tells a member who manages them, and hides them from a personal workspace without any", () => {
+    expect(workspaceKeysCaption(workspace)).toContain("Fallback for coding agents");
+    expect(workspaceKeysCaption({ ...workspace, role: WORKSPACE_ROLE.MEMBER })).toBe(
+      "Shared with everyone in Acme. Managed by workspace admins.",
+    );
+    expect(workspaceKeysShown({ ...workspace, personal: true }, [])).toBe(false);
+    expect(workspaceKeysShown({ ...workspace, personal: true }, [shared])).toBe(true);
+  });
+
+  it("names a key by its provider or its gateway, and offers the providers without one", () => {
+    expect(workspaceKeyName(provider, shared)).toBe("Claude");
+    expect(
+      workspaceKeyName(provider, { ...shared, baseUrl: "https://gateway.example.com/v1" }),
+    ).toBe("gateway.example.com");
+    expect(providersWithoutKey([shared])).toEqual(
+      HARNESSES_DRAWN.filter((one) => one !== provider),
+    );
+  });
+});
+
+describe("connections from other workspaces", () => {
+  const shared = {
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    addedAt: 0,
+    sources: [
+      { workspaceId: "acme", workspaceName: "Acme" },
+      { workspaceId: "relay", workspaceName: "Relay" },
+    ],
+  } as const;
+
+  const connection = {
+    ...shared,
+    ...endpoint,
+    id: "endpoint",
+    kind: PROVIDER_KEY_KIND.API_KEY,
+  };
+
+  const plan = {
+    ...shared,
+    id: "plan",
+    kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    hint: "…5e1b",
+  };
+
+  it("lists one provider's, each named as it would be once added", () => {
+    const answer = { availableConnections: [connection, plan] };
+
+    expect(
+      connectableOf(answer, PROVIDER_KEY_PROVIDER.ANTHROPIC).map(({ name, detail }) => [
+        name,
+        detail,
+      ]),
+    ).toEqual([
+      ["gateway.example.com", "https://gateway.example.com/v1"],
+      ["Claude plan", undefined],
+    ]);
+    expect(connectableOf(answer, PROVIDER_KEY_PROVIDER.OPENAI)).toEqual([]);
+    expect(connectionOrigin(connection)).toBe("Acme, Relay");
+  });
+
+  it("copies one connection from its first workspace, and says when it did not arrive", () => {
+    const copied = connectionCopy(connection, "stage");
+
+    expect(copied).toEqual({
+      sourceWorkspaceId: "acme",
+      sourceCredentialId: "endpoint",
+      workspaceId: "stage",
+      providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC],
+    });
+    expect(
+      copyRefusalWords(copied, {
+        keys: [],
+        connectedFromSource: [PROVIDER_KEY_PROVIDER.ANTHROPIC],
+      }),
+    ).toBeUndefined();
+    expect(copyRefusalWords(copied, { keys: [], connectedFromSource: [] })).toBe(
+      CREDENTIAL_WORDS.COPY_PARTIAL,
+    );
   });
 });

@@ -33,6 +33,7 @@ export function SettingsPageAction({ children }: { children: ReactNode }): React
 
 export function SettingsPageColumn({
   title,
+  mark,
   titleReplayMasked,
   titleId,
   description,
@@ -46,6 +47,7 @@ export function SettingsPageColumn({
   children,
 }: {
   title: ReactNode;
+  mark?: ReactNode;
   titleReplayMasked?: boolean | undefined;
   titleId?: string | undefined;
   description?: ReactNode;
@@ -83,7 +85,8 @@ export function SettingsPageColumn({
         {titled ? (
           <>
             {said(description) ? (
-              <div className="ui-settings-page-head mb-ui-24">
+              <div className="ui-settings-page-head mb-ui-24 flex items-center gap-ui-12">
+                {said(mark) ? <div className="flex flex-none">{mark}</div> : null}
                 <Text tone={TEXT_TONE.MUTED}>{description}</Text>
               </div>
             ) : null}
@@ -102,6 +105,7 @@ export function SettingsPageColumn({
             }
           >
             <PageHeader
+              mark={mark}
               title={<ReplayWords masked={titleReplayMasked}>{title}</ReplayWords>}
               titleId={titleId}
               description={description}
@@ -136,6 +140,7 @@ export type SettingsPageLook = (typeof SETTINGS_PAGE_LOOK)[keyof typeof SETTINGS
 
 export function SettingsPage({
   title,
+  mark,
   titleReplayMasked,
   description,
   actions,
@@ -146,6 +151,7 @@ export function SettingsPage({
   children,
 }: {
   title: ReactNode;
+  mark?: ReactNode;
   titleReplayMasked?: boolean | undefined;
   description?: ReactNode;
   actions?: ReactNode;
@@ -178,6 +184,7 @@ export function SettingsPage({
           : { pickUp: { name: named.name, shown: named.away } })}
       />
       <SettingsPageColumn
+        mark={mark}
         title={title}
         titleReplayMasked={titleReplayMasked}
         description={description}

@@ -19,6 +19,7 @@ import {
   useMinute,
   useSecond,
 } from "@repo/ui";
+import { ReplayWords } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { Time } from "../time.js";
 import { TurnCard } from "./turn-card.js";
@@ -81,23 +82,34 @@ export function WorkedFor({
 export function WorkingLine({
   startedAt,
   words = WORKING_LINE,
+  waiting = false,
+  masked = false,
   after,
   heard,
 }: {
   startedAt: number | undefined;
   words?: string;
+  waiting?: boolean;
+  masked?: boolean;
   after?: ReactNode;
   heard?: string;
 }): ReactNode {
   useAnnounce(ANNOUNCE.POLITE, heard ?? words);
 
+  const look = waiting ? undefined : "shimmer";
+
   return (
     <NoteLine look={NOTE_LINE_LOOK.INSET} selectable data-working="">
       {after === undefined ? (
-        words
+        <span className={look}>
+          <ReplayWords masked={masked}>{words}</ReplayWords>
+        </span>
       ) : (
         <span>
-          {words.trimEnd()} {after}
+          <span className={look}>
+            <ReplayWords masked={masked}>{words.trimEnd()}</ReplayWords>
+          </span>{" "}
+          {after}
         </span>
       )}
       {startedAt === undefined ? null : <WorkingTime startedAt={startedAt} />}

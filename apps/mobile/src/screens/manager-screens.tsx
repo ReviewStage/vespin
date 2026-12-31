@@ -11,7 +11,6 @@ import {
   managerOverview,
   managerOverviewStanding,
 } from "@repo/features/manager-overview-model";
-import { agentName } from "@repo/features/model-label";
 import type { PersonAgent } from "@repo/features/person-page-model";
 import {
   loadingWords,
@@ -36,12 +35,13 @@ import {
   useColors,
   useMinute,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useMemo, useState } from "react";
 import { type ManagerViews, managerViewsItem } from "../agents/manager-views.js";
 import { useShownAgentRead } from "../agents/use-agent.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useManagerNames } from "../agents/use-manager-names.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useInboxGroupsIn, useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useLater } from "../later/use-later.js";
@@ -124,7 +124,7 @@ function useManagerWaiting(managerId: string) {
   );
 
   const groups = useInboxGroupsIn(undefined, reach);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const readerId = useAppState(selectInboxReader);
   const now = useMinute();
 
   const waiting = useMemo(
@@ -351,6 +351,7 @@ function ManagerOverviewList({
 export function ManagerOverviewScreen() {
   const { id = "", workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const colors = useColors();
+  const managerNames = useManagerNames();
   const { agent: manager } = useShownAgentRead(id);
 
   return (
@@ -358,7 +359,9 @@ export function ManagerOverviewScreen() {
       <Stack.Screen
         options={{
           title: OVERVIEW_WORDS.TITLE,
-          ...(manager === undefined ? undefined : { headerBackTitle: agentName(manager) }),
+          ...(manager === undefined
+            ? undefined
+            : { headerBackTitle: managerNames.nameOf(manager) }),
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />

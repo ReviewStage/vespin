@@ -16,14 +16,14 @@ import {
   Composer,
   type ComposerPills,
   EmptyState,
+  FabricListSection,
+  FabricRowForEach,
+  FabricRowList,
   GLYPH,
   GlassDock,
   LIST_LOOK,
-  ListSection,
   RecipientField,
   RecipientRow,
-  RowList,
-  Screen,
   useColors,
   useShortWindow,
 } from "@repo/ui-native/share-sheet";
@@ -177,21 +177,20 @@ export function SharePage(props: SharePageProps) {
   };
 
   const body = listing ? (
-    <Screen>
-      <RowList
-        look={LIST_LOOK.PLAIN}
-        onSelect={pick}
-        searched={typed}
-        empty={
-          found.length === 0 ? (
-            <EmptyState title={SHARE_PAGE_WORDS.NO_MATCH} symbol={GLYPH.SEARCH} />
-          ) : undefined
-        }
-      >
-        <ListSection>
-          {found.map((row) => (
+    <FabricRowList
+      look={LIST_LOOK.PLAIN}
+      onSelect={pick}
+      searched={typed}
+      empty={
+        found.length === 0 ? (
+          <EmptyState title={SHARE_PAGE_WORDS.NO_MATCH} symbol={GLYPH.SEARCH} />
+        ) : undefined
+      }
+    >
+      <FabricListSection>
+        <FabricRowForEach data={found} keyOf={(row) => row.id}>
+          {(row) => (
             <RecipientRow
-              key={row.id}
               {...row}
               detail={
                 row.kind === SHARE_DESTINATION_KIND.AGENT && row.task !== row.name
@@ -199,10 +198,10 @@ export function SharePage(props: SharePageProps) {
                   : undefined
               }
             />
-          ))}
-        </ListSection>
-      </RowList>
-    </Screen>
+          )}
+        </FabricRowForEach>
+      </FabricListSection>
+    </FabricRowList>
   ) : picked === undefined ? null : thread === undefined ? (
     <ShareChatPane
       key={picked.id}

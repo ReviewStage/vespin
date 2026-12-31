@@ -5,6 +5,8 @@ const SIDECARS = ["", "-wal", "-shm"] as const;
 
 type ProtectUntilFirstUnlock = (paths: readonly string[]) => number;
 
+type WhenIdle = (work: () => void) => void;
+
 type KeptOpenTold = (file: string) => (opened: ProductKeptOpened) => void;
 
 function placeOf(file: string): readonly string[] {
@@ -17,11 +19,11 @@ export function keptFilesProtected(
   driver: LocalDatabaseDriverSeam,
   protect: ProtectUntilFirstUnlock,
   told: KeptOpenTold,
+  whenIdle: WhenIdle,
 ): LocalDatabaseDriverSeam {
   const opened = async <Opened>(file: string, opening: () => Promise<Opened>) => {
-    protect(placeOf(file));
     const database = await opening();
-    protect(placeOf(file));
+    whenIdle(() => protect(placeOf(file)));
 
     return database;
   };
@@ -40,7 +42,7 @@ export function keptFilesProtected(
     }
   };
 
-  const { collections, words } = driver;
+  const { collections, words, account } = driver;
 
   return {
     ...driver,
@@ -52,6 +54,9 @@ export function keptFilesProtected(
             open: (file) => keptOpened(file, () => collections.open(file)),
           },
         }),
+    ...(account === undefined
+      ? undefined
+      : { account: { ...account, open: (file) => keptOpened(file, () => account.open(file)) } }),
     ...(words === undefined ? undefined : { words: (file) => opened(file, () => words(file)) }),
   };
 }

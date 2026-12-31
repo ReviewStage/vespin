@@ -9,28 +9,35 @@ import { type PricedModel, pricedModels, tokensCostUsd } from "../../providers/m
 
 const USD_DECIMALS = 6;
 
-function costOfShares(
+function costsOfShares(
   shares: readonly UsageShare[],
   offered: readonly PricedModel[],
-): number | undefined {
+): readonly (number | undefined)[] {
   const priced = pricedModels(offered);
-  let costUsd = 0;
 
-  for (const share of shares) {
+  return shares.map((share) => {
     const pricing = priced.find((model) => model.id === share.model)?.pricing;
 
-    if (pricing === undefined) return undefined;
-    costUsd += tokensCostUsd(pricing, share);
-  }
+    return pricing === undefined ? undefined : tokensCostUsd(pricing, share);
+  });
+}
 
-  return costUsd;
+function summedCost(costs: readonly number[]): number {
+  return costs.reduce((sum, cost) => sum + cost, 0);
+}
+
+function roundedUsd(costUsd: number): number {
+  return Number(costUsd.toFixed(USD_DECIMALS));
 }
 
 export function costOfTurns(
   rows: readonly TurnUsageRow[],
   offered: readonly PricedModel[],
 ): number | undefined {
-  return costOfShares(rows.flatMap(usageSharesOf), offered);
+  const costs = costsOfShares(rows.flatMap(usageSharesOf), offered);
+  const known = costs.filter((cost) => cost !== undefined);
+
+  return known.length < costs.length ? undefined : summedCost(known);
 }
 
 export function usageOfTotals(
@@ -38,12 +45,25 @@ export function usageOfTotals(
   offered: readonly PricedModel[],
 ): AgentUsage | undefined {
   if (totals.whole.turns === 0) return undefined;
-  const costUsd = costOfShares(totals.shares, offered);
+  const costs = costsOfShares(totals.shares, offered);
+  const known = costs.filter((cost) => cost !== undefined);
+  const partial = known.length < costs.length;
 
   return {
     inputTokens: totals.whole.inputTokens,
     outputTokens: totals.whole.outputTokens,
     cachedInputTokens: totals.whole.cachedInputTokens,
-    ...(costUsd === undefined ? undefined : { costUsd: Number(costUsd.toFixed(USD_DECIMALS)) }),
+    ...(partial && known.length === 0 ? undefined : { costUsd: roundedUsd(summedCost(known)) }),
+    ...(partial ? { costPartial: true } : undefined),
+    shares: totals.shares.map(({ model, payer, ...tokens }, index) => {
+      const costUsd = costs[index];
+
+      return {
+        ...tokens,
+        ...(model === null ? undefined : { model }),
+        ...(payer === null ? undefined : { payer }),
+        ...(costUsd === undefined ? undefined : { costUsd: roundedUsd(costUsd) }),
+      };
+    }),
   };
 }

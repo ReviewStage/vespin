@@ -96,7 +96,8 @@ import { eq } from "drizzle-orm";
 import { Array as Arr, Clock, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
+import { TURN_FAILURE } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
 import {
@@ -139,6 +140,7 @@ import {
 } from "../testing/agents-app-support.js";
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
 import { firstIntegrationAccount } from "../testing/integration-connect.js";
+import { newestLineHeard } from "../testing/line-heard.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
 import { STORED_FILE_OPTION } from "./attached-files.js";
 import { runnerContent } from "./coder-host/runner-message.js";
@@ -153,8 +155,6 @@ const TRANSCRIPT_ANSWER = Schema.Struct({
 });
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-
-const FIXTURE_AUTH_SECRET = "fixture-auth-secret-of-thirty-two-characters";
 
 it.layer(SUITE)("messaging a coding agent", (it) => {
   it.effect(
@@ -184,6 +184,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           yield* storeWriter({ tools: CODER_TOOL_SET }),
           stored.conversationId,
           yield* Clock.currentTimeMillis,
+          TURN_FAILURE.MACHINE_AWAY,
           HOST_VM_AWAY_DETAIL,
         );
 
@@ -197,8 +198,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(
           [yield* readAs(owner), yield* readAs(other)],
           [
-            [AGENT_FAILURE.SANDBOX, { host: "Studio Mac" }, undefined],
-            [AGENT_FAILURE.SANDBOX, {}, undefined],
+            [AGENT_FAILURE.MACHINE_AWAY, { host: "Studio Mac" }, undefined],
+            [AGENT_FAILURE.MACHINE_AWAY, {}, undefined],
           ],
         );
         assert.deepEqual(
@@ -226,6 +227,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           yield* storeWriter({ tools: CODER_TOOL_SET }),
           stored.conversationId,
           yield* Clock.currentTimeMillis,
+          TURN_FAILURE.MODEL,
           `${REPOSITORY_REFUSAL.CHECKOUT_FAILED}: fatal: ${words}`,
         );
 
@@ -323,10 +325,10 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const handedOnResend = handed();
         const retried = yield* send({ text, clientKey, retry: true });
 
-        assert.deepEqual(
-          refused,
-          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT),
-        );
+        assert.deepEqual(refused, {
+          status: HOSTED_HTTP_STATUS.CONFLICT,
+          body: { error: HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT, messageKept: true },
+        });
         assert.deepEqual(stood, {
           said: [SNAPSHOT, text],
           status: AGENT_STATUS.FAILED,
@@ -342,11 +344,40 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
       }),
   );
 
+  it.effect.each([
+    { row: "kept", running: false, kept: { messageKept: true }, chat: ["Ship the invite links."] },
+    { row: "deleted", running: true, kept: undefined, chat: [] },
+  ])("a Manager chat message the plan refuses says its row is $row", ({ running, kept, chat }) =>
+    Effect.gen(function* () {
+      const agentSessions = fakeAgentSessions({ refusing: () => PLAN_REFUSAL.UNREADABLE });
+      const { owner, agent, ask } = yield* messagedAgent(agentSessions, { running });
+      yield* madeManagerInPlace(agent.id);
+
+      const refused = yield* ask(
+        request(AGENT_CHAT_MESSAGES, owner, {
+          method: "POST",
+          id: agent.id,
+          body: { text: "Ship the invite links.", clientKey: randomUUID() },
+        }),
+      );
+
+      assert.deepEqual(refused, {
+        status: HOSTED_HTTP_STATUS.CONFLICT,
+        body: { error: HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT, ...kept },
+      });
+      assert.deepEqual(
+        (yield* readManagerChatPage(yield* memberDb(owner), agent.id, { limit: 10 })).map(
+          (message) => message.text,
+        ),
+        chat,
+      );
+    }),
+  );
+
   it.effect(
     "a member's video lands in storage once by a presigned PUT and reaches the agent as a stored file beside a picture sent inline as before",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("BETTER_AUTH_SECRET", FIXTURE_AUTH_SECRET);
         const agentSessions = fakeAgentSessions();
 
         const { owner, agent, ask, blobs } = yield* messagedAgent(agentSessions, {
@@ -415,7 +446,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
     "four uploaded screenshots past the 3 MB inline cap send once by reference, deliver as file-backed vision blocks, and refuse another user's token, animated GIFs, or oversized images",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("BETTER_AUTH_SECRET", FIXTURE_AUTH_SECRET);
         const agentSessions = fakeAgentSessions();
 
         const { owner, other, task, agent, ask, blobs } = yield* messagedAgent(agentSessions, {
@@ -660,7 +690,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
     "a member's upload gone from storage or past its landing window is refused, and the agent is handed nothing",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("BETTER_AUTH_SECRET", FIXTURE_AUTH_SECRET);
         const agentSessions = fakeAgentSessions();
 
         const { owner, agent, ask, blobs } = yield* messagedAgent(agentSessions, {
@@ -721,7 +750,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
     "a start hands its first turn a member's uploaded video in the order attached, and one whose upload is gone is refused with nothing handed",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("BETTER_AUTH_SECRET", FIXTURE_AUTH_SECRET);
         const agentSessions = fakeAgentSessions();
         const { owner, task, ask, blobs } = yield* openTask({ agentSessions });
         const video = new Uint8Array(5_000_000);
@@ -801,7 +829,13 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
       assert.ok(Option.isSome(stored));
       const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
       const now = yield* Clock.currentTimeMillis;
-      yield* settleRunnerLostTurns(writer, stored.value.conversationId, now, "the sandbox failed");
+      yield* settleRunnerLostTurns(
+        writer,
+        stored.value.conversationId,
+        now,
+        TURN_FAILURE.SANDBOX,
+        "the sandbox failed",
+      );
       const retried = yield* send({ text: "Ship the invite links.", clientKey, retry: true });
 
       assert.equal(retried.status, HOSTED_HTTP_STATUS.ACCEPTED);
@@ -1243,7 +1277,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
 
-        const { owner, other, task, ask, sent } = yield* messagedAgent(agentSessions, {
+        const { owner, other, agent, task, ask, sent } = yield* messagedAgent(agentSessions, {
           running: true,
         });
 
@@ -1268,20 +1302,19 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         yield* sent(words);
 
-        const message = agentSessions.sent.at(-1)?.message.message;
-        assert.ok(Arr.isArray(message));
-        const part = message[1];
-        assert.ok(part?.type === "text");
+        assert.equal(agentSessions.sent.at(-1)?.message.message, words);
+        const heard = yield* newestLineHeard(owner, agent.id, words);
+        const noted = heard.slice(heard.indexOf("</event>"));
         assert.match(
-          part.text,
+          noted,
           new RegExp(
             `another agent of your workspace on the task "Billing", "[^"]+" \\(id \`${onBilling.agent.id}\`\\)`,
             "u",
           ),
         );
-        assert.equal(part.text.match(/To message it, call `message_agent`/gu)?.length, 1);
-        assert.match(part.text, /The agent "Stranger": not found in your workspace\./u);
-        assert.ok(!part.text.includes(`id \`${foreign.agent.id}\``), part.text);
+        assert.equal(noted.match(/To message it, call `message_agent`/gu)?.length, 1);
+        assert.match(noted, /The agent "Stranger": not found in your workspace\./u);
+        assert.ok(!noted.includes(`id \`${foreign.agent.id}\``), noted);
       }),
   );
 
@@ -1290,7 +1323,11 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
-        const { owner, other, task, sent } = yield* messagedAgent(agentSessions, { running: true });
+
+        const { owner, other, agent, task, sent } = yield* messagedAgent(agentSessions, {
+          running: true,
+        });
+
         const elsewhere = yield* openWorkspace(other);
         yield* joinWorkspace(elsewhere, owner);
         const place = { workspace: "acme", repository: task.repository };
@@ -1302,16 +1339,12 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         yield* sent(words);
 
-        const message = agentSessions.sent.at(-1)?.message.message;
-        assert.ok(Arr.isArray(message));
-        const part = message[1];
-        assert.ok(part?.type === "text");
-        assert.match(
-          part.text,
-          /The developer pointed you at [^\n]+, an owner of your workspace\./u,
-        );
-        assert.ok(!part.text.includes("@"), part.text);
-        assert.match(part.text, /The person "Stranger": not a member of your workspace\./u);
+        assert.equal(agentSessions.sent.at(-1)?.message.message, words);
+        const heard = yield* newestLineHeard(owner, agent.id, words);
+        const noted = heard.slice(heard.indexOf("</event>"));
+        assert.match(noted, /The developer pointed you at [^\n]+, an owner of your workspace\./u);
+        assert.ok(!noted.includes("@"), noted);
+        assert.match(noted, /The person "Stranger": not a member of your workspace\./u);
       }),
   );
 
@@ -1621,10 +1654,10 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const lost = randomUUID();
         const next = randomUUID();
 
-        assert.deepEqual(
-          yield* send(lost, "Cut the release."),
-          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT),
-        );
+        assert.deepEqual(yield* send(lost, "Cut the release."), {
+          status: HOSTED_HTTP_STATUS.CONFLICT,
+          body: { error: HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT, messageKept: true },
+        });
         refusing = undefined;
 
         const landed = readAnswer(
@@ -2429,7 +2462,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         return ask(new Request(asked, { headers }));
       };
 
-      const { preview } = readAnswer(
+      const { preview, copyable } = readAnswer(
         messagePreviewAnswerSchema,
         HOSTED_HTTP_STATUS.OK,
         yield* previewed(owner),
@@ -2440,6 +2473,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         authorName: "Worker",
         text: "Opened the pull request.",
       });
+
+      expect(copyable).toBe(true);
 
       const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
 

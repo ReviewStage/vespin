@@ -1,4 +1,9 @@
-import type { FileChip } from "@repo/features/attachment-model";
+import {
+  dataUrlMediaType,
+  type FileChip,
+  pictureFileName,
+  sanitizeFileName,
+} from "@repo/features/attachment-model";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import type { InboxMessage } from "@repo/features/inbox-wire";
 import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
@@ -32,10 +37,6 @@ import { AttachmentViewer } from "./attachment-viewer.js";
 import { useMediaCommentCounts } from "./media-comment-counts.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
 
-const UNNAMED_PICTURE = "Picture";
-
-const UNSAVEABLE = /[/\\:]/gu;
-
 interface DrawnPicture {
   readonly attachmentId: string;
   readonly alt: string;
@@ -60,15 +61,16 @@ type SizedFile = NonNullable<InboxMessage["files"]>[number];
 export const InboxPictureFiles = createContext<readonly SizedFile[]>([]);
 
 function viewerFile(picture: WalkedPicture, url: string, beforeUrl?: string | undefined): FileChip {
-  const mediaType = url.slice("data:".length, url.indexOf(";"));
-  const words = picture.caption || UNNAMED_PICTURE;
-  const saved = picture.name ?? `${words}.${mediaType.slice(mediaType.indexOf("/") + 1)}`;
+  const mediaType = dataUrlMediaType(url);
   const alt = picture.alt === "" ? undefined : picture.alt;
 
   const comparison = recordingComparisonOf(picture.comparison, beforeUrl);
 
   return {
-    name: saved.replace(UNSAVEABLE, "-"),
+    name:
+      picture.name === undefined
+        ? pictureFileName(picture.caption ?? "", mediaType)
+        : sanitizeFileName(picture.name),
     mediaType,
     url,
     mediaId: picture.attachmentId,

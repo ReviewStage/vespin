@@ -89,6 +89,7 @@ import {
 } from "../gemini-plan-login-store.js";
 import {
   claimGitHubConnectIntent,
+  fillGitHubLogin,
   githubConnection,
   openGitHubConnectIntent,
 } from "../github-connection-store.js";
@@ -172,7 +173,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       keep: (owner, other) =>
         Effect.gen(function* () {
           yield* writeAccountPreferences(yield* memberDb(owner), {
-            experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true },
+            experiments: { [EXPERIMENT.INBOX_VIEWS]: true },
           });
           yield* writeAccountPreferences(yield* memberDb(other), { preferences: {} });
 
@@ -183,7 +184,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           Effect.flatMap(memberDb(account), (db) => readAccountPreferences(db)),
           (row) => row?.experiments,
         ),
-      asOwner: { [EXPERIMENT.SUGGESTED_REPLIES]: true },
+      asOwner: { [EXPERIMENT.INBOX_VIEWS]: true },
       asOther: {},
     },
     {
@@ -1514,10 +1515,18 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         });
 
         yield* linkProvider(owner, "github");
+        yield* fillGitHubLogin(yield* memberDb(other), "4242", "intruder");
 
         assert.deepEqual(yield* githubConnection(yield* memberDb(owner)), {
           connected: true,
           login: null,
+        });
+
+        yield* fillGitHubLogin(yield* memberDb(owner), "4242", "octocat");
+
+        assert.deepEqual(yield* githubConnection(yield* memberDb(owner)), {
+          connected: true,
+          login: "octocat",
         });
         assert.deepEqual(yield* githubConnection(yield* memberDb(other)), {
           connected: false,
@@ -1575,6 +1584,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           id,
           userId: owner,
           githubUserId: "4242",
+          login: "octocat",
           accessToken: "sealed-fixture-token",
           refreshToken: "sealed-fixture-refresh",
           accessTokenExpiresAt: new Date(1),

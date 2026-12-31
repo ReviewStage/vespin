@@ -68,6 +68,8 @@ export * from "./conversation-usage.js";
 
 export * from "./custom-mcp-server.js";
 
+export * from "./description-comment-reaction.js";
+
 export * from "./description-comment-version.js";
 
 export * from "./description-revision.js";
@@ -146,6 +148,8 @@ export * from "./manager-member.js";
 
 export * from "./memory.js";
 
+export * from "./message-part.js";
+
 export * from "./message-quote.js";
 
 export * from "./native-call-key.js";
@@ -216,11 +220,7 @@ export * from "./thread-read.js";
 
 export * from "./usage.js";
 
-export * from "./usage-charge.js";
-
 export * from "./voice-call.js";
-
-export * from "./workspace-billing.js";
 
 export * from "./workspace-drive-repository.js";
 

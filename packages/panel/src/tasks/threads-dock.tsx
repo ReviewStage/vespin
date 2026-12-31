@@ -13,37 +13,42 @@ export interface AgentThreads {
   readonly onOpen: (item: InboxItem) => void;
 }
 
+export interface ThreadsLine {
+  readonly opens: InboxItem;
+  readonly words: string;
+  readonly waiting: number;
+}
+
+export function threadsLine(threads: AgentThreads): ThreadsLine | undefined {
+  const next = threads.waiting[0];
+  const latest = threads.posted[0];
+
+  if (latest === undefined) return undefined;
+
+  return next === undefined
+    ? { opens: latest, words: threadsWords(threads.posted.length), waiting: 0 }
+    : { opens: next, words: TAB_WORDS.INBOX, waiting: threads.waiting.length };
+}
+
 export const ThreadsDock = memo(function ThreadsDock({
   threads,
 }: {
   threads: AgentThreads | undefined;
 }): ReactNode {
-  const next = threads?.waiting[0];
-  const latest = threads?.posted[0];
+  const line = threads === undefined ? undefined : threadsLine(threads);
 
-  if (threads === undefined || latest === undefined) return null;
-
-  const row =
-    next === undefined ? (
-      <ListRow
-        leading={<InboxIcon aria-hidden="true" />}
-        title={threadsWords(threads.posted.length)}
-        muted
-        onPress={() => threads.onOpen(latest)}
-      />
-    ) : (
-      <ListRow
-        leading={<InboxIcon aria-hidden="true" />}
-        title={TAB_WORDS.INBOX}
-        meta={<WaitingCount count={threads.waiting.length} />}
-        onPress={() => threads.onOpen(next)}
-      />
-    );
+  if (threads === undefined || line === undefined) return null;
 
   return (
     <div className={`agent-threads-dock ${COMPOSER_DOCK_CLASS}`}>
       <List label={TAB_WORDS.INBOX} variant={LIST_VARIANT.CARD} fingerTall>
-        {row}
+        <ListRow
+          leading={<InboxIcon aria-hidden="true" />}
+          title={line.words}
+          muted={line.waiting === 0}
+          meta={line.waiting === 0 ? undefined : <WaitingCount count={line.waiting} />}
+          onPress={() => threads.onOpen(line.opens)}
+        />
       </List>
     </div>
   );

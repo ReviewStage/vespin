@@ -9,7 +9,7 @@ import type { CredentialFolder } from "../agents/credential-folder.js";
 import { AGY_SIGN_IN } from "../agents/sandbox-credentials.js";
 import { homeOf } from "../agents/sandbox-home.js";
 import { leftBehindRecorded } from "../agents/sandbox-left-behind.js";
-import { claimPooledSandbox } from "../agents/sandbox-pool.js";
+import { claimPooledSandbox, POOL_OF, type PoolHolder } from "../agents/sandbox-pool.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
 
@@ -20,17 +20,18 @@ export const agyFilesIn = ({ agentHome }: CredentialFolder) => ({
   authState: `${agentHome}/${AGY_SIGN_IN.AUTH_STATE}`,
 });
 
-const AGY_BOX_ENV = {
+export const AGY_BOX_ENV = {
   USER: AGENT_USER,
   LOGNAME: AGENT_USER,
   AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true",
   AGY_CLI_DISABLE_AUTO_UPDATE: "true",
 } as const;
 
-export const agyBoxEnv = ({ agentHome }: CredentialFolder) => ({
-  ...AGY_BOX_ENV,
-  HOME: agentHome,
-});
+export const agyRun = ({ agentHome }: CredentialFolder, args: readonly string[]): string =>
+  [
+    `export HOME=${shellQuoted(agentHome)}`,
+    `exec ${shellQuoted(agyPath())} ${args.join(" ")}`,
+  ].join("\n");
 
 export const AGY_INSTALLED = `[ -x ${shellQuoted(agyPath())} ] || sudo -n sh -c ${shellQuoted(agyInstallScript())} < /dev/null`;
 
@@ -43,6 +44,7 @@ export const planBoxClaimed = (
     readonly purpose: string;
     readonly lifetime: Duration.Duration;
   },
+  holder?: PoolHolder,
 ) =>
   Effect.flatMap(Sandbox, (api) =>
     claimPooledSandbox(
@@ -57,6 +59,8 @@ export const planBoxClaimed = (
           lifetime: box.lifetime,
         }),
       ),
+      POOL_OF.BASE,
+      holder,
     ),
   );
 

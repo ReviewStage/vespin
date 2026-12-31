@@ -144,16 +144,17 @@ export function askWords(words: string): string {
     "select takes concrete actions like Count it / Set it aside, not Yes/No; boolean takes only a true yes or no; more choices than select holds go in free text. " +
     "Never ask for a secret in a field, since answers enter your transcript; use do. " +
     "Any reply from the addressee closes the ask; if they asked a question instead, answer it and ask again. " +
-    "A thread holds one open ask: to ask more, combine every question in one ask with replaces set to the open ask's key. "
+    "A thread holds one open ask, "
   );
 }
 
 export function pictureWords(kept: { readonly pdf: boolean }): string {
   return (
-    `Embed media as ![alt](<path> "caption"), where <path> is a sandbox path, a ${AGENT_TOOL.SHOW_MEDIA} id (all 36 characters), the id of a picture in your conversation, or a ${AGENT_TOOL.READ_TASK} picture address (never an Inbox thread's): ` +
-    `PNG/JPEG/WebP ≤${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}WebM/MP4 video or WAV/MP3/M4A/AAC/Ogg audio ≤${MAX_VIDEO_MB} MB` +
+    `Embed media you refer to: ![alt](<path> "caption"). Picture labels go in captions, never between embeds; adjacent lines sit side by side. ` +
+    `<path> is a sandbox path, ${AGENT_TOOL.SHOW_MEDIA} id (all 36 characters), conversation picture id, or ${AGENT_TOOL.READ_TASK} picture address (never an Inbox thread's): ` +
+    `PNG/JPEG/WebP ≤${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}WebM/MP4/WAV/MP3/M4A/AAC/Ogg ≤${MAX_VIDEO_MB} MB` +
     (kept.pdf ? `, or PDF ≤${MAX_PDF_MB} MB` : "") +
-    `; at most ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} a message. An embed that does not resolve refuses the whole call. `
+    `; max ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} a message. Unresolved embeds refuse the call. `
   );
 }
 
@@ -162,16 +163,17 @@ export interface PostThreadStanding {
 }
 
 const postThreadWords = ({ slackOn }: PostThreadStanding) =>
-  "Post to the developer's inbox, where they look for anything that needs them: whenever you need something from them or have something ready to look at. " +
+  "Post to the developer's inbox whenever you need something from them or have something ready to look at. " +
   "When someone writes to you on a thread, reply on it. " +
   "key is your own lowercase slug, such as branch-protection: the first post under a key opens its thread and must name title and to, and a later one adds to it. " +
   `to is the member the thread waits on, by their [@Name](link) mention as ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers it. ` +
-  `body is Markdown. Name a file, a pull request, or an issue as a mention, such as [@store.ts](https://github.com/<owner>/<name>/blob/HEAD/<path>). ` +
+  "body is Markdown. Name a file, a pull request, or an issue as a mention. " +
   "A link alone on its own line shows as a card, never beside its mention; " +
   `a blob link at a full 40-character commit on GitHub, ending #L<start>-L<end>, shows that code, at most ${INBOX_BOUNDS.MAX_CODE_LINES} lines. ` +
   pictureWords({ pdf: true }) +
-  "Embed any picture you refer to, since the reader never sees your transcript. " +
+  "The reader never sees your transcript. " +
   askWords("body") +
+  "so to ask more, combine every question in one ask with replaces set to the open ask's key. " +
   "A post without ask is a note or a reply, and opens a settled thread again. " +
   "Every answer reaches you as a message. " +
   threadReachWords(slackOn) +
@@ -364,7 +366,7 @@ export const INBOX_REFUSAL = {
     "Not read: name the thread by threadId as inbox_list_threads answered it, and before only as a page's older answered it.",
   NO_THREAD:
     "Not read: no thread of your workspace that the developer may see has that id; inbox_list_threads lists them.",
-  CHAT_THREAD: `Not read: that id names a message of a Manager's chat, not an Inbox thread; a Manager reads its chat's thread with ${AGENT_TOOL.READ_CHAT_THREAD} and that message_id.`,
+  CHAT_THREAD: `Not read: that id names a message of a Manager's chat, not an Inbox thread; a Manager reads its chat's thread with ${AGENT_TOOL.READ_CHAT_THREAD} and that id as thread.`,
   NO_OPEN_ASK:
     "Not withdrawn: your thread under that key is a notice, which asks nothing; a member settles it.",
   NO_KEYED_THREAD:
@@ -381,7 +383,7 @@ export const INBOX_REFUSAL = {
     `name them in to. Work that needs someone else, hand to a shared Manager with ${AGENT_TOOL.MESSAGE_AGENT}, which asks them.`,
   CHAT_UNSEEN: `Not posted: the member you addressed cannot see your chat; name a member of your workspace who can, by a mention ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers.`,
   NOT_MANAGER_MEMBER:
-    "Not posted: only your private Manager's members can see what you post, and the member you addressed is none of them; name one who is.",
+    "Not posted: only the people who can open your Manager can see what you post, and the member you addressed is none of them; name one who is.",
   NO_AGENT: "Not done: this conversation is no agent's.",
   UNAVAILABLE: "Not done: the service could not reach its store.",
 } as const;

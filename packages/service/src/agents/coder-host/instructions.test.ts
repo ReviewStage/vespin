@@ -429,7 +429,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(managerText).toContain("Only message me when it's worth my time.");
         expect(managerText).toContain("When I message you, answer me first, before the work.");
         expect(managerText).toContain(
-          `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`quiet\` for "On it" lines`,
+          `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`quiet\` for "On it" lines, queued, waiting, or in-progress updates`,
         );
         expect(managerText).toContain(
           "On every one but `quiet`, name in `to` the member it is for, by their mention",
@@ -450,6 +450,14 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(managerText).toContain("a finished turn's last action is a tool call");
         expect(coderText).not.toContain("a finished turn's last action is a tool call");
         expect(coderText).toContain("Save screenshots under");
+
+        for (const text of [managerText, chiefText, coderText]) {
+          expect(text).toContain("a task, or an automation by its mention link every time");
+        }
+
+        expect(coderText).toContain(AGENT_TOOL.SEARCH_MEMORY);
+        expect(coderText).toContain(AGENT_TOOL.SAVE_MEMORY);
+        expect(coderText).toContain(AGENT_TOOL.WITHDRAW_ASK);
       }),
   );
 
@@ -525,12 +533,12 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         const bensText = yield* render(bensChief);
 
         expect(adasText).toContain(
-          `- "frontend" (\`${shared.id}\`, public): "You own the web UI."`,
+          `- "frontend" (\`${shared.id}\`, everyone): "You own the web UI."`,
         );
         expect(adasText).toContain(
-          `- "backend" (\`${adas.id}\`, private): "Own the APIs and services`,
+          `- "backend" (\`${adas.id}\`, limited access): "Own the APIs and services`,
         );
-        expect(adasText).toContain(`- "qa" (\`${both.id}\`, private)\n`);
+        expect(adasText).toContain(`- "qa" (\`${both.id}\`, limited access)\n`);
         expect(adasText).not.toContain("- Reuse components.");
         expect(adasText).not.toContain("and services ".repeat(20));
 
@@ -565,7 +573,11 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
 
     const delegating = managerInstructions({ ...chief, roster }, true);
     const handOver = delegating.indexOf(`hand it the work with \`${AGENT_TOOL.MESSAGE_AGENT}\``);
-    const listed = delegating.indexOf('- "backend" (`manager-backend`, private): "Own the APIs."');
+
+    const listed = delegating.indexOf(
+      '- "backend" (`manager-backend`, limited access): "Own the APIs."',
+    );
+
     const direct = delegating.indexOf("Only where no Manager fits, or your member asks you to run");
 
     expect(handOver).toBeGreaterThan(-1);
@@ -585,10 +597,40 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
     expect(manager).not.toContain("manager-backend");
   });
 
+  it.effect("a Manager is told its personal name beside its role only when it has one", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const opened = yield* openManagerAgent(userId, yield* openWorkspace(userId));
+      const manager = { ...opened, title: "Performance" };
+      const standing = yield* standingOfAgent(Option.some(manager));
+
+      const told = (personalName: string | null, title: string | null = manager.title) =>
+        agentCoderInstructions(
+          { ...manager, personalName, title },
+          {
+            authorship: undefined,
+            workspace: "acme",
+            developerName: undefined,
+            standing,
+            harness: RUNNER_HARNESS.CLAUDE_CODE,
+          },
+        );
+
+      const unnamed = "You are a Manager in this workspace. Never do work yourself";
+
+      const named =
+        "You are Alex, the Performance Manager in this workspace. Never do work yourself";
+
+      expect(told(null)).toContain(unnamed);
+      expect(told("Alex")).toBe(told(null).replace(unnamed, named));
+      expect(told("Alex", null)).toContain("You are Alex, a Manager in this workspace.");
+    }),
+  );
+
   it("private Manager instructions omit public-only delegation, create_manager, and propose guidance", () => {
     const privateManager = managerInstructions({ name: "Finance", privateSide: true }, true);
     expect(privateManager).toContain("hand all of it to a coding agent");
-    expect(privateManager).toContain("keep and search your private Manager's memory");
+    expect(privateManager).toContain("keep and search your Manager's memory");
     expect(privateManager).not.toContain("another Manager");
     expect(privateManager).not.toContain("message other Managers");
     expect(privateManager).not.toContain(AGENT_TOOL.CREATE_MANAGER);

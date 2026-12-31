@@ -137,9 +137,29 @@ it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
   it.effect("answers the bearer's own account's choices and no other's", () =>
     Effect.gen(function* () {
       const { owner, other, ask } = yield* openAccounts;
-      yield* ask(request(owner, { experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true } }));
-      assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), {});
+      yield* ask(request(owner, { experiments: { [EXPERIMENT.INBOX_VIEWS]: true } }));
+      assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), {
+        "suggested-replies": true,
+      });
     }),
+  );
+
+  it.effect(
+    "answers suggested replies on to a released build that still sends its switch off",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask } = yield* openAccounts;
+
+        const kept = yield* ask(
+          request(owner, {
+            experiments: { [EXPERIMENT.INBOX_VIEWS]: true, "suggested-replies": false },
+          }),
+        );
+
+        const on = { [EXPERIMENT.INBOX_VIEWS]: true, "suggested-replies": true };
+        assert.deepEqual(partOf(kept, "experiments"), on);
+        assert.deepEqual(partOf(yield* ask(request(owner)), "experiments"), on);
+      }),
   );
 });
 
@@ -261,6 +281,21 @@ it.layer(getTestDB())("a member who turned the Inbox off", (it) => {
   );
 });
 
+it.layer(getTestDB())("a member who turns Developer mode on", (it) => {
+  it.effect("finds it on from every client until they turn it off, and no other account does", () =>
+    Effect.gen(function* () {
+      const { owner, other, ask } = yield* openAccounts;
+
+      yield* ask(request(owner, { developerMode: true }));
+      assert.equal(partOf(yield* ask(request(owner)), "developerMode"), true);
+      assert.equal(partOf(yield* ask(request(other)), "developerMode"), undefined);
+
+      yield* ask(request(owner, { developerMode: false }));
+      assert.equal(partOf(yield* ask(request(owner)), "developerMode"), false);
+    }),
+  );
+});
+
 it.layer(getTestDB())("a member who finishes setup", (it) => {
   it.effect("is counted once, however many clients send the finish", () =>
     Effect.gen(function* () {
@@ -297,6 +332,7 @@ it.layer(getTestDB())("the preferences a write keeps as sent", (it) => {
     newAgentServersOff: JSON.stringify(["linear"]),
     workspaceOrder: JSON.stringify(["workspace-a"]),
     inbox: true,
+    developerMode: true,
     lineNumbers: false,
   };
 

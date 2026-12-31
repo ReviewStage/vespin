@@ -17,11 +17,11 @@ import {
   MANAGER_FACE_COLOR,
   MANAGER_FACE_PICK_COLORS,
   type ManagerFace,
-  type ManagerFaceCharacter,
   type ManagerFaceColor,
+  managerFaceName,
   sameManagerFace,
 } from "@repo/features/manager-face";
-import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
+import { searchTokens } from "@repo/features/search-tokens";
 import {
   findGlyphs,
   type GlyphChoice,
@@ -33,17 +33,15 @@ import { VIEW_CHOICE_LIST_BOUNDS } from "@repo/features/view-choice-wire";
 import { Schema } from "effect";
 
 export const FACE_TAB = {
-  CHARACTERS: "characters",
-  ICONS: "icons",
   EMOJI: "emoji",
+  ICONS: "icons",
 } as const;
 
 export type FaceTab = (typeof FACE_TAB)[keyof typeof FACE_TAB];
 
 export const FACE_PICKER_WORDS = {
-  CHARACTERS: "Characters",
-  ICONS: "Icons",
   EMOJI: "Emoji",
+  ICONS: "Icons",
   RECENT: "Recent",
   SUGGESTED: "Suggested",
   ALL_ICONS: "All icons",
@@ -53,7 +51,7 @@ const RECENT_FACES_MOST = VIEW_CHOICE_LIST_BOUNDS.RECENT;
 
 const SWATCH_FIRST_ROW = 5;
 
-export const FACE_COLORS: readonly ManagerFaceColor[] = MANAGER_FACE_PICK_COLORS;
+const FACE_COLORS: readonly ManagerFaceColor[] = MANAGER_FACE_PICK_COLORS;
 
 export function swatchRows(
   ringSide: number,
@@ -66,14 +64,7 @@ export function swatchRows(
   );
 }
 
-const CHARACTER_KEYWORDS: Readonly<Record<ManagerFaceCharacter, readonly string[]>> = {
-  [MANAGER_FACE_CHARACTER.GHOST]: ["Ghost", "boo", "spirit", "spooky"],
-  [MANAGER_FACE_CHARACTER.PLANET]: ["Planet", "space", "saturn", "orbit", "ring"],
-  [MANAGER_FACE_CHARACTER.CAT]: ["Cat", "kitty", "kitten", "pet", "feline"],
-  [MANAGER_FACE_CHARACTER.BACKPACK]: ["Backpack", "bag", "pack", "school", "travel"],
-  [MANAGER_FACE_CHARACTER.MUG]: ["Mug", "coffee", "cup", "tea", "drink"],
-  [MANAGER_FACE_CHARACTER.SPEECH_BUBBLE]: ["Speech bubble", "chat", "message", "talk", "comment"],
-};
+const OPENING_EMOJI = "👻";
 
 const isEmoji = Schema.is(emojiSchema);
 
@@ -81,7 +72,6 @@ export type FaceCell = {
   readonly key: string;
   readonly label: string;
   readonly face: ManagerFace;
-  readonly disc: boolean;
   readonly picked: boolean;
   readonly variants?: readonly EmojiVariant[] | undefined;
 };
@@ -142,7 +132,11 @@ function lookLabel(face: ManagerFace): string {
     : sectionGlyphWords(face.glyph);
 }
 
-function emojiFace(emoji: string, color: ManagerFaceColor, standing: ManagerFace | undefined) {
+function emojiFace(
+  emoji: string,
+  color: ManagerFaceColor,
+  standing: ManagerFace | undefined,
+): ManagerFace {
   return {
     character: standing?.character ?? MANAGER_FACE_CHARACTER.GHOST,
     color,
@@ -150,18 +144,13 @@ function emojiFace(emoji: string, color: ManagerFaceColor, standing: ManagerFace
   };
 }
 
-function cell(face: ManagerFace, standing: ManagerFace | undefined, disc: boolean): FaceCell {
+function cell(face: ManagerFace, standing: ManagerFace | undefined): FaceCell {
   return {
     key: lookKey(face),
     label: lookLabel(face),
     face,
-    disc: disc && face.emoji !== undefined,
     picked: sameLook(standing, face),
   };
-}
-
-function characterCell(character: ManagerFaceCharacter, state: FacePickerState): FaceCell {
-  return cell({ character, color: state.color }, state.standing, false);
 }
 
 function emojiCell(one: Pick<EmojiChoice, "emoji" | "tones">, state: FacePickerState): FaceCell {
@@ -175,24 +164,17 @@ function emojiCell(one: Pick<EmojiChoice, "emoji" | "tones">, state: FacePickerS
   );
 
   return {
-    ...cell(face, state.standing, sameLook(state.standing, face)),
+    ...cell(face, state.standing),
     key: one.emoji,
     variants: emojiVariants(one),
   };
 }
 
 function glyphCell(glyph: string, state: FacePickerState): FaceCell {
-  return cell(glyphManagerFace(state.standing, glyph, state.color), state.standing, false);
-}
-
-function charactersFound(tokens: readonly string[]): readonly ManagerFaceCharacter[] {
-  return Object.values(MANAGER_FACE_CHARACTER).filter((character) =>
-    matchesTokens(CHARACTER_KEYWORDS[character], tokens),
-  );
+  return cell(glyphManagerFace(state.standing, glyph, state.color), state.standing);
 }
 
 function foundGroups(state: FacePickerState): readonly FaceGroup[] {
-  const tokens = searchTokens(state.query);
   const typed = state.query.trim();
   const typedDrawn = emojiPresentation(typed);
 
@@ -206,7 +188,6 @@ function foundGroups(state: FacePickerState): readonly FaceGroup[] {
     (one) => emojiPresentation(one.emoji) !== typedDrawn,
   );
 
-  const characters = charactersFound(tokens).map((one) => characterCell(one, state));
   const icons = findGlyphs(state.glyphs, state.query).map((one) => glyphCell(one.glyph, state));
 
   const emoji = [
@@ -217,9 +198,8 @@ function foundGroups(state: FacePickerState): readonly FaceGroup[] {
   ];
 
   return [
-    { key: FACE_TAB.CHARACTERS, name: FACE_PICKER_WORDS.CHARACTERS, cells: characters },
-    { key: FACE_TAB.ICONS, name: FACE_PICKER_WORDS.ICONS, cells: icons },
     { key: FACE_TAB.EMOJI, name: FACE_PICKER_WORDS.EMOJI, cells: emoji },
+    { key: FACE_TAB.ICONS, name: FACE_PICKER_WORDS.ICONS, cells: icons },
   ].filter((group) => group.cells.length > 0);
 }
 
@@ -248,45 +228,31 @@ export function faceGroups(state: FacePickerState): readonly FaceGroup[] {
     ].filter((group) => group.cells.length > 0);
   }
 
-  if (state.tab === FACE_TAB.EMOJI) {
-    const recentEmoji = state.recent
-      .filter((face) => face.emoji !== undefined)
-      .map((face, at) => ({
-        ...cell(face, state.standing, true),
-        key: `recent-${String(at)}`,
-      }));
-
-    const categories = (state.emoji ?? []).map((group) => ({
-      key: group.name,
-      name: group.name,
-      cells: group.emojis.map((one) => emojiCell(one, state)),
+  const recentEmoji = state.recent
+    .filter((face) => face.emoji !== undefined)
+    .map((face, at) => ({
+      ...cell(face, state.standing),
+      key: `recent-${String(at)}`,
     }));
 
-    return [
-      ...(recentEmoji.length > 0
-        ? [{ key: FACE_PICKER_WORDS.RECENT, name: FACE_PICKER_WORDS.RECENT, cells: recentEmoji }]
-        : []),
-      ...categories,
-    ];
-  }
-
-  const recent = state.recent.map((face, at) => ({
-    ...cell(face, state.standing, true),
-    key: String(at),
+  const categories = (state.emoji ?? []).map((group) => ({
+    key: group.name,
+    name: group.name,
+    cells: group.emojis.map((one) => emojiCell(one, state)),
   }));
 
-  const characters = Object.values(MANAGER_FACE_CHARACTER).map((one) => characterCell(one, state));
-
   return [
-    { key: FACE_PICKER_WORDS.RECENT, name: FACE_PICKER_WORDS.RECENT, cells: recent },
-    { key: FACE_TAB.CHARACTERS, name: FACE_PICKER_WORDS.CHARACTERS, cells: characters },
-  ].filter((group) => group.cells.length > 0);
+    ...(recentEmoji.length > 0
+      ? [{ key: FACE_PICKER_WORDS.RECENT, name: FACE_PICKER_WORDS.RECENT, cells: recentEmoji }]
+      : []),
+    ...categories,
+  ];
 }
 
 export function openingTab(standing: ManagerFace | undefined): FaceTab {
-  if (standing?.emoji !== undefined) return FACE_TAB.EMOJI;
-
-  return standing?.glyph === undefined ? FACE_TAB.CHARACTERS : FACE_TAB.ICONS;
+  return standing?.emoji === undefined && standing?.glyph !== undefined
+    ? FACE_TAB.ICONS
+    : FACE_TAB.EMOJI;
 }
 
 export function openingColor(standing: ManagerFace | undefined): ManagerFaceColor {
@@ -298,9 +264,17 @@ export function openingColor(standing: ManagerFace | undefined): ManagerFaceColo
 export function openingFace(standing: ManagerFace | undefined): ManagerFace {
   const color = openingColor(standing);
 
-  if (standing === undefined) return { character: MANAGER_FACE_CHARACTER.GHOST, color };
+  if (standing === undefined) return emojiFace(OPENING_EMOJI, color, undefined);
 
   return { ...standing, color };
+}
+
+export function pickedEmojiFace(standing: ManagerFace | undefined, emoji: string): ManagerFace {
+  return emojiFace(emoji, standing?.color ?? MANAGER_FACE_COLOR.GRAY, standing);
+}
+
+export function faceLabel(face: ManagerFace): string {
+  return face.emoji === undefined ? managerFaceName(face) : emojiPresentation(face.emoji);
 }
 
 export function withFaceEmoji(face: ManagerFace, emoji: string): ManagerFace {
@@ -308,7 +282,7 @@ export function withFaceEmoji(face: ManagerFace, emoji: string): ManagerFace {
 }
 
 export function withFaceColor(face: ManagerFace, color: ManagerFaceColor): ManagerFace {
-  return { ...face, color };
+  return face.emoji === undefined ? { ...face, color } : face;
 }
 
 export function faceToSave(

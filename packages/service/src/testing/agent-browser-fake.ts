@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { recordedSessionSandbox } from "@repo/database/testing";
 import {
   type CommandAsk,
@@ -175,11 +176,7 @@ interface FakeSandboxScenario {
   readonly resumeRefusals?: number;
 }
 
-const FAKE_SANDBOX = {
-  RECORDED_NAME: "agent-sandbox-browser-fixture",
-  RUNNING_SESSION: "sbs_running",
-  RESUMED_SESSION: "sbs_resumed",
-} as const;
+const RECORDED_NAME = "agent-sandbox-browser-fixture";
 
 export const FAKE_IMAGE: AgentImageService = fixtureAgentImage();
 
@@ -194,15 +191,15 @@ export const recordedFakeSandbox = (userId: string, sessionId: string) =>
   recordedSessionSandbox(userId, sessionId, {
     provider: MEMORY_PROVIDER,
     namespace: "",
-    instanceId: FAKE_SANDBOX.RECORDED_NAME,
+    instanceId: RECORDED_NAME,
   });
 
 export function fakeSandboxApi(scenario: FakeSandboxScenario) {
   const ran: { readonly sandboxSessionId: string; readonly ask: CommandAsk }[] = [];
   let status: SandboxStatus = scenario.status;
-  let current: string = FAKE_SANDBOX.RUNNING_SESSION;
+  let current = `sbs_running_${randomUUID()}`;
   let browserUp = false;
-  let name: string = FAKE_SANDBOX.RECORDED_NAME;
+  let name: string = RECORDED_NAME;
 
   let refusedResumes = 0;
 
@@ -218,7 +215,7 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
     Effect.sync(() => {
       if (status === SANDBOX_STATUS.RUNNING) return listed();
       status = SANDBOX_STATUS.RUNNING;
-      current = FAKE_SANDBOX.RESUMED_SESSION;
+      current = `sbs_resumed_${randomUUID()}`;
       browserUp = false;
 
       return listed();
@@ -241,7 +238,7 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
         ran.push({ sandboxSessionId, ask });
 
         if (ask.args.includes(PORT_PROXY_SOURCE)) {
-          return { exitCode: 0, stdout: `${FAKE_PROXY_BEARER_FILE}\n`, stderr: "" };
+          return { exitCode: 0, stdout: `\n\n${FAKE_PROXY_BEARER_FILE}\n`, stderr: "" };
         }
 
         const stdout = browserUp ? BROWSER_START_OUTPUT.ATTACHED : BROWSER_START_OUTPUT.STARTED;

@@ -36,4 +36,7 @@ export const messagePreviewSchema = EffectSchema.Struct({
 
 export type MessagePreview = typeof messagePreviewSchema.Type;
 
-export const messagePreviewAnswerSchema = EffectSchema.Struct({ preview: messagePreviewSchema });
+export const messagePreviewAnswerSchema = EffectSchema.Struct({
+  preview: messagePreviewSchema,
+  copyable: EffectSchema.optionalKey(EffectSchema.Boolean),
+});

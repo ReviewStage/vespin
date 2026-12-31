@@ -37,9 +37,7 @@ export const conversations = pgTable(
   "conversations",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     kind: text("kind").$type<ConversationKind>().notNull(),
     title: text("title"),
     parentConversationId: uuid("parent_conversation_id").references(
@@ -103,14 +101,12 @@ export const messages = pgTable(
   "messages",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     conversationId: uuid("conversation_id")
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade" }),
     seq: bigint("seq", { mode: "number" }).notNull(),
-    turnId: uuid("turn_id").references((): AnyPgColumn => turns.id),
+    turnId: uuid("turn_id").references((): AnyPgColumn => turns.id, { onDelete: "set null" }),
     clientId: text("client_id").notNull(),
     role: text("role").$type<MessageRole>().notNull(),
     parts: jsonb("parts").$type<StoredUIMessage["parts"]>().notNull(),
@@ -151,9 +147,7 @@ export const turns = pgTable(
   "turns",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     conversationId: uuid("conversation_id")
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade" }),

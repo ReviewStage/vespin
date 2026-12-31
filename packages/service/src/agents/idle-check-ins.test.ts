@@ -9,14 +9,15 @@ import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { stampPresence } from "@repo/database/models/presence-store";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import { AUTOMATION_PAUSED_REASON } from "@repo/features/automation-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { noNetwork } from "@repo/wire/testing";
 import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
+import { posthogConfigured, posthogServing } from "../testing/posthog-flags.js";
 import { chiefOfStaffEnsured } from "./chief-of-staff.js";
-import { chiefOfStaffRoundsArmed } from "./chief-of-staff-round-clock.js";
+import { chiefOfStaffRoundsMemberMessaged } from "./chief-of-staff-round-clock.js";
 import {
   ChiefOfStaffRoundSteer,
   chiefOfStaffRoundDueCheck,
@@ -34,7 +35,10 @@ const services = Layer.mergeAll(
   noNetwork,
   memorySandbox().layer,
   LOCAL_AGENT_ENVIRONMENT,
+  posthogConfigured,
 );
+
+const roundsFlagged = posthogServing(FEATURE_FLAG.CHIEF_OF_STAFF_ROUNDS);
 
 const memberWithCheckIn = Effect.gen(function* () {
   const userId = yield* openAccount;
@@ -185,10 +189,8 @@ const onMondayMorning = <A, E, R>(test: (steered: Steered[]) => Effect.Effect<A,
 
 const roundsTurned = (userId: string, on: boolean) =>
   Effect.andThen(
-    Effect.flatMap(memberDb(userId), (db) =>
-      writeAccountPreferences(db, { experiments: { [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: on } }),
-    ),
-    chiefOfStaffRoundsArmed(userId),
+    Effect.sync(() => roundsFlagged(userId, on)),
+    chiefOfStaffRoundsMemberMessaged(userId),
   );
 
 const bookedRoundOf = (member: Member) =>
@@ -269,10 +271,8 @@ it.layer(services)("a weekday check-in beside a Chief of Staff's rounds", (it) =
         Effect.gen(function* () {
           const userId = yield* openAccount;
           const workspaceId = yield* openWorkspace(userId);
-          yield* writeAccountPreferences(yield* memberDb(userId), {
-            setupFinished: true,
-            experiments: { [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: true },
-          });
+          yield* writeAccountPreferences(yield* memberDb(userId), { setupFinished: true });
+          roundsFlagged(userId, true);
           yield* writeAccountTimeZone(yield* memberDb(userId), "America/New_York");
 
           yield* chiefOfStaffEnsured({ userId, workspaceId });

@@ -155,3 +155,101 @@ export function feedCardMessageWords(words: string): string {
     .filter((paragraph) => paragraph.length > 0)
     .join("\n\n");
 }
+
+const ROWS_STAY_MOUNTED = {
+  maintainVisibleContentPosition: { minIndexForVisible: 0 },
+} as const;
+
+const PLACE_HELD = {
+  maintainVisibleContentPosition: { disabled: false },
+  overrideProps: ROWS_STAY_MOUNTED,
+} as const;
+
+const PLACE_FREE = {
+  maintainVisibleContentPosition: { disabled: true },
+  overrideProps: ROWS_STAY_MOUNTED,
+} as const;
+
+export function feedPlaceHeld(holds: boolean) {
+  return holds ? PLACE_HELD : PLACE_FREE;
+}
+
+export interface FeedPlace {
+  readonly top: number;
+  readonly bottom: number;
+}
+
+export function offsetClearOfKeyboard({
+  row,
+  offset,
+  height,
+  keyboard,
+  gap,
+}: {
+  readonly row: FeedPlace;
+  readonly offset: number;
+  readonly height: number;
+  readonly keyboard: number;
+  readonly gap: number;
+}): number | undefined {
+  const covered = row.bottom + gap - (offset + height - keyboard);
+
+  return keyboard <= 0 || covered <= 0 ? undefined : offset + covered;
+}
+
+interface FeedReach {
+  readonly height: number;
+  readonly content: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+export interface FeedReturn {
+  readonly begin: (at: FeedReach & { readonly offset: number }) => number | undefined;
+  readonly resized: (at: FeedReach) => number | undefined;
+  readonly rested: (offset: number) => boolean;
+  readonly keyboardGone: (offset: number) => boolean;
+  readonly over: () => boolean;
+}
+
+export function feedReturn(): FeedReturn {
+  let end: number | undefined;
+  let gone = false;
+
+  const over = () => {
+    const going = end !== undefined;
+    end = undefined;
+
+    return going;
+  };
+
+  const rested = (offset: number) => gone && end !== undefined && offset < end + 1 && over();
+
+  const endOf = ({ height, content, top, bottom }: FeedReach) =>
+    Math.max(-top, content + bottom - height);
+
+  return {
+    begin: ({ offset, ...reach }) => {
+      const now = endOf(reach);
+      end = offset > now ? now : undefined;
+      gone = false;
+
+      return end;
+    },
+    resized: (reach) => {
+      const now = endOf(reach);
+
+      if (end === undefined || end === now) return undefined;
+      end = now;
+
+      return end;
+    },
+    rested,
+    keyboardGone: (offset) => {
+      gone = true;
+
+      return rested(offset);
+    },
+    over,
+  };
+}

@@ -8,7 +8,6 @@ import {
   GITHUB_INSTALLATION_STATUS,
 } from "@repo/database/github-installation-vocabulary";
 import { recordGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
-import type { RepositorySighting } from "@repo/database/models/github-repositories";
 import {
   hostWorkspaceSeed,
   recordHostWorkspaceSeedPublished,
@@ -139,7 +138,7 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
   );
 
   it.effect(
-    "an installation from before repositories were chosen is carried over once without what was unchecked, keeps its checks on a reinstall, and starts with none in another workspace",
+    "a new installation checks every repository granted once, a reinstall checks them all again but those unchecked, and another workspace starts from its own",
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
@@ -147,32 +146,34 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         const elsewhere = yield* openWorkspace(owner);
         const installation = freshInstallation();
         const { installationId } = installation;
-        yield* linkInstallation(workspace, installation);
-        yield* uncarried(installationId);
-        yield* Database.use((db) =>
-          db.insert(workspaceUncheckedAppRepository).values({
-            organizationId: workspace,
-            repository: "Octo-Org/Hidden",
-            uncheckedAt: new Date(1),
-          }),
-        );
-
-        const carry = (granted: readonly RepositorySighting[]) =>
-          carryOverUnchecked(workspace, installationId, granted, new Date(5));
-
-        yield* carry([seen(9022), seen(9021), seen(9023, "hidden")]);
-        yield* carry([seen(9024)]);
-        yield* setInstallationStatus(installationId, GITHUB_INSTALLATION_STATUS.DELETED);
         const again = { ...installation, installationId: installationId + 1 };
+        const [one, hidden, later, last] = [seen(9021), seen(9022), seen(9023), seen(9024)];
+        const owners = yield* memberDb(owner);
+        yield* linkInstallation(workspace, installation);
+        yield* carryOverUnchecked(workspace, installationId, [one, hidden], new Date(5));
+        yield* setAppRepositoriesChecked(owners, workspace, [one, hidden], false, new Date(6));
+        yield* setAppRepositoriesChecked(owners, workspace, [one], true, new Date(7));
+        yield* linkInstallation(workspace, installation);
+        yield* carryOverUnchecked(workspace, installationId, [one, hidden, later], new Date(8));
+        const relinked = yield* checkedIn(workspace);
+
+        yield* setInstallationStatus(installationId, GITHUB_INSTALLATION_STATUS.DELETED);
         yield* linkInstallation(workspace, again);
-        yield* carryOverUnchecked(workspace, again.installationId, [seen(9025)], new Date(6));
+        yield* carryOverUnchecked(
+          workspace,
+          again.installationId,
+          [one, hidden, last],
+          new Date(9),
+        );
         const reinstalled = yield* checkedIn(workspace);
+
         yield* setInstallationStatus(again.installationId, GITHUB_INSTALLATION_STATUS.DELETED);
         yield* linkInstallation(elsewhere, again);
-        yield* carryOverUnchecked(elsewhere, again.installationId, [seen(9021)], new Date(7));
+        yield* carryOverUnchecked(elsewhere, again.installationId, [one, hidden], new Date(10));
 
-        expect(reinstalled).toEqual([9021, 9022]);
-        expect(yield* checkedIn(elsewhere)).toEqual([]);
+        expect(relinked).toEqual([9021]);
+        expect(reinstalled).toEqual([9021, 9024]);
+        expect(yield* checkedIn(elsewhere)).toEqual([9021, 9022]);
       }),
   );
 

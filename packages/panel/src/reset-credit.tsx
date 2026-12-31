@@ -3,10 +3,10 @@ import {
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { dateOfText } from "@repo/features/time-format";
 import {
   offersResetCredit,
   RESET_CREDIT_WORDS,
+  resetCreditExpiryWords,
   resetCreditPressWords,
   resetCreditQuestionBody,
 } from "@repo/features/usage-limit-words";
@@ -36,7 +36,6 @@ const WORDS = {
   ...RESET_CREDIT_WORDS,
   EACH: "Each resets your 5-hour and weekly limits.",
   USED_NEXT: "Used next",
-  NO_EXPIRY: "Doesn't expire",
   LISTED: "Resets",
 } as const;
 
@@ -51,7 +50,7 @@ function ResetCreditRows({ plan }: { plan: SubscriptionKeySummary }): React.JSX.
       {expiries.map((at, index) => (
         <li key={index}>
           <HoverCardRow
-            label={at === null ? WORDS.NO_EXPIRY : `Expires ${dateOfText(at, now)}`}
+            label={resetCreditExpiryWords(at, now)}
             end={index === 0 && expiries.length > 1 ? WORDS.USED_NEXT : undefined}
           />
         </li>

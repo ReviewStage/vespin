@@ -82,8 +82,11 @@ async function driveBuildClosed(
 export async function workspaceDriveBuild(
   workspaceId: string,
   provider: SandboxProviderKey,
+  startsAfterMs: number,
 ): Promise<void> {
   "use workflow";
+
+  if (startsAfterMs > 0) await sleep(startsAfterMs);
 
   let built: DriveBuilt | null = null;
 

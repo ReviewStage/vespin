@@ -67,6 +67,11 @@ describe("refusal words drawn with no Settings button beside them", () => {
       callRefusalWords({ failure: AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING }, undefined),
       "Connect Claude, Codex, Gemini, or Grok Build in Settings to call this agent.",
     ],
+    [
+      "a call to an agent that has ended",
+      callRefusalWords({ failure: AGENT_CALL_FAILURE.AGENT_RETIRED }, undefined),
+      "This agent has ended. Continue in a new one.",
+    ],
   ])("%s says where to fix it", (_, words, expected) => {
     expect(words).toBe(expected);
   });

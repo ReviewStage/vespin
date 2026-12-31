@@ -9,7 +9,7 @@ import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
-import { vespinVoiceKey } from "../voice/voice-key.js";
+import { vespinDictationKey } from "../voice/voice-key.js";
 import { type TranscriptionFailed, transcribeClip } from "./transcription.js";
 
 const MS_PER_SECOND = 1_000;
@@ -52,10 +52,12 @@ export function dictationProcedures(seams: DictationProcedureSeams) {
         return yield* Effect.fail(HOSTED_REFUSAL.REQUEST_TOO_LARGE);
       }
 
-      const key = yield* vespinVoiceKey;
+      const key = yield* vespinDictationKey;
 
       if (Option.isNone(key)) {
-        yield* Effect.logWarning("a dictation was refused: VOICE_OPENAI_API_KEY is not set");
+        yield* Effect.logWarning(
+          "a dictation was refused: neither DICTATION_OPENAI_API_KEY nor VOICE_OPENAI_API_KEY is set",
+        );
 
         return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
       }

@@ -8,7 +8,6 @@ import {
   LazyVStack,
   NavigationStack,
   Picker,
-  Popover,
   Spacer,
   Button as SwiftUIButton,
   TextField,
@@ -50,19 +49,13 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import {
-  type EmojiToneKept,
-  type EmojiToneMemory,
-  type EmojiVariant,
-  emojiToneOf,
-} from "@repo/features/emoji-model";
+import { type EmojiToneKept, type EmojiToneMemory, emojiToneOf } from "@repo/features/emoji-model";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import {
   MANAGER_FACE_CHARACTER,
   MANAGER_FACE_COLOR_NAME,
   type ManagerFace,
   type ManagerFaceColor,
-  managerFaceName,
 } from "@repo/features/manager-face";
 import { memo, type ReactNode, useCallback, useMemo, useState } from "react";
 import { useColorScheme } from "react-native";
@@ -77,12 +70,9 @@ import { GridGroupHeading } from "./grid-group-heading.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { useHeldSelection } from "./held-selection.js";
 import {
-  MANAGER_FACE_EDGE_WIDTH,
   MANAGER_FACE_EMOJI_SCALE,
   managerColorFill,
   managerFaceAsset,
-  managerFaceEdge,
-  managerFaceFill,
   managerFaceGlyph,
   managerFaceInk,
 } from "./manager-face-look.js";
@@ -93,10 +83,12 @@ import {
   type FaceGroup,
   type FaceTab,
   faceGroups,
+  faceLabel,
   faceToSave,
   openingColor,
   openingFace,
   openingTab,
+  pickedEmojiFace,
   swatchRows,
   withFaceColor,
   withFaceEmoji,
@@ -105,6 +97,7 @@ import { MANAGER_FACE_SEAT, ManagerFace as ManagerFaceMark } from "./marks.js";
 import { replayPrivate } from "./replay-private.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { PictureRow } from "./settings-form.js";
+import { SkinTonePopover } from "./skin-tone-popover.js";
 import { Text } from "./text.js";
 import { ElevatedGround, useColors } from "./tokens/colors.js";
 import {
@@ -139,7 +132,7 @@ const CLEAR = "#00000000";
 
 const WORDS = {
   FACE_TITLE: "Manager face",
-  SEARCH: "Search characters, icons, emoji",
+  SEARCH: "Search emoji and icons",
   CLEAR_SEARCH: "Clear search",
   TABS: "Faces",
   CANCEL: "Cancel",
@@ -199,15 +192,13 @@ function HeroPreview({ face }: { readonly face: ManagerFace }) {
   const heroSide = useScaledSize(MARK_SIZE.FACE_HERO);
   const glyphSide = useScaledSize(MARK_SIZE.FACE_HERO_GLYPH);
   const glyph = managerFaceGlyph(face);
-  const edge = managerFaceEdge(dark);
-  const fill = managerFaceFill(face, dark);
 
   return (
     <ZStack
       modifiers={[
         frame({ width: heroSide, height: heroSide }),
         accessibilityElement("ignore"),
-        accessibilityLabel(managerFaceName(face)),
+        accessibilityLabel(faceLabel(face)),
       ]}
     >
       {glyph !== undefined ? (
@@ -225,32 +216,15 @@ function HeroPreview({ face }: { readonly face: ManagerFace }) {
           />
         </>
       ) : face.emoji !== undefined ? (
-        <ZStack
+        <Text
           modifiers={[
-            frame({ width: heroSide, height: heroSide }),
-            ...(edge === undefined
-              ? []
-              : [
-                  strokeBorder({
-                    content: edge,
-                    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-                    shape: "circle",
-                    style: { lineWidth: MANAGER_FACE_EDGE_WIDTH },
-                  }),
-                ]),
+            font({ size: heroSide * MANAGER_FACE_EMOJI_SCALE }),
+            lineLimit(1),
+            fixedSize(),
           ]}
         >
-          <Circle modifiers={[foregroundStyle(fill)]} />
-          <Text
-            modifiers={[
-              font({ size: heroSide * MANAGER_FACE_EMOJI_SCALE }),
-              lineLimit(1),
-              fixedSize(),
-            ]}
-          >
-            {emojiPresentation(face.emoji)}
-          </Text>
-        </ZStack>
+          {emojiPresentation(face.emoji)}
+        </Text>
       ) : (
         <Image
           assetName={managerFaceAsset(face, false)}
@@ -463,29 +437,17 @@ function FaceChoiceGraphic({
     );
   }
 
-  const disc = cell.disc ? managerFaceFill(face, dark) : undefined;
-  const edge = cell.disc ? managerFaceEdge(dark) : undefined;
-  const scale = disc === undefined ? BARE_EMOJI_SCALE : MANAGER_FACE_EMOJI_SCALE;
-
   return (
-    <ZStack modifiers={[frame({ width: side, height: side })]}>
-      {disc === undefined ? null : <Circle modifiers={[foregroundStyle(disc)]} />}
-      {disc === undefined || edge === undefined ? null : (
-        <Circle
-          modifiers={[
-            strokeBorder({
-              content: edge,
-              // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-              shape: "circle",
-              style: { lineWidth: MANAGER_FACE_EDGE_WIDTH },
-            }),
-          ]}
-        />
-      )}
-      <Text modifiers={[font({ size: side * scale }), lineLimit(1), fixedSize()]}>
-        {emojiPresentation(face.emoji)}
-      </Text>
-    </ZStack>
+    <Text
+      modifiers={[
+        font({ size: side * BARE_EMOJI_SCALE }),
+        lineLimit(1),
+        fixedSize(),
+        frame({ width: side, height: side }),
+      ]}
+    >
+      {emojiPresentation(face.emoji)}
+    </Text>
   );
 }
 
@@ -521,46 +483,6 @@ function FaceChoiceMark({
   );
 }
 
-function SkinToneChoices({
-  cell,
-  onChoose,
-}: {
-  readonly cell: FaceCell;
-  readonly onChoose: (variant: EmojiVariant) => void;
-}) {
-  const colors = useColors();
-  const dark = useColorScheme() === "dark";
-  const side = useScaledSize(CHOICE_SIDE);
-
-  return (
-    <HStack spacing={0} modifiers={[padding({ all: SPACE.S2 })]}>
-      {cell.variants?.map((one) => {
-        const picked = one.emoji === cell.face.emoji;
-
-        return (
-          <SwiftUIButton
-            key={one.emoji}
-            onPress={() => onChoose(one)}
-            modifiers={[
-              buttonStyle("plain"),
-              accessibilityLabel(one.name),
-              ...(picked ? [accessibilityAddTraits(["isSelected"])] : []),
-            ]}
-          >
-            <FaceChoiceMark
-              cell={{ ...cell, face: withFaceEmoji(cell.face, one.emoji), disc: false, picked }}
-              side={side}
-              dark={dark}
-              ring={colors.ACCENT}
-              text={colors.TEXT}
-            />
-          </SwiftUIButton>
-        );
-      })}
-    </HStack>
-  );
-}
-
 const FaceChoiceCell = memo(function FaceChoiceCell({
   cell,
   onSelect,
@@ -571,16 +493,12 @@ const FaceChoiceCell = memo(function FaceChoiceCell({
   const colors = useColors();
   const dark = useColorScheme() === "dark";
   const side = useScaledSize(CHOICE_SIDE);
-  const label = cell.picked ? managerFaceName(cell.face) : cell.label;
-  const [choosing, setChoosing] = useState(false);
-  const toned = cell.variants !== undefined && cell.variants.length > 0;
+  const label = cell.picked ? faceLabel(cell.face) : cell.label;
+  const { variants } = cell;
 
-  const button = (
+  const button = (onPress: () => void) => (
     <SwiftUIButton
-      onPress={() => {
-        if (toned) setChoosing(true);
-        else onSelect(cell.face);
-      }}
+      onPress={onPress}
       modifiers={[
         buttonStyle("plain"),
         frame({ maxWidth: Number.POSITIVE_INFINITY }),
@@ -592,23 +510,26 @@ const FaceChoiceCell = memo(function FaceChoiceCell({
     </SwiftUIButton>
   );
 
-  if (!toned) return button;
+  if (variants === undefined || variants.length === 0) return button(() => onSelect(cell.face));
 
   return (
-    <Popover isPresented={choosing} onIsPresentedChange={setChoosing}>
-      <Popover.Trigger>{button}</Popover.Trigger>
-      <Popover.Content>
-        {choosing ? (
-          <SkinToneChoices
-            cell={cell}
-            onChoose={({ emoji, tone }) => {
-              setChoosing(false);
-              onSelect(withFaceEmoji(cell.face, emoji), { emoji: cell.key, tone });
-            }}
-          />
-        ) : null}
-      </Popover.Content>
-    </Popover>
+    <SkinTonePopover
+      variants={variants}
+      worn={cell.face.emoji}
+      trigger={button}
+      mark={(emoji, picked) => (
+        <FaceChoiceMark
+          cell={{ ...cell, face: withFaceEmoji(cell.face, emoji), picked }}
+          side={side}
+          dark={dark}
+          ring={colors.ACCENT}
+          text={colors.TEXT}
+        />
+      )}
+      onChoose={({ emoji, tone }) =>
+        onSelect(withFaceEmoji(cell.face, emoji), { emoji: cell.key, tone })
+      }
+    />
   );
 });
 
@@ -648,13 +569,12 @@ function TabSwitcher({
   readonly onTab: (next: FaceTab) => void;
 }) {
   const tabs: readonly { readonly tab: FaceTab; readonly label: string }[] = [
-    { tab: FACE_TAB.CHARACTERS, label: FACE_PICKER_WORDS.CHARACTERS },
-    { tab: FACE_TAB.ICONS, label: FACE_PICKER_WORDS.ICONS },
     { tab: FACE_TAB.EMOJI, label: FACE_PICKER_WORDS.EMOJI },
+    { tab: FACE_TAB.ICONS, label: FACE_PICKER_WORDS.ICONS },
   ];
 
   const picker = useHeldSelection(
-    tabs.find((each) => each.tab === tab)?.label ?? FACE_PICKER_WORDS.CHARACTERS,
+    tabs.find((each) => each.tab === tab)?.label ?? FACE_PICKER_WORDS.EMOJI,
     (picked) => {
       const next = tabs.find((each) => each.label === picked)?.tab;
 
@@ -749,15 +669,39 @@ export function useManagerFaceDraft({
     setDraftFace((current) => withFaceColor(current, nextColor));
   }, []);
 
+  const dismiss = useCallback(() => {
+    setQuery("");
+    onDismiss();
+  }, [onDismiss]);
+
+  const save = useCallback(
+    (chosen: ManagerFace) => {
+      buzz(BUZZ.SELECTION);
+
+      const picked = faceToSave(baselineFace, chosen);
+
+      if (picked !== undefined) onPick(picked);
+
+      dismiss();
+    },
+    [baselineFace, onPick, dismiss],
+  );
+
   const handleSelectCell = useCallback(
     (picked: ManagerFace, tone?: EmojiToneKept) => {
+      if (tone !== undefined) keepTone(tone);
+
+      if (picked.emoji !== undefined) {
+        save(pickedEmojiFace(face, picked.emoji));
+
+        return;
+      }
+
       buzz(BUZZ.SELECTION);
       setDraftFace(picked);
       setColor(openingColor(picked));
-
-      if (tone !== undefined) keepTone(tone);
     },
-    [keepTone],
+    [keepTone, save, face],
   );
 
   const drawRow = useCallback(
@@ -766,21 +710,6 @@ export function useManagerFaceDraft({
     ),
     [columns, handleSelectCell],
   );
-
-  const dismiss = () => {
-    setQuery("");
-    onDismiss();
-  };
-
-  const save = () => {
-    buzz(BUZZ.SELECTION);
-
-    const picked = faceToSave(baselineFace, draftFace);
-
-    if (picked !== undefined) onPick(picked);
-
-    dismiss();
-  };
 
   const iconPalette = searching ? draftFace.glyph !== undefined : tab === FACE_TAB.ICONS;
 
@@ -804,7 +733,9 @@ export function useManagerFaceDraft({
         ]}
       >
         <HeroCard face={draftFace} />
-        <ColorSwatchCard chosen={color} iconPalette={iconPalette} onChoose={handleChooseColor} />
+        {iconPalette || draftFace.emoji === undefined ? (
+          <ColorSwatchCard chosen={color} iconPalette={iconPalette} onChoose={handleChooseColor} />
+        ) : null}
         <VStack
           alignment="leading"
           spacing={SPACE.S3}
@@ -845,7 +776,7 @@ export function useManagerFaceDraft({
     </Scroll>
   );
 
-  return { title, save, dismiss, body };
+  return { title, save: () => save(draftFace), dismiss, body };
 }
 
 function ManagerFacePage(props: ManagerFaceSheetProps) {
@@ -950,7 +881,7 @@ export function ManagerFaceRow({
           ? undefined
           : (side) => <ManagerFaceMark face={face} size={side} seat={MANAGER_FACE_SEAT.WORDS} />
       }
-      heard={face === undefined ? undefined : managerFaceName(face)}
+      heard={face === undefined ? undefined : faceLabel(face)}
       detail={unpicked}
       onPress={onPress}
       testId={testId}

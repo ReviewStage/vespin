@@ -1,14 +1,15 @@
 import { fileURLToPath } from "node:url";
 import { PANEL_ASSET_BASE } from "@repo/features/link-home";
 import { PAGE_IN_MAC_APP_PATH } from "@repo/features/page-frame";
+import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { inlineBootScripts } from "./scripts/inline-boot-scripts";
-import { panelBuild } from "./scripts/panel-build";
+import { panelBuild, panelResolve } from "./scripts/panel-build";
 import { panelPreload } from "./scripts/panel-preload";
 import { siteMarkdown } from "./scripts/site-markdown";
-import { skewProtection } from "./scripts/skew-protection";
+import { skewProtection, workerSkewProtection } from "./scripts/skew-protection";
 import { vendorChunks } from "./scripts/vendor-chunks";
 
 const resolveEntry = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -55,12 +56,29 @@ export default defineConfig({
       commit: process.env.VERCEL_GIT_COMMIT_SHA,
     }),
   ],
+  worker: {
+    format: "es",
+    plugins: () => [panelResolve(), workerSkewProtection(SKEW_PROTECTED_DEPLOYMENT)],
+  },
+  server: {
+    proxy: {
+      [`${POSTHOG_PROXY.PATH}/`]: {
+        target: POSTHOG_PROXY.INGEST_ORIGIN,
+        changeOrigin: true,
+        rewrite: (path) => path.slice(POSTHOG_PROXY.PATH.length),
+        configure: (proxy) => {
+          proxy.on("proxyReq", (request) => request.removeHeader("cookie"));
+        },
+      },
+    },
+  },
   build: {
     reportCompressedSize: false,
     rolldownOptions: {
       input: {
         main: resolveEntry("./index.html"),
         about: resolveEntry("./about.html"),
+        "llm-info": resolveEntry("./llm-info.html"),
         privacy: resolveEntry("./privacy.html"),
         changelog: resolveEntry("./changelog.html"),
         guides: resolveEntry("./guides.html"),

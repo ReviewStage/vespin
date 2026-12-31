@@ -14,10 +14,13 @@ import {
   updateAgentChoiceCommitted,
   updateAgentPermissionModeCommitted,
   updateAgentServersCommitted,
+  updateManagerBackgroundCommitted,
   updateManagerCredentialSourceCommitted,
   updateManagerFaceCommitted,
   updateManagerInstructionsCommitted,
+  updateManagerPersonalNameCommitted,
 } from "@repo/database/models/agent-store";
+import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
 import {
   archiveAgentOfDoneTask,
   type TaskArchivedAgent,
@@ -42,8 +45,8 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { failureKind } from "@repo/runtime/effect";
+import type { ManagerBackground } from "@repo/wire/agents";
 import { Data, Effect, Option, Result } from "effect";
-import { SqlClient } from "effect/sql";
 import { recordServerEvent, SERVER_AGENT_SETTING, SERVER_EVENT } from "../events/server-events.js";
 import {
   HOSTED_REFUSAL,
@@ -75,7 +78,9 @@ export interface AgentChanges {
   readonly position?: string | undefined;
   readonly disabledServers?: readonly string[] | undefined;
   readonly permissionMode?: AgentPermissionMode | undefined;
+  readonly personalName?: string | null | undefined;
   readonly face?: ManagerFace | undefined;
+  readonly background?: ManagerBackground | null | undefined;
   readonly instructions?: string | undefined;
   readonly credentialSource?: AgentCredentialSource | undefined;
 }
@@ -132,69 +137,75 @@ const writtenChanges = (
   changes: AgentChanges,
   choice?: ModelChoice,
 ) =>
-  Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const kept = (changed: Option.Option<AgentCommitted>) =>
-          Option.isSome(changed)
-            ? Effect.succeed(changed.value)
-            : Effect.fail(new AgentChangeLost());
+  transactionArmingDueChecks(
+    Effect.gen(function* () {
+      const kept = (changed: Option.Option<AgentCommitted>) =>
+        Option.isSome(changed) ? Effect.succeed(changed.value) : Effect.fail(new AgentChangeLost());
 
-        const { title, pinned, position, disabledServers, permissionMode, face } = changes;
-        const { instructions, credentialSource } = changes;
-        let last: AgentCommitted = { agent };
+      const { title, pinned, position, disabledServers, permissionMode, face } = changes;
+      const { instructions, credentialSource, personalName, background } = changes;
+      let last: AgentCommitted = { agent };
 
-        if (choice !== undefined) {
-          yield* choiceStandsOnHarness(agent, choice);
-          last = yield* kept(yield* updateAgentChoiceCommitted(db, agent.id, choice));
-        }
+      if (choice !== undefined) {
+        yield* choiceStandsOnHarness(agent, choice);
+        last = yield* kept(yield* updateAgentChoiceCommitted(db, agent.id, choice));
+      }
 
-        if (title !== undefined) {
-          last = yield* kept(
-            yield* renameAgentCommitted(db, agent.id, title.length === 0 ? null : title),
-          );
-        }
+      if (title !== undefined) {
+        last = yield* kept(
+          yield* renameAgentCommitted(db, agent.id, title.length === 0 ? null : title),
+        );
+      }
 
-        if (pinned !== undefined) {
-          last = yield* kept(yield* pinAgentCommitted(db, agent.id, pinned, position));
-        }
+      if (pinned !== undefined) {
+        last = yield* kept(yield* pinAgentCommitted(db, agent.id, pinned, position));
+      }
 
-        if (disabledServers !== undefined) {
-          last = yield* kept(yield* updateAgentServersCommitted(db, agent.id, disabledServers));
-        }
+      if (disabledServers !== undefined) {
+        last = yield* kept(yield* updateAgentServersCommitted(db, agent.id, disabledServers));
+      }
 
-        if (permissionMode !== undefined) {
-          last = yield* kept(
-            yield* updateAgentPermissionModeCommitted(db, agent.id, permissionMode),
-          );
-        }
+      if (permissionMode !== undefined) {
+        last = yield* kept(yield* updateAgentPermissionModeCommitted(db, agent.id, permissionMode));
+      }
 
-        if (face !== undefined) {
-          last = yield* kept(yield* updateManagerFaceCommitted(db, agent.id, face));
-        }
+      if (personalName !== undefined) {
+        last = yield* kept(
+          yield* updateManagerPersonalNameCommitted({ db, agentId: agent.id, personalName }),
+        );
+      }
 
-        if (instructions !== undefined) {
-          const stored =
-            instructions.length === 0 ? (isChiefOfStaff(agent) ? "" : null) : instructions;
+      if (face !== undefined) {
+        last = yield* kept(yield* updateManagerFaceCommitted(db, agent.id, face));
+      }
 
-          last = yield* kept(yield* updateManagerInstructionsCommitted(db, agent.id, stored));
-        }
+      if (background !== undefined) {
+        last = yield* kept(
+          yield* updateManagerBackgroundCommitted({ db, agentId: agent.id, background }),
+        );
+      }
 
-        if (credentialSource !== undefined) {
-          last = yield* kept(
-            yield* updateManagerCredentialSourceCommitted({
-              db,
-              agentId: agent.id,
-              credentialSource,
-            }),
-          );
-        }
+      if (instructions !== undefined) {
+        const stored =
+          instructions.length === 0 ? (isChiefOfStaff(agent) ? "" : null) : instructions;
 
-        yield* writeReceiptKept;
+        last = yield* kept(yield* updateManagerInstructionsCommitted(db, agent.id, stored));
+      }
 
-        return last;
-      }),
-    ),
+      if (credentialSource !== undefined) {
+        last = yield* kept(
+          yield* updateManagerCredentialSourceCommitted({
+            db,
+            agentId: agent.id,
+            credentialSource,
+          }),
+        );
+      }
+
+      yield* writeReceiptKept;
+
+      return last;
+    }),
   );
 
 function shownOnLiveActivities(changes: AgentChanges, choice?: ModelChoice): boolean {
@@ -298,7 +309,12 @@ export const agentChoiceWritten = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const switched = yield* switchedAgent(db.userId, agent, choice, resumedWithQueue(agent));
 
-  return yield* changedAgent(db, switched, changes);
+  const { model, effort, contextWindow } = switched;
+
+  return Option.map(yield* changedAgent(db, switched, changes), (written) => ({
+    ...written,
+    agent: { ...written.agent, model, effort, contextWindow },
+  }));
 });
 
 export function hostedChange<A, R>(

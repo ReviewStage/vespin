@@ -18,28 +18,28 @@ import {
 } from "@repo/features/task-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   BAR_TITLE,
   BUTTON_LOOK,
   EmptyState,
+  FabricListSection,
+  FabricRowForEach,
+  FabricRowList,
   GLYPH,
   type Glyph,
   LIST_LOOK,
   LinkRow,
-  ListSection,
   RelationRow,
-  RowList,
   Screen,
   TRY_AGAIN_WORDS,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useWorkspaces } from "../host/use-app-state.js";
 import { SPLIT_TAB, usePickInPlace } from "../split-route.js";
 import { useOnTab } from "../tab-route.js";
 import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
@@ -137,7 +137,7 @@ export function TaskRelationScreen({
   const task = overview?.task ?? handed;
   const drawn = useWorkspaceTasksRead(task?.workspaceId);
   const writes = useTaskRelationWrites();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const [search, setSearch] = useState("");
   const closeSheet = () => router.back();
 
@@ -235,30 +235,32 @@ export function TaskRelationScreen({
       />
     ) : null;
 
+  const none =
+    candidates.length === 0 && newSubTask === null && drawn.read && overview !== undefined;
+
   return (
     <>
       {bar}
-      <Screen>
-        {candidates.length === 0 && newSubTask === null && drawn.read && overview !== undefined ? (
-          <EmptyState title={NO_TASKS_MATCH} symbol={GLYPH.NOT_FOUND} />
-        ) : (
-          <RowList key={live ? "live" : "kept"} look={LIST_LOOK.PLAIN} onSelect={pick}>
-            <ListSection>
-              {newSubTask}
-              {candidates.map(({ task, key, why }) => (
-                <RelationRow
-                  key={task.id}
-                  id={task.id}
-                  name={task.name}
-                  status={task.status}
-                  relation={why ?? key ?? ""}
-                  faded={why !== undefined || !live}
-                />
-              ))}
-            </ListSection>
-          </RowList>
-        )}
-      </Screen>
+      <FabricRowList
+        look={LIST_LOOK.PLAIN}
+        onSelect={pick}
+        empty={none ? <EmptyState title={NO_TASKS_MATCH} symbol={GLYPH.NOT_FOUND} /> : undefined}
+      >
+        <FabricListSection>
+          {newSubTask}
+          <FabricRowForEach data={candidates} keyOf={(each) => each.task.id}>
+            {({ task, key, why }) => (
+              <RelationRow
+                id={task.id}
+                name={task.name}
+                status={task.status}
+                relation={why ?? key ?? ""}
+                faded={why !== undefined || !live}
+              />
+            )}
+          </FabricRowForEach>
+        </FabricListSection>
+      </FabricRowList>
     </>
   );
 }

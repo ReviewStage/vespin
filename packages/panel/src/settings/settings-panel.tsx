@@ -1,12 +1,7 @@
 import type { AccountSnapshot } from "@repo/credentials/snapshot";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { SIGNED_OUT_WORDS } from "@repo/features/words";
-import {
-  HOST_CAPABILITY,
-  type HostCapability,
-  LISTED_EXPERIMENTS,
-  NO_EXPERIMENTS,
-} from "@repo/settings";
+import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import type {
   MicrophoneControl,
   NotificationsControl,
@@ -19,10 +14,8 @@ import {
 } from "@repo/settings/settings-views";
 import type { AppSettingsView } from "@repo/settings/wire";
 import { TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
-import { useBillingShown } from "../billing.js";
 import { AccountSection } from "./account-section.js";
 import { AgentsPage } from "./agents-page.js";
-import { BillingPage } from "./billing-page.js";
 import { CliSection } from "./cli-section.js";
 import { CloudEnvironmentPage } from "./cloud-environment-page.js";
 import { DeveloperSection } from "./developer-section.js";
@@ -75,9 +68,7 @@ export function SettingsPanel({
   integrationsFilter?: IntegrationsFilter | undefined;
 }): React.JSX.Element {
   const shown = workspace ? shownWorkspace(workspace) : undefined;
-  const billing = useBillingShown(shown);
-  const panelView = settingsRowsInput({ settings, account, capabilities, workspace, billing });
-  const experiments = panelView?.settings.experiments ?? NO_EXPERIMENTS;
+  const panelView = settingsRowsInput({ settings, account, capabilities, workspace });
   const signedIn = account.status === ACCOUNT_STATUS.SIGNED_IN;
 
   return (
@@ -119,12 +110,7 @@ export function SettingsPanel({
           {SIGNED_OUT_WORDS}
         </Text>
       ) : workspace ? (
-        <WorkspacePage
-          control={workspace}
-          readerId={account.id}
-          sub={sub}
-          onSubChange={onSubChange}
-        />
+        <WorkspacePage control={workspace} readerId={account.id} />
       ) : null}
 
       {view !== SETTINGS_VIEW.USAGE ? null : signedIn ? (
@@ -136,10 +122,6 @@ export function SettingsPanel({
           {SIGNED_OUT_WORDS}
         </Text>
       )}
-
-      {view === SETTINGS_VIEW.BILLING && billing && shown ? (
-        <BillingPage workspace={shown} readerId={signedIn ? account.id : undefined} />
-      ) : null}
 
       {view !== SETTINGS_VIEW.ENVIRONMENT ? null : signedIn ? (
         <CloudEnvironmentPage
@@ -205,15 +187,7 @@ export function SettingsPanel({
         />
       ) : null}
 
-      {view === SETTINGS_VIEW.EXPERIMENTAL ? (
-        <ExperimentalPage
-          entries={LISTED_EXPERIMENTS}
-          experiments={experiments}
-          signedIn={signedIn}
-          workspace={workspace ? shownWorkspace(workspace) : undefined}
-          readerId={signedIn ? account.id : undefined}
-        />
-      ) : null}
+      {view === SETTINGS_VIEW.EXPERIMENTAL ? <ExperimentalPage signedIn={signedIn} /> : null}
 
       {view === SETTINGS_VIEW.ABOUT ? (
         <UpdatesSection

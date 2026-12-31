@@ -5,8 +5,9 @@ import {
 } from "@repo/features/cloud-environment-words";
 import { agoText } from "@repo/features/time-format";
 import { loadingWords } from "@repo/features/words";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { COLORED_CODE_MAX_CHARS } from "@repo/host/acts";
 import {
+  CODE_LANGUAGE,
   EmptyState,
   GLYPH,
   ListSection,
@@ -17,10 +18,10 @@ import {
   useMinute,
 } from "@repo/ui-native";
 import { sameRepository } from "@repo/wire";
-import { useQuery } from "@tanstack/react-query";
+
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
+import { useWorkspaces } from "../../../host/use-app-state.js";
 import { useSandboxSetup } from "../../../sandbox-setup.js";
 import { useBackWhenGone } from "../../../workspace-people.js";
 
@@ -28,7 +29,7 @@ export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
 export default function ScriptScreen() {
   const { repository } = useLocalSearchParams<{ repository?: string }>();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useWorkspaces();
   const { chosen } = useChosenWorkspace(workspaces);
 
   return (
@@ -63,7 +64,7 @@ function ScriptPage({
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>
       {saved != null ? (
-        <SettingsForm privateContent>
+        <SettingsForm>
           <ListSection
             title={repository === undefined ? undefined : CLOUD_ENVIRONMENT_HEAD.REPOSITORY_SETUP}
             footer={
@@ -72,7 +73,12 @@ function ScriptPage({
                 : scriptLastRunWords(run, saved.updatedAt, agoText(run.ranAt, now))
             }
           >
-            <ScriptRow script={saved.script} />
+            <ScriptRow
+              script={saved.script}
+              language={
+                saved.script.length <= COLORED_CODE_MAX_CHARS ? CODE_LANGUAGE.BASH : undefined
+              }
+            />
           </ListSection>
         </SettingsForm>
       ) : failed ? (

@@ -11,6 +11,7 @@ import { threadRead } from "@repo/database/schemas/thread-read";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
 import {
   and,
   eq,
@@ -36,6 +37,7 @@ import {
   askedOrAnsweredBy,
   type InboxStoreEffect,
   markInboxRead,
+  markUnreadAsksRead,
   waitingOnReader,
 } from "./inbox-store.js";
 
@@ -44,8 +46,6 @@ const THREAD_ROOT_TABLE = alias(inboxMessage, "thread_root_message");
 export const THREAD_ROOT = chatColumnsOf(THREAD_ROOT_TABLE);
 
 export const THREAD_ROOT_MESSAGE_ID = THREAD_ROOT_TABLE.id;
-
-export const THREAD_ROOT_AGENT_ID = THREAD_ROOT_TABLE.agentId;
 
 const THREAD_REPLY_TABLE = alias(inboxMessage, "thread_reply");
 
@@ -59,7 +59,7 @@ const REPLIES_FIELD = {
   LAST_ACTIVE: "last_active_at",
   MEMBER_IN: "member_in",
   UNREAD: "unread",
-  MENTIONS_UNREAD: "mentions_unread",
+  MENTIONED_AT: "mentioned_at",
   ASKS_READER: "asks_reader",
 } as const;
 
@@ -117,6 +117,9 @@ function repliesOf(userId: string) {
   const past = sql`coalesce(${THREAD_READ_THROUGH}, '-infinity'::timestamptz)`;
   const fromOthers = sql`${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and not ${askKeyedBy(THREAD_REPLY.id, CLOSED_BY_AGENT)}`;
   const mentioned = sql`strpos(${THREAD_REPLY.text}, ${mention}) > 0`;
+  const speaksUp = sql`(${THREAD_REPLY.intent} is distinct from ${MANAGER_CHAT_INTENT.QUIET} or ${mentioned})`;
+  const lastMention = sql`max(${THREAD_REPLY.createdAt}) filter (where ${fromOthers} and ${mentioned})`;
+  const lastReplied = sql`max(${THREAD_REPLY.createdAt}) filter (where ${THREAD_REPLY.authorUserId} = ${userId})`;
 
   return queryBuilder
     .select({
@@ -128,10 +131,11 @@ function repliesOf(userId: string) {
         or ${mentioned}
         or ${askOf(userId, THREAD_REPLY.id)}
       )`.as(REPLIES_FIELD.MEMBER_IN),
-      unread: sql<boolean>`bool_or(${fromOthers})`.as(REPLIES_FIELD.UNREAD),
-      mentionsUnread: sql<boolean>`bool_or(${fromOthers} and ${mentioned})`.as(
-        REPLIES_FIELD.MENTIONS_UNREAD,
-      ),
+      unread: sql<boolean>`bool_or(${fromOthers} and ${speaksUp})`.as(REPLIES_FIELD.UNREAD),
+      mentionedAt:
+        sql<Date | null>`case when ${lastMention} > coalesce(${lastReplied}, '-infinity'::timestamptz) then ${lastMention} end`.as(
+          REPLIES_FIELD.MENTIONED_AT,
+        ),
       asksReader: sql<boolean>`bool_or(${openAskOn(userId, THREAD_REPLY.id)})`.as(
         REPLIES_FIELD.ASKS_READER,
       ),
@@ -161,8 +165,6 @@ export const THREAD_UNREAD = sql<boolean>`(
   or coalesce(${repliesField(REPLIES_FIELD.UNREAD)}, false)
 )`;
 
-export const THREAD_MENTIONS_UNREAD = sql<boolean>`coalesce(${repliesField(REPLIES_FIELD.MENTIONS_UNREAD)}, false)`;
-
 export function threadAsksReader(userId: string): SQL<boolean> {
   return sql<boolean>`(coalesce(${repliesField(REPLIES_FIELD.ASKS_READER)}, false) or ${openAskOn(userId, THREAD_ROOT.id)})`;
 }
@@ -172,6 +174,27 @@ const OF_THREAD: ThreadMessages = (message) =>
     eq(message.agentId, THREAD_ROOT.agentId),
     or(eq(message.chatId, THREAD_ROOT.id), eq(message.threadRoot, THREAD_ROOT.id)),
   );
+
+export function threadMentionsUnread(userId: string): SQL<boolean> {
+  const mentionedAt = repliesField(REPLIES_FIELD.MENTIONED_AT);
+
+  const answeredSince = queryBuilder
+    .select({ one: sql`1` })
+    .from(inboxMessage)
+    .innerJoin(
+      inboxItem,
+      and(eq(inboxItem.agentId, inboxMessage.agentId), eq(inboxItem.key, inboxMessage.chatId)),
+    )
+    .where(
+      and(
+        OF_THREAD(inboxMessage),
+        eq(inboxItem.answeredBy, userId),
+        sql`${inboxItem.settledAt} >= ${mentionedAt}`,
+      ),
+    );
+
+  return sql<boolean>`case when ${mentionedAt} is null then false else not ${exists(answeredSince)} end`;
+}
 
 export function threadReminderFor(userId: string): ReminderColumns {
   return laterReminderOf(userId, OF_THREAD);
@@ -305,8 +328,9 @@ export function markInboxAndThreadsRead(
       ),
     );
 
-    const txid = items.txid ?? txids.findLast((id) => id !== undefined);
-    const marked = items.marked + threads.length;
+    const asked = yield* markUnreadAsksRead(db, workspaceId);
+    const txid = items.txid ?? asked[0]?.txid ?? txids.findLast((id) => id !== undefined);
+    const marked = items.marked + threads.length + asked.length;
 
     return txid === undefined ? { marked } : { marked, txid };
   });

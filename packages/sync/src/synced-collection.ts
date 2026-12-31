@@ -171,7 +171,7 @@ export function syncedCollection<Row extends object, Key extends string>(
 
     const failed = (): void => {
       if (collection.status !== "error" && collection.status !== "crashed") return;
-      const cause = collection.health.error;
+      const cause = collection.health.error?.cause;
       Deferred.doneUnsafe(
         handedSync,
         Effect.die(new Error("the kept collection failed as it started", { cause })),

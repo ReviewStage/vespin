@@ -1,8 +1,10 @@
 import type { WireBoundaryInput } from "@repo/wire";
 import type { PersistenceAdapter } from "@tanstack/db-sqlite-persistence-core";
 import { Option, Schema } from "effect";
+import { type AccountStore, accountStoreOver } from "./account-store.js";
 import { type KeptSqliteStore, keptSqliteStore, type SqlitePrimitives } from "./kept-sqlite.js";
 import {
+  ACCOUNT_CALL,
   type AdapterCall,
   KEPT_STORE_CALL,
   KEPT_WORDS_CALL,
@@ -27,7 +29,11 @@ const WORDS_NOT_OPEN = "the kept words' database is not open";
 
 const decodeCoded = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.String }));
 
-type OpenStoreRequest = Exclude<KeptStoreRequest, { readonly call: typeof KEPT_STORE_CALL.CLOSE }>;
+const ACCOUNT_NOT_OPEN = "the account's database is not open";
+
+type ClosingCall = typeof KEPT_STORE_CALL.CLOSE | typeof ACCOUNT_CALL.CLOSE;
+
+type OpenStoreRequest = Exclude<KeptStoreRequest, { readonly call: ClosingCall }>;
 
 function failureOf(cause: unknown): KeptStoreFailure {
   if (!(cause instanceof Error)) return { name: "Error", message: String(cause) };
@@ -61,6 +67,14 @@ export function serveKeptStore(
   let store: Promise<KeptSqliteStore> | undefined;
   let words: SqlitePrimitives | undefined;
 
+  let account: Promise<AccountStore> | undefined;
+
+  const accountHeld = () => {
+    if (account === undefined) throw new Error(ACCOUNT_NOT_OPEN);
+
+    return account;
+  };
+
   const held = () => {
     if (store === undefined) throw new Error(NOT_OPEN);
 
@@ -91,6 +105,41 @@ export function serveKeptStore(
 
         return undefined;
       }
+
+      case ACCOUNT_CALL.OPEN: {
+        const [file, budgetBytes] = request.args;
+
+        account ??= accountStoreOver(open(file), { budgetBytes });
+        await account;
+
+        return undefined;
+      }
+
+      case ACCOUNT_CALL.ALL: {
+        const [sql, params, other] = request.args;
+
+        return (await accountHeld()).sql.all(sql, params, other);
+      }
+
+      case ACCOUNT_CALL.QUEUE_ROWS: {
+        const [other] = request.args;
+
+        return (await accountHeld()).sql.queueRows(other);
+      }
+
+      case ACCOUNT_CALL.BATCH: {
+        const [statements, other] = request.args;
+
+        await (await accountHeld()).sql.batch(statements, other);
+
+        return undefined;
+      }
+
+      case ACCOUNT_CALL.STORE:
+        store ??= accountHeld().then((opened) => opened.store());
+        await store;
+
+        return undefined;
 
       case KEPT_STORE_CALL.SIZED:
         return (await held()).sized?.();
@@ -170,8 +219,10 @@ export function serveKeptStore(
 
       await wordsClosed();
 
-      if (closing === undefined) throw new Error(NOT_OPEN);
-      await (await closing).close();
+      if (account === undefined && closing === undefined) throw new Error(NOT_OPEN);
+
+      await (await closing)?.close();
+      await (await account)?.close();
 
       return undefined;
     });
@@ -184,7 +235,7 @@ export function serveKeptStore(
     const asked = request.value;
 
     const answering =
-      asked.call === KEPT_STORE_CALL.CLOSE
+      asked.call === KEPT_STORE_CALL.CLOSE || asked.call === ACCOUNT_CALL.CLOSE
         ? closedAfter(asked.id, [...accepted])
         : replied(asked.id, () => resolvedFor(asked));
 

@@ -80,6 +80,26 @@ function withOwnDeploymentRetry(code: string): string {
   );
 }
 
+function workerImportFrom(deployment: string): string {
+  return `globalThis.${OWN_DEPLOYMENT_IMPORT}??=(error,href)=>import(/* @vite-ignore */href+${JSON.stringify(`?dpl=${encodeURIComponent(deployment)}`)}).catch(()=>{throw error});`;
+}
+
+export function workerSkewProtection(deployment: string | undefined): Plugin {
+  return {
+    name: "worker-skew-protection",
+    apply: "build",
+    renderChunk(code, chunk) {
+      if (deployment === undefined || deployment === "") return undefined;
+      const retried = withOwnDeploymentRetry(code);
+
+      return {
+        code: chunk.isEntry ? `${workerImportFrom(deployment)}${retried}` : retried,
+        map: null,
+      };
+    },
+  };
+}
+
 export function skewProtection({ deployment, commit }: DeploymentBuild): Plugin {
   const pinned = deployment !== undefined && deployment !== "";
   let retriedImports = 0;

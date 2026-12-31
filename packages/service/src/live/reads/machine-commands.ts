@@ -64,7 +64,7 @@ function commandsStatement(params: CommandsParams, viewer: Viewer, narrowed?: SQ
           and(
             selfScope(viewer, machineCommand.userId),
             commandScope(params),
-            isNull(machineCommand.claimedAt),
+            isNull(machineCommand.result),
             narrowed,
           ),
         ),

@@ -397,6 +397,38 @@ describe("suggestion faces", () => {
 });
 
 describe("previewTree hover card layout", () => {
+  it("says when a held agent's or Manager's limit resets, in place of Working", () => {
+    const held = "At usage limit. Resets 5:00 PM";
+
+    const agent = previewTree(
+      agentPreview({
+        name: "Build invites",
+        status: AGENT_STATUS.RUNNING,
+        held,
+        runsOn: "",
+        waiting: 0,
+      }),
+      PREVIEW_LOOK,
+    );
+
+    const manager = previewTree(
+      managerPreview({
+        name: "Billing manager",
+        face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE },
+        status: AGENT_STATUS.RUNNING,
+        held,
+        archived: false,
+        runStartedAt: 1_000,
+        movedAt: 1_000,
+        counts: [],
+      }),
+      PREVIEW_LOOK,
+    );
+
+    expect(wordsOf(agent.root)).toEqual(["Build invites", held]);
+    expect(wordsOf(manager.root)).toEqual(["Billing manager", held]);
+  });
+
   it("matches desktop hover cards across task, agent, manager, thread, and pull request previews", () => {
     const task = previewTree(
       taskPreview({

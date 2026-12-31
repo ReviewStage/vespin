@@ -52,6 +52,7 @@ export interface TailView {
   readonly behind: number;
   readonly floor: number | undefined;
   readonly rows: readonly SyncLogRow[];
+  readonly unsettled: readonly SyncLogRow[];
 }
 
 export interface SyncTailService {
@@ -72,7 +73,10 @@ function txidOf(txid: string): number {
   return Number(txid);
 }
 
-function viewOf(batches: readonly Batch[], behind: number, floor: number | undefined): TailView {
+function viewOf(
+  batches: readonly Batch[],
+  { behind, floor, unsettled }: Pick<TailView, "behind" | "floor" | "unsettled">,
+): TailView {
   const first = batches[0];
   const last = batches.at(-1);
 
@@ -84,6 +88,7 @@ function viewOf(batches: readonly Batch[], behind: number, floor: number | undef
     behind,
     floor,
     rows: batches.flatMap((batch) => batch.rows),
+    unsettled,
   };
 }
 
@@ -127,7 +132,7 @@ export const syncTail = Layer.effect(
           : { from: past, settled: tail.settled, at: now, rows: tail.rows };
 
       batches = withinBudget(past === undefined || tail.overflowed ? [batch] : [...kept, batch]);
-      latest = Option.some(viewOf(batches, tail.behind, tail.floor));
+      latest = Option.some(viewOf(batches, tail));
 
       return latest;
     }).pipe(
@@ -150,6 +155,10 @@ export function tailCovers(view: TailView, from: number): boolean {
 
 export function tailRowsFrom(view: TailView, from: number): readonly SyncLogRow[] {
   return view.rows.filter((row) => row.txids.some((txid) => txidOf(txid) >= from));
+}
+
+export function tailMayHold(view: TailView, reach: SyncReachAsk): boolean {
+  return view.unsettled.length === TAIL.MOST || syncWindowOf(view.unsettled, reach).rows.length > 0;
 }
 
 export interface LookGate {

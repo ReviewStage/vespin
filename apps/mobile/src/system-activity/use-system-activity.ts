@@ -6,10 +6,11 @@ import {
 import { OPENABLE_LINK, openableLinkOf } from "@repo/features/link-grammar";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
-import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect, useRouter } from "expo-router";
+
+import { useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useEffect, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useAppState } from "../host/use-app-state.js";
 import { useOnTabHeld } from "../inbox/use-held-route.js";
 import { ON_TAB_ANCHORED, openInSafari } from "../open-link.js";
 import { systemActivityModule } from "./system-activity-module.js";
@@ -23,7 +24,7 @@ function refused(what: string): (cause: unknown) => void {
 export function useScreenActivity(
   of: (workspaces: readonly Workspace[]) => IosActivity | undefined,
 ): void {
-  const { data: workspaces = NONE } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspaces = useAppState(selectWorkspaces) ?? NONE;
   const activity = of(workspaces);
   const title = activity?.title;
   const webpageUrl = activity?.webpageUrl;

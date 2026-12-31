@@ -1,7 +1,7 @@
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import type { InstalledSkillScope } from "@repo/features/installed-skill-wire";
-import { isPendingSkill, PENDING_SKILL_LINE } from "@repo/features/pending-skills-model";
+import { PENDING_SKILL_LINE } from "@repo/features/pending-skills-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { SkillForm } from "@repo/features/skill-form";
 import { startingScope } from "@repo/features/skill-form-model";
@@ -29,6 +29,7 @@ import {
   PlusIcon,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
+  SettingsGroup,
   SettingsPageAction,
   SettingsRowMark,
   type SettingsRowSkeletonLayout,
@@ -52,7 +53,6 @@ import { SkillCard, SkillMark } from "../tasks/skill-ref.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
-import { useWithPendingSkills } from "./pending-skills.js";
 import { shownWorkspace } from "./settings-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SkillFileDialog } from "./skill-file-dialog.js";
@@ -260,7 +260,7 @@ function ShownSkills({
   const [landed, setLanded] = useState<ReadonlySet<string>>(new Set());
   const members = useQuery(workspaceMembersQuery(workspace.id)).data?.members;
 
-  const skills = useWithPendingSkills(readerId, workspace.id, heldValue(held));
+  const skills = heldValue(held);
 
   const created = useCallback((made: InstalledSkillSummary) => {
     setLanded(new Set([made.id]));
@@ -285,7 +285,7 @@ function ShownSkills({
       <SettingsRowsSkeleton label={loadingWords("your skills")} rows={SKILL_GROUP_SKELETON.rows} />
     ) : (
       shown.map((row) =>
-        isPendingSkill(row.skill) ? (
+        row.skill.pending === true ? (
           <PendingSkillRowView key={row.skill.id} row={row} />
         ) : (
           <SkillRowView
@@ -314,7 +314,7 @@ function ShownSkills({
         </Button>
       </SettingsPageAction>
       {skills === undefined && held.standing === HELD_STANDING.NEVER_FAILED ? (
-        <SettingsSection {...settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })}>
+        <SettingsSection anchor={settingsSectionHead(SECTION.SKILLS_FIRST).anchor}>
           <ReadFailed
             line={SKILLS_LINE.READ_FAILED}
             surface={FAILURE_SURFACE.SKILLS_READ}
@@ -324,22 +324,18 @@ function ShownSkills({
         </SettingsSection>
       ) : (
         <>
-          {workspace.personal === true ? null : (
-            <SettingsSection
-              {...settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })}
-              empty={emptyOf(groups?.workspace)}
-            >
-              {rows(groups?.workspace)}
+          <SettingsGroup {...settingsSectionHead(SECTION.SKILLS_FIRST)}>
+            <SettingsSection empty={emptyOf(groups?.personal)}>
+              {rows(groups?.personal)}
             </SettingsSection>
+          </SettingsGroup>
+          {workspace.personal === true ? null : (
+            <SettingsGroup {...settingsSectionHead(SECTION.SKILLS_WORKSPACE)}>
+              <SettingsSection empty={emptyOf(groups?.workspace)}>
+                {rows(groups?.workspace)}
+              </SettingsSection>
+            </SettingsGroup>
           )}
-          <SettingsSection
-            {...(workspace.personal === true
-              ? settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })
-              : settingsSectionHead(SECTION.SKILLS_PERSONAL))}
-            empty={emptyOf(groups?.personal)}
-          >
-            {rows(groups?.personal)}
-          </SettingsSection>
         </>
       )}
       {added.drawn ? (
@@ -347,7 +343,6 @@ function ShownSkills({
           key={opening}
           open={adding}
           workspace={workspace}
-          readerId={readerId}
           subject={addingFor}
           onWritten={created}
           onEditAgain={editAgain}

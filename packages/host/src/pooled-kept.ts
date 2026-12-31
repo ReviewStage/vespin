@@ -16,33 +16,15 @@ export function pooledOrElse(
   unread: string,
 ): <Value>(pooled: Effect.Effect<Value>, beside: Effect.Effect<Value>) => Effect.Effect<Value> {
   return (pooled, beside) =>
-    Effect.catchCause(pooled, (cause) =>
-      Cause.hasInterruptsOnly(cause)
-        ? Effect.failCause(cause)
-        : Effect.andThen(
-            reportUnexpected(unread, { cause: failureKind(Cause.squash(cause)) }),
-            beside,
-          ),
-    );
-}
+    Effect.catchCause(pooled, (cause) => {
+      if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
+      const failure = Cause.squash(cause);
 
-export function switchedKept<Key, Rows>(
-  on: () => boolean,
-  pooled: HeldKept<Key, Rows>,
-  kept: HeldKeeping<Key, Rows>,
-): HeldKeeping<Key, Rows> {
-  const legacy = "ephemeral" in kept ? undefined : kept;
-
-  return {
-    loaded: (key) =>
-      Effect.suspend(() => (on() ? pooled.loaded(key) : (legacy?.loaded(key) ?? Effect.undefined))),
-    keep: (key, rows) =>
-      Effect.suspend(() =>
-        on() ? pooled.keep(key, rows) : (legacy?.keep(key, rows) ?? Effect.void),
-      ),
-    forget: (key) =>
-      Effect.suspend(() => (on() ? pooled.forget(key) : (legacy?.forget(key) ?? Effect.void))),
-  };
+      return Effect.andThen(
+        reportUnexpected(unread, { cause: failureKind(failure) }, failure),
+        beside,
+      );
+    });
 }
 
 interface QueriedRows<Found> {

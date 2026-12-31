@@ -427,6 +427,7 @@ const findHostAgent = SqlSchema.findOneOption({
         .where(
           and(
             eq(agentTable.id, agentId),
+            isNotNull(agentTable.userId),
             eq(agentTable.sandboxProvider, SANDBOX_PROVIDER.HOST),
             isNotNull(agentTable.deviceId),
             isNull(agentTable.archivedAt),

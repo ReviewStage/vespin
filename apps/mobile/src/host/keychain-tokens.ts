@@ -1,8 +1,8 @@
-import { EncryptedStorageUnavailable, type TokenVault } from "@repo/host";
+import { EncryptedStorageUnavailable, returnWatch, type TokenVault } from "@repo/host";
 import { Effect } from "effect";
 import * as SecureStore from "expo-secure-store";
-import { AppState } from "react-native";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
+import { onAppActiveChanged } from "./app-active.js";
 import { shareTokenModule } from "./share-token-module.js";
 
 const TOKENS_ITEM = "account-tokens";
@@ -55,13 +55,15 @@ const movedFromAppOnly = Effect.gen(function* () {
 function changedElsewhere(heard: () => void): () => void {
   const rotated = shareTokenModule.addListener("onTokensChanged", heard);
 
-  const foreground = AppState.addEventListener("change", (state) => {
-    if (state === "active") heard();
+  const returned = returnWatch(false, Date.now);
+
+  const stopHearing = onAppActiveChanged((active) => {
+    if (returned(!active)) heard();
   });
 
   return () => {
     rotated.remove();
-    foreground.remove();
+    stopHearing();
   };
 }
 

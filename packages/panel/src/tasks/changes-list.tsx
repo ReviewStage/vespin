@@ -1,6 +1,7 @@
-import type { AgentChangedFile } from "@repo/features/agent-wire";
+import type { AgentChangedFile, ChangedFileStatus } from "@repo/features/agent-wire";
 import {
   filterFiles,
+  folderAndName,
   STATUS_LETTER,
   STATUS_WORDS,
   startsCollapsed,
@@ -37,6 +38,7 @@ import { ChevronRightIcon } from "lucide-react";
 import {
   type ComponentProps,
   type ReactNode,
+  type Ref,
   type RefObject,
   startTransition,
   useCallback,
@@ -47,6 +49,7 @@ import {
   useState,
 } from "react";
 import { coarsePointerNow } from "../coarse-pointer.js";
+import { DIFF_LIST } from "../code-type.js";
 import { useCopyToast } from "../copy-feedback.js";
 import type { DiffListDoor } from "./diff-list.js";
 import { PATH_COPY_WORDS } from "./file-menu.js";
@@ -133,6 +136,7 @@ export interface ChangesList {
   readonly query: string;
   readonly onQuery: (query: string) => void;
   readonly kept: readonly AgentChangedFile[];
+  readonly alone: boolean;
   readonly collapsed: (path: string) => boolean;
   readonly allCollapsed: boolean;
   readonly toggle: (path: string) => void;
@@ -158,6 +162,7 @@ export function useChangesList(
   marks?: ViewedMarks | undefined,
   onMinimize?: (() => void) | undefined,
   onToggleTree?: (() => void) | undefined,
+  alone = false,
 ): ChangesList {
   const [query, onQuery] = useState("");
   const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(new Map());
@@ -191,10 +196,11 @@ export function useChangesList(
       new Map(
         files.map((file) => [
           file.path,
-          chosenOr(chosen, file.path, startsCollapsed(file) || viewed?.(file.path) === true),
+          !alone &&
+            chosenOr(chosen, file.path, startsCollapsed(file) || viewed?.(file.path) === true),
         ]),
       ),
-    [files, chosen, viewed],
+    [files, chosen, viewed, alone],
   );
 
   const collapsed = useCallback((path: string) => folds.get(path) === true, [folds]);
@@ -337,6 +343,7 @@ export function useChangesList(
     query,
     onQuery,
     kept,
+    alone,
     collapsed,
     allCollapsed,
     toggle,
@@ -363,6 +370,16 @@ const HEAD_WORDS = {
   COLLAPSE: "Collapse file",
   ALL_HINT: "\u2325-click for all files",
 } as const;
+
+function FolderPart({ folder }: { folder: string }): React.JSX.Element {
+  return (
+    <ReplayPrivate>
+      <OneLine className="diff-list-folder text-muted-foreground" words={folder}>
+        <bdi>{folder}</bdi>
+      </OneLine>
+    </ReplayPrivate>
+  );
+}
 
 function PathParts({ path }: { path: string }): React.JSX.Element {
   const cut = path.lastIndexOf("/") + 1;
@@ -439,9 +456,27 @@ function FileHeadFrame({
   );
 }
 
+const STATUS_CLASS =
+  "file-view-status inline-flex h-ui-16 min-w-ui-16 flex-none items-center justify-center rounded-ui-6 bg-status-letter font-mono text-caption-inline font-ui-semibold text-attention data-[status=added]:text-complete data-[status=deleted]:text-danger data-[status=renamed]:text-working";
+
+export function StatusLetter({
+  status,
+  ref,
+}: {
+  status: ChangedFileStatus;
+  ref?: Ref<HTMLSpanElement> | undefined;
+}): React.JSX.Element {
+  return (
+    <span ref={ref} className={STATUS_CLASS} data-status={status}>
+      {STATUS_LETTER[status]}
+    </span>
+  );
+}
+
 export function FileHead({
   file,
   controls,
+  alone,
   collapsed,
   standing,
   onToggle,
@@ -450,6 +485,7 @@ export function FileHead({
 }: {
   file: AgentChangedFile;
   controls?: ReactNode;
+  alone: boolean;
   collapsed: boolean;
   standing: boolean;
   onToggle: () => void;
@@ -521,15 +557,9 @@ export function FileHead({
     />
   );
 
-  const letter = (
-    <span
-      ref={partAt(1)}
-      className="file-view-status inline-flex h-ui-16 flex-none items-center justify-center rounded-ui-6 bg-status-letter font-mono text-caption-inline font-ui-semibold text-attention data-[status=added]:text-complete data-[status=deleted]:text-danger data-[status=renamed]:text-working"
-      data-status={file.status}
-    >
-      {STATUS_LETTER[file.status]}
-    </span>
-  );
+  const { folder } = folderAndName(file.path);
+
+  const letter = <StatusLetter ref={partAt(1)} status={file.status} />;
 
   const pathCopy = (path: string, at: number, words: string, hint: string, moved: boolean) => (
     <span
@@ -541,12 +571,74 @@ export function FileHead({
         hint,
         <TextButton aria-label={`${hint}: ${path}`} onClick={() => copy(path, words)}>
           <span className="diff-list-path-words flex min-w-0">
-            <PathParts path={path} />
+            {alone && !moved && folder !== "" ? (
+              <FolderPart folder={folder} />
+            ) : (
+              <PathParts path={path} />
+            )}
           </span>
         </TextButton>,
       )}
     </span>
   );
+
+  const actions = (
+    <>
+      <span className="flex min-w-0 flex-initial font-mono">
+        {file.previousPath === null ? (
+          pathCopy(file.path, 3, PATH_COPY_WORDS.PATH_COPIED, PATH_COPY_WORDS.COPY_PATH, false)
+        ) : (
+          <>
+            {pathCopy(
+              file.previousPath,
+              2,
+              PATH_COPY_WORDS.PATH_COPIED,
+              PATH_COPY_WORDS.COPY_OLD_PATH,
+              true,
+            )}
+            <Text
+              as={TEXT_ELEMENT.SPAN}
+              variant={TEXT_VARIANT.INHERIT}
+              truncate
+              className="diff-list-folder text-muted-foreground"
+              aria-hidden="true"
+            >
+              {"\u00a0\u2192\u00a0"}
+            </Text>
+            {pathCopy(
+              file.path,
+              3,
+              PATH_COPY_WORDS.PATH_COPIED,
+              PATH_COPY_WORDS.COPY_NEW_PATH,
+              false,
+            )}
+          </>
+        )}
+      </span>
+      <LinesChanged additions={file.additions} deletions={file.deletions} />
+      {controls}
+    </>
+  );
+
+  const summaryLabel =
+    file.previousPath === null
+      ? `${STATUS_WORDS[file.status]} ${file.path}`
+      : `${STATUS_WORDS[file.status]} ${file.previousPath} to ${file.path}`;
+
+  if (alone) {
+    return (
+      <div
+        style={{ height: DIFF_LIST.HEADER_HEIGHT }}
+        className="diff-list-head box-border flex min-w-0 items-center gap-ui-8 border-0 border-b border-border bg-surface pr-ui-12 pl-ui-8 font-sans whitespace-nowrap text-foreground"
+      >
+        <span role="img" aria-label={summaryLabel} className="flex flex-none">
+          {letter}
+        </span>
+        <FileTypeIcon name={fileName(file.path)} className="size-control-icon flex-none" />
+        {actions}
+      </div>
+    );
+  }
 
   return (
     <FileHeadFrame
@@ -563,50 +655,10 @@ export function FileHead({
         setNear(true);
       }}
       lead={hinted(`${label} \u00b7 ${HEAD_WORDS.ALL_HINT}`, fold, FOLD_CHORD.ONE)}
-      actions={
-        <>
-          <span className="flex min-w-0 flex-initial font-mono">
-            {file.previousPath === null ? (
-              pathCopy(file.path, 3, PATH_COPY_WORDS.PATH_COPIED, PATH_COPY_WORDS.COPY_PATH, false)
-            ) : (
-              <>
-                {pathCopy(
-                  file.previousPath,
-                  2,
-                  PATH_COPY_WORDS.PATH_COPIED,
-                  PATH_COPY_WORDS.COPY_OLD_PATH,
-                  true,
-                )}
-                <Text
-                  as={TEXT_ELEMENT.SPAN}
-                  variant={TEXT_VARIANT.INHERIT}
-                  truncate
-                  className="diff-list-folder text-muted-foreground"
-                  aria-hidden="true"
-                >
-                  {"\u00a0\u2192\u00a0"}
-                </Text>
-                {pathCopy(
-                  file.path,
-                  3,
-                  PATH_COPY_WORDS.PATH_COPIED,
-                  PATH_COPY_WORDS.COPY_NEW_PATH,
-                  false,
-                )}
-              </>
-            )}
-          </span>
-          <LinesChanged additions={file.additions} deletions={file.deletions} />
-          {controls}
-        </>
-      }
+      actions={actions}
       onStand={onStand}
       onToggle={onToggle}
-      summaryLabel={
-        file.previousPath === null
-          ? `${STATUS_WORDS[file.status]} ${file.path}`
-          : `${STATUS_WORDS[file.status]} ${file.previousPath} to ${file.path}`
-      }
+      summaryLabel={summaryLabel}
     >
       {hinted(STATUS_WORDS[file.status], letter)}
       <FileTypeIcon name={fileName(file.path)} />

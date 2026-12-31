@@ -1,5 +1,7 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
 import type { CommentThreadHome } from "@repo/database/models/comment-threads";
+import { readTaskHeader } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -221,6 +223,16 @@ export function reviewAskMessage(ask: ReviewAsk): string {
   return [lead, ...each, "", doing].join("\n");
 }
 
+const isManagerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  taskId: string,
+  agentId: string,
+) {
+  const header = yield* hostedStoreOrUnavailable(readTaskHeader(yield* memberDb(userId), taskId));
+
+  return Option.isSome(header) && header.value.managerAgentId === agentId;
+});
+
 export const askableAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   home: CommentThreadHome,
@@ -230,7 +242,7 @@ export const askableAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { taskId, workspaceId } = home;
 
   const agent =
-    taskId === null
+    taskId === null || (yield* isManagerOf(userId, taskId, to.agentId))
       ? Option.filter(
           yield* hostedStoreOrUnavailable(readVisibleAgent(userId, to.agentId)),
           (found) => found.organizationId === workspaceId,

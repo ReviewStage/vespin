@@ -2,6 +2,7 @@ import { foundProviderGroups } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS, FEEDBACK_KIND } from "@repo/features/feedback";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
+import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { loadingWords } from "@repo/features/words";
 import {
   ConnectionRow,
@@ -11,13 +12,16 @@ import {
   ListSection,
   PUSH_ROW_GOES,
   PushRow,
+  ReadFailedSection,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
 } from "@repo/ui-native";
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
+import { CustomMcpSection } from "../../../integrations/custom-mcp-section.js";
 import { appWords } from "../../../integrations/integration-lines.js";
+import { useCustomMcpServers } from "../../../integrations/use-custom-mcp-servers.js";
 import { useIntegrations } from "../../../integrations/use-integrations-page.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 
@@ -29,9 +33,25 @@ const INTEGRATIONS_SYMBOL = GLYPH.PLUG;
 
 export default function IntegrationsScreen() {
   const router = useRouter();
-  const { statuses, page, rows } = useIntegrations();
+  const { statuses, page, listed } = useIntegrations();
   const [query, setQuery] = useState("");
-  const found = foundProviderGroups(rows, query);
+  const found = foundProviderGroups(listed, query);
+  const servers = useCustomMcpServers();
+  const tokens = searchTokens(query);
+  const searching = tokens.length > 0;
+
+  const foundServers = servers.data?.servers.filter((server) =>
+    matchesTokens([server.name], tokens),
+  );
+
+  const custom =
+    searching && foundServers?.length === 0 ? null : (
+      <CustomMcpSection
+        read={
+          foundServers === undefined ? servers : { ...servers, data: { servers: foundServers } }
+        }
+      />
+    );
 
   const open = (provider: IntegrationProvider) =>
     router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { provider } });
@@ -48,22 +68,14 @@ export default function IntegrationsScreen() {
   const body =
     statuses.answer === undefined ? (
       statuses.readFailed ? (
-        <EmptyState
-          title={INTEGRATIONS_PAGE_WORDS.READ_FAILED}
-          symbol={GLYPH.FAILED}
-          readFailed
-          retry={page.retry}
-        />
+        <SettingsForm>
+          <ReadFailedSection words={INTEGRATIONS_PAGE_WORDS.READ_FAILED} onRetry={page.retry} />
+          {custom}
+        </SettingsForm>
       ) : (
         <EmptyState title={READING} symbol={INTEGRATIONS_SYMBOL} loading />
       )
-    ) : rows.length === 0 ? (
-      <EmptyState
-        title={INTEGRATIONS_PAGE_WORDS.NONE_OFFERED}
-        symbol={INTEGRATIONS_SYMBOL}
-        action={request}
-      />
-    ) : found.length === 0 ? (
+    ) : searching && found.length === 0 && custom === null ? (
       <EmptyState
         title={INTEGRATIONS_PAGE_WORDS.NO_MATCH(query)}
         symbol={GLYPH.SEARCH}
@@ -71,6 +83,9 @@ export default function IntegrationsScreen() {
       />
     ) : (
       <SettingsForm>
+        {listed.length === 0 ? (
+          <ListSection footer={INTEGRATIONS_PAGE_WORDS.NONE_OFFERED}>{null}</ListSection>
+        ) : null}
         {found.map((group) => (
           <ListSection
             key={group.heading ?? ""}
@@ -95,6 +110,7 @@ export default function IntegrationsScreen() {
         <ListSection footer={CONNECTION_REQUEST_WORDS.LEAD}>
           <PushRow label={request.label} goes={PUSH_ROW_GOES.PAGE} onPress={request.onPress} />
         </ListSection>
+        {custom}
       </SettingsForm>
     );
 

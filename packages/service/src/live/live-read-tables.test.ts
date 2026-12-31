@@ -29,6 +29,10 @@ interface Unwatched {
 
 const UNWATCHED: readonly Unwatched[] = [
   {
+    tables: ["message_part"],
+    because: "a part is written in the transaction that moves its message's revision",
+  },
+  {
     tables: ["origin"],
     because: "an origin is written once, before the origin_link that brings it into a read",
   },
@@ -98,12 +102,8 @@ const UNWATCHED: readonly Unwatched[] = [
   {
     tables: ["agent"],
     reads: ["taskPages", "taskRecord"],
-    because: "an agent decides a page's reach only where the page is on no task",
-  },
-  {
-    tables: ["agent", "inbox_message", "task", "user"],
-    reads: ["later"],
-    because: "an item's words are read as the list moves, not on every write in the workspace",
+    because:
+      "an agent decides a page's reach only where the page is on no task, and the name on an edit waits for the task's next change",
   },
 ];
 

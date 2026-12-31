@@ -20,7 +20,6 @@ import {
   opacity,
   resizable,
   scaleEffect,
-  strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
 import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
@@ -36,6 +35,7 @@ import {
 } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { repositoryOwnerPictureUrl } from "@repo/features/tasks-model";
+import type { ConnectAgent } from "@repo/features/write-via";
 import { createContext, memo, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
@@ -45,12 +45,9 @@ import { HostedViews } from "./hosted-views.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
 import { cornerDot, replayPrivate, workingBreath } from "./interactions.js";
 import {
-  MANAGER_FACE_EDGE_WIDTH,
   MANAGER_FACE_EMOJI_SCALE,
   MANAGER_FACE_GLYPH_SCALE,
   managerFaceAsset,
-  managerFaceEdge,
-  managerFaceFill,
   managerFaceGlyph,
   managerFaceInk,
 } from "./manager-face-look.js";
@@ -76,6 +73,7 @@ import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
+import { APP_MARK, VIA_MARK } from "./via-mark-model.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 const FADED_OPACITY = 0.45;
@@ -128,8 +126,6 @@ export function ToneGlyph({
     />
   );
 }
-
-export const PRIVATE_WORD = "Private";
 
 export function PrivateMark() {
   const colors = useColors();
@@ -423,7 +419,6 @@ export const ManagerFace = memo(function ManagerFace({
   const colors = useColors();
   const dark = useColorScheme() === "dark";
   const disc = Math.max(FACE_DISC.LEAST, size * FACE_DISC.SCALE);
-  const edge = managerFaceEdge(dark);
   const glyph = managerFaceGlyph(face);
 
   return (
@@ -446,28 +441,16 @@ export const ManagerFace = memo(function ManagerFace({
           modifiers={[resizable(), frame({ width: size, height: size })]}
         />
       ) : (
-        <ZStack
+        <Text
           modifiers={[
+            font({ size: size * MANAGER_FACE_EMOJI_SCALE }),
+            lineLimit(1),
+            fixedSize(),
             frame({ width: size, height: size }),
-            ...(edge === undefined
-              ? []
-              : [
-                  strokeBorder({
-                    content: edge,
-                    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-                    shape: "circle",
-                    style: { lineWidth: MANAGER_FACE_EDGE_WIDTH },
-                  }),
-                ]),
           ]}
         >
-          <Circle modifiers={[foregroundStyle(managerFaceFill(face, dark))]} />
-          <Text
-            modifiers={[font({ size: size * MANAGER_FACE_EMOJI_SCALE }), lineLimit(1), fixedSize()]}
-          >
-            {emojiPresentation(face.emoji)}
-          </Text>
-        </ZStack>
+          {emojiPresentation(face.emoji)}
+        </Text>
       )}
       {working && seat === MANAGER_FACE_SEAT.MARK ? (
         <ZStack
@@ -496,6 +479,40 @@ export function HarnessMark({
   return (
     <Image
       assetName={HARNESS_MARK_ASSET[provider]}
+      modifiers={[
+        resizable(),
+        frame({ width: size, height: size }),
+        foregroundStyle(colors.TEXT),
+        accessibilityHidden(),
+      ]}
+    />
+  );
+}
+
+export function ConnectAppMark({
+  agent,
+  size,
+}: {
+  readonly agent: ConnectAgent;
+  readonly size: number;
+}) {
+  const colors = useColors();
+  const mark = APP_MARK[agent];
+
+  if (mark.kind === VIA_MARK.GLYPH) {
+    return (
+      <Image
+        {...glyphImage(mark.glyph)}
+        size={size}
+        color={colors.TEXT}
+        modifiers={[accessibilityHidden()]}
+      />
+    );
+  }
+
+  return (
+    <Image
+      assetName={mark.asset}
       modifiers={[
         resizable(),
         frame({ width: size, height: size }),

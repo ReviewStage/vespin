@@ -1,5 +1,14 @@
 import { Predicate, Schema } from "effect";
-import type { AccountDatabase, DeviceDatabase, MemberDatabase } from "./scoped-db.js";
+import type {
+  AccountDatabase,
+  DeviceDatabase,
+  MemberDatabase,
+  ScopedDatabase,
+} from "./scoped-db.js";
+
+export const ScopedDatabaseSchema = Schema.declare((value): value is ScopedDatabase =>
+  Predicate.hasProperty(value, "selectAgents"),
+);
 
 export const MemberDatabaseSchema = Schema.declare((value): value is MemberDatabase =>
   Predicate.hasProperty(value, "userId"),

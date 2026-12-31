@@ -5,6 +5,7 @@ import { Worker } from "node:worker_threads";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { PRODUCT_PLATFORM } from "../../../packages/features/src/analytics/index.js";
+import { DEVICE_KEPT_KINDS } from "../../../packages/host/src/device-stored.js";
 import {
   DESKTOP_COLLECTIONS_BUDGET_BYTES,
   DESKTOP_HELD_ROWS,
@@ -16,7 +17,6 @@ import {
 } from "../../../packages/host/src/kept-sqlite-remote.js";
 import { LocalDatabaseDriver } from "../../../packages/host/src/local-database.js";
 import { nodeSqliteDriverLayer } from "../../../packages/host/src/node/index.js";
-import { DEVICE_KEPT_KINDS } from "../../../packages/host/src/sync-switches.js";
 import type { MainProcessAsk } from "./account.js";
 import { firstSync } from "./client.js";
 

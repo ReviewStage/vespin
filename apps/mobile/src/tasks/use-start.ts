@@ -9,6 +9,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
 import { machineName } from "@repo/features/machine-name";
+import { connectedModels, modelsRunOn } from "@repo/features/model-connect";
 import {
   choiceAtModel,
   effortDescription,
@@ -24,6 +25,7 @@ import {
 import {
   type CatalogModel,
   type MacOffer,
+  MODEL_PROVIDERS,
   type ModelChoice,
   type ModelsAnswer,
   macsIn,
@@ -39,14 +41,16 @@ import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppHostRead } from "@repo/host/app-state";
-import {
-  selectAccount,
-  selectAgentDefault,
-  selectModels,
-  selectRepositoryList,
-} from "@repo/host/app-state-reads";
+import { selectAccount, selectAgentDefault } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import {
+  modelsQuery,
+  repositoryListQuery,
+  useAppState,
+  useHeld,
+  useHostActs,
+  useLiveRead,
+} from "@repo/host/react";
 import {
   CHOICE_MARK,
   type ModelOption,
@@ -54,14 +58,9 @@ import {
   type SpeedRowChoice,
   useServiceReached,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+
 import { randomUUID } from "expo-crypto";
 import { useMemo, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
-import { useHeld } from "../host/use-held.js";
-import { logRefused } from "../log-refused.js";
 import { useMenuRepositoryPictures } from "../menu-photos.js";
 import { useRecentTasks } from "./task-windows.js";
 import { useTasksWorkspace } from "./tasks-workspace.js";
@@ -86,6 +85,7 @@ export interface ModelPick {
   readonly pickModel: (model: string) => void;
   readonly pickEffort: (effort: string) => void;
   readonly speed: SpeedRowChoice | undefined;
+  readonly device: MacOffer | undefined;
   readonly devices: readonly MacOffer[];
   readonly failed: string | undefined;
   readonly retry: () => void;
@@ -103,6 +103,7 @@ export function modelOptions(
     provider: model.provider,
     terms,
     searchOnly,
+    disabled: model.credentialMissing === true,
     lead: { kind: CHOICE_MARK.HARNESS, provider: model.provider },
   }));
 }
@@ -119,48 +120,64 @@ export function effortOptions(
 }
 
 export function useDevicePlatform(deviceId: string | undefined): DevicePlatform | undefined {
-  const acts = useHostActs();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
-  const following = deviceId === undefined ? undefined : signedInAccountId(account);
-  useLiveFollow(following, () => acts[ACT_KIND.AGENTS_MODELS_FOLLOW]());
+  const accountId = signedInAccountId(useAppState(selectAccount));
   const workspaceId = useTasksWorkspace()?.id;
-  const { data } = useQuery({ ...appStateQuery, select: selectModels(workspaceId) });
+  const held = useHeld(modelsQuery(deviceId === undefined ? undefined : accountId, workspaceId));
 
-  if (deviceId === undefined) return undefined;
-
-  return data?.rows?.macs?.find((device) => device.deviceId === deviceId)?.platform;
+  return heldValue(held)?.macs?.find((device) => device.deviceId === deviceId)?.platform;
 }
 
 export function useModelCatalog(): ModelsAnswer | undefined {
-  return useModelsRead()?.rows;
+  return heldValue(useHeld(useShownModelsQuery()));
 }
 
-function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
-  const acts = useHostActs();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
-  useLiveFollow(signedInAccountId(account), () => acts[ACT_KIND.AGENTS_MODELS_FOLLOW]());
-  const workspaceId = useTasksWorkspace()?.id;
+export function useCatalogElsewhere(workspaceId: string | undefined): boolean {
+  const shown = useTasksWorkspace()?.id;
 
-  return useQuery({ ...appStateQuery, select: selectModels(workspaceId) }).data;
+  return workspaceId !== undefined && workspaceId !== shown;
 }
 
-export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice): ModelPick {
-  const acts = useHostActs();
-  const held = useModelsRead();
+function useShownModelsQuery() {
+  const accountId = signedInAccountId(useAppState(selectAccount));
+
+  return modelsQuery(accountId, useTasksWorkspace()?.id);
+}
+
+export function useModelPick(
+  workspaceId: string | undefined,
+  runsOn: string,
+  seed?: ModelChoice,
+): ModelPick {
+  const { held, retry } = useLiveRead(useShownModelsQuery());
   const reached = useServiceReached();
-  const read = held?.rows;
+  const read = heldValue(held);
 
-  const { data: fallback } = useQuery({
-    ...appStateQuery,
-    select: selectAgentDefault(workspaceId),
-  });
+  const fallback = useAppState(selectAgentDefault(workspaceId));
 
   const [picked, setPicked] = useState<ModelChoice | undefined>(seed);
-  const catalog = read?.models ?? NO_MODELS;
+
+  const devices = pickableMacs(
+    macsIn(read?.macs ?? NO_DEVICES, read?.teammateMacs, workspaceId),
+  ).filter((device) => device.setup === undefined);
+
+  const device = devices.find(({ deviceId }) => deviceId === runsOn);
+
+  const elsewhere = useCatalogElsewhere(workspaceId);
+
+  const catalog = useMemo(
+    () =>
+      modelsRunOn(read?.models, elsewhere ? { providers: MODEL_PROVIDERS } : device) ?? NO_MODELS,
+    [read?.models, elsewhere, device],
+  );
 
   const shown = picked ?? fallback;
   const model = shown === undefined ? undefined : readModelChoice(catalog, shown.model).base;
-  const models = useMemo(() => modelOptions(catalog, model), [catalog, model]);
+
+  const models = useMemo(
+    () => modelOptions(connectedModels(catalog, model), model),
+    [catalog, model],
+  );
+
   const speeds = shown === undefined ? undefined : speedRead(catalog, shown.model);
 
   const pickAt = (id: string) => {
@@ -187,13 +204,11 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
             picked: speeds.speed,
             onPick: (speed) => pickAt(speeds.idAt(speed)),
           },
-    devices: pickableMacs(macsIn(read?.macs ?? NO_DEVICES, read?.teammateMacs, workspaceId)).filter(
-      (device) => device.setup === undefined,
-    ),
-    failed: reached && held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
-    retry: () => {
-      acts[ACT_KIND.AGENTS_MODELS_RETRY]().catch(logRefused("Reading the models again"));
-    },
+    device,
+    devices,
+    failed:
+      reached && held.standing === HELD_STANDING.NEVER_FAILED ? MODELS_READ_FAILED : undefined,
+    retry: () => void retry(),
   };
 }
 
@@ -239,12 +254,10 @@ export interface WorkspaceRepositories {
 const NO_REPOSITORIES: readonly string[] = [];
 
 export function useWorkspaceRepositories(workspaceId: string | undefined): WorkspaceRepositories {
-  const acts = useHostActs();
-  useLiveFollow(workspaceId, (id) => acts[ACT_KIND.TASKS_REPOSITORIES_FOLLOW]({ workspaceId: id }));
-  const read = useHeld(useMemo(() => selectRepositoryList(workspaceId ?? ""), [workspaceId]));
-  const rows = heldValue(read);
-  const failed = read.standing === HELD_STANDING.NEVER_FAILED;
-  const live = read.standing === HELD_STANDING.LIVE;
+  const { held, retry } = useLiveRead(repositoryListQuery(workspaceId));
+  const rows = heldValue(held);
+  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
+  const live = held.standing === HELD_STANDING.LIVE;
 
   return useMemo(
     () => ({
@@ -252,14 +265,9 @@ export function useWorkspaceRepositories(workspaceId: string | undefined): Works
       read: rows !== undefined,
       live,
       failed,
-      retry: () => {
-        if (workspaceId === undefined) return;
-        acts[ACT_KIND.TASKS_REPOSITORIES_RETRY]({ workspaceId }).catch(
-          logRefused("Reading the repositories again"),
-        );
-      },
+      retry: () => void retry(),
     }),
-    [rows, live, failed, workspaceId, acts],
+    [rows, live, failed, retry],
   );
 }
 

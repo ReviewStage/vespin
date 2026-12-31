@@ -19,13 +19,19 @@ export interface DescriptionCommentsControl {
   readonly pageId?: string;
   readonly holder?: CommentHolder;
   readonly shownBy?: string;
+  readonly to?: string;
+  readonly toTaskId?: string;
   readonly threads: readonly DescriptionCommentThread[];
   readonly read: boolean;
   readonly failed: boolean;
   readonly onRetry: () => void;
   readonly notes: ReadonlyMap<string, string>;
   readonly start: (start: DescriptionCommentStart) => Promise<CommentStarted>;
-  readonly act: (threadId: string, action: DescriptionCommentActionRequest) => Promise<boolean>;
+  readonly act: (
+    threadId: string,
+    action: DescriptionCommentActionRequest,
+    emoji?: string,
+  ) => Promise<boolean>;
   readonly look?: (threadId: string, readMark: ReadMark) => void;
 }
 

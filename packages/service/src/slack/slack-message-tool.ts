@@ -29,6 +29,7 @@ import { type ManagerChatAttachment, SLACK_UNSENT } from "@repo/features/manager
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { type RecordingMark, recordingComparisonLabelSchema } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { isLowercaseUuid, isRecord, type WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
@@ -92,6 +93,7 @@ const SLACK_MESSAGE_REFUSAL = {
   UNREADABLE: `Not sent: pass text, one short message of at most ${SLACK_MESSAGE_CHARS} characters, at most one of channel and member, and at most ${SLACK_MESSAGE_FILES} files.`,
   NO_THREAD:
     "Not sent: no Slack thread speaks for you, so name a channel or a member, with thread, or answer in your final message as you would anywhere else.",
+  MANAGER_WITHOUT_PLACE: `Not sent: a Manager names where each message goes: pass channel, or member for a DM, with thread, the ts of a message to reply under or "${NEW_THREAD}" to post at the top level of that channel or DM.`,
   PLACE_WITHOUT_THREAD: `Not sent: thread is required with channel or member: pass the ts of a message to reply under, or "${NEW_THREAD}" to post at the top level of that channel or DM.`,
   NEW_WITHOUT_PLACE: `Not sent: thread "${NEW_THREAD}" needs a channel or a member to post in: name one, or leave thread out to reply in your own Slack thread.`,
   NOT_MEMBER: "Not sent: that member is no member of your workspace.",
@@ -99,6 +101,9 @@ const SLACK_MESSAGE_REFUSAL = {
   NO_APP:
     "Not sent: you speak in Slack only through your own Slack app, and it is not connected. Your message stands in your chat instead, with a Connect button under it, so do not send it again.",
   NOT_AGENT: "Not sent: only a coding agent sends a Slack message.",
+  CHIEF_OF_STAFF: `Not sent: a Chief of Staff is private to its owner, so other members cannot open it or reply to it. Pass your owner as member to DM them; answer a Slack thread mirrored in your chat with ${AGENT_TOOL.SEND_TO_USER}.`,
+  PRIVATE_MANAGER:
+    "Not sent: a Manager with limited access and the agents on its tasks send nothing in Slack.",
 } as const;
 
 const SLACK_FILE_REFUSAL = {
@@ -132,7 +137,8 @@ const SEND_SLACK_MESSAGE_INPUT = Schema.Struct({
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty()),
       `A channel the bot is in, by the id or name ${AGENT_TOOL.LIST_SLACK_CHANNELS} answered; ` +
-        "leave it and member out for your own Slack thread.",
+        "a coding agent leaves it and member out for its own Slack thread, and a Manager always " +
+        "names one of them.",
     ),
   ),
   member: Schema.optionalKey(
@@ -145,7 +151,7 @@ const SEND_SLACK_MESSAGE_INPUT = Schema.Struct({
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty()),
       `Required with channel or member: the \`ts\` of a message to reply under, or "${NEW_THREAD}" to post at the top level of that channel or DM. ` +
-        "With neither, leave it out to reply in your own Slack thread, or pass the `ts` of another message in its channel.",
+        "With neither, a coding agent leaves it out to reply in its own Slack thread, or passes the `ts` of another message in its channel.",
     ),
   ),
   files: Schema.optionalKey(
@@ -183,10 +189,10 @@ const readInput = Schema.decodeUnknownResult(SEND_SLACK_MESSAGE_INPUT);
 export const SEND_SLACK_MESSAGE_TOOL = {
   name: AGENT_TOOL.SEND_SLACK_MESSAGE,
   description:
-    "Send one message as the Slack bot: in the Slack thread you were started from or last " +
-    "written in where you name no place, in a channel the bot is in, or to a workspace member " +
-    "as a DM. With a channel or a member, `thread` says which message to reply under or that " +
-    "yours is a new one. Any `files` you made are shared under it. " +
+    "Send one message as the Slack bot: in a channel the bot is in, to a workspace member as a " +
+    "DM, or, for a coding agent that names no place, in the Slack thread it was started from or " +
+    "last written in. A Manager always names a channel or a member. With a channel or a member, " +
+    "`thread` says which message to reply under or that yours is a new one. Any `files` you made are shared under it. " +
     "Nothing reaches Slack unless you send it: not your inbox threads, and not what you show " +
     `with ${AGENT_TOOL.SHOW_MEDIA}. DM a member yourself only where a ping is worth it, such ` +
     "as an ask that blocks your work, in your own words. A reply in the thread your message " +
@@ -222,6 +228,10 @@ function openedIn(agent: Agent, clientKey: string) {
     : recordingPlaceOf(agent, undefined);
 }
 
+function repliedUnder(input: SendSlackMessageInput): string | undefined {
+  return input.thread === NEW_THREAD ? undefined : input.thread;
+}
+
 const postedMessage = Effect.fn("web/slackAgentPost")(function* (
   reach: SlackReach,
   clientKey: string,
@@ -254,7 +264,12 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
   };
 
   let posted: Option.Option<SlackMessage>;
-  const under = input.thread === NEW_THREAD ? undefined : input.thread;
+
+  const under =
+    agent.kind === AGENT_KIND.MANAGER && Option.isSome(reach.thread)
+      ? reach.thread.value.threadTs
+      : repliedUnder(input);
+
   let threadTs = under;
   let keptFor: string;
 
@@ -549,13 +564,18 @@ const unsentInChat = Effect.fn("web/slackAgentUnsent")(function* (
   return agentToolRejected(SLACK_MESSAGE_REFUSAL.NO_APP);
 });
 
-function readSend(input: UnparsedWireValue): Result.Result<SendSlackMessageInput, string> {
+function readSend(
+  input: UnparsedWireValue,
+  manager: boolean,
+): Result.Result<SendSlackMessageInput, string> {
   if (isRecord(input)) {
     const { channel, member, thread } = input;
     const placed = channel !== undefined || member !== undefined;
     const said = Predicate.isString(thread) ? thread.trim() : "";
 
     if (placed && said === "") return Result.fail(SLACK_MESSAGE_REFUSAL.PLACE_WITHOUT_THREAD);
+
+    if (!placed && manager) return Result.fail(SLACK_MESSAGE_REFUSAL.MANAGER_WITHOUT_PLACE);
 
     if (!placed && said === NEW_THREAD) {
       return Result.fail(SLACK_MESSAGE_REFUSAL.NEW_WITHOUT_PLACE);
@@ -576,23 +596,46 @@ function readSend(input: UnparsedWireValue): Result.Result<SendSlackMessageInput
   return Result.succeed(read.success);
 }
 
+const privacyRefusal = Effect.fn("web/slackPrivacyRefusal")(function* (
+  agent: Agent,
+  input: SendSlackMessageInput,
+) {
+  if (agent.privateManagerId !== null) return SLACK_MESSAGE_REFUSAL.PRIVATE_MANAGER;
+
+  if (!isChiefOfStaff(agent)) return undefined;
+
+  if (input.member === undefined) return SLACK_MESSAGE_REFUSAL.CHIEF_OF_STAFF;
+  const member = yield* namedMember(input.member, agent.organizationId);
+
+  if (Option.isNone(member)) return SLACK_MESSAGE_REFUSAL.NOT_MEMBER;
+
+  return member.value === agent.userId ? undefined : SLACK_MESSAGE_REFUSAL.CHIEF_OF_STAFF;
+});
+
 export function runSendSlackMessage(
   call: Pick<AgentCall, "caller" | "clientKey">,
   input: UnparsedWireValue,
   sandbox: InboxSandboxDoor,
 ): Effect.Effect<WireRecord, never, SlackBot | DatabaseServices> {
-  const read = readSend(input);
-
-  if (Result.isFailure(read)) return Effect.succeed(agentToolRejected(read.failure));
-
   const agent = callerAgent(call.caller);
 
   if (agent === undefined)
     return Effect.succeed(agentToolRejected(SLACK_MESSAGE_REFUSAL.NOT_AGENT));
 
+  const read = readSend(input, agent.kind === AGENT_KIND.MANAGER);
+
+  if (Result.isFailure(read)) return Effect.succeed(agentToolRejected(read.failure));
+
   return orStoreRefusal(
     Effect.gen(function* () {
-      const reached = yield* reachSlack(agent, SLACK_USE.POST);
+      const refused = yield* privacyRefusal(agent, read.success);
+
+      if (refused !== undefined) return agentToolRejected(refused);
+
+      const reached = yield* reachSlack(agent, SLACK_USE.POST, {
+        channel: read.success.channel,
+        ts: repliedUnder(read.success),
+      });
 
       if (Result.isFailure(reached)) {
         return reached.failure === SLACK_REACH_REFUSAL.MANAGER_NOT_CONNECTED

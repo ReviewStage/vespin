@@ -143,7 +143,7 @@ export function useVirtualFind(input: {
       at: -1,
       details: true,
       left: 0,
-      folds: new Set<HTMLDetailsElement>(),
+      folds: new Set<HTMLElement>(),
       painting: NO_PAINTING,
       pending: false,
       drawn: new Map<string, number>(),

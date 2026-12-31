@@ -1,5 +1,5 @@
 import { DateTime, Option, Schema } from "effect";
-import { dayOf, dayStart } from "./day-range.js";
+import { dayOf, dayStart, dayStartIn } from "./day-range.js";
 import { typedTaskKeyOf } from "./workspace-key.js";
 
 export const MESSAGE_SEARCH_QUERY_BOUNDS = {
@@ -377,17 +377,9 @@ function isMessageSearchable(parsed: ParsedMessageSearch): boolean {
   return searchesMessageText(parsed.text) || scopesMessageSearch(parsed.filters);
 }
 
-function dayStartIn(day: string, zone: string): number | undefined {
-  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
-
+function dayStartMs(day: string, zone: string): number | undefined {
   return Option.getOrUndefined(
-    Option.map(
-      DateTime.makeZoned(
-        { year, month, day: date },
-        { timeZone: zone, adjustForTimeZone: true, disambiguation: "compatible" },
-      ),
-      DateTime.toEpochMillis,
-    ),
+    Option.map(DateTime.zoneMakeNamed(zone), (named) => dayStartIn(day, named).getTime()),
   );
 }
 
@@ -395,8 +387,8 @@ function messageSearchFiltersWire(
   filters: MessageSearchFilters,
   zone: string,
 ): MessageSearchWireFilters {
-  const after = filters.after === undefined ? undefined : dayStartIn(filters.after, zone);
-  const before = filters.before === undefined ? undefined : dayStartIn(filters.before, zone);
+  const after = filters.after === undefined ? undefined : dayStartMs(filters.after, zone);
+  const before = filters.before === undefined ? undefined : dayStartMs(filters.before, zone);
 
   return {
     ...(filters.from.length === 0 ? undefined : { from: filters.from }),

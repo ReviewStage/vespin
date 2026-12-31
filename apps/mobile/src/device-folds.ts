@@ -5,7 +5,7 @@ import {
 } from "@repo/features/view-choice-wire";
 import { heldValue, useHeldValue } from "@repo/ui-native";
 import { Option, Schema } from "effect";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { Settings } from "react-native";
 import { useViewChoice } from "./view-choices.js";
 
@@ -58,8 +58,11 @@ export function useDeviceFold<Key extends ViewChoiceKey>(
     keepFold(fold, seed ?? initial);
   }, [unseeded, answered, seed, initial, fold]);
 
-  const change = (changed: (standing: ViewChoiceValue<Key>) => ViewChoiceValue<Key>) =>
-    keepFold(fold, changed(fold.held.read() ?? seed ?? initial));
+  const change = useCallback(
+    (changed: (standing: ViewChoiceValue<Key>) => ViewChoiceValue<Key>) =>
+      keepFold(fold, changed(fold.held.read() ?? seed ?? initial)),
+    [fold, seed, initial],
+  );
 
   return [onDevice ?? seed ?? initial, change];
 }

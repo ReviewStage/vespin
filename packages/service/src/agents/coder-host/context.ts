@@ -1,6 +1,11 @@
-import type { AgentContextRow } from "@repo/database/models/agent-store";
+import type { Agent, AgentContextRow } from "@repo/database/models/agent-store";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
-import { type AgentContext, CONTEXT_WINDOW, type ContextWindow } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  type AgentContext,
+  CONTEXT_WINDOW,
+  type ContextWindow,
+} from "@repo/features/agent-wire";
 import { COMPACTS_AT, type CompactsAt, HARNESS_SPEC } from "@repo/features/harness-spec";
 import type { OfferedModel } from "../../providers/model-catalog.js";
 import { CODER } from "./bounds.js";
@@ -20,6 +25,19 @@ export function contextWindowOf(
   return model?.contextWindow ?? CODER.FALLBACK_CONTEXT_WINDOW_TOKENS;
 }
 
+export const STAGE_ORGANIZATION_ID = "i0QGyeSrQmdmhhCPtm0COGPXimstsD1e";
+
+const STAGE_MANAGER_COMPACT_WINDOW_TOKENS = 200_000;
+
+export function compactWindowOf({
+  organizationId,
+  kind,
+}: Pick<Agent, "organizationId" | "kind">): number | undefined {
+  return organizationId === STAGE_ORGANIZATION_ID && kind === AGENT_KIND.MANAGER
+    ? STAGE_MANAGER_COMPACT_WINDOW_TOKENS
+    : undefined;
+}
+
 const THRESHOLD_OF = {
   [COMPACTS_AT.RESERVE]: (windowTokens: number) =>
     windowTokens - CODER.CLAUDE_CODE_COMPACTION_RESERVE_TOKENS,
@@ -35,13 +53,21 @@ function compactionThresholdOf(windowTokens: number, runtime: ConversationRuntim
 }
 
 export function agentContextOf(
+  agent: Pick<Agent, "organizationId" | "kind">,
   row: AgentContextRow,
-  windowTokens: number,
+  modelWindowTokens: number,
   runtime: ConversationRuntime,
 ): AgentContext | undefined {
   const step = row.lastStep;
 
   if (step === null) return undefined;
+
+  const compactWindow =
+    runtime !== CONVERSATION_RUNTIME.RETIRED && HARNESS_SPEC[runtime].takesCompactWindow
+      ? compactWindowOf(agent)
+      : undefined;
+
+  const windowTokens = Math.min(modelWindowTokens, compactWindow ?? modelWindowTokens);
   const compacted = row.compactedAt !== null;
 
   return {

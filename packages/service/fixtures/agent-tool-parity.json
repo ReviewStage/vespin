@@ -145,6 +145,7 @@
         "contextWindow",
         "pinned",
         "disabledServers",
+        "personalName",
         "face",
         "instructions"
       ],
@@ -163,6 +164,8 @@
         "body.face",
         "body.instructions",
         "body.credentialSource",
+        "body.personalName",
+        "body.background",
         "body.model",
         "body.effort",
         "body.contextWindow"
@@ -188,11 +191,13 @@
       "operation": "tasks.list",
       "byteEqual": false,
       "handWrittenInputs": [
+        "include",
         "nameContains",
         "repository",
         "manager",
         "status",
         "assignee",
+        "parentTaskId",
         "offset"
       ],
       "generatedInputs": [
@@ -417,10 +422,13 @@
         "body.clientKey",
         "body.words",
         "body.attachments",
+        "body.to",
         "body.held",
         "body.along",
         "body.entry",
-        "body.keep"
+        "body.keep",
+        "body.kind",
+        "body.reacted"
       ],
       "changedInputs": []
     },
@@ -513,7 +521,8 @@
       "handWrittenInputs": [],
       "generatedInputs": [],
       "changedInputs": [
-        "feedback"
+        "feedback",
+        "replyTo"
       ]
     },
     "chat_read_messages": {
@@ -559,6 +568,7 @@
       "byteEqual": false,
       "handWrittenInputs": [
         "template",
+        "sharedWith",
         "fromMessage",
         "propose"
       ],
@@ -567,21 +577,23 @@
         "idempotencyKey",
         "workspaceId",
         "repositories",
-        "runsOn",
-        "proposal"
+        "proposal",
+        "privateTo"
       ],
       "changedInputs": [
         "name",
+        "personalName",
         "face",
         "instructions",
         "model",
         "effort",
-        "privateTo"
+        "runsOn"
       ],
       "changedRequired": [
         "name",
         "model",
-        "effort"
+        "effort",
+        "runsOn"
       ]
     }
   },
@@ -637,6 +649,8 @@
       "send_slack_message",
       "read_slack",
       "react_slack",
+      "list_discord_channels",
+      "read_discord",
       "draft_mcp_server",
       "schedule_wakeup",
       "chat_send",

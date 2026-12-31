@@ -7,6 +7,7 @@ import { HOST_UNINSTALL_COMMAND, hostInstallCommand } from "@repo/features/host-
 import type { MachineLine } from "@repo/features/machine-live";
 import { isThisMac, listedMachineOf, machineName, THIS_MAC } from "@repo/features/machine-name";
 import {
+  ADD_MACHINE_WORDS,
   type HostStanding,
   MACHINE_SETTINGS_WORDS,
   MACHINE_STANDING_WORDS,
@@ -94,11 +95,7 @@ import { SwitchRow } from "./switch-row.js";
 
 const WORDS = {
   NONE: MACHINES_WORDS.NONE,
-  INSTALL_LABEL: "Run this on a Mac or Linux server",
-  APPROVE: "Open the link it prints, and approve its code",
   INSTALL_FIELD: "Install command",
-  WAITING: "Waiting for a machine to connect",
-  CONNECTED: "is connected.",
 } as const;
 
 const HOSTS_SKELETON: readonly SettingsRowSkeletonLayout[] = [
@@ -180,11 +177,11 @@ function turnOnFailedWords(answer: ThisMacHostSetAnswerView | undefined): string
 
 type DeleteFoldersWordsResult = { readonly label: string; readonly detail: string };
 
-const KEPT_VMS_WORDS =
-  "Left unchecked, its VMs are stopped and kept, and a paused one stays paused, keeping its memory on disk.";
+const DELETED_WORK_WORDS =
+  "Work in them that wasn't pushed is lost. Leave this unchecked to keep them on this Mac.";
 
 const KEPT_DEVICE_VMS_WORDS =
-  "Its VMs are deleted either way, and work in them that wasn't pushed goes with them.";
+  "Its agents' virtual machines are deleted either way, and work in them that wasn't pushed is lost.";
 
 function keptDeviceFoldersWords(count: number): DeleteFoldersWordsResult {
   return {
@@ -196,14 +193,14 @@ function keptDeviceFoldersWords(count: number): DeleteFoldersWordsResult {
 function deleteFoldersWords(count: number): DeleteFoldersWordsResult {
   if (count === 0) {
     return {
-      label: "Delete any VMs it ran agents in",
-      detail: `Work in them that wasn't pushed goes with them. ${KEPT_VMS_WORDS}`,
+      label: "Delete its agents' virtual machines",
+      detail: DELETED_WORK_WORDS,
     };
   }
 
   return {
-    label: `Delete its agents' ${count === 1 ? "folder" : `${count} folders`} in ~/.vespin/agents and any VMs it ran agents in`,
-    detail: `Work in them that wasn't pushed goes with them. ${KEPT_VMS_WORDS}`,
+    label: `Delete its agents' ${count === 1 ? "folder" : `${count} folders`} in ~/.vespin/agents and their virtual machines`,
+    detail: DELETED_WORK_WORDS,
   };
 }
 
@@ -413,13 +410,16 @@ function AddHostSection({
   installScriptUrl: string;
   joined: string | undefined;
 }): React.JSX.Element {
-  useAnnounce(ANNOUNCE.POLITE, joined === undefined ? "" : `${joined} ${WORDS.CONNECTED}`);
+  useAnnounce(
+    ANNOUNCE.POLITE,
+    joined === undefined ? "" : `${joined} ${ADD_MACHINE_WORDS.CONNECTED}`,
+  );
 
   return (
     <SettingsSection {...settingsSectionHead(SECTION.ADD_HOSTS)}>
       <SettingsBlock>
-        <OutsideSteps waiting={joined === undefined ? WORDS.WAITING : undefined}>
-          <Step number={1} title={WORDS.INSTALL_LABEL} state={STEP_STATE.CURRENT}>
+        <OutsideSteps waiting={joined === undefined ? ADD_MACHINE_WORDS.WAITING : undefined}>
+          <Step number={1} title={ADD_MACHINE_WORDS.INSTALL} state={STEP_STATE.CURRENT}>
             <CopyField
               label={WORDS.INSTALL_FIELD}
               value={hostInstallCommand(installScriptUrl)}
@@ -429,13 +429,13 @@ function AddHostSection({
               prompt={COPY_FIELD_PROMPT.SHELL}
             />
           </Step>
-          <Step number={2} title={WORDS.APPROVE} state={STEP_STATE.CURRENT} />
+          <Step number={2} title={ADD_MACHINE_WORDS.APPROVE} state={STEP_STATE.CURRENT} />
         </OutsideSteps>
       </SettingsBlock>
       {joined === undefined ? null : (
         <SettingsLine>
           <SettingsRowStateLine state={SETTINGS_ROW_STATE.PLAIN}>
-            <ReplayPrivate>{joined}</ReplayPrivate> {WORDS.CONNECTED}
+            <ReplayPrivate>{joined}</ReplayPrivate> {ADD_MACHINE_WORDS.CONNECTED}
           </SettingsRowStateLine>
         </SettingsLine>
       )}
@@ -665,7 +665,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
     const machine = machineOfId(id);
 
     return machine === undefined ? null : (
-      <MachineAgentRows machine={machine} apps={machineSettings.appsOf(machine.id)} />
+      <MachineAgentRows machine={machine} looks={machineSettings.looksOf(machine.id)} />
     );
   };
 

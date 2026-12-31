@@ -1,4 +1,4 @@
-import { expect, it, vi } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { member } from "@repo/database/schemas/auth";
 import type { TestTenant } from "@repo/database/testing";
@@ -66,8 +66,6 @@ const OWNED: readonly Gated[] = [
   [["workspaces", "transfer"], ({ userId }) => ({ userId })],
   [["workspaces", "delete"], () => ({})],
 ];
-
-vi.stubEnv("BETTER_AUTH_SECRET", "isolation-test-secret-with-enough-length");
 
 const refusesTeammate = (role: WorkspaceRole, [path, input]: Gated) =>
   Effect.gen(function* () {

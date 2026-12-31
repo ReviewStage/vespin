@@ -72,6 +72,8 @@ export function useChatRowActions({
 }: ChatRowOffers): ChatRowActions {
   const marks = useChatMarkOffers(message, react, pin);
   const own = message.authorUserId !== null && message.authorUserId === readerId;
+  const byPerson = message.authorKind === MANAGER_CHAT_AUTHOR.PERSON;
+  const key = { agentId, messageId: message.id };
   const askItem = useChatAsks()?.byMessage.get(message.id);
 
   const actions = useMessageActions({
@@ -84,10 +86,8 @@ export function useChatRowActions({
       pictures: message.attachments,
       askItem,
       versions: message.editedAt === null ? undefined : { agentId, message },
-      sent:
-        message.authorKind === MANAGER_CHAT_AUTHOR.PERSON
-          ? { agentId, messageId: message.id }
-          : undefined,
+      sent: byPerson ? key : undefined,
+      createdBy: byPerson ? undefined : key,
     },
   });
 
@@ -96,6 +96,7 @@ export function useChatRowActions({
   return {
     bar: null,
     contextMenu: undefined,
+    forwards: false,
     held: false,
     menu: actions.menu,
     editor: <ChatRowEditor message={message} answer={answer} edit={edit} />,

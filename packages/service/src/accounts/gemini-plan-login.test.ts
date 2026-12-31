@@ -1,33 +1,56 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { it } from "@effect/vitest";
+import { agyPath } from "@repo/agent-runner/agy-install";
 import { RUNNER_ENV } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { recordGeminiPlanLoginSandbox } from "@repo/database/models/gemini-plan-login-store";
 import { openProviderKey } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
-import { sandboxReleaseTombstoneTable } from "@repo/database/schemas";
-import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
+import { sandboxPoolTable, sandboxReleaseTombstoneTable } from "@repo/database/schemas";
+import {
+  accountGeminiPlanLogin,
+  accountProviderKey,
+} from "@repo/database/schemas/account-provider-key";
 import { member, organization } from "@repo/database/schemas/auth";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import {
   GEMINI_PLAN_LOGIN,
+  GEMINI_PLAN_LOGIN_FAILURE_MESSAGE,
+  GEMINI_PLAN_REFUSAL,
+  geminiPlanRefusalMessage,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
-import { SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
-import { MEMORY_CALL, type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
-import type { WireBoundaryInput } from "@repo/wire";
+import {
+  SANDBOX_IDS,
+  SandboxRegistry,
+  type SandboxService,
+  SandboxUnavailable,
+} from "@repo/sandbox";
+import {
+  MEMORY_CALL,
+  type MemoryCommand,
+  type MemorySandboxHooks,
+  memorySandbox,
+} from "@repo/sandbox/testing";
+import { SANDBOX_PROVIDER, type WireBoundaryInput } from "@repo/wire";
 import {
   HTTP_STATUS,
   jsonResponse,
   type RecordedRequest,
   recordingHttpClient,
+  temporaryDirectory,
 } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import {
   Cause,
   Clock,
+  ConfigProvider,
   Deferred,
   Effect,
   Fiber,
@@ -125,50 +148,79 @@ const loginCommand = (commands: readonly MemoryCommand[]) =>
 const loginAsk = (login: MemoryCommand | undefined) =>
   login === undefined ? undefined : pastCredentialFolder(login.ask);
 
+const agyHomeIn = (command: MemoryCommand, folder: string) => {
+  const agy = join(folder, "agy");
+  writeFileSync(agy, '#!/bin/sh\nprintf %s "$HOME"\n', { mode: 0o755 });
+
+  const script = (command.ask.args.at(-1) ?? "")
+    .replaceAll(agyPath(), agy)
+    .replace(`exec > '${AGY_PATH.OUTPUT}' 2>&1`, "")
+    .replace("cd '/home/agent'", `cd '${folder}'`);
+
+  return execFileSync("sh", ["-c", script], {
+    env: { PATH: process.env.PATH, HOME: "/home/agent" },
+    encoding: "utf8",
+  });
+};
+
 const agySandbox = (
   agy: {
     writesLogin: boolean;
     tokenFile: string;
     authStateFile: string;
     usage: string | undefined;
+    usageError: string;
+    printed: string | undefined;
     deletes: boolean;
   },
   starts: boolean,
+  hooks: MemorySandboxHooks = {},
+  config: Parameters<typeof memorySandbox>[1] = {},
 ) => {
-  const sandbox = memorySandbox({
-    refuse: (call) => {
-      if (call === MEMORY_CALL.START && !starts) return { message: "the box ran nothing" };
+  const sandbox = memorySandbox(
+    {
+      ...hooks,
+      refuse: (call) => {
+        if (call === MEMORY_CALL.START && !starts) return { message: "the box ran nothing" };
 
-      return call === MEMORY_CALL.DESTROY && !agy.deletes
-        ? { message: "the box was not deleted" }
-        : undefined;
+        return call === MEMORY_CALL.DESTROY && !agy.deletes
+          ? { message: "the box was not deleted" }
+          : undefined;
+      },
+      run: (command) => {
+        const script = command.ask.args.at(-1) ?? "";
+        const coded = loginCommand(sandbox.state.commands)?.input.includes(`${CODE}\n`) === true;
+
+        if (script === `cat '${AGY_PATH.OUTPUT}'`)
+          return agy.printed === undefined
+            ? { exitCode: 1, stdout: "", stderr: "" }
+            : { exitCode: 0, stdout: agy.printed, stderr: "" };
+
+        if (
+          script.includes(`base64 -w0 '${AGY_PATH.TOKEN}'`) &&
+          script.includes(AGY_PATH.AUTH_STATE)
+        ) {
+          const lines =
+            coded && agy.writesLogin
+              ? [agy.tokenFile, agy.authStateFile].map((file) =>
+                  Buffer.from(file).toString("base64"),
+                )
+              : ["", ""];
+
+          return { exitCode: 0, stdout: `${lines.join("\n")}\n`, stderr: "" };
+        }
+
+        if (script.endsWith("usage --json")) {
+          return agy.usage === undefined
+            ? { exitCode: 1, stdout: "", stderr: agy.usageError }
+            : { exitCode: 0, stdout: agy.usage, stderr: "" };
+        }
+
+        return { exitCode: 1, stdout: "", stderr: "" };
+      },
     },
-    run: (command) => {
-      const script = command.ask.args.at(-1) ?? "";
-      const coded = loginCommand(sandbox.state.commands)?.input.includes(`${CODE}\n`) === true;
-
-      if (script === `cat '${AGY_PATH.OUTPUT}'`)
-        return { exitCode: 0, stdout: PRINTED, stderr: "" };
-
-      if (
-        script.includes(`base64 -w0 '${AGY_PATH.TOKEN}'`) &&
-        script.includes(AGY_PATH.AUTH_STATE)
-      ) {
-        const lines =
-          coded && agy.writesLogin
-            ? [agy.tokenFile, agy.authStateFile].map((file) => Buffer.from(file).toString("base64"))
-            : ["", ""];
-
-        return { exitCode: 0, stdout: `${lines.join("\n")}\n`, stderr: "" };
-      }
-
-      if (script.endsWith("usage --json") && agy.usage !== undefined) {
-        return { exitCode: 0, stdout: agy.usage, stderr: "" };
-      }
-
-      return { exitCode: 1, stdout: "", stderr: "" };
-    },
-  });
+    config,
+  );
 
   return sandbox;
 };
@@ -196,6 +248,7 @@ const openAccounts = (
   agentBase = baseGiven,
   userinfo: (request: RecordedRequest) => Response | Promise<Response> = () =>
     jsonResponse({ email: "alice@example.com" }),
+  onInstabox = false,
 ) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -221,10 +274,20 @@ const openAccounts = (
       tokenFile: TOKEN_FILE,
       authStateFile: AUTH_STATE_FILE,
       usage: undefined,
+      usageError: "",
+      printed: PRINTED,
       deletes: true,
     };
 
-    const sandbox = agySandbox(agy, starts);
+    const sandbox = onInstabox
+      ? agySandbox(
+          agy,
+          starts,
+          { pauses: true, fixedLifetime: true },
+          { name: SANDBOX_PROVIDER.INSTABOX, ids: SANDBOX_IDS.OPAQUE },
+        )
+      : agySandbox(agy, starts);
+
     const http = recordingHttpClient(userinfo);
     const deferred = keptAfterResponse();
     const logged: string[] = [];
@@ -278,6 +341,50 @@ const openAccounts = (
 
     return { owner, other, workspace, sandbox, agy, http, ask, logged, deferred };
   });
+
+const pooledAccounts = Effect.gen(function* () {
+  const accounts = yield* openAccounts(true, true, baseGiven, undefined, true);
+  const { service, registry } = accounts.sandbox;
+  const namespace = `login-${randomUUID()}-`;
+  const pool = { provider: service.provider, namespace, snapshotId: BASE.snapshotId };
+  const db = yield* Database;
+
+  const box = yield* service.create({ label: "pooled", from: BASE, tags: {}, env: {} });
+  yield* service.pause(box);
+  yield* db
+    .insert(sandboxPoolTable)
+    .values({ ...pool, sandboxName: box.name, createdAt: new Date(0) });
+
+  const start = (userId: string, later = false, over: Partial<SandboxService> = {}) => {
+    const api = { ...service, namespace, ...over };
+
+    const sandboxes = Layer.merge(
+      Layer.succeed(SandboxRegistry, { ...registry, cloud: () => Effect.succeed(api) }),
+      ConfigProvider.layer(ConfigProvider.fromUnknown({ SANDBOX_POOL_SIZE: "1" })),
+    );
+
+    return accounts.ask(userId, PATH.START, undefined, "POST", later, sandboxes);
+  };
+
+  const heldBy = (userId: string) =>
+    Effect.map(
+      db
+        .select({ sandboxName: accountGeminiPlanLogin.sandboxName })
+        .from(accountGeminiPlanLogin)
+        .where(eq(accountGeminiPlanLogin.userId, userId)),
+      (rows) => rows.map(({ sandboxName }) => sandboxName),
+    );
+
+  const pooled = Effect.map(
+    db
+      .select({ sandboxName: sandboxPoolTable.sandboxName })
+      .from(sandboxPoolTable)
+      .where(eq(sandboxPoolTable.namespace, namespace)),
+    (rows) => rows.map(({ sandboxName }) => sandboxName),
+  );
+
+  return { ...accounts, box: box.name, start, heldBy, pooled };
+});
 
 const waitedOut = <A, E, R>(asked: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
@@ -406,11 +513,17 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       }),
   );
   it.effect.each([
-    { path: "refused when agy exits", exits: true, waited: "0 millis", rejection: "refused" },
-    { path: "expired", exits: false, waited: "11 minutes", rejection: "expired" },
+    {
+      path: "refused when agy exits",
+      exits: true,
+      waited: "0 millis",
+      rejection: "refused",
+      why: { reason: GEMINI_PLAN_REFUSAL.UNRECOGNIZED },
+    },
+    { path: "expired", exits: false, waited: "11 minutes", rejection: "expired", why: {} },
   ] as const)(
-    "a login $path is logged and counted once, by its provider, kind and rejection alone",
-    ({ exits, waited, rejection }) =>
+    "a login $path is logged and counted once, by its provider, kind, rejection and reason alone",
+    ({ exits, waited, rejection, why }) =>
       Effect.gen(function* () {
         const { owner, sandbox, ask, logged } = yield* openAccounts();
         const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
@@ -424,7 +537,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
           yield* ask(owner, PATH.POLL, { loginId }),
         ];
 
-        const counted = { provider: "google", kind: "gemini_plan", rejection };
+        const counted = { provider: "google", kind: "gemini_plan", rejection, ...why };
         assert.deepEqual(
           polls.map((poll) => poll.body.outcome),
           [rejection, rejection],
@@ -454,8 +567,86 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
 
         assert.deepEqual(afterCancel, []);
         assert.deepEqual(countedRejections(owner), [
-          { provider: "google", kind: "gemini_plan", rejection: "refused" },
+          {
+            provider: "google",
+            kind: "gemini_plan",
+            rejection: "refused",
+            reason: GEMINI_PLAN_REFUSAL.SANDBOX_FAILED,
+          },
         ]);
+      }),
+  );
+
+  const GENERIC = GEMINI_PLAN_LOGIN_FAILURE_MESSAGE[GEMINI_PLAN_LOGIN.REFUSED];
+  const LEAKED = ["ya29.leaked-access", "leaked@example.com", CODE] as const;
+  const LEAKING = LEAKED.join(" ");
+
+  it.effect.each([
+    {
+      said: `couldn't log in: token exchange failed: oauth2: "invalid_grant" "Malformed auth code. ${LEAKING}"`,
+      reason: GEMINI_PLAN_REFUSAL.CODE_REJECTED,
+      message: geminiPlanRefusalMessage(GEMINI_PLAN_REFUSAL.CODE_REJECTED),
+    },
+    {
+      said: `couldn't log in: token exchange failed: Post "https://oauth2.googleapis.com/token": dial tcp: connection refused ${LEAKING}`,
+      reason: GEMINI_PLAN_REFUSAL.GOOGLE_UNREACHABLE,
+      message: geminiPlanRefusalMessage(GEMINI_PLAN_REFUSAL.GOOGLE_UNREACHABLE),
+    },
+    {
+      said: `couldn't log in: token exchange failed: oauth2: cannot fetch token: 500\nResponse: ${LEAKING}`,
+      reason: GEMINI_PLAN_REFUSAL.EXCHANGE_FAILED,
+      message: GENERIC,
+    },
+    {
+      said: `login cancelled: no authorization code was entered ${LEAKING}`,
+      reason: GEMINI_PLAN_REFUSAL.CODE_MISSING,
+      message: GENERIC,
+    },
+    {
+      said: `logged in, but couldn't read back your credentials: ${LEAKING}`,
+      reason: GEMINI_PLAN_REFUSAL.CREDENTIALS_UNSAVED,
+      message: GENERIC,
+    },
+    {
+      said: `something new ${LEAKING}`,
+      reason: GEMINI_PLAN_REFUSAL.UNRECOGNIZED,
+      message: GENERIC,
+    },
+    { said: undefined, reason: GEMINI_PLAN_REFUSAL.OUTPUT_UNREAD, message: GENERIC },
+    {
+      said: "",
+      exit: 0,
+      reason: GEMINI_PLAN_REFUSAL.LOGIN_FILE_MISSING,
+      message: GENERIC,
+    },
+    { said: "", exit: null, reason: GEMINI_PLAN_REFUSAL.TIMED_OUT, message: GENERIC },
+  ])(
+    "a code agy refuses is counted as $reason, answered in the shape a released client reads, and never repeats agy's output",
+    ({ said, exit = 1, reason, message }) =>
+      Effect.gen(function* () {
+        const { owner, sandbox, agy, ask, logged } = yield* openAccounts(false);
+        const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
+        const coded = yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+        assert.equal(coded.body.outcome, GEMINI_PLAN_LOGIN.SIGNING_IN);
+
+        const login = loginCommand(sandbox.state.commands) ?? assert.fail("agy never started");
+        agy.printed = said === undefined ? undefined : `${PRINTED}\n${said}\n`;
+
+        if (exit === null) yield* TestClock.adjust("1 minute");
+        else login.exit = exit;
+        const refused = yield* ask(owner, PATH.POLL, { loginId });
+
+        assert.deepEqual(refused.body, { outcome: GEMINI_PLAN_LOGIN.REFUSED, message });
+        assert.deepEqual(countedRejections(owner), [
+          { provider: "google", kind: "gemini_plan", rejection: "refused", reason },
+        ]);
+        assert.equal(sandbox.state.sandboxes.size, 0);
+
+        for (const secret of [...LEAKED, SIGN_IN_URL]) {
+          assert.ok(!refused.text.includes(secret));
+          assert.ok(!logged.some((line) => line.includes(secret)));
+          assert.ok(!JSON.stringify(ANALYTICS.recorded).includes(secret));
+        }
       }),
   );
 
@@ -821,6 +1012,65 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
     }),
   );
 
+  it.effect(
+    "agy signs in and reads usage with the in-memory credential folder as its home",
+    (context) =>
+      Effect.gen(function* () {
+        const folder = yield* Effect.promise(() => temporaryDirectory(context, "agy-home"));
+        const { owner, workspace, sandbox, ask } = yield* openAccounts();
+        const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
+        yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+        const [row] = yield* listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.GEMINI_PLAN);
+        yield* TestClock.adjust("1 minute");
+        yield* ask(owner, PATH.USAGE, { subscriptionId: row?.id ?? assert.fail("no plan kept") });
+
+        const agyCommands = sandbox.state.commands.filter((command) =>
+          / (?:acp --login|usage --json)$/u.test(command.ask.args.at(-1) ?? ""),
+        );
+
+        expect(agyCommands).toHaveLength(3);
+
+        for (const command of agyCommands) {
+          expect(agyHomeIn(command, folder)).toBe("/run/vespin/credentials/agent");
+          expect(command.ask.env).not.toHaveProperty("HOME");
+        }
+      }),
+  );
+
+  it.effect.each([
+    {
+      kind: "account ineligible or unverified",
+      usageError:
+        "Error: Eligibility check failed: Verify your account.\nPlease verify your account in your browser to continue:\nhttps://example.com/private-link",
+    },
+    {
+      kind: "no quota summary",
+      usageError: "Error: no quota summary is available for this account: private-link",
+    },
+    {
+      kind: "quota request failed with 403",
+      usageError:
+        "Error: retrieving quota summary: failed to retrieve user quota summary: PERMISSION_DENIED (code 403): private-link",
+    },
+    {
+      kind: "quota request failed",
+      usageError: "Error: retrieving quota summary: dial tcp: private-link",
+    },
+    { kind: "unknown", usageError: "Error: private-link (code 403)" },
+  ])("a failed usage read logs $kind, and nothing agy printed", ({ kind, usageError }) =>
+    Effect.gen(function* () {
+      const { owner, agy, ask, logged } = yield* openAccounts();
+      agy.usageError = usageError;
+      const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
+      yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+
+      expect(logged.filter((line) => line.includes("usage was not read"))).toEqual([
+        expect.stringContaining(`agy exited 1: ${kind}"`),
+      ]);
+      expect(logged.join("\n")).not.toContain("private-link");
+    }),
+  );
+
   it.effect("a first usage read that ends after its plan was replaced is dropped", () =>
     Effect.gen(function* () {
       const { owner, workspace, agy, ask, deferred } = yield* openAccounts();
@@ -920,5 +1170,75 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
           expect(logged.some((line) => line.includes(secret))).toBe(false);
         }
       }),
+  );
+
+  it.effect("a login that dies once it has a pooled box leaves the box to the next login", () =>
+    Effect.gen(function* () {
+      const { owner, sandbox, box, start, heldBy, pooled, deferred } = yield* pooledAccounts;
+      yield* waitedOut(start(owner, true, { resume: () => Effect.die("the function ended") }));
+      yield* deferred.run;
+
+      expect(yield* heldBy(owner)).toEqual([box]);
+      expect(yield* pooled).not.toContain(box);
+      expect(sandbox.state.deleted).toEqual([]);
+
+      yield* start(owner);
+      expect(sandbox.state.deleted).toEqual([box]);
+    }),
+  );
+
+  it.effect("two logins at once share no box, and neither account changes the other's", () =>
+    Effect.gen(function* () {
+      const { owner, other, sandbox, box, ask, start, heldBy } = yield* pooledAccounts;
+
+      const [first, second] = yield* Effect.all([start(owner), start(other)], {
+        concurrency: "unbounded",
+      });
+
+      const [mine, theirs] = [yield* heldBy(owner), yield* heldBy(other)];
+      const ran = sandbox.state.commands.filter(({ detached }) => detached);
+
+      expect(new Set([...mine, ...theirs]).size).toBe(2);
+      expect([...mine, ...theirs]).toContain(box);
+      expect(ran.map(({ name }) => name).toSorted()).toEqual([...mine, ...theirs].toSorted());
+      expect([first.status, second.status]).toEqual([200, 200]);
+
+      const notTheirs = { userId: other, loginId: String(first.body.loginId) };
+      expect(yield* recordGeminiPlanLoginSandbox(notTheirs, "taken")).toBe(false);
+      expect(yield* heldBy(owner)).toEqual(mine);
+
+      yield* ask(owner, PATH.CANCEL, { loginId: String(first.body.loginId) });
+      expect(sandbox.state.deleted).toEqual(mine);
+    }),
+  );
+
+  it.effect("a login whose box may not start yet gives it back and never deletes it", () =>
+    Effect.gen(function* () {
+      const { owner, other, sandbox, box, start, heldBy, pooled } = yield* pooledAccounts;
+
+      const limited = new SandboxUnavailable({ retryable: true, retryAfterSeconds: 31 });
+      yield* waitedOut(start(owner, false, { resume: () => Effect.fail(limited) }));
+
+      expect(yield* pooled).toContain(box);
+      expect(yield* heldBy(owner)).not.toContain(box);
+
+      yield* start(other);
+      expect(yield* heldBy(other)).toEqual([box]);
+      yield* start(owner);
+      expect(sandbox.state.deleted).not.toContain(box);
+    }),
+  );
+
+  it.effect("a login canceled before its box is claimed leaves the pool as it was", () =>
+    Effect.gen(function* () {
+      const { owner, sandbox, box, ask, start, pooled, deferred } = yield* pooledAccounts;
+      const started = yield* waitedOut(start(owner, true));
+      yield* ask(owner, PATH.CANCEL, { loginId: String(started.body.loginId) });
+      yield* deferred.run;
+
+      expect(yield* pooled).toEqual([box]);
+      expect(sandbox.state.made).toHaveLength(1);
+      expect(sandbox.state.resumed).toEqual([]);
+    }),
   );
 });

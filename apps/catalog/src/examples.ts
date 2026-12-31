@@ -5,7 +5,7 @@ import { ANCHORED_POPOVER_EXAMPLE } from "./examples/anchored-popover";
 import { ANNOUNCER_EXAMPLE } from "./examples/announcer";
 import { ARTWORK_EXAMPLE } from "./examples/artwork";
 import { ASK_DEADLINE_EXAMPLE } from "./examples/ask-deadline";
-import { ATTACHMENT_CHIPS_EXAMPLE } from "./examples/attachment-chips";
+import { ATTACHMENTS_EXAMPLE } from "./examples/attachments";
 import { AUDIO_PLAYER_EXAMPLE } from "./examples/audio-player";
 import { AUTH_PAGE_EXAMPLE } from "./examples/auth-page";
 import { AVATARS_EXAMPLE } from "./examples/avatars";
@@ -29,7 +29,7 @@ import { CHIP_POPOVERS_EXAMPLE } from "./examples/chip-popovers";
 import { CHIPS_EXAMPLE } from "./examples/chips";
 import { CHOICE_BAR_EXAMPLE } from "./examples/choice-bar";
 import { CHOICE_LIST_EXAMPLE } from "./examples/choice-list";
-import { CODE_CARDS_EXAMPLE } from "./examples/code-cards";
+import { CODE_BLOCKS_EXAMPLE } from "./examples/code-blocks";
 import { COLLECTION_PAGE_EXAMPLE } from "./examples/collection-page";
 import { COMBOBOX_EXAMPLE } from "./examples/combobox";
 import { COMMAND_DIALOG_EXAMPLE } from "./examples/command-dialog";
@@ -37,11 +37,13 @@ import { COMMENTS_EXAMPLE } from "./examples/comments";
 import { COMPOSER_FOOTS_EXAMPLE } from "./examples/composer-foots";
 import { COMPOSER_FRAMES_EXAMPLE } from "./examples/composer-frames";
 import { CONFIRM_DIALOGS_EXAMPLE } from "./examples/confirm-dialogs";
+import { CONFIRMATIONS_EXAMPLE } from "./examples/confirmations";
 import { CONNECT_FORMS_EXAMPLE } from "./examples/connect-forms";
 import { COPY_BUTTONS_EXAMPLE } from "./examples/copy-buttons";
 import { CORNER_COUNTS_EXAMPLE } from "./examples/corner-counts";
 import { COUNT_FIGURES_EXAMPLE } from "./examples/count-figures";
 import { COUNT_PARTS_EXAMPLE } from "./examples/count-parts";
+import { COUNT_TILES_EXAMPLE } from "./examples/count-tiles";
 import { DAILY_BARS_EXAMPLE } from "./examples/daily-bars";
 import { DATA_TABLE_EXAMPLE } from "./examples/data-table";
 import { DATE_PICKER_EXAMPLE } from "./examples/date-picker";
@@ -53,7 +55,6 @@ import { DIALOGS_EXAMPLE } from "./examples/dialogs";
 import { DISCLOSURES_EXAMPLE } from "./examples/disclosures";
 import { DOCKED_TRAYS_EXAMPLE } from "./examples/docked-trays";
 import { DOCUMENT_OUTLINE_EXAMPLE } from "./examples/document-outline";
-import { DRAWER_SWIPES_EXAMPLE } from "./examples/drawer-swipes";
 import { DROP_OVERLAYS_EXAMPLE } from "./examples/drop-overlays";
 import { DROP_SLOTS_EXAMPLE } from "./examples/drop-slots";
 import { EDGE_CLIPS_EXAMPLE } from "./examples/edge-clips";
@@ -75,6 +76,7 @@ import { GROUP_HEADERS_EXAMPLE } from "./examples/group-headers";
 import { HOVER_CARDS_EXAMPLE } from "./examples/hover-cards";
 import { ICON_PICKER_EXAMPLE } from "./examples/icon-picker";
 import { ICONS_EXAMPLE } from "./examples/icons";
+import { INLINE_CITATIONS_EXAMPLE } from "./examples/inline-citations";
 import { INLINE_EDITS_EXAMPLE } from "./examples/inline-edits";
 import { INLINE_REFS_EXAMPLE } from "./examples/inline-refs";
 import { INTRO_CARDS_EXAMPLE } from "./examples/intro-cards";
@@ -186,7 +188,7 @@ export const EXAMPLES: readonly Example[] = [
   TYPOGRAPHY_EXAMPLE,
   LAYOUT_EXAMPLE,
   WRITING_GLYPHS_EXAMPLE,
-  ATTACHMENT_CHIPS_EXAMPLE,
+  ATTACHMENTS_EXAMPLE,
   UPLOAD_COVERS_EXAMPLE,
   AVATARS_EXAMPLE,
   REPOSITORIES_EXAMPLE,
@@ -221,9 +223,10 @@ export const EXAMPLES: readonly Example[] = [
   COLLECTION_PAGE_EXAMPLE,
   COMBOBOX_EXAMPLE,
   CONFIRM_DIALOGS_EXAMPLE,
+  CONFIRMATIONS_EXAMPLE,
   CONNECT_FORMS_EXAMPLE,
   COPY_BUTTONS_EXAMPLE,
-  CODE_CARDS_EXAMPLE,
+  CODE_BLOCKS_EXAMPLE,
   ASK_DEADLINE_EXAMPLE,
   MAC_APPS_EXAMPLE,
   COMMAND_DIALOG_EXAMPLE,
@@ -237,7 +240,6 @@ export const EXAMPLES: readonly Example[] = [
   DISCLOSURES_EXAMPLE,
   DOCKED_TRAYS_EXAMPLE,
   DOCUMENT_OUTLINE_EXAMPLE,
-  DRAWER_SWIPES_EXAMPLE,
   DROP_OVERLAYS_EXAMPLE,
   DROP_SLOTS_EXAMPLE,
   EDGE_CLIPS_EXAMPLE,
@@ -254,6 +256,7 @@ export const EXAMPLES: readonly Example[] = [
   GROUP_HEADERS_EXAMPLE,
   HOVER_CARDS_EXAMPLE,
   INLINE_EDITS_EXAMPLE,
+  INLINE_CITATIONS_EXAMPLE,
   INLINE_REFS_EXAMPLE,
   INTRO_CARDS_EXAMPLE,
   SIDEBAR_CARDS_EXAMPLE,
@@ -341,6 +344,7 @@ export const EXAMPLES: readonly Example[] = [
   ICONS_EXAMPLE,
   CORNER_COUNTS_EXAMPLE,
   COUNT_FIGURES_EXAMPLE,
+  COUNT_TILES_EXAMPLE,
   RESIZE_EDGES_EXAMPLE,
   SIDE_SPLITS_EXAMPLE,
   REVEALS_EXAMPLE,

@@ -1,26 +1,15 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
-  earliestWorkspaceUsage,
-  workspaceMonthDayTotals,
-  workspaceMonthMemberTotals,
-  workspaceMonthRepositoryTotals,
-  workspaceMonthTopAgents,
-  workspaceMonthTotals,
-  workspaceRangeSandboxDayTotals,
-} from "@repo/database/models/usage-charges";
-import {
   earliestWorkspaceAgent,
   workspaceAgentsStarted,
   workspaceAgentsStartedByDay,
   workspaceMergedPullRequests,
 } from "@repo/database/models/workspace-activity";
-import { workspaceBilling } from "@repo/database/models/workspace-billing";
 import {
   type WorkspaceTokenTotal,
   workspaceTokenTotals,
 } from "@repo/database/models/workspace-token-usage";
-import { billableMicroUsd, INCLUDED_USAGE_MICRO_USD } from "@repo/database/usage-vocabulary";
 import {
   BILLING_PLAN_PAYERS,
   BILLING_RANGE_MAX_DAYS,
@@ -35,14 +24,16 @@ import {
   type BillingStatusAnswer,
   type BillingTokenSource,
   type BillingTokensAnswer,
+  PRIVATE_WORK,
 } from "@repo/features/billing-wire";
 import {
   cappedRange,
   type DayRange,
-  dayOf,
-  dayStart,
+  dayIn,
+  dayStartIn,
   lastDays,
   monthRange,
+  namedZoneOrUtc,
   rangeDays,
   shiftedDay,
 } from "@repo/features/day-range";
@@ -50,89 +41,39 @@ import { catalogIdOf, providerOf } from "@repo/features/model-label";
 import { standardModelIdOf } from "@repo/features/models-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { Clock, Effect, Option } from "effect";
-import type * as HttpClient from "effect/http/HttpClient";
+import { Clock, type DateTime, Effect } from "effect";
 import { workspaceAs } from "../accounts/workspace-access.js";
 import { costOfTurns } from "../agents/coder-host/usage.js";
-import { HostedEnvironment } from "../environment.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { ModelCatalog, type OfferedModel } from "../providers/model-catalog.js";
-import { BillingEnvironment } from "./billing-environment.js";
-import { createPortalSession, createSetupCheckout, type StripeCallFailed } from "./stripe.js";
-
-const RETURN_PATH = "/app";
-
-function upstreamRefusal(failure: StripeCallFailed) {
-  return Effect.as(
-    Effect.logError(
-      `Stripe refused a billing call: ${failure.path} answered ${failure.status ?? "nothing"}: ${failure.message}`,
-    ),
-    HOSTED_REFUSAL.UPSTREAM_ERROR,
-  ).pipe(Effect.flip);
-}
-
-const liveStripe = Effect.fn("web/liveStripe")(function* () {
-  const { live, stripeSecretKey } = yield* BillingEnvironment;
-  const { deploymentOrigin: origin } = yield* HostedEnvironment;
-
-  if (!live || stripeSecretKey === undefined || origin === undefined) {
-    return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-  }
-
-  return { key: stripeSecretKey, returnUrl: `${origin}${RETURN_PATH}` };
-});
 
 export const billingStatus = Effect.fn("web/billingStatus")(function* (
   db: MemberDatabase,
   workspaceId: string,
-): Effect.fn.Return<BillingStatusAnswer, HostedRefusal, DatabaseServices | BillingEnvironment> {
-  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
-  const { live } = yield* BillingEnvironment;
-
-  const billing = Option.getOrUndefined(
-    yield* hostedStoreOrUnavailable(workspaceBilling(workspace.id)),
-  );
-
-  const now = yield* Clock.currentTimeMillis;
-  const usage = yield* hostedStoreOrUnavailable(workspaceMonthTotals(workspace.id, new Date(now)));
-  const totalMicroUsd = usage.reduce((sum, each) => sum + each.amountMicroUsd, 0);
+): Effect.fn.Return<BillingStatusAnswer, HostedRefusal, DatabaseServices> {
+  yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
 
   return {
-    live,
-    setUp: billing?.stripeCustomerId != null,
-    blocked: billing?.blockedAt != null,
-    usage,
-    includedMicroUsd: INCLUDED_USAGE_MICRO_USD,
-    owedMicroUsd: billableMicroUsd(totalMicroUsd),
+    live: false,
+    setUp: false,
+    blocked: false,
+    usage: [],
+    includedMicroUsd: 0,
+    owedMicroUsd: 0,
   };
 });
 
 export const billingMemberUsage = Effect.fn("web/billingMemberUsage")(function* (
   db: MemberDatabase,
   workspaceId: string,
-): Effect.fn.Return<
-  BillingMemberUsageAnswer,
-  HostedRefusal,
-  DatabaseServices | BillingEnvironment
-> {
-  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
-  const { live } = yield* BillingEnvironment;
-  const now = yield* Clock.currentTimeMillis;
+): Effect.fn.Return<BillingMemberUsageAnswer, HostedRefusal, DatabaseServices> {
+  yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
 
-  const totals = yield* hostedStoreOrUnavailable(
-    workspaceMonthMemberTotals(workspace.id, new Date(now)),
-  );
-
-  return {
-    live,
-    members: managesWorkspace(workspace)
-      ? totals
-      : totals.filter((row) => row.userId === db.userId),
-  };
+  return { live: false, members: [] };
 });
 
 function utcMonthName(instant: Date): string {
@@ -143,12 +84,12 @@ function utcMonthStart(month: string): Date {
   return new Date(`${month}-01T00:00:00Z`);
 }
 
-function monthsBetween(from: Date, through: Date): readonly string[] {
+function monthsBetween(from: string, through: string): readonly string[] {
   const months: string[] = [];
 
   for (
-    let at = utcMonthStart(utcMonthName(from));
-    at <= through;
+    let at = utcMonthStart(from);
+    at <= utcMonthStart(through);
     at = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1))
   ) {
     months.push(utcMonthName(at));
@@ -157,51 +98,50 @@ function monthsBetween(from: Date, through: Date): readonly string[] {
   return months.toReversed();
 }
 
-function offeredMonths(earliest: Date | undefined, now: number, read: string): readonly string[] {
-  const charged = monthsBetween(earliest ?? new Date(now), new Date(now));
-
-  return [...new Set([...charged, read])].toSorted().toReversed();
+function offeredMonths(earliest: string, current: string, read: string): readonly string[] {
+  return [...new Set([...monthsBetween(earliest, current), read])].toSorted().toReversed();
 }
 
 export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
   db: MemberDatabase,
   workspaceId: string,
   month: string | undefined,
-): Effect.fn.Return<BillingDailyUsageAnswer, HostedRefusal, DatabaseServices | BillingEnvironment> {
-  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
-  const { live } = yield* BillingEnvironment;
+): Effect.fn.Return<BillingDailyUsageAnswer, HostedRefusal, DatabaseServices> {
+  yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
   const now = yield* Clock.currentTimeMillis;
-  const member = managesWorkspace(scoped.workspace) ? null : db.userId;
   const current = utcMonthName(new Date(now));
   const read = month ?? current;
 
-  const days = yield* hostedStoreOrUnavailable(
-    workspaceMonthDayTotals(scoped, utcMonthStart(read), member),
-  );
-
-  const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceUsage(scoped, member));
-
-  return { live, month: read, months: offeredMonths(earliest, now, read), generatedAt: now, days };
+  return {
+    live: false,
+    month: read,
+    months: offeredMonths(current, current, read),
+    generatedAt: now,
+    days: [],
+  };
 });
+
+function privateWorkAgent(payerId: string) {
+  return {
+    agentId: `private-work:${payerId}`,
+    title: PRIVATE_WORK,
+    repository: null,
+    privateWork: true,
+    userId: payerId,
+  };
+}
+
+const PRIVATE_WORK_REPOSITORY = { repository: PRIVATE_WORK, privateWork: true };
 
 export const billingBreakdown = Effect.fn("web/billingBreakdown")(function* (
   db: MemberDatabase,
   workspaceId: string,
   month: string | undefined,
 ): Effect.fn.Return<BillingBreakdownAnswer, HostedRefusal, DatabaseServices> {
-  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
+  yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
   const now = yield* Clock.currentTimeMillis;
-  const member = managesWorkspace(scoped.workspace) ? null : db.userId;
-  const read = month ?? utcMonthName(new Date(now));
-  const start = utcMonthStart(read);
 
-  const repositories = yield* hostedStoreOrUnavailable(
-    workspaceMonthRepositoryTotals(scoped, start, member),
-  );
-
-  const agents = yield* hostedStoreOrUnavailable(workspaceMonthTopAgents(scoped, start, member));
-
-  return { month: read, repositories, agents };
+  return { month: month ?? utcMonthName(new Date(now)), repositories: [], agents: [] };
 });
 
 type TokenRow = BillingTokensAnswer["rows"][number];
@@ -316,10 +256,10 @@ function tokenRepositories(totals: readonly WorkspaceTokenTotal[]): readonly Tok
   const byKey = new Map<string | null, TokenRepository>();
 
   for (const row of totals) {
-    const key = row.repository?.toLowerCase() ?? null;
+    const key = row.withheld ? PRIVATE_WORK : (row.repository?.toLowerCase() ?? null);
 
     const held = byKey.get(key) ?? {
-      repository: row.repository,
+      ...(row.withheld ? PRIVATE_WORK_REPOSITORY : { repository: row.repository }),
       inputTokens: 0,
       outputTokens: 0,
       cachedInputTokens: 0,
@@ -376,17 +316,23 @@ function topTokenAgents(totals: readonly WorkspaceTokenTotal[]): readonly TokenA
   const byAgent = new Map<string, TokenAgent>();
 
   for (const row of totals) {
-    const held = byAgent.get(row.agentId) ?? {
-      agentId: row.agentId,
-      title: row.title,
-      repository: row.repository,
-      userId: row.userId,
+    const shown = row.withheld
+      ? privateWorkAgent(row.userId)
+      : {
+          agentId: row.agentId,
+          title: row.title,
+          repository: row.repository,
+          userId: row.userId,
+        };
+
+    const held = byAgent.get(shown.agentId) ?? {
+      ...shown,
       inputTokens: 0,
       outputTokens: 0,
       cachedInputTokens: 0,
     };
 
-    byAgent.set(row.agentId, addedCounts(held, row));
+    byAgent.set(shown.agentId, addedCounts(held, row));
   }
 
   return [...byAgent.values()]
@@ -445,19 +391,27 @@ interface ReadWindow extends DayRange {
   readonly month: string;
   readonly start: Date;
   readonly end: Date;
+  readonly zone: DateTime.TimeZone.Named;
+}
+
+function monthIn(instant: Date, zone: DateTime.TimeZone.Named): string {
+  return dayIn(instant, zone).slice(0, 7);
 }
 
 function readWindow(asked: BillingWindow, now: number): ReadWindow {
+  const zone = namedZoneOrUtc(asked.timeZone);
+
   const range =
     asked.from !== undefined && asked.to !== undefined
       ? cappedRange({ from: asked.from, to: asked.to }, BILLING_RANGE_MAX_DAYS)
-      : monthRange(asked.month ?? utcMonthName(new Date(now)));
+      : monthRange(asked.month ?? monthIn(new Date(now), zone));
 
   return {
     ...range,
     month: range.to.slice(0, 7),
-    start: dayStart(range.from),
-    end: dayStart(shiftedDay(range.to, 1)),
+    start: dayStartIn(range.from, zone),
+    end: dayStartIn(shiftedDay(range.to, 1), zone),
+    zone,
   };
 }
 
@@ -473,11 +427,7 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
   const catalog = yield* ModelCatalog;
 
   const totals = yield* hostedStoreOrUnavailable(
-    workspaceTokenTotals(scoped, read.start, read.end, member),
-  );
-
-  const sandboxDays = yield* hostedStoreOrUnavailable(
-    workspaceRangeSandboxDayTotals(scoped, read.start, read.end, member),
+    workspaceTokenTotals(scoped, read.start, read.end, member, read.zone.id),
   );
 
   const filtered =
@@ -489,27 +439,22 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
 
   const offered = yield* catalog.read;
 
-  const earliestAgent = yield* hostedStoreOrUnavailable(earliestWorkspaceAgent(scoped, member));
+  const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceAgent(scoped, member));
 
-  const earliestUsage = yield* hostedStoreOrUnavailable(earliestWorkspaceUsage(scoped, member));
-
-  const earliest =
-    earliestAgent === undefined
-      ? earliestUsage
-      : earliestUsage === undefined
-        ? earliestAgent
-        : earliestAgent <= earliestUsage
-          ? earliestAgent
-          : earliestUsage;
+  const current = monthIn(new Date(now), read.zone);
 
   return {
     month: read.month,
     from: read.from,
     to: read.to,
-    months: offeredMonths(earliest, now, read.month),
+    months: offeredMonths(
+      earliest === undefined ? current : monthIn(earliest, read.zone),
+      current,
+      read.month,
+    ),
     generatedAt: now,
     days: tokenDays(filtered),
-    sandboxDays,
+    sandboxDays: [],
     repositories: tokenRepositories(filtered),
     sources: tokenSources(filtered),
     agents: topTokenAgents(filtered),
@@ -550,15 +495,16 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
     workspaceMergedPullRequests(scoped, read.start, read.end, member),
   );
 
-  const calendar = lastDays(dayOf(new Date(now)), CALENDAR_DAYS);
+  const calendar = lastDays(dayIn(new Date(now), read.zone), CALENDAR_DAYS);
 
   const startedByDay = new Map(
     (yield* hostedStoreOrUnavailable(
       workspaceAgentsStartedByDay(
         scoped,
-        dayStart(calendar.from),
-        dayStart(shiftedDay(calendar.to, 1)),
+        dayStartIn(calendar.from, read.zone),
+        dayStartIn(shiftedDay(calendar.to, 1), read.zone),
         member,
+        read.zone.id,
       ),
     )).map((row) => [row.day, row.agents]),
   );
@@ -577,15 +523,16 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
   };
 
   for (const row of started) {
+    const key = row.withheld ? PRIVATE_WORK : repositoryKey(row.repository);
     countsUnder(byMember, row.userId).agentsStarted += row.agents;
-    countsUnder(byRepository, repositoryKey(row.repository)).agentsStarted += row.agents;
+    countsUnder(byRepository, key).agentsStarted += row.agents;
   }
 
   const counted = new Map<string, Set<number>>();
   const countedOf = new Map<string, Map<string, Set<number>>>();
 
-  for (const row of merged) {
-    const key = repositoryKey(row.repository) ?? "";
+  for (const row of merged.toSorted((a, b) => Number(a.withheld) - Number(b.withheld))) {
+    const key = row.repository.toLowerCase();
     const ofMember = countedOf.get(row.userId) ?? new Map<string, Set<number>>();
     const memberNumbers = ofMember.get(key) ?? new Set<number>();
     const numbers = counted.get(key) ?? new Set<number>();
@@ -601,7 +548,10 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
 
     if (!numbers.has(row.number)) {
       numbers.add(row.number);
-      countsUnder(byRepository, key).pullRequestsMerged += 1;
+      countsUnder(
+        byRepository,
+        row.withheld ? PRIVATE_WORK : repositoryKey(row.repository),
+      ).pullRequestsMerged += 1;
     }
   }
 
@@ -618,58 +568,19 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
     pullRequestsMerged: [...counted.values()].reduce((sum, numbers) => sum + numbers.size, 0),
     members: [...byMember].map(([each, counts]) => ({ userId: each, ...counts })),
     repositories: [...byRepository].map(([key, counts]) => ({
-      repository: key === null ? null : (spelled.get(key) ?? key),
+      ...(key === PRIVATE_WORK
+        ? PRIVATE_WORK_REPOSITORY
+        : { repository: key === null ? null : (spelled.get(key) ?? key) }),
       ...counts,
     })),
   };
 });
 
-export const billingSetup = Effect.fn("web/billingSetup")(function* (
+export const billingSession = Effect.fn("web/billingSession")(function* (
   db: MemberDatabase,
   workspaceId: string,
-): Effect.fn.Return<
-  BillingSessionAnswer,
-  HostedRefusal,
-  DatabaseServices | BillingEnvironment | HostedEnvironment | HttpClient.HttpClient
-> {
-  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
-  const stripe = yield* liveStripe();
+): Effect.fn.Return<BillingSessionAnswer, HostedRefusal, DatabaseServices> {
+  yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
 
-  const billing = Option.getOrUndefined(
-    yield* hostedStoreOrUnavailable(workspaceBilling(workspace.id)),
-  );
-
-  const url = yield* createSetupCheckout(stripe.key, {
-    workspaceId: workspace.id,
-    stripeCustomerId: billing?.stripeCustomerId ?? null,
-    returnUrl: stripe.returnUrl,
-  }).pipe(Effect.catchTag("StripeCallFailed", upstreamRefusal));
-
-  return { url };
-});
-
-export const billingPortal = Effect.fn("web/billingPortal")(function* (
-  db: MemberDatabase,
-  workspaceId: string,
-): Effect.fn.Return<
-  BillingSessionAnswer,
-  HostedRefusal,
-  DatabaseServices | BillingEnvironment | HostedEnvironment | HttpClient.HttpClient
-> {
-  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
-  const stripe = yield* liveStripe();
-
-  const billing = Option.getOrUndefined(
-    yield* hostedStoreOrUnavailable(workspaceBilling(workspace.id)),
-  );
-
-  if (billing?.stripeCustomerId == null) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-  const url = yield* createPortalSession(
-    stripe.key,
-    billing.stripeCustomerId,
-    stripe.returnUrl,
-  ).pipe(Effect.catchTag("StripeCallFailed", upstreamRefusal));
-
-  return { url };
+  return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 });

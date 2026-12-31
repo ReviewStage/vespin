@@ -1,9 +1,23 @@
-import { ALIGN, CHECKBOX_SIZE, Checkbox, CodeCard, GAP, Stack } from "@repo/ui";
+import {
+  ALIGN,
+  CHECKBOX_SIZE,
+  Checkbox,
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCode,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockTitle,
+  GAP,
+  Stack,
+} from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
 const copyToClipboard = (text: string): Promise<void> => navigator.clipboard.writeText(text);
+
+const STORE_PROFILE = "xcrun notarytool store-credentials vespin \\\n  --team-id ABCD1234";
 
 function WithDetail(): React.JSX.Element {
   const [checked, setChecked] = useState(false);
@@ -13,11 +27,15 @@ function WithDetail(): React.JSX.Element {
       checked={checked}
       onChange={setChecked}
       detail={
-        <CodeCard
-          title="sh"
-          code={"xcrun notarytool store-credentials vespin \\\n  --team-id ABCD1234"}
-          copy={copyToClipboard}
-        />
+        <CodeBlock>
+          <CodeBlockHeader>
+            <CodeBlockTitle mono>sh</CodeBlockTitle>
+            <CodeBlockActions>
+              <CodeBlockCopyButton value={STORE_PROFILE} copy={copyToClipboard} />
+            </CodeBlockActions>
+          </CodeBlockHeader>
+          <CodeBlockCode code={STORE_PROFILE} />
+        </CodeBlock>
       }
     >
       On your Mac, store the notarization profile:
@@ -36,7 +54,15 @@ function WithWordsBeside(): React.JSX.Element {
       beside={
         <>
           On your Mac, store the notarization profile:
-          <CodeCard title="Shell" code="xcrun notarytool history" copy={copyToClipboard} />
+          <CodeBlock>
+            <CodeBlockHeader>
+              <CodeBlockTitle mono>Shell</CodeBlockTitle>
+              <CodeBlockActions>
+                <CodeBlockCopyButton value="xcrun notarytool history" copy={copyToClipboard} />
+              </CodeBlockActions>
+            </CodeBlockHeader>
+            <CodeBlockCode code="xcrun notarytool history" />
+          </CodeBlock>
           It lists the uploads it can read.
         </>
       }

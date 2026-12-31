@@ -1,0 +1,354 @@
+import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
+import { readFailed } from "@repo/features/read-failed";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import {
+  slackManagerGroups,
+  SLACK_APP_PAGE_WORDS as WORDS,
+} from "@repo/features/slack-app-page-view";
+import {
+  SLACK_CONFIG_TOKEN_WORDS,
+  slackConfigTokenMissing,
+  slackConfigTokenSaved,
+} from "@repo/features/slack-config-token-view";
+import type { SlackManagerAppRow } from "@repo/features/slack-manager-app-wire";
+import { slackRepliesApart } from "@repo/features/slack-member-token-view";
+import { MANAGER_WORDS } from "@repo/features/task-standing-words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
+import type { WorkspaceSlack } from "@repo/features/workspace-integrations-live";
+import { managesWorkspace } from "@repo/features/workspace-role";
+import {
+  WORKSPACE_SERVICE_OPENING,
+  WORKSPACE_SERVICE_WORDS,
+  workspaceServiceDisconnectQuestion,
+} from "@repo/features/workspace-services";
+import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
+import type { Workspace } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
+import {
+  AccountWords,
+  CONFIRM_LOSS,
+  ConfirmDialog,
+  SETTINGS_ROW_CONTROLS,
+  SETTINGS_ROW_MARK_WIDTH,
+  SETTINGS_SKELETON_CONTROL,
+  SettingsGroup,
+  SettingsRowMark,
+  SettingsRowsSkeleton,
+  SettingsSection,
+} from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { actMutation } from "../act-mutations.js";
+import { ANSWER_ACCEPTED, refusedWith, useConfirmAtOnce } from "../confirm-act.js";
+import { refusedShown } from "../failure-report.js";
+import { useIntegrationStatuses } from "../integration-statuses.js";
+import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
+import { useAgentsPending } from "../task-list-collections.js";
+import { useAgentFace } from "../tasks/use-known-names.js";
+import { IntegrationProviderPage, useConnectSize } from "./integration-provider-page.js";
+import {
+  ManagerSlackSetupRow,
+  slackManagerAppsQuery,
+  useManagerSlackSetup,
+} from "./manager-slack-app-row.js";
+import { ReadFailed } from "./marks.js";
+import { MenuRow } from "./menu-row.js";
+import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import {
+  SlackTokenSteps,
+  SlackTokensMenu,
+  slackConfigTokenQuery,
+  useSignedInAccountId,
+} from "./slack-config-token.js";
+import { SlackMemberTokenRow, useSlackMemberConnect } from "./slack-member-token-row.js";
+import { ConnectButton, useSlackConnect } from "./workspace-integrations.js";
+
+const SLACK = INTEGRATION_PROVIDER.SLACK;
+
+const MANAGERS_HEADING = "Managers";
+
+const { BOT_NAME } = WORDS;
+
+const MANAGERS_SKELETON = [
+  { described: false, mark: SETTINGS_ROW_MARK_WIDTH, controls: [SETTINGS_SKELETON_CONTROL.BUTTON] },
+];
+
+const NONE: readonly SlackManagerAppRow[] = [];
+
+type SlackTeam = NonNullable<WorkspaceSlack["team"]>;
+
+function YourAccounts({
+  workspaceId,
+  team,
+}: {
+  workspaceId: string;
+  team: SlackTeam;
+}): React.JSX.Element {
+  const member = useSlackMemberConnect(workspaceId);
+  const agentsConnected = useIntegrationStatuses().statusOf(SLACK) === INTEGRATION_STATUS.CONNECTED;
+
+  const apart = slackRepliesApart(member, agentsConnected) ? (
+    <SlackMemberTokenRow workspaceId={workspaceId} teamName={team.name} member={member} />
+  ) : undefined;
+
+  return (
+    <IntegrationProviderPage
+      provider={SLACK}
+      underYou
+      apart={apart}
+      unoffered={
+        <SettingsSection>
+          <SlackMemberTokenRow
+            workspaceId={workspaceId}
+            teamName={team.name}
+            member={member}
+            onlyAccount
+          />
+        </SettingsSection>
+      }
+    />
+  );
+}
+
+function BotRow({
+  workspace,
+  team,
+}: {
+  workspace: Workspace;
+  team: SlackTeam | undefined;
+}): React.JSX.Element {
+  const manages = managesWorkspace(workspace);
+  const installing = useSlackConnect(workspace.id);
+  const size = useConnectSize();
+
+  const { mutateAsync: sendDisconnect } = useMutation(
+    actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_DISCONNECT),
+  );
+
+  const disconnect = useConfirmAtOnce(
+    { send: () => sendDisconnect({ workspaceId: workspace.id }), failed: refusedWith },
+    {
+      surface: FAILURE_SURFACE.WORKSPACE_SLACK_BOT_DISCONNECT,
+      answered: () => ANSWER_ACCEPTED,
+    },
+  );
+
+  const actions =
+    manages && team !== undefined
+      ? [
+          {
+            label: WORKSPACE_SERVICE_WORDS.DISCONNECT,
+            icon: <GLYPH.DISCONNECT />,
+            danger: true,
+            onSelect: disconnect.ask,
+          },
+        ]
+      : [];
+
+  return (
+    <>
+      <MenuRow
+        thing={BOT_NAME}
+        actions={actions}
+        row={{
+          controls: SETTINGS_ROW_CONTROLS.BESIDE,
+          label: BOT_NAME,
+          adornment:
+            team === undefined ? undefined : (
+              <AccountWords words={team.name}>
+                <ReplayPrivate>{team.name}</ReplayPrivate>
+              </AccountWords>
+            ),
+          description: team === undefined && !manages ? WORDS.ASK_TO_CONNECT : undefined,
+          error: refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT),
+          control:
+            team === undefined && manages ? (
+              <ConnectButton
+                size={size}
+                running={installing.running}
+                busyLabel={WORKSPACE_SERVICE_OPENING[SLACK]}
+                onConnect={installing.connect}
+              />
+            ) : undefined,
+        }}
+      />
+      <ConfirmDialog
+        open
+        confirm={disconnect}
+        question={{
+          ...workspaceServiceDisconnectQuestion(SLACK, workspace.name),
+          titleReplayMasked: true,
+          running: WORKSPACE_SERVICE_WORDS.DISCONNECTING,
+          loss: CONFIRM_LOSS.AFFECTS_OTHERS,
+        }}
+      />
+    </>
+  );
+}
+
+function ManagerRow({
+  workspaceId,
+  manager,
+}: {
+  workspaceId: string;
+  manager: SlackManagerAppRow;
+}): React.JSX.Element {
+  const setup = useManagerSlackSetup(workspaceId, manager.agentId);
+  const face = useAgentFace(manager.agentId);
+
+  const mark = (
+    <SettingsRowMark>
+      {face === undefined ? (
+        <GLYPH.MANAGER />
+      ) : (
+        <ManagerFace face={face} size={MANAGER_FACE_SIZE.ROW} />
+      )}
+    </SettingsRowMark>
+  );
+
+  return (
+    <ManagerSlackSetupRow setup={setup} manager={{ name: manager.title ?? MANAGER_WORDS, mark }} />
+  );
+}
+
+function ManagersGroup({
+  workspaceId,
+  team,
+}: {
+  workspaceId: string;
+  team: SlackTeam | undefined;
+}): React.JSX.Element | null {
+  const read = useQuery(slackManagerAppsQuery(workspaceId));
+  const managers = read.data !== undefined && "managers" in read.data ? read.data.managers : NONE;
+  const agentIds = useMemo(() => managers.map(({ agentId }) => agentId), [managers]);
+  useAgentsPending(agentIds);
+
+  const tokens = useQuery({
+    ...slackConfigTokenQuery(workspaceId, useSignedInAccountId()),
+    enabled: team !== undefined,
+  });
+
+  if (readFailed(read)) {
+    return (
+      <SettingsGroup title={MANAGERS_HEADING}>
+        <SettingsSection>
+          <ReadFailed
+            line={readFailedWords("your managers")}
+            surface={FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP}
+            error={read.error}
+            onRetry={() => void read.refetch()}
+          />
+        </SettingsSection>
+      </SettingsGroup>
+    );
+  }
+
+  if (read.data === undefined || (team !== undefined && tokens.isPending)) {
+    return (
+      <SettingsGroup title={MANAGERS_HEADING}>
+        <SettingsSection>
+          <SettingsRowsSkeleton label={loadingWords("your managers")} rows={MANAGERS_SKELETON} />
+        </SettingsSection>
+      </SettingsGroup>
+    );
+  }
+
+  const saved = slackConfigTokenSaved(tokens.data);
+  const missing = slackConfigTokenMissing(tokens.data);
+  const unread = readFailed(tokens) && !saved && !missing;
+
+  const { inSlack, notInSlack, asksTokens } = slackManagerGroups(managers, {
+    botConnected: team !== undefined,
+    tokensMissing: missing,
+  });
+
+  const rowsOf = (rows: readonly SlackManagerAppRow[]) =>
+    rows.map((manager) => (
+      <ManagerRow key={manager.agentId} workspaceId={workspaceId} manager={manager} />
+    ));
+
+  if (managers.length === 0 && !saved && !unread) return null;
+
+  return (
+    <SettingsGroup title={MANAGERS_HEADING}>
+      {inSlack.length === 0 ? null : (
+        <SettingsSection {...settingsSectionHead(SECTION.SLACK_MANAGERS_IN)}>
+          {rowsOf(inSlack)}
+        </SettingsSection>
+      )}
+      {team === undefined ? (
+        notInSlack.length === 0 ? null : (
+          <SettingsSection
+            {...settingsSectionHead(SECTION.SLACK_MANAGERS_OUT)}
+            empty={WORDS.BOT_FIRST}
+          />
+        )
+      ) : (
+        <>
+          {unread ? (
+            <SettingsSection {...settingsSectionHead(SECTION.SLACK_TOKEN_STEPS)}>
+              <ReadFailed
+                line={SLACK_CONFIG_TOKEN_WORDS.READ_FAILED}
+                surface={FAILURE_SURFACE.WORKSPACE_SLACK_CONFIG_TOKEN}
+                error={tokens.error}
+                onRetry={() => void tokens.refetch()}
+              />
+            </SettingsSection>
+          ) : null}
+          {asksTokens ? <SlackTokenSteps workspaceId={workspaceId} teamName={team.name} /> : null}
+          {notInSlack.length === 0 && !saved ? null : (
+            <SettingsSection
+              {...settingsSectionHead(SECTION.SLACK_MANAGERS_OUT)}
+              action={saved ? <SlackTokensMenu workspaceId={workspaceId} /> : undefined}
+              empty={notInSlack.length === 0 ? WORDS.NO_MANAGERS : undefined}
+            >
+              {rowsOf(notInSlack)}
+            </SettingsSection>
+          )}
+        </>
+      )}
+    </SettingsGroup>
+  );
+}
+
+export function SlackAppPage({ workspace }: { workspace: Workspace }): React.JSX.Element {
+  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspace.id));
+  const slack = heldValue(held)?.slack;
+  const team = slack?.configured === true ? slack.team : undefined;
+
+  return (
+    <>
+      {held.standing === HELD_STANDING.NEVER_FAILED ? (
+        <SettingsGroup title={SETTINGS_SCOPE_HEADING.WORKSPACE}>
+          <SettingsSection>
+            <ReadFailed
+              line={WORKSPACE_READ_FAILED.SLACK_BOT}
+              surface={FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ}
+              error={held}
+              onRetry={retry}
+            />
+          </SettingsSection>
+        </SettingsGroup>
+      ) : slack === undefined || (!slack.configured && slack.team === undefined) ? null : (
+        <SettingsGroup title={SETTINGS_SCOPE_HEADING.WORKSPACE}>
+          <SettingsSection>
+            <BotRow workspace={workspace} team={slack.team} />
+          </SettingsSection>
+        </SettingsGroup>
+      )}
+      <SettingsGroup title={SETTINGS_SCOPE_HEADING.YOU}>
+        {team === undefined ? (
+          <IntegrationProviderPage provider={SLACK} underYou />
+        ) : (
+          <YourAccounts workspaceId={workspace.id} team={team} />
+        )}
+      </SettingsGroup>
+      {slack?.configured === true ? <ManagersGroup workspaceId={workspace.id} team={team} /> : null}
+    </>
+  );
+}

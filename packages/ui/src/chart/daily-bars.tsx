@@ -1,32 +1,20 @@
-import { Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from "recharts";
-import { PARTIAL_DAY_OPACITY } from "../admin-format.js";
-import { partialDayKey } from "../daily-series.js";
-import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "./chart.js";
+import { lazy } from "react";
+import { LANDED_FAILURE, LazyBoundary } from "../components/lazy-boundary/lazy-boundary.js";
+import { SKELETON_KIND, Skeleton } from "../components/skeleton/skeleton.js";
+import type { ChartConfig } from "./chart.js";
 
-export interface DailySeries {
+interface DailySeries {
   readonly key: string;
   readonly fill: string;
 }
 
-export interface DailyAxis {
+interface DailyAxis {
   readonly width: number;
   readonly allowDecimals?: boolean;
   readonly tickFormatter?: (value: number) => string;
 }
 
-export function DailyBars<Day extends { readonly day: string }>({
-  config,
-  data,
-  series,
-  stack,
-  axis,
-  height,
-  radius,
-  generatedAt,
-  dayText,
-  valueFormatter,
-  onOpenDay,
-}: {
+export interface DailyBarsProps<Day extends { readonly day: string }> {
   config: ChartConfig;
   data: readonly Day[];
   series: readonly DailySeries[];
@@ -35,64 +23,40 @@ export function DailyBars<Day extends { readonly day: string }>({
   height: string;
   radius: [number, number, number, number];
   generatedAt: number;
+  today?: string | undefined;
   dayText: (day: string, partialDay: string | undefined) => string;
   valueFormatter?: ((value: number) => string) | undefined;
   onOpenDay?: ((day: string) => void) | undefined;
-}): React.JSX.Element {
-  const partialDay = partialDayKey(data, generatedAt);
-  const barChartProps: Pick<React.ComponentProps<typeof BarChart>, "onClick"> = {};
+}
 
-  if (onOpenDay) {
-    barChartProps.onClick = ({ activeLabel }) => {
-      const clicked = data.find((point) => point.day === activeLabel);
+let landed = false;
 
-      if (clicked) onOpenDay(clicked.day);
-    };
-  }
+const LazyDrawn = lazy(() =>
+  import("./daily-bars-drawn.js").then((drawn) => {
+    landed = true;
 
+    return { default: drawn.DailyBarsDrawn };
+  }),
+);
+
+function DailyBarsSkeleton({ height }: { height: string }): React.JSX.Element {
   return (
-    <ChartContainer
-      config={config}
-      className="ui-daily-bars"
-      data-opens={onOpenDay === undefined ? undefined : ""}
-      style={{ height }}
+    <div style={{ height }}>
+      <Skeleton kind={SKELETON_KIND.BLOCK} />
+    </div>
+  );
+}
+
+export function DailyBars<Day extends { readonly day: string }>(
+  props: DailyBarsProps<Day>,
+): React.JSX.Element {
+  return (
+    <LazyBoundary
+      fallback={<DailyBarsSkeleton height={props.height} />}
+      loaded={() => landed}
+      landedFailure={LANDED_FAILURE.PASSED_UP}
     >
-      <BarChart data={[...data]} {...barChartProps}>
-        <CartesianGrid vertical={false} />
-        <XAxis
-          dataKey="day"
-          tickLine={false}
-          axisLine={false}
-          tickMargin={8}
-          minTickGap={32}
-          tickFormatter={(day: string) => dayText(day, undefined)}
-        />
-        <YAxis tickLine={false} axisLine={false} {...axis} />
-        <ChartTooltip
-          content={
-            <ChartTooltipContent
-              labelFormatter={(value) => dayText(String(value), partialDay)}
-              {...(valueFormatter === undefined ? {} : { valueFormatter })}
-            />
-          }
-        />
-        {series.map((each, index) => (
-          <Bar
-            key={each.key}
-            dataKey={each.key}
-            {...(stack === undefined ? {} : { stackId: stack })}
-            fill={each.fill}
-            radius={index === series.length - 1 ? radius : 0}
-          >
-            {data.map((point) => (
-              <Cell
-                key={point.day}
-                fillOpacity={point.day === partialDay ? PARTIAL_DAY_OPACITY : 1}
-              />
-            ))}
-          </Bar>
-        ))}
-      </BarChart>
-    </ChartContainer>
+      <LazyDrawn {...props} />
+    </LazyBoundary>
   );
 }

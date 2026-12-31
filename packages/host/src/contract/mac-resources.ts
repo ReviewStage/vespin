@@ -9,6 +9,7 @@ export const MAC_PROCESS_KIND = {
   UTILITY: "utility",
   HOST: "host",
   CHILD: "child",
+  COMMAND: "command",
 } as const;
 
 export type MacProcessKind = (typeof MAC_PROCESS_KIND)[keyof typeof MAC_PROCESS_KIND];

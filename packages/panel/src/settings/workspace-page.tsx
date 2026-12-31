@@ -29,7 +29,7 @@ import {
 import { ACT_KIND, WORKSPACE_SLUG_REFUSAL } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
-import { SETTINGS_SECTION, type SettingsSubPage } from "@repo/settings/settings-views";
+import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import {
   BUTTON_VARIANT,
   Button,
@@ -51,8 +51,8 @@ import {
   PhotoPick,
   PlusIcon,
   RenamableName,
-  SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
+  SettingsActionRow,
   SettingsRow,
   SettingsRowActSlot,
   type SettingsRowSkeletonLayout,
@@ -70,6 +70,7 @@ import {
   useFilePicker,
   useMenu,
   usePageScroll,
+  usePhoneSettingsRows,
   wholeWordsHint,
 } from "@repo/ui";
 import { CONFIRM_STAGE, neverBusyAct } from "@repo/ui/confirm-state";
@@ -102,17 +103,15 @@ import { type RenameTerms, renameWrite } from "../rename-write.js";
 import { useToast } from "../toast.js";
 import { PHOTO_ACCEPT, photoOfFile } from "../workspace-photo.js";
 import { useInviteDialog } from "./invite-dialog.js";
+import { LeaveActRow } from "./leave-act-row.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { shownWorkspace } from "./settings-rows.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
-import {
-  WORKSPACE_SERVICE_COUNT,
-  WorkspaceConnectionRows,
-  WorkspaceIntegrationPage,
-} from "./workspace-integrations.js";
 
 const INVITE_LINK_COPIED = "Invite link copied";
+
+const COPY_LINK = "Copy link";
 
 type TransferAskResult = { gate: string; question: DialogQuestion };
 
@@ -162,15 +161,6 @@ const WORKSPACE_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
     ],
   },
   { headed: true, rows: [MEMBER_ROW_SKELETON] },
-  {
-    headed: true,
-    rows: Array.from({ length: WORKSPACE_SERVICE_COUNT }, () => ({
-      described: true,
-      mark: SETTINGS_ROW_MARK_WIDTH,
-      controls: [],
-      end: [SETTINGS_SKELETON_CONTROL.MORE],
-    })),
-  },
 ];
 
 type ListRead<Item> =
@@ -387,18 +377,13 @@ function MemberLeave({
 
   return (
     <>
-      <SettingsRow label={LEAVE_WORDS.LABEL}>
-        {() => (
-          <Button
-            variant={BUTTON_VARIANT.DANGER_OUTLINE}
-            busy={leave.busy}
-            busyLabel={LEAVE_WORDS.RUNNING}
-            onClick={leave.ask}
-          >
-            {LEAVE_WORDS.PRESS}
-          </Button>
-        )}
-      </SettingsRow>
+      <LeaveActRow
+        label={LEAVE_WORDS.LABEL}
+        press={LEAVE_WORDS.PRESS}
+        busy={leave.busy}
+        busyLabel={LEAVE_WORDS.RUNNING}
+        onPress={leave.ask}
+      />
       <ConfirmDialog
         open
         confirm={leave}
@@ -500,6 +485,7 @@ function OwnerLeave({
     undefined,
   ).map((row) => row.member);
 
+  const phone = usePhoneSettingsRows();
   const [chosenId, setChosenId] = useState<string>();
   const heir = admins.find((each) => each.userId === chosenId) ?? admins[0];
 
@@ -520,27 +506,45 @@ function OwnerLeave({
 
   return (
     <>
-      <SettingsRow label={LEAVE_WORDS.LABEL}>
-        {() => (
-          <>
-            {heir === undefined ? null : (
-              <Button
-                variant={BUTTON_VARIANT.OUTLINE}
-                busy={transfer.busy}
-                busyLabel={TRANSFER_WORDS.RUNNING}
-                onClick={() => transfer.ask()}
-              >
-                {TRANSFER_WORDS.VERB}
-              </Button>
-            )}
-            <Tooltip label={LEAVE_WORDS.OWNER_HINT} fixedCopy>
-              <Button variant={BUTTON_VARIANT.DANGER_OUTLINE} disabled focusableWhenDisabled>
-                {LEAVE_WORDS.PRESS}
-              </Button>
-            </Tooltip>
-          </>
-        )}
-      </SettingsRow>
+      {phone ? (
+        <>
+          {heir === undefined ? null : (
+            <SettingsActionRow
+              label={TRANSFER_WORDS.VERB}
+              busy={transfer.busy}
+              busyLabel={TRANSFER_WORDS.RUNNING}
+              onPress={() => transfer.ask()}
+            />
+          )}
+          <SettingsActionRow
+            label={LEAVE_WORDS.LABEL}
+            description={LEAVE_WORDS.OWNER_HINT}
+            disabled
+          />
+        </>
+      ) : (
+        <SettingsRow label={LEAVE_WORDS.LABEL}>
+          {() => (
+            <>
+              {heir === undefined ? null : (
+                <Button
+                  variant={BUTTON_VARIANT.OUTLINE}
+                  busy={transfer.busy}
+                  busyLabel={TRANSFER_WORDS.RUNNING}
+                  onClick={() => transfer.ask()}
+                >
+                  {TRANSFER_WORDS.VERB}
+                </Button>
+              )}
+              <Tooltip label={LEAVE_WORDS.OWNER_HINT} fixedCopy>
+                <Button variant={BUTTON_VARIANT.DANGER_OUTLINE} disabled focusableWhenDisabled>
+                  {LEAVE_WORDS.PRESS}
+                </Button>
+              </Tooltip>
+            </>
+          )}
+        </SettingsRow>
+      )}
       {heir === undefined ? null : (
         <ConfirmDialog open confirm={transfer} {...transferAsk(workspace, undefined)}>
           <FormField label={TRANSFER_WORDS.NEW_OWNER}>
@@ -591,18 +595,13 @@ function WorkspaceDelete({
 
   return (
     <>
-      <SettingsRow label={WORKSPACE_DELETE_WORDS.VERB}>
-        {() => (
-          <Button
-            variant={BUTTON_VARIANT.DANGER_OUTLINE}
-            busy={removal.busy}
-            busyLabel={WORKSPACE_DELETE_WORDS.RUNNING}
-            onClick={removal.ask}
-          >
-            {WORKSPACE_DELETE_WORDS.PRESS}
-          </Button>
-        )}
-      </SettingsRow>
+      <LeaveActRow
+        label={WORKSPACE_DELETE_WORDS.VERB}
+        press={WORKSPACE_DELETE_WORDS.PRESS}
+        busy={removal.busy}
+        busyLabel={WORKSPACE_DELETE_WORDS.RUNNING}
+        onPress={removal.ask}
+      />
       <ConfirmDialog
         open
         confirm={removal}
@@ -754,8 +753,11 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
   );
 
   const copy = useCopyToast();
+  const phone = usePhoneSettingsRows();
   const { held, retry } = useLiveRead(workspaceInvitationsQuery(workspaceId));
   const pending = heldValue(held);
+
+  const copyLink = (one: WorkspaceInvitation) => copy(one.acceptUrl, INVITE_LINK_COPIED);
 
   const cancel = (invitationId: string) =>
     sendWorkspaceInvitationCancel({ workspaceId, invitationId });
@@ -793,6 +795,9 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
             one.sending === true
               ? []
               : [
+                  ...(phone
+                    ? [{ label: COPY_LINK, icon: <GLYPH.LINK />, onSelect: () => copyLink(one) }]
+                    : []),
                   {
                     label: INVITATION_WORDS.CANCEL,
                     icon: <GLYPH.DELETE />,
@@ -817,13 +822,13 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
                 <ReplayPrivate>{dayText(Date.parse(one.expiresAt))}</ReplayPrivate>
               </>
             ),
-            control: (
+            control: phone ? undefined : (
               <Button
                 variant={BUTTON_VARIANT.OUTLINE}
                 disabled={one.sending === true}
-                onClick={() => copy(one.acceptUrl, INVITE_LINK_COPIED)}
+                onClick={() => copyLink(one)}
               >
-                Copy link
+                {COPY_LINK}
               </Button>
             ),
           }}
@@ -985,8 +990,11 @@ function WorkspaceIdentity({ workspace }: { workspace: Workspace }): React.JSX.E
 
   const slugging = useSlugDialog(workspace);
 
+  const phone = usePhoneSettingsRows();
+  const owner = workspace.role === WORKSPACE_ROLE.OWNER;
+
   const slugActs =
-    workspace.role === WORKSPACE_ROLE.OWNER
+    owner && !phone
       ? [{ label: WORKSPACE_URL_WORDS.CHANGE, icon: <GLYPH.LINK />, onSelect: slugging.ask }]
       : [];
 
@@ -994,82 +1002,93 @@ function WorkspaceIdentity({ workspace }: { workspace: Workspace }): React.JSX.E
   const tileUrl = useWorkspaceTileUrl(workspace);
 
   return (
-    <Stack gap={GAP.NONE} {...searchAnchorProps(SETTINGS_SEARCH_ROW.WORKSPACE_RENAME)}>
-      <MenuRow
-        thing="Workspace"
-        anchor={SETTINGS_SEARCH_ROW.WORKSPACE_SLUG}
-        actions={actions}
-        row={{
-          leading: manages ? (
-            <PhotoPick
-              name={workspace.name}
-              unnamed={workspace.name}
-              id={workspace.id}
-              photo={tileUrl}
-              picker={{
-                ...picker,
-                open: () => {
-                  setRefusal(undefined);
-                  picker.open();
-                },
-              }}
-              onRemove={set && !uploading ? remove.ask : undefined}
-              disabled={remove.busy}
-              uploading={uploading}
-            />
-          ) : (
-            <ReplayPrivate>
-              <WorkspaceTile workspace={workspace} size={TILE_SIZE.HEAD} />
-            </ReplayPrivate>
-          ),
-          label: (
-            <ReplayPrivate>
-              <RenamableName
-                value={rename.asked ?? workspace.name}
-                label="Workspace name"
-                editing={rename.editing}
-                onBegin={renamable ? rename.begin : undefined}
-                maxLength={WORKSPACE_BOUNDS.MAX_NAME_CHARS}
-                onEnd={end}
+    <>
+      <Stack gap={GAP.NONE} {...searchAnchorProps(SETTINGS_SEARCH_ROW.WORKSPACE_RENAME)}>
+        <MenuRow
+          thing="Workspace"
+          {...(phone ? undefined : { anchor: SETTINGS_SEARCH_ROW.WORKSPACE_SLUG })}
+          actions={actions}
+          row={{
+            leading: manages ? (
+              <PhotoPick
+                name={workspace.name}
+                unnamed={workspace.name}
+                id={workspace.id}
+                photo={tileUrl}
+                picker={{
+                  ...picker,
+                  open: () => {
+                    setRefusal(undefined);
+                    picker.open();
+                  },
+                }}
+                onRemove={set && !uploading ? remove.ask : undefined}
+                disabled={remove.busy}
+                uploading={uploading}
               />
-            </ReplayPrivate>
-          ),
-          description: workspaceSharedWords(workspace.memberCount, workspace.personal === true),
-          error: replayMaskedError(
-            refusedShown(
-              rename.refused ? renaming.error?.message : refusal,
-              FAILURE_SURFACE.WORKSPACE_WRITE,
+            ) : (
+              <ReplayPrivate>
+                <WorkspaceTile workspace={workspace} size={TILE_SIZE.HEAD} />
+              </ReplayPrivate>
             ),
-          ),
-        }}
-      />
-      <ConfirmDialog
-        open
-        confirm={remove}
-        question={{
-          title: PHOTO_WORDS.DELETE_QUESTION(workspace.name),
-          titleReplayMasked: true,
-          body: PHOTO_WORDS.DELETE_BODY,
-          verb: PHOTO_WORDS.DELETE,
-          running: PHOTO_WORDS.DELETE_RUNNING,
-          loss: CONFIRM_LOSS.IRREVERSIBLE,
-        }}
-      />
-      {slugging.dialog}
-    </Stack>
+            label: (
+              <ReplayPrivate>
+                <RenamableName
+                  value={rename.asked ?? workspace.name}
+                  label="Workspace name"
+                  editing={rename.editing}
+                  onBegin={renamable ? rename.begin : undefined}
+                  maxLength={WORKSPACE_BOUNDS.MAX_NAME_CHARS}
+                  onEnd={end}
+                />
+              </ReplayPrivate>
+            ),
+            description: workspaceSharedWords(workspace.memberCount, workspace.personal === true),
+            error: replayMaskedError(
+              refusedShown(
+                rename.refused ? renaming.error?.message : refusal,
+                FAILURE_SURFACE.WORKSPACE_WRITE,
+              ),
+            ),
+          }}
+        />
+        <ConfirmDialog
+          open
+          confirm={remove}
+          question={{
+            title: PHOTO_WORDS.DELETE_QUESTION(workspace.name),
+            titleReplayMasked: true,
+            body: PHOTO_WORDS.DELETE_BODY,
+            verb: PHOTO_WORDS.DELETE,
+            running: PHOTO_WORDS.DELETE_RUNNING,
+            loss: CONFIRM_LOSS.IRREVERSIBLE,
+          }}
+        />
+        {slugging.dialog}
+      </Stack>
+      {phone && owner ? (
+        <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.WORKSPACE_SLUG)}>
+          <SettingsActionRow
+            label={WORKSPACE_URL_WORDS.ROW}
+            value={
+              workspace.slug === undefined ? undefined : (
+                <ReplayPrivate>{`${LINK_HOME.HOST}/${workspace.slug}`}</ReplayPrivate>
+              )
+            }
+            onPress={slugging.ask}
+          />
+        </div>
+      ) : null}
+    </>
   );
 }
 
 export function WorkspacePage({
   control,
   readerId,
-  sub,
-  onSubChange,
 }: {
   control: WorkspaceSettingsControl;
   readerId: string | undefined;
-  sub?: SettingsSubPage | undefined;
-  onSubChange?: ((sub: SettingsSubPage | undefined) => void) | undefined;
 }): React.JSX.Element {
   const workspace = shownWorkspace(control);
 
@@ -1091,16 +1110,12 @@ export function WorkspacePage({
     );
   }
 
-  if (sub !== undefined)
-    return <WorkspaceIntegrationPage key={workspace.id} workspace={workspace} service={sub} />;
-
   return (
     <ShownWorkspace
       key={workspace.id}
       control={control}
       workspace={workspace}
       readerId={readerId}
-      onOpen={(service) => onSubChange?.(service)}
     />
   );
 }
@@ -1109,12 +1124,10 @@ function ShownWorkspace({
   control,
   workspace,
   readerId,
-  onOpen,
 }: {
   control: WorkspaceSettingsControl;
   workspace: Workspace;
   readerId: string | undefined;
-  onOpen: (service: SettingsSubPage) => void;
 }): React.JSX.Element {
   const members = useMembersRead(workspace);
   const ownName = control.workspaces.find((each) => each.personal === true)?.name;
@@ -1135,9 +1148,6 @@ function ShownWorkspace({
           onRetry={members.retry}
         />
         {managesWorkspace(workspace) ? <Invitations workspaceId={workspace.id} /> : null}
-      </SettingsSection>
-      <SettingsSection {...settingsSectionHead(SECTION_HEAD.WORKSPACE_CONNECTIONS)}>
-        <WorkspaceConnectionRows workspace={workspace} onOpen={onOpen} />
       </SettingsSection>
       <LeaveGroup
         workspace={workspace}

@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { text } from "node:stream/consumers";
@@ -105,6 +106,44 @@ it.effect(
       }),
     ),
 );
+
+const sessionsLeft = async (pid: number | undefined, wanted: number): Promise<number> => {
+  const count = () =>
+    spawnSync("pgrep", ["-P", String(pid)], { encoding: "utf8" })
+      .stdout.split("\n")
+      .filter(Boolean).length;
+
+  for (let tries = 0; tries < 200 && count() !== wanted; tries += 1) {
+    await new Promise((done) => setTimeout(done, 10));
+  }
+
+  return count();
+};
+
+const LEAVING = [
+  { how: "with a close frame", leave: (socket: WebSocket) => socket.close() },
+  { how: "with no close frame", leave: (socket: WebSocket) => socket.terminate() },
+];
+
+for (const { how, leave } of LEAVING) {
+  it.effect(`a desktop view's session ends when its connection ends ${how}`, (context) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { port, child } = yield* runningBridge(context);
+
+        const socket = new WebSocket(
+          `ws://127.0.0.1:${port}/desktop?display=${encodeURIComponent(DISPLAY)}`,
+        );
+
+        yield* Effect.promise(() => once(socket, "message"));
+        expect(yield* Effect.promise(() => sessionsLeft(child.pid, 1))).toBe(1);
+
+        leave(socket);
+        expect(yield* Effect.promise(() => sessionsLeft(child.pid, 0))).toBe(0);
+      }),
+    ),
+  );
+}
 
 it.effect("keeps taking input after a press and a release that never exit", (context) =>
   Effect.scoped(

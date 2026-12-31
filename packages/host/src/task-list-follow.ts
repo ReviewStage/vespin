@@ -41,6 +41,16 @@ export interface TaskListFollowDependencies {
   readonly dropped?: (part: "tasks" | "agents", count: number) => void;
 }
 
+function rowsOver<Row extends { readonly id: string }>(
+  older: readonly Row[],
+  newer: readonly Row[],
+  gone: ReadonlySet<string>,
+): readonly Row[] {
+  const moved = new Set(newer.map((row) => row.id));
+
+  return [...older.filter((row) => !moved.has(row.id) && !gone.has(row.id)), ...newer];
+}
+
 function followRows(
   dependencies: TaskListFollowDependencies,
   first: FirstRead<TaskListLiveAnswer>,
@@ -57,22 +67,29 @@ function followRows(
           tasks: [...held.tasks, ...page.tasks],
           agents: [...held.agents, ...page.agents],
         }),
+        over: (older, newer, gone) => ({
+          ...newer,
+          tasks: rowsOver(older.tasks, newer.tasks, gone),
+          agents: rowsOver(older.agents, newer.agents, gone),
+        }),
+      },
+      decoded: (read, rows) => {
+        for (const [part, count] of droppedParts(TASK_LIST_PARTS, read, rows)) {
+          dropped?.(part, count);
+        }
       },
       behind,
       ...(onTxWait === undefined ? undefined : { onTxWait }),
     },
     first,
     TASK_LIST_ROWS,
-    (rows, standing, read) => {
-      for (const [part, count] of droppedParts(TASK_LIST_PARTS, read, rows)) dropped?.(part, count);
-
-      return dependencies.take(rows, standing, {
+    (rows, standing, read) =>
+      dependencies.take(rows, standing, {
         ...(read.taskWorkspaces === undefined
           ? undefined
           : { taskWorkspaces: read.taskWorkspaces }),
         ...(read.liveSince === undefined ? undefined : { liveSince: read.liveSince }),
-      });
-    },
+      }),
   );
 }
 

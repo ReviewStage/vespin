@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { causeKind, failureCode, failureDetail, failureKind } from "@repo/runtime/effect";
 import type { WireValue } from "@repo/wire";
@@ -39,6 +40,16 @@ interface DueChecksService {
   ) => Effect.Effect<void, DueCheckNotPublished, DueCheckServices>;
 }
 
+type QueueSend = (
+  topic: string,
+  message: DueCheckMessage,
+  options: {
+    readonly idempotencyKey: string;
+    readonly delaySeconds: number;
+    readonly retentionSeconds: number;
+  },
+) => Promise<{ readonly messageId: string | null }>;
+
 interface DueCheckSend {
   readonly idempotencyKey: string;
   readonly delay: Duration.Duration;
@@ -54,8 +65,25 @@ function idempotencyKeyOf(
   { kind, id, dueAt, leg }: DueCheckMessage,
   caughtUpAt: number | undefined,
 ): string {
-  return JSON.stringify(
-    caughtUpAt === undefined ? [kind, id, dueAt, leg] : [kind, id, dueAt, leg, caughtUpAt],
+  const named = JSON.stringify(
+    caughtUpAt === undefined
+      ? [kind, id, dueAt, leg]
+      : [
+          kind,
+          id,
+          dueAt,
+          leg,
+          Math.floor(caughtUpAt / Duration.toMillis(DUE_CHECK.RETAINED_PAST_DUE)),
+        ],
+  );
+
+  return createHash("sha256").update(named).digest("hex");
+}
+
+function failedAgain(deliveryCount: number): Duration.Duration {
+  return Duration.min(
+    Duration.times(DUE_CHECK.FAILED_AGAIN, 2 ** (deliveryCount - 1)),
+    DUE_CHECK.FAILED_AGAIN_LONGEST,
   );
 }
 
@@ -137,20 +165,21 @@ const consumeDueCheckMessage = /* @__PURE__ */ Effect.fn("web/consumeDueCheckMes
   return QUEUE_ACKNOWLEDGED;
 });
 
-const VERCEL_DUE_CHECKS: DueChecksService = {
+const queuedDueChecks = (sending: QueueSend): DueChecksService => ({
   publish: (message, caughtUpAt) =>
     Effect.gen(function* () {
       const sent = sendOf(message, caughtUpAt, yield* Clock.currentTimeMillis);
 
-      return yield* Effect.tryPromise(() =>
-        send(DUE_CHECK.TOPIC, message, {
-          idempotencyKey: sent.idempotencyKey,
-          delaySeconds: Duration.toSeconds(sent.delay),
-          retentionSeconds: Math.ceil(Duration.toSeconds(sent.retention)),
-        }),
-      ).pipe(
+      return yield* Effect.tryPromise({
+        try: () =>
+          sending(DUE_CHECK.TOPIC, message, {
+            idempotencyKey: sent.idempotencyKey,
+            delaySeconds: Duration.toSeconds(sent.delay),
+            retentionSeconds: Math.ceil(Duration.toSeconds(sent.retention)),
+          }),
+        catch: (failure) => new DueCheckNotPublished({ reason: failureKind(failure) }),
+      }).pipe(
         Effect.timeoutOption(DUE_CHECK.PUBLISH_WAIT),
-        Effect.mapError((failure) => new DueCheckNotPublished({ reason: failureKind(failure) })),
         Effect.flatMap((published) =>
           Option.isSome(published)
             ? Effect.void
@@ -158,7 +187,7 @@ const VERCEL_DUE_CHECKS: DueChecksService = {
         ),
       );
     }),
-};
+});
 
 function inProcessDueChecks(): DueChecksService {
   const kept = new Map<string, number>();
@@ -179,7 +208,7 @@ function inProcessDueChecks(): DueChecksService {
           consume: () => consumeDueCheck(message),
           delay: sent.delay,
           until,
-          again: DUE_CHECK.FAILED_AGAIN,
+          again: failedAgain,
           label: "a due check",
         });
       }),
@@ -193,9 +222,12 @@ const DueChecks = Context.Reference<DueChecksService>("@repo/service/DueChecks",
 export const dueChecksFromEnvironment = Layer.effect(
   DueChecks,
   Effect.map(publishesToVercel, (toVercel) =>
-    toVercel ? VERCEL_DUE_CHECKS : inProcessDueChecks(),
+    toVercel ? queuedDueChecks(send) : inProcessDueChecks(),
   ),
 );
+
+export const dueChecksQueuedWith = (sending: QueueSend) =>
+  Layer.succeed(DueChecks, queuedDueChecks(sending));
 
 const armedOn = (queue: DueChecksService, check: DueCheck<string>) =>
   queue.publish({ ...check, leg: 0 }, undefined).pipe(
@@ -288,5 +320,5 @@ export const dueCheckListener = Layer.effect(
 export function dueChecksHandler(
   services: Context.Context<DueCheckServices>,
 ): (request: Request) => Promise<Response> {
-  return queueConsumer(services, DUE_CHECK.TOPIC, consumeDueCheckMessage, DUE_CHECK.FAILED_AGAIN);
+  return queueConsumer(services, DUE_CHECK.TOPIC, consumeDueCheckMessage, failedAgain);
 }

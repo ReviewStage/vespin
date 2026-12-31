@@ -1,6 +1,7 @@
 import { IOS_TAB, type IosTab, iosTabOfGroup } from "@repo/features/ios-app-links";
+import { heldValue, useHeldValue } from "@repo/ui-native";
 import { useSegments } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { tabGroupOf } from "./tab-route.js";
 
 export function usePlaceStanding(): IosTab {
@@ -24,6 +25,15 @@ export function listStandsAside(place: IosTab | undefined): boolean {
   return place !== undefined && LIST_ASIDE.has(place);
 }
 
+const listAside = heldValue(listStandsAside(IOS_TAB.TASKS));
+
+export function ListAsideKeeper(): null {
+  const aside = listStandsAside(usePlaceStanding());
+  useLayoutEffect(() => listAside.set(aside), [aside]);
+
+  return null;
+}
+
 export function useListStandsAside(): boolean {
-  return listStandsAside(usePlaceStanding());
+  return useHeldValue(listAside);
 }

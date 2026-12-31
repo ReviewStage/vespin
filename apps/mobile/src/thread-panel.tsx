@@ -1,5 +1,5 @@
 import { iosTabOfGroup } from "@repo/features/ios-app-links";
-import { WINDOW_SIZE_CLASS, windowSizeClass } from "@repo/ui-native";
+import { PlaceholderScope, WINDOW_SIZE_CLASS, windowSizeClass } from "@repo/ui-native";
 import {
   closePanelThread,
   moveThreadPanel,
@@ -11,7 +11,8 @@ import {
   type ThreadPanelState,
   threadPanelStart,
 } from "@repo/ui-native/thread-panel-model";
-import { useFocusEffect, usePathname, useRouter, useSegments } from "expo-router";
+import { usePathname, useRouter, useSegments } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import {
   createContext,
   type ReactNode,
@@ -26,7 +27,8 @@ import {
 } from "react";
 import { Dimensions, useWindowDimensions } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { ManagerThread } from "./screens/manager-thread-screens.js";
+import { notePick } from "./row-picks.js";
+import { ManagerThread, THREAD_SURFACES } from "./screens/manager-thread-screens.js";
 import { useAppSidebar } from "./sidebar-shown.js";
 import { OwnTabContext, tabGroupOf, useOnOwnTab, useOwnTab } from "./tab-route.js";
 
@@ -159,7 +161,9 @@ export function ThreadPanel() {
   return (
     <SafeAreaProvider>
       <OwnTabContext value={open.tab}>
-        <ManagerThread key={open.root} id={open.agentId} root={open.root} />
+        <PlaceholderScope surfaces={THREAD_SURFACES}>
+          <ManagerThread key={open.root} id={open.agentId} root={open.root} chatBeside />
+        </PlaceholderScope>
       </OwnTabContext>
     </SafeAreaProvider>
   );
@@ -180,6 +184,8 @@ export function useOpenChatThread(agentId: string): (root: string) => void {
 
   return useCallback(
     (root: string) => {
+      notePick();
+
       if (appSidebar && panel !== undefined) {
         panel.show({ agentId, root, tab });
 

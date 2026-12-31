@@ -15,10 +15,6 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - runFlow:
-          file: tree-row.yaml
-          env:
-            ROW: "Settings"
-            ROW_ID: "place-row"
+          file: show-sidebar.yaml
       - tapOn:
-          id: "place-row"
-          text: "Settings"
+          id: "sidebar-account"

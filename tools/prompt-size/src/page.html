@@ -106,7 +106,7 @@ const tokenUnit = () => DATA.tokens === "estimated" ? "est. tokens" : "tokens";
 const unit = () => METRIC === 1 ? "chars" : tokenUnit();
 const dfmt = (ts) => new Date(ts).toLocaleString("en-US", {month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York"});
 const dday = (ts) => new Date(ts).toLocaleDateString("en-US", {month: "short", day: "numeric", timeZone: "America/New_York"});
-const prUrl = (p) => p.pr ? `https://github.com/ReviewStage/vespin/pull/${p.pr}` : `https://github.com/ReviewStage/vespin/commit/${p.sha}`;
+const prUrl = (p) => p.pr ? `https://github.com/stageinc/vespin/pull/${p.pr}` : `https://github.com/stageinc/vespin/commit/${p.sha}`;
 const NS = "http://www.w3.org/2000/svg";
 function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
 function h(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }

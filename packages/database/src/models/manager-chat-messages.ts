@@ -16,6 +16,7 @@ import {
   desc,
   eq,
   exists,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -27,16 +28,18 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect, Option, Schema } from "effect";
+import { Clock, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { MemberDatabaseSchema } from "../core/member-database.js";
+import { MemberDatabaseSchema, ScopedDatabaseSchema } from "../core/member-database.js";
 import { Database, inTransaction, queryBuilder } from "../core/query.js";
-import { type MemberDatabase, memberDb } from "../core/scoped-db.js";
+import { type MemberDatabase, memberDb, type ScopedDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
+import { origin } from "../schemas/origin.js";
+import { slackChatMessage } from "../schemas/slack-installation.js";
 import { messages, turns } from "../schemas/storage.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { findUserName } from "./account-store.js";
@@ -44,6 +47,7 @@ import { agentAutomationNameSql } from "./agent-name.js";
 import { type AgentStoreEffect, containing } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import { keepInboxMessageVersions } from "./inbox-message-versions.js";
+import { completeDueInThread } from "./later-items.js";
 import { deleteChatThreadsQuotes } from "./message-quotes.js";
 import { startedTurn } from "./turn-standing.js";
 
@@ -168,8 +172,14 @@ const MESSAGE_COLUMNS = {
 
 const ChatKeySchema = Schema.Struct({ db: MemberDatabaseSchema, agentId: Schema.String });
 
+const ChatReadKeySchema = Schema.Struct({ db: ScopedDatabaseSchema, agentId: Schema.String });
+
+function inChats(...where: (SQL | undefined)[]) {
+  return and(eq(agentTable.kind, AGENT_KIND.MANAGER), ...where);
+}
+
 function ofChat(agentId: string, ...rest: (SQL | undefined)[]) {
-  return and(eq(chatColumns.agentId, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER), ...rest);
+  return inChats(eq(chatColumns.agentId, agentId), ...rest);
 }
 
 const lockChat = SqlSchema.findOneOption({
@@ -224,7 +234,7 @@ const findChatOfConversation = SqlSchema.findOneOption({
 
 const findMessages = SqlSchema.findAll({
   Request: Schema.Struct({
-    ...ChatKeySchema.fields,
+    ...ChatReadKeySchema.fields,
     ids: Schema.optionalKey(Schema.Array(Schema.String)),
     clientKey: Schema.optionalKey(Schema.String),
     inboxMessageId: Schema.optionalKey(Schema.String),
@@ -405,14 +415,14 @@ const settleGrowing = SqlSchema.void({
 });
 
 const findCallOn = SqlSchema.findAll({
-  Request: Schema.String,
+  Request: Schema.Struct({ agentId: Schema.String, now: Schema.Date }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: (agentId) =>
+  execute: ({ agentId, now }) =>
     Database.use((db) =>
       db
         .select({ id: voiceCallTable.id })
         .from(voiceCallTable)
-        .where(eq(voiceCallTable.agentId, agentId))
+        .where(and(eq(voiceCallTable.agentId, agentId), gt(voiceCallTable.leaseUntil, now)))
         .limit(1),
     ),
 });
@@ -753,6 +763,31 @@ const unchainKeptPins = SqlSchema.void({
     ),
 });
 
+const deleteKeptOrigins = SqlSchema.void({
+  Request: ThreadsSchema,
+  execute: ({ agentId, ids }) =>
+    Database.use((db) =>
+      db
+        .delete(origin)
+        .where(and(eq(origin.agentId, agentId), inArray(origin.chatId, keptChatIds(agentId, ids)))),
+    ),
+});
+
+const deleteKeptSlackCopies = SqlSchema.void({
+  Request: ThreadsSchema,
+  execute: ({ agentId, ids }) =>
+    Database.use((db) =>
+      db
+        .delete(slackChatMessage)
+        .where(
+          and(
+            eq(slackChatMessage.agentId, agentId),
+            inArray(slackChatMessage.chatId, keptChatIds(agentId, ids)),
+          ),
+        ),
+    ),
+});
+
 const detachKept = SqlSchema.void({
   Request: ThreadsSchema,
   execute: ({ agentId, ids }) =>
@@ -787,6 +822,8 @@ const deleteThreads = Effect.fnUntraced(function* (threads: typeof ThreadsSchema
   yield* deleteKeptPins(threads);
   yield* unchainKeptReactions(threads);
   yield* unchainKeptPins(threads);
+  yield* deleteKeptOrigins(threads);
+  yield* deleteKeptSlackCopies(threads);
   yield* detachKept(threads);
   yield* deleteChatRows(threads);
 });
@@ -964,6 +1001,15 @@ export function writeManagerChatMessage(
           now,
         });
 
+        if (
+          inserted !== undefined &&
+          threadRoot !== null &&
+          row.authorKind === MANAGER_CHAT_AUTHOR.PERSON &&
+          row.authorUserId !== null
+        ) {
+          yield* completeDueInThread({ userId: row.authorUserId, agentId, threadRoot, now });
+        }
+
         if (inserted !== undefined && inboxMessageId !== null) {
           const key = { agentId, chatId: inserted.id, inboxMessageId };
           yield* reactionsChatKeyed(key);
@@ -1024,7 +1070,8 @@ export function growManagerChatLine(
         if (Option.isNone(chat)) return { status: MANAGER_CHAT_OUTCOME.NO_CHAT } as const;
         const manager = chat.value;
         const outcome = yield* lineWritten(db, manager, { ...line, text });
-        const calls = yield* findCallOn(manager.id);
+        const now = new Date(yield* Clock.currentTimeMillis);
+        const calls = yield* findCallOn({ agentId: manager.id, now });
 
         if (calls.length === 0) yield* settleGrowing(manager.id);
 
@@ -1039,7 +1086,7 @@ export function settleManagerChatLines(agentId: string): AgentStoreEffect<void> 
 }
 
 export function readManagerChatMessage(
-  db: MemberDatabase,
+  db: ScopedDatabase,
   agentId: string,
   id: string,
 ): AgentStoreEffect<Option.Option<ManagerChatMessage>> {
@@ -1164,7 +1211,10 @@ export function readManagerChatPage(
 export interface ManagerChatQuery {
   readonly top?: boolean;
   readonly threadRoot?: string;
-  readonly from?: { readonly manager: true } | { readonly manager: false; readonly name: string };
+  readonly from?:
+    | { readonly manager: true }
+    | { readonly manager: false; readonly name: string }
+    | { readonly manager?: never; readonly name: string };
   readonly words?: readonly string[];
   readonly takenBy?: string;
   readonly writtenIn?: string;
@@ -1177,9 +1227,18 @@ export interface ManagerChatQuery {
   readonly limit: number;
 }
 
+const ChatFoundSchema = Schema.Struct({
+  ...ManagerChatMessageSchema.fields,
+  agentId: Schema.String,
+});
+
+export type ManagerChatFound = typeof ChatFoundSchema.Type;
+
 const findQueried = SqlSchema.findAll({
   Request: Schema.Struct({
-    ...ChatKeySchema.fields,
+    db: ScopedDatabaseSchema,
+    agentId: Schema.optionalKey(Schema.String),
+    workspaceId: Schema.optionalKey(Schema.String),
     top: Schema.optionalKey(Schema.Boolean),
     threadRoot: Schema.optionalKey(Schema.String),
     manager: Schema.optionalKey(Schema.Boolean),
@@ -1195,17 +1254,18 @@ const findQueried = SqlSchema.findAll({
     offset: Schema.optionalKey(Schema.Number),
     limit: Schema.Number,
   }),
-  Result: ManagerChatMessageSchema,
+  Result: ChatFoundSchema,
   execute: (query) => {
-    const { db, agentId } = query;
+    const { db, agentId, workspaceId } = query;
 
     const atTop = isNull(chatColumns.threadRoot);
 
     return db
       .selectAgents(
-        MESSAGE_COLUMNS,
-        ofChat(
-          agentId,
+        { ...MESSAGE_COLUMNS, agentId: chatColumns.agentId },
+        inChats(
+          agentId === undefined ? undefined : eq(chatColumns.agentId, agentId),
+          workspaceId === undefined ? undefined : eq(agentTable.organizationId, workspaceId),
           query.top === undefined
             ? undefined
             : query.top
@@ -1250,25 +1310,29 @@ const findQueried = SqlSchema.findAll({
   },
 });
 
+function queried({ from, words, oldestFirst, ...rest }: ManagerChatQuery) {
+  return {
+    ...rest,
+    ...from,
+    words: [...(words ?? [])],
+    oldestFirst: oldestFirst === true,
+  };
+}
+
 export function queryManagerChat(
   db: MemberDatabase,
   agentId: string,
   query: ManagerChatQuery,
-): AgentStoreEffect<readonly ManagerChatMessage[]> {
-  const { from, words, oldestFirst, ...rest } = query;
+): AgentStoreEffect<readonly ManagerChatFound[]> {
+  return findQueried({ db, agentId, ...queried(query) });
+}
 
-  return findQueried({
-    db,
-    agentId,
-    ...rest,
-    ...(from === undefined
-      ? undefined
-      : from.manager
-        ? { manager: true }
-        : { manager: false, name: from.name }),
-    words: [...(words ?? [])],
-    oldestFirst: oldestFirst === true,
-  });
+export function queryWorkspaceChats(
+  db: ScopedDatabase,
+  chats: { readonly workspaceId: string; readonly agentId?: string },
+  query: ManagerChatQuery,
+): AgentStoreEffect<readonly ManagerChatFound[]> {
+  return findQueried({ db, ...chats, ...queried(query) });
 }
 
 export interface ManagerChatReplies {
@@ -1277,7 +1341,7 @@ export interface ManagerChatReplies {
 }
 
 const findReplyCounts = SqlSchema.findAll({
-  Request: Schema.Struct({ ...ChatKeySchema.fields, roots: Schema.Array(Schema.String) }),
+  Request: Schema.Struct({ ...ChatReadKeySchema.fields, roots: Schema.Array(Schema.String) }),
   Result: Schema.Struct({
     root: Schema.String,
     count: Schema.Number,
@@ -1298,7 +1362,7 @@ const findReplyCounts = SqlSchema.findAll({
 });
 
 export function readManagerChatReplies(
-  db: MemberDatabase,
+  db: ScopedDatabase,
   agentId: string,
   roots: readonly string[],
 ): AgentStoreEffect<ReadonlyMap<string, ManagerChatReplies>> {
@@ -1311,7 +1375,7 @@ export function readManagerChatReplies(
 }
 
 export function readManagerChatThread(
-  db: MemberDatabase,
+  db: ScopedDatabase,
   agentId: string,
   root: string,
 ): AgentStoreEffect<readonly ManagerChatMessage[]> {

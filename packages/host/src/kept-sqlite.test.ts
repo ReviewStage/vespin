@@ -8,6 +8,7 @@ import { type StoredKind, syncedCollection } from "@repo/sync";
 import { BasicIndex, createLiveQueryCollection, IR, type LoadSubsetOptions } from "@tanstack/db";
 import { managedStorageTarget } from "@tanstack/db-sqlite-persistence-core";
 import { Effect, Predicate } from "effect";
+import { accountStoreOver } from "./account-store.js";
 import { type KeptSqliteStore, keptCollectionsOver, keptSqliteStore } from "./kept-sqlite.js";
 import { portedKeptStore } from "./kept-sqlite-remote.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
@@ -381,6 +382,26 @@ it.effect(
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
+it.effect("a write the disk has no room for fails with that, not with its rollback", () =>
+  Effect.gen(function* () {
+    const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+    const primitives = nodeSqlitePrimitives(file);
+
+    yield* Effect.promise(async () => {
+      const store = await keptSqliteStore(primitives, { budgetBytes: UNBOUNDED });
+      await store.generations.claimCacheGeneration?.("a");
+      await primitives.exec("PRAGMA max_page_count = 1");
+      await store.opened("a".repeat(MEGABYTE));
+
+      await expect(store.generations.claimCacheGeneration?.("b")).rejects.toThrow(
+        "database or disk is full",
+      );
+
+      await store.close();
+    });
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
 const FILES_MADE = [
   {
     made: "made by the store",
@@ -466,6 +487,96 @@ it.effect.each(FILES_MADE)(
         evictedKinds: evicted,
         reportsItsFile: shrinks,
       });
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "a store over its budget opens before it looks for kinds to drop, then drops the oldest one this session has not opened",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const database = yield* opened(file, UNBOUNDED);
+
+          for (const [kind, rows] of [
+            [OLDEST, rowsOf(OLDEST, 10, 100)],
+            [LARGE, rowsOf(LARGE, 2000, 2000)],
+          ] as const) {
+            const synced = yield* syncedCollection((row: Row) => row.id, database.keep(kind));
+            synced.take(rows);
+          }
+        }),
+      );
+
+      const steps: string[] = [];
+      const primitives = nodeSqlitePrimitives(file);
+
+      const size = yield* Effect.promise(async () => {
+        const store = await keptSqliteStore(
+          {
+            ...primitives,
+            all: async (sql, params) => {
+              if (sql.includes("FROM kind_opened")) {
+                await new Promise((resolve) => setImmediate(resolve));
+                steps.push("looked");
+              }
+
+              return primitives.all(sql, params);
+            },
+          },
+          { budgetBytes: MEGABYTE },
+        );
+
+        steps.push("opened");
+        await store.opened(OLDEST.name);
+        const sized = await store.sized?.();
+        await store.close();
+
+        return sized;
+      });
+
+      assert.deepEqual(
+        {
+          steps,
+          evictedKinds: size?.evictedKinds,
+          oldest: yield* keptCount(file, UNBOUNDED, OLDEST),
+          large: yield* keptCount(file, UNBOUNDED, LARGE),
+        },
+        { steps: ["opened", "looked"], evictedKinds: 1, oldest: 10, large: 0 },
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "an account's store sets its database's journal mode once, and optimizes when sized rather than as it closes",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "account.sqlite");
+      const primitives = nodeSqlitePrimitives(file);
+      const ran: string[] = [];
+
+      yield* Effect.promise(async () => {
+        const account = await accountStoreOver(
+          {
+            ...primitives,
+            exec: async (sql) => {
+              if (/journal_mode|optimize/.test(sql)) ran.push(sql);
+              await primitives.exec(sql);
+            },
+          },
+          { budgetBytes: UNBOUNDED },
+        );
+
+        const store = await account.store();
+        await store.sized?.();
+        ran.push("closing");
+        await store.close();
+        await account.close();
+      });
+
+      assert.deepEqual(ran, ["PRAGMA journal_mode = WAL", "PRAGMA optimize", "closing"]);
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
@@ -898,7 +1009,7 @@ it.effect("a window whose unwritten claim another window rotated away refuses it
 );
 
 it.effect(
-  "a lapsed claim is taken again while its generation is still the current one, stays lapsed once another window rotated it away, and a claim held on another generation is never moved",
+  "a lapsed claim still reads and is taken again while its generation is still the current one, stays lapsed once another window rotated it away, and a claim held on another generation is never moved",
   () =>
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
@@ -919,7 +1030,21 @@ it.effect(
         const renewed = () =>
           first.adapterAt(1).renewCacheGenerationClaim?.(claim.storageCollectionId, claim.claimId);
 
+        const read = () =>
+          first
+            .adapterAt(1)
+            .loadSubset(
+              managedStorageTarget(claim.storageCollectionId, claim.claimId),
+              {},
+              { cacheGenerationClaimId: claim.claimId },
+            )
+            .then(
+              (rows) => rows.length,
+              () => "refused",
+            );
+
         await lapsed();
+        const lapsedRead = await read();
         const current = await renewed();
         await lapsed();
         const other = await second.adapterAt(1).claimCacheGeneration?.(DRAWN.name);
@@ -946,6 +1071,8 @@ it.effect(
         await second.adapterAt(1).releaseCacheGenerationClaim?.(rotated.claimId);
 
         return {
+          lapsedRead,
+          rotatedAwayRead: await read(),
           retaken: current !== undefined,
           moved: moved !== undefined,
           held: held !== undefined,
@@ -954,6 +1081,8 @@ it.effect(
       });
 
       assert.deepEqual(renewals, {
+        lapsedRead: 3,
+        rotatedAwayRead: "refused",
         retaken: true,
         moved: false,
         held: true,

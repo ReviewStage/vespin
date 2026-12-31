@@ -61,7 +61,6 @@ import {
   SANDBOX_CAPABILITY,
   SANDBOX_GIT_CREDENTIAL,
   SANDBOX_IDS,
-  SANDBOX_LEASE_TTL,
   SANDBOX_PORT_AUTH,
   SANDBOX_STATUS,
   type SandboxCall,
@@ -102,11 +101,11 @@ import {
   dueCheckMoved,
 } from "../../due-checks/due-check-handler.js";
 import { HostedEnvironment } from "../../environment.js";
-import { afterResponse } from "../../http/after-response.js";
 import { heldUntil } from "../../http/held-read.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { AGENT_TAG, ORGANIZATION_TAG } from "../agent-sandbox-open.js";
 import { holdingRunnerIfFree } from "../coder-host/runner-lease.js";
+import { saysDiskFull } from "../coder-host/status.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   hostVmAnswer,
@@ -142,6 +141,7 @@ const SAID = {
   NOT_YET: "the machine cannot do this yet",
   IMAGE_DOWNLOADING: "the machine is still downloading the agent image",
   FAILED: "the machine could not do it",
+  DISK_FULL: "the machine's disk is full (no space left on device)",
   AMISS: "the machine answered amiss",
   STORE: "the host sandboxes could not be read",
   NO_RING: "the deployment has no key ring to seal a host request under",
@@ -153,7 +153,7 @@ const SAID = {
   REMOVED: "the machine was removed from its account",
 } as const;
 
-export const HOST_SANDBOX_IDLE = SANDBOX_LEASE_TTL;
+export const HOST_SANDBOX_IDLE = Duration.minutes(5);
 
 const READ_EXIT = { NO_FILE: 3 } as const;
 
@@ -164,8 +164,6 @@ const READ_SCRIPT = [
 ].join("\n");
 
 const IDLE_MS = Duration.toMillis(HOST_SANDBOX_IDLE);
-
-const IDLE_SWEEP = { BATCH: 50, CONCURRENCY: 8 } as const;
 
 type StillWanted = Effect.Effect<boolean, StoreFailure, DatabaseServices>;
 
@@ -221,6 +219,14 @@ const settlingRefusal = (
   now - row.startedAt.getTime() <= Duration.toMillis(RESUME_SETTLE.WINDOW) &&
   read.code === SANDBOX_FAILURE_CODE.SMOLVM_REFUSED &&
   read.reason.includes(RESUME_SETTLE.REASON);
+
+const failedDetail = (
+  read: Extract<SandboxOutcome, { readonly outcome: typeof SANDBOX_OUTCOME.FAILED }>,
+) => {
+  if (saysDiskFull(read.reason)) return SAID.DISK_FULL;
+
+  return read.code === undefined ? SAID.FAILED : `${SAID.FAILED} (${read.code})`;
+};
 
 type HostOwner = Pick<HostSandboxRow, "userId" | "deviceId" | "organizationId" | "kind">;
 
@@ -610,12 +616,7 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
             }),
           );
 
-          return yield* Effect.fail(
-            unavailable(
-              call,
-              read.code === undefined ? SAID.FAILED : `${SAID.FAILED} (${read.code})`,
-            ),
-          );
+          return yield* Effect.fail(unavailable(call, failedDetail(read)));
         }
 
         if (!answered(read.answer, kind)) return yield* Effect.fail(unavailable(call, SAID.AMISS));
@@ -1335,58 +1336,6 @@ const machineOnline = (row: HostSandboxRow, now: number) =>
       (machine) => machine.lastSeenAt >= seenSince(now) && !machine.refusesVms && machine.runsVms,
     ),
   );
-
-export const stopIdleHostSandboxes = (
-  now: number,
-): Effect.Effect<number, SandboxUnavailable | StoreFailure, DatabaseServices | SandboxRegistry> =>
-  Effect.gen(function* () {
-    const sandbox = yield* hostVmSandbox;
-    const before = new Date(now - IDLE_MS);
-    const idle = yield* idleHostSandboxes(before, seenSince(now), IDLE_SWEEP.BATCH);
-    const claimed: HostSandboxRow[] = [];
-
-    return yield* Effect.uninterruptibleMask((restore) =>
-      Effect.gen(function* () {
-        yield* restore(
-          Effect.forEach(
-            idle,
-            (row) =>
-              Effect.map(claimedIdle(row, before), (won) => {
-                if (won) claimed.push(row);
-              }),
-            { concurrency: IDLE_SWEEP.CONCURRENCY, discard: true },
-          ),
-        ).pipe(
-          Effect.onError(() =>
-            Effect.forEach(claimed, reopenIdleClaim, {
-              concurrency: IDLE_SWEEP.CONCURRENCY,
-              discard: true,
-            }),
-          ),
-        );
-
-        if (claimed.length === 0) return 0;
-
-        yield* afterResponse(
-          "the sweep's idle host VM stops",
-          restore(
-            Effect.forEach(
-              claimed,
-              (row) =>
-                pauseClaimedIdle(sandbox, row).pipe(
-                  Effect.catch((failure) =>
-                    Effect.logWarning(`an idle host VM was not stopped: ${failure._tag}`),
-                  ),
-                ),
-              { concurrency: IDLE_SWEEP.CONCURRENCY, discard: true },
-            ),
-          ),
-        );
-
-        return claimed.length;
-      }),
-    );
-  });
 
 const idleRowOf = (name: string, now: number) =>
   Effect.map(hostSandboxNamed(name), (row) => {

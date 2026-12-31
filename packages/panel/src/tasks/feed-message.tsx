@@ -65,6 +65,7 @@ import { useChatAsks } from "./manager-chat-ask.js";
 import { chatPinnedBy } from "./manager-chat-pins.js";
 import { type ChatReactingAgent, ChatReactions } from "./manager-chat-reactions.js";
 import { itemLaterSubject, type MessageLater, useMessageLaters } from "./message-later.js";
+import { QuoteHolder } from "./message-preview-read.js";
 import type { RawOffer } from "./raw-text-dialog.js";
 import type { LaterMark } from "./reminder-mark.js";
 import { ReplacementAsk } from "./replacement-ask.js";
@@ -239,6 +240,10 @@ function inboxRaw(agentId: string, message: InboxMessage): RawOffer {
     text: message.text,
     ask: message,
     versions: { agentId, message: { id: message.id, editedAt: null } },
+    createdBy:
+      message.author === INBOX_MESSAGE_AUTHOR.AGENT
+        ? { agentId, messageId: message.id }
+        : undefined,
   };
 }
 
@@ -299,6 +304,7 @@ export function AskAnswerMessage({
       itemId: item.id,
       ...(stored && { messageId: message.id }),
     },
+    forwards: stored ? { agentId: item.agentId, messageId: message.id } : undefined,
     later,
     removeDue: onRemoveDue,
     ...offered,
@@ -582,6 +588,7 @@ export function HeldItemMessage({
     raw: inboxRaw(item.agentId, message),
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id, messageId: message.id },
+    forwards: { agentId: item.agentId, messageId: message.id },
     onMarkUnread,
     later,
     ...offered,
@@ -751,22 +758,24 @@ export function SentFeedMessage({
     (answers.reply !== INBOX_REPLY.ANSWERED || (answers.steps?.length ?? 0) > 0);
 
   return (
-    <AgentPicturesProvider value={pictureDoor}>
-      <SentMessage files={files} words={sent.text}>
-        {(body) => (
-          <FeedMessage messageId={sent.id} writer={writer} at={sent.sentAt} actions={actions}>
-            <ThreadAnswer thread={[]} answers={answers} />
-            {hasContent ? (
-              <>
-                {body.files}
-                {body.words}
-              </>
-            ) : hasAnswer ? null : (
-              <MetaReasonWords reason={{ words: SENT_NO_WORDS, tone: STATUS_TONE.NEUTRAL }} />
-            )}
-          </FeedMessage>
-        )}
-      </SentMessage>
-    </AgentPicturesProvider>
+    <QuoteHolder value={{ agentId: sent.agentId, messageId: sent.chatId ?? sent.id }}>
+      <AgentPicturesProvider value={pictureDoor}>
+        <SentMessage files={files} words={sent.text}>
+          {(body) => (
+            <FeedMessage messageId={sent.id} writer={writer} at={sent.sentAt} actions={actions}>
+              <ThreadAnswer thread={[]} answers={answers} />
+              {hasContent ? (
+                <>
+                  {body.files}
+                  {body.words}
+                </>
+              ) : hasAnswer ? null : (
+                <MetaReasonWords reason={{ words: SENT_NO_WORDS, tone: STATUS_TONE.NEUTRAL }} />
+              )}
+            </FeedMessage>
+          )}
+        </SentMessage>
+      </AgentPicturesProvider>
+    </QuoteHolder>
   );
 }

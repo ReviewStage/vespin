@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import { expect, it, vi } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { getOpenAPIMeta } from "@orpc/openapi";
 import type { TestTenant } from "@repo/database/testing";
 import { hostedContract } from "@repo/features/contract";
@@ -10,7 +10,7 @@ import { type ServedTool, TOOL_CATALOG } from "../agents/tool-catalog/catalog.js
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { MEMBER_MCP_TOOLS } from "../member-mcp/tools.js";
 import { encodedCases } from "./contract-cases.js";
-import { INPUTS_NO_SCHEMA_SAYS } from "./isolation-cases.js";
+import { INPUTS_NO_SCHEMA_SAYS, SCHEMAS_OF_HANDLER } from "./isolation-cases.js";
 import { INPUT_IDS, INPUT_VALUES, PATH_IDS } from "./isolation-names.js";
 import {
   IsolationTenants,
@@ -221,9 +221,14 @@ function asksOf(
 
   const written = INPUTS_NO_SCHEMA_SAYS.get(procedure)?.(holderOf(procedure).tenant, caller);
 
+  const schemas = SCHEMAS_OF_HANDLER.get(procedure) ?? [input];
+
   return {
     ids,
-    asks: [...(written === undefined ? [] : [written]), ...encodedCases(input, named)],
+    asks: [
+      ...(written === undefined ? [] : [written]),
+      ...schemas.flatMap((schema) => encodedCases(schema, named)),
+    ],
   };
 }
 
@@ -299,8 +304,6 @@ const provesIsolation = (procedure: Procedure) =>
   });
 
 function register(procedures: readonly Procedure[]) {
-  vi.stubEnv("BETTER_AUTH_SECRET", "isolation-test-secret-with-enough-length");
-
   it.layer(isolationTenants, { excludeTestServices: true })(
     "a member of tenant one naming tenant two's rows",
     (it) => {
@@ -352,6 +355,7 @@ export function provesEveryOtherFamily() {
 
     expect([...UNREACHED].filter((name) => !registered.has(name))).toEqual([]);
     expect([...INPUTS_NO_SCHEMA_SAYS.keys()].filter((name) => !registered.has(name))).toEqual([]);
+    expect([...SCHEMAS_OF_HANDLER.keys()].filter((name) => !registered.has(name))).toEqual([]);
     expect(UNREACHED.size).toBeLessThanOrEqual(MOST_UNREACHED);
   });
 }

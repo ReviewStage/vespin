@@ -18,7 +18,15 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { accountPreference } from "@repo/database/schemas/preferences";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
-import { createTask, getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openChiefOfStaff,
+  openPrivateManager,
+  openWorkspace,
+} from "@repo/database/testing";
 import { calledPicturesOf } from "@repo/features/agent-pictures-model";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, AGENT_PAYER, type AgentKind } from "@repo/features/agent-wire";
@@ -29,7 +37,7 @@ import {
   type RecordingComparisonWire,
   type RecordingMark,
 } from "@repo/features/recording-wire";
-import { sha256Hex } from "@repo/wire";
+import { isWireArray, sha256Hex } from "@repo/wire";
 import { mp4Bytes, webmBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Predicate } from "effect";
@@ -522,7 +530,15 @@ it.layer(getTestDB())("send_slack_message's thread", (it) => {
   const REQUIRED =
     'Not sent: thread is required with channel or member: pass the ts of a message to reply under, or "new" to post at the top level of that channel or DM.';
 
-  it.effect.each([
+  const UNPLACED =
+    'Not sent: a Manager names where each message goes: pass channel, or member for a DM, with thread, the ts of a message to reply under or "new" to post at the top level of that channel or DM.';
+
+  it.effect.each<{
+    readonly name: string;
+    readonly kind?: AgentKind;
+    readonly input: Readonly<Record<string, string>>;
+    readonly reason: string;
+  }>([
     { name: "a channel and no thread", input: { channel: CHANNEL }, reason: REQUIRED },
     { name: "a member and no thread", input: { member: "someone" }, reason: REQUIRED },
     {
@@ -536,9 +552,24 @@ it.layer(getTestDB())("send_slack_message's thread", (it) => {
       reason:
         'Not sent: thread "new" needs a channel or a member to post in: name one, or leave thread out to reply in your own Slack thread.',
     },
+    { name: "no place from a Manager", kind: AGENT_KIND.MANAGER, input: {}, reason: UNPLACED },
+    {
+      name: "a thread and no channel from a Manager",
+      kind: AGENT_KIND.MANAGER,
+      input: { thread: "1700000000.000005" },
+      reason: UNPLACED,
+    },
   ])("a call with $name is refused with what to pass, and never reaches Slack", (each) =>
     Effect.gen(function* () {
-      const agent = yield* openAgent(AGENT_KIND.CODER);
+      const agent = yield* openAgent(each.kind ?? AGENT_KIND.CODER);
+      yield* recordSlackAgentThread({
+        organizationId: agent.organizationId,
+        channelId: CHANNEL,
+        threadTs: "1700000000.000005",
+        agentId: agent.id,
+        userId: agent.userId,
+        origin: SLACK_THREAD_ORIGIN.START,
+      });
 
       const answer = yield* runSendSlackMessage(
         { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
@@ -596,6 +627,49 @@ it.layer(getTestDB())("send_slack_message's thread", (it) => {
 });
 
 it.layer(getTestDB())("send_slack_message's chat line", (it) => {
+  it.effect("a Manager replies in an older DM it names while a newer thread stands elsewhere", () =>
+    Effect.gen(function* () {
+      const manager = yield* openAgent(AGENT_KIND.MANAGER);
+      const place = { channel: "D0001", thread: "1700000000.000005" };
+
+      const held = (channelId: string, threadTs: string) =>
+        recordSlackAgentThread({
+          organizationId: manager.organizationId,
+          channelId,
+          threadTs,
+          agentId: manager.id,
+          userId: manager.userId,
+          origin: SLACK_THREAD_ORIGIN.MANAGER_APP,
+        });
+
+      yield* held(place.channel, place.thread);
+      yield* TestClock.adjust("1 minute");
+      yield* held(CHANNEL, "1700000000.000009");
+      const posts: unknown[] = [];
+
+      const slack: SlackWebApi = (method, args) => {
+        if (method === "chat.postMessage") posts.push([args.channel, args.thread_ts]);
+
+        return slackWithChannel(method, args);
+      };
+
+      const send = (agent: Agent) =>
+        runSendSlackMessage(
+          { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+          unparsedWire({ text: "Shipped.", ...place }),
+          () => Promise.reject(new Error("the sandbox was opened")),
+        ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)));
+
+      yield* send(manager);
+      const stranger = yield* send(yield* openAgent(AGENT_KIND.MANAGER));
+
+      expect(posts).toEqual([[place.channel, place.thread]]);
+      expect(stranger.status, "another member's Manager can't reach that DM").toBe(
+        ACTION_RESULT_STATUS.REJECTED,
+      );
+    }),
+  );
+
   it.effect("DMs a member who once turned Slack notifications off", () =>
     Effect.gen(function* () {
       const manager = yield* openAgent(AGENT_KIND.MANAGER);
@@ -624,6 +698,62 @@ it.layer(getTestDB())("send_slack_message's chat line", (it) => {
 
       expect(answer.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
     }),
+  );
+
+  it.effect(
+    "a Chief of Staff DMs its owner alone, and reaches Slack for no teammate or channel; a private Manager sends nothing",
+    () =>
+      Effect.gen(function* () {
+        const { userId: owner, organizationId } = yield* openAgent(AGENT_KIND.MANAGER);
+        const teammate = yield* openAccount;
+        yield* joinWorkspace(organizationId, teammate);
+        const chief = yield* openChiefOfStaff(owner, organizationId);
+        const privateManager = yield* openPrivateManager(owner, organizationId);
+
+        const send = (agent: Agent, place: Record<string, string>) =>
+          Effect.gen(function* () {
+            const called: string[] = [];
+
+            const slack: SlackWebApi = (method, args) => {
+              called.push(method);
+
+              switch (method) {
+                case "users.lookupByEmail":
+                  return Effect.succeed({ ok: true, user: { id: "U0MEMBER" } });
+                case "conversations.open":
+                  return Effect.succeed({ ok: true, channel: { id: "D0001" } });
+                default:
+                  return slackWithChannel(method, args);
+              }
+            };
+
+            const answer = yield* runSendSlackMessage(
+              { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+              unparsedWire({ text: "Pricing ships Friday.", thread: "new", ...place }),
+              () => Promise.reject(new Error("the sandbox was opened")),
+            ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)));
+
+            return { answer, called };
+          });
+
+        const toOwner = yield* send(chief, { member: owner });
+        expect(toOwner.answer.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        expect(toOwner.called).toContain("chat.postMessage");
+
+        for (const [agent, place, reason] of [
+          [chief, { member: teammate }, "private to its owner"],
+          [chief, { channel: CHANNEL }, "private to its owner"],
+          [privateManager, { member: owner }, "limited access"],
+        ] as const) {
+          expect(yield* send(agent, place)).toEqual({
+            answer: {
+              status: ACTION_RESULT_STATUS.REJECTED,
+              reason: expect.stringContaining(reason),
+            },
+            called: [],
+          });
+        }
+      }),
   );
 
   it.effect("a Manager's post moves its saidAt, so its chat reads as newly said", () =>
@@ -997,17 +1127,18 @@ it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
           return Effect.succeed({ ok: true });
         };
 
-        const sent = (kind: AgentKind) =>
-          Effect.flatMap(openAgent(kind), (agent) =>
-            runSendSlackMessage(
-              { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
-              unparsedWire({ text: "0.24 is out.", channel: "feedback", thread: "new" }),
-              recordingSandbox(memoryBlobStore(), mp4Bytes(4, 3)),
-            ),
+        const sentBy = (agent: Agent, channel: string) =>
+          runSendSlackMessage(
+            { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+            unparsedWire({ text: "0.24 is out.", channel, thread: "new" }),
+            recordingSandbox(memoryBlobStore(), mp4Bytes(4, 3)),
           ).pipe(
             Effect.provideService(SlackBot, slackBotOver(slack)),
             Effect.provide(memoryBlobStore().layer),
           );
+
+        const sent = (kind: AgentKind) =>
+          Effect.flatMap(openAgent(kind), (agent) => sentBy(agent, "feedback"));
 
         expect(yield* sent(AGENT_KIND.CODER)).toMatchObject({
           status: ACTION_RESULT_STATUS.REJECTED,
@@ -1030,6 +1161,123 @@ it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
           status: ACTION_RESULT_STATUS.ACCEPTED,
         });
         expect(joined).toEqual([UNJOINED_CHANNEL]);
+
+        yield* recordSlackAgentThread({
+          organizationId: manager.organizationId,
+          channelId: UNJOINED_CHANNEL,
+          threadTs: "1700000000.000003",
+          agentId: manager.id,
+          userId: manager.userId,
+          origin: SLACK_THREAD_ORIGIN.MANAGER_APP,
+        });
+        yield* sentBy(manager, UNJOINED_CHANNEL);
+        expect(joined, "it rejoins a channel it left, though it holds a thread there").toEqual([
+          UNJOINED_CHANNEL,
+          UNJOINED_CHANNEL,
+        ]);
+      }),
+  );
+
+  it.effect(
+    "a read names who reacted on each message, looking up only so many, and says nothing where no one did",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent(AGENT_KIND.CODER);
+
+        const names = new Map([
+          ["U0002", "Ada"],
+          ["U0003", "Grace"],
+        ]);
+
+        const crowd = Array.from({ length: 60 }, (_each, at) => `U1${at}`);
+        const looked: unknown[] = [];
+
+        const slack: SlackWebApi = (method, args) => {
+          if (method === "users.info") {
+            looked.push(args.user);
+
+            return Effect.succeed({
+              ok: true,
+              user: { profile: { display_name: names.get(args.user ?? "") ?? "Someone" } },
+            });
+          }
+
+          if (method !== "conversations.history") return slackWithPrivateChannel(method, args);
+
+          return Effect.succeed({
+            ok: true,
+            messages: [
+              { ts: "1700000000.000004", user: "U0002", text: "No one reacted." },
+              {
+                ts: "1700000000.000003",
+                user: "U0002",
+                text: "0.24 is out.",
+                reactions: [
+                  { name: "tada", count: 3, users: ["U0003", "UBOT"] },
+                  { name: "eyes", count: 1, users: ["U0002"] },
+                  { name: "rocket", count: 60, users: crowd },
+                ],
+              },
+            ],
+          });
+        };
+
+        const read = yield* runReadSlack(
+          { caller: { kind: AGENT_CALLER.AGENT, agent } },
+          unparsedWire({ channel: CHANNEL }),
+        ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)));
+
+        const [reacted, plain] = isWireArray(read.messages) ? read.messages : [];
+
+        expect(reacted).toMatchObject({
+          author: "Ada",
+          reactions: [
+            { name: "tada", count: 3, users: ["Grace", "Vespin"] },
+            { name: "eyes", count: 1, users: ["Ada"] },
+            { name: "rocket", count: 60, users: expect.arrayContaining(["Someone", "U159"]) },
+          ],
+        });
+        expect(looked).not.toContain("UBOT");
+        expect(looked).toHaveLength(21);
+        expect(plain).toMatchObject({ text: "No one reacted." });
+        expect(plain).not.toHaveProperty("reactions");
+      }),
+  );
+
+  it.effect(
+    "a Manager whose own app is gone reads no private thread it holds through the shared bot",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openAgent(AGENT_KIND.MANAGER);
+        const threadTs = "1700000000.000005";
+        yield* recordSlackAgentThread({
+          organizationId: manager.organizationId,
+          channelId: PRIVATE_CHANNEL,
+          threadTs,
+          agentId: manager.id,
+          userId: manager.userId,
+          origin: SLACK_THREAD_ORIGIN.MANAGER_APP,
+        });
+        const shared = slackBotOver(slackWithPrivateChannel);
+
+        const read = yield* runReadSlack(
+          { caller: { kind: AGENT_CALLER.AGENT, agent: manager } },
+          unparsedWire({ channel: PRIVATE_CHANNEL, thread: threadTs }),
+        ).pipe(
+          Effect.provideService(SlackBot, {
+            ...shared,
+            forAgent: (agent) =>
+              Effect.map(shared.forWorkspace(agent.organizationId), (bot) => ({
+                ...bot,
+                connected: false,
+              })),
+          }),
+        );
+
+        expect(read).toMatchObject({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: SLACK_REACH_REFUSAL.PRIVATE_CHANNEL,
+        });
       }),
   );
 

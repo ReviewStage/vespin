@@ -123,6 +123,7 @@
   --ui-dialog-confirm-width: 400px;
   --ui-dialog-wide-width: 520px;
   --ui-dialog-composer-width: 720px;
+  --ui-dialog-message-width: var(--ui-wide-measure);
   --ui-dialog-sections-list-width: 220px;
   --ui-dialog-sections-width: calc(
     var(--ui-dialog-sections-list-width) +
@@ -344,6 +345,7 @@
   --ui-dialog-confirm-width: 400px;
   --ui-dialog-wide-width: 520px;
   --ui-dialog-composer-width: 720px;
+  --ui-dialog-message-width: var(--ui-wide-measure);
   --ui-dialog-sections-list-width: 220px;
   --ui-dialog-sections-width: calc(
     var(--ui-dialog-sections-list-width) +

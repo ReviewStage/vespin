@@ -90,6 +90,7 @@ import {
 import { searchMessages } from "../message-search.js";
 import { removeWorkspaceMember } from "../organization-store.js";
 import { addTaskBlock } from "../task-block-store.js";
+import { readTaskCounts } from "../task-counts.js";
 import { listTaskFollowers } from "../task-follower-store.js";
 import { readPageById, writePage } from "../task-pages.js";
 import { listTaskOutlines, listTasks, readTask, setTaskParent } from "../task-store.js";
@@ -239,15 +240,16 @@ it.layer(getTestDB())(
                 outlined.some((each) => each.id === task.id),
                 Option.isSome(yield* readVisibleAgent(userId, coder)),
                 Option.isSome(yield* readMessageableAgent(userId, coder)),
+                (yield* readTaskCounts(yield* memberDb(userId), [task.id])).has(task.id),
               ];
             });
 
           for (const userId of members) {
-            expect(yield* reads(userId)).toEqual([true, true, true, true, true]);
+            expect(yield* reads(userId)).toEqual([true, true, true, true, true, true]);
           }
 
           for (const userId of others) {
-            expect(yield* reads(userId)).toEqual([false, false, false, false, false]);
+            expect(yield* reads(userId)).toEqual([false, false, false, false, false, false]);
           }
         }),
       );
@@ -1251,24 +1253,41 @@ it.layer(getTestDB())(
           }),
       );
 
-      it.effect("the Manager's automations go with it, however it is deleted", () =>
-        Effect.gen(function* () {
-          const { db, workspace, manager, creator, invited, others } = yield* openPrivateWork;
-          const shared = yield* openManagerAgent(creator, workspace);
+      it.effect(
+        "the Manager's automations stay its members' once its owner's account is deleted, and go with it",
+        () =>
+          Effect.gen(function* () {
+            const { db, workspace, manager, creator, invited, others } = yield* openPrivateWork;
+            const shared = yield* openManagerAgent(creator, workspace);
 
-          const kept = Option.getOrThrow(
-            yield* createAutomation(yield* memberDb(invited), sweep(workspace, shared.id)),
-          );
+            const kept = Option.getOrThrow(
+              yield* createAutomation(yield* memberDb(invited), sweep(workspace, shared.id)),
+            );
 
-          yield* createAutomation(yield* memberDb(invited), sweep(workspace, manager.id));
-          yield* db.delete(user).where(eq(user.id, creator));
+            const own = Option.getOrThrow(
+              yield* createAutomation(yield* memberDb(invited), sweep(workspace, manager.id)),
+            );
 
-          for (const userId of [invited, ...others]) {
-            expect((yield* listAutomations(yield* memberDb(userId))).map(({ id }) => id)).toEqual([
-              kept.id,
-            ]);
-          }
-        }),
+            yield* db.delete(user).where(eq(user.id, creator));
+
+            expect(
+              new Set((yield* listAutomations(yield* memberDb(invited))).map(({ id }) => id)),
+            ).toEqual(new Set([kept.id, own.id]));
+
+            for (const userId of others) {
+              expect((yield* listAutomations(yield* memberDb(userId))).map(({ id }) => id)).toEqual(
+                [kept.id],
+              );
+            }
+
+            yield* db.delete(agentTable).where(eq(agentTable.id, manager.id));
+
+            for (const userId of [invited, ...others]) {
+              expect((yield* listAutomations(yield* memberDb(userId))).map(({ id }) => id)).toEqual(
+                [kept.id],
+              );
+            }
+          }),
       );
     });
   },

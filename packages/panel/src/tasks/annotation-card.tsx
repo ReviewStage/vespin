@@ -13,6 +13,8 @@ import {
   LAYOUT_ELEMENT,
   QuietWords,
   Stack,
+  TraceCollapsible,
+  TraceCollapsibleContent,
   useDisclosureState,
   VISUALLY_HIDDEN_UNDER,
   VisuallyHidden,
@@ -21,7 +23,6 @@ import { landedMark } from "@repo/ui/landed";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { MessageSquareIcon } from "lucide-react";
 import type { AnimationEvent, ReactNode } from "react";
-import { Fold, FoldBody } from "../ai-elements/fold.js";
 import { Time } from "../time.js";
 
 const COUNT_WORDS = {
@@ -118,7 +119,7 @@ export function AnnotationCard({
           menu === undefined ? undefined : <span className="ms-auto flex flex-none">{menu}</span>
         }
       >
-        <Fold className="annotation-card-fold" open={open} onOpenChange={onOpenChange}>
+        <TraceCollapsible className="annotation-card-fold" open={open} onOpenChange={onOpenChange}>
           <DisclosureSummary look={DISCLOSURE_SUMMARY.TRANSCRIPT}>
             <span className="annotation-card-turn flex size-annotation-turn flex-none items-center justify-center">
               <DisclosureChevron />
@@ -139,14 +140,14 @@ export function AnnotationCard({
             ))}
             {count === undefined ? null : <FoldedCount count={count} />}
           </DisclosureSummary>
-          <FoldBody className="annotation-card-body">
+          <TraceCollapsibleContent className="annotation-card-body">
             {lead}
             <div className="annotation-card-content pt-ui-2 pr-list-inset pb-list-inset pl-annotation-face-x">
               {children}
             </div>
             {footer}
-          </FoldBody>
-        </Fold>
+          </TraceCollapsibleContent>
+        </TraceCollapsible>
       </DisclosureFrame>
     </Card>
   );

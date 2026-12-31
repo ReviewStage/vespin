@@ -1,9 +1,13 @@
 import { PRODUCT_EVENT, type ProductEvent } from "@repo/features/analytics";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { describe, expect, it } from "vitest";
+import { flagKeptOn, keepFlags } from "./kept-flags.js";
 import {
+  type FollowedAccount,
   type ReplayClient,
   recordsReplay,
   replayFollower,
+  SESSION_REPLAY_CONFIG,
   screenNameOf,
 } from "./replay-account.js";
 
@@ -13,6 +17,7 @@ interface Device {
   optedOut: boolean;
   workspace: string | undefined;
   everOptedIn: boolean;
+  flagProperties: Parameters<ReplayClient["setPersonPropertiesForFlags"]>[0];
   readonly identifiesSent: string[];
   readonly screensSent: string[];
   readonly captured: { name: string; distinctId: string; workspace: string | undefined }[];
@@ -27,6 +32,7 @@ function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
     screensSent: [],
     captured: [],
     everOptedIn: false,
+    flagProperties: {},
   };
 
   let load = () => {};
@@ -39,7 +45,15 @@ function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
   });
 
   const client: ReplayClient = {
-    ready: () => loading,
+    get optedOut() {
+      return device.optedOut;
+    },
+    setPersonPropertiesForFlags: (properties) => {
+      device.flagProperties = properties;
+    },
+    resetPersonPropertiesForFlags: () => {
+      device.flagProperties = {};
+    },
     getDistinctId: () => (device.loaded ? device.distinctId : ""),
     reset: () => {
       device.distinctId = "anonymous";
@@ -71,7 +85,11 @@ function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
     },
   };
 
-  return { client, device, load };
+  return { client, opening: loading.then(() => client), device, load };
+}
+
+function sharing(accountId: string): FollowedAccount {
+  return { accountId, sharing: true };
 }
 
 async function letPendingWorkRun(): Promise<void> {
@@ -80,14 +98,14 @@ async function letPendingWorkRun(): Promise<void> {
 
 describe("replayFollower", () => {
   it("keeps a returning member's identity when PostHog loads after the account is known", async () => {
-    const { client, device, load } = lateLoadingClient({
+    const { opening, device, load } = lateLoadingClient({
       distinctId: "account-1",
       optedOut: false,
     });
 
-    const { follow } = replayFollower(client, "1.2.3", () => {});
+    const { follow } = replayFollower(opening, "1.2.3", () => {});
 
-    const followed = follow("account-1");
+    const followed = follow(sharing("account-1"));
     await letPendingWorkRun();
     load();
     await followed;
@@ -96,15 +114,15 @@ describe("replayFollower", () => {
   });
 
   it("applies a sign-out and a quick sign-in as another account in order", async () => {
-    const { client, device, load } = lateLoadingClient({
+    const { opening, device, load } = lateLoadingClient({
       distinctId: "account-1",
       optedOut: false,
     });
 
-    const { follow } = replayFollower(client, "1.2.3", () => {});
+    const { follow } = replayFollower(opening, "1.2.3", () => {});
 
     void follow(undefined);
-    const signedIn = follow("account-2");
+    const signedIn = follow(sharing("account-2"));
     await letPendingWorkRun();
     load();
     await signedIn;
@@ -116,11 +134,32 @@ describe("replayFollower", () => {
     });
   });
 
-  it("never opts in for a sign-in withdrawn before PostHog loaded", async () => {
-    const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
-    const { follow } = replayFollower(client, "1.2.3", () => {});
+  it("keeps a returning member's flags, and lets them go for another account or a sign-out", async () => {
+    const { opening, load } = lateLoadingClient({ distinctId: "account-1", optedOut: false });
+    const { follow } = replayFollower(opening, "1.2.3", () => {});
 
-    void follow("account-1");
+    load();
+    keepFlags([FEATURE_FLAG.ACCOUNT_DATABASE]);
+    await follow(sharing("account-1"));
+    expect(flagKeptOn(FEATURE_FLAG.ACCOUNT_DATABASE)).toBe(true);
+
+    await follow(sharing("account-2"));
+    expect(flagKeptOn(FEATURE_FLAG.ACCOUNT_DATABASE)).toBe(false);
+
+    keepFlags([FEATURE_FLAG.ACCOUNT_DATABASE]);
+    await follow(undefined);
+    expect(flagKeptOn(FEATURE_FLAG.ACCOUNT_DATABASE)).toBe(false);
+  });
+
+  it("never opts in for a sign-in withdrawn before PostHog loaded", async () => {
+    const { opening, device, load } = lateLoadingClient({
+      distinctId: "anonymous",
+      optedOut: true,
+    });
+
+    const { follow } = replayFollower(opening, "1.2.3", () => {});
+
+    void follow(sharing("account-1"));
     const withdrawn = follow(undefined);
 
     await letPendingWorkRun();
@@ -140,14 +179,14 @@ describe("replayFollower", () => {
     const reported: unknown[] = [];
 
     const { follow } = replayFollower(
-      { ...client, optOut: () => Promise.reject(failure) },
+      Promise.resolve({ ...client, optOut: () => Promise.reject(failure) }),
       "1.2.3",
       (cause) => reported.push(cause),
     );
 
     load();
     await follow(undefined);
-    await follow("account-2");
+    await follow(sharing("account-2"));
 
     expect(reported).toEqual([failure]);
     expect(device).toMatchObject({ distinctId: "account-2", optedOut: false });
@@ -158,12 +197,16 @@ describe("product events", () => {
   const event = (name: ProductEvent["name"]): ProductEvent => ({ name, at: 1, properties: {} });
 
   it("holds events until the member is known, then files them under account and workspace", async () => {
-    const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
-    const { capture, follow, showWorkspace } = replayFollower(client, "1.2.3", () => {});
+    const { opening, device, load } = lateLoadingClient({
+      distinctId: "anonymous",
+      optedOut: true,
+    });
+
+    const { capture, follow, showWorkspace } = replayFollower(opening, "1.2.3", () => {});
 
     capture(event(PRODUCT_EVENT.ACCOUNT_SIGN_IN));
     void showWorkspace("workspace-1");
-    const followed = follow("account-1");
+    const followed = follow(sharing("account-1"));
     load();
     await followed;
     await showWorkspace("workspace-2");
@@ -176,14 +219,18 @@ describe("product events", () => {
   });
 
   it("never files an event held under one member under the next", async () => {
-    const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
-    const { capture, follow } = replayFollower(client, "1.2.3", () => {});
+    const { opening, device, load } = lateLoadingClient({
+      distinctId: "anonymous",
+      optedOut: true,
+    });
 
-    void follow("account-1");
+    const { capture, follow } = replayFollower(opening, "1.2.3", () => {});
+
+    void follow(sharing("account-1"));
     capture(event(PRODUCT_EVENT.ACCOUNT_ACTION));
     void follow(undefined);
     capture(event(PRODUCT_EVENT.ACCOUNT_SIGN_IN));
-    const followed = follow("account-2");
+    const followed = follow(sharing("account-2"));
     load();
     await followed;
 
@@ -193,27 +240,68 @@ describe("product events", () => {
   });
 
   it("never sends an event held when usage data was turned off", async () => {
-    const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
-    const { capture, dropWaiting, follow } = replayFollower(client, "1.2.3", () => {});
+    const { opening, device, load } = lateLoadingClient({
+      distinctId: "anonymous",
+      optedOut: true,
+    });
+
+    const { capture, dropWaiting, follow } = replayFollower(opening, "1.2.3", () => {});
 
     load();
     capture(event(PRODUCT_EVENT.ACCOUNT_SIGN_IN));
     dropWaiting();
-    await follow("account-1");
+    await follow(sharing("account-1"));
 
     expect(device.captured).toEqual([]);
   });
 });
 
+describe("a member who does not share usage data", () => {
+  it("is known to PostHog for flags, and sends only the enrollment they turn on", async () => {
+    const { opening, device, load } = lateLoadingClient({
+      distinctId: "anonymous",
+      optedOut: true,
+    });
+
+    const { capture, enroll, follow, showScreen, showWorkspace } = replayFollower(
+      opening,
+      "1.2.3",
+      () => {},
+    );
+
+    load();
+    await follow({ accountId: "account-1", sharing: false });
+    await showScreen("/settings");
+    await showWorkspace("workspace-1");
+    expect(device).toMatchObject({ distinctId: "account-1", everOptedIn: false });
+
+    await enroll("inbox-views", true);
+    capture({ name: PRODUCT_EVENT.ACCOUNT_ACTION, at: 1, properties: {} });
+
+    expect(device.screensSent).toEqual([]);
+    expect(device.captured).toEqual([
+      { name: "$feature_enrollment_update", distinctId: "account-1", workspace: undefined },
+    ]);
+    expect(device).toMatchObject({
+      optedOut: true,
+      flagProperties: { "$feature_enrollment/inbox-views": true },
+    });
+  });
+});
+
 describe("replay screens", () => {
   it("names a screen only once the member is opted in, and stops at sign-out", async () => {
-    const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
-    const { follow, showScreen } = replayFollower(client, "1.2.3", () => {});
+    const { opening, device, load } = lateLoadingClient({
+      distinctId: "anonymous",
+      optedOut: true,
+    });
+
+    const { follow, showScreen } = replayFollower(opening, "1.2.3", () => {});
 
     void showScreen("/sign-in");
     void showScreen("/tasks");
     load();
-    await follow("account-1");
+    await follow(sharing("account-1"));
     await showScreen("/tasks/[id]");
     await follow(undefined);
     await showScreen("/settings");
@@ -222,13 +310,17 @@ describe("replay screens", () => {
   });
 
   it("names no screen once a sign-out is asked for, before it runs", async () => {
-    const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
-    const { follow, showScreen } = replayFollower(client, "1.2.3", () => {});
+    const { opening, device, load } = lateLoadingClient({
+      distinctId: "anonymous",
+      optedOut: true,
+    });
+
+    const { follow, showScreen } = replayFollower(opening, "1.2.3", () => {});
 
     load();
-    await follow("account-1");
+    await follow(sharing("account-1"));
     const shown = showScreen("/tasks/[id]");
-    const signedIn = follow("account-2");
+    const signedIn = follow(sharing("account-2"));
     void follow(undefined);
     await shown;
     await signedIn;
@@ -248,25 +340,29 @@ describe("replay screens", () => {
     };
 
     const { follow, showScreen } = replayFollower(
-      { ...client, optIn: failingSecondOptIn },
+      Promise.resolve({ ...client, optIn: failingSecondOptIn }),
       "1.2.3",
       () => {},
     );
 
     load();
-    await follow("account-1");
-    await follow("account-2");
+    await follow(sharing("account-1"));
+    await follow(sharing("account-2"));
     await showScreen("/settings");
 
     expect(device.screensSent).toEqual([]);
   });
 
   it("names a screen once when the account and the route change together", async () => {
-    const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
-    const { follow, showScreen } = replayFollower(client, "1.2.3", () => {});
+    const { opening, device, load } = lateLoadingClient({
+      distinctId: "anonymous",
+      optedOut: true,
+    });
+
+    const { follow, showScreen } = replayFollower(opening, "1.2.3", () => {});
 
     load();
-    const followed = follow("account-1");
+    const followed = follow(sharing("account-1"));
     const shown = showScreen("/tasks");
     await followed;
     await shown;
@@ -316,5 +412,20 @@ describe("recordsReplay", () => {
     ["a launch against the stub account server or a fixture", { stubsServer: true }],
   ])("records nothing from %s", (_, change) => {
     expect(recordsReplay({ ...releasedLaunch, ...change })).toBe(false);
+  });
+});
+
+describe("SESSION_REPLAY_CONFIG", () => {
+  it("masks all text, media, and system views, each where it is drawn", () => {
+    expect(SESSION_REPLAY_CONFIG).toMatchObject({
+      maskAllTextInputs: true,
+      maskAllImages: true,
+      maskAllSandboxedViews: true,
+      iOSCaptureMethod: "gpu",
+    });
+  });
+
+  it("captures at two thirds of native resolution", () => {
+    expect(SESSION_REPLAY_CONFIG.screenshotScale).toBe(0.67);
   });
 });

@@ -1,6 +1,7 @@
-import { Effect, type Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { systemError } from "effect/PlatformError";
+import { WholeFileWrites } from "../effect/whole-file-writes.js";
 
 export const FILES_KEY = "app.host.files";
 
@@ -39,8 +40,30 @@ export function tabStorage(): Storage {
   }
 }
 
-function readFiles(storage: Storage): Files {
-  return Option.getOrElse(decodeFiles(storage.getItem(FILES_KEY)), () => ({}));
+interface HeldFiles {
+  readonly text: string | null;
+  readonly files: Files;
+}
+
+function heldFiles(storage: Storage) {
+  let held: HeldFiles = { text: null, files: {} };
+
+  return {
+    read: (): Files => {
+      const text = storage.getItem(FILES_KEY);
+
+      if (text !== held.text) {
+        held = { text, files: Option.getOrElse(decodeFiles(text), () => ({})) };
+      }
+
+      return held.files;
+    },
+    write: (files: Files): void => {
+      const text = JSON.stringify(files);
+      storage.setItem(FILES_KEY, text);
+      held = { text, files };
+    },
+  };
 }
 
 function missing(method: string, path: string) {
@@ -73,57 +96,67 @@ function within(path: string, folder: string): boolean {
 
 export function localStorageFileSystem(
   storage: Storage = tabStorage(),
+  landed?: () => Promise<void>,
 ): Layer.Layer<FileSystem.FileSystem> {
-  const write = (method: string, path: string, change: (files: Files) => Files) =>
-    Effect.try({
-      try: () => storage.setItem(FILES_KEY, JSON.stringify(change(readFiles(storage)))),
-      catch: (cause) => refused(method, path, cause),
-    });
+  const held = heldFiles(storage);
 
-  return FileSystem.layerNoop({
-    exists: (path) => Effect.sync(() => Object.hasOwn(readFiles(storage), path)),
+  const write = (method: string, path: string, files: Files) =>
+    Effect.andThen(
+      Effect.try({
+        try: () => held.write(files),
+        catch: (cause) => refused(method, path, cause),
+      }),
+      landed === undefined
+        ? Effect.void
+        : Effect.tryPromise({ try: landed, catch: (cause) => refused(method, path, cause) }),
+    );
+
+  const fileSystem = FileSystem.layerNoop({
+    exists: (path) => Effect.sync(() => Object.hasOwn(held.read(), path)),
     readFileString: (path) =>
       Effect.suspend(() => {
-        const files = readFiles(storage);
+        const files = held.read();
 
         return Object.hasOwn(files, path)
           ? Effect.succeed(files[path] ?? "")
           : Effect.fail(missing("readFileString", path));
       }),
     writeFileString: (path, data) =>
-      write("writeFileString", path, (files) => ({ ...files, [path]: data })),
+      Effect.suspend(() => write("writeFileString", path, { ...held.read(), [path]: data })),
     makeDirectory: () => Effect.void,
     chmod: (path) =>
       Effect.suspend(() =>
-        Object.hasOwn(readFiles(storage), path) ? Effect.void : Effect.fail(missing("chmod", path)),
+        Object.hasOwn(held.read(), path) ? Effect.void : Effect.fail(missing("chmod", path)),
       ),
     rename: (oldPath, newPath) =>
       Effect.suspend(() => {
-        const files = readFiles(storage);
+        const files = held.read();
 
         if (!Object.hasOwn(files, oldPath)) return Effect.fail(missing("rename", oldPath));
 
-        return write("rename", newPath, () => {
-          const { [oldPath]: moved = "", ...rest } = files;
+        const { [oldPath]: moved = "", ...rest } = files;
 
-          return { ...rest, [newPath]: moved };
-        });
+        return write("rename", newPath, { ...rest, [newPath]: moved });
       }),
     remove: (path, options) =>
       Effect.suspend(() => {
-        const files = readFiles(storage);
+        const files = held.read();
 
-        const gone = Object.keys(files).filter((held) =>
-          options?.recursive === true ? within(held, path) : held === path,
+        const gone = Object.keys(files).filter((file) =>
+          options?.recursive === true ? within(file, path) : file === path,
         );
 
         if (gone.length === 0) {
           return options?.force === true ? Effect.void : Effect.fail(missing("remove", path));
         }
 
-        return write("remove", path, () =>
-          Object.fromEntries(Object.entries(files).filter(([held]) => !gone.includes(held))),
+        return write(
+          "remove",
+          path,
+          Object.fromEntries(Object.entries(files).filter(([file]) => !gone.includes(file))),
         );
       }),
   });
+
+  return Layer.merge(fileSystem, Layer.succeed(WholeFileWrites, true));
 }

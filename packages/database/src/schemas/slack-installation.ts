@@ -90,7 +90,6 @@ export const slackAgentThread = pgTable(
     createdAt: timestamptz("created_at").notNull(),
     origin: text("origin").$type<SlackThreadOrigin>().notNull().default(SLACK_THREAD_ORIGIN.START),
     activeAt: timestamptz("active_at").notNull().defaultNow(),
-    startTs: text("start_ts"),
     chatRoot: text("chat_root"),
     chatRootAt: timestamptz("chat_root_at"),
   },

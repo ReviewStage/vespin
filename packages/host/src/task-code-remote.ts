@@ -1,4 +1,4 @@
-import { type CodeLines, type CodeToken, codeLinesSchema } from "@repo/features/tasks-view";
+import { type CodeLines, type CodeToken, codeLinesSchema } from "@repo/features/code-lines";
 import { catchAllButInterrupt } from "@repo/runtime/effect";
 import { Deferred, Duration, Effect, Exit, Option, Queue, Schema, Scope } from "effect";
 import {

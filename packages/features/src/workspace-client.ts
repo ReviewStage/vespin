@@ -88,7 +88,6 @@ import {
   workspaceAppRepositoriesRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
-  workspaceExperimentSetRequestSchema,
   workspaceGithubMoveRequestSchema,
   workspaceGithubRequestSchema,
   workspaceLeaveRequestSchema,
@@ -196,21 +195,6 @@ export class HostedWorkspaceClient {
     return resultOf(
       admittedCall(workspaceRenameRequestSchema, { workspaceId, name }, (admitted) =>
         hostedCall(this.#hosted.workspaces.rename, admitted),
-      ),
-      (answer) => answer.workspace,
-    );
-  }
-
-  setExperiment(
-    workspaceId: string,
-    experiment: string,
-    on: boolean,
-  ): Effect.Effect<WorkspaceCallResult<Workspace>, never, HttpClient.HttpClient> {
-    return resultOf(
-      admittedCall(
-        workspaceExperimentSetRequestSchema,
-        { workspaceId, experiment, on },
-        (admitted) => hostedCall(this.#hosted.workspaces.setExperiment, admitted),
       ),
       (answer) => answer.workspace,
     );

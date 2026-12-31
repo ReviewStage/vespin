@@ -3,16 +3,16 @@ import {
   type MessagePreview,
   messagePreviewSchema,
 } from "@repo/features/message-preview-wire";
-import { isUuid } from "@repo/wire";
+import { Viewer } from "@repo/wire";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, queryBuilder, type StoreFailure } from "../core/query.js";
+import { messageQuoteScope } from "../core/scope.js";
 import { queuedMessage } from "../schemas/agent-queue.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { messageQuote } from "../schemas/message-quote.js";
-import { readLinkedMessage } from "./message-previews.js";
 
 const QuoteKeySchema = Schema.Struct({
   holderAgentId: Schema.String,
@@ -39,21 +39,24 @@ const insertQuotes = SqlSchema.void({
 });
 
 const findQuote = SqlSchema.findOneOption({
-  Request: QuoteKeySchema,
+  Request: Schema.Struct({ userId: Schema.String, ...QuoteKeySchema.fields }),
   Result: Schema.Struct({ preview: messagePreviewSchema }),
-  execute: ({ holderAgentId, holderMessageId, agentId, messageId }) =>
+  execute: ({ userId, holderAgentId, holderMessageId, agentId, messageId }) =>
     Database.use((db) =>
       db
         .select({ preview: messageQuote.preview })
         .from(messageQuote)
         .where(
           and(
-            eq(messageQuote.holderAgentId, holderAgentId),
-            eq(messageQuote.holderMessageId, holderMessageId),
+            messageQuoteScope(Viewer.cases.Member.make({ userId }), {
+              agentId: holderAgentId,
+              messageId: holderMessageId,
+            }),
             eq(messageQuote.agentId, agentId),
             eq(messageQuote.messageId, messageId),
           ),
-        ),
+        )
+        .limit(1),
     ),
 });
 
@@ -171,24 +174,16 @@ export function readMessageQuote(
 ): Effect.Effect<Option.Option<MessagePreview>, StoreFailure, Database> {
   const { holder, linked } = quote;
 
-  return Effect.gen(function* () {
-    const read = yield* readLinkedMessage(userId, {
-      agentId: holder.agentId,
-      messageId: holder.messageId,
-      rowId: isUuid(holder.messageId) ? holder.messageId : null,
-    });
-
-    if (Option.isNone(read)) return Option.none();
-
-    const found = yield* findQuote({
+  return Effect.map(
+    findQuote({
+      userId,
       holderAgentId: holder.agentId,
       holderMessageId: holder.messageId,
       agentId: linked.agentId,
       messageId: linked.messageId,
-    });
-
-    return Option.map(found, (row) => row.preview);
-  });
+    }),
+    Option.map((row) => row.preview),
+  );
 }
 
 export function deleteChatThreadsQuotes(
