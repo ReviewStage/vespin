@@ -8,6 +8,7 @@ The hosted store's schema, queries, and migrations.
 | `pnpm db:generate --custom --name=<what_it_does>` | Write an empty one for SQL by hand |
 | `pnpm --filter @repo/database check:migrations` | Refuse two branches' migrations that do not commute |
 | `pnpm --filter @repo/web db:migrate` | Apply what a database has not recorded, on `DATABASE_URL_UNPOOLED` |
+| `pnpm --filter @repo/web message-mirror:drift` | Count the source rows `thread` and `message` lack or hold differently, and the messages with no source row; it writes nothing |
 | `pnpm --filter @repo/web message-parts:backfill --write` | Copy messages stored before `message_part` into it, then count what still differs; without `--write`, only count |
 | `pnpm --filter @repo/database sync:render <migration> <table>…` | Write synced tables' triggers into a migration |
 
@@ -41,5 +42,6 @@ The hosted store's schema, queries, and migrations.
 - `thread` and `message` hold a copy of `messages`, `inbox_message`, and
   `description_comment*` under the source row's id, written by the
   `message_mirror_*` triggers. A migration that adds, drops, or renames a column
-  of a source updates that source's mirror function. A message's parts stay in
+  of a source updates that source's mirror function and its comparison in
+  `src/models/message-mirror.ts`. A message's parts stay in
   `message_part` under the same id. Nothing reads the two tables yet.

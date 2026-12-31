@@ -151,6 +151,7 @@
     "./models/manager-chat-messages": "./src/models/manager-chat-messages.js",
     "./models/inbox-message-versions": "./src/models/inbox-message-versions.js",
     "./models/inbox-settle": "./src/models/inbox-settle.js",
+    "./models/message-mirror": "./src/models/message-mirror.js",
     "./models/message-parts": "./src/models/message-parts.js",
     "./models/message-previews": "./src/models/message-previews.js",
     "./models/message-quotes": "./src/models/message-quotes.js",

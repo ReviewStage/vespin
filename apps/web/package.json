@@ -18,6 +18,7 @@
     "dev": "vite --configLoader runner",
     "functions:rewrites": "tsx scripts/function-rewrites.ts --write",
     "local-server": "tsx scripts/local-server.ts",
+    "message-mirror:drift": "tsx server/message-mirror.ts",
     "message-parts:backfill": "tsx server/message-parts.ts",
     "preview": "vite preview --configLoader runner",
     "test": "vitest run",

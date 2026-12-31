@@ -7,6 +7,7 @@ import { memberDb } from "../../core/scoped-db.js";
 import {
   createTask,
   getTestDB,
+  migrationStatements,
   openAccount,
   openInboxItem,
   openManagerAgent,
@@ -15,6 +16,7 @@ import {
   openWorkspace,
 } from "../../testing/index.js";
 import { type ManagerChatWrite, writeManagerChatMessage } from "../manager-chat-messages.js";
+import { readMessageMirrorDrift } from "../message-mirror.js";
 
 const ROOT = "a1a1a1a1";
 
@@ -255,5 +257,53 @@ it.layer(getTestDB())("the message mirror", (it) => {
         yield* sql`select chat_id as "chatId" from message m join thread t on t.id = m.thread_id where t.agent_id = ${manager.id} order by seq`,
       ).toEqual([{ chatId: ROOT }, { chatId: "d1d1d1d1" }]);
     }),
+  );
+
+  it.effect(
+    "copies every row from before the triggers, and only what a second run finds missing",
+    () =>
+      Effect.gen(function* () {
+        const { sql, owner, workspaceId, manager } = yield* openWorld;
+        const { taskId, itemId } = yield* openTask(owner, workspaceId);
+        const { commentId } = yield* commentOn(taskId, { workspaceId, author: owner });
+        const lineId = randomUUID();
+        const askId = randomUUID();
+        yield* sql`insert into messages (id, user_id, conversation_id, seq, client_id, role, parts, placed_at, sender, sender_name)
+        values (${lineId}, ${owner}, ${manager.conversationId}, 900002, 'line-2', 'user', '[]', now(), 'automation', 'Nightly')`;
+        yield* sql`insert into inbox_message (id, item_id, author, text, created_at) values (${askId}, ${itemId}, 'agent', 'Go?', ${AT})`;
+        yield* sql`insert into description_comment_version (id, comment_id, words, written_at, replaced_at)
+        values (${randomUUID()}, ${commentId}, 'What?', ${AT}, now())`;
+
+        const statements = yield* migrationStatements("20261231043111_thread_message_backfill");
+
+        const backfill = Effect.forEach(statements, (statement) => sql.unsafe(statement), {
+          discard: true,
+        });
+
+        const drift = Effect.map(readMessageMirrorDrift, ({ unsourced, ...sources }) => ({
+          rows: Object.values(sources).every((source) => source.rows > 0),
+          missing: Object.values(sources).map((source) => source.missing > 0),
+          differing: Object.values(sources).reduce((sum, source) => sum + source.differing, 0),
+          unsourced,
+        }));
+
+        const none = {
+          rows: true,
+          missing: [false, false, false, false],
+          differing: 0,
+          unsourced: 0,
+        };
+
+        yield* sql`delete from thread`;
+        expect(yield* drift).toEqual({ ...none, missing: [true, true, true, true] });
+
+        yield* backfill;
+        expect(yield* drift).toEqual(none);
+
+        yield* sql`delete from message where id = ${lineId}`;
+        yield* sql`update message set text = 'Kept' where id = ${askId}`;
+        yield* backfill;
+        expect(yield* drift).toEqual({ ...none, differing: 1 });
+      }),
   );
 });
