@@ -84,6 +84,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems, AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { pagesQuery, useReadHold } from "@repo/host/react";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { SHORTCUT_KEY, type ShortcutChord, shortcutKeys } from "@repo/settings/shortcuts";
 import {
@@ -135,7 +136,6 @@ import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { useFeatureFlag } from "../feature-flags.js";
 import { type IntegrationToolsReads, useIntegrationTools } from "../integration-tools.js";
-import { pagesQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
@@ -1172,7 +1172,7 @@ export function useMentionPicker({
     [taskId, self],
   );
 
-  useQuery(pagesQuery(open ? ownPages : undefined));
+  useReadHold(pagesQuery(open ? ownPages : undefined));
   const pagePool = useAppStateSlice(open ? selectPagePool : selectNoPagePool);
   const known = useKnownNames();
 

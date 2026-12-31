@@ -35,6 +35,7 @@ import { TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { type HeldStanding, taskListStanding } from "@repo/host/held-read";
+import { heldTaskQuery, useLiveReadSource, useReadHold } from "@repo/host/react";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import { STATUS_TONE, useRest } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -50,13 +51,7 @@ import {
   subagentTab,
 } from "@repo/ui/tab-strip-model";
 import { useStateWithRef } from "@repo/ui/use-state-with-ref";
-import {
-  mutationOptions,
-  type QueryClient,
-  QueryObserver,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { mutationOptions, type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { absurd, Predicate } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -72,7 +67,6 @@ import { showAgentsColumn } from "../desktop/main-tabs.js";
 import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
 import { listedInboxChoice } from "../inbox-choice.js";
 import { keptItemHome, useInboxRoute } from "../inbox-route.js";
-import { heldTaskQuery } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { PANEL_SPAN, PANEL_SPAN_ATTRIBUTE, recordPanelSpan } from "../panel-spans.js";
 import {
@@ -1048,7 +1042,8 @@ export function useTasksTab(input: {
   const warmListedSandbox = useTaskListRowAs(listCollections.agents, warmAgent, warmSandbox);
   useWarmAgent(warmAgent, warmListed || warmHeld, warmListedSandbox ?? warmHeldAgent?.sandbox);
 
-  useQuery(heldTaskQuery(boundForGood ? undefined : boundFor));
+  const sourceOf = useLiveReadSource();
+  useReadHold(heldTaskQuery(boundForGood ? undefined : boundFor));
 
   const pointedHold = useRef<{ readonly taskId: string; readonly release: () => void } | undefined>(
     undefined,
@@ -1057,8 +1052,8 @@ export function useTasksTab(input: {
   const pointRest = useRest<string>(POINT_RESTS, (taskId) => {
     if (pointedHold.current?.taskId === taskId) return;
     pointedHold.current?.release();
-    const observer = new QueryObserver(queryClient, heldTaskQuery(taskId));
-    pointedHold.current = { taskId, release: observer.subscribe(() => {}) };
+    const release = sourceOf(heldTaskQuery(taskId)).subscribe(() => undefined);
+    pointedHold.current = { taskId, release };
   });
 
   const pointTask = useCallback(

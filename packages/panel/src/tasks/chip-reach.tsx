@@ -15,6 +15,7 @@ import { isAgentGone } from "@repo/features/shown-agent-read";
 import type { TasksRead } from "@repo/features/tasks-view";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { heldTaskQuery, shownAgentQuery, useRead } from "@repo/host/react";
 import {
   HoverCard,
   HoverCardHead,
@@ -26,7 +27,6 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import type { ReactNode } from "react";
-import { heldTaskQuery, shownAgentQuery, useHeld } from "../live-reads.js";
 import {
   useAgentPending,
   useTaskListCollections,
@@ -53,7 +53,7 @@ function useAgentRead(agentId: string | undefined) {
     listing !== AGENTS_LISTED.READING &&
     !pending;
 
-  const held = useHeld(shownAgentQuery(unlisted ? agentId : undefined));
+  const held = useRead(shownAgentQuery(unlisted ? agentId : undefined));
   const found = heldValue(held);
 
   return {
@@ -82,7 +82,7 @@ export type AgentAbsence = (typeof AGENT_ABSENCE)[keyof typeof AGENT_ABSENCE];
 
 export function useTaskManagerId(taskId: string | undefined): string | undefined {
   const listed = useTaskListRow(useTaskListCollections().tasks, taskId);
-  const held = heldValue(useHeld(heldTaskQuery(listed === undefined ? taskId : undefined)));
+  const held = heldValue(useRead(heldTaskQuery(listed === undefined ? taskId : undefined)));
 
   if (listed !== undefined) return listed.manager?.agentId;
 

@@ -20,6 +20,7 @@ import {
   THREAD_LINE_DID,
 } from "@repo/features/transcript-lines";
 import { heldValue } from "@repo/host/held-read";
+import { descriptionCommentsQuery, useRead } from "@repo/host/react";
 import {
   AttachmentThumb,
   DISCLOSURE_FILL,
@@ -44,7 +45,6 @@ import { type ReactNode, useContext, useMemo } from "react";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
 import { PULL_REQUEST_GLYPH } from "../entities/pull-request-glyph.js";
 import { pictureUnread } from "../failure-report.js";
-import { descriptionCommentsQuery, useLiveRead } from "../live-reads.js";
 import { isAudioDataUrl, isVideoDataUrl } from "../media-data-url.js";
 import { pictureQuery } from "../picture-query.js";
 import { useAgentPictureDoor } from "./agent-pictures.js";
@@ -216,7 +216,7 @@ export function CommentLineHead({
 
 function useCommentedMedia({ line, name }: MediaCommentReplyLine, agentId: string, near: boolean) {
   const mediaId = line.media_id;
-  const { held } = useLiveRead(descriptionCommentsQuery(near ? { mediaId } : undefined));
+  const held = useRead(descriptionCommentsQuery(near ? { mediaId } : undefined));
   const thread = heldValue(held)?.find((each) => each.id === line.thread_id);
   const pictured = thread !== undefined && thread.media?.timestampMs === undefined;
   const door = useAgentPictureDoor(line.agent_id ?? agentId);

@@ -446,7 +446,7 @@ export interface YourSounds {
 }
 
 export function useYourSounds(view: SettingsRowsInput): YourSounds {
-  const sounds = useAccountPreferences().data?.sounds;
+  const sounds = useAccountPreferences()?.sounds;
   const [refusals, setRefusals] = useState<Partial<Record<SoundClipSlot, string>>>({});
   const target = useRef<SoundClipSlot>(SOUND_CLIP_SLOT.FINISH);
 

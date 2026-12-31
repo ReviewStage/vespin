@@ -4,17 +4,17 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { hostsQuery, providerKeysQuery, useRead, useTransportLiveRead } from "@repo/host/react";
-import { useQuery } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useRef } from "react";
-import { useKeptChoice } from "./desktop/chosen-workspace.js";
 import {
   accountPreferencesQuery,
+  hostsQuery,
   modelsQuery,
-  retryLiveRead,
-  useHeld,
-  useLiveRead,
-} from "./live-reads.js";
+  providerKeysQuery,
+  useAccountPreferencesRetry,
+  useRead,
+  useTransportLiveRead,
+} from "@repo/host/react";
+import { createContext, useCallback, useContext, useEffect, useRef } from "react";
+import { useKeptChoice } from "./desktop/chosen-workspace.js";
 import { selectAccount, selectListedTasks, useAppStateSlice } from "./use-app-state.js";
 
 export interface DrawnAgentDefault {
@@ -49,19 +49,15 @@ export function useAccountPreferencesQuery() {
 }
 
 export function useAccountPreferences() {
-  return useQuery(useAccountPreferencesQuery());
+  return heldValue(useRead(useAccountPreferencesQuery()));
 }
 
 export function useAccountPreferencesRead() {
-  const accountId = useAccountKey();
-  const workspaceId = usePreferencesWorkspace();
+  const held = useRead(useAccountPreferencesQuery());
+  const ask = useAccountPreferencesRetry();
+  const retry = useCallback(() => ask().catch(() => undefined), [ask]);
 
-  const retry = useCallback(
-    () => retryLiveRead(accountPreferencesQuery(accountId, workspaceId)).catch(() => undefined),
-    [accountId, workspaceId],
-  );
-
-  return { held: useHeld(accountPreferencesQuery(accountId, workspaceId)), retry };
+  return { held, retry };
 }
 
 function sameHosts(one: readonly string[], other: readonly string[]): boolean {
@@ -100,7 +96,7 @@ export function useProviderKeys(workspaceId: string | undefined) {
 export function useOfferedModels(drawing = true) {
   const accountId = useAccountKey();
   const held = drawing ? accountId : undefined;
-  const models = useLiveRead(modelsQuery(held, usePreferencesWorkspace()));
+  const models = useTransportLiveRead(modelsQuery(held, usePreferencesWorkspace()));
   useModelsFollowHosts(held, models.retry);
 
   return models;
