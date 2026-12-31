@@ -44,8 +44,10 @@ it.layer(getTestDB())("managers' variables in the table they moved out of", (it)
           yield* client`insert into agent_environment_variable (agent_id, name, key_version, sealed_data_key, sealed_value, secret, created_by, created_at) values (${agentId}, ${name}, ${keyVersion}, ${sealedDataKey}, ${sealedValue}, ${name === "BANK"}, ${userId}, '2026-12-01T00:00:00Z')`;
         }
 
-        const copied = Effect.forEach(yield* migrationStatements(MIGRATION), (statement) =>
-          client.unsafe(statement),
+        const statements = yield* migrationStatements(MIGRATION);
+
+        const copied = client.withTransaction(
+          Effect.forEach(statements, (statement) => client.unsafe(statement)),
         );
 
         yield* copied;
