@@ -1,9 +1,20 @@
 import type { AgentPayer } from "@repo/features/agent-wire";
-import { doublePrecision, index, integer, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import {
+  bigint,
+  doublePrecision,
+  index,
+  integer,
+  pgTable,
+  text,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { user } from "./auth.js";
 import { conversations } from "./storage.js";
 
 const tokens = (name: string) => doublePrecision(name).notNull();
+
+const wholeTokens = (name: string) => bigint(name, { mode: "number" }).notNull();
 
 export const conversationUsage = pgTable(
   "conversation_usage",
@@ -32,10 +43,10 @@ export const conversationUsageShares = pgTable(
       .references(() => conversationUsage.conversationId, { onDelete: "cascade" }),
     model: text("model"),
     payer: text("payer").$type<AgentPayer>(),
-    inputTokens: tokens("input_tokens"),
-    outputTokens: tokens("output_tokens"),
-    cachedInputTokens: tokens("cached_input_tokens"),
-    cacheWriteTokens: tokens("cache_write_tokens"),
+    inputTokens: wholeTokens("input_tokens"),
+    outputTokens: wholeTokens("output_tokens"),
+    cachedInputTokens: wholeTokens("cached_input_tokens"),
+    cacheWriteTokens: wholeTokens("cache_write_tokens"),
   },
   (table) => [
     unique("conversation_usage_shares_conversation_model_payer")

@@ -334,10 +334,10 @@ export function usageSharesOf(
     payer: ("payer" in share ? share.payer : undefined) ?? row.payer ?? null,
     ...cappedShare({
       model: share.model !== null && row.fastRefused ? standardModelIdOf(share.model) : share.model,
-      inputTokens: share.inputTokens,
-      outputTokens: share.outputTokens,
-      cachedInputTokens: share.cachedInputTokens,
-      cacheWriteTokens: share.cacheWriteTokens ?? 0,
+      inputTokens: Math.round(share.inputTokens),
+      outputTokens: Math.round(share.outputTokens),
+      cachedInputTokens: Math.round(share.cachedInputTokens),
+      cacheWriteTokens: Math.round(share.cacheWriteTokens ?? 0),
     }),
   }));
 }

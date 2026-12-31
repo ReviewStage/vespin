@@ -170,7 +170,7 @@ it.layer(getTestDB())("a conversation's kept usage", (it) => {
             model: OPUS,
             payer: null,
             inputTokens: 1_650,
-            outputTokens: 265.5,
+            outputTokens: 266,
             cachedInputTokens: 320,
             cacheWriteTokens: 100,
           },
