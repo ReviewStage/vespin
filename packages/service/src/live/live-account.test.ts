@@ -26,6 +26,7 @@ import { writeManagerChatMessage } from "@repo/database/models/manager-chat-mess
 import { keepRunsOnPick } from "@repo/database/models/runs-on-pick";
 import { markThreadRead } from "@repo/database/models/thread-reads";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
+import { jsonMerged } from "@repo/database/preferences-json";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -279,7 +280,17 @@ it.layer(getTestDB())("the account's live reads", (it) => {
           agentPermissionMode: AGENT_PERMISSION_MODE.AUTO,
         });
 
-        assert.notEqual(yield* digest(), before);
+        const after = yield* digest();
+        assert.notEqual(after, before);
+
+        const keptElsewhere = { viewChoices: { account: {} }, allowedCommands: [] };
+        yield* Database.use((db) =>
+          db
+            .update(user)
+            .set({ preferences: jsonMerged(user.preferences, [], keptElsewhere) })
+            .where(eq(user.id, dana)),
+        );
+        assert.equal(yield* digest(), after, "keys other reads answer do not move this one");
       }),
   );
 });

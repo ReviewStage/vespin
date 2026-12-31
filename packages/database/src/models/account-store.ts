@@ -1,10 +1,9 @@
 import { storedAgentChoice } from "@repo/features/account-preferences-live";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
-import { contextWindowSchema } from "@repo/features/agent-wire";
 import { type ChaptersPick, chaptersModelFrom } from "@repo/features/chapters-model-choice";
 import type { LinkOpen } from "@repo/features/link-open";
 import type { ModelChoice } from "@repo/features/models-wire";
-import { type LiveVoice, LiveVoiceSchema } from "@repo/features/voices";
+import type { LiveVoice } from "@repo/features/voices";
 import {
   type AccountPreferences,
   type AgentEnter,
@@ -14,12 +13,10 @@ import {
   type ExperimentChoices,
   experimentChoicesFrom,
   NO_EXPERIMENTS,
-  PERMISSION_MODE_LIST,
   type PullRequestOpen,
   SEEN_IDS_MAX,
   type SoundWhen,
   seenIdsUnion,
-  WORKING_STYLE_LIST,
   type WorkingStyle,
 } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
@@ -102,9 +99,18 @@ const PREFERENCE_COLUMNS = { preferences: user.preferences };
 
 const PREFERENCE_DECODERS = { preferences: UserPreferencesSchema };
 
-type StoredPreferences = Omit<UserPreferences, "viewChoices">;
+type StoredPreferences = Omit<UserPreferences, "viewChoices" | "allowedCommands">;
 
-function chosenOf({ viewChoices: _viewChoices, ...chosen }: UserPreferences) {
+interface KeptByOtherStores {
+  readonly viewChoices?: object;
+  readonly allowedCommands?: object;
+}
+
+function chosenOf({
+  viewChoices: _viewChoices,
+  allowedCommands: _allowedCommands,
+  ...chosen
+}: StoredPreferences & KeptByOtherStores): StoredPreferences | undefined {
   return Object.keys(chosen).length === 0 ? undefined : chosen;
 }
 

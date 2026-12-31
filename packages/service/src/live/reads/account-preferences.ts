@@ -32,7 +32,7 @@ export const accountPreferencesRead = bindLiveRead(ACCOUNT_PREFERENCES_READ, {
           slackNotifications: sql<boolean | null>`true`,
           runsOnMachine: sql<string | null>`${user.preferences} ->> 'runsOnMachine'`,
           runsOnDeviceId: sql<string | null>`${user.preferences} ->> 'runsOnDeviceId'`,
-          storedDigest: sql<string>`md5((${user.preferences} - 'viewChoices' - 'updatedAt')::text || coalesce((${member.preferences} - 'updatedAt')::text, ''))`,
+          storedDigest: sql<string>`md5((${user.preferences} - 'viewChoices' - 'allowedCommands' - 'updatedAt')::text || coalesce((${member.preferences} - 'updatedAt')::text, ''))`,
         },
       },
       (selection) =>

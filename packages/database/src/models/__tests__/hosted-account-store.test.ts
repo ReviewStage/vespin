@@ -9,6 +9,7 @@ import { Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
+import { jsonMerged } from "../../preferences-json.js";
 import { user } from "../../schemas/auth.js";
 import { getTestDB, openAccount, openWorkspace } from "../../testing/index.js";
 import {
@@ -63,6 +64,12 @@ it.layer(getTestDB())("the account group's seams over effect/sql", (it) => {
         const other = yield* openAccount;
         const at = "2026-12-31T12:00:00.000Z";
         const viewChoices = { account: { "find-details": { value: false, updatedAt: at } } };
+
+        const allowedCommands = [
+          { id: randomUUID(), prefix: ["git", "status"], agentId: null, createdAt: at },
+        ];
+
+        const others = { viewChoices, allowedCommands };
         const deviceId = randomUUID();
 
         const stored = (id: string) =>
@@ -76,7 +83,7 @@ it.layer(getTestDB())("the account group's seams over effect/sql", (it) => {
         yield* Database.use((db) =>
           db
             .update(user)
-            .set({ preferences: { viewChoices } })
+            .set({ preferences: jsonMerged(user.preferences, [], others) })
             .where(inArray(user.id, [userId, other])),
         );
         const mine = yield* memberDb(userId);
@@ -96,7 +103,7 @@ it.layer(getTestDB())("the account group's seams over effect/sql", (it) => {
         yield* writeSlackNotifications(mine, true);
 
         const kept = {
-          viewChoices,
+          ...others,
           inbox: false,
           introsSeen: '["a", "b"]',
           tipsSeen: '["c"]',
@@ -107,7 +114,7 @@ it.layer(getTestDB())("the account group's seams over effect/sql", (it) => {
         };
 
         assert.deepEqual(yield* stored(userId), kept);
-        assert.deepEqual(yield* stored(other), { viewChoices });
+        assert.deepEqual(yield* stored(other), others);
       }),
   );
 });
