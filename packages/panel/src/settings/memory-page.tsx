@@ -300,7 +300,7 @@ function MemoryUse({ memory }: { memory: MemorySummary }): React.JSX.Element {
 
   return (
     <SettingsRowValue>
-      {recalls30d === 0 ? MEMORY_UNRECALLED_WORDS.NONE : recallsText(recalls30d)}
+      {recalls30d === 0 ? null : recallsText(recalls30d)}
       <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
         {MEMORY_UNRECALLED_WORDS.LAST}{" "}
         <Time at={lastRecalledAt} look={TIME_LOOK.AGO} hint={false} />
