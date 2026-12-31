@@ -1,13 +1,16 @@
 import {
   auth,
+  type OAuthClientMetadata,
   type OAuthClientProvider,
   OAuthError,
   OAuthErrorCode,
 } from "@modelcontextprotocol/client";
+import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { CUSTOM_MCP_ADD_FAILURE, type CustomMcpAddFailure } from "@repo/features/custom-mcp-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { loopbackHost } from "../local/local-server-guard.js";
 import type { CustomMcpOAuthCredential } from "./custom-mcp-credential.js";
 import { PublicAddressRefusal } from "./public-fetch.js";
 
@@ -19,25 +22,48 @@ const decodeAccessToken = Schema.decodeUnknownOption(
   Schema.Struct({ access_token: Schema.String }),
 );
 
+export function callbackUrlOf(serviceUrl: string): string {
+  return new URL(HOSTED_SERVICE_PATH.ACCOUNT_CUSTOM_MCP_SERVERS_CONNECTED, serviceUrl).href;
+}
+
+export function clientMetadataUrlOf(serviceUrl: string): string {
+  return new URL(HOSTED_SERVICE_PATH.ACCOUNT_CUSTOM_MCP_SERVERS_CLIENT_METADATA, serviceUrl).href;
+}
+
+export function clientMetadataOf(redirectUrl: string): OAuthClientMetadata {
+  return {
+    client_name: PRODUCT_NAME,
+    redirect_uris: [redirectUrl],
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    token_endpoint_auth_method: "none",
+  };
+}
+
+function hostedClientId(credential: CustomMcpOAuthCredential): string | undefined {
+  const { protocol, hostname } = new URL(credential.redirectUrl);
+
+  return credential.pastedClient || protocol !== "https:" || loopbackHost(hostname)
+    ? undefined
+    : clientMetadataUrlOf(credential.redirectUrl);
+}
+
 interface Held {
   credential: CustomMcpOAuthCredential;
   authorizationUrl: URL | undefined;
 }
 
 function providerOver(held: Held, state: string, at: number): OAuthClientProvider {
+  const clientMetadataUrl = hostedClientId(held.credential);
+
   return {
     get redirectUrl() {
       return held.credential.redirectUrl;
     },
     get clientMetadata() {
-      return {
-        client_name: PRODUCT_NAME,
-        redirect_uris: [held.credential.redirectUrl],
-        grant_types: ["authorization_code", "refresh_token"],
-        response_types: ["code"],
-        token_endpoint_auth_method: "none",
-      };
+      return clientMetadataOf(held.credential.redirectUrl);
     },
+    ...(clientMetadataUrl === undefined ? undefined : { clientMetadataUrl }),
     state: () => state,
     // SAFETY: the client is the one the SDK itself saved below, or the member's id and secret written in its own words.
     clientInformation: () =>
