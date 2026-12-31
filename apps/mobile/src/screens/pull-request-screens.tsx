@@ -910,6 +910,9 @@ function PullRequestPage({
   const checks = heldValue(parts.checks)?.pullRequest?.checks;
   const conversation = heldValue(parts.conversation)?.pullRequest ?? undefined;
   const older = useConversationOlderPages(key, conversation);
+  const [pagedBack, setPagedBack] = useState(false);
+
+  if (older !== undefined && !pagedBack) setPagedBack(true);
 
   const origin = useOriginSection({
     openerId: agent?.id,
@@ -1280,7 +1283,7 @@ function PullRequestPage({
       look={LIST_LOOK.PLAIN}
       bar={barRoom}
       headersPin
-      holdsRows={older !== undefined}
+      holdsRows={pagedBack}
       onSelect={(row) => {
         const route = pushes.get(row);
 

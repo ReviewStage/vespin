@@ -25,6 +25,7 @@ import { AgentFace, NativeAvatar } from "./message-row.js";
 import { useMinute } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { ListSection } from "./row-list.js";
 import { useColors } from "./tokens/colors.js";
 import {
@@ -346,9 +347,11 @@ export function OriginTrailStrip({
           {root?.kind === ORIGIN_ROOT.MESSAGE ? (
             <View style={[styles.quote, { borderColor: colors.CHIP_EDGE_STRONG }]}>
               {message !== undefined && message.text.trim() !== "" ? (
-                <Text numberOfLines={4} style={[styles.quoteText, { color: colors.TEXT }]}>
-                  {message.text.trim()}
-                </Text>
+                <ReplayPrivate>
+                  <Text numberOfLines={4} style={[styles.quoteText, { color: colors.TEXT }]}>
+                    {message.text.trim()}
+                  </Text>
+                </ReplayPrivate>
               ) : null}
               <View style={styles.inlineWrap}>
                 <OriginFrom
