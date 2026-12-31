@@ -15,7 +15,7 @@ import {
   min,
   sql,
 } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
+import { Duration, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema, type Statement } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import type { ScopedDatabase } from "../core/scoped-db.js";
@@ -33,6 +33,11 @@ type EntryEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const PAGE_ENTRIES = 20_000;
 const PAGE_BYTES = 2 * 1024 * 1024;
+
+const SESSION_ENTRY_RETENTION = {
+  KEEP: Duration.days(35),
+  ROWS_PER_BATCH: 5_000,
+} as const;
 
 const { CODEX_PROJECT, CURSOR_PROJECT } = RUNNER_TRANSCRIPTS;
 
@@ -907,6 +912,33 @@ export function holdSessionBlobKeys(keys: readonly string[], heldAt: Date): Entr
         .values(keys.map((key) => ({ key, createdAt: heldAt })))
         .onConflictDoNothing(),
     ),
+  );
+}
+
+const deleteExpired = SqlSchema.findAll({
+  Request: Schema.Struct({ before: Schema.Date, rows: Schema.Int }),
+  Result: Schema.Struct({ deleted: Schema.Number }),
+  execute: ({ before, rows }) =>
+    Effect.flatMap(
+      SqlClient.SqlClient,
+      (client) => client`
+        delete from claude_session_entries
+          where id = any(array(
+              select id from claude_session_entries order by id limit ${rows}))
+            and created_at < ${before}
+          returning 1 as deleted`,
+    ),
+});
+
+export function pruneSessionEntries(now: Date): EntryEffect<number> {
+  return Effect.map(
+    deletingAttachments(
+      deleteExpired({
+        before: new Date(now.getTime() - Duration.toMillis(SESSION_ENTRY_RETENTION.KEEP)),
+        rows: SESSION_ENTRY_RETENTION.ROWS_PER_BATCH,
+      }),
+    ),
+    (deleted) => deleted.length,
   );
 }
 
