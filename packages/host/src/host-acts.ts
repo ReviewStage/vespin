@@ -15,7 +15,7 @@ import type {
   HOST_ACTS,
 } from "./contract/index.js";
 import type { HostKernel } from "./host-kernel.js";
-import type { KeptRead } from "./live-collection.js";
+import type { HeldKeyRead, KeptRead } from "./live-collection.js";
 
 export class ActRefused extends Data.TaggedError("ActRefused")<{
   readonly sentence?: string;
@@ -37,6 +37,7 @@ export interface KeptNow extends KeptRead {
 export type LiveFollowHandler<Follow extends AnyLiveFollowDeclaration> = {
   readonly hold: (key: FollowKey<Follow>) => Effect.Effect<void, never, Scope.Scope>;
   readonly now?: (key: FollowKey<Follow>) => KeptNow;
+  readonly live?: (key: FollowKey<Follow>) => HeldKeyRead | undefined;
 } & ([NonNullable<Follow["retryName"]>] extends [never]
   ? { readonly retry?: never }
   : {

@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { task } from "@repo/database/schemas/task";
 import {
   createTask,
@@ -38,6 +39,7 @@ const fullWarningsOfOneSweep = Effect.gen(function* () {
 
   const services = Layer.mergeAll(
     Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+    Layer.succeed(Redis, yield* Redis),
     Layer.succeed(Database, yield* Database),
     Layer.succeed(HostedEnvironment, ENVIRONMENT),
     NO_GITHUB,

@@ -3,8 +3,8 @@ import {
   type PullRequestChaptersAnswerView,
 } from "@repo/features/pull-request-chapters-view";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { pullRequestChaptersQuery, useTransportLiveRead } from "@repo/host/react";
 import { useCallback, useRef, useState } from "react";
-import { repositoryPullRequestChaptersQuery, useLiveRead } from "../live-reads.js";
 import type { PullRequestSource } from "./pull-request-source.js";
 
 const UNANSWERED: PullRequestChaptersAnswerView = {
@@ -31,7 +31,7 @@ export function useChaptersRead(
   refresh: () => void,
 ): ChaptersRead {
   const asked = shown && held !== undefined ? source.pullRequest : undefined;
-  const { held: read, retry } = useLiveRead(repositoryPullRequestChaptersQuery(asked));
+  const { held: read, retry } = useTransportLiveRead(pullRequestChaptersQuery(asked));
 
   const readAnswer: PullRequestChaptersAnswerView | undefined =
     heldValue(read) ?? (read.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);

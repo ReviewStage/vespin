@@ -2,14 +2,11 @@ import { usePreventRemove } from "expo-router";
 import { useState } from "react";
 import { useLeavePage } from "./leave-page.js";
 
+export { DISCARD_CHANGES_WORDS } from "@repo/features/words";
+
 export const DISCARD_WORDS = {
   QUESTION: "Discard draft?",
   DISCARD: "Discard draft",
-} as const;
-
-export const DISCARD_CHANGES_WORDS = {
-  QUESTION: "Discard changes?",
-  DISCARD: "Discard changes",
 } as const;
 
 export interface KeptWords {

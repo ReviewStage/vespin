@@ -1,5 +1,6 @@
 import { getTableColumns } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
+import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { accountSound, accountSoundChoice } from "../schemas/account-sound.js";
 import { accountViewChoice } from "../schemas/account-view-choice.js";
 import { agentDelegationTable, agentTable } from "../schemas/agent.js";
@@ -32,7 +33,6 @@ import { hostPairing } from "../schemas/host-pairing.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxItemRead } from "../schemas/inbox-item-read.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
-import { inboxRank, inboxRanking } from "../schemas/inbox-ranking.js";
 import { installedSkill } from "../schemas/installed-skill.js";
 import { integrationConnection } from "../schemas/integration.js";
 import { integrationInstallation } from "../schemas/integration-installation.js";
@@ -49,6 +49,7 @@ import { originLink } from "../schemas/origin.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
+import { readState } from "../schemas/read-state.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
 import { runnerLine } from "../schemas/runner-line.js";
 import {
@@ -401,16 +402,32 @@ export const managerChatPinSync = defineSyncTable(managerChatPin, {
   logKey: [managerChatPin.agentId, managerChatPin.messageId, managerChatPin.inboxMessageId],
 });
 
+const MEMBER_SHARED_COLUMNS = Object.values(getTableColumns(member)).filter(
+  (column) => column !== member.preferences,
+);
+
+const sharedMemberChange = { on: TOPIC_ON.CHANGE, changes: MEMBER_SHARED_COLUMNS } as const;
+
 export const memberSync = defineSyncTable(member, {
   topics: [
-    { kind: TOPIC.WORKSPACE, column: member.organizationId },
-    { kind: TOPIC.WORKSPACE_PEOPLE, column: member.organizationId },
-    { kind: TOPIC.WORKSPACE_AUTOMATIONS, column: member.organizationId },
+    { kind: TOPIC.WORKSPACE, column: member.organizationId, ...sharedMemberChange },
+    { kind: TOPIC.WORKSPACE_PEOPLE, column: member.organizationId, ...sharedMemberChange },
+    { kind: TOPIC.WORKSPACE_AUTOMATIONS, column: member.organizationId, ...sharedMemberChange },
     { kind: TOPIC.ACCOUNT, column: member.userId },
-    { kind: TOPIC.ACCOUNT_INBOX, column: member.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: member.userId, ...sharedMemberChange },
   ],
   log: LOG.EVERY,
 });
+
+const USER_UNWATCHED_COLUMNS = [user.updatedAt, user.lastLoginMethod, user.timeZone];
+
+const USER_UNSHARED_COLUMNS: readonly PgColumn[] = [...USER_UNWATCHED_COLUMNS, user.preferences];
+
+const USER_SHARED_COLUMNS = Object.values(getTableColumns(user)).filter(
+  (column) => !USER_UNSHARED_COLUMNS.includes(column),
+);
+
+const sharedUserChange = { on: TOPIC_ON.CHANGE, changes: USER_SHARED_COLUMNS } as const;
 
 export const userSync = defineSyncTable(user, {
   topics: [
@@ -420,12 +437,12 @@ export const userSync = defineSyncTable(user, {
       key: member.userId,
       by: user.id,
       topics: [
-        { kind: TOPIC.WORKSPACE, column: member.organizationId },
-        { kind: TOPIC.WORKSPACE_PEOPLE, column: member.organizationId },
+        { kind: TOPIC.WORKSPACE, column: member.organizationId, ...sharedUserChange },
+        { kind: TOPIC.WORKSPACE_PEOPLE, column: member.organizationId, ...sharedUserChange },
       ],
     },
   ],
-  ignore: [user.updatedAt, user.lastLoginMethod, user.timeZone],
+  ignore: USER_UNWATCHED_COLUMNS,
   log: LOG.EVERY,
 });
 
@@ -587,23 +604,6 @@ export const laterItemSync = defineSyncTable(laterItem, {
   ],
   log: LOG.EVERY,
   logKey: [laterItem.id, laterItem.messageId],
-});
-
-const inboxRankingSync = defineSyncTable(inboxRanking, {
-  topics: [
-    { kind: TOPIC.ACCOUNT, column: inboxRanking.userId },
-    { kind: TOPIC.ACCOUNT_INBOX, column: inboxRanking.userId },
-  ],
-  log: LOG.EVERY,
-});
-
-const inboxRankSync = defineSyncTable(inboxRank, {
-  topics: [
-    { kind: TOPIC.ACCOUNT, column: inboxRank.userId },
-    { kind: TOPIC.ACCOUNT_INBOX, column: inboxRank.userId },
-  ],
-  log: LOG.EVERY,
-  logKey: [inboxRank.rankingId, inboxRank.itemId],
 });
 
 export const machineCommandSync = defineSyncTable(machineCommand, {
@@ -830,6 +830,24 @@ export const inboxItemReadSync = defineSyncTable(inboxItemRead, {
   ],
   log: LOG.EVERY,
   logKey: [inboxItemRead.id, inboxItemRead.itemId],
+});
+
+const readStateSync = defineSyncTable(readState, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: readState.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: readState.userId },
+    {
+      through: inboxItem,
+      key: inboxItem.id,
+      by: readState.targetId,
+      when: { column: readState.targetKind, equals: READ_STATE_TARGET.INBOX_ITEM },
+      topics: [
+        { kind: TOPIC.TASK, column: inboxItem.taskId },
+        { kind: TOPIC.AGENT, column: inboxItem.agentId },
+      ],
+    },
+  ],
+  log: LOG.EVERY,
 });
 
 export const attachmentSync = defineSyncTable(attachment, {
@@ -1111,8 +1129,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentReadSync,
   threadReadSync,
   laterItemSync,
-  inboxRankingSync,
-  inboxRankSync,
   machineCommandSync,
   machineCommandAskSync,
   accountPreferenceSync,
@@ -1143,6 +1159,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   inboxItemSync,
   inboxMessageSync,
   inboxItemReadSync,
+  readStateSync,
   attachmentSync,
   automationSync,
   automationRunSync,

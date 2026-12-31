@@ -140,12 +140,19 @@ test("a cap raised past the plan's usage is not named as the one holding the age
 
 test("a hold reads the plans again as it lands, so a menu already open shows the usage that holds it", async () => {
   holdPlans(plan(PAYING_PLAN, 0, 80, 62));
-  const reread = vi.fn(async () => holdPlans(plan(PAYING_PLAN, 0, 80, 86)));
+  const answered = Promise.withResolvers<void>();
+
+  const reread = vi.fn(async () => {
+    await answered.promise;
+    holdPlans(plan(PAYING_PLAN, 0, 80, 86));
+  });
+
   fakeActPort({ [ACT_KIND.PROVIDER_KEYS_RETRY]: reread });
 
   const dock = drawn({});
   expect(dock.words).toContain("Claude at usage cap. Resets ");
 
+  await act(async () => answered.resolve());
   await vi.waitFor(() => expect(document.body.textContent).toContain("Claude at 80% cap. Resets "));
   expect(reread).toHaveBeenCalledTimes(1);
 });

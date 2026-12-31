@@ -11,10 +11,11 @@ import {
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
+import { type AnyAct, FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { drawAppWindow, letAppWindowGo, settleWindow } from "../testing/app-window.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
@@ -151,9 +152,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function drawOverview(listed = LISTED): Promise<HTMLElement> {
+async function drawOverview(
+  listed = LISTED,
+  onAct: (request: AnyAct) => void = () => undefined,
+): Promise<HTMLElement> {
   fakeActs({
-    act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
+    act: (request: AnyAct) => {
+      onAct(request);
+
+      return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+    },
   });
   handState({}, { tasks: listed });
   const visit = await drawAppWindow();
@@ -167,9 +175,9 @@ async function drawOverview(listed = LISTED): Promise<HTMLElement> {
   act(() => tab.click());
   await settleWindow();
 
-  const page = document.querySelector<HTMLElement>(".manager-overview-columns");
+  const page = document.querySelector<HTMLElement>(".manager-overview-columns")?.parentElement;
 
-  if (page === null) throw new Error("No Manager overview is drawn.");
+  if (page === null || page === undefined) throw new Error("No Manager overview is drawn.");
 
   return page;
 }
@@ -275,4 +283,12 @@ test("an agent with no steps has no chevron", async () => {
   const page = await drawOverview({ ...LISTED, taskAgents: [MANAGER, ...bare] });
 
   expect(sectionOf(page, "Agents").querySelector(CHEVRON)).toBeNull();
+});
+
+test("a Manager's overview holds no usage and asks for none", async () => {
+  const asked: string[] = [];
+  const page = await drawOverview(LISTED, (request) => asked.push(request.kind));
+
+  expect(page.textContent).not.toMatch(/usage/i);
+  expect(asked).not.toContain(ACT_KIND.WORKSPACE_BILLING_TOKENS);
 });

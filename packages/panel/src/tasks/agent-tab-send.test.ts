@@ -563,6 +563,31 @@ test("words copied from a line with a chip paste back into the box as that chip,
   ]);
 });
 
+test("pasting without formatting into the box takes the words and leaves their Markdown and links", async () => {
+  const task = "https://vespin.dev/stage/task/2f0d2c0e-8f0e-4a53-9a7e-0d6c1f3b5a11";
+  const tab = await drawnTab([]);
+  await tab.landRow();
+
+  const pastePlain = async (words: string, flavors?: ReadonlyMap<string, string>) => {
+    pressInComposer(tab.container, "v", { metaKey: true, shiftKey: true });
+    await tab.paste([], words, flavors);
+    expect(composerEditor(tab.container).querySelector("strong, [data-chip]")).toBeNull();
+    pressInComposer(tab.container, "Enter");
+    await settle();
+  };
+
+  await pastePlain(
+    "Ship main tonight",
+    new Map([
+      ["text/html", "<p>Ship <strong>main</strong> tonight</p>"],
+      ["application/x-vespin-markdown", "Ship **main** tonight"],
+    ]),
+  );
+  await pastePlain(task);
+
+  expect(tab.sent.map((each) => each.text)).toEqual(["Ship main tonight", task]);
+});
+
 test("a formatted message copied whole pastes back into the box as its Markdown, its file a chip again", async () => {
   const words = "## Plan\n\n- **Ship** `main`\n- See [File: notes.md]\n\n```ts\nrun();\n```";
   const notes = { mediaType: "text/markdown", data: btoa("# Notes") };

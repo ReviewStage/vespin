@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
 import { openMigratedPglite, sqlClientOverPglite } from "@repo/database/testing";
 import { betterAuth } from "better-auth";
+import { getCookieCache } from "better-auth/cookies";
 import { organization } from "better-auth/plugins";
 import { drizzle } from "drizzle-orm/pglite";
 import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { test } from "vitest";
 import { authDatabaseAdapter } from "./auth-database.js";
-import { DISABLED_AUTH_PATHS, ORGANIZATION_OPTIONS } from "./auth-policy.js";
+import {
+  DISABLED_AUTH_PATHS,
+  ORGANIZATION_OPTIONS,
+  SESSION_COOKIE_CACHE,
+  USER_FIELDS,
+} from "./auth-policy.js";
 
 const SlugRowSchema = Schema.Struct({ slug: Schema.String });
 
@@ -40,6 +46,8 @@ function organizationAuth(client: Awaited<ReturnType<typeof openMigratedPglite>>
     baseURL: "http://127.0.0.1",
     secret: "auth-database-test-secret-with-enough-length",
     emailAndPassword: { enabled: true },
+    user: { additionalFields: USER_FIELDS },
+    session: SESSION_COOKIE_CACHE,
     disabledPaths: [...DISABLED_AUTH_PATHS],
     plugins: [organization(ORGANIZATION_OPTIONS)],
   });
@@ -130,5 +138,93 @@ test("a signed-in account creates, renames, and joins no organization over HTTP,
     );
 
     assert.deepEqual(slugs, [{ slug: "intruder" }]);
+  });
+});
+
+const StoredJsonSchema = Schema.Struct({
+  preferences: Schema.Json,
+  memberPreferences: Schema.Json,
+  settings: Schema.Json,
+});
+
+const readStoredJson = Effect.flatMap(
+  SqlClient.SqlClient,
+  (sql) => sql`
+    select "user".preferences, member.preferences as "memberPreferences", organization.settings
+    from "user"
+    join member on member.user_id = "user".id
+    join organization on organization.id = member.organization_id
+  `,
+);
+
+test("no client writes preferences or settings, and no answer or session cookie carries them", async () => {
+  await withOrganizationAuth(async ({ auth, readRows }) => {
+    const spoofed = await auth.handler(
+      postAuth("/sign-up/email", "", {
+        name: "ada",
+        email: "ada@example.com",
+        password: "a-password-long-enough",
+        preferences: { agentModel: "spoofed" },
+      }),
+    );
+
+    assert.equal(spoofed.status, 400);
+
+    const { id, cookie } = await signUp(auth, "ada");
+    await auth.api.createOrganization({ body: { name: "Acme", slug: "acme", userId: id } });
+
+    const updated = await auth.handler(
+      postAuth("/update-user", cookie, { name: "Ada", preferences: { agentModel: "spoofed" } }),
+    );
+
+    assert.equal(updated.status, 400);
+    assert.deepEqual(await readRows(readStoredJson, StoredJsonSchema), [
+      { preferences: {}, memberPreferences: {}, settings: {} },
+    ]);
+
+    await readRows(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`update "user" set preferences = '{"agentModel":"stored-secret"}'`;
+        yield* sql`update member set preferences = '{"agentModel":"stored-secret"}'`;
+
+        return yield* sql`update organization set settings = '{"sandboxSize":"stored-secret"}'`;
+      }),
+      Schema.Never,
+    );
+
+    const get = (path: string) =>
+      auth.handler(new Request(`http://127.0.0.1/api/auth${path}`, { headers: { cookie } }));
+
+    const session = await get("/get-session?disableCookieCache=true");
+
+    const cached = new Headers({
+      cookie: session.headers
+        .getSetCookie()
+        .map((line) => line.split(";")[0])
+        .join("; "),
+    });
+
+    const answers = [
+      await session.text(),
+      JSON.stringify(
+        await getCookieCache(cached, {
+          secret: "auth-database-test-secret-with-enough-length",
+          strategy: SESSION_COOKIE_CACHE.cookieCache.strategy,
+          isSecure: false,
+        }),
+      ),
+      await (await get("/organization/list")).text(),
+      await (await get("/organization/get-full-organization?organizationSlug=acme")).text(),
+    ];
+
+    for (const answer of answers) {
+      assert.match(answer, /ada@example\.com|acme/u);
+      assert.doesNotMatch(answer, /stored-secret/u);
+    }
+
+    for (const path of ["/organization/list-members", "/organization/get-active-member"]) {
+      assert.equal((await get(path)).status, 404, path);
+    }
   });
 });

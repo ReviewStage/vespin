@@ -16,6 +16,12 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { TASK_FILE_REFUSAL, type TaskFileRefusal } from "@repo/features/task-wire";
 import { REFRESH_FAILED_WORDS } from "@repo/features/words";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import {
+  pullRequestChangesQuery,
+  repositoryFileQuery,
+  useLiveReadSource,
+  useTransportLiveRead,
+} from "@repo/host/react";
 import { shortcutKeys } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
@@ -75,12 +81,7 @@ import {
   FILE_NOTE_LINE,
 } from "../diff-view/contract.js";
 import { failureShown, unreadShown } from "../failure-report.js";
-import {
-  readHeld,
-  repositoryFileQuery,
-  repositoryPullRequestChangesQuery,
-  useLiveRead,
-} from "../live-reads.js";
+import { readServed } from "../source-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { pullRequestChangesQueryOptions } from "./agent-reads.js";
 import {
@@ -1212,7 +1213,7 @@ function useFileTexts(
   } | null,
   files: readonly AgentChangedFile[],
 ): FileTexts {
-  const queryClient = useQueryClient();
+  const sourceOf = useLiveReadSource();
 
   const [refusals, setRefusals] = useState<{
     readonly of: unknown;
@@ -1246,7 +1247,7 @@ function useFileTexts(
       }));
 
     const rawAt = (ref: string, path: string): Promise<RawRead> =>
-      readHeld(queryClient, repositoryFileQuery({ workspaceId, repository }, path, ref)).then(
+      readServed(sourceOf(repositoryFileQuery({ workspaceId, repository }, path, ref))).then(
         (answer) =>
           "text" in answer
             ? { text: answer.text.text }
@@ -1305,7 +1306,7 @@ function useFileTexts(
 
       return reading;
     };
-  }, [queryClient, workspaceId, pullRequest, files, baseSha, drawable]);
+  }, [sourceOf, workspaceId, pullRequest, files, baseSha, drawable]);
 
   const own = useMemo(() => new Set(pullRequest?.files), [pullRequest]);
   const whole = useCallback((file: AgentChangedFile) => own.has(file), [own]);
@@ -1480,7 +1481,7 @@ function useHeldChanges(source: PullRequestSource, shown: boolean): ChangesRead 
     held,
     retry: ask,
     retrying: out,
-  } = useLiveRead(repositoryPullRequestChangesQuery(asked ? source.pullRequest : undefined));
+  } = useTransportLiveRead(pullRequestChangesQuery(asked ? source.pullRequest : undefined));
 
   const value = heldValue(held);
   const client = useQueryClient();

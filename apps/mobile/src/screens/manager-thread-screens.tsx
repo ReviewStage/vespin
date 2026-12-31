@@ -31,7 +31,7 @@ import { isAgentGone } from "@repo/features/shown-agent-read";
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { AppManagerChat } from "@repo/host/app-state";
-import { selectInboxReader, shareAppState } from "@repo/host/app-state-reads";
+import { selectInboxReader } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   AgentTranscript,
@@ -81,6 +81,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { keptTranscript } from "../agents/kept-transcript.js";
 import { useMessageLink } from "../agents/message-link.js";
 import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import {
@@ -652,7 +653,7 @@ export function ManagerThread({
     [items, waitingWords],
   );
 
-  const rows = useKept(waitingItems, shareAppState);
+  const rows = useKept(waitingItems, keptTranscript);
 
   const threadOpenDrawn = useScreenOpenSpan({
     of: named,
@@ -824,6 +825,13 @@ export function ManagerThread({
     [drawnChatAsk, composedAskId],
   );
 
+  const drawnAskOptions = askDrawing.chatAskOptions;
+
+  const chatAskOptions = useCallback(
+    (messageId: string) => drawnAskOptions(messageId, messageId === composedAskId),
+    [drawnAskOptions, composedAskId],
+  );
+
   const managerFace = chatFaces?.faces.manager;
 
   const pictureOrigin = useMemo(
@@ -926,6 +934,7 @@ export function ManagerThread({
                 setupResult={drawSetupResult}
                 asking={transcriptAsking}
                 chatAskWaiting={askDrawing.chatAskWaiting}
+                chatAskOptions={chatAskOptions}
               />
             </PictureOriginProvider>
           </ChipPullRequestsProvider>

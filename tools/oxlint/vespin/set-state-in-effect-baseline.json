@@ -48,7 +48,6 @@
   "packages/panel/src/settings/picker-row.tsx": 1,
   "packages/panel/src/task-list-collections.tsx": 1,
   "packages/panel/src/tasks/agent-goal.tsx": 1,
-  "packages/panel/src/tasks/agent-model-chip.tsx": 1,
   "packages/panel/src/tasks/agent-pull-request-tab.tsx": 1,
   "packages/panel/src/tasks/attachment-viewer.tsx": 1,
   "packages/panel/src/tasks/block-picker.tsx": 1,

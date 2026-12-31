@@ -4,10 +4,10 @@ import { type HeldDocumentRead, taskAsListed } from "@repo/features/tasks-model"
 import type { HeldTask } from "@repo/features/tasks-view";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
+import { heldTaskQuery, useRead } from "@repo/host/react";
 import { windowRows } from "@repo/host/read-window";
 
 import { useEffect, useMemo, useRef } from "react";
-import { heldTaskQuery, useHeld } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
 import {
   beginSurfaceOpen,
@@ -74,7 +74,7 @@ export function useTaskDocument(
   taskId: string | undefined,
   listed: TaskSummary | undefined,
 ): TaskDocument {
-  const held = useHeld(heldTaskQuery(taskId));
+  const held = useRead(heldTaskQuery(taskId));
   const kept = usePoolRows(POOL_KIND.TASK_RECORD, POOL_INDEX.TASK, taskId);
   const record = windowRows(kept).find((task) => task.id === taskId);
 

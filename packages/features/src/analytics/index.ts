@@ -117,6 +117,7 @@ export {
   productReturnHeld,
   productSessionCountBucket,
   productThreadCount,
+  productUptimeSeconds,
   type RecordProductEvent,
   type RecordSurfaceEvent,
 } from "./product-events.js";

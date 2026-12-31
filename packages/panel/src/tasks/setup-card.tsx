@@ -1,4 +1,5 @@
 import { AGENT_PART, type AgentPart } from "@repo/features/agent-parts";
+import type { CustomMcpSetupProposal } from "@repo/features/custom-mcp-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import { readersItem } from "@repo/features/inbox-list-model";
@@ -24,6 +25,8 @@ import {
 import type { ManagerFace } from "@repo/features/manager-face";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import {
+  customMcpSetupCard,
+  customMcpSetupOf,
   SETUP_ACT,
   SETUP_CARD_WORDS,
   SETUP_NAMED,
@@ -43,6 +46,8 @@ import {
 import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { SETUP_RESULT, setupResultOf } from "@repo/features/tool-call-model";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
+import { heldValue } from "@repo/host/held-read";
+import { installedSkillsQuery, useRead } from "@repo/host/react";
 import {
   APP_SETTING_SCHEMA,
   isPermissionMode,
@@ -72,16 +77,16 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useState } from "react";
 import { type SettingWrite, settingMutation } from "../act-mutations.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { GRANT_OUTCOME, type GrantOutcome, useIntegrationGrant } from "../integration-grant.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
-import { installedSkillsQuery } from "../live-reads.js";
 import { MacDownloadLink } from "../mac-download-link.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useProposalEdit } from "../proposal-edit.js";
+import { useCustomMcpSetup, useCustomMcpSignIn } from "../settings/custom-mcp-servers.js";
 import { settingsPageOf } from "../settings/pages.js";
 import { settingsRowsInput } from "../settings/settings-rows.js";
 import { landOnSettingsRow } from "../settings-search.js";
@@ -153,6 +158,7 @@ interface SetupDoors {
   readonly onAct?: (() => void) | undefined;
   readonly onEdit?: (() => void) | undefined;
   readonly onDismiss?: (() => void) | undefined;
+  readonly onSettings?: (() => void) | undefined;
   readonly busy: boolean;
 }
 
@@ -394,7 +400,7 @@ interface InstalledSkills {
 
 function InstalledNames({ installed }: { installed: InstalledSkills }): ReactNode {
   const { install, workspaceId } = installed;
-  const listed = useQuery(installedSkillsQuery(workspaceId)).data;
+  const listed = heldValue(useRead(installedSkillsQuery(workspaceId)));
   const chips = installedSkillChips(install, listed);
 
   if (!chips.some((chip) => chip.installed !== undefined))
@@ -420,6 +426,8 @@ function installedOf(
 
 function SetupCardDrawn({
   card,
+  problem,
+  leading,
   destination,
   doors,
   install: asked,
@@ -428,6 +436,8 @@ function SetupCardDrawn({
   waitsOn,
 }: {
   card: SetupCardView;
+  problem?: ReactNode;
+  leading?: ReactNode;
   destination?: SetupDestination | undefined;
   managerFace?: ManagerFace | undefined;
   waitsOn?: string | undefined;
@@ -444,7 +454,7 @@ function SetupCardDrawn({
     <div className="min-w-0 pt-tight-gap" data-setup-card={card.standing}>
       <SetupCard
         label={SETUP_CARD_WORDS.LABEL}
-        leading={leadingOf(card, destination, managerFace)}
+        leading={leading ?? leadingOf(card, destination, managerFace)}
         title={
           install !== undefined ? (
             <InstallTitle lead={install.lead} install={install} />
@@ -468,7 +478,7 @@ function SetupCardDrawn({
           ) : installed !== undefined ? (
             <InstalledNames installed={installed} />
           ) : (
-            <ReplayPrivate>{card.detail}</ReplayPrivate>
+            <ReplayPrivate>{problem ?? card.detail}</ReplayPrivate>
           )
         }
         descriptionWraps={install !== undefined || installed !== undefined}
@@ -483,7 +493,7 @@ function SetupCardDrawn({
             </QuietWords>
           )
         }
-        onSettings={card.gear ? onSettings : undefined}
+        onSettings={card.gear ? (doors.onSettings ?? onSettings) : undefined}
         onDismiss={card.dismissable ? doors.onDismiss : undefined}
       />
     </div>
@@ -549,25 +559,112 @@ function pressOf(
   return pressed.taken === false ? { kind: SETUP_PRESS.FAILED } : { kind: SETUP_PRESS.PENDING };
 }
 
-export function SetupAskCard({
-  item,
-  found,
-  inbox,
-  readerId,
-  workspaceId,
-}: {
+interface SetupAnswering {
+  readonly press: SetupPress | undefined;
+  readonly readers: boolean;
+  readonly answer: ((reply: InboxReplyKind) => void) | undefined;
+}
+
+function useSetupAnswer(
+  item: InboxItem,
+  inbox: TaskInboxControl | undefined,
+  readerId: string | undefined,
+): SetupAnswering {
+  const [pressed, setPressed] = useState<SetupPressed | undefined>(undefined);
+  const noted = inbox?.notes.get(item.id);
+  const press = pressOf(pressed, noted);
+  const readers = readersItem(item, readerId);
+
+  const answers =
+    inbox !== undefined && readers && (pressed === undefined || press?.kind === SETUP_PRESS.FAILED);
+
+  return {
+    press,
+    readers,
+    answer: answers
+      ? (reply) => {
+          setPressed({ before: noted });
+          inbox.onMessage(item, { ...EMPTY_INBOX_DRAFT, press: reply }, (taken) =>
+            setPressed((standing) => standing && { ...standing, taken }),
+          );
+        }
+      : undefined,
+  };
+}
+
+interface SetupAskCardProps {
   item: InboxItem;
   found: SetupAsked | undefined;
   inbox: TaskInboxControl | undefined;
   readerId: string | undefined;
   workspaceId: string | undefined;
-}): ReactNode {
+}
+
+export function SetupAskCard(props: SetupAskCardProps): ReactNode {
+  const { found } = props;
+  const proposal = found === undefined ? undefined : customMcpSetupOf(found.ask);
+
+  return found === undefined || proposal === undefined ? (
+    <PlainSetupAskCard {...props} />
+  ) : (
+    <CustomMcpAskCard {...props} found={found} proposal={proposal} />
+  );
+}
+
+function CustomMcpAskCard({
+  item,
+  found,
+  proposal,
+  inbox,
+  readerId,
+  workspaceId,
+}: SetupAskCardProps & { found: SetupAsked; proposal: CustomMcpSetupProposal }): ReactNode {
+  const openSettings = useOpenSettings();
+  const { press, readers, answer } = useSetupAnswer(item, inbox, readerId);
+  const own = readers && workspaceId !== undefined;
+  const { servers, open, dialog } = useCustomMcpSetup(workspaceId, own);
+  const { signIn, busy, error } = useCustomMcpSignIn(proposal.name, workspaceId);
+  const card = customMcpSetupCard(found, proposal, servers, press);
+  const signsIn = card.act === SETUP_ACT.SIGN_IN;
+
+  return (
+    <>
+      <SetupCardDrawn
+        card={card}
+        problem={signsIn ? error?.words : undefined}
+        leading={<EntityGlyph kind={ENTITY_KIND.SERVER} />}
+        waitsOn={
+          readers || card.standing !== SETUP_STANDING.OPEN ? undefined : inboxWaitsOn(item)?.name
+        }
+        doors={{
+          onAct: own ? (signsIn ? signIn : () => open({ drafted: proposal })) : undefined,
+          onDismiss: answer && (() => answer(INBOX_REPLY.DECLINED)),
+          onSettings: () => {
+            openSettings({
+              page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
+              ...(workspaceId === undefined ? undefined : { workspaceId }),
+            });
+            landOnSettingsRow(SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS);
+          },
+          busy: busy || press?.kind === SETUP_PRESS.PENDING,
+        }}
+      />
+      {dialog}
+    </>
+  );
+}
+
+function PlainSetupAskCard({
+  item,
+  found,
+  inbox,
+  readerId,
+  workspaceId,
+}: SetupAskCardProps): ReactNode {
   const statuses = useIntegrationStatuses();
   const editProposal = useProposalEdit();
   const openSettings = useGear({ key: found?.ask.key ?? "", destination: found?.ask.destination });
-  const [pressed, setPressed] = useState<SetupPressed | undefined>(undefined);
-  const noted = inbox?.notes.get(item.id);
-  const press = pressOf(pressed, noted);
+  const { press, readers, answer } = useSetupAnswer(item, inbox, readerId);
 
   const card =
     found === undefined
@@ -582,19 +679,6 @@ export function SetupAskCard({
 
   if (card === undefined) return null;
 
-  const readers = readersItem(item, readerId);
-
-  const answers =
-    inbox !== undefined && readers && (pressed === undefined || press?.kind === SETUP_PRESS.FAILED);
-
-  const answer = (reply: InboxReplyKind) => {
-    if (inbox === undefined) return;
-    setPressed({ before: noted });
-    inbox.onMessage(item, { ...EMPTY_INBOX_DRAFT, press: reply }, (taken) =>
-      setPressed((standing) => standing && { ...standing, taken }),
-    );
-  };
-
   const actOf = (): (() => void) | undefined => {
     switch (card.act) {
       case SETUP_ACT.CONNECT:
@@ -607,11 +691,13 @@ export function SetupAskCard({
       case SETUP_ACT.INVITE:
       case SETUP_ACT.CANCEL:
       case SETUP_ACT.CREATE:
-        return answers ? () => answer(INBOX_REPLY.APPROVED) : undefined;
+        return answer && (() => answer(INBOX_REPLY.APPROVED));
       case SETUP_ACT.OPEN_SETTINGS:
         return openSettings;
       case SETUP_ACT.DOWNLOAD:
       case SETUP_ACT.UNDO:
+      case SETUP_ACT.SET_UP:
+      case SETUP_ACT.SIGN_IN:
       case undefined:
         return undefined;
     }
@@ -621,7 +707,12 @@ export function SetupAskCard({
     const subject = found?.ask.subject;
     const { proposal } = card;
 
-    if (!answers || editProposal === undefined || subject === undefined || proposal === undefined) {
+    if (
+      answer === undefined ||
+      editProposal === undefined ||
+      subject === undefined ||
+      proposal === undefined
+    ) {
       return undefined;
     }
 
@@ -648,7 +739,7 @@ export function SetupAskCard({
       doors={{
         onAct: actOf(),
         onEdit: editOf(),
-        onDismiss: answers ? () => answer(INBOX_REPLY.DECLINED) : undefined,
+        onDismiss: answer && (() => answer(INBOX_REPLY.DECLINED)),
         busy: connecting.busy || press?.kind === SETUP_PRESS.PENDING,
       }}
     />

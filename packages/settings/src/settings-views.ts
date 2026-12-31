@@ -304,12 +304,18 @@ export const SETTINGS_SECTION = {
 
 type SettingsSection = (typeof SETTINGS_SECTION)[keyof typeof SETTINGS_SECTION];
 
+export interface UsageManager {
+  readonly agentId: string;
+  readonly title: string | null;
+}
+
 export interface SettingsLink {
   readonly page: SettingsView;
   readonly sub?: SettingsSubPage;
   readonly section?: SettingsSection;
   readonly workspaceId?: string;
   readonly machineId?: string;
+  readonly usageManager?: UsageManager;
   readonly listed?: true;
 }
 

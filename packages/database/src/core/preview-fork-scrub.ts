@@ -1,5 +1,4 @@
 import { AUTOMATION_RUN_REASON, AUTOMATION_RUN_STATUS } from "@repo/features/automation-wire";
-import { parsedUrl } from "@repo/features/parsed-url";
 import { TURN_STATUS, TURN_UNFINISHED } from "@repo/wire";
 import { Data, Effect, Result } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -14,15 +13,16 @@ const PREVIEW_DEPLOYMENT = "preview";
 
 const PRODUCTION_DEPLOYMENT = "production";
 
-const NEON_POOLER_SUFFIX = "-pooler";
+export const PRODUCTION_NEON_BRANCH = "br-lucky-block-au052vsp";
+
+const NEON_BRANCH_SETTING = "neon.branch_id";
 
 const PRODUCTION_GIT_REF = "main";
 
 export const PREVIEW_FORK_SCRUB_REFUSAL = {
   NOT_PREVIEW: "not-preview",
   PRODUCTION_BRANCH: "production-branch",
-  NO_DATABASE_HOST: "no-database-host",
-  NO_PRODUCTION_RECORD: "no-production-record",
+  NO_NEON_BRANCH: "no-neon-branch",
   PRODUCTION_DATABASE: "production-database",
 } as const;
 
@@ -39,9 +39,13 @@ export class PreviewForkScrubRefused extends Data.TaggedError("PreviewForkScrubR
   readonly message: string;
 }> {}
 
+export class ProductionBranchMoved extends Data.TaggedError("ProductionBranchMoved")<{
+  readonly message: string;
+}> {}
+
 interface PreviewForkScrubbed {
   readonly outcome: typeof PREVIEW_FORK_SCRUB_OUTCOME.SCRUBBED;
-  readonly databaseHost: string;
+  readonly neonBranch: string;
   readonly turns: number;
   readonly runnerLeases: number;
   readonly sessionClaims: number;
@@ -54,49 +58,36 @@ interface PreviewForkScrubbed {
 
 interface PreviewForkAlreadyScrubbed {
   readonly outcome: typeof PREVIEW_FORK_SCRUB_OUTCOME.ALREADY_SCRUBBED;
-  readonly databaseHost: string;
+  readonly neonBranch: string;
 }
 
 export type PreviewForkScrub = PreviewForkScrubbed | PreviewForkAlreadyScrubbed;
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-function hostOf(url: string | undefined): string | undefined {
-  if (url === undefined || url.trim() === "") return undefined;
+const connectedNeonBranch = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
 
-  const host = parsedUrl(url.trim())?.host.toLowerCase();
+  const rows = yield* sql<{ readonly branch: string | null }>`
+    select current_setting(${NEON_BRANCH_SETTING}, true) as branch
+  `;
 
-  if (!host) return undefined;
+  return rows[0]?.branch?.trim() || undefined;
+});
 
-  const [endpoint = "", ...rest] = host.split(".");
-
-  const unpooled = endpoint.endsWith(NEON_POOLER_SUFFIX)
-    ? endpoint.slice(0, -NEON_POOLER_SUFFIX.length)
-    : endpoint;
-
-  return [unpooled, ...rest].join(".");
-}
-
-export const recordProductionDatabase = /* @__PURE__ */ Effect.fn("web/recordProductionDatabase")(
+export const confirmProductionBranch = /* @__PURE__ */ Effect.fn("web/confirmProductionBranch")(
   function* (
     environment: Environment,
-    databaseUrl: string | undefined,
-  ): Effect.fn.Return<string | undefined, SqlError, SqlClient.SqlClient> {
-    if (environment[PREVIEW_FORK_ENVIRONMENT.DEPLOYMENT] !== PRODUCTION_DEPLOYMENT)
-      return undefined;
+  ): Effect.fn.Return<void, ProductionBranchMoved | SqlError, SqlClient.SqlClient> {
+    if (environment[PREVIEW_FORK_ENVIRONMENT.DEPLOYMENT] !== PRODUCTION_DEPLOYMENT) return;
 
-    const host = hostOf(databaseUrl);
+    const branch = yield* connectedNeonBranch;
 
-    if (host === undefined) return undefined;
+    if (branch === PRODUCTION_NEON_BRANCH) return;
 
-    const sql = yield* SqlClient.SqlClient;
-
-    yield* sql`
-      insert into production_database (database_host) values (${host})
-      on conflict (database_host) do nothing
-    `;
-
-    return host;
+    return yield* new ProductionBranchMoved({
+      message: `production is on Neon branch ${branch ?? "unknown"}, not ${PRODUCTION_NEON_BRANCH}: update PRODUCTION_NEON_BRANCH, which keeps the Preview fork scrub off production`,
+    });
   },
 );
 
@@ -104,9 +95,9 @@ function refused(reason: PreviewForkScrubRefusal, message: string) {
   return Result.fail(new PreviewForkScrubRefused({ reason, message }));
 }
 
-export function previewForkScrubHost(
+export function previewForkBranch(
   environment: Environment,
-  databaseUrl: string | undefined,
+  neonBranch: string | undefined,
 ): Result.Result<string, PreviewForkScrubRefused> {
   const deployment = environment[PREVIEW_FORK_ENVIRONMENT.DEPLOYMENT];
 
@@ -124,17 +115,44 @@ export function previewForkScrubHost(
     );
   }
 
-  const host = hostOf(databaseUrl);
-
-  if (host === undefined) {
+  if (!neonBranch) {
     return refused(
-      PREVIEW_FORK_SCRUB_REFUSAL.NO_DATABASE_HOST,
-      "the Preview fork scrub needs the database's host to mark the fork it scrubbed",
+      PREVIEW_FORK_SCRUB_REFUSAL.NO_NEON_BRANCH,
+      `the database reports no ${NEON_BRANCH_SETTING}, so the Preview fork scrub cannot tell it is a fork`,
     );
   }
 
-  return Result.succeed(host);
+  if (neonBranch === PRODUCTION_NEON_BRANCH) {
+    return refused(
+      PREVIEW_FORK_SCRUB_REFUSAL.PRODUCTION_DATABASE,
+      "the Preview fork scrub never runs on the production database",
+    );
+  }
+
+  return Result.succeed(neonBranch);
 }
+
+const databaseComment = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{ readonly comment: string | null }>`
+    select shobj_description(oid, 'pg_database') as comment
+    from pg_database where datname = current_database()
+  `;
+
+  return rows[0]?.comment ?? undefined;
+});
+
+const commentOnDatabase = (comment: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+
+    const statements = yield* sql<{ readonly statement: string }>`
+      select format('comment on database %I is %L', current_database(), ${comment}::text) as statement
+    `;
+
+    yield* Effect.forEach(statements, ({ statement }) => sql.unsafe(statement), { discard: true });
+  });
 
 const UNFINISHED_TURNS = [...TURN_UNFINISHED];
 
@@ -144,38 +162,21 @@ interface CountRow {
 
 const counted = (rows: ReadonlyArray<CountRow>) => Number(rows[0]?.count ?? 0);
 
-const scrub = (databaseHost: string) =>
+const scrub = (environment: Environment) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
-    const production = yield* sql<{ readonly database_host: string }>`
-      select database_host from production_database
-    `;
+    const neonBranch = yield* Effect.fromResult(
+      previewForkBranch(environment, yield* connectedNeonBranch),
+    );
 
-    if (production.length === 0) {
-      return yield* new PreviewForkScrubRefused({
-        reason: PREVIEW_FORK_SCRUB_REFUSAL.NO_PRODUCTION_RECORD,
-        message:
-          "the Preview fork scrub found no production database record, so it cannot tell this database is a fork",
-      });
+    const scrubbedMark = `Preview fork scrubbed on ${neonBranch}`;
+
+    if ((yield* databaseComment) === scrubbedMark) {
+      return { outcome: PREVIEW_FORK_SCRUB_OUTCOME.ALREADY_SCRUBBED, neonBranch } as const;
     }
 
-    if (production.some((row) => row.database_host === databaseHost)) {
-      return yield* new PreviewForkScrubRefused({
-        reason: PREVIEW_FORK_SCRUB_REFUSAL.PRODUCTION_DATABASE,
-        message: "the Preview fork scrub never runs on the production database",
-      });
-    }
-
-    const marked = yield* sql<{ readonly database_host: string }>`
-      insert into preview_fork_scrub (database_host) values (${databaseHost})
-      on conflict (database_host) do nothing
-      returning database_host
-    `;
-
-    if (marked.length === 0) {
-      return { outcome: PREVIEW_FORK_SCRUB_OUTCOME.ALREADY_SCRUBBED, databaseHost } as const;
-    }
+    yield* commentOnDatabase(scrubbedMark);
 
     const turns = counted(
       yield* sql<CountRow>`
@@ -264,7 +265,7 @@ const scrub = (databaseHost: string) =>
 
     return {
       outcome: PREVIEW_FORK_SCRUB_OUTCOME.SCRUBBED,
-      databaseHost,
+      neonBranch,
       turns,
       runnerLeases,
       sessionClaims,
@@ -280,10 +281,8 @@ export const scrubForkedPreviewDatabase = /* @__PURE__ */ Effect.fn(
   "web/scrubForkedPreviewDatabase",
 )(function* (
   environment: Environment,
-  databaseUrl: string | undefined,
 ): Effect.fn.Return<PreviewForkScrub, PreviewForkScrubRefused | SqlError, SqlClient.SqlClient> {
-  const databaseHost = yield* Effect.fromResult(previewForkScrubHost(environment, databaseUrl));
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql.withTransaction(scrub(databaseHost));
+  return yield* sql.withTransaction(scrub(environment));
 });

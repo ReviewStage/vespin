@@ -120,7 +120,6 @@ type ServerEventName = (typeof SERVER_EVENT)[keyof typeof SERVER_EVENT];
 export const SERVER_TASK_SOURCE = {
   SIDEBAR: "sidebar",
   AGENT: "agent",
-  GITHUB: "github",
 } as const;
 
 export const SERVER_AGENT_STARTER = {
@@ -456,7 +455,6 @@ export interface ServerEventProperties {
     client: ClientIdentity["platform"];
     api_version: number;
     minimum_api_version: number;
-    minimum_version?: string;
   };
 }
 

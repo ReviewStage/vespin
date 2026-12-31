@@ -717,6 +717,42 @@ it.layer(SUITE)("delivering messages to a coding agent's sessions on Claude Code
   );
 
   it.effect(
+    "a runner that takes its line past its grace, as the delivery reads its sandbox, is kept",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        const context = yield* Effect.context<DatabaseServices>();
+        let taking = false;
+
+        const takesAsRead = registrySlowed((sandbox) => ({
+          ...sandbox,
+          get: (name) =>
+            Effect.suspend(() => (taking ? runnerTook(agent.id) : Effect.void)).pipe(
+              Effect.provide(context),
+              Effect.orDie,
+              Effect.andThen(sandbox.get(name)),
+            ),
+        })).pipe(Layer.provide(api.layer));
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api, Layer.merge(api.layer, takesAsRead))),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const deliver = sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        yield* deliver;
+
+        yield* TestClock.adjust(Duration.sum(TURN_DELIVERY.TAKE_GRACE, Duration.seconds(1)));
+        taking = true;
+
+        expect(yield* deliver).toBe(TURN_HANDOVER.AWAITED);
+        expect(api.commands).toHaveLength(1);
+      }),
+  );
+
+  it.effect(
     "a line sent again on a new turn after its launch failed waits its own full retry window",
     () =>
       Effect.gen(function* () {

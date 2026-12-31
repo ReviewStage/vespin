@@ -15,6 +15,7 @@ const INTEGRATION_KEYWORDS = {
   [INTEGRATION_PROVIDER.GOOGLE_DRIVE]: "drive files folders documents docs sheets slides workspace",
   [INTEGRATION_PROVIDER.GRANOLA]: "meetings notes transcripts calls",
   [INTEGRATION_PROVIDER.LINEAR]: "issues tracker projects cycles",
+  [INTEGRATION_PROVIDER.LUMA]: "events calendar calendars guests rsvp invites tickets",
   [INTEGRATION_PROVIDER.MERCURY]: "bank banking accounts transactions payments finance",
   [INTEGRATION_PROVIDER.NEON]: "postgres database sql branches projects",
   [INTEGRATION_PROVIDER.NOTION]: "pages docs wiki databases comments notes",

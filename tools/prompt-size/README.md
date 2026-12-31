@@ -3,7 +3,7 @@
 Charts the size of what Vespin hands each agent at every commit on `main`
 that changed it: the system prompt we append to Claude Code's preset, and
 the workspace MCP tools (description plus input schema) for a coding agent
-and a Manager. It writes one self-contained HTML page.
+and a manager. It writes one self-contained HTML page.
 
 ## Run it
 
@@ -30,7 +30,7 @@ non-test package source), it checks the commit out in a git worktree whose
 `node_modules` link to this checkout's, copies `src/probe.mjs` into that
 commit's `packages/service/src`, and runs it. The probe renders
 `agentCoderInstructions` and the tool catalog for four fixed fixtures:
-a coding agent, the same agent started by a Manager, a Manager, and a Chief
+a coding agent, the same agent started by a manager, a manager, and a Chief
 of Staff. It renders every `--stride`th commit, then bisects each interval
 whose output changed down to the commit that changed it.
 

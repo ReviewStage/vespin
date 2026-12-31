@@ -4663,6 +4663,7 @@ function stagedLaterSubject(subject: LaterSubject): LaterLiveRow["subject"] {
 function stagedLater(id: string, subject: LaterSubject, remindAt: number | null): LaterLiveRow {
   return {
     id,
+    workspaceId: FIXTURE_WORKSPACE.id,
     subject: stagedLaterSubject(subject),
     savedAt: LANDED - HOUR,
     remindAt,
@@ -5193,6 +5194,8 @@ const CODEX_WINDOWS: ContextWindows = {
   longOutputPriceFactor: 1.5,
 };
 
+const GROK_WINDOWS: ContextWindows = { standardTokens: 256_000, longTokens: 1_000_000 };
+
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -5255,7 +5258,7 @@ const MODELS: ModelsAnswer = {
     listedModel("google/gemini-4-carbon", "Gemini 4 Carbon"),
     listedModel("cursor/composer-2.5", "Composer 2.5", { featured: true, efforts: [NO_EFFORT] }),
     listedModel("cursor/auto", "Auto", { featured: true, efforts: [NO_EFFORT] }),
-    listedModel("cursor/grok-4.7", "Grok 4.7", { featured: true }),
+    listedModel("cursor/grok-4.7", "Grok 4.7", { featured: true, contextWindows: GROK_WINDOWS }),
     listedModel("cursor/muse-spark-1.3", "Muse Spark 1.3"),
     listedModel("cursor/muse-ember-1.1", "Muse Ember 1.1"),
     listedModel("cursor/muse-wonder", "Muse Wonder"),
@@ -6101,6 +6104,7 @@ function laterSubjectRow(subject: LaterSubject, sent: KeptChatSends): LaterLiveR
 export const FIXTURE_LATER: KeptLater = [
   {
     id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c01",
+    workspaceId: FIXTURE_WORKSPACE.id,
     subject: laterChatSubject(MANAGER_THREAD_ROOT),
     savedAt: LANDED - 3 * HOUR,
     remindAt: LANDED - 20 * MINUTE,
@@ -6108,6 +6112,7 @@ export const FIXTURE_LATER: KeptLater = [
   },
   {
     id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c02",
+    workspaceId: FIXTURE_WORKSPACE.id,
     subject: laterItemSubject(fixtureId(2), fixtureId(102)),
     savedAt: LANDED - 2 * HOUR,
     remindAt: LANDED + DAY,
@@ -6115,6 +6120,7 @@ export const FIXTURE_LATER: KeptLater = [
   },
   {
     id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c03",
+    workspaceId: FIXTURE_WORKSPACE.id,
     subject: laterChatSubject("e0f5a612"),
     savedAt: LANDED - HOUR,
     remindAt: null,
@@ -6122,6 +6128,7 @@ export const FIXTURE_LATER: KeptLater = [
   },
   {
     id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c04",
+    workspaceId: FIXTURE_WORKSPACE.id,
     subject: laterItemSubject(fixtureId(1), fixtureId(101)),
     savedAt: LANDED - DAY,
     remindAt: LANDED - 4 * HOUR,
@@ -6138,6 +6145,7 @@ export function dueLaterKept(kept: KeptLater): KeptLater {
     ...kept,
     {
       id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c05",
+      workspaceId: FIXTURE_WORKSPACE.id,
       subject: laterChatSubject(MANAGER_DUE_REPLY),
       savedAt: LANDED - 2 * HOUR,
       remindAt: LANDED - 10 * MINUTE,
@@ -6159,7 +6167,14 @@ export function laterPutKept(
     return kept.map((row) => (row === standing ? { ...row, remindAt, completedAt: null } : row));
 
   return [
-    { id, subject: laterSubjectRow(subject, sent), savedAt: now, remindAt, completedAt: null },
+    {
+      id,
+      workspaceId: FIXTURE_WORKSPACE.id,
+      subject: laterSubjectRow(subject, sent),
+      savedAt: now,
+      remindAt,
+      completedAt: null,
+    },
     ...kept,
   ];
 }
@@ -6497,7 +6512,9 @@ export function agentChangeOf(
     case ACT_KIND.AGENTS_MANAGER_CHANGE: {
       const { agentId, ...change } = act.payload;
 
-      return "instructions" in change ? undefined : { agentId, change: managerChangeOf(change) };
+      return "instructions" in change || "photo" in change
+        ? undefined
+        : { agentId, change: managerChangeOf(change) };
     }
 
     case ACT_KIND.AGENTS_FACE: {
@@ -8013,6 +8030,8 @@ const ANSWERS: StagedAnswers = {
     const held = stagedAgent(agentId);
 
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+
+    if ("photo" in change) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
     if (!("instructions" in change)) return { agent: { ...held, ...managerChangeOf(change) } };
     managerInstructions.set(agentId, change.instructions);

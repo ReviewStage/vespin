@@ -4,7 +4,7 @@ import {
   inboxThreadJoined,
   inboxThreadOlderSchema,
 } from "@repo/features/inbox-wire";
-import type { LIVE_READ } from "@repo/features/live-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { Data, Effect, type Scope } from "effect";
 import { type AppInboxThreadsOlder, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKeeping, type HeldKeptStore, keptHeld, keptWhile } from "./held-kept.js";
@@ -99,6 +99,7 @@ export function heldThreadsOlder(
   Scope.Scope
 > {
   return heldSlice<typeof LIVE_READ.INBOX_THREAD_OLDER, InboxThreadOlderKey>({
+    slice: LIVE_READ.INBOX_THREAD_OLDER,
     empty: NO_KEYS_HELD,
     path: (key) => [key.workspaceId, key.itemId],
     gate: dependencies.gate,

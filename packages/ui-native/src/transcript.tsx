@@ -99,10 +99,11 @@ import {
   MessageWords,
   type PictureOrigin,
   PictureOriginProvider,
-  PictureSetProvider,
+  ThreadPicturesProvider,
   TurnActs,
   useCopyWords,
   useMessageGround,
+  usePictureOrigin,
 } from "./held-menu.js";
 import { InlineHost } from "./inline-host.js";
 import { INTEGRATION_MARK_ASSET, INTEGRATION_MARK_TEMPLATE } from "./integration-marks.js";
@@ -116,6 +117,7 @@ import {
   QUOTE_INSET,
   Quote,
 } from "./markdown.js";
+import { markdownMedia } from "./markdown-media-model.js";
 import { MediaCaption } from "./media-caption.js";
 import { MEDIA_BOUNDS } from "./media-frame.js";
 import { mediaRuns } from "./media-run-model.js";
@@ -133,7 +135,7 @@ import { NativeButton } from "./native-button.js";
 import { NativeWorkingFace, NativeWorkingMark } from "./native-marks.js";
 import { NativeText as Text, useTextRamp } from "./native-text.js";
 import { Picture } from "./picture.js";
-import { PictureSet } from "./picture-set.js";
+import { MESSAGE_BLEED, PictureSet, type StripBleed } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { usePlaceholderDrawn } from "./placeholder-scope.js";
 import { OwnPresses, Press } from "./press.js";
@@ -144,9 +146,15 @@ import { readingSides } from "./reading-width.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
-import { chatAnswerParts, type OptionMediaDoors } from "./settled-ask.js";
+import { chatAnswerParts, type OptionMediaDoors, optionMedia } from "./settled-ask.js";
 import { useStackSideInset } from "./stack-side-inset.js";
-import { MessageAnswer, MessageBody, type MessageParts } from "./thread-message.js";
+import {
+  type ListedPicture,
+  listedPictures,
+  type RowMedia,
+  VIEWED_KIND,
+} from "./thread-media-model.js";
+import { MessageAnswer, MessageBody, type MessageParts, messageMedia } from "./thread-message.js";
 import { useTickingNow } from "./ticking-now.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -411,6 +419,10 @@ function rowWidthOf(item: TranscriptItem, drawing: RowDrawing): number {
   return rowWidth(drawing.column, item.depth) - chatWorkShift(item, drawing);
 }
 
+function rowBleed({ paddingLeft }: InsetResult): StripBleed {
+  return { start: paddingLeft, end: SPACE.S4 };
+}
+
 function reactionGroups(
   item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>,
   drawing: RowDrawing,
@@ -538,6 +550,7 @@ function InboxReplyBody({
             onOpenLink: drawing.onOpenLink,
           }}
           width={width}
+          bleed={MESSAGE_BLEED}
         />
       </MessageMenu>
     </>
@@ -553,8 +566,10 @@ function joinsStrip(shown: ShownMedia): boolean {
 
 function ShownRun({
   media,
+  bleed,
   drawing,
 }: {
+  readonly bleed: StripBleed;
   readonly media: readonly ShownMedia[];
   readonly drawing: RowDrawing;
 }) {
@@ -568,6 +583,7 @@ function ShownRun({
       return (
         <PictureSet
           key={key}
+          bleed={bleed}
           pictures={run.map((shown, at) => ({
             key: shown.id ?? String(at),
             source: shownSource(drawing, shown),
@@ -609,6 +625,21 @@ function slackMarkOf(slack: SlackMark | undefined, drawing: RowDrawing) {
   );
 }
 
+function channelOrigin(
+  item: Pick<Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>, "at">,
+  sender: ChatSender,
+  faces: MessageFaces,
+): PictureOrigin {
+  return {
+    by: sender.name,
+    at: item.at,
+    mark:
+      sender.manager && faces.manager !== undefined
+        ? agentTitleMark({ face: faces.manager, working: false })
+        : undefined,
+  };
+}
+
 function ChannelSaid({
   item,
   sender,
@@ -646,14 +677,7 @@ function ChannelSaid({
   const reacting = menu.groups;
   const threadAct = menu.lead;
 
-  const origin: PictureOrigin = {
-    by: sender.name,
-    at: item.at,
-    mark:
-      sender.manager && faces.manager !== undefined
-        ? agentTitleMark({ face: faces.manager, working: false })
-        : undefined,
-  };
+  const origin = channelOrigin(item, sender, faces);
 
   const message = (
     <MessageRow
@@ -691,9 +715,12 @@ function ChannelSaid({
           })()}
       <HeldLeadProvider acts={threadAct} groups={reacting}>
         <PictureOriginProvider origin={origin}>
-          {item.shown === undefined ? null : <ShownRun media={item.shown} drawing={drawing} />}
+          {item.shown === undefined ? null : (
+            <ShownRun media={item.shown} bleed={MESSAGE_BLEED} drawing={drawing} />
+          )}
           <PictureSet
             atEnd={false}
+            bleed={MESSAGE_BLEED}
             pictures={(item.pictures ?? []).map((picture) => ({
               key: picture.key,
               source: picture.url ?? saidSource(drawing, picture.pictureId),
@@ -737,7 +764,7 @@ function ChannelSaid({
             return piece.kind === CHAT_PIECE.PICTURES ? (
               <HeldLeadProvider key={index} acts={threadAct} groups={reacting}>
                 <PictureOriginProvider origin={origin}>
-                  <ShownRun media={piece.pictures} drawing={drawing} />
+                  <ShownRun media={piece.pictures} bleed={MESSAGE_BLEED} drawing={drawing} />
                 </PictureOriginProvider>
               </HeldLeadProvider>
             ) : (
@@ -765,6 +792,7 @@ function ChannelSaid({
                         repository={drawing.repository}
                         onOpenLink={drawing.onOpenLink}
                         width={width}
+                        stripBleed={MESSAGE_BLEED}
                         wordPictures={item.wordPictures}
                         wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
                         after={lastWords ? editedAfter(item, sender.name, drawing) : undefined}
@@ -1846,6 +1874,8 @@ interface RowDrawing {
   readonly chatAsk?: ((messageId: string) => ReactNode) | undefined;
   readonly chatAskMedia?: ((itemId: string) => ChatAskMedia | undefined) | undefined;
   readonly chatAskWaiting?: ((messageId: string) => string | undefined) | undefined;
+  readonly chatAskOptions?: ((messageId: string) => readonly RowMedia[]) | undefined;
+  readonly threadAskOptions?: ((threadId: string) => readonly RowMedia[]) | undefined;
   readonly setupResult?: ((result: SetupResult) => ReactNode) | undefined;
   readonly threadAsk?:
     | ((threadId: string, row: ReactNode, frame: (card: ReactNode) => ReactNode) => ReactNode)
@@ -2212,10 +2242,12 @@ function saidOrigin(item: SaidItem, writers: TranscriptWriters | undefined): Pic
 function SaidCarried({
   item,
   atEnd,
+  bleed,
   drawing,
 }: {
   readonly item: SaidItem;
   readonly atEnd: boolean;
+  readonly bleed: StripBleed;
   readonly drawing: RowDrawing;
 }) {
   return (
@@ -2223,6 +2255,7 @@ function SaidCarried({
       <PictureOriginProvider origin={saidOrigin(item, drawing.writers)}>
         <PictureSet
           atEnd={atEnd}
+          bleed={bleed}
           pictures={(item.pictures ?? []).map((picture) => ({
             key: picture.key,
             source: picture.url ?? saidSource(drawing, picture.pictureId),
@@ -2314,7 +2347,12 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
       )}
       {(item.pictures ?? []).length + (item.files ?? []).length === 0 ? null : (
         <WaitingContent waiting={waiting} style={[styles.bubbleCarried, side]}>
-          <SaidCarried item={item} atEnd={!item.received} drawing={drawing} />
+          <SaidCarried
+            item={item}
+            atEnd={!item.received}
+            bleed={rowBleed(inset(0))}
+            drawing={drawing}
+          />
         </WaitingContent>
       )}
       {words.trim() === "" ? (
@@ -2364,7 +2402,8 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
 
 function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing: RowDrawing }) {
   const { writers } = drawing;
-  const carried = <SaidCarried item={item} atEnd={false} drawing={drawing} />;
+  const bleed = item.card === undefined ? MESSAGE_BLEED : rowBleed(inset(0));
+  const carried = <SaidCarried item={item} atEnd={false} bleed={bleed} drawing={drawing} />;
   const undelivered = drawing.undelivered?.(item.place.row);
   const waiting = undelivered === undefined && drawing.waiting?.(item.place.row);
   const undeliveredUnder = <UndeliveredUnder line={undelivered} />;
@@ -2455,6 +2494,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
                     repository={drawing.repository}
                     onOpenLink={drawing.onOpenLink}
                     width={width}
+                    stripBleed={MESSAGE_BLEED}
                     wordPictures={item.wordPictures}
                     wordPicture={(picture) =>
                       wordPictureOf(drawing, item.wordPictures?.get(picture))
@@ -2618,6 +2658,7 @@ function RowBody({
                   repository={drawing.repository}
                   onOpenLink={drawing.onOpenLink}
                   width={rowWidthOf(item, drawing)}
+                  stripBleed={rowBleed(rowInset(item, drawing))}
                 />
               </MessageWords>
             </View>
@@ -2665,7 +2706,7 @@ function RowBody({
       return (
         <View style={[styles.row, mediaInset, styles.media]}>
           <HeldLeadProvider acts={workActs}>
-            <ShownRun media={item.media} drawing={drawing} />
+            <ShownRun media={item.media} bleed={rowBleed(mediaInset)} drawing={drawing} />
           </HeldLeadProvider>
         </View>
       );
@@ -2825,6 +2866,128 @@ const TranscriptRow = memo(function TranscriptRow({
 
   return <RowBody item={item} held={held} drawing={drawing} topmost={topmost} />;
 });
+
+function shownRowMedia(drawing: RowDrawing, media: readonly ShownMedia[]): readonly RowMedia[] {
+  return media.flatMap((shown): readonly RowMedia[] => {
+    if (shown.kind === SHOWN_MEDIA.AUDIO) return [];
+
+    return [
+      {
+        kind: shown.kind === SHOWN_MEDIA.VIDEO ? VIEWED_KIND.VIDEO : VIEWED_KIND.PICTURE,
+        source: shownSource(drawing, shown),
+        name: shown.label,
+        caption: shown.caption,
+      },
+    ];
+  });
+}
+
+function wordsMedia(item: SaidItem, words: string, drawing: RowDrawing): readonly RowMedia[] {
+  return markdownMedia(
+    words,
+    { repository: drawing.repository ?? null, typed: true, pictures: item.wordPictures },
+    { wordPicture: (name) => wordPictureOf(drawing, item.wordPictures?.get(name)) },
+  );
+}
+
+function sentMedia(item: SaidItem, drawing: RowDrawing): readonly RowMedia[] {
+  return (item.pictures ?? []).map((picture) => ({
+    kind: VIEWED_KIND.PICTURE,
+    source: picture.url ?? saidSource(drawing, picture.pictureId),
+    name: picture.name,
+  }));
+}
+
+function channelMedia(
+  item: SaidItem,
+  origin: PictureOrigin,
+  outer: PictureOrigin | undefined,
+  drawing: RowDrawing,
+): readonly ListedPicture[] {
+  const ask = item.answer?.ask;
+  const itemId = ask?.itemId;
+  const doors = itemId === undefined ? undefined : drawing.chatAskMedia?.(itemId)?.doors;
+  const reply = item.inbox === undefined ? undefined : drawing.inboxReply?.(item.inbox);
+
+  const pieces =
+    reply === undefined
+      ? (item.placed ?? [{ kind: CHAT_PIECE.WORDS, text: item.drawn ?? item.words }])
+      : [];
+
+  return [
+    ...(ask === undefined || ask.folded || doors === undefined
+      ? []
+      : listedPictures(optionMedia(ask.ask, doors), outer)),
+    ...listedPictures(
+      [...shownRowMedia(drawing, item.shown ?? []), ...sentMedia(item, drawing)],
+      origin,
+    ),
+    ...(reply === undefined
+      ? []
+      : listedPictures(messageMedia(reply, { repository: drawing.repository }), outer)),
+    ...listedPictures(
+      pieces.flatMap((piece) =>
+        piece.kind === CHAT_PIECE.PICTURES
+          ? shownRowMedia(drawing, piece.pictures)
+          : wordsMedia(item, piece.text, drawing),
+      ),
+      origin,
+    ),
+    ...(item.inbox === undefined
+      ? listedPictures(drawing.chatAskOptions?.(item.place.row) ?? [], outer)
+      : []),
+  ];
+}
+
+function transcriptRowMedia(
+  item: TranscriptItem,
+  outer: PictureOrigin | undefined,
+  drawing: RowDrawing,
+): readonly ListedPicture[] {
+  switch (item.kind) {
+    case TRANSCRIPT_ITEM.SAID: {
+      if (item.channel !== undefined && drawing.channel !== undefined) {
+        const origin = channelOrigin(item, item.channel, drawing.channel);
+
+        return channelMedia(item, origin, outer, drawing);
+      }
+
+      const said = saidByManager(item, drawing.writers?.managerName);
+      const origin = saidOrigin(said, drawing.writers);
+      const sent = listedPictures(sentMedia(said, drawing), origin);
+
+      if (said.card?.open === false) return sent;
+
+      return [
+        ...sent,
+        ...listedPictures(
+          wordsMedia(said, said.drawn ?? said.words, drawing),
+          said.card === undefined ? origin : outer,
+        ),
+      ];
+    }
+
+    case TRANSCRIPT_ITEM.WORDS:
+      return listedPictures(
+        markdownMedia(item.words, { repository: drawing.repository ?? null, quoteLines: true }, {}),
+        outer,
+      );
+    case TRANSCRIPT_ITEM.MEDIA:
+      return listedPictures(shownRowMedia(drawing, item.media), outer);
+    case TRANSCRIPT_ITEM.CALL:
+      return listedPictures(
+        [
+          ...(item.open ? shownRowMedia(drawing, item.answered) : []),
+          ...(item.thread === undefined || !item.postsAsk
+            ? []
+            : (drawing.threadAskOptions?.(item.thread) ?? [])),
+        ],
+        outer,
+      );
+    default:
+      return [];
+  }
+}
 
 export type OlderPages = {
   readonly reading: boolean;
@@ -3065,17 +3228,15 @@ const TranscriptCell = memo(function TranscriptCell({
 
   return (
     <RecycledRow value={key}>
-      <PictureSetProvider>
-        {landed !== undefined && key === landed.key ? (
-          <LandedWash key={landed.serial}>{row}</LandedWash>
-        ) : lift !== undefined ? (
-          <Lifted key={key} lift={lift}>
-            {row}
-          </Lifted>
-        ) : (
-          row
-        )}
-      </PictureSetProvider>
+      {landed !== undefined && key === landed.key ? (
+        <LandedWash key={landed.serial}>{row}</LandedWash>
+      ) : lift !== undefined ? (
+        <Lifted key={key} lift={lift}>
+          {row}
+        </Lifted>
+      ) : (
+        row
+      )}
     </RecycledRow>
   );
 });
@@ -3274,6 +3435,17 @@ export function AgentTranscript({
   const letGo = useCallback((item: TranscriptItem) => holdRow(itemKey(item)), [holdRow]);
 
   const rowDrawing = useRowDrawing(drawing, column, placeCall, setPicking, setHeld, letGo);
+
+  const origin = usePictureOrigin();
+
+  const pictureRows = useCallback(
+    () =>
+      items.map((item) => ({
+        key: itemKey(item),
+        media: () => transcriptRowMedia(item, origin, rowDrawing),
+      })),
+    [items, origin, rowDrawing],
+  );
 
   const gapReach = useMemo(
     () => ({ reads: gaps, reached, shown: shownGaps, hold: letGo }),
@@ -3563,57 +3735,59 @@ export function AgentTranscript({
         }}
       >
         {measured ? (
-          <GapReach value={gapReach}>
-            <Landed value={landed}>
-              <RowLifts value={arrivals.lifts}>
-                <KeyboardDockScroll
-                  follows={followsEnd}
-                  arrivals={arrivals.count}
-                  style={styles.list}
-                >
-                  <FlashList
-                    key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
-                    ref={list}
-                    style={hasRows && !placed ? styles.unplaced : undefined}
-                    data={items}
-                    keyExtractor={itemKey}
-                    getItemType={transcriptItemType}
-                    renderItem={renderItem}
-                    ListHeaderComponent={listHead}
-                    ListEmptyComponent={
-                      empty === undefined || hasRows ? undefined : (
-                        <InlineHost style={styles.emptyHost}>
-                          <EmptyState {...empty} />
-                        </InlineHost>
-                      )
-                    }
-                    contentContainerStyle={content}
-                    contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
-                    initialScrollIndex={
-                      !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
-                    }
-                    initialScrollIndexParams={
-                      revealOpening >= 0
-                        ? { viewOffset: -revealTop }
-                        : { viewOffset: OPEN_PAST_NEWEST }
-                    }
-                    maintainVisibleContentPosition={followsEnd ? DOCK_HOLDS_END : HOLDING_PLACE}
-                    keyboardDismissMode="interactive"
-                    keyboardShouldPersistTaps="handled"
-                    onScroll={onScroll}
-                    onScrollBeginDrag={onScrollBegin}
-                    onContentSizeChange={onContentSize}
-                    onLoad={onLoad}
-                    onScrollEndDrag={onDragEnd}
-                    onMomentumScrollEnd={onMomentumEnd}
-                    scrollEventThrottle={64}
-                    onViewableItemsChanged={onShown}
-                    accessibilityLabel="Transcript"
-                  />
-                </KeyboardDockScroll>
-              </RowLifts>
-            </Landed>
-          </GapReach>
+          <ThreadPicturesProvider rows={pictureRows}>
+            <GapReach value={gapReach}>
+              <Landed value={landed}>
+                <RowLifts value={arrivals.lifts}>
+                  <KeyboardDockScroll
+                    follows={followsEnd}
+                    arrivals={arrivals.count}
+                    style={styles.list}
+                  >
+                    <FlashList
+                      key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
+                      ref={list}
+                      style={hasRows && !placed ? styles.unplaced : undefined}
+                      data={items}
+                      keyExtractor={itemKey}
+                      getItemType={transcriptItemType}
+                      renderItem={renderItem}
+                      ListHeaderComponent={listHead}
+                      ListEmptyComponent={
+                        empty === undefined || hasRows ? undefined : (
+                          <InlineHost style={styles.emptyHost}>
+                            <EmptyState {...empty} />
+                          </InlineHost>
+                        )
+                      }
+                      contentContainerStyle={content}
+                      contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
+                      initialScrollIndex={
+                        !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
+                      }
+                      initialScrollIndexParams={
+                        revealOpening >= 0
+                          ? { viewOffset: -revealTop }
+                          : { viewOffset: OPEN_PAST_NEWEST }
+                      }
+                      maintainVisibleContentPosition={followsEnd ? DOCK_HOLDS_END : HOLDING_PLACE}
+                      keyboardDismissMode="interactive"
+                      keyboardShouldPersistTaps="handled"
+                      onScroll={onScroll}
+                      onScrollBeginDrag={onScrollBegin}
+                      onContentSizeChange={onContentSize}
+                      onLoad={onLoad}
+                      onScrollEndDrag={onDragEnd}
+                      onMomentumScrollEnd={onMomentumEnd}
+                      scrollEventThrottle={64}
+                      onViewableItemsChanged={onShown}
+                      accessibilityLabel="Transcript"
+                    />
+                  </KeyboardDockScroll>
+                </RowLifts>
+              </Landed>
+            </GapReach>
+          </ThreadPicturesProvider>
         ) : null}
         {react === undefined ? null : (
           <ChatReactionPickSheet

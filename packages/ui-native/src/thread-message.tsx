@@ -28,6 +28,7 @@ import {
   type MarkdownVideo,
   type MarkdownWordPicture,
 } from "./markdown.js";
+import { markdownMedia } from "./markdown-media-model.js";
 import type { Face } from "./marks.js";
 import { MediaCaption } from "./media-caption.js";
 import type { MediaSize } from "./media-frame.js";
@@ -40,7 +41,7 @@ import { NativeWorkingFace } from "./native-marks.js";
 import { NativePendingTag, NativeRowTime } from "./native-row-marks.js";
 import { NativeText } from "./native-text.js";
 import { Picture } from "./picture.js";
-import { PictureSet, type SetPicture } from "./picture-set.js";
+import { MESSAGE_BLEED, PictureSet, type SetPicture, type StripBleed } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
 import { Press } from "./press.js";
 import { ReactionPillChips } from "./reaction-chips.js";
@@ -48,6 +49,7 @@ import type { MessageReminded } from "./reminder-mark.js";
 import { ReplayPrivate } from "./replay-private.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { messageHeadHeard } from "./thread-items-model.js";
+import { type RowMedia, VIEWED_KIND } from "./thread-media-model.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
@@ -157,7 +159,9 @@ export type ThreadMessage = {
   readonly stamp?: { readonly words: string; readonly ahead: boolean } | undefined;
   readonly after?: readonly ThreadEvent[] | undefined;
   readonly answered?: ReactNode | undefined;
+  readonly answeredMedia?: readonly RowMedia[] | undefined;
   readonly held?: ReactNode | undefined;
+  readonly heldMedia?: readonly RowMedia[] | undefined;
   readonly settled?: string | undefined;
   readonly settles?: SettledSaid | undefined;
   readonly values?: readonly { readonly label: string; readonly words: string }[] | undefined;
@@ -328,6 +332,7 @@ export type MessageParts = Pick<
   ThreadMessage,
   | "stamp"
   | "answered"
+  | "answeredMedia"
   | "values"
   | "words"
   | "typed"
@@ -358,6 +363,7 @@ export function MessageBody({
   message,
   drawing,
   width,
+  bleed,
   style,
   placed = false,
 }: {
@@ -367,6 +373,7 @@ export function MessageBody({
   >;
   readonly drawing: ThreadDrawing;
   readonly width?: number | undefined;
+  readonly bleed: StripBleed;
   readonly style?: StyleProp<ViewStyle> | undefined;
   readonly placed?: boolean | undefined;
 }) {
@@ -384,7 +391,8 @@ export function MessageBody({
 
     if (first === undefined) return null;
 
-    if (run.length > 1) return <PictureSet key={first.key} pictures={run.flatMap(setPicture)} />;
+    if (run.length > 1)
+      return <PictureSet key={first.key} bleed={bleed} pictures={run.flatMap(setPicture)} />;
 
     return placed && captionOf(first) !== undefined ? (
       <CaptionedMedia key={first.key} media={first} />
@@ -413,6 +421,7 @@ export function MessageBody({
           wordPictures={message.wordPictures}
           wordPicture={message.wordPicture}
           width={width}
+          stripBleed={bleed}
         />
       </MessageWords>
     );
@@ -473,6 +482,51 @@ export function messageOrigin({ writer, at }: Pick<ThreadMessage, "writer" | "at
   };
 }
 
+function carriedMedia(media: ThreadMedia): readonly RowMedia[] {
+  switch (media.kind) {
+    case THREAD_MEDIA.PICTURE: {
+      const { source, alt, caption } = media;
+
+      return [{ kind: VIEWED_KIND.PICTURE, source, name: alt, caption }];
+    }
+
+    case THREAD_MEDIA.VIDEO:
+      return [{ kind: VIEWED_KIND.VIDEO, source: media.source, name: media.label }];
+    case THREAD_MEDIA.AUDIO:
+    case THREAD_MEDIA.FILE:
+      return [];
+  }
+}
+
+export function messageMedia(
+  message: Pick<
+    ThreadMessage,
+    "answeredMedia" | "heldMedia" | "media" | "words" | "typed" | "wordPictures" | "wordPicture"
+  >,
+  drawing: Pick<ThreadDrawing, "repository" | "githubWords" | "pictureSource" | "videoAt">,
+): readonly RowMedia[] {
+  return [
+    ...(message.answeredMedia ?? []),
+    ...message.media.flatMap(carriedMedia),
+    ...markdownMedia(
+      message.words,
+      {
+        repository: drawing.repository ?? null,
+        typed: message.typed,
+        quoteLines: true,
+        githubWords: drawing.githubWords,
+        pictures: message.wordPictures,
+      },
+      {
+        pictureSource: drawing.pictureSource,
+        videoAt: drawing.videoAt,
+        wordPicture: message.wordPicture,
+      },
+    ),
+    ...(message.heldMedia ?? []),
+  ];
+}
+
 export function ThreadMessageRow({
   message,
   opens,
@@ -524,7 +578,7 @@ export function ThreadMessageRow({
         <View style={styles.said}>
           <MessageAnswer message={message} />
           <PictureOriginProvider origin={messageOrigin(message)}>
-            <MessageBody message={message} drawing={drawing} width={width} />
+            <MessageBody message={message} drawing={drawing} width={width} bleed={MESSAGE_BLEED} />
           </PictureOriginProvider>
           {message.held}
           {message.settled === undefined ? null : (

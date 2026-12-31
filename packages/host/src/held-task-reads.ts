@@ -1,5 +1,5 @@
 import type { TaskCallResult } from "@repo/features";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import type { TaskRecordLiveAnswer } from "@repo/features/task-record-live";
 import { type Task, taskSchema } from "@repo/features/task-wire";
 import { type HeldTask, TASK_CALL_FAILURE, type TaskCallFailure } from "@repo/features/tasks-view";
@@ -7,7 +7,7 @@ import type { EntityPool } from "@repo/sync";
 import { Effect, Equal, FiberMap, Option, Queue, Schedule, Schema, type Scope } from "effect";
 import { type AppHeldTasks, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
-import { type HeldAnswers, heldSlice, type KeptRead } from "./live-collection.js";
+import { type HeldAnswers, type HeldKeyRead, heldSlice, type KeptRead } from "./live-collection.js";
 import {
   confirmWrite,
   FOLLOW_BACKOFF,
@@ -93,6 +93,7 @@ export interface HeldTaskReadsDependencies {
 
 export interface HeldTaskReads {
   readonly hold: (taskId: string) => Effect.Effect<void, never, Scope.Scope>;
+  readonly live: (taskId: string) => HeldKeyRead;
   readonly now: (taskId: string) => KeptRead;
   readonly unfollow: (taskId: string) => Effect.Effect<void>;
   readonly retry: (taskId: string) => Effect.Effect<void>;
@@ -362,6 +363,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
   const kept = yield* pooledDescriptions(dependencies.pool, keptDescriptions(dependencies.held));
 
   const held = yield* heldSlice<typeof LIVE_READ.HELD_TASK, string>({
+    slice: LIVE_READ.HELD_TASK,
     empty: NO_KEYS_HELD,
     path: (taskId) => [taskId],
     gate,
@@ -388,6 +390,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
 
   return {
     hold: (taskId) => Effect.andThen(held.hold(taskId), FiberMap.remove(holds, taskId)),
+    live: held.live,
     now: held.now,
     unfollow: (taskId) => FiberMap.remove(holds, taskId),
     retry: held.retry,

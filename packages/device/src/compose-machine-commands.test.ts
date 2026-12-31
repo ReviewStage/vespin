@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { MACHINE_COMMAND_NOT_CLAIMED } from "@repo/features";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { LIVE_POLL_URL } from "@repo/features/live-wire";
+import { LIVE_POLL_URL, LIVE_READ } from "@repo/features/live-wire";
 import type { MachineCommandsLiveAnswer } from "@repo/features/machine-command-live";
 import {
   COMPUTER_ACTION,
@@ -706,4 +706,35 @@ it.effect("a helper that did not answer leaves the permissions unknown, never mi
     const read = yield* Effect.result(composer.acts.COMPUTER_USE_STATUS({}));
     assert.ok(Result.isFailure(read), "no permission is reported as missing");
   }),
+);
+
+it.effect("this Mac's permissions stream to a follow as each reading lands", () =>
+  Effect.gen(function* () {
+    const permissions = { ...GRANTED, accessibility: false };
+    const { helper } = scriptedHelper([], permissions);
+
+    const { composer } = yield* subject(
+      scriptedService(),
+      scriptedSpawner(() => ({ exitCode: 0 })),
+      {
+        mode: MACHINE_COMMAND_MODE.ALWAYS,
+        signedIn: true,
+        computer: { helper, enabled: true, allowed: [] },
+      },
+    );
+
+    const follow = composer.acts.COMPUTER_USE_STATUS_FOLLOW;
+    const live = follow.live?.({ userId: ACCOUNT });
+    assert.ok(live);
+    assert.equal(live.slice, LIVE_READ.COMPUTER_USE_STATUS);
+    const told: unknown[] = [];
+    live.subscribe(() => told.push(live.read));
+    assert.equal(live.read, undefined);
+
+    yield* follow.hold({ userId: ACCOUNT });
+    yield* settled;
+    assert.deepEqual(live.read, { rows: { permissions } });
+    assert.deepEqual(told.at(-1), { rows: { permissions } });
+    assert.equal(follow.live?.({ userId: "someone-else" })?.read, undefined);
+  }).pipe(Effect.scoped),
 );

@@ -1,5 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
+import { redisFromEnvironment } from "@repo/database/core/redis";
 import { sqlClientOverUrl } from "@repo/database/core/sql-client";
 import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
 import { writeHostDevice } from "@repo/host/host-device-record";
@@ -12,7 +13,7 @@ import {
   seedDemoWorld,
 } from "@repo/service/demo/demo-seed";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { Config, Effect, Option, Redacted, Result } from "effect";
+import { Config, Effect, Layer, Option, Redacted, Result } from "effect";
 import { Pool } from "pg";
 
 const DEMO_ENVIRONMENT = {
@@ -84,7 +85,7 @@ const seedConfiguredDatabase = Effect.gen(function* () {
     demoAuth(drizzle({ client: pool })),
     credential,
     Option.map(host, ({ minted }) => ({ secretHash: minted.hash })),
-  ).pipe(Effect.provide(sqlClientOverUrl(url.success)));
+  ).pipe(Effect.provide(Layer.merge(sqlClientOverUrl(url.success), redisFromEnvironment)));
 
   yield* Effect.logInfo(
     `Seeded the acme world: ${seeded.taskIds.length} tasks, ${seeded.memberIds.length + 1} members`,

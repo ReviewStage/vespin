@@ -5,6 +5,7 @@ import {
   REPOSITORY_CHOICE_WORDS,
   type RepositoryDraft,
   repositoriesChosen,
+  repositoriesSelectAll,
   shownRepositoryAccounts,
   type WorkspaceRepositoryAccount,
   workspaceRepositories,
@@ -185,6 +186,56 @@ describe("workspaceRepositories", () => {
       repositories: ["acme/notes"],
       added: true,
     });
+  });
+});
+
+describe("repositoriesSelectAll", () => {
+  function acmeOf(...[draft, change]: Parameters<typeof choice>) {
+    const acme = choice(draft, change).accounts.find(({ login }) => login === "Acme");
+
+    if (acme === undefined) throw new Error("No Acme.");
+
+    return acme;
+  }
+
+  function pressed(account: WorkspaceRepositoryAccount) {
+    const all = repositoriesSelectAll(account.repositories);
+
+    if (all === undefined) throw new Error("No Select all.");
+
+    return {
+      label: all.label,
+      draft: repositoriesChosen(all.repositories, all.checked)(NO_REPOSITORY_DRAFT),
+    };
+  }
+
+  it("ticks the App's repositories, then unticks them, and leaves a token's alone", () => {
+    const select = pressed(acmeOf());
+    expect(select.label).toBe("Select all");
+    expect([...select.draft]).toEqual([["acme/handbook", true]]);
+
+    const deselect = pressed(acmeOf(select.draft));
+    expect(deselect.label).toBe("Deselect all");
+    expect([...deselect.draft.keys()]).toEqual(["acme/handbook", "acme/relay"]);
+  });
+
+  it("covers only the repositories a search shows", () => {
+    const [found] = shownRepositoryAccounts([acmeOf()], { editing: true, query: "relay" });
+
+    if (found === undefined) throw new Error("Nothing found.");
+    const deselect = pressed(found);
+    expect(deselect.label).toBe("Deselect all");
+    expect([...deselect.draft]).toEqual([["acme/relay", false]]);
+  });
+
+  it("is offered over nothing locked and nothing only a token holds", () => {
+    const { accounts } = choice();
+    const birch = accounts.find(({ login }) => login === "birch");
+
+    expect(repositoriesSelectAll(birch?.repositories ?? [])).toBeUndefined();
+    expect(
+      repositoriesSelectAll(acmeOf(NO_REPOSITORY_DRAFT, { manages: false }).repositories),
+    ).toBeUndefined();
   });
 });
 

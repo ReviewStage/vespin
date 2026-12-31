@@ -19,6 +19,7 @@ import {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { repositoryListQuery, sandboxSetupQuery, useRead } from "@repo/host/react";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -35,7 +36,6 @@ import {
   type MenuSubmenu,
 } from "../desktop/action-menu.js";
 import type { ShownShell } from "../desktop/agent-actions.js";
-import { repositoryListsQuery, sandboxSetupHeldQuery, useHeld } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useOpenSettings } from "../open-settings.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -70,14 +70,14 @@ function useRepositoryRunActions(agentId: string, reached: boolean, runsIn: RunA
   const workspaceId =
     reached && place !== undefined && offersRunActions(place) ? place.workspaceId : undefined;
 
-  const setup = heldValue(useHeld(sandboxSetupHeldQuery(workspaceId)));
+  const setup = heldValue(useRead(sandboxSetupQuery(workspaceId)));
   const lists = setup?.runActions;
 
   const named = useAppStateSlice(selectCapability(HOST_CAPABILITY.REPOSITORY_FOLDERS)) === true;
 
   const beside = (named || runsIn === RUN_ACTION_PLACE.CLOUD) && runActionsBeside(lists, own);
 
-  const listing = useHeld(repositoryListsQuery(beside ? workspaceId : undefined));
+  const listing = useRead(repositoryListQuery(beside ? workspaceId : undefined));
   const listed = heldValue(listing)?.repositories;
   const connected = beside ? (listed ?? []).map((each) => each.fullName) : [];
 

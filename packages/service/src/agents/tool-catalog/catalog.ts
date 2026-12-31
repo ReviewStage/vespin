@@ -34,7 +34,11 @@ import {
 } from "../../slack/slack-agent-tools.js";
 import type { SlackApp } from "../../slack/slack-app.js";
 import type { SlackBot } from "../../slack/slack-bot.js";
-import { runSendSlackMessage, SEND_SLACK_MESSAGE_TOOL } from "../../slack/slack-message-tool.js";
+import {
+  runSendSlackMessage,
+  SEND_SLACK_MESSAGE_TOOL,
+  sendSlackMessageToolOf,
+} from "../../slack/slack-message-tool.js";
 import {
   type CommentToolName,
   READ_COMMENTS_TOOL,
@@ -647,7 +651,7 @@ const CATALOG = [
   served(LIST_MACHINES_TOOL, (admitted, input, { standing }) =>
     Option.isNone(standing.agent)
       ? Effect.succeed(agentToolRejected(CODER_REFUSAL.NO_AGENT))
-      : runAgentListMachines(standing.agent.value.userId, admitted.target, input),
+      : runAgentListMachines(standing.agent.value, admitted.target, input),
   ),
   agentTool(LIST_TASKS_TOOL, runListTasks),
   agentTool(READ_TASK_TOOL, runReadTask, LOADED),
@@ -717,6 +721,7 @@ const CATALOG = [
     ...PUBLIC_ONLY,
     gates: [TOOL_GATE.SLACK, TOOL_GATE.UNMANAGED],
     linkedKeys: SENT_TEXT,
+    variant: (open) => sendSlackMessageToolOf(open.has(TOOL_GATE.CHIEF_OF_STAFF)),
   }),
   agentTool(READ_SLACK_TOOL, runReadSlack, SLACK_BOT),
   agentTool(REACT_SLACK_TOOL, runReactSlack, SLACK_BOT),

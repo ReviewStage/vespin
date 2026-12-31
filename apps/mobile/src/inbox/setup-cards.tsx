@@ -265,6 +265,8 @@ export function SetupAskCard({
       case SETUP_ACT.OPEN_SETTINGS:
         return settings;
       case SETUP_ACT.UNDO:
+      case SETUP_ACT.SET_UP:
+      case SETUP_ACT.SIGN_IN:
       case undefined:
         return undefined;
     }

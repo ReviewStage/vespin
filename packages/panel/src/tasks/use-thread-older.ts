@@ -7,11 +7,11 @@ import {
 } from "@repo/features/inbox-wire";
 import { OLDER_READ, olderReads } from "@repo/features/older-reads";
 import { ACT_KIND } from "@repo/host/acts";
+import { inboxThreadOlderQuery, useRead } from "@repo/host/react";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
-import { inboxThreadOlderQuery, useHeld } from "../live-reads.js";
 
 export interface ThreadOlder {
   readonly messages: readonly InboxMessage[];
@@ -29,7 +29,7 @@ export function useThreadOlder(
   thread: readonly InboxMessage[],
 ): ThreadOlder {
   const on = workspaceId !== undefined;
-  const held = useHeld(inboxThreadOlderQuery(workspaceId, itemId));
+  const held = useRead(inboxThreadOlderQuery(workspaceId, itemId));
   const pages = "value" in held ? held.value : undefined;
   const [reads] = useState(() => olderReads<string>());
   useSyncExternalStore(reads.subscribe, reads.now);

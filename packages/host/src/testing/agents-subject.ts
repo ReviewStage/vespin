@@ -83,7 +83,6 @@ import {
 import {
   type AccountAsksClient,
   type AccountAsksComposer,
-  type AccountAsksDependencies,
   composeAccountAsks,
 } from "../compose-account-asks.js";
 import {
@@ -576,6 +575,9 @@ function fakeService() {
     startFrom: unasked,
     createManager: unasked,
     attachmentUpload: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    managerPhotoUpload: unasked,
+    managerPhoto: unasked,
+    managerBackgroundPicture: unasked,
     messagesNow: (agentId, after, callId) =>
       Effect.andThen(
         Effect.suspend(() => pageGate),
@@ -1115,11 +1117,6 @@ export const NOW = 1_800_000_100_000;
 
 export const KEYS_WORKSPACE = "workspace-a";
 
-const SHOWN_KEYS_WORKSPACE: AccountAsksDependencies["keysWorkspace"] = {
-  shown: () => Effect.succeed(KEYS_WORKSPACE),
-  moved: Effect.succeed(Stream.never),
-};
-
 export type TranscriptLive = PolledLive<(typeof TRANSCRIPT_PARTS)[number], typeof LIVE_SIGNED_OUT>;
 
 export type ItemsLive = PolledLive<(typeof ITEMS_PARTS)[number], typeof LIVE_SIGNED_OUT>;
@@ -1392,7 +1389,6 @@ export function subject(
     held?: HeldKeptStore;
     pullRequests?: Partial<PullRequestClient>;
     agentClient?: Partial<AgentClient>;
-    keysWorkspace?: AccountAsksDependencies["keysWorkspace"];
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1439,7 +1435,6 @@ export function subject(
       pullRequestListings: Effect.succeed(Stream.empty),
       openedOutside: () => Effect.void,
       inboxNamed: () => Effect.void,
-      modelsWorkspace: options.keysWorkspace ?? SHOWN_KEYS_WORKSPACE,
       held: options.held,
       recordProductEvent: () => undefined,
       account,
@@ -1479,7 +1474,6 @@ export function subject(
       client: service.client,
       pool,
       held: options.held,
-      keysWorkspace: options.keysWorkspace ?? SHOWN_KEYS_WORKSPACE,
       modelsMoved: composer.modelsMoved,
       member: () => ({ userId: accountId() ?? "user-dana", name: "Dana" }),
       repositoriesMoved: Effect.void,

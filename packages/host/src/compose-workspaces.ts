@@ -20,7 +20,7 @@ import {
   type WorkspaceTokenRepository,
   workspaceTokenRepositorySchema,
 } from "@repo/features/github-repositories-wire";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import {
   GITHUB_DISCONNECT_FAILURE,
@@ -117,6 +117,7 @@ import {
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import type { KeptContent } from "./kept-content.js";
+import { toldReads } from "./live-collection.js";
 import { FOLLOW_BACKOFF, firstRead, LIVE_GONE, LiveBroken } from "./live-follow.js";
 import { keptPersonMachines, PersonMachinesKey } from "./person-page-reads.js";
 import type { RunMode } from "./run-mode.js";
@@ -175,7 +176,6 @@ const WORKSPACES_TASKS_ACT = {
   GITHUB_CONNECT: "GITHUB_CONNECT",
   GITHUB_DISCONNECT: "GITHUB_DISCONNECT",
   ADMIN_READ: "ADMIN_READ",
-  ADMIN_FAVORITE: "ADMIN_FAVORITE",
 } as const satisfies Readonly<Record<string, keyof typeof TASKS_ACTS>>;
 
 export type WorkspacesTasksAct = (typeof WORKSPACES_TASKS_ACT)[keyof typeof WORKSPACES_TASKS_ACT];
@@ -233,7 +233,7 @@ export interface WorkspacesClient {
     | "cancelInvitation"
   >;
   github: Pick<HostedGitHubConnectionClient, "status" | "connect" | "disconnect">;
-  admin: Pick<HostedAdminClient, "read" | "favorite">;
+  admin: Pick<HostedAdminClient, "read">;
 }
 
 export interface OpenTaskLeaving {
@@ -680,15 +680,18 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
     const { kernel, client, tasks } = dependencies;
     let tokenRepositoriesFetched: AppTokenRepositories = NO_KEYS_HELD;
 
-    const toldTokenRepositories = liveTold(
-      kernel.emit,
-      WORKSPACE_FOLLOWS.WORKSPACE_TOKEN_REPOSITORIES_FOLLOW,
-    );
+    const toldTokenRepositories = toldReads<typeof LIVE_READ.TOKEN_REPOSITORIES, string>({
+      slice: LIVE_READ.TOKEN_REPOSITORIES,
+      empty: NO_KEYS_HELD,
+      path: (workspaceId) => [workspaceId],
+      tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_TOKEN_REPOSITORIES_FOLLOW),
+    });
 
     const tellTokenRepositories = (): void =>
-      toldTokenRepositories(tokenRepositoryWritten.drawn(tokenRepositoriesFetched));
+      toldTokenRepositories.tell(tokenRepositoryWritten.drawn(tokenRepositoriesFetched));
 
     const tokenRepositories = yield* heldFetch<typeof LIVE_READ.TOKEN_REPOSITORIES, string>({
+      slice: LIVE_READ.TOKEN_REPOSITORIES,
       kept: keptWorkspaceRead(
         dependencies,
         "tokenRepositories",
@@ -755,7 +758,11 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
       ),
     };
 
-    return { tokenRepositories, tokenRepositoryWritten, tokenRepositoryActs };
+    return {
+      tokenRepositories: { ...tokenRepositories, live: toldTokenRepositories.live },
+      tokenRepositoryWritten,
+      tokenRepositoryActs,
+    };
   });
 }
 
@@ -858,14 +865,12 @@ function adminActs({
   dependencies,
   served,
   gate,
-}: WorkspacesReach): Pick<HostActTable<typeof TASKS_ACTS>, "ADMIN_READ" | "ADMIN_FAVORITE"> {
+}: WorkspacesReach): Pick<HostActTable<typeof TASKS_ACTS>, "ADMIN_READ"> {
   const { client } = dependencies;
 
   return {
     ADMIN_READ: (read) =>
       gate() ? served(client.admin.read(read)) : Effect.succeed({ refused: ADMIN_UNANSWERED }),
-    ADMIN_FAVORITE: (read) =>
-      gate() ? served(client.admin.favorite(read.id, read.favorite)) : Effect.succeed(false),
   };
 }
 
@@ -1380,6 +1385,7 @@ function workspacePersonMachines({ dependencies, served, gate }: WorkspacesReach
   const { kernel, client } = dependencies;
 
   return heldFetch<typeof LIVE_READ.PERSON_MACHINES, PersonMachinesKey>({
+    slice: LIVE_READ.PERSON_MACHINES,
     kept: keptWhile(
       keptPersonMachines({ store: dependencies.held, readerId: dependencies.accountId }),
       (key) => dependencies.tasks.reaches.workspace(key.workspaceId),
@@ -1409,6 +1415,7 @@ function workspaceBilling({ dependencies, served, gate }: WorkspacesReach) {
   const { kernel, client, held: store, accountId } = dependencies;
 
   return heldFetch<typeof LIVE_READ.WORKSPACE_BILLING, string>({
+    slice: LIVE_READ.WORKSPACE_BILLING,
     kept: keptWhile(
       keptAsIs(store, {
         read: "workspace-billing",
@@ -1483,6 +1490,7 @@ function workspaceBillingUsage({ dependencies, served, gate }: WorkspacesReach) 
         };
 
   return heldFetch<typeof LIVE_READ.WORKSPACE_BILLING_USAGE, string>({
+    slice: LIVE_READ.WORKSPACE_BILLING_USAGE,
     kept: keptWhile(seen, (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId)),
     empty: NO_KEYS_HELD,
     path: (workspaceId) => [workspaceId],
@@ -1648,42 +1656,52 @@ function workspaceFollowActs({
   return {
     WORKSPACE_MEMBERS_FOLLOW: {
       hold: ({ workspaceId }) => membersReads.held.hold(workspaceId),
+      live: ({ workspaceId }) => membersReads.held.live(workspaceId),
       retry: ({ workspaceId }) => membersReads.held.retry(workspaceId),
     },
     WORKSPACE_INVITATIONS_FOLLOW: {
       hold: ({ workspaceId }) => invitationsReads.held.hold(workspaceId),
+      live: ({ workspaceId }) => invitationsReads.held.live(workspaceId),
       retry: ({ workspaceId }) => invitationsReads.held.retry(workspaceId),
     },
     WORKSPACE_INTEGRATIONS_FOLLOW: {
       hold: ({ workspaceId }) => integrations.hold(workspaceId),
+      live: ({ workspaceId }) => integrations.live(workspaceId),
       retry: ({ workspaceId }) => integrations.retry(workspaceId),
     },
     WORKSPACE_ENVIRONMENT_FOLLOW: {
       hold: ({ workspaceId }) => environment.held.hold(workspaceId),
+      live: ({ workspaceId }) => environment.held.live(workspaceId),
       retry: ({ workspaceId }) => environment.held.retry(workspaceId),
     },
     WORKSPACE_SANDBOX_SETUP_FOLLOW: {
       hold: ({ workspaceId }) => sandbox.setup.hold(workspaceId),
+      live: ({ workspaceId }) => sandbox.setup.live(workspaceId),
       retry: ({ workspaceId }) => sandbox.setup.retry(workspaceId),
     },
     WORKSPACE_SANDBOX_SIZE_FOLLOW: {
       hold: ({ workspaceId }) => sandbox.size.hold(workspaceId),
+      live: ({ workspaceId }) => sandbox.size.live(workspaceId),
       retry: ({ workspaceId }) => sandbox.size.retry(workspaceId),
     },
     WORKSPACE_TOKEN_REPOSITORIES_FOLLOW: {
       hold: ({ workspaceId }) => tokenRepositories.hold(workspaceId),
+      live: ({ workspaceId }) => tokenRepositories.live(workspaceId),
       retry: ({ workspaceId }) => tokenRepositories.retry(workspaceId),
     },
     WORKSPACE_PERSON_MACHINES_FOLLOW: {
       hold: (key) => personMachines.hold(new PersonMachinesKey(key)),
+      live: (key) => personMachines.live(new PersonMachinesKey(key)),
       retry: (key) => personMachines.retry(new PersonMachinesKey(key)),
     },
     WORKSPACE_BILLING_FOLLOW: {
       hold: ({ workspaceId }) => billing.hold(workspaceId),
+      live: ({ workspaceId }) => billing.live(workspaceId),
       retry: ({ workspaceId }) => billing.retry(workspaceId),
     },
     WORKSPACE_BILLING_USAGE_FOLLOW: {
       hold: ({ workspaceId }) => billingUsage.hold(workspaceId),
+      live: ({ workspaceId }) => billingUsage.live(workspaceId),
       retry: ({ workspaceId }) => billingUsage.retry(workspaceId),
     },
   };

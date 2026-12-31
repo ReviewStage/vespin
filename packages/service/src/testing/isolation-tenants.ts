@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { OpenAPILink } from "@orpc/openapi/fetch";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { Redis } from "@repo/database/core/redis";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { addAllowedCommand } from "@repo/database/models/account-allowed-commands";
 import { recordApprovalAsked } from "@repo/database/models/agent-approvals";
@@ -437,6 +438,7 @@ export const isolationServicesOf = (held: { readonly now: boolean }) =>
 
     return Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Redis, yield* Redis),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, {
         currentTimeMillis: clock.currentTimeMillis,

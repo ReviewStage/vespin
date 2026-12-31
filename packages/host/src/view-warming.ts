@@ -68,7 +68,7 @@ function settingsHolds(acts: WarmedActs, page: SettingsPage, workspaceId: string
         acts.WORKSPACE_INTEGRATIONS_FOLLOW.hold(workspace),
       ];
     case SETTINGS_PAGE.AGENTS:
-      return [acts.PROVIDER_KEYS_FOLLOW.hold(undefined), acts.AGENTS_MODELS_FOLLOW.hold(undefined)];
+      return [acts.PROVIDER_KEYS_FOLLOW.hold(workspace), acts.AGENTS_MODELS_FOLLOW.hold(workspace)];
     case SETTINGS_PAGE.CONNECTED_ACCOUNTS:
       return [
         acts.INTEGRATIONS_FOLLOW.hold(workspace),

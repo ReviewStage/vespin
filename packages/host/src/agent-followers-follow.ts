@@ -8,7 +8,7 @@ import {
 } from "@repo/features/agent-followers-view";
 import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
 import { refusedFacts } from "@repo/features/failure-facts";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type EntityPool,
   ephemeral,
@@ -253,6 +253,7 @@ export function heldAgentFollowers(
     const following = new Map<string, string>();
 
     const slice = yield* heldSlice<typeof LIVE_READ.AGENT_FOLLOWERS, AgentFollowersKey>({
+      slice: LIVE_READ.AGENT_FOLLOWERS,
       empty: NO_KEYS_HELD,
       path: (key) => [key.workspaceId, key.agentId],
       gate: dependencies.gate,

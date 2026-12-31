@@ -3,6 +3,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ComputerUseStatus } from "@repo/host/contract";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { computerUseStatusQuery, useLiveReadSource, useTransportLiveRead } from "@repo/host/react";
 import { type GuidedPermission, MAC_PERMISSION } from "@repo/settings/mac-permissions";
 import {
   AccessibilityIcon,
@@ -16,7 +17,6 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { actFailureWords, askAct } from "../act.js";
 import { refusalShown } from "../failure-report.js";
-import { computerUseStatusQuery, retryLiveRead, useLiveRead } from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { useForwardOnGrant, useGrantFlow } from "./forward-on-grant.js";
@@ -33,11 +33,15 @@ interface ComputerUseRead {
 
 export function useComputerUseStatus(background: boolean): ComputerUseRead {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const { held, retry } = useLiveRead(computerUseStatusQuery(accountId));
+  const sourceOf = useLiveReadSource();
+  const { held, retry } = useTransportLiveRead(computerUseStatusQuery(accountId));
 
   useQuery({
     queryKey: [QUERY_ROOT.COMPUTER_USE_STATUS_ASKED, accountId],
-    queryFn: () => retryLiveRead(computerUseStatusQuery(accountId)).then(() => null),
+    queryFn: () =>
+      sourceOf(computerUseStatusQuery(accountId))
+        .retry()
+        .then(() => null),
     enabled: accountId !== undefined,
     refetchInterval: STATUS_READ_EVERY_MS,
     refetchIntervalInBackground: background,

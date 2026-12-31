@@ -9,6 +9,11 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import type {
+  MemberPreferencesJson,
+  OrganizationSettingsJson,
+  UserPreferencesJson,
+} from "../preferences-json.js";
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -30,6 +35,7 @@ export const user = pgTable("user", {
   banExpires: timestamptz("ban_expires"),
   supportAccessUntil: timestamptz("support_access_until"),
   timeZone: text("time_zone"),
+  preferences: jsonb("preferences").$type<UserPreferencesJson>().notNull().default({}),
 });
 
 export const session = pgTable(
@@ -300,6 +306,7 @@ export const organization = pgTable("organization", {
   logo: text("logo"),
   createdAt: timestamptz("created_at").notNull(),
   metadata: text("metadata"),
+  settings: jsonb("settings").$type<OrganizationSettingsJson>().notNull().default({}),
 });
 
 export const member = pgTable(
@@ -314,6 +321,7 @@ export const member = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     role: text("role").default("member").notNull(),
     createdAt: timestamptz("created_at").notNull(),
+    preferences: jsonb("preferences").$type<MemberPreferencesJson>().notNull().default({}),
   },
   (table) => [
     index("member_organizationId_idx").on(table.organizationId),

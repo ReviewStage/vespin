@@ -109,6 +109,7 @@ function asked(call: SandboxCall | undefined): string {
 export class SandboxUnavailable extends Data.TaggedError("SandboxUnavailable")<{
   readonly call?: SandboxCall;
   readonly retryable?: boolean;
+  readonly rateLimited?: true;
   readonly retryAfterSeconds?: number;
   readonly detail?: string;
   readonly hostOffline?: true;

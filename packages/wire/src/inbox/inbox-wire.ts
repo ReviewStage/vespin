@@ -70,6 +70,8 @@ export const INBOX_STATUS = {
 
 export type InboxStatus = (typeof INBOX_STATUS)[keyof typeof INBOX_STATUS];
 
+export const INBOX_KEPT_WORDS_MOST_TOKENS = 30;
+
 export const INBOX_REPLY = {
   CHOSE: "chose",
   APPROVED: "approved",

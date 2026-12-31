@@ -1,11 +1,11 @@
 import type { ComputerApps } from "@repo/features/agent-parts";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
+import { heldValue } from "@repo/host/held-read";
+import { agentSuggestionQuery, useRead } from "@repo/host/react";
 import { AGENT_ENTER } from "@repo/settings";
-import { useQuery } from "@tanstack/react-query";
 import { memo, type ReactNode, type RefObject } from "react";
 import type { Actor } from "../actor-model.js";
-import { agentSuggestionQuery } from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
 import type { AgentBox } from "./agent-box.js";
@@ -116,7 +116,9 @@ function DrawnComposerDock({
   const followsSuggestion =
     suggestsIn !== undefined && onUnarchive === undefined && continuedNote === undefined;
 
-  const suggestions = useQuery(agentSuggestionQuery(followsSuggestion ? agent.id : undefined)).data;
+  const suggestions = heldValue(
+    useRead(agentSuggestionQuery(followsSuggestion ? agent.id : undefined)),
+  );
 
   const suggestion =
     suggestions === undefined

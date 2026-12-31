@@ -8,16 +8,18 @@ import {
   callAnswered,
   jsonOf,
 } from "./account-call.js";
-import type {
-  BillingActivityAnswer,
-  BillingActivityRequest,
-  BillingBreakdownAnswer,
-  BillingDailyUsageAnswer,
-  BillingMemberUsageAnswer,
-  BillingMonthRequest,
-  BillingRangeRequest,
-  BillingStatusAnswer,
-  BillingTokensAnswer,
+import {
+  type BillingActivityAnswer,
+  type BillingActivityRequest,
+  type BillingBreakdownAnswer,
+  type BillingDailyUsageAnswer,
+  type BillingMemberUsageAnswer,
+  type BillingMonthRequest,
+  type BillingRangeRequest,
+  type BillingStatusAnswer,
+  type BillingTokensAnswer,
+  billingActivityQuerySchema,
+  billingRangeQuerySchema,
 } from "./billing-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import type {
@@ -111,6 +113,10 @@ export interface HostedWorkspaceClientOptions {
 }
 
 const UNANSWERED = { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
+
+const encodeRangeQuery = Schema.encodeSync(billingRangeQuerySchema);
+
+const encodeActivityQuery = Schema.encodeSync(billingActivityQuerySchema);
 
 const isFailureFacts = Schema.is(failureFactsSchema);
 
@@ -559,13 +565,19 @@ export class HostedWorkspaceClient {
   billingTokens(
     request: BillingRangeRequest,
   ): Effect.Effect<WorkspaceCallResult<BillingTokensAnswer>, never, HttpClient.HttpClient> {
-    return resultOf(hostedCall(this.#hosted.billing.tokens, request), (answer) => answer);
+    return resultOf(
+      hostedCall(this.#hosted.billing.tokens, encodeRangeQuery(request)),
+      (answer) => answer,
+    );
   }
 
   billingActivity(
     request: BillingActivityRequest,
   ): Effect.Effect<WorkspaceCallResult<BillingActivityAnswer>, never, HttpClient.HttpClient> {
-    return resultOf(hostedCall(this.#hosted.billing.activity, request), (answer) => answer);
+    return resultOf(
+      hostedCall(this.#hosted.billing.activity, encodeActivityQuery(request)),
+      (answer) => answer,
+    );
   }
 
   billingSetup(

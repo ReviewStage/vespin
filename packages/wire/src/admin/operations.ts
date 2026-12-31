@@ -1,12 +1,6 @@
 import { Schema as EffectSchema } from "effect";
 import { HTTP_METHOD } from "../json.js";
-import {
-  mutation,
-  OPERATION_SCOPE,
-  OPERATION_STRUCTURE,
-  query,
-  UNDECLARED_OUTPUT,
-} from "../operation/operation.js";
+import { OPERATION_SCOPE, query, UNDECLARED_OUTPUT } from "../operation/operation.js";
 import { ADMIN_ERROR } from "./admin-error.js";
 import { ADMIN_QUERY, ADMIN_ROUTE_PATH } from "./admin-wire.js";
 
@@ -45,10 +39,6 @@ const workspacesQuerySchema = EffectSchema.Struct({
   [ADMIN_QUERY.SCOPE]: parameter,
   [ADMIN_QUERY.KIND]: parameter,
   [ADMIN_QUERY.SEARCH]: parameter,
-});
-
-const favoriteInputSchema = EffectSchema.Struct({
-  query: EffectSchema.Struct({ [ADMIN_QUERY.USER_ID]: parameter }),
 });
 
 const SINCE = 36;
@@ -130,21 +120,5 @@ export const adminOperations = [
     method: HTTP_METHOD.GET,
     path: ADMIN_ROUTE_PATH.WORKSPACES,
     input: workspacesQuerySchema,
-  }),
-  mutation({
-    ...shared,
-    name: "admin.favorite",
-    method: HTTP_METHOD.PUT,
-    path: ADMIN_ROUTE_PATH.FAVORITE,
-    input: favoriteInputSchema,
-    inputStructure: OPERATION_STRUCTURE.DETAILED,
-  }),
-  mutation({
-    ...shared,
-    name: "admin.unfavorite",
-    method: HTTP_METHOD.DELETE,
-    path: ADMIN_ROUTE_PATH.FAVORITE,
-    input: favoriteInputSchema,
-    inputStructure: OPERATION_STRUCTURE.DETAILED,
   }),
 ] as const;

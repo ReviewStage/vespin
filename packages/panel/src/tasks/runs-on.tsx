@@ -1,3 +1,4 @@
+import type { AccountPreferencesLive } from "@repo/features/account-preferences-live";
 import {
   AGENT_MACHINE,
   type AgentRunsOnRequest,
@@ -13,6 +14,8 @@ import type { MacOffer } from "@repo/features/models-wire";
 import { agentRunsOnWords, RUNS_ON_WORDS } from "@repo/features/task-agents-model";
 import type { TaskRunsOnRequest } from "@repo/features/task-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useLiveReadSource } from "@repo/host/react";
+import type { LiveReadSource } from "@repo/host/read-transport";
 import {
   CHIP_LOOK,
   CHIP_WIDTH,
@@ -28,20 +31,14 @@ import {
   useSecond,
 } from "@repo/ui";
 import { GLYPH, ICON_SIZE } from "@repo/ui/icons";
-import {
-  hashKey,
-  type QueryClient,
-  queryOptions,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { useAccountPreferencesQuery, useAccountPreferencesRead } from "../account-choices.js";
 import { type PresenceBook, presenceStanding, useDevicePresence } from "../device-presence.js";
-import type { accountPreferencesQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { Picker } from "../settings/picker-row.js";
+import { followRows } from "../source-reads.js";
 import { MODELS_READ, type ModelsRead } from "./use-agents.js";
 
 const CLOUD_ROW = "cloud";
@@ -168,16 +165,10 @@ function accountRow(stored: AgentRunsOnRequest | undefined): string {
 
 function expireOnMove(
   queries: QueryClient,
-  preferences: ReturnType<typeof accountPreferencesQuery>,
+  preferences: LiveReadSource<AccountPreferencesLive>,
   pick: WindowPick,
 ): void {
-  const hash = hashKey(preferences.queryKey);
-
-  const stop = queries.getQueryCache().subscribe((event) => {
-    if (event.type !== "updated" || event.query.queryHash !== hash) return;
-    const read = queries.getQueryData(preferences.queryKey);
-
-    if (read === undefined) return;
+  const stop = followRows(preferences, (read) => {
     const moved = accountRow(read.runsOn);
 
     if (moved === pick.over) return;
@@ -199,6 +190,7 @@ interface LastPick {
 }
 
 function useLastPick(): LastPick {
+  const sourceOf = useLiveReadSource();
   const preferencesRead = useAccountPreferencesQuery();
   const { held: preferences, retry } = useAccountPreferencesRead();
   const account = accountRow(heldValue(preferences)?.runsOn);
@@ -209,9 +201,9 @@ function useLastPick(): LastPick {
     (row: string) => {
       const pick: WindowPick = { over: account, row };
       queries.setQueryData(windowPickQuery.queryKey, pick);
-      expireOnMove(queries, preferencesRead, pick);
+      expireOnMove(queries, sourceOf(preferencesRead), pick);
     },
-    [queries, account, preferencesRead],
+    [queries, account, preferencesRead, sourceOf],
   );
 
   const failed = preferences.standing === HELD_STANDING.NEVER_FAILED;
