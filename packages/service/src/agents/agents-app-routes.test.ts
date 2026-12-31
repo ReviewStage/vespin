@@ -450,7 +450,7 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
             description: SAVED,
             changes: 1,
             startedAt: now,
-            at: now,
+            createdAt: now,
           }),
         );
         assert.equal(

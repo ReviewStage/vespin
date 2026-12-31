@@ -55,11 +55,11 @@ export function meaningfulActions(since: Date, until?: Date) {
     queryBuilder
       .select({
         userId: userIdOf(descriptionRevision.userId),
-        at: atOf(descriptionRevision.at),
+        at: atOf(descriptionRevision.createdAt),
         kind: kindOf(MEANINGFUL_ACTION.DESCRIPTION_REVISIONS),
       })
       .from(descriptionRevision)
-      .where(and(DEVELOPER_REVISION, within(descriptionRevision.at, since, until))),
+      .where(and(DEVELOPER_REVISION, within(descriptionRevision.createdAt, since, until))),
     queryBuilder
       .select({
         userId: userIdOf(agentTable.userId),

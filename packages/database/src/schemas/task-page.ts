@@ -19,7 +19,7 @@ export const taskPageVersion = pgTable(
     title: text("title").notNull(),
     html: text("html").notNull(),
     shownBy: jsonb("shown_by").$type<PageShower>(),
-    at: timestamptz("at").notNull(),
+    createdAt: timestamptz("created_at").notNull(),
   },
   (table) => [
     unique("task_page_version_page_version").on(table.pageId, table.version),

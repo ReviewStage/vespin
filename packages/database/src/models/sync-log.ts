@@ -179,7 +179,7 @@ const deletePrunable = SqlSchema.findAll({
   Result: Schema.Struct({ txid: Schema.Number }),
   execute: ({ youngAfter, transactions }) =>
     Database.use((db) => {
-      const firstYoung = sql`(select ${syncLog.txid} from ${syncLog} where ${syncLog.at} > ${youngAfter.toISOString()}::timestamptz order by ${syncLog.txid} limit 1)`;
+      const firstYoung = sql`(select ${syncLog.txid} from ${syncLog} where ${syncLog.createdAt} > ${youngAfter.toISOString()}::timestamptz order by ${syncLog.txid} limit 1)`;
       const newest = sql`(select ${syncLog.txid} from ${syncLog} order by ${syncLog.txid} desc limit 1)`;
       const sweepEnd = sql`(select distinct ${syncLog.txid} from ${syncLog} order by ${syncLog.txid} offset ${transactions} limit 1)`;
 

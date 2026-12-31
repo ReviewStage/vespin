@@ -64,9 +64,9 @@ function revisionsStatement(
         >`(select ${oauthClient.name} from ${oauthClient} where ${oauthClient.clientId} = ${descriptionRevision.viaClientId})`,
       },
       instants: {
-        at: descriptionRevision.at,
+        at: descriptionRevision.createdAt,
         startedAt: descriptionRevision.startedAt,
-        restoredAt: outerJoined(restored.at),
+        restoredAt: outerJoined(restored.createdAt),
       },
     },
     (selection) =>

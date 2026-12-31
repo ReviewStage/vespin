@@ -42,7 +42,7 @@ const PAGE_LINE_COLUMNS = {
   pageId: taskPageVersion.pageId,
   title: taskPageVersion.title,
   version: taskPageVersion.version,
-  at: taskPageVersion.at,
+  at: taskPageVersion.createdAt,
   shownBy: taskPageVersion.shownBy,
 };
 
@@ -161,7 +161,7 @@ const insertVersion = findRow({
     title: Schema.String,
     html: Schema.String,
     shownBy: pageShowerSchema,
-    at: Schema.Date,
+    createdAt: Schema.Date,
   }),
   decode: PAGE_LINE_ROW_DECODERS,
   execute: (row) =>
@@ -320,7 +320,7 @@ export function writePage(
             : yield* nextVersionOf(userId, workspaceId, pageId);
 
         if (Option.isNone(next)) return Option.none<WrittenPage>();
-        const at = yield* DateTime.nowAsDate;
+        const createdAt = yield* DateTime.nowAsDate;
 
         const row = yield* insertVersion({
           workspaceId,
@@ -330,7 +330,7 @@ export function writePage(
           title: admitted.title,
           html: admitted.html,
           shownBy,
-          at,
+          createdAt,
         }).pipe(Effect.catchTag("NoSuchElementError", Effect.die));
 
         return Option.some({ ...lineOf(row), home: next.value.home });

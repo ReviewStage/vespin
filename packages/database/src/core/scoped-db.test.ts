@@ -85,7 +85,7 @@ const openTaskRows = (userId: string, workspace: string) =>
       description: "Find the cause",
       changes: 1,
       startedAt: now,
-      at: now,
+      createdAt: now,
     });
     yield* db.insert(voiceCallTable).values({
       liveSessionId: randomUUID(),

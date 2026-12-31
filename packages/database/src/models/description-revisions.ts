@@ -58,7 +58,7 @@ const findNewestRevision = findRowOption({
           agentId: descriptionRevision.agentId,
           viaClientId: descriptionRevision.viaClientId,
           changes: descriptionRevision.changes,
-          at: descriptionRevision.at,
+          at: descriptionRevision.createdAt,
           restoredFrom: descriptionRevision.restoredFrom,
         })
         .from(descriptionRevision)
@@ -79,7 +79,7 @@ const insertRevision = SqlSchema.findOne({
     description: Schema.String,
     changes: Schema.Number,
     startedAt: Schema.Date,
-    at: Schema.Date,
+    createdAt: Schema.Date,
     restoredFrom: Schema.NullOr(Schema.Number),
   }),
   Result: TxidRowSchema,
@@ -93,7 +93,7 @@ const moveRevisionOn = SqlSchema.findOne({
     seq: Schema.Number,
     description: Schema.String,
     changes: Schema.Number,
-    at: Schema.Date,
+    createdAt: Schema.Date,
   }),
   Result: TxidRowSchema,
   execute: ({ taskId, seq, ...moved }) =>
@@ -115,7 +115,7 @@ const findLastEdit = findRowOption({
           actor: descriptionRevision.actor,
           editorId: user.id,
           editorName: user.name,
-          at: descriptionRevision.at,
+          at: descriptionRevision.createdAt,
           agentId: descriptionRevision.agentId,
           agentModel: agentTable.model,
           agentTitle: agentTable.title,
@@ -162,7 +162,7 @@ const findSectionRevisions = findRows({
           editorId: user.id,
           editorName: user.name,
           agentId: descriptionRevision.agentId,
-          at: descriptionRevision.at,
+          at: descriptionRevision.createdAt,
           description: descriptionRevision.description,
         })
         .from(descriptionRevision)
@@ -242,7 +242,7 @@ function recordEarlier(
           description: record.before,
           changes: 0,
           startedAt: at,
-          at,
+          createdAt: at,
           restoredFrom: null,
         }).pipe(Effect.catchTag("NoSuchElementError", Effect.die)),
         1,
@@ -272,7 +272,7 @@ export function recordRevision(
         seq: newest.value.seq,
         description: after,
         changes: newest.value.changes + record.changes,
-        at: now,
+        createdAt: now,
       }).pipe(Effect.catchTag("NoSuchElementError", Effect.die));
 
       return moved.txid;
@@ -290,7 +290,7 @@ export function recordRevision(
       description: after,
       changes: record.changes,
       startedAt: now,
-      at: now,
+      createdAt: now,
       restoredFrom: restoredOf(writer),
     }).pipe(Effect.catchTag("NoSuchElementError", Effect.die));
 

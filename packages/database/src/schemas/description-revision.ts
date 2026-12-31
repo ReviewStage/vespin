@@ -19,7 +19,7 @@ export const descriptionRevision = pgTable(
     description: text("description").notNull(),
     changes: integer("changes").notNull(),
     startedAt: timestamptz("started_at").notNull(),
-    at: timestamptz("at").notNull(),
+    createdAt: timestamptz("created_at").notNull(),
     restoredFrom: integer("restored_from"),
   },
   (table) => [primaryKey({ columns: [table.taskId, table.seq] })],

@@ -154,10 +154,10 @@ export function dailyCountRows(since: Date, until?: Date) {
       .select({
         tag: tag(DAILY_COUNT.DESCRIPTION_REVISIONS),
         userId: userIdOf(descriptionRevision.userId),
-        at: atOf(descriptionRevision.at),
+        at: atOf(descriptionRevision.createdAt),
       })
       .from(descriptionRevision)
-      .where(and(DEVELOPER_REVISION, within(descriptionRevision.at, since, until))),
+      .where(and(DEVELOPER_REVISION, within(descriptionRevision.createdAt, since, until))),
     queryBuilder
       .select({
         tag: tag(DAILY_COUNT.INBOX_ANSWERED),
@@ -197,7 +197,7 @@ function reachRows(since: Date) {
     queryBuilder
       .select({ tag: tag(REACH_FEATURE.TASKS), userId: userIdOf(descriptionRevision.userId) })
       .from(descriptionRevision)
-      .where(and(DEVELOPER_REVISION, gte(descriptionRevision.at, since))),
+      .where(and(DEVELOPER_REVISION, gte(descriptionRevision.createdAt, since))),
     queryBuilder
       .select({ tag: tag(REACH_FEATURE.AGENTS), userId: userIdOf(agentTable.userId) })
       .from(agentTable)
