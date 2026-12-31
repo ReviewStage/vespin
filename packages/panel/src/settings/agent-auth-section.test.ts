@@ -1315,7 +1315,7 @@ test.each([
       ),
     );
     expect(button("Skip").disabled).toBe(false);
-    expect(container.textContent).not.toContain("Connect another provider");
+    expect(container.textContent).not.toContain("Connect another agent");
 
     await chooseAdd(container, "Claude");
 
