@@ -102,6 +102,7 @@ import {
   setGitHubTokenStatus,
 } from "../github-token-store.js";
 import { putLaterItem } from "../later-items.js";
+import { readLiveActivityState } from "../live-activity-state.js";
 import {
   claimLiveActivityStart,
   endLiveActivityOnPhone,
@@ -1866,6 +1867,11 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         });
 
         assert.deepEqual(yield* listLiveActivityPhones(owner), [before]);
+        assert.deepEqual(yield* listLiveActivityPhones(other), []);
+        assert.equal(
+          yield* readLiveActivityState({ userId: other, pushDeviceId: before.pushDeviceId }),
+          null,
+        );
       }),
     );
 
@@ -1886,6 +1892,9 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         yield* registerPushDevice(yield* memberDb(other), { ...phone, bundleId: BUNDLE_ID });
         assert.deepEqual(yield* listLiveActivityPhones(owner), []);
         assert.deepEqual(yield* listLiveActivityPhones(other), []);
+
+        yield* registerPushDevice(yield* memberDb(owner), { ...phone, bundleId: BUNDLE_ID });
+        assert.deepEqual(yield* listLiveActivityPhones(owner), []);
       }),
     );
   });

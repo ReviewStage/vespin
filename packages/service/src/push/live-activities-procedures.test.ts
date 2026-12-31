@@ -148,6 +148,7 @@ it.layer(getTestDB())("the live activities route", (it) => {
     Effect.gen(function* () {
       const { owner, other, phone, ask } = yield* openAccounts();
       const activityToken = token();
+      yield* ask(START_TOKEN_PATH, owner, { ...phone, token: token() });
       yield* ask(ACTIVITY_TOKEN_PATH, owner, { ...phone, token: activityToken });
 
       assert.deepEqual(yield* ask(ENDED_PATH, other, phone), DONE);

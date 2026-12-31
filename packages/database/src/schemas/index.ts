@@ -90,8 +90,6 @@ export * from "./integration-installation.js";
 
 export * from "./later-item.js";
 
-export * from "./live-activity.js";
-
 export * from "./machine-command.js";
 
 export * from "./machine-command-ask.js";

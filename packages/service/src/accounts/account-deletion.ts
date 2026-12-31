@@ -18,8 +18,10 @@ import {
   deleteReadStateOfGoneInboxItems,
   inboxItemIdsWhere,
 } from "@repo/database/models/inbox-item-delete";
+import { forgetPhones, type OwnedPhone } from "@repo/database/models/live-activity-state";
 import { forgetMacAppIcons } from "@repo/database/models/mac-app-icon-store";
 import { forgetPresence } from "@repo/database/models/presence-store";
+import { listPushDevices } from "@repo/database/models/push-device-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { storeWriter } from "@repo/database/models/writer";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -94,6 +96,7 @@ export interface AccountDeletionPending {
   readonly inboxItemIds: readonly string[];
   readonly email: string | undefined;
   readonly commentThreadIds: readonly string[];
+  readonly phones: readonly OwnedPhone[];
 }
 
 export const beforeAccountDeletion = /* @__PURE__ */ Effect.fn("web/beforeAccountDeletion")(
@@ -110,6 +113,7 @@ export const beforeAccountDeletion = /* @__PURE__ */ Effect.fn("web/beforeAccoun
     const email = (yield* readAccountPerson(userId))?.email;
 
     const commentThreadIds = yield* commentThreadIdsWhere(threadsInInboxOf({ userId }));
+    const phones = (yield* listPushDevices(userId)).map(({ id }) => ({ userId, pushDeviceId: id }));
 
     return {
       grants,
@@ -118,6 +122,7 @@ export const beforeAccountDeletion = /* @__PURE__ */ Effect.fn("web/beforeAccoun
       inboxItemIds,
       email,
       commentThreadIds,
+      phones,
     } satisfies AccountDeletionPending;
   },
 );
@@ -159,6 +164,7 @@ export const afterAccountDeletion = /* @__PURE__ */ Effect.fn("web/afterAccountD
         Effect.logError("The account's deletion left its comments' read marks standing", failure),
       ),
     );
+    yield* forgetPhones(pending.phones);
     yield* Effect.all(
       [revokeIntegrationGrants(userId, pending.grants), signIns.revoke(pending.signIns)],
       { concurrency: "unbounded", discard: true },

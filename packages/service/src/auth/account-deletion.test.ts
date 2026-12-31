@@ -17,6 +17,12 @@ import {
   holdPush,
   takeAbsentHoldsOf,
 } from "@repo/database/models/held-push-store";
+import { listDuePhones, readLiveActivityState } from "@repo/database/models/live-activity-state";
+import {
+  LIVE_ACTIVITY_TOKEN,
+  listLiveActivityPhones,
+  registerLiveActivityToken,
+} from "@repo/database/models/live-activity-store";
 import {
   keepMacAppIcon,
   MAC_APP_ICON_STANDING,
@@ -24,6 +30,7 @@ import {
 } from "@repo/database/models/mac-app-icon-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { readLastActive, stampPresence } from "@repo/database/models/presence-store";
+import { registerPushDevice } from "@repo/database/models/push-device-store";
 import {
   markTargetRead,
   markTargetUnread,
@@ -74,6 +81,7 @@ import {
   DESCRIPTION_COMMENT_STATUS,
 } from "@repo/features/description-comment-wire";
 import { DEVICE_AGENT_LINE_KIND, DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { CLOUD_SETUP_SCRIPT } from "@repo/features/workspace-sandbox-setup-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER, TURN_STATUS, type WireRecord } from "@repo/wire";
@@ -685,8 +693,31 @@ it.effect(
             iconPng: "iVBORw0KGgo=",
           });
 
+        const phones = yield* Effect.forEach([ada.id, grace.id], (userId) =>
+          Effect.gen(function* () {
+            const member = yield* memberDb(userId);
+            const phone = { token: `phone-of-${userId}`, environment: PUSH_ENVIRONMENT.SANDBOX };
+            yield* registerPushDevice(member, { ...phone, bundleId: "dev.vespin.ios" });
+            yield* registerLiveActivityToken(member, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, "live");
+            const [standing] = yield* listLiveActivityPhones(userId);
+            assert.ok(standing);
+
+            return { userId, pushDeviceId: standing.pushDeviceId };
+          }),
+        );
+
         const deleted = yield* route.post("delete-user", {}, ada.cookie);
         assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
+
+        const dueAfter = yield* listDuePhones(new Date(8.64e15), 10);
+        assert.deepEqual(
+          dueAfter.map(({ userId }) => userId),
+          [grace.id],
+        );
+        assert.deepEqual(
+          (yield* Effect.forEach(phones, readLiveActivityState)).map((state) => state !== null),
+          [false, true],
+        );
 
         assert.deepEqual(
           yield* db
@@ -855,6 +886,7 @@ it.effect("a deleted account's cleanup finishes though Redis cannot forget its h
         inboxItemIds: [],
         email: undefined,
         commentThreadIds: [],
+        phones: [],
       });
     }).pipe(
       Effect.provide(
