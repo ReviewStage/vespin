@@ -8,10 +8,12 @@ env:
     when:
       true: ${FLOATING_TABS != 'true' && DIRECTION == 'UP'}
     commands:
-      - scrollUntilVisible:
-          element: "${ROW}"
-          direction: UP
-      - waitForAnimationToEnd
+      - runFlow:
+          file: scroll-in.yaml
+          env:
+            ELEMENT: "${ROW}"
+            DIRECTION: UP
+            CLEAR: "true"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true' && DIRECTION != 'UP'}
