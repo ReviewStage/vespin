@@ -8,10 +8,8 @@ import {
   WORKSPACE_OWNER_IMAGE,
 } from "@repo/database/models/workspace-store";
 import { member, organization, user } from "@repo/database/schemas/auth";
-import { githubApprovalRequest } from "@repo/database/schemas/github-approval-request";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import {
-  githubApprovalRequestSync,
   githubInstallationSync,
   invitationSync,
   memberSync,
@@ -23,7 +21,7 @@ import {
 import { WORKSPACES_READ, workspacesOf } from "@repo/features/workspace-live";
 import { eq, sql } from "drizzle-orm";
 import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
-import { liveRowsStatement, outerJoined, QUIET_LOOK } from "../live-read-binding.js";
+import { liveRowsStatement, QUIET_LOOK } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { serveRows } from "../serve.js";
 
@@ -48,16 +46,14 @@ const workspacesServed = serveRows(
           inviterName: INVITED_BY_NAME,
           pullRequestFooter: sql<boolean>`true`,
         },
-        instants: { githubApprovalRequestedAt: outerJoined(githubApprovalRequest.requestedAt) },
+        instants: {
+          githubApprovalRequestedAt: sql<Date | null>`(${organization.githubApprovalRequest} ->> 'requestedAt')::timestamptz`,
+        },
       },
       (selection) =>
         db
           .selectMemberships(selection)
-          .innerJoin(organization, eq(organization.id, member.organizationId))
-          .leftJoin(
-            githubApprovalRequest,
-            eq(githubApprovalRequest.organizationId, organization.id),
-          ),
+          .innerJoin(organization, eq(organization.id, member.organizationId)),
     ),
     installations: liveRowsStatement(
       WORKSPACES_READ.parts.installations,
@@ -101,7 +97,6 @@ const workspacesServed = serveRows(
       memberSync,
       organizationSync,
       userSync,
-      githubApprovalRequestSync,
       githubInstallationSync,
       workspaceFormerSlugSync,
       workspaceExperimentSync,

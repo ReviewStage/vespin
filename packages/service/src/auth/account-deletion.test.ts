@@ -11,6 +11,7 @@ import {
 import { markAgentRead } from "@repo/database/models/agent-chat-reads";
 import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
+import { recordGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { markTargetUnread, readReadState, readReadStates } from "@repo/database/models/read-state";
 import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
@@ -19,7 +20,7 @@ import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { attachment, descriptionCommentThread } from "@repo/database/schemas/attachment";
-import { organization as organizationTable, user } from "@repo/database/schemas/auth";
+import { member, organization as organizationTable, user } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
 import { follower } from "@repo/database/schemas/follower";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
@@ -60,7 +61,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER, TURN_STATUS, type WireRecord } from "@repo/wire";
 import { betterAuth } from "better-auth";
 import { organization } from "better-auth/plugins";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter } from "effect/http";
@@ -484,6 +485,65 @@ it.effect(
           [
             "ada left, so grace now owns this Manager, and it runs on their subscriptions and API keys.",
           ],
+        );
+      }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
+    }),
+);
+
+it.effect(
+  "deleting an account keeps the GitHub approval it asked for without naming it, in a workspace it has left too, and touches no one else's",
+  () =>
+    Effect.gen(function* () {
+      const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
+        Effect.promise(() => opened.close()),
+      );
+
+      yield* Effect.gen(function* () {
+        const db = yield* Database;
+        const route = yield* openAuthRoute(client);
+        const ada = yield* route.signUp("ada");
+        const grace = yield* route.signUp("grace");
+        const { shared } = yield* openWorkspaces(route, ada.id, grace.id);
+        const at = new Date("2026-12-31T12:00:00.000Z");
+
+        const openOf = (slug: string) =>
+          Effect.promise(() =>
+            route.auth.api.createOrganization({ body: { name: slug, slug, userId: grace.id } }),
+          );
+
+        const left = yield* openOf("left");
+        const theirs = yield* openOf("theirs");
+        assert.ok(left && theirs);
+        yield* Effect.promise(() =>
+          route.auth.api.addMember({
+            body: { userId: ada.id, organizationId: left.id, role: "admin" },
+          }),
+        );
+
+        for (const id of [shared, left.id])
+          assert.ok(yield* recordGitHubApprovalRequest(yield* memberDb(ada.id), id, at));
+
+        assert.ok(yield* recordGitHubApprovalRequest(yield* memberDb(grace.id), theirs.id, at));
+        yield* db
+          .delete(member)
+          .where(and(eq(member.organizationId, left.id), eq(member.userId, ada.id)));
+
+        const deleted = yield* route.post("delete-user", {}, ada.cookie);
+        assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
+
+        const kept = yield* db
+          .select({ id: organizationTable.id, request: organizationTable.githubApprovalRequest })
+          .from(organizationTable);
+
+        const requestedAt = at.toISOString();
+
+        assert.deepEqual(
+          new Map(kept.map(({ id, request }) => [id, request])),
+          new Map([
+            [shared, { requestedByUserId: null, requestedAt }],
+            [left.id, { requestedByUserId: null, requestedAt }],
+            [theirs.id, { requestedByUserId: grace.id, requestedAt }],
+          ]),
         );
       }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),
