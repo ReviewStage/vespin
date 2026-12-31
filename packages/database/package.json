@@ -123,7 +123,6 @@
     "./models/github-token-store": "./src/models/github-token-store.js",
     "./models/push-device-store": "./src/models/push-device-store.js",
     "./models/red-pull-requests": "./src/models/red-pull-requests.js",
-    "./models/presence-copy": "./src/models/presence-copy.js",
     "./models/presence-store": "./src/models/presence-store.js",
     "./models/home-repository": "./src/models/home-repository.js",
     "./models/primary-repository": "./src/models/primary-repository.js",

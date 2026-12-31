@@ -6,7 +6,7 @@ type PresenceEffect<A> = Effect.Effect<A, RedisFailure, Redis>;
 
 const LONGEST_IDLE_LOOKBACK = Duration.weeks(1);
 
-export const PRESENCE_KEPT = Duration.sum(LONGEST_IDLE_LOOKBACK, Duration.days(1));
+const PRESENCE_KEPT = Duration.sum(LONGEST_IDLE_LOOKBACK, Duration.days(1));
 
 export const PRESENCE_KEY = {
   ACTIVE: "presence:active:",
