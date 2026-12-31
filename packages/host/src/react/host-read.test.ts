@@ -60,7 +60,7 @@ function source<Value>(first: Value) {
 }
 
 function standing() {
-  const { promise: retried, resolve: answerRetry } = Promise.withResolvers<void>();
+  const retries: PromiseWithResolvers<void>[] = [];
   const shell = source<ShellState>(initialAppState(TEST_RUN, false, []));
   const later = source<AppHostRead<never[]> | undefined>(undefined);
   const asked = vi.fn<(...call: Parameters<HostReadTransport["liveRead"]>) => void>();
@@ -71,7 +71,14 @@ function standing() {
     liveRead: ((...call: Parameters<HostReadTransport["liveRead"]>) => {
       asked(...call);
 
-      return { ...later, retry: () => retried };
+      const retry = () => {
+        const asking = Promise.withResolvers<void>();
+        retries.push(asking);
+
+        return asking.promise;
+      };
+
+      return { ...later, retry };
     }) as HostReadTransport["liveRead"],
     taskList: following.collections,
     // SAFETY: no screen here reads the Inbox's rows.
@@ -80,10 +87,10 @@ function standing() {
   };
 
   return {
-    answerRetry,
     asked,
     following,
     later,
+    retries,
     shell,
     within: (child: ReactElement) => createElement(HostReadProvider, { transport }, child),
   };
@@ -118,7 +125,7 @@ it("draws the shell's slice again only when that slice moves", () => {
   expect(drawn).toEqual([true, false]);
 });
 
-it("follows a live read while drawn, across redraws, and tells its retry until it answers", async () => {
+it("follows a live read while drawn, across redraws, and tells its latest retry until it answers", async () => {
   const host = standing();
   let live: ReturnType<typeof useTransportLiveRead<typeof LIVE_READ.LATER>> | undefined;
   let plain: ReturnType<typeof useRead<typeof LIVE_READ.LATER>> | undefined;
@@ -139,15 +146,14 @@ it("follows a live read while drawn, across redraws, and tells its retry until i
   act(() => host.later.write({ failed: true }));
   expect(plain).toEqual({ standing: HELD_STANDING.NEVER_FAILED });
 
-  let retry: Promise<void> | undefined;
   act(() => {
-    retry = live?.retry();
+    void live?.retry();
+    void live?.retry();
   });
   expect(live?.retrying).toBe(true);
-  await act(async () => {
-    host.answerRetry();
-    await retry;
-  });
+  await act(async () => host.retries[0]?.resolve());
+  expect(live?.retrying).toBe(true);
+  await act(async () => host.retries[1]?.resolve());
   expect(live?.retrying).toBe(false);
 
   act(() => host.later.write({ rows: [] }));

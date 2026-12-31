@@ -105,15 +105,16 @@ export function useTransportLiveRead<Read extends LiveReadName>(
 ): LiveReadHeld<AppHostReads[Read]> {
   const source = useSource<Read>(asked);
   const held = useSourceRead(source);
-  const [retried, setRetried] = useState<LiveReadSource<AppHostReads[Read]>>();
+  const [latest, setLatest] = useState<{ readonly source: typeof source }>();
 
   const retry = useCallback(async () => {
-    setRetried(source);
+    const attempt = { source };
+    setLatest(attempt);
     await source.retry().catch(() => undefined);
-    setRetried((last) => (last === source ? undefined : last));
+    setLatest((last) => (last === attempt ? undefined : last));
   }, [source]);
 
-  return { held, retry, retrying: retried === source };
+  return { held, retry, retrying: latest?.source === source };
 }
 
 export function useRow<Part extends TaskListPart>(

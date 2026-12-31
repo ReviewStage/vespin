@@ -12,8 +12,7 @@ import { heldSlice } from "../live-collection.js";
 import { LiveReadGathering, liveReadHub } from "../live-read-hub.js";
 import type { LiveReadAsked } from "../read-transport.js";
 import { TEST_RUN } from "../testing/app-state.js";
-import { AppStateStore, initialAppState } from "./app-state-store.js";
-import { inProcessTransport } from "./in-process-transport.js";
+import { AppStateStore, initialAppState, inProcessTransport } from "./index.js";
 
 const SUGGESTED: readonly AgentSuggestion[] = [{ threadRoot: "root", text: "Merge it." }];
 
