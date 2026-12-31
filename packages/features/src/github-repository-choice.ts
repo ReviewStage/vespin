@@ -5,7 +5,7 @@ import {
   type GitHubRepository,
   type WorkspaceTokenRepository,
 } from "./github-repositories-wire.js";
-import { loadingWords, noMatchWords, readFailedWords, TERM } from "./words.js";
+import { loadingWords, noMatchWords, readFailedWords, SELECTION_WORDS, TERM } from "./words.js";
 import type { WorkspaceGithubInstallation } from "./workspace-wire.js";
 
 export const REPOSITORY_CHOICE_WORDS = {
@@ -359,6 +359,19 @@ export function repositoriesChosen(repositories: readonly WorkspaceRepository[],
     }
 
     return next;
+  };
+}
+
+export function repositoriesSelectAll(repositories: readonly WorkspaceRepository[]) {
+  const covered = repositories.filter((one) => one.onApp && !one.locked);
+
+  if (covered.length === 0) return undefined;
+  const checked = covered.some((one) => !one.checked);
+
+  return {
+    label: checked ? SELECTION_WORDS.SELECT_ALL : SELECTION_WORDS.DESELECT_ALL,
+    repositories: covered,
+    checked,
   };
 }
 

@@ -147,7 +147,7 @@ export function useHeldToken(): boolean | undefined {
   return !held.isError && token != null && token.sending !== true;
 }
 
-export function useManages(workspaceId: string): boolean {
+function useManages(workspaceId: string): boolean {
   const workspace = useAppStateSlice(selectWorkspaces)?.find(({ id }) => id === workspaceId);
 
   return workspace === undefined || managesWorkspace(workspace);
