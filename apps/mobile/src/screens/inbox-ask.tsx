@@ -92,6 +92,7 @@ import {
   NativeUndeliveredReply,
   OpenAskCard,
   type OptionMediaDoors,
+  optionMedia,
   SettledAskCard,
   StepList,
   SteppedBack,
@@ -253,6 +254,7 @@ export function threadAsking(
     messageId: asking.message.id,
     head,
     card: <ThreadAskCard item={item} answer={answer} doors={doors} seen={seen} />,
+    media: knownAsk(asking.ask) ? optionMedia(asking.ask, doors) : undefined,
   };
 }
 
@@ -400,6 +402,7 @@ export function answerEditHead(answering: AnswerEditing | undefined): ReactNode 
 
 interface AnsweredParts {
   readonly answered: ThreadMessage["answered"];
+  readonly answeredMedia: ThreadMessage["answeredMedia"];
   readonly stamp: ThreadMessage["stamp"];
   readonly values: ThreadMessage["values"];
 }
@@ -427,6 +430,10 @@ export function answeredParts(
           folded={answered.folded}
         />
       ),
+    answeredMedia:
+      answered === undefined || answered.folded || card.doors === undefined
+        ? undefined
+        : optionMedia(answered.ask, card.doors),
     values: answered === undefined ? message.values : undefined,
     stamp:
       stamp === undefined || answered !== undefined

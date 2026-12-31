@@ -926,6 +926,7 @@ export function ManagerThread({
                 setupResult={drawSetupResult}
                 asking={transcriptAsking}
                 chatAskWaiting={askDrawing.chatAskWaiting}
+                chatAskOptions={askDrawing.chatAskOptions}
               />
             </PictureOriginProvider>
           </ChipPullRequestsProvider>

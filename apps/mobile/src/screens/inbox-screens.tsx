@@ -116,6 +116,7 @@ import {
   type MarkdownVideo,
   NewerAskCard,
   type OptionMediaDoors,
+  optionMedia,
   PATH_PART,
   type PictureRef,
   previewMessages,
@@ -857,6 +858,7 @@ export function useThreadDrawn(
       chatAsk?.kind === CHAT_ASK.OTHER && message.id === otherAskedId ? chatAsk : undefined;
 
     const setAside = settledAsks.setAside.get(message.id);
+    const heldAsk = otherAsk?.ask ?? setAside;
     const newer = newerAsks.has(message.id);
 
     return {
@@ -889,6 +891,7 @@ export function useThreadDrawn(
         ) : newer ? (
           <NewerAskCard words={NEWER_APP_ASK} />
         ) : undefined,
+      heldMedia: heldAsk === undefined ? undefined : optionMedia(heldAsk, askDoors),
       settled: settledAsks.marked.has(message.id) ? INBOX_SETTLED_STANDING.ANSWERED : undefined,
       undelivered: undeliveredOf(undeliveredLines.get(message.id), answer),
       waiting: queuedSend(message.id),
