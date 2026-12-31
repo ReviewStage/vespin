@@ -10,8 +10,10 @@ import {
 import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
+import { markTargetUnread, readReadStates } from "@repo/database/models/read-state";
 import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
 import { workspaceSeams } from "@repo/database/models/workspace-seams";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { organization as organizationTable } from "@repo/database/schemas/auth";
@@ -155,6 +157,19 @@ const openAuthRoute = (client: Awaited<ReturnType<typeof openMigratedPglite>>) =
       });
 
     return { auth, post, signUp, sandboxes };
+  });
+
+const taskMarks = (userId: string, taskIds: readonly string[]) =>
+  Effect.gen(function* () {
+    const db = yield* memberDb(userId);
+    const targets = taskIds.map((id) => ({ kind: READ_STATE_TARGET.TASK, id }));
+
+    return {
+      mark: Effect.forEach(targets, (target) => markTargetUnread(db, target), { discard: true }),
+      read: Effect.map(readReadStates(db, targets), (marks) =>
+        marks.map(({ markedUnread }) => markedUnread),
+      ),
+    };
   });
 
 const openWorkspaces = (
@@ -364,6 +379,11 @@ it.effect(
           pinnedAt: new Date(0),
         });
 
+        const soloTask = yield* createTask(ada.id, { organizationId: solo, name: "Alone" });
+        const sharedTask = yield* createTask(ada.id, { organizationId: shared, name: "Shared" });
+        const marks = yield* taskMarks(grace.id, [soloTask.id, sharedTask.id]);
+        yield* marks.mark;
+
         const [sharedDrive] = workspaceDrivesOf("", shared, []);
         assert.ok(sharedDrive !== undefined);
 
@@ -379,6 +399,7 @@ it.effect(
           [],
           "a teammate's pin of the deleted workspace's agent",
         );
+        assert.deepEqual(yield* marks.read, [false, true]);
       }).pipe(Effect.provide(Layer.merge(sqlClientOverPglite(client), testRedis)), Effect.scoped);
     }),
 );
@@ -474,6 +495,9 @@ it.effect(
         const secret = yield* openPrivateTask(ada.id, shared, alone.id, "Private work");
         const secretAgent = yield* openTaskAgent(ada.id, shared, secret.id);
 
+        const marks = yield* taskMarks(grace.id, [secret.id, theirTask.id]);
+        yield* marks.mark;
+
         const personal = [
           chief.conversationId,
           alone.conversationId,
@@ -532,6 +556,7 @@ it.effect(
           yield* db.select({ id: task.id }).from(task).where(eq(task.id, secret.id)),
           [],
         );
+        assert.deepEqual(yield* marks.read, [false, true]);
         assert.deepEqual(
           yield* db
             .select({ owner: agentTable.userId, task: agentTable.taskId })

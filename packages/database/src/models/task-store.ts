@@ -55,13 +55,14 @@ import {
 import { findRow, findRowOption, findRows, type RowOf, type SelectedRow } from "../core/rows.js";
 import type { MemberDatabase, ScopedDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
+import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { agentTable, type StoredArchive } from "../schemas/agent.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { inboxItem } from "../schemas/inbox.js";
+import { readState } from "../schemas/read-state.js";
 import { conversations } from "../schemas/storage.js";
 import { task, taskNumberCounter } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
-import { taskRead } from "../schemas/task-read.js";
 import { userPin } from "../schemas/user-pin.js";
 import { USER_PIN_TARGET } from "../user-pin-vocabulary.js";
 import { agentAutomationNameSql } from "./agent-name.js";
@@ -77,6 +78,14 @@ import { transactionArmingDueChecks } from "./due-checks.js";
 import { deleteFollowers } from "./follower-rows.js";
 import { TASK_HOME_REPOSITORY } from "./home-repository.js";
 import { settleAgentInboxItems, settleTaskInboxItems } from "./inbox-settle.js";
+import {
+  deleteReadStateForTargets,
+  markTargetRead,
+  markTargetSeen,
+  markTargetUnread,
+  type ReadStateMarked,
+  readersMarkOn,
+} from "./read-state.js";
 import { taskMadeByRun } from "./run-tasks.js";
 import { deleteSectionEntries } from "./section-entry-rows.js";
 import {
@@ -282,13 +291,9 @@ function readersPin(userId: string): SQL | undefined {
   return and(eq(userPin.userId, userId), pinIsOn(USER_PIN_TARGET.TASK, task.id));
 }
 
-function readersMark(userId: string): SQL | undefined {
-  return and(eq(taskRead.taskId, task.id), eq(taskRead.userId, userId));
-}
-
 const READER_MARK_COLUMNS = {
-  readThrough: sql<Date>`coalesce(${taskRead.readThrough}, ${task.readThrough}, ${task.createdAt})`,
-  markedUnread: sql<boolean>`coalesce(${taskRead.markedUnread}, false)`,
+  readThrough: sql<Date>`coalesce(${readState.readThrough}, ${task.readThrough}, ${task.createdAt})`,
+  markedUnread: sql<boolean>`coalesce(${readState.markedUnread}, false)`,
 };
 
 const findMark = SqlSchema.findOneOption({
@@ -299,7 +304,7 @@ const findMark = SqlSchema.findOneOption({
       db
         .select(READER_MARK_COLUMNS)
         .from(task)
-        .leftJoin(taskRead, readersMark(userId))
+        .leftJoin(readState, readersMarkOn({ userId }, READ_STATE_TARGET.TASK, task.id))
         .where(eq(task.id, taskId))
         .limit(1),
     ),
@@ -315,55 +320,6 @@ const findPin = SqlSchema.findOneOption({
         .from(userPin)
         .where(and(eq(userPin.userId, userId), pinIsOn(USER_PIN_TARGET.TASK, taskId)))
         .limit(1),
-    ),
-});
-
-const markRead = SqlSchema.findOneOption({
-  Result: TxidRowSchema,
-  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String, now: Schema.Date }),
-  execute: ({ userId, taskId, now }) =>
-    Database.use((db) =>
-      db
-        .insert(taskRead)
-        .values({ userId, taskId, readThrough: now })
-        .onConflictDoUpdate({
-          target: [taskRead.userId, taskRead.taskId],
-          set: { readThrough: now, markedUnread: false },
-        })
-        .returning({ txid: CURRENT_TXID }),
-    ),
-});
-
-const markSeen = SqlSchema.findOneOption({
-  Result: TxidRowSchema,
-  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String, now: Schema.Date }),
-  execute: ({ userId, taskId, now }) =>
-    Database.use((db) =>
-      db
-        .insert(taskRead)
-        .values({ userId, taskId, readThrough: now })
-        .onConflictDoUpdate({
-          target: [taskRead.userId, taskRead.taskId],
-          set: { readThrough: now },
-        })
-        .returning({ txid: CURRENT_TXID }),
-    ),
-});
-
-const markUnread = SqlSchema.findOneOption({
-  Request: ReaderKeySchema,
-  Result: TxidRowSchema,
-  execute: ({ userId, taskId }) =>
-    Database.use((db) =>
-      db
-        .insert(taskRead)
-        .values({ userId, taskId, markedUnread: true })
-        .onConflictDoUpdate({
-          target: [taskRead.userId, taskRead.taskId],
-          set: { markedUnread: true },
-          setWhere: sql`not ${taskRead.markedUnread}`,
-        })
-        .returning({ txid: CURRENT_TXID }),
     ),
 });
 
@@ -863,7 +819,7 @@ const findTasks = findRows({
         ),
       )
       .leftJoin(userPin, readersPin(db.userId))
-      .leftJoin(taskRead, readersMark(db.userId))
+      .leftJoin(readState, readersMarkOn(db, READ_STATE_TARGET.TASK, task.id))
       .orderBy(desc(task.createdAt), desc(task.id)),
 });
 
@@ -1576,14 +1532,16 @@ function markAsAsked(
   taskId: string,
   mark: ReadMark,
   now: Date,
-): TaskStoreEffect<Option.Option<typeof TxidRowSchema.Type>> {
+): TaskStoreEffect<ReadStateMarked> {
+  const target = { kind: READ_STATE_TARGET.TASK, id: taskId };
+
   switch (mark) {
     case READ_MARK.READ:
-      return markRead({ userId: db.userId, taskId, now });
+      return markTargetRead(db, target, now);
     case READ_MARK.SEEN:
-      return markSeen({ userId: db.userId, taskId, now });
+      return markTargetSeen(db, target, now);
     case READ_MARK.UNREAD:
-      return markUnread({ userId: db.userId, taskId });
+      return markTargetUnread(db, target);
   }
 }
 
@@ -1830,7 +1788,7 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
 
         const marked =
           changes.readMark === undefined
-            ? Option.none()
+            ? undefined
             : yield* markAsAsked(db, taskId, changes.readMark, now);
 
         const moved =
@@ -1898,8 +1856,7 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
                 Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
               );
 
-        const txid =
-          written ?? Option.getOrUndefined(pinned)?.txid ?? Option.getOrUndefined(marked)?.txid;
+        const txid = written ?? Option.getOrUndefined(pinned)?.txid ?? marked?.txid;
 
         if (columns.assigneeId !== undefined) {
           yield* followReassignedTask({
@@ -2209,6 +2166,7 @@ export function deleteTaskCommitted<R = never>(
       yield* deleteFollowers({ taskIds: [taskId], agentIds });
       yield* deletePinsOn(USER_PIN_TARGET.TASK, [taskId]);
       yield* deletePinsOn(USER_PIN_TARGET.AGENT, agentIds);
+      yield* deleteReadStateForTargets(READ_STATE_TARGET.TASK, [removed.value.id]);
       yield* deleteConversations(conversationIds);
 
       return Option.some({ txid: removed.value.txid });

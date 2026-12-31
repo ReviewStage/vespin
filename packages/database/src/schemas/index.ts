@@ -190,8 +190,6 @@ export * from "./task-block.js";
 
 export * from "./task-page.js";
 
-export * from "./task-read.js";
-
 export * from "./task-section.js";
 
 export * from "./thread-read.js";

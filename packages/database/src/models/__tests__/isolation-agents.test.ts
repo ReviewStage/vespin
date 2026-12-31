@@ -15,6 +15,7 @@ import {
 import { ROUNDS_MODE } from "@repo/features/chief-of-staff-rounds";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
+import { UNTITLED_TASK_NAME } from "@repo/features/task-wire";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { TURN_STATUS } from "@repo/wire";
@@ -25,6 +26,7 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
+import { READ_STATE_TARGET } from "../../read-state-vocabulary.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentApproval } from "../../schemas/agent-approval.js";
 import { agentRepository } from "../../schemas/agent-repository.js";
@@ -122,6 +124,7 @@ import { registerDevice } from "../device-store.js";
 import { recordRepositoryReads, unaskedTokenRepositories } from "../github-repository-reads.js";
 import { openToEveryone } from "../manager-everyone-store.js";
 import { stampMessaged } from "../presence-store.js";
+import { markTargetUnread, readReadState } from "../read-state.js";
 import { readTaskCounts } from "../task-counts.js";
 import { releaseConversationWaitedTurns } from "../turn-state.js";
 import { endVoiceCall, insertVoiceCall, listStandingVoiceCalls } from "../voice-calls.js";
@@ -2187,6 +2190,44 @@ it.layer(getTestDB())(
               yield* db.select().from(follower).where(eq(follower.targetId, call.agentId)),
               [],
             );
+          }),
+      );
+
+      it.effect(
+        "a blank task cleared away with its call takes every reader's mark, and one that stays keeps them",
+        () =>
+          Effect.gen(function* () {
+            const db = yield* Database;
+            const reader = yield* memberDb(yield* openAccount);
+
+            const markLeft = (name: string) =>
+              Effect.gen(function* () {
+                const { callerId, call } = yield* openCall;
+                const ofAgent = eq(agentTable.id, call.agentId);
+
+                const [agent] = yield* db
+                  .update(agentTable)
+                  .set({ descriptionSnapshot: null })
+                  .where(ofAgent)
+                  .returning({ taskId: agentTable.taskId });
+
+                const id = agent?.taskId ?? assert.fail("the call's agent is on no task");
+                yield* db.update(task).set({ name }).where(eq(task.id, id));
+                const target = { kind: READ_STATE_TARGET.TASK, id };
+                yield* markTargetUnread(reader, target);
+                yield* endVoiceCall(callerId, call.id);
+
+                const standing = yield* db.select().from(task).where(eq(task.id, id));
+                const { markedUnread } = yield* readReadState(reader, target);
+
+                return { tasks: standing.length, markedUnread };
+              });
+
+            assert.deepEqual(yield* markLeft(UNTITLED_TASK_NAME), {
+              tasks: 0,
+              markedUnread: false,
+            });
+            assert.deepEqual(yield* markLeft("Invitations"), { tasks: 1, markedUnread: true });
           }),
       );
     });

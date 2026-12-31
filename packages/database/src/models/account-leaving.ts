@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import type { AccountDatabase } from "../core/scoped-db.js";
+import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { managerMember } from "../schemas/manager-member.js";
@@ -15,6 +16,7 @@ import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { deleteFollowers } from "./follower-rows.js";
 import { PRIVATE_MANAGER } from "./manager-member-store.js";
+import { deleteReadStateForTargets } from "./read-state.js";
 import { deleteSectionEntries } from "./section-entry-rows.js";
 import { deletePinsOn } from "./user-pin-store.js";
 
@@ -127,6 +129,7 @@ export function deletePersonalAgents({ userId }: AccountDatabase): LeavingEffect
       yield* deleteFollowers({ taskIds, agentIds });
       yield* deletePinsOn(USER_PIN_TARGET.TASK, taskIds);
       yield* deletePinsOn(USER_PIN_TARGET.AGENT, agentIds);
+      yield* deleteReadStateForTargets(READ_STATE_TARGET.TASK, taskIds);
     }),
   );
 }

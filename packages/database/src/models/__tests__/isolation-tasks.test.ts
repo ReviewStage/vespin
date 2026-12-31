@@ -5,6 +5,7 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import { PAGE_OWNER, PAGE_SHOWER, type PageOwner, type PageShower } from "@repo/features/page-wire";
+import { READ_MARK } from "@repo/features/read-mark";
 import {
   TASK_SECTION_WRITE,
   type TaskSections,
@@ -21,6 +22,7 @@ import { Clock, DateTime, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
+import { READ_STATE_TARGET } from "../../read-state-vocabulary.js";
 import { agentTable } from "../../schemas/agent.js";
 import { organization } from "../../schemas/auth.js";
 import { conversations } from "../../schemas/storage.js";
@@ -45,6 +47,7 @@ import {
   saveGitHubToken,
   setGitHubTokenStatus,
 } from "../github-token-store.js";
+import { readReadState } from "../read-state.js";
 import { addTaskBlock, readTaskBlocks, removeTaskBlock } from "../task-block-store.js";
 import { followTask, listTaskFollowers } from "../task-follower-store.js";
 import { agentIdOfTaskNumber, taskIdOfNumber, taskKeyOfAgent } from "../task-number-store.js";
@@ -141,6 +144,90 @@ it.layer(getTestDB())(
 
             assert.notEqual(yield* pinReadBy(dean, taskId), undefined);
             assert.equal(yield* pinReadBy(charles, taskId), undefined);
+          }),
+        );
+      });
+      describe("a plan's read mark", () => {
+        const markReadBy = (userId: string, taskId: string) =>
+          Effect.gen(function* () {
+            const { readThrough, markedUnread } = yield* listedTask(userId, taskId);
+            const opened = yield* readTask(yield* memberDb(userId), taskId);
+            const { task } = Option.getOrElse(opened, () => assert.fail("the task is not read"));
+
+            assert.deepEqual(
+              { readThrough: task.readThrough, markedUnread: task.markedUnread },
+              { readThrough, markedUnread },
+            );
+
+            return { readThrough, markedUnread };
+          });
+
+        it.effect(
+          "is its member's alone: unread stands until read, looking keeps it, and no one else's moves",
+          () =>
+            Effect.gen(function* () {
+              const { dean, charles, taskId } = yield* openSharedTask;
+              const outsider = yield* openAccount;
+              const unmarked = yield* markReadBy(charles, taskId);
+
+              yield* updateTask(dean, taskId, { readMark: READ_MARK.UNREAD });
+              assert.deepEqual(yield* markReadBy(dean, taskId), {
+                ...unmarked,
+                markedUnread: true,
+              });
+
+              yield* TestClock.adjust("1 hour");
+              const seenAt = yield* Clock.currentTimeMillis;
+              yield* updateTask(dean, taskId, { readMark: READ_MARK.SEEN });
+              assert.deepEqual(yield* markReadBy(dean, taskId), {
+                readThrough: seenAt,
+                markedUnread: true,
+              });
+
+              yield* TestClock.adjust("1 hour");
+              const readAt = yield* Clock.currentTimeMillis;
+              yield* updateTask(dean, taskId, { readMark: READ_MARK.READ });
+              const read = { readThrough: readAt, markedUnread: false };
+              assert.deepEqual(yield* markReadBy(dean, taskId), read);
+              assert.deepEqual(yield* markReadBy(charles, taskId), unmarked);
+
+              assert.ok(
+                Option.isNone(yield* updateTask(outsider, taskId, { readMark: READ_MARK.UNREAD })),
+              );
+              yield* updateTask(charles, taskId, { readMark: READ_MARK.UNREAD });
+              assert.deepEqual(yield* markReadBy(dean, taskId), read);
+            }),
+        );
+
+        it.effect("goes with its task for every reader, and another task's stays", () =>
+          Effect.gen(function* () {
+            const { dean, charles, taskId, workspace } = yield* openSharedTask;
+
+            const { id: keptId } = yield* createTask(dean, {
+              organizationId: workspace,
+              name: "Kept",
+            });
+
+            const marksOf = (id: string) =>
+              Effect.forEach([dean, charles], (userId) =>
+                Effect.map(
+                  Effect.flatMap(memberDb(userId), (db) =>
+                    readReadState(db, { kind: READ_STATE_TARGET.TASK, id }),
+                  ),
+                  ({ markedUnread }) => markedUnread,
+                ),
+              );
+
+            for (const userId of [dean, charles]) {
+              for (const id of [taskId, keptId]) {
+                yield* updateTask(userId, id, { readMark: READ_MARK.UNREAD });
+              }
+            }
+
+            assert.deepEqual(yield* marksOf(taskId), [true, true]);
+            assert.ok(yield* deleteTask(dean, taskId));
+            assert.deepEqual(yield* marksOf(taskId), [false, false]);
+            assert.deepEqual(yield* marksOf(keptId), [true, true]);
           }),
         );
       });

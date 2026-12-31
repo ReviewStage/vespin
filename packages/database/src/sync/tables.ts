@@ -58,7 +58,6 @@ import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
 import { taskPageVersion } from "../schemas/task-page.js";
-import { taskRead } from "../schemas/task-read.js";
 import { sectionEntry, taskSection } from "../schemas/task-section.js";
 import { threadRead } from "../schemas/thread-read.js";
 import { userPin } from "../schemas/user-pin.js";
@@ -552,11 +551,6 @@ export const userPinSync = defineSyncTable(userPin, {
   log: LOG.EVERY,
 });
 
-export const taskReadSync = defineSyncTable(taskRead, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: taskRead.userId }],
-  log: LOG.EVERY,
-});
-
 export const commentThreadReadSync = defineSyncTable(commentThreadRead, {
   topics: [{ kind: TOPIC.ACCOUNT, column: commentThreadRead.userId }],
   log: LOG.EVERY,
@@ -810,7 +804,7 @@ export const inboxItemReadSync = defineSyncTable(inboxItemRead, {
   logKey: [inboxItemRead.id, inboxItemRead.itemId],
 });
 
-const readStateSync = defineSyncTable(readState, {
+export const readStateSync = defineSyncTable(readState, {
   topics: [
     { kind: TOPIC.ACCOUNT, column: readState.userId },
     { kind: TOPIC.ACCOUNT_INBOX, column: readState.userId },
@@ -1084,7 +1078,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   taskSectionSync,
   sectionEntrySync,
   userPinSync,
-  taskReadSync,
   commentThreadReadSync,
   agentReadSync,
   threadReadSync,

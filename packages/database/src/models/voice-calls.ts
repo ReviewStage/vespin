@@ -6,6 +6,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRow, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
+import { READ_STATE_TARGET } from "../read-state-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { descriptionCommentThread } from "../schemas/attachment.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
@@ -20,6 +21,7 @@ import { deleteConversations } from "./conversation-delete.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { deleteFollowers } from "./follower-rows.js";
 import { settleManagerChatLines } from "./manager-chat-messages.js";
+import { deleteReadStateForTargets } from "./read-state.js";
 import { deleteSectionEntries } from "./section-entry-rows.js";
 import { deletePinsOn } from "./user-pin-store.js";
 import { agentVisibleTo } from "./workspace-store.js";
@@ -318,6 +320,7 @@ export function endVoiceCall(callerId: string, id: string): VoiceCallEffect<bool
         yield* deleteSectionEntries({ taskIds });
         yield* deleteFollowers({ taskIds });
         yield* deletePinsOn(USER_PIN_TARGET.TASK, taskIds);
+        yield* deleteReadStateForTargets(READ_STATE_TARGET.TASK, taskIds);
       }
 
       return true;
